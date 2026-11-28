@@ -19,6 +19,9 @@ so it runs compiled C programs. The tests run two programs built with avr-gcc: a
 delay, checked to the exact cycle on which the LED pin changes, and a blink program timed by Timer0 overflow
 interrupts set up as the Arduino core sets them for `millis()`.
 
+ATMegaSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
+avr-objdump. See [Assembler](#assembler).
+
 Not ported yet: the other peripherals (USART, SPI, TWI, ADC, EEPROM, watchdog, and clock) and the user interface.
 
 Where avr8js differs from the AVR Instruction Set Manual, ATMegaSim follows the manual; see
@@ -30,8 +33,11 @@ Where avr8js differs from the AVR Instruction Set Manual, ATMegaSim follows the 
 |:--|:--|
 | `src/ATMegaSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
 | `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`) and the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`) |
-| `src/ATMegaSim.Core/Loading/` | The Intel HEX reader (`IntelHex`) |
+| `src/ATMegaSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
+| `src/ATMegaSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
 | `tests/ATMegaSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
+| `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
+| `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
 
 ## Tests
@@ -51,8 +57,42 @@ dotnet test --project tests/ATMegaSim.Tests
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
+| `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
+| `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by ATMegaSim running in the simulator |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
+
+## Assembler
+
+`AvrAssembler.Assemble` assembles one source file for the ATmega328P in GNU as syntax and returns the bytes, an
+Intel HEX file, a listing (each line's address and bytes), the symbols, and the errors and warnings with their line
+numbers. Labels are flash byte addresses starting at 0, as avr-ld places `.text`.
+
+What it accepts, as GNU as does:
+
+- Comments: `;` to the end of the line, `#` at the start of a line, and `/* ... */`. `//` is not a comment.
+- `$` separates two statements on one line.
+- Numbers: decimal, `0x` hexadecimal, `0b` binary, `0` octal, and character constants such as `'A'` and `'\n'`.
+- Labels (case-sensitive) and numeric local labels (`1:` with `1b` and `1f`).
+- Expressions with GNU as precedence, which differs from C (`1<<3+1` is 9), and `lo8`, `hi8`, `hh8` (`hlo8`),
+  `hhi8`, `pm`, `pm_lo8`, `pm_hi8`, and `pm_hh8`. A comparison gives -1 for true.
+- `.` is the address of the next instruction in an instruction's operands (so `rjmp .-2` jumps to itself), and the
+  current address in a data directive.
+- Directives: `.org` (forward only; pads with 0 or the fill value), `.byte`, `.word`/`.short`/`.2byte`,
+  `.long`/`.int`/`.4byte`, `.ascii`, `.asciz`/`.string`, `.space`/`.skip`, `.align`/`.p2align`, `.balign`,
+  `.equ`/`.set`/`=`, `.equiv`, `.text`, `.end`, and, with no effect, `.global`, `.extern`, `.type`, `.size`, `.func`,
+  `.endfunc`, `.file`, and `.ident`.
+
+Where it differs from avr-as 2.26:
+
+- It reports as errors some values that avr-as accepts or only warns about: an 8-bit constant outside -128 to 255
+  (such as `ldi r16, 256`), and a data address above 0xFFFF for LDS or STS.
+- It rejects the instructions the ATmega328P does not have (ELPM, EIJMP, EICALL, DES, XCH, LAC, LAS, LAT).
+- It accepts the byte-select functions in data directives (`.byte lo8(x)`), which avr-as 2.26 does not.
+- One file only: no `.include`, macros, conditional assembly, C preprocessor, `.data`, or `.bss` yet.
+
+It warns, as avr-as does, when LD, ST, or LPM uses half of the pointer register pair as the data register with
+post-increment or pre-decrement, which the AVR Instruction Set Manual says is undefined.
 
 ## Differences from avr8js
 

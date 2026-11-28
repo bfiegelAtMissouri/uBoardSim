@@ -23,9 +23,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
-  <!-- Example programs (sources and the HEX files built from them), copied next to the tests as Programs/. -->
+  <!-- Example programs (sources and the HEX files built from them), and the assembler's comparison files from GNU as
+       (tools/gen_assembler_golden.py), copied next to the tests. -->
   <ItemGroup>
     <None Include="..\Programs\**" LinkBase="Programs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\AssemblerGolden\**" LinkBase="AssemblerGolden" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

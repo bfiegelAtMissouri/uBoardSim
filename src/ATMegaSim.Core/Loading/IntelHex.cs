@@ -109,6 +109,51 @@ public static class IntelHex
         return written;
     }
 
+    /// <summary>
+    /// Writes <paramref name="blocks"/> as Intel HEX in the layout avr-objcopy uses: data records of up to 16 bytes,
+    /// uppercase digits, a record break at each 64 KB boundary with an extended segment address record (type 02) for
+    /// data above 64 KB, and the end-of-file record. Lines end with "\n".
+    /// </summary>
+    public static string Write(IEnumerable<IntelHexBlock> blocks)
+    {
+        var text = new System.Text.StringBuilder();
+        int currentSegmentBase = 0;
+        foreach (var block in blocks)
+        {
+            int offset = 0;
+            while (offset < block.Bytes.Length)
+            {
+                int address = block.Address + offset;
+                int segmentBase = address & ~0xFFFF;
+                if (segmentBase != currentSegmentBase)
+                {
+                    int segment = segmentBase >> 4;
+                    AppendRecord(text, 0, ExtendedSegmentAddressRecord, [(byte)(segment >> 8), (byte)segment]);
+                    currentSegmentBase = segmentBase;
+                }
+                int count = Math.Min(16, Math.Min(block.Bytes.Length - offset, segmentBase + 0x10000 - address));
+                AppendRecord(text, address & 0xFFFF, DataRecord, block.Bytes.AsSpan(offset, count));
+                offset += count;
+            }
+        }
+        AppendRecord(text, 0, EndOfFileRecord, []);
+        return text.ToString();
+    }
+
+    private static void AppendRecord(System.Text.StringBuilder text, int address, int type, ReadOnlySpan<byte> data)
+    {
+        int sum = data.Length + (address >> 8) + (address & 0xFF) + type;
+        text.Append(':').Append(data.Length.ToString("X2", CultureInfo.InvariantCulture))
+            .Append(address.ToString("X4", CultureInfo.InvariantCulture))
+            .Append(type.ToString("X2", CultureInfo.InvariantCulture));
+        foreach (byte b in data)
+        {
+            text.Append(b.ToString("X2", CultureInfo.InvariantCulture));
+            sum += b;
+        }
+        text.Append(((0x100 - (sum & 0xFF)) & 0xFF).ToString("X2", CultureInfo.InvariantCulture)).Append('\n');
+    }
+
     /// <summary>Decodes one record line into its bytes (count, address, type, data, checksum) and checks it.</summary>
     private static byte[] DecodeRecord(string line, int lineNumber)
     {
