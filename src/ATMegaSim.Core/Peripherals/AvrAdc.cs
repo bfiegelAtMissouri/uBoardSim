@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: MIT
+// Ported from avr8js, src/peripherals/adc.ts (https://github.com/wokwi/avr8js).
+// Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
+// Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), section "ADC - Analog-to-
+// digital Converter".
+
+using ATMegaSim.Core.Cpu;
+
+namespace ATMegaSim.Core.Peripherals;
+
+/// <summary>An ADC voltage reference.</summary>
+public enum AdcReference { Avcc, Aref, Internal1V1, Internal2V56, Reserved }
+
+/// <summary>What an ADC multiplexer setting connects to the converter.</summary>
+public abstract record AdcMuxInput;
+
+/// <summary>An analog input pin, ADC0 to ADC7.</summary>
+public sealed record AdcSingleEndedInput(int Channel) : AdcMuxInput;
+
+/// <summary>The difference of two input pins times a gain (not on the ATmega328P).</summary>
+public sealed record AdcDifferentialInput(int PositiveChannel, int NegativeChannel, double Gain) : AdcMuxInput;
+
+/// <summary>A fixed internal voltage, such as the 1.1 V bandgap or GND.</summary>
+public sealed record AdcConstantInput(double Voltage) : AdcMuxInput;
+
+/// <summary>The internal temperature sensor.</summary>
+public sealed record AdcTemperatureInput : AdcMuxInput;
+
+/// <summary>An ADC's register addresses, interrupt vector, multiplexer inputs, and voltage references.</summary>
+public sealed record AvrAdcConfig
+{
+    public required int ADMUX { get; init; }
+    public required int ADCSRA { get; init; }
+    public required int ADCSRB { get; init; }
+    public required int ADCL { get; init; }
+    public required int ADCH { get; init; }
+    public required int DIDR0 { get; init; }
+
+    /// <summary>The ADC conversion complete interrupt vector (word address).</summary>
+    public required byte AdcInterrupt { get; init; }
+
+    public required int NumChannels { get; init; }
+
+    /// <summary>The multiplexer bits used to select an input.</summary>
+    public required byte MuxInputMask { get; init; }
+
+    /// <summary>The input for each multiplexer value; values not listed read 0 V.</summary>
+    public required IReadOnlyDictionary<int, AdcMuxInput> MuxChannels { get; init; }
+
+    /// <summary>The reference for each REFS value.</summary>
+    public required IReadOnlyList<AdcReference> AdcReferences { get; init; }
+}
+
+/// <summary>The ATmega328P's ADC.</summary>
+public static class AvrAdcConfigs
+{
+    /// <summary>ADMUX MUX3:0 inputs (datasheet table "Input Channel Selections").</summary>
+    public static readonly IReadOnlyDictionary<int, AdcMuxInput> Atmega328Channels = new Dictionary<int, AdcMuxInput>
+    {
+        [0] = new AdcSingleEndedInput(0),
+        [1] = new AdcSingleEndedInput(1),
+        [2] = new AdcSingleEndedInput(2),
+        [3] = new AdcSingleEndedInput(3),
+        [4] = new AdcSingleEndedInput(4),
+        [5] = new AdcSingleEndedInput(5),
+        [6] = new AdcSingleEndedInput(6),
+        [7] = new AdcSingleEndedInput(7),
+        [8] = new AdcTemperatureInput(),
+        [14] = new AdcConstantInput(1.1),
+        [15] = new AdcConstantInput(0),
+    };
+
+    public static readonly AvrAdcConfig Adc = new()
+    {
+        ADMUX = 0x7C,
+        ADCSRA = 0x7A,
+        ADCSRB = 0x7B,
+        ADCL = 0x78,
+        ADCH = 0x79,
+        DIDR0 = 0x7E,
+        AdcInterrupt = 0x2A,
+        NumChannels = 8,
+        MuxInputMask = 0x0F,
+        MuxChannels = Atmega328Channels,
+        // REFS1:0 (datasheet table "Voltage Reference Selections for ADC")
+        AdcReferences = [AdcReference.Aref, AdcReference.Avcc, AdcReference.Reserved, AdcReference.Internal1V1],
+    };
+}
+
+/// <summary>
+/// The ADC in single conversion mode. Writing ADSC with ADEN set starts a conversion: <see cref="OnAdcRead"/>
+/// receives the selected input, and <see cref="CompleteAdcRead"/> ends the conversion with the 10-bit result.
+/// Auto triggering and free running mode are not modeled.
+/// </summary>
+public sealed class AvrAdc
+{
+    // ADCSRA bits
+    private const byte ADEN = 0x80; // ADC Enable
+    private const byte ADSC = 0x40; // ADC Start Conversion
+    private const byte ADIF = 0x10; // ADC Interrupt Flag (cleared by writing 1)
+    private const byte ADIE = 0x08; // ADC Interrupt Enable
+    private const byte ADPS_MASK = 0x07; // ADC Prescaler Select
+
+    // ADMUX bits
+    private const byte MUX_MASK = 0x1F;
+    private const byte ADLAR = 0x20; // ADC Left Adjust Result
+    private const byte REFS2 = 0x08; // on parts with more than four references
+    private const byte REFS_MASK = 0x03;
+    private const int REFS_SHIFT = 6;
+
+    // ADCSRB bits
+    private const byte MUX5 = 0x08; // on parts with more than 32 inputs
+
+    /// <summary>ADC clock cycles for the first conversion after the ADC is enabled, and for each one after that.</summary>
+    private const int FirstConversionAdcClocks = 25, ConversionAdcClocks = 13;
+
+    /// <summary>The temperature sensor's typical output at +25 °C (datasheet table "Temperature vs. Sensor Output Voltage").</summary>
+    public const double TemperatureSensorVoltageAt25C = 0.314;
+
+    private static readonly AdcMuxInput FallbackMuxInput = new AdcConstantInput(0);
+
+    private readonly AvrCpu cpu;
+    private readonly AvrAdcConfig config;
+    private readonly AvrInterruptConfig adcInterrupt;
+
+    private bool converting;
+    private int conversionCycles = FirstConversionAdcClocks;
+
+    /// <summary>The voltage on each analog input pin, read by the default <see cref="OnAdcRead"/>.</summary>
+    public double[] ChannelValues { get; }
+
+    /// <summary>The AVCC reference voltage.</summary>
+    public double Avcc { get; set; } = 5;
+
+    /// <summary>The AREF reference voltage.</summary>
+    public double Aref { get; set; } = 5;
+
+    /// <summary>
+    /// Called when a conversion starts, with the selected input. It must call <see cref="CompleteAdcRead"/> after
+    /// <see cref="SampleCycles"/> CPU cycles. The default converts the voltage of the input (from
+    /// <see cref="ChannelValues"/> for an input pin) against <see cref="ReferenceVoltage"/>.
+    /// </summary>
+    public Action<AdcMuxInput> OnAdcRead { get; set; }
+
+    public AvrAdc(AvrCpu cpu, AvrAdcConfig config)
+    {
+        this.cpu = cpu;
+        this.config = config;
+        ChannelValues = new double[config.NumChannels];
+        adcInterrupt = new AvrInterruptConfig
+        {
+            Address = config.AdcInterrupt, FlagRegister = (ushort)config.ADCSRA, FlagMask = ADIF,
+            EnableRegister = (ushort)config.ADCSRA, EnableMask = ADIE,
+        };
+        OnAdcRead = input =>
+        {
+            double voltage = input switch
+            {
+                AdcConstantInput constant => constant.Voltage,
+                AdcSingleEndedInput single => ChannelVoltage(single.Channel),
+                AdcDifferentialInput differential => differential.Gain *
+                    (ChannelVoltage(differential.PositiveChannel) - ChannelVoltage(differential.NegativeChannel)),
+                AdcTemperatureInput => TemperatureSensorVoltageAt25C,
+                _ => 0,
+            };
+            double rawValue = voltage / ReferenceVoltage * 1024;
+            int result = (int)Math.Min(Math.Max(Math.Floor(rawValue), 0), 1023);
+            cpu.AddClockEvent(() => CompleteAdcRead(result), SampleCycles);
+        };
+
+        cpu.WriteHooks[config.ADCSRA] = (value, oldValue, _, _) =>
+        {
+            if (0 != (value & ADEN) && 0 == (oldValue & ADEN))
+            {
+                conversionCycles = FirstConversionAdcClocks;
+            }
+            // Writing 1 to ADIF clears it, and writing 0 leaves it; writing 0 to ADSC has no effect.
+            byte stored = (byte)((value & ~ADIF) | (oldValue & ADIF & ~value));
+            if (converting)
+            {
+                stored |= ADSC;
+            }
+            cpu.Data[config.ADCSRA] = stored;
+            cpu.ClearInterruptByFlag(adcInterrupt, value);
+            cpu.UpdateInterruptEnable(adcInterrupt, stored);
+            if (!converting && 0 != (value & ADSC))
+            {
+                if (0 == (value & ADEN))
+                {
+                    // A conversion started while the ADC is disabled reads 0 (avr8js, verified on hardware).
+                    cpu.AddClockEvent(() => CompleteAdcRead(0), SampleCycles);
+                    return true;
+                }
+                int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+                if (0 != (cpu.Data[config.ADCSRB] & MUX5))
+                {
+                    channel |= 0x20;
+                }
+                channel &= config.MuxInputMask;
+                var muxInput = config.MuxChannels.GetValueOrDefault(channel, FallbackMuxInput);
+                converting = true;
+                OnAdcRead(muxInput);
+            }
+            return true;
+        };
+    }
+
+    /// <summary>Ends the conversion: stores the 10-bit <paramref name="value"/> in ADCH:ADCL (left adjusted when ADLAR
+    /// is set), clears ADSC, and sets ADIF.</summary>
+    public void CompleteAdcRead(int value)
+    {
+        converting = false;
+        conversionCycles = ConversionAdcClocks;
+        if (0 != (cpu.Data[config.ADMUX] & ADLAR))
+        {
+            cpu.Data[config.ADCL] = (byte)((value << 6) & 0xFF);
+            cpu.Data[config.ADCH] = (byte)(value >> 2);
+        }
+        else
+        {
+            cpu.Data[config.ADCL] = (byte)(value & 0xFF);
+            cpu.Data[config.ADCH] = (byte)((value >> 8) & 0x03);
+        }
+        cpu.Data[config.ADCSRA] &= unchecked((byte)~ADSC);
+        cpu.SetInterruptFlag(adcInterrupt);
+    }
+
+    /// <summary>True while a conversion is in progress.</summary>
+    public bool Converting => converting;
+
+    /// <summary>The ADC clock prescaler from ADPS2:0 (ADPS = 0 and 1 both divide by 2).</summary>
+    public int Prescaler => (cpu.Data[config.ADCSRA] & ADPS_MASK) switch
+    {
+        0 or 1 => 2,
+        2 => 4,
+        3 => 8,
+        4 => 16,
+        5 => 32,
+        6 => 64,
+        _ => 128,
+    };
+
+    /// <summary>The voltage reference selected by REFS.</summary>
+    public AdcReference ReferenceVoltageType
+    {
+        get
+        {
+            int refs = (cpu.Data[config.ADMUX] >> REFS_SHIFT) & REFS_MASK;
+            if (4 < config.AdcReferences.Count && 0 != (cpu.Data[config.ADMUX] & REFS2))
+            {
+                refs |= 0x4;
+            }
+            return refs < config.AdcReferences.Count ? config.AdcReferences[refs] : AdcReference.Reserved;
+        }
+    }
+
+    /// <summary>The reference voltage in volts; a reserved setting uses AVCC.</summary>
+    public double ReferenceVoltage => ReferenceVoltageType switch
+    {
+        AdcReference.Aref => Aref,
+        AdcReference.Internal1V1 => 1.1,
+        AdcReference.Internal2V56 => 2.56,
+        _ => Avcc,
+    };
+
+    /// <summary>CPU cycles from the start of a conversion to its result.</summary>
+    public int SampleCycles => conversionCycles * Prescaler;
+
+    private double ChannelVoltage(int channel) =>
+        0 <= channel && channel < ChannelValues.Length ? ChannelValues[channel] : 0;
+}

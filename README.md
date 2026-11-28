@@ -12,7 +12,11 @@ Ported from avr8js, with its tests: the CPU core (program memory, data space wit
 SRAM, every instruction that avr8js implements, interrupts, and clock events), the GPIO ports (PINx, DDRx, and
 PORTx, external interrupts INT0 and INT1, and pin change interrupts), and the timer/counters Timer0, Timer1, and
 Timer2 (normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output compare pins, external
-clock input, and the overflow and compare match interrupts).
+clock input, and the overflow and compare match interrupts), the SPI peripheral (transfers, clock rates, modes, data
+order, and the transfer complete interrupt), the USART (asynchronous transmit and receive, baud rate, frame format,
+and the receive complete, data register empty, and transmit complete interrupts), and the ADC (single conversions on
+the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage references, the prescaler, left adjust,
+and the conversion complete interrupt; auto triggering and free running mode are not modeled yet).
 
 ATMegaSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run two programs built with avr-gcc: a blink program with a busy-wait
@@ -22,17 +26,17 @@ interrupts set up as the Arduino core sets them for `millis()`.
 ATMegaSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
 avr-objdump. See [Assembler](#assembler).
 
-Not ported yet: the other peripherals (USART, SPI, TWI, ADC, EEPROM, watchdog, and clock) and the user interface.
+Not ported yet: the other peripherals (TWI, EEPROM, watchdog, and clock) and the user interface.
 
-Where avr8js differs from the AVR Instruction Set Manual, ATMegaSim follows the manual; see
-[Differences from avr8js](#differences-from-avr8js).
+Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P datasheet, ATMegaSim follows the manual
+or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 
 ## Layout
 
 | Path | Contents |
 |:--|:--|
 | `src/ATMegaSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
-| `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`) and the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`) |
+| `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), and the ADC (`AvrAdc`) |
 | `src/ATMegaSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/ATMegaSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
 | `tests/ATMegaSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
@@ -55,6 +59,9 @@ dotnet test --project tests/ATMegaSim.Tests
 | `ManualFlagTests` | The SREG results where ATMegaSim follows the instruction set manual instead of avr8js |
 | `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests) |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
+| `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
+| `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, and the datasheet rules for UCSRA (the avr8js USART tests, and tests of the differences below) |
+| `AdcTests` | Conversions from a program, reading 0 with the ADC disabled, ADIF and ADSC writes, conversion clocks, left adjust, the temperature sensor, and the bandgap against AREF (the avr8js ADC tests, and tests of the differences below) |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
 | `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
@@ -96,6 +103,8 @@ post-increment or pre-decrement, which the AVR Instruction Set Manual says is un
 
 ## Differences from avr8js
 
+### Instructions
+
 Each row follows the "Status Register (SREG) and Boolean Formula" section for that instruction in the AVR Instruction
 Set Manual (Atmel document 0856). `tests/ATMegaSim.Tests/ManualFlagTests.cs` tests each row.
 
@@ -109,6 +118,22 @@ Set Manual (Atmel document 0856). `tests/ATMegaSim.Tests/ManualFlagTests.cs` tes
 
 Two avr8js instruction tests expected the bit-0 half carry (`SUB r0, r1` when the result overflows, and `NEG r20`).
 In `InstructionTests.cs` they expect H as the manual gives it, with a comment at each.
+
+### Peripherals
+
+Each row follows the register description for that peripheral in the ATmega48A/PA/88A/PA/168A/PA/328/P datasheet
+(Microchip document DS40002061A). `SpiTests.cs`, `UsartTests.cs`, and `AdcTests.cs` test each row in their tests
+marked "(datasheet)".
+
+| Peripheral | Datasheet | avr8js |
+|:--|:--|:--|
+| SPI mode | Mode 1 is CPOL = 0, CPHA = 1; mode 2 is CPOL = 1, CPHA = 0 | Mode 1 and mode 2 reversed (its test also reverses the CPOL and CPHA bit values, so it passes) |
+| SPSR | SPIF and WCOL are read only; writing SPSR changes only SPI2X | Writing SPSR clears SPIF whatever is written, and writing 1 to WCOL sets it |
+| SPIF, WCOL | Cleared by reading SPSR with the flag set, then accessing SPDR (or, for SPIF, by taking the interrupt) | Cleared by every SPDR write that starts a transfer; not cleared by reading SPDR |
+| UCSR0A | RXC, UDRE, FE, DOR, and UPE are read only; TXC is cleared by writing 1 | Every write clears RXC, TXC, UDRE, FE, DOR, and UPE |
+| ADCSRA ADIF | Cleared by writing 1; writing 0 leaves it | Writing 1 sets it; writing 0 clears it |
+| ADCSRA ADSC | Writing 0 has no effect during a conversion | Writing 0 clears ADSC during a conversion, so a program polling ADSC stops waiting early |
+| Temperature sensor | 314 mV at +25 °C (typical) | 378.125 mV for 25 °C |
 
 ## License
 
