@@ -123,6 +123,24 @@ public sealed class AvrCpu
     /// <summary>The highest vector address queued so far.</summary>
     public int MaxInterrupt { get; private set; }
 
+    /// <summary>
+    /// True after a SLEEP instruction with SMCR.SE set, until an interrupt wakes the CPU. While it is true, the CPU
+    /// executes no instructions; a run loop advances <see cref="Cycles"/> to <see cref="NextClockEventCycles"/>.
+    /// </summary>
+    public bool Sleeping { get; set; }
+
+    /// <summary>The cycle on which the next clock event is due, or null when none is scheduled.</summary>
+    public long? NextClockEventCycles => nextClockEvent?.Cycles;
+
+    /// <summary>
+    /// Set by RETI and SEI: the next <see cref="Tick"/> takes no interrupt, so one more instruction runs before a
+    /// pending interrupt is served (datasheet, "Reset and Interrupt Handling").
+    /// </summary>
+    private bool interruptDeferred;
+
+    /// <summary>The interrupt response time while sleeping is longer by this many cycles (datasheet, "Interrupt Response Time").</summary>
+    private const int SleepWakeUpCycles = 4;
+
     /// <param name="programMemory">Program memory, in 16-bit words.</param>
     /// <param name="sramBytes">Size of the internal SRAM in bytes (avr8js uses 8192 when none is given).</param>
     public AvrCpu(ushort[] programMemory, int sramBytes = 8192)
@@ -149,6 +167,8 @@ public sealed class AvrCpu
         Array.Clear(pendingInterrupts);
         NextInterrupt = -1;
         nextClockEvent = null;
+        interruptDeferred = false;
+        Sleeping = false;
     }
 
     /// <summary>Reads a data-space byte the way an instruction does, through a read hook if one is set.</summary>
@@ -303,6 +323,9 @@ public sealed class AvrCpu
         }
     }
 
+    /// <summary>Makes the next <see cref="Tick"/> take no interrupt; RETI and SEI call this.</summary>
+    public void DeferInterruptsOneInstruction() => interruptDeferred = true;
+
     /// <summary>Marks an interrupt pending.</summary>
     public void QueueInterrupt(AvrInterruptConfig interrupt)
     {
@@ -443,25 +466,37 @@ public sealed class AvrCpu
 
     /// <summary>
     /// Runs the next clock event if it is due, then takes the highest-priority pending interrupt if interrupts are
-    /// enabled. Call after each instruction.
+    /// enabled, unless the last instruction was RETI or SEI. Call after each instruction.
     /// </summary>
     public void Tick()
     {
         var clockEvent = nextClockEvent;
         if (null != clockEvent && clockEvent.Cycles <= Cycles)
         {
-            clockEvent.Callback();
+            // Remove the event before running it, so a callback that resets the CPU or schedules events changes
+            // the queue that remains.
+            var callback = clockEvent.Callback;
             nextClockEvent = clockEvent.Next;
             if (clockEventPool.Count < 10)
             {
                 clockEventPool.Push(clockEvent);
             }
+            callback();
         }
 
         int next = NextInterrupt;
-        if (InterruptsEnabled && 0 <= next)
+        if (interruptDeferred)
+        {
+            interruptDeferred = false;
+        }
+        else if (InterruptsEnabled && 0 <= next)
         {
             var interrupt = pendingInterrupts[next]!;
+            if (Sleeping)
+            {
+                Sleeping = false;
+                Cycles += SleepWakeUpCycles;
+            }
             AvrInterrupt.Raise(this, interrupt.Address);
             if (!interrupt.Constant)
             {

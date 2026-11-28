@@ -203,10 +203,10 @@ public class TimerTests
         cpu.Cycles = 2;
         cpu.Tick();
         var tcnt = cpu.ReadData(TCNT0);
-        Assert.Equal(2, tcnt); // TCNT should be 2 (one tick above + 2 cycles for interrupt)
+        Assert.Equal(4, tcnt); // TCNT should be 4 (one tick above + 4 cycles for interrupt; avr8js: 2 cycles)
         Assert.Equal(0, cpu.Data[TIFR0] & TOV0);
         Assert.Equal(0x20, cpu.PC);
-        Assert.Equal(4, cpu.Cycles);
+        Assert.Equal(6, cpu.Cycles); // avr8js: 4; the interrupt response time is 4 cycles, not 2
     }
 
     [Fact(DisplayName = "timer: should support overriding TIFR/TOV and TIMSK/TOIE bits (issue #64)")]
@@ -223,10 +223,10 @@ public class TimerTests
         cpu.Cycles = 2;
         cpu.Tick();
         var tcnt = cpu.ReadData(TCNT0);
-        Assert.Equal(2, tcnt); // TCNT should be 2 (one tick above + 2 cycles for interrupt)
+        Assert.Equal(4, tcnt); // TCNT should be 4 (one tick above + 4 cycles for interrupt; avr8js: 2 cycles)
         Assert.Equal(0, cpu.Data[TIFR0] & 2);
         Assert.Equal(0x20, cpu.PC);
-        Assert.Equal(4, cpu.Cycles);
+        Assert.Equal(6, cpu.Cycles); // avr8js: 4; the interrupt response time is 4 cycles, not 2
     }
 
     [Fact(DisplayName = "timer: should not generate an overflow interrupt when global interrupts disabled")]
@@ -442,10 +442,10 @@ public class TimerTests
         cpu.Cycles = 2;
         cpu.Tick();
         var tcnt = cpu.ReadData(TCNT0);
-        Assert.Equal(0x23, tcnt); // TCNT should be 0x23 (one tick above + 2 cycles for interrupt)
+        Assert.Equal(0x25, tcnt); // TCNT should be 0x25 (one tick above + 4 cycles for interrupt; avr8js: 2 cycles)
         Assert.Equal(0, cpu.Data[TIFR0] & OCF0A);
         Assert.Equal(0x1c, cpu.PC);
-        Assert.Equal(4, cpu.Cycles);
+        Assert.Equal(6, cpu.Cycles); // avr8js: 4; the interrupt response time is 4 cycles, not 2
     }
 
     [Fact(DisplayName = "timer: should not generate Timer Compare A interrupt when OCIEA is disabled")]
@@ -483,10 +483,10 @@ public class TimerTests
         cpu.Cycles = 2;
         cpu.Tick();
         var tcnt = cpu.ReadData(TCNT0);
-        Assert.Equal(0x23, tcnt); // TCNT should be 0x23 (0x23 + 2 cycles for interrupt)
+        Assert.Equal(0x25, tcnt); // TCNT should be 0x25 (0x21 + 4 cycles for interrupt; avr8js: 2 cycles)
         Assert.Equal(0, cpu.Data[TIFR0] & OCF0B);
         Assert.Equal(0x1e, cpu.PC);
-        Assert.Equal(4, cpu.Cycles);
+        Assert.Equal(6, cpu.Cycles); // avr8js: 4; the interrupt response time is 4 cycles, not 2
     }
 
     [Fact(DisplayName = "timer: should not increment TCNT on the same cycle of TCNT write (issue #36)")]
@@ -1109,10 +1109,10 @@ public class TimerTests
         ++cpu.Cycles;
         cpu.Tick(); // This is where we cause the overflow
         cpu.ReadData(TCNT1); // Refresh TCNT1
-        Assert.Equal(2, cpu.PeekWord(TCNT1));
+        Assert.Equal(4, cpu.PeekWord(TCNT1));  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[TIFR1] & TOV1);
         Assert.Equal(0x1a, cpu.PC);
-        Assert.Equal(5, cpu.Cycles);
+        Assert.Equal(7, cpu.Cycles); // avr8js: 5; the interrupt response time is 4 cycles, not 2
     }
 
     [Fact(DisplayName = "timer 16 bit timers: should reset the timer once it reaches ICR value in mode 12")]

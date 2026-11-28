@@ -420,7 +420,10 @@ public sealed class AvrTimer
         };
     }
 
-    /// <summary>Stops the timer and clears its counter and compare registers.</summary>
+    /// <summary>
+    /// Stops the timer and clears its counter and compare registers, and takes the waveform mode and compare output
+    /// settings from TCCRnA and TCCRnB (zero after a reset), releasing any output compare pins.
+    /// </summary>
     public void Reset()
     {
         divider = 0;
@@ -437,6 +440,8 @@ public sealed class AvrTimer
         tcntUpdated = false;
         countingUp = false;
         updateDivider = true;
+        highByteTemp = 0;
+        UpdateWgmConfig();
     }
 
     public byte TCCRA => cpu.Data[config.TCCRA];

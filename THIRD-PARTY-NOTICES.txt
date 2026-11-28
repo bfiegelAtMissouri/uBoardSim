@@ -46,9 +46,10 @@ SOFTWARE.
 avr-libc (test files only), https://github.com/avrdudes/avr-libc
 =====================================================================================================================
 
-tests/Programs/blink.hex and tests/Programs/timer0_blink.hex, test programs built with avr-gcc, contain startup
-code from avr-libc (the interrupt vector table and C runtime startup). It is part of the tests only, not of the app. avr-libc is copyright its
-authors, listed in avr-libc's LICENSE file, and is used under this license:
+tests/Programs/blink.hex, tests/Programs/timer0_blink.hex, and tests/Programs/board_test.hex, test programs built
+with avr-gcc, contain code from avr-libc (the interrupt vector table, the C runtime startup, and, in board_test.hex,
+the EEPROM functions). It is part of the tests only, not of the app. avr-libc is copyright its authors, listed in
+avr-libc's LICENSE file, and is used under this license:
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

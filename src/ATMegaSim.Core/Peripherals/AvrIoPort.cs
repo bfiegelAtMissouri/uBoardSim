@@ -266,6 +266,20 @@ public sealed class AvrIoPort
         }
     }
 
+    /// <summary>
+    /// Sets PORTx and DDRx to 0 (every pin an input without pull-up) and releases timer overrides, as a reset does.
+    /// Listeners are told if the outputs change. Levels applied from outside are kept.
+    /// </summary>
+    public void Reset()
+    {
+        overrideMask = 0xFF;
+        overrideValue = 0;
+        cpu.Data[PortConfig.PORT] = 0;
+        cpu.Data[PortConfig.DDR] = 0;
+        WriteGpio(0, 0);
+        UpdatePinRegister(0);
+    }
+
     public void AddListener(GpioListener listener) => listeners.Add(listener);
 
     public void RemoveListener(GpioListener listener) => listeners.RemoveAll(l => l == listener);

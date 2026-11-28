@@ -23,6 +23,9 @@ public static class AvrInstruction
     private const int XL = AvrCpu.XAddress, YL = AvrCpu.YAddress, ZL = AvrCpu.ZAddress;
     private const int Rampz = AvrCpu.RampzAddress, Eind = AvrCpu.EindAddress;
 
+    /// <summary>The Sleep Mode Control Register and its Sleep Enable bit.</summary>
+    private const int SmcrAddress = 0x53, SleepEnable = 0x01;
+
     /// <summary>Destination register Rd (0-31) from bits 8-4: xxxx xxxd dddd xxxx.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Rd(int opcode) => (opcode & 0x1F0) >> 4;
@@ -219,6 +222,11 @@ public static class AvrInstruction
         {
             /* BSET, 1001 0100 0sss 1000 */
             data[Sreg] |= (byte)(1 << ((opcode & 0x70) >> 4));
+            if (0x70 == (opcode & 0x70))
+            {
+                // SEI: the next instruction runs before any pending interrupt.
+                cpu.DeferInterruptsOneInstruction();
+            }
         }
         else if (0xFA00 == (opcode & 0xFE08))
         {
@@ -726,6 +734,8 @@ public static class AvrInstruction
             PopReturnAddress(cpu);
             cpu.Cycles += cpu.Pc22Bits ? 4 : 3;
             data[Sreg] |= FlagI;
+            // One more instruction runs after RETI before any pending interrupt.
+            cpu.DeferInterruptsOneInstruction();
         }
         else if (0xC000 == (opcode & 0xF000))
         {
@@ -810,7 +820,11 @@ public static class AvrInstruction
         }
         else if (0x9588 == opcode)
         {
-            /* SLEEP, 1001 0101 1000 1000 (not implemented) */
+            /* SLEEP, 1001 0101 1000 1000 */
+            if (0 != (data[SmcrAddress] & SleepEnable))
+            {
+                cpu.Sleeping = true;
+            }
         }
         else if (0x95E8 == opcode)
         {

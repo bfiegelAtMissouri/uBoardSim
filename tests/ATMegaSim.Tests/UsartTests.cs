@@ -188,7 +188,7 @@ public class UsartTests
         cpu.Data[SREG] = 0x80; // SREG: I-------
         cpu.Tick();
         Assert.Equal(PcIntUdre, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[UCSR0A] & UDRE);
     }
 
@@ -202,7 +202,7 @@ public class UsartTests
         cpu.Cycles = 1_000_000;
         cpu.Tick();
         Assert.Equal(PcIntTxc, cpu.PC);
-        Assert.Equal(1_000_000 + 2, cpu.Cycles);
+        Assert.Equal(1_000_000 + 4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[UCSR0A] & TXC);
     }
 

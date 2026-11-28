@@ -87,6 +87,22 @@ public class CpuTests
         Assert.False(cpu.ClearClockEvent(event10));
     }
 
+    [Fact(DisplayName = "cpu events: an event that resets the CPU and schedules a new event keeps the new event")]
+    public void EventScheduledAfterReset()
+    {
+        // avr8js removes an event from the queue after running it, which drops events the callback adds after a
+        // CPU reset (the watchdog's system reset does this).
+        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        cpu.AddClockEvent(() =>
+        {
+            cpu.Reset();
+            cpu.AddClockEvent(() => events.Add((2, cpu.Cycles)), 5);
+        }, 1);
+        cpu.AddClockEvent(() => events.Add((1, cpu.Cycles)), 3);
+        RunCycles(cpu, 10);
+        Assert.Equal([(2, 6)], events);
+    }
+
     [Fact(DisplayName = "avrInterrupt: should execute interrupt handler")]
     public void InterruptHandler()
     {
@@ -96,7 +112,7 @@ public class CpuTests
         cpu.Data[93] = 0x80; // SP <- 0x80
         cpu.Data[95] = 0b10000001; // SREG <- I------C
         AvrInterrupt.Raise(cpu, 5);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(5, cpu.PC);
         Assert.Equal(0x7E, cpu.Data[93]); // SP
         Assert.Equal(0x20, cpu.Data[0x80]); // Return address, low byte
@@ -116,7 +132,7 @@ public class CpuTests
         cpu.Data[95] = 0b10000001; // SREG <- I------C
 
         AvrInterrupt.Raise(cpu, 5);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(5, cpu.Cycles); // avr8js: 2; the datasheet's interrupt response time is 5 cycles with a 22-bit PC
         Assert.Equal(5, cpu.PC);
         Assert.Equal(0x7D, cpu.Data[93]); // SP decrements by 3
         Assert.Equal(0x20, cpu.Data[0x80]); // Return address, low byte

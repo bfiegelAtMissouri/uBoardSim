@@ -228,6 +228,13 @@ public sealed class AvrAdc
     /// <summary>True while a conversion is in progress.</summary>
     public bool Converting => converting;
 
+    /// <summary>Ends any conversion; the next one is a first conversion (25 ADC clocks).</summary>
+    public void Reset()
+    {
+        converting = false;
+        conversionCycles = FirstConversionAdcClocks;
+    }
+
     /// <summary>The ADC clock prescaler from ADPS2:0 (ADPS = 0 and 1 both divide by 2).</summary>
     public int Prescaler => (cpu.Data[config.ADCSRA] & ADPS_MASK) switch
     {

@@ -8,25 +8,40 @@ ATMegaSim was written in collaboration with the generative AI model Claude Opus 
 
 ## Status
 
-Ported from avr8js, with its tests: the CPU core (program memory, data space with registers, I/O registers, and
-SRAM, every instruction that avr8js implements, interrupts, and clock events), the GPIO ports (PINx, DDRx, and
-PORTx, external interrupts INT0 and INT1, and pin change interrupts), and the timer/counters Timer0, Timer1, and
-Timer2 (normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output compare pins, external
-clock input, and the overflow and compare match interrupts), the SPI peripheral (transfers, clock rates, modes, data
-order, and the transfer complete interrupt), the USART (asynchronous transmit and receive, baud rate, frame format,
-and the receive complete, data register empty, and transmit complete interrupts), and the ADC (single conversions on
-the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage references, the prescaler, left adjust,
-and the conversion complete interrupt; auto triggering and free running mode are not modeled yet).
+The core simulates an Arduino Uno: `ArduinoUno` connects an ATmega328P (32 KB flash, 2 KB SRAM, 1 KB EEPROM, 16 MHz)
+to all of its simulated peripherals, maps the Uno's pin numbers (D0 to D13, A0 to A5) to the ports, and runs
+programs in real time or faster. It has a power-on reset, the reset button, and sleep. The program starts at address
+0; the Uno's bootloader is not simulated.
+
+Ported from avr8js, with its tests:
+
+- The CPU: every instruction that avr8js implements, interrupts, and clock events.
+- GPIO: PINx, DDRx, and PORTx, the external interrupts INT0 and INT1, and the pin change interrupts.
+- Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
+  compare pins, external clock input, and the overflow and compare match interrupts.
+- SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt.
+- USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts.
+- ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
+  references, the prescaler, left adjust, and the conversion complete interrupt.
+- TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
+  modeled by a handler (`ITwiEventHandler`).
+- EEPROM: reading, the three programming modes with the master write enable sequence, and the ready interrupt.
+- The watchdog: interrupt, system reset, and interrupt and system reset modes, the timed change sequence, and WDR.
+- The system clock prescaler (CLKPR).
+
+Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the analog comparator, the sleep modes
+other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
+in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM).
 
 ATMegaSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
-so it runs compiled C programs. The tests run two programs built with avr-gcc: a blink program with a busy-wait
-delay, checked to the exact cycle on which the LED pin changes, and a blink program timed by Timer0 overflow
-interrupts set up as the Arduino core sets them for `millis()`.
+so it runs compiled C programs. The tests run three programs built with avr-gcc; one of them uses the pins of a
+tic-tac-toe board (a keypad, a shift register and 7-segment latch, LEDs, and an SPI screen) and most of the
+peripherals.
 
 ATMegaSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
 avr-objdump. See [Assembler](#assembler).
 
-Not ported yet: the other peripherals (TWI, EEPROM, watchdog, and clock) and the user interface.
+Not written yet: the user interface.
 
 Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P datasheet, ATMegaSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
@@ -36,7 +51,8 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | Path | Contents |
 |:--|:--|
 | `src/ATMegaSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
-| `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), and the ADC (`AvrAdc`) |
+| `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
+| `src/ATMegaSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop |
 | `src/ATMegaSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/ATMegaSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
 | `tests/ATMegaSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
@@ -62,11 +78,17 @@ dotnet test --project tests/ATMegaSim.Tests
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, and the datasheet rules for UCSRA (the avr8js USART tests, and tests of the differences below) |
 | `AdcTests` | Conversions from a program, reading 0 with the ADC disabled, ADIF and ADSC writes, conversion clocks, left adjust, the temperature sensor, and the bandgap against AREF (the avr8js ADC tests, and tests of the differences below) |
+| `TwiTests` | The SCL frequency, the interrupt, master transmit and receive programs, and the datasheet rules for TWINT, TWSR, TWWC, and STOP (the avr8js TWI tests, and tests of the differences below) |
+| `EepromTests` | Reading, writing, erasing, the master write enable sequence, writes during a write, the ready interrupt, and the datasheet programming times and locks (the avr8js EEPROM tests, and tests of the differences below) |
+| `WatchdogTests` | The prescaler, the timed sequence, reset and interrupt on timeout, WDR, and the datasheet rules for WDRF, WDIF, and MCUSR (the avr8js watchdog tests, and tests of the differences below) |
+| `ClockTests` | The CLKPR change sequence and the elapsed time across prescaler changes (the avr8js clock tests) |
+| `InterruptTimingTests` | The interrupt response time, the instruction that runs after RETI and after SEI, and SLEEP |
+| `ArduinoUnoTests` | `board_test.hex` on the Uno with test models of a keypad, a CD4015 and CD4511, LEDs, and an SPI screen; the reset button, sleep, the pin map, and the power-on state |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
 | `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by ATMegaSim running in the simulator |
-| `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, and interrupt entry with 2-byte and 3-byte return addresses |
+| `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
 
 ## Assembler
@@ -119,11 +141,28 @@ Set Manual (Atmel document 0856). `tests/ATMegaSim.Tests/ManualFlagTests.cs` tes
 Two avr8js instruction tests expected the bit-0 half carry (`SUB r0, r1` when the result overflows, and `NEG r20`).
 In `InstructionTests.cs` they expect H as the manual gives it, with a comment at each.
 
+### Interrupts
+
+Each row follows the sections "Reset and Interrupt Handling", "Interrupt Response Time", and "Sleep Modes" of the
+ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A). `InterruptTimingTests.cs` tests each
+row.
+
+| Behavior | Datasheet | avr8js |
+|:--|:--|:--|
+| Interrupt response time | 4 cycles (5 with a 22-bit program counter) | 2 cycles |
+| After RETI | One more instruction runs before a pending interrupt is served | The pending interrupt is served at once |
+| After SEI | The next instruction runs before a pending interrupt is served (so SEI then SLEEP sleeps first) | The pending interrupt is served at once |
+| SLEEP | Sleeps when SMCR.SE is set; an interrupt wakes the CPU, 4 cycles more | No operation |
+
+The avr8js tests that count the cycles of taking an interrupt expect 4 cycles in ATMegaSim, with a comment at each.
+
+avr8js also drops a clock event that a clock event's callback schedules after resetting the CPU, as a watchdog
+reset does; ATMegaSim keeps it (`CpuTests.cs`).
+
 ### Peripherals
 
-Each row follows the register description for that peripheral in the ATmega48A/PA/88A/PA/168A/PA/328/P datasheet
-(Microchip document DS40002061A). `SpiTests.cs`, `UsartTests.cs`, and `AdcTests.cs` test each row in their tests
-marked "(datasheet)".
+Each row follows the register description for that peripheral in the datasheet. The tests marked "(datasheet)" in
+the test file for each peripheral test each row.
 
 | Peripheral | Datasheet | avr8js |
 |:--|:--|:--|
@@ -134,6 +173,20 @@ marked "(datasheet)".
 | ADCSRA ADIF | Cleared by writing 1; writing 0 leaves it | Writing 1 sets it; writing 0 clears it |
 | ADCSRA ADSC | Writing 0 has no effect during a conversion | Writing 0 clears ADSC during a conversion, so a program polling ADSC stops waiting early |
 | Temperature sensor | 314 mV at +25 °C (typical) | 378.125 mV for 25 °C |
+| TWCR TWINT | Cleared by writing 1; writing 0 leaves it | Writing 0 clears it |
+| TWI after reset and after STOP | Status 0xF8 with TWINT clear; TWINT is not set after a STOP (a program waits for TWSTO to clear) | TWINT set |
+| TWSR | The status bits are read only | Writing TWSR stores all bits |
+| TWDR | Writing TWDR while TWINT is clear sets TWWC and is ignored | The write is stored |
+| EEPROM programming time | 3.4 ms erase and write, 1.8 ms erase only, 1.8 ms write only | 3.6 ms erase and write |
+| EEPROM during a write | The EEPROM cannot be read, and EEPM cannot be changed | Reads and EEPM changes take effect |
+| EEAR | The address has 10 bits (1 KB) | Not masked |
+| WDTCSR WDE | Forced to 1 while WDRF is set in MCUSR; after a watchdog reset, the watchdog runs at 16 ms | Not forced; the watchdog stops after a reset |
+| WDTCSR WDIF | Cleared by writing 1; writing 0 leaves it | Writing 0 clears it |
+| MCUSR | Flags are cleared by writing 0; writing 1 has no effect | Writing stores all bits |
+
+The avr8js TWI tests waited for TWINT after the STOP condition, which would never end on an ATmega328P; their
+programs wait for TWSTO to clear instead. The avr8js watchdog interrupt test expects the interrupt on the
+instruction after SEI; it runs one instruction more.
 
 ## License
 
@@ -150,6 +203,6 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 - avr8js (MIT): the simulator core is ported from it.
 - Avrian-Jump assembler, as adapted in avr8js (MIT): the test assembler is ported from it; it is part of the tests
   only.
-- avr-libc (BSD 3-clause license): `tests/Programs/blink.hex` and `timer0_blink.hex` contain its startup code; it is part of the tests
-  only.
+- avr-libc (BSD 3-clause license): `tests/Programs/blink.hex`, `timer0_blink.hex`, and `board_test.hex` contain its
+  startup code and library functions; it is part of the tests only.
 - .NET runtime (MIT).

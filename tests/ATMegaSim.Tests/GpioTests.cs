@@ -268,7 +268,7 @@ public class GpioTests
         cpu.Data[SREG] = 0x80; // SREG: I------- (enable interrupts)
         cpu.Tick();
         Assert.Equal(PC_INT_INT0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[EIFR]);
 
         port.SetPin(PD2, false);
@@ -292,7 +292,7 @@ public class GpioTests
         cpu.Data[SREG] = 0x80; // SREG: I------- (enable interrupts)
         cpu.Tick();
         Assert.Equal(PC_INT_INT0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[EIFR]);
     }
 
@@ -335,7 +335,7 @@ public class GpioTests
         cpu.Data[SREG] = 0x80; // SREG: I------- (enable interrupts)
         cpu.Tick();
         Assert.Equal(PC_INT_INT0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
 
         // The flag is not cleared, as the interrupt is sticky
         Assert.Equal(1 << INT0, cpu.Data[EIFR]);
@@ -359,7 +359,7 @@ public class GpioTests
         cpu.Data[SREG] = 0x80; // SREG: I-------
         cpu.Tick();
         Assert.Equal(PC_INT_PCINT0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[PCIFR]);
     }
 
@@ -380,7 +380,7 @@ public class GpioTests
         cpu.Data[SREG] = 0x80; // SREG: I-------
         cpu.Tick();
         Assert.Equal(PC_INT_PCINT0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
         Assert.Equal(0, cpu.Data[PCIFR]);
     }
 
