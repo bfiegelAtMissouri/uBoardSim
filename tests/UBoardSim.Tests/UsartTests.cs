@@ -27,6 +27,8 @@ public class UsartTests
     private const byte RXC = 0x80;
     private const byte TXC = 0x40;
     private const byte UDRE = 0x20;
+    private const byte DOR = 0x08;
+    private const byte RXB8 = 0x02;
     private const byte USBS = 0x08;
     private const byte UPM0 = 0x10;
     private const byte UPM1 = 0x20;
@@ -366,5 +368,114 @@ public class UsartTests
 
         // Each byte after the first waits one character time: 104 * 16 * 10 = 16,640 cycles.
         Assert.True(cpu.Cycles >= 2 * 16640);
+    }
+
+    [Fact(DisplayName = "USART (datasheet): the receive buffer holds two characters, read in the order received")]
+    public void ReceiveBufferHoldsTwo()
+    {
+        var (cpu, usart) = Create();
+        cpu.WriteData(UCSR0B, RXEN);
+        Assert.True(usart.WriteByte(0x41, true));
+        Assert.True(usart.WriteByte(0x42, true));
+        Assert.Equal(RXC, cpu.Data[UCSR0A] & RXC);
+        Assert.Equal(0x41, cpu.ReadData(UDR0));
+        Assert.Equal(RXC, cpu.Data[UCSR0A] & RXC);
+        Assert.Equal(0x42, cpu.ReadData(UDR0));
+        Assert.Equal(0, cpu.Data[UCSR0A] & RXC);
+    }
+
+    [Fact(DisplayName = "USART (datasheet): a third character waits in the shift register and enters the buffer when UDR is read")]
+    public void ThirdCharacterWaits()
+    {
+        var (cpu, usart) = Create();
+        cpu.WriteData(UCSR0B, RXEN);
+        Assert.True(usart.WriteByte(0x41, true));
+        Assert.True(usart.WriteByte(0x42, true));
+        Assert.True(usart.WriteByte(0x43, true));
+        Assert.Equal(0x41, cpu.ReadData(UDR0));
+        Assert.Equal(0x42, cpu.ReadData(UDR0));
+        Assert.Equal(RXC, cpu.Data[UCSR0A] & (RXC | DOR));
+        Assert.Equal(0x43, cpu.ReadData(UDR0));
+        Assert.Equal(0, cpu.Data[UCSR0A] & (RXC | DOR));
+    }
+
+    [Fact(DisplayName = "USART (datasheet): a start bit while the buffer is full and a character waits loses it and sets DOR on the next character")]
+    public void Overrun()
+    {
+        var (cpu, usart) = Create();
+        cpu.WriteData(UCSR0B, RXEN);
+        foreach (byte value in new byte[] { 0x41, 0x42, 0x43, 0x44 })
+        {
+            Assert.True(usart.WriteByte(value, true));
+        }
+        Assert.Equal(0, cpu.Data[UCSR0A] & DOR);
+        Assert.Equal(0x41, cpu.ReadData(UDR0));
+        Assert.Equal(0, cpu.Data[UCSR0A] & DOR); // 0x42 was not preceded by a lost character
+        Assert.Equal(0x42, cpu.ReadData(UDR0));
+        Assert.Equal(DOR, cpu.Data[UCSR0A] & DOR); // 0x43 was lost before 0x44
+        Assert.Equal(0x44, cpu.ReadData(UDR0));
+        Assert.Equal(0, cpu.Data[UCSR0A] & (RXC | DOR));
+        Assert.True(usart.WriteByte(0x45, true));
+        Assert.Equal(RXC, cpu.Data[UCSR0A] & (RXC | DOR)); // DOR marks only the character after the loss
+    }
+
+    [Fact(DisplayName = "USART (datasheet): DOR is read only")]
+    public void DorReadOnly()
+    {
+        var (cpu, usart) = Create();
+        cpu.WriteData(UCSR0B, RXEN);
+        cpu.WriteData(UCSR0A, DOR);
+        Assert.Equal(0, cpu.Data[UCSR0A] & DOR);
+        foreach (byte value in new byte[] { 0x41, 0x42, 0x43, 0x44 })
+        {
+            usart.WriteByte(value, true);
+        }
+        cpu.ReadData(UDR0);
+        cpu.ReadData(UDR0);
+        cpu.WriteData(UCSR0A, 0);
+        Assert.Equal(DOR, cpu.Data[UCSR0A] & DOR);
+    }
+
+    [Fact(DisplayName = "USART (datasheet): disabling the receiver flushes the receive buffer")]
+    public void DisablingReceiverFlushes()
+    {
+        var (cpu, usart) = Create();
+        cpu.WriteData(UCSR0B, RXEN);
+        foreach (byte value in new byte[] { 0x41, 0x42, 0x43 })
+        {
+            usart.WriteByte(value, true);
+        }
+        Assert.True(usart.WriteByte(0x44)); // its start bit loses 0x43, which waits in the shift register
+        cpu.WriteData(UCSR0B, 0);
+        Assert.Equal(0, cpu.Data[UCSR0A] & (RXC | DOR));
+        Assert.False(usart.RxBusy); // 0x44 was abandoned
+        cpu.WriteData(UCSR0B, RXEN);
+        Assert.Equal(0, cpu.Data[UCSR0A] & RXC);
+        Assert.Equal(0, cpu.ReadData(UDR0));
+        Assert.True(usart.WriteByte(0x45, true));
+        Assert.Equal(0, cpu.Data[UCSR0A] & DOR); // the lost character was flushed too
+        Assert.Equal(0x45, cpu.ReadData(UDR0));
+        cpu.Cycles += 20000;
+        cpu.Tick();
+        Assert.Equal(0, cpu.Data[UCSR0A] & RXC); // 0x44 never arrives
+    }
+
+    [Fact(DisplayName = "USART (datasheet): writing UCSRB with the receiver still enabled leaves the received character")]
+    public void RewritingUcsrbKeepsCharacter()
+    {
+        var (cpu, usart) = Create();
+        cpu.WriteData(UCSR0B, RXEN);
+        Assert.True(usart.WriteByte(0x41, true));
+        cpu.WriteData(UCSR0B, RXEN | TXEN);
+        Assert.Equal(RXC, cpu.Data[UCSR0A] & RXC);
+        Assert.Equal(0x41, cpu.ReadData(UDR0));
+    }
+
+    [Fact(DisplayName = "USART (datasheet): RXB8 is read only")]
+    public void Rxb8ReadOnly()
+    {
+        var (cpu, _) = Create();
+        cpu.WriteData(UCSR0B, RXEN | RXB8);
+        Assert.Equal(RXEN, cpu.Data[UCSR0B]);
     }
 }

@@ -21,15 +21,19 @@ Ported from avr8js, with its tests:
 - Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
   compare pins, external clock input, and the overflow and compare match interrupts.
 - SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt. In master mode, SCK and MOSI
-  carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode.
+  carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode. In
+  slave mode, the SPI shifts bits in from MOSI and out on MISO on the edges of the SCK that a master drives, while SS
+  is low.
 - USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts. TxD carries each
   frame bit by bit at the baud rate. The receiver samples the frames that arrive on RxD, and sets FE for a stop
-  bit of 0 and UPE for a parity error.
+  bit of 0 and UPE for a parity error. Received characters go into the two-character receive buffer, with a third
+  waiting in the shift register; DOR marks the character after one that was lost.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
   references, the prescaler, left adjust, and the conversion complete interrupt.
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
   modeled by a handler (`ITwiEventHandler`). On the Uno, each transfer also appears on SDA (A4) and SCL (A5) as
-  open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate.
+  open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate. A device can hold SCL
+  low after the acknowledge bit of a byte (clock stretching), and the TWI waits for it.
 - EEPROM: reading, the three programming modes with the master write enable sequence, and the ready interrupt.
 - The watchdog: interrupt, system reset, and interrupt and system reset modes, the timed change sequence, and WDR.
 - The system clock prescaler (CLKPR).
@@ -39,13 +43,15 @@ for GTKWave or another waveform viewer: a logic analyzer for the serial line, th
 
 Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the analog comparator, the sleep modes
 other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
-in synchronous and SPI master modes, SPI slave mode, the brown-out detector, and the boot loader section (SPM). The
-USART receive buffer holds one character (the chip's holds two) and DOR is not set. The I2C lines are taken to have
-pull-up resistors; clock stretching and bus arbitration are not modeled.
+in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM). In SPI slave mode,
+an SCK that is faster than the datasheet allows (high or low for 2 CPU cycles or less) is not detected. The I2C lines
+are taken to have pull-up resistors. A device can stretch the clock only after an acknowledge bit, not between the
+bits of a byte, and bus arbitration between masters is not modeled.
 
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
-common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, and a serial terminal on the UART pins (the
-Arduino's USB serial adapter and the Serial Monitor), which sends and receives frames bit by bit.
+common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, a serial terminal on the UART pins (the
+Arduino's USB serial adapter and the Serial Monitor), which sends and receives frames bit by bit, and an SPI master
+on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI in slave mode.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
@@ -70,7 +76,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, and `SerialTerminal` |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, and `SpiMaster` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
@@ -126,10 +132,10 @@ dotnet test --project tests/UBoardSim.Tests
 |:--|:--|
 | `InstructionTests` | Each instruction's result, SREG flags, program counter, and cycle count (the avr8js instruction tests) |
 | `ManualFlagTests` | The SREG results where uBoardSim follows the instruction set manual instead of avr8js |
-| `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests) |
+| `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), and a pin change listener that changes another pin |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
-| `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, and the datasheet rules for UCSRA (the avr8js USART tests, and tests of the differences below) |
+| `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |
 | `AdcTests` | Conversions from a program, reading 0 with the ADC disabled, ADIF and ADSC writes, conversion clocks, left adjust, the temperature sensor, and the bandgap against AREF (the avr8js ADC tests, and tests of the differences below) |
 | `TwiTests` | The SCL frequency, the interrupt, master transmit and receive programs, and the datasheet rules for TWINT, TWSR, TWWC, and STOP (the avr8js TWI tests, and tests of the differences below) |
 | `EepromTests` | Reading, writing, erasing, the master write enable sequence, writes during a write, the ready interrupt, and the datasheet programming times and locks (the avr8js EEPROM tests, and tests of the differences below) |
@@ -144,7 +150,8 @@ dotnet test --project tests/UBoardSim.Tests
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
-| `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit), the terminal with parity, and the I2C transfer decoded from SDA and SCL at the TWBR rate |
+| `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit, FE and RXB8 for each buffered character, and DOR), the terminal with parity, the I2C transfer decoded from SDA and SCL at the TWBR rate, and clock stretching after an address, before a repeated START and a STOP, and after every byte |
+| `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
@@ -251,6 +258,9 @@ the test file for each peripheral test each row.
 | SPSR | SPIF and WCOL are read only; writing SPSR changes only SPI2X | Writing SPSR clears SPIF whatever is written, and writing 1 to WCOL sets it |
 | SPIF, WCOL | Cleared by reading SPSR with the flag set, then accessing SPDR (or, for SPIF, by taking the interrupt) | Cleared by every SPDR write that starts a transfer; not cleared by reading SPDR |
 | UCSR0A | RXC, UDRE, FE, DOR, and UPE are read only; TXC is cleared by writing 1 | Every write clears RXC, TXC, UDRE, FE, DOR, and UPE |
+| USART receive buffer | Two characters, and a third in the shift register; a start bit while it waits loses it and sets DOR on the next character; FE, DOR, UPE, and RXB8 are those of the character at the head of the buffer | One character, replaced by the next; DOR is never set |
+| UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
+| SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |
 | ADCSRA ADIF | Cleared by writing 1; writing 0 leaves it | Writing 1 sets it; writing 0 clears it |
 | ADCSRA ADSC | Writing 0 has no effect during a conversion | Writing 0 clears ADSC during a conversion, so a program polling ADSC stops waiting early |
 | Temperature sensor | 314 mV at +25 °C (typical) | 378.125 mV for 25 °C |

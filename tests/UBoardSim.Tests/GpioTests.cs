@@ -398,4 +398,24 @@ public class GpioTests
         cpu.WriteData(PCIFR, 1 << PCIE0);
         Assert.Equal(0, cpu.Data[PCIFR]);
     }
+
+    [Fact(DisplayName = "GPIO: a PinChanged listener that changes another pin of the port is followed by that pin's last level only")]
+    public void PinChangedListenerChangesAnotherPin()
+    {
+        var cpu = NewCpu();
+        var port = new AvrIoPort(cpu, AvrPortConfigs.PortB);
+        var changes = new List<(int Pin, bool High)>();
+        port.PinChanged += (pin, high) =>
+        {
+            changes.Add((pin, high));
+            if (PB0 == pin && high)
+            {
+                port.PeripheralOverridePin(PB1, true, false); // drives PB1 low again
+            }
+        };
+        cpu.WriteData(DDRB, 0x03);
+        cpu.WriteData(PORTB, 0x03); // PB0 and PB1 go high together
+        Assert.Equal([(PB0, true), (PB1, false)], changes);
+        Assert.False(port.PinLevel(PB1));
+    }
 }

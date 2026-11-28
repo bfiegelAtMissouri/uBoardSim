@@ -395,19 +395,21 @@ public sealed class AvrIoPort
     {
         byte newPin = (byte)((pinValue & ~ddr) | (lastValue & ddr));
         cpu.Data[PortConfig.PIN] = newPin;
-        if (lastPin != newPin)
+        byte changed = (byte)(lastPin ^ newPin);
+        // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode
+        // sets MISO when SS changes) is not told about this change again.
+        lastPin = newPin;
+        for (int index = 0; index < 8; ++index)
         {
-            for (int index = 0; index < 8; ++index)
+            int mask = 1 << index;
+            // Skip a pin that a listener has changed again: that change was reported when it happened.
+            if (0 != (changed & mask) && (lastPin & mask) == (newPin & mask))
             {
-                if ((newPin & (1 << index)) != (lastPin & (1 << index)))
-                {
-                    bool value = 0 != (newPin & (1 << index));
-                    ToggleInterrupt(index, value);
-                    ExternalClockListeners[index]?.Invoke(value);
-                    PinChanged?.Invoke(index, value);
-                }
+                bool value = 0 != (newPin & (1 << index));
+                ToggleInterrupt(index, value);
+                ExternalClockListeners[index]?.Invoke(value);
+                PinChanged?.Invoke(index, value);
             }
-            lastPin = newPin;
         }
     }
 

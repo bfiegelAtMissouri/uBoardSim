@@ -80,7 +80,9 @@ public sealed class AvrSpiBus : ISpiBus
 /// An AVR TWI peripheral as an I2C bus. The program's START, address, data, and STOP go to the device at the address,
 /// and each step finishes after the time it takes at the SCL frequency. The bus also puts each step on the SDA and
 /// SCL pins, as open-drain lines held high by pull-up resistors: the TWI drives a line low or releases it, and the
-/// addressed device drives SDA low for its ACK and its 0 data bits. Clock stretching and arbitration are not modeled.
+/// addressed device drives SDA low for its ACK and its 0 data bits. After the acknowledge bit of each byte, the device
+/// can hold SCL low (<see cref="II2cDevice.ClockStretchSeconds"/>); the next step then waits for SCL to go high before
+/// its first SCL high period. Arbitration between masters is not modeled.
 /// </summary>
 public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 {
@@ -89,6 +91,12 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     private readonly long freqHz;
     private readonly List<II2cDevice> devices = [];
     private II2cDevice? current;
+
+    /// <summary>The cycle until which a device holds SCL low.</summary>
+    private long sclHeldUntil;
+
+    /// <summary>The delay added to the events of the step being scheduled, for a device holding SCL low.</summary>
+    private long stretchDelay;
 
     public AvrI2cBus(AvrCpu cpu, AvrTwi twi, long freqHz)
     {
@@ -114,7 +122,10 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     /// <summary>A quarter period: SDA changes this long after SCL falls, so it never changes while SCL is high.</summary>
     private long Quarter => Math.Max(1, BitCycles / 4);
 
-    /// <summary>Runs <paramref name="action"/> <paramref name="offset"/> cycles from now (at once for 0).</summary>
+    /// <summary>
+    /// Runs <paramref name="action"/> <paramref name="offset"/> cycles from now (at once for 0). Offsets after the
+    /// step's first SCL release are delayed by <see cref="stretchDelay"/>.
+    /// </summary>
     private void At(long offset, Action action)
     {
         if (0 >= offset)
@@ -123,8 +134,39 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         }
         else
         {
-            cpu.AddClockEvent(action, offset);
+            cpu.AddClockEvent(action, Half >= offset ? offset : offset + stretchDelay);
         }
+    }
+
+    /// <summary>
+    /// Starts scheduling a step. Each step first releases SCL half a period from now. If a device holds SCL low past
+    /// that, SCL stays low on the wire, and the rest of the step waits until the device releases it.
+    /// </summary>
+    private void BeginStep() => stretchDelay = Math.Max(0, sclHeldUntil - (cpu.Cycles + Half));
+
+    /// <summary>
+    /// Schedules the end of a byte's acknowledge bit, <paramref name="offset"/> cycles from now: when SCL falls, the
+    /// device may hold it low. The hold is counted from the scheduled cycle, not from the instruction boundary at which
+    /// the event runs.
+    /// </summary>
+    private void StretchAfterAcknowledge(long offset, II2cDevice? device)
+    {
+        long fallsAt = cpu.Cycles + offset + stretchDelay;
+        At(offset, () => Stretch(fallsAt, device));
+    }
+
+    private void Stretch(long fallsAt, II2cDevice? device)
+    {
+        double seconds = device?.ClockStretchSeconds ?? 0;
+        long cycles = (long)Math.Round(seconds * freqHz);
+        if (0 >= cycles)
+        {
+            return;
+        }
+        var (port, pin) = twi.Scl;
+        sclHeldUntil = fallsAt + cycles;
+        port?.SetPin(pin, false);
+        cpu.AddClockEvent(() => port?.SetPin(pin, true), sclHeldUntil - cpu.Cycles);
     }
 
     private void DeviceSda(bool low)
@@ -137,6 +179,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 
     void ITwiEventHandler.Start(bool repeated)
     {
+        BeginStep();
         long half = Half;
         if (repeated)
         {
@@ -160,6 +203,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     {
         current?.Stop();
         current = null;
+        BeginStep();
         long half = Half;
         // SDA low while SCL is low, SCL released, then SDA released while SCL is high.
         At(0, () => twi.DriveSda(true));
@@ -176,18 +220,20 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         {
             current = null;
         }
-        SendByte((byte)((address << 1) | (write ? 0 : 1)), ack, () => twi.CompleteConnect(ack));
+        SendByte((byte)((address << 1) | (write ? 0 : 1)), ack, current, () => twi.CompleteConnect(ack));
     }
 
     void ITwiEventHandler.WriteByte(byte value)
     {
         bool ack = null != current && current.Write(value);
-        SendByte(value, ack, () => twi.CompleteWrite(ack));
+        SendByte(value, ack, current, () => twi.CompleteWrite(ack));
     }
 
     void ITwiEventHandler.ReadByte(bool ack)
     {
-        byte value = current?.Read(ack) ?? 0xFF;
+        var device = current;
+        byte value = device?.Read(ack) ?? 0xFF;
+        BeginStep();
         long half = Half;
         At(0, () => twi.DriveSda(false)); // the TWI releases SDA; the device drives the data bits
         for (int bit = 0; 8 > bit; ++bit)
@@ -203,12 +249,14 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
             twi.DriveSda(ack); // ACK: the TWI pulls SDA low; NACK: it leaves SDA high
         });
         Pulse(17 * half);
+        StretchAfterAcknowledge(18 * half, device);
         At(18 * half + Quarter, () => twi.CompleteRead(value));
     }
 
     /// <summary>Puts a byte on SDA, most significant bit first, then the device's ACK or NACK, with nine SCL pulses.</summary>
-    private void SendByte(byte value, bool ack, Action complete)
+    private void SendByte(byte value, bool ack, II2cDevice? device, Action complete)
     {
+        BeginStep();
         long half = Half;
         for (int bit = 0; 8 > bit; ++bit)
         {
@@ -223,6 +271,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
             DeviceSda(ack);
         });
         Pulse(17 * half);
+        StretchAfterAcknowledge(18 * half, device);
         At(18 * half + Quarter, ReleaseDeviceSda);
         At(18 * half + Quarter, complete);
     }

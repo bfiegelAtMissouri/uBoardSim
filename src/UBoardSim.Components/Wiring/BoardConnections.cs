@@ -81,6 +81,14 @@ public interface II2cDevice
 
     /// <summary>A STOP condition ended the transfer.</summary>
     void Stop();
+
+    /// <summary>
+    /// How long, in seconds, the device holds SCL low after the acknowledge bit of the byte it has just taken part in
+    /// (its address, a byte written to it, or a byte read from it): clock stretching. The controller waits for SCL to
+    /// go high before it goes on. The bus reads this after each such byte, so a device can stretch after some bytes
+    /// only. The default is 0, no stretching.
+    /// </summary>
+    double ClockStretchSeconds => 0;
 }
 
 /// <summary>A board's I2C bus, as the devices wired to it see it.</summary>

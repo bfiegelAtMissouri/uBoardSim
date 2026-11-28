@@ -56,7 +56,9 @@ public static class AvrUsartConfigs
 /// lines, to <see cref="OnLineTransmit"/>); UDRE and TXC are set one character time later. <see cref="WriteByte"/>
 /// delivers a received byte. With the transmitter enabled, the TxD pin is an output that idles high and carries
 /// each frame bit by bit (start bit, data bits least significant first, parity, stop bits) at the baud rate; with
-/// the receiver enabled, the RxD pin is an input (datasheet: TXEN and RXEN override the port).
+/// the receiver enabled, the RxD pin is an input (datasheet: TXEN and RXEN override the port). Received characters
+/// go into a two-level receive buffer; a third waits in the receive shift register, and a start bit that arrives
+/// while it waits loses it and sets DOR on the next character to enter the buffer.
 /// </summary>
 public sealed class AvrUsart
 {
@@ -99,7 +101,18 @@ public sealed class AvrUsart
     private readonly StringBuilder lineBuffer = new();
 
     private bool rxBusy;
-    private int rxByte;
+
+    /// <summary>A received character with the status flags that belong to it.</summary>
+    private readonly record struct RxFrame(int Data, bool FrameError, bool ParityError, bool Overrun);
+
+    /// <summary>The two-level receive buffer that UDR reads from (datasheet: "Receive Buffer").</summary>
+    private readonly Queue<RxFrame> rxBuffer = new();
+
+    /// <summary>A complete character waiting in the receive shift register because the receive buffer is full.</summary>
+    private RxFrame? rxShiftRegister;
+
+    /// <summary>True when a character was lost: the next character to enter the receive buffer carries DOR.</summary>
+    private bool rxCharacterLost;
 
     /// <summary>The cycle on which the TxD line finishes the frames scheduled on it.</summary>
     private long txLineFreeAt;
@@ -120,7 +133,7 @@ public sealed class AvrUsart
     /// <summary>Called with each line the program transmits, without the line feed that ends it.</summary>
     public Action<string>? OnLineTransmit { get; set; }
 
-    /// <summary>Called when a byte from <see cref="WriteByte"/> has been received (RXC set).</summary>
+    /// <summary>Called when a character has been received, from <see cref="WriteByte"/> or the RxD pin.</summary>
     public Action? OnRxComplete { get; set; }
 
     /// <summary>Called when the baud rate, frame format, or enabled directions may have changed.</summary>
@@ -165,16 +178,17 @@ public sealed class AvrUsart
             cpu.UpdateInterruptEnable(rxcInterrupt, value);
             cpu.UpdateInterruptEnable(udreInterrupt, value);
             cpu.UpdateInterruptEnable(txcInterrupt, value);
-            if (0 != (value & RXEN) && 0 != (oldValue & RXEN))
-            {
-                cpu.ClearInterrupt(rxcInterrupt);
-            }
             if (0 != (value & TXEN) && 0 == (oldValue & TXEN))
             {
                 // Enabling the transmitter: UDR is empty.
                 cpu.SetInterruptFlag(udreInterrupt);
             }
-            cpu.Data[config.UCSRB] = value;
+            // RXB8 is read only.
+            cpu.Data[config.UCSRB] = (byte)((value & ~RXB8) | (oldValue & RXB8));
+            if (0 == (value & RXEN) && 0 != (oldValue & RXEN))
+            {
+                FlushReceiver();
+            }
             UpdatePins(value, oldValue);
             if ((value & UCSRB_CFG_MASK) != (oldValue & UCSRB_CFG_MASK))
             {
@@ -190,12 +204,18 @@ public sealed class AvrUsart
         };
         cpu.ReadHooks[config.UDR] = _ =>
         {
+            if (0 == rxBuffer.Count)
+            {
+                return 0;
+            }
             int mask = BitsPerChar switch { 5 => 0x1F, 6 => 0x3F, 7 => 0x7F, _ => 0xFF };
-            byte result = (byte)(rxByte & mask);
-            rxByte = 0;
-            cpu.ClearInterrupt(rxcInterrupt);
-            // FE and UPE belong to the character in the receive buffer.
-            cpu.Data[config.UCSRA] &= unchecked((byte)~(FE | UPE));
+            byte result = (byte)(rxBuffer.Dequeue().Data & mask);
+            if (null != rxShiftRegister)
+            {
+                rxBuffer.Enqueue(rxShiftRegister.Value);
+                rxShiftRegister = null;
+            }
+            UpdateReceiveStatus();
             return result;
         };
         cpu.WriteHooks[config.UDR] = (value, _, _, _) =>
@@ -247,7 +267,9 @@ public sealed class AvrUsart
         cpu.Data[config.UCSRB] = 0;
         cpu.Data[config.UCSRC] = UCSZ1 | UCSZ0;
         rxBusy = false;
-        rxByte = 0;
+        rxBuffer.Clear();
+        rxShiftRegister = null;
+        rxCharacterLost = false;
         lineBuffer.Clear();
         txLineFreeAt = 0;
         txReleasePending = false;
@@ -255,6 +277,69 @@ public sealed class AvrUsart
         ++rxGeneration;
         TxPort?.PeripheralOverridePin(config.TxPin, null, null);
         RxPort?.PeripheralOverridePin(config.RxPin, null, null);
+    }
+
+    /// <summary>
+    /// Shows the character at the head of the receive buffer: RXC is set while the buffer holds a character, and FE,
+    /// DOR, UPE, and RXB8 are that character's.
+    /// </summary>
+    private void UpdateReceiveStatus()
+    {
+        bool any = 0 < rxBuffer.Count;
+        var head = any ? rxBuffer.Peek() : default;
+        byte flags = (byte)((head.FrameError ? FE : 0) | (head.Overrun ? DOR : 0) | (head.ParityError ? UPE : 0));
+        cpu.Data[config.UCSRA] = (byte)((cpu.Data[config.UCSRA] & ~(FE | DOR | UPE)) | flags);
+        cpu.Data[config.UCSRB] = (byte)((cpu.Data[config.UCSRB] & ~RXB8) | (((head.Data >> 8) & 1) << 1));
+        if (any)
+        {
+            cpu.SetInterruptFlag(rxcInterrupt);
+        }
+        else
+        {
+            cpu.ClearInterrupt(rxcInterrupt);
+        }
+    }
+
+    /// <summary>
+    /// A start bit was detected. With the receive buffer full and a character waiting in the shift register, that
+    /// character is lost (datasheet: "Data OverRun").
+    /// </summary>
+    private void StartOfCharacter()
+    {
+        if (2 == rxBuffer.Count && null != rxShiftRegister)
+        {
+            rxShiftRegister = null;
+            rxCharacterLost = true;
+        }
+    }
+
+    /// <summary>A character is complete: it enters the receive buffer, or waits in the shift register if the buffer is full.</summary>
+    private void CharacterReceived(int data, bool frameError, bool parityError)
+    {
+        var frame = new RxFrame(data, frameError, parityError, rxCharacterLost);
+        rxCharacterLost = false;
+        if (2 > rxBuffer.Count)
+        {
+            rxBuffer.Enqueue(frame);
+            UpdateReceiveStatus();
+        }
+        else
+        {
+            rxShiftRegister = frame;
+        }
+        OnRxComplete?.Invoke();
+    }
+
+    /// <summary>Disabling the receiver empties the receive buffer and abandons a character being received.</summary>
+    private void FlushReceiver()
+    {
+        rxBuffer.Clear();
+        rxShiftRegister = null;
+        rxCharacterLost = false;
+        rxBusy = false;
+        rxFromPin = false;
+        ++rxGeneration;
+        UpdateReceiveStatus();
     }
 
     private AvrIoPort? TxPort => cpu.GpioByPort.GetValueOrDefault(config.TxPort);
@@ -327,9 +412,17 @@ public sealed class AvrUsart
 
         cpu.AddClockEvent(() =>
         {
-            if (Current() && Level())
+            if (!Current())
+            {
+                return;
+            }
+            if (Level())
             {
                 rxFromPin = false; // a glitch, not a start bit
+            }
+            else
+            {
+                StartOfCharacter();
             }
         }, bitCycles / 2);
         for (int bit = 0; dataBits > bit; ++bit)
@@ -367,15 +460,7 @@ public sealed class AvrUsart
             {
                 return;
             }
-            rxByte = value;
-            byte flags = (byte)((frameError ? FE : 0) | (parityError ? UPE : 0));
-            cpu.Data[config.UCSRA] = (byte)((cpu.Data[config.UCSRA] & ~(FE | UPE)) | flags);
-            if (9 == dataBits)
-            {
-                cpu.Data[config.UCSRB] = (byte)((cpu.Data[config.UCSRB] & ~RXB8) | ((value >> 8) & 1) << 1);
-            }
-            cpu.SetInterruptFlag(rxcInterrupt);
-            OnRxComplete?.Invoke();
+            CharacterReceived(value, frameError, parityError);
         }, bitCycles / 2 + next * bitCycles);
     }
 
@@ -440,8 +525,8 @@ public sealed class AvrUsart
 
     /// <summary>
     /// Delivers a byte to the receiver: after one character time, or at once when <paramref name="immediate"/> is
-    /// true, the byte is in UDR and RXC is set. Returns false, and drops the byte, when the receiver is disabled or
-    /// is still receiving the previous byte.
+    /// true, the byte enters the receive buffer and RXC is set, as a character arriving on RxD would. Returns false,
+    /// and drops the byte, when the receiver is disabled or is still receiving the previous byte.
     /// </summary>
     public bool WriteByte(byte value, bool immediate = false)
     {
@@ -449,19 +534,23 @@ public sealed class AvrUsart
         {
             return false;
         }
+        StartOfCharacter();
         if (immediate)
         {
-            rxByte = value;
-            cpu.SetInterruptFlag(rxcInterrupt);
-            OnRxComplete?.Invoke();
+            CharacterReceived(value, false, false);
         }
         else
         {
             rxBusy = true;
+            int generation = rxGeneration;
             cpu.AddClockEvent(() =>
             {
+                if (generation != rxGeneration)
+                {
+                    return; // the receiver was disabled or reset
+                }
                 rxBusy = false;
-                WriteByte(value, true);
+                CharacterReceived(value, false, false);
             }, CyclesPerChar);
         }
         return true;

@@ -59,8 +59,12 @@ public enum SpiDataOrder { MsbFirst, LsbFirst }
 /// which sets SPIF and puts the received byte in SPDR.
 /// In master mode, MISO is an input, and SCK and MOSI carry the clock and the data bits on the pins the program has
 /// made outputs (datasheet table "SPI Pin Overrides"); SCK idles at the CPOL level. If SS is an input and goes low,
-/// the SPI leaves master mode: MSTR is cleared and SPIF set. Slave mode is not modeled beyond making MOSI, SCK, and SS
-/// inputs.
+/// the SPI leaves master mode: MSTR is cleared and SPIF set.
+/// In slave mode, MOSI, SCK, and SS are inputs. While SS is low, the SPI shifts one bit in from MOSI and one bit out
+/// on MISO (an output if DDRx makes it one) for each SCK cycle that the master drives; after 8 bits it sets SPIF and
+/// puts the received byte in SPDR. A byte written to SPDR is sent in the next transfer; without one, the shift register
+/// still holds the byte just received, and that is sent. While SS is high, MISO is an input and the SPI ignores SCK,
+/// and SS going high discards a partly received byte (datasheet section "SS Pin Functionality").
 /// </summary>
 public sealed class AvrSpi
 {
@@ -92,7 +96,19 @@ public sealed class AvrSpi
 
     /// <summary>Counts transfers, so the edge events of a transfer cut short by a reset or mode change do nothing.</summary>
     private int transferGeneration;
-    private bool ssListenerAttached;
+    private readonly HashSet<AvrIoPort> portsListenedTo = [];
+
+    /// <summary>True in slave mode while SS is low.</summary>
+    private bool slaveSelected;
+
+    /// <summary>The bits of the current byte shifted in so far in slave mode.</summary>
+    private int slaveBitCount;
+
+    /// <summary>The byte the slave sends: the last byte written to SPDR, or the last byte received.</summary>
+    private byte slaveTransmit;
+
+    /// <summary>The bits received so far in slave mode.</summary>
+    private int slaveReceive;
 
     /// <summary>
     /// The SPSR flags (SPIF, WCOL) that were set when the program last read SPSR. The next access to SPDR clears them
@@ -152,11 +168,22 @@ public sealed class AvrSpi
                 cpu.Data[config.SPSR] |= WCOL;
                 return true;
             }
-            transmissionActive = true;
-            if (IsMaster)
+            if (!IsMaster)
             {
-                DriveTransfer(value);
+                if (0 < slaveBitCount)
+                {
+                    cpu.Data[config.SPSR] |= WCOL;
+                    return true;
+                }
+                slaveTransmit = value;
+                if (slaveSelected)
+                {
+                    SetMiso(SlaveBit(0));
+                }
+                return true;
             }
+            transmissionActive = true;
+            DriveTransfer(value);
             OnByte(value);
             return true;
         };
@@ -183,6 +210,10 @@ public sealed class AvrSpi
         flagsSeenInStatusRead = 0;
         lastMosiLevel = null;
         ++transferGeneration;
+        slaveSelected = false;
+        slaveBitCount = 0;
+        slaveTransmit = 0;
+        slaveReceive = 0;
         Port(config.MosiPort)?.PeripheralOverridePin(config.MosiPin, null, null);
         Port(config.MisoPort)?.PeripheralOverridePin(config.MisoPin, null, null);
         Port(config.SckPort)?.PeripheralOverridePin(config.SckPin, null, null);
@@ -202,6 +233,12 @@ public sealed class AvrSpi
         var miso = Port(config.MisoPort);
         var sck = Port(config.SckPort);
         var ss = Port(config.SsPort);
+        if (!Enabled || IsMaster)
+        {
+            slaveSelected = false;
+            slaveBitCount = 0;
+            slaveReceive = 0;
+        }
         if (!Enabled)
         {
             ++transferGeneration;
@@ -224,22 +261,106 @@ public sealed class AvrSpi
         {
             ++transferGeneration;
             mosi?.PeripheralOverridePin(config.MosiPin, false, null);
-            miso?.PeripheralOverridePin(config.MisoPin, null, null);
             sck?.PeripheralOverridePin(config.SckPin, false, null);
             ss?.PeripheralOverridePin(config.SsPin, false, null);
+            UpdateSlaveSelect();
         }
-        if (null != ss && !ssListenerAttached)
+        ListenTo(ss);
+        ListenTo(sck);
+    }
+
+    /// <summary>Watches the pins of <paramref name="port"/> for changes of SS and SCK, once per port.</summary>
+    private void ListenTo(AvrIoPort? port)
+    {
+        if (null == port || !portsListenedTo.Add(port))
         {
-            ssListenerAttached = true;
-            ss.PinChanged += (pin, _) =>
+            return;
+        }
+        int address = port.PortConfig.PORT;
+        port.PinChanged += (pin, high) =>
+        {
+            if (config.SsPort == address && config.SsPin == pin)
             {
-                if (config.SsPin == pin)
-                {
-                    CheckSlaveSelect();
-                }
-            };
+                CheckSlaveSelect();
+                UpdateSlaveSelect();
+            }
+            if (config.SckPort == address && config.SckPin == pin)
+            {
+                SlaveClockEdge(high);
+            }
+        };
+    }
+
+    /// <summary>
+    /// In slave mode, SS low selects the SPI and SS high deselects it; either change discards a partly received byte.
+    /// While selected, MISO follows DDRx and carries the first bit to send; while deselected, it is an input.
+    /// </summary>
+    private void UpdateSlaveSelect()
+    {
+        if (!Enabled || IsMaster)
+        {
+            return;
+        }
+        var ss = Port(config.SsPort);
+        bool selected = null != ss && !ss.PinLevel(config.SsPin);
+        if (selected != slaveSelected)
+        {
+            slaveSelected = selected;
+            slaveBitCount = 0;
+            slaveReceive = 0;
+        }
+        if (slaveSelected)
+        {
+            SetMiso(SlaveBit(slaveBitCount));
+        }
+        else
+        {
+            Port(config.MisoPort)?.PeripheralOverridePin(config.MisoPin, false, null);
         }
     }
+
+    /// <summary>
+    /// An SCK edge from the master in slave mode. With CPHA = 0, MOSI is sampled on the leading edge and the next bit
+    /// goes on MISO on the trailing edge; with CPHA = 1, the bit goes on MISO on the leading edge and MOSI is sampled on
+    /// the trailing edge (datasheet section "Data Modes").
+    /// </summary>
+    private void SlaveClockEdge(bool high)
+    {
+        if (!slaveSelected)
+        {
+            return;
+        }
+        bool leading = high != ClockPolarityHigh;
+        bool phase = 0 != (cpu.Data[config.SPCR] & CPHA);
+        if (phase == leading)
+        {
+            SetMiso(SlaveBit(slaveBitCount));
+            return;
+        }
+        var mosi = Port(config.MosiPort);
+        if (null != mosi && mosi.PinLevel(config.MosiPin))
+        {
+            slaveReceive |= 1 << BitPosition(slaveBitCount);
+        }
+        ++slaveBitCount;
+        if (BitsPerByte == slaveBitCount)
+        {
+            byte received = (byte)slaveReceive;
+            slaveBitCount = 0;
+            slaveReceive = 0;
+            slaveTransmit = received; // the shift register now holds the received byte
+            cpu.Data[config.SPDR] = received;
+            cpu.SetInterruptFlag(spiInterrupt);
+        }
+    }
+
+    /// <summary>The bit position in a byte of the bit sent or received <paramref name="index"/>th, for DORD.</summary>
+    private int BitPosition(int index) => SpiDataOrder.LsbFirst == DataOrder ? index : 7 - index;
+
+    /// <summary>The bit the slave sends <paramref name="index"/>th.</summary>
+    private bool SlaveBit(int index) => 0 != (slaveTransmit & (1 << BitPosition(index)));
+
+    private void SetMiso(bool level) => Port(config.MisoPort)?.PeripheralOverridePin(config.MisoPin, null, level);
 
     /// <summary>
     /// In master mode with SS an input, a low level on SS clears MSTR and sets SPIF (datasheet section "SS Pin
