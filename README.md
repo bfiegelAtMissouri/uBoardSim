@@ -1,10 +1,11 @@
-# ATMegaSim
+# uBoardSim
 
-A cross-platform simulator for the ATmega328P, the microcontroller on the Arduino Uno. Written in C# (.NET 10).
-The simulator core is a C# port of [avr8js](https://github.com/wokwi/avr8js), the AVR simulator library behind
-Wokwi.
+A cross-platform simulator of microcontroller boards and the parts wired to them, for teaching. Written in C#
+(.NET 10). The first board is the Arduino Uno; its ATmega328P core is a C# port of
+[avr8js](https://github.com/wokwi/avr8js), the AVR simulator library behind Wokwi. The parts (keypads, logic chips,
+displays) work on any board; see [Boards and parts](#boards-and-parts). The "u" stands for μ (micro).
 
-ATMegaSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
+uBoardSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 
 ## Status
 
@@ -36,31 +37,31 @@ in synchronous and SPI master modes, the brown-out detector, and the boot loader
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
 common-cathode 7-segment display, LEDs, and an ST7789V TFT display on SPI.
 
-ATMegaSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
+uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
 board's parts (keypad, shift register, 7-segment latch and display, LEDs, and screen) and use most of the
 peripherals.
 
-ATMegaSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
+uBoardSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
 avr-objdump. See [Assembler](#assembler).
 
 Not written yet: the user interface.
 
-Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P datasheet, ATMegaSim follows the manual
+Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P datasheet, uBoardSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 
 ## Layout
 
 | Path | Contents |
 |:--|:--|
-| `src/ATMegaSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
-| `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
-| `src/ATMegaSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
-| `src/ATMegaSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/ATMegaSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, and `St7789Display` |
-| `src/ATMegaSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
-| `src/ATMegaSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
-| `tests/ATMegaSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
+| `src/UBoardSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
+| `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
+| `src/UBoardSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
+| `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, and `St7789Display` |
+| `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
+| `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
+| `tests/UBoardSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
@@ -69,7 +70,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 
 Parts are wired to a board's connections, not to the board: header pins by name (`IDigitalPin`, such as "D10"),
 the SPI bus (`ISpiBus`), the I2C bus (`II2cBus`), and the RESET line, all reached through `IBoard`. The parts are
-in their own project, `ATMegaSim.Components`, which does not reference the simulator, so the compiler keeps them
+in their own project, `UBoardSim.Components`, which does not reference the simulator, so the compiler keeps them
 independent of any board or microcontroller. A board for another microcontroller (an Adafruit Feather with an
 ESP32-S3 or RP2040, say) implements `IBoard`, and the same parts work on it. Chips are wired to each other with
 `DigitalSignal`, a logic level with one source and any number of inputs.
@@ -98,17 +99,17 @@ written when INVON is set, as Adafruit_ST7789 sets it.
 
 ## Tests
 
-The test suite (`tests/ATMegaSim.Tests`) is a standard xUnit project, so Visual Studio shows it in **Test Explorer**
+The test suite (`tests/UBoardSim.Tests`) is a standard xUnit project, so Visual Studio shows it in **Test Explorer**
 (Test > Test Explorer, then Run All Tests). From a command prompt in the repository folder:
 
 ```
-dotnet test --project tests/ATMegaSim.Tests
+dotnet test --project tests/UBoardSim.Tests
 ```
 
 | Tests | What they check |
 |:--|:--|
 | `InstructionTests` | Each instruction's result, SREG flags, program counter, and cycle count (the avr8js instruction tests) |
-| `ManualFlagTests` | The SREG results where ATMegaSim follows the instruction set manual instead of avr8js |
+| `ManualFlagTests` | The SREG results where uBoardSim follows the instruction set manual instead of avr8js |
 | `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests) |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
@@ -124,7 +125,7 @@ dotnet test --project tests/ATMegaSim.Tests
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
 | `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
-| `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by ATMegaSim running in the simulator |
+| `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
 
@@ -165,7 +166,7 @@ post-increment or pre-decrement, which the AVR Instruction Set Manual says is un
 ### Instructions
 
 Each row follows the "Status Register (SREG) and Boolean Formula" section for that instruction in the AVR Instruction
-Set Manual (Atmel document 0856). `tests/ATMegaSim.Tests/ManualFlagTests.cs` tests each row.
+Set Manual (Atmel document 0856). `tests/UBoardSim.Tests/ManualFlagTests.cs` tests each row.
 
 | Instructions | Manual | avr8js |
 |:--|:--|:--|
@@ -191,10 +192,10 @@ row.
 | After SEI | The next instruction runs before a pending interrupt is served (so SEI then SLEEP sleeps first) | The pending interrupt is served at once |
 | SLEEP | Sleeps when SMCR.SE is set; an interrupt wakes the CPU, 4 cycles more | No operation |
 
-The avr8js tests that count the cycles of taking an interrupt expect 4 cycles in ATMegaSim, with a comment at each.
+The avr8js tests that count the cycles of taking an interrupt expect 4 cycles in uBoardSim, with a comment at each.
 
 avr8js also drops a clock event that a clock event's callback schedules after resetting the CPU, as a watchdog
-reset does; ATMegaSim keeps it (`CpuTests.cs`).
+reset does; uBoardSim keeps it (`CpuTests.cs`).
 
 ### Peripherals
 
@@ -227,10 +228,10 @@ instruction after SEI; it runs one instruction more.
 
 ## License
 
-ATMegaSim is released under the MIT License; see [LICENSE](LICENSE). The simulator core is a port of avr8js
+uBoardSim is released under the MIT License; see [LICENSE](LICENSE). The simulator core is a port of avr8js
 (Copyright (c) 2019-2025 Uri Shaked, MIT License), and each ported file names the avr8js file it comes from.
 Under current U.S. Copyright Office guidance, material generated by AI without sufficient human authorship may not be
-protected by copyright; the MIT License grants permission under whatever rights exist. ATMegaSim is not affiliated
+protected by copyright; the MIT License grants permission under whatever rights exist. uBoardSim is not affiliated
 with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 
 ## Third-party components

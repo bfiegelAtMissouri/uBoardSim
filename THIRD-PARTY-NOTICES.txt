@@ -1,6 +1,6 @@
 Third-party notices
 
-ATMegaSim includes the components below. Each is used under the license named here. The MIT License text that
+uBoardSim includes the components below. Each is used under the license named here. The MIT License text that
 applies to each MIT component is at the end of the MIT section, with that component's copyright notice above it.
 
 =====================================================================================================================
@@ -9,12 +9,12 @@ Components under the MIT License
 
 avr8js (AVR 8-bit simulator library), https://github.com/wokwi/avr8js
     Copyright (c) 2019-2025 Uri Shaked
-    The ATMegaSim simulator core (src/ATMegaSim.Core) is a C# port of avr8js.
+    The uBoardSim simulator core (src/UBoardSim.Core) is a C# port of avr8js.
 
 Avrian-Jump assembler, https://github.com/tadpol/Avrian-Jump
     Copyright (c) 2012 Michael Conrad Tadpol Tilstra
     Copyright (C) 2020, Uri Shaked
-    The small assembler that the test suite uses (tests/ATMegaSim.Tests/TestAssembler.cs) is a C# port of the
+    The small assembler that the test suite uses (tests/UBoardSim.Tests/TestAssembler.cs) is a C# port of the
     avr8js version of this assembler. It is part of the tests only, not of the app.
 
 .NET runtime and libraries, https://github.com/dotnet/runtime

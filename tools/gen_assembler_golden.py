@@ -4,7 +4,7 @@
 Writes instructions.s, a program that uses every ATmega328P instruction in every operand form, with edge and random
 operand values. Then, for each .s file in tests/AssemblerGolden, runs GNU as and ld from the AVR toolchain
 (avr-as -mmcu=atmega328p, avr-ld -m avr5 -Ttext 0, avr-objcopy -O ihex) and writes the expected bytes as a .hex
-file next to the source. The test suite assembles each .s file with ATMegaSim and compares its bytes with the .hex.
+file next to the source. The test suite assembles each .s file with uBoardSim and compares its bytes with the .hex.
 
 Usage: python3 tools/gen_assembler_golden.py   (from the repository folder; needs avr-as, avr-ld, avr-objcopy)
 """

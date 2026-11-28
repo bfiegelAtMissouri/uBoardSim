@@ -44,7 +44,7 @@ delay_500ms:
 
 ; A table in flash, read with LPM.
 message:
-        .asciz "ATMegaSim"
+        .asciz "uBoardSim"
         .balign 2
 read_message:
         ldi r30, lo8(message)
