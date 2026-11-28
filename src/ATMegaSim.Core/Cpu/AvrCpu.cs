@@ -2,6 +2,8 @@
 // Ported from avr8js, src/cpu/cpu.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
+using ATMegaSim.Core.Peripherals;
+
 namespace ATMegaSim.Core.Cpu;
 
 /// <summary>
@@ -28,8 +30,11 @@ public sealed class AvrInterruptConfig
 
     public required byte FlagMask { get; init; }
 
-    /// <summary>The interrupt stays pending after it is taken (the flag is not cleared by taking it).</summary>
-    public bool Constant { get; init; }
+    /// <summary>
+    /// The interrupt stays pending after it is taken (the flag is not cleared by taking it). Settable because an
+    /// external interrupt switches between level and edge modes when its sense control bits change.
+    /// </summary>
+    public bool Constant { get; set; }
 
     /// <summary>The flag bit is active when clear instead of when set.</summary>
     public bool InverseFlag { get; init; }
@@ -96,6 +101,12 @@ public sealed class AvrCpu
 
     /// <summary>True when the program counter has 22 bits (flash larger than 128 KB); otherwise it has 16.</summary>
     public bool Pc22Bits { get; }
+
+    /// <summary>The GPIO ports attached to this CPU, in the order they were created.</summary>
+    public List<AvrIoPort> GpioPorts { get; } = [];
+
+    /// <summary>The GPIO ports by the data-space address of their PORTx register.</summary>
+    public Dictionary<int, AvrIoPort> GpioByPort { get; } = [];
 
     /// <summary>Called by the WDR instruction. The watchdog peripheral attaches here to see watchdog resets.</summary>
     public Action OnWatchdogReset { get; set; } = () => { };

@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: MIT
+// Ported from avr8js, src/peripherals/gpio.ts (https://github.com/wokwi/avr8js).
+// Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
+// Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), "I/O-Ports" and
+// "External Interrupts".
+
+using ATMegaSim.Core.Cpu;
+
+namespace ATMegaSim.Core.Peripherals;
+
+/// <summary>An external interrupt (INTn) and the registers that control it.</summary>
+public sealed class AvrExternalInterrupt
+{
+    /// <summary>EICRA or EICRB, whichever holds the ISCn1:ISCn0 bits for this interrupt.</summary>
+    public required int EICR { get; init; }
+
+    public required int EIMSK { get; init; }
+
+    public required int EIFR { get; init; }
+
+    /// <summary>Position of the ISCn0 bit in the EICRx register.</summary>
+    public required int IscOffset { get; init; }
+
+    /// <summary>Bit index in the EIMSK and EIFR registers (0-7).</summary>
+    public required int Index { get; init; }
+
+    /// <summary>Interrupt vector word address.</summary>
+    public required byte Interrupt { get; init; }
+}
+
+/// <summary>A pin change interrupt (PCINTn group) and the registers that control it.</summary>
+public sealed class AvrPinChangeInterrupt
+{
+    /// <summary>Bit index in PCICR and PCIFR.</summary>
+    public required int PCIE { get; init; }
+
+    public required int PCICR { get; init; }
+
+    public required int PCIFR { get; init; }
+
+    public required int PCMSK { get; init; }
+
+    /// <summary>Interrupt vector word address.</summary>
+    public required byte PinChangeInterrupt { get; init; }
+
+    /// <summary>The port pins that belong to this pin change group.</summary>
+    public required int Mask { get; init; }
+
+    /// <summary>Bit position in PCMSK of port pin 0.</summary>
+    public required int Offset { get; init; }
+}
+
+/// <summary>A GPIO port's register addresses and interrupts.</summary>
+public sealed class AvrPortConfig
+{
+    public required int PIN { get; init; }
+
+    public required int DDR { get; init; }
+
+    public required int PORT { get; init; }
+
+    public AvrPinChangeInterrupt? PinChange { get; init; }
+
+    /// <summary>The external interrupt on each port pin, by pin number, or null for pins without one.</summary>
+    public required IReadOnlyList<AvrExternalInterrupt?> ExternalInterrupts { get; init; }
+}
+
+/// <summary>The state of a pin as the outside world sees it.</summary>
+public enum PinState { Low, High, Input, InputPullUp }
+
+/// <summary>How a timer's compare output unit overrides a GPIO pin.</summary>
+public enum PinOverrideMode { None, Enable, Set, Clear, Toggle }
+
+/// <summary>Called when the port's output value or direction changes, with the new and previous output values.</summary>
+public delegate void GpioListener(byte value, byte oldValue);
+
+/// <summary>Register addresses and interrupts of the GPIO ports (ATmega328P: ports B, C, and D).</summary>
+public static class AvrPortConfigs
+{
+    public static readonly AvrExternalInterrupt INT0 = new()
+    {
+        EICR = 0x69, EIMSK = 0x3D, EIFR = 0x3C, Index = 0, IscOffset = 0, Interrupt = 2,
+    };
+
+    public static readonly AvrExternalInterrupt INT1 = new()
+    {
+        EICR = 0x69, EIMSK = 0x3D, EIFR = 0x3C, Index = 1, IscOffset = 2, Interrupt = 4,
+    };
+
+    public static readonly AvrPinChangeInterrupt PCINT0 = new()
+    {
+        PCIE = 0, PCICR = 0x68, PCIFR = 0x3B, PCMSK = 0x6B, PinChangeInterrupt = 6, Mask = 0xFF, Offset = 0,
+    };
+
+    public static readonly AvrPinChangeInterrupt PCINT1 = new()
+    {
+        PCIE = 1, PCICR = 0x68, PCIFR = 0x3B, PCMSK = 0x6C, PinChangeInterrupt = 8, Mask = 0xFF, Offset = 0,
+    };
+
+    public static readonly AvrPinChangeInterrupt PCINT2 = new()
+    {
+        PCIE = 2, PCICR = 0x68, PCIFR = 0x3B, PCMSK = 0x6D, PinChangeInterrupt = 10, Mask = 0xFF, Offset = 0,
+    };
+
+    public static readonly AvrPortConfig PortA = new() { PIN = 0x20, DDR = 0x21, PORT = 0x22, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortB = new()
+    {
+        PIN = 0x23, DDR = 0x24, PORT = 0x25, PinChange = PCINT0, ExternalInterrupts = [],
+    };
+
+    public static readonly AvrPortConfig PortC = new()
+    {
+        PIN = 0x26, DDR = 0x27, PORT = 0x28, PinChange = PCINT1, ExternalInterrupts = [],
+    };
+
+    /// <summary>Port D: INT0 is on PD2 and INT1 on PD3.</summary>
+    public static readonly AvrPortConfig PortD = new()
+    {
+        PIN = 0x29, DDR = 0x2A, PORT = 0x2B, PinChange = PCINT2, ExternalInterrupts = [null, null, INT0, INT1],
+    };
+
+    public static readonly AvrPortConfig PortE = new() { PIN = 0x2C, DDR = 0x2D, PORT = 0x2E, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortF = new() { PIN = 0x2F, DDR = 0x30, PORT = 0x31, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortG = new() { PIN = 0x32, DDR = 0x33, PORT = 0x34, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortH = new() { PIN = 0x100, DDR = 0x101, PORT = 0x102, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortJ = new() { PIN = 0x103, DDR = 0x104, PORT = 0x105, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortK = new() { PIN = 0x106, DDR = 0x107, PORT = 0x108, ExternalInterrupts = [] };
+
+    public static readonly AvrPortConfig PortL = new() { PIN = 0x109, DDR = 0x10A, PORT = 0x10B, ExternalInterrupts = [] };
+}
+
+/// <summary>
+/// A GPIO port: the PINx, DDRx, and PORTx registers, input pin values set from outside, the external interrupts
+/// (INTn) and pin change interrupt on its pins, and timer overrides of its pins.
+/// </summary>
+public sealed class AvrIoPort
+{
+    /// <summary>ISCn1:ISCn0 sense control values.</summary>
+    private enum InterruptMode { LowLevel, Change, FallingEdge, RisingEdge }
+
+    /// <summary>Per pin, called when the pin's level changes; timers use this for external clock inputs.</summary>
+    public Action<bool>?[] ExternalClockListeners { get; } = new Action<bool>?[8];
+
+    public AvrPortConfig PortConfig { get; }
+
+    /// <summary>Pins whose high output level is open collector (high reads as an input).</summary>
+    public byte OpenCollector { get; set; }
+
+    private readonly AvrCpu cpu;
+    private readonly AvrInterruptConfig?[] externalInts;
+    private readonly AvrInterruptConfig? pcint;
+    private readonly List<GpioListener> listeners = [];
+    private byte pinValue;
+    private byte overrideMask = 0xFF;
+    private byte overrideValue;
+    private byte lastValue;
+    private byte lastDdr;
+    private byte lastPin;
+
+    public AvrIoPort(AvrCpu cpu, AvrPortConfig portConfig)
+    {
+        this.cpu = cpu;
+        PortConfig = portConfig;
+        if (!cpu.GpioPorts.Contains(this))
+        {
+            cpu.GpioPorts.Add(this);
+        }
+        cpu.GpioByPort[portConfig.PORT] = this;
+
+        cpu.WriteHooks[portConfig.DDR] = (value, _, _, _) =>
+        {
+            byte portValue = cpu.Data[portConfig.PORT];
+            cpu.Data[portConfig.DDR] = value;
+            WriteGpio(portValue, value);
+            UpdatePinRegister(value);
+            return true;
+        };
+        cpu.WriteHooks[portConfig.PORT] = (value, _, _, _) =>
+        {
+            byte ddrMask = cpu.Data[portConfig.DDR];
+            cpu.Data[portConfig.PORT] = value;
+            WriteGpio(value, ddrMask);
+            UpdatePinRegister(ddrMask);
+            return true;
+        };
+        cpu.WriteHooks[portConfig.PIN] = (value, _, _, mask) =>
+        {
+            // Writing 1 to a PIN bit toggles the PORT bit.
+            byte oldPortValue = cpu.Data[portConfig.PORT];
+            byte ddrMask = cpu.Data[portConfig.DDR];
+            byte portValue = (byte)(oldPortValue ^ (value & mask));
+            cpu.Data[portConfig.PORT] = portValue;
+            WriteGpio(portValue, ddrMask);
+            UpdatePinRegister(ddrMask);
+            return true;
+        };
+
+        // External interrupts
+        var externalInterrupts = portConfig.ExternalInterrupts;
+        externalInts = externalInterrupts
+            .Select(externalConfig => null == externalConfig
+                ? null
+                : new AvrInterruptConfig
+                {
+                    Address = externalConfig.Interrupt,
+                    FlagRegister = (ushort)externalConfig.EIFR,
+                    FlagMask = (byte)(1 << externalConfig.Index),
+                    EnableRegister = (ushort)externalConfig.EIMSK,
+                    EnableMask = (byte)(1 << externalConfig.Index),
+                })
+            .ToArray();
+        foreach (int eicr in externalInterrupts.Select(item => item?.EICR ?? 0).Distinct())
+        {
+            AttachInterruptHook(eicr);
+        }
+        int eimsk = externalInterrupts.FirstOrDefault(item => null != item && 0 != item.EIMSK)?.EIMSK ?? 0;
+        AttachInterruptHook(eimsk, InterruptRegister.Mask);
+        int eifr = externalInterrupts.FirstOrDefault(item => null != item && 0 != item.EIFR)?.EIFR ?? 0;
+        AttachInterruptHook(eifr, InterruptRegister.Flag);
+
+        // Pin change interrupts
+        var pinChange = portConfig.PinChange;
+        pcint = null == pinChange
+            ? null
+            : new AvrInterruptConfig
+            {
+                Address = pinChange.PinChangeInterrupt,
+                FlagRegister = (ushort)pinChange.PCIFR,
+                FlagMask = (byte)(1 << pinChange.PCIE),
+                EnableRegister = (ushort)pinChange.PCICR,
+                EnableMask = (byte)(1 << pinChange.PCIE),
+            };
+        if (null != pinChange)
+        {
+            int pcifr = pinChange.PCIFR;
+            int pcmsk = pinChange.PCMSK;
+            cpu.WriteHooks[pcifr] = (value, _, _, _) =>
+            {
+                foreach (var gpio in cpu.GpioPorts)
+                {
+                    if (null != gpio.pcint)
+                    {
+                        cpu.ClearInterruptByFlag(gpio.pcint, value);
+                    }
+                }
+                return true;
+            };
+            cpu.WriteHooks[pcmsk] = (value, _, _, _) =>
+            {
+                cpu.Data[pcmsk] = value;
+                foreach (var gpio in cpu.GpioPorts)
+                {
+                    if (null != gpio.pcint)
+                    {
+                        cpu.UpdateInterruptEnable(gpio.pcint, value);
+                    }
+                }
+                return true;
+            };
+        }
+    }
+
+    public void AddListener(GpioListener listener) => listeners.Add(listener);
+
+    public void RemoveListener(GpioListener listener) => listeners.RemoveAll(l => l == listener);
+
+    /// <summary>
+    /// The state of pin <paramref name="index"/> (0-7): Low or High for an output pin, Input for an input pin, and
+    /// InputPullUp for an input pin with its internal pull-up resistor enabled.
+    /// </summary>
+    public PinState GetPinState(int index)
+    {
+        byte ddr = cpu.Data[PortConfig.DDR];
+        byte port = cpu.Data[PortConfig.PORT];
+        int bitMask = 1 << index;
+        var openState = 0 != (port & bitMask) ? PinState.InputPullUp : PinState.Input;
+        var highValue = 0 != (OpenCollector & bitMask) ? openState : PinState.High;
+        if (0 != (ddr & bitMask))
+        {
+            return 0 != (lastValue & bitMask) ? highValue : PinState.Low;
+        }
+        return openState;
+    }
+
+    /// <summary>Sets the level applied to pin <paramref name="index"/> from outside; reading PINx returns it.</summary>
+    public void SetPin(int index, bool value)
+    {
+        int bitMask = 1 << index;
+        pinValue &= (byte)~bitMask;
+        if (value)
+        {
+            pinValue |= (byte)bitMask;
+        }
+        UpdatePinRegister(cpu.Data[PortConfig.DDR]);
+    }
+
+    /// <summary>
+    /// Raised when a timer's compare output unit takes over, changes, or releases a pin, with the pin number and the
+    /// override. A user interface can use it to show which pins a timer drives; the tests use it to check timers.
+    /// </summary>
+    public event Action<int, PinOverrideMode>? TimerOverridden;
+
+    /// <summary>Used by the timer compare output units to override GPIO pins; programs do not call this.</summary>
+    public void TimerOverridePin(int pin, PinOverrideMode mode)
+    {
+        TimerOverridden?.Invoke(pin, mode);
+        int pinMask = 1 << pin;
+        if (PinOverrideMode.None == mode)
+        {
+            overrideMask |= (byte)pinMask;
+            overrideValue &= (byte)~pinMask;
+        }
+        else
+        {
+            overrideMask &= (byte)~pinMask;
+            switch (mode)
+            {
+                case PinOverrideMode.Enable:
+                    overrideValue &= (byte)~pinMask;
+                    overrideValue |= (byte)(cpu.Data[PortConfig.PORT] & pinMask);
+                    break;
+                case PinOverrideMode.Set:
+                    overrideValue |= (byte)pinMask;
+                    break;
+                case PinOverrideMode.Clear:
+                    overrideValue &= (byte)~pinMask;
+                    break;
+                case PinOverrideMode.Toggle:
+                    overrideValue ^= (byte)pinMask;
+                    break;
+            }
+        }
+        byte ddrMask = cpu.Data[PortConfig.DDR];
+        WriteGpio(cpu.Data[PortConfig.PORT], ddrMask);
+        UpdatePinRegister(ddrMask);
+    }
+
+    private void UpdatePinRegister(byte ddr)
+    {
+        byte newPin = (byte)((pinValue & ~ddr) | (lastValue & ddr));
+        cpu.Data[PortConfig.PIN] = newPin;
+        if (lastPin != newPin)
+        {
+            for (int index = 0; index < 8; ++index)
+            {
+                if ((newPin & (1 << index)) != (lastPin & (1 << index)))
+                {
+                    bool value = 0 != (newPin & (1 << index));
+                    ToggleInterrupt(index, value);
+                    ExternalClockListeners[index]?.Invoke(value);
+                }
+            }
+            lastPin = newPin;
+        }
+    }
+
+    private void ToggleInterrupt(int pin, bool risingEdge)
+    {
+        var externalInterrupts = PortConfig.ExternalInterrupts;
+        var pinChange = PortConfig.PinChange;
+        var externalConfig = pin < externalInterrupts.Count ? externalInterrupts[pin] : null;
+        var external = pin < externalInts.Length ? externalInts[pin] : null;
+        if (null != external && null != externalConfig)
+        {
+            if (0 != (cpu.Data[externalConfig.EIMSK] & (1 << externalConfig.Index)))
+            {
+                var configuration = (InterruptMode)((cpu.Data[externalConfig.EICR] >> externalConfig.IscOffset) & 0x3);
+                bool generateInterrupt = false;
+                external.Constant = false;
+                switch (configuration)
+                {
+                    case InterruptMode.LowLevel:
+                        generateInterrupt = !risingEdge;
+                        external.Constant = true;
+                        break;
+                    case InterruptMode.Change:
+                        generateInterrupt = true;
+                        break;
+                    case InterruptMode.FallingEdge:
+                        generateInterrupt = !risingEdge;
+                        break;
+                    case InterruptMode.RisingEdge:
+                        generateInterrupt = risingEdge;
+                        break;
+                }
+                if (generateInterrupt)
+                {
+                    cpu.SetInterruptFlag(external);
+                }
+                else if (external.Constant)
+                {
+                    cpu.ClearInterrupt(external, true);
+                }
+            }
+        }
+
+        if (null != pinChange && null != pcint && 0 != (pinChange.Mask & (1 << pin)))
+        {
+            if (0 != (cpu.Data[pinChange.PCMSK] & (1 << (pin + pinChange.Offset))))
+            {
+                cpu.SetInterruptFlag(pcint);
+            }
+        }
+    }
+
+    private enum InterruptRegister { Other, Mask, Flag }
+
+    private void AttachInterruptHook(int register, InterruptRegister registerType = InterruptRegister.Other)
+    {
+        if (0 == register)
+        {
+            return;
+        }
+
+        cpu.WriteHooks[register] = (value, _, _, _) =>
+        {
+            if (InterruptRegister.Flag != registerType)
+            {
+                cpu.Data[register] = value;
+            }
+            foreach (var gpio in cpu.GpioPorts)
+            {
+                foreach (var external in gpio.externalInts)
+                {
+                    if (null != external && InterruptRegister.Mask == registerType)
+                    {
+                        cpu.UpdateInterruptEnable(external, value);
+                    }
+                    if (null != external && !external.Constant && InterruptRegister.Flag == registerType)
+                    {
+                        cpu.ClearInterruptByFlag(external, value);
+                    }
+                }
+
+                gpio.CheckExternalInterrupts();
+            }
+
+            return true;
+        };
+    }
+
+    private void CheckExternalInterrupts()
+    {
+        var externalInterrupts = PortConfig.ExternalInterrupts;
+        for (int pin = 0; pin < 8 && pin < externalInterrupts.Count; ++pin)
+        {
+            var external = externalInterrupts[pin];
+            if (null == external)
+            {
+                continue;
+            }
+            bool pinHigh = 0 != (lastPin & (1 << pin));
+            if (0 == (cpu.Data[external.EIMSK] & (1 << external.Index)) || pinHigh)
+            {
+                continue;
+            }
+            var configuration = (InterruptMode)((cpu.Data[external.EICR] >> external.IscOffset) & 0x3);
+            if (InterruptMode.LowLevel == configuration)
+            {
+                cpu.QueueInterrupt(new AvrInterruptConfig
+                {
+                    Address = external.Interrupt,
+                    FlagRegister = (ushort)external.EIFR,
+                    FlagMask = (byte)(1 << external.Index),
+                    EnableRegister = (ushort)external.EIMSK,
+                    EnableMask = (byte)(1 << external.Index),
+                    Constant = true,
+                });
+            }
+        }
+    }
+
+    private void WriteGpio(byte value, byte ddr)
+    {
+        byte newValue = (byte)((((value & overrideMask) | overrideValue) & ddr) | (value & ~ddr));
+        byte prevValue = lastValue;
+        if (newValue != prevValue || ddr != lastDdr)
+        {
+            lastValue = newValue;
+            lastDdr = ddr;
+            foreach (var listener in listeners.ToArray())
+            {
+                listener(newValue, prevValue);
+            }
+        }
+    }
+}

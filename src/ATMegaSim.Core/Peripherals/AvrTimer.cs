@@ -1,0 +1,824 @@
+// SPDX-License-Identifier: MIT
+// Ported from avr8js, src/peripherals/timer.ts (https://github.com/wokwi/avr8js).
+// Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
+// Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), sections on
+// Timer/Counter0, Timer/Counter1, and Timer/Counter2.
+
+using ATMegaSim.Core.Cpu;
+
+namespace ATMegaSim.Core.Peripherals;
+
+/// <summary>A timer/counter's size, prescaler, interrupt vectors, register addresses, register bits, and pins.</summary>
+public sealed record AvrTimerConfig
+{
+    /// <summary>8 or 16.</summary>
+    public required int Bits { get; init; }
+
+    /// <summary>The prescaler divider for each clock select (CSn2:0) value; 0 means stopped or an external clock.</summary>
+    public required IReadOnlyList<int> Dividers { get; init; }
+
+    // Interrupt vectors (word addresses); 0 means the timer does not have the interrupt.
+    public required byte CaptureInterrupt { get; init; }
+    public required byte CompAInterrupt { get; init; }
+    public required byte CompBInterrupt { get; init; }
+    public byte CompCInterrupt { get; init; }
+    public required byte OvfInterrupt { get; init; }
+
+    // Register addresses; 0 means the timer does not have the register.
+    public required int TIFR { get; init; }
+    public required int OCRA { get; init; }
+    public required int OCRB { get; init; }
+    public int OCRC { get; init; }
+    public int ICR { get; init; }
+    public required int TCNT { get; init; }
+    public required int TCCRA { get; init; }
+    public required int TCCRB { get; init; }
+    public int TCCRC { get; init; }
+    public required int TIMSK { get; init; }
+
+    // TIFR bits (masks)
+    public byte TOV { get; init; } = 1;
+    public byte OCFA { get; init; } = 2;
+    public byte OCFB { get; init; } = 4;
+    public byte OCFC { get; init; }
+
+    // TIMSK bits (masks)
+    public byte TOIE { get; init; } = 1;
+    public byte OCIEA { get; init; } = 2;
+    public byte OCIEB { get; init; } = 4;
+    public byte OCIEC { get; init; }
+
+    // Output compare pins: the PORTx address of the port, and the pin number. A port of 0 means no pin.
+    public required int CompPortA { get; init; }
+    public required int CompPinA { get; init; }
+    public required int CompPortB { get; init; }
+    public required int CompPinB { get; init; }
+    public int CompPortC { get; init; }
+    public int CompPinC { get; init; }
+
+    // External clock input pin: the PORTx address of the port (0 means none), and the pin number.
+    public int ExternalClockPort { get; init; }
+    public int ExternalClockPin { get; init; }
+}
+
+/// <summary>The ATmega328P's timer/counters.</summary>
+public static class AvrTimerConfigs
+{
+    /// <summary>Prescaler dividers of Timer/Counter0 and Timer/Counter1. CS = 6 and 7 select the external clock.</summary>
+    private static readonly int[] Timer01Dividers = [0, 1, 8, 64, 256, 1024, 0, 0];
+
+    /// <summary>Timer/Counter0 (8-bit). OC0A is PD6, OC0B is PD5, and the external clock T0 is PD4.</summary>
+    public static readonly AvrTimerConfig Timer0 = new()
+    {
+        Bits = 8,
+        CaptureInterrupt = 0,
+        CompAInterrupt = 0x1C,
+        CompBInterrupt = 0x1E,
+        OvfInterrupt = 0x20,
+        TIFR = 0x35,
+        OCRA = 0x47,
+        OCRB = 0x48,
+        TCNT = 0x46,
+        TCCRA = 0x44,
+        TCCRB = 0x45,
+        TIMSK = 0x6E,
+        Dividers = Timer01Dividers,
+        CompPortA = AvrPortConfigs.PortD.PORT,
+        CompPinA = 6,
+        CompPortB = AvrPortConfigs.PortD.PORT,
+        CompPinB = 5,
+        ExternalClockPort = AvrPortConfigs.PortD.PORT,
+        ExternalClockPin = 4,
+    };
+
+    /// <summary>Timer/Counter1 (16-bit). OC1A is PB1, OC1B is PB2, and the external clock T1 is PD5.</summary>
+    public static readonly AvrTimerConfig Timer1 = new()
+    {
+        Bits = 16,
+        CaptureInterrupt = 0x14,
+        CompAInterrupt = 0x16,
+        CompBInterrupt = 0x18,
+        OvfInterrupt = 0x1A,
+        TIFR = 0x36,
+        OCRA = 0x88,
+        OCRB = 0x8A,
+        ICR = 0x86,
+        TCNT = 0x84,
+        TCCRA = 0x80,
+        TCCRB = 0x81,
+        TCCRC = 0x82,
+        TIMSK = 0x6F,
+        Dividers = Timer01Dividers,
+        CompPortA = AvrPortConfigs.PortB.PORT,
+        CompPinA = 1,
+        CompPortB = AvrPortConfigs.PortB.PORT,
+        CompPinB = 2,
+        ExternalClockPort = AvrPortConfigs.PortD.PORT,
+        ExternalClockPin = 5,
+    };
+
+    /// <summary>Timer/Counter2 (8-bit, with its own prescaler). OC2A is PB3 and OC2B is PD3.</summary>
+    public static readonly AvrTimerConfig Timer2 = new()
+    {
+        Bits = 8,
+        CaptureInterrupt = 0,
+        CompAInterrupt = 0x0E,
+        CompBInterrupt = 0x10,
+        OvfInterrupt = 0x12,
+        TIFR = 0x37,
+        OCRA = 0xB3,
+        OCRB = 0xB4,
+        TCNT = 0xB2,
+        TCCRA = 0xB0,
+        TCCRB = 0xB1,
+        TIMSK = 0x70,
+        Dividers = [0, 1, 8, 32, 64, 128, 256, 1024],
+        CompPortA = AvrPortConfigs.PortB.PORT,
+        CompPinA = 3,
+        CompPortB = AvrPortConfigs.PortD.PORT,
+        CompPinB = 3,
+    };
+}
+
+/// <summary>
+/// A timer/counter: counting with a prescaler or an external clock, the waveform generation modes (normal, CTC, fast
+/// PWM, phase correct PWM, and phase and frequency correct PWM), output compare pins, and the overflow and compare
+/// match interrupts. The counter advances only when the CPU reads TCNT or a scheduled clock event runs, so it costs
+/// nothing between those times.
+/// </summary>
+public sealed class AvrTimer
+{
+    /// <summary>Clock select values that count external clock edges on the Tn pin.</summary>
+    private const int ExternalClockFallingEdge = 6, ExternalClockRisingEdge = 7;
+
+    private enum TimerMode { Normal, PwmPhaseCorrect, Ctc, FastPwm, PwmPhaseFrequencyCorrect, Reserved }
+
+    private enum TovUpdateMode { Max, Top, Bottom }
+
+    private enum OcrUpdateMode { Immediate, Top, Bottom }
+
+    /// <summary>Marks a mode whose TOP is OCRnA.</summary>
+    private const int TopOcrA = 1;
+
+    /// <summary>Marks a mode whose TOP is ICRn.</summary>
+    private const int TopIcr = 2;
+
+    /// <summary>In this mode, COMnA = 1 toggles OCnA on compare match (otherwise COMnA = 1 is disconnected in PWM modes).</summary>
+    private const int OcToggle = 1;
+
+    private readonly record struct WgmConfig(TimerMode Mode, int TopValue, OcrUpdateMode OcrUpdate, TovUpdateMode TovUpdate, int Flags);
+
+    /// <summary>Waveform generation modes of the 8-bit timers, by WGM value.</summary>
+    private static readonly WgmConfig[] WgmModes8Bit =
+    [
+        /*0*/ new(TimerMode.Normal, 0xFF, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*1*/ new(TimerMode.PwmPhaseCorrect, 0xFF, OcrUpdateMode.Top, TovUpdateMode.Bottom, 0),
+        /*2*/ new(TimerMode.Ctc, TopOcrA, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*3*/ new(TimerMode.FastPwm, 0xFF, OcrUpdateMode.Bottom, TovUpdateMode.Max, 0),
+        /*4*/ new(TimerMode.Reserved, 0xFF, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*5*/ new(TimerMode.PwmPhaseCorrect, TopOcrA, OcrUpdateMode.Top, TovUpdateMode.Bottom, OcToggle),
+        /*6*/ new(TimerMode.Reserved, 0xFF, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*7*/ new(TimerMode.FastPwm, TopOcrA, OcrUpdateMode.Bottom, TovUpdateMode.Top, OcToggle),
+    ];
+
+    /// <summary>Waveform generation modes of the 16-bit timer, by WGM value (datasheet Table 16-4).</summary>
+    private static readonly WgmConfig[] WgmModes16Bit =
+    [
+        /*0 */ new(TimerMode.Normal, 0xFFFF, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*1 */ new(TimerMode.PwmPhaseCorrect, 0x00FF, OcrUpdateMode.Top, TovUpdateMode.Bottom, 0),
+        /*2 */ new(TimerMode.PwmPhaseCorrect, 0x01FF, OcrUpdateMode.Top, TovUpdateMode.Bottom, 0),
+        /*3 */ new(TimerMode.PwmPhaseCorrect, 0x03FF, OcrUpdateMode.Top, TovUpdateMode.Bottom, 0),
+        /*4 */ new(TimerMode.Ctc, TopOcrA, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*5 */ new(TimerMode.FastPwm, 0x00FF, OcrUpdateMode.Bottom, TovUpdateMode.Top, 0),
+        /*6 */ new(TimerMode.FastPwm, 0x01FF, OcrUpdateMode.Bottom, TovUpdateMode.Top, 0),
+        /*7 */ new(TimerMode.FastPwm, 0x03FF, OcrUpdateMode.Bottom, TovUpdateMode.Top, 0),
+        /*8 */ new(TimerMode.PwmPhaseFrequencyCorrect, TopIcr, OcrUpdateMode.Bottom, TovUpdateMode.Bottom, 0),
+        /*9 */ new(TimerMode.PwmPhaseFrequencyCorrect, TopOcrA, OcrUpdateMode.Bottom, TovUpdateMode.Bottom, OcToggle),
+        /*10*/ new(TimerMode.PwmPhaseCorrect, TopIcr, OcrUpdateMode.Top, TovUpdateMode.Bottom, 0),
+        /*11*/ new(TimerMode.PwmPhaseCorrect, TopOcrA, OcrUpdateMode.Top, TovUpdateMode.Bottom, OcToggle),
+        /*12*/ new(TimerMode.Ctc, TopIcr, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*13*/ new(TimerMode.Reserved, 0xFFFF, OcrUpdateMode.Immediate, TovUpdateMode.Max, 0),
+        /*14*/ new(TimerMode.FastPwm, TopIcr, OcrUpdateMode.Bottom, TovUpdateMode.Top, OcToggle),
+        /*15*/ new(TimerMode.FastPwm, TopOcrA, OcrUpdateMode.Bottom, TovUpdateMode.Top, OcToggle),
+    ];
+
+    /// <summary>The output pin action for COMnx = 1, 2, and 3 in the non-PWM modes; 0 is "connected, no action".</summary>
+    private static PinOverrideMode CompToOverride(int comp) => comp switch
+    {
+        1 => PinOverrideMode.Toggle,
+        2 => PinOverrideMode.Clear,
+        3 => PinOverrideMode.Set,
+        _ => PinOverrideMode.Enable,
+    };
+
+    // Force Output Compare (FOC) bits
+    private const int FOCA = 1 << 7;
+    private const int FOCB = 1 << 6;
+    private const int FOCC = 1 << 5;
+
+    private readonly AvrCpu cpu;
+    private readonly AvrTimerConfig config;
+    private readonly int max;
+    private readonly bool hasOcrC;
+
+    /// <summary>The clock event that advances the counter; kept so it can be rescheduled and cleared.</summary>
+    private readonly Action countEvent;
+
+    private readonly Action<bool> externalClockCallback;
+
+    private long lastCycle;
+    private int ocrA;
+    private int nextOcrA;
+    private int ocrB;
+    private int nextOcrB;
+    private int ocrC;
+    private int nextOcrC;
+    private OcrUpdateMode ocrUpdateMode = OcrUpdateMode.Immediate;
+    private TovUpdateMode tovUpdateMode = TovUpdateMode.Max;
+    private int icr; // only for 16-bit timers
+    private TimerMode timerMode;
+    private int topValue;
+    private int tcnt;
+    private int tcntNext;
+    private int compA;
+    private int compB;
+    private int compC;
+    private bool tcntUpdated;
+    private bool updateDivider;
+    private bool countingUp = true;
+    private int divider;
+    private AvrIoPort? externalClockPort;
+    private bool externalClockRisingEdge;
+
+    /// <summary>The temporary register used to access 16-bit registers (datasheet section 16.3).</summary>
+    private byte highByteTemp;
+
+    // Interrupts
+    private readonly AvrInterruptConfig ovf;
+    private readonly AvrInterruptConfig ocfA;
+    private readonly AvrInterruptConfig ocfB;
+    private readonly AvrInterruptConfig ocfC;
+
+    public AvrTimer(AvrCpu cpu, AvrTimerConfig config)
+    {
+        this.cpu = cpu;
+        this.config = config;
+        max = 16 == config.Bits ? 0xFFFF : 0xFF;
+        hasOcrC = config.OCRC > 0;
+        countEvent = () => Count();
+        externalClockCallback = value =>
+        {
+            if (value == externalClockRisingEdge)
+            {
+                Count(false, true);
+            }
+        };
+        ovf = new AvrInterruptConfig
+        {
+            Address = config.OvfInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.TOV,
+            EnableRegister = (ushort)config.TIMSK, EnableMask = config.TOIE,
+        };
+        ocfA = new AvrInterruptConfig
+        {
+            Address = config.CompAInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFA,
+            EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEA,
+        };
+        ocfB = new AvrInterruptConfig
+        {
+            Address = config.CompBInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFB,
+            EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEB,
+        };
+        ocfC = new AvrInterruptConfig
+        {
+            Address = config.CompCInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFC,
+            EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEC,
+        };
+
+        UpdateWgmConfig();
+        cpu.ReadHooks[config.TCNT] = address =>
+        {
+            Count(false);
+            if (16 == config.Bits)
+            {
+                cpu.Data[address + 1] = (byte)(tcnt >> 8);
+            }
+            return cpu.Data[address] = (byte)(tcnt & 0xFF);
+        };
+
+        // Hooks that return false let the CPU store the written value too.
+        cpu.WriteHooks[config.TCNT] = (value, _, _, _) =>
+        {
+            tcntNext = (highByteTemp << 8) | value;
+            countingUp = true;
+            tcntUpdated = true;
+            cpu.UpdateClockEvent(countEvent, 0);
+            if (0 != divider)
+            {
+                TimerUpdated(tcntNext, tcntNext);
+            }
+            return false;
+        };
+        cpu.WriteHooks[config.OCRA] = (value, _, _, _) =>
+        {
+            nextOcrA = (highByteTemp << 8) | value;
+            if (OcrUpdateMode.Immediate == ocrUpdateMode)
+            {
+                ocrA = nextOcrA;
+            }
+            return false;
+        };
+        cpu.WriteHooks[config.OCRB] = (value, _, _, _) =>
+        {
+            nextOcrB = (highByteTemp << 8) | value;
+            if (OcrUpdateMode.Immediate == ocrUpdateMode)
+            {
+                ocrB = nextOcrB;
+            }
+            return false;
+        };
+        if (hasOcrC)
+        {
+            cpu.WriteHooks[config.OCRC] = (value, _, _, _) =>
+            {
+                nextOcrC = (highByteTemp << 8) | value;
+                if (OcrUpdateMode.Immediate == ocrUpdateMode)
+                {
+                    ocrC = nextOcrC;
+                }
+                return false;
+            };
+        }
+        if (16 == config.Bits)
+        {
+            cpu.WriteHooks[config.ICR] = (value, _, _, _) =>
+            {
+                icr = (highByteTemp << 8) | value;
+                return false;
+            };
+            CpuMemoryHook updateTempRegister = (value, _, _, _) =>
+            {
+                highByteTemp = value;
+                return false;
+            };
+            CpuMemoryHook updateOcrHighRegister = (value, _, address, _) =>
+            {
+                highByteTemp = (byte)(value & (OcrMask >> 8));
+                cpu.Data[address] = highByteTemp;
+                return true;
+            };
+            cpu.WriteHooks[config.TCNT + 1] = updateTempRegister;
+            cpu.WriteHooks[config.OCRA + 1] = updateOcrHighRegister;
+            cpu.WriteHooks[config.OCRB + 1] = updateOcrHighRegister;
+            if (hasOcrC)
+            {
+                cpu.WriteHooks[config.OCRC + 1] = updateOcrHighRegister;
+            }
+            cpu.WriteHooks[config.ICR + 1] = updateTempRegister;
+        }
+        cpu.WriteHooks[config.TCCRA] = (value, _, _, _) =>
+        {
+            cpu.Data[config.TCCRA] = value;
+            UpdateWgmConfig();
+            return true;
+        };
+        cpu.WriteHooks[config.TCCRB] = (value, _, _, _) =>
+        {
+            if (0 == config.TCCRC)
+            {
+                CheckForceCompare(value);
+                value &= unchecked((byte)~(FOCA | FOCB));
+            }
+            cpu.Data[config.TCCRB] = value;
+            updateDivider = true;
+            cpu.ClearClockEvent(countEvent);
+            cpu.AddClockEvent(countEvent, 0);
+            UpdateWgmConfig();
+            return true;
+        };
+        if (0 != config.TCCRC)
+        {
+            cpu.WriteHooks[config.TCCRC] = (value, _, _, _) =>
+            {
+                CheckForceCompare(value);
+                return false;
+            };
+        }
+        cpu.WriteHooks[config.TIFR] = (value, _, _, _) =>
+        {
+            cpu.Data[config.TIFR] = value;
+            cpu.ClearInterruptByFlag(ovf, value);
+            cpu.ClearInterruptByFlag(ocfA, value);
+            cpu.ClearInterruptByFlag(ocfB, value);
+            return true;
+        };
+        cpu.WriteHooks[config.TIMSK] = (value, _, _, _) =>
+        {
+            cpu.UpdateInterruptEnable(ovf, value);
+            cpu.UpdateInterruptEnable(ocfA, value);
+            cpu.UpdateInterruptEnable(ocfB, value);
+            return false;
+        };
+    }
+
+    /// <summary>Stops the timer and clears its counter and compare registers.</summary>
+    public void Reset()
+    {
+        divider = 0;
+        lastCycle = 0;
+        ocrA = 0;
+        nextOcrA = 0;
+        ocrB = 0;
+        nextOcrB = 0;
+        ocrC = 0;
+        nextOcrC = 0;
+        icr = 0;
+        tcnt = 0;
+        tcntNext = 0;
+        tcntUpdated = false;
+        countingUp = false;
+        updateDivider = true;
+    }
+
+    public byte TCCRA => cpu.Data[config.TCCRA];
+
+    public byte TCCRB => cpu.Data[config.TCCRB];
+
+    public byte TIMSK => cpu.Data[config.TIMSK];
+
+    /// <summary>Clock select bits (CSn2:0).</summary>
+    public int CS => TCCRB & 0x7;
+
+    /// <summary>Waveform generation mode bits (WGMn3:0, or WGMn2:0 for an 8-bit timer).</summary>
+    public int WGM => ((TCCRB & (16 == config.Bits ? 0x18 : 0x8)) >> 1) | (TCCRA & 0x3);
+
+    /// <summary>The counter's TOP value in the current mode.</summary>
+    public int TOP => topValue switch
+    {
+        TopOcrA => ocrA,
+        TopIcr => icr,
+        _ => topValue,
+    };
+
+    /// <summary>The bits of OCRnx that the current mode uses.</summary>
+    private int OcrMask => topValue switch
+    {
+        TopOcrA or TopIcr => 0xFFFF,
+        _ => topValue,
+    };
+
+    /// <summary>The counter value without bringing it up to date, for the tests.</summary>
+    public int DebugTcnt => tcnt;
+
+    private void UpdateWgmConfig()
+    {
+        var wgmModes = 16 == config.Bits ? WgmModes16Bit : WgmModes8Bit;
+        byte tccra = cpu.Data[config.TCCRA];
+        var (mode, top, ocrUpdate, tovUpdate, flags) = wgmModes[WGM];
+        timerMode = mode;
+        topValue = top;
+        ocrUpdateMode = ocrUpdate;
+        tovUpdateMode = tovUpdate;
+
+        bool pwmMode = TimerMode.FastPwm == mode || TimerMode.PwmPhaseCorrect == mode
+            || TimerMode.PwmPhaseFrequencyCorrect == mode;
+
+        int prevCompA = compA;
+        compA = (tccra >> 6) & 0x3;
+        if (1 == compA && pwmMode && 0 == (flags & OcToggle))
+        {
+            compA = 0;
+        }
+        if ((0 != prevCompA) != (0 != compA))
+        {
+            UpdateCompA(0 != compA ? PinOverrideMode.Enable : PinOverrideMode.None);
+        }
+
+        int prevCompB = compB;
+        compB = (tccra >> 4) & 0x3;
+        if (1 == compB && pwmMode)
+        {
+            compB = 0; // Reserved, according to the datasheet
+        }
+        if ((0 != prevCompB) != (0 != compB))
+        {
+            UpdateCompB(0 != compB ? PinOverrideMode.Enable : PinOverrideMode.None);
+        }
+
+        if (hasOcrC)
+        {
+            int prevCompC = compC;
+            compC = (tccra >> 2) & 0x3;
+            if (1 == compC && pwmMode)
+            {
+                compC = 0; // Reserved, according to the datasheet
+            }
+            if ((0 != prevCompC) != (0 != compC))
+            {
+                UpdateCompC(0 != compC ? PinOverrideMode.Enable : PinOverrideMode.None);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Brings the counter up to date with the CPU's cycle count (or counts one external clock edge), sets the
+    /// interrupt flags and output pins that the counting reaches, and schedules the next count.
+    /// </summary>
+    private void Count(bool reschedule = true, bool external = false)
+    {
+        int currentDivider = divider;
+        long delta = cpu.Cycles - lastCycle;
+        if ((0 != currentDivider && delta >= currentDivider) || external)
+        {
+            long counterDelta = external ? 1 : delta / currentDivider;
+            lastCycle += counterDelta * currentDivider;
+            int val = tcnt;
+            var mode = timerMode;
+            int top = TOP;
+            bool phasePwm = TimerMode.PwmPhaseCorrect == mode || TimerMode.PwmPhaseFrequencyCorrect == mode;
+            int newVal = phasePwm
+                ? PhasePwmCount(val, counterDelta)
+                : (int)((val + counterDelta) % (top + 1));
+            bool overflow = val + counterDelta > top;
+            // A CPU write overrides (has priority over) all counter clear or count operations.
+            if (!tcntUpdated)
+            {
+                tcnt = newVal;
+                if (!phasePwm)
+                {
+                    TimerUpdated(newVal, val);
+                }
+            }
+
+            if (!phasePwm)
+            {
+                if (TimerMode.FastPwm == mode && overflow)
+                {
+                    if (0 != compA)
+                    {
+                        UpdateCompPin(compA, 'A', true);
+                    }
+                    if (0 != compB)
+                    {
+                        UpdateCompPin(compB, 'B', true);
+                    }
+                }
+
+                if (OcrUpdateMode.Bottom == ocrUpdateMode && overflow)
+                {
+                    // OcrUpdateMode.Top only occurs in phase correct modes, handled by PhasePwmCount().
+                    ocrA = nextOcrA;
+                    ocrB = nextOcrB;
+                    ocrC = nextOcrC;
+                }
+
+                // TovUpdateMode.Bottom only occurs in phase correct modes, handled by PhasePwmCount().
+                // Thus only TovUpdateMode.Top or TovUpdateMode.Max is handled here.
+                if (overflow && (TovUpdateMode.Top == tovUpdateMode || top == max))
+                {
+                    cpu.SetInterruptFlag(ovf);
+                }
+            }
+        }
+        if (tcntUpdated)
+        {
+            tcnt = tcntNext;
+            tcntUpdated = false;
+            if ((0 == tcnt && OcrUpdateMode.Bottom == ocrUpdateMode)
+                || (tcnt == TOP && OcrUpdateMode.Top == ocrUpdateMode))
+            {
+                ocrA = nextOcrA;
+                ocrB = nextOcrB;
+                ocrC = nextOcrC;
+            }
+        }
+        if (updateDivider)
+        {
+            int cs = CS;
+            int externalClockPin = config.ExternalClockPin;
+            int newDivider = config.Dividers[cs];
+            lastCycle = 0 != newDivider ? cpu.Cycles : 0;
+            updateDivider = false;
+            divider = newDivider;
+            if (0 != config.ExternalClockPort && null == externalClockPort)
+            {
+                cpu.GpioByPort.TryGetValue(config.ExternalClockPort, out externalClockPort);
+            }
+            if (null != externalClockPort)
+            {
+                externalClockPort.ExternalClockListeners[externalClockPin] = null;
+            }
+            if (0 != newDivider)
+            {
+                cpu.AddClockEvent(countEvent, lastCycle + newDivider - cpu.Cycles);
+            }
+            else if (null != externalClockPort && (ExternalClockFallingEdge == cs || ExternalClockRisingEdge == cs))
+            {
+                externalClockPort.ExternalClockListeners[externalClockPin] = externalClockCallback;
+                externalClockRisingEdge = ExternalClockRisingEdge == cs;
+            }
+            return;
+        }
+        if (reschedule && 0 != currentDivider)
+        {
+            cpu.AddClockEvent(countEvent, lastCycle + currentDivider - cpu.Cycles);
+        }
+    }
+
+    /// <summary>Counts <paramref name="delta"/> steps up to TOP and down to BOTTOM in the phase correct modes.</summary>
+    private int PhasePwmCount(int value, long delta)
+    {
+        int ocrAValue = ocrA, ocrBValue = ocrB, ocrCValue = ocrC;
+        int top = TOP;
+        bool updated = tcntUpdated;
+        if (0 == value && 0 == top)
+        {
+            delta = 0;
+            if (OcrUpdateMode.Top == ocrUpdateMode)
+            {
+                ocrA = nextOcrA;
+                ocrB = nextOcrB;
+                ocrC = nextOcrC;
+            }
+        }
+        while (delta > 0)
+        {
+            if (countingUp)
+            {
+                ++value;
+                if (value == top && !updated)
+                {
+                    countingUp = false;
+                    if (OcrUpdateMode.Top == ocrUpdateMode)
+                    {
+                        ocrA = nextOcrA;
+                        ocrB = nextOcrB;
+                        ocrC = nextOcrC;
+                    }
+                }
+            }
+            else
+            {
+                --value;
+                if (0 == value && !updated)
+                {
+                    countingUp = true;
+                    cpu.SetInterruptFlag(ovf);
+                    if (OcrUpdateMode.Bottom == ocrUpdateMode)
+                    {
+                        ocrA = nextOcrA;
+                        ocrB = nextOcrB;
+                        ocrC = nextOcrC;
+                    }
+                }
+            }
+            if (!updated)
+            {
+                if (value == ocrAValue)
+                {
+                    cpu.SetInterruptFlag(ocfA);
+                    if (0 != compA)
+                    {
+                        UpdateCompPin(compA, 'A');
+                    }
+                }
+                if (value == ocrBValue)
+                {
+                    cpu.SetInterruptFlag(ocfB);
+                    if (0 != compB)
+                    {
+                        UpdateCompPin(compB, 'B');
+                    }
+                }
+                if (hasOcrC && value == ocrCValue)
+                {
+                    cpu.SetInterruptFlag(ocfC);
+                    if (0 != compC)
+                    {
+                        UpdateCompPin(compC, 'C');
+                    }
+                }
+            }
+            --delta;
+        }
+        return value & max;
+    }
+
+    /// <summary>Sets the compare match flags and output pins for a count from <paramref name="prevValue"/> to <paramref name="value"/>.</summary>
+    private void TimerUpdated(int value, int prevValue)
+    {
+        bool overflow = prevValue > value;
+        if (((prevValue < ocrA || overflow) && value >= ocrA) || (prevValue < ocrA && overflow))
+        {
+            cpu.SetInterruptFlag(ocfA);
+            if (0 != compA)
+            {
+                UpdateCompPin(compA, 'A');
+            }
+        }
+        if (((prevValue < ocrB || overflow) && value >= ocrB) || (prevValue < ocrB && overflow))
+        {
+            cpu.SetInterruptFlag(ocfB);
+            if (0 != compB)
+            {
+                UpdateCompPin(compB, 'B');
+            }
+        }
+        if (hasOcrC && (((prevValue < ocrC || overflow) && value >= ocrC) || (prevValue < ocrC && overflow)))
+        {
+            cpu.SetInterruptFlag(ocfC);
+            if (0 != compC)
+            {
+                UpdateCompPin(compC, 'C');
+            }
+        }
+    }
+
+    private void CheckForceCompare(int value)
+    {
+        if (TimerMode.FastPwm == timerMode || TimerMode.PwmPhaseCorrect == timerMode
+            || TimerMode.PwmPhaseFrequencyCorrect == timerMode)
+        {
+            // The FOCnA/FOCnB/FOCnC bits are only active when the WGMn3:0 bits specify a non-PWM mode.
+            return;
+        }
+        if (0 != (value & FOCA))
+        {
+            UpdateCompPin(compA, 'A');
+        }
+        if (0 != (value & FOCB))
+        {
+            UpdateCompPin(compB, 'B');
+        }
+        if (0 != config.CompPortC && 0 != (value & FOCC))
+        {
+            UpdateCompPin(compC, 'C');
+        }
+    }
+
+    private void UpdateCompPin(int compValue, char pinName, bool bottom = false)
+    {
+        var newValue = PinOverrideMode.None;
+        bool invertingMode = 3 == compValue;
+        bool isSet = countingUp == invertingMode;
+        switch (timerMode)
+        {
+            case TimerMode.Normal:
+            case TimerMode.Ctc:
+                newValue = CompToOverride(compValue);
+                break;
+
+            case TimerMode.FastPwm:
+                if (1 == compValue)
+                {
+                    newValue = bottom ? PinOverrideMode.None : PinOverrideMode.Toggle;
+                }
+                else
+                {
+                    newValue = invertingMode != bottom ? PinOverrideMode.Set : PinOverrideMode.Clear;
+                }
+                break;
+
+            case TimerMode.PwmPhaseCorrect:
+            case TimerMode.PwmPhaseFrequencyCorrect:
+                if (1 == compValue)
+                {
+                    newValue = PinOverrideMode.Toggle;
+                }
+                else
+                {
+                    newValue = isSet ? PinOverrideMode.Set : PinOverrideMode.Clear;
+                }
+                break;
+        }
+
+        if (PinOverrideMode.None != newValue)
+        {
+            switch (pinName)
+            {
+                case 'A':
+                    UpdateCompA(newValue);
+                    break;
+                case 'B':
+                    UpdateCompB(newValue);
+                    break;
+                default:
+                    UpdateCompC(newValue);
+                    break;
+            }
+        }
+    }
+
+    private void UpdateCompA(PinOverrideMode value) => OverridePin(config.CompPortA, config.CompPinA, value);
+
+    private void UpdateCompB(PinOverrideMode value) => OverridePin(config.CompPortB, config.CompPinB, value);
+
+    private void UpdateCompC(PinOverrideMode value) => OverridePin(config.CompPortC, config.CompPinC, value);
+
+    private void OverridePin(int portAddress, int pin, PinOverrideMode value)
+    {
+        if (cpu.GpioByPort.TryGetValue(portAddress, out var port))
+        {
+            port.TimerOverridePin(pin, value);
+        }
+    }
+}

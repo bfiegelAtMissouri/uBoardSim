@@ -23,6 +23,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Example programs (sources and the HEX files built from them), copied next to the tests as Programs/. -->
+  <ItemGroup>
+    <None Include="..\Programs\**" LinkBase="Programs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\ATMegaSim.Core\ATMegaSim.Core.csproj" />
   </ItemGroup>

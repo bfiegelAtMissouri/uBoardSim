@@ -8,11 +8,18 @@ ATMegaSim was written in collaboration with the generative AI model Claude Opus 
 
 ## Status
 
-The CPU core is ported: program memory, data space (registers, I/O registers, and SRAM), every instruction that
-avr8js implements, interrupts, and clock events. The avr8js tests for these parts are ported too and pass.
+Ported from avr8js, with its tests: the CPU core (program memory, data space with registers, I/O registers, and
+SRAM, every instruction that avr8js implements, interrupts, and clock events), the GPIO ports (PINx, DDRx, and
+PORTx, external interrupts INT0 and INT1, and pin change interrupts), and the timer/counters Timer0, Timer1, and
+Timer2 (normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output compare pins, external
+clock input, and the overflow and compare match interrupts).
 
-Not ported yet: the peripherals (GPIO, timers, USART, SPI, TWI, ADC, EEPROM, watchdog, and clock), a program loader
-(Intel HEX), and the user interface.
+ATMegaSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
+so it runs compiled C programs. The tests run two programs built with avr-gcc: a blink program with a busy-wait
+delay, checked to the exact cycle on which the LED pin changes, and a blink program timed by Timer0 overflow
+interrupts set up as the Arduino core sets them for `millis()`.
+
+Not ported yet: the other peripherals (USART, SPI, TWI, ADC, EEPROM, watchdog, and clock) and the user interface.
 
 Where avr8js differs from the AVR Instruction Set Manual, ATMegaSim follows the manual; see
 [Differences from avr8js](#differences-from-avr8js).
@@ -22,7 +29,10 @@ Where avr8js differs from the AVR Instruction Set Manual, ATMegaSim follows the 
 | Path | Contents |
 |:--|:--|
 | `src/ATMegaSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
+| `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`) and the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`) |
+| `src/ATMegaSim.Core/Loading/` | The Intel HEX reader (`IntelHex`) |
 | `tests/ATMegaSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
+| `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
 
 ## Tests
 
@@ -37,6 +47,10 @@ dotnet test --project tests/ATMegaSim.Tests
 |:--|:--|
 | `InstructionTests` | Each instruction's result, SREG flags, program counter, and cycle count (the avr8js instruction tests) |
 | `ManualFlagTests` | The SREG results where ATMegaSim follows the instruction set manual instead of avr8js |
+| `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests) |
+| `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
+| `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
+| `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
 
@@ -70,5 +84,7 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 
 - avr8js (MIT): the simulator core is ported from it.
 - Avrian-Jump assembler, as adapted in avr8js (MIT): the test assembler is ported from it; it is part of the tests
+  only.
+- avr-libc (BSD 3-clause license): `tests/Programs/blink.hex` and `timer0_blink.hex` contain its startup code; it is part of the tests
   only.
 - .NET runtime (MIT).
