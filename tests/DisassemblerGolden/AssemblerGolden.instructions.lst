@@ -1,0 +1,562 @@
+0	add	r0, r28
+2	add	r31, r31
+4	add	r20, r5
+6	add	r29, r31
+8	add	r30, r0
+a	adc	r0, r20
+c	adc	r31, r16
+e	adc	r25, r20
+10	adc	r12, r31
+12	adc	r22, r0
+14	sub	r0, r21
+16	sub	r31, r7
+18	sub	r17, r12
+1a	sub	r13, r31
+1c	sub	r26, r0
+1e	sbc	r0, r6
+20	sbc	r31, r23
+22	sbc	r11, r7
+24	sbc	r11, r31
+26	sbc	r12, r0
+28	and	r0, r7
+2a	and	r31, r22
+2c	and	r2, r1
+2e	and	r3, r31
+30	and	r1, r0
+32	or	r0, r16
+34	or	r31, r12
+36	or	r24, r5
+38	or	r21, r31
+3a	or	r4, r0
+3c	eor	r0, r9
+3e	eor	r31, r30
+40	eor	r16, r27
+42	eor	r16, r31
+44	eor	r27, r0
+46	cp	r0, r27
+48	cp	r31, r30
+4a	cp	r10, r21
+4c	cp	r8, r31
+4e	cp	r4, r0
+50	cpc	r0, r14
+52	cpc	r31, r13
+54	cpc	r12, r29
+56	cpc	r4, r31
+58	cpc	r6, r0
+5a	cpse	r0, r14
+5c	cpse	r31, r10
+5e	cpse	r8, r10
+60	cpse	r21, r31
+62	cpse	r10, r0
+64	mov	r0, r12
+66	mov	r31, r16
+68	mov	r7, r13
+6a	mov	r9, r31
+6c	mov	r23, r0
+6e	mul	r0, r13
+70	mul	r31, r10
+72	mul	r9, r14
+74	mul	r21, r31
+76	mul	r12, r0
+78	ldi	r16, 0x00	; 0
+7a	ldi	r31, 0xFF	; 255
+7c	ldi	r16, 0x51	; 81
+7e	ldi	r30, 0x0B	; 11
+80	ldi	r16, 0xF4	; 244
+82	ldi	r20, 0xFF	; 255
+84	ldi	r21, 0x80	; 128
+86	ldi	r22, 0x5A	; 90
+88	subi	r16, 0x00	; 0
+8a	subi	r31, 0xFF	; 255
+8c	subi	r30, 0x2F	; 47
+8e	subi	r30, 0x23	; 35
+90	subi	r16, 0x09	; 9
+92	subi	r20, 0xFF	; 255
+94	subi	r21, 0x80	; 128
+96	subi	r22, 0x5A	; 90
+98	sbci	r16, 0x00	; 0
+9a	sbci	r31, 0xFF	; 255
+9c	sbci	r17, 0xCC	; 204
+9e	sbci	r30, 0x05	; 5
+a0	sbci	r26, 0xA5	; 165
+a2	sbci	r20, 0xFF	; 255
+a4	sbci	r21, 0x80	; 128
+a6	sbci	r22, 0x5A	; 90
+a8	andi	r16, 0x00	; 0
+aa	andi	r31, 0xFF	; 255
+ac	andi	r29, 0xA9	; 169
+ae	andi	r16, 0xC6	; 198
+b0	andi	r25, 0x82	; 130
+b2	andi	r20, 0xFF	; 255
+b4	andi	r21, 0x80	; 128
+b6	andi	r22, 0x5A	; 90
+b8	ori	r16, 0x00	; 0
+ba	ori	r31, 0xFF	; 255
+bc	ori	r30, 0x11	; 17
+be	ori	r30, 0x83	; 131
+c0	ori	r19, 0x0B	; 11
+c2	ori	r20, 0xFF	; 255
+c4	ori	r21, 0x80	; 128
+c6	ori	r22, 0x5A	; 90
+c8	cpi	r16, 0x00	; 0
+ca	cpi	r31, 0xFF	; 255
+cc	cpi	r18, 0x59	; 89
+ce	cpi	r25, 0x5A	; 90
+d0	cpi	r31, 0x77	; 119
+d2	cpi	r20, 0xFF	; 255
+d4	cpi	r21, 0x80	; 128
+d6	cpi	r22, 0x5A	; 90
+d8	ori	r16, 0x00	; 0
+da	ori	r31, 0xFF	; 255
+dc	ori	r21, 0x4E	; 78
+de	ori	r21, 0x26	; 38
+e0	ori	r17, 0x4D	; 77
+e2	ori	r20, 0xFF	; 255
+e4	ori	r21, 0x80	; 128
+e6	ori	r22, 0x5A	; 90
+e8	andi	r16, 0xFF	; 255
+ea	andi	r31, 0x00	; 0
+ec	andi	r27, 0x3B	; 59
+ee	andi	r25, 0x98	; 152
+f0	andi	r29, 0xB2	; 178
+f2	andi	r22, 0xA5	; 165
+f4	com	r0
+f6	com	r31
+f8	com	r12
+fa	com	r16
+fc	com	r15
+fe	neg	r0
+100	neg	r31
+102	neg	r17
+104	neg	r19
+106	neg	r28
+108	inc	r0
+10a	inc	r31
+10c	inc	r28
+10e	inc	r31
+110	inc	r17
+112	dec	r0
+114	dec	r31
+116	dec	r2
+118	dec	r16
+11a	dec	r27
+11c	push	r0
+11e	push	r31
+120	push	r23
+122	push	r29
+124	push	r2
+126	pop	r0
+128	pop	r31
+12a	pop	r25
+12c	pop	r3
+12e	pop	r30
+130	lsr	r0
+132	lsr	r31
+134	lsr	r4
+136	lsr	r3
+138	lsr	r3
+13a	ror	r0
+13c	ror	r31
+13e	ror	r25
+140	ror	r13
+142	ror	r2
+144	asr	r0
+146	asr	r31
+148	asr	r27
+14a	asr	r20
+14c	asr	r27
+14e	swap	r0
+150	swap	r31
+152	swap	r18
+154	swap	r12
+156	swap	r8
+158	add	r0, r0
+15a	add	r31, r31
+15c	add	r16, r16
+15e	add	r19, r19
+160	add	r19, r19
+162	adc	r0, r0
+164	adc	r31, r31
+166	adc	r31, r31
+168	adc	r18, r18
+16a	adc	r17, r17
+16c	and	r0, r0
+16e	and	r31, r31
+170	and	r29, r29
+172	and	r24, r24
+174	and	r2, r2
+176	eor	r0, r0
+178	eor	r31, r31
+17a	eor	r6, r6
+17c	eor	r10, r10
+17e	eor	r11, r11
+180	ldi	r16, 0xFF	; 255
+182	ldi	r31, 0xFF	; 255
+184	ldi	r18, 0xFF	; 255
+186	ldi	r25, 0xFF	; 255
+188	ldi	r27, 0xFF	; 255
+18a	adiw	r24, 0x00	; 0
+18c	adiw	r24, 0x3f	; 63
+18e	adiw	r24, 0x07	; 7
+190	adiw	r26, 0x00	; 0
+192	adiw	r26, 0x3f	; 63
+194	adiw	r26, 0x20	; 32
+196	adiw	r28, 0x00	; 0
+198	adiw	r28, 0x3f	; 63
+19a	adiw	r28, 0x2e	; 46
+19c	adiw	r30, 0x00	; 0
+19e	adiw	r30, 0x3f	; 63
+1a0	adiw	r30, 0x01	; 1
+1a2	sbiw	r24, 0x00	; 0
+1a4	sbiw	r24, 0x3f	; 63
+1a6	sbiw	r24, 0x26	; 38
+1a8	sbiw	r26, 0x00	; 0
+1aa	sbiw	r26, 0x3f	; 63
+1ac	sbiw	r26, 0x09	; 9
+1ae	sbiw	r28, 0x00	; 0
+1b0	sbiw	r28, 0x3f	; 63
+1b2	sbiw	r28, 0x2f	; 47
+1b4	sbiw	r30, 0x00	; 0
+1b6	sbiw	r30, 0x3f	; 63
+1b8	sbiw	r30, 0x2d	; 45
+1ba	muls	r16, r19
+1bc	muls	r31, r27
+1be	muls	r16, r30
+1c0	muls	r19, r31
+1c2	muls	r16, r16
+1c4	mulsu	r16, r19
+1c6	mulsu	r23, r22
+1c8	mulsu	r22, r19
+1ca	mulsu	r21, r23
+1cc	mulsu	r17, r16
+1ce	fmul	r16, r23
+1d0	fmul	r23, r23
+1d2	fmul	r23, r22
+1d4	fmul	r20, r23
+1d6	fmul	r20, r16
+1d8	fmuls	r16, r22
+1da	fmuls	r23, r16
+1dc	fmuls	r17, r16
+1de	fmuls	r19, r23
+1e0	fmuls	r20, r16
+1e2	fmulsu	r16, r17
+1e4	fmulsu	r23, r18
+1e6	fmulsu	r16, r19
+1e8	fmulsu	r21, r23
+1ea	fmulsu	r18, r16
+1ec	movw	r0, r30
+1ee	movw	r30, r0
+1f0	movw	r24, r22
+1f2	movw	r16, r0
+1f4	sbrc	r0, 0
+1f6	sbrc	r31, 7
+1f8	sbrc	r24, 0
+1fa	sbrc	r22, 2
+1fc	sbrc	r17, 5
+1fe	sbrs	r0, 0
+200	sbrs	r31, 7
+202	sbrs	r5, 5
+204	sbrs	r15, 6
+206	sbrs	r19, 5
+208	bst	r0, 0
+20a	bst	r31, 7
+20c	bst	r7, 1
+20e	bst	r4, 3
+210	bst	r25, 3
+212	bld	r0, 0
+214	bld	r31, 7
+216	bld	r30, 3
+218	bld	r12, 6
+21a	bld	r0, 0
+21c	sbi	0x00, 0	; 0
+21e	sbi	0x1f, 7	; 31
+220	sbi	0x1c, 0	; 28
+222	sbi	0x07, 4	; 7
+224	sbi	0x1e, 4	; 30
+226	cbi	0x00, 0	; 0
+228	cbi	0x1f, 7	; 31
+22a	cbi	0x16, 4	; 22
+22c	cbi	0x14, 0	; 20
+22e	cbi	0x1e, 5	; 30
+230	sbic	0x00, 0	; 0
+232	sbic	0x1f, 7	; 31
+234	sbic	0x0d, 6	; 13
+236	sbic	0x06, 4	; 6
+238	sbic	0x15, 1	; 21
+23a	sbis	0x00, 0	; 0
+23c	sbis	0x1f, 7	; 31
+23e	sbis	0x07, 3	; 7
+240	sbis	0x0f, 1	; 15
+242	sbis	0x1c, 6	; 28
+244	in	r0, 0x00	; 0
+246	out	0x00, r0	; 0
+248	in	r31, 0x3f	; 63
+24a	out	0x3f, r31	; 63
+24c	in	r7, 0x28	; 40
+24e	out	0x28, r7	; 40
+250	in	r15, 0x25	; 37
+252	out	0x25, r15	; 37
+254	in	r0, 0x1f	; 31
+256	out	0x1f, r0	; 31
+258	lds	r0, 0x0000	;  0x800000
+25c	sts	0x0000, r0	;  0x800000
+260	lds	r31, 0xFFFF	;  0x80ffff
+264	sts	0xFFFF, r31	;  0x80ffff
+268	lds	r30, 0x79F3	;  0x8079f3
+26c	sts	0x79F3, r30	;  0x8079f3
+270	lds	r25, 0x8541	;  0x808541
+274	sts	0x8541, r25	;  0x808541
+278	lds	r24, 0x7339	;  0x807339
+27c	sts	0x7339, r24	;  0x807339
+280	ld	r0, X
+282	st	X, r0
+284	ld	r31, X
+286	st	X, r31
+288	ld	r18, X
+28a	st	X, r18
+28c	ld	r0, X+
+28e	st	X+, r0
+290	ld	r31, X+
+292	st	X+, r31
+294	ld	r19, X+
+296	st	X+, r19
+298	ld	r0, -X
+29a	st	-X, r0
+29c	ld	r31, -X
+29e	st	-X, r31
+2a0	ld	r15, -X
+2a2	st	-X, r15
+2a4	ld	r0, Y
+2a6	st	Y, r0
+2a8	ld	r31, Y
+2aa	st	Y, r31
+2ac	ld	r12, Y
+2ae	st	Y, r12
+2b0	ld	r0, Y+
+2b2	st	Y+, r0
+2b4	ld	r31, Y+
+2b6	st	Y+, r31
+2b8	ld	r3, Y+
+2ba	st	Y+, r3
+2bc	ld	r0, -Y
+2be	st	-Y, r0
+2c0	ld	r31, -Y
+2c2	st	-Y, r31
+2c4	ld	r26, -Y
+2c6	st	-Y, r26
+2c8	ld	r0, Z
+2ca	st	Z, r0
+2cc	ld	r31, Z
+2ce	st	Z, r31
+2d0	ld	r1, Z
+2d2	st	Z, r1
+2d4	ld	r0, Z+
+2d6	st	Z+, r0
+2d8	ld	r31, Z+	; undefined
+2da	st	Z+, r31	; undefined
+2dc	ld	r3, Z+
+2de	st	Z+, r3
+2e0	ld	r0, -Z
+2e2	st	-Z, r0
+2e4	ld	r31, -Z	; undefined
+2e6	st	-Z, r31	; undefined
+2e8	ld	r27, -Z
+2ea	st	-Z, r27
+2ec	ld	r0, Y
+2ee	st	Y, r0
+2f0	ldd	r31, Y+63	; 0x3f
+2f2	std	Y+63, r31	; 0x3f
+2f4	ldd	r11, Y+22	; 0x16
+2f6	std	Y+22, r11	; 0x16
+2f8	ldd	r30, Y+51	; 0x33
+2fa	std	Y+51, r30	; 0x33
+2fc	ldd	r31, Y+21	; 0x15
+2fe	std	Y+21, r31	; 0x15
+300	ld	r0, Z
+302	st	Z, r0
+304	ldd	r31, Z+63	; 0x3f
+306	std	Z+63, r31	; 0x3f
+308	ldd	r27, Z+16	; 0x10
+30a	std	Z+16, r27	; 0x10
+30c	ldd	r21, Z+10	; 0x0a
+30e	std	Z+10, r21	; 0x0a
+310	ldd	r25, Z+38	; 0x26
+312	std	Z+38, r25	; 0x26
+314	ld	r26, X+	; undefined
+316	st	X+, r26	; undefined
+318	ld	r27, -X	; undefined
+31a	st	-X, r27	; undefined
+31c	ld	r28, Y+	; undefined
+31e	st	Y+, r28	; undefined
+320	ld	r29, -Y	; undefined
+322	st	-Y, r29	; undefined
+324	ld	r30, Z+	; undefined
+326	st	Z+, r30	; undefined
+328	ld	r31, -Z	; undefined
+32a	st	-Z, r31	; undefined
+32c	ld	r26, X
+32e	st	X, r26
+330	ld	r30, Z
+332	st	Z, r30
+334	ld	r28, Y
+336	st	Y, r28
+338	lpm	r30, Z+	; undefined
+33a	lpm	r31, Z
+33c	lpm
+33e	lpm	r0, Z
+340	lpm	r0, Z+
+342	lpm	r31, Z
+344	lpm	r31, Z+	; undefined
+346	lpm	r28, Z
+348	lpm	r28, Z+
+34a	sec
+34c	sez
+34e	sen
+350	sev
+352	ses
+354	seh
+356	set
+358	sei
+35a	clc
+35c	clz
+35e	cln
+360	clv
+362	cls
+364	clh
+366	clt
+368	cli
+36a	sec
+36c	clc
+36e	sez
+370	clz
+372	sen
+374	cln
+376	sev
+378	clv
+37a	ses
+37c	cls
+37e	seh
+380	clh
+382	set
+384	clt
+386	sei
+388	cli
+38a	nop
+38c	sleep
+38e	wdr
+390	break
+392	spm
+394	ijmp
+396	icall
+398	ret
+39a	reti
+39c	brcs	.-2      	;  0x39c
+39e	brcs	.+4      	;  0x3a4
+3a0	brcs	.+2      	;  0x3a4
+3a2	brcs	.-2      	;  0x3a2
+3a4	brcs	.-2      	;  0x3a4
+3a6	brcs	.+4      	;  0x3ac
+3a8	brcs	.+2      	;  0x3ac
+3aa	brcs	.-2      	;  0x3aa
+3ac	brcc	.-2      	;  0x3ac
+3ae	brcc	.+4      	;  0x3b4
+3b0	brcc	.+2      	;  0x3b4
+3b2	brcc	.-2      	;  0x3b2
+3b4	brcc	.-2      	;  0x3b4
+3b6	brcc	.+4      	;  0x3bc
+3b8	brcc	.+2      	;  0x3bc
+3ba	brcc	.-2      	;  0x3ba
+3bc	breq	.-2      	;  0x3bc
+3be	breq	.+4      	;  0x3c4
+3c0	breq	.+2      	;  0x3c4
+3c2	breq	.-2      	;  0x3c2
+3c4	brne	.-2      	;  0x3c4
+3c6	brne	.+4      	;  0x3cc
+3c8	brne	.+2      	;  0x3cc
+3ca	brne	.-2      	;  0x3ca
+3cc	brmi	.-2      	;  0x3cc
+3ce	brmi	.+4      	;  0x3d4
+3d0	brmi	.+2      	;  0x3d4
+3d2	brmi	.-2      	;  0x3d2
+3d4	brpl	.-2      	;  0x3d4
+3d6	brpl	.+4      	;  0x3dc
+3d8	brpl	.+2      	;  0x3dc
+3da	brpl	.-2      	;  0x3da
+3dc	brvs	.-2      	;  0x3dc
+3de	brvs	.+4      	;  0x3e4
+3e0	brvs	.+2      	;  0x3e4
+3e2	brvs	.-2      	;  0x3e2
+3e4	brvc	.-2      	;  0x3e4
+3e6	brvc	.+4      	;  0x3ec
+3e8	brvc	.+2      	;  0x3ec
+3ea	brvc	.-2      	;  0x3ea
+3ec	brlt	.-2      	;  0x3ec
+3ee	brlt	.+4      	;  0x3f4
+3f0	brlt	.+2      	;  0x3f4
+3f2	brlt	.-2      	;  0x3f2
+3f4	brge	.-2      	;  0x3f4
+3f6	brge	.+4      	;  0x3fc
+3f8	brge	.+2      	;  0x3fc
+3fa	brge	.-2      	;  0x3fa
+3fc	brhs	.-2      	;  0x3fc
+3fe	brhs	.+4      	;  0x404
+400	brhs	.+2      	;  0x404
+402	brhs	.-2      	;  0x402
+404	brhc	.-2      	;  0x404
+406	brhc	.+4      	;  0x40c
+408	brhc	.+2      	;  0x40c
+40a	brhc	.-2      	;  0x40a
+40c	brts	.-2      	;  0x40c
+40e	brts	.+4      	;  0x414
+410	brts	.+2      	;  0x414
+412	brts	.-2      	;  0x412
+414	brtc	.-2      	;  0x414
+416	brtc	.+4      	;  0x41c
+418	brtc	.+2      	;  0x41c
+41a	brtc	.-2      	;  0x41a
+41c	brie	.-2      	;  0x41c
+41e	brie	.+4      	;  0x424
+420	brie	.+2      	;  0x424
+422	brie	.-2      	;  0x422
+424	brid	.-2      	;  0x424
+426	brid	.+4      	;  0x42c
+428	brid	.+2      	;  0x42c
+42a	brid	.-2      	;  0x42a
+42c	brcs	.-2      	;  0x42c
+42e	brcc	.+0      	;  0x430
+430	breq	.-2      	;  0x430
+432	brne	.+0      	;  0x434
+434	brmi	.-2      	;  0x434
+436	brpl	.+0      	;  0x438
+438	brvs	.-2      	;  0x438
+43a	brvc	.+0      	;  0x43c
+43c	brlt	.-2      	;  0x43c
+43e	brge	.+0      	;  0x440
+440	brhs	.-2      	;  0x440
+442	brhc	.+0      	;  0x444
+444	brts	.-2      	;  0x444
+446	brtc	.+0      	;  0x448
+448	brie	.-2      	;  0x448
+44a	brid	.+0      	;  0x44c
+44c	brne	.-128    	;  0x3ce
+44e	breq	.+126    	;  0x4ce
+450	rjmp	.-1106   	;  0x0
+452	rjmp	.+2986   	;  0xffe
+454	rjmp	.+0      	;  0x456
+456	rjmp	.+4094   	;  0x1456
+458	rcall	.-1114   	;  0x0
+45a	rcall	.+2978   	;  0xffe
+45c	rcall	.+0      	;  0x45e
+45e	rcall	.+4094   	;  0x145e
+460	jmp	0	;  0x0
+464	jmp	0xffe	;  0xffe
+468	jmp	0x7ffe	;  0x7ffe
+46c	jmp	0	;  0x0
+470	call	0	;  0x0
+474	call	0xffe	;  0xffe
+478	call	0x7ffe	;  0x7ffe
+47c	call	0	;  0x0
+ffc	nop
+ffe	rjmp	.-4096   	;  0x0
+1000	rjmp	.-4096   	;  0x2
+1002	ret

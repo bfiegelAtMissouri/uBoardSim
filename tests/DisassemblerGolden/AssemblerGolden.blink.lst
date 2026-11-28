@@ -1,0 +1,34 @@
+0	jmp	0x68	;  0x68
+68	ldi	r16, 0xFF	; 255
+6a	out	0x3d, r16	; 61
+6c	ldi	r16, 0x08	; 8
+6e	out	0x3e, r16	; 62
+70	sbi	0x04, 5	; 4
+72	sbi	0x03, 5	; 3
+74	rcall	.+2      	;  0x78
+76	rjmp	.-6      	;  0x72
+78	push	r18
+7a	push	r19
+7c	push	r20
+7e	ldi	r18, 0x00	; 0
+80	ldi	r19, 0x6A	; 106
+82	ldi	r20, 0x18	; 24
+84	subi	r18, 0x01	; 1
+86	sbci	r19, 0x00	; 0
+88	sbci	r20, 0x00	; 0
+8a	brne	.-8      	;  0x84
+8c	pop	r20
+8e	pop	r19
+90	pop	r18
+92	ret
+94	sbci	r23, 0x25	; 37
+96	ori	r22, 0x1F	; 31
+98	ori	r23, 0x42	; 66
+9a	ori	r21, 0x93	; 147
+9c	.word	0x006d	; ????
+9e	ldi	r30, 0x94	; 148
+a0	ldi	r31, 0x00	; 0
+a2	lpm	r24, Z+
+a4	and	r24, r24
+a6	brne	.-6      	;  0xa2
+a8	ret

@@ -43,7 +43,9 @@ board's parts (keypad, shift register, 7-segment latch and display, LEDs, and sc
 peripherals.
 
 uBoardSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
-avr-objdump. See [Assembler](#assembler).
+avr-objdump. See [Assembler](#assembler). Its disassembler gives the same text as avr-objdump for every 16-bit
+opcode, and its debugger has breakpoints, data watches, and step, step over, and step out (see
+[Disassembler and debugger](#disassembler-and-debugger)).
 
 Not written yet: the user interface.
 
@@ -60,9 +62,12 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, and `St7789Display` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
-| `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
+| `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
+| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
 | `tests/UBoardSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
+| `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
+| `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
 
@@ -126,6 +131,8 @@ dotnet test --project tests/UBoardSim.Tests
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
 | `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
+| `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
+| `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
 
@@ -160,6 +167,25 @@ Where it differs from avr-as 2.26:
 
 It warns, as avr-as does, when LD, ST, or LPM uses half of the pointer register pair as the data register with
 post-increment or pre-decrement, which the AVR Instruction Set Manual says is undefined.
+
+## Disassembler and debugger
+
+`AvrDisassembler.Disassemble` turns one instruction into its mnemonic, operands, and comment, and `Text` gives the
+line as avr-objdump prints it (for example `breq	.-2      	;  0x39c`). Where an opcode has two names (BRCS and
+BRLO, ADD and LSL), it uses avr-objdump's. `OnAtmega328P` is false for opcodes the ATmega328P does not have (ELPM,
+EIJMP, EICALL, DES, XCH, LAS, LAC, LAT, SPM Z+) and for words that are not instructions (`.word`).
+`DisassembleRange` disassembles flash from start to end, as avr-objdump -d does.
+
+`AvrDebugger` runs a board one step at a time (`new AvrDebugger(uno.Cpu, uno.Step)`):
+
+- Breakpoints on instruction addresses (flash byte addresses, as in a listing). A run stops before the instruction
+  at a breakpoint, and the next run starts by running it.
+- The BREAK instruction stops a run; continuing runs it as NOP, as the ATmega328P does with on-chip debugging off.
+- Data watches stop a run when a register, I/O register, or SRAM byte changes value.
+- Step runs one instruction, into calls and into an interrupt routine if one is taken. Step over runs a CALL,
+  RCALL, or ICALL until it returns to the next instruction at the same stack depth. Step out runs until a RET or
+  RETI leaves the current routine.
+- A run stops at a cycle limit, or when `Pause` is called from another thread.
 
 ## Differences from avr8js
 

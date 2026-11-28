@@ -1,0 +1,88 @@
+0	ldi	r16, 0x10	; 16
+2	ldi	r17, 0x08	; 8
+4	ldi	r18, 0x05	; 5
+6	ldi	r19, 0x41	; 65
+8	ldi	r20, 0x0A	; 10
+a	ldi	r21, 0xFF	; 255
+c	ldi	r22, 0xF0	; 240
+e	ldi	r23, 0xFF	; 255
+10	cpc	r16, r23
+12	add	r0, r23
+14	mulsu	r16, r21
+16	.word	0xfffd	; ????
+18	fmul	r16, r17
+1a	movw	r30, r30
+1c	sbrs	r16, 0
+1e	.word	0xffff	; ????
+20	.word	0x00ff	; ????
+22	.word	0x00ff	; ????
+24	movw	r0, r0
+26	.word	0x0009	; ????
+28	ldi	r16, 0x34	; 52
+2a	ldi	r17, 0x12	; 18
+2c	ldi	r18, 0x12	; 18
+2e	ldi	r19, 0x12	; 18
+30	ldi	r20, 0x12	; 18
+32	ldi	r21, 0xFF	; 255
+34	ldi	r22, 0xFF	; 255
+36	ldi	r23, 0x1A	; 26
+38	ldi	r24, 0x09	; 9
+3a	ldi	r25, 0x09	; 9
+3c	ldi	r24, 0x06	; 6
+3e	ldi	r25, 0x06	; 6
+40	ldi	r26, 0x42	; 66
+42	ldi	r27, 0x04	; 4
+44	nop
+46	rjmp	.-4      	;  0x44
+48	rjmp	.+0      	;  0x4a
+4a	nop
+4c	nop
+4e	nop
+50	rjmp	.-6      	;  0x4c
+52	rjmp	.-6      	;  0x4e
+54	rjmp	.-2      	;  0x54
+56	rjmp	.+0      	;  0x58
+58	brne	.+2      	;  0x5c
+5a	eor	r1, r1
+5c	nop
+5e	ldi	r30, 0x39	; 57
+60	ldi	r31, 0x00	; 0
+62	ldi	r30, 0x39	; 57
+64	ldi	r31, 0x00	; 0
+66	ldi	r30, 0x90	; 144
+68	ldi	r31, 0x00	; 0
+6a	jmp	0x72	;  0x72
+6e	call	0x72	;  0x72
+72	ret
+74	.word	0x0039	; ????
+76	.word	0x0072	; ????
+78	.word	0xfffe	; ????
+7a	cpse	r3, r20
+7c	.word	0x0061	; ????
+7e	.word	0x0063	; ????
+80	.word	0x0007	; ????
+82	.word	0x0008	; ????
+84	cpi	r20, 0x34	; 52
+86	cpse	r18, r2
+88	.word	0x0005	; ????
+8a	nop
+8c	.word	0xffff	; ????
+8e	.word	0xffff	; ????
+90	muls	r16, r17
+92	ori	r16, 0x83	; 131
+94	andi	r22, 0x89	; 137
+96	andi	r16, 0x90	; 144
+98	.word	0x007a	; ????
+9a	sbc	r6, r17
+9c	subi	r16, 0xC9	; 201
+9e	.word	0x0022	; ????
+a0	sbci	r20, 0x11	; 17
+a2	nop
+a4	std	Z+48, r0	; 0x30
+a6	subi	r26, 0x5A	; 90
+a8	.word	0x00a8	; ????
+1fe	nop
+200	sbrs	r23, 7
+202	.word	0xffff	; ????
+204	.word	0x0088	; ????
+206	rjmp	.-520    	;  0x0

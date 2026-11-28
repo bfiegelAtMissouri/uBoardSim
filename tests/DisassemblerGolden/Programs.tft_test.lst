@@ -1,0 +1,263 @@
+0	jmp	0x68	;  0x68
+4	jmp	0x92	;  0x92
+8	jmp	0x92	;  0x92
+c	jmp	0x92	;  0x92
+10	jmp	0x92	;  0x92
+14	jmp	0x92	;  0x92
+18	jmp	0x92	;  0x92
+1c	jmp	0x92	;  0x92
+20	jmp	0x92	;  0x92
+24	jmp	0x92	;  0x92
+28	jmp	0x92	;  0x92
+2c	jmp	0x92	;  0x92
+30	jmp	0x92	;  0x92
+34	jmp	0x92	;  0x92
+38	jmp	0x92	;  0x92
+3c	jmp	0x92	;  0x92
+40	jmp	0x92	;  0x92
+44	jmp	0x92	;  0x92
+48	jmp	0x92	;  0x92
+4c	jmp	0x92	;  0x92
+50	jmp	0x92	;  0x92
+54	jmp	0x92	;  0x92
+58	jmp	0x92	;  0x92
+5c	jmp	0x92	;  0x92
+60	jmp	0x92	;  0x92
+64	jmp	0x92	;  0x92
+68	eor	r1, r1
+6a	out	0x3f, r1	; 63
+6c	ldi	r28, 0xFF	; 255
+6e	ldi	r29, 0x08	; 8
+70	out	0x3e, r29	; 62
+72	out	0x3d, r28	; 61
+74	ldi	r17, 0x01	; 1
+76	ldi	r26, 0x00	; 0
+78	ldi	r27, 0x01	; 1
+7a	ldi	r30, 0x9C	; 156
+7c	ldi	r31, 0x02	; 2
+7e	rjmp	.+4      	;  0x84
+80	lpm	r0, Z+
+82	st	X+, r0
+84	cpi	r26, 0x06	; 6
+86	cpc	r27, r17
+88	brne	.-10     	;  0x80
+8a	call	0x150	;  0x150
+8e	jmp	0x298	;  0x298
+92	jmp	0	;  0x0
+96	out	0x2e, r24	; 46
+98	in	r0, 0x2d	; 45
+9a	sbrs	r0, 7
+9c	rjmp	.-6      	;  0x98
+9e	ret
+a0	cbi	0x08, 0	; 8
+a2	call	0x96	;  0x96
+a6	sbi	0x08, 0	; 8
+a8	ret
+aa	push	r28
+ac	mov	r28, r24
+ae	mov	r24, r25
+b0	call	0x96	;  0x96
+b4	mov	r24, r28
+b6	pop	r28
+b8	jmp	0x96	;  0x96
+bc	cbi	0x05, 2	; 5
+be	ret
+c0	sbi	0x05, 2	; 5
+c2	ret
+c4	push	r10
+c6	push	r11
+c8	push	r12
+ca	push	r13
+cc	push	r14
+ce	push	r15
+d0	push	r16
+d2	push	r17
+d4	push	r28
+d6	push	r29
+d8	movw	r10, r24
+da	movw	r28, r22
+dc	movw	r12, r20
+de	movw	r14, r18
+e0	call	0xbc	;  0xbc
+e4	ldi	r24, 0x2A	; 42
+e6	call	0xa0	;  0xa0
+ea	movw	r24, r10
+ec	call	0xaa	;  0xaa
+f0	movw	r24, r12
+f2	sbiw	r24, 0x01	; 1
+f4	add	r24, r10
+f6	adc	r25, r11
+f8	call	0xaa	;  0xaa
+fc	ldi	r24, 0x2B	; 43
+fe	call	0xa0	;  0xa0
+102	movw	r24, r28
+104	call	0xaa	;  0xaa
+108	movw	r24, r14
+10a	sbiw	r24, 0x01	; 1
+10c	add	r24, r28
+10e	adc	r25, r29
+110	call	0xaa	;  0xaa
+114	ldi	r24, 0x2C	; 44
+116	call	0xa0	;  0xa0
+11a	movw	r18, r12
+11c	movw	r26, r14
+11e	call	0x27a	;  0x27a
+122	movw	r12, r22
+124	movw	r14, r24
+126	movw	r24, r16
+128	call	0xaa	;  0xaa
+12c	ldi	r24, 0x01	; 1
+12e	sub	r12, r24
+130	sbc	r13, r1
+132	sbc	r14, r1
+134	sbc	r15, r1
+136	brne	.-18     	;  0x126
+138	pop	r29
+13a	pop	r28
+13c	pop	r17
+13e	pop	r16
+140	pop	r15
+142	pop	r14
+144	pop	r13
+146	pop	r12
+148	pop	r11
+14a	pop	r10
+14c	jmp	0xc0	;  0xc0
+150	ldi	r24, 0x67	; 103
+152	ldi	r25, 0x00	; 0
+154	sts	0x00C5, r25	;  0x8000c5
+158	sts	0x00C4, r24	;  0x8000c4
+15c	ldi	r24, 0x08	; 8
+15e	sts	0x00C1, r24	;  0x8000c1
+162	sbi	0x05, 2	; 5
+164	in	r24, 0x04	; 4
+166	ori	r24, 0x2C	; 44
+168	out	0x04, r24	; 4
+16a	sbi	0x07, 0	; 7
+16c	ldi	r24, 0x50	; 80
+16e	out	0x2c, r24	; 44
+170	ldi	r24, 0x01	; 1
+172	out	0x2d, r24	; 45
+174	call	0xbc	;  0xbc
+178	ldi	r24, 0x01	; 1
+17a	call	0xa0	;  0xa0
+17e	call	0xc0	;  0xc0
+182	ldi	r18, 0xFF	; 255
+184	ldi	r24, 0x52	; 82
+186	ldi	r25, 0x07	; 7
+188	subi	r18, 0x01	; 1
+18a	sbci	r24, 0x00	; 0
+18c	sbci	r25, 0x00	; 0
+18e	brne	.-8      	;  0x188
+190	rjmp	.+0      	;  0x192
+192	nop
+194	call	0xbc	;  0xbc
+198	ldi	r24, 0x11	; 17
+19a	call	0xa0	;  0xa0
+19e	call	0xc0	;  0xc0
+1a2	ldi	r24, 0x3F	; 63
+1a4	ldi	r25, 0x9C	; 156
+1a6	sbiw	r24, 0x01	; 1
+1a8	brne	.-4      	;  0x1a6
+1aa	rjmp	.+0      	;  0x1ac
+1ac	nop
+1ae	call	0xbc	;  0xbc
+1b2	ldi	r24, 0x3A	; 58
+1b4	call	0xa0	;  0xa0
+1b8	ldi	r24, 0x55	; 85
+1ba	call	0x96	;  0x96
+1be	ldi	r24, 0x36	; 54
+1c0	call	0xa0	;  0xa0
+1c4	ldi	r24, 0x08	; 8
+1c6	call	0x96	;  0x96
+1ca	ldi	r24, 0x2A	; 42
+1cc	call	0xa0	;  0xa0
+1d0	ldi	r25, 0x00	; 0
+1d2	ldi	r24, 0x00	; 0
+1d4	call	0xaa	;  0xaa
+1d8	ldi	r24, 0xF0	; 240
+1da	ldi	r25, 0x00	; 0
+1dc	call	0xaa	;  0xaa
+1e0	ldi	r24, 0x2B	; 43
+1e2	call	0xa0	;  0xa0
+1e6	ldi	r25, 0x00	; 0
+1e8	ldi	r24, 0x00	; 0
+1ea	call	0xaa	;  0xaa
+1ee	ldi	r24, 0x40	; 64
+1f0	ldi	r25, 0x01	; 1
+1f2	call	0xaa	;  0xaa
+1f6	ldi	r24, 0x21	; 33
+1f8	call	0xa0	;  0xa0
+1fc	ldi	r24, 0x13	; 19
+1fe	call	0xa0	;  0xa0
+202	ldi	r24, 0x29	; 41
+204	call	0xa0	;  0xa0
+208	ldi	r24, 0x36	; 54
+20a	call	0xa0	;  0xa0
+20e	ldi	r24, 0x60	; 96
+210	call	0x96	;  0x96
+214	call	0xc0	;  0xc0
+218	ldi	r17, 0x00	; 0
+21a	ldi	r16, 0x00	; 0
+21c	ldi	r18, 0xF0	; 240
+21e	ldi	r19, 0x00	; 0
+220	ldi	r20, 0x40	; 64
+222	ldi	r21, 0x01	; 1
+224	ldi	r23, 0x00	; 0
+226	ldi	r22, 0x00	; 0
+228	ldi	r25, 0x00	; 0
+22a	ldi	r24, 0x00	; 0
+22c	call	0xc4	;  0xc4
+230	ldi	r16, 0x00	; 0
+232	ldi	r17, 0xF8	; 248
+234	ldi	r18, 0x05	; 5
+236	ldi	r19, 0x00	; 0
+238	ldi	r20, 0x0A	; 10
+23a	ldi	r21, 0x00	; 0
+23c	ldi	r23, 0x00	; 0
+23e	ldi	r22, 0x00	; 0
+240	ldi	r25, 0x00	; 0
+242	ldi	r24, 0x00	; 0
+244	call	0xc4	;  0xc4
+248	ldi	r16, 0xE0	; 224
+24a	ldi	r17, 0x07	; 7
+24c	ldi	r18, 0x01	; 1
+24e	ldi	r19, 0x00	; 0
+250	ldi	r20, 0x01	; 1
+252	ldi	r21, 0x00	; 0
+254	ldi	r22, 0xEF	; 239
+256	ldi	r23, 0x00	; 0
+258	ldi	r24, 0x3F	; 63
+25a	ldi	r25, 0x01	; 1
+25c	call	0xc4	;  0xc4
+260	ldi	r30, 0x00	; 0
+262	ldi	r31, 0x01	; 1
+264	ld	r24, Z+
+266	cpse	r24, r1
+268	rjmp	.+2      	;  0x26c
+26a	rjmp	.-2      	;  0x26a
+26c	lds	r25, 0x00C0	;  0x8000c0
+270	sbrs	r25, 5
+272	rjmp	.-8      	;  0x26c
+274	sts	0x00C6, r24	;  0x8000c6
+278	rjmp	.-22     	;  0x264
+27a	mul	r26, r18
+27c	movw	r22, r0
+27e	mul	r27, r19
+280	movw	r24, r0
+282	mul	r26, r19
+284	add	r23, r0
+286	adc	r24, r1
+288	eor	r1, r1
+28a	adc	r25, r1
+28c	mul	r27, r18
+28e	add	r23, r0
+290	adc	r24, r1
+292	eor	r1, r1
+294	adc	r25, r1
+296	ret
+298	cli
+29a	rjmp	.-2      	;  0x29a
+29c	ori	r22, 0xF4	; 244
+29e	ori	r22, 0x5E	; 94
+2a0	.word	0x000a	; ????
