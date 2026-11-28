@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ATMegaSim.Core\ATMegaSim.Core.csproj" />
+    <ProjectReference Include="..\..\src\ATMegaSim.Components\ATMegaSim.Components.csproj" />
   </ItemGroup>
 
 </Project>

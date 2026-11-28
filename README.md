@@ -8,7 +8,7 @@ ATMegaSim was written in collaboration with the generative AI model Claude Opus 
 
 ## Status
 
-The core simulates an Arduino Uno: `ArduinoUno` connects an ATmega328P (32 KB flash, 2 KB SRAM, 1 KB EEPROM, 16 MHz)
+The core simulates an Arduino Uno with parts wired to it (see [Boards and parts](#boards-and-parts)): `ArduinoUno` connects an ATmega328P (32 KB flash, 2 KB SRAM, 1 KB EEPROM, 16 MHz)
 to all of its simulated peripherals, maps the Uno's pin numbers (D0 to D13, A0 to A5) to the ports, and runs
 programs in real time or faster. It has a power-on reset, the reset button, and sleep. The program starts at address
 0; the Uno's bootloader is not simulated.
@@ -33,9 +33,12 @@ Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the
 other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
 in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM).
 
+Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
+common-cathode 7-segment display, LEDs, and an ST7789V TFT display on SPI.
+
 ATMegaSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
-so it runs compiled C programs. The tests run three programs built with avr-gcc; one of them uses the pins of a
-tic-tac-toe board (a keypad, a shift register and 7-segment latch, LEDs, and an SPI screen) and most of the
+so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
+board's parts (keypad, shift register, 7-segment latch and display, LEDs, and screen) and use most of the
 peripherals.
 
 ATMegaSim has its own assembler for GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain, and
@@ -52,13 +55,46 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 |:--|:--|
 | `src/ATMegaSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
 | `src/ATMegaSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
-| `src/ATMegaSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop |
+| `src/ATMegaSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
+| `src/ATMegaSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
+| `src/ATMegaSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, and `St7789Display` |
 | `src/ATMegaSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/ATMegaSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, and the ATmega328P instruction set |
 | `tests/ATMegaSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
+
+## Boards and parts
+
+Parts are wired to a board's connections, not to the board: header pins by name (`IDigitalPin`, such as "D10"),
+the SPI bus (`ISpiBus`), the I2C bus (`II2cBus`), and the RESET line, all reached through `IBoard`. The parts are
+in their own project, `ATMegaSim.Components`, which does not reference the simulator, so the compiler keeps them
+independent of any board or microcontroller. A board for another microcontroller (an Adafruit Feather with an
+ESP32-S3 or RP2040, say) implements `IBoard`, and the same parts work on it. Chips are wired to each other with
+`DigitalSignal`, a logic level with one source and any number of inputs.
+
+The tic-tac-toe board, for example, is wired like this (from `ArduinoUnoTests.cs`):
+
+```csharp
+IBoard board = uno;
+var keypad = new MatrixKeypad(
+    [board.Pin("D2"), board.Pin("D3"), board.Pin("D4"), board.Pin("D5")],
+    [board.Pin("D6"), board.Pin("D7"), board.Pin("D8"), board.Pin("D9")],
+    MatrixKeypad.TicTacToeLayout);
+var shiftRegister = new Cd4015Section(board.Pin("A4").Signal(), board.Pin("A3").Signal(), DigitalSignal.Low());
+var q = shiftRegister.Q;
+var decoder = new Cd4511(q[0], q[1], q[2], q[3], board.Pin("A5").Signal(undrivenLevel: true),
+    DigitalSignal.High(), DigitalSignal.High());
+var moveCounter = new SevenSegmentDisplay(decoder.Segments);
+var player1Led = new Led(board.Pin("A1").Signal());
+var screen = new St7789Display(board.Spi, board.Pin("D10"), board.Pin("A0"), board.ResetLine);
+```
+
+The parts model logic levels and timing as the firmware sees them. Current, voltage drops, propagation delays,
+contact bounce, and brightness are not modeled. `St7789Display` shows the frame memory turned 180 degrees, the
+orientation in which Adafruit_ST7789 rotation 0 draws upright, and assumes an IPS panel that shows colors as
+written when INVON is set, as Adafruit_ST7789 sets it.
 
 ## Tests
 
@@ -83,7 +119,8 @@ dotnet test --project tests/ATMegaSim.Tests
 | `WatchdogTests` | The prescaler, the timed sequence, reset and interrupt on timeout, WDR, and the datasheet rules for WDRF, WDIF, and MCUSR (the avr8js watchdog tests, and tests of the differences below) |
 | `ClockTests` | The CLKPR change sequence and the elapsed time across prescaler changes (the avr8js clock tests) |
 | `InterruptTimingTests` | The interrupt response time, the instruction that runs after RETI and after SEI, and SLEEP |
-| `ArduinoUnoTests` | `board_test.hex` on the Uno with test models of a keypad, a CD4015 and CD4511, LEDs, and an SPI screen; the reset button, sleep, the pin map, and the power-on state |
+| `ArduinoUnoTests` | `board_test.hex` and `tft_test.hex` on the Uno with the tic-tac-toe parts wired to it; an I2C device; the reset button and the RESET line, sleep, the pin names and map, and the power-on state |
+| `PartsTests` | Each part wired to test pins and a test SPI bus that belong to no microcontroller: the CD4015, the CD4511 truth table, the 7-segment display, LEDs, the keypad (including pull-down scanning and ghosting), and the ST7789 commands, rotations, and colors |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
 | `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
@@ -203,6 +240,6 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 - avr8js (MIT): the simulator core is ported from it.
 - Avrian-Jump assembler, as adapted in avr8js (MIT): the test assembler is ported from it; it is part of the tests
   only.
-- avr-libc (BSD 3-clause license): `tests/Programs/blink.hex`, `timer0_blink.hex`, and `board_test.hex` contain its
-  startup code and library functions; it is part of the tests only.
+- avr-libc (BSD 3-clause license): the HEX files in `tests/Programs` contain its startup code and library functions;
+  it is part of the tests only.
 - .NET runtime (MIT).

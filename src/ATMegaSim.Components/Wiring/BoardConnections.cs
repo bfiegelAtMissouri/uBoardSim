@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace ATMegaSim.Components;
+
+/// <summary>What a board's microcontroller does with a pin.</summary>
+public enum PinDrive
+{
+    /// <summary>An output driven low.</summary>
+    Low,
+
+    /// <summary>An output driven high.</summary>
+    High,
+
+    /// <summary>An input with no internal pull resistor.</summary>
+    Input,
+
+    /// <summary>An input with the internal pull-up resistor enabled.</summary>
+    InputPullUp,
+
+    /// <summary>An input with the internal pull-down resistor enabled (not on AVR).</summary>
+    InputPullDown,
+}
+
+/// <summary>
+/// One header pin of a board, as a part wired to it sees it. A part never needs to know which board or
+/// microcontroller the pin belongs to.
+/// </summary>
+public interface IDigitalPin
+{
+    /// <summary>The board's name for the pin, as printed on it, such as "D10" or "A0".</summary>
+    string Name { get; }
+
+    /// <summary>What the microcontroller does with the pin.</summary>
+    PinDrive Drive { get; }
+
+    /// <summary>Raised after <see cref="Drive"/> changes.</summary>
+    event Action<IDigitalPin>? DriveChanged;
+
+    /// <summary>Applies a level to the pin from outside, as a switch or another chip does. The microcontroller reads
+    /// it while the pin is an input.</summary>
+    void Apply(bool high);
+}
+
+/// <summary>A device on an SPI bus. It watches its own chip select pin.</summary>
+public interface ISpiDevice
+{
+    /// <summary>
+    /// Called for each byte the board's SPI controller sends, with the byte on MOSI (also called SDO or COPI).
+    /// Returns the byte the device puts on MISO, or null when the device is not selected.
+    /// </summary>
+    byte? Transfer(byte mosi);
+}
+
+/// <summary>A board's SPI bus, as the devices wired to it see it.</summary>
+public interface ISpiBus
+{
+    void AddDevice(ISpiDevice device);
+
+    void RemoveDevice(ISpiDevice device);
+}
+
+/// <summary>
+/// A device on an I2C bus (on Adafruit boards, also the STEMMA QT connector; SparkFun calls it Qwiic). The bus
+/// calls it for the transfers addressed to it.
+/// </summary>
+public interface II2cDevice
+{
+    /// <summary>The 7-bit address.</summary>
+    byte Address { get; }
+
+    /// <summary>The controller addressed this device after a START; <paramref name="read"/> is true for a read.
+    /// Returns true to acknowledge.</summary>
+    bool Connect(bool read);
+
+    /// <summary>A byte written to the device. Returns true to acknowledge.</summary>
+    bool Write(byte value);
+
+    /// <summary>A byte read from the device; <paramref name="ack"/> is true when the controller will read another.</summary>
+    byte Read(bool ack);
+
+    /// <summary>A STOP condition ended the transfer.</summary>
+    void Stop();
+}
+
+/// <summary>A board's I2C bus, as the devices wired to it see it.</summary>
+public interface II2cBus
+{
+    void AddDevice(II2cDevice device);
+
+    void RemoveDevice(II2cDevice device);
+}
+
+/// <summary>
+/// What a board offers the parts wired to it: named header pins, the SPI and I2C buses, analog inputs, and the reset
+/// line. A part takes these, not the board, so the same part works on any board that provides them, whatever its
+/// microcontroller.
+/// </summary>
+public interface IBoard
+{
+    /// <summary>The board's name, such as "Arduino Uno R3".</summary>
+    string Name { get; }
+
+    /// <summary>The logic high voltage of the board's pins: 5 on an Uno, 3.3 on a Feather.</summary>
+    double LogicVolts { get; }
+
+    /// <summary>The names of the board's header pins, in header order.</summary>
+    IReadOnlyList<string> PinNames { get; }
+
+    /// <summary>The header pin named <paramref name="name"/>.</summary>
+    /// <exception cref="ArgumentException">The board has no pin of that name.</exception>
+    IDigitalPin Pin(string name);
+
+    ISpiBus Spi { get; }
+
+    II2cBus I2c { get; }
+
+    /// <summary>The RESET line: low while the board is held in reset (power-on and the reset button), high otherwise.
+    /// A part whose reset input is tied to the board's RESET watches it.</summary>
+    DigitalSignal ResetLine { get; }
+
+    /// <summary>Sets the voltage on analog input <paramref name="name"/>.</summary>
+    /// <exception cref="ArgumentException">The pin is not an analog input.</exception>
+    void SetAnalogVoltage(string name, double volts);
+}
+
+/// <summary>Helpers for wiring parts to board pins.</summary>
+public static class DigitalPinExtensions
+{
+    /// <summary>
+    /// A logic signal that follows what the microcontroller does with the pin, for wiring the pin to a chip input.
+    /// An output gives its level; an input with a pull-up reads high and one with a pull-down reads low; an input
+    /// without either reads <paramref name="undrivenLevel"/> (true when an external pull-up resistor holds the
+    /// line high).
+    /// </summary>
+    public static DigitalSignal Signal(this IDigitalPin pin, bool undrivenLevel = false)
+    {
+        var signal = new DigitalSignal(Level(pin, undrivenLevel));
+        pin.DriveChanged += changed => signal.Drive(Level(changed, undrivenLevel));
+        return signal;
+    }
+
+    private static bool Level(IDigitalPin pin, bool undrivenLevel) => pin.Drive switch
+    {
+        PinDrive.High or PinDrive.InputPullUp => true,
+        PinDrive.Low or PinDrive.InputPullDown => false,
+        _ => undrivenLevel,
+    };
+
+    /// <summary>Applies <paramref name="signal"/> to the pin from outside, as a chip output wired to the pin does.</summary>
+    public static void ConnectInput(this IDigitalPin pin, DigitalSignal signal)
+    {
+        pin.Apply(signal.Level);
+        signal.Changed += changed => pin.Apply(changed.Level);
+    }
+}

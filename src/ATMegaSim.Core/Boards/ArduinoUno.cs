@@ -3,6 +3,7 @@
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), sections "Resetting the
 // AVR", "Register Summary", and "Sleep Modes"; Arduino Uno Rev3 pin mapping.
 
+using ATMegaSim.Components;
 using ATMegaSim.Core.Cpu;
 using ATMegaSim.Core.Loading;
 using ATMegaSim.Core.Peripherals;
@@ -11,9 +12,11 @@ namespace ATMegaSim.Core.Boards;
 
 /// <summary>
 /// An Arduino Uno R3: an ATmega328P at 16 MHz with all of its simulated peripherals connected, the Uno's pin
-/// numbering, and a run loop. The program starts at address 0; the Optiboot bootloader is not simulated.
+/// numbering, and a run loop. Parts connect through <see cref="IBoard"/>: the header pins D0 to D13 and A0 to A5,
+/// the SPI bus (D11 MOSI, D12 MISO, D13 SCK), the I2C bus (A4 SDA, A5 SCL), and the RESET line. The program starts
+/// at address 0; the Optiboot bootloader is not simulated.
 /// </summary>
-public sealed class ArduinoUno
+public sealed class ArduinoUno : IBoard
 {
     public const long FrequencyHz = 16_000_000;
     public const int FlashBytes = 32 * 1024;
@@ -49,6 +52,27 @@ public sealed class ArduinoUno
     public AvrClock Clock { get; }
     public AvrWatchdog Watchdog { get; }
 
+    /// <summary>The SPI peripheral as a bus for SPI devices.</summary>
+    public AvrSpiBus SpiBus { get; }
+
+    /// <summary>The TWI peripheral as a bus for I2C devices.</summary>
+    public AvrI2cBus I2cBus { get; }
+
+    public string Name => "Arduino Uno R3";
+
+    public double LogicVolts => 5.0;
+
+    public IReadOnlyList<string> PinNames { get; }
+
+    public DigitalSignal ResetLine { get; } = new(true);
+
+    ISpiBus IBoard.Spi => SpiBus;
+
+    II2cBus IBoard.I2c => I2cBus;
+
+    private readonly AvrDigitalPin[] pins;
+    private readonly Dictionary<string, AvrDigitalPin> pinsByName;
+
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     public ArduinoUno(IEepromBackend? eepromBackend = null)
     {
@@ -67,6 +91,16 @@ public sealed class ArduinoUno
         Eeprom = new AvrEeprom(Cpu, EepromBackend, AvrEepromConfigs.Eeprom, FrequencyHz);
         Clock = new AvrClock(Cpu, FrequencyHz);
         Watchdog = new AvrWatchdog(Cpu, AvrWatchdogConfigs.Watchdog, Clock) { OnSystemReset = ResetPeripherals };
+        SpiBus = new AvrSpiBus(Spi);
+        I2cBus = new AvrI2cBus(Cpu, Twi, FrequencyHz);
+        pins = new AvrDigitalPin[PinCount];
+        for (int pin = 0; PinCount > pin; ++pin)
+        {
+            var (port, bit) = PortPin(pin);
+            pins[pin] = new AvrDigitalPin(PinName(pin), port, bit);
+        }
+        PinNames = pins.Select(pin => pin.Name).ToArray();
+        pinsByName = pins.ToDictionary(pin => pin.Name);
         PowerOn();
     }
 
@@ -76,20 +110,26 @@ public sealed class ArduinoUno
     /// <summary>Loads a binary image into flash at byte address 0.</summary>
     public void LoadProgram(ReadOnlySpan<byte> image) => Cpu.LoadProgramBytes(image);
 
-    /// <summary>A power-on reset: every reset flag but PORF clear, and the cycle counter at 0.</summary>
+    /// <summary>A power-on reset: every reset flag but PORF clear, and the cycle counter at 0. The RESET line pulses
+    /// low.</summary>
     public void PowerOn()
     {
+        ResetLine.Drive(false);
         Cpu.Cycles = 0;
         Cpu.Data[MCUSR] = 0;
         ResetPeripherals();
         Cpu.Data[MCUSR] = PORF;
+        ResetLine.Drive(true);
     }
 
-    /// <summary>A reset from the RESET pin (the Uno's reset button): sets EXTRF in MCUSR.</summary>
+    /// <summary>A reset from the RESET pin (the Uno's reset button): sets EXTRF in MCUSR. The RESET line pulses
+    /// low.</summary>
     public void PressReset()
     {
+        ResetLine.Drive(false);
         ResetPeripherals();
         Cpu.Data[MCUSR] |= EXTRF;
+        ResetLine.Drive(true);
     }
 
     /// <summary>
@@ -169,6 +209,29 @@ public sealed class ArduinoUno
         >= A0 and <= A5 => (PortC, pin - A0),
         _ => throw new ArgumentOutOfRangeException(nameof(pin), pin, "An Arduino Uno pin is 0 to 19 (A0 to A5 are 14 to 19)."),
     };
+
+    /// <summary>The header name of Arduino pin <paramref name="pin"/>: "D0" to "D13", or "A0" to "A5" for 14 to 19.</summary>
+    public static string PinName(int pin) => A0 <= pin ? $"A{pin - A0}" : $"D{pin}";
+
+    public IDigitalPin Pin(string name) => pinsByName.TryGetValue(name, out var pin)
+        ? pin
+        : throw new ArgumentException($"The Arduino Uno has no pin \"{name}\"; its pins are D0 to D13 and A0 to A5.", nameof(name));
+
+    /// <summary>Arduino pin <paramref name="pin"/> by number (A0 to A5 are 14 to 19).</summary>
+    public IDigitalPin Pin(int pin) => pins[PortPinIndex(pin)];
+
+    public void SetAnalogVoltage(string name, double volts)
+    {
+        if (2 != name.Length || 'A' != name[0] || '0' > name[1] || '5' < name[1])
+        {
+            throw new ArgumentException($"The Arduino Uno's analog inputs are A0 to A5, not \"{name}\".", nameof(name));
+        }
+        SetAnalogVoltage(name[1] - '0', volts);
+    }
+
+    private static int PortPinIndex(int pin) => 0 <= pin && PinCount > pin
+        ? pin
+        : throw new ArgumentOutOfRangeException(nameof(pin), pin, "An Arduino Uno pin is 0 to 19 (A0 to A5 are 14 to 19).");
 
     /// <summary>The state of Arduino pin <paramref name="pin"/>: an output level, or an input with or without pull-up.</summary>
     public PinState GetPinState(int pin)

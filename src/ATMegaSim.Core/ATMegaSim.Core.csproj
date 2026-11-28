@@ -8,6 +8,10 @@
     <RootNamespace>ATMegaSim.Core</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\ATMegaSim.Components\ATMegaSim.Components.csproj" />
+  </ItemGroup>
+
   <!-- The license texts, so every copy of the app can show them. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="ATMegaSim.LICENSE.txt" />
