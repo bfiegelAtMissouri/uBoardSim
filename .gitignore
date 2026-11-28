@@ -1,0 +1,20 @@
+bin/
+obj/
+out/
+*.user
+.vs/
+.DS_Store
+
+# Publish profiles are shared settings: keep them in git even if a global or
+# Visual Studio ignore file excludes *.pubxml. (*.pubxml.user stays ignored.)
+!**/Properties/PublishProfiles/
+!**/Properties/PublishProfiles/*.pubxml
+
+# The Android signing keystore: back it up, but never commit it.
+*.keystore
+*.jks
+android-signing-secrets.txt
+
+# Builds go to publish/ and out/, so builds are not committed.
+publish/
+__pycache__/

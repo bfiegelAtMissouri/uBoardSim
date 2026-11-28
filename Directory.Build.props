@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <!-- Build version from the date and time of the build (the build computer's local time), set automatically.
+         Version (in file properties): YYYY.MMDD.HHMM, for example 2026.1128.1047.
+         InformationalVersion: YYYY-MM-DD HH:MM, for example 2026-11-28 10:47. -->
+    <Version>$([System.DateTime]::Now.ToString('yyyy.MMdd.HHmm'))</Version>
+    <InformationalVersion>$([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Release builds carry no .pdb debug files, so a published folder holds only what users run. -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+</Project>
