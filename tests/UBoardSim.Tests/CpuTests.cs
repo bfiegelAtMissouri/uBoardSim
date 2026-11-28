@@ -103,6 +103,20 @@ public class CpuTests
         Assert.Equal([(2, 6)], events);
     }
 
+    [Fact(DisplayName = "cpu events: one tick runs every event that is due, in order")]
+    public void TickRunsAllDueEvents()
+    {
+        // avr8js runs one event per tick, which delays the others by an instruction each.
+        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        foreach (int i in new[] { 3, 1, 2, 9 })
+        {
+            cpu.AddClockEvent(() => events.Add((i, cpu.Cycles)), i);
+        }
+        cpu.Cycles = 5;
+        cpu.Tick();
+        Assert.Equal([(1, 5), (2, 5), (3, 5)], events);
+    }
+
     [Fact(DisplayName = "avrInterrupt: should execute interrupt handler")]
     public void InterruptHandler()
     {

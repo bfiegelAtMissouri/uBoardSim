@@ -217,6 +217,11 @@ public sealed class ArduinoUno : IBoard
         ? pin
         : throw new ArgumentException($"The Arduino Uno has no pin \"{name}\"; its pins are D0 to D13 and A0 to A5.", nameof(name));
 
+    /// <summary>Starts recording the levels of the pins named <paramref name="names"/> (all pins when none are named),
+    /// for a timing view or a VCD file.</summary>
+    public Debugging.PinRecorder RecordPins(params string[] names) =>
+        new(Cpu, FrequencyHz, (0 == names.Length ? PinNames : names).Select(name => (AvrDigitalPin)Pin(name)));
+
     /// <summary>Arduino pin <paramref name="pin"/> by number (A0 to A5 are 14 to 19).</summary>
     public IDigitalPin Pin(int pin) => pins[PortPinIndex(pin)];
 

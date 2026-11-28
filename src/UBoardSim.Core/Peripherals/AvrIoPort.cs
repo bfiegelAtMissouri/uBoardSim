@@ -159,6 +159,13 @@ public sealed class AvrIoPort
     private byte pinValue;
     private byte overrideMask = 0xFF;
     private byte overrideValue;
+
+    // Peripheral overrides (USART, SPI): pins forced to be outputs or inputs whatever DDRx holds, and pins whose
+    // output level the peripheral drives.
+    private byte forcedOutput;
+    private byte forcedInput;
+    private byte peripheralMask;
+    private byte peripheralValue;
     private byte lastValue;
     private byte lastDdr;
     private byte lastPin;
@@ -177,27 +184,25 @@ public sealed class AvrIoPort
         {
             byte portValue = cpu.Data[portConfig.PORT];
             cpu.Data[portConfig.DDR] = value;
-            WriteGpio(portValue, value);
-            UpdatePinRegister(value);
+            WriteGpio(portValue, EffectiveDdr);
+            UpdatePinRegister(EffectiveDdr);
             return true;
         };
         cpu.WriteHooks[portConfig.PORT] = (value, _, _, _) =>
         {
-            byte ddrMask = cpu.Data[portConfig.DDR];
             cpu.Data[portConfig.PORT] = value;
-            WriteGpio(value, ddrMask);
-            UpdatePinRegister(ddrMask);
+            WriteGpio(value, EffectiveDdr);
+            UpdatePinRegister(EffectiveDdr);
             return true;
         };
         cpu.WriteHooks[portConfig.PIN] = (value, _, _, mask) =>
         {
             // Writing 1 to a PIN bit toggles the PORT bit.
             byte oldPortValue = cpu.Data[portConfig.PORT];
-            byte ddrMask = cpu.Data[portConfig.DDR];
             byte portValue = (byte)(oldPortValue ^ (value & mask));
             cpu.Data[portConfig.PORT] = portValue;
-            WriteGpio(portValue, ddrMask);
-            UpdatePinRegister(ddrMask);
+            WriteGpio(portValue, EffectiveDdr);
+            UpdatePinRegister(EffectiveDdr);
             return true;
         };
 
@@ -274,6 +279,10 @@ public sealed class AvrIoPort
     {
         overrideMask = 0xFF;
         overrideValue = 0;
+        forcedOutput = 0;
+        forcedInput = 0;
+        peripheralMask = 0;
+        peripheralValue = 0;
         cpu.Data[PortConfig.PORT] = 0;
         cpu.Data[PortConfig.DDR] = 0;
         WriteGpio(0, 0);
@@ -290,7 +299,7 @@ public sealed class AvrIoPort
     /// </summary>
     public PinState GetPinState(int index)
     {
-        byte ddr = cpu.Data[PortConfig.DDR];
+        byte ddr = EffectiveDdr;
         byte port = cpu.Data[PortConfig.PORT];
         int bitMask = 1 << index;
         var openState = 0 != (port & bitMask) ? PinState.InputPullUp : PinState.Input;
@@ -311,8 +320,36 @@ public sealed class AvrIoPort
         {
             pinValue |= (byte)bitMask;
         }
-        UpdatePinRegister(cpu.Data[PortConfig.DDR]);
+        UpdatePinRegister(EffectiveDdr);
     }
+
+    /// <summary>The level of pin <paramref name="index"/> as the PINx register reads it.</summary>
+    public bool PinLevel(int index) => 0 != (cpu.Data[PortConfig.PIN] & (1 << index));
+
+    /// <summary>
+    /// Raised when the level of a pin, as the PINx register reads it, changes: with the pin number and the new level.
+    /// This is the level on the wire, whether the microcontroller or a part drives it.
+    /// </summary>
+    public event Action<int, bool>? PinChanged;
+
+    /// <summary>
+    /// Used by peripherals that take over a pin (USART, SPI). <paramref name="output"/> true makes the pin an output
+    /// and false an input, whatever DDRx holds; null gives the direction back to DDRx. <paramref name="level"/> sets
+    /// the level the pin drives while it is an output; null gives the level back to PORTx (and the timers).
+    /// </summary>
+    public void PeripheralOverridePin(int pin, bool? output, bool? level)
+    {
+        byte pinMask = (byte)(1 << pin);
+        forcedOutput = (byte)(true == output ? forcedOutput | pinMask : forcedOutput & ~pinMask);
+        forcedInput = (byte)(false == output ? forcedInput | pinMask : forcedInput & ~pinMask);
+        peripheralMask = (byte)(null != level ? peripheralMask | pinMask : peripheralMask & ~pinMask);
+        peripheralValue = (byte)(true == level ? peripheralValue | pinMask : peripheralValue & ~pinMask);
+        WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
+        UpdatePinRegister(EffectiveDdr);
+    }
+
+    /// <summary>DDRx with the peripheral direction overrides applied.</summary>
+    private byte EffectiveDdr => (byte)((cpu.Data[PortConfig.DDR] & ~forcedInput) | forcedOutput);
 
     /// <summary>
     /// Raised when a timer's compare output unit takes over, changes, or releases a pin, with the pin number and the
@@ -350,9 +387,8 @@ public sealed class AvrIoPort
                     break;
             }
         }
-        byte ddrMask = cpu.Data[PortConfig.DDR];
-        WriteGpio(cpu.Data[PortConfig.PORT], ddrMask);
-        UpdatePinRegister(ddrMask);
+        WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
+        UpdatePinRegister(EffectiveDdr);
     }
 
     private void UpdatePinRegister(byte ddr)
@@ -368,6 +404,7 @@ public sealed class AvrIoPort
                     bool value = 0 != (newPin & (1 << index));
                     ToggleInterrupt(index, value);
                     ExternalClockListeners[index]?.Invoke(value);
+                    PinChanged?.Invoke(index, value);
                 }
             }
             lastPin = newPin;
@@ -492,7 +529,9 @@ public sealed class AvrIoPort
 
     private void WriteGpio(byte value, byte ddr)
     {
-        byte newValue = (byte)((((value & overrideMask) | overrideValue) & ddr) | (value & ~ddr));
+        byte driven = (byte)((value & overrideMask) | overrideValue);
+        driven = (byte)((driven & ~peripheralMask) | (peripheralValue & peripheralMask));
+        byte newValue = (byte)((driven & ddr) | (value & ~ddr));
         byte prevValue = lastValue;
         if (newValue != prevValue || ddr != lastDdr)
         {

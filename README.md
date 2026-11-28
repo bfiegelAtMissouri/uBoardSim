@@ -20,8 +20,10 @@ Ported from avr8js, with its tests:
 - GPIO: PINx, DDRx, and PORTx, the external interrupts INT0 and INT1, and the pin change interrupts.
 - Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
   compare pins, external clock input, and the overflow and compare match interrupts.
-- SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt.
-- USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts.
+- SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt. In master mode, SCK and MOSI
+  carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode.
+- USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts. TxD carries each
+  frame bit by bit at the baud rate, and RxD is an input while the receiver is enabled.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
   references, the prescaler, left adjust, and the conversion complete interrupt.
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
@@ -30,9 +32,13 @@ Ported from avr8js, with its tests:
 - The watchdog: interrupt, system reset, and interrupt and system reset modes, the timed change sequence, and WDR.
 - The system clock prescaler (CLKPR).
 
+A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
+for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
+
 Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the analog comparator, the sleep modes
 other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
-in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM).
+in synchronous and SPI master modes, SPI slave mode, the brown-out detector, and the boot loader section (SPM). The
+received serial data comes from the host (`WriteByte`), not from the RxD pin, and the TWI does not drive SDA and SCL.
 
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
 common-cathode 7-segment display, LEDs, and an ST7789V TFT display on SPI.
@@ -132,6 +138,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
+| `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
@@ -187,6 +194,9 @@ EIJMP, EICALL, DES, XCH, LAS, LAC, LAT, SPM Z+) and for words that are not instr
   RETI leaves the current routine.
 - A run stops at a cycle limit, or when `Pause` is called from another thread.
 
+`ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
+`WriteVcd` writes the recording, with times in picoseconds from its start.
+
 ## Differences from avr8js
 
 ### Instructions
@@ -221,7 +231,8 @@ row.
 The avr8js tests that count the cycles of taking an interrupt expect 4 cycles in uBoardSim, with a comment at each.
 
 avr8js also drops a clock event that a clock event's callback schedules after resetting the CPU, as a watchdog
-reset does; uBoardSim keeps it (`CpuTests.cs`).
+reset does, and runs only one due clock event after each instruction, which delays the others; uBoardSim keeps the
+event and runs every event that is due (`CpuTests.cs`).
 
 ### Peripherals
 

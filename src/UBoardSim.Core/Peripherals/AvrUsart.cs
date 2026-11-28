@@ -22,6 +22,12 @@ public sealed record AvrUsartConfig
     public required int UBRRL { get; init; }
     public required int UBRRH { get; init; }
     public required int UDR { get; init; }
+
+    // The TxD and RxD pins: the PORTx address of the port (0 means not connected), and the pin number.
+    public int TxPort { get; init; }
+    public int TxPin { get; init; }
+    public int RxPort { get; init; }
+    public int RxPin { get; init; }
 }
 
 /// <summary>The ATmega328P's USART.</summary>
@@ -38,13 +44,19 @@ public static class AvrUsartConfigs
         UBRRL = 0xC4,
         UBRRH = 0xC5,
         UDR = 0xC6,
+        TxPort = AvrPortConfigs.PortD.PORT,
+        TxPin = 1,
+        RxPort = AvrPortConfigs.PortD.PORT,
+        RxPin = 0,
     };
 }
 
 /// <summary>
 /// The USART in asynchronous mode. A byte written to UDR goes to <see cref="OnByteTransmit"/> (and, collected into
 /// lines, to <see cref="OnLineTransmit"/>); UDRE and TXC are set one character time later. <see cref="WriteByte"/>
-/// delivers a received byte.
+/// delivers a received byte. With the transmitter enabled, the TxD pin is an output that idles high and carries
+/// each frame bit by bit (start bit, data bits least significant first, parity, stop bits) at the baud rate; with
+/// the receiver enabled, the RxD pin is an input (datasheet: TXEN and RXEN override the port).
 /// </summary>
 public sealed class AvrUsart
 {
@@ -67,6 +79,7 @@ public sealed class AvrUsart
     private const byte RXEN = 0x10; // Receiver Enable
     private const byte TXEN = 0x08; // Transmitter Enable
     private const byte UCSZ2 = 0x04; // Character Size 2
+    private const byte TXB8 = 0x01; // Transmit Data Bit 8
     private const byte UCSRB_CFG_MASK = UCSZ2 | RXEN | TXEN;
 
     // UCSRC bits
@@ -86,6 +99,12 @@ public sealed class AvrUsart
 
     private bool rxBusy;
     private int rxByte;
+
+    /// <summary>The cycle on which the TxD line finishes the frames scheduled on it.</summary>
+    private long txLineFreeAt;
+
+    /// <summary>True when TXEN was cleared during a transmission: the pin is released when the line is idle.</summary>
+    private bool txReleasePending;
 
     /// <summary>Called with each byte the program writes to UDR.</summary>
     public Action<byte>? OnByteTransmit { get; set; }
@@ -148,6 +167,7 @@ public sealed class AvrUsart
                 cpu.SetInterruptFlag(udreInterrupt);
             }
             cpu.Data[config.UCSRB] = value;
+            UpdatePins(value, oldValue);
             if ((value & UCSRB_CFG_MASK) != (oldValue & UCSRB_CFG_MASK))
             {
                 OnConfigurationChange?.Invoke();
@@ -183,6 +203,10 @@ public sealed class AvrUsart
                     lineBuffer.Append((char)value);
                 }
             }
+            if (TxEnable)
+            {
+                TransmitFrame(value);
+            }
             cpu.AddClockEvent(() =>
             {
                 cpu.SetInterruptFlag(udreInterrupt);
@@ -215,6 +239,99 @@ public sealed class AvrUsart
         rxBusy = false;
         rxByte = 0;
         lineBuffer.Clear();
+        txLineFreeAt = 0;
+        txReleasePending = false;
+        TxPort?.PeripheralOverridePin(config.TxPin, null, null);
+        RxPort?.PeripheralOverridePin(config.RxPin, null, null);
+    }
+
+    private AvrIoPort? TxPort => cpu.GpioByPort.GetValueOrDefault(config.TxPort);
+
+    private AvrIoPort? RxPort => cpu.GpioByPort.GetValueOrDefault(config.RxPort);
+
+    /// <summary>Takes over or releases the TxD and RxD pins when TXEN or RXEN changes.</summary>
+    private void UpdatePins(byte value, byte oldValue)
+    {
+        if (0 != (value & TXEN))
+        {
+            txReleasePending = false;
+            if (0 == (oldValue & TXEN))
+            {
+                TxPort?.PeripheralOverridePin(config.TxPin, true, true);
+            }
+        }
+        else if (0 != (oldValue & TXEN))
+        {
+            // Disabling the transmitter takes effect when the frames in progress are sent.
+            if (cpu.Cycles < txLineFreeAt)
+            {
+                txReleasePending = true;
+            }
+            else
+            {
+                TxPort?.PeripheralOverridePin(config.TxPin, null, null);
+            }
+        }
+        if ((value & RXEN) != (oldValue & RXEN))
+        {
+            RxPort?.PeripheralOverridePin(config.RxPin, 0 != (value & RXEN) ? false : null, null);
+        }
+    }
+
+    /// <summary>Schedules the bits of one frame on the TxD pin, after any frame already on the line.</summary>
+    private void TransmitFrame(byte value)
+    {
+        var port = TxPort;
+        if (null == port)
+        {
+            return;
+        }
+        int dataBits = BitsPerChar;
+        int data = 9 == dataBits ? value | ((cpu.Data[config.UCSRB] & TXB8) << 8) : value;
+        var levels = new List<bool> { false }; // start bit
+        int ones = 0;
+        for (int bit = 0; dataBits > bit; ++bit)
+        {
+            bool one = 0 != (data & (1 << bit));
+            levels.Add(one);
+            if (one)
+            {
+                ++ones;
+            }
+        }
+        if (ParityEnabled)
+        {
+            levels.Add(ParityOdd ? 0 == (ones & 1) : 1 == (ones & 1));
+        }
+        for (int stop = 0; StopBits > stop; ++stop)
+        {
+            levels.Add(true);
+        }
+
+        long bitCycles = (long)(Ubrr + 1) * Multiplier;
+        long start = Math.Max(cpu.Cycles, txLineFreeAt);
+        for (int index = 0; levels.Count > index; ++index)
+        {
+            bool level = levels[index];
+            long at = start + index * bitCycles;
+            if (at <= cpu.Cycles)
+            {
+                port.PeripheralOverridePin(config.TxPin, true, level);
+            }
+            else
+            {
+                cpu.AddClockEvent(() => port.PeripheralOverridePin(config.TxPin, true, level), at - cpu.Cycles);
+            }
+        }
+        txLineFreeAt = start + levels.Count * bitCycles;
+        cpu.AddClockEvent(() =>
+        {
+            if (txReleasePending && cpu.Cycles >= txLineFreeAt)
+            {
+                txReleasePending = false;
+                port.PeripheralOverridePin(config.TxPin, null, null);
+            }
+        }, txLineFreeAt - cpu.Cycles);
     }
 
     /// <summary>True while a byte from <see cref="WriteByte"/> is being received.</summary>

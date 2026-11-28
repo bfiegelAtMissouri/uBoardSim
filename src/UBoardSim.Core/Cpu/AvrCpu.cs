@@ -452,7 +452,7 @@ public sealed class AvrCpu
                 {
                     nextClockEvent = clockEvent.Next;
                 }
-                if (clockEventPool.Count < 10)
+                if (10 > clockEventPool.Count)
                 {
                     clockEventPool.Push(clockEvent);
                 }
@@ -465,19 +465,18 @@ public sealed class AvrCpu
     }
 
     /// <summary>
-    /// Runs the next clock event if it is due, then takes the highest-priority pending interrupt if interrupts are
+    /// Runs the clock events that are due, then takes the highest-priority pending interrupt if interrupts are
     /// enabled, unless the last instruction was RETI or SEI. Call after each instruction.
     /// </summary>
     public void Tick()
     {
-        var clockEvent = nextClockEvent;
-        if (null != clockEvent && clockEvent.Cycles <= Cycles)
+        // Run every event that is due, in order. Remove each event before running it, so a callback that resets the
+        // CPU or schedules events changes the queue that remains.
+        for (var clockEvent = nextClockEvent; null != clockEvent && clockEvent.Cycles <= Cycles; clockEvent = nextClockEvent)
         {
-            // Remove the event before running it, so a callback that resets the CPU or schedules events changes
-            // the queue that remains.
             var callback = clockEvent.Callback;
             nextClockEvent = clockEvent.Next;
-            if (clockEventPool.Count < 10)
+            if (10 > clockEventPool.Count)
             {
                 clockEventPool.Push(clockEvent);
             }
