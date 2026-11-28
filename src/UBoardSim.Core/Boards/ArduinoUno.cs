@@ -118,6 +118,7 @@ public sealed class ArduinoUno : IBoard
         Cpu.Cycles = 0;
         Cpu.Data[MCUSR] = 0;
         ResetPeripherals();
+        Clock.RestartTime();
         Cpu.Data[MCUSR] = PORF;
         ResetLine.Drive(true);
     }
@@ -233,6 +234,11 @@ public sealed class ArduinoUno : IBoard
         }
         SetAnalogVoltage(name[1] - '0', volts);
     }
+
+    public double TimeSeconds => Clock.TimeNanos / 1e9;
+
+    public void Schedule(double delaySeconds, Action action) =>
+        Cpu.AddClockEvent(action, Math.Max(1, (long)Math.Round(delaySeconds * Clock.Frequency)));
 
     private static int PortPinIndex(int pin) => 0 <= pin && PinCount > pin
         ? pin

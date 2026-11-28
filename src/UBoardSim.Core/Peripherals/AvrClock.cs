@@ -82,6 +82,13 @@ public sealed class AvrClock
         prescalerValue = 1;
     }
 
+    /// <summary>Starts the time again from 0 at the current cycle, as at power-on.</summary>
+    public void RestartTime()
+    {
+        nanosAtChange = 0;
+        cyclesAtChange = cpu.Cycles;
+    }
+
     /// <summary>The CPU clock frequency in hertz.</summary>
     public double Frequency => (double)baseFreqHz / prescalerValue;
 

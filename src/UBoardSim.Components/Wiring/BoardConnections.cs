@@ -122,6 +122,16 @@ public interface IBoard
     /// <summary>Sets the voltage on analog input <paramref name="name"/>.</summary>
     /// <exception cref="ArgumentException">The pin is not an analog input.</exception>
     void SetAnalogVoltage(string name, double volts);
+
+    /// <summary>The simulated time since power-on, in seconds.</summary>
+    double TimeSeconds { get; }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> when <paramref name="delaySeconds"/> more seconds of simulated time have passed,
+    /// for parts that change their outputs over time (a serial line, a switch that bounces). The board rounds the
+    /// delay to its clock, at least one clock cycle.
+    /// </summary>
+    void Schedule(double delaySeconds, Action action);
 }
 
 /// <summary>Helpers for wiring parts to board pins.</summary>

@@ -80,6 +80,7 @@ public sealed class AvrUsart
     private const byte TXEN = 0x08; // Transmitter Enable
     private const byte UCSZ2 = 0x04; // Character Size 2
     private const byte TXB8 = 0x01; // Transmit Data Bit 8
+    private const byte RXB8 = 0x02; // Receive Data Bit 8
     private const byte UCSRB_CFG_MASK = UCSZ2 | RXEN | TXEN;
 
     // UCSRC bits
@@ -105,6 +106,13 @@ public sealed class AvrUsart
 
     /// <summary>True when TXEN was cleared during a transmission: the pin is released when the line is idle.</summary>
     private bool txReleasePending;
+
+    /// <summary>True while a character arriving on the RxD pin is being sampled.</summary>
+    private bool rxFromPin;
+    private bool rxPinListenerAttached;
+
+    /// <summary>Counts characters started on RxD, so the sampling events of an abandoned one do nothing.</summary>
+    private int rxGeneration;
 
     /// <summary>Called with each byte the program writes to UDR.</summary>
     public Action<byte>? OnByteTransmit { get; set; }
@@ -186,6 +194,8 @@ public sealed class AvrUsart
             byte result = (byte)(rxByte & mask);
             rxByte = 0;
             cpu.ClearInterrupt(rxcInterrupt);
+            // FE and UPE belong to the character in the receive buffer.
+            cpu.Data[config.UCSRA] &= unchecked((byte)~(FE | UPE));
             return result;
         };
         cpu.WriteHooks[config.UDR] = (value, _, _, _) =>
@@ -241,6 +251,8 @@ public sealed class AvrUsart
         lineBuffer.Clear();
         txLineFreeAt = 0;
         txReleasePending = false;
+        rxFromPin = false;
+        ++rxGeneration;
         TxPort?.PeripheralOverridePin(config.TxPin, null, null);
         RxPort?.PeripheralOverridePin(config.RxPin, null, null);
     }
@@ -275,7 +287,96 @@ public sealed class AvrUsart
         if ((value & RXEN) != (oldValue & RXEN))
         {
             RxPort?.PeripheralOverridePin(config.RxPin, 0 != (value & RXEN) ? false : null, null);
+            if (0 != (value & RXEN) && !rxPinListenerAttached && null != RxPort)
+            {
+                rxPinListenerAttached = true;
+                RxPort.PinChanged += (pin, high) =>
+                {
+                    if (config.RxPin == pin && !high)
+                    {
+                        StartBitOnPin();
+                    }
+                };
+            }
         }
+    }
+
+    /// <summary>
+    /// A falling edge on RxD: if the receiver is enabled and idle, samples the start bit at its middle (a false start
+    /// bit is ignored), then each data bit, the parity bit, and the first stop bit at theirs, and puts the character
+    /// in the receive buffer with FE (stop bit 0) and UPE (parity error) for it.
+    /// </summary>
+    private void StartBitOnPin()
+    {
+        var port = RxPort;
+        if (null == port || !RxEnable || rxFromPin || rxBusy)
+        {
+            return;
+        }
+        rxFromPin = true;
+        int generation = ++rxGeneration;
+        bool Current() => rxFromPin && generation == rxGeneration;
+        long bitCycles = (long)(Ubrr + 1) * Multiplier;
+        int dataBits = BitsPerChar;
+        bool parity = ParityEnabled;
+        bool odd = ParityOdd;
+        int value = 0;
+        int ones = 0;
+        bool parityError = false;
+        bool Level() => port.PinLevel(config.RxPin);
+
+        cpu.AddClockEvent(() =>
+        {
+            if (Current() && Level())
+            {
+                rxFromPin = false; // a glitch, not a start bit
+            }
+        }, bitCycles / 2);
+        for (int bit = 0; dataBits > bit; ++bit)
+        {
+            int index = bit;
+            cpu.AddClockEvent(() =>
+            {
+                if (Current() && Level())
+                {
+                    value |= 1 << index;
+                    ++ones;
+                }
+            }, bitCycles / 2 + (index + 1) * bitCycles);
+        }
+        int next = dataBits + 1;
+        if (parity)
+        {
+            cpu.AddClockEvent(() =>
+            {
+                bool parityBit = Level();
+                int total = ones + (parityBit ? 1 : 0);
+                parityError = odd ? 0 == (total & 1) : 1 == (total & 1);
+            }, bitCycles / 2 + next * bitCycles);
+            ++next;
+        }
+        cpu.AddClockEvent(() =>
+        {
+            if (!Current())
+            {
+                return;
+            }
+            bool frameError = !Level();
+            rxFromPin = false;
+            if (!RxEnable)
+            {
+                return;
+            }
+            rxByte = value;
+            byte flags = (byte)((frameError ? FE : 0) | (parityError ? UPE : 0));
+            cpu.Data[config.UCSRA] = (byte)((cpu.Data[config.UCSRA] & ~(FE | UPE)) | flags);
+            if (9 == dataBits)
+            {
+                cpu.Data[config.UCSRB] = (byte)((cpu.Data[config.UCSRB] & ~RXB8) | ((value >> 8) & 1) << 1);
+            }
+            cpu.SetInterruptFlag(rxcInterrupt);
+            OnRxComplete?.Invoke();
+        }, bitCycles / 2 + next * bitCycles);
     }
 
     /// <summary>Schedules the bits of one frame on the TxD pin, after any frame already on the line.</summary>

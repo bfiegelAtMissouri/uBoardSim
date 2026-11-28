@@ -23,11 +23,13 @@ Ported from avr8js, with its tests:
 - SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt. In master mode, SCK and MOSI
   carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode.
 - USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts. TxD carries each
-  frame bit by bit at the baud rate, and RxD is an input while the receiver is enabled.
+  frame bit by bit at the baud rate. The receiver samples the frames that arrive on RxD, and sets FE for a stop
+  bit of 0 and UPE for a parity error.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
   references, the prescaler, left adjust, and the conversion complete interrupt.
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
-  modeled by a handler (`ITwiEventHandler`).
+  modeled by a handler (`ITwiEventHandler`). On the Uno, each transfer also appears on SDA (A4) and SCL (A5) as
+  open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate.
 - EEPROM: reading, the three programming modes with the master write enable sequence, and the ready interrupt.
 - The watchdog: interrupt, system reset, and interrupt and system reset modes, the timed change sequence, and WDR.
 - The system clock prescaler (CLKPR).
@@ -38,10 +40,12 @@ for GTKWave or another waveform viewer: a logic analyzer for the serial line, th
 Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the analog comparator, the sleep modes
 other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
 in synchronous and SPI master modes, SPI slave mode, the brown-out detector, and the boot loader section (SPM). The
-received serial data comes from the host (`WriteByte`), not from the RxD pin, and the TWI does not drive SDA and SCL.
+USART receive buffer holds one character (the chip's holds two) and DOR is not set. The I2C lines are taken to have
+pull-up resistors; clock stretching and bus arbitration are not modeled.
 
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
-common-cathode 7-segment display, LEDs, and an ST7789V TFT display on SPI.
+common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, and a serial terminal on the UART pins (the
+Arduino's USB serial adapter and the Serial Monitor), which sends and receives frames bit by bit.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
@@ -66,7 +70,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, and `St7789Display` |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, and `SerialTerminal` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
@@ -80,7 +84,8 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 ## Boards and parts
 
 Parts are wired to a board's connections, not to the board: header pins by name (`IDigitalPin`, such as "D10"),
-the SPI bus (`ISpiBus`), the I2C bus (`II2cBus`), and the RESET line, all reached through `IBoard`. The parts are
+the SPI bus (`ISpiBus`), the I2C bus (`II2cBus`), the RESET line, and the simulated time (`TimeSeconds` and
+`Schedule`, for parts whose outputs change over time), all reached through `IBoard`. The parts are
 in their own project, `UBoardSim.Components`, which does not reference the simulator, so the compiler keeps them
 independent of any board or microcontroller. A board for another microcontroller (an Adafruit Feather with an
 ESP32-S3 or RP2040, say) implements `IBoard`, and the same parts work on it. Chips are wired to each other with
@@ -139,6 +144,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
+| `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit), the terminal with parity, and the I2C transfer decoded from SDA and SCL at the TWBR rate |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |

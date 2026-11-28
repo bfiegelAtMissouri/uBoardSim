@@ -58,6 +58,12 @@ public sealed record AvrTwiConfig
     public required int TWDR { get; init; }
     public required int TWAR { get; init; }
     public required int TWAMR { get; init; }
+
+    // The SDA and SCL pins: the PORTx address of the port (0 means not connected), and the pin number.
+    public int SdaPort { get; init; }
+    public int SdaPin { get; init; }
+    public int SclPort { get; init; }
+    public int SclPin { get; init; }
 }
 
 /// <summary>The ATmega328P's TWI. SDA is PC4 (A4) and SCL is PC5 (A5).</summary>
@@ -72,6 +78,10 @@ public static class AvrTwiConfigs
         TWDR = 0xBB,
         TWCR = 0xBC,
         TWAMR = 0xBD,
+        SdaPort = AvrPortConfigs.PortC.PORT,
+        SdaPin = 4,
+        SclPort = AvrPortConfigs.PortC.PORT,
+        SclPin = 5,
     };
 }
 
@@ -134,6 +144,10 @@ public sealed class AvrTwi
         {
             // TWINT is cleared by writing 1 and kept by writing 0; TWWC is read only.
             cpu.Data[config.TWCR] = (byte)((value & ~(TWINT | TWWC)) | (oldValue & (TWINT | TWWC)));
+            if ((value & TWEN) != (oldValue & TWEN))
+            {
+                TakeOverPins(0 != (value & TWEN));
+            }
             bool clearInt = 0 != (value & TWINT);
             cpu.ClearInterruptByFlag(twiInterrupt, value);
             cpu.UpdateInterruptEnable(twiInterrupt, value);
@@ -197,6 +211,7 @@ public sealed class AvrTwi
     public void Reset()
     {
         busy = false;
+        TakeOverPins(false);
         cpu.Data[config.TWSR] = StatusIdle;
         cpu.Data[config.TWCR] = 0;
     }
@@ -211,6 +226,43 @@ public sealed class AvrTwi
     };
 
     /// <summary>The SCL frequency in hertz (datasheet section "Bit Rate Generator Unit").</summary>
+    private AvrIoPort? SdaPort => cpu.GpioByPort.GetValueOrDefault(config.SdaPort);
+
+    private AvrIoPort? SclPort => cpu.GpioByPort.GetValueOrDefault(config.SclPort);
+
+    /// <summary>
+    /// With TWEN set, the TWI takes over SDA and SCL as open-drain lines: each is released (an input, so the pull-up
+    /// holds it high) until the TWI drives it low. With TWEN clear, the pins are the port's again.
+    /// </summary>
+    private void TakeOverPins(bool enabled)
+    {
+        SdaPort?.PeripheralOverridePin(config.SdaPin, enabled ? false : null, null);
+        SclPort?.PeripheralOverridePin(config.SclPin, enabled ? false : null, null);
+    }
+
+    /// <summary>Drives SDA low (<paramref name="low"/> true) or releases it, while the TWI is enabled.</summary>
+    public void DriveSda(bool low) => DriveLine(SdaPort, config.SdaPin, low);
+
+    /// <summary>Drives SCL low (<paramref name="low"/> true) or releases it, while the TWI is enabled.</summary>
+    public void DriveScl(bool low) => DriveLine(SclPort, config.SclPin, low);
+
+    private void DriveLine(AvrIoPort? port, int pin, bool low)
+    {
+        if (0 != (cpu.Data[config.TWCR] & TWEN))
+        {
+            port?.PeripheralOverridePin(pin, low ? true : false, low ? false : null);
+        }
+    }
+
+    /// <summary>The level of SDA as the pin reads it.</summary>
+    public bool SdaLevel => SdaPort?.PinLevel(config.SdaPin) ?? true;
+
+    /// <summary>The SDA port and pin, for the bus to apply the level a device drives.</summary>
+    internal (AvrIoPort? Port, int Pin) Sda => (SdaPort, config.SdaPin);
+
+    /// <summary>The SCL port and pin.</summary>
+    internal (AvrIoPort? Port, int Pin) Scl => (SclPort, config.SclPin);
+
     public double SclFrequency => freqHz / (16.0 + 2 * cpu.Data[config.TWBR] * Prescaler);
 
     public void CompleteStart()

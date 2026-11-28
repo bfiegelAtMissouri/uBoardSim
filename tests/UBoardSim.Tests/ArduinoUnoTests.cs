@@ -226,47 +226,52 @@ public class ArduinoUnoTests
         public void Stop() => Events.Add("stop");
     }
 
+    /// <summary>
+    /// Master transmitter, then master receiver, at 100 kHz (TWBR = 72): START, SLA+W 0x22, 0x10, repeated START,
+    /// SLA+R, a read with ACK into r20, a read with NACK into r21, and STOP. Each step waits for TWINT.
+    /// </summary>
+    internal const string I2cProgram = """
+          ldi r16, 72
+          sts 0xB8, r16       ; TWBR: 100 kHz at 16 MHz
+          ldi r16, 0xA4       ; TWINT | TWSTA | TWEN
+          rcall command
+          ldi r16, 0x44       ; SLA+W, address 0x22
+          rcall send
+          ldi r16, 0x10       ; register 0x10
+          rcall send
+          ldi r16, 0xA4       ; repeated START
+          rcall command
+          ldi r16, 0x45       ; SLA+R
+          rcall send
+          ldi r16, 0xC4       ; TWINT | TWEA | TWEN: read with ACK
+          rcall command
+          lds r20, 0xBB
+          ldi r16, 0x84       ; TWINT | TWEN: read with NACK
+          rcall command
+          lds r21, 0xBB
+          ldi r16, 0x94       ; TWINT | TWSTO | TWEN
+          sts 0xBC, r16
+        wait_stop:
+          lds r16, 0xBC
+          sbrc r16, 4         ; TWSTO
+          rjmp wait_stop
+          break
+        send:
+          sts 0xBB, r16
+          ldi r16, 0x84
+        command:
+          sts 0xBC, r16
+        wait:
+          lds r16, 0xBC
+          sbrs r16, 7         ; TWINT
+          rjmp wait
+          ret
+        """;
+
     [Fact(DisplayName = "Arduino Uno: a program writes and reads an I2C device through the board's I2C bus")]
     public void I2cDevice()
     {
-        // Master transmitter, then master receiver, at 100 kHz (TWBR = 72); each step waits for TWINT.
-        var (program, _, _, _) = TestUtilities.AsmProgram("""
-              ldi r16, 72
-              sts 0xB8, r16       ; TWBR: 100 kHz at 16 MHz
-              ldi r16, 0xA4       ; TWINT | TWSTA | TWEN
-              rcall command
-              ldi r16, 0x44       ; SLA+W, address 0x22
-              rcall send
-              ldi r16, 0x10       ; register 0x10
-              rcall send
-              ldi r16, 0xA4       ; repeated START
-              rcall command
-              ldi r16, 0x45       ; SLA+R
-              rcall send
-              ldi r16, 0xC4       ; TWINT | TWEA | TWEN: read with ACK
-              rcall command
-              lds r20, 0xBB
-              ldi r16, 0x84       ; TWINT | TWEN: read with NACK
-              rcall command
-              lds r21, 0xBB
-              ldi r16, 0x94       ; TWINT | TWSTO | TWEN
-              sts 0xBC, r16
-            wait_stop:
-              lds r16, 0xBC
-              sbrc r16, 4         ; TWSTO
-              rjmp wait_stop
-              break
-            send:
-              sts 0xBB, r16
-              ldi r16, 0x84
-            command:
-              sts 0xBC, r16
-            wait:
-              lds r16, 0xBC
-              sbrs r16, 7         ; TWINT
-              rjmp wait
-              ret
-            """);
+        var (program, _, _, _) = TestUtilities.AsmProgram(I2cProgram);
         var uno = new ArduinoUno();
         uno.LoadProgram(MemoryMarshalBytes(program));
         var device = new TestI2cDevice(0x22, 0x5A, 0xA5);
