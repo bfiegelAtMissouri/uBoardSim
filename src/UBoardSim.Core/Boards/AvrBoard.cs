@@ -79,7 +79,8 @@ public abstract class AvrBoard : IBoard
 
     public abstract string Name { get; }
 
-    public double LogicVolts => 5.0;
+    /// <summary>The supply and logic voltage: 5 V on an Uno, a Nano, and a Mega, 3.3 V on a Fio.</summary>
+    public double LogicVolts { get; }
 
     public IReadOnlyList<string> PinNames { get; }
 
@@ -95,8 +96,12 @@ public abstract class AvrBoard : IBoard
     /// <summary>The Arduino pin number of A0; the analog pins follow it.</summary>
     public int AnalogPinBase { get; }
 
-    /// <summary>The number of analog pins, A0 and up.</summary>
+    /// <summary>The number of analog inputs, A0 and up: the header pins that are also digital pins, then the
+    /// analog-only inputs (A6 and A7 on a Nano or a Fio).</summary>
     public int AnalogPinCount { get; }
+
+    /// <summary>The number of analog pins that are also digital pins (A0 to A5 on a Nano).</summary>
+    public int DigitalAnalogPinCount { get; }
 
     private readonly AvrHeaderPin[] headerPins;
     private readonly AvrDigitalPin[] pins;
@@ -111,9 +116,15 @@ public abstract class AvrBoard : IBoard
     /// <param name="i2cPullUpResistors">True when the board has pull-up resistors on SDA and SCL.</param>
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     /// <param name="fuses">The fuses and lock bits; null for the chip's <see cref="AvrChipConfig.DefaultFuses"/>.</param>
+    /// <param name="logicVolts">The supply voltage, which is also the logic level, AVCC, and AREF.</param>
+    /// <param name="analogOnlyInputs">The analog inputs after the analog header pins that are not digital pins (the
+    /// ATmega328P's ADC6 and ADC7 on a Nano or a Fio).</param>
     protected AvrBoard(AvrChipConfig chip, long frequencyHz, IReadOnlyList<AvrHeaderPin> headerPins,
-        bool i2cPullUpResistors, IEepromBackend? eepromBackend, AvrFuses? fuses)
+        bool i2cPullUpResistors, IEepromBackend? eepromBackend, AvrFuses? fuses, double logicVolts = 5.0,
+        int analogOnlyInputs = 0)
     {
+        LogicVolts = logicVolts;
+        supplyVolts = logicVolts;
         Chip = chip;
         CpuFrequencyHz = frequencyHz;
         ResetTimeout = 14 + 65 * frequencyHz / 1000;
@@ -126,7 +137,7 @@ public abstract class AvrBoard : IBoard
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
         Spi = new AvrSpi(Cpu, chip.Spi, frequencyHz);
         Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
-        Adc = new AvrAdc(Cpu, chip.Adc, frequencyHz);
+        Adc = new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts };
         Twi = new AvrTwi(Cpu, chip.Twi, frequencyHz);
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc, Timers[chip.ComparatorCaptureTimer]);
         McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl, Fuses.JtagEnabled);
@@ -149,7 +160,8 @@ public abstract class AvrBoard : IBoard
         PinNames = pins.Select(pin => pin.Name).ToArray();
         pinsByName = pins.ToDictionary(pin => pin.Name);
         AnalogPinBase = Array.FindIndex(this.headerPins, pin => "A0" == pin.Name);
-        AnalogPinCount = 0 > AnalogPinBase ? 0 : this.headerPins.Length - AnalogPinBase;
+        DigitalAnalogPinCount = 0 > AnalogPinBase ? 0 : this.headerPins.Length - AnalogPinBase;
+        AnalogPinCount = DigitalAnalogPinCount + analogOnlyInputs;
         ain0PinName = HeaderPinAt(chip.Comparator.Ain0Port, chip.Comparator.Ain0Pin);
         ain1PinName = HeaderPinAt(chip.Comparator.Ain1Port, chip.Comparator.Ain1Pin);
 
@@ -177,7 +189,7 @@ public abstract class AvrBoard : IBoard
             : throw new ArgumentException($"The {Chip.Name} has no port {letter}; its ports are {string.Join(", ", Chip.PortLetters.ToCharArray())}.", nameof(letter));
     }
 
-    private double supplyVolts = 5.0;
+    private double supplyVolts;
     private bool powered = true;
     private bool brownOut;
     private int brownOutCheckGeneration;
@@ -190,7 +202,7 @@ public abstract class AvrBoard : IBoard
     public bool HeldInReset { get; private set; }
 
     /// <summary>
-    /// The supply voltage (VCC), 5 V from USB. Below the falling power-on threshold the power-on reset holds the chip in
+    /// The supply voltage (VCC): <see cref="LogicVolts"/> at the start (5 V from USB on an Uno). Below the falling power-on threshold the power-on reset holds the chip in
     /// reset; rising past the rising threshold sets PORF (clearing the other reset flags). With BODLEVEL2:0 enabling
     /// the brown-out detector, a supply below VBOT − 25 mV for more than 2 µs holds the chip in reset and sets BORF,
     /// until it rises past VBOT + 25 mV. The chip leaves reset <see cref="ResetTimeout"/> cycles after the last of
@@ -412,20 +424,26 @@ public abstract class AvrBoard : IBoard
 
     public IDigitalPin Pin(string name) => pinsByName.TryGetValue(name, out var pin)
         ? pin
-        : throw new ArgumentException($"The {Name} has no pin \"{name}\"; its pins are {PinRangeText}.", nameof(name));
+        : throw new ArgumentException($"The {Name} has no pin \"{name}\"; its pins are {PinRangeText}{AnalogOnlyText}.",
+            nameof(name));
+
+    /// <summary>"; A6 and A7 are analog inputs only": the analog-only inputs, for messages.</summary>
+    private string AnalogOnlyText => AnalogPinCount == DigitalAnalogPinCount ? ""
+        : AnalogPinCount == DigitalAnalogPinCount + 1 ? $"; A{DigitalAnalogPinCount} is an analog input only"
+        : $"; A{DigitalAnalogPinCount} to A{AnalogPinCount - 1} are analog inputs only";
 
     /// <summary>Arduino pin <paramref name="pin"/> by number (A0 is <see cref="AnalogPinBase"/>).</summary>
     public IDigitalPin Pin(int pin) => pins[PinIndex(pin)];
 
     /// <summary>"D0 to D13 and A0 to A5": the header pin names, for messages.</summary>
-    private string PinRangeText => 0 < AnalogPinCount
-        ? $"D0 to D{AnalogPinBase - 1} and A0 to A{AnalogPinCount - 1}"
+    private string PinRangeText => 0 < DigitalAnalogPinCount
+        ? $"D0 to D{AnalogPinBase - 1} and A0 to A{DigitalAnalogPinCount - 1}"
         : $"D0 to D{HeaderPinCount - 1}";
 
     private int PinIndex(int pin) => 0 <= pin && HeaderPinCount > pin
         ? pin
         : throw new ArgumentOutOfRangeException(nameof(pin), pin,
-            $"An {Name} pin is 0 to {HeaderPinCount - 1} (A0 to A{AnalogPinCount - 1} are {AnalogPinBase} to {HeaderPinCount - 1}).");
+            $"An {Name} pin is 0 to {HeaderPinCount - 1} (A0 to A{DigitalAnalogPinCount - 1} are {AnalogPinBase} to {HeaderPinCount - 1}).");
 
     /// <summary>Starts recording the levels of the pins named <paramref name="names"/> (all pins when none are named),
     /// for a timing view or a VCD file.</summary>

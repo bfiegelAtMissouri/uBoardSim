@@ -34,8 +34,9 @@ public sealed class ArduinoUno : AvrBoard
     /// </summary>
     public const long ResetTimeoutCycles = 14 + 65 * FrequencyHz / 1000;
 
-    /// <summary>D0 to D7 are PD0 to PD7, D8 to D13 are PB0 to PB5, and A0 to A5 are PC0 to PC5.</summary>
-    private static readonly AvrHeaderPin[] HeaderPins = Enumerable.Range(0, PinCount)
+    /// <summary>D0 to D7 are PD0 to PD7, D8 to D13 are PB0 to PB5, and A0 to A5 are PC0 to PC5: the pins of the
+    /// Arduino core's standard variant, which the Nano and the Fio share.</summary>
+    internal static readonly AvrHeaderPin[] HeaderPins = Enumerable.Range(0, PinCount)
         .Select(pin => pin switch
         {
             <= 7 => new AvrHeaderPin(PinName(pin), 'D', pin),

@@ -1,7 +1,8 @@
 # uBoardSim
 
 A cross-platform simulator of microcontroller boards and the parts wired to them, for teaching. Written in C#
-(.NET 10). The boards are the Arduino Uno R3 and the Arduino Mega 2560 R3; the AVR core is a C# port of
+(.NET 10). The boards are the Arduino Uno R3, the Arduino Mega 2560 R3, the Arduino Nano (classic), and the Arduino
+Fio; the AVR core is a C# port of
 [avr8js](https://github.com/wokwi/avr8js), the AVR simulator library behind Wokwi. The parts (keypads, logic chips,
 displays) work on any board; see [Boards and parts](#boards-and-parts). The "u" stands for μ (micro).
 
@@ -50,7 +51,12 @@ header pin map. The ATmega2560 adds to the ATmega328P's peripherals:
   0xD8). The boot loader is GPL software, so it is not in this repository; the tests load it from the Arduino AVR
   core. The `Stk500v2Programmer` part uploads through it as the Arduino IDE (avrdude) does.
 
-Both boards also have:
+`ArduinoNano` and `ArduinoFio` are ATmega328P boards with the Uno's pins (D0 to D13, A0 to A5) and two more analog
+inputs, A6 and A7, which are analog inputs only (the Arduino core's eightanaloginputs variant). The Nano runs at
+16 MHz and 5 V; the Fio at 8 MHz and 3.3 V, which is also its ADC's AVCC and AREF. Their fuses are those of the
+Arduino core's boards.txt (high 0xDA: a 1024-word boot loader section) with BOOTRST unprogrammed.
+
+All the boards also have:
 
 - Flash that starts erased (0xFFFF), as on a chip that holds only what has been programmed.
 - Unconnected input pins that read their pull-up level: 1 with PORTx set (and PUD clear), 0 without it. A floating
@@ -134,7 +140,8 @@ What is simplified or left out:
   chip to chip.
 - I2C: a released line is high when the board has pull-up resistors on it (the Mega), when the pin's internal
   pull-up is on (the Wire library turns both on), or when `AvrI2cBus.PullUpResistors` is set for a module with
-  resistors; otherwise it floats and reads 0. The Uno has no pull-up resistors on A4 and A5. The clock
+  resistors; otherwise it floats and reads 0. The Uno and the Nano have no pull-up resistors on A4 and A5; the Fio is
+  modeled without them, as its schematic was not checked. The clock
   synchronization of two masters is not modeled: the TWI checks arbitration on its own clock, in the address and
   data bytes it sends.
 - Lock bits: the LPM read restrictions are not modeled, because the datasheet does not say what a forbidden read
@@ -179,9 +186,8 @@ Not written yet: the user interface.
 
 Boards for future development:
 
-- AVR boards that need only a pin map and a chip description: the Arduino Nano (classic; an ATmega328P, with A6 and
-  A7 as analog-only inputs), the Arduino Leonardo and the Arduino Micro (an ATmega32U4: its USB controller and
-  Timer/Counter4 are new peripherals), and the Arduino Fio (an ATmega328P at 3.3 V and 8 MHz).
+- The Arduino Leonardo and the Arduino Micro (an ATmega32U4: its USB controller, which carries `Serial`, and
+  Timer/Counter4 are new peripherals).
 - Boards with other processors, which need a new CPU core and peripherals behind `IBoard`: the Arduino UNO R4
   (Renesas RA4M1, Arm Cortex-M4), the Arduino GIGA R1 WiFi (STMicroelectronics STM32H747, Cortex-M7 and Cortex-M4),
   the Adafruit ESP32 Feather (Espressif ESP32, Xtensa LX6), and the MKS DLC32 laser engraver controller (ESP32).
@@ -196,7 +202,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | `src/UBoardSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the analog comparator (`AvrAnalogComparator`), the TWI (`AvrTwi`), sleep and PRR (`AvrPowerManagement`), MCUCR
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
-| `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`) and the Arduino Mega 2560 (`ArduinoMega2560`) with their pin maps, and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
+| `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, and `Stk500v2Programmer` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
@@ -259,7 +265,9 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 `tests/Sketches/MegaCheck` on the Mega in the same way: build it with `BOARD=mega tools/build_arduino_sketch.sh` (the
 command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`. The tests in `MegaBootloaderTests` that
 need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: the Arduino AVR core's
-`bootloaders/stk500v2/stk500boot_v2_mega2560.hex`.
+`bootloaders/stk500v2/stk500boot_v2_mega2560.hex`. The sketch tests in `NanoAndFioTests` run
+`tests/Sketches/AnalogAndTimeCheck`, built with `BOARD=nano` and `BOARD=fio`, from `UBOARDSIM_NANO_SKETCH_HEX` and
+`UBOARDSIM_FIO_SKETCH_HEX`.
 
 | Tests | What they check |
 |:--|:--|
@@ -300,6 +308,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; OC1C in fast PWM and the OCF1C interrupt; the output compare modulator; the I2C pull-up resistors; the ADC's settling reports, differential free running timing, and auto-triggered differential report; the JTAG pins; and the TOSC pins |
 | `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
+| `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 
 ## Assembler
