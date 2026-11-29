@@ -113,7 +113,9 @@ public class TwiTests
         cpu.Tick();
         Assert.Equal(0x30, cpu.PC); // 2-wire Serial Interface Vector
         Assert.Equal(4, cpu.Cycles); // avr8js: 2; the datasheet's interrupt response time is 4 cycles
-        Assert.Equal(0, cpu.Data[TWCR] & TWINT);
+        // avr8js clears TWINT here; the datasheet: TWINT "is not automatically cleared by hardware when executing the
+        // interrupt routine". The program clears it by writing 1.
+        Assert.Equal(TWINT, cpu.Data[TWCR] & TWINT);
     }
 
     [Fact(DisplayName = "TWI Master mode: should call the startEvent handler when TWSTA bit is written 1")]

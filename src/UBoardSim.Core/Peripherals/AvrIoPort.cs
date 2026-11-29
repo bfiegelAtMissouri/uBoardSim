@@ -563,6 +563,8 @@ public sealed class AvrIoPort
         {
             lastValue = newValue;
             lastDdr = ddr;
+            // The pin levels first, so a part that reacts to the new drive sees the lines as they now are.
+            UpdatePinRegister(ddr);
             foreach (var listener in listeners.ToArray())
             {
                 listener(newValue, prevValue);

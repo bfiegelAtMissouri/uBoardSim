@@ -86,10 +86,10 @@ public static class AvrTwiConfigs
 }
 
 /// <summary>
-/// The TWI (I2C) in master transmitter and master receiver modes. Slave modes are not modeled. Bus actions go to
-/// <see cref="EventHandler"/>, which decides how long each takes.
+/// The TWI (I2C). In master transmitter and master receiver modes, bus actions go to <see cref="EventHandler"/>,
+/// which decides how long each takes. The slave modes and arbitration are in AvrTwi.Slave.cs.
 /// </summary>
-public sealed class AvrTwi
+public sealed partial class AvrTwi
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
     private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Twi);
@@ -142,8 +142,10 @@ public sealed class AvrTwi
         {
             Address = config.TwiInterrupt, FlagRegister = (ushort)config.TWCR, FlagMask = TWINT,
             EnableRegister = (ushort)config.TWCR, EnableMask = TWIE,
+            Constant = true, // taking the interrupt does not clear TWINT; the program clears it by writing 1
         };
         Reset();
+        AttachBusMonitor();
 
         cpu.WriteHooks[config.TWCR] = (value, oldValue, _, _) =>
         {
@@ -160,12 +162,25 @@ public sealed class AvrTwi
             if (clearInt && 0 != (value & TWEN) && !busy)
             {
                 byte twdrValue = cpu.Data[config.TWDR];
+                if (SlaveStatus(status))
+                {
+                    SlaveTwintCleared(value);
+                }
                 AddClockEvent(() =>
                 {
                     if (0 != (value & TWSTA))
                     {
+                        if (busBusy && !masterActive)
+                        {
+                            startPending = true; // another master holds the bus: START when it is free
+                            return;
+                        }
                         busy = true;
-                        EventHandler.Start(StatusIdle != status);
+                        masterActive = true;
+                        arbitrationLost = false;
+                        startRepeated = StatusIdle != status && !SlaveStatus(status) && StatusArbitrationLost != status
+                            && StatusBusError != status;
+                        EventHandler.Start(startRepeated);
                     }
                     else if (0 != (value & TWSTO))
                     {
@@ -216,6 +231,7 @@ public sealed class AvrTwi
     public void Reset()
     {
         busy = false;
+        ResetSlave();
         TakeOverPins(false);
         cpu.Data[config.TWSR] = StatusIdle;
         cpu.Data[config.TWCR] = 0;
@@ -270,16 +286,20 @@ public sealed class AvrTwi
 
     public double SclFrequency => freqHz / (16.0 + 2 * cpu.Data[config.TWBR] * Prescaler);
 
+    /// <summary>True when the START in progress is a repeated START (the TWI is master of the bus already).</summary>
+    private bool startRepeated;
+
     public void CompleteStart()
     {
         busy = false;
-        UpdateStatus(StatusIdle == Status ? StatusStart : StatusRepeatedStart);
+        UpdateStatus(startRepeated ? StatusRepeatedStart : StatusStart);
     }
 
     /// <summary>Finishes a STOP condition: clears TWSTO and returns to the idle status. TWINT is not set after a STOP.</summary>
     public void CompleteStop()
     {
         busy = false;
+        masterActive = false;
         cpu.Data[config.TWCR] &= unchecked((byte)~TWSTO);
         cpu.Data[config.TWSR] = (byte)((cpu.Data[config.TWSR] & ~TWS_MASK) | StatusIdle);
     }

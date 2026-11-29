@@ -82,7 +82,8 @@ public sealed class AvrSpiBus : ISpiBus
 /// SCL pins, as open-drain lines held high by pull-up resistors: the TWI drives a line low or releases it, and the
 /// addressed device drives SDA low for its ACK and its 0 data bits. After the acknowledge bit of each byte, the device
 /// can hold SCL low (<see cref="II2cDevice.ClockStretchSeconds"/>); the next step then waits for SCL to go high before
-/// its first SCL high period. Arbitration between masters is not modeled.
+/// its first SCL high period. When another master wins the arbitration (see AvrTwi.Slave.cs), the bus clocks out the
+/// rest of the byte without driving SDA.
 /// </summary>
 public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 {
@@ -265,18 +266,40 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         {
             bool one = 0 != (value & (0x80 >> bit));
             long start = 2 * bit * half;
-            At(start + Quarter, () => twi.DriveSda(!one));
+            At(start + Quarter, () =>
+            {
+                if (!twi.ArbitrationLost)
+                {
+                    twi.DriveSda(!one);
+                }
+            });
             Pulse(start + half);
+            At(start + half + 1, () => twi.CheckArbitration(one)); // SDA as it is while SCL is high
         }
         At(16 * half + Quarter, () =>
         {
+            if (twi.ArbitrationLost)
+            {
+                return; // the TWI is no longer the master; it may be the addressed slave
+            }
             twi.DriveSda(false); // the TWI releases SDA for the acknowledge bit
             DeviceSda(ack);
         });
         Pulse(17 * half);
         StretchAfterAcknowledge(18 * half, device);
         At(18 * half + Quarter, ReleaseDeviceSda);
-        At(18 * half + Quarter, complete);
+        At(18 * half + Quarter, () =>
+        {
+            if (twi.ArbitrationLost)
+            {
+                current = null;
+                twi.CompleteLostArbitration();
+            }
+            else
+            {
+                complete();
+            }
+        });
     }
 
     /// <summary>Releases SCL at <paramref name="offset"/> and drives it low again half a period later.</summary>

@@ -42,7 +42,11 @@ Ported from avr8js, with its tests:
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
   modeled by a handler (`ITwiEventHandler`). On the Uno, each transfer also appears on SDA (A4) and SCL (A5) as
   open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate. A device can hold SCL
-  low after the acknowledge bit of a byte (clock stretching), and the TWI waits for it.
+  low after the acknowledge bit of a byte (clock stretching), and the TWI waits for it. The slave receiver and slave
+  transmitter modes follow the lines: the own address with TWAMR's mask, the general call, TWEA, every slave status
+  code, the bus error, SCL held low while TWINT is set, and waking from sleep on an address match. As a master, the
+  TWI loses arbitration to another master's 0 (0x38, or 0x68, 0x78, or 0xB0 when that master addresses it), and a
+  START waits for a busy bus to be free. The I2C master part drives the bus from outside.
 - EEPROM: reading, the three programming modes with the master write enable sequence, and the ready interrupt.
 - The watchdog: interrupt, system reset, and interrupt and system reset modes, the timed change sequence, and WDR.
 - The system clock prescaler (CLKPR).
@@ -66,7 +70,8 @@ Ported from avr8js, with its tests:
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
 
-Not modeled yet: TWI slave modes. In the USART's synchronous slave mode, the 2-cycle synchronization of XCK and
+The clock synchronization of two I2C masters is not modeled: the TWI checks arbitration on its own clock, in the
+address and data bytes it sends. In the USART's synchronous slave mode, the 2-cycle synchronization of XCK and
 its f/4 limit are not modeled. Of the lock bits, only the
 restriction of SPM writes is modeled, not the LPM read and interrupt restrictions; and the read-while-write section
 can be read while RWWSB is set. `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's resets have it. The reset and brown-out thresholds
@@ -82,7 +87,8 @@ sets no comparator flag, although the datasheet warns that it can.
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
 common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, a serial terminal on the UART pins (the
 Arduino's USB serial adapter and the Serial Monitor), which sends and receives frames bit by bit, and an SPI master
-on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI in slave mode.
+on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI in slave mode, and an I2C master on
+the SDA and SCL pins, which waits for a slave that stretches the clock.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
@@ -108,7 +114,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, and `SpiMaster` |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, and `I2cMaster` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
@@ -196,6 +202,7 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, and PUD |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
+| `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
@@ -314,6 +321,7 @@ the test file for each peripheral test each row.
 | ADCSRA ADSC | Writing 0 has no effect during a conversion | Writing 0 clears ADSC during a conversion, so a program polling ADSC stops waiting early |
 | Temperature sensor | 314 mV at +25 °C (typical) | 378.125 mV for 25 °C |
 | TWCR TWINT | Cleared by writing 1; writing 0 leaves it | Writing 0 clears it |
+| TWI interrupt | Taking the interrupt does not clear TWINT | Taking the interrupt clears TWINT |
 | TWI after reset and after STOP | Status 0xF8 with TWINT clear; TWINT is not set after a STOP (a program waits for TWSTO to clear) | TWINT set |
 | TWSR | The status bits are read only | Writing TWSR stores all bits |
 | TWDR | Writing TWDR while TWINT is clear sets TWWC and is ignored | The write is stored |
