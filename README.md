@@ -28,7 +28,10 @@ Ported from avr8js, with its tests:
 - USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts. TxD carries each
   frame bit by bit at the baud rate. The receiver samples the frames that arrive on RxD, and sets FE for a stop
   bit of 0 and UPE for a parity error. Received characters go into the two-character receive buffer, with a third
-  waiting in the shift register; DOR marks the character after one that was lost.
+  waiting in the shift register; DOR marks the character after one that was lost. In synchronous mode, XCK (D4)
+  clocks the frames: as an output (master) it runs continuously at f/(2(UBRR+1)), as an input (slave) the edges
+  applied to it shift the bits, and UCPOL selects the edges. In master SPI mode (MSPIM), XCK, TxD, and RxD are SCK,
+  MOSI, and MISO, with the four data modes, either bit order, and a double-buffered UDR.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
   references, the prescaler, left adjust, and the conversion complete interrupt; auto triggering from each of the
   seven trigger sources, free running mode, and the conversion times of the first, normal, and auto-triggered
@@ -63,7 +66,8 @@ Ported from avr8js, with its tests:
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
 
-Not modeled yet: TWI slave modes, and the USART in synchronous and SPI master modes. Of the lock bits, only the
+Not modeled yet: TWI slave modes. In the USART's synchronous slave mode, the 2-cycle synchronization of XCK and
+its f/4 limit are not modeled. Of the lock bits, only the
 restriction of SPM writes is modeled, not the LPM read and interrupt restrictions; and the read-while-write section
 can be read while RWWSB is set. `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's resets have it. The reset and brown-out thresholds
 are the datasheet's typical values, without their spread from chip to chip. In SPI slave mode,
@@ -191,6 +195,7 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 | `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, and PUD |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
+| `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |

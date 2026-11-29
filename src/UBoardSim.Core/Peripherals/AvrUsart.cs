@@ -28,6 +28,11 @@ public sealed record AvrUsartConfig
     public int TxPin { get; init; }
     public int RxPort { get; init; }
     public int RxPin { get; init; }
+
+    // The XCK pin, the clock of the synchronous and master SPI modes: the PORTx address of the port (0 means not
+    // connected), and the pin number.
+    public int XckPort { get; init; }
+    public int XckPin { get; init; }
 }
 
 /// <summary>The ATmega328P's USART.</summary>
@@ -48,6 +53,8 @@ public static class AvrUsartConfigs
         TxPin = 1,
         RxPort = AvrPortConfigs.PortD.PORT,
         RxPin = 0,
+        XckPort = AvrPortConfigs.PortD.PORT,
+        XckPin = 4,
     };
 }
 
@@ -60,7 +67,7 @@ public static class AvrUsartConfigs
 /// go into a two-level receive buffer; a third waits in the receive shift register, and a start bit that arrives
 /// while it waits loses it and sets DOR on the next character to enter the buffer.
 /// </summary>
-public sealed class AvrUsart
+public sealed partial class AvrUsart
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
     private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Usart);
@@ -195,6 +202,7 @@ public sealed class AvrUsart
                 FlushReceiver();
             }
             UpdatePins(value, oldValue);
+            UpdateSynchronousClock();
             if ((value & UCSRB_CFG_MASK) != (oldValue & UCSRB_CFG_MASK))
             {
                 OnConfigurationChange?.Invoke();
@@ -204,6 +212,7 @@ public sealed class AvrUsart
         cpu.WriteHooks[config.UCSRC] = (value, _, _, _) =>
         {
             cpu.Data[config.UCSRC] = value;
+            UpdateSynchronousClock();
             OnConfigurationChange?.Invoke();
             return true;
         };
@@ -213,7 +222,7 @@ public sealed class AvrUsart
             {
                 return 0;
             }
-            int mask = BitsPerChar switch { 5 => 0x1F, 6 => 0x3F, 7 => 0x7F, _ => 0xFF };
+            int mask = MasterSpiMode ? 0xFF : BitsPerChar switch { 5 => 0x1F, 6 => 0x3F, 7 => 0x7F, _ => 0xFF };
             byte result = (byte)(rxBuffer.Dequeue().Data & mask);
             if (null != rxShiftRegister)
             {
@@ -238,6 +247,11 @@ public sealed class AvrUsart
                     lineBuffer.Append((char)value);
                 }
             }
+            if (0 != Umsel)
+            {
+                WriteSynchronous(value);
+                return false;
+            }
             if (TxEnable)
             {
                 TransmitFrame(value);
@@ -254,12 +268,14 @@ public sealed class AvrUsart
         cpu.WriteHooks[config.UBRRH] = (value, _, _, _) =>
         {
             cpu.Data[config.UBRRH] = value;
+            UpdateSynchronousClock();
             OnConfigurationChange?.Invoke();
             return true;
         };
         cpu.WriteHooks[config.UBRRL] = (value, _, _, _) =>
         {
             cpu.Data[config.UBRRL] = value;
+            UpdateSynchronousClock();
             OnConfigurationChange?.Invoke();
             return true;
         };
@@ -282,6 +298,7 @@ public sealed class AvrUsart
         ++rxGeneration;
         TxPort?.PeripheralOverridePin(config.TxPin, null, null);
         RxPort?.PeripheralOverridePin(config.RxPin, null, null);
+        ResetSynchronous();
     }
 
     /// <summary>
@@ -399,7 +416,7 @@ public sealed class AvrUsart
     private void StartBitOnPin()
     {
         var port = RxPort;
-        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.IsFrozen(ClockDomain.Usart))
+        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.IsFrozen(ClockDomain.Usart) || 0 != Umsel)
         {
             return;
         }
@@ -469,14 +486,10 @@ public sealed class AvrUsart
         }, bitCycles / 2 + next * bitCycles);
     }
 
-    /// <summary>Schedules the bits of one frame on the TxD pin, after any frame already on the line.</summary>
-    private void TransmitFrame(byte value)
+    /// <summary>The levels of one frame: the start bit, the data bits least significant first (with TXB8 as the ninth),
+    /// the parity bit, and the stop bits.</summary>
+    private List<bool> FrameLevels(byte value)
     {
-        var port = TxPort;
-        if (null == port)
-        {
-            return;
-        }
         int dataBits = BitsPerChar;
         int data = 9 == dataBits ? value | ((cpu.Data[config.UCSRB] & TXB8) << 8) : value;
         var levels = new List<bool> { false }; // start bit
@@ -498,7 +511,18 @@ public sealed class AvrUsart
         {
             levels.Add(true);
         }
+        return levels;
+    }
 
+    /// <summary>Schedules the bits of one frame on the TxD pin, after any frame already on the line.</summary>
+    private void TransmitFrame(byte value)
+    {
+        var port = TxPort;
+        if (null == port)
+        {
+            return;
+        }
+        var levels = FrameLevels(value);
         long bitCycles = (long)(Ubrr + 1) * Multiplier;
         long start = Math.Max(cpu.Cycles, txLineFreeAt);
         for (int index = 0; levels.Count > index; ++index)
