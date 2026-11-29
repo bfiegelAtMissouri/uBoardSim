@@ -44,6 +44,16 @@ header pin map. The ATmega2560 adds to the ATmega328P's peripherals:
   0 and their OR with PORTB7 1. The datasheet's text does not give the mapping; it is taken from its timing example,
   where the PORTB7 = 0 output shows the resolution reduction that only AND produces.
 - The 10 kΩ pull-up resistors on the Mega's SDA (D20) and SCL (D21).
+- The external memory interface: with SRE set in XMCRA, data-space addresses 0x2200 to 0xFFFF go to the memory on
+  the bus (`ExternalMemory.Memory`, such as the `StaticRam` part), including a stack placed there. The interface
+  takes AD7:0 (port A, D22 to D29), A15:8 (port C, D37 to D30), WR (PG0, D41), RD (PG1, D40), and ALE (PG2, D39),
+  whatever DDRx holds; XMM2:0 in XMCRB gives high address pins back to port C, and the memory then sees the port's
+  level on them, as the datasheet uses to reach all 64 KB. Each access drives the address, pulses ALE, and pulses WR
+  with the data on AD7:0, or RD while the memory drives it; AD7:0 is then released, and with XMBK the bus keeper
+  holds its last level. An access takes one cycle more than an internal one, and with 1, 2, or 3 wait states (SRW,
+  for the sector that SRL2:0 sets) 2, 3, or 4 more; a return address pushed or popped there takes 3 more, or 5, 7,
+  or 9. A read with nothing on the bus gets the bus keeper's level (the low address byte), the pull-ups of PORTA,
+  or 0 for floating lines.
 - The ADC reports (`UnsettledConversion`) a differential conversion started within 125 µs of selecting a new
   differential input or changing the reference, which the datasheet says to discard; it still gives the exact
   result, since the datasheet does not say what an unsettled conversion reads.
@@ -163,8 +173,10 @@ What is simplified or left out:
 - Sleep: the reserved sleep modes (SM2:0 = 4 and 5) stop no clock. BODS turns the BOD off in power-down,
   power-save, standby, and extended standby, and not in idle or ADC noise reduction mode.
 - Analog comparator: changing ACD or ACIS1:0 sets no flag, although the datasheet warns that it can.
-- ATmega2560: the JTAG protocol (TAP states, scan chains, and on-chip debugging) and the external memory interface
-  (XMCRA, XMCRB). The Mega's USB interface chip (an ATmega16U2) is not simulated: USART0 is the serial
+- ATmega2560: the JTAG protocol (TAP states, scan chains, and on-chip debugging). The external memory interface's
+  pin edges in an access all happen at the cycle of the access, not spread over its clock cycles, and the address
+  and ALE activity that internal SRAM accesses cause while SRE is set is not shown. With SRE clear, the datasheet
+  does not say what data space above internal SRAM reads; the simulator reads 0 and ignores writes. The Mega's USB interface chip (an ATmega16U2) is not simulated: USART0 is the serial
   connection to the computer, and the programmer part's reset stands in for the pulse on RESET when the port opens.
 - The Mega's boot loader, as built in the Arduino AVR core, handles a watchdog reset by calling the program at word
   0 with EICALL; its startup code has set EIND to 1 (the boot loader section is above 128 KB), so the call goes to
@@ -175,8 +187,8 @@ Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment
 common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, a serial terminal on the UART pins (the
 Arduino's USB serial adapter and the Serial Monitor), which sends and receives frames bit by bit, and an SPI master
 on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI in slave mode, an I2C master on
-the SDA and SCL pins, which waits for a slave that stretches the clock, and an STK500v2 programmer, which uploads
-through a boot loader on the serial pins.
+the SDA and SCL pins, which waits for a slave that stretches the clock, an STK500v2 programmer, which uploads
+through a boot loader on the serial pins, and a static RAM for the Mega's external memory interface.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
@@ -210,7 +222,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, and `Stk500v2Programmer` |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, and `StaticRam` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
@@ -315,6 +327,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
 | `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; OC1C in fast PWM and the OCF1C interrupt; the output compare modulator; the I2C pull-up resistors; the ADC's settling reports, differential free running timing, and auto-triggered differential report; the JTAG pins; and the TOSC pins |
+| `ExternalMemoryTests` | The Mega's external memory interface with a static RAM: off by default, reads and writes above 0x21FF and the RAM's address wrap, the extra cycles with each wait state, the sectors, a stack in external memory (PUSH, POP, CALL, RET, an interrupt), the pins it takes over, the ALE, WR, and RD pulses, a port C pin released by XMM2:0, reads with nothing on the bus, reset, and XMCRB's reserved bits |
 | `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |

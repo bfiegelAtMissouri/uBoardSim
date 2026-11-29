@@ -470,4 +470,18 @@ public static class Atmega2560Configs
         ProgrammingSeconds = 4.5e-3,
         UsesRampz = true,
     };
+
+    /// <summary>The external memory interface: AD7:0 on port A, A15:8 on port C, and WR (PG0), RD (PG1), and ALE
+    /// (PG2).</summary>
+    public static readonly AvrExternalMemoryConfig ExternalMemory = new()
+    {
+        XMCRA = 0x74,
+        XMCRB = 0x75,
+        AddressDataPort = PortA.PORT,
+        HighAddressPort = PortC.PORT,
+        StrobePort = PortG.PORT,
+        WrPin = 0,
+        RdPin = 1,
+        AlePin = 2,
+    };
 }

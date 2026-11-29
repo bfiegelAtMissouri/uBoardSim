@@ -77,11 +77,12 @@ public static class AvrInstruction
     private static void PushReturnAddress(AvrCpu cpu, int returnAddress, bool threeBytes)
     {
         int sp = cpu.SP;
-        cpu.Poke(sp, returnAddress & 0xFF);
-        cpu.Poke(sp - 1, (returnAddress >> 8) & 0xFF);
+        cpu.WriteStack(sp, returnAddress & 0xFF);
+        cpu.WriteStack(sp - 1, (returnAddress >> 8) & 0xFF);
         if (threeBytes)
         {
-            cpu.Poke(sp - 2, (returnAddress >> 16) & 0xFF);
+            cpu.WriteStack(sp - 2, (returnAddress >> 16) & 0xFF);
+            cpu.ChargeReturnAddress(sp - 2);
         }
         cpu.SP = sp - (threeBytes ? 3 : 2);
     }
@@ -703,14 +704,14 @@ public static class AvrInstruction
             /* POP, 1001 000d dddd 1111 */
             int value = cpu.SP + 1;
             cpu.SP = value;
-            data[Rd(opcode)] = cpu.Peek(value);
+            data[Rd(opcode)] = cpu.ReadStack(value, oneByte: true);
             ++cpu.Cycles;
         }
         else if (0x920F == (opcode & 0xFE0F))
         {
             /* PUSH, 1001 001d dddd 1111 */
             int value = cpu.SP;
-            cpu.Poke(value, data[Rd(opcode)]);
+            cpu.WriteStack(value, data[Rd(opcode)], oneByte: true);
             cpu.SP = value - 1;
             ++cpu.Cycles;
         }
@@ -974,10 +975,11 @@ public static class AvrInstruction
     {
         int i = cpu.SP + (cpu.Pc22Bits ? 3 : 2);
         cpu.SP = i;
-        cpu.PC = (cpu.Peek(i - 1) << 8) + cpu.Peek(i) - 1;
+        cpu.PC = (cpu.ReadStack(i - 1) << 8) + cpu.ReadStack(i) - 1;
         if (cpu.Pc22Bits)
         {
-            cpu.PC |= cpu.Peek(i - 2) << 16;
+            cpu.PC |= cpu.ReadStack(i - 2) << 16;
+            cpu.ChargeReturnAddress(i - 2);
         }
     }
 

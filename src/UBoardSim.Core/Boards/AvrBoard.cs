@@ -65,6 +65,10 @@ public abstract class AvrBoard : IBoard
     public AvrMcuControl McuControl { get; }
     public AvrSelfProgramming SelfProgramming { get; }
 
+    /// <summary>The external memory interface (the ATmega2560's), or null for a chip without one. Its
+    /// <see cref="AvrExternalMemory.Memory"/> is the memory on the bus.</summary>
+    public AvrExternalMemory? ExternalMemory { get; }
+
     /// <summary>The fuses and lock bits.</summary>
     public AvrFuses Fuses { get; }
     public AvrEeprom Eeprom { get; }
@@ -148,6 +152,11 @@ public abstract class AvrBoard : IBoard
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
         Clock = new AvrClock(Cpu, frequencyHz);
         Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = WatchdogSystemReset };
+        if (null != chip.ExternalMemory)
+        {
+            ExternalMemory = new AvrExternalMemory(Cpu, chip.ExternalMemory);
+            Cpu.ExternalData = ExternalMemory;
+        }
         foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
         {
             timer.Clock = Clock;
@@ -403,6 +412,7 @@ public abstract class AvrBoard : IBoard
             port.Reset();
         }
         McuControl.ApplyJtagPins(); // the JTAG pins' pull-ups stay on through a reset
+        ExternalMemory?.Reset();
         foreach (var timer in Timers)
         {
             timer.Reset();

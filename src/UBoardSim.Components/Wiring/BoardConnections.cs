@@ -61,6 +61,19 @@ public interface ISpiBus
 }
 
 /// <summary>
+/// A memory chip on a parallel address and data bus, such as a static RAM on the ATmega2560's external memory
+/// interface. The bus calls it for each read and write with the address on its address lines.
+/// </summary>
+public interface IParallelMemory
+{
+    /// <summary>The byte at <paramref name="address"/>, which the chip drives on the data lines during the read.</summary>
+    byte Read(int address);
+
+    /// <summary>Stores <paramref name="value"/> at <paramref name="address"/>.</summary>
+    void Write(int address, byte value);
+}
+
+/// <summary>
 /// A device on an I2C bus (on Adafruit boards, also the STEMMA QT connector; SparkFun calls it Qwiic). The bus
 /// calls it for the transfers addressed to it.
 /// </summary>

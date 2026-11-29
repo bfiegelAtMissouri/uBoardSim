@@ -44,6 +44,9 @@ public sealed record AvrChipConfig
     public required AvrMcuControlConfig McuControl { get; init; }
     public required AvrSelfProgrammingConfig SelfProgramming { get; init; }
 
+    /// <summary>The external memory interface, or null for a chip without one.</summary>
+    public AvrExternalMemoryConfig? ExternalMemory { get; init; }
+
     /// <summary>The fuses a board uses when none are given.</summary>
     public required AvrFuses DefaultFuses { get; init; }
 
@@ -106,6 +109,7 @@ public static class AvrChipConfigs
         PowerManagement = Atmega2560Configs.PowerManagement,
         McuControl = AvrMcuControlConfigs.Atmega2560,
         SelfProgramming = Atmega2560Configs.SelfProgramming,
+        ExternalMemory = Atmega2560Configs.ExternalMemory,
         DefaultFuses = AvrFuses.Atmega2560,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,

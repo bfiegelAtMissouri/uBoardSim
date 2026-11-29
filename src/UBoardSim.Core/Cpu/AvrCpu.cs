@@ -332,9 +332,24 @@ public sealed class AvrCpu
         (uint)address < (uint)addressDomains.Length && ClockDomain.System != addressDomains[address]
         && 0 != (RegisterBlockMask & (1 << (int)addressDomains[address]));
 
-    /// <summary>Reads a data-space byte the way an instruction does, through a read hook if one is set.</summary>
+    /// <summary>The data space above internal SRAM when an external memory interface maps it, or null.</summary>
+    public IExternalDataSpace? ExternalData { get; set; }
+
+    /// <summary>True when <paramref name="address"/> is above internal SRAM and the external memory interface maps it.</summary>
+    private bool IsExternal(int address) =>
+        (uint)address >= (uint)Data.Length && 0xFFFF >= address && true == ExternalData?.Enabled;
+
+    /// <summary>
+    /// Reads a data-space byte the way an instruction does: through a read hook if one is set, or from external memory
+    /// (adding the access's extra cycles) above internal SRAM.
+    /// </summary>
     public byte ReadData(int address)
     {
+        if (IsExternal(address))
+        {
+            Cycles += ExternalData!.ByteAccessCycles(address);
+            return ExternalData.Read(address);
+        }
         if (RegisterBlocked(address))
         {
             return 0;
@@ -346,9 +361,18 @@ public sealed class AvrCpu
         return Peek(address);
     }
 
-    /// <summary>Writes a data-space byte the way an instruction does, through a write hook if one is set.</summary>
+    /// <summary>
+    /// Writes a data-space byte the way an instruction does: through a write hook if one is set, or to external memory
+    /// (adding the access's extra cycles) above internal SRAM.
+    /// </summary>
     public void WriteData(int address, byte value, byte mask = 0xFF)
     {
+        if (IsExternal(address))
+        {
+            Cycles += ExternalData!.ByteAccessCycles(address);
+            ExternalData.Write(address, value);
+            return;
+        }
         if (RegisterBlocked(address))
         {
             return;
@@ -391,6 +415,49 @@ public sealed class AvrCpu
         if ((uint)address < (uint)Data.Length)
         {
             Data[address] = (byte)value;
+        }
+    }
+
+    /// <summary>
+    /// Reads a stack byte for PUSH, POP, and the return addresses: without hooks (as <see cref="Peek"/>), or from
+    /// external memory above internal SRAM. A one-byte access (<paramref name="oneByte"/>) adds the external access's
+    /// extra cycles; a return address adds them once with <see cref="ChargeReturnAddress"/>.
+    /// </summary>
+    public byte ReadStack(int address, bool oneByte = false)
+    {
+        if (!IsExternal(address))
+        {
+            return Peek(address);
+        }
+        if (oneByte)
+        {
+            Cycles += ExternalData!.ByteAccessCycles(address);
+        }
+        return ExternalData!.Read(address);
+    }
+
+    /// <summary>Writes a stack byte; see <see cref="ReadStack"/>.</summary>
+    public void WriteStack(int address, int value, bool oneByte = false)
+    {
+        if (!IsExternal(address))
+        {
+            Poke(address, value);
+            return;
+        }
+        if (oneByte)
+        {
+            Cycles += ExternalData!.ByteAccessCycles(address);
+        }
+        ExternalData!.Write(address, (byte)value);
+    }
+
+    /// <summary>Adds the extra cycles of a three-byte return address pushed or popped at <paramref name="address"/>
+    /// (its lowest byte), when that is external memory.</summary>
+    public void ChargeReturnAddress(int address)
+    {
+        if (IsExternal(address))
+        {
+            Cycles += ExternalData!.ReturnAddressCycles(address);
         }
     }
 

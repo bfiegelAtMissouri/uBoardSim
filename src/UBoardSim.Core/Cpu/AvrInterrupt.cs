@@ -18,11 +18,12 @@ public static class AvrInterrupt
     public static void Raise(AvrCpu cpu, int address)
     {
         int sp = cpu.SP;
-        cpu.Poke(sp, cpu.PC & 0xFF);
-        cpu.Poke(sp - 1, (cpu.PC >> 8) & 0xFF);
+        cpu.WriteStack(sp, cpu.PC & 0xFF);
+        cpu.WriteStack(sp - 1, (cpu.PC >> 8) & 0xFF);
         if (cpu.Pc22Bits)
         {
-            cpu.Poke(sp - 2, (cpu.PC >> 16) & 0xFF);
+            cpu.WriteStack(sp - 2, (cpu.PC >> 16) & 0xFF);
+            cpu.ChargeReturnAddress(sp - 2);
         }
         cpu.SP = sp - (cpu.Pc22Bits ? 3 : 2);
         cpu.Data[AvrCpu.StatusRegisterAddress] &= 0x7F;
