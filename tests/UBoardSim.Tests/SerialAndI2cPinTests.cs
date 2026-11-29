@@ -374,6 +374,39 @@ public class SerialAndI2cPinTests
         Assert.Equal(5, SclLowPeriods(recorder).Count(period => 319 <= period && 321 >= period));
     }
 
+    /// <summary>The device of <see cref="Device"/>, holding SCL low before each bit of its data bytes.</summary>
+    private sealed class BitStretchingDevice(double stretchSeconds) : II2cDevice
+    {
+        private int reads;
+
+        public byte Address => 0x22;
+
+        public bool Connect(bool read) => true;
+
+        public bool Write(byte value) => true;
+
+        public byte Read(bool ack) => 0 == reads++ ? (byte)0x5A : (byte)0xA5;
+
+        public void Stop()
+        {
+        }
+
+        public double BitClockStretchSeconds => stretchSeconds;
+    }
+
+    [Fact(DisplayName = "I2C clock stretching: a device can hold SCL low before each bit of its data bytes")]
+    public void ClockStretchBetweenBits()
+    {
+        var (uno, recorder, _, held) = RunI2c(new BitStretchingDevice(10e-6)); // 160 cycles
+        Assert.Equal(
+            ["START", "0x44 ACK", "0x10 ACK", "START", "0x45 ACK", "0x5A ACK", "0xA5 NACK", "STOP"],
+            DecodeI2c(recorder));
+        Assert.Equal(0xA5, uno.Cpu.Data[21]);
+        // Bits 2 to 8 of the three data bytes: the 80-cycle low period and the 160-cycle stretch.
+        Assert.Equal(21, SclLowPeriods(recorder).Count(period => 239 <= period && 241 >= period));
+        Assert.InRange(held, 24 * 159, 24 * 161 + 2000);
+    }
+
     [Fact(DisplayName = "I2C clock stretching: a repeated START and a STOP wait for the device to release SCL")]
     public void ClockStretchBeforeStartAndStop()
     {

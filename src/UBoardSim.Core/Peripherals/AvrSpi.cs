@@ -64,7 +64,9 @@ public enum SpiDataOrder { MsbFirst, LsbFirst }
 /// on MISO (an output if DDRx makes it one) for each SCK cycle that the master drives; after 8 bits it sets SPIF and
 /// puts the received byte in SPDR. A byte written to SPDR is sent in the next transfer; without one, the shift register
 /// still holds the byte just received, and that is sent. While SS is high, MISO is an input and the SPI ignores SCK,
-/// and SS going high discards a partly received byte (datasheet section "SS Pin Functionality").
+/// and SS going high discards a partly received byte (datasheet section "SS Pin Functionality"). SCK high and low
+/// periods of 2 CPU cycles or less are too short for the slave: the edge that ends one is missed and counted in
+/// <see cref="MissedClockEdges"/>, as the sampling of SCK would miss it.
 /// </summary>
 public sealed class AvrSpi
 {
@@ -112,6 +114,16 @@ public sealed class AvrSpi
 
     /// <summary>The bits received so far in slave mode.</summary>
     private int slaveReceive;
+
+    /// <summary>
+    /// In slave mode, SCK is sampled with the CPU clock, so its high and low periods must each be longer than 2 CPU
+    /// cycles (datasheet section "SPI Slave Mode"): the SCK level the SPI last took, and the cycle of the last edge.
+    /// </summary>
+    private bool slaveSckLevel;
+    private long lastSckEdge = long.MinValue / 2;
+
+    /// <summary>The SCK edges the SPI missed in slave mode because a high or low period was 2 cycles or shorter.</summary>
+    public int MissedClockEdges { get; private set; }
 
     /// <summary>
     /// The SPSR flags (SPIF, WCOL) that were set when the program last read SPSR. The next access to SPDR clears them
@@ -219,6 +231,8 @@ public sealed class AvrSpi
         slaveBitCount = 0;
         slaveTransmit = 0;
         slaveReceive = 0;
+        lastSckEdge = long.MinValue / 2;
+        MissedClockEdges = 0;
         Port(config.MosiPort)?.PeripheralOverridePin(config.MosiPin, null, null);
         Port(config.MisoPort)?.PeripheralOverridePin(config.MisoPin, null, null);
         Port(config.SckPort)?.PeripheralOverridePin(config.SckPin, null, null);
@@ -313,6 +327,7 @@ public sealed class AvrSpi
             slaveSelected = selected;
             slaveBitCount = 0;
             slaveReceive = 0;
+            slaveSckLevel = Port(config.SckPort)?.PinLevel(config.SckPin) ?? false;
         }
         if (slaveSelected)
         {
@@ -335,6 +350,19 @@ public sealed class AvrSpi
         {
             return;
         }
+        // An edge that ends a high or low period of 2 cycles or less is missed; the SPI keeps the level it had.
+        bool tooShort = cpu.Cycles - lastSckEdge <= 2;
+        lastSckEdge = cpu.Cycles;
+        if (tooShort)
+        {
+            ++MissedClockEdges;
+            return;
+        }
+        if (high == slaveSckLevel)
+        {
+            return; // the other edge of a missed pulse
+        }
+        slaveSckLevel = high;
         bool leading = high != ClockPolarityHigh;
         bool phase = 0 != (cpu.Data[config.SPCR] & CPHA);
         if (phase == leading)

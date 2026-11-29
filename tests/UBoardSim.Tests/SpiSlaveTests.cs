@@ -256,4 +256,76 @@ public class SpiSlaveTests
         Assert.Equal(0xE7, uno.Cpu.Data[20]);
         Assert.Equal(1, uno.Cpu.Data[22]);
     }
+
+    /// <summary>A slave as <see cref="PassiveSlaveProgram"/>, whose wait loop is mostly 1-cycle instructions, so pin
+    /// changes, which the simulator applies at instruction boundaries, come on time.</summary>
+    private const string NopSlaveProgram = """
+              ldi r16, 0x10
+              out 0x04, r16       ; DDRB: MISO an output
+              ldi r16, 0x40
+              out 0x2C, r16       ; SPCR: SPE, slave, mode 0
+              clr r22
+        wait:
+              nop
+              nop
+              nop
+              nop
+              nop
+              nop
+              nop
+              nop
+              in r16, 0x2D
+              sbrs r16, 7
+              rjmp wait
+              in r20, 0x2E
+              inc r22
+              rjmp wait
+        """;
+
+    [Theory(DisplayName = "SPI slave: SCK high and low periods must be longer than 2 cycles; at f/4 edges are missed")]
+    [InlineData(16_000_000 / 6, true)] // 3 cycles high, 3 low
+    [InlineData(16_000_000 / 4, false)] // 2 and 2: too short
+    public void ClockLimit(int clockHz, bool works)
+    {
+        var uno = Load(NopSlaveProgram);
+        IBoard board = uno;
+        var master = new SpiMaster(board, board.Pin("D13"), board.Pin("D11"), board.Pin("D12"), board.Pin("D10"),
+            clockHz: clockHz);
+        uno.RunMilliseconds(0.1);
+        master.Transfer([0xA5]);
+        uno.RunMilliseconds(0.1);
+        Assert.Equal(works, 1 == uno.Cpu.Data[22] && 0xA5 == uno.Cpu.Data[20]);
+        Assert.Equal(works, 0 == uno.Spi.MissedClockEdges);
+    }
+
+    [Fact(DisplayName = "SPI slave: a glitch on SCK counts as one rising edge, and the next rising edge after its missed fall is ignored")]
+    public void ClockGlitch()
+    {
+        var (uno, sck, mosi, ss) = Pins(Load(NopSlaveProgram));
+        sck.Apply(false);
+        mosi.Apply(true);
+        ss.Apply(true);
+        uno.RunCycles(100);
+        ss.Apply(false);
+        uno.RunCycles(20);
+        sck.Apply(true);
+        sck.Apply(false); // in the same cycle: the fall is missed, so the SPI still sees SCK high
+        Assert.Equal(1, uno.Spi.MissedClockEdges);
+        for (int pulse = 0; 7 > pulse; ++pulse)
+        {
+            uno.RunCycles(20);
+            sck.Apply(true);
+            uno.RunCycles(20);
+            sck.Apply(false);
+        }
+        uno.RunCycles(50);
+        Assert.Equal(0, uno.Cpu.Data[22]); // the glitch and 6 of the 7 pulses: 7 bits
+        uno.RunCycles(20);
+        sck.Apply(true);
+        uno.RunCycles(20);
+        sck.Apply(false);
+        uno.RunCycles(50);
+        Assert.Equal(1, uno.Cpu.Data[22]);
+        Assert.Equal(0xFF, uno.Cpu.Data[20]);
+    }
 }

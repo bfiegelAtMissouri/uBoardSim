@@ -89,6 +89,13 @@ public interface II2cDevice
     /// only. The default is 0, no stretching.
     /// </summary>
     double ClockStretchSeconds => 0;
+
+    /// <summary>
+    /// How long, in seconds, the device holds SCL low before each bit of a data byte it is written or read: clock
+    /// stretching between bits, as some SMBus devices do. The bus reads this at the start of each data byte (not the
+    /// address byte, before which a device does not know it is addressed). The default is 0.
+    /// </summary>
+    double BitClockStretchSeconds => 0;
 }
 
 /// <summary>A board's I2C bus, as the devices wired to it see it.</summary>

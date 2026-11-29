@@ -42,7 +42,8 @@ Ported from avr8js, with its tests:
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
   modeled by a handler (`ITwiEventHandler`). On the Uno, each transfer also appears on SDA (A4) and SCL (A5) as
   open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate. A device can hold SCL
-  low after the acknowledge bit of a byte (clock stretching), and the TWI waits for it. The slave receiver and slave
+  low after the acknowledge bit of a byte and before each bit of its data bytes (clock stretching), and the TWI
+  waits for it. The slave receiver and slave
   transmitter modes follow the lines: the own address with TWAMR's mask, the general call, TWEA, every slave status
   code, the bus error, SCL held low while TWINT is set, and waking from sleep on an address match. As a master, the
   TWI loses arbitration to another master's 0 (0x38, or 0x68, 0x78, or 0xB0 when that master addresses it), and a
@@ -70,19 +71,24 @@ Ported from avr8js, with its tests:
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
 
-The clock synchronization of two I2C masters is not modeled: the TWI checks arbitration on its own clock, in the
-address and data bytes it sends. In the USART's synchronous slave mode, the 2-cycle synchronization of XCK and
-its f/4 limit are not modeled. Of the lock bits, only the
-restriction of SPM writes is modeled, not the LPM read and interrupt restrictions; and the read-while-write section
-can be read while RWWSB is set. `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's resets have it. The reset and brown-out thresholds
-are the datasheet's typical values, without their spread from chip to chip. In SPI slave mode,
-an SCK that is faster than the datasheet allows (high or low for 2 CPU cycles or less) is not detected. The I2C lines
-are taken to have pull-up resistors. A device can stretch the clock only after an acknowledge bit, not between the
-bits of a byte, and bus arbitration between masters is not modeled. Timer2's asynchronous mode (ASSR), which
-keeps it running in power-save and extended standby, is not modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz
-crystal. The reserved sleep modes (SM2:0 = 4 and 5) stop no clock. BODS turns the BOD off in power-down,
-power-save, standby, and extended standby, and not in idle or ADC noise reduction mode. Changing ACD or ACIS1:0
-sets no comparator flag, although the datasheet warns that it can.
+What is simplified or left out:
+
+- Timing: the simulator applies pin changes and peripheral events at instruction boundaries, so an edge can come
+  up to one instruction late. The synchronizer delays of external inputs (input capture, the USART's XCK as a
+  slave) are not modeled, nor the analog comparator's 1 to 2 cycle delay. In SPI slave mode, SCK high and low
+  periods of 2 cycles or less lose the edge that ends them.
+- Reset: `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's
+  resets have it. The reset and brown-out thresholds are the datasheet's typical values, without their spread from
+  chip to chip.
+- I2C: the lines are taken to have pull-up resistors. The clock synchronization of two masters is not modeled: the
+  TWI checks arbitration on its own clock, in the address and data bytes it sends.
+- Lock bits: only the restriction of SPM writes is modeled, not the LPM read and interrupt restrictions, and the
+  read-while-write section can be read while RWWSB is set.
+- Sleep: Timer2's asynchronous mode (ASSR), which keeps it running in power-save and extended standby, is not
+  modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz crystal. The reserved sleep modes (SM2:0 = 4 and 5) stop no
+  clock. BODS turns the BOD off in power-down, power-save, standby, and extended standby, and not in idle or ADC
+  noise reduction mode.
+- Analog comparator: changing ACD or ACIS1:0 sets no flag, although the datasheet warns that it can.
 
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
 common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, a serial terminal on the UART pins (the
@@ -194,7 +200,7 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
-| `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit, FE and RXB8 for each buffered character, and DOR), the terminal with parity, the I2C transfer decoded from SDA and SCL at the TWBR rate, and clock stretching after an address, before a repeated START and a STOP, and after every byte |
+| `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit, FE and RXB8 for each buffered character, and DOR), the terminal with parity, the I2C transfer decoded from SDA and SCL at the TWBR rate, and clock stretching after an address, before a repeated START and a STOP, after every byte, and between the bits of data bytes |
 | `AnalogComparatorTests` | The comparator on D6 and D7: the output, the bandgap, the ADC multiplexer as the negative input, each interrupt mode, ACI and ACO writes, ACD, input capture, DIDR0 and DIDR1, the state after reset, and a program's interrupt handler |
 | `AdcAutoTriggerTests` | Free running mode (timing, following the input, stopping, needing ADSC and ADEN), each trigger source, a trigger needing its flag cleared, the 13.5-clock auto-triggered conversion, triggers during a conversion, another flag of the same register, and clearing ADEN during a conversion |
 | `SleepModeTests` | Each sleep mode's wake-up time from the watchdog, Timer0 stopping and resuming, INT0 at a low level and not at an edge, pin change, a level that ends during the start-up time, ADC noise reduction and idle conversions, the ADC and USART stopped in power-down, the comparator in power-down, PRR (each bit, register access, the comparator multiplexer, SPI, T0, and input capture), the BODS timed sequence, the clock domains' parked events, and the reserved modes |
@@ -204,7 +210,7 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
-| `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
+| `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, the interrupt, the 2-cycle SCK limit, and a glitch on SCK |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |

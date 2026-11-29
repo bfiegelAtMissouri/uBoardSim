@@ -230,42 +230,46 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     void ITwiEventHandler.WriteByte(byte value)
     {
         bool ack = null != current && current.Write(value);
-        SendByte(value, ack, current, () => twi.CompleteWrite(ack));
+        SendByte(value, ack, current, () => twi.CompleteWrite(ack), BitStretchCycles(current));
     }
 
     void ITwiEventHandler.ReadByte(bool ack)
     {
         var device = current;
         byte value = device?.Read(ack) ?? 0xFF;
+        long stretch = BitStretchCycles(device);
         BeginStep();
         long half = Half;
+        long period = 2 * half + stretch;
         At(0, () => twi.DriveSda(false)); // the TWI releases SDA; the device drives the data bits
         for (int bit = 0; 8 > bit; ++bit)
         {
             bool one = 0 != (value & (0x80 >> bit));
-            long start = 2 * bit * half;
+            long start = bit * period;
             At(start + Quarter, () => DeviceSda(!one));
-            Pulse(start + half);
+            Pulse(start + half, stretch);
         }
-        At(16 * half + Quarter, () =>
+        long ackStart = 8 * period;
+        At(ackStart + Quarter, () =>
         {
             ReleaseDeviceSda();
             twi.DriveSda(ack); // ACK: the TWI pulls SDA low; NACK: it leaves SDA high
         });
-        Pulse(17 * half);
-        StretchAfterAcknowledge(18 * half, device);
-        At(18 * half + Quarter, () => twi.CompleteRead(value));
+        Pulse(ackStart + half);
+        StretchAfterAcknowledge(ackStart + 2 * half, device);
+        At(ackStart + 2 * half + Quarter, () => twi.CompleteRead(value));
     }
 
     /// <summary>Puts a byte on SDA, most significant bit first, then the device's ACK or NACK, with nine SCL pulses.</summary>
-    private void SendByte(byte value, bool ack, II2cDevice? device, Action complete)
+    private void SendByte(byte value, bool ack, II2cDevice? device, Action complete, long stretch = 0)
     {
         BeginStep();
         long half = Half;
+        long period = 2 * half + stretch;
         for (int bit = 0; 8 > bit; ++bit)
         {
             bool one = 0 != (value & (0x80 >> bit));
-            long start = 2 * bit * half;
+            long start = bit * period;
             At(start + Quarter, () =>
             {
                 if (!twi.ArbitrationLost)
@@ -273,10 +277,11 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
                     twi.DriveSda(!one);
                 }
             });
-            Pulse(start + half);
-            At(start + half + 1, () => twi.CheckArbitration(one)); // SDA as it is while SCL is high
+            Pulse(start + half, stretch);
+            At(start + half + stretch + 1, () => twi.CheckArbitration(one)); // SDA as it is while SCL is high
         }
-        At(16 * half + Quarter, () =>
+        long ackStart = 8 * period;
+        At(ackStart + Quarter, () =>
         {
             if (twi.ArbitrationLost)
             {
@@ -285,10 +290,10 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
             twi.DriveSda(false); // the TWI releases SDA for the acknowledge bit
             DeviceSda(ack);
         });
-        Pulse(17 * half);
-        StretchAfterAcknowledge(18 * half, device);
-        At(18 * half + Quarter, ReleaseDeviceSda);
-        At(18 * half + Quarter, () =>
+        Pulse(ackStart + half);
+        StretchAfterAcknowledge(ackStart + 2 * half, device);
+        At(ackStart + 2 * half + Quarter, ReleaseDeviceSda);
+        At(ackStart + 2 * half + Quarter, () =>
         {
             if (twi.ArbitrationLost)
             {
@@ -300,6 +305,29 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
                 complete();
             }
         });
+    }
+
+    /// <summary>The cycles a device holds SCL low before each bit of a data byte.</summary>
+    private long BitStretchCycles(II2cDevice? device) =>
+        Math.Max(0, (long)Math.Round((device?.BitClockStretchSeconds ?? 0) * freqHz));
+
+    /// <summary>
+    /// Releases SCL at <paramref name="offset"/>; a device stretching the clock by <paramref name="stretch"/> cycles
+    /// holds it low from the start of the low period until <paramref name="stretch"/> cycles after the release. SCL is
+    /// driven low again half a period after it rises.
+    /// </summary>
+    private void Pulse(long offset, long stretch)
+    {
+        if (0 >= stretch)
+        {
+            Pulse(offset);
+            return;
+        }
+        var (port, pin) = twi.Scl;
+        At(offset - Half, () => port?.SetPin(pin, false));
+        At(offset, () => twi.DriveScl(false));
+        At(offset + stretch, () => port?.SetPin(pin, true));
+        At(offset + stretch + Half, () => twi.DriveScl(true));
     }
 
     /// <summary>Releases SCL at <paramref name="offset"/> and drives it low again half a period later.</summary>
