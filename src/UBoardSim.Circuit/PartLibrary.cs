@@ -27,14 +27,17 @@ public sealed class PartLibrary
         library.Add(TwoLeads("led", "LED", "A", "K", 1));
         library.Add(ArduinoUno());
         library.Add(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]));
+        // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom
+        // (pin 8 first); the sketch turns the image to suit.
         library.Add(Header("st7789-240x320", "2.0 in ST7789V screen, 240x320",
-            ["GND", "VCC", "SCL", "SDA", "RST", "DC", "CS", "BL"]));
+            ["BL", "CS", "DC", "RST", "SDA", "SCL", "VCC", "GND"]));
         library.Add(Dip("cd4015", "CD4015B dual 4-stage shift register", 3,
             ["CLKB", "Q4B", "Q3A", "Q2A", "Q1A", "RSTA", "DA", "VSS", "CLKA", "Q4A", "Q3B", "Q2B", "Q1B", "RSTB", "DB", "VDD"]));
         library.Add(Dip("cd4511", "CD4511B BCD to 7-segment latch, decoder, driver", 3,
             ["B", "C", "LT", "BL", "LE", "D", "A", "VSS", "e", "d", "c", "b", "a", "g", "f", "VDD"]));
-        // The KYX-3102AS's pins as measured on the stocked part: positions 3, 5, 10, and 11 have no pin.
-        library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 6,
+        // The KYX-3102AS's pins as measured on the stocked part: positions 3, 5, 10, and 11 have no pin. Its two
+        // rows straddle the breadboard's center gap, as a DIP chip's do.
+        library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 3,
             ["f", "g", null, "COM", null, "e", "d", "c", "DP", null, null, "NC", "b", "a"]));
         return library;
     }

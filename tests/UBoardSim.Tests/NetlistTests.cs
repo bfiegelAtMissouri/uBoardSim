@@ -140,12 +140,19 @@ public class NetlistTests
         Assert.Contains("format 2", error.Message);
     }
 
+    [Fact(DisplayName = "Library: the screen's header runs BL to GND along the breadboard")]
+    public void ScreenHeader()
+    {
+        var screen = Library.Definition("st7789-240x320");
+        Assert.Equal(["BL", "CS", "DC", "RST", "SDA", "SCL", "VCC", "GND"], screen.Pins.Select(pin => pin.Name));
+    }
+
     [Fact(DisplayName = "Library: the KYX-3102AS has the measured pins, with no pin at positions 3, 5, 10, and 11")]
     public void SevenSegmentPins()
     {
         var display = Library.Definition("kyx-3102as");
         Assert.Equal(["f", "g", "COM", "e", "d", "c", "DP", "NC", "b", "a"], display.Pins.Select(pin => pin.Name));
-        Assert.Equal(new PinDefinition("COM", 3, 6, PinContact.Leg), display.Pin("COM"));
+        Assert.Equal(new PinDefinition("COM", 3, 3, PinContact.Leg), display.Pin("COM")); // rows 0.3 in apart
         Assert.Equal(new PinDefinition("a", 0, 0, PinContact.Leg), display.Pin("a")); // pin 14, above pin 1
     }
 }
