@@ -11,7 +11,6 @@ namespace UBoardSim.Core.Peripherals;
 public sealed record AvrPowerManagementConfig
 {
     public required int SMCR { get; init; }
-    public required int MCUCR { get; init; }
     public required int PRR { get; init; }
 
     /// <summary>
@@ -33,7 +32,6 @@ public static class AvrPowerManagementConfigs
     public static readonly AvrPowerManagementConfig PowerManagement = new()
     {
         SMCR = 0x53,
-        MCUCR = 0x55,
         PRR = 0x64,
     };
 }
@@ -47,21 +45,14 @@ public static class AvrPowerManagementConfigs
 /// mode also the ADC. Waking from power-down or power-save takes the oscillator start-up time first, and from standby
 /// and extended standby 6 cycles. Entering idle or ADC noise reduction mode with the ADC ready starts a conversion.
 /// Each PRR bit stops one peripheral's clock: its registers read 0 and ignore writes, and its state is kept until
-/// the bit is cleared. MCUCR BODS, set by the timed sequence with BODSE, turns the brown-out detector off for a sleep
-/// that starts within 3 cycles. Timer/Counter2's asynchronous operation (which keeps it running in power-save and
+/// the bit is cleared. MCUCR BODS (<see cref="AvrMcuControl"/>) turns the brown-out detector off for a sleep that starts
+/// while it is set. Timer/Counter2's asynchronous operation (which keeps it running in power-save and
 /// extended standby) is not modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz crystal.
 /// </summary>
 public sealed class AvrPowerManagement
 {
     // SM2:0 values
     public const int Idle = 0, AdcNoiseReduction = 1, PowerDown = 2, PowerSave = 3, Standby = 6, ExtendedStandby = 7;
-
-    // MCUCR bits
-    private const byte BODS = 0x40; // BOD Sleep
-    private const byte BODSE = 0x20; // BOD Sleep Enable
-
-    /// <summary>The cycles after BODSE is set in which BODS can be set, and the cycles BODS stays set.</summary>
-    private const int BodseWindowCycles = 4, BodsActiveCycles = 3;
 
     /// <summary>The peripheral each PRR bit stops, by bit number.</summary>
     private static readonly (int Bit, ClockDomain Domain)[] PrrBits =
@@ -77,16 +68,17 @@ public sealed class AvrPowerManagement
     private readonly AvrPowerManagementConfig config;
     private readonly AvrAdc? adc;
     private readonly long freqHz;
-
-    private long bodseUntil = long.MinValue;
-    private long bodsUntil = long.MinValue;
+    private readonly AvrMcuControl? mcuControl;
 
     /// <summary>True while the CPU sleeps with the brown-out detector turned off by BODS.</summary>
     public bool BodDisabledInSleep { get; private set; }
 
-    public AvrPowerManagement(AvrCpu cpu, AvrPowerManagementConfig config, AvrAdc? adc, long freqHz)
+    /// <param name="mcuControl">MCUCR, whose BODS bit turns the brown-out detector off for a sleep; null for none.</param>
+    public AvrPowerManagement(AvrCpu cpu, AvrPowerManagementConfig config, AvrAdc? adc, AvrMcuControl? mcuControl,
+        long freqHz)
     {
         this.cpu = cpu;
+        this.mcuControl = mcuControl;
         this.config = config;
         this.adc = adc;
         this.freqHz = freqHz;
@@ -94,30 +86,6 @@ public sealed class AvrPowerManagement
         {
             cpu.Data[config.PRR] = value;
             UpdateClocks();
-            return true;
-        };
-        cpu.WriteHooks[config.MCUCR] = (value, oldValue, _, _) =>
-        {
-            // BODS is set only by writing BODS and BODSE to 1, then, within 4 cycles, BODS to 1 and BODSE to 0.
-            byte stored = (byte)(value & ~(BODS | BODSE));
-            if (0 != (value & BODS) && 0 != (value & BODSE))
-            {
-                bodseUntil = cpu.Cycles + BodseWindowCycles;
-                stored |= BODSE;
-                cpu.AddClockEvent(() => cpu.Data[config.MCUCR] &= unchecked((byte)~BODSE), BodseWindowCycles);
-            }
-            else if (0 != (value & BODS) && cpu.Cycles < bodseUntil)
-            {
-                bodseUntil = long.MinValue;
-                bodsUntil = cpu.Cycles + BodsActiveCycles;
-                stored |= BODS;
-                cpu.AddClockEvent(() => cpu.Data[config.MCUCR] &= unchecked((byte)~BODS), BodsActiveCycles);
-            }
-            else
-            {
-                stored |= (byte)(oldValue & BODS & (cpu.Cycles < bodsUntil ? 0xFF : 0));
-            }
-            cpu.Data[config.MCUCR] = stored;
             return true;
         };
         cpu.SleepChanged += sleeping =>
@@ -176,7 +144,7 @@ public sealed class AvrPowerManagement
     {
         int mode = cpu.SleepMode;
         bool bodOffAllowed = PowerDown == mode || PowerSave == mode || Standby == mode || ExtendedStandby == mode;
-        BodDisabledInSleep = bodOffAllowed && cpu.Cycles < bodsUntil;
+        BodDisabledInSleep = bodOffAllowed && (mcuControl?.BodsActive ?? false);
         long startup = mode switch
         {
             PowerDown or PowerSave => config.PowerDownStartupCycles,
@@ -195,12 +163,10 @@ public sealed class AvrPowerManagement
         }
     }
 
-    /// <summary>Clears PRR and MCUCR's BOD bits after a reset; every clock runs.</summary>
+    /// <summary>Clears PRR after a reset; every clock runs.</summary>
     public void Reset()
     {
         cpu.Data[config.PRR] = 0;
-        bodseUntil = long.MinValue;
-        bodsUntil = long.MinValue;
         BodDisabledInSleep = false;
         UpdateClocks();
     }

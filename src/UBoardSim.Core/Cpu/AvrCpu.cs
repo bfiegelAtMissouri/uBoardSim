@@ -225,6 +225,9 @@ public sealed class AvrCpu
         interruptDeferred = false;
         sleeping = false;
         wakeAt = null;
+        InterruptVectorBase = 0;
+        InterruptsBlockedUntil = long.MinValue;
+        StalledUntil = long.MinValue;
         parkedEvents.Clear();
         frozenDomains = 0;
         RegisterBlockMask = 0;
@@ -401,6 +404,30 @@ public sealed class AvrCpu
         (uint)wordAddress < (uint)ProgramMemory.Length ? ProgramMemory[wordAddress] : (ushort)0;
 
     /// <summary>Reads a program-memory byte (low byte of each word first). Addresses outside flash read as 0.</summary>
+    /// <summary>
+    /// Read by LPM and ELPM in place of flash when it returns a value: the self-programming unit uses it to give the
+    /// fuse, lock, and signature bytes after BLBSET or SIGRD.
+    /// </summary>
+    public Func<int, byte?>? LpmHook { get; set; }
+
+    /// <summary>The byte that LPM reads at <paramref name="byteAddress"/>: <see cref="LpmHook"/>'s, or else flash.</summary>
+    public byte LpmByte(int byteAddress) => LpmHook?.Invoke(byteAddress) ?? ReadProgramByte(byteAddress);
+
+    /// <summary>Called by the SPM instruction with its own word address; without it, SPM does nothing.</summary>
+    public Action<int>? SpmHook { get; set; }
+
+    /// <summary>True while MCUCR.PUD disables the pull-ups of every port.</summary>
+    public bool PullUpsDisabled { get; set; }
+
+    /// <summary>The word address of the interrupt vector table: 0, or the boot loader section's start with IVSEL set.</summary>
+    public int InterruptVectorBase { get; set; }
+
+    /// <summary>Until this cycle, no interrupt is taken (the IVCE timed sequence), whatever SREG's I bit is.</summary>
+    public long InterruptsBlockedUntil { get; set; } = long.MinValue;
+
+    /// <summary>Until this cycle, the CPU is halted (a flash page erase or write in the NRWW section).</summary>
+    public long StalledUntil { get; set; } = long.MinValue;
+
     public byte ReadProgramByte(int byteAddress)
     {
         if ((uint)byteAddress >= (uint)ProgramBytesLength)
@@ -712,7 +739,7 @@ public sealed class AvrCpu
         {
             interruptDeferred = false;
         }
-        else if (InterruptsEnabled && 0 <= next)
+        else if (InterruptsEnabled && 0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil)
         {
             var interrupt = pendingInterrupts[next]!;
             if (Sleeping)

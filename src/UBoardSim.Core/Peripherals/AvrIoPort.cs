@@ -292,6 +292,15 @@ public sealed class AvrIoPort
 
     public void AddListener(GpioListener listener) => listeners.Add(listener);
 
+    /// <summary>Tells the listeners that the pin states may have changed because MCUCR.PUD changed.</summary>
+    public void RefreshPullUps()
+    {
+        foreach (var listener in listeners.ToArray())
+        {
+            listener(lastValue, lastValue);
+        }
+    }
+
     public void RemoveListener(GpioListener listener) => listeners.RemoveAll(l => l == listener);
 
     /// <summary>
@@ -303,7 +312,7 @@ public sealed class AvrIoPort
         byte ddr = EffectiveDdr;
         byte port = cpu.Data[PortConfig.PORT];
         int bitMask = 1 << index;
-        var openState = 0 != (port & bitMask) ? PinState.InputPullUp : PinState.Input;
+        var openState = 0 != (port & bitMask) && !cpu.PullUpsDisabled ? PinState.InputPullUp : PinState.Input;
         var highValue = 0 != (OpenCollector & bitMask) ? openState : PinState.High;
         if (0 != (ddr & bitMask))
         {

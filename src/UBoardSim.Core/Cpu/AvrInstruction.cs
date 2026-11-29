@@ -346,14 +346,14 @@ public static class AvrInstruction
         {
             /* ELPM, 1001 0101 1101 1000 */
             int rampz = data[Rampz];
-            data[0] = cpu.ReadProgramByte((rampz << 16) | cpu.PeekWord(ZL));
+            data[0] = cpu.LpmByte((rampz << 16) | cpu.PeekWord(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9006 == (opcode & 0xFE0F))
         {
             /* ELPM(REG), 1001 000d dddd 0110 */
             int rampz = data[Rampz];
-            data[Rd(opcode)] = cpu.ReadProgramByte((rampz << 16) | cpu.PeekWord(ZL));
+            data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | cpu.PeekWord(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9007 == (opcode & 0xFE0F))
@@ -361,7 +361,7 @@ public static class AvrInstruction
             /* ELPM(INC), 1001 000d dddd 0111 */
             int rampz = data[Rampz];
             int i = cpu.PeekWord(ZL);
-            data[Rd(opcode)] = cpu.ReadProgramByte((rampz << 16) | i);
+            data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | i);
             cpu.PokeWord(ZL, i + 1);
             if (0xFFFF == i)
             {
@@ -578,20 +578,20 @@ public static class AvrInstruction
         else if (0x95C8 == opcode)
         {
             /* LPM, 1001 0101 1100 1000 */
-            data[0] = cpu.ReadProgramByte(cpu.PeekWord(ZL));
+            data[0] = cpu.LpmByte(cpu.PeekWord(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9004 == (opcode & 0xFE0F))
         {
             /* LPM(REG), 1001 000d dddd 0100 */
-            data[Rd(opcode)] = cpu.ReadProgramByte(cpu.PeekWord(ZL));
+            data[Rd(opcode)] = cpu.LpmByte(cpu.PeekWord(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9005 == (opcode & 0xFE0F))
         {
             /* LPM(INC), 1001 000d dddd 0101 */
             int i = cpu.PeekWord(ZL);
-            data[Rd(opcode)] = cpu.ReadProgramByte(i);
+            data[Rd(opcode)] = cpu.LpmByte(i);
             cpu.PokeWord(ZL, i + 1);
             cpu.Cycles += 2;
         }
@@ -829,11 +829,13 @@ public static class AvrInstruction
         }
         else if (0x95E8 == opcode)
         {
-            /* SPM, 1001 0101 1110 1000 (not implemented) */
+            /* SPM, 1001 0101 1110 1000 */
+            cpu.SpmHook?.Invoke(cpu.PC);
         }
         else if (0x95F8 == opcode)
         {
-            /* SPM(INC), 1001 0101 1111 1000 (not implemented) */
+            /* SPM(INC), 1001 0101 1111 1000 (not in the ATmega328P's instruction set; treated as SPM) */
+            cpu.SpmHook?.Invoke(cpu.PC);
         }
         else if (0x9200 == (opcode & 0xFE0F))
         {

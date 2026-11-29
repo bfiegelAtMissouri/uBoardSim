@@ -14,7 +14,8 @@ namespace UBoardSim.Core.Boards;
 /// An Arduino Uno R3: an ATmega328P at 16 MHz with all of its simulated peripherals connected, the Uno's pin
 /// numbering, and a run loop. Parts connect through <see cref="IBoard"/>: the header pins D0 to D13 and A0 to A5,
 /// the SPI bus (D11 MOSI, D12 MISO, D13 SCK), the I2C bus (A4 SDA, A5 SCL), and the RESET line. The program starts
-/// at address 0; the Optiboot bootloader is not simulated.
+/// at address 0, or at the boot loader section with BOOTRST programmed; the Optiboot boot loader is not included,
+/// but one loaded into the boot loader section runs and can program the flash with SPM.
 /// </summary>
 public sealed class ArduinoUno : IBoard
 {
@@ -60,6 +61,8 @@ public sealed class ArduinoUno : IBoard
     public AvrTwi Twi { get; }
     public AvrAnalogComparator Comparator { get; }
     public AvrPowerManagement PowerManagement { get; }
+    public AvrMcuControl McuControl { get; }
+    public AvrSelfProgramming SelfProgramming { get; }
 
     /// <summary>The fuses and lock bits.</summary>
     public AvrFuses Fuses { get; }
@@ -106,7 +109,10 @@ public sealed class ArduinoUno : IBoard
         Adc = new AvrAdc(Cpu, AvrAdcConfigs.Adc);
         Twi = new AvrTwi(Cpu, AvrTwiConfigs.Twi, FrequencyHz);
         Comparator = new AvrAnalogComparator(Cpu, AvrAnalogComparatorConfigs.Comparator, Adc, Timer1);
-        PowerManagement = new AvrPowerManagement(Cpu, AvrPowerManagementConfigs.PowerManagement, Adc, FrequencyHz);
+        McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord);
+        SelfProgramming = new AvrSelfProgramming(Cpu, Fuses, FrequencyHz);
+        PowerManagement = new AvrPowerManagement(Cpu, AvrPowerManagementConfigs.PowerManagement, Adc, McuControl,
+            FrequencyHz);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(EepromBytes);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, AvrEepromConfigs.Eeprom, FrequencyHz);
         Clock = new AvrClock(Cpu, FrequencyHz);
@@ -267,6 +273,9 @@ public sealed class ArduinoUno : IBoard
         Array.Clear(Cpu.Data, 0x20, AvrCpu.RegisterSpace - 0x20);
         Cpu.Data[MCUSR] = mcusr;
         Cpu.SP = Cpu.Data.Length - 1;
+        Cpu.PC = Fuses.BootReset ? Fuses.BootStartWord : 0; // BOOTRST: reset to the boot loader section
+        McuControl.Reset();
+        SelfProgramming.Reset();
         PowerManagement.Reset();
         foreach (var port in new[] { PortB, PortC, PortD })
         {
@@ -293,7 +302,7 @@ public sealed class ArduinoUno : IBoard
     /// </summary>
     public void Step()
     {
-        if (HeldInReset)
+        if (HeldInReset || Cpu.Cycles < Cpu.StalledUntil)
         {
             long? due = Cpu.NextClockEventCycles;
             Cpu.Cycles = null == due ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles + 1, due.Value);
@@ -318,7 +327,8 @@ public sealed class ArduinoUno : IBoard
         long end = Cpu.Cycles + cycles;
         while (Cpu.Cycles < end)
         {
-            if (HeldInReset && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
+            if ((HeldInReset || Cpu.Cycles < Cpu.StalledUntil)
+                && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
             {
                 Cpu.Cycles = end;
                 Cpu.Tick();
