@@ -49,11 +49,18 @@ Ported from avr8js, with its tests:
   oscillator start-up time (16K CK from power-down with the Uno's fuses, 6 cycles from standby). Entering idle or
   ADC noise reduction mode starts an ADC conversion. PRR stops single peripherals, whose registers then read 0 and
   ignore writes. MCUCR BODS turns the brown-out detector off for a sleep.
+- Power-on reset and the brown-out detector: the board's supply voltage (`SupplyVolts`) below the power-on
+  threshold, or below VBOT for more than 2 µs, holds the chip in reset with PORF or BORF set, until the reset
+  time-out (14 CK + 65 ms) after the supply recovers. BODLEVEL2:0 selects VBOT (1.8, 2.7, or 4.3 V, typical values),
+  with 50 mV of hysteresis. The fuses (`AvrFuses`) are the Uno's, except that
+  BOOTRST is unprogrammed, so the program starts at address 0.
 
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
 
-Not modeled yet: TWI slave modes, the USART in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM). In SPI slave mode,
+Not modeled yet: TWI slave modes, the USART in synchronous and SPI master modes, and the boot loader section
+(SPM). `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's resets have it. The reset and brown-out thresholds
+are the datasheet's typical values, without their spread from chip to chip. In SPI slave mode,
 an SCK that is faster than the datasheet allows (high or low for 2 CPU cycles or less) is not detected. The I2C lines
 are taken to have pull-up resistors. A device can stretch the clock only after an acknowledge bit, not between the
 bits of a byte, and bus arbitration between masters is not modeled. Timer2's asynchronous mode (ASSR), which
@@ -168,6 +175,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `AnalogComparatorTests` | The comparator on D6 and D7: the output, the bandgap, the ADC multiplexer as the negative input, each interrupt mode, ACI and ACO writes, ACD, input capture, DIDR0 and DIDR1, the state after reset, and a program's interrupt handler |
 | `AdcAutoTriggerTests` | Free running mode (timing, following the input, stopping, needing ADSC and ADEN), each trigger source, a trigger needing its flag cleared, the 13.5-clock auto-triggered conversion, triggers during a conversion, another flag of the same register, and clearing ADEN during a conversion |
 | `SleepModeTests` | Each sleep mode's wake-up time from the watchdog, Timer0 stopping and resuming, INT0 at a low level and not at an edge, pin change, a level that ends during the start-up time, ADC noise reduction and idle conversions, the ADC and USART stopped in power-down, the comparator in power-down, PRR (each bit, register access, the comparator multiplexer, SPI, T0, and input capture), the BODS timed sequence, the clock domains' parked events, and the reserved modes |
+| `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |

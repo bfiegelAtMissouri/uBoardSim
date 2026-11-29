@@ -31,7 +31,18 @@ public sealed class ArduinoUno : IBoard
 
     // MCUSR reset flags
     private const int MCUSR = 0x54;
-    private const byte PORF = 0x01, EXTRF = 0x02;
+    private const byte PORF = 0x01, EXTRF = 0x02, BORF = 0x04;
+
+    // Reset and brown-out characteristics (datasheet "Electrical Characteristics", typical values)
+    private const double PowerOnRisingVolts = 1.5, PowerOnFallingVolts = 1.0;
+    private const double BrownOutHysteresisVolts = 0.05;
+    private const double BrownOutMinimumSeconds = 2e-6;
+
+    /// <summary>
+    /// The reset time-out after the supply rises past the power-on or brown-out threshold: 14 CK + 65 ms with the
+    /// Uno's fuses (CKSEL3:0 = 1111, SUT1:0 = 11).
+    /// </summary>
+    public const long ResetTimeoutCycles = 14 + 65 * FrequencyHz / 1000;
 
     // I/O registers whose reset value is not 0
     private const int UCSR0C = 0xC2, TWAR = 0xBA;
@@ -49,6 +60,9 @@ public sealed class ArduinoUno : IBoard
     public AvrTwi Twi { get; }
     public AvrAnalogComparator Comparator { get; }
     public AvrPowerManagement PowerManagement { get; }
+
+    /// <summary>The fuses and lock bits.</summary>
+    public AvrFuses Fuses { get; }
     public AvrEeprom Eeprom { get; }
     public IEepromBackend EepromBackend { get; }
     public AvrClock Clock { get; }
@@ -76,8 +90,10 @@ public sealed class ArduinoUno : IBoard
     private readonly Dictionary<string, AvrDigitalPin> pinsByName;
 
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
-    public ArduinoUno(IEepromBackend? eepromBackend = null)
+    /// <param name="fuses">The fuses and lock bits; null for <see cref="AvrFuses"/>'s defaults (the Uno's fuses).</param>
+    public ArduinoUno(IEepromBackend? eepromBackend = null, AvrFuses? fuses = null)
     {
+        Fuses = fuses ?? new AvrFuses();
         Cpu = new AvrCpu(new ushort[FlashBytes / 2], SramBytes);
         PortB = new AvrIoPort(Cpu, AvrPortConfigs.PortB);
         PortC = new AvrIoPort(Cpu, AvrPortConfigs.PortC);
@@ -105,8 +121,110 @@ public sealed class ArduinoUno : IBoard
         }
         PinNames = pins.Select(pin => pin.Name).ToArray();
         pinsByName = pins.ToDictionary(pin => pin.Name);
+        Cpu.SleepChanged += sleeping =>
+        {
+            if (!sleeping)
+            {
+                SupplyChanged(); // the BOD is on again after a sleep with BODS
+            }
+        };
         PowerOn();
     }
+
+    private double supplyVolts = 5.0;
+    private bool powered = true;
+    private bool brownOut;
+    private int brownOutCheckGeneration;
+
+    /// <summary>
+    /// True while the chip is held in reset: by the power-on reset while the supply is below the power-on threshold,
+    /// or by the brown-out detector while it is below VBOT, and then for the reset time-out. The CPU runs no
+    /// instructions and the pins are inputs.
+    /// </summary>
+    public bool HeldInReset { get; private set; }
+
+    /// <summary>
+    /// The supply voltage (VCC), 5 V from USB. Below 1.0 V the power-on reset holds the chip in reset; rising past
+    /// 1.5 V sets PORF (clearing the other reset flags). With BODLEVEL2:0 enabling the brown-out detector, a supply
+    /// below VBOT − 25 mV for more than 2 µs holds the chip in reset and sets BORF, until it rises past VBOT + 25 mV.
+    /// The chip leaves reset <see cref="ResetTimeoutCycles"/> after the last of these. Typical threshold values are
+    /// used. During a sleep with BODS, the brown-out detector is off.
+    /// </summary>
+    public double SupplyVolts
+    {
+        get => supplyVolts;
+        set
+        {
+            supplyVolts = value;
+            SupplyChanged();
+        }
+    }
+
+    private bool BrownOutDetectorOn =>
+        null != Fuses.BrownOutVolts && !(Cpu.Sleeping && PowerManagement.BodDisabledInSleep);
+
+    private void SupplyChanged()
+    {
+        double volts = supplyVolts;
+        if (powered && PowerOnFallingVolts > volts)
+        {
+            powered = false;
+            brownOut = false;
+            EnterReset();
+            return;
+        }
+        if (!powered)
+        {
+            if (PowerOnRisingVolts <= volts)
+            {
+                powered = true;
+                Cpu.Data[MCUSR] = PORF;
+                StartResetTimeout();
+                SupplyChanged(); // the brown-out detector may hold the reset
+            }
+            return;
+        }
+        if (!BrownOutDetectorOn)
+        {
+            return;
+        }
+        double level = Fuses.BrownOutVolts!.Value;
+        if (!brownOut && level - BrownOutHysteresisVolts / 2 > volts)
+        {
+            // The BOD responds to a supply that stays below its level for longer than tBOD.
+            int generation = ++brownOutCheckGeneration;
+            Cpu.AddClockEvent(() =>
+            {
+                if (generation == brownOutCheckGeneration && !brownOut && BrownOutDetectorOn
+                    && level - BrownOutHysteresisVolts / 2 > supplyVolts)
+                {
+                    brownOut = true;
+                    EnterReset();
+                    Cpu.Data[MCUSR] |= BORF;
+                }
+            }, (long)Math.Round(BrownOutMinimumSeconds * FrequencyHz) + 1);
+        }
+        else if (brownOut && level + BrownOutHysteresisVolts / 2 < volts)
+        {
+            brownOut = false;
+            StartResetTimeout();
+        }
+    }
+
+    /// <summary>Puts the chip in reset and holds it there. The reset clears every clock event, a pending release too.</summary>
+    private void EnterReset()
+    {
+        HeldInReset = true;
+        ResetLine.Drive(false);
+        ResetPeripherals();
+    }
+
+    /// <summary>Releases the reset after the time-out, unless it is held again before then.</summary>
+    private void StartResetTimeout() => Cpu.AddClockEvent(() =>
+    {
+        HeldInReset = false;
+        ResetLine.Drive(true);
+    }, ResetTimeoutCycles);
 
     /// <summary>Loads an Intel HEX file into flash. Returns the number of bytes loaded.</summary>
     public int LoadHex(string hexText) => IntelHex.Load(hexText, Cpu);
@@ -175,6 +293,13 @@ public sealed class ArduinoUno : IBoard
     /// </summary>
     public void Step()
     {
+        if (HeldInReset)
+        {
+            long? due = Cpu.NextClockEventCycles;
+            Cpu.Cycles = null == due ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles + 1, due.Value);
+            Cpu.Tick();
+            return;
+        }
         if (Cpu.Sleeping)
         {
             long? next = Cpu.NextClockEventCycles;
@@ -193,6 +318,12 @@ public sealed class ArduinoUno : IBoard
         long end = Cpu.Cycles + cycles;
         while (Cpu.Cycles < end)
         {
+            if (HeldInReset && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
+            {
+                Cpu.Cycles = end;
+                Cpu.Tick();
+                break;
+            }
             if (Cpu.Sleeping)
             {
                 long? next = Cpu.NextClockEventCycles;
