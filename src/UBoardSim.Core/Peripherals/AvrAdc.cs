@@ -55,6 +55,12 @@ public sealed record AvrAdcConfig
 
     /// <summary>The reference for each REFS value.</summary>
     public required IReadOnlyList<AdcReference> AdcReferences { get; init; }
+
+    /// <summary>
+    /// The auto trigger source for each ADTS value: the address and mask of the interrupt flag whose positive edge
+    /// starts a conversion. An entry of (0, 0) is free running mode.
+    /// </summary>
+    public IReadOnlyList<(int FlagRegister, byte FlagMask)> AutoTriggerSources { get; init; } = [];
 }
 
 /// <summary>The ATmega328P's ADC.</summary>
@@ -92,20 +98,35 @@ public static class AvrAdcConfigs
         MuxChannels = Atmega328Channels,
         // REFS1:0 (datasheet table "Voltage Reference Selections for ADC")
         AdcReferences = [AdcReference.Aref, AdcReference.Avcc, AdcReference.Reserved, AdcReference.Internal1V1],
+        // ADTS2:0 (datasheet table "ADC Auto Trigger Source Selections")
+        AutoTriggerSources =
+        [
+            (0, 0), // free running mode
+            (0x50, 0x10), // analog comparator: ACSR.ACI
+            (0x3C, 0x01), // external interrupt request 0: EIFR.INTF0
+            (0x35, 0x02), // Timer/Counter0 compare match A: TIFR0.OCF0A
+            (0x35, 0x01), // Timer/Counter0 overflow: TIFR0.TOV0
+            (0x36, 0x04), // Timer/Counter1 compare match B: TIFR1.OCF1B
+            (0x36, 0x01), // Timer/Counter1 overflow: TIFR1.TOV1
+            (0x36, 0x20), // Timer/Counter1 capture event: TIFR1.ICF1
+        ],
     };
 }
 
 /// <summary>
 /// The ADC in single conversion mode. Writing ADSC with ADEN set starts a conversion: <see cref="OnAdcRead"/>
 /// receives the selected input, and <see cref="CompleteAdcRead"/> ends the conversion with the 10-bit result.
-/// Setting a DIDR0 bit disables the digital input buffer of that ADC pin, so its PINx bit reads 0.
-/// Auto triggering and free running mode are not modeled.
+/// Setting a DIDR0 bit disables the digital input buffer of that ADC pin, so its PINx bit reads 0. With ADATE set, a
+/// positive edge of the interrupt flag that ADTS2:0 selects starts a conversion, unless one is in progress; in free
+/// running mode (ADTS2:0 = 0), writing ADSC starts the first conversion and each conversion starts the next as it
+/// completes. Clearing ADEN ends a conversion in progress without a result.
 /// </summary>
 public sealed class AvrAdc
 {
     // ADCSRA bits
     private const byte ADEN = 0x80; // ADC Enable
     private const byte ADSC = 0x40; // ADC Start Conversion
+    private const byte ADATE = 0x20; // ADC Auto Trigger Enable
     private const byte ADIF = 0x10; // ADC Interrupt Flag (cleared by writing 1)
     private const byte ADIE = 0x08; // ADC Interrupt Enable
     private const byte ADPS_MASK = 0x07; // ADC Prescaler Select
@@ -119,9 +140,13 @@ public sealed class AvrAdc
 
     // ADCSRB bits
     private const byte MUX5 = 0x08; // on parts with more than 32 inputs
+    private const byte ADTS_MASK = 0x07; // ADC Auto Trigger Source
 
-    /// <summary>ADC clock cycles for the first conversion after the ADC is enabled, and for each one after that.</summary>
-    private const int FirstConversionAdcClocks = 25, ConversionAdcClocks = 13;
+    /// <summary>
+    /// ADC clock cycles for the first conversion after the ADC is enabled, and for each one after that (datasheet
+    /// table "ADC Conversion Time"), in half cycles: an auto-triggered conversion takes 13.5.
+    /// </summary>
+    private const int FirstConversionHalfClocks = 50, ConversionHalfClocks = 26, AutoTriggeredHalfClocks = 27;
 
     /// <summary>The temperature sensor's typical output at +25 °C (datasheet table "Temperature vs. Sensor Output Voltage").</summary>
     public const double TemperatureSensorVoltageAt25C = 0.314;
@@ -133,7 +158,11 @@ public sealed class AvrAdc
     private readonly AvrInterruptConfig adcInterrupt;
 
     private bool converting;
-    private int conversionCycles = FirstConversionAdcClocks;
+    private bool firstConversion = true;
+    private int conversionHalfClocks = FirstConversionHalfClocks;
+
+    /// <summary>Counts conversions, so the completion of one that was ended by clearing ADEN does nothing.</summary>
+    private int conversionGeneration;
 
     /// <summary>The voltage on each analog input pin, read by the default <see cref="OnAdcRead"/>.</summary>
     public double[] ChannelValues { get; }
@@ -174,7 +203,29 @@ public sealed class AvrAdc
             };
             double rawValue = voltage / ReferenceVoltage * 1024;
             int result = (int)Math.Min(Math.Max(Math.Floor(rawValue), 0), 1023);
-            cpu.AddClockEvent(() => CompleteAdcRead(result), SampleCycles);
+            int generation = conversionGeneration;
+            cpu.AddClockEvent(() =>
+            {
+                if (generation == conversionGeneration)
+                {
+                    CompleteAdcRead(result);
+                }
+            }, SampleCycles);
+        };
+        cpu.InterruptFlagRaised += interrupt =>
+        {
+            byte adcsra = cpu.Data[config.ADCSRA];
+            int adts = cpu.Data[config.ADCSRB] & ADTS_MASK;
+            if (0 == (adcsra & ADEN) || 0 == (adcsra & ADATE) || converting || adts >= config.AutoTriggerSources.Count)
+            {
+                return;
+            }
+            var (flagRegister, flagMask) = config.AutoTriggerSources[adts];
+            if (0 != flagMask && flagRegister == interrupt.FlagRegister && flagMask == interrupt.FlagMask)
+            {
+                cpu.Data[config.ADCSRA] |= ADSC;
+                StartConversion(true);
+            }
         };
 
         cpu.WriteHooks[config.DIDR0] = (value, _, _, _) =>
@@ -192,7 +243,13 @@ public sealed class AvrAdc
         {
             if (0 != (value & ADEN) && 0 == (oldValue & ADEN))
             {
-                conversionCycles = FirstConversionAdcClocks;
+                firstConversion = true;
+            }
+            if (0 == (value & ADEN) && converting)
+            {
+                // Turning the ADC off ends the conversion in progress.
+                converting = false;
+                ++conversionGeneration;
             }
             // Writing 1 to ADIF clears it, and writing 0 leaves it; writing 0 to ADSC has no effect.
             byte stored = (byte)((value & ~ADIF) | (oldValue & ADIF & ~value));
@@ -211,18 +268,42 @@ public sealed class AvrAdc
                     cpu.AddClockEvent(() => CompleteAdcRead(0), SampleCycles);
                     return true;
                 }
-                int channel = cpu.Data[config.ADMUX] & MUX_MASK;
-                if (0 != (cpu.Data[config.ADCSRB] & MUX5))
-                {
-                    channel |= 0x20;
-                }
-                channel &= config.MuxInputMask;
-                var muxInput = config.MuxChannels.GetValueOrDefault(channel, FallbackMuxInput);
-                converting = true;
-                OnAdcRead(muxInput);
+                StartConversion(false);
             }
             return true;
         };
+    }
+
+    /// <summary>
+    /// Starts a conversion of the input that ADMUX selects. It takes 25 ADC clocks if it is the first after ADEN was
+    /// set, 13.5 if it was auto-triggered, and 13 otherwise.
+    /// </summary>
+    private void StartConversion(bool autoTriggered)
+    {
+        int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+        if (0 != (cpu.Data[config.ADCSRB] & MUX5))
+        {
+            channel |= 0x20;
+        }
+        channel &= config.MuxInputMask;
+        var muxInput = config.MuxChannels.GetValueOrDefault(channel, FallbackMuxInput);
+        conversionHalfClocks = firstConversion ? FirstConversionHalfClocks
+            : autoTriggered ? AutoTriggeredHalfClocks : ConversionHalfClocks;
+        firstConversion = false;
+        converting = true;
+        ++conversionGeneration;
+        OnAdcRead(muxInput);
+    }
+
+    /// <summary>True when ADATE is set and ADTS2:0 selects free running mode.</summary>
+    private bool FreeRunning
+    {
+        get
+        {
+            int adts = cpu.Data[config.ADCSRB] & ADTS_MASK;
+            return 0 != (cpu.Data[config.ADCSRA] & ADATE) && adts < config.AutoTriggerSources.Count
+                && 0 == config.AutoTriggerSources[adts].FlagMask;
+        }
     }
 
     /// <summary>Ends the conversion: stores the 10-bit <paramref name="value"/> in ADCH:ADCL (left adjusted when ADLAR
@@ -230,7 +311,6 @@ public sealed class AvrAdc
     public void CompleteAdcRead(int value)
     {
         converting = false;
-        conversionCycles = ConversionAdcClocks;
         if (0 != (cpu.Data[config.ADMUX] & ADLAR))
         {
             cpu.Data[config.ADCL] = (byte)((value << 6) & 0xFF);
@@ -241,8 +321,16 @@ public sealed class AvrAdc
             cpu.Data[config.ADCL] = (byte)(value & 0xFF);
             cpu.Data[config.ADCH] = (byte)((value >> 8) & 0x03);
         }
-        cpu.Data[config.ADCSRA] &= unchecked((byte)~ADSC);
         cpu.SetInterruptFlag(adcInterrupt);
+        if (FreeRunning && 0 != (cpu.Data[config.ADCSRA] & ADEN))
+        {
+            // Free running: the next conversion starts at once, and ADSC stays set.
+            StartConversion(false);
+        }
+        else
+        {
+            cpu.Data[config.ADCSRA] &= unchecked((byte)~ADSC);
+        }
     }
 
     /// <summary>True while a conversion is in progress.</summary>
@@ -252,7 +340,8 @@ public sealed class AvrAdc
     public void Reset()
     {
         converting = false;
-        conversionCycles = FirstConversionAdcClocks;
+        firstConversion = true;
+        ++conversionGeneration;
     }
 
     /// <summary>The ADC clock prescaler from ADPS2:0 (ADPS = 0 and 1 both divide by 2).</summary>
@@ -290,8 +379,13 @@ public sealed class AvrAdc
         _ => Avcc,
     };
 
-    /// <summary>CPU cycles from the start of a conversion to its result.</summary>
-    public int SampleCycles => conversionCycles * Prescaler;
+    /// <summary>
+    /// CPU cycles from the start of a conversion to its result: of the conversion in progress, or else of the next one
+    /// started by writing ADSC.
+    /// </summary>
+    public int SampleCycles =>
+        (converting ? conversionHalfClocks : firstConversion ? FirstConversionHalfClocks : ConversionHalfClocks)
+        * Prescaler / 2;
 
     private double ChannelVoltage(int channel) =>
         0 <= channel && channel < ChannelValues.Length ? ChannelValues[channel] : 0;

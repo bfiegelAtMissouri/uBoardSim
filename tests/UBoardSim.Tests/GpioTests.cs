@@ -325,23 +325,27 @@ public class GpioTests
         port.SetPin(PD2, true);
         Assert.Equal(0, cpu.Data[EIFR]);
 
+        // avr8js sets INTF0 here; the datasheet: "This flag is always cleared when INT0 is configured as a level
+        // interrupt." The interrupt is requested without the flag.
         port.SetPin(PD2, false);
-        Assert.Equal(1 << INT0, cpu.Data[EIFR]);
+        Assert.Equal(0, cpu.Data[EIFR]);
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
 
-        // This is a sticky interrupt; verify that the flag cannot be cleared:
+        // This is a sticky interrupt; writing EIFR does not remove the request:
         cpu.WriteData(EIFR, 1 << INT0);
-        Assert.Equal(1 << INT0, cpu.Data[EIFR]);
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
 
         cpu.Data[SREG] = 0x80; // SREG: I------- (enable interrupts)
         cpu.Tick();
         Assert.Equal(PC_INT_INT0, cpu.PC);
         Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
 
-        // The flag is not cleared, as the interrupt is sticky
-        Assert.Equal(1 << INT0, cpu.Data[EIFR]);
+        // The request stays while the pin is low, as the interrupt is sticky
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
 
-        // But it is cleared as soon as the pin goes high.
+        // But it is removed as soon as the pin goes high.
         port.SetPin(PD2, true);
+        Assert.Equal(-1, cpu.NextInterrupt);
         Assert.Equal(0, cpu.Data[EIFR]);
     }
 
@@ -417,5 +421,37 @@ public class GpioTests
         cpu.WriteData(PORTB, 0x03); // PB0 and PB1 go high together
         Assert.Equal([(PB0, true), (PB1, false)], changes);
         Assert.False(port.PinLevel(PB1));
+    }
+
+    [Fact(DisplayName = "GPIO (datasheet): an INT0 edge sets INTF0 with INT0 masked, and setting EIMSK then requests the interrupt")]
+    public void Int0FlagWhileMasked()
+    {
+        var cpu = NewCpu();
+        var port = new AvrIoPort(cpu, AvrPortConfigs.PortD);
+        cpu.WriteData(EICRA, (1 << ISC01) | (1 << ISC00)); // rising edge
+        port.SetPin(PD2, false);
+        port.SetPin(PD2, true);
+        Assert.Equal(1 << INT0, cpu.Data[EIFR]);
+        Assert.Equal(-1, cpu.NextInterrupt);
+        cpu.WriteData(EIMSK, 1 << INT0);
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        cpu.WriteData(EIFR, 1 << INT0);
+        Assert.Equal(0, cpu.Data[EIFR]);
+        Assert.Equal(-1, cpu.NextInterrupt);
+    }
+
+    [Fact(DisplayName = "GPIO (datasheet): the INT0 low level interrupt is requested while the pin is low, and INTF0 stays clear")]
+    public void Int0LowLevelHasNoFlag()
+    {
+        var cpu = NewCpu();
+        var port = new AvrIoPort(cpu, AvrPortConfigs.PortD);
+        port.SetPin(PD2, true);
+        cpu.WriteData(EICRA, 0); // low level
+        cpu.WriteData(EIMSK, 1 << INT0);
+        port.SetPin(PD2, false);
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(0, cpu.Data[EIFR]);
+        port.SetPin(PD2, true);
+        Assert.Equal(-1, cpu.NextInterrupt);
     }
 }

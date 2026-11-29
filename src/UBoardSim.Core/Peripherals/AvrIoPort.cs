@@ -436,34 +436,33 @@ public sealed class AvrIoPort
         var external = pin < externalInts.Length ? externalInts[pin] : null;
         if (null != external && null != externalConfig)
         {
-            if (0 != (cpu.Data[externalConfig.EIMSK] & (1 << externalConfig.Index)))
+            var configuration = (InterruptMode)((cpu.Data[externalConfig.EICR] >> externalConfig.IscOffset) & 0x3);
+            if (InterruptMode.LowLevel == configuration)
             {
-                var configuration = (InterruptMode)((cpu.Data[externalConfig.EICR] >> externalConfig.IscOffset) & 0x3);
-                bool generateInterrupt = false;
-                external.Constant = false;
-                switch (configuration)
+                // The low level interrupt has no flag; it is requested while the pin is low and INTn is enabled.
+                if (0 != (cpu.Data[externalConfig.EIMSK] & (1 << externalConfig.Index)))
                 {
-                    case InterruptMode.LowLevel:
-                        generateInterrupt = !risingEdge;
-                        external.Constant = true;
-                        break;
-                    case InterruptMode.Change:
-                        generateInterrupt = true;
-                        break;
-                    case InterruptMode.FallingEdge:
-                        generateInterrupt = !risingEdge;
-                        break;
-                    case InterruptMode.RisingEdge:
-                        generateInterrupt = risingEdge;
-                        break;
+                    external.Constant = true;
+                    if (!risingEdge)
+                    {
+                        cpu.QueueInterrupt(external);
+                    }
+                    else
+                    {
+                        cpu.ClearInterrupt(external, false);
+                    }
                 }
-                if (generateInterrupt)
+            }
+            else
+            {
+                // An edge sets INTFn whatever EIMSK holds; the interrupt is taken only if INTn is enabled (datasheet
+                // EICRA and EIFR descriptions).
+                external.Constant = false;
+                bool edge = InterruptMode.Change == configuration
+                    || (InterruptMode.RisingEdge == configuration ? risingEdge : !risingEdge);
+                if (edge)
                 {
                     cpu.SetInterruptFlag(external);
-                }
-                else if (external.Constant)
-                {
-                    cpu.ClearInterrupt(external, true);
                 }
             }
         }

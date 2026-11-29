@@ -30,7 +30,9 @@ Ported from avr8js, with its tests:
   bit of 0 and UPE for a parity error. Received characters go into the two-character receive buffer, with a third
   waiting in the shift register; DOR marks the character after one that was lost.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
-  references, the prescaler, left adjust, and the conversion complete interrupt.
+  references, the prescaler, left adjust, and the conversion complete interrupt; auto triggering from each of the
+  seven trigger sources, free running mode, and the conversion times of the first, normal, and auto-triggered
+  conversions.
 - Analog comparator: AIN0 (D6) against AIN1 (D7), the 1.1 V bandgap as the positive input, an ADC input as the
   negative input (ACME), the toggle, falling edge, and rising edge interrupts, and Timer1 input capture (ACIC).
   DIDR0 and DIDR1 disable the digital input buffers of the analog pins.
@@ -45,7 +47,7 @@ Ported from avr8js, with its tests:
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
 
-Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the sleep modes
+Not modeled yet: TWI slave modes, the sleep modes
 other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
 in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM). In SPI slave mode,
 an SCK that is faster than the datasheet allows (high or low for 2 CPU cycles or less) is not detected. The I2C lines
@@ -156,6 +158,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
 | `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit, FE and RXB8 for each buffered character, and DOR), the terminal with parity, the I2C transfer decoded from SDA and SCL at the TWBR rate, and clock stretching after an address, before a repeated START and a STOP, and after every byte |
 | `AnalogComparatorTests` | The comparator on D6 and D7: the output, the bandgap, the ADC multiplexer as the negative input, each interrupt mode, ACI and ACO writes, ACD, input capture, DIDR0 and DIDR1, the state after reset, and a program's interrupt handler |
+| `AdcAutoTriggerTests` | Free running mode (timing, following the input, stopping, needing ADSC and ADEN), each trigger source, a trigger needing its flag cleared, the 13.5-clock auto-triggered conversion, triggers during a conversion, another flag of the same register, and clearing ADEN during a conversion |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
@@ -268,6 +271,8 @@ the test file for each peripheral test each row.
 | UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
 | SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |
 | TIFR0, TIFR1, TIFR2 | A flag is cleared by writing 1 to it; writing 0 leaves it | Writing TIFRn clears every flag, whatever is written (tested in `InputCaptureTests`) |
+| EIFR INTF0, INTF1 | An edge sets the flag whatever EIMSK holds; in low level mode the flag stays clear | The flag is set only with the interrupt enabled in EIMSK, and is set in low level mode |
+| ADCSRA ADEN | Clearing ADEN during a conversion ends it | The conversion completes |
 | ADCSRA ADIF | Cleared by writing 1; writing 0 leaves it | Writing 1 sets it; writing 0 clears it |
 | ADCSRA ADSC | Writing 0 has no effect during a conversion | Writing 0 clears ADSC during a conversion, so a program polling ADSC stops waiting early |
 | Temperature sensor | 314 mV at +25 °C (typical) | 378.125 mV for 25 °C |
