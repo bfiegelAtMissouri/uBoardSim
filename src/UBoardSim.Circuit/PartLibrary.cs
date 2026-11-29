@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace UBoardSim.Circuit;
+
+/// <summary>The kinds of parts a project can use, by type name.</summary>
+public sealed class PartLibrary
+{
+    private readonly Dictionary<string, PartDefinition> definitions = [];
+
+    public IEnumerable<PartDefinition> Definitions => definitions.Values;
+
+    public void Add(PartDefinition definition) => definitions[definition.Type] = definition;
+
+    public PartDefinition Definition(string type) => definitions.TryGetValue(type, out var definition)
+        ? definition
+        : throw new FormatException($"There is no part type \"{type}\" in the library.");
+
+    /// <summary>The parts of the Tic-Tac-Toe build and the breadboards.</summary>
+    public static PartLibrary Builtin()
+    {
+        var library = new PartLibrary();
+        library.Add(Breadboard("breadboard-830", "830-point breadboard", 63, 50, 2));
+        library.Add(Breadboard("breadboard-400", "400-point breadboard", 30, 25, 0));
+        library.Add(TwoLeads("resistor", "Resistor", "1", "2", 4));
+        library.Add(TwoLeads("capacitor", "Ceramic capacitor", "1", "2", 1));
+        library.Add(TwoLeads("led", "LED", "A", "K", 1));
+        library.Add(ArduinoUno());
+        library.Add(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]));
+        library.Add(Header("st7789-240x320", "2.0 in ST7789V screen, 240x320",
+            ["GND", "VCC", "SCL", "SDA", "RST", "DC", "CS", "BL"]));
+        library.Add(Dip("cd4015", "CD4015B dual 4-stage shift register", 3,
+            ["CLKB", "Q4B", "Q3A", "Q2A", "Q1A", "RSTA", "DA", "VSS", "CLKA", "Q4A", "Q3B", "Q2B", "Q1B", "RSTB", "DB", "VDD"]));
+        library.Add(Dip("cd4511", "CD4511B BCD to 7-segment latch, decoder, driver", 3,
+            ["B", "C", "LT", "BL", "LE", "D", "A", "VSS", "e", "d", "c", "b", "a", "g", "f", "VDD"]));
+        // The KYX-3102AS's pins as measured on the stocked part: positions 3, 5, 10, and 11 have no pin.
+        library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 6,
+            ["f", "g", null, "COM", null, "e", "d", "c", "DP", null, null, "NC", "b", "a"]));
+        return library;
+    }
+
+    /// <summary>
+    /// A breadboard with <paramref name="columns"/> columns: rows a to e and f to j on either side of the center
+    /// gap, each column's five holes connected; and two power rails along each long side (tp and tn above, bp and bn
+    /// below), each <paramref name="railHoles"/> holes in groups of five with a hole's gap between groups, starting
+    /// at column <paramref name="railStart"/> + 1, connected along its length.
+    /// </summary>
+    private static PartDefinition Breadboard(string type, string title, int columns, int railHoles, int railStart)
+    {
+        var pins = new List<PinDefinition>();
+        var groups = new List<IReadOnlyList<string>>();
+        for (int column = 1; columns >= column; ++column)
+        {
+            var upper = new List<string>();
+            var lower = new List<string>();
+            for (int row = 0; 5 > row; ++row)
+            {
+                string top = $"{(char)('a' + row)}{column}", bottom = $"{(char)('f' + row)}{column}";
+                pins.Add(new PinDefinition(top, column - 1, row, PinContact.Hole));
+                pins.Add(new PinDefinition(bottom, column - 1, 7 + row, PinContact.Hole));
+                upper.Add(top);
+                lower.Add(bottom);
+            }
+            groups.Add(upper);
+            groups.Add(lower);
+        }
+        foreach (var (rail, y) in new[] { ("tp", -3), ("tn", -2), ("bp", 13), ("bn", 14) })
+        {
+            var names = new List<string>();
+            for (int i = 0; railHoles > i; ++i)
+            {
+                string name = $"{rail}{i + 1}";
+                pins.Add(new PinDefinition(name, railStart + i / 5 * 6 + i % 5, y, PinContact.Hole));
+                names.Add(name);
+            }
+            groups.Add(names);
+        }
+        return new PartDefinition { Type = type, Title = title, Pins = pins, InternalConnections = groups };
+    }
+
+    /// <summary>A part with two flexible leads, <paramref name="span"/> holes apart by default.</summary>
+    private static PartDefinition TwoLeads(string type, string title, string first, string second, int span) => new()
+    {
+        Type = type,
+        Title = title,
+        FlexibleLeads = true,
+        Pins = [new PinDefinition(first, 0, 0, PinContact.Leg), new PinDefinition(second, span, 0, PinContact.Leg)],
+    };
+
+    /// <summary>A module with a row of header pins, left to right.</summary>
+    private static PartDefinition Header(string type, string title, IReadOnlyList<string> names) => new()
+    {
+        Type = type,
+        Title = title,
+        Pins = names.Select((name, i) => new PinDefinition(name, i, 0, PinContact.Leg)).ToList(),
+    };
+
+    /// <summary>
+    /// A DIP package: pin 1 at the origin's row <paramref name="width"/> down, pins counted counterclockwise seen
+    /// from above (1 to n/2 left to right along the lower row, the rest right to left along the upper row). A null
+    /// name is a position with no pin.
+    /// </summary>
+    private static PartDefinition Dip(string type, string title, int width, IReadOnlyList<string?> names)
+    {
+        int half = names.Count / 2;
+        var pins = new List<PinDefinition>();
+        for (int i = 0; names.Count > i; ++i)
+        {
+            if (names[i] is { } name)
+            {
+                pins.Add(half > i
+                    ? new PinDefinition(name, i, width, PinContact.Leg)
+                    : new PinDefinition(name, names.Count - 1 - i, 0, PinContact.Leg));
+            }
+        }
+        return new PartDefinition { Type = type, Title = title, Pins = pins };
+    }
+
+    /// <summary>
+    /// The Arduino Uno R3's header sockets, named as the board's pins. The positions are on the 0.1 in grid; the
+    /// real board's 0.16 in offset between D7 and D8 is not modeled. The GND sockets are connected, and SDA and SCL
+    /// are A4 and A5.
+    /// </summary>
+    private static PartDefinition ArduinoUno()
+    {
+        var pins = new List<PinDefinition>();
+        string[] upperLeft = ["SCL", "SDA", "AREF", "GND3", "D13", "D12", "D11", "D10", "D9", "D8"];
+        for (int i = 0; upperLeft.Length > i; ++i)
+        {
+            pins.Add(new PinDefinition(upperLeft[i], 8 + i, 1, PinContact.Hole));
+        }
+        for (int i = 0; 8 > i; ++i)
+        {
+            pins.Add(new PinDefinition($"D{7 - i}", 19 + i, 1, PinContact.Hole));
+        }
+        string[] power = ["IOREF", "RESET", "3V3", "5V", "GND1", "GND2", "VIN"];
+        for (int i = 0; power.Length > i; ++i)
+        {
+            pins.Add(new PinDefinition(power[i], 10 + i, 20, PinContact.Hole));
+        }
+        for (int i = 0; 6 > i; ++i)
+        {
+            pins.Add(new PinDefinition($"A{i}", 19 + i, 20, PinContact.Hole));
+        }
+        return new PartDefinition
+        {
+            Type = "arduino-uno-r3",
+            Title = "Arduino Uno R3",
+            Pins = pins,
+            InternalConnections = [["GND1", "GND2", "GND3"], ["SDA", "A4"], ["SCL", "A5"]],
+        };
+    }
+}
