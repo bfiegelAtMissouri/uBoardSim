@@ -31,6 +31,9 @@ Ported from avr8js, with its tests:
   waiting in the shift register; DOR marks the character after one that was lost.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
   references, the prescaler, left adjust, and the conversion complete interrupt.
+- Analog comparator: AIN0 (D6) against AIN1 (D7), the 1.1 V bandgap as the positive input, an ADC input as the
+  negative input (ACME), the toggle, falling edge, and rising edge interrupts, and Timer1 input capture (ACIC).
+  DIDR0 and DIDR1 disable the digital input buffers of the analog pins.
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
   modeled by a handler (`ITwiEventHandler`). On the Uno, each transfer also appears on SDA (A4) and SCL (A5) as
   open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate. A device can hold SCL
@@ -42,7 +45,7 @@ Ported from avr8js, with its tests:
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
 
-Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the analog comparator, the sleep modes
+Not modeled yet: TWI slave modes, ADC auto triggering and free running mode, the sleep modes
 other than idle (every sleep mode wakes as idle does, and the timers keep running), power reduction (PRR), the USART
 in synchronous and SPI master modes, the brown-out detector, and the boot loader section (SPM). In SPI slave mode,
 an SCK that is faster than the datasheet allows (high or low for 2 CPU cycles or less) is not detected. The I2C lines
@@ -74,7 +77,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | Path | Contents |
 |:--|:--|
 | `src/UBoardSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
-| `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
+| `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the analog comparator (`AvrAnalogComparator`), the TWI (`AvrTwi`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The Arduino Uno (`ArduinoUno`): the ATmega328P with its peripherals, the pin map, reset, and the run loop; and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, and `SpiMaster` |
@@ -152,6 +155,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
 | `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit, FE and RXB8 for each buffered character, and DOR), the terminal with parity, the I2C transfer decoded from SDA and SCL at the TWBR rate, and clock stretching after an address, before a repeated START and a STOP, and after every byte |
+| `AnalogComparatorTests` | The comparator on D6 and D7: the output, the bandgap, the ADC multiplexer as the negative input, each interrupt mode, ACI and ACO writes, ACD, input capture, DIDR0 and DIDR1, the state after reset, and a program's interrupt handler |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |

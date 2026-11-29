@@ -194,6 +194,25 @@ public sealed class AvrCpu
         Poke(address, value);
     }
 
+    /// <summary>
+    /// Runs <paramref name="afterWrite"/> after each write to <paramref name="address"/>, once the write hook already
+    /// set there (if any) has run and the value is stored. For a peripheral that depends on another peripheral's
+    /// register, such as the analog comparator on ADCSRA.ADEN.
+    /// </summary>
+    public void AddWriteListener(int address, Action afterWrite)
+    {
+        var previous = WriteHooks[address];
+        WriteHooks[address] = (value, oldValue, hookAddress, mask) =>
+        {
+            if (!(previous?.Invoke(value, oldValue, hookAddress, mask) ?? false))
+            {
+                Poke(hookAddress, value);
+            }
+            afterWrite();
+            return true;
+        };
+    }
+
     /// <summary>Reads a data-space byte directly (no hooks). Addresses outside data space read as 0.</summary>
     public byte Peek(int address) => (uint)address < (uint)Data.Length ? Data[address] : (byte)0;
 

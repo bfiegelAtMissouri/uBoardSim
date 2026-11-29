@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), section "AC - Analog
+// Comparator".
+
+using UBoardSim.Core.Cpu;
+
+namespace UBoardSim.Core.Peripherals;
+
+/// <summary>The analog comparator's register addresses, interrupt vector, and pins.</summary>
+public sealed record AvrAnalogComparatorConfig
+{
+    public required int ACSR { get; init; }
+    public required int ADCSRA { get; init; }
+    public required int ADCSRB { get; init; }
+    public required int ADMUX { get; init; }
+    public required int DIDR1 { get; init; }
+
+    /// <summary>The analog comparator interrupt vector (word address).</summary>
+    public required byte ComparatorInterrupt { get; init; }
+
+    // AIN0 and AIN1: the PORTx address of the port, and the pin number.
+    public required int Ain0Port { get; init; }
+    public required int Ain0Pin { get; init; }
+    public required int Ain1Port { get; init; }
+    public required int Ain1Pin { get; init; }
+
+    /// <summary>The bandgap reference that ACBG selects as the positive input, in volts.</summary>
+    public double BandgapVolts { get; init; } = 1.1;
+}
+
+/// <summary>The ATmega328P's analog comparator.</summary>
+public static class AvrAnalogComparatorConfigs
+{
+    /// <summary>AIN0 is PD6 (D6 on an Uno) and AIN1 is PD7 (D7).</summary>
+    public static readonly AvrAnalogComparatorConfig Comparator = new()
+    {
+        ACSR = 0x50,
+        ADCSRA = 0x7A,
+        ADCSRB = 0x7B,
+        ADMUX = 0x7C,
+        DIDR1 = 0x7F,
+        ComparatorInterrupt = 0x2E,
+        Ain0Port = AvrPortConfigs.PortD.PORT,
+        Ain0Pin = 6,
+        Ain1Port = AvrPortConfigs.PortD.PORT,
+        Ain1Pin = 7,
+    };
+}
+
+/// <summary>
+/// The analog comparator. It compares the positive input, AIN0 or (with ACBG set) the 1.1 V bandgap, with the
+/// negative input, AIN1 or (with ACME set and the ADC disabled) the ADC input that MUX2:0 selects. ACO is 1 while the
+/// positive input is higher. A change of ACO sets ACI as ACIS1:0 selects (toggle, falling edge, or rising edge), and
+/// goes to the Timer/Counter1 input capture unit, which uses it with ACIC set. ACO changes as soon as an input does:
+/// the 1 to 2 cycle synchronization delay is not modeled. While ACD is set the comparator is off: ACO holds its value
+/// and ACI is not set. Changing ACD or ACIS1:0 sets no flag here, although the datasheet warns that it can.
+/// </summary>
+public sealed class AvrAnalogComparator
+{
+    // ACSR bits
+    private const byte ACD = 0x80; // Analog Comparator Disable
+    private const byte ACBG = 0x40; // Analog Comparator Bandgap Select
+    private const byte ACO = 0x20; // Analog Comparator Output (read only)
+    private const byte ACI = 0x10; // Analog Comparator Interrupt Flag (cleared by writing 1)
+    private const byte ACIE = 0x08; // Analog Comparator Interrupt Enable
+    private const byte ACIC = 0x04; // Analog Comparator Input Capture Enable
+    private const byte ACIS_MASK = 0x03; // Analog Comparator Interrupt Mode Select
+
+    private const byte ADEN = 0x80; // ADCSRA: ADC Enable
+    private const byte ACME = 0x40; // ADCSRB: Analog Comparator Multiplexer Enable
+    private const byte MUX_MASK = 0x07; // ADMUX MUX2:0, the ADC input for the negative input
+    private const byte AIN0D = 0x01, AIN1D = 0x02; // DIDR1
+
+    private readonly AvrCpu cpu;
+    private readonly AvrAnalogComparatorConfig config;
+    private readonly AvrAdc adc;
+    private readonly AvrTimer? captureTimer;
+    private readonly AvrInterruptConfig comparatorInterrupt;
+
+    /// <summary>The voltage on AIN0 (PD6), in volts.</summary>
+    public double Ain0Volts { get; private set; }
+
+    /// <summary>The voltage on AIN1 (PD7), in volts.</summary>
+    public double Ain1Volts { get; private set; }
+
+    /// <param name="adc">The ADC, whose multiplexer and input voltages the negative input can use.</param>
+    /// <param name="captureTimer">The timer whose input capture unit ACIC connects the output to, or null.</param>
+    public AvrAnalogComparator(AvrCpu cpu, AvrAnalogComparatorConfig config, AvrAdc adc, AvrTimer? captureTimer)
+    {
+        this.cpu = cpu;
+        this.config = config;
+        this.adc = adc;
+        this.captureTimer = captureTimer;
+        comparatorInterrupt = new AvrInterruptConfig
+        {
+            Address = config.ComparatorInterrupt, FlagRegister = (ushort)config.ACSR, FlagMask = ACI,
+            EnableRegister = (ushort)config.ACSR, EnableMask = ACIE,
+        };
+
+        cpu.WriteHooks[config.ACSR] = (value, oldValue, _, _) =>
+        {
+            // ACO is read only; ACI is cleared by writing 1 to it.
+            byte stored = (byte)((value & ~(ACO | ACI)) | (oldValue & ACO) | (oldValue & ACI & ~value));
+            cpu.Data[config.ACSR] = stored;
+            cpu.ClearInterruptByFlag(comparatorInterrupt, value);
+            cpu.UpdateInterruptEnable(comparatorInterrupt, stored);
+            captureTimer?.SetCaptureSource(0 != (stored & ACIC));
+            Update();
+            return true;
+        };
+        cpu.WriteHooks[config.DIDR1] = (value, _, _, _) =>
+        {
+            cpu.Data[config.DIDR1] = value;
+            Port(config.Ain0Port)?.SetDigitalInputDisabled(config.Ain0Pin, 0 != (value & AIN0D));
+            Port(config.Ain1Port)?.SetDigitalInputDisabled(config.Ain1Pin, 0 != (value & AIN1D));
+            return true;
+        };
+        cpu.AddWriteListener(config.ADCSRA, Update);
+        cpu.AddWriteListener(config.ADCSRB, Update);
+        cpu.AddWriteListener(config.ADMUX, Update);
+    }
+
+    private AvrIoPort? Port(int portAddress) => cpu.GpioByPort.GetValueOrDefault(portAddress);
+
+    /// <summary>Sets the voltages on AIN0 and AIN1.</summary>
+    public void SetInputVoltages(double ain0Volts, double ain1Volts)
+    {
+        Ain0Volts = ain0Volts;
+        Ain1Volts = ain1Volts;
+        Update();
+    }
+
+    /// <summary>
+    /// Clears ACSR after a reset, except ACO, which shows the comparison of the inputs at once; that is not an output
+    /// change, so ACI stays clear.
+    /// </summary>
+    public void Reset()
+    {
+        cpu.Data[config.ACSR] = 0;
+        cpu.ClearInterrupt(comparatorInterrupt);
+        bool output = PositiveVolts > NegativeVolts;
+        cpu.Data[config.ACSR] = output ? ACO : (byte)0;
+        captureTimer?.SetCaptureSource(false);
+        captureTimer?.ComparatorOutputChanged(output);
+    }
+
+    /// <summary>The positive input: the bandgap with ACBG set, otherwise AIN0.</summary>
+    public double PositiveVolts => 0 != (cpu.Data[config.ACSR] & ACBG) ? config.BandgapVolts : Ain0Volts;
+
+    /// <summary>The negative input: the ADC input selected by MUX2:0 when ACME is set and ADEN is clear, otherwise AIN1.</summary>
+    public double NegativeVolts
+    {
+        get
+        {
+            bool multiplexed = 0 != (cpu.Data[config.ADCSRB] & ACME) && 0 == (cpu.Data[config.ADCSRA] & ADEN);
+            if (!multiplexed)
+            {
+                return Ain1Volts;
+            }
+            int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+            return channel < adc.ChannelValues.Length ? adc.ChannelValues[channel] : 0;
+        }
+    }
+
+    /// <summary>The comparator output, ACO.</summary>
+    public bool Output => 0 != (cpu.Data[config.ACSR] & ACO);
+
+    /// <summary>
+    /// Compares the inputs again; call after an input voltage changes (the board does so for AIN0, AIN1, and the ADC
+    /// inputs). A change of ACO sets ACI if ACIS1:0 selects that edge, and goes to the input capture unit.
+    /// </summary>
+    public void Update()
+    {
+        byte acsr = cpu.Data[config.ACSR];
+        if (0 != (acsr & ACD))
+        {
+            return;
+        }
+        bool output = PositiveVolts > NegativeVolts;
+        if (output == (0 != (acsr & ACO)))
+        {
+            return;
+        }
+        cpu.Data[config.ACSR] = (byte)(output ? acsr | ACO : acsr & ~ACO);
+        bool interrupt = (acsr & ACIS_MASK) switch
+        {
+            0 => true, // output toggle
+            2 => !output, // falling output edge
+            3 => output, // rising output edge
+            _ => false, // reserved
+        };
+        if (interrupt)
+        {
+            cpu.SetInterruptFlag(comparatorInterrupt);
+        }
+        captureTimer?.ComparatorOutputChanged(output);
+    }
+}

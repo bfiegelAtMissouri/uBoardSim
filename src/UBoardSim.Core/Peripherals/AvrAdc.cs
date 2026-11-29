@@ -36,6 +36,12 @@ public sealed record AvrAdcConfig
     public required int ADCH { get; init; }
     public required int DIDR0 { get; init; }
 
+    /// <summary>The PORTx address of the port whose pins are the ADC inputs with digital input buffers (0 for none).</summary>
+    public int DigitalInputPort { get; init; }
+
+    /// <summary>The number of ADC inputs, from ADC0, that are pins of <see cref="DigitalInputPort"/> and have a DIDR0 bit.</summary>
+    public int DigitalInputPins { get; init; }
+
     /// <summary>The ADC conversion complete interrupt vector (word address).</summary>
     public required byte AdcInterrupt { get; init; }
 
@@ -78,6 +84,8 @@ public static class AvrAdcConfigs
         ADCL = 0x78,
         ADCH = 0x79,
         DIDR0 = 0x7E,
+        DigitalInputPort = AvrPortConfigs.PortC.PORT, // ADC0 to ADC5 are PC0 to PC5; ADC6 and ADC7 are analog only
+        DigitalInputPins = 6,
         AdcInterrupt = 0x2A,
         NumChannels = 8,
         MuxInputMask = 0x0F,
@@ -90,6 +98,7 @@ public static class AvrAdcConfigs
 /// <summary>
 /// The ADC in single conversion mode. Writing ADSC with ADEN set starts a conversion: <see cref="OnAdcRead"/>
 /// receives the selected input, and <see cref="CompleteAdcRead"/> ends the conversion with the 10-bit result.
+/// Setting a DIDR0 bit disables the digital input buffer of that ADC pin, so its PINx bit reads 0.
 /// Auto triggering and free running mode are not modeled.
 /// </summary>
 public sealed class AvrAdc
@@ -166,6 +175,17 @@ public sealed class AvrAdc
             double rawValue = voltage / ReferenceVoltage * 1024;
             int result = (int)Math.Min(Math.Max(Math.Floor(rawValue), 0), 1023);
             cpu.AddClockEvent(() => CompleteAdcRead(result), SampleCycles);
+        };
+
+        cpu.WriteHooks[config.DIDR0] = (value, _, _, _) =>
+        {
+            cpu.Data[config.DIDR0] = value;
+            var port = cpu.GpioByPort.GetValueOrDefault(config.DigitalInputPort);
+            for (int pin = 0; config.DigitalInputPins > pin; ++pin)
+            {
+                port?.SetDigitalInputDisabled(pin, 0 != (value & (1 << pin)));
+            }
+            return true;
         };
 
         cpu.WriteHooks[config.ADCSRA] = (value, oldValue, _, _) =>

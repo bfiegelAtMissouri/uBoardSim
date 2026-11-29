@@ -47,6 +47,7 @@ public sealed class ArduinoUno : IBoard
     public AvrUsart Usart { get; }
     public AvrAdc Adc { get; }
     public AvrTwi Twi { get; }
+    public AvrAnalogComparator Comparator { get; }
     public AvrEeprom Eeprom { get; }
     public IEepromBackend EepromBackend { get; }
     public AvrClock Clock { get; }
@@ -87,6 +88,7 @@ public sealed class ArduinoUno : IBoard
         Usart = new AvrUsart(Cpu, AvrUsartConfigs.Usart0, FrequencyHz);
         Adc = new AvrAdc(Cpu, AvrAdcConfigs.Adc);
         Twi = new AvrTwi(Cpu, AvrTwiConfigs.Twi, FrequencyHz);
+        Comparator = new AvrAnalogComparator(Cpu, AvrAnalogComparatorConfigs.Comparator, Adc, Timer1);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(EepromBytes);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, AvrEepromConfigs.Eeprom, FrequencyHz);
         Clock = new AvrClock(Cpu, FrequencyHz);
@@ -156,6 +158,7 @@ public sealed class ArduinoUno : IBoard
         Usart.Reset();
         Cpu.Data[UCSR0C] = 0x06;
         Adc.Reset();
+        Comparator.Reset();
         Twi.Reset();
         Cpu.Data[TWAR] = 0xFE;
         Eeprom.Reset();
@@ -226,11 +229,25 @@ public sealed class ArduinoUno : IBoard
     /// <summary>Arduino pin <paramref name="pin"/> by number (A0 to A5 are 14 to 19).</summary>
     public IDigitalPin Pin(int pin) => pins[PortPinIndex(pin)];
 
+    /// <summary>
+    /// Sets the voltage on analog input <paramref name="name"/>: A0 to A5 (the ADC inputs), or D6 and D7 (AIN0 and
+    /// AIN1, the analog comparator inputs).
+    /// </summary>
     public void SetAnalogVoltage(string name, double volts)
     {
+        switch (name)
+        {
+            case "D6":
+                Comparator.SetInputVoltages(volts, Comparator.Ain1Volts);
+                return;
+            case "D7":
+                Comparator.SetInputVoltages(Comparator.Ain0Volts, volts);
+                return;
+        }
         if (2 != name.Length || 'A' != name[0] || '0' > name[1] || '5' < name[1])
         {
-            throw new ArgumentException($"The Arduino Uno's analog inputs are A0 to A5, not \"{name}\".", nameof(name));
+            throw new ArgumentException(
+                $"The Arduino Uno's analog inputs are A0 to A5, and D6 and D7 (AIN0 and AIN1), not \"{name}\".", nameof(name));
         }
         SetAnalogVoltage(name[1] - '0', volts);
     }
@@ -266,5 +283,6 @@ public sealed class ArduinoUno : IBoard
             throw new ArgumentOutOfRangeException(nameof(channel), channel, "An Arduino Uno analog input is 0 to 5.");
         }
         Adc.ChannelValues[channel] = volts;
+        Comparator.Update();
     }
 }

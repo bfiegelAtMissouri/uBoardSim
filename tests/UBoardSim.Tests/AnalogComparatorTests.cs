@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Components;
+using UBoardSim.Core.Assembler;
+using UBoardSim.Core.Boards;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The analog comparator on the Uno: AIN0 is D6 and AIN1 is D7. Reference: ATmega328P datasheet section "AC - Analog
+/// Comparator" (the multiplexed input table and the ACSR, ADCSRB, and DIDR1 descriptions).
+/// </summary>
+public class AnalogComparatorTests
+{
+    private const int ACSR = 0x50, ADCSRA = 0x7A, ADCSRB = 0x7B, ADMUX = 0x7C, DIDR0 = 0x7E, DIDR1 = 0x7F;
+    private const int TIFR1 = 0x36, TCCR1B = 0x81, ICR1 = 0x86, ICR1H = 0x87, TCNT1 = 0x84, TCNT1H = 0x85;
+    private const byte ACD = 0x80, ACBG = 0x40, ACO = 0x20, ACI = 0x10, ACIE = 0x08, ACIC = 0x04;
+    private const byte ADEN = 0x80, ACME = 0x40, ICF1 = 0x20;
+    private const int ComparatorVector = 0x2E;
+
+    private static ArduinoUno Uno(double ain0, double ain1)
+    {
+        var uno = new ArduinoUno();
+        uno.SetAnalogVoltage("D6", ain0);
+        uno.SetAnalogVoltage("D7", ain1);
+        uno.Cpu.WriteData(ACSR, ACI); // setting the inputs one at a time can change the output
+        return uno;
+    }
+
+    [Fact(DisplayName = "Analog comparator: ACO is 1 while AIN0 (D6) is higher than AIN1 (D7)")]
+    public void OutputFollowsInputs()
+    {
+        var uno = Uno(2.0, 1.0);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
+        uno.SetAnalogVoltage("D6", 0.5);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+        uno.SetAnalogVoltage("D7", 0.4);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
+        uno.SetAnalogVoltage("D7", 0.5); // equal: the positive input is not higher
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+    }
+
+    [Fact(DisplayName = "Analog comparator: ACBG replaces AIN0 with the 1.1 V bandgap")]
+    public void Bandgap()
+    {
+        var uno = Uno(0, 1.0);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+        uno.Cpu.WriteData(ACSR, ACBG);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
+        uno.SetAnalogVoltage("D7", 1.2);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+    }
+
+    [Fact(DisplayName = "Analog comparator: with ACME set and ADEN clear, the ADC input that MUX2:0 selects is the negative input")]
+    public void MultiplexedNegativeInput()
+    {
+        var uno = Uno(2.0, 3.0);
+        uno.SetAnalogVoltage("A2", 1.0);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+        uno.Cpu.WriteData(ADMUX, 0x02); // ADC2 (A2)
+        uno.Cpu.WriteData(ADCSRB, ACME);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO); // 2.0 V against A2, 1.0 V
+        uno.SetAnalogVoltage("A2", 2.5);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+        uno.SetAnalogVoltage("A2", 1.0);
+        uno.Cpu.WriteData(ADCSRA, ADEN); // the ADC enabled: AIN1 again
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+        uno.Cpu.WriteData(ADCSRA, 0);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
+        uno.SetAnalogVoltage("A3", 2.5);
+        uno.Cpu.WriteData(ADMUX, 0x03); // ADC3 (A3), 2.5 V
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+    }
+
+    [Theory(DisplayName = "Analog comparator: ACIS1:0 selects which output change sets ACI")]
+    [InlineData(0, true, true)] // toggle
+    [InlineData(1, false, false)] // reserved
+    [InlineData(2, false, true)] // falling edge
+    [InlineData(3, true, false)] // rising edge
+    public void InterruptModes(int acis, bool onRising, bool onFalling)
+    {
+        var uno = Uno(1.0, 2.0);
+        uno.Cpu.WriteData(ACSR, (byte)acis);
+        uno.SetAnalogVoltage("D6", 3.0); // rising
+        Assert.Equal(onRising ? ACI : 0, uno.Cpu.Data[ACSR] & ACI);
+        uno.Cpu.WriteData(ACSR, (byte)(ACI | acis));
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACI);
+        uno.SetAnalogVoltage("D6", 1.0); // falling
+        Assert.Equal(onFalling ? ACI : 0, uno.Cpu.Data[ACSR] & ACI);
+    }
+
+    [Fact(DisplayName = "Analog comparator: ACI is cleared by writing 1 and kept by writing 0; ACO is read only; ACIE requests the interrupt")]
+    public void FlagAndInterrupt()
+    {
+        var uno = Uno(1.0, 2.0);
+        uno.SetAnalogVoltage("D6", 3.0);
+        Assert.Equal(ACO | ACI, uno.Cpu.Data[ACSR]);
+        Assert.Equal(-1, uno.Cpu.NextInterrupt);
+        uno.Cpu.WriteData(ACSR, ACIE);
+        Assert.Equal(ACO | ACI | ACIE, uno.Cpu.Data[ACSR]);
+        Assert.Equal(ComparatorVector, uno.Cpu.NextInterrupt);
+        uno.Cpu.WriteData(ACSR, ACI | ACIE);
+        Assert.Equal(ACO | ACIE, uno.Cpu.Data[ACSR]);
+        Assert.Equal(-1, uno.Cpu.NextInterrupt);
+        uno.Cpu.WriteData(ACSR, 0);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR]); // writing 0 to ACO does not clear it
+    }
+
+    [Fact(DisplayName = "Analog comparator: while ACD is set, ACO holds and ACI is not set")]
+    public void Disabled()
+    {
+        var uno = Uno(1.0, 2.0);
+        uno.Cpu.WriteData(ACSR, ACD);
+        uno.SetAnalogVoltage("D6", 3.0);
+        Assert.Equal(ACD, uno.Cpu.Data[ACSR]);
+        uno.Cpu.WriteData(ACSR, 0);
+        Assert.Equal(ACO | ACI, uno.Cpu.Data[ACSR]); // powered on again: the output changes
+    }
+
+    [Fact(DisplayName = "Analog comparator: with ACIC set, an output edge triggers Timer1 input capture")]
+    public void InputCapture()
+    {
+        var uno = Uno(1.0, 2.0);
+        uno.Cpu.WriteData(TCCR1B, 0x41); // ICES1, no prescaling
+        uno.Cpu.WriteData(ACSR, ACIC);
+        uno.RunCycles(300);
+        Assert.Equal(0, uno.Cpu.Data[TIFR1] & ICF1);
+        int count = uno.Cpu.ReadData(TCNT1) | (uno.Cpu.ReadData(TCNT1H) << 8);
+        uno.SetAnalogVoltage("D6", 3.0);
+        Assert.Equal(ICF1, uno.Cpu.Data[TIFR1] & ICF1);
+        Assert.Equal(count, uno.Cpu.ReadData(ICR1) | (uno.Cpu.ReadData(ICR1H) << 8));
+    }
+
+    [Fact(DisplayName = "Analog comparator: an edge does not trigger input capture with ACIC clear")]
+    public void NoCaptureWithoutAcic()
+    {
+        var uno = Uno(1.0, 2.0);
+        uno.Cpu.WriteData(TCCR1B, 0x41);
+        uno.SetAnalogVoltage("D6", 3.0);
+        Assert.Equal(0, uno.Cpu.Data[TIFR1] & ICF1);
+    }
+
+    [Fact(DisplayName = "DIDR1 and DIDR0: a disabled digital input buffer makes the PIN bit read 0")]
+    public void DigitalInputDisable()
+    {
+        var uno = new ArduinoUno();
+        IBoard board = uno;
+        board.Pin("D6").Apply(true);
+        board.Pin("D7").Apply(true);
+        board.Pin("A3").Apply(true);
+        Assert.Equal(0xC0, uno.Cpu.Data[0x29] & 0xC0); // PIND
+        uno.Cpu.WriteData(DIDR1, 0x01); // AIN0D
+        Assert.Equal(0x80, uno.Cpu.Data[0x29] & 0xC0);
+        uno.Cpu.WriteData(DIDR1, 0x02); // AIN1D
+        Assert.Equal(0x40, uno.Cpu.Data[0x29] & 0xC0);
+        Assert.Equal(0x08, uno.Cpu.Data[0x26] & 0x08); // PINC3
+        uno.Cpu.WriteData(DIDR0, 0x08); // ADC3D
+        Assert.Equal(0, uno.Cpu.Data[0x26] & 0x08);
+        uno.Cpu.WriteData(DIDR0, 0);
+        Assert.Equal(0x08, uno.Cpu.Data[0x26] & 0x08);
+    }
+
+    [Fact(DisplayName = "Analog comparator: after a reset, ACO shows the inputs and ACI is clear")]
+    public void AfterReset()
+    {
+        var uno = Uno(3.0, 1.0);
+        uno.PressReset();
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR]);
+    }
+
+    [Fact(DisplayName = "Analog comparator: a program's interrupt handler runs on a rising output edge")]
+    public void ProgramInterrupt()
+    {
+        var uno = new ArduinoUno();
+        var result = AvrAssembler.Assemble("""
+              rjmp start
+              .org 0x5C           ; the analog comparator vector, word address 0x2E
+              rjmp comparator
+        start:
+              ldi r16, 0x0B       ; ACIE, ACIS1:0 = 3 (rising edge)
+              out 0x30, r16       ; ACSR
+              clr r20
+              sei
+        idle:
+              rjmp idle
+        comparator:
+              inc r20
+              reti
+        """);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        uno.LoadProgram(result.ToBinary());
+        uno.SetAnalogVoltage("D7", 2.0);
+        uno.RunCycles(100);
+        uno.SetAnalogVoltage("D6", 3.0);
+        uno.RunCycles(100);
+        uno.SetAnalogVoltage("D6", 1.0);
+        uno.RunCycles(100);
+        Assert.Equal(1, uno.Cpu.Data[20]);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACI); // cleared when the handler was entered
+    }
+
+    [Fact(DisplayName = "Arduino Uno: SetAnalogVoltage rejects pins that are not analog inputs")]
+    public void RejectsOtherPins()
+    {
+        IBoard board = new ArduinoUno();
+        Assert.Throws<ArgumentException>(() => board.SetAnalogVoltage("D5", 1.0));
+    }
+}

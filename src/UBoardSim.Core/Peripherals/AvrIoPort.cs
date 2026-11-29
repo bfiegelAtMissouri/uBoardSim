@@ -283,6 +283,7 @@ public sealed class AvrIoPort
         forcedInput = 0;
         peripheralMask = 0;
         peripheralValue = 0;
+        digitalInputDisabled = 0;
         cpu.Data[PortConfig.PORT] = 0;
         cpu.Data[PortConfig.DDR] = 0;
         WriteGpio(0, 0);
@@ -391,9 +392,23 @@ public sealed class AvrIoPort
         UpdatePinRegister(EffectiveDdr);
     }
 
+    /// <summary>The pins whose digital input buffer is disabled (DIDR0, DIDR1): their PINx bits read 0.</summary>
+    private byte digitalInputDisabled;
+
+    /// <summary>
+    /// Disables or enables the digital input buffer of pin <paramref name="pin"/>, for the DIDR0 and DIDR1 registers:
+    /// while it is disabled, the pin's PINx bit always reads 0 (datasheet DIDR0 and DIDR1 descriptions).
+    /// </summary>
+    public void SetDigitalInputDisabled(int pin, bool disabled)
+    {
+        byte pinMask = (byte)(1 << pin);
+        digitalInputDisabled = (byte)(disabled ? digitalInputDisabled | pinMask : digitalInputDisabled & ~pinMask);
+        UpdatePinRegister(EffectiveDdr);
+    }
+
     private void UpdatePinRegister(byte ddr)
     {
-        byte newPin = (byte)((pinValue & ~ddr) | (lastValue & ddr));
+        byte newPin = (byte)(((pinValue & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled);
         cpu.Data[PortConfig.PIN] = newPin;
         byte changed = (byte)(lastPin ^ newPin);
         // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode
