@@ -85,6 +85,7 @@ public class NanoAndFioTests
         Assert.Equal(3.3, board.LogicVolts);
         Assert.Equal(3.3, fio.SupplyVolts);
         Assert.Equal(8_000_000, fio.CpuFrequencyHz);
+        Assert.False(fio.I2cBus.PullUpResistors);
         board.SetAnalogVoltage("A7", 1.65);
         Assert.Equal(512, Convert(fio, 0x47)); // AVCC (3.3 V), ADC7
         fio.RunCycles(8_000_000);
@@ -104,6 +105,7 @@ public class NanoAndFioTests
         Assert.SkipUnless(null != path && File.Exists(path), $"{variable} does not name a built HEX file.");
         board.LoadHex(File.ReadAllText(path!));
         board.PowerOn();
+        board.RunCycles(board.ResetTimeout); // the sketch starts at the end of the reset time-out
         IBoard iboard = board;
         var terminal = new SerialTerminal(iboard, iboard.Pin("D1"), iboard.Pin("D0"), 9600);
         var lines = new List<string>();

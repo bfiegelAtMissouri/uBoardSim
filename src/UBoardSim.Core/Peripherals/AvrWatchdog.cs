@@ -137,12 +137,23 @@ public sealed class AvrWatchdog
         changeEnabledCycles = 0;
         scheduled = false;
         cpu.Data[config.WDTCSR] = 0 != (cpu.Data[config.MCUSR] & WDRF) ? WDE : (byte)0;
-        if (Enabled)
+        if (Enabled && !HeldInReset)
         {
             ResetWatchdog();
             scheduled = true;
             cpu.AddClockEvent(checkWatchdog, watchdogTimeout - cpu.Cycles);
         }
+    }
+
+    /// <summary>True while a board holds the chip in reset: the watchdog does not count until
+    /// <see cref="ReleaseReset"/>.</summary>
+    public bool HeldInReset { get; set; }
+
+    /// <summary>Ends the reset: the watchdog takes its reset state and, when WDRF forces it on, starts counting.</summary>
+    public void ReleaseReset()
+    {
+        HeldInReset = false;
+        Reset();
     }
 
     /// <summary>Restarts the timeout; the WDR instruction calls this.</summary>

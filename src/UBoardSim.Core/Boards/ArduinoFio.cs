@@ -11,7 +11,7 @@ namespace UBoardSim.Core.Boards;
 /// <summary>
 /// An Arduino Fio: an ATmega328P at 8 MHz and 3.3 V, with the Uno's pins (D0 to D13 and A0 to A5) and two more analog
 /// inputs, A6 and A7 (ADC6 and ADC7), which are analog inputs only. The I2C bus is A4 (SDA) and A5 (SCL); the
-/// simulator gives it no pull-up resistors (set <see cref="AvrBoard.I2cBus"/>'s PullUpResistors for a module with
+/// board has no pull-up resistors on them (set <see cref="AvrBoard.I2cBus"/>'s PullUpResistors for a module with
 /// them). The fuses are the Fio's (low 0xFF, high 0xDA, extended 0xFD: BOD at 2.7 V and a 1024-word boot loader
 /// section) except that BOOTRST is unprogrammed (high 0xDB), so the program starts at address 0; the boot loader is
 /// not included. The XBee socket, the battery charger, and the FTDI header are not simulated: USART0 on D0 and D1 is

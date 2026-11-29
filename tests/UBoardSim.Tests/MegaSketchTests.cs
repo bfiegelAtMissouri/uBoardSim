@@ -47,6 +47,7 @@ public class MegaSketchTests
         var mega = new ArduinoMega2560();
         mega.LoadHex(File.ReadAllText(path!));
         mega.PowerOn();
+        mega.RunCycles(mega.ResetTimeout); // the sketch starts at the end of the reset time-out
         IBoard board = mega;
         var result = new Board
         {

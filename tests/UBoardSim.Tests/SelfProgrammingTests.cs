@@ -37,8 +37,14 @@ public class SelfProgrammingTests
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         uno.LoadProgram(result.ToBinary());
         uno.PressReset(); // the program is loaded after the power-on reset: start it at the reset address
+        uno.RunCycles(uno.ResetTimeout);
+        Assert.False(uno.HeldInReset);
         return uno;
     }
+
+    /// <summary>The cycles since the program started, at the end of the reset time-out that <see cref="Load"/>
+    /// starts at cycle 0.</summary>
+    private static long ProgramCycles(ArduinoUno uno) => uno.Cpu.Cycles - uno.ResetTimeout;
 
     /// <summary>Runs until BREAK, or for <paramref name="maxCycles"/>.</summary>
     private static void Run(ArduinoUno uno, long maxCycles = 400_000)
@@ -96,7 +102,7 @@ public class SelfProgrammingTests
         Assert.Equal(0x40, uno.Cpu.Data[21] & 0x40); // RWWSB after the write
         Assert.Equal(0, uno.Cpu.Data[22] & 0x40); // cleared by RWWSRE
         // Two operations of 3.4 ms each.
-        Assert.InRange(uno.Cpu.Cycles, 2 * 54_400, 2 * 54_400 + 2000);
+        Assert.InRange(ProgramCycles(uno), 2 * 54_400, 2 * 54_400 + 2000);
     }
 
     [Fact(DisplayName = "SPM: without an erase, a page write can only clear bits")]
@@ -128,7 +134,7 @@ public class SelfProgrammingTests
         uno.Cpu.ProgramMemory[0x100] = 0xAAAA;
         Run(uno);
         Assert.Equal(0xAAAA, uno.Cpu.ProgramMemory[0x100]);
-        Assert.InRange(uno.Cpu.Cycles, 0, 1000);
+        Assert.InRange(ProgramCycles(uno), 0, 1000);
     }
 
     [Fact(DisplayName = "SPM: erasing a page of the NRWW section halts the CPU for the operation, without RWWSB")]
@@ -148,7 +154,7 @@ public class SelfProgrammingTests
         Run(uno);
         Assert.Equal(0xFFFF, uno.Cpu.ProgramMemory[0x3800]);
         Assert.Equal(0, uno.Cpu.Data[21]); // SPMEN clear, and no RWWSB
-        Assert.InRange(uno.Cpu.Cycles, 54_400, 54_400 + 50);
+        Assert.InRange(ProgramCycles(uno), 54_400, 54_400 + 50);
     }
 
     [Fact(DisplayName = "SPM: a buffer word loads once until the buffer is erased")]

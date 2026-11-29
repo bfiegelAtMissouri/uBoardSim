@@ -40,8 +40,9 @@ public abstract class AvrBoard : IBoard
     public long CpuFrequencyHz { get; }
 
     /// <summary>
-    /// The reset time-out after the supply rises past the power-on or brown-out threshold: 14 CK + 65 ms with the
-    /// fuses of an Uno and a Mega (CKSEL3:0 = 1111, SUT1:0 = 11).
+    /// The reset time-out, the cycles the chip stays in reset after the reset source ends (a power-on, the reset
+    /// button, a watchdog reset, or the supply rising past the power-on or brown-out threshold): 14 CK + 65 ms with
+    /// the fuses of these boards (CKSEL3:0 = 1111, SUT1:0 = 11).
     /// </summary>
     public long ResetTimeout { get; }
 
@@ -146,7 +147,7 @@ public abstract class AvrBoard : IBoard
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
         Clock = new AvrClock(Cpu, frequencyHz);
-        Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = ResetPeripherals };
+        Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = WatchdogSystemReset };
         foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
         {
             timer.Clock = Clock;
@@ -172,7 +173,7 @@ public abstract class AvrBoard : IBoard
                 SupplyChanged(); // the BOD is on again after a sleep with BODS
             }
         };
-        PowerOn();
+        PowerOn(false);
     }
 
     /// <summary>The name of the header pin on port pin <paramref name="bit"/> of the port at
@@ -196,7 +197,8 @@ public abstract class AvrBoard : IBoard
 
     /// <summary>
     /// True while the chip is held in reset: by the power-on reset while the supply is below the power-on threshold,
-    /// or by the brown-out detector while it is below VBOT, and then for the reset time-out. The CPU runs no
+    /// or by the brown-out detector while it is below VBOT, and then for the reset time-out; and for the reset
+    /// time-out after <see cref="PowerOn"/>, <see cref="PressReset"/>, and a watchdog reset. The CPU runs no
     /// instructions and the pins are inputs.
     /// </summary>
     public bool HeldInReset { get; private set; }
@@ -270,20 +272,37 @@ public abstract class AvrBoard : IBoard
         }
     }
 
-    /// <summary>Puts the chip in reset and holds it there. The reset clears every clock event, a pending release too.</summary>
+    /// <summary>Puts the chip in reset and holds it there, with the RESET line low. The reset clears every clock
+    /// event, a pending release too.</summary>
     private void EnterReset()
     {
-        HeldInReset = true;
         ResetLine.Drive(false);
+        HoldInReset();
+    }
+
+    /// <summary>Holds the chip in reset with every peripheral in its reset state; the watchdog does not count.</summary>
+    private void HoldInReset()
+    {
+        HeldInReset = true;
+        Watchdog.HeldInReset = true;
         ResetPeripherals();
     }
 
-    /// <summary>Releases the reset after the time-out, unless it is held again before then.</summary>
+    /// <summary>Releases the reset after the time-out, unless it is held again before then. The watchdog starts
+    /// counting at the release, and the RESET line is high.</summary>
     private void StartResetTimeout() => Cpu.AddClockEvent(() =>
     {
         HeldInReset = false;
+        Watchdog.ReleaseReset();
         ResetLine.Drive(true);
     }, ResetTimeout);
+
+    /// <summary>A watchdog system reset: the chip stays in reset for the time-out. The RESET line does not change.</summary>
+    private void WatchdogSystemReset()
+    {
+        HoldInReset();
+        StartResetTimeout();
+    }
 
     /// <summary>Loads an Intel HEX file into flash. Returns the number of bytes loaded.</summary>
     public int LoadHex(string hexText) => IntelHex.Load(hexText, Cpu);
@@ -291,27 +310,45 @@ public abstract class AvrBoard : IBoard
     /// <summary>Loads a binary image into flash at byte address 0.</summary>
     public void LoadProgram(ReadOnlySpan<byte> image) => Cpu.LoadProgramBytes(image);
 
-    /// <summary>A power-on reset: every reset flag but PORF clear, and the cycle counter at 0. The RESET line pulses
-    /// low.</summary>
-    public void PowerOn()
+    /// <summary>
+    /// A power-on reset: every reset flag but PORF clear, and the cycle counter at 0. The RESET line pulses low, and
+    /// the chip stays in reset for <see cref="ResetTimeout"/> cycles, so the program starts at that cycle. A new board
+    /// starts at the end of its power-on reset instead: the program starts at cycle 0.
+    /// </summary>
+    public void PowerOn() => PowerOn(true);
+
+    private void PowerOn(bool resetTimeout)
     {
         ResetLine.Drive(false);
         Cpu.Cycles = 0;
         Cpu.Data[Chip.MCUSR] = 0;
-        ResetPeripherals();
+        HoldInReset();
         Clock.RestartTime();
         Cpu.Data[Chip.MCUSR] = PORF;
         ResetLine.Drive(true);
+        if (!resetTimeout)
+        {
+            HeldInReset = false;
+            Watchdog.ReleaseReset();
+        }
+        else if (powered && !brownOut)
+        {
+            StartResetTimeout();
+        }
     }
 
-    /// <summary>A reset from the RESET pin (the board's reset button): sets EXTRF in MCUSR. The RESET line pulses
-    /// low.</summary>
+    /// <summary>A press and release of the reset button (a reset from the RESET pin): sets EXTRF in MCUSR. The RESET
+    /// line pulses low, and the chip stays in reset for <see cref="ResetTimeout"/> cycles after the release.</summary>
     public void PressReset()
     {
         ResetLine.Drive(false);
-        ResetPeripherals();
+        HoldInReset();
         Cpu.Data[Chip.MCUSR] |= EXTRF;
         ResetLine.Drive(true);
+        if (powered && !brownOut)
+        {
+            StartResetTimeout();
+        }
     }
 
     /// <summary>

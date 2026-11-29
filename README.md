@@ -117,7 +117,9 @@ Ported from avr8js, with its tests:
   ignore writes. MCUCR BODS turns the brown-out detector off for a sleep.
 - Power-on reset and the brown-out detector: the board's supply voltage (`SupplyVolts`) below the power-on
   threshold, or below VBOT for more than 2 µs, holds the chip in reset with PORF or BORF set, until the reset
-  time-out (14 CK + 65 ms) after the supply recovers. BODLEVEL2:0 selects VBOT (1.8, 2.7, or 4.3 V, typical values),
+  time-out (14 CK + 65 ms, `ResetTimeout`) after the supply recovers. `PowerOn`, `PressReset` (a press and release
+  of the reset button), and a watchdog reset also hold the chip in reset for the time-out, and the watchdog counts
+  from the end of it. BODLEVEL2:0 selects VBOT (1.8, 2.7, or 4.3 V, typical values),
   with 50 mV of hysteresis. The fuses (`AvrFuses`) are the Uno's, except that
   BOOTRST is unprogrammed, so the program starts at address 0.
 - Self-programming: SPM from the boot loader section loads the page buffer, erases and writes 64-word pages (3.4 ms),
@@ -135,13 +137,14 @@ What is simplified or left out:
   up to one instruction late. The synchronizer delays of external inputs (input capture, the USART's XCK as a
   slave) are not modeled, nor the analog comparator's 1 to 2 cycle delay. In SPI slave mode, SCK high and low
   periods of 2 cycles or less lose the edge that ends them.
-- Reset: `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's
-  resets have it. The reset and brown-out thresholds are the datasheet's typical values, without their spread from
+- Reset: a new board starts its program at cycle 0, at the end of its power-on reset. The reset time-out is the
+  one for these boards' CKSEL3:0 and SUT1:0 fuses; other values of those fuses do not change it. The reset and
+  brown-out thresholds are the datasheet's typical values, without their spread from
   chip to chip.
 - I2C: a released line is high when the board has pull-up resistors on it (the Mega), when the pin's internal
   pull-up is on (the Wire library turns both on), or when `AvrI2cBus.PullUpResistors` is set for a module with
-  resistors; otherwise it floats and reads 0. The Uno and the Nano have no pull-up resistors on A4 and A5; the Fio is
-  modeled without them, as its schematic was not checked. The clock
+  resistors; otherwise it floats and reads 0. The Uno, the Nano, and the Fio have no pull-up resistors on A4 and A5
+  (the Fio's schematic runs them straight to its header). The clock
   synchronization of two masters is not modeled: the TWI checks arbitration on its own clock, in the address and
   data bytes it sends.
 - Lock bits: the LPM read restrictions are not modeled, because the datasheet does not say what a forbidden read
@@ -296,6 +299,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `AdcAutoTriggerTests` | Free running mode (timing, following the input, stopping, needing ADSC and ADEN), each trigger source, a trigger needing its flag cleared, the 13.5-clock auto-triggered conversion, triggers during a conversion, another flag of the same register, and clearing ADEN during a conversion |
 | `SleepModeTests` | Each sleep mode's wake-up time from the watchdog, Timer0 stopping and resuming, INT0 at a low level and not at an edge, pin change, a level that ends during the start-up time, ADC noise reduction and idle conversions, the ADC and USART stopped in power-down, the comparator in power-down, PRR (each bit, register access, the comparator multiplexer, SPI, T0, and input capture), the BODS timed sequence, the clock domains' parked events, and the reserved modes |
 | `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
+| `ResetTimeoutTests` | The reset time-out's length on the Uno, Mega, and Fio; a new board starting at cycle 0; the time-out after `PowerOn`, the reset button, a second press during the time-out, and a watchdog reset, with the watchdog counting from the release |
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
@@ -435,6 +439,7 @@ the test file for each peripheral test each row.
 | EEPROM during a write | The EEPROM cannot be read, and EEPM cannot be changed | Reads and EEPM changes take effect |
 | EEAR | The address has 10 bits (1 KB), or 12 bits (4 KB) on the ATmega2560 | Not masked |
 | WDTCSR WDE | Forced to 1 while WDRF is set in MCUSR; after a watchdog reset, the watchdog runs at 16 ms | Not forced; the watchdog stops after a reset |
+| Watchdog reset | The chip stays in reset for the reset time-out (14 CK + 65 ms) | The CPU resets and runs at once |
 | WDTCSR WDIF | Cleared by writing 1; writing 0 leaves it | Writing 0 clears it |
 | MCUSR | Flags are cleared by writing 0; writing 1 has no effect | Writing stores all bits |
 
