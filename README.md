@@ -112,6 +112,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
+| `tools/build_arduino_sketch.sh` | Builds an Arduino sketch into a HEX file with avr-gcc, from source checkouts of the Arduino AVR core and the libraries |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
 
@@ -156,6 +157,11 @@ The test suite (`tests/UBoardSim.Tests`) is a standard xUnit project, so Visual 
 dotnet test --project tests/UBoardSim.Tests
 ```
 
+The tests in `TicTacToeSketchTests` run the tic-tac-toe reference sketch, built with the Arduino core and its
+libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this repository: build it with
+`tools/build_arduino_sketch.sh` (the script lists the source checkouts it needs) and set the environment variable
+`UBOARDSIM_TICTACTOE_HEX` to its path. Without it, those tests are skipped.
+
 | Tests | What they check |
 |:--|:--|
 | `InstructionTests` | Each instruction's result, SREG flags, program counter, and cycle count (the avr8js instruction tests) |
@@ -184,6 +190,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `SleepModeTests` | Each sleep mode's wake-up time from the watchdog, Timer0 stopping and resuming, INT0 at a low level and not at an edge, pin change, a level that ends during the start-up time, ADC noise reduction and idle conversions, the ADC and USART stopped in power-down, the comparator in power-down, PRR (each bit, register access, the comparator multiplexer, SPI, T0, and input capture), the BODS timed sequence, the clock domains' parked events, and the reserved modes |
 | `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, and PUD |
+| `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
