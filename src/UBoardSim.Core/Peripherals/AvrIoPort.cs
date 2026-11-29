@@ -457,10 +457,11 @@ public sealed class AvrIoPort
             {
                 // An edge sets INTFn whatever EIMSK holds; the interrupt is taken only if INTn is enabled (datasheet
                 // EICRA and EIFR descriptions).
+                // Edge detection needs the I/O clock, which every sleep mode but idle stops.
                 external.Constant = false;
                 bool edge = InterruptMode.Change == configuration
                     || (InterruptMode.RisingEdge == configuration ? risingEdge : !risingEdge);
-                if (edge)
+                if (edge && !cpu.IsFrozen(ClockDomain.Io))
                 {
                     cpu.SetInterruptFlag(external);
                 }

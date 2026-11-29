@@ -62,6 +62,9 @@ public static class AvrUsartConfigs
 /// </summary>
 public sealed class AvrUsart
 {
+    /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Usart);
+
     // UCSRA bits
     private const byte RXC = 0x80; // USART Receive Complete (read only)
     private const byte TXC = 0x40; // USART Transmit Complete (cleared by writing 1)
@@ -160,6 +163,8 @@ public sealed class AvrUsart
             EnableRegister = (ushort)config.UCSRB, EnableMask = TXCIE,
         };
         Reset();
+        cpu.SetRegisterDomain(ClockDomain.Usart, config.UCSRA, config.UCSRB, config.UCSRC, config.UBRRL, config.UBRRH,
+            config.UDR);
 
         // Hooks that return false let the CPU store the written value too.
         cpu.WriteHooks[config.UCSRA] = (value, oldValue, _, _) =>
@@ -237,7 +242,7 @@ public sealed class AvrUsart
             {
                 TransmitFrame(value);
             }
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 cpu.SetInterruptFlag(udreInterrupt);
                 cpu.SetInterruptFlag(txcInterrupt);
@@ -394,7 +399,7 @@ public sealed class AvrUsart
     private void StartBitOnPin()
     {
         var port = RxPort;
-        if (null == port || !RxEnable || rxFromPin || rxBusy)
+        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.IsFrozen(ClockDomain.Usart))
         {
             return;
         }
@@ -410,7 +415,7 @@ public sealed class AvrUsart
         bool parityError = false;
         bool Level() => port.PinLevel(config.RxPin);
 
-        cpu.AddClockEvent(() =>
+        AddClockEvent(() =>
         {
             if (!Current())
             {
@@ -428,7 +433,7 @@ public sealed class AvrUsart
         for (int bit = 0; dataBits > bit; ++bit)
         {
             int index = bit;
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 if (Current() && Level())
                 {
@@ -440,7 +445,7 @@ public sealed class AvrUsart
         int next = dataBits + 1;
         if (parity)
         {
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 bool parityBit = Level();
                 int total = ones + (parityBit ? 1 : 0);
@@ -448,7 +453,7 @@ public sealed class AvrUsart
             }, bitCycles / 2 + next * bitCycles);
             ++next;
         }
-        cpu.AddClockEvent(() =>
+        AddClockEvent(() =>
         {
             if (!Current())
             {
@@ -506,11 +511,11 @@ public sealed class AvrUsart
             }
             else
             {
-                cpu.AddClockEvent(() => port.PeripheralOverridePin(config.TxPin, true, level), at - cpu.Cycles);
+                AddClockEvent(() => port.PeripheralOverridePin(config.TxPin, true, level), at - cpu.Cycles);
             }
         }
         txLineFreeAt = start + levels.Count * bitCycles;
-        cpu.AddClockEvent(() =>
+        AddClockEvent(() =>
         {
             if (txReleasePending && cpu.Cycles >= txLineFreeAt)
             {
@@ -543,7 +548,7 @@ public sealed class AvrUsart
         {
             rxBusy = true;
             int generation = rxGeneration;
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 if (generation != rxGeneration)
                 {

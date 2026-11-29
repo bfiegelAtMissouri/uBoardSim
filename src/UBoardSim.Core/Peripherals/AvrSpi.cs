@@ -68,6 +68,9 @@ public enum SpiDataOrder { MsbFirst, LsbFirst }
 /// </summary>
 public sealed class AvrSpi
 {
+    /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Spi);
+
     // SPCR bits
     private const byte SPIE = 0x80; // SPI Interrupt Enable
     private const byte SPE = 0x40; // SPI Enable
@@ -134,13 +137,15 @@ public sealed class AvrSpi
         OnByte = value =>
         {
             byte valueIn = OnTransfer(value);
-            cpu.AddClockEvent(() => CompleteTransfer(valueIn), TransferCycles);
+            AddClockEvent(() => CompleteTransfer(valueIn), TransferCycles);
         };
         spiInterrupt = new AvrInterruptConfig
         {
             Address = config.SpiInterrupt, FlagRegister = (ushort)config.SPSR, FlagMask = SPIF,
             EnableRegister = (ushort)config.SPCR, EnableMask = SPIE,
         };
+
+        cpu.SetRegisterDomain(ClockDomain.Spi, config.SPCR, config.SPSR, config.SPDR);
 
         cpu.ReadHooks[config.SPSR] = address =>
         {
@@ -326,7 +331,7 @@ public sealed class AvrSpi
     /// </summary>
     private void SlaveClockEdge(bool high)
     {
-        if (!slaveSelected)
+        if (!slaveSelected || cpu.IsFrozen(ClockDomain.Spi))
         {
             return;
         }
@@ -411,7 +416,7 @@ public sealed class AvrSpi
         for (int edge = 1; 16 >= edge; ++edge)
         {
             int edgeNumber = edge;
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 if (generation != transferGeneration)
                 {

@@ -14,6 +14,9 @@ public sealed record AvrTimerConfig
     /// <summary>8 or 16.</summary>
     public required int Bits { get; init; }
 
+    /// <summary>The clock domain of the timer, which the sleep modes and PRR can stop.</summary>
+    public ClockDomain Domain { get; init; } = ClockDomain.Io;
+
     /// <summary>The prescaler divider for each clock select (CSn2:0) value; 0 means stopped or an external clock.</summary>
     public required IReadOnlyList<int> Dividers { get; init; }
 
@@ -76,6 +79,7 @@ public static class AvrTimerConfigs
     /// <summary>Timer/Counter0 (8-bit). OC0A is PD6, OC0B is PD5, and the external clock T0 is PD4.</summary>
     public static readonly AvrTimerConfig Timer0 = new()
     {
+        Domain = ClockDomain.Timer0,
         Bits = 8,
         CaptureInterrupt = 0,
         CompAInterrupt = 0x1C,
@@ -100,6 +104,7 @@ public static class AvrTimerConfigs
     /// <summary>Timer/Counter1 (16-bit). OC1A is PB1, OC1B is PB2, the external clock T1 is PD5, and the input capture pin ICP1 is PB0.</summary>
     public static readonly AvrTimerConfig Timer1 = new()
     {
+        Domain = ClockDomain.Timer1,
         Bits = 16,
         CaptureInterrupt = 0x14,
         CompAInterrupt = 0x16,
@@ -130,6 +135,7 @@ public static class AvrTimerConfigs
     /// <summary>Timer/Counter2 (8-bit, with its own prescaler). OC2A is PB3 and OC2B is PD3.</summary>
     public static readonly AvrTimerConfig Timer2 = new()
     {
+        Domain = ClockDomain.Timer2,
         Bits = 8,
         CaptureInterrupt = 0,
         CompAInterrupt = 0x0E,
@@ -161,6 +167,9 @@ public static class AvrTimerConfigs
 /// </summary>
 public sealed class AvrTimer
 {
+    /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, config.Domain);
+
     /// <summary>Clock select values that count external clock edges on the Tn pin.</summary>
     private const int ExternalClockFallingEdge = 6, ExternalClockRisingEdge = 7;
 
@@ -300,7 +309,8 @@ public sealed class AvrTimer
         countEvent = () => Count();
         externalClockCallback = value =>
         {
-            if (value == externalClockRisingEdge)
+            // The Tn pin is sampled with the I/O clock: no edges are counted while the timer's clock is stopped.
+            if (value == externalClockRisingEdge && !cpu.IsFrozen(config.Domain))
             {
                 Count(false, true);
             }
@@ -354,10 +364,33 @@ public sealed class AvrTimer
             };
         }
 
+        cpu.SetRegisterDomain(config.Domain, config.TCCRA, config.TCCRB, config.TCCRC, config.TCNT, config.TCNT + 1,
+            config.OCRA, config.OCRA + 1, config.OCRB, config.OCRB + 1, config.TIFR, config.TIMSK);
+        if (16 == config.Bits)
+        {
+            cpu.SetRegisterDomain(config.Domain, config.ICR, config.ICR + 1);
+        }
+        cpu.DomainResumed += (domain, stoppedCycles) =>
+        {
+            if (config.Domain != domain)
+            {
+                return;
+            }
+            // The counter did not count while its clock was stopped.
+            if (0 != divider)
+            {
+                lastCycle += stoppedCycles;
+            }
+            CaptureInputChanged(); // the edge detector sees the input as it is now
+        };
+
         UpdateWgmConfig();
         cpu.ReadHooks[config.TCNT] = address =>
         {
-            Count(false);
+            if (!cpu.IsFrozen(config.Domain))
+            {
+                Count(false); // while the clock is stopped, the count is as it was when it stopped
+            }
             if (16 == config.Bits)
             {
                 cpu.Data[address + 1] = (byte)(tcnt >> 8);
@@ -457,7 +490,7 @@ public sealed class AvrTimer
             }
             updateDivider = true;
             cpu.ClearClockEvent(countEvent);
-            cpu.AddClockEvent(countEvent, 0);
+            AddClockEvent(countEvent, 0);
             UpdateWgmConfig();
             return true;
         };
@@ -559,7 +592,7 @@ public sealed class AvrTimer
     /// </summary>
     private void CaptureInputChanged()
     {
-        if (null == icf)
+        if (null == icf || cpu.IsFrozen(config.Domain))
         {
             return;
         }
@@ -567,7 +600,7 @@ public sealed class AvrTimer
         int generation = ++captureInputGeneration;
         if (0 != (cpu.Data[config.TCCRB] & ICNC))
         {
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 if (generation == captureInputGeneration)
                 {
@@ -771,7 +804,7 @@ public sealed class AvrTimer
             }
             if (0 != newDivider)
             {
-                cpu.AddClockEvent(countEvent, lastCycle + newDivider - cpu.Cycles);
+                AddClockEvent(countEvent, lastCycle + newDivider - cpu.Cycles);
             }
             else if (null != externalClockPort && (ExternalClockFallingEdge == cs || ExternalClockRisingEdge == cs))
             {
@@ -782,7 +815,7 @@ public sealed class AvrTimer
         }
         if (reschedule && 0 != currentDivider)
         {
-            cpu.AddClockEvent(countEvent, lastCycle + currentDivider - cpu.Cycles);
+            AddClockEvent(countEvent, lastCycle + currentDivider - cpu.Cycles);
         }
     }
 

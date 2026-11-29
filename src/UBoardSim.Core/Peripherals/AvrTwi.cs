@@ -91,6 +91,9 @@ public static class AvrTwiConfigs
 /// </summary>
 public sealed class AvrTwi
 {
+    /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Twi);
+
     // TWCR bits
     private const byte TWINT = 0x80; // TWI Interrupt Flag (cleared by writing 1)
     private const byte TWEA = 0x40; // TWI Enable Acknowledge
@@ -131,6 +134,8 @@ public sealed class AvrTwi
     {
         this.cpu = cpu;
         this.config = config;
+        cpu.SetRegisterDomain(ClockDomain.Twi, config.TWBR, config.TWCR, config.TWSR, config.TWDR, config.TWAR,
+            config.TWAMR);
         this.freqHz = freqHz;
         EventHandler = new NoopTwiEventHandler(this);
         twiInterrupt = new AvrInterruptConfig
@@ -155,7 +160,7 @@ public sealed class AvrTwi
             if (clearInt && 0 != (value & TWEN) && !busy)
             {
                 byte twdrValue = cpu.Data[config.TWDR];
-                cpu.AddClockEvent(() =>
+                AddClockEvent(() =>
                 {
                     if (0 != (value & TWSTA))
                     {

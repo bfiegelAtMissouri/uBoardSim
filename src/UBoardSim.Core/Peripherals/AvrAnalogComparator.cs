@@ -119,6 +119,13 @@ public sealed class AvrAnalogComparator
         cpu.AddWriteListener(config.ADCSRA, Update);
         cpu.AddWriteListener(config.ADCSRB, Update);
         cpu.AddWriteListener(config.ADMUX, Update);
+        cpu.DomainResumed += (domain, _) =>
+        {
+            if (ClockDomain.Io == domain || ClockDomain.Adc == domain)
+            {
+                Update();
+            }
+        };
     }
 
     private AvrIoPort? Port(int portAddress) => cpu.GpioByPort.GetValueOrDefault(portAddress);
@@ -153,7 +160,9 @@ public sealed class AvrAnalogComparator
     {
         get
         {
-            bool multiplexed = 0 != (cpu.Data[config.ADCSRB] & ACME) && 0 == (cpu.Data[config.ADCSRA] & ADEN);
+            // The ADC multiplexer needs the ADC's clock: not with PRR.PRADC set.
+            bool multiplexed = 0 != (cpu.Data[config.ADCSRB] & ACME) && 0 == (cpu.Data[config.ADCSRA] & ADEN)
+                && !cpu.IsFrozen(ClockDomain.Adc);
             if (!multiplexed)
             {
                 return Ain1Volts;
@@ -173,8 +182,9 @@ public sealed class AvrAnalogComparator
     public void Update()
     {
         byte acsr = cpu.Data[config.ACSR];
-        if (0 != (acsr & ACD))
+        if (0 != (acsr & ACD) || cpu.IsFrozen(ClockDomain.Io))
         {
+            // Off, or its output synchronizer has no clock (every sleep mode but idle).
             return;
         }
         bool output = PositiveVolts > NegativeVolts;

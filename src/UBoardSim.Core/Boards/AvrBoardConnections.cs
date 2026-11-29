@@ -86,6 +86,9 @@ public sealed class AvrSpiBus : ISpiBus
 /// </summary>
 public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 {
+    /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Twi);
+
     private readonly AvrCpu cpu;
     private readonly AvrTwi twi;
     private readonly long freqHz;
@@ -134,7 +137,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         }
         else
         {
-            cpu.AddClockEvent(action, Half >= offset ? offset : offset + stretchDelay);
+            AddClockEvent(action, Half >= offset ? offset : offset + stretchDelay);
         }
     }
 
@@ -166,7 +169,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         var (port, pin) = twi.Scl;
         sclHeldUntil = fallsAt + cycles;
         port?.SetPin(pin, false);
-        cpu.AddClockEvent(() => port?.SetPin(pin, true), sclHeldUntil - cpu.Cycles);
+        AddClockEvent(() => port?.SetPin(pin, true), sclHeldUntil - cpu.Cycles);
     }
 
     private void DeviceSda(bool low)

@@ -823,6 +823,7 @@ public static class AvrInstruction
             /* SLEEP, 1001 0101 1000 1000 */
             if (0 != (data[SmcrAddress] & SleepEnable))
             {
+                cpu.SleepMode = (data[SmcrAddress] >> 1) & 0x07; // SM2:0
                 cpu.Sleeping = true;
             }
         }

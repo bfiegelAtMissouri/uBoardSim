@@ -13,6 +13,14 @@ namespace UBoardSim.Core.Cpu;
 /// </summary>
 public delegate bool CpuMemoryHook(byte value, byte oldValue, ushort address, byte mask);
 
+/// <summary>
+/// A clock that the sleep modes and the Power Reduction Register can stop. <see cref="System"/> never stops (the
+/// watchdog oscillator, the EEPROM timing, and the world outside the chip); <see cref="Io"/> is the I/O clock as the
+/// external interrupt edge detection and the analog comparator use it; the others are the clocks of single
+/// peripherals.
+/// </summary>
+public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc }
+
 /// <summary>Called when an instruction reads a data-space address (32 or above) that has a read hook.</summary>
 public delegate byte CpuMemoryReadHook(ushort address);
 
@@ -84,8 +92,21 @@ public sealed class AvrCpu
     {
         public long Cycles = cycles;
         public Action Callback = callback;
+        public ClockDomain Domain;
         public ClockEventEntry? Next;
     }
+
+    /// <summary>The events of frozen clock domains, each with the cycles it had left when its domain froze.</summary>
+    private readonly List<(ClockEventEntry Entry, long Remaining)> parkedEvents = [];
+
+    /// <summary>One bit for each frozen <see cref="ClockDomain"/>.</summary>
+    private int frozenDomains;
+
+    /// <summary>The cycle on which each domain last froze.</summary>
+    private readonly long[] frozenSince = new long[Enum.GetValues<ClockDomain>().Length];
+
+    /// <summary>The clock domain of each data-space address that belongs to a peripheral, for the PRR access rule.</summary>
+    private readonly ClockDomain[] addressDomains;
 
     /// <summary>Program memory (flash), one 16-bit word per element.</summary>
     public ushort[] ProgramMemory { get; }
@@ -127,7 +148,40 @@ public sealed class AvrCpu
     /// True after a SLEEP instruction with SMCR.SE set, until an interrupt wakes the CPU. While it is true, the CPU
     /// executes no instructions; a run loop advances <see cref="Cycles"/> to <see cref="NextClockEventCycles"/>.
     /// </summary>
-    public bool Sleeping { get; set; }
+    public bool Sleeping
+    {
+        get => sleeping;
+        set
+        {
+            if (value != sleeping)
+            {
+                sleeping = value;
+                wakeAt = null;
+                SleepChanged?.Invoke(value);
+            }
+        }
+    }
+
+    private bool sleeping;
+
+    /// <summary>The sleep mode (SMCR SM2:0) of the last SLEEP instruction.</summary>
+    public int SleepMode { get; set; }
+
+    /// <summary>Raised when the CPU goes to sleep (true) and when it is running again (false).</summary>
+    public event Action<bool>? SleepChanged;
+
+    /// <summary>
+    /// The cycles the oscillator takes to start when an interrupt wakes the CPU from the current sleep mode, before
+    /// the 4 wake-up cycles: the start-up time from power-down and power-save, 6 from standby, 0 from idle. Set by the
+    /// power management when the CPU goes to sleep.
+    /// </summary>
+    public long SleepStartupCycles { get; set; }
+
+    /// <summary>The cycle on which a CPU that an interrupt is waking runs again, or null.</summary>
+    private long? wakeAt;
+
+    /// <summary>True while an interrupt is waking the CPU and the oscillator is starting.</summary>
+    public bool WakingUp => null != wakeAt;
 
     /// <summary>The cycle on which the next clock event is due, or null when none is scheduled.</summary>
     public long? NextClockEventCycles => nextClockEvent?.Cycles;
@@ -150,6 +204,7 @@ public sealed class AvrCpu
         ReadHooks = new CpuMemoryReadHook?[Data.Length];
         WriteHooks = new CpuMemoryHook?[Data.Length];
         Pc22Bits = ProgramBytesLength > 0x20000;
+        addressDomains = new ClockDomain[Data.Length];
         Reset();
     }
 
@@ -168,12 +223,114 @@ public sealed class AvrCpu
         NextInterrupt = -1;
         nextClockEvent = null;
         interruptDeferred = false;
-        Sleeping = false;
+        sleeping = false;
+        wakeAt = null;
+        parkedEvents.Clear();
+        frozenDomains = 0;
+        RegisterBlockMask = 0;
     }
+
+    /// <summary>True while the clock of <paramref name="domain"/> is stopped, by the sleep mode or by PRR.</summary>
+    public bool IsFrozen(ClockDomain domain) => 0 != (frozenDomains & (1 << (int)domain));
+
+    /// <summary>Raised when a domain's clock runs again, with the number of cycles it was stopped.</summary>
+    public event Action<ClockDomain, long>? DomainResumed;
+
+    /// <summary>
+    /// Stops and starts clock domains: <paramref name="mask"/> has bit (1 &lt;&lt; domain) set for each domain to stop.
+    /// The clock events of a stopping domain wait with the time they have left, and run that much later after it
+    /// starts again. <see cref="ClockDomain.System"/> never stops.
+    /// </summary>
+    public void SetFrozenDomains(int mask)
+    {
+        mask &= ~(1 << (int)ClockDomain.System);
+        int freezing = mask & ~frozenDomains;
+        int thawing = frozenDomains & ~mask;
+        frozenDomains = mask;
+        if (0 != freezing)
+        {
+            ClockEventEntry? previous = null;
+            for (var clockEvent = nextClockEvent; null != clockEvent;)
+            {
+                var following = clockEvent.Next;
+                if (0 != (freezing & (1 << (int)clockEvent.Domain)))
+                {
+                    if (null == previous)
+                    {
+                        nextClockEvent = following;
+                    }
+                    else
+                    {
+                        previous.Next = following;
+                    }
+                    clockEvent.Next = null;
+                    parkedEvents.Add((clockEvent, Math.Max(0, clockEvent.Cycles - Cycles)));
+                }
+                else
+                {
+                    previous = clockEvent;
+                }
+                clockEvent = following;
+            }
+            foreach (var domain in Enum.GetValues<ClockDomain>())
+            {
+                if (0 != (freezing & (1 << (int)domain)))
+                {
+                    frozenSince[(int)domain] = Cycles;
+                }
+            }
+        }
+        if (0 != thawing)
+        {
+            var resuming = parkedEvents.Where(parked => 0 != (thawing & (1 << (int)parked.Entry.Domain))).ToList();
+            parkedEvents.RemoveAll(parked => 0 != (thawing & (1 << (int)parked.Entry.Domain)));
+            foreach (var domain in Enum.GetValues<ClockDomain>())
+            {
+                if (0 != (thawing & (1 << (int)domain)))
+                {
+                    DomainResumed?.Invoke(domain, Cycles - frozenSince[(int)domain]);
+                }
+            }
+            foreach (var (entry, remaining) in resuming)
+            {
+                AddClockEvent(entry.Callback, remaining, entry.Domain);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks <paramref name="addresses"/> as registers of the peripheral clocked by <paramref name="domain"/>: while
+    /// PRR stops that clock, they read 0 and ignore writes (datasheet PRR description).
+    /// </summary>
+    public void SetRegisterDomain(ClockDomain domain, params int[] addresses)
+    {
+        foreach (int address in addresses)
+        {
+            if (0 < address && address < addressDomains.Length)
+            {
+                addressDomains[address] = domain;
+            }
+        }
+    }
+
+    /// <summary>
+    /// One bit for each <see cref="ClockDomain"/> whose registers PRR makes inaccessible. Sleep stops clocks without
+    /// this: the CPU does not run then, and a debugger can still read the registers.
+    /// </summary>
+    public int RegisterBlockMask { get; set; }
+
+    /// <summary>True when <paramref name="address"/> belongs to a peripheral that PRR has shut down.</summary>
+    private bool RegisterBlocked(int address) =>
+        (uint)address < (uint)addressDomains.Length && ClockDomain.System != addressDomains[address]
+        && 0 != (RegisterBlockMask & (1 << (int)addressDomains[address]));
 
     /// <summary>Reads a data-space byte the way an instruction does, through a read hook if one is set.</summary>
     public byte ReadData(int address)
     {
+        if (RegisterBlocked(address))
+        {
+            return 0;
+        }
         if (32 <= address && address < ReadHooks.Length && ReadHooks[address] is { } hook)
         {
             return hook((ushort)address);
@@ -184,6 +341,10 @@ public sealed class AvrCpu
     /// <summary>Writes a data-space byte the way an instruction does, through a write hook if one is set.</summary>
     public void WriteData(int address, byte value, byte mask = 0xFF)
     {
+        if (RegisterBlocked(address))
+        {
+            return;
+        }
         if (0 <= address && address < WriteHooks.Length && WriteHooks[address] is { } hook)
         {
             if (hook(value, Data[address], (ushort)address, mask))
@@ -418,8 +579,19 @@ public sealed class AvrCpu
     /// cycles (minimum 1) have passed. Returns the callback, which identifies the event for
     /// <see cref="UpdateClockEvent"/> and <see cref="ClearClockEvent"/>.
     /// </summary>
-    public Action AddClockEvent(Action callback, long cycles)
+    public Action AddClockEvent(Action callback, long cycles) => AddClockEvent(callback, cycles, ClockDomain.System);
+
+    /// <summary>
+    /// Schedules <paramref name="callback"/> in the clock domain <paramref name="domain"/>: while the domain's clock is
+    /// stopped, the event waits, and the cycles it has left count only while the clock runs.
+    /// </summary>
+    public Action AddClockEvent(Action callback, long cycles, ClockDomain domain)
     {
+        if (IsFrozen(domain))
+        {
+            parkedEvents.Add((new ClockEventEntry(0, callback) { Domain = domain }, Math.Max(1, cycles)));
+            return callback;
+        }
         cycles = Cycles + Math.Max(1, cycles);
         ClockEventEntry entry;
         if (clockEventPool.TryPop(out var pooled))
@@ -432,6 +604,7 @@ public sealed class AvrCpu
         {
             entry = new ClockEventEntry(cycles, callback);
         }
+        entry.Domain = domain;
         var clockEvent = nextClockEvent;
         ClockEventEntry? lastItem = null;
         while (null != clockEvent && clockEvent.Cycles < cycles)
@@ -455,17 +628,27 @@ public sealed class AvrCpu
     /// <summary>Reschedules a pending clock event. Returns false when the event is not scheduled.</summary>
     public bool UpdateClockEvent(Action callback, long cycles)
     {
-        if (ClearClockEvent(callback))
+        if (RemoveClockEvent(callback, out var domain))
         {
-            AddClockEvent(callback, cycles);
+            AddClockEvent(callback, cycles, domain);
             return true;
         }
         return false;
     }
 
     /// <summary>Removes a pending clock event. Returns false when the event is not scheduled.</summary>
-    public bool ClearClockEvent(Action callback)
+    public bool ClearClockEvent(Action callback) => RemoveClockEvent(callback, out _);
+
+    private bool RemoveClockEvent(Action callback, out ClockDomain domain)
     {
+        int parked = parkedEvents.FindIndex(item => item.Entry.Callback == callback);
+        if (0 <= parked)
+        {
+            domain = parkedEvents[parked].Entry.Domain;
+            parkedEvents.RemoveAt(parked);
+            return true;
+        }
+        domain = ClockDomain.System;
         var clockEvent = nextClockEvent;
         if (null == clockEvent)
         {
@@ -476,6 +659,7 @@ public sealed class AvrCpu
         {
             if (clockEvent.Callback == callback)
             {
+                domain = clockEvent.Domain;
                 if (null != lastItem)
                 {
                     lastItem.Next = clockEvent.Next;
@@ -515,6 +699,14 @@ public sealed class AvrCpu
             callback();
         }
 
+        if (null != wakeAt && Cycles >= wakeAt)
+        {
+            // The oscillator has started: the CPU runs again, and takes the interrupt if it is still pending (a low
+            // level that ended during the start-up time wakes the CPU without one).
+            Sleeping = false;
+            Cycles += SleepWakeUpCycles;
+        }
+
         int next = NextInterrupt;
         if (interruptDeferred)
         {
@@ -525,6 +717,15 @@ public sealed class AvrCpu
             var interrupt = pendingInterrupts[next]!;
             if (Sleeping)
             {
+                if (0 < SleepStartupCycles)
+                {
+                    if (null == wakeAt)
+                    {
+                        wakeAt = Cycles + SleepStartupCycles;
+                        AddClockEvent(() => { }, SleepStartupCycles); // so a run loop advances to the wake-up
+                    }
+                    return;
+                }
                 Sleeping = false;
                 Cycles += SleepWakeUpCycles;
             }

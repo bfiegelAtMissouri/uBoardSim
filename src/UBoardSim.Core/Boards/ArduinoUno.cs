@@ -48,6 +48,7 @@ public sealed class ArduinoUno : IBoard
     public AvrAdc Adc { get; }
     public AvrTwi Twi { get; }
     public AvrAnalogComparator Comparator { get; }
+    public AvrPowerManagement PowerManagement { get; }
     public AvrEeprom Eeprom { get; }
     public IEepromBackend EepromBackend { get; }
     public AvrClock Clock { get; }
@@ -89,6 +90,7 @@ public sealed class ArduinoUno : IBoard
         Adc = new AvrAdc(Cpu, AvrAdcConfigs.Adc);
         Twi = new AvrTwi(Cpu, AvrTwiConfigs.Twi, FrequencyHz);
         Comparator = new AvrAnalogComparator(Cpu, AvrAnalogComparatorConfigs.Comparator, Adc, Timer1);
+        PowerManagement = new AvrPowerManagement(Cpu, AvrPowerManagementConfigs.PowerManagement, Adc, FrequencyHz);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(EepromBytes);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, AvrEepromConfigs.Eeprom, FrequencyHz);
         Clock = new AvrClock(Cpu, FrequencyHz);
@@ -147,6 +149,7 @@ public sealed class ArduinoUno : IBoard
         Array.Clear(Cpu.Data, 0x20, AvrCpu.RegisterSpace - 0x20);
         Cpu.Data[MCUSR] = mcusr;
         Cpu.SP = Cpu.Data.Length - 1;
+        PowerManagement.Reset();
         foreach (var port in new[] { PortB, PortC, PortD })
         {
             port.Reset();
@@ -190,12 +193,17 @@ public sealed class ArduinoUno : IBoard
         long end = Cpu.Cycles + cycles;
         while (Cpu.Cycles < end)
         {
-            if (Cpu.Sleeping && null == Cpu.NextClockEventCycles)
+            if (Cpu.Sleeping)
             {
-                // Asleep with nothing scheduled: only an input pin change can wake the CPU, so skip ahead.
-                Cpu.Cycles = end;
-                Cpu.Tick();
-                break;
+                long? next = Cpu.NextClockEventCycles;
+                bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.NextInterrupt && !Cpu.WakingUp;
+                if ((null == next || end < next.Value) && !wakeToStart)
+                {
+                    // Asleep with nothing due before the end: skip ahead, without going past the end.
+                    Cpu.Cycles = end;
+                    Cpu.Tick();
+                    break;
+                }
             }
             Step();
         }

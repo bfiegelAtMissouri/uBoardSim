@@ -123,6 +123,9 @@ public static class AvrAdcConfigs
 /// </summary>
 public sealed class AvrAdc
 {
+    /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Adc);
+
     // ADCSRA bits
     private const byte ADEN = 0x80; // ADC Enable
     private const byte ADSC = 0x40; // ADC Start Conversion
@@ -204,7 +207,7 @@ public sealed class AvrAdc
             double rawValue = voltage / ReferenceVoltage * 1024;
             int result = (int)Math.Min(Math.Max(Math.Floor(rawValue), 0), 1023);
             int generation = conversionGeneration;
-            cpu.AddClockEvent(() =>
+            AddClockEvent(() =>
             {
                 if (generation == conversionGeneration)
                 {
@@ -227,6 +230,9 @@ public sealed class AvrAdc
                 StartConversion(true);
             }
         };
+
+        cpu.SetRegisterDomain(ClockDomain.Adc, config.ADMUX, config.ADCSRA, config.ADCSRB, config.ADCL, config.ADCH,
+            config.DIDR0);
 
         cpu.WriteHooks[config.DIDR0] = (value, _, _, _) =>
         {
@@ -265,7 +271,7 @@ public sealed class AvrAdc
                 if (0 == (value & ADEN))
                 {
                     // A conversion started while the ADC is disabled reads 0 (avr8js, verified on hardware).
-                    cpu.AddClockEvent(() => CompleteAdcRead(0), SampleCycles);
+                    AddClockEvent(() => CompleteAdcRead(0), SampleCycles);
                     return true;
                 }
                 StartConversion(false);
@@ -293,6 +299,23 @@ public sealed class AvrAdc
         converting = true;
         ++conversionGeneration;
         OnAdcRead(muxInput);
+    }
+
+    /// <summary>
+    /// Called when the CPU enters idle or ADC noise reduction mode: with the ADC enabled and idle, single conversion
+    /// mode selected (ADATE clear), and the conversion complete interrupt enabled, a conversion starts once the CPU
+    /// has halted (datasheet section "ADC Noise Canceler"). Returns true if it started one.
+    /// </summary>
+    public bool StartSleepConversion()
+    {
+        byte adcsra = cpu.Data[config.ADCSRA];
+        if (0 == (adcsra & ADEN) || 0 != (adcsra & ADATE) || 0 == (adcsra & ADIE) || converting)
+        {
+            return false;
+        }
+        cpu.Data[config.ADCSRA] |= ADSC;
+        StartConversion(false);
+        return true;
     }
 
     /// <summary>True when ADATE is set and ADTS2:0 selects free running mode.</summary>
