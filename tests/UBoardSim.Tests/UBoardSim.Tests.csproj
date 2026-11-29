@@ -29,6 +29,7 @@
     <None Include="..\Programs\**" LinkBase="Programs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\AssemblerGolden\**" LinkBase="AssemblerGolden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\DisassemblerGolden\**" LinkBase="DisassemblerGolden" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Projects\**" LinkBase="Projects" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

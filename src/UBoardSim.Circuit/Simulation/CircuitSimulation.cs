@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Circuit.Electrical;
+using UBoardSim.Components;
+using UBoardSim.Core.Boards;
+
+namespace UBoardSim.Circuit.Simulation;
+
+/// <summary>
+/// A project running: its microcontroller board, its parts, and the electrical network of its nets. Every net is a
+/// node of the network; board pins, chip outputs, resistors, LEDs, and switches are its elements, and each pin or chip
+/// input reads its node's voltage through its logic family's thresholds. One microcontroller board per project.
+/// </summary>
+public sealed class CircuitSimulation
+{
+    /// <summary>An AVR output pin's resistance, from the ATmega328P's output voltage curves (about 0.5 V at 20 mA).</summary>
+    public const double AvrOutputOhms = 25;
+
+    /// <summary>The AVR's internal pull-up resistor (20 to 50 kΩ in the datasheet).</summary>
+    public const double AvrPullUpOhms = 35_000;
+
+    /// <summary>A CD4000B output's resistance at VDD = 5 V (about 0.4 V at 0.5 mA).</summary>
+    public const double CmosOutputOhms = 800;
+
+    /// <summary>The CD4511B's segment outputs, which source current for LEDs (about 1 V below VDD at 15 mA).</summary>
+    public const double Cd4511SourceOhms = 60;
+
+    /// <summary>The resistance between the Uno's USB serial chip and D0.</summary>
+    public const double UnoSerialOhms = 1000;
+
+    /// <summary>A closed switch or key.</summary>
+    public const double ClosedOhms = 0.1;
+
+    /// <summary>An open switch or key.</summary>
+    public const double OpenOhms = 1e12;
+
+    /// <summary>An LED counts as lit at this forward current or more.</summary>
+    public const double LitAmps = 1e-3;
+
+    public Project Project { get; }
+
+    public Netlist Netlist { get; }
+
+    public ElectricalNetwork Network { get; } = new();
+
+    public AvrBoard? Board { get; private set; }
+
+    /// <summary>The Serial Monitor on the board's USB serial connection.</summary>
+    public SerialTerminal? Terminal { get; private set; }
+
+    /// <summary>Problems found while connecting the parts: a chip without power, a short between supplies.</summary>
+    public List<string> Warnings { get; } = [];
+
+    private readonly Node[] nodeOfNet;
+    private readonly string? programDirectory;
+    private readonly Dictionary<string, object> behaviors = [];
+
+    /// <param name="programDirectory">The folder a relative program path starts from: the project file's.</param>
+    public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
+        int serialBaud = 9600)
+    {
+        this.programDirectory = programDirectory;
+        Project = project;
+        Netlist = Netlist.Build(project, library);
+        nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();
+        FixSupplies();
+        foreach (var part in project.Parts)
+        {
+            AddBoard(part);
+        }
+        foreach (var part in project.Parts)
+        {
+            AddPart(part);
+        }
+        if (null != Board)
+        {
+            IBoard board = Board;
+            var usbSerial = new NetPin("D0", Network.Add(new Driver(NodeOf(new PinRef(BoardId!, "D0")))),
+                UnoSerialOhms);
+            usbSerial.Apply(true); // the serial line idles high
+            Terminal = new SerialTerminal(board, board.Pin("D1"), usbSerial, serialBaud);
+        }
+        Network.SolveAll();
+    }
+
+    private string? BoardId;
+
+    /// <summary>Powers the board on; the program starts after the reset time-out.</summary>
+    public void PowerOn()
+    {
+        Board?.PowerOn();
+        Network.SolveAll();
+    }
+
+    /// <summary>The node of a pin's net.</summary>
+    public Node NodeOf(PinRef pin) => nodeOfNet[Netlist.NetOf(pin).Index];
+
+    /// <summary>The behavior object of a part (a <see cref="Keypad"/>, an <see cref="LedState"/>, a
+    /// <see cref="SevenSegmentState"/>, an <see cref="St7789Display"/>).</summary>
+    public T Part<T>(string id) where T : class => behaviors.TryGetValue(id, out var behavior) && behavior is T typed
+        ? typed
+        : throw new ArgumentException($"Part \"{id}\" is not a {typeof(T).Name}.", nameof(id));
+
+    public void RunMilliseconds(double milliseconds) => Board?.RunMilliseconds(milliseconds);
+
+    /// <summary>The supply nets: a board's 5V, 3V3, and GND pins fix their nets' voltages.</summary>
+    private void FixSupplies()
+    {
+        var supplies = new Dictionary<string, double> { ["5V"] = 5.0, ["3V3"] = 3.3, ["GND1"] = 0, ["GND2"] = 0, ["GND3"] = 0 };
+        foreach (var part in Project.Parts.Where(part => "arduino-uno-r3" == part.Type))
+        {
+            foreach (var (pin, volts) in supplies)
+            {
+                var node = NodeOf(new PinRef(part.Id, pin));
+                if (null != node.FixedVolts && volts != node.FixedVolts)
+                {
+                    Warnings.Add($"{part.Id}: {pin} is connected to the {node.FixedVolts} V supply: a short circuit.");
+                    continue;
+                }
+                Network.Fix(node, volts);
+            }
+        }
+    }
+
+    private void AddBoard(PartInstance part)
+    {
+        if ("arduino-uno-r3" != part.Type)
+        {
+            return;
+        }
+        if (null != Board)
+        {
+            throw new NotSupportedException("A project runs one microcontroller board for now.");
+        }
+        var uno = new ArduinoUno();
+        Board = uno;
+        BoardId = part.Id;
+        behaviors[part.Id] = uno;
+        if (null != part.Program)
+        {
+            string path = Path.IsPathRooted(part.Program) || null == programDirectory
+                ? part.Program
+                : Path.Combine(programDirectory, part.Program);
+            uno.LoadHex(File.ReadAllText(path));
+        }
+        foreach (string name in uno.PinNames)
+        {
+            var pin = (AvrDigitalPin)uno.Pin(name);
+            var node = NodeOf(new PinRef(part.Id, name));
+            var driver = Network.Add(new Driver(node));
+            void Update()
+            {
+                switch (pin.Drive)
+                {
+                    case PinDrive.Low:
+                        driver.Drive(0, AvrOutputOhms);
+                        break;
+                    case PinDrive.High:
+                        driver.Drive(uno.SupplyVolts, AvrOutputOhms);
+                        break;
+                    case PinDrive.InputPullUp:
+                        driver.Drive(uno.SupplyVolts, AvrPullUpOhms);
+                        break;
+                    default:
+                        driver.Release();
+                        break;
+                }
+            }
+            pin.DriveChanged += _ => Update();
+            Update();
+            var level = LogicFamily.Avr.Input(node);
+            level.Changed += signal => pin.Apply(signal.Level);
+            node.Changed += changed =>
+            {
+                if (name.StartsWith('A'))
+                {
+                    uno.SetAnalogVoltage(name, changed.Volts);
+                }
+            };
+        }
+        // RESET: the Uno's 10 kΩ pull-up, and the reset button (or a programmer) pulling the line low.
+        var reset = NodeOf(new PinRef(part.Id, "RESET"));
+        Network.Add(new Driver(reset)).Drive(5.0, 10_000);
+        var button = Network.Add(new Driver(reset));
+        uno.ResetLine.Changed += line =>
+        {
+            if (line.Level)
+            {
+                button.Release();
+            }
+            else
+            {
+                button.Drive(0, ClosedOhms);
+            }
+        };
+    }
+
+    private void AddPart(PartInstance part)
+    {
+        Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        switch (part.Type)
+        {
+            case "resistor":
+                Network.Add(new Conductance(N("1"), N("2"), Param(part, "ohms", 1000)));
+                break;
+            case "capacitor":
+                break; // decoupling: placed, with no electrical effect
+            case "led":
+                var led = new LedState(Network.Add(new Diode(N("A"), N("K"), ForwardVolts(part))));
+                behaviors[part.Id] = led;
+                break;
+            case "keypad-4x4":
+                behaviors[part.Id] = new Keypad(Network, [N("R1"), N("R2"), N("R3"), N("R4")],
+                    [N("C1"), N("C2"), N("C3"), N("C4")], MatrixKeypad.TicTacToeLayout);
+                break;
+            case "cd4015":
+                if (Powered(part))
+                {
+                    var cmos = LogicFamily.Cmos4000;
+                    var a = new Cd4015Section(cmos.Input(N("CLKA")), cmos.Input(N("DA")), cmos.Input(N("RSTA")));
+                    var b = new Cd4015Section(cmos.Input(N("CLKB")), cmos.Input(N("DB")), cmos.Input(N("RSTB")));
+                    DriveOutputs(a.Q, new[] { "Q1A", "Q2A", "Q3A", "Q4A" }.Select(N), CmosOutputOhms, CmosOutputOhms);
+                    DriveOutputs(b.Q, new[] { "Q1B", "Q2B", "Q3B", "Q4B" }.Select(N), CmosOutputOhms, CmosOutputOhms);
+                    behaviors[part.Id] = a;
+                }
+                break;
+            case "cd4511":
+                if (Powered(part))
+                {
+                    var cmos = LogicFamily.Cmos4000;
+                    var decoder = new Cd4511(cmos.Input(N("A")), cmos.Input(N("B")), cmos.Input(N("C")),
+                        cmos.Input(N("D")), cmos.Input(N("LE")), cmos.Input(N("BL")), cmos.Input(N("LT")));
+                    DriveOutputs(decoder.Segments, new[] { "a", "b", "c", "d", "e", "f", "g" }.Select(N), Cd4511SourceOhms,
+                        CmosOutputOhms);
+                    behaviors[part.Id] = decoder;
+                }
+                break;
+            case "kyx-3102as":
+                var common = N("COM");
+                var segments = new[] { "a", "b", "c", "d", "e", "f", "g", "DP" }
+                    .Select(name => Network.Add(new Diode(N(name), common, 1.8))).ToList();
+                behaviors[part.Id] = new SevenSegmentState(segments);
+                break;
+            case "st7789-240x320":
+                AddScreen(part);
+                break;
+        }
+    }
+
+    /// <summary>A chip works when its VDD net is the 5 V supply and its VSS net is GND.</summary>
+    private bool Powered(PartInstance part)
+    {
+        var vdd = NodeOf(new PinRef(part.Id, "VDD"));
+        var vss = NodeOf(new PinRef(part.Id, "VSS"));
+        if (5.0 == vdd.FixedVolts && 0 == vss.FixedVolts)
+        {
+            return true;
+        }
+        Warnings.Add($"{part.Id}: VDD is not connected to 5 V or VSS is not connected to GND, so the chip does nothing.");
+        return false;
+    }
+
+    /// <summary>Drives each node from its output signal: high through <paramref name="highOhms"/>, low through
+    /// <paramref name="lowOhms"/>.</summary>
+    private void DriveOutputs(IReadOnlyList<DigitalSignal> outputs, IEnumerable<Node> nodes, double highOhms,
+        double lowOhms)
+    {
+        foreach (var (signal, node) in outputs.Zip(nodes))
+        {
+            var driver = Network.Add(new Driver(node));
+            void Update() => driver.Drive(signal.Level ? 5.0 : 0, signal.Level ? highOhms : lowOhms);
+            signal.Changed += _ => Update();
+            Update();
+        }
+    }
+
+    /// <summary>
+    /// The ST7789V module on the board's SPI: its SDA must share a net with the board's MOSI (D11) and its SCL with SCK
+    /// (D13). It reads CS and DC from the board pins on those nets, and RST from its net.
+    /// </summary>
+    private void AddScreen(PartInstance part)
+    {
+        if (null == Board || null == BoardId)
+        {
+            Warnings.Add($"{part.Id}: the screen needs a board.");
+            return;
+        }
+        bool Joined(string screenPin, string boardPin) =>
+            Netlist.Connected(new PinRef(part.Id, screenPin), new PinRef(BoardId, boardPin));
+        string? BoardPinOn(string screenPin) => Board.PinNames.FirstOrDefault(name => Joined(screenPin, name));
+        if (!Joined("SDA", "D11") || !Joined("SCL", "D13"))
+        {
+            Warnings.Add($"{part.Id}: SDA and SCL must go to D11 (MOSI) and D13 (SCK), the board's SPI pins.");
+            return;
+        }
+        string? cs = BoardPinOn("CS"), dc = BoardPinOn("DC");
+        if (null == cs || null == dc)
+        {
+            Warnings.Add($"{part.Id}: CS and DC must each go to a board pin.");
+            return;
+        }
+        IBoard board = Board;
+        var reset = LogicFamily.Cmos4000.Input(NodeOf(new PinRef(part.Id, "RST")));
+        behaviors[part.Id] = new St7789Display(board.Spi, board.Pin(cs), board.Pin(dc), reset);
+    }
+
+    private static double Param(PartInstance part, string name, double fallback) =>
+        null != part.Params && part.Params.TryGetValue(name, out var value) ? value.GetDouble() : fallback;
+
+    /// <summary>An LED's forward voltage from its color: red 1.8 V, yellow and green 2.0 V, blue and white 3.0 V.</summary>
+    private static double ForwardVolts(PartInstance part)
+    {
+        string color = null != part.Params && part.Params.TryGetValue("color", out var value)
+            ? value.GetString() ?? "red"
+            : "red";
+        return color switch
+        {
+            "red" => 1.8,
+            "yellow" or "green" => 2.0,
+            _ => 3.0,
+        };
+    }
+
+    /// <summary>A pin of the board seen through the network: applying a level drives the pin's net through a
+    /// resistance, as the Uno's USB serial chip drives D0.</summary>
+    private sealed class NetPin(string name, Driver driver, double ohms) : IDigitalPin
+    {
+        public string Name { get; } = name;
+
+        public PinDrive Drive => PinDrive.Input;
+
+        public event Action<IDigitalPin>? DriveChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public void Apply(bool high) => driver.Drive(high ? 5.0 : 0, ohms);
+    }
+}
+
+/// <summary>An LED in a running circuit.</summary>
+public sealed class LedState(Diode diode)
+{
+    public Diode Diode { get; } = diode;
+
+    public bool IsOn => Diode.Amps >= CircuitSimulation.LitAmps;
+
+    public double Milliamps => Diode.Amps * 1000;
+}
+
+/// <summary>A 7-segment display in a running circuit: segments a to g and DP as LEDs to the common cathode.</summary>
+public sealed class SevenSegmentState(IReadOnlyList<Diode> segments)
+{
+    public IReadOnlyList<Diode> Segments { get; } = segments;
+
+    /// <summary>The lit segments: a in bit 0 to g in bit 6, DP in bit 7.</summary>
+    public int LitSegments
+    {
+        get
+        {
+            int lit = 0;
+            for (int i = 0; Segments.Count > i; ++i)
+            {
+                if (Segments[i].Amps >= CircuitSimulation.LitAmps)
+                {
+                    lit |= 1 << i;
+                }
+            }
+            return lit;
+        }
+    }
+
+    /// <summary>The digit the lit segments a to g show, or null.</summary>
+    public char? Digit => SevenSegmentDisplay.DigitOf(LitSegments);
+}
+
+/// <summary>A 4x4 matrix keypad in a running circuit: each key closes a switch between its row and column lines.</summary>
+public sealed class Keypad
+{
+    private readonly Dictionary<char, Conductance> switches = [];
+
+    public Keypad(ElectricalNetwork network, IReadOnlyList<Node> rows, IReadOnlyList<Node> columns, char[,] layout)
+    {
+        for (int row = 0; rows.Count > row; ++row)
+        {
+            for (int column = 0; columns.Count > column; ++column)
+            {
+                switches[layout[row, column]] = network.Add(
+                    new Conductance(rows[row], columns[column], CircuitSimulation.OpenOhms));
+            }
+        }
+    }
+
+    public void Press(char key) => switches[key].SetOhms(CircuitSimulation.ClosedOhms);
+
+    public void Release(char key) => switches[key].SetOhms(CircuitSimulation.OpenOhms);
+
+    public bool IsPressed(char key) => CircuitSimulation.ClosedOhms == switches[key].Ohms;
+}

@@ -1,0 +1,534 @@
+{
+  "format": 1,
+  "parts": [
+    {
+      "id": "bb",
+      "type": "breadboard-830",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "uno",
+      "type": "arduino-uno-r3",
+      "x": 0,
+      "y": 20
+    },
+    {
+      "id": "keypad",
+      "type": "keypad-4x4",
+      "x": 20,
+      "y": 45
+    },
+    {
+      "id": "screen",
+      "type": "st7789-240x320",
+      "x": 1,
+      "y": 0
+    },
+    {
+      "id": "shift",
+      "type": "cd4015",
+      "x": 10,
+      "y": 4
+    },
+    {
+      "id": "decoder",
+      "type": "cd4511",
+      "x": 21,
+      "y": 4
+    },
+    {
+      "id": "digit",
+      "type": "kyx-3102as",
+      "x": 40,
+      "y": 4
+    },
+    {
+      "id": "r_le",
+      "type": "resistor",
+      "x": 25,
+      "y": 10,
+      "legs": {
+        "1": {
+          "x": 25,
+          "y": 10
+        },
+        "2": {
+          "x": 24,
+          "y": 13
+        }
+      },
+      "params": {
+        "ohms": 10000
+      }
+    },
+    {
+      "id": "r_a",
+      "type": "resistor",
+      "x": 24,
+      "y": 1,
+      "legs": {
+        "1": {
+          "x": 24,
+          "y": 1
+        },
+        "2": {
+          "x": 40,
+          "y": 1
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_b",
+      "type": "resistor",
+      "x": 25,
+      "y": 2,
+      "legs": {
+        "1": {
+          "x": 25,
+          "y": 2
+        },
+        "2": {
+          "x": 41,
+          "y": 1
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_c",
+      "type": "resistor",
+      "x": 26,
+      "y": 3,
+      "legs": {
+        "1": {
+          "x": 26,
+          "y": 3
+        },
+        "2": {
+          "x": 46,
+          "y": 2
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_d",
+      "type": "resistor",
+      "x": 27,
+      "y": 1,
+      "legs": {
+        "1": {
+          "x": 27,
+          "y": 1
+        },
+        "2": {
+          "x": 46,
+          "y": 9
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_e",
+      "type": "resistor",
+      "x": 28,
+      "y": 2,
+      "legs": {
+        "1": {
+          "x": 28,
+          "y": 2
+        },
+        "2": {
+          "x": 45,
+          "y": 7
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_f",
+      "type": "resistor",
+      "x": 22,
+      "y": 3,
+      "legs": {
+        "1": {
+          "x": 22,
+          "y": 3
+        },
+        "2": {
+          "x": 40,
+          "y": 7
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_g",
+      "type": "resistor",
+      "x": 23,
+      "y": 1,
+      "legs": {
+        "1": {
+          "x": 23,
+          "y": 1
+        },
+        "2": {
+          "x": 41,
+          "y": 9
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "r_red",
+      "type": "resistor",
+      "x": 53,
+      "y": 2,
+      "legs": {
+        "1": {
+          "x": 53,
+          "y": 2
+        },
+        "2": {
+          "x": 56,
+          "y": 2
+        }
+      },
+      "params": {
+        "ohms": 330
+      }
+    },
+    {
+      "id": "led_red",
+      "type": "led",
+      "x": 56,
+      "y": 3,
+      "legs": {
+        "A": {
+          "x": 56,
+          "y": 3
+        },
+        "K": {
+          "x": 57,
+          "y": -2
+        }
+      },
+      "params": {
+        "color": "red"
+      }
+    },
+    {
+      "id": "r_green",
+      "type": "resistor",
+      "x": 59,
+      "y": 2,
+      "legs": {
+        "1": {
+          "x": 59,
+          "y": 2
+        },
+        "2": {
+          "x": 61,
+          "y": 2
+        }
+      },
+      "params": {
+        "ohms": 220
+      }
+    },
+    {
+      "id": "led_green",
+      "type": "led",
+      "x": 61,
+      "y": 3,
+      "legs": {
+        "A": {
+          "x": 61,
+          "y": 3
+        },
+        "K": {
+          "x": 60,
+          "y": -2
+        }
+      },
+      "params": {
+        "color": "green"
+      }
+    },
+    {
+      "id": "c1",
+      "type": "capacitor",
+      "x": 12,
+      "y": 13,
+      "legs": {
+        "1": {
+          "x": 12,
+          "y": 13
+        },
+        "2": {
+          "x": 12,
+          "y": 14
+        }
+      },
+      "params": {
+        "farads": 1e-07
+      }
+    },
+    {
+      "id": "c2",
+      "type": "capacitor",
+      "x": 23,
+      "y": 13,
+      "legs": {
+        "1": {
+          "x": 23,
+          "y": 13
+        },
+        "2": {
+          "x": 24,
+          "y": 14
+        }
+      },
+      "params": {
+        "farads": 1e-07
+      }
+    },
+    {
+      "id": "c3",
+      "type": "capacitor",
+      "x": 44,
+      "y": 13,
+      "legs": {
+        "1": {
+          "x": 44,
+          "y": 13
+        },
+        "2": {
+          "x": 45,
+          "y": 14
+        }
+      },
+      "params": {
+        "farads": 1e-07
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "uno.5V",
+      "to": "bb.tp1",
+      "color": "red"
+    },
+    {
+      "from": "uno.GND1",
+      "to": "bb.tn1",
+      "color": "black"
+    },
+    {
+      "from": "bb.tp50",
+      "to": "bb.bp50",
+      "color": "red"
+    },
+    {
+      "from": "bb.tn50",
+      "to": "bb.bn50",
+      "color": "black"
+    },
+    {
+      "from": "bb.e2",
+      "to": "bb.tp1",
+      "color": "red"
+    },
+    {
+      "from": "bb.e3",
+      "to": "uno.D10",
+      "color": "yellow"
+    },
+    {
+      "from": "bb.e4",
+      "to": "uno.A0",
+      "color": "yellow"
+    },
+    {
+      "from": "bb.e5",
+      "to": "uno.RESET",
+      "color": "yellow"
+    },
+    {
+      "from": "bb.e6",
+      "to": "uno.D11",
+      "color": "yellow"
+    },
+    {
+      "from": "bb.e7",
+      "to": "uno.D13",
+      "color": "yellow"
+    },
+    {
+      "from": "bb.e8",
+      "to": "bb.tp5",
+      "color": "red"
+    },
+    {
+      "from": "bb.e9",
+      "to": "bb.tn6",
+      "color": "black"
+    },
+    {
+      "from": "keypad.R1",
+      "to": "uno.D2",
+      "color": "green"
+    },
+    {
+      "from": "keypad.C1",
+      "to": "uno.D6",
+      "color": "white"
+    },
+    {
+      "from": "keypad.R2",
+      "to": "uno.D3",
+      "color": "green"
+    },
+    {
+      "from": "keypad.C2",
+      "to": "uno.D7",
+      "color": "white"
+    },
+    {
+      "from": "keypad.R3",
+      "to": "uno.D4",
+      "color": "green"
+    },
+    {
+      "from": "keypad.C3",
+      "to": "uno.D8",
+      "color": "white"
+    },
+    {
+      "from": "keypad.R4",
+      "to": "uno.D5",
+      "color": "green"
+    },
+    {
+      "from": "keypad.C4",
+      "to": "uno.D9",
+      "color": "white"
+    },
+    {
+      "from": "bb.a11",
+      "to": "bb.tp8",
+      "color": "red"
+    },
+    {
+      "from": "bb.j18",
+      "to": "bb.bn14",
+      "color": "black"
+    },
+    {
+      "from": "bb.j11",
+      "to": "bb.bn8",
+      "color": "black"
+    },
+    {
+      "from": "bb.j16",
+      "to": "bb.bn12",
+      "color": "black"
+    },
+    {
+      "from": "bb.a13",
+      "to": "bb.tn10",
+      "color": "black"
+    },
+    {
+      "from": "bb.a12",
+      "to": "bb.tn9",
+      "color": "black"
+    },
+    {
+      "from": "uno.A3",
+      "to": "bb.i17",
+      "color": "orange"
+    },
+    {
+      "from": "uno.A4",
+      "to": "bb.b18",
+      "color": "orange"
+    },
+    {
+      "from": "bb.h15",
+      "to": "bb.h28",
+      "color": "blue"
+    },
+    {
+      "from": "bb.g14",
+      "to": "bb.g22",
+      "color": "blue"
+    },
+    {
+      "from": "bb.h13",
+      "to": "bb.i23",
+      "color": "blue"
+    },
+    {
+      "from": "bb.c17",
+      "to": "bb.g27",
+      "color": "blue"
+    },
+    {
+      "from": "bb.a22",
+      "to": "bb.tp17",
+      "color": "red"
+    },
+    {
+      "from": "bb.j29",
+      "to": "bb.bn23",
+      "color": "black"
+    },
+    {
+      "from": "bb.j24",
+      "to": "bb.bp19",
+      "color": "red"
+    },
+    {
+      "from": "bb.j25",
+      "to": "bb.bp20",
+      "color": "red"
+    },
+    {
+      "from": "uno.A5",
+      "to": "bb.h26",
+      "color": "orange"
+    },
+    {
+      "from": "bb.j44",
+      "to": "bb.bn35",
+      "color": "black"
+    },
+    {
+      "from": "uno.A1",
+      "to": "bb.a54",
+      "color": "orange"
+    },
+    {
+      "from": "uno.A2",
+      "to": "bb.a60",
+      "color": "orange"
+    }
+  ]
+}

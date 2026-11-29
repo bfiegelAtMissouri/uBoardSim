@@ -66,5 +66,9 @@ public sealed class SevenSegmentDisplay
     }
 
     /// <summary>The digit the lit segments show ('0' to '9', or ' ' when none is lit), or null for another pattern.</summary>
-    public char? Digit => Digits.TryGetValue(LitSegments & 0x7F, out char digit) ? digit : null;
+    public char? Digit => DigitOf(LitSegments);
+
+    /// <summary>The digit that lit segments a to g (bits 0 to 6) show, or null; bit 7 is ignored.</summary>
+    public static char? DigitOf(int litSegments) =>
+        Digits.TryGetValue(litSegments & 0x7F, out char digit) ? digit : null;
 }
