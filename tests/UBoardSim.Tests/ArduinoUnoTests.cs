@@ -322,4 +322,28 @@ public class ArduinoUnoTests
         Assert.Equal(0x06, uno.Cpu.Data[0xC2]); // UCSR0C: 8 data bits
         Assert.Equal(0xF8, uno.Cpu.Data[0xB9]); // TWSR: no state
     }
+
+    [Fact(DisplayName = "Uno: after a reset, Timer/Counter1 in phase correct PWM counts up from BOTTOM and drives OC1A (D9)")]
+    public void PhaseCorrectPwmAfterReset()
+    {
+        // analogWrite(9, 64) as the Arduino core does it: 8-bit phase correct PWM (WGM10), COM1A1, OCR1A = 64.
+        var uno = new ArduinoUno();
+        uno.Cpu.WriteData(0x24, 0x02); // DDRB: PB1 (D9) an output
+        uno.Cpu.WriteData(0x81, 0x01); // TCCR1B: CS10, no prescaling
+        uno.Cpu.WriteData(0x80, 0x81); // TCCR1A: COM1A1, WGM10
+        uno.Cpu.WriteData(0x89, 0);
+        uno.Cpu.WriteData(0x88, 64); // OCR1A
+        uno.RunCycles(100);
+        Assert.InRange(uno.Cpu.ReadData(0x84), 90, 110); // TCNT1 counts up from 0
+        int high = 0;
+        for (int sample = 0; 5100 > sample; ++sample)
+        {
+            uno.RunCycles(1);
+            if (PinState.High == uno.GetPinState(9))
+            {
+                ++high;
+            }
+        }
+        Assert.InRange(high / 5100.0, 64 / 255.0 - 0.01, 64 / 255.0 + 0.01);
+    }
 }

@@ -546,7 +546,7 @@ public sealed class AvrTimer
         tcnt = 0;
         tcntNext = 0;
         tcntUpdated = false;
-        countingUp = false;
+        countingUp = true; // at BOTTOM the counter counts up (avr8js starts it counting down from 0)
         updateDivider = true;
         highByteTemp = 0;
         captureFromComparator = false;
@@ -755,6 +755,10 @@ public sealed class AvrTimer
                     if (0 != compB)
                     {
                         UpdateCompPin(compB, 'B', true);
+                    }
+                    if (0 != compC)
+                    {
+                        UpdateCompPin(compC, 'C', true);
                     }
                 }
 

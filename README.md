@@ -192,7 +192,7 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 | `WatchdogTests` | The prescaler, the timed sequence, reset and interrupt on timeout, WDR, and the datasheet rules for WDRF, WDIF, and MCUSR (the avr8js watchdog tests, and tests of the differences below) |
 | `ClockTests` | The CLKPR change sequence and the elapsed time across prescaler changes (the avr8js clock tests) |
 | `InterruptTimingTests` | The interrupt response time, the instruction that runs after RETI and after SEI, and SLEEP |
-| `ArduinoUnoTests` | `board_test.hex` and `tft_test.hex` on the Uno with the tic-tac-toe parts wired to it; an I2C device; the reset button and the RESET line, sleep, the pin names and map, and the power-on state |
+| `ArduinoUnoTests` | `board_test.hex` and `tft_test.hex` on the Uno with the tic-tac-toe parts wired to it; an I2C device; the reset button and the RESET line, sleep, the pin names and map, the power-on state, and phase correct PWM on D9 after a reset |
 | `PartsTests` | Each part wired to test pins and a test SPI bus that belong to no microcontroller: the CD4015, the CD4511 truth table, the 7-segment display, LEDs, the keypad (including pull-down scanning and ghosting), and the ST7789 commands, rotations, and colors |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
@@ -321,6 +321,7 @@ the test file for each peripheral test each row.
 | UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
 | SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |
 | TIFR0, TIFR1, TIFR2 | A flag is cleared by writing 1 to it; writing 0 leaves it | Writing TIFRn clears every flag, whatever is written (tested in `InputCaptureTests`) |
+| Phase correct PWM after a reset | The counter counts up from BOTTOM | The counter starts counting down from 0, below BOTTOM, so the compare outputs do not follow OCRnx (analogWrite on a timer in phase correct mode drives no PWM) until the program writes TCNTn (tested in `ArduinoUnoTests`) |
 | EIFR INTF0, INTF1 | An edge sets the flag whatever EIMSK holds; in low level mode the flag stays clear | The flag is set only with the interrupt enabled in EIMSK, and is set in low level mode |
 | ADCSRA ADEN | Clearing ADEN during a conversion ends it | The conversion completes |
 | ADCSRA ADIF | Cleared by writing 1; writing 0 leaves it | Writing 1 sets it; writing 0 clears it |
