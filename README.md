@@ -233,6 +233,16 @@ color, the board's program), and the Nets tab lists the nets. Projects are saved
 their places, and the wires; nets are worked out from them). File > Open the Tic-Tac-Toe example opens the build's
 design.
 
+**Schematic.** The Schematic tab draws the design from its nets: a symbol for each part (breadboards are left
+out), with each pin labeled by its net's name. Pins with the same label are connected. A net takes a supply's name
+(5V, 3V3, GND), else the name of the board pin on it (D13, A0), else N1, N2, and so on; a pin that nothing else
+connects to is marked with an x. A board shows only its connected pins, power and analog on the left and digital on
+the right; a chip shows pins 1 to n/2 down the left and the rest up the right, as on the package. Parts are placed
+in columns, the board first and then each part after the part it connects to; dragging a symbol moves it, and the
+project keeps that place. Connections cannot be edited in the schematic, so it always matches the breadboard.
+Clicking a symbol selects the part, and while the design runs, LEDs light and the status bar gives the voltage of
+the pin under the mouse.
+
 **Running.** Program > Load HEX or assembly loads the board's program: an Intel HEX file, or GNU as assembly (`.S`,
 `.s`, or `.asm`), which is assembled with assembly errors listed under Messages. A project saved on the desktop
 records the program file's path, relative to the project file, and loads it when the project is opened. Run (F5)
@@ -250,9 +260,12 @@ opens the example, `?project=URL` opens a project file, `?hex=URL` loads the boa
 assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
 
-**Limits.** One microcontroller board per design, the Uno for now. The parts list holds the Tic-Tac-Toe build's
-parts. Wires are straight lines between their ends. There is no schematic view yet; the Nets tab lists what it would
-show.
+**Boards.** A design holds one board: the Uno R3, the Mega 2560 R3, or the Nano. The Mega's headers are in the
+Uno's places, with the communication header, A8 to A15, and the double header (D22 to D53) added; its SPI is on D50
+to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and A7 are analog inputs
+only. The Fio is simulated but not yet in the parts list.
+
+**Limits.** The parts list holds the Tic-Tac-Toe build's parts. Wires are straight lines between their ends.
 
 ## Measured on real boards
 
@@ -285,8 +298,8 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, and `StaticRam` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
-| `src/UBoardSim.Circuit/` | The design side of the app: a project file of parts and wires (`Project`), the kinds of parts with their pins (`PartDefinition`, with the breadboards and the Tic-Tac-Toe build's parts in `PartLibrary`), the nets a design makes (`Netlist`: breadboard strips, legs in holes, and wires), and a design running (`CircuitSimulation`: each net a node of a nodal-analysis network (`ElectricalNetwork`) of board pins, chip outputs, resistors, LEDs, and keys; each input reads its node through its logic family's thresholds; decoupling capacitors are placed but have no electrical effect) |
-| `src/UBoardSim.App/` | The app's user interface (Avalonia): the main view (`MainView`: menus, parts list, settings, Serial Monitor, messages, and nets), the breadboard view (`BreadboardCanvas`, with each part's drawing in `PartArt` and the running design's LEDs, digits, and screens in `RunState`), undo (`EditHistory`), and the real-time loop (`SimulationRunner`) |
+| `src/UBoardSim.Circuit/` | The design side of the app: a project file of parts and wires (`Project`), the kinds of parts with their pins (`PartDefinition`, with the breadboards and the Tic-Tac-Toe build's parts in `PartLibrary`), the nets a design makes (`Netlist`: breadboard strips, legs in holes, and wires), and the boards a design can hold (`BoardKinds`), a design running (`CircuitSimulation`: each net a node of a nodal-analysis network (`ElectricalNetwork`) of board pins, chip outputs, resistors, LEDs, and keys; each input reads its node through its logic family's thresholds; decoupling capacitors are placed but have no electrical effect) |
+| `src/UBoardSim.App/` | The app's user interface (Avalonia): the main view (`MainView`: menus, parts list, settings, Serial Monitor, messages, and nets), the breadboard view (`BreadboardCanvas`, with each part's drawing in `PartArt` and the running design's LEDs, digits, and screens in `RunState`), the schematic view (`SchematicCanvas`, laid out by `SchematicLayout`), undo (`EditHistory`), and the real-time loop (`SimulationRunner`) |
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
@@ -398,7 +411,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `ExternalMemoryTests` | The Mega's external memory interface with a static RAM: off by default, reads and writes above 0x21FF and the RAM's address wrap, the extra cycles with each wait state, the sectors, a stack in external memory (PUSH, POP, CALL, RET, an interrupt), the pins it takes over, the ALE, WR, and RD pulses, a port C pin released by XMM2:0, reads with nothing on the bus, reset, and XMCRB's reserved bits |
 | `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
-| `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported |
+| `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported; a Mega lighting an LED from D13 (PB7), with its GND and 5 V pins joined; a Nano across the gap running from its own legs; and the Nano's A6 reading a divider |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
@@ -412,7 +425,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 
 | Tests | What they check |
 |:--|:--|
-| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; and the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file) |
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; and the Mega and a Nano placed across the gap |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

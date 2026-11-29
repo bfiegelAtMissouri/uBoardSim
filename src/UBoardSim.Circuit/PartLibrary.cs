@@ -26,6 +26,8 @@ public sealed class PartLibrary
         library.Add(TwoLeads("capacitor", "Ceramic capacitor", "1", "2", 1));
         library.Add(TwoLeads("led", "LED", "A", "K", 1));
         library.Add(ArduinoUno());
+        library.Add(ArduinoMega2560());
+        library.Add(ArduinoNano());
         library.Add(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]));
         // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom
         // (pin 8 first); the sketch turns the image to suit.
@@ -117,6 +119,74 @@ public sealed class PartLibrary
             }
         }
         return new PartDefinition { Type = type, Title = title, Pins = pins };
+    }
+
+    /// <summary>
+    /// The Arduino Mega 2560 R3's header sockets: the Uno's headers in the same places, the communication header
+    /// (D14 to D21) and A8 to A15 beside them, and the double header (5 V, D22 to D53, GND) at the far end, even pins
+    /// in the inner row. SDA and SCL are D20 and D21.
+    /// </summary>
+    private static PartDefinition ArduinoMega2560()
+    {
+        var pins = new List<PinDefinition>();
+        string[] upperLeft = ["SCL", "SDA", "AREF", "GND3", "D13", "D12", "D11", "D10", "D9", "D8"];
+        for (int i = 0; upperLeft.Length > i; ++i)
+        {
+            pins.Add(new PinDefinition(upperLeft[i], 8 + i, 1, PinContact.Hole));
+        }
+        for (int i = 0; 8 > i; ++i)
+        {
+            pins.Add(new PinDefinition($"D{7 - i}", 19 + i, 1, PinContact.Hole));
+            pins.Add(new PinDefinition($"D{14 + i}", 28 + i, 1, PinContact.Hole));
+        }
+        string[] power = ["IOREF", "RESET", "3V3", "5V", "GND1", "GND2", "VIN"];
+        for (int i = 0; power.Length > i; ++i)
+        {
+            pins.Add(new PinDefinition(power[i], 10 + i, 20, PinContact.Hole));
+        }
+        for (int i = 0; 8 > i; ++i)
+        {
+            pins.Add(new PinDefinition($"A{i}", 19 + i, 20, PinContact.Hole));
+            pins.Add(new PinDefinition($"A{8 + i}", 28 + i, 20, PinContact.Hole));
+        }
+        pins.Add(new PinDefinition("5V2", 37, 2, PinContact.Hole));
+        pins.Add(new PinDefinition("5V3", 38, 2, PinContact.Hole));
+        for (int row = 0; 16 > row; ++row)
+        {
+            pins.Add(new PinDefinition($"D{22 + 2 * row}", 37, 3 + row, PinContact.Hole));
+            pins.Add(new PinDefinition($"D{23 + 2 * row}", 38, 3 + row, PinContact.Hole));
+        }
+        pins.Add(new PinDefinition("GND4", 37, 19, PinContact.Hole));
+        pins.Add(new PinDefinition("GND5", 38, 19, PinContact.Hole));
+        return new PartDefinition
+        {
+            Type = "arduino-mega-2560",
+            Title = "Arduino Mega 2560 R3",
+            Pins = pins,
+            InternalConnections =
+                [["GND1", "GND2", "GND3", "GND4", "GND5"], ["5V", "5V2", "5V3"], ["SDA", "D20"], ["SCL", "D21"]],
+        };
+    }
+
+    /// <summary>
+    /// The Arduino Nano (classic): 30 pins 0.6 in apart, as a DIP sits across the breadboard's center gap. Pin 1
+    /// (D1, TX) is at the end away from the USB connector. The two GND pins and the two RESET pins are connected;
+    /// A6 and A7 are analog inputs only.
+    /// </summary>
+    private static PartDefinition ArduinoNano()
+    {
+        var dip = Dip("arduino-nano", "Arduino Nano", 6,
+        [
+            "D1", "D0", "RESET", "GND1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12",
+            "D13", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RESET2", "GND2", "VIN",
+        ]);
+        return new PartDefinition
+        {
+            Type = dip.Type,
+            Title = dip.Title,
+            Pins = dip.Pins,
+            InternalConnections = [["GND1", "GND2"], ["RESET", "RESET2"]],
+        };
     }
 
     /// <summary>

@@ -63,6 +63,10 @@ public sealed class Project
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ViewRotation { get; set; }
 
+    /// <summary>Where the schematic view shows parts the user moved, by part id; other parts are placed
+    /// automatically. Connections are never stored here: the schematic is drawn from the nets.</summary>
+    public Dictionary<string, GridPoint>? SchematicPlaces { get; set; }
+
     public string ToJson() => JsonSerializer.Serialize(this, ProjectJson.Default.Project);
 
     public static Project FromJson(string json)

@@ -180,4 +180,76 @@ public class MainViewTests
         Gui.Screenshot(window, "tic-tac-toe-running");
         view.Stop();
     }
+
+    [Fact(DisplayName = "App: the schematic shows each part once, with pins labeled by net; moving a symbol is undone like an edit")]
+    public void Schematic() => Gui.Run(window =>
+    {
+        var view = window.View;
+        view.OpenExample();
+        view.ShowingSchematic = true;
+        Gui.Settle();
+        var schematic = view.SchematicView;
+        var layout = schematic.Layout!;
+        Assert.Equal(view.Board.Project.Parts.Count(part => !part.Type.StartsWith("breadboard", StringComparison.Ordinal)),
+            layout.Symbols.Count);
+        Assert.Equal("D13", layout.NetName(new PinRef("uno", "D13")));
+        Assert.Equal("D2", layout.NetName(new PinRef("keypad", "R1")));
+        Assert.Equal("GND", layout.NetName(new PinRef("digit", "COM")));
+        Assert.Equal("5V", layout.NetName(new PinRef("decoder", "VDD")));
+        Assert.Equal(layout.NetName(new PinRef("decoder", "a")), layout.NetName(new PinRef("r_a", "1")));
+        Assert.StartsWith("N", layout.NetName(new PinRef("decoder", "a")));
+        Assert.Null(layout.NetName(new PinRef("digit", "DP")));
+        // The board shows only its connected pins.
+        var board = layout.Symbols.Single(symbol => "uno" == symbol.Part.Id);
+        Assert.Contains(board.Pins, pin => "D13" == pin.Name);
+        Assert.DoesNotContain(board.Pins, pin => "D12" == pin.Name);
+        Gui.Screenshot(window, "schematic");
+
+        // Drag the decoder's symbol by its title.
+        var decoder = layout.Symbols.Single(symbol => "decoder" == symbol.Part.Id);
+        var from = layout.Places["decoder"] + new Vector(4, 1);
+        var start = schematic.TranslatePoint(schematic.ToScreen(from), window)!.Value;
+        var end = schematic.TranslatePoint(schematic.ToScreen(from + new Vector(10, 6)), window)!.Value;
+        window.MouseMove(start);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove((start + end) / 2, RawInputModifiers.LeftMouseButton);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(end, MouseButton.Left);
+        Gui.Settle();
+        Assert.Equal("decoder", view.Board.SelectedPart?.Id);
+        Assert.True(view.Board.Project.SchematicPlaces!.ContainsKey("decoder"));
+        Assert.Equal(layout.Places["decoder"].X + 10, schematic.Layout!.Places["decoder"].X, 0);
+        view.Undo();
+        Assert.False(view.Board.Project.SchematicPlaces?.ContainsKey("decoder") ?? false);
+        Assert.NotNull(decoder);
+    });
+
+    [Fact(DisplayName = "App: the Mega and the Nano are in the parts list; a Nano placed across the gap has every leg in a hole")]
+    public void MoreBoards() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var canvas = view.Board;
+        foreach (var part in canvas.Project.Parts.Where(part => "arduino-uno-r3" == part.Type).ToList())
+        {
+            canvas.Select(part);
+            canvas.DeleteSelection();
+        }
+        canvas.BeginPlacing("arduino-nano");
+        var at = WindowPoint(window, new Point(30, 4));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        canvas.BeginPlacing("arduino-mega-2560");
+        at = WindowPoint(window, new Point(0, 20));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Gui.Settle();
+        Assert.NotNull(canvas.Project.TryPart("nano1"));
+        Assert.NotNull(canvas.Project.TryPart("mega1"));
+        Assert.DoesNotContain(canvas.Nets!.UnconnectedLegs, leg => "nano1" == leg.Part);
+        Assert.True(canvas.Nets!.Connected(new PinRef("nano1", "D13"), new PinRef("bb", "a45")));
+        canvas.FitToView();
+        Gui.Screenshot(window, "mega-and-nano");
+    });
 }

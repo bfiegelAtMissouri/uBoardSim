@@ -427,6 +427,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "led" => "led",
             "capacitor" => "c",
             "arduino-uno-r3" => "uno",
+            "arduino-mega-2560" => "mega",
+            "arduino-nano" => "nano",
             "keypad-4x4" => "keypad",
             "st7789-240x320" => "screen",
             "kyx-3102as" => "digit",
@@ -636,7 +638,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                     }
                 }
             }
-            if ("arduino-uno-r3" == part.Type && PartArt.UnoResetButton.Contains(local))
+            if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
             {
                 Run?.Simulation.Board?.PressReset();
                 Status?.Invoke("Reset.");

@@ -41,8 +41,8 @@ public static class PartArt
     {
         switch (definition.Type)
         {
-            case "arduino-uno-r3":
-                return new Rect(0, 0, 27, 21);
+            case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
+                return Boards[definition.Type].Body;
             case "keypad-4x4":
                 return new Rect(new Point(-9, -30), new Point(16, 0.4));
             case "st7789-240x320":
@@ -73,8 +73,8 @@ public static class PartArt
     {
         switch (definition.Type)
         {
-            case "arduino-uno-r3":
-                DrawUno(context, part, definition, run);
+            case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
+                DrawBoard(context, part, definition, Boards[definition.Type], run);
                 return;
             case "keypad-4x4":
                 DrawKeypad(context, part, definition, run);
@@ -128,39 +128,78 @@ public static class PartArt
         }
     }
 
-    private static void DrawUno(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    /// <summary>Where a board's features are drawn, in its own coordinates.</summary>
+    public sealed record BoardLook(Rect Body, string Label, Point LabelAt, double LabelSize, Rect Usb, Rect? PowerJack,
+        Rect Chip, string ChipLabel, Rect ResetButton, Point LedL, Point LedOn, bool TopLabels);
+
+    public static readonly Dictionary<string, BoardLook> Boards = new()
     {
-        context.DrawRectangle(UnoBrush, Outline, Body(definition), 0.6, 0.6);
-        context.DrawRectangle(Brushes.Silver, Outline, new Rect(-0.6, 3, 5.6, 4.6), 0.1, 0.1);   // USB-B
-        context.DrawRectangle(SocketBrush, Outline, new Rect(-0.6, 15, 5.2, 4.2), 0.1, 0.1);     // power jack
-        context.DrawRectangle(ChipBrush, null, new Rect(11.5, 11.2, 13.6, 2.8), 0.1, 0.1);        // ATmega328P
-        Label(context, "ATMEGA328P", new Point(14.8, 12.0), 0.7, Brushes.LightGray);
-        Label(context, "UNO", new Point(18.5, 6.2), 2.2, Brushes.White);
-        // Header sockets.
-        context.DrawRectangle(SocketBrush, null, new Rect(7.5, 0.5, 10, 1));
-        context.DrawRectangle(SocketBrush, null, new Rect(18.5, 0.5, 8, 1));
-        context.DrawRectangle(SocketBrush, null, new Rect(9.5, 19.5, 7, 1));
-        context.DrawRectangle(SocketBrush, null, new Rect(18.5, 19.5, 6, 1));
+        ["arduino-uno-r3"] = new(new Rect(0, 0, 27, 21), "UNO", new Point(18.5, 6.2), 2.2, new Rect(-0.6, 3, 5.6, 4.6),
+            new Rect(-0.6, 15, 5.2, 4.2), new Rect(11.5, 11.2, 13.6, 2.8), "ATMEGA328P", new Rect(1.2, 0.8, 2, 2),
+            new Point(14.5, 5), new Point(24.5, 8.5), true),
+        ["arduino-mega-2560"] = new(new Rect(0, 0, 40, 21), "MEGA 2560", new Point(19, 6.2), 2.2,
+            new Rect(-0.6, 3, 5.6, 4.6), new Rect(-0.6, 15, 5.2, 4.2), new Rect(17, 10, 7, 7), "ATMEGA2560",
+            new Rect(1.2, 0.8, 2, 2), new Point(14.5, 5), new Point(32, 8.5), true),
+        ["arduino-nano"] = new(new Rect(new Point(-1.6, -0.6), new Point(16.4, 6.6)), "NANO", new Point(1.5, 3.6), 1.0,
+            new Rect(14.6, 1.6, 2.4, 2.8), null, new Rect(5.5, 1.6, 3.6, 2.8), "328P", new Rect(10.2, 2.2, 1.6, 1.6),
+            new Point(12.8, 1.6), new Point(12.8, 4.4), false),
+    };
+
+    private static void DrawBoard(DrawingContext context, PartInstance part, PartDefinition definition, BoardLook look,
+        RunState? run)
+    {
+        context.DrawRectangle(UnoBrush, Outline, look.Body, 0.6, 0.6);
+        context.DrawRectangle(Brushes.Silver, Outline, look.Usb, 0.1, 0.1);
+        if (look.PowerJack is { } jack)
+        {
+            context.DrawRectangle(SocketBrush, Outline, jack, 0.1, 0.1);
+        }
+        context.DrawRectangle(ChipBrush, null, look.Chip, 0.1, 0.1);
+        Label(context, look.ChipLabel, new Point(look.Chip.X + 0.3, look.Chip.Center.Y - 0.35), 0.6, Brushes.LightGray);
+        Label(context, look.Label, look.LabelAt, look.LabelSize, Brushes.White);
         foreach (var pin in definition.Pins)
         {
-            context.DrawRectangle(HoleBrush, null, new Rect(pin.X - 0.17, pin.Y - 0.17, 0.34, 0.34));
-            string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND" : pin.Name;
-            Vertical(context, name, new Point(pin.X - 0.2, 1 == pin.Y ? 1.7 : 19.3), 0.45, 1 == pin.Y);
+            if (PinContact.Hole == pin.Contact)
+            {
+                context.DrawRectangle(SocketBrush, null, new Rect(pin.X - 0.5, pin.Y - 0.5, 1, 1));
+                context.DrawRectangle(HoleBrush, null, new Rect(pin.X - 0.17, pin.Y - 0.17, 0.34, 0.34));
+            }
+            else
+            {
+                context.DrawEllipse(Brushes.Goldenrod, null, new Point(pin.X, pin.Y), 0.3, 0.3);
+                context.DrawEllipse(SocketBrush, null, new Point(pin.X, pin.Y), 0.14, 0.14);
+            }
+            string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND"
+                : pin.Name.StartsWith("5V", StringComparison.Ordinal) ? "5V"
+                : "RESET2" == pin.Name ? "RST" : "RESET" == pin.Name && !look.TopLabels ? "RST" : pin.Name;
+            if (look.TopLabels)
+            {
+                bool upper = definition.Pins.Min(other => other.Y) == pin.Y;
+                bool lower = definition.Pins.Max(other => other.Y) == pin.Y;
+                if (upper || lower)
+                {
+                    Vertical(context, name, new Point(pin.X - 0.2, upper ? 1.7 : pin.Y - 0.7), 0.45, upper);
+                }
+                else
+                {
+                    Label(context, name, new Point(pin.X - 2.6, pin.Y - 0.3), 0.4, Brushes.White);
+                }
+            }
+            else
+            {
+                bool lower = 0 < pin.Y;
+                Vertical(context, name, new Point(pin.X - 0.2, lower ? pin.Y - 0.5 : pin.Y + 0.5), 0.4, !lower);
+            }
         }
-        // Reset button, the L LED on D13, and the ON LED.
-        context.DrawRectangle(Brushes.Silver, Outline, new Rect(1.2, 0.8, 2, 2), 0.2, 0.2);
-        context.DrawEllipse(Brushes.DarkRed, null, new Point(2.2, 1.8), 0.6, 0.6);
-        Label(context, "RESET", new Point(1.1, 2.9), 0.45, Brushes.White);
+        context.DrawRectangle(Brushes.Silver, Outline, look.ResetButton, 0.2, 0.2);
+        context.DrawEllipse(Brushes.DarkRed, null, look.ResetButton.Center, look.ResetButton.Width * 0.3,
+            look.ResetButton.Width * 0.3);
         bool lit = null != run && run.Volts(new PinRef(part.Id, "D13")) > 2.5;
-        Led(context, new Point(14.5, 5), lit ? Colors.Orange : Color.FromRgb(0x80, 0x60, 0x30), lit);
-        Label(context, "L", new Point(15.1, 4.65), 0.5, Brushes.White);
-        Led(context, new Point(24.5, 8.5), null != run ? Colors.LimeGreen : Color.FromRgb(0x30, 0x60, 0x30),
-            null != run);
-        Label(context, "ON", new Point(25.1, 8.15), 0.5, Brushes.White);
+        Led(context, look.LedL, lit ? Colors.Orange : Color.FromRgb(0x80, 0x60, 0x30), lit);
+        Label(context, "L", new Point(look.LedL.X + 0.6, look.LedL.Y - 0.35), 0.5, Brushes.White);
+        Led(context, look.LedOn, null != run ? Colors.LimeGreen : Color.FromRgb(0x30, 0x60, 0x30), null != run);
+        Label(context, "ON", new Point(look.LedOn.X + 0.6, look.LedOn.Y - 0.35), 0.5, Brushes.White);
     }
-
-    /// <summary>Where the Uno's reset button is, in the board's coordinates.</summary>
-    public static readonly Rect UnoResetButton = new(1.2, 0.8, 2, 2);
 
     private static void Led(DrawingContext context, Point center, Color color, bool lit)
     {

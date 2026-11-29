@@ -76,6 +76,14 @@ public partial class MainView : UserControl
         Canvas.Edited += OnEdited;
         Canvas.SelectionChanged += ShowProperties;
         Canvas.Status += text => StatusText.Text = text;
+        Canvas.SelectionChanged += () =>
+        {
+            Schematic.SelectedId = Canvas.SelectedPart?.Id;
+            Schematic.InvalidateVisual();
+        };
+        Schematic.Status += text => StatusText.Text = text;
+        Schematic.PartClicked += part => Canvas.Select(part);
+        Schematic.Edited += OnEdited;
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         NewProject();
         AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.FitToView,
@@ -116,7 +124,12 @@ public partial class MainView : UserControl
         UpdateTitle();
         UpdateMessages();
         UpdateProgramText();
-        Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.FitToView, Avalonia.Threading.DispatcherPriority.Loaded);
+        schematicFitted = ShowingSchematic;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            Canvas.FitToView();
+            Schematic.FitToView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>Opens the Tic-Tac-Toe build's project, which ships with the app.</summary>
@@ -266,7 +279,43 @@ public partial class MainView : UserControl
 
     private void OnDelete(object? sender, RoutedEventArgs e) => Canvas.DeleteSelection();
 
-    private void OnFit(object? sender, RoutedEventArgs e) => Canvas.FitToView();
+    private void OnFit(object? sender, RoutedEventArgs e) => FitVisibleView();
+
+    /// <summary>Whether the schematic tab is showing rather than the breadboard.</summary>
+    public bool ShowingSchematic
+    {
+        get => 1 == ViewTabs?.SelectedIndex;
+        set => ViewTabs.SelectedIndex = value ? 1 : 0;
+    }
+
+    public SchematicCanvas SchematicView => Schematic;
+
+    private void FitVisibleView()
+    {
+        if (ShowingSchematic)
+        {
+            Schematic.FitToView();
+        }
+        else
+        {
+            Canvas.FitToView();
+        }
+    }
+
+    private bool schematicFitted;
+
+    private void OnViewTabChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.Source, ViewTabs))
+        {
+            return;
+        }
+        if (ShowingSchematic && !schematicFitted)
+        {
+            schematicFitted = true;
+            Avalonia.Threading.Dispatcher.UIThread.Post(Schematic.FitToView, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+    }
 
     private void OnTurnView(object? sender, RoutedEventArgs e) => Canvas.TurnView();
 
@@ -308,7 +357,7 @@ public partial class MainView : UserControl
                 Canvas.TurnView();
                 break;
             case Key.D0 when control:
-                Canvas.FitToView();
+                FitVisibleView();
                 break;
             default:
                 return;
@@ -382,7 +431,7 @@ public partial class MainView : UserControl
             !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
         if (assembly)
         {
-            var result = AvrAssembler.Assemble(text);
+            var result = AvrAssembler.Assemble(text, "arduino-mega-2560" == board.Type ? 256 * 1024 : AvrAssembler.FlashBytes);
             foreach (var warning in result.Warnings)
             {
                 Message($"{name}: {warning}");
@@ -494,11 +543,16 @@ public partial class MainView : UserControl
         {
             run.Refresh();
             Canvas.InvalidateVisual();
+            if (ShowingSchematic)
+            {
+                Schematic.InvalidateVisual();
+            }
             FlushSerial();
             RunText.Text = string.Create(CultureInfo.InvariantCulture,
                 $"Running   {runner.SimulatedMilliseconds / 1000:0.0} s   speed {runner.Speed * 100:0} %");
         };
         Canvas.SetRun(run);
+        Schematic.Run = run;
         runner.Start();
         RunButton.IsEnabled = false;
         StopButton.IsEnabled = true;
@@ -518,6 +572,8 @@ public partial class MainView : UserControl
         FlushSerial();
         runner = null;
         Canvas.SetRun(null);
+        Schematic.Run = null;
+        Schematic.InvalidateVisual();
         RunText.Text = "Stopped";
         RunButton.IsEnabled = true;
         StopButton.IsEnabled = false;
@@ -608,6 +664,7 @@ public partial class MainView : UserControl
             MessageList.Items.Add(text);
         }
         NetText.Text = null == nets ? "" : NetListing(nets);
+        Schematic.Show(Canvas.Project, Canvas.Library, nets);
     }
 
     /// <summary>Each net with two or more part pins, breadboard holes left out.</summary>
@@ -710,7 +767,7 @@ public partial class MainView : UserControl
                 case "capacitor":
                     Note("Placed for decoupling; the simulation leaves it out.");
                     break;
-                case "arduino-uno-r3":
+                case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
                     Field("Program", new TextBlock { Text = ProgramText.Text, TextWrapping = TextWrapping.Wrap });
                     var load = new Button { Content = "Load program..." };
                     load.Click += OnLoadProgram;

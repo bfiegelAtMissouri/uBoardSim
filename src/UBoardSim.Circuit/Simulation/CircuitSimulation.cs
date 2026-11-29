@@ -54,6 +54,7 @@ public sealed class CircuitSimulation
 
     private readonly Node[] nodeOfNet;
     private readonly string? programDirectory;
+    private readonly PartLibrary library;
     private readonly IReadOnlyDictionary<string, string>? programs;
     private readonly Dictionary<string, object> behaviors = [];
 
@@ -63,6 +64,7 @@ public sealed class CircuitSimulation
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
         int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null)
     {
+        this.library = library;
         this.programDirectory = programDirectory;
         this.programs = programs;
         Project = project;
@@ -163,11 +165,19 @@ public sealed class CircuitSimulation
     /// <summary>The supply nets: a board's 5V, 3V3, and GND pins fix their nets' voltages.</summary>
     private void FixSupplies()
     {
-        var supplies = new Dictionary<string, double> { ["5V"] = 5.0, ["3V3"] = 3.3, ["GND1"] = 0, ["GND2"] = 0, ["GND3"] = 0 };
-        foreach (var part in Project.Parts.Where(part => "arduino-uno-r3" == part.Type))
+        foreach (var part in Project.Parts.Where(part => BoardKinds.IsBoard(part.Type)))
         {
-            foreach (var (pin, volts) in supplies)
+            foreach (var definition in library.Definition(part.Type).Pins)
             {
+                string pin = definition.Name;
+                double? supply = pin.StartsWith("5V", StringComparison.Ordinal) ? 5.0
+                    : pin.StartsWith("3V3", StringComparison.Ordinal) ? 3.3
+                    : pin.StartsWith("GND", StringComparison.Ordinal) ? 0
+                    : null;
+                if (supply is not { } volts)
+                {
+                    continue;
+                }
                 var node = NodeOf(new PinRef(part.Id, pin));
                 if (null != node.FixedVolts && volts != node.FixedVolts)
                 {
@@ -181,7 +191,7 @@ public sealed class CircuitSimulation
 
     private void AddBoard(PartInstance part)
     {
-        if ("arduino-uno-r3" != part.Type)
+        if (!BoardKinds.IsBoard(part.Type))
         {
             return;
         }
@@ -189,7 +199,7 @@ public sealed class CircuitSimulation
         {
             throw new NotSupportedException("A project runs one microcontroller board for now.");
         }
-        var uno = new ArduinoUno();
+        var uno = BoardKinds.Create(part.Type);
         Board = uno;
         BoardId = part.Id;
         behaviors[part.Id] = uno;
@@ -246,7 +256,14 @@ public sealed class CircuitSimulation
                 }
             };
         }
-        // RESET: the Uno's 10 kΩ pull-up, and the reset button (or a programmer) pulling the line low.
+        // Analog-only inputs (the Nano's A6 and A7): the ADC reads their nets.
+        foreach (var definition in library.Definition(part.Type).Pins.Where(pin =>
+            pin.Name.StartsWith('A') && char.IsDigit(pin.Name[^1]) && !uno.PinNames.Contains(pin.Name)))
+        {
+            string name = definition.Name;
+            NodeOf(new PinRef(part.Id, name)).Changed += changed => uno.SetAnalogVoltage(name, changed.Volts);
+        }
+        // RESET: the board's 10 kΩ pull-up, and the reset button (or a programmer) pulling the line low.
         var reset = NodeOf(new PinRef(part.Id, "RESET"));
         Network.Add(new Driver(reset)).Drive(5.0, 10_000);
         var button = Network.Add(new Driver(reset));
@@ -343,8 +360,9 @@ public sealed class CircuitSimulation
     }
 
     /// <summary>
-    /// The ST7789V module on the board's SPI: its SDA must share a net with the board's MOSI (D11) and its SCL with SCK
-    /// (D13). It reads CS and DC from the board pins on those nets, and RST from its net.
+    /// The ST7789V module on the board's SPI: its SDA must share a net with the board's MOSI (D11 on the Uno and Nano,
+    /// D51 on the Mega) and its SCL with SCK (D13, or D52). It reads CS and DC from the board pins on those nets, and
+    /// RST from its net.
     /// </summary>
     private void AddScreen(PartInstance part)
     {
@@ -356,9 +374,10 @@ public sealed class CircuitSimulation
         bool Joined(string screenPin, string boardPin) =>
             Netlist.Connected(new PinRef(part.Id, screenPin), new PinRef(BoardId, boardPin));
         string? BoardPinOn(string screenPin) => Board.PinNames.FirstOrDefault(name => Joined(screenPin, name));
-        if (!Joined("SDA", "D11") || !Joined("SCL", "D13"))
+        var (mosi, sck) = BoardKinds.SpiPins(Project.Part(BoardId).Type);
+        if (!Joined("SDA", mosi) || !Joined("SCL", sck))
         {
-            Warnings.Add($"{part.Id}: SDA and SCL must go to D11 (MOSI) and D13 (SCK), the board's SPI pins.");
+            Warnings.Add($"{part.Id}: SDA and SCL must go to {mosi} (MOSI) and {sck} (SCK), the board's SPI pins.");
             return;
         }
         string? cs = BoardPinOn("CS"), dc = BoardPinOn("DC");

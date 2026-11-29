@@ -75,7 +75,14 @@
       </DockPanel>
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="#EEE" />
       <Grid Grid.Column="2" RowDefinitions="*,4,220">
-        <drawing:BreadboardCanvas x:Name="Canvas" Grid.Row="0" />
+        <TabControl x:Name="ViewTabs" Grid.Row="0" Padding="0" SelectionChanged="OnViewTabChanged">
+          <TabItem Header="Breadboard">
+            <drawing:BreadboardCanvas x:Name="Canvas" />
+          </TabItem>
+          <TabItem Header="Schematic">
+            <drawing:SchematicCanvas x:Name="Schematic" />
+          </TabItem>
+        </TabControl>
         <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="#EEE" />
         <TabControl Grid.Row="2" x:Name="BottomTabs" Padding="4">
           <TabItem Header="Serial Monitor">
