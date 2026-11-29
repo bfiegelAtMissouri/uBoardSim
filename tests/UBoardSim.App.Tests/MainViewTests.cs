@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
+using UBoardSim.App.Drawing;
+using UBoardSim.Circuit;
+
+namespace UBoardSim.App.Tests;
+
+public class MainViewTests
+{
+    /// <summary>Moves the mouse to a grid point of the canvas, as window coordinates.</summary>
+    private static Point WindowPoint(MainWindow window, Point grid)
+    {
+        var canvas = window.View.Board;
+        return canvas.TranslatePoint(canvas.ToScreen(grid), window)!.Value;
+    }
+
+    private static void Drag(MainWindow window, Point fromGrid, Point toGrid)
+    {
+        var from = WindowPoint(window, fromGrid);
+        var to = WindowPoint(window, toGrid);
+        window.MouseMove(from);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove((from + to) / 2, RawInputModifiers.LeftMouseButton);
+        window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(to, MouseButton.Left);
+        Gui.Settle();
+    }
+
+    [Fact(DisplayName = "App: a new project is an Uno beside an 830-point breadboard, with every part in the list")]
+    public void NewProject() => Gui.Run(window =>
+    {
+        var project = window.View.Board.Project;
+        Assert.Equal(["breadboard-830", "arduino-uno-r3"], project.Parts.Select(part => part.Type));
+        Assert.Empty(project.Wires);
+        Assert.Equal("Untitled - uBoardSim", window.Title);
+        Gui.Screenshot(window, "new-project");
+    });
+
+    [Fact(DisplayName = "App: a part placed from the list drops at the click; undo removes it and redo restores it")]
+    public void PlaceUndoRedo() => Gui.Run(window =>
+    {
+        var canvas = window.View.Board;
+        canvas.BeginPlacing("resistor");
+        var at = WindowPoint(window, new Point(10, 2));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Gui.Settle();
+        var resistor = Assert.Single(canvas.Project.Parts, part => "resistor" == part.Type);
+        Assert.Equal("r1", resistor.Id);
+        Assert.Equal(new GridPoint(10, 2), resistor.Legs!["1"]);
+        Assert.Equal(new GridPoint(14, 2), resistor.Legs!["2"]);
+        Assert.StartsWith("*", window.Title);
+        Assert.True(canvas.Nets!.Connected(new PinRef("r1", "1"), new PinRef("bb", "a11")));
+
+        window.View.Undo();
+        Assert.DoesNotContain(canvas.Project.Parts, part => "resistor" == part.Type);
+        window.View.Redo();
+        Assert.Contains(canvas.Project.Parts, part => "resistor" == part.Type);
+    });
+
+    [Fact(DisplayName = "App: dragging from a hole to a board socket adds a wire that joins their nets")]
+    public void DrawWire() => Gui.Run(window =>
+    {
+        var canvas = window.View.Board;
+        var socket = canvas.PinPoint(new PinRef("uno", "D13"))!.Value;
+        Drag(window, new Point(30, 0), socket); // a31
+        var wire = Assert.Single(canvas.Project.Wires);
+        Assert.Equal("bb.a31", wire.From);
+        Assert.Equal("uno.D13", wire.To);
+        Assert.True(canvas.Nets!.Connected(new PinRef("bb", "e31"), new PinRef("uno", "D13")));
+
+        // Moving a two-lead part's leg moves only that leg.
+        canvas.BeginPlacing("led");
+        var at = WindowPoint(window, new Point(40, 2));
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Drag(window, new Point(41, 2), new Point(43, 2));
+        var led = canvas.Project.Part("led1");
+        Assert.Equal(new GridPoint(40, 2), led.Legs!["A"]);
+        Assert.Equal(new GridPoint(43, 2), led.Legs!["K"]);
+
+        // Delete removes the selected part.
+        canvas.Select(led);
+        canvas.DeleteSelection();
+        Assert.Null(canvas.Project.TryPart("led1"));
+    });
+
+    [Fact(DisplayName = "App: the Tic-Tac-Toe example opens with its parts, wires, and nets")]
+    public void OpenExample() => Gui.Run(window =>
+    {
+        window.View.OpenExample();
+        Gui.Settle();
+        var canvas = window.View.Board;
+        Assert.Equal("tic-tac-toe.ubsim - uBoardSim", window.Title);
+        Assert.NotNull(canvas.Nets);
+        Assert.True(canvas.Nets!.Connected(new PinRef("decoder", "a"), new PinRef("r_a", "1")));
+        Assert.True(canvas.Nets!.Connected(new PinRef("digit", "a"), new PinRef("r_a", "2")));
+        Gui.Screenshot(window, "tic-tac-toe-example");
+    });
+
+    [Fact(DisplayName = "App: an assembly program loads, assembles, and runs; the LED it lights shows lit")]
+    public void AssemblyRuns() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "r1", "type": "resistor", "x": 4, "y": 0, "legs": { "1": { "x": 4, "y": 0 }, "2": { "x": 8, "y": 0 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 8, "y": 1, "legs": { "A": { "x": 8, "y": 1 }, "K": { "x": 9, "y": 1 } } }
+              ],
+              "wires": [
+                { "from": "uno.D13", "to": "bb.a5", "color": "yellow" },
+                { "from": "uno.GND3", "to": "bb.tn6", "color": "black" },
+                { "from": "bb.c10", "to": "bb.tn9", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "led.ubsim", null);
+        Assert.False(view.SetProgram(project.Part("uno"), "bad.S", "sbi 0x04, 99", null));
+        Assert.True(view.SetProgram(project.Part("uno"), "led.S", """
+            sbi 0x04, 5
+            sbi 0x05, 5
+            loop: rjmp loop
+            """, null));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        view.Runner!.Advance(100);
+        Assert.True(window.View.Board.Run!.Led("led1")!.IsOn);
+        Gui.Screenshot(window, "led-running");
+        view.Stop();
+        Assert.Null(view.Runner);
+        Assert.Null(window.View.Board.Run);
+    });
+
+    [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
+    public void TicTacToeRuns()
+    {
+        string? hex = Environment.GetEnvironmentVariable("UBOARDSIM_TICTACTOE_HEX");
+        Assert.SkipUnless(null != hex && File.Exists(hex), "UBOARDSIM_TICTACTOE_HEX does not name a built HEX file.");
+        Gui.Run(window => PlayTicTacToe(window, hex!));
+    }
+
+    private static void PlayTicTacToe(MainWindow window, string hex)
+    {
+        var view = window.View;
+        view.OpenExample();
+        Gui.Settle();
+        var canvas = view.Board;
+        Assert.True(view.SetProgram(canvas.Project.Part("uno"), "sketch.hex", File.ReadAllText(hex!), null));
+        view.Run();
+        view.Runner!.Advance(2000);
+        var run = canvas.Run!;
+        Assert.Equal('0', run.Digit("digit")!.Digit);
+        Assert.True(run.Led("led_red")!.IsOn);
+        Assert.Contains("new-game", view.SerialText);
+
+        // Click 1 (select the top-left cell), then 0 (place).
+        var keypad = canvas.Project.Part("keypad");
+        foreach (var (row, column) in new[] { (0, 0), (3, 1) })
+        {
+            var grid = PartArt.KeypadKey(row, column).Center.Transform(BreadboardCanvas.PartMatrix(keypad));
+            var at = WindowPoint(window, grid);
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            view.Runner.Advance(60);
+            window.MouseUp(at, MouseButton.Left);
+            view.Runner.Advance(60);
+        }
+        Assert.Equal('1', run.Digit("digit")!.Digit);
+        Assert.True(run.Led("led_green")!.IsOn);
+        Assert.Contains("place", view.SerialText);
+        Gui.Screenshot(window, "tic-tac-toe-running");
+        view.Stop();
+    }
+}

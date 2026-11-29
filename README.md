@@ -213,6 +213,47 @@ Boards for future development:
 Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P or ATmega2560 datasheet, uBoardSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 
+## The app
+
+The app edits a design on a breadboard and runs it. It runs on Windows, macOS, and Linux (`src/UBoardSim.Desktop`)
+and in a web browser (`src/UBoardSim.Browser`), with one user interface (`src/UBoardSim.App`, Avalonia 11).
+
+```
+dotnet run --project src/UBoardSim.Desktop
+```
+
+**Editing.** Click a part in the parts list, then click the breadboard to place it. Drag a part to move it; a leg
+that lands on a breadboard hole or a board socket is in that hole. Drag one leg of a resistor, LED, or capacitor to
+move that leg alone. Drag from a hole or a pin to another hole or pin to add a wire, in the color chosen on the
+toolbar. R turns the selected part a quarter turn, Delete removes it (with its wires), and Ctrl+Z and Ctrl+Y undo
+and redo. Drag empty space or use the right button to pan; the wheel zooms. View > Turn a quarter turn turns the view
+to match a breadboard that sits on the bench the other way. The status bar names the pin or hole under the mouse and
+the part pins on its net. The right panel shows the selected part's settings (a resistor's resistance, an LED's
+color, the board's program), and the Nets tab lists the nets. Projects are saved as `.ubsim` files (JSON: the parts,
+their places, and the wires; nets are worked out from them). File > Open the Tic-Tac-Toe example opens the build's
+design.
+
+**Running.** Program > Load HEX or assembly loads the board's program: an Intel HEX file, or GNU as assembly (`.S`,
+`.s`, or `.asm`), which is assembled with assembly errors listed under Messages. A project saved on the desktop
+records the program file's path, relative to the project file, and loads it when the project is opened. Run (F5)
+builds the circuit from the nets and powers the board on; the design runs at real time while the computer keeps up
+(the status bar shows the speed). While it runs, LEDs light, the 7-segment digit and the screen show what the
+circuit drives, a click on a keypad key holds it down until the mouse button is released, the board's reset button
+works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
+and sends a line to it, with the line ending and baud rate chosen below it. Stop (Shift+F5) goes back to editing.
+
+**The browser version.** `dotnet publish src/UBoardSim.Browser -c Release` builds a static site (the `wwwroot`
+folder of the published output) that any web server can host, such as GitHub Pages. Release builds are compiled
+ahead of time to WebAssembly, which needs the wasm-tools workload (`dotnet workload install wasm-tools`); the
+interpreter runs the simulator far below real time. The page's address can open a design: `?example=tic-tac-toe`
+opens the example, `?project=URL` opens a project file, `?hex=URL` loads the board's program (a HEX file or
+assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
+`index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
+
+**Limits.** One microcontroller board per design, the Uno for now. The parts list holds the Tic-Tac-Toe build's
+parts. Wires are straight lines between their ends. There is no schematic view yet; the Nets tab lists what it would
+show.
+
 ## Measured on real boards
 
 Where the datasheet leaves behavior undefined, the sketch `tests/Sketches/HardwareProbe` measured it on one Arduino Uno
@@ -244,9 +285,14 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, and `StaticRam` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
-| `src/UBoardSim.Circuit/` | The design side of the integration app, in progress: a project file of parts and wires (`Project`), the kinds of parts with their pins (`PartDefinition`, with the breadboards and the Tic-Tac-Toe build's parts in `PartLibrary`), the nets a design makes (`Netlist`: breadboard strips, legs in holes, and wires), and a design running (`CircuitSimulation`: each net a node of a nodal-analysis network (`ElectricalNetwork`) of board pins, chip outputs, resistors, LEDs, and keys; each input reads its node through its logic family's thresholds; decoupling capacitors are placed but have no electrical effect) |
+| `src/UBoardSim.Circuit/` | The design side of the app: a project file of parts and wires (`Project`), the kinds of parts with their pins (`PartDefinition`, with the breadboards and the Tic-Tac-Toe build's parts in `PartLibrary`), the nets a design makes (`Netlist`: breadboard strips, legs in holes, and wires), and a design running (`CircuitSimulation`: each net a node of a nodal-analysis network (`ElectricalNetwork`) of board pins, chip outputs, resistors, LEDs, and keys; each input reads its node through its logic family's thresholds; decoupling capacitors are placed but have no electrical effect) |
+| `src/UBoardSim.App/` | The app's user interface (Avalonia): the main view (`MainView`: menus, parts list, settings, Serial Monitor, messages, and nets), the breadboard view (`BreadboardCanvas`, with each part's drawing in `PartArt` and the running design's LEDs, digits, and screens in `RunState`), undo (`EditHistory`), and the real-time loop (`SimulationRunner`) |
+| `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
+| `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
+| `tests/UBoardSim.App.Tests/` | Tests of the app's user interface, run without a screen (Avalonia's headless platform) |
+| `tests/Projects/` | Project files: the Tic-Tac-Toe build (`tic-tac-toe.ubsim`), also the app's example |
 | `tests/UBoardSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
@@ -356,6 +402,19 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
+
+The app's tests (`tests/UBoardSim.App.Tests`) run its user interface without a screen and click and drag with a
+simulated mouse:
+
+```
+dotnet test --project tests/UBoardSim.App.Tests
+```
+
+| Tests | What they check |
+|:--|:--|
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; and the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file) |
+
+Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 
 ## Assembler
 

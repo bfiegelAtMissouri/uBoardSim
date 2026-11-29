@@ -1,0 +1,109 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:drawing="using:UBoardSim.App.Drawing"
+             x:Class="UBoardSim.App.MainView"
+             FontFamily="fonts:Inter#Inter">
+  <DockPanel>
+    <Menu DockPanel.Dock="Top">
+      <MenuItem Header="_File">
+        <MenuItem Header="_New" InputGesture="Ctrl+N" Click="OnNew" />
+        <MenuItem Header="_Open..." InputGesture="Ctrl+O" Click="OnOpen" />
+        <MenuItem Header="Open the Tic-Tac-Toe _example" Click="OnOpenExample" />
+        <Separator />
+        <MenuItem Header="_Save" InputGesture="Ctrl+S" Click="OnSave" />
+        <MenuItem Header="Save _As..." Click="OnSaveAs" />
+      </MenuItem>
+      <MenuItem Header="_Edit">
+        <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Click="OnUndo" />
+        <MenuItem Header="_Redo" InputGesture="Ctrl+Y" Click="OnRedo" />
+        <Separator />
+        <MenuItem Header="R_otate" InputGesture="R" Click="OnRotate" />
+        <MenuItem Header="_Delete" InputGesture="Delete" Click="OnDelete" />
+      </MenuItem>
+      <MenuItem Header="_Program">
+        <MenuItem Header="_Load HEX or assembly..." InputGesture="Ctrl+L" Click="OnLoadProgram" />
+        <MenuItem Header="_Reload" Click="OnReloadProgram" />
+      </MenuItem>
+      <MenuItem Header="_Run">
+        <MenuItem Header="_Run" InputGesture="F5" Click="OnRun" />
+        <MenuItem Header="_Stop" InputGesture="Shift+F5" Click="OnStop" />
+        <MenuItem Header="Press _Reset" Click="OnReset" />
+      </MenuItem>
+      <MenuItem Header="_View">
+        <MenuItem Header="_Fit to window" InputGesture="Ctrl+0" Click="OnFit" />
+        <MenuItem Header="_Turn a quarter turn" InputGesture="Ctrl+T" Click="OnTurnView" />
+        <MenuItem Header="Zoom _in" InputGesture="Ctrl+OemPlus" Click="OnZoomIn" />
+        <MenuItem Header="Zoom _out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
+      </MenuItem>
+      <MenuItem Header="_Help">
+        <MenuItem Header="_About uBoardSim" Click="OnAbout" />
+      </MenuItem>
+    </Menu>
+
+    <Border DockPanel.Dock="Top" BorderBrush="#DDD" BorderThickness="0,0,0,1" Padding="6,4">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <Button x:Name="RunButton" Content="Run" Click="OnRun" ToolTip.Tip="Run the design (F5)" />
+        <Button x:Name="StopButton" Content="Stop" Click="OnStop" IsEnabled="False" ToolTip.Tip="Stop and go back to editing (Shift+F5)" />
+        <Button x:Name="ResetButton" Content="Reset" Click="OnReset" IsEnabled="False" ToolTip.Tip="Press the board's reset button" />
+        <Rectangle Width="1" Fill="#DDD" Margin="4,2" />
+        <Button Content="Load program" Click="OnLoadProgram" ToolTip.Tip="Load an Intel HEX file or GNU as assembly for the board (Ctrl+L)" />
+        <TextBlock x:Name="ProgramText" VerticalAlignment="Center" Foreground="#555" Text="No program" />
+        <Rectangle Width="1" Fill="#DDD" Margin="4,2" />
+        <Button Content="Undo" Click="OnUndo" />
+        <Button Content="Redo" Click="OnRedo" />
+        <Button Content="Rotate" Click="OnRotate" />
+        <Button Content="Delete" Click="OnDelete" />
+        <Rectangle Width="1" Fill="#DDD" Margin="4,2" />
+        <TextBlock Text="Wire color" VerticalAlignment="Center" />
+        <ComboBox x:Name="WireColorBox" MinWidth="100" SelectionChanged="OnWireColorChanged" />
+      </StackPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" BorderBrush="#DDD" BorderThickness="0,1,0,0" Padding="8,3" Background="#F4F4F4">
+      <DockPanel>
+        <TextBlock x:Name="RunText" DockPanel.Dock="Right" Foreground="#555" />
+        <TextBlock x:Name="StatusText" Foreground="#333" />
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="210,4,*,4,270">
+      <DockPanel Grid.Column="0">
+        <TextBlock DockPanel.Dock="Top" Text="Parts" FontWeight="SemiBold" Margin="8,6" />
+        <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8" Foreground="#666" FontSize="12"
+                   Text="Click a part, then click the breadboard to place it." />
+        <ListBox x:Name="Palette" SelectionChanged="OnPaletteSelection" />
+      </DockPanel>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="#EEE" />
+      <Grid Grid.Column="2" RowDefinitions="*,4,220">
+        <drawing:BreadboardCanvas x:Name="Canvas" Grid.Row="0" />
+        <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="#EEE" />
+        <TabControl Grid.Row="2" x:Name="BottomTabs" Padding="4">
+          <TabItem Header="Serial Monitor">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                <ComboBox x:Name="BaudBox" DockPanel.Dock="Right" MinWidth="110" Margin="4,0,0,0" ToolTip.Tip="Baud rate (applies when the design starts)" />
+                <ComboBox x:Name="LineEndingBox" DockPanel.Dock="Right" MinWidth="130" Margin="4,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="Clear" Click="OnClearSerial" Margin="4,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="Send" Click="OnSend" Margin="4,0,0,0" />
+                <TextBox x:Name="SendBox" Watermark="Text to send to the board" KeyDown="OnSendKey" />
+              </DockPanel>
+              <TextBox x:Name="SerialOutput" IsReadOnly="True" TextWrapping="NoWrap" AcceptsReturn="True"
+                       FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12" />
+            </DockPanel>
+          </TabItem>
+          <TabItem Header="Messages">
+            <ListBox x:Name="MessageList" FontSize="12" />
+          </TabItem>
+          <TabItem Header="Nets">
+            <TextBox x:Name="NetText" IsReadOnly="True" TextWrapping="NoWrap" AcceptsReturn="True"
+                     FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12" />
+          </TabItem>
+        </TabControl>
+      </Grid>
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="#EEE" />
+      <ScrollViewer Grid.Column="4">
+        <StackPanel x:Name="PropertiesPanel" Margin="10" Spacing="6" />
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</UserControl>

@@ -54,13 +54,17 @@ public sealed class CircuitSimulation
 
     private readonly Node[] nodeOfNet;
     private readonly string? programDirectory;
+    private readonly IReadOnlyDictionary<string, string>? programs;
     private readonly Dictionary<string, object> behaviors = [];
 
     /// <param name="programDirectory">The folder a relative program path starts from: the project file's.</param>
+    /// <param name="programs">Intel HEX text by board part id, used in place of reading the part's program file
+    /// (the app reads the files itself; the browser has no file paths).</param>
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
-        int serialBaud = 9600)
+        int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null)
     {
         this.programDirectory = programDirectory;
+        this.programs = programs;
         Project = project;
         Netlist = Netlist.Build(project, library);
         nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();
@@ -104,6 +108,58 @@ public sealed class CircuitSimulation
 
     public void RunMilliseconds(double milliseconds) => Board?.RunMilliseconds(milliseconds);
 
+    private readonly Dictionary<Node, AvrDigitalPin> directPins = [];
+
+    /// <summary>Parts whose pins read a board pin's level straight from the board, not through the network.</summary>
+    private static readonly Dictionary<string, string[]> DigitalReaders = new()
+    {
+        ["st7789-240x320"] = ["SDA", "SCL", "CS", "DC"],
+    };
+
+    /// <summary>
+    /// Whether every other pin on a board pin's net is a breadboard hole, a capacitor's lead, or a pin that reads the
+    /// board pin directly (the screen's SPI, CS, and DC). D0 is never such a pin: the USB serial chip drives it.
+    /// </summary>
+    private bool OnlyReadDigitally(PinRef boardPin)
+    {
+        if ("D0" == boardPin.Pin)
+        {
+            return false;
+        }
+        foreach (var other in Netlist.NetOf(boardPin).Pins)
+        {
+            if (other == boardPin)
+            {
+                continue;
+            }
+            var part = Project.TryPart(other.Part);
+            if (null == part || part.Type.StartsWith("breadboard", StringComparison.Ordinal) || "capacitor" == part.Type)
+            {
+                continue;
+            }
+            if (DigitalReaders.TryGetValue(part.Type, out var pins) && pins.Contains(other.Pin))
+            {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>A pin's voltage: its net's node, or for a net outside the network, what the board pin drives
+    /// (an undriven input reads 0 V).</summary>
+    public double Volts(PinRef pin)
+    {
+        var node = NodeOf(pin);
+        return directPins.TryGetValue(node, out var boardPin)
+            ? boardPin.Drive switch
+            {
+                PinDrive.High or PinDrive.InputPullUp => Board!.SupplyVolts,
+                _ => 0,
+            }
+            : node.Volts;
+    }
+
     /// <summary>The supply nets: a board's 5V, 3V3, and GND pins fix their nets' voltages.</summary>
     private void FixSupplies()
     {
@@ -137,7 +193,11 @@ public sealed class CircuitSimulation
         Board = uno;
         BoardId = part.Id;
         behaviors[part.Id] = uno;
-        if (null != part.Program)
+        if (null != programs && programs.TryGetValue(part.Id, out string? hex))
+        {
+            uno.LoadHex(hex);
+        }
+        else if (null != part.Program)
         {
             string path = Path.IsPathRooted(part.Program) || null == programDirectory
                 ? part.Program
@@ -148,6 +208,13 @@ public sealed class CircuitSimulation
         {
             var pin = (AvrDigitalPin)uno.Pin(name);
             var node = NodeOf(new PinRef(part.Id, name));
+            if (OnlyReadDigitally(new PinRef(part.Id, name)))
+            {
+                // Nothing on the net draws current or reads a voltage: skip the network, whose solving would cost
+                // time on every edge of a fast signal such as SPI's clock. Its voltage comes from the pin's drive.
+                directPins[node] = pin;
+                continue;
+            }
             var driver = Network.Add(new Driver(node));
             void Update()
             {
@@ -381,8 +448,12 @@ public sealed class Keypad
 {
     private readonly Dictionary<char, Conductance> switches = [];
 
+    /// <summary>The key characters by row and column, as the program's keymap names them.</summary>
+    public char[,] Layout { get; }
+
     public Keypad(ElectricalNetwork network, IReadOnlyList<Node> rows, IReadOnlyList<Node> columns, char[,] layout)
     {
+        Layout = layout;
         for (int row = 0; rows.Count > row; ++row)
         {
             for (int column = 0; columns.Count > column; ++column)

@@ -1,0 +1,853 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using UBoardSim.App.Drawing;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Simulation;
+using UBoardSim.Core.Assembler;
+using UBoardSim.Core.Loading;
+
+namespace UBoardSim.App;
+
+/// <summary>
+/// The main view: the parts list, the breadboard, the selected part's settings, and the Serial Monitor, messages,
+/// and nets below. It opens and saves project files, loads the board's program, and runs the design.
+/// </summary>
+public partial class MainView : UserControl
+{
+    private static readonly int[] BaudRates = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+    private static readonly (string Name, string Text)[] LineEndings =
+        [("No line ending", ""), ("Newline", "\n"), ("Carriage return", "\r"), ("Both NL and CR", "\r\n")];
+
+    private readonly EditHistory history = new();
+
+    /// <summary>The loaded programs as Intel HEX, by board part id.</summary>
+    private readonly Dictionary<string, string> programs = [];
+
+    private readonly StringBuilder serialPending = new();
+    private IStorageFile? projectFile;
+    private string projectName = "Untitled";
+    private bool unsaved;
+    private SimulationRunner? runner;
+
+    /// <summary>The window title: the project's name, marked when it has unsaved changes.</summary>
+    public string WindowTitle => $"{(unsaved ? "*" : "")}{projectName} - uBoardSim";
+
+    public event Action<string>? TitleChanged;
+
+    public BreadboardCanvas Board => Canvas;
+
+    /// <summary>The design while it runs, or null.</summary>
+    public SimulationRunner? Runner => runner;
+
+    public MainView()
+    {
+        InitializeComponent();
+        foreach (var definition in Canvas.Library.Definitions.OrderBy(PaletteOrder).ThenBy(d => d.Title))
+        {
+            Palette.Items.Add(new ListBoxItem { Content = definition.Title, Tag = definition.Type });
+        }
+        foreach (string color in BreadboardCanvas.WireColorNames)
+        {
+            WireColorBox.Items.Add(color);
+        }
+        WireColorBox.SelectedItem = Canvas.WireColor;
+        foreach (int baud in BaudRates)
+        {
+            BaudBox.Items.Add($"{baud} baud");
+        }
+        BaudBox.SelectedIndex = Array.IndexOf(BaudRates, 9600);
+        foreach (var (name, _) in LineEndings)
+        {
+            LineEndingBox.Items.Add(name);
+        }
+        LineEndingBox.SelectedIndex = 1;
+        Canvas.Edited += OnEdited;
+        Canvas.SelectionChanged += ShowProperties;
+        Canvas.Status += text => StatusText.Text = text;
+        AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
+        NewProject();
+        AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.FitToView,
+            Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static int PaletteOrder(PartDefinition definition) => definition.Type switch
+    {
+        var type when type.StartsWith("arduino", StringComparison.Ordinal) => 0,
+        var type when type.StartsWith("breadboard", StringComparison.Ordinal) => 1,
+        "resistor" or "capacitor" or "led" => 2,
+        _ => 3,
+    };
+
+    // ---- Projects -------------------------------------------------------------------------------------------
+
+    /// <summary>Starts a new project: an Uno beside an 830-point breadboard.</summary>
+    public void NewProject()
+    {
+        Stop();
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "bb", Type = "breadboard-830", X = 0, Y = 0 });
+        project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        Show(project, "Untitled", null);
+    }
+
+    /// <summary>Shows <paramref name="project"/> as a newly opened file.</summary>
+    public void Show(Project project, string name, IStorageFile? file)
+    {
+        Stop();
+        projectFile = file;
+        projectName = name;
+        programs.Clear();
+        history.Reset(project);
+        Canvas.Select(null);
+        Canvas.SetProject(project);
+        unsaved = false;
+        UpdateTitle();
+        UpdateMessages();
+        UpdateProgramText();
+        Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.FitToView, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Opens the Tic-Tac-Toe build's project, which ships with the app.</summary>
+    public void OpenExample()
+    {
+        using var stream = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("UBoardSim.App.Examples.tic-tac-toe.ubsim")!;
+        using var reader = new StreamReader(stream);
+        Show(Project.FromJson(reader.ReadToEnd()), "tic-tac-toe.ubsim", null);
+    }
+
+    private void OnNew(object? sender, RoutedEventArgs e) => NewProject();
+
+    private void OnOpenExample(object? sender, RoutedEventArgs e) => OpenExample();
+
+    private static readonly FilePickerFileType ProjectFiles = new("uBoardSim project") { Patterns = ["*.ubsim"] };
+
+    private async void OnOpen(object? sender, RoutedEventArgs e)
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (null == storage)
+        {
+            return;
+        }
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open a project", FileTypeFilter = [ProjectFiles, FilePickerFileTypes.All],
+        });
+        if (0 == files.Count)
+        {
+            return;
+        }
+        try
+        {
+            await using var stream = await files[0].OpenReadAsync();
+            using var reader = new StreamReader(stream);
+            var project = Project.FromJson(await reader.ReadToEndAsync());
+            Show(project, files[0].Name, files[0]);
+            LoadProgramFiles(files[0]);
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or NotSupportedException
+            or IOException)
+        {
+            Message($"Could not open {files[0].Name}: {exception.Message}");
+        }
+    }
+
+    /// <summary>On the desktop, reads each board's program file, named relative to the project file.</summary>
+    private void LoadProgramFiles(IStorageFile file)
+    {
+        string? directory = Path.GetDirectoryName(file.TryGetLocalPath() ?? "");
+        foreach (var part in Canvas.Project.Parts.Where(part => null != part.Program))
+        {
+            string path = Path.IsPathRooted(part.Program!) || string.IsNullOrEmpty(directory)
+                ? part.Program!
+                : Path.Combine(directory, part.Program!);
+            if (File.Exists(path))
+            {
+                SetProgram(part, Path.GetFileName(path), File.ReadAllText(path), null);
+            }
+            else
+            {
+                Message($"{part.Id}: the program {part.Program} was not found; load it with Program > Load.");
+            }
+        }
+        UpdateProgramText();
+    }
+
+    private async void OnSave(object? sender, RoutedEventArgs e) => await Save(false);
+
+    private async void OnSaveAs(object? sender, RoutedEventArgs e) => await Save(true);
+
+    private async Task Save(bool choose)
+    {
+        if (choose || null == projectFile)
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (null == storage)
+            {
+                return;
+            }
+            var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save the project", DefaultExtension = "ubsim", FileTypeChoices = [ProjectFiles],
+                SuggestedFileName = projectName.EndsWith(".ubsim", StringComparison.Ordinal) ? projectName : $"{projectName}.ubsim",
+            });
+            if (null == file)
+            {
+                return;
+            }
+            projectFile = file;
+            projectName = file.Name;
+        }
+        try
+        {
+            await using var stream = await projectFile.OpenWriteAsync();
+            stream.SetLength(0);
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(Canvas.Project.ToJson());
+            unsaved = false;
+            UpdateTitle();
+            StatusText.Text = $"Saved {projectName}.";
+        }
+        catch (IOException exception)
+        {
+            Message($"Could not save {projectName}: {exception.Message}");
+        }
+    }
+
+    private void OnEdited()
+    {
+        history.Record(Canvas.Project);
+        unsaved = true;
+        UpdateTitle();
+        UpdateMessages();
+    }
+
+    private void UpdateTitle() => TitleChanged?.Invoke(WindowTitle);
+
+    private void OnUndo(object? sender, RoutedEventArgs e) => Undo();
+
+    private void OnRedo(object? sender, RoutedEventArgs e) => Redo();
+
+    public void Undo()
+    {
+        if (null == runner && history.Undo() is { } project)
+        {
+            Canvas.SetProject(project);
+            unsaved = true;
+            UpdateTitle();
+            UpdateMessages();
+        }
+    }
+
+    public void Redo()
+    {
+        if (null == runner && history.Redo() is { } project)
+        {
+            Canvas.SetProject(project);
+            unsaved = true;
+            UpdateTitle();
+            UpdateMessages();
+        }
+    }
+
+    private void OnRotate(object? sender, RoutedEventArgs e) => Canvas.RotateSelection();
+
+    private void OnDelete(object? sender, RoutedEventArgs e) => Canvas.DeleteSelection();
+
+    private void OnFit(object? sender, RoutedEventArgs e) => Canvas.FitToView();
+
+    private void OnTurnView(object? sender, RoutedEventArgs e) => Canvas.TurnView();
+
+    private void OnZoomIn(object? sender, RoutedEventArgs e) => Canvas.ZoomAt(Canvas.Bounds.Center, 1.25);
+
+    private void OnZoomOut(object? sender, RoutedEventArgs e) => Canvas.ZoomAt(Canvas.Bounds.Center, 0.8);
+
+    private void OnShortcut(object? sender, KeyEventArgs e)
+    {
+        bool inText = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox;
+        bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        switch (e.Key)
+        {
+            case Key.F5 when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                Stop();
+                break;
+            case Key.F5:
+                Run();
+                break;
+            case Key.Z when control && !inText:
+                Undo();
+                break;
+            case Key.Y when control && !inText:
+                Redo();
+                break;
+            case Key.S when control:
+                _ = Save(false);
+                break;
+            case Key.O when control:
+                OnOpen(null, new RoutedEventArgs());
+                break;
+            case Key.N when control:
+                NewProject();
+                break;
+            case Key.L when control:
+                OnLoadProgram(null, new RoutedEventArgs());
+                break;
+            case Key.T when control:
+                Canvas.TurnView();
+                break;
+            case Key.D0 when control:
+                Canvas.FitToView();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    // ---- Programs -------------------------------------------------------------------------------------------
+
+    private PartInstance? BoardPart => Canvas.Project.Parts.FirstOrDefault(part =>
+        part.Type.StartsWith("arduino", StringComparison.Ordinal));
+
+    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX or assembly)")
+    {
+        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm"],
+    };
+
+    private async void OnLoadProgram(object? sender, RoutedEventArgs e)
+    {
+        var board = BoardPart;
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (null == board)
+        {
+            Message("Place a board first: the program runs on the board.");
+            return;
+        }
+        if (null == storage)
+        {
+            return;
+        }
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load a program for the board", FileTypeFilter = [ProgramFiles, FilePickerFileTypes.All],
+        });
+        if (0 == files.Count)
+        {
+            return;
+        }
+        await using var stream = await files[0].OpenReadAsync();
+        using var reader = new StreamReader(stream);
+        string text = await reader.ReadToEndAsync();
+        if (SetProgram(board, files[0].Name, text, files[0].TryGetLocalPath()))
+        {
+            lastProgram = files[0];
+        }
+    }
+
+    private IStorageFile? lastProgram;
+
+    private async void OnReloadProgram(object? sender, RoutedEventArgs e)
+    {
+        if (null == lastProgram || BoardPart is not { } board)
+        {
+            Message("Load a program first.");
+            return;
+        }
+        await using var stream = await lastProgram.OpenReadAsync();
+        using var reader = new StreamReader(stream);
+        SetProgram(board, lastProgram.Name, await reader.ReadToEndAsync(), lastProgram.TryGetLocalPath());
+    }
+
+    /// <summary>
+    /// Sets a board's program from a HEX file's text, or from assembly, which is assembled first. The project
+    /// records the file's path, relative to the project file when both are on this computer. Returns false when the
+    /// text doesn't load; the messages say why.
+    /// </summary>
+    public bool SetProgram(PartInstance board, string name, string text, string? localPath)
+    {
+        string hex;
+        bool assembly = !name.EndsWith(".hex", StringComparison.OrdinalIgnoreCase) &&
+            !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
+        if (assembly)
+        {
+            var result = AvrAssembler.Assemble(text);
+            foreach (var warning in result.Warnings)
+            {
+                Message($"{name}: {warning}");
+            }
+            if (!result.Succeeded)
+            {
+                foreach (var error in result.Errors)
+                {
+                    Message($"{name}: {error}");
+                }
+                BottomTabs.SelectedIndex = 1;
+                StatusText.Text = $"{name} has {result.Errors.Count} error(s); see Messages.";
+                return false;
+            }
+            hex = result.ToIntelHex();
+        }
+        else
+        {
+            try
+            {
+                IntelHex.Parse(text);
+            }
+            catch (FormatException exception)
+            {
+                Message($"{name} is not an Intel HEX file: {exception.Message}");
+                BottomTabs.SelectedIndex = 1;
+                return false;
+            }
+            hex = text;
+        }
+        extraMessages.RemoveAll(message => message.StartsWith(name + ":", StringComparison.Ordinal));
+        UpdateMessages();
+        programs[board.Id] = hex;
+        programNames[board.Id] = name;
+        string? projectDirectory = Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "");
+        string recorded = null != localPath && !string.IsNullOrEmpty(projectDirectory)
+            ? Path.GetRelativePath(projectDirectory, localPath)
+            : localPath ?? name;
+        if (board.Program != recorded)
+        {
+            board.Program = recorded;
+            OnEdited();
+        }
+        UpdateProgramText();
+        StatusText.Text = assembly ? $"Assembled {name}." : $"Loaded {name}.";
+        if (null != runner)
+        {
+            Run();
+        }
+        return true;
+    }
+
+    private readonly Dictionary<string, string> programNames = [];
+
+    private void UpdateProgramText()
+    {
+        var board = BoardPart;
+        ProgramText.Text = null != board && programNames.TryGetValue(board.Id, out string? name)
+            ? name
+            : "No program";
+    }
+
+    // ---- Running ---------------------------------------------------------------------------------------------
+
+    private void OnRun(object? sender, RoutedEventArgs e) => Run();
+
+    private void OnStop(object? sender, RoutedEventArgs e) => Stop();
+
+    private void OnReset(object? sender, RoutedEventArgs e) => runner?.Simulation.Board?.PressReset();
+
+    /// <summary>Builds the design's circuit from its nets, powers the board on, and runs it at real time.</summary>
+    public void Run()
+    {
+        Stop();
+        var board = BoardPart;
+        if (null == board)
+        {
+            Message("The design has no board to run.");
+            BottomTabs.SelectedIndex = 1;
+            return;
+        }
+        if (!programs.ContainsKey(board.Id))
+        {
+            Message("Load a program for the board first (Program > Load HEX or assembly).");
+            BottomTabs.SelectedIndex = 1;
+            return;
+        }
+        CircuitSimulation simulation;
+        try
+        {
+            simulation = new CircuitSimulation(Project.FromJson(Canvas.Project.ToJson()), Canvas.Library,
+                serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs);
+        }
+        catch (Exception exception) when (exception is FormatException or NotSupportedException or ArgumentException)
+        {
+            Message($"The design can't run: {exception.Message}");
+            BottomTabs.SelectedIndex = 1;
+            return;
+        }
+        UpdateMessages(simulation.Warnings);
+        simulation.PowerOn();
+        var run = new RunState(simulation);
+        if (null != simulation.Terminal)
+        {
+            simulation.Terminal.ByteReceived += value => serialPending.Append((char)value);
+        }
+        runner = new SimulationRunner(simulation);
+        runner.Ticked += () =>
+        {
+            run.Refresh();
+            Canvas.InvalidateVisual();
+            FlushSerial();
+            RunText.Text = string.Create(CultureInfo.InvariantCulture,
+                $"Running   {runner.SimulatedMilliseconds / 1000:0.0} s   speed {runner.Speed * 100:0} %");
+        };
+        Canvas.SetRun(run);
+        runner.Start();
+        RunButton.IsEnabled = false;
+        StopButton.IsEnabled = true;
+        ResetButton.IsEnabled = true;
+        Palette.IsEnabled = false;
+        ShowProperties();
+    }
+
+    /// <summary>Stops the design and goes back to editing.</summary>
+    public void Stop()
+    {
+        if (null == runner)
+        {
+            return;
+        }
+        runner.Stop();
+        FlushSerial();
+        runner = null;
+        Canvas.SetRun(null);
+        RunText.Text = "Stopped";
+        RunButton.IsEnabled = true;
+        StopButton.IsEnabled = false;
+        ResetButton.IsEnabled = false;
+        Palette.IsEnabled = true;
+        ShowProperties();
+    }
+
+    private const int SerialKeepCharacters = 50_000;
+
+    private void FlushSerial()
+    {
+        if (0 == serialPending.Length)
+        {
+            return;
+        }
+        string text = (SerialOutput.Text ?? "") + serialPending.ToString().Replace("\r\n", "\n").Replace('\r', '\n');
+        serialPending.Clear();
+        if (SerialKeepCharacters < text.Length)
+        {
+            text = text[^SerialKeepCharacters..];
+        }
+        SerialOutput.Text = text;
+        SerialOutput.CaretIndex = text.Length;
+    }
+
+    /// <summary>The Serial Monitor's received text.</summary>
+    public string SerialText => SerialOutput.Text ?? "";
+
+    private void OnSend(object? sender, RoutedEventArgs e) => SendSerial();
+
+    private void OnSendKey(object? sender, KeyEventArgs e)
+    {
+        if (Key.Enter == e.Key)
+        {
+            SendSerial();
+            e.Handled = true;
+        }
+    }
+
+    public void SendSerial()
+    {
+        var terminal = runner?.Simulation.Terminal;
+        if (null == terminal)
+        {
+            StatusText.Text = "Run the design to send to the board.";
+            return;
+        }
+        terminal.Send((SendBox.Text ?? "") + LineEndings[Math.Max(0, LineEndingBox.SelectedIndex)].Text);
+        SendBox.Text = "";
+    }
+
+    private void OnClearSerial(object? sender, RoutedEventArgs e) => SerialOutput.Text = "";
+
+    // ---- Messages and nets ------------------------------------------------------------------------------------
+
+    private readonly List<string> extraMessages = [];
+
+    private void Message(string text)
+    {
+        extraMessages.Add(text);
+        MessageList.Items.Add(text);
+        StatusText.Text = text;
+    }
+
+    /// <summary>Lists the design's problems (a wire to a missing pin, legs in no hole) and the nets.</summary>
+    private void UpdateMessages(IEnumerable<string>? warnings = null)
+    {
+        MessageList.Items.Clear();
+        var nets = Canvas.Nets;
+        if (null == nets)
+        {
+            MessageList.Items.Add("A wire ends at a pin that doesn't exist.");
+        }
+        else
+        {
+            foreach (var leg in nets.UnconnectedLegs)
+            {
+                MessageList.Items.Add($"{leg} is not in a hole and has no wire.");
+            }
+        }
+        foreach (string warning in warnings ?? [])
+        {
+            MessageList.Items.Add(warning);
+        }
+        foreach (string text in extraMessages.TakeLast(20))
+        {
+            MessageList.Items.Add(text);
+        }
+        NetText.Text = null == nets ? "" : NetListing(nets);
+    }
+
+    /// <summary>Each net with two or more part pins, breadboard holes left out.</summary>
+    private string NetListing(Netlist nets)
+    {
+        var text = new StringBuilder();
+        foreach (var net in nets.Nets)
+        {
+            var pins = net.Pins.Where(pin => Canvas.Project.TryPart(pin.Part) is { } part &&
+                !part.Type.StartsWith("breadboard", StringComparison.Ordinal)).ToList();
+            if (2 <= pins.Count)
+            {
+                text.AppendLine(string.Join("  ", pins));
+            }
+        }
+        return text.ToString();
+    }
+
+    // ---- Parts list and properties ----------------------------------------------------------------------------
+
+    private void OnPaletteSelection(object? sender, SelectionChangedEventArgs e)
+    {
+        if (Palette.SelectedItem is ListBoxItem { Tag: string type })
+        {
+            Canvas.BeginPlacing(type);
+            StatusText.Text = "Click to place the part; Esc cancels.";
+            Palette.SelectedItem = null;
+        }
+    }
+
+    private void OnWireColorChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (WireColorBox.SelectedItem is string color)
+        {
+            Canvas.WireColor = color;
+        }
+    }
+
+    private void ShowProperties()
+    {
+        PropertiesPanel.Children.Clear();
+        bool editing = null == runner;
+        if (Canvas.SelectedPart is { } part)
+        {
+            var definition = Canvas.Library.Definition(part.Type);
+            Heading(definition.Title);
+            var id = new TextBox { Text = part.Id, IsEnabled = editing };
+            id.LostFocus += (_, _) => RenamePart(part, id.Text ?? "");
+            id.KeyDown += (_, e) =>
+            {
+                if (Key.Enter == e.Key)
+                {
+                    RenamePart(part, id.Text ?? "");
+                }
+            };
+            Field("Name", id);
+            if (!definition.FlexibleLeads)
+            {
+                Field("Turned", new TextBlock { Text = $"{part.Rotation}°" });
+            }
+            switch (part.Type)
+            {
+                case "resistor":
+                    var ohms = new TextBox { Text = FormatOhms(PartArt.Parameter(part, "ohms", 1000)), IsEnabled = editing };
+                    void ApplyOhms()
+                    {
+                        if (ParseOhms(ohms.Text ?? "") is { } value)
+                        {
+                            SetParam(part, "ohms", Project.Value(value));
+                            ohms.Text = FormatOhms(value);
+                        }
+                        else
+                        {
+                            StatusText.Text = "Resistance: a number of ohms, such as 330, 4.7k, or 1M.";
+                        }
+                    }
+                    ohms.LostFocus += (_, _) => ApplyOhms();
+                    ohms.KeyDown += (_, e) =>
+                    {
+                        if (Key.Enter == e.Key)
+                        {
+                            ApplyOhms();
+                        }
+                    };
+                    Field("Resistance", ohms);
+                    break;
+                case "led":
+                    var colors = new ComboBox { ItemsSource = new[] { "red", "yellow", "green", "blue", "white" },
+                        SelectedItem = PartArt.Text(part, "color", "red"), IsEnabled = editing, MinWidth = 120 };
+                    colors.SelectionChanged += (_, _) =>
+                    {
+                        if (colors.SelectedItem is string color)
+                        {
+                            SetParam(part, "color", Project.Value(color));
+                        }
+                    };
+                    Field("Color", colors);
+                    Note("Forward voltage: 1.8 V red, 2.0 V yellow and green, 3.0 V blue and white.");
+                    break;
+                case "capacitor":
+                    Note("Placed for decoupling; the simulation leaves it out.");
+                    break;
+                case "arduino-uno-r3":
+                    Field("Program", new TextBlock { Text = ProgramText.Text, TextWrapping = TextWrapping.Wrap });
+                    var load = new Button { Content = "Load program..." };
+                    load.Click += OnLoadProgram;
+                    PropertiesPanel.Children.Add(load);
+                    break;
+                case "keypad-4x4":
+                    Note("While running, click a key to press it; it stays pressed while the button is down.");
+                    break;
+            }
+            if (definition.FlexibleLeads)
+            {
+                Note("Drag a leg's end to move that leg; drag the body to move the part.");
+            }
+        }
+        else if (Canvas.SelectedWire is { } wire)
+        {
+            Heading("Wire");
+            Field("From", new TextBlock { Text = wire.From });
+            Field("To", new TextBlock { Text = wire.To });
+            var colors = new ComboBox { ItemsSource = BreadboardCanvas.WireColorNames, SelectedItem = wire.Color,
+                IsEnabled = editing, MinWidth = 120 };
+            colors.SelectionChanged += (_, _) =>
+            {
+                if (colors.SelectedItem is string color && color != wire.Color)
+                {
+                    wire.Color = color;
+                    Canvas.InvalidateVisual();
+                    OnEdited();
+                }
+            };
+            Field("Color", colors);
+        }
+        else
+        {
+            Heading("Breadboard");
+            Note("Drag a part to move it; R turns the selected part; Delete removes it.");
+            Note("Drag from a hole or a pin to another to add a wire.");
+            Note("Drag empty space (or with the right button) to pan; the wheel zooms.");
+            Note("The status bar names the pin under the mouse and what it connects to; while running, its voltage.");
+        }
+    }
+
+    private void Heading(string text) => PropertiesPanel.Children.Add(new TextBlock
+    {
+        Text = text, FontWeight = FontWeight.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap,
+    });
+
+    private void Note(string text) => PropertiesPanel.Children.Add(new TextBlock
+    {
+        Text = text, Foreground = Brushes.DimGray, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+    });
+
+    private void Field(string label, Control control) => PropertiesPanel.Children.Add(new StackPanel
+    {
+        Spacing = 2,
+        Children = { new TextBlock { Text = label, FontSize = 12, Foreground = Brushes.DimGray }, control },
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    });
+
+    private void SetParam(PartInstance part, string name, JsonElement value)
+    {
+        part.Params ??= [];
+        part.Params[name] = value;
+        Canvas.InvalidateVisual();
+        OnEdited();
+    }
+
+    private void RenamePart(PartInstance part, string name)
+    {
+        name = name.Trim();
+        if (name == part.Id)
+        {
+            return;
+        }
+        if (0 == name.Length || name.Contains('.') || name.Contains(' ') || null != Canvas.Project.TryPart(name))
+        {
+            StatusText.Text = "A part's name must be unique, without spaces or dots.";
+            ShowProperties();
+            return;
+        }
+        string old = part.Id;
+        foreach (var wire in Canvas.Project.Wires)
+        {
+            if (wire.From.StartsWith(old + ".", StringComparison.Ordinal))
+            {
+                wire.From = name + wire.From[old.Length..];
+            }
+            if (wire.To.StartsWith(old + ".", StringComparison.Ordinal))
+            {
+                wire.To = name + wire.To[old.Length..];
+            }
+        }
+        part.Id = name;
+        if (programs.Remove(old, out string? hex))
+        {
+            programs[name] = hex;
+        }
+        if (programNames.Remove(old, out string? programName))
+        {
+            programNames[name] = programName;
+        }
+        Canvas.SetProject(Canvas.Project);
+        OnEdited();
+    }
+
+    public static string FormatOhms(double ohms) => ohms switch
+    {
+        >= 1e6 => $"{(ohms / 1e6).ToString("0.###", CultureInfo.InvariantCulture)}M",
+        >= 1e3 => $"{(ohms / 1e3).ToString("0.###", CultureInfo.InvariantCulture)}k",
+        _ => ohms.ToString("0.###", CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>Ohms from text such as 330, 4.7k, 4k7, 1M, or 10 kΩ; null if it isn't one.</summary>
+    public static double? ParseOhms(string text)
+    {
+        text = text.Replace("Ω", "").Replace("ohms", "", StringComparison.OrdinalIgnoreCase).Replace(" ", "").Trim();
+        if (0 == text.Length)
+        {
+            return null;
+        }
+        double multiplier = 1;
+        int letter = text.IndexOfAny(['k', 'K', 'M', 'R', 'r']);
+        if (0 <= letter)
+        {
+            multiplier = text[letter] switch { 'k' or 'K' => 1e3, 'M' => 1e6, _ => 1 };
+            text = letter == text.Length - 1 ? text[..letter] : text[..letter] + "." + text[(letter + 1)..];
+        }
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && 0 < value
+            ? value * multiplier
+            : null;
+    }
+
+    private void OnAbout(object? sender, RoutedEventArgs e)
+    {
+        string version = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
+        Message($"uBoardSim {version}. A board and circuit simulator, written in collaboration with the generative AI model Claude Opus 5.5. MIT License.");
+        BottomTabs.SelectedIndex = 1;
+    }
+}

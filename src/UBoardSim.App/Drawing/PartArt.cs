@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media;
+using UBoardSim.Circuit;
+
+namespace UBoardSim.App.Drawing;
+
+/// <summary>
+/// The look and the outline of each kind of part, drawn in grid units (0.1 in) in the part's own coordinates: the
+/// canvas turns and moves them to the part's place. Two-lead parts (resistors, LEDs, capacitors) are drawn between
+/// their legs instead.
+/// </summary>
+public static class PartArt
+{
+    private static readonly Typeface Sans = new("Inter");
+    private static readonly IBrush HoleBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A));
+    private static readonly IBrush BoardBrush = new SolidColorBrush(Color.FromRgb(0xF2, 0xF0, 0xEA));
+    private static readonly IBrush GapBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xD5, 0xCC));
+    private static readonly IBrush UnoBrush = new SolidColorBrush(Color.FromRgb(0x00, 0x7F, 0x86));
+    private static readonly IBrush ChipBrush = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24));
+    private static readonly IBrush LegBrush = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xB8));
+    private static readonly IBrush SocketBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A));
+    private static readonly IBrush SegmentOff = new SolidColorBrush(Color.FromRgb(0x4A, 0x2A, 0x2A));
+    private static readonly IBrush SegmentOn = new SolidColorBrush(Color.FromRgb(0xFF, 0x30, 0x20));
+    private static readonly IPen Outline = new Pen(Brushes.Black, 0.06);
+    private static readonly IPen LeadPen = new Pen(LegBrush, 0.12, lineCap: PenLineCap.Round);
+    private static readonly IPen RedRail = new Pen(Brushes.Red, 0.08);
+    private static readonly IPen BlueRail = new Pen(Brushes.RoyalBlue, 0.08);
+
+    /// <summary>The keypad's printed key faces, row by row.</summary>
+    public static readonly string[] KeypadFaces = ["123A", "456B", "789C", "*0#D"];
+
+    /// <summary>Whether a part is drawn between its legs rather than in its own coordinates.</summary>
+    public static bool IsTwoLead(PartDefinition definition) => definition.FlexibleLeads;
+
+    /// <summary>The outline used to pick a part, in its own coordinates.</summary>
+    public static Rect Body(PartDefinition definition)
+    {
+        switch (definition.Type)
+        {
+            case "arduino-uno-r3":
+                return new Rect(0, 0, 27, 21);
+            case "keypad-4x4":
+                return new Rect(new Point(-9, -30), new Point(16, 0.4));
+            case "st7789-240x320":
+                return new Rect(new Point(-2.5, -21), new Point(9.5, 0.4));
+            case "kyx-3102as":
+                return new Rect(new Point(-0.45, -1.4), new Point(6.45, 4.4));
+            case "cd4015" or "cd4511":
+                return DipBody(definition);
+        }
+        if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
+        {
+            double right = definition.Pins.Max(pin => pin.X);
+            return new Rect(new Point(-1.2, -4.4), new Point(right + 1.2, 15.4));
+        }
+        double minX = definition.Pins.Min(pin => pin.X), maxX = definition.Pins.Max(pin => pin.X);
+        double minY = definition.Pins.Min(pin => pin.Y), maxY = definition.Pins.Max(pin => pin.Y);
+        return new Rect(new Point(minX - 0.6, minY - 0.6), new Point(maxX + 0.6, maxY + 0.6));
+    }
+
+    private static Rect DipBody(PartDefinition definition)
+    {
+        double maxX = definition.Pins.Max(pin => pin.X), maxY = definition.Pins.Max(pin => pin.Y);
+        return new Rect(new Point(-0.45, 0.45), new Point(maxX + 0.45, maxY - 0.45));
+    }
+
+    /// <summary>Draws a part in its own coordinates.</summary>
+    public static void Draw(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        switch (definition.Type)
+        {
+            case "arduino-uno-r3":
+                DrawUno(context, part, definition, run);
+                return;
+            case "keypad-4x4":
+                DrawKeypad(context, part, definition, run);
+                return;
+            case "st7789-240x320":
+                DrawScreen(context, part, definition, run);
+                return;
+            case "kyx-3102as":
+                DrawDigit(context, part, definition, run);
+                return;
+            case "cd4015" or "cd4511":
+                DrawDip(context, definition, definition.Type.ToUpperInvariant() + "B");
+                return;
+        }
+        if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
+        {
+            DrawBreadboard(context, definition);
+            return;
+        }
+        context.DrawRectangle(Brushes.LightGray, Outline, Body(definition), 0.2, 0.2);
+        DrawLegs(context, definition);
+        Label(context, definition.Title, new Point(Body(definition).X + 0.2, Body(definition).Y + 0.1), 0.6,
+            Brushes.Black);
+    }
+
+    private static void DrawBreadboard(DrawingContext context, PartDefinition definition)
+    {
+        var body = Body(definition);
+        context.DrawRectangle(BoardBrush, new Pen(Brushes.Gray, 0.05), body, 0.4, 0.4);
+        context.DrawRectangle(GapBrush, null, new Rect(body.X, 5.2, body.Width, 0.6));
+        context.DrawLine(RedRail, new Point(body.X + 1, -3.6), new Point(body.Right - 1, -3.6));
+        context.DrawLine(BlueRail, new Point(body.X + 1, -1.4), new Point(body.Right - 1, -1.4));
+        context.DrawLine(RedRail, new Point(body.X + 1, 12.4), new Point(body.Right - 1, 12.4));
+        context.DrawLine(BlueRail, new Point(body.X + 1, 14.6), new Point(body.Right - 1, 14.6));
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawRectangle(HoleBrush, null, new Rect(pin.X - 0.17, pin.Y - 0.17, 0.34, 0.34));
+        }
+        foreach (var (letter, y) in new[] { ("a", 0), ("e", 4), ("f", 7), ("j", 11) })
+        {
+            Label(context, letter, new Point(body.X + 0.3, y - 0.35), 0.55, Brushes.Gray);
+        }
+        int columns = definition.Pins.Count(pin => 0 == pin.Y);
+        for (int column = 1; columns >= column; ++column)
+        {
+            if (1 == column || 0 == column % 5)
+            {
+                Label(context, column.ToString(CultureInfo.InvariantCulture), new Point(column - 1.3, 4.95), 0.42,
+                    Brushes.Gray);
+            }
+        }
+    }
+
+    private static void DrawUno(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        context.DrawRectangle(UnoBrush, Outline, Body(definition), 0.6, 0.6);
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(-0.6, 3, 5.6, 4.6), 0.1, 0.1);   // USB-B
+        context.DrawRectangle(SocketBrush, Outline, new Rect(-0.6, 15, 5.2, 4.2), 0.1, 0.1);     // power jack
+        context.DrawRectangle(ChipBrush, null, new Rect(11.5, 11.2, 13.6, 2.8), 0.1, 0.1);        // ATmega328P
+        Label(context, "ATMEGA328P", new Point(14.8, 12.0), 0.7, Brushes.LightGray);
+        Label(context, "UNO", new Point(18.5, 6.2), 2.2, Brushes.White);
+        // Header sockets.
+        context.DrawRectangle(SocketBrush, null, new Rect(7.5, 0.5, 10, 1));
+        context.DrawRectangle(SocketBrush, null, new Rect(18.5, 0.5, 8, 1));
+        context.DrawRectangle(SocketBrush, null, new Rect(9.5, 19.5, 7, 1));
+        context.DrawRectangle(SocketBrush, null, new Rect(18.5, 19.5, 6, 1));
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawRectangle(HoleBrush, null, new Rect(pin.X - 0.17, pin.Y - 0.17, 0.34, 0.34));
+            string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND" : pin.Name;
+            Vertical(context, name, new Point(pin.X - 0.2, 1 == pin.Y ? 1.7 : 19.3), 0.45, 1 == pin.Y);
+        }
+        // Reset button, the L LED on D13, and the ON LED.
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(1.2, 0.8, 2, 2), 0.2, 0.2);
+        context.DrawEllipse(Brushes.DarkRed, null, new Point(2.2, 1.8), 0.6, 0.6);
+        Label(context, "RESET", new Point(1.1, 2.9), 0.45, Brushes.White);
+        bool lit = null != run && run.Volts(new PinRef(part.Id, "D13")) > 2.5;
+        Led(context, new Point(14.5, 5), lit ? Colors.Orange : Color.FromRgb(0x80, 0x60, 0x30), lit);
+        Label(context, "L", new Point(15.1, 4.65), 0.5, Brushes.White);
+        Led(context, new Point(24.5, 8.5), null != run ? Colors.LimeGreen : Color.FromRgb(0x30, 0x60, 0x30),
+            null != run);
+        Label(context, "ON", new Point(25.1, 8.15), 0.5, Brushes.White);
+    }
+
+    /// <summary>Where the Uno's reset button is, in the board's coordinates.</summary>
+    public static readonly Rect UnoResetButton = new(1.2, 0.8, 2, 2);
+
+    private static void Led(DrawingContext context, Point center, Color color, bool lit)
+    {
+        if (lit)
+        {
+            context.DrawEllipse(new SolidColorBrush(color, 0.35), null, center, 0.9, 0.9);
+        }
+        context.DrawRectangle(new SolidColorBrush(color), null, new Rect(center.X - 0.35, center.Y - 0.25, 0.7, 0.5));
+    }
+
+    /// <summary>A key's rectangle on the keypad, in the keypad's coordinates.</summary>
+    public static Rect KeypadKey(int row, int column) => new(-7.8 + column * 6.1, -28.6 + row * 6.1, 5.3, 5.3);
+
+    private static void DrawKeypad(DrawingContext context, PartInstance part, PartDefinition definition,
+        RunState? run)
+    {
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8)), Outline,
+            new Rect(new Point(-9, -30), new Point(16, -3)), 0.4, 0.4);
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xC8, 0xA0, 0x40)), null,
+            new Rect(new Point(-0.5, -3), new Point(7.5, 0.2)));
+        var keypad = run?.Keypad(part.Id);
+        for (int row = 0; 4 > row; ++row)
+        {
+            for (int column = 0; 4 > column; ++column)
+            {
+                char face = KeypadFaces[row][column];
+                bool pressed = null != keypad && keypad.IsPressed(keypad.Layout[row, column]);
+                IBrush brush = char.IsDigit(face)
+                    ? new SolidColorBrush(pressed ? Color.FromRgb(0x10, 0x40, 0x90) : Color.FromRgb(0x20, 0x60, 0xC0))
+                    : new SolidColorBrush(pressed ? Color.FromRgb(0x90, 0x10, 0x10) : Color.FromRgb(0xD0, 0x30, 0x30));
+                var key = KeypadKey(row, column);
+                context.DrawRectangle(brush, Outline, key, 0.5, 0.5);
+                Label(context, face.ToString(), new Point(key.X + 1.9, key.Y + 1.1), 2.4, Brushes.White);
+            }
+        }
+        DrawLegs(context, definition);
+    }
+
+    private static void DrawScreen(DrawingContext context, PartInstance part, PartDefinition definition,
+        RunState? run)
+    {
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x40, 0x90)), Outline, Body(definition), 0.3,
+            0.3);
+        var active = new Rect(new Point(-1.9, -19.6), new Point(8.9, -5.2));
+        var image = run?.ScreenImage(part.Id);
+        if (null != image)
+        {
+            context.DrawImage(image, new Rect(image.Size), active);
+        }
+        else
+        {
+            context.DrawRectangle(Brushes.Black, null, active);
+        }
+        context.DrawRectangle(SocketBrush, null, new Rect(-0.5, -0.5, 8, 1));
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawRectangle(LegBrush, null, new Rect(pin.X - 0.17, pin.Y - 0.17, 0.34, 0.34));
+            Vertical(context, pin.Name, new Point(pin.X - 0.2, -1.0), 0.45, false);
+        }
+    }
+
+    private static void DrawDip(DrawingContext context, PartDefinition definition, string label)
+    {
+        DrawLegs(context, definition);
+        var body = DipBody(definition);
+        context.DrawRectangle(ChipBrush, null, body, 0.1, 0.1);
+        context.DrawEllipse(Brushes.DimGray, null, new Point(body.X, body.Center.Y), 0.35, 0.35);
+        Label(context, label, new Point(body.X + 0.7, body.Center.Y - 0.4), 0.7, Brushes.White);
+    }
+
+    private static void DrawLegs(DrawingContext context, PartDefinition definition)
+    {
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawRectangle(LegBrush, null, new Rect(pin.X - 0.2, pin.Y - 0.2, 0.4, 0.4));
+        }
+    }
+
+    /// <summary>Segment shapes of the digit, a to g and DP, in the display's coordinates.</summary>
+    private static readonly Rect[] SegmentRects =
+    [
+        new(1.6, -0.9, 3.0, 0.45), new(4.6, -0.5, 0.45, 2.2), new(4.6, 1.9, 0.45, 2.2), new(1.6, 4.0 - 0.1, 3.0, 0.45),
+        new(1.15, 1.9, 0.45, 2.2), new(1.15, -0.5, 0.45, 2.2), new(1.6, 1.5, 3.0, 0.45),
+    ];
+
+    private static void DrawDigit(DrawingContext context, PartInstance part, PartDefinition definition,
+        RunState? run)
+    {
+        DrawLegs(context, definition);
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x30, 0x30, 0x30)), Outline,
+            new Rect(new Point(-0.45, -1.4), new Point(6.45, 4.4)), 0.15, 0.15);
+        int lit = run?.Digit(part.Id)?.LitSegments ?? 0;
+        using (context.PushTransform(Matrix.CreateSkew(-0.12, 0)))
+        {
+            for (int i = 0; SegmentRects.Length > i; ++i)
+            {
+                context.DrawRectangle(0 != (lit & 1 << i) ? SegmentOn : SegmentOff, null, SegmentRects[i], 0.2, 0.2);
+            }
+        }
+        context.DrawEllipse(0 != (lit & 0x80) ? SegmentOn : SegmentOff, null, new Point(5.7, 4.0), 0.25, 0.25);
+    }
+
+    /// <summary>Draws a two-lead part between its legs, at the canvas's grid coordinates.</summary>
+    public static void DrawTwoLead(DrawingContext context, PartInstance part, PartDefinition definition,
+        Point first, Point second, RunState? run)
+    {
+        context.DrawLine(LeadPen, first, second);
+        foreach (var point in new[] { first, second })
+        {
+            context.DrawRectangle(LegBrush, null, new Rect(point.X - 0.17, point.Y - 0.17, 0.34, 0.34));
+        }
+        var middle = (first + second) / 2;
+        var along = second - first;
+        double length = Math.Max(0.001, Math.Sqrt(along.X * along.X + along.Y * along.Y));
+        double angle = Math.Atan2(along.Y, along.X);
+        using var turned = context.PushTransform(Matrix.CreateRotation(angle) * Matrix.CreateTranslation(middle));
+        switch (definition.Type)
+        {
+            case "resistor":
+                double body = Math.Min(2.6, Math.Max(1.2, length - 1.0));
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xE4, 0xC9, 0x96)), Outline,
+                    new Rect(-body / 2, -0.38, body, 0.76), 0.3, 0.3);
+                var bands = ResistorBands(Parameter(part, "ohms", 1000));
+                for (int i = 0; bands.Length > i; ++i)
+                {
+                    double x = -body / 2 + body * (0.18 + 0.19 * i) + (3 == i ? body * 0.08 : 0);
+                    context.DrawRectangle(new SolidColorBrush(bands[i]), null, new Rect(x, -0.38, body * 0.09, 0.76));
+                }
+                break;
+            case "led":
+                var color = LedColor(part);
+                var led = run?.Led(part.Id);
+                bool on = null != led && led.IsOn;
+                if (on)
+                {
+                    context.DrawEllipse(new SolidColorBrush(color, 0.35), null, new Point(0, 0), 1.4, 1.4);
+                }
+                var dome = on ? color : Color.FromArgb(0xFF, (byte)(color.R / 2 + 40), (byte)(color.G / 2 + 40),
+                    (byte)(color.B / 2 + 40));
+                context.DrawEllipse(new SolidColorBrush(dome), Outline, new Point(0, 0), 0.65, 0.65);
+                // The flat edge marks the cathode (K), the second leg.
+                context.DrawLine(new Pen(Brushes.Black, 0.1), new Point(0.6, -0.5), new Point(0.6, 0.5));
+                break;
+            case "capacitor":
+                context.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xE8, 0x9A, 0x30)), Outline, new Point(0, 0),
+                    0.55, 0.45);
+                Label(context, "104", new Point(-0.4, -0.25), 0.4, Brushes.Black);
+                break;
+        }
+    }
+
+    public static double Parameter(PartInstance part, string name, double fallback) =>
+        null != part.Params && part.Params.TryGetValue(name, out var value) &&
+        System.Text.Json.JsonValueKind.Number == value.ValueKind
+            ? value.GetDouble()
+            : fallback;
+
+    public static string Text(PartInstance part, string name, string fallback) =>
+        null != part.Params && part.Params.TryGetValue(name, out var value) &&
+        System.Text.Json.JsonValueKind.String == value.ValueKind
+            ? value.GetString() ?? fallback
+            : fallback;
+
+    public static Color LedColor(PartInstance part) => Text(part, "color", "red") switch
+    {
+        "green" => Color.FromRgb(0x20, 0xD0, 0x40),
+        "yellow" => Color.FromRgb(0xF0, 0xD0, 0x20),
+        "blue" => Color.FromRgb(0x30, 0x60, 0xFF),
+        "white" => Color.FromRgb(0xF4, 0xF4, 0xF4),
+        _ => Color.FromRgb(0xF0, 0x20, 0x20),
+    };
+
+    private static readonly Color[] BandColors =
+    [
+        Colors.Black, Color.FromRgb(0x8B, 0x45, 0x13), Colors.Red, Colors.Orange, Colors.Yellow, Colors.Green,
+        Colors.Blue, Colors.Violet, Colors.Gray, Colors.White,
+    ];
+
+    /// <summary>A resistor's four bands: two digits, the multiplier, and gold for 5 %.</summary>
+    public static Color[] ResistorBands(double ohms)
+    {
+        if (1 > ohms)
+        {
+            return [Colors.Black, Colors.Black, Colors.Black, Colors.Gold];
+        }
+        int exponent = (int)Math.Floor(Math.Log10(ohms)) - 1;
+        int digits = (int)Math.Round(ohms / Math.Pow(10, exponent));
+        if (100 <= digits)
+        {
+            digits /= 10;
+            ++exponent;
+        }
+        var multiplier = 0 > exponent ? Colors.Gold : BandColors[Math.Min(9, exponent)];
+        return [BandColors[digits / 10], BandColors[digits % 10], multiplier, Colors.Gold];
+    }
+
+    public static void Label(DrawingContext context, string text, Point origin, double size, IBrush brush)
+    {
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans, size,
+            brush);
+        context.DrawText(formatted, origin);
+    }
+
+    /// <summary>Text running up the page (or down, below a header), as pin names are printed.</summary>
+    private static void Vertical(DrawingContext context, string text, Point origin, double size, bool downward)
+    {
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans, size,
+            Brushes.White);
+        var turn = downward
+            ? Matrix.CreateRotation(Math.PI / 2) * Matrix.CreateTranslation(origin.X + 0.6, origin.Y)
+            : Matrix.CreateRotation(-Math.PI / 2) * Matrix.CreateTranslation(origin.X, origin.Y);
+        using (context.PushTransform(turn))
+        {
+            context.DrawText(formatted, new Point(0, 0));
+        }
+    }
+}

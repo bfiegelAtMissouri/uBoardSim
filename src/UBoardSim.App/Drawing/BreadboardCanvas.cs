@@ -1,0 +1,777 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Rendering;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Simulation;
+
+namespace UBoardSim.App.Drawing;
+
+/// <summary>
+/// The breadboard view: draws the project's parts and wires and edits them with the mouse. A part goes where its
+/// legs go: a leg on a breadboard hole is in that hole. While a design runs, the view shows LEDs, digits, and
+/// screens, presses keypad keys and the reset button, and names the voltage of the pin under the mouse.
+/// </summary>
+public sealed class BreadboardCanvas : Control, ICustomHitTest
+{
+    /// <summary>Pixels per grid unit (0.1 in) at zoom 1.</summary>
+    public const double BasePixels = 12;
+
+    /// <summary>How close to a pin or hole, in grid units, the mouse must be to pick it.</summary>
+    public const double PickRadius = 0.45;
+
+    private enum Gesture { None, Pan, MovePart, MoveLeg, Wire, PressKey }
+
+    private Gesture gesture;
+    private Point pressScreen;
+    private Point pressGrid;
+    private Vector panStart;
+    private PartInstance? dragPart;
+    private string? dragLeg;
+    private GridPoint dragOrigin;
+    private Dictionary<string, GridPoint>? dragLegsOrigin;
+    private PinRef? wireStart;
+    private Point mouseGrid;
+    private (Keypad Keypad, char Key)? pressedKey;
+    private PinRef? hoverPin;
+    private Netlist? netlist;
+    private bool moved;
+
+    public Project Project { get; private set; } = new();
+
+    public PartLibrary Library { get; } = PartLibrary.Builtin();
+
+    /// <summary>The running design, or null while editing.</summary>
+    public RunState? Run { get; private set; }
+
+    public double Zoom { get; private set; } = 1;
+
+    public Vector Offset { get; private set; } = new(40, 80);
+
+    public PartInstance? SelectedPart { get; private set; }
+
+    public Wire? SelectedWire { get; private set; }
+
+    /// <summary>The color new wires get.</summary>
+    public string WireColor { get; set; } = "blue";
+
+    /// <summary>A part type to drop at the next click, or null.</summary>
+    public string? Placing { get; private set; }
+
+    /// <summary>Raised after an edit is finished (a drop, a new wire, a deletion), for undo and saving.</summary>
+    public event Action? Edited;
+
+    public event Action? SelectionChanged;
+
+    /// <summary>Raised with a line for the status bar: what is under the mouse.</summary>
+    public event Action<string>? Status;
+
+    private double Scale => BasePixels * Zoom;
+
+    /// <summary>The whole canvas takes the mouse, drawn on or not.</summary>
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+
+    public BreadboardCanvas()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+    }
+
+    /// <summary>Shows a project, as opened or after an undo.</summary>
+    public void SetProject(Project project)
+    {
+        Project = project;
+        if (null != SelectedPart)
+        {
+            SelectedPart = project.Parts.FirstOrDefault(part => part.Id == SelectedPart.Id);
+        }
+        SelectedWire = null;
+        RebuildNets();
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    public void SetRun(RunState? run)
+    {
+        Run = run;
+        CancelGesture();
+        InvalidateVisual();
+    }
+
+    /// <summary>The nets, or null when the project has a wire to a pin that doesn't exist.</summary>
+    public Netlist? Nets => netlist;
+
+    private void RebuildNets()
+    {
+        try
+        {
+            netlist = Netlist.Build(Project, Library);
+        }
+        catch (FormatException)
+        {
+            netlist = null;
+        }
+    }
+
+    private void Changed()
+    {
+        RebuildNets();
+        Edited?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>The view's turn, scale, and pan: grid coordinates to the control's pixels.</summary>
+    private Matrix ViewMatrix => Matrix.CreateRotation(Project.ViewRotation * Math.PI / 180) *
+        Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(Offset);
+
+    public Point ToGrid(Point screen) => ViewMatrix.TryInvert(out var inverse) ? screen.Transform(inverse) : screen;
+
+    public Point ToScreen(Point grid) => grid.Transform(ViewMatrix);
+
+    /// <summary>Turns the view a quarter turn clockwise, keeping the middle of the view in place.</summary>
+    public void TurnView()
+    {
+        var middle = ToGrid(Bounds.Center);
+        Project.ViewRotation = (Project.ViewRotation + 90) % 360;
+        Offset += Bounds.Center - ToScreen(middle);
+        Edited?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>Zooms and pans so every part is in view.</summary>
+    public void FitToView()
+    {
+        if (0 == Project.Parts.Count || 0 >= Bounds.Width || 0 >= Bounds.Height)
+        {
+            return;
+        }
+        var bounds = Project.Parts.Select(PartBounds).Aggregate((a, b) => a.Union(b)).Inflate(2)
+            .TransformToAABB(Matrix.CreateRotation(Project.ViewRotation * Math.PI / 180));
+        Zoom = Math.Clamp(Math.Min(Bounds.Width / bounds.Width, Bounds.Height / bounds.Height) / BasePixels, 0.2, 6);
+        Offset = new Vector(-bounds.X * Scale + (Bounds.Width - bounds.Width * Scale) / 2,
+            -bounds.Y * Scale + (Bounds.Height - bounds.Height * Scale) / 2);
+        InvalidateVisual();
+    }
+
+    /// <summary>A part's outline at the canvas's grid coordinates.</summary>
+    public Rect PartBounds(PartInstance part)
+    {
+        var definition = Library.Definition(part.Type);
+        if (PartArt.IsTwoLead(definition))
+        {
+            var (a, b) = LegPoints(part, definition);
+            return new Rect(a, b).Normalize().Inflate(0.8);
+        }
+        return PartArt.Body(definition).TransformToAABB(PartMatrix(part));
+    }
+
+    public static Matrix PartMatrix(PartInstance part) =>
+        Matrix.CreateRotation(part.Rotation * Math.PI / 180) * Matrix.CreateTranslation(part.X, part.Y);
+
+    private static Point At(GridPoint point) => new(point.X, point.Y);
+
+    private (Point First, Point Second) LegPoints(PartInstance part, PartDefinition definition) =>
+        (At(Netlist.PinPosition(part, definition.Pins[0])), At(Netlist.PinPosition(part, definition.Pins[1])));
+
+    private static bool IsBreadboard(PartInstance part) => part.Type.StartsWith("breadboard", StringComparison.Ordinal);
+
+    /// <summary>Parts from the top of the drawing down: everything else above the breadboards.</summary>
+    private IEnumerable<PartInstance> TopDown =>
+        Project.Parts.AsEnumerable().Reverse().OrderBy(part => IsBreadboard(part) ? 1 : 0);
+
+    /// <summary>Parts in drawing order: breadboards first.</summary>
+    private IEnumerable<PartInstance> DrawingOrder => TopDown.Reverse();
+
+    public override void Render(DrawingContext context)
+    {
+        context.FillRectangle(new SolidColorBrush(Color.FromRgb(0xFA, 0xFA, 0xF7)), new Rect(Bounds.Size));
+        using var view = context.PushTransform(ViewMatrix);
+        foreach (var part in DrawingOrder)
+        {
+            DrawPart(context, part);
+        }
+        foreach (var wire in Project.Wires)
+        {
+            DrawWire(context, wire, wire == SelectedWire);
+        }
+        if (null != SelectedPart && Project.Parts.Contains(SelectedPart))
+        {
+            context.DrawRectangle(null, new Pen(Brushes.DodgerBlue, 0.12, new DashStyle([2, 2], 0)),
+                PartBounds(SelectedPart).Inflate(0.3), 0.3, 0.3);
+        }
+        if (null != hoverPin && null != netlist)
+        {
+            foreach (var pin in netlist.NetOf(hoverPin.Value).Pins)
+            {
+                if (PinPoint(pin) is { } point)
+                {
+                    context.DrawEllipse(null, new Pen(Brushes.Gold, 0.12), point, 0.35, 0.35);
+                }
+            }
+        }
+        if (Gesture.Wire == gesture && null != wireStart && PinPoint(wireStart.Value) is { } start)
+        {
+            DrawWireLine(context, [start, mouseGrid], WireColor, false);
+        }
+        if (null != Placing)
+        {
+            using (context.PushOpacity(0.55))
+            {
+                DrawPart(context, NewPart(Placing, Snap(mouseGrid)));
+            }
+        }
+    }
+
+    private void DrawPart(DrawingContext context, PartInstance part)
+    {
+        var definition = Library.Definition(part.Type);
+        if (PartArt.IsTwoLead(definition))
+        {
+            var (a, b) = LegPoints(part, definition);
+            PartArt.DrawTwoLead(context, part, definition, a, b, Run);
+            return;
+        }
+        using (context.PushTransform(PartMatrix(part)))
+        {
+            PartArt.Draw(context, part, definition, Run);
+        }
+    }
+
+    private static readonly Dictionary<string, Color> WireColors = new()
+    {
+        ["red"] = Colors.Red, ["black"] = Color.FromRgb(0x20, 0x20, 0x20), ["blue"] = Colors.RoyalBlue,
+        ["green"] = Colors.ForestGreen, ["yellow"] = Colors.Gold, ["orange"] = Colors.DarkOrange,
+        ["white"] = Colors.WhiteSmoke, ["purple"] = Colors.MediumPurple, ["gray"] = Colors.Gray,
+        ["brown"] = Colors.SaddleBrown,
+    };
+
+    /// <summary>The wire colors offered, by name.</summary>
+    public static IReadOnlyList<string> WireColorNames => [.. WireColors.Keys];
+
+    private void DrawWire(DrawingContext context, Wire wire, bool selected)
+    {
+        if (PinPoint(SafeParse(wire.From)) is not { } from || PinPoint(SafeParse(wire.To)) is not { } to)
+        {
+            return;
+        }
+        var points = new List<Point> { from };
+        points.AddRange((wire.Bends ?? []).Select(At));
+        points.Add(to);
+        DrawWireLine(context, points, wire.Color, selected);
+    }
+
+    private static PinRef SafeParse(string text)
+    {
+        try
+        {
+            return PinRef.Parse(text);
+        }
+        catch (FormatException)
+        {
+            return new PinRef("", "");
+        }
+    }
+
+    private static void DrawWireLine(DrawingContext context, IReadOnlyList<Point> points, string color, bool selected)
+    {
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            path.BeginFigure(points[0], false);
+            foreach (var point in points.Skip(1))
+            {
+                path.LineTo(point);
+            }
+            path.EndFigure(false);
+        }
+        var shade = WireColors.GetValueOrDefault(color, Colors.RoyalBlue);
+        context.DrawGeometry(null, new Pen(selected ? Brushes.DodgerBlue : Brushes.Black, selected ? 0.5 : 0.34,
+            lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), geometry);
+        context.DrawGeometry(null, new Pen(new SolidColorBrush(shade), 0.24, lineCap: PenLineCap.Round,
+            lineJoin: PenLineJoin.Round), geometry);
+        foreach (var end in new[] { points[0], points[^1] })
+        {
+            context.DrawEllipse(Brushes.Silver, null, end, 0.14, 0.14);
+        }
+    }
+
+    /// <summary>Where a pin is, at the canvas's grid coordinates, or null if the part or pin doesn't exist.</summary>
+    public Point? PinPoint(PinRef pin)
+    {
+        var part = Project.TryPart(pin.Part);
+        if (null == part)
+        {
+            return null;
+        }
+        var definition = Library.Definition(part.Type);
+        return definition.HasPin(pin.Pin) ? At(Netlist.PinPosition(part, definition.Pin(pin.Pin))) : null;
+    }
+
+    private static Point Snap(Point grid) => new(Math.Round(grid.X), Math.Round(grid.Y));
+
+    private static GridPoint SnapGrid(Point grid) => new((int)Math.Round(grid.X), (int)Math.Round(grid.Y));
+
+    private static double Distance(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    private static double DistanceToSegment(Point point, Point a, Point b)
+    {
+        var ab = b - a;
+        double lengthSquared = ab.X * ab.X + ab.Y * ab.Y;
+        double t = 0 == lengthSquared ? 0 : Math.Clamp(((point - a).X * ab.X + (point - a).Y * ab.Y) / lengthSquared, 0, 1);
+        return Distance(point, a + ab * t);
+    }
+
+    private bool HitsBody(PartInstance part, Point grid)
+    {
+        var definition = Library.Definition(part.Type);
+        if (PartArt.IsTwoLead(definition))
+        {
+            var (a, b) = LegPoints(part, definition);
+            return 0.5 > DistanceToSegment(grid, a, b);
+        }
+        return PartMatrix(part).TryInvert(out var inverse) && PartArt.Body(definition).Contains(grid.Transform(inverse));
+    }
+
+    /// <summary>The pin of <paramref name="part"/> nearest <paramref name="grid"/>, within the pick radius.</summary>
+    private PinDefinition? PinNear(PartInstance part, Point grid)
+    {
+        var definition = Library.Definition(part.Type);
+        return definition.Pins
+            .Select(pin => (Pin: pin, Distance: Distance(grid, At(Netlist.PinPosition(part, pin)))))
+            .Where(candidate => PickRadius > candidate.Distance)
+            .OrderBy(candidate => candidate.Distance)
+            .Select(candidate => candidate.Pin)
+            .FirstOrDefault();
+    }
+
+    /// <summary>The pin or hole under the mouse: a part's own pins first, then breadboard holes.</summary>
+    public PinRef? PinAt(Point grid)
+    {
+        foreach (var part in TopDown)
+        {
+            if (PinNear(part, grid) is { } pin)
+            {
+                return new PinRef(part.Id, pin.Name);
+            }
+        }
+        return null;
+    }
+
+    private Wire? WireAt(Point grid)
+    {
+        foreach (var wire in Enumerable.Reverse(Project.Wires))
+        {
+            if (PinPoint(SafeParse(wire.From)) is not { } from || PinPoint(SafeParse(wire.To)) is not { } to)
+            {
+                continue;
+            }
+            var points = new List<Point> { from };
+            points.AddRange((wire.Bends ?? []).Select(At));
+            points.Add(to);
+            for (int i = 0; points.Count - 1 > i; ++i)
+            {
+                if (0.3 > DistanceToSegment(grid, points[i], points[i + 1]))
+                {
+                    return wire;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Whether a leg sits in a hole of another part (a breadboard hole or a board socket).</summary>
+    private bool InHole(PartInstance part, PinDefinition pin)
+    {
+        var point = Netlist.PinPosition(part, pin);
+        foreach (var other in Project.Parts)
+        {
+            if (other == part)
+            {
+                continue;
+            }
+            foreach (var hole in Library.Definition(other.Type).Pins)
+            {
+                if (PinContact.Hole == hole.Contact && point == Netlist.PinPosition(other, hole))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Starts placing a new part of <paramref name="type"/>: it follows the mouse until a click drops it.</summary>
+    public void BeginPlacing(string type)
+    {
+        if (null != Run)
+        {
+            Status?.Invoke("Stop the simulation to change the design.");
+            return;
+        }
+        Placing = type;
+        Focus();
+        InvalidateVisual();
+    }
+
+    /// <summary>A new part at <paramref name="at"/>, with an id not yet used and its default settings.</summary>
+    public PartInstance NewPart(string type, Point at)
+    {
+        string prefix = type switch
+        {
+            "resistor" => "r",
+            "led" => "led",
+            "capacitor" => "c",
+            "arduino-uno-r3" => "uno",
+            "keypad-4x4" => "keypad",
+            "st7789-240x320" => "screen",
+            "kyx-3102as" => "digit",
+            _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
+            _ => "u",
+        };
+        int number = 1;
+        while (null != Project.TryPart($"{prefix}{number}"))
+        {
+            ++number;
+        }
+        var part = new PartInstance { Id = $"{prefix}{number}", Type = type, X = (int)at.X, Y = (int)at.Y };
+        var definition = Library.Definition(type);
+        if (definition.FlexibleLeads)
+        {
+            part.Legs = definition.Pins.ToDictionary(pin => pin.Name, pin => new GridPoint(part.X + pin.X, part.Y + pin.Y));
+        }
+        part.Params = type switch
+        {
+            "resistor" => new Dictionary<string, JsonElement> { ["ohms"] = Project.Value(330) },
+            "led" => new Dictionary<string, JsonElement> { ["color"] = Project.Value("red") },
+            "capacitor" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-7) },
+            _ => null,
+        };
+        return part;
+    }
+
+    public void Select(PartInstance? part, Wire? wire = null)
+    {
+        SelectedPart = part;
+        SelectedWire = wire;
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>Deletes the selected part, with the wires to its pins, or the selected wire.</summary>
+    public void DeleteSelection()
+    {
+        if (null != Run)
+        {
+            return;
+        }
+        if (null != SelectedPart)
+        {
+            string id = SelectedPart.Id;
+            Project.Parts.Remove(SelectedPart);
+            Project.Wires.RemoveAll(wire => SafeParse(wire.From).Part == id || SafeParse(wire.To).Part == id);
+        }
+        else if (null != SelectedWire)
+        {
+            Project.Wires.Remove(SelectedWire);
+        }
+        else
+        {
+            return;
+        }
+        Select(null);
+        Changed();
+    }
+
+    /// <summary>Turns the selected part 90° clockwise about its first pin. Two-lead parts are turned by moving a leg.</summary>
+    public void RotateSelection()
+    {
+        if (null == Run && null != SelectedPart && !Library.Definition(SelectedPart.Type).FlexibleLeads)
+        {
+            SelectedPart.Rotation = (SelectedPart.Rotation + 90) % 360;
+            Changed();
+        }
+    }
+
+    private void CancelGesture()
+    {
+        if (null != pressedKey)
+        {
+            pressedKey.Value.Keypad.Release(pressedKey.Value.Key);
+            pressedKey = null;
+        }
+        gesture = Gesture.None;
+        wireStart = null;
+        dragPart = null;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+        var point = e.GetCurrentPoint(this);
+        pressScreen = point.Position;
+        pressGrid = ToGrid(point.Position);
+        mouseGrid = pressGrid;
+        moved = false;
+        panStart = Offset;
+        e.Pointer.Capture(this);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            gesture = Gesture.Pan;
+            return;
+        }
+        if (null != Run)
+        {
+            PressWhileRunning(pressGrid);
+            return;
+        }
+        if (null != Placing)
+        {
+            var part = NewPart(Placing, Snap(pressGrid));
+            Project.Parts.Add(part);
+            Placing = null;
+            Select(part);
+            Changed();
+            return;
+        }
+        foreach (var part in TopDown.Where(part => !IsBreadboard(part)))
+        {
+            var pin = PinNear(part, pressGrid);
+            if (null == pin && !HitsBody(part, pressGrid))
+            {
+                continue;
+            }
+            var definition = Library.Definition(part.Type);
+            Select(part);
+            if (definition.FlexibleLeads && null != pin)
+            {
+                BeginLegDrag(part, pin.Name);
+            }
+            else if (null != pin && (PinContact.Hole == pin.Contact || !InHole(part, pin)))
+            {
+                BeginWire(new PinRef(part.Id, pin.Name));
+            }
+            else
+            {
+                BeginPartDrag(part);
+            }
+            return;
+        }
+        if (WireAt(pressGrid) is { } wire)
+        {
+            Select(null, wire);
+            return;
+        }
+        foreach (var board in TopDown.Where(IsBreadboard))
+        {
+            if (PinNear(board, pressGrid) is { } hole)
+            {
+                Select(null);
+                BeginWire(new PinRef(board.Id, hole.Name));
+                return;
+            }
+            if (HitsBody(board, pressGrid))
+            {
+                Select(board);
+                BeginPartDrag(board);
+                return;
+            }
+        }
+        Select(null);
+        gesture = Gesture.Pan;
+    }
+
+    private void BeginLegDrag(PartInstance part, string leg)
+    {
+        var definition = Library.Definition(part.Type);
+        part.Legs ??= definition.Pins.ToDictionary(pin => pin.Name, pin => Netlist.PinPosition(part, pin));
+        dragPart = part;
+        dragLeg = leg;
+        gesture = Gesture.MoveLeg;
+    }
+
+    private void BeginWire(PinRef start)
+    {
+        wireStart = start;
+        gesture = Gesture.Wire;
+    }
+
+    private void BeginPartDrag(PartInstance part)
+    {
+        dragPart = part;
+        dragOrigin = new GridPoint(part.X, part.Y);
+        dragLegsOrigin = null == part.Legs ? null : new Dictionary<string, GridPoint>(part.Legs);
+        gesture = Gesture.MovePart;
+    }
+
+    private void PressWhileRunning(Point grid)
+    {
+        foreach (var part in TopDown)
+        {
+            if (!HitsBody(part, grid) || !PartMatrix(part).TryInvert(out var inverse))
+            {
+                continue;
+            }
+            var local = grid.Transform(inverse);
+            if ("keypad-4x4" == part.Type && Run?.Keypad(part.Id) is { } keypad)
+            {
+                for (int row = 0; 4 > row; ++row)
+                {
+                    for (int column = 0; 4 > column; ++column)
+                    {
+                        if (PartArt.KeypadKey(row, column).Contains(local))
+                        {
+                            char key = keypad.Layout[row, column];
+                            keypad.Press(key);
+                            pressedKey = (keypad, key);
+                            gesture = Gesture.PressKey;
+                            InvalidateVisual();
+                            return;
+                        }
+                    }
+                }
+            }
+            if ("arduino-uno-r3" == part.Type && PartArt.UnoResetButton.Contains(local))
+            {
+                Run?.Simulation.Board?.PressReset();
+                Status?.Invoke("Reset.");
+                return;
+            }
+            break;
+        }
+        gesture = Gesture.Pan;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var position = e.GetPosition(this);
+        mouseGrid = ToGrid(position);
+        if (Distance(position, pressScreen) > 3)
+        {
+            moved = true;
+        }
+        switch (gesture)
+        {
+            case Gesture.Pan:
+                Offset = panStart + (position - pressScreen);
+                break;
+            case Gesture.MovePart when null != dragPart:
+                int dx = (int)Math.Round(mouseGrid.X - pressGrid.X), dy = (int)Math.Round(mouseGrid.Y - pressGrid.Y);
+                dragPart.X = dragOrigin.X + dx;
+                dragPart.Y = dragOrigin.Y + dy;
+                if (null != dragLegsOrigin)
+                {
+                    dragPart.Legs = dragLegsOrigin.ToDictionary(pair => pair.Key,
+                        pair => new GridPoint(pair.Value.X + dx, pair.Value.Y + dy));
+                }
+                break;
+            case Gesture.MoveLeg when null != dragPart && null != dragLeg && null != dragPart.Legs:
+                dragPart.Legs[dragLeg] = SnapGrid(mouseGrid);
+                var first = dragPart.Legs.Values.First();
+                dragPart.X = first.X;
+                dragPart.Y = first.Y;
+                break;
+        }
+        UpdateHover();
+        InvalidateVisual();
+    }
+
+    private void UpdateHover()
+    {
+        var pin = PinAt(mouseGrid);
+        hoverPin = null != pin && null != netlist ? pin : null;
+        if (null == pin)
+        {
+            Status?.Invoke("");
+            return;
+        }
+        string text = pin.Value.ToString();
+        if (null != Run)
+        {
+            text += $": {Run.Volts(pin.Value):0.00} V";
+        }
+        if (null != netlist)
+        {
+            var others = netlist.NetOf(pin.Value).Pins.Where(other => other != pin.Value && !IsBreadboardPin(other))
+                .Take(6).ToList();
+            if (0 < others.Count)
+            {
+                text += "   connected to " + string.Join(", ", others);
+            }
+        }
+        Status?.Invoke(text);
+    }
+
+    private bool IsBreadboardPin(PinRef pin) => Project.TryPart(pin.Part) is { } part && IsBreadboard(part);
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        e.Pointer.Capture(null);
+        var finished = gesture;
+        var start = wireStart;
+        CancelGesture();
+        switch (finished)
+        {
+            case Gesture.Wire when null != start:
+                var end = PinAt(ToGrid(e.GetPosition(this)));
+                if (null != end && end != start)
+                {
+                    var wire = new Wire { From = start.Value.ToString(), To = end.Value.ToString(), Color = WireColor };
+                    Project.Wires.Add(wire);
+                    Select(null, wire);
+                    Changed();
+                }
+                break;
+            case Gesture.MovePart or Gesture.MoveLeg when moved:
+                Changed();
+                break;
+        }
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        ZoomAt(e.GetPosition(this), Math.Pow(1.15, e.Delta.Y));
+        e.Handled = true;
+    }
+
+    /// <summary>Zooms by <paramref name="factor"/>, keeping the point under <paramref name="screen"/> in place.</summary>
+    public void ZoomAt(Point screen, double factor)
+    {
+        double zoom = Math.Clamp(Zoom * factor, 0.2, 8);
+        factor = zoom / Zoom;
+        Zoom = zoom;
+        Offset = new Vector(screen.X - (screen.X - Offset.X) * factor, screen.Y - (screen.Y - Offset.Y) * factor);
+        InvalidateVisual();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        switch (e.Key)
+        {
+            case Key.Delete or Key.Back:
+                DeleteSelection();
+                e.Handled = true;
+                break;
+            case Key.R when KeyModifiers.None == e.KeyModifiers:
+                RotateSelection();
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                Placing = null;
+                CancelGesture();
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+        }
+    }
+}

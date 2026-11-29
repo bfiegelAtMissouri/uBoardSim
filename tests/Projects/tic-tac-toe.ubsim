@@ -11,13 +11,14 @@
       "id": "uno",
       "type": "arduino-uno-r3",
       "x": 0,
-      "y": 20
+      "y": 22
     },
     {
       "id": "keypad",
       "type": "keypad-4x4",
-      "x": 20,
-      "y": 45
+      "x": 40,
+      "y": -14,
+      "rotation": 270
     },
     {
       "id": "screen",
@@ -530,5 +531,6 @@
       "to": "bb.a60",
       "color": "orange"
     }
-  ]
+  ],
+  "viewRotation": 90
 }

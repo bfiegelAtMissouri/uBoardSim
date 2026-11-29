@@ -24,6 +24,9 @@ public sealed class Node(int index, string name)
     internal void RaiseChanged() => Changed?.Invoke(this);
 
     internal int Island = -1;
+
+    /// <summary>The node's row in its island's equations.</summary>
+    internal int Position;
 }
 
 /// <summary>An element of the network, stamped into the nodal equations of its island.</summary>
@@ -32,7 +35,7 @@ public abstract class Element
     internal ElectricalNetwork? Network;
 
     /// <summary>The nodes this element ties together, which puts them in one island.</summary>
-    internal abstract IEnumerable<Node> Terminals { get; }
+    internal abstract Node[] Terminals { get; }
 
     /// <summary>Asks for the element's island to be solved again (its value or state changed).</summary>
     protected void Changed() => Network?.Invalidate(this);
@@ -47,7 +50,7 @@ public sealed class Conductance(Node a, Node b, double ohms) : Element
 
     public double Ohms { get; private set; } = ohms;
 
-    internal override IEnumerable<Node> Terminals => [A, B];
+    internal override Node[] Terminals { get; } = [a, b];
 
     public void SetOhms(double ohms)
     {
@@ -76,7 +79,7 @@ public sealed class Driver(Node node) : Element
 
     public double Ohms { get; private set; } = 1;
 
-    internal override IEnumerable<Node> Terminals => [Node];
+    internal override Node[] Terminals { get; } = [node];
 
     /// <summary>Drives <paramref name="volts"/> through <paramref name="ohms"/>.</summary>
     public void Drive(double volts, double ohms)
@@ -120,29 +123,45 @@ public sealed class Diode(Node anode, Node cathode, double forwardVolts, double 
 
     public bool Conducting { get; internal set; }
 
-    internal override IEnumerable<Node> Terminals => [Anode, Cathode];
+    internal override Node[] Terminals { get; } = [anode, cathode];
 
     /// <summary>The forward current after the last solve, in amperes.</summary>
     public double Amps => Conducting ? (Anode.Volts - Cathode.Volts - ForwardVolts) / OnOhms : 0;
 }
 
 /// <summary>
-/// The analog side of a circuit: nodes and the elements between them, split into islands (nodes joined through
-/// elements, not counting supply nodes). A change to an element solves its island again by nodal analysis, and nodes
-/// whose voltage changed raise <see cref="Node.Changed"/>, which may change other elements in turn.
+/// The circuit's nodes and elements, solved by nodal analysis. Nodes joined by elements form an island (nodes at a
+/// fixed voltage, such as the supply rails, separate islands); a change to an element solves only its islands. Diodes
+/// are piecewise linear: off, or on as a forward voltage behind a resistance, repeated until each diode's state
+/// agrees with its voltage. Each island keeps its equations' storage, so a solve allocates nothing.
 /// </summary>
 public sealed class ElectricalNetwork
 {
-    /// <summary>A tiny conductance from every solved node to GND, so a node that nothing drives reads 0 V.</summary>
+    /// <summary>The conductance from every solved node to ground, which keeps a node with no other path defined.</summary>
     private const double LeakageSiemens = 1e-12;
 
-    /// <summary>The conductance of a diode that is off.</summary>
+    /// <summary>A diode that is off.</summary>
     private const double OffSiemens = 1e-12;
+
+    /// <summary>A node's voltage change smaller than this does not count as a change.</summary>
+    private const double ChangeVolts = 1e-6;
+
+    private sealed class Island(Node[] nodes, Element[] elements)
+    {
+        public readonly Node[] Nodes = nodes;
+        public readonly Element[] Elements = elements;
+        public readonly Diode[] Diodes = elements.OfType<Diode>().ToArray();
+        public readonly double[,] G = new double[nodes.Length, nodes.Length];
+        public readonly double[] Current = new double[nodes.Length];
+        public readonly double[] Volts = new double[nodes.Length];
+        public readonly double[] Before = new double[nodes.Length];
+        public bool Dirty;
+    }
 
     private readonly List<Node> nodes = [];
     private readonly List<Element> elements = [];
-    private List<List<Node>>? islands;
-    private readonly HashSet<int> dirty = [];
+    private List<Island>? islands;
+    private readonly Queue<Island> dirty = new();
     private bool solving;
 
     public IReadOnlyList<Node> Nodes => nodes;
@@ -167,7 +186,7 @@ public sealed class ElectricalNetwork
         return element;
     }
 
-    /// <summary>Makes <paramref name="node"/> a supply at <paramref name="volts"/>.</summary>
+    /// <summary>Holds <paramref name="node"/> at <paramref name="volts"/>, as a supply does.</summary>
     public void Fix(Node node, double volts)
     {
         node.FixedVolts = volts;
@@ -188,14 +207,15 @@ public sealed class ElectricalNetwork
             {
                 continue;
             }
-            var island = new List<Node>();
+            var members = new List<Node>();
             var stack = new Stack<Node>();
             start.Island = islands.Count;
             stack.Push(start);
             while (0 < stack.Count)
             {
                 var node = stack.Pop();
-                island.Add(node);
+                node.Position = members.Count;
+                members.Add(node);
                 foreach (var element in node.Elements)
                 {
                     foreach (var other in element.Terminals)
@@ -208,20 +228,21 @@ public sealed class ElectricalNetwork
                     }
                 }
             }
-            islands.Add(island);
+            var islandElements = members.SelectMany(node => node.Elements).Distinct().ToArray();
+            islands.Add(new Island([.. members], islandElements));
         }
     }
 
-    /// <summary>Solves every island, as at start-up.</summary>
+    /// <summary>Solves every island and reports every node as changed, as at power-on.</summary>
     public void SolveAll()
     {
         if (null == islands)
         {
             BuildIslands();
         }
-        for (int i = 0; islands!.Count > i; ++i)
+        foreach (var island in islands!)
         {
-            dirty.Add(i);
+            Solve(island, true);
         }
         Drain();
     }
@@ -236,14 +257,21 @@ public sealed class ElectricalNetwork
         {
             if (0 <= node.Island)
             {
-                dirty.Add(node.Island);
+                var island = islands![node.Island];
+                if (!island.Dirty)
+                {
+                    island.Dirty = true;
+                    dirty.Enqueue(island);
+                }
             }
         }
         Drain();
     }
 
-    /// <summary>Solves the islands that changed; a solve that changes an input may make more islands dirty, which
-    /// this loop solves too, never recursively.</summary>
+    /// <summary>
+    /// Solves the islands waiting to be solved. A node's change can drive an element of another island (a chip input
+    /// moving its output), which adds that island to the queue; this loop solves it rather than recursing.
+    /// </summary>
     private void Drain()
     {
         if (solving)
@@ -255,9 +283,9 @@ public sealed class ElectricalNetwork
         {
             for (int guard = 0; 0 < dirty.Count && 100_000 > guard; ++guard)
             {
-                int island = dirty.First();
-                dirty.Remove(island);
-                Solve(islands![island]);
+                var island = dirty.Dequeue();
+                island.Dirty = false;
+                Solve(island, false);
             }
         }
         finally
@@ -266,87 +294,88 @@ public sealed class ElectricalNetwork
         }
     }
 
-    private void Solve(List<Node> island)
+    private static void Between(Island island, Node a, Node b, double siemens, double offsetVolts)
     {
-        int n = island.Count;
-        var position = new Dictionary<Node, int>(n);
+        // A current siemens * (Va - Vb - offset) from a to b.
+        var g = island.G;
+        var current = island.Current;
+        bool aSolved = null == a.FixedVolts, bSolved = null == b.FixedVolts;
+        int ia = a.Position, ib = b.Position;
+        if (aSolved)
+        {
+            g[ia, ia] += siemens;
+            current[ia] += siemens * offsetVolts;
+            if (bSolved)
+            {
+                g[ia, ib] -= siemens;
+            }
+            else
+            {
+                current[ia] += siemens * b.Volts;
+            }
+        }
+        if (bSolved)
+        {
+            g[ib, ib] += siemens;
+            current[ib] -= siemens * offsetVolts;
+            if (aSolved)
+            {
+                g[ib, ia] -= siemens;
+            }
+            else
+            {
+                current[ib] += siemens * a.Volts;
+            }
+        }
+    }
+
+    private void Solve(Island island, bool reportAll)
+    {
+        var members = island.Nodes;
+        int n = members.Length;
         for (int i = 0; n > i; ++i)
         {
-            position[island[i]] = i;
+            island.Before[i] = members[i].Volts;
         }
-        var islandElements = island.SelectMany(node => node.Elements).Distinct().ToList();
-        var diodes = islandElements.OfType<Diode>().ToList();
-        var volts = new double[n];
         for (int iteration = 0; 30 > iteration; ++iteration)
         {
-            var g = new double[n, n];
-            var current = new double[n];
+            Array.Clear(island.G);
+            Array.Clear(island.Current);
             for (int i = 0; n > i; ++i)
             {
-                g[i, i] += LeakageSiemens;
+                island.G[i, i] = LeakageSiemens;
             }
-            void Between(Node a, Node b, double siemens, double offsetVolts)
-            {
-                // A current siemens * (Va - Vb - offset) from a to b.
-                bool aSolved = position.TryGetValue(a, out int ia), bSolved = position.TryGetValue(b, out int ib);
-                if (aSolved)
-                {
-                    g[ia, ia] += siemens;
-                    current[ia] += siemens * offsetVolts;
-                    if (bSolved)
-                    {
-                        g[ia, ib] -= siemens;
-                    }
-                    else
-                    {
-                        current[ia] += siemens * b.Volts;
-                    }
-                }
-                if (bSolved)
-                {
-                    g[ib, ib] += siemens;
-                    current[ib] -= siemens * offsetVolts;
-                    if (aSolved)
-                    {
-                        g[ib, ia] -= siemens;
-                    }
-                    else
-                    {
-                        current[ib] += siemens * a.Volts;
-                    }
-                }
-            }
-            foreach (var element in islandElements)
+            foreach (var element in island.Elements)
             {
                 switch (element)
                 {
                     case Conductance resistance:
-                        Between(resistance.A, resistance.B, 1 / resistance.Ohms, 0);
+                        Between(island, resistance.A, resistance.B, 1 / resistance.Ohms, 0);
                         break;
                     case Driver driver when driver.Active:
-                        int i = position[driver.Node];
-                        g[i, i] += 1 / driver.Ohms;
-                        current[i] += driver.Volts / driver.Ohms;
+                        int i = driver.Node.Position;
+                        island.G[i, i] += 1 / driver.Ohms;
+                        island.Current[i] += driver.Volts / driver.Ohms;
                         break;
                     case Diode diode:
                         if (diode.Conducting)
                         {
-                            Between(diode.Anode, diode.Cathode, 1 / diode.OnOhms, diode.ForwardVolts);
+                            Between(island, diode.Anode, diode.Cathode, 1 / diode.OnOhms, diode.ForwardVolts);
                         }
                         else
                         {
-                            Between(diode.Anode, diode.Cathode, OffSiemens, 0);
+                            Between(island, diode.Anode, diode.Cathode, OffSiemens, 0);
                         }
                         break;
                 }
             }
-            volts = SolveLinear(g, current);
+            SolveLinear(island.G, island.Current, island.Volts, n);
             for (int i = 0; n > i; ++i)
             {
-                island[i].Volts = volts[i];
+                members[i].Volts = island.Volts[i];
             }
             bool consistent = true;
-            foreach (var diode in diodes)
+            foreach (var diode in island.Diodes)
             {
                 double across = diode.Anode.Volts - diode.Cathode.Volts;
                 bool on = diode.Conducting ? across > diode.ForwardVolts : across > diode.ForwardVolts + 1e-9;
@@ -361,16 +390,24 @@ public sealed class ElectricalNetwork
                 break;
             }
         }
-        foreach (var node in island)
+        for (int i = 0; n > i; ++i)
         {
-            node.RaiseChanged();
+            if (reportAll || ChangeVolts < Math.Abs(members[i].Volts - island.Before[i]))
+            {
+                members[i].RaiseChanged();
+            }
         }
     }
 
-    /// <summary>Gaussian elimination with partial pivoting.</summary>
-    private static double[] SolveLinear(double[,] a, double[] b)
+    /// <summary>Gaussian elimination with partial pivoting; <paramref name="a"/> and <paramref name="b"/> are
+    /// overwritten.</summary>
+    private static void SolveLinear(double[,] a, double[] b, double[] x, int n)
     {
-        int n = b.Length;
+        if (1 == n)
+        {
+            x[0] = b[0] / a[0, 0];
+            return;
+        }
         for (int column = 0; n > column; ++column)
         {
             int pivot = column;
@@ -403,7 +440,6 @@ public sealed class ElectricalNetwork
                 b[row] -= factor * b[column];
             }
         }
-        var x = new double[n];
         for (int row = n - 1; 0 <= row; --row)
         {
             double sum = b[row];
@@ -413,6 +449,5 @@ public sealed class ElectricalNetwork
             }
             x[row] = sum / a[row, row];
         }
-        return x;
     }
 }

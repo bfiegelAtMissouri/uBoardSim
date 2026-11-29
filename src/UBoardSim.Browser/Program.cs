@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Runtime.InteropServices.JavaScript;
+using System.Runtime.Versioning;
+using System.Web;
+using Avalonia;
+using Avalonia.Browser;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media;
+using Avalonia.Threading;
+using UBoardSim.App;
+using UBoardSim.Circuit;
+
+[assembly: SupportedOSPlatform("browser")]
+
+namespace UBoardSim.Browser;
+
+/// <summary>
+/// The browser version. The page's address can open a project and load a program, so a link can hand out a design:
+/// ?project=URL opens a project file, ?example=tic-tac-toe opens the example, ?hex=URL (or a .S file) loads the
+/// board's program, and &amp;run=1 starts it. URLs may be relative to the page.
+/// </summary>
+internal static class Program
+{
+    private static async Task Main(string[] args)
+    {
+        await AppBuilder.Configure<UBoardSim.App.App>()
+            .WithInterFont()
+            .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })
+            .StartBrowserAppAsync("out");
+        try
+        {
+            await OpenFromAddress();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or FormatException or IOException)
+        {
+            Console.WriteLine($"uBoardSim: could not open the design in the address: {exception.Message}");
+        }
+    }
+
+    private static async Task OpenFromAddress()
+    {
+        var location = JSHost.GlobalThis.GetPropertyAsJSObject("location")!;
+        string page = location.GetPropertyAsString("href")!;
+        var query = HttpUtility.ParseQueryString(location.GetPropertyAsString("search") ?? "");
+        if (Avalonia.Application.Current?.ApplicationLifetime is not ISingleViewApplicationLifetime { MainView: MainView view })
+        {
+            return;
+        }
+        using var http = new HttpClient { BaseAddress = new Uri(page) };
+        if (query["project"] is { } projectUrl)
+        {
+            string json = await http.GetStringAsync(projectUrl);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                view.Show(Project.FromJson(json), Path.GetFileName(new Uri(http.BaseAddress, projectUrl).LocalPath), null));
+        }
+        else if ("tic-tac-toe" == query["example"])
+        {
+            await Dispatcher.UIThread.InvokeAsync(view.OpenExample);
+        }
+        if (query["hex"] is { } programUrl)
+        {
+            string text = await http.GetStringAsync(programUrl);
+            string name = Path.GetFileName(new Uri(http.BaseAddress, programUrl).LocalPath);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var board = view.Board.Project.Parts.FirstOrDefault(part =>
+                    part.Type.StartsWith("arduino", StringComparison.Ordinal));
+                if (null != board && view.SetProgram(board, name, text, null) && "1" == query["run"])
+                {
+                    view.Run();
+                }
+            });
+        }
+    }
+}

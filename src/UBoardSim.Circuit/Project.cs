@@ -15,7 +15,7 @@ public readonly record struct GridPoint(int X, int Y);
 /// </summary>
 public sealed class PartInstance
 {
-    public required string Id { get; init; }
+    public required string Id { get; set; }
 
     public required string Type { get; init; }
 
@@ -37,9 +37,9 @@ public sealed class PartInstance
 /// <summary>A jumper wire between two pins, each named "part.pin" (a breadboard hole is a pin: "bb1.a12").</summary>
 public sealed class Wire
 {
-    public required string From { get; init; }
+    public required string From { get; set; }
 
-    public required string To { get; init; }
+    public required string To { get; set; }
 
     public string Color { get; set; } = "blue";
 
@@ -58,18 +58,16 @@ public sealed class Project
 
     public List<Wire> Wires { get; init; } = [];
 
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = true,
-    };
+    /// <summary>How the breadboard view is turned, in degrees clockwise (0, 90, 180, or 270), to match how the
+    /// breadboard sits on the bench. It changes only the view.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ViewRotation { get; set; }
 
-    public string ToJson() => JsonSerializer.Serialize(this, Options);
+    public string ToJson() => JsonSerializer.Serialize(this, ProjectJson.Default.Project);
 
     public static Project FromJson(string json)
     {
-        var project = JsonSerializer.Deserialize<Project>(json, Options)
+        var project = JsonSerializer.Deserialize(json, ProjectJson.Default.Project)
             ?? throw new FormatException("The project file is empty.");
         if (CurrentFormat < project.Format)
         {
@@ -81,4 +79,21 @@ public sealed class Project
 
     public PartInstance Part(string id) => Parts.FirstOrDefault(part => id == part.Id)
         ?? throw new ArgumentException($"The project has no part \"{id}\".", nameof(id));
+
+    /// <summary>The part with <paramref name="id"/>, or null.</summary>
+    public PartInstance? TryPart(string id) => Parts.FirstOrDefault(part => id == part.Id);
+
+    /// <summary>A part setting's value: a number.</summary>
+    public static JsonElement Value(double number) => JsonSerializer.SerializeToElement(number, ProjectJson.Default.Double);
+
+    /// <summary>A part setting's value: text.</summary>
+    public static JsonElement Value(string text) => JsonSerializer.SerializeToElement(text, ProjectJson.Default.String);
 }
+
+/// <summary>The project file's JSON form, generated at build time so it works in a trimmed browser build.</summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, WriteIndented = true)]
+[JsonSerializable(typeof(Project))]
+[JsonSerializable(typeof(double))]
+[JsonSerializable(typeof(string))]
+internal sealed partial class ProjectJson : JsonSerializerContext;
