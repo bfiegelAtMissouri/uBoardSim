@@ -107,7 +107,7 @@ public class AnalogComparatorTests
         Assert.Equal(ACO, uno.Cpu.Data[ACSR]); // writing 0 to ACO does not clear it
     }
 
-    [Fact(DisplayName = "Analog comparator: while ACD is set, ACO holds and ACI is not set")]
+    [Fact(DisplayName = "Analog comparator: while ACD is set, ACO reads 0 and an input change sets nothing")]
     public void Disabled()
     {
         var uno = Uno(1.0, 2.0);
@@ -116,6 +116,50 @@ public class AnalogComparatorTests
         Assert.Equal(ACD, uno.Cpu.Data[ACSR]);
         uno.Cpu.WriteData(ACSR, 0);
         Assert.Equal(ACO | ACI, uno.Cpu.Data[ACSR]); // powered on again: the output changes
+    }
+
+    /// <summary>ACSR after setting ACD in mode <paramref name="acis"/> and after clearing it again, with ACO 1 before
+    /// (AIN0 above AIN1) or 0, ACI cleared before each change.</summary>
+    private static (byte Off, byte On) ToggleAcd(byte acis, bool outputHigh)
+    {
+        var uno = outputHigh ? Uno(3.0, 2.0) : Uno(1.0, 2.0);
+        uno.Cpu.WriteData(ACSR, (byte)(acis | ACI));
+        uno.Cpu.WriteData(ACSR, (byte)(ACD | acis));
+        byte off = uno.Cpu.Data[ACSR];
+        uno.Cpu.WriteData(ACSR, (byte)(ACD | acis | ACI));
+        uno.Cpu.WriteData(ACSR, acis);
+        return (off, uno.Cpu.Data[ACSR]);
+    }
+
+    // Measured on an ATmega2560 with tests/Sketches/HardwareProbe: ACD forces ACO to 0, and that change, and the change
+    // back, set ACI as ACIS1:0 selects; with ACO already 0, nothing is set.
+    [Theory(DisplayName = "Analog comparator (measured): setting ACD with ACO 1 is a falling edge, clearing it a rising edge")]
+    [InlineData(0x00, true, ACD | ACI, ACO | ACI)] // toggle: both
+    [InlineData(0x02, true, ACD | ACI, ACO)] // falling edge: on setting ACD
+    [InlineData(0x03, true, ACD, ACO | ACI)] // rising edge: on clearing ACD
+    [InlineData(0x00, false, ACD, 0)] // ACO already 0: no edge
+    public void AcdEdges(byte acis, bool outputHigh, int off, int on)
+    {
+        var (offValue, onValue) = ToggleAcd(acis, outputHigh);
+        Assert.Equal(off | acis, offValue);
+        Assert.Equal(on | acis, onValue);
+    }
+
+    [Theory(DisplayName = "Analog comparator (measured): changing ACIS1:0 sets no flag")]
+    [InlineData(0x00, 0x02)]
+    [InlineData(0x00, 0x03)]
+    [InlineData(0x02, 0x00)]
+    [InlineData(0x02, 0x03)]
+    [InlineData(0x03, 0x00)]
+    [InlineData(0x03, 0x02)]
+    public void AcisChangeSetsNothing(byte from, byte to)
+    {
+        foreach (var uno in new[] { Uno(3.0, 2.0), Uno(1.0, 2.0) })
+        {
+            uno.Cpu.WriteData(ACSR, (byte)(from | ACI));
+            uno.Cpu.WriteData(ACSR, to);
+            Assert.Equal(0, uno.Cpu.Data[ACSR] & ACI);
+        }
     }
 
     [Fact(DisplayName = "Analog comparator: with ACIC set, an output edge triggers Timer1 input capture")]

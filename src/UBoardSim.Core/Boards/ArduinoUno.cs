@@ -57,12 +57,19 @@ public sealed class ArduinoUno : AvrBoard
 
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     /// <param name="fuses">The fuses and lock bits; null for <see cref="AvrFuses"/>'s defaults (the Uno's fuses).</param>
+    /// <summary>
+    /// The 100 nF capacitor on the Uno's AREF pin: time constants fitted to an Uno's ADC readings after changing the
+    /// reference (tests/Sketches/HardwareProbe), within about 20 counts.
+    /// </summary>
+    public static readonly ArefCapacitor ArefCapacitor = new(DischargeSeconds: 3.3e-3, ChargeSeconds: 0.25e-3);
+
     public ArduinoUno(IEepromBackend? eepromBackend = null, AvrFuses? fuses = null)
         : base(AvrChipConfigs.Atmega328P, FrequencyHz, HeaderPins, false, eepromBackend, fuses)
     {
         PortB = Port('B');
         PortC = Port('C');
         PortD = Port('D');
+        Adc.ArefCapacitor = ArefCapacitor;
         Timer0 = Timers[0];
         Timer1 = Timers[1];
         Timer2 = Timers[2];

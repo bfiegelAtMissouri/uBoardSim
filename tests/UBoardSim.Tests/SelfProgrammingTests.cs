@@ -227,10 +227,53 @@ public class SelfProgrammingTests
         Assert.False(uno.SelfProgramming.Busy);
     }
 
+    /// <summary>
+    /// Runs LPM from the application section (word 0) reading byte 0x7E00 of the boot loader section, and from the boot
+    /// loader section (BOOTRST) reading byte 0x0000 of the application section, with lock byte <paramref name="lockByte"/>.
+    /// Returns (application reading boot, boot reading application).
+    /// </summary>
+    private static (byte FromApplication, byte FromBoot) LpmAcrossSections(byte lockByte)
+    {
+        const string Program = """
+              ldi r30, 0x00
+              ldi r31, 0x7E
+              lpm r20, Z          ; the boot loader section's first byte
+              break
+              .org 0x7E00
+              ldi r30, 0x00
+              ldi r31, 0x00
+              lpm r21, Z          ; the application section's first byte
+              break
+        """;
+        var fromApplication = Load(Program, new AvrFuses { Lock = lockByte });
+        Run(fromApplication);
+        var fromBoot = Load(Program, new AvrFuses { High = 0xDE, Lock = lockByte });
+        Run(fromBoot);
+        return (fromApplication.Cpu.Data[20], fromBoot.Cpu.Data[21]);
+    }
+
+    // LPM reads where the lock bits forbid it return 0x01: measured on an ATmega2560 locked with 0x0F
+    // (tests/Sketches/HardwareProbe); the datasheet does not say what a forbidden read returns.
+    [Theory(DisplayName = "Lock bits: modes 3 and 4 forbid LPM across sections, which then reads 0x01 (measured)")]
+    [InlineData(0xFF, false, false)] // no locks
+    [InlineData(0xEF, false, false)] // BLB12:11 mode 2: SPM only
+    [InlineData(0xCF, true, false)] // BLB12:11 mode 3: the application cannot read the boot loader section
+    [InlineData(0xDF, true, false)] // BLB12:11 mode 4
+    [InlineData(0xF3, false, true)] // BLB02:01 mode 3: the boot loader section cannot read the application section
+    [InlineData(0xF7, false, true)] // BLB02:01 mode 4
+    [InlineData(0xFB, false, false)] // BLB02:01 mode 2
+    public void LpmReadRestrictions(byte lockByte, bool bootProtected, bool applicationProtected)
+    {
+        var (fromApplication, fromBoot) = LpmAcrossSections(lockByte);
+        // Both sections start with ldi r30, 0x00 (0xE0E0): the first byte is 0xE0.
+        Assert.Equal(bootProtected ? AvrSelfProgramming.ForbiddenReadValue : 0xE0, fromApplication);
+        Assert.Equal(applicationProtected ? AvrSelfProgramming.ForbiddenReadValue : 0xE0, fromBoot);
+    }
+
     [Fact(DisplayName = "LPM after BLBSET reads the fuse and lock bytes, and after SIGRD the signature row")]
     public void ReadsFusesAndSignature()
     {
-        var fuses = BootFuses with { Lock = 0xCF };
+        var fuses = BootFuses with { Lock = 0x0F }; // the unused bits 7:6 read 1, as on a Mega locked with 0x0F
         var uno = Load("""
               .org 0x7E00
               ldi r31, 0

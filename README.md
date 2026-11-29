@@ -56,7 +56,7 @@ header pin map. The ATmega2560 adds to the ATmega328P's peripherals:
   or 0 for floating lines.
 - The ADC reports (`UnsettledConversion`) a differential conversion started within 125 µs of selecting a new
   differential input or changing the reference, which the datasheet says to discard; it still gives the exact
-  result, since the datasheet does not say what an unsettled conversion reads.
+  result, as a Mega did (see [Measured on real boards](#measured-on-real-boards)).
 - The STK500v2 boot loader runs from the boot loader section when it is loaded there with the Mega's fuses (high
   0xD8). The boot loader is GPL software, so it is not in this repository; the tests load it from the Arduino AVR
   core. The `Stk500v2Programmer` part uploads through it as the Arduino IDE (avrdude) does.
@@ -107,7 +107,9 @@ Ported from avr8js, with its tests:
   as its output level (0 V, or the supply voltage when high); as an input, it reads the voltage applied to it.
 - Analog comparator: AIN0 (D6) against AIN1 (D7), the 1.1 V bandgap as the positive input, an ADC input as the
   negative input (ACME), the toggle, falling edge, and rising edge interrupts, and Timer1 input capture (ACIC).
-  DIDR0 and DIDR1 disable the digital input buffers of the analog pins.
+  DIDR0 and DIDR1 disable the digital input buffers of the analog pins. While ACD is set, ACO reads 0, so setting
+  ACD while ACO is 1 and clearing it while the inputs give 1 are output edges that set ACI as ACIS1:0 selects;
+  changing ACIS1:0 sets nothing (measured).
 - TWI (I2C): master transmitter and master receiver, the bit rate, and the TWI interrupt. Devices on the bus are
   modeled by a handler (`ITwiEventHandler`). On the Uno, each transfer also appears on SDA (A4) and SCL (A5) as
   open-drain lines: START, the address and data bits, ACK or NACK, and STOP, at the SCL rate. A device can hold SCL
@@ -160,9 +162,8 @@ What is simplified or left out:
   with a longer low period delays it; a master that pulls SCL low first ends the high period, and the TWI's low
   period starts at that fall (clock synchronization). With nothing pulling SCL up, the line never rises and the
   transfer waits, as on the chip. The TWI checks arbitration in the address and data bytes it sends.
-- Lock bits: the LPM read restrictions are not modeled, because the datasheet does not say what a forbidden read
-  returns, and the read-while-write section can be read while RWWSB is set (the datasheet leaves the result
-  undefined).
+- Lock bits: the read-while-write section can be read while RWWSB is set (the datasheet leaves the result
+  undefined). A forbidden LPM read returns 0x01, measured on an ATmega2560 only.
 - Timer2's asynchronous mode: the synchronization of its interrupt flags ("3 processor cycles plus one timer
   cycle") and the start of a wake-up "on the following cycle of the timer clock" are not modeled, because the
   datasheet does not say whether a timer cycle is a TOSC1 cycle or a prescaled count; nor the oscillator's start-up
@@ -172,7 +173,6 @@ What is simplified or left out:
   where the chip takes 14 when CKADC2 is high.
 - Sleep: the reserved sleep modes (SM2:0 = 4 and 5) stop no clock. BODS turns the BOD off in power-down,
   power-save, standby, and extended standby, and not in idle or ADC noise reduction mode.
-- Analog comparator: changing ACD or ACIS1:0 sets no flag, although the datasheet warns that it can.
 - ATmega2560: the JTAG protocol (TAP states, scan chains, and on-chip debugging). The external memory interface's
   pin edges in an access all happen at the cycle of the access, not spread over its clock cycles, and the address
   and ALE activity that internal SRAM accesses cause while SRE is set is not shown. With SRE clear, the datasheet
@@ -212,6 +212,26 @@ Boards for future development:
 
 Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P or ATmega2560 datasheet, uBoardSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
+
+## Measured on real boards
+
+Where the datasheet leaves behavior undefined, the sketch `tests/Sketches/HardwareProbe` measured it on one Arduino Uno
+and one Arduino Mega 2560 with nothing connected, and the simulator follows the measurement. One chip of each was
+measured, so other chips may differ.
+
+| Behavior | Uno (ATmega328P) | Mega (ATmega2560) | The simulator |
+|---|---|---|---|
+| Changing ACIS1:0 | Sets no ACI | Sets no ACI | Sets no ACI |
+| Setting ACD | ACO reads 0; with ACO 1 before, a falling edge (ACI in toggle and falling modes) | The same | The same |
+| Clearing ACD | With the inputs giving 1, a rising edge (ACI in toggle and rising modes) | The same | The same |
+| LPM from the application section into the locked boot loader section (lock bits 0x0F) | Not measured: this Uno's lock bits were 0xFF | 0x01 for every byte | 0x01, on both chips |
+| Lock byte read with BLBSET | 0xFF | 0xCF for lock bits 0x0F: the unused bits 7:6 read 1 | Bits 7:6 read 1 |
+| Bandgap conversions after AVCC to 1.1 V | Rise from 210 to 1023 over 5.1 ms | Rise from 208 to 1023 over 4.4 ms | The AREF capacitor discharges toward 0 V with τ = 3.3 ms (Uno) or 2.8 ms (Mega) until it reaches 1.1 V (`ArefCapacitor`), within 25 counts of the boards |
+| Bandgap conversions after 1.1 V to AVCC | Settle within 0.7 ms | Settle within 0.6 ms | The capacitor charges toward AVCC with τ = 0.25 ms (Uno) or 0.24 ms (Mega) |
+| Differential ADC0 - ADC0 at 10x, from the first conversion after leaving a single-ended input at 1023 | Not on the ATmega328P | -2 to 0 throughout, the same before and after 125 µs | The exact result, 0 |
+
+The Nano and the Fio use an ideal reference: their AREF pins were not measured. The capacitor's charge from below an
+internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the simulator uses the AVCC time constant.
 
 ## Layout
 
@@ -326,6 +346,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
+| `ArefCapacitorTests` | The AREF capacitor of the Uno and the Mega against the boards' readings after changing between AVCC and the 1.1 V reference, an ideal reference without it, and an external reference |
 | `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; OC1C in fast PWM and the OCF1C interrupt; the output compare modulator; the I2C pull-up resistors; the ADC's settling reports, differential free running timing, and auto-triggered differential report; the JTAG pins; and the TOSC pins |
 | `ExternalMemoryTests` | The Mega's external memory interface with a static RAM: off by default, reads and writes above 0x21FF and the RAM's address wrap, the extra cycles with each wait state, the sectors, a stack in external memory (PUSH, POP, CALL, RET, an interrupt), the pins it takes over, the ALE, WR, and RD pulses, a port C pin released by XMM2:0, reads with nothing on the bus, reset, and XMCRB's reserved bits |
 | `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |

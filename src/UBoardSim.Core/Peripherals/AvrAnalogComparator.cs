@@ -56,8 +56,11 @@ public static class AvrAnalogComparatorConfigs
 /// negative input, AIN1 or (with ACME set and the ADC disabled) the ADC input that MUX2:0 selects (with MUX5, ADC8
 /// to ADC15 on the ATmega2560). ACO is 1 while the positive input is higher. A change of ACO sets ACI as ACIS1:0
 /// selects (toggle, falling edge, or rising edge), and goes to the Timer/Counter1 input capture unit, which uses it
-/// with ACIC set. ACO changes as soon as an input does: the 1 to 2 cycle synchronization delay is not modeled. While ACD is set the comparator is off: ACO holds its value
-/// and ACI is not set. Changing ACD or ACIS1:0 sets no flag here, although the datasheet warns that it can.
+/// with ACIC set. ACO changes as soon as an input does: the 1 to 2 cycle synchronization delay is not modeled. While
+/// ACD is set the comparator is off and ACO reads 0; setting ACD while ACO is 1 is a falling output edge, and clearing
+/// it while the inputs give 1 a rising one, which set ACI as ACIS1:0 selects. Changing ACIS1:0 sets no flag. The
+/// datasheet only warns that changing ACD or ACIS1:0 can set ACI; this behavior was measured on an ATmega2560
+/// (tests/Sketches/HardwareProbe).
 /// </summary>
 public sealed class AvrAnalogComparator
 {
@@ -201,12 +204,12 @@ public sealed class AvrAnalogComparator
     public void Update()
     {
         byte acsr = cpu.Data[config.ACSR];
-        if (0 != (acsr & ACD) || cpu.IsFrozen(ClockDomain.Io))
+        if (cpu.IsFrozen(ClockDomain.Io))
         {
-            // Off, or its output synchronizer has no clock (every sleep mode but idle).
+            // The output synchronizer has no clock (every sleep mode but idle).
             return;
         }
-        bool output = PositiveVolts > NegativeVolts;
+        bool output = 0 == (acsr & ACD) && PositiveVolts > NegativeVolts; // off: ACO reads 0
         if (output == (0 != (acsr & ACO)))
         {
             return;

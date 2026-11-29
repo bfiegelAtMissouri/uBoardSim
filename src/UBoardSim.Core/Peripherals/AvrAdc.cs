@@ -12,6 +12,16 @@ namespace UBoardSim.Core.Peripherals;
 /// <summary>An ADC voltage reference.</summary>
 public enum AdcReference { Avcc, Aref, Internal1V1, Internal2V56, Reserved }
 
+/// <summary>
+/// The capacitor on a board's AREF pin (100 nF on the Arduino Uno and Mega), which an internal reference or AVCC
+/// drives. When an internal reference below the capacitor's voltage is selected, the capacitor discharges toward 0 V
+/// with time constant <paramref name="DischargeSeconds"/> (through the AREF input resistance) until it reaches the
+/// reference, which then holds it; when AVCC is selected, it charges toward AVCC with time constant
+/// <paramref name="ChargeSeconds"/>. An internal reference above the capacitor's voltage charges it with
+/// <paramref name="ChargeSeconds"/> too, which was not measured.
+/// </summary>
+public sealed record ArefCapacitor(double DischargeSeconds, double ChargeSeconds);
+
 /// <summary>What an ADC multiplexer setting connects to the converter.</summary>
 public abstract record AdcMuxInput;
 
@@ -217,6 +227,39 @@ public sealed class AvrAdc
     public double Aref { get; set; } = 5;
 
     /// <summary>
+    /// The capacitor on the AREF pin, or null for an ideal reference. With it, a conversion uses the capacitor's
+    /// voltage at the end of the conversion as its reference while an internal reference or AVCC is selected, so the
+    /// conversions after a reference change read as they do on the board until the capacitor settles.
+    /// </summary>
+    public ArefCapacitor? ArefCapacitor { get; set; }
+
+    // The AREF capacitor's voltage when the reference last changed, the cycle of that change, and the reference since.
+    private double? arefStartVolts;
+    private long arefSince;
+    private AdcReference arefReference = AdcReference.Aref;
+
+    /// <summary>The voltage on the AREF capacitor at CPU cycle <paramref name="cycle"/>.</summary>
+    public double ArefVolts(long cycle)
+    {
+        if (null == ArefCapacitor || null == arefStartVolts || AdcReference.Aref == arefReference)
+        {
+            return VoltageOf(arefReference);
+        }
+        double start = arefStartVolts.Value;
+        double target = VoltageOf(arefReference);
+        double seconds = Math.Max(0, cycle - arefSince) / (double)freqHz;
+        if (AdcReference.Avcc != arefReference && AdcReference.Reserved != arefReference && start > target)
+        {
+            return Math.Max(target, start * Math.Exp(-seconds / ArefCapacitor.DischargeSeconds));
+        }
+        return target + (start - target) * Math.Exp(-seconds / ArefCapacitor.ChargeSeconds);
+    }
+
+    /// <summary>The reference a conversion completing at cycle <paramref name="endCycle"/> uses.</summary>
+    private double ConversionReference(long endCycle) =>
+        null == ArefCapacitor ? ReferenceVoltage : ArefVolts(endCycle);
+
+    /// <summary>
     /// Called when a conversion starts, with the selected input. It must call <see cref="CompleteAdcRead"/> after
     /// <see cref="SampleCycles"/> CPU cycles. The default converts the voltage of the input (from
     /// <see cref="ChannelValues"/> for an input pin) against <see cref="ReferenceVoltage"/>.
@@ -224,9 +267,10 @@ public sealed class AvrAdc
     public Action<AdcMuxInput> OnAdcRead { get; set; }
 
     /// <summary>
-    /// Raised when a conversion starts whose result the datasheet says may be inaccurate. The simulator still gives
-    /// the exact result: the datasheet does not say what an unsettled conversion reads, so this event reports the
-    /// condition for a program or a user interface to show.
+    /// Raised when a conversion starts whose result the datasheet says may be inaccurate, for a program or a user
+    /// interface to show. After a reference change, the result follows the AREF capacitor (<see cref="ArefCapacitor"/>)
+    /// if the board has one, and is exact otherwise; an unsettled differential conversion gives the exact result, as
+    /// a measured ATmega2560 did.
     /// </summary>
     public event Action<AdcSettlingIssue>? UnsettledConversion;
 
@@ -269,10 +313,11 @@ public sealed class AvrAdc
             // addition keeps a result that is a whole number (such as 1.0 V / 2.56 V * 512 = 200) from rounding down
             // because 2.56 has no exact binary representation.
             const double RoundingAllowance = 1e-9;
+            double reference = ConversionReference(cpu.Cycles + SampleCycles);
             int result = input is AdcDifferentialInput
-                ? (int)Math.Min(Math.Max(Math.Floor(voltage / ReferenceVoltage * 512 + RoundingAllowance), -512), 511)
+                ? (int)Math.Min(Math.Max(Math.Floor(voltage / reference * 512 + RoundingAllowance), -512), 511)
                     & 0x3FF
-                : (int)Math.Min(Math.Max(Math.Floor(voltage / ReferenceVoltage * 1024 + RoundingAllowance), 0), 1023);
+                : (int)Math.Min(Math.Max(Math.Floor(voltage / reference * 1024 + RoundingAllowance), 0), 1023);
             int generation = conversionGeneration;
             AddClockEvent(() =>
             {
@@ -383,6 +428,12 @@ public sealed class AvrAdc
     {
         var reference = ReferenceVoltageType;
         var input = SelectedInput;
+        if (reference != arefReference)
+        {
+            arefStartVolts = ArefVolts(cpu.Cycles);
+            arefSince = cpu.Cycles;
+            arefReference = reference;
+        }
         if (reference != selectedReference)
         {
             selectedReference = reference;
@@ -505,6 +556,8 @@ public sealed class AvrAdc
         ++conversionGeneration;
         lastConversionReference = AdcReference.Aref;
         selectedReference = AdcReference.Aref;
+        arefReference = AdcReference.Aref; // REFS = 00: the AREF pin's own voltage
+        arefStartVolts = null;
         referenceChanged = false;
         selectedInput = null;
         settlingSince = long.MinValue / 2;
@@ -537,7 +590,9 @@ public sealed class AvrAdc
     }
 
     /// <summary>The reference voltage in volts; a reserved setting uses AVCC.</summary>
-    public double ReferenceVoltage => ReferenceVoltageType switch
+    public double ReferenceVoltage => VoltageOf(ReferenceVoltageType);
+
+    private double VoltageOf(AdcReference reference) => reference switch
     {
         AdcReference.Aref => Aref,
         AdcReference.Internal1V1 => 1.1,

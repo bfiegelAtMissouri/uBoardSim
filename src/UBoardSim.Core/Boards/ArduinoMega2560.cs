@@ -88,9 +88,16 @@ public sealed class ArduinoMega2560 : AvrBoard
 
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     /// <param name="fuses">The fuses and lock bits; null for <see cref="AvrFuses.Atmega2560"/> (the Mega's fuses).</param>
+    /// <summary>
+    /// The 100 nF capacitor on the Mega's AREF pin: time constants fitted to a Mega's ADC readings after changing the
+    /// reference (tests/Sketches/HardwareProbe), within about 20 counts.
+    /// </summary>
+    public static readonly ArefCapacitor ArefCapacitor = new(DischargeSeconds: 2.8e-3, ChargeSeconds: 0.24e-3);
+
     public ArduinoMega2560(IEepromBackend? eepromBackend = null, AvrFuses? fuses = null)
         : base(AvrChipConfigs.Atmega2560, FrequencyHz, HeaderPins, true, eepromBackend, fuses)
     {
+        Adc.ArefCapacitor = ArefCapacitor;
         PortA = Port('A');
         PortB = Port('B');
         PortC = Port('C');

@@ -55,8 +55,10 @@ public static class AvrSelfProgrammingConfigs
 /// nothing, and so does SPM while an EEPROM write is in progress. BLB02:01 and BLB12:11 modes 2 and 3 forbid SPM writes
 /// to the application and boot loader sections. With SPMIE set, the SPM ready interrupt is requested while SPMEN is
 /// clear. Lock modes 3 and 4 disable interrupts while the CPU executes from one section with the vectors in the other.
-/// Not modeled: the LPM read restrictions of the lock modes (the datasheet does not say what a forbidden read returns),
-/// and reading the read-while-write section while RWWSB is set (it reads the flash as it is).
+/// Lock modes 3 and 4 also forbid LPM and ELPM executing in the application section to read the boot loader section
+/// (BLB12:11), or executing in the boot loader section to read the application section (BLB02:01); the datasheet does
+/// not say what a forbidden read returns, and the simulator returns <see cref="ForbiddenReadValue"/>, measured on an
+/// ATmega2560. Not modeled: reading the read-while-write section while RWWSB is set (it reads the flash as it is).
 /// </summary>
 public sealed class AvrSelfProgramming
 {
@@ -270,7 +272,23 @@ public sealed class AvrSelfProgramming
         }, cycles);
     }
 
-    /// <summary>LPM after BLBSET or SIGRD: the fuse and lock bytes, or the signature row.</summary>
+    /// <summary>
+    /// What LPM and ELPM read where the lock bits forbid it: 0x01, every byte of a locked boot loader section read from
+    /// the application section of an Arduino Mega 2560 (tests/Sketches/HardwareProbe). The ATmega328P was not measured.
+    /// </summary>
+    public const byte ForbiddenReadValue = 0x01;
+
+    /// <summary>True when lock mode 3 or 4 forbids LPM at the current PC to read <paramref name="byteAddress"/>.</summary>
+    private bool ReadForbidden(int byteAddress)
+    {
+        bool fromBoot = fuses.BootStartWord <= cpu.PC;
+        bool toBoot = fuses.BootStartWord <= byteAddress >> 1;
+        bool bootProtected = 0 == (LockBits & 0x20); // BLB12 programmed: mode 3 or 4
+        bool applicationProtected = 0 == (LockBits & 0x08); // BLB02 programmed: mode 3 or 4
+        return (!fromBoot && toBoot && bootProtected) || (fromBoot && !toBoot && applicationProtected);
+    }
+
+    /// <summary>LPM after BLBSET or SIGRD: the fuse and lock bytes, or the signature row; and a forbidden read.</summary>
     private byte? Lpm(int byteAddress)
     {
         byte? value = null;
@@ -279,7 +297,7 @@ public sealed class AvrSelfProgramming
             value = (byteAddress & 0x03) switch
             {
                 0 => fuses.Low,
-                1 => LockBits,
+                1 => (byte)(LockBits | 0xC0), // bits 7:6 are unused and read 1
                 2 => fuses.Extended,
                 _ => fuses.High,
             };
@@ -298,8 +316,9 @@ public sealed class AvrSelfProgramming
         if (null != value)
         {
             Disarm();
+            return value;
         }
-        return value;
+        return ReadForbidden(byteAddress) ? ForbiddenReadValue : null;
     }
 
     /// <summary>Clears SPMCSR and the page buffer after a reset; a flash operation in progress is abandoned.</summary>

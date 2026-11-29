@@ -308,6 +308,7 @@ public class ArduinoMega2560Tests
     public void AdcInputs()
     {
         var mega = new ArduinoMega2560();
+        mega.Adc.ArefCapacitor = null; // an ideal reference: these conversions change it from one to the next
         for (int channel = 0; 16 > channel; ++channel)
         {
             mega.SetAnalogVoltage(channel, 0.1 * channel);
