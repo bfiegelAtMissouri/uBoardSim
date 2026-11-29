@@ -286,16 +286,29 @@ public sealed class AvrCpu
         set => PokeWord(ZAddress, value);
     }
 
+    /// <summary>
+    /// Raised when <see cref="SetInterruptFlag"/> sets a flag that was clear: a positive edge of the flag, which is
+    /// what starts an auto-triggered ADC conversion.
+    /// </summary>
+    public event Action<AvrInterruptConfig>? InterruptFlagRaised;
+
     /// <summary>Sets an interrupt's flag bit and queues the interrupt if its enable bit is set.</summary>
     public void SetInterruptFlag(AvrInterruptConfig interrupt)
     {
+        bool wasSet;
         if (interrupt.InverseFlag)
         {
+            wasSet = 0 == (Data[interrupt.FlagRegister] & interrupt.FlagMask);
             Data[interrupt.FlagRegister] &= (byte)~interrupt.FlagMask;
         }
         else
         {
+            wasSet = 0 != (Data[interrupt.FlagRegister] & interrupt.FlagMask);
             Data[interrupt.FlagRegister] |= interrupt.FlagMask;
+        }
+        if (!wasSet)
+        {
+            InterruptFlagRaised?.Invoke(interrupt);
         }
         if (0 != (Data[interrupt.EnableRegister] & interrupt.EnableMask))
         {

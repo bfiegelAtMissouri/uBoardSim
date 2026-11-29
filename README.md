@@ -19,7 +19,8 @@ Ported from avr8js, with its tests:
 - The CPU: every instruction that avr8js implements, interrupts, and clock events.
 - GPIO: PINx, DDRx, and PORTx, the external interrupts INT0 and INT1, and the pin change interrupts.
 - Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
-  compare pins, external clock input, and the overflow and compare match interrupts.
+  compare pins, external clock input, and the overflow and compare match interrupts. Timer1's input capture unit
+  captures on ICP1 (D8) or the analog comparator, with edge select and the noise canceler.
 - SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt. In master mode, SCK and MOSI
   carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode. In
   slave mode, the SPI shifts bits in from MOSI and out on MISO on the edges of the SCK that a master drives, while SS
@@ -151,6 +152,7 @@ dotnet test --project tests/UBoardSim.Tests
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
 | `SerialAndI2cPinTests` | Characters arriving on RxD (echo through the serial terminal, FE, UPE, a false start bit, FE and RXB8 for each buffered character, and DOR), the terminal with parity, the I2C transfer decoded from SDA and SCL at the TWBR rate, and clock stretching after an address, before a repeated START and a STOP, and after every byte |
+| `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, and the interrupt |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
@@ -261,6 +263,7 @@ the test file for each peripheral test each row.
 | USART receive buffer | Two characters, and a third in the shift register; a start bit while it waits loses it and sets DOR on the next character; FE, DOR, UPE, and RXB8 are those of the character at the head of the buffer | One character, replaced by the next; DOR is never set |
 | UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
 | SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |
+| TIFR0, TIFR1, TIFR2 | A flag is cleared by writing 1 to it; writing 0 leaves it | Writing TIFRn clears every flag, whatever is written (tested in `InputCaptureTests`) |
 | ADCSRA ADIF | Cleared by writing 1; writing 0 leaves it | Writing 1 sets it; writing 0 clears it |
 | ADCSRA ADSC | Writing 0 has no effect during a conversion | Writing 0 clears ADSC during a conversion, so a program polling ADSC stops waiting early |
 | Temperature sensor | 314 mV at +25 °C (typical) | 378.125 mV for 25 °C |

@@ -36,8 +36,9 @@ public sealed record AvrTimerConfig
     public int TCCRC { get; init; }
     public required int TIMSK { get; init; }
 
-    // TIFR bits (masks)
+    // TIFR bits (masks); ICF of 0 means the timer has no input capture unit.
     public byte TOV { get; init; } = 1;
+    public byte ICF { get; init; }
     public byte OCFA { get; init; } = 2;
     public byte OCFB { get; init; } = 4;
     public byte OCFC { get; init; }
@@ -47,6 +48,11 @@ public sealed record AvrTimerConfig
     public byte OCIEA { get; init; } = 2;
     public byte OCIEB { get; init; } = 4;
     public byte OCIEC { get; init; }
+    public byte ICIE { get; init; }
+
+    // Input capture pin: the PORTx address of the port (0 means none), and the pin number.
+    public int CapturePort { get; init; }
+    public int CapturePin { get; init; }
 
     // Output compare pins: the PORTx address of the port, and the pin number. A port of 0 means no pin.
     public required int CompPortA { get; init; }
@@ -91,7 +97,7 @@ public static class AvrTimerConfigs
         ExternalClockPin = 4,
     };
 
-    /// <summary>Timer/Counter1 (16-bit). OC1A is PB1, OC1B is PB2, and the external clock T1 is PD5.</summary>
+    /// <summary>Timer/Counter1 (16-bit). OC1A is PB1, OC1B is PB2, the external clock T1 is PD5, and the input capture pin ICP1 is PB0.</summary>
     public static readonly AvrTimerConfig Timer1 = new()
     {
         Bits = 16,
@@ -115,6 +121,10 @@ public static class AvrTimerConfigs
         CompPinB = 2,
         ExternalClockPort = AvrPortConfigs.PortD.PORT,
         ExternalClockPin = 5,
+        ICF = 0x20,
+        ICIE = 0x20,
+        CapturePort = AvrPortConfigs.PortB.PORT,
+        CapturePin = 0,
     };
 
     /// <summary>Timer/Counter2 (8-bit, with its own prescaler). OC2A is PB3 and OC2B is PD3.</summary>
@@ -143,7 +153,10 @@ public static class AvrTimerConfigs
 /// <summary>
 /// A timer/counter: counting with a prescaler or an external clock, the waveform generation modes (normal, CTC, fast
 /// PWM, phase correct PWM, and phase and frequency correct PWM), output compare pins, and the overflow and compare
-/// match interrupts. The counter advances only when the CPU reads TCNT or a scheduled clock event runs, so it costs
+/// match interrupts. Timer/Counter1 also has the input capture unit: an edge on ICP1 (or of the analog comparator
+/// output, with ACIC set) copies TCNT1 to ICR1 and sets ICF1, after the optional noise canceler. The input
+/// synchronizer's delay (the datasheet gives 2.5 to 3.5 system clock cycles for the identical T1 pin logic) is not
+/// modeled. The counter advances only when the CPU reads TCNT or a scheduled clock event runs, so it costs
 /// nothing between those times.
 /// </summary>
 public sealed class AvrTimer
@@ -211,6 +224,13 @@ public sealed class AvrTimer
         _ => PinOverrideMode.Enable,
     };
 
+    // TCCRnB input capture bits
+    private const byte ICNC = 0x80; // Input Capture Noise Canceler
+    private const byte ICES = 0x40; // Input Capture Edge Select: 1 for a rising edge
+
+    /// <summary>The noise canceler's delay: the input must be the same in 4 successive system clock samples.</summary>
+    private const int NoiseCancelerCycles = 4;
+
     // Force Output Compare (FOC) bits
     private const int FOCA = 1 << 7;
     private const int FOCB = 1 << 6;
@@ -258,6 +278,18 @@ public sealed class AvrTimer
     private readonly AvrInterruptConfig ocfA;
     private readonly AvrInterruptConfig ocfB;
     private readonly AvrInterruptConfig ocfC;
+    private readonly AvrInterruptConfig? icf;
+
+    // Input capture
+    private readonly AvrIoPort? capturePort;
+    private bool captureFromComparator;
+    private bool comparatorOutput;
+
+    /// <summary>The capture input as the edge detector sees it, after the noise canceler.</summary>
+    private bool captureInputLevel;
+
+    /// <summary>Counts capture input changes, so a noise canceler check for an earlier change does nothing.</summary>
+    private int captureInputGeneration;
 
     public AvrTimer(AvrCpu cpu, AvrTimerConfig config)
     {
@@ -293,6 +325,34 @@ public sealed class AvrTimer
             Address = config.CompCInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFC,
             EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEC,
         };
+
+        if (0 != config.ICF)
+        {
+            icf = new AvrInterruptConfig
+            {
+                Address = config.CaptureInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.ICF,
+                EnableRegister = (ushort)config.TIMSK, EnableMask = config.ICIE,
+            };
+            capturePort = cpu.GpioByPort.GetValueOrDefault(config.CapturePort);
+            if (null != capturePort)
+            {
+                capturePort.PinChanged += (pin, _) =>
+                {
+                    if (config.CapturePin == pin && !captureFromComparator)
+                    {
+                        CaptureInputChanged();
+                    }
+                };
+            }
+            captureInputLevel = RawCaptureInput;
+
+            // Reading ICRnL latches ICRnH in the temporary register, which a read of ICRnH returns.
+            cpu.ReadHooks[config.ICR] = address =>
+            {
+                cpu.Data[address + 1] = (byte)(icr >> 8);
+                return (byte)(icr & 0xFF);
+            };
+        }
 
         UpdateWgmConfig();
         cpu.ReadHooks[config.TCNT] = address =>
@@ -388,7 +448,13 @@ public sealed class AvrTimer
                 CheckForceCompare(value);
                 value &= unchecked((byte)~(FOCA | FOCB));
             }
+            byte oldValue = cpu.Data[config.TCCRB];
             cpu.Data[config.TCCRB] = value;
+            if (0 != ((oldValue ^ value) & ICNC))
+            {
+                // Turning the noise canceler on or off: the edge detector sees the input as it is now.
+                CaptureInputChanged();
+            }
             updateDivider = true;
             cpu.ClearClockEvent(countEvent);
             cpu.AddClockEvent(countEvent, 0);
@@ -403,12 +469,17 @@ public sealed class AvrTimer
                 return false;
             };
         }
-        cpu.WriteHooks[config.TIFR] = (value, _, _, _) =>
+        cpu.WriteHooks[config.TIFR] = (value, oldValue, _, _) =>
         {
-            cpu.Data[config.TIFR] = value;
+            // Writing 1 to a flag clears it; writing 0 leaves it.
+            cpu.Data[config.TIFR] = (byte)(oldValue & ~value);
             cpu.ClearInterruptByFlag(ovf, value);
             cpu.ClearInterruptByFlag(ocfA, value);
             cpu.ClearInterruptByFlag(ocfB, value);
+            if (null != icf)
+            {
+                cpu.ClearInterruptByFlag(icf, value);
+            }
             return true;
         };
         cpu.WriteHooks[config.TIMSK] = (value, _, _, _) =>
@@ -416,6 +487,10 @@ public sealed class AvrTimer
             cpu.UpdateInterruptEnable(ovf, value);
             cpu.UpdateInterruptEnable(ocfA, value);
             cpu.UpdateInterruptEnable(ocfB, value);
+            if (null != icf)
+            {
+                cpu.UpdateInterruptEnable(icf, value);
+            }
             return false;
         };
     }
@@ -441,7 +516,89 @@ public sealed class AvrTimer
         countingUp = false;
         updateDivider = true;
         highByteTemp = 0;
+        captureFromComparator = false;
+        ++captureInputGeneration;
+        captureInputLevel = RawCaptureInput;
+        if (null != icf)
+        {
+            cpu.ClearInterrupt(icf);
+        }
         UpdateWgmConfig();
+    }
+
+    /// <summary>
+    /// Selects the input capture trigger: the analog comparator output (ACSR.ACIC set) or the ICPn pin. Changing the
+    /// source can trigger a capture (datasheet section "Input Capture Trigger Source").
+    /// </summary>
+    public void SetCaptureSource(bool analogComparator)
+    {
+        if (analogComparator != captureFromComparator)
+        {
+            captureFromComparator = analogComparator;
+            CaptureInputChanged();
+        }
+    }
+
+    /// <summary>Called by the analog comparator when its output (ACO) changes.</summary>
+    public void ComparatorOutputChanged(bool high)
+    {
+        comparatorOutput = high;
+        if (captureFromComparator)
+        {
+            CaptureInputChanged();
+        }
+    }
+
+    private bool RawCaptureInput => captureFromComparator
+        ? comparatorOutput
+        : null != capturePort && capturePort.PinLevel(config.CapturePin);
+
+    /// <summary>
+    /// The capture input changed. With ICNCn set, the edge detector sees the new level only after it has stayed the
+    /// same for 4 system clock cycles; otherwise at once.
+    /// </summary>
+    private void CaptureInputChanged()
+    {
+        if (null == icf)
+        {
+            return;
+        }
+        bool level = RawCaptureInput;
+        int generation = ++captureInputGeneration;
+        if (0 != (cpu.Data[config.TCCRB] & ICNC))
+        {
+            cpu.AddClockEvent(() =>
+            {
+                if (generation == captureInputGeneration)
+                {
+                    CaptureEdge(level);
+                }
+            }, NoiseCancelerCycles);
+        }
+        else
+        {
+            CaptureEdge(level);
+        }
+    }
+
+    /// <summary>
+    /// The edge detector: an edge of the selected direction copies TCNTn to ICRn and sets ICFn, except in the modes
+    /// that use ICRn as TOP, which disable input capture.
+    /// </summary>
+    private void CaptureEdge(bool level)
+    {
+        if (level == captureInputLevel)
+        {
+            return;
+        }
+        captureInputLevel = level;
+        if (TopIcr == topValue || level != (0 != (cpu.Data[config.TCCRB] & ICES)))
+        {
+            return;
+        }
+        Count(false);
+        icr = tcnt;
+        cpu.SetInterruptFlag(icf!);
     }
 
     public byte TCCRA => cpu.Data[config.TCCRA];
