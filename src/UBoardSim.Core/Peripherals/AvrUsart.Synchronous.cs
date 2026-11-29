@@ -122,7 +122,7 @@ public sealed partial class AvrUsart
             xck.PinChanged += (pin, high) =>
             {
                 if (config.XckPin == pin && SynchronousMode && !XckOutput && (TxEnable || RxEnable)
-                    && !cpu.IsFrozen(ClockDomain.Usart))
+                    && !cpu.IsFrozen(config.Domain))
                 {
                     SynchronousEdge(high);
                 }

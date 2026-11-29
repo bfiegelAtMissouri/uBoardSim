@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A) and ATmega640/1280/1281/
+// 2560/2561 datasheet (Atmel document 2549Q), sections "Resetting the AVR", "Register Summary", and "Sleep Modes".
+
+using UBoardSim.Components;
+using UBoardSim.Core.Cpu;
+using UBoardSim.Core.Loading;
+using UBoardSim.Core.Peripherals;
+
+namespace UBoardSim.Core.Boards;
+
+/// <summary>A header pin of a board: its name, and the port letter and bit of the microcontroller pin.</summary>
+public readonly record struct AvrHeaderPin(string Name, char Port, int Bit);
+
+/// <summary>
+/// A board built on an AVR microcontroller: the chip with all of its simulated peripherals connected, the board's
+/// header pins, the power-on reset and brown-out detector, and a run loop. Parts connect through <see cref="IBoard"/>:
+/// the header pins, the SPI bus, the I2C bus, and the RESET line. The program starts at address 0, or at the boot
+/// loader section with BOOTRST programmed; no boot loader is included, but one loaded into the boot loader section runs
+/// and can program the flash with SPM. Header pins are numbered as the Arduino core numbers them; the analog pins
+/// A0, A1, and so on are the ADC inputs of the same number.
+/// </summary>
+public abstract class AvrBoard : IBoard
+{
+    // MCUSR reset flags
+    private const byte PORF = 0x01, EXTRF = 0x02, BORF = 0x04;
+
+    // Brown-out characteristics (datasheet "Electrical Characteristics"; the same on both parts)
+    private const double BrownOutHysteresisVolts = 0.05;
+    private const double BrownOutMinimumSeconds = 2e-6;
+
+    // Reset values that are not 0
+    private const byte UCSRC_RESET = 0x06, TWAR_RESET = 0xFE;
+
+    /// <summary>The microcontroller.</summary>
+    public AvrChipConfig Chip { get; }
+
+    /// <summary>The CPU clock frequency in hertz.</summary>
+    public long CpuFrequencyHz { get; }
+
+    /// <summary>
+    /// The reset time-out after the supply rises past the power-on or brown-out threshold: 14 CK + 65 ms with the
+    /// fuses of an Uno and a Mega (CKSEL3:0 = 1111, SUT1:0 = 11).
+    /// </summary>
+    public long ResetTimeout { get; }
+
+    public AvrCpu Cpu { get; }
+
+    /// <summary>The GPIO ports, in the order of <see cref="AvrChipConfig.PortLetters"/>.</summary>
+    public IReadOnlyList<AvrIoPort> Ports { get; }
+
+    /// <summary>The timer/counters, Timer/Counter0 first.</summary>
+    public IReadOnlyList<AvrTimer> Timers { get; }
+
+    /// <summary>The USARTs, USART0 first.</summary>
+    public IReadOnlyList<AvrUsart> Usarts { get; }
+
+    public AvrSpi Spi { get; }
+    public AvrAdc Adc { get; }
+    public AvrTwi Twi { get; }
+    public AvrAnalogComparator Comparator { get; }
+    public AvrPowerManagement PowerManagement { get; }
+    public AvrMcuControl McuControl { get; }
+    public AvrSelfProgramming SelfProgramming { get; }
+
+    /// <summary>The fuses and lock bits.</summary>
+    public AvrFuses Fuses { get; }
+    public AvrEeprom Eeprom { get; }
+    public IEepromBackend EepromBackend { get; }
+    public AvrClock Clock { get; }
+    public AvrWatchdog Watchdog { get; }
+
+    /// <summary>The SPI peripheral as a bus for SPI devices.</summary>
+    public AvrSpiBus SpiBus { get; }
+
+    /// <summary>The TWI peripheral as a bus for I2C devices.</summary>
+    public AvrI2cBus I2cBus { get; }
+
+    public abstract string Name { get; }
+
+    public double LogicVolts => 5.0;
+
+    public IReadOnlyList<string> PinNames { get; }
+
+    public DigitalSignal ResetLine { get; } = new(true);
+
+    ISpiBus IBoard.Spi => SpiBus;
+
+    II2cBus IBoard.I2c => I2cBus;
+
+    /// <summary>The number of header pins.</summary>
+    public int HeaderPinCount => pins.Length;
+
+    /// <summary>The Arduino pin number of A0; the analog pins follow it.</summary>
+    public int AnalogPinBase { get; }
+
+    /// <summary>The number of analog pins, A0 and up.</summary>
+    public int AnalogPinCount { get; }
+
+    private readonly AvrHeaderPin[] headerPins;
+    private readonly AvrDigitalPin[] pins;
+    private readonly Dictionary<string, AvrDigitalPin> pinsByName;
+    // The header pins of AIN0 and AIN1, or null for one that is not on a header (AIN0, PE2, on the Mega).
+    private readonly string? ain0PinName;
+    private readonly string? ain1PinName;
+
+    /// <param name="chip">The microcontroller.</param>
+    /// <param name="frequencyHz">The CPU clock frequency.</param>
+    /// <param name="headerPins">The header pins, by Arduino pin number: D0 and up, then A0 and up.</param>
+    /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
+    /// <param name="fuses">The fuses and lock bits; null for the chip's <see cref="AvrChipConfig.DefaultFuses"/>.</param>
+    protected AvrBoard(AvrChipConfig chip, long frequencyHz, IReadOnlyList<AvrHeaderPin> headerPins,
+        IEepromBackend? eepromBackend, AvrFuses? fuses)
+    {
+        Chip = chip;
+        CpuFrequencyHz = frequencyHz;
+        ResetTimeout = 14 + 65 * frequencyHz / 1000;
+        Fuses = fuses ?? chip.DefaultFuses;
+        Cpu = new AvrCpu(new ushort[chip.FlashBytes / 2], chip.SramBytes, chip.RegisterSpace);
+        Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
+        Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
+        Spi = new AvrSpi(Cpu, chip.Spi, frequencyHz);
+        Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
+        Adc = new AvrAdc(Cpu, chip.Adc);
+        Twi = new AvrTwi(Cpu, chip.Twi, frequencyHz);
+        Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc, Timers[chip.ComparatorCaptureTimer]);
+        McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl);
+        SelfProgramming = new AvrSelfProgramming(Cpu, Fuses, frequencyHz, chip.SelfProgramming);
+        PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz);
+        EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
+        Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
+        Clock = new AvrClock(Cpu, frequencyHz);
+        Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = ResetPeripherals };
+        SpiBus = new AvrSpiBus(Spi);
+        I2cBus = new AvrI2cBus(Cpu, Twi, frequencyHz);
+
+        this.headerPins = headerPins.ToArray();
+        pins = this.headerPins.Select(pin => new AvrDigitalPin(pin.Name, Port(pin.Port), pin.Bit)).ToArray();
+        PinNames = pins.Select(pin => pin.Name).ToArray();
+        pinsByName = pins.ToDictionary(pin => pin.Name);
+        AnalogPinBase = Array.FindIndex(this.headerPins, pin => "A0" == pin.Name);
+        AnalogPinCount = 0 > AnalogPinBase ? 0 : this.headerPins.Length - AnalogPinBase;
+        ain0PinName = HeaderPinAt(chip.Comparator.Ain0Port, chip.Comparator.Ain0Pin);
+        ain1PinName = HeaderPinAt(chip.Comparator.Ain1Port, chip.Comparator.Ain1Pin);
+
+        Cpu.SleepChanged += sleeping =>
+        {
+            if (!sleeping)
+            {
+                SupplyChanged(); // the BOD is on again after a sleep with BODS
+            }
+        };
+        PowerOn();
+    }
+
+    /// <summary>The name of the header pin on port pin <paramref name="bit"/> of the port at
+    /// <paramref name="portAddress"/>, or null if no header pin is connected to it.</summary>
+    private string? HeaderPinAt(int portAddress, int bit) => pins
+        .FirstOrDefault(pin => portAddress == pin.Port.PortConfig.PORT && bit == pin.Bit)?.Name;
+
+    /// <summary>The GPIO port with the letter <paramref name="letter"/>, such as 'B'.</summary>
+    public AvrIoPort Port(char letter)
+    {
+        int index = Chip.PortLetters.IndexOf(char.ToUpperInvariant(letter));
+        return 0 <= index
+            ? Ports[index]
+            : throw new ArgumentException($"The {Chip.Name} has no port {letter}; its ports are {string.Join(", ", Chip.PortLetters.ToCharArray())}.", nameof(letter));
+    }
+
+    private double supplyVolts = 5.0;
+    private bool powered = true;
+    private bool brownOut;
+    private int brownOutCheckGeneration;
+
+    /// <summary>
+    /// True while the chip is held in reset: by the power-on reset while the supply is below the power-on threshold,
+    /// or by the brown-out detector while it is below VBOT, and then for the reset time-out. The CPU runs no
+    /// instructions and the pins are inputs.
+    /// </summary>
+    public bool HeldInReset { get; private set; }
+
+    /// <summary>
+    /// The supply voltage (VCC), 5 V from USB. Below the falling power-on threshold the power-on reset holds the chip in
+    /// reset; rising past the rising threshold sets PORF (clearing the other reset flags). With BODLEVEL2:0 enabling
+    /// the brown-out detector, a supply below VBOT − 25 mV for more than 2 µs holds the chip in reset and sets BORF,
+    /// until it rises past VBOT + 25 mV. The chip leaves reset <see cref="ResetTimeout"/> cycles after the last of
+    /// these. Typical threshold values are used (<see cref="AvrChipConfig.PowerOnRisingVolts"/>). During a sleep with
+    /// BODS, the brown-out detector is off.
+    /// </summary>
+    public double SupplyVolts
+    {
+        get => supplyVolts;
+        set
+        {
+            supplyVolts = value;
+            SupplyChanged();
+        }
+    }
+
+    private bool BrownOutDetectorOn =>
+        null != Fuses.BrownOutVolts && !(Cpu.Sleeping && PowerManagement.BodDisabledInSleep);
+
+    private void SupplyChanged()
+    {
+        double volts = supplyVolts;
+        if (powered && Chip.PowerOnFallingVolts > volts)
+        {
+            powered = false;
+            brownOut = false;
+            EnterReset();
+            return;
+        }
+        if (!powered)
+        {
+            if (Chip.PowerOnRisingVolts <= volts)
+            {
+                powered = true;
+                Cpu.Data[Chip.MCUSR] = PORF;
+                StartResetTimeout();
+                SupplyChanged(); // the brown-out detector may hold the reset
+            }
+            return;
+        }
+        if (!BrownOutDetectorOn)
+        {
+            return;
+        }
+        double level = Fuses.BrownOutVolts!.Value;
+        if (!brownOut && level - BrownOutHysteresisVolts / 2 > volts)
+        {
+            // The BOD responds to a supply that stays below its level for longer than tBOD.
+            int generation = ++brownOutCheckGeneration;
+            Cpu.AddClockEvent(() =>
+            {
+                if (generation == brownOutCheckGeneration && !brownOut && BrownOutDetectorOn
+                    && level - BrownOutHysteresisVolts / 2 > supplyVolts)
+                {
+                    brownOut = true;
+                    EnterReset();
+                    Cpu.Data[Chip.MCUSR] |= BORF;
+                }
+            }, (long)Math.Round(BrownOutMinimumSeconds * CpuFrequencyHz) + 1);
+        }
+        else if (brownOut && level + BrownOutHysteresisVolts / 2 < volts)
+        {
+            brownOut = false;
+            StartResetTimeout();
+        }
+    }
+
+    /// <summary>Puts the chip in reset and holds it there. The reset clears every clock event, a pending release too.</summary>
+    private void EnterReset()
+    {
+        HeldInReset = true;
+        ResetLine.Drive(false);
+        ResetPeripherals();
+    }
+
+    /// <summary>Releases the reset after the time-out, unless it is held again before then.</summary>
+    private void StartResetTimeout() => Cpu.AddClockEvent(() =>
+    {
+        HeldInReset = false;
+        ResetLine.Drive(true);
+    }, ResetTimeout);
+
+    /// <summary>Loads an Intel HEX file into flash. Returns the number of bytes loaded.</summary>
+    public int LoadHex(string hexText) => IntelHex.Load(hexText, Cpu);
+
+    /// <summary>Loads a binary image into flash at byte address 0.</summary>
+    public void LoadProgram(ReadOnlySpan<byte> image) => Cpu.LoadProgramBytes(image);
+
+    /// <summary>A power-on reset: every reset flag but PORF clear, and the cycle counter at 0. The RESET line pulses
+    /// low.</summary>
+    public void PowerOn()
+    {
+        ResetLine.Drive(false);
+        Cpu.Cycles = 0;
+        Cpu.Data[Chip.MCUSR] = 0;
+        ResetPeripherals();
+        Clock.RestartTime();
+        Cpu.Data[Chip.MCUSR] = PORF;
+        ResetLine.Drive(true);
+    }
+
+    /// <summary>A reset from the RESET pin (the board's reset button): sets EXTRF in MCUSR. The RESET line pulses
+    /// low.</summary>
+    public void PressReset()
+    {
+        ResetLine.Drive(false);
+        ResetPeripherals();
+        Cpu.Data[Chip.MCUSR] |= EXTRF;
+        ResetLine.Drive(true);
+    }
+
+    /// <summary>
+    /// Puts the CPU and every peripheral in its reset state: PC = 0, SP at the end of SRAM, SREG and the I/O
+    /// registers at their reset values, no pending interrupts or clock events. The registers r0 to r31, SRAM, flash,
+    /// EEPROM, and MCUSR keep their contents; the datasheet leaves registers and SRAM undefined after reset.
+    /// </summary>
+    private void ResetPeripherals()
+    {
+        byte mcusr = Cpu.Data[Chip.MCUSR];
+        Cpu.Reset();
+        Array.Clear(Cpu.Data, 0x20, Cpu.RegisterSpace - 0x20);
+        Cpu.Data[Chip.MCUSR] = mcusr;
+        Cpu.SP = Cpu.Data.Length - 1;
+        Cpu.PC = Fuses.BootReset ? Fuses.BootStartWord : 0; // BOOTRST: reset to the boot loader section
+        McuControl.Reset();
+        SelfProgramming.Reset();
+        PowerManagement.Reset();
+        foreach (var port in Ports)
+        {
+            port.Reset();
+        }
+        foreach (var timer in Timers)
+        {
+            timer.Reset();
+        }
+        Spi.Reset();
+        foreach (var usart in Usarts)
+        {
+            usart.Reset();
+        }
+        foreach (var config in Chip.Usarts)
+        {
+            Cpu.Data[config.UCSRC] = UCSRC_RESET;
+        }
+        Adc.Reset();
+        Comparator.Reset();
+        Twi.Reset();
+        Cpu.Data[Chip.Twi.TWAR] = TWAR_RESET;
+        Eeprom.Reset();
+        Clock.Reset();
+        Watchdog.Reset();
+    }
+
+    /// <summary>
+    /// Runs one instruction, or, while the CPU sleeps, advances to the next clock event; then runs a due clock event
+    /// and takes a pending interrupt (<see cref="AvrCpu.Tick"/>).
+    /// </summary>
+    public void Step()
+    {
+        if (HeldInReset || Cpu.Cycles < Cpu.StalledUntil)
+        {
+            long? due = Cpu.NextClockEventCycles;
+            Cpu.Cycles = null == due ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles + 1, due.Value);
+            Cpu.Tick();
+            return;
+        }
+        if (Cpu.Sleeping)
+        {
+            long? next = Cpu.NextClockEventCycles;
+            Cpu.Cycles = null == next ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles, next.Value);
+        }
+        else
+        {
+            AvrInstruction.Execute(Cpu);
+        }
+        Cpu.Tick();
+    }
+
+    /// <summary>Runs until <paramref name="cycles"/> more CPU cycles have passed (the last instruction may overrun).</summary>
+    public void RunCycles(long cycles)
+    {
+        long end = Cpu.Cycles + cycles;
+        while (Cpu.Cycles < end)
+        {
+            if ((HeldInReset || Cpu.Cycles < Cpu.StalledUntil)
+                && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
+            {
+                Cpu.Cycles = end;
+                Cpu.Tick();
+                break;
+            }
+            if (Cpu.Sleeping)
+            {
+                long? next = Cpu.NextClockEventCycles;
+                bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.NextInterrupt && !Cpu.WakingUp;
+                if ((null == next || end < next.Value) && !wakeToStart)
+                {
+                    // Asleep with nothing due before the end: skip ahead, without going past the end.
+                    Cpu.Cycles = end;
+                    Cpu.Tick();
+                    break;
+                }
+            }
+            Step();
+        }
+    }
+
+    /// <summary>Runs for <paramref name="milliseconds"/> of simulated time.</summary>
+    public void RunMilliseconds(double milliseconds) => RunCycles((long)Math.Round(milliseconds * CpuFrequencyHz / 1000));
+
+    /// <summary>The port and bit of Arduino pin <paramref name="pin"/>.</summary>
+    public (AvrIoPort Port, int Bit) PortPin(int pin)
+    {
+        var digitalPin = pins[PinIndex(pin)];
+        return (digitalPin.Port, digitalPin.Bit);
+    }
+
+    public IDigitalPin Pin(string name) => pinsByName.TryGetValue(name, out var pin)
+        ? pin
+        : throw new ArgumentException($"The {Name} has no pin \"{name}\"; its pins are {PinRangeText}.", nameof(name));
+
+    /// <summary>Arduino pin <paramref name="pin"/> by number (A0 is <see cref="AnalogPinBase"/>).</summary>
+    public IDigitalPin Pin(int pin) => pins[PinIndex(pin)];
+
+    /// <summary>"D0 to D13 and A0 to A5": the header pin names, for messages.</summary>
+    private string PinRangeText => 0 < AnalogPinCount
+        ? $"D0 to D{AnalogPinBase - 1} and A0 to A{AnalogPinCount - 1}"
+        : $"D0 to D{HeaderPinCount - 1}";
+
+    private int PinIndex(int pin) => 0 <= pin && HeaderPinCount > pin
+        ? pin
+        : throw new ArgumentOutOfRangeException(nameof(pin), pin,
+            $"An {Name} pin is 0 to {HeaderPinCount - 1} (A0 to A{AnalogPinCount - 1} are {AnalogPinBase} to {HeaderPinCount - 1}).");
+
+    /// <summary>Starts recording the levels of the pins named <paramref name="names"/> (all pins when none are named),
+    /// for a timing view or a VCD file.</summary>
+    public Debugging.PinRecorder RecordPins(params string[] names) =>
+        new(Cpu, CpuFrequencyHz, (0 == names.Length ? PinNames : names).Select(name => (AvrDigitalPin)Pin(name)));
+
+    /// <summary>
+    /// Sets the voltage on analog input <paramref name="name"/>: an analog pin (A0 and up, the ADC inputs), or the
+    /// header pin of AIN0 or AIN1, the analog comparator inputs. An input that is not on a header is set with
+    /// <see cref="AvrAnalogComparator.SetInputVoltages"/>.
+    /// </summary>
+    public void SetAnalogVoltage(string name, double volts)
+    {
+        if (ain0PinName == name)
+        {
+            Comparator.SetInputVoltages(volts, Comparator.Ain1Volts);
+            return;
+        }
+        if (ain1PinName == name)
+        {
+            Comparator.SetInputVoltages(Comparator.Ain0Volts, volts);
+            return;
+        }
+        if (2 > name.Length || 'A' != name[0] || !int.TryParse(name.AsSpan(1), out int channel)
+            || 0 > channel || AnalogPinCount <= channel || name != $"A{channel}")
+        {
+            throw new ArgumentException(
+                $"The {Name}'s analog inputs are A0 to A{AnalogPinCount - 1}, and {ComparatorPinsText}, not \"{name}\".",
+                nameof(name));
+        }
+        SetAnalogVoltage(channel, volts);
+    }
+
+    /// <summary>"D6 and D7 (AIN0 and AIN1)": the comparator inputs on the headers, for messages.</summary>
+    private string ComparatorPinsText => (ain0PinName, ain1PinName) switch
+    {
+        (not null, not null) => $"{ain0PinName} and {ain1PinName} (AIN0 and AIN1)",
+        (not null, null) => $"{ain0PinName} (AIN0)",
+        (null, not null) => $"{ain1PinName} (AIN1)",
+        _ => "no comparator inputs",
+    };
+
+    /// <summary>Sets the voltage on analog input <paramref name="channel"/> (0 for A0).</summary>
+    public void SetAnalogVoltage(int channel, double volts)
+    {
+        if (0 > channel || AnalogPinCount <= channel)
+        {
+            throw new ArgumentOutOfRangeException(nameof(channel), channel,
+                $"An {Name} analog input is 0 to {AnalogPinCount - 1}.");
+        }
+        Adc.ChannelValues[channel] = volts;
+        Comparator.Update();
+    }
+
+    public double TimeSeconds => Clock.TimeNanos / 1e9;
+
+    public void Schedule(double delaySeconds, Action action) =>
+        Cpu.AddClockEvent(action, Math.Max(1, (long)Math.Round(delaySeconds * Clock.Frequency)));
+
+    /// <summary>The state of Arduino pin <paramref name="pin"/>: an output level, or an input with or without pull-up.</summary>
+    public PinState GetPinState(int pin)
+    {
+        var (port, bit) = PortPin(pin);
+        return port.GetPinState(bit);
+    }
+
+    /// <summary>Sets the level applied to Arduino pin <paramref name="pin"/> from outside, as a button or another chip would.</summary>
+    public void SetPin(int pin, bool high)
+    {
+        var (port, bit) = PortPin(pin);
+        port.SetPin(bit, high);
+    }
+}

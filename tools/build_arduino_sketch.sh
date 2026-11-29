@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds an Arduino Uno sketch into an Intel HEX file with avr-gcc, from source checkouts of the Arduino AVR core
+# Builds an Arduino Uno or Mega 2560 sketch into an Intel HEX file with avr-gcc, from source checkouts of the Arduino AVR core
 # and the libraries, as the Arduino IDE would (without link-time optimization). The HEX file contains code from the
 # Arduino core (LGPL); keep it out of this repository.
 #
@@ -15,17 +15,22 @@
 #   git clone --depth 1 --branch v2.3.0 https://github.com/tfeldmann/Arduino-Blinkenlight
 #   build_arduino_sketch.sh ArduinoCore-avr TicTacToe_Reference/TicTacToe_Reference.ino build \
 #     TTTDisplay/src Adafruit-ST7735-Library Adafruit-GFX-Library/src Adafruit_BusIO Keypad/src Arduino-Blinkenlight/src
-# Folder names must not contain spaces.
+# Folder names must not contain spaces. Set BOARD=mega to build for the Arduino Mega 2560 (the default is BOARD=uno).
 set -e
+case "${BOARD:-uno}" in
+  uno) MCU=atmega328p; VARIANT=standard; BOARD_DEFINE=ARDUINO_AVR_UNO ;;
+  mega) MCU=atmega2560; VARIANT=mega; BOARD_DEFINE=ARDUINO_AVR_MEGA2560 ;;
+  *) echo "BOARD must be uno or mega" >&2; exit 1 ;;
+esac
 CORE="$1"; SKETCH="$2"; OUT="$3"; shift 3
 mkdir -p "$OUT/obj"
-INC="-I$CORE/cores/arduino -I$CORE/variants/standard -I$CORE/libraries/SPI/src -I$CORE/libraries/Wire/src -I$CORE/libraries/Wire/src/utility"
+INC="-I$CORE/cores/arduino -I$CORE/variants/$VARIANT -I$CORE/libraries/SPI/src -I$CORE/libraries/Wire/src -I$CORE/libraries/Wire/src/utility"
 SRCS=$(find "$CORE/cores/arduino" "$CORE/libraries/SPI/src" "$CORE/libraries/Wire/src" -name '*.c' -o -name '*.cpp' -o -name '*.S')
 for lib in "$@"; do
   INC="$INC -I$lib"
   SRCS="$SRCS $(find "$lib" -maxdepth 2 -name '*.c' -o -maxdepth 2 -name '*.cpp')"
 done
-COMMON="-mmcu=atmega328p -DF_CPU=16000000L -DARDUINO=10819 -DARDUINO_AVR_UNO -DARDUINO_ARCH_AVR -Os -g -ffunction-sections -fdata-sections -w"
+COMMON="-mmcu=$MCU -DF_CPU=16000000L -DARDUINO=10819 -D$BOARD_DEFINE -DARDUINO_ARCH_AVR -Os -g -ffunction-sections -fdata-sections -w"
 CXXFLAGS="$COMMON -std=gnu++11 -fpermissive -fno-exceptions -fno-threadsafe-statics"
 CFLAGS="$COMMON -std=gnu11"
 # The IDE adds #include <Arduino.h> to the sketch (and prototypes, which a sketch that defines functions before
@@ -43,6 +48,6 @@ for src in $SRCS "$OUT/sketch.cpp"; do
   esac
   OBJS="$OBJS $obj"
 done
-avr-gcc -mmcu=atmega328p -Os -Wl,--gc-sections -o "$OUT/sketch.elf" $OBJS -lm
+avr-gcc -mmcu=$MCU -Os -Wl,--gc-sections -o "$OUT/sketch.elf" $OBJS -lm
 avr-objcopy -O ihex -R .eeprom "$OUT/sketch.elf" "$OUT/sketch.hex"
 avr-size "$OUT/sketch.elf"

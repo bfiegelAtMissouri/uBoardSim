@@ -2,14 +2,16 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), sections "Memory
 // Programming" (fuse bytes, lock bits, signature bytes, and the boot size configuration) and "Electrical
-// Characteristics" (BODLEVEL fuse coding).
+// Characteristics" (BODLEVEL fuse coding); ATmega640/1280/1281/2560/2561 datasheet (Atmel document 2549Q), sections
+// "Boot Loader Support" (boot size configuration) and "Memory Programming" (fuse bytes and signature bytes).
 
 namespace UBoardSim.Core.Peripherals;
 
 /// <summary>
-/// An ATmega328P's fuse bytes, lock bits, and signature. A fuse or lock bit is programmed when it is 0. The defaults
-/// are an Arduino Uno's fuses (low 0xFF, high 0xDE, extended 0xFD), except that BOOTRST is unprogrammed (high 0xDF):
-/// no boot loader is loaded, so the program starts at address 0. The lock bits default to unprogrammed (0xFF).
+/// A chip's fuse bytes, lock bits, signature, and boot loader section sizes. A fuse or lock bit is programmed when it
+/// is 0. The defaults are an ATmega328P with an Arduino Uno's fuses (low 0xFF, high 0xDE, extended 0xFD), except that
+/// BOOTRST is unprogrammed (high 0xDF): no boot loader is loaded, so the program starts at address 0. The lock bits
+/// default to unprogrammed (0xFF). <see cref="Atmega2560"/> gives an ATmega2560 with an Arduino Mega 2560's fuses.
 /// </summary>
 public sealed record AvrFuses
 {
@@ -27,8 +29,34 @@ public sealed record AvrFuses
     /// </summary>
     public byte Calibration { get; init; } = 0x80;
 
-    /// <summary>The fuses as programmed at the factory (low 0x62: the 8 MHz internal oscillator divided by 8).</summary>
+    /// <summary>The flash size in words: 0x4000 (32 KB) on the ATmega328P.</summary>
+    public int FlashWords { get; init; } = 0x4000;
+
+    /// <summary>The boot loader section size in words for BOOTSZ1:0 = 11, 10, 01, and 00.</summary>
+    public IReadOnlyList<int> BootSizes { get; init; } = [256, 512, 1024, 2048];
+
+    /// <summary>An ATmega328P's fuses as programmed at the factory (low 0x62: the 8 MHz internal oscillator divided by
+    /// 8).</summary>
     public static AvrFuses Factory => new() { Low = 0x62, High = 0xD9, Extended = 0xFF };
+
+    /// <summary>
+    /// An ATmega2560 with an Arduino Mega 2560's fuses (low 0xFF, high 0xD8, extended 0xFD), except that BOOTRST is
+    /// unprogrammed (high 0xD9), so the program starts at address 0. JTAGEN is unprogrammed. The signature is 0x1E,
+    /// 0x98, 0x01; the flash is 0x20000 words (256 KB); the boot loader section is 512 to 4096 words.
+    /// </summary>
+    public static AvrFuses Atmega2560 => new()
+    {
+        Low = 0xFF,
+        High = 0xD9,
+        Extended = 0xFD,
+        Signature = [0x1E, 0x98, 0x01],
+        FlashWords = 0x20000,
+        BootSizes = [512, 1024, 2048, 4096],
+    };
+
+    /// <summary>An ATmega2560's fuses as programmed at the factory (low 0x62: the 8 MHz internal oscillator divided by
+    /// 8; high 0x99: JTAGEN programmed and a 4096-word boot loader section).</summary>
+    public static AvrFuses Atmega2560Factory => Atmega2560 with { Low = 0x62, High = 0x99, Extended = 0xFF };
 
     /// <summary>
     /// The brown-out trigger level VBOT that BODLEVEL2:0 selects (typical values), or null when the BOD is disabled
@@ -42,17 +70,13 @@ public sealed record AvrFuses
         _ => null,
     };
 
-    /// <summary>The boot loader section size in words that BOOTSZ1:0 selects: 2048, 1024, 512, or 256.</summary>
-    public int BootSizeWords => ((High >> 1) & 0x03) switch
-    {
-        0b11 => 256,
-        0b10 => 512,
-        0b01 => 1024,
-        _ => 2048,
-    };
+    /// <summary>The boot loader section size in words that BOOTSZ1:0 selects: on the ATmega328P 256 (11), 512, 1024, or
+    /// 2048 (00).</summary>
+    public int BootSizeWords => BootSizes[3 - ((High >> 1) & 0x03)];
 
-    /// <summary>The word address where the boot loader section starts (in 32 KB of flash): 0x3F00 to 0x3800.</summary>
-    public int BootStartWord => 0x4000 - BootSizeWords;
+    /// <summary>The word address where the boot loader section starts, at the end of the flash: on the ATmega328P
+    /// 0x3F00 to 0x3800.</summary>
+    public int BootStartWord => FlashWords - BootSizeWords;
 
     /// <summary>True when BOOTRST is programmed: reset starts the program at the boot loader section.</summary>
     public bool BootReset => 0 == (High & 0x01);

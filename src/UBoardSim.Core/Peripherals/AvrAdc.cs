@@ -2,7 +2,8 @@
 // Ported from avr8js, src/peripherals/adc.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), section "ADC - Analog-to-
-// digital Converter".
+// digital Converter"; ATmega640/1280/1281/2560/2561 datasheet (Atmel document 2549Q), section "ADC - Analog to
+// Digital Converter" (MUX5, the differential inputs, and DIDR2).
 
 using UBoardSim.Core.Cpu;
 
@@ -14,10 +15,10 @@ public enum AdcReference { Avcc, Aref, Internal1V1, Internal2V56, Reserved }
 /// <summary>What an ADC multiplexer setting connects to the converter.</summary>
 public abstract record AdcMuxInput;
 
-/// <summary>An analog input pin, ADC0 to ADC7.</summary>
+/// <summary>An analog input pin: ADC0 to ADC7, or to ADC15 on the ATmega2560.</summary>
 public sealed record AdcSingleEndedInput(int Channel) : AdcMuxInput;
 
-/// <summary>The difference of two input pins times a gain (not on the ATmega328P).</summary>
+/// <summary>The difference of two input pins times a gain (the ATmega2560; not on the ATmega328P).</summary>
 public sealed record AdcDifferentialInput(int PositiveChannel, int NegativeChannel, double Gain) : AdcMuxInput;
 
 /// <summary>A fixed internal voltage, such as the 1.1 V bandgap or GND.</summary>
@@ -41,6 +42,12 @@ public sealed record AvrAdcConfig
 
     /// <summary>The number of ADC inputs, from ADC0, that are pins of <see cref="DigitalInputPort"/> and have a DIDR0 bit.</summary>
     public int DigitalInputPins { get; init; }
+
+    /// <summary>DIDR2, the digital input disable bits of ADC8 to ADC15 (0 for none).</summary>
+    public int DIDR2 { get; init; }
+
+    /// <summary>The PORTx address of the port whose pins are ADC8 to ADC15 (0 for none).</summary>
+    public int DigitalInputPort2 { get; init; }
 
     /// <summary>The ADC conversion complete interrupt vector (word address).</summary>
     public required byte AdcInterrupt { get; init; }
@@ -119,7 +126,9 @@ public static class AvrAdcConfigs
 /// Setting a DIDR0 bit disables the digital input buffer of that ADC pin, so its PINx bit reads 0. With ADATE set, a
 /// positive edge of the interrupt flag that ADTS2:0 selects starts a conversion, unless one is in progress; in free
 /// running mode (ADTS2:0 = 0), writing ADSC starts the first conversion and each conversion starts the next as it
-/// completes. Clearing ADEN ends a conversion in progress without a result.
+/// completes. Clearing ADEN ends a conversion in progress without a result. On the ATmega2560, ADCSRB MUX5 selects
+/// ADC8 to ADC15 and their differential pairs, DIDR2 disables their digital inputs, and a differential input gives a
+/// signed result in two's complement. The extra settling time of the gain stages is not modeled.
 /// </summary>
 public sealed class AvrAdc
 {
@@ -204,8 +213,15 @@ public sealed class AvrAdc
                 AdcTemperatureInput => TemperatureSensorVoltageAt25C,
                 _ => 0,
             };
-            double rawValue = voltage / ReferenceVoltage * 1024;
-            int result = (int)Math.Min(Math.Max(Math.Floor(rawValue), 0), 1023);
+            // A single-ended result is 1024 VIN / VREF, from 0 to 1023; a differential result is
+            // 512 GAIN (VPOS - VNEG) / VREF in two's complement, from -512 (0x200) to 511 (0x1FF). The small
+            // addition keeps a result that is a whole number (such as 1.0 V / 2.56 V * 512 = 200) from rounding down
+            // because 2.56 has no exact binary representation.
+            const double RoundingAllowance = 1e-9;
+            int result = input is AdcDifferentialInput
+                ? (int)Math.Min(Math.Max(Math.Floor(voltage / ReferenceVoltage * 512 + RoundingAllowance), -512), 511)
+                    & 0x3FF
+                : (int)Math.Min(Math.Max(Math.Floor(voltage / ReferenceVoltage * 1024 + RoundingAllowance), 0), 1023);
             int generation = conversionGeneration;
             AddClockEvent(() =>
             {
@@ -244,6 +260,20 @@ public sealed class AvrAdc
             }
             return true;
         };
+        if (0 != config.DIDR2)
+        {
+            cpu.SetRegisterDomain(ClockDomain.Adc, config.DIDR2);
+            cpu.WriteHooks[config.DIDR2] = (value, _, _, _) =>
+            {
+                cpu.Data[config.DIDR2] = value;
+                var port = cpu.GpioByPort.GetValueOrDefault(config.DigitalInputPort2);
+                for (int pin = 0; 8 > pin; ++pin)
+                {
+                    port?.SetDigitalInputDisabled(pin, 0 != (value & (1 << pin)));
+                }
+                return true;
+            };
+        }
 
         cpu.WriteHooks[config.ADCSRA] = (value, oldValue, _, _) =>
         {

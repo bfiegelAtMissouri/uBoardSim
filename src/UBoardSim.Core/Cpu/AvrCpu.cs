@@ -19,7 +19,7 @@ public delegate bool CpuMemoryHook(byte value, byte oldValue, ushort address, by
 /// external interrupt edge detection and the analog comparator use it; the others are the clocks of single
 /// peripherals.
 /// </summary>
-public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc }
+public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc, Timer3, Timer4, Timer5, Usart1, Usart2, Usart3 }
 
 /// <summary>Called when an instruction reads a data-space address (32 or above) that has a read hook.</summary>
 public delegate byte CpuMemoryReadHook(ushort address);
@@ -55,8 +55,11 @@ public sealed class AvrInterruptConfig
 /// </summary>
 public sealed class AvrCpu
 {
-    /// <summary>Data-space bytes below SRAM: 32 registers, 64 I/O registers, and 160 extended I/O registers.</summary>
-    public const int RegisterSpace = 0x100;
+    /// <summary>
+    /// Data-space bytes below SRAM: 32 registers, 64 I/O registers, and the extended I/O registers. 0x100 on the
+    /// ATmega328P (160 extended I/O registers) and 0x200 on the ATmega2560 (416).
+    /// </summary>
+    public int RegisterSpace { get; }
 
     /// <summary>Enough interrupt vectors for the ATmega2560.</summary>
     private const int MaxInterrupts = 128;
@@ -111,7 +114,7 @@ public sealed class AvrCpu
     /// <summary>Program memory (flash), one 16-bit word per element.</summary>
     public ushort[] ProgramMemory { get; }
 
-    /// <summary>Data space: registers at 0x00-0x1F, I/O registers at 0x20-0xFF, then SRAM.</summary>
+    /// <summary>Data space: registers at 0x00-0x1F, I/O registers from 0x20 up to <see cref="RegisterSpace"/>, then SRAM.</summary>
     public byte[] Data { get; }
 
     /// <summary>Read hooks by data-space address (consulted for addresses 32 and above).</summary>
@@ -197,9 +200,11 @@ public sealed class AvrCpu
 
     /// <param name="programMemory">Program memory, in 16-bit words.</param>
     /// <param name="sramBytes">Size of the internal SRAM in bytes (avr8js uses 8192 when none is given).</param>
-    public AvrCpu(ushort[] programMemory, int sramBytes = 8192)
+    /// <param name="registerSpace">Data-space bytes below SRAM: 0x100 for the ATmega328P, 0x200 for the ATmega2560.</param>
+    public AvrCpu(ushort[] programMemory, int sramBytes = 8192, int registerSpace = 0x100)
     {
         ProgramMemory = programMemory;
+        RegisterSpace = registerSpace;
         Data = new byte[sramBytes + RegisterSpace];
         ReadHooks = new CpuMemoryReadHook?[Data.Length];
         WriteHooks = new CpuMemoryHook?[Data.Length];

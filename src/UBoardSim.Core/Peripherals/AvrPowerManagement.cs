@@ -7,11 +7,18 @@ using UBoardSim.Core.Cpu;
 
 namespace UBoardSim.Core.Peripherals;
 
-/// <summary>The power management registers and the oscillator start-up times.</summary>
+/// <summary>The power management registers, the peripheral each power reduction bit stops, and the oscillator
+/// start-up times.</summary>
 public sealed record AvrPowerManagementConfig
 {
     public required int SMCR { get; init; }
-    public required int PRR { get; init; }
+
+    /// <summary>The power reduction registers: PRR on the ATmega328P, PRR0 and PRR1 on the ATmega2560.</summary>
+    public required IReadOnlyList<int> PowerReductionRegisters { get; init; }
+
+    /// <summary>The peripheral that each power reduction bit stops: the register address, the bit number, and the
+    /// peripheral's clock domain.</summary>
+    public required IReadOnlyList<(int Register, int Bit, ClockDomain Domain)> PowerReductionBits { get; init; }
 
     /// <summary>
     /// The cycles the oscillator takes to start when the CPU wakes from power-down or power-save: set by the CKSEL and
@@ -29,40 +36,44 @@ public sealed record AvrPowerManagementConfig
 /// <summary>The ATmega328P's power management.</summary>
 public static class AvrPowerManagementConfigs
 {
+    private const int PRR = 0x64;
+
     public static readonly AvrPowerManagementConfig PowerManagement = new()
     {
         SMCR = 0x53,
-        PRR = 0x64,
+        PowerReductionRegisters = [PRR],
+        PowerReductionBits =
+        [
+            (PRR, 7, ClockDomain.Twi), (PRR, 6, ClockDomain.Timer2), (PRR, 5, ClockDomain.Timer0),
+            (PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Spi), (PRR, 1, ClockDomain.Usart),
+            (PRR, 0, ClockDomain.Adc),
+        ],
     };
 }
 
 /// <summary>
-/// The sleep modes and the Power Reduction Register. At a SLEEP instruction, SMCR SM2:0 selects which clocks stop:
+/// The sleep modes and the power reduction registers. At a SLEEP instruction, SMCR SM2:0 selects which clocks stop:
 /// none in idle; the I/O clocks in ADC noise reduction (the ADC and the watchdog run); every clock but the
 /// watchdog's in power-down, power-save, standby, and extended standby. A peripheral whose clock is stopped does not
-/// count or shift, and its clock events wait. In every mode but idle, the external interrupts detect only a low level,
-/// so pin change interrupts, INT0 and INT1 at a low level, and the watchdog wake the CPU, and in ADC noise reduction
-/// mode also the ADC. Waking from power-down or power-save takes the oscillator start-up time first, and from standby
-/// and extended standby 6 cycles. Entering idle or ADC noise reduction mode with the ADC ready starts a conversion.
-/// Each PRR bit stops one peripheral's clock: its registers read 0 and ignore writes, and its state is kept until
-/// the bit is cleared. MCUCR BODS (<see cref="AvrMcuControl"/>) turns the brown-out detector off for a sleep that starts
-/// while it is set. Timer/Counter2's asynchronous operation (which keeps it running in power-save and
-/// extended standby) is not modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz crystal.
+/// count or shift, and its clock events wait. In every mode but idle, the external interrupts that need the I/O clock
+/// detect only a low level, so pin change interrupts, those external interrupts at a low level, the asynchronous
+/// external interrupts (INT3:0 on the ATmega2560) at any sense setting, and the watchdog wake the CPU, and in ADC
+/// noise reduction mode also the ADC. Waking from power-down or power-save takes the oscillator start-up time first,
+/// and from standby and extended standby 6 cycles. Entering idle or ADC noise reduction mode with the ADC ready starts
+/// a conversion. Each power reduction bit (PRR, or PRR0 and PRR1) stops one peripheral's clock: its registers read 0
+/// and ignore writes, and its state is kept until the bit is cleared. On parts that have it, MCUCR BODS
+/// (<see cref="AvrMcuControl"/>) turns the brown-out detector off for a sleep that starts while it is set.
+/// Timer/Counter2's asynchronous operation (which keeps it running in power-save and extended standby) is not
+/// modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz crystal, and a Mega does not connect them to its headers.
 /// </summary>
 public sealed class AvrPowerManagement
 {
     // SM2:0 values
     public const int Idle = 0, AdcNoiseReduction = 1, PowerDown = 2, PowerSave = 3, Standby = 6, ExtendedStandby = 7;
 
-    /// <summary>The peripheral each PRR bit stops, by bit number.</summary>
-    private static readonly (int Bit, ClockDomain Domain)[] PrrBits =
-    [
-        (7, ClockDomain.Twi), (6, ClockDomain.Timer2), (5, ClockDomain.Timer0), (3, ClockDomain.Timer1),
-        (2, ClockDomain.Spi), (1, ClockDomain.Usart), (0, ClockDomain.Adc),
-    ];
-
     private static readonly int IoClockDomains = Mask(ClockDomain.Io, ClockDomain.Timer0, ClockDomain.Timer1,
-        ClockDomain.Timer2, ClockDomain.Spi, ClockDomain.Usart, ClockDomain.Twi);
+        ClockDomain.Timer2, ClockDomain.Timer3, ClockDomain.Timer4, ClockDomain.Timer5, ClockDomain.Spi,
+        ClockDomain.Usart, ClockDomain.Usart1, ClockDomain.Usart2, ClockDomain.Usart3, ClockDomain.Twi);
 
     private readonly AvrCpu cpu;
     private readonly AvrPowerManagementConfig config;
@@ -82,12 +93,15 @@ public sealed class AvrPowerManagement
         this.config = config;
         this.adc = adc;
         this.freqHz = freqHz;
-        cpu.WriteHooks[config.PRR] = (value, _, _, _) =>
+        foreach (int register in config.PowerReductionRegisters)
         {
-            cpu.Data[config.PRR] = value;
-            UpdateClocks();
-            return true;
-        };
+            cpu.WriteHooks[register] = (value, _, _, _) =>
+            {
+                cpu.Data[register] = value;
+                UpdateClocks();
+                return true;
+            };
+        }
         cpu.SleepChanged += sleeping =>
         {
             if (sleeping)
@@ -107,16 +121,15 @@ public sealed class AvrPowerManagement
     /// <summary>The sleep mode of the current sleep, or null while the CPU runs.</summary>
     public int? SleepMode => cpu.Sleeping ? cpu.SleepMode : null;
 
-    /// <summary>The clock domains that PRR stops.</summary>
+    /// <summary>The clock domains that the power reduction registers stop.</summary>
     private int PrrMask
     {
         get
         {
-            byte prr = cpu.Data[config.PRR];
             int mask = 0;
-            foreach (var (bit, domain) in PrrBits)
+            foreach (var (register, bit, domain) in config.PowerReductionBits)
             {
-                if (0 != (prr & (1 << bit)))
+                if (0 != (cpu.Data[register] & (1 << bit)))
                 {
                     mask |= 1 << (int)domain;
                 }
@@ -163,10 +176,13 @@ public sealed class AvrPowerManagement
         }
     }
 
-    /// <summary>Clears PRR after a reset; every clock runs.</summary>
+    /// <summary>Clears the power reduction registers after a reset; every clock runs.</summary>
     public void Reset()
     {
-        cpu.Data[config.PRR] = 0;
+        foreach (int register in config.PowerReductionRegisters)
+        {
+            cpu.Data[register] = 0;
+        }
         BodDisabledInSleep = false;
         UpdateClocks();
     }

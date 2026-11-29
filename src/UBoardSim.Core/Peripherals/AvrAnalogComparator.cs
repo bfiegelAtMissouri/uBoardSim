@@ -27,6 +27,9 @@ public sealed record AvrAnalogComparatorConfig
 
     /// <summary>The bandgap reference that ACBG selects as the positive input, in volts.</summary>
     public double BandgapVolts { get; init; } = 1.1;
+
+    /// <summary>ADCSRB MUX5 selects ADC8 to ADC15 as the multiplexed negative input (the ATmega2560).</summary>
+    public bool HasMux5 { get; init; }
 }
 
 /// <summary>The ATmega328P's analog comparator.</summary>
@@ -50,10 +53,10 @@ public static class AvrAnalogComparatorConfigs
 
 /// <summary>
 /// The analog comparator. It compares the positive input, AIN0 or (with ACBG set) the 1.1 V bandgap, with the
-/// negative input, AIN1 or (with ACME set and the ADC disabled) the ADC input that MUX2:0 selects. ACO is 1 while the
-/// positive input is higher. A change of ACO sets ACI as ACIS1:0 selects (toggle, falling edge, or rising edge), and
-/// goes to the Timer/Counter1 input capture unit, which uses it with ACIC set. ACO changes as soon as an input does:
-/// the 1 to 2 cycle synchronization delay is not modeled. While ACD is set the comparator is off: ACO holds its value
+/// negative input, AIN1 or (with ACME set and the ADC disabled) the ADC input that MUX2:0 selects (with MUX5, ADC8
+/// to ADC15 on the ATmega2560). ACO is 1 while the positive input is higher. A change of ACO sets ACI as ACIS1:0
+/// selects (toggle, falling edge, or rising edge), and goes to the Timer/Counter1 input capture unit, which uses it
+/// with ACIC set. ACO changes as soon as an input does: the 1 to 2 cycle synchronization delay is not modeled. While ACD is set the comparator is off: ACO holds its value
 /// and ACI is not set. Changing ACD or ACIS1:0 sets no flag here, although the datasheet warns that it can.
 /// </summary>
 public sealed class AvrAnalogComparator
@@ -70,6 +73,7 @@ public sealed class AvrAnalogComparator
     private const byte ADEN = 0x80; // ADCSRA: ADC Enable
     private const byte ACME = 0x40; // ADCSRB: Analog Comparator Multiplexer Enable
     private const byte MUX_MASK = 0x07; // ADMUX MUX2:0, the ADC input for the negative input
+    private const byte MUX5 = 0x08; // ADCSRB: with MUX2:0, selects ADC8 to ADC15 on parts that have it
     private const byte AIN0D = 0x01, AIN1D = 0x02; // DIDR1
 
     private readonly AvrCpu cpu;
@@ -78,10 +82,10 @@ public sealed class AvrAnalogComparator
     private readonly AvrTimer? captureTimer;
     private readonly AvrInterruptConfig comparatorInterrupt;
 
-    /// <summary>The voltage on AIN0 (PD6), in volts.</summary>
+    /// <summary>The voltage on AIN0 (PD6 on the ATmega328P), in volts.</summary>
     public double Ain0Volts { get; private set; }
 
-    /// <summary>The voltage on AIN1 (PD7), in volts.</summary>
+    /// <summary>The voltage on AIN1 (PD7 on the ATmega328P), in volts.</summary>
     public double Ain1Volts { get; private set; }
 
     /// <param name="adc">The ADC, whose multiplexer and input voltages the negative input can use.</param>
@@ -168,6 +172,10 @@ public sealed class AvrAnalogComparator
                 return Ain1Volts;
             }
             int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+            if (config.HasMux5 && 0 != (cpu.Data[config.ADCSRB] & MUX5))
+            {
+                channel += 8;
+            }
             return channel < adc.ChannelValues.Length ? adc.ChannelValues[channel] : 0;
         }
     }

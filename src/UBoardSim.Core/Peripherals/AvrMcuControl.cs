@@ -2,55 +2,101 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), the MCUCR register
 // descriptions in sections "Interrupts" (IVSEL, IVCE), "I/O-Ports" (PUD), and "Power Management and Sleep Modes"
-// (BODS, BODSE).
+// (BODS, BODSE); ATmega640/1280/1281/2560/2561 datasheet (Atmel document 2549Q), the MCUCR register descriptions
+// (JTD, PUD, IVSEL, IVCE).
 
 using UBoardSim.Core.Cpu;
 
 namespace UBoardSim.Core.Peripherals;
+
+/// <summary>The MCUCR address and the bits that the part has besides PUD, IVSEL, and IVCE.</summary>
+public sealed record AvrMcuControlConfig
+{
+    public required int MCUCR { get; init; }
+
+    /// <summary>BODS and BODSE, the brown-out detector sleep disable (the ATmega328P).</summary>
+    public bool HasBods { get; init; }
+
+    /// <summary>JTD, the JTAG interface disable (the ATmega2560).</summary>
+    public bool HasJtd { get; init; }
+}
+
+/// <summary>The MCU control registers of the supported parts.</summary>
+public static class AvrMcuControlConfigs
+{
+    public static readonly AvrMcuControlConfig Atmega328 = new() { MCUCR = 0x55, HasBods = true };
+
+    public static readonly AvrMcuControlConfig Atmega2560 = new() { MCUCR = 0x55, HasJtd = true };
+}
 
 /// <summary>
 /// MCUCR, the MCU Control Register. PUD disables the pull-ups of every port. IVSEL moves the interrupt vectors to the
 /// start of the boot loader section; it changes only by the timed sequence (IVCE written to 1, then within 4 cycles
 /// IVSEL written with IVCE 0), and interrupts are not taken from the cycle IVCE is set until after the instruction
 /// that follows the IVSEL write, or for 4 cycles. BODS turns the brown-out detector off for a sleep: it is set by
-/// writing BODS and BODSE to 1, then within 4 cycles BODS to 1 and BODSE to 0, and clears itself 3 cycles later.
+/// writing BODS and BODSE to 1, then within 4 cycles BODS to 1 and BODSE to 0, and clears itself 3 cycles later. JTD
+/// changes only when it is written with the same value twice within 4 cycles; the JTAG interface it disables is not
+/// modeled, so PF4 to PF7 of the ATmega2560 stay port pins with JTAGEN programmed.
 /// </summary>
 public sealed class AvrMcuControl
 {
-    public const int MCUCR = 0x55;
-
-    private const byte BODS = 0x40, BODSE = 0x20, PUD = 0x10, IVSEL = 0x02, IVCE = 0x01;
+    private const byte JTD = 0x80, BODS = 0x40, BODSE = 0x20, PUD = 0x10, IVSEL = 0x02, IVCE = 0x01;
 
     /// <summary>The cycles in which BODS and IVSEL can be set after BODSE and IVCE, and the cycles BODS stays set.</summary>
     private const int TimedWindowCycles = 4, BodsActiveCycles = 3;
 
     private readonly AvrCpu cpu;
     private readonly int bootStartWord;
+    private readonly int mcucr;
     private long bodseUntil = long.MinValue;
     private long bodsUntil = long.MinValue;
     private long ivceUntil = long.MinValue;
 
+    /// <summary>The JTD value of the last MCUCR write, and the cycle until which writing it again changes JTD.</summary>
+    private byte jtdWritten;
+    private long jtdUntil = long.MinValue;
+
     /// <param name="bootStartWord">The word address that IVSEL moves the interrupt vectors to.</param>
-    public AvrMcuControl(AvrCpu cpu, int bootStartWord)
+    /// <param name="config">The MCUCR address and bits; null for the ATmega328P's.</param>
+    public AvrMcuControl(AvrCpu cpu, int bootStartWord, AvrMcuControlConfig? config = null)
     {
         this.cpu = cpu;
         this.bootStartWord = bootStartWord;
-        cpu.WriteHooks[MCUCR] = (value, oldValue, _, _) =>
+        config ??= AvrMcuControlConfigs.Atmega328;
+        mcucr = config.MCUCR;
+        bool hasBods = config.HasBods;
+        bool hasJtd = config.HasJtd;
+        cpu.WriteHooks[mcucr] = (value, oldValue, _, _) =>
         {
-            byte stored = (byte)((value & PUD) | (oldValue & IVSEL));
+            byte stored = (byte)((value & PUD) | (oldValue & (IVSEL | JTD)));
 
-            if (0 != (value & BODS) && 0 != (value & BODSE))
+            if (hasJtd)
+            {
+                byte jtd = (byte)(value & JTD);
+                if (cpu.Cycles < jtdUntil && jtd == jtdWritten)
+                {
+                    stored = (byte)((stored & ~JTD) | jtd);
+                    jtdUntil = long.MinValue;
+                }
+                else
+                {
+                    jtdWritten = jtd;
+                    jtdUntil = cpu.Cycles + TimedWindowCycles;
+                }
+            }
+
+            if (hasBods && 0 != (value & BODS) && 0 != (value & BODSE))
             {
                 bodseUntil = cpu.Cycles + TimedWindowCycles;
                 stored |= BODSE;
-                cpu.AddClockEvent(() => cpu.Data[MCUCR] &= unchecked((byte)~BODSE), TimedWindowCycles);
+                cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~BODSE), TimedWindowCycles);
             }
-            else if (0 != (value & BODS) && cpu.Cycles < bodseUntil)
+            else if (hasBods && 0 != (value & BODS) && cpu.Cycles < bodseUntil)
             {
                 bodseUntil = long.MinValue;
                 bodsUntil = cpu.Cycles + BodsActiveCycles;
                 stored |= BODS;
-                cpu.AddClockEvent(() => cpu.Data[MCUCR] &= unchecked((byte)~BODS), BodsActiveCycles);
+                cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~BODS), BodsActiveCycles);
             }
             else if (BodsActive)
             {
@@ -62,7 +108,7 @@ public sealed class AvrMcuControl
                 ivceUntil = cpu.Cycles + TimedWindowCycles;
                 cpu.InterruptsBlockedUntil = ivceUntil;
                 stored |= IVCE;
-                cpu.AddClockEvent(() => cpu.Data[MCUCR] &= unchecked((byte)~IVCE), TimedWindowCycles);
+                cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~IVCE), TimedWindowCycles);
             }
             else if (cpu.Cycles < ivceUntil)
             {
@@ -73,7 +119,7 @@ public sealed class AvrMcuControl
                 cpu.InterruptsBlockedUntil = cpu.Cycles + 2;
             }
 
-            cpu.Data[MCUCR] = stored;
+            cpu.Data[mcucr] = stored;
             bool pullUpsDisabled = 0 != (stored & PUD);
             if (pullUpsDisabled != cpu.PullUpsDisabled)
             {
@@ -93,7 +139,8 @@ public sealed class AvrMcuControl
     /// <summary>Clears MCUCR after a reset: the pull-ups enabled, and the vectors at address 0.</summary>
     public void Reset()
     {
-        cpu.Data[MCUCR] = 0;
+        cpu.Data[mcucr] = 0;
+        jtdUntil = long.MinValue;
         bodseUntil = long.MinValue;
         bodsUntil = long.MinValue;
         ivceUntil = long.MinValue;

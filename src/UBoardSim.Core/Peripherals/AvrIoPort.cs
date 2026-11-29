@@ -26,6 +26,12 @@ public sealed class AvrExternalInterrupt
 
     /// <summary>Interrupt vector word address.</summary>
     public required byte Interrupt { get; init; }
+
+    /// <summary>
+    /// Edges are detected without the I/O clock, so they wake the CPU from every sleep mode (INT3:0 on the
+    /// ATmega2560). Otherwise edge detection samples the pin with the I/O clock, which every sleep mode but idle stops.
+    /// </summary>
+    public bool AsynchronousEdges { get; init; }
 }
 
 /// <summary>A pin change interrupt (PCINTn group) and the registers that control it.</summary>
@@ -63,6 +69,12 @@ public sealed class AvrPortConfig
 
     /// <summary>The external interrupt on each port pin, by pin number, or null for pins without one.</summary>
     public required IReadOnlyList<AvrExternalInterrupt?> ExternalInterrupts { get; init; }
+
+    /// <summary>
+    /// The pins the port has (bits of PINx, DDRx, and PORTx); the bits of missing pins read 0 and ignore writes. Port G
+    /// of the ATmega2560 has 6 pins (0x3F).
+    /// </summary>
+    public byte ImplementedPins { get; init; } = 0xFF;
 }
 
 /// <summary>The state of a pin as the outside world sees it.</summary>
@@ -180,16 +192,18 @@ public sealed class AvrIoPort
         }
         cpu.GpioByPort[portConfig.PORT] = this;
 
+        byte implemented = portConfig.ImplementedPins;
         cpu.WriteHooks[portConfig.DDR] = (value, _, _, _) =>
         {
             byte portValue = cpu.Data[portConfig.PORT];
-            cpu.Data[portConfig.DDR] = value;
+            cpu.Data[portConfig.DDR] = (byte)(value & implemented);
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
             return true;
         };
         cpu.WriteHooks[portConfig.PORT] = (value, _, _, _) =>
         {
+            value &= implemented;
             cpu.Data[portConfig.PORT] = value;
             WriteGpio(value, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
@@ -199,7 +213,7 @@ public sealed class AvrIoPort
         {
             // Writing 1 to a PIN bit toggles the PORT bit.
             byte oldPortValue = cpu.Data[portConfig.PORT];
-            byte portValue = (byte)(oldPortValue ^ (value & mask));
+            byte portValue = (byte)(oldPortValue ^ (value & mask & implemented));
             cpu.Data[portConfig.PORT] = portValue;
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
@@ -417,7 +431,8 @@ public sealed class AvrIoPort
 
     private void UpdatePinRegister(byte ddr)
     {
-        byte newPin = (byte)(((pinValue & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled);
+        byte newPin = (byte)(((pinValue & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
+            & PortConfig.ImplementedPins);
         cpu.Data[PortConfig.PIN] = newPin;
         byte changed = (byte)(lastPin ^ newPin);
         // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode
@@ -466,11 +481,11 @@ public sealed class AvrIoPort
             {
                 // An edge sets INTFn whatever EIMSK holds; the interrupt is taken only if INTn is enabled (datasheet
                 // EICRA and EIFR descriptions).
-                // Edge detection needs the I/O clock, which every sleep mode but idle stops.
+                // Synchronous edge detection needs the I/O clock, which every sleep mode but idle stops.
                 external.Constant = false;
                 bool edge = InterruptMode.Change == configuration
                     || (InterruptMode.RisingEdge == configuration ? risingEdge : !risingEdge);
-                if (edge && !cpu.IsFrozen(ClockDomain.Io))
+                if (edge && (externalConfig.AsynchronousEdges || !cpu.IsFrozen(ClockDomain.Io)))
                 {
                     cpu.SetInterruptFlag(external);
                 }

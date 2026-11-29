@@ -16,6 +16,9 @@ public sealed record AvrUsartConfig
     public required byte DataRegisterEmptyInterrupt { get; init; }
     public required byte TxCompleteInterrupt { get; init; }
 
+    /// <summary>The clock domain of the USART, which the sleep modes and PRR can stop.</summary>
+    public ClockDomain Domain { get; init; } = ClockDomain.Usart;
+
     public required int UCSRA { get; init; }
     public required int UCSRB { get; init; }
     public required int UCSRC { get; init; }
@@ -70,7 +73,7 @@ public static class AvrUsartConfigs
 public sealed partial class AvrUsart
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Usart);
+    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, config.Domain);
 
     // UCSRA bits
     private const byte RXC = 0x80; // USART Receive Complete (read only)
@@ -170,7 +173,7 @@ public sealed partial class AvrUsart
             EnableRegister = (ushort)config.UCSRB, EnableMask = TXCIE,
         };
         Reset();
-        cpu.SetRegisterDomain(ClockDomain.Usart, config.UCSRA, config.UCSRB, config.UCSRC, config.UBRRL, config.UBRRH,
+        cpu.SetRegisterDomain(config.Domain, config.UCSRA, config.UCSRB, config.UCSRC, config.UBRRL, config.UBRRH,
             config.UDR);
 
         // Hooks that return false let the CPU store the written value too.
@@ -416,7 +419,7 @@ public sealed partial class AvrUsart
     private void StartBitOnPin()
     {
         var port = RxPort;
-        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.IsFrozen(ClockDomain.Usart) || 0 != Umsel)
+        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.IsFrozen(config.Domain) || 0 != Umsel)
         {
             return;
         }

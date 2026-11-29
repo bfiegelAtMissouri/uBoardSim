@@ -7,14 +7,51 @@ using UBoardSim.Core.Cpu;
 
 namespace UBoardSim.Core.Peripherals;
 
+/// <summary>The SPM control register, the SPM ready interrupt, and the flash page and section sizes.</summary>
+public sealed record AvrSelfProgrammingConfig
+{
+    public required int SPMCSR { get; init; }
+
+    /// <summary>The SPM ready interrupt vector (word address).</summary>
+    public required byte SpmReadyInterrupt { get; init; }
+
+    /// <summary>The words in a flash page: 64 on the ATmega328P, 128 on the ATmega2560.</summary>
+    public required int PageWords { get; init; }
+
+    /// <summary>The first word of the no-read-while-write section.</summary>
+    public required int NrwwStartWord { get; init; }
+
+    /// <summary>The page erase, page write, and lock bit write time in seconds (the datasheet maximum).</summary>
+    public required double ProgrammingSeconds { get; init; }
+
+    /// <summary>RAMPZ holds the flash address bits above Z15, on parts with more than 64 KB of flash.</summary>
+    public bool UsesRampz { get; init; }
+}
+
+/// <summary>The ATmega328P's self-programming.</summary>
+public static class AvrSelfProgrammingConfigs
+{
+    /// <summary>64-word pages; the no-read-while-write section is the upper 2048 words, 0x3800 to 0x3FFF; a page erase
+    /// or write takes 3.2 to 3.4 ms.</summary>
+    public static readonly AvrSelfProgrammingConfig SelfProgramming = new()
+    {
+        SPMCSR = 0x57,
+        SpmReadyInterrupt = 0x32,
+        PageWords = 64,
+        NrwwStartWord = 0x3800,
+        ProgrammingSeconds = 3.4e-3,
+    };
+}
+
 /// <summary>
 /// Self-programming of the flash with SPM, from the boot loader section. SPMCSR selects the operation, and SPM must
-/// follow within 4 cycles: SPMEN alone loads R1:R0 into the temporary page buffer at the word Z6:Z1 (a word loads once
-/// until the buffer is erased); PGERS erases and PGWRT writes the page Z14:Z7 (64 words), taking 3.4 ms; RWWSRE
-/// re-enables the read-while-write section and erases the buffer; BLBSET programs the boot lock bits from R0. After
-/// BLBSET or SIGRD, an LPM within 3 cycles reads the fuse and lock bytes or the signature row. Erasing or writing a page
-/// of the read-while-write section (0x0000 to 0x37FF) sets RWWSB until RWWSRE clears it, and the CPU runs on; a page of
-/// the no-read-while-write section halts the CPU until the operation ends. SPM in the application section does
+/// follow within 4 cycles: SPMEN alone loads R1:R0 into the temporary page buffer at the word that Z selects within
+/// the page (a word loads once until the buffer is erased); PGERS erases and PGWRT writes the page that the upper Z
+/// bits select (with RAMPZ above Z15 on parts that have it); RWWSRE re-enables the read-while-write section and erases
+/// the buffer; BLBSET programs the boot lock bits from R0. After BLBSET or SIGRD, an LPM within 3 cycles reads the fuse
+/// and lock bytes or the signature row. Erasing or writing a page of the read-while-write section sets RWWSB until
+/// RWWSRE clears it, and the CPU runs on; a page of the no-read-while-write section halts the CPU until the operation
+/// ends. SPM in the application section does
 /// nothing, and so does SPM while an EEPROM write is in progress. BLB02:01 and BLB12:11 modes 2 and 3 forbid SPM writes
 /// to the application and boot loader sections. With SPMIE set, the SPM ready interrupt is requested while SPMEN is
 /// clear. Not modeled: the LPM read restrictions of the lock modes, the interrupt restrictions of lock modes 3 and 4,
@@ -22,19 +59,6 @@ namespace UBoardSim.Core.Peripherals;
 /// </summary>
 public sealed class AvrSelfProgramming
 {
-    public const int SPMCSR = 0x57;
-
-    /// <summary>The SPM ready interrupt vector (word address).</summary>
-    public const byte SpmReadyInterrupt = 0x32;
-
-    public const int PageWords = 64;
-
-    /// <summary>The first word of the no-read-while-write section: the upper 2048 words.</summary>
-    public const int NrwwStartWord = 0x3800;
-
-    /// <summary>The page erase, page write, and lock bit write time (datasheet: 3.2 to 3.4 ms).</summary>
-    public const double ProgrammingSeconds = 3.4e-3;
-
     private const byte SPMIE = 0x80, RWWSB = 0x40, SIGRD = 0x20, RWWSRE = 0x10, BLBSET = 0x08, PGWRT = 0x04,
         PGERS = 0x02, SPMEN = 0x01;
     private const byte OPERATION_MASK = SIGRD | RWWSRE | BLBSET | PGWRT | PGERS | SPMEN;
@@ -46,11 +70,14 @@ public sealed class AvrSelfProgramming
     private const byte EEPE = 0x02;
 
     private readonly AvrCpu cpu;
+    private readonly AvrSelfProgrammingConfig config;
     private readonly AvrFuses fuses;
     private readonly long freqHz;
     private readonly AvrInterruptConfig spmReadyInterrupt;
-    private readonly ushort[] pageBuffer = new ushort[PageWords];
-    private readonly bool[] bufferLoaded = new bool[PageWords];
+    private readonly ushort[] pageBuffer;
+    private readonly bool[] bufferLoaded;
+    private readonly int spmcsr;
+    private readonly int pageWords;
 
     /// <summary>The operation that SPMCSR selected, and the cycle until which SPM can start it.</summary>
     private byte armedOperation;
@@ -61,20 +88,26 @@ public sealed class AvrSelfProgramming
     /// <summary>The lock byte, which BLBSET can program.</summary>
     public byte LockBits { get; private set; }
 
-    public AvrSelfProgramming(AvrCpu cpu, AvrFuses fuses, long freqHz)
+    /// <param name="config">The SPM register and flash layout; null for the ATmega328P's.</param>
+    public AvrSelfProgramming(AvrCpu cpu, AvrFuses fuses, long freqHz, AvrSelfProgrammingConfig? config = null)
     {
         this.cpu = cpu;
+        this.config = config ??= AvrSelfProgrammingConfigs.SelfProgramming;
         this.fuses = fuses;
         this.freqHz = freqHz;
+        spmcsr = config.SPMCSR;
+        pageWords = config.PageWords;
+        pageBuffer = new ushort[pageWords];
+        bufferLoaded = new bool[pageWords];
         LockBits = fuses.Lock;
         spmReadyInterrupt = new AvrInterruptConfig
         {
-            Address = SpmReadyInterrupt, FlagRegister = SPMCSR, FlagMask = SPMEN, InverseFlag = true,
-            EnableRegister = SPMCSR, EnableMask = SPMIE, Constant = true,
+            Address = config.SpmReadyInterrupt, FlagRegister = (ushort)spmcsr, FlagMask = SPMEN, InverseFlag = true,
+            EnableRegister = (ushort)spmcsr, EnableMask = SPMIE, Constant = true,
         };
         EraseBuffer();
 
-        cpu.WriteHooks[SPMCSR] = (value, oldValue, _, _) =>
+        cpu.WriteHooks[spmcsr] = (value, oldValue, _, _) =>
         {
             byte stored = (byte)((oldValue & (RWWSB | (busy ? OPERATION_MASK : 0))) | (value & SPMIE));
             byte operation = (byte)(value & OPERATION_MASK);
@@ -94,7 +127,7 @@ public sealed class AvrSelfProgramming
                     }
                 }, until - cpu.Cycles);
             }
-            cpu.Data[SPMCSR] = stored;
+            cpu.Data[spmcsr] = stored;
             UpdateInterrupt();
             return true;
         };
@@ -111,11 +144,11 @@ public sealed class AvrSelfProgramming
     {
         armedOperation = 0;
         armedUntil = long.MinValue;
-        cpu.Data[SPMCSR] &= unchecked((byte)~OPERATION_MASK);
+        cpu.Data[spmcsr] &= unchecked((byte)~OPERATION_MASK);
         UpdateInterrupt();
     }
 
-    private void UpdateInterrupt() => cpu.UpdateInterruptEnable(spmReadyInterrupt, cpu.Data[SPMCSR]);
+    private void UpdateInterrupt() => cpu.UpdateInterruptEnable(spmReadyInterrupt, cpu.Data[spmcsr]);
 
     private void EraseBuffer()
     {
@@ -123,7 +156,9 @@ public sealed class AvrSelfProgramming
         Array.Clear(bufferLoaded);
     }
 
-    private int Z => cpu.Data[30] | (cpu.Data[31] << 8);
+    /// <summary>The flash byte address in Z, with RAMPZ above it on parts that use it.</summary>
+    private int Z => cpu.Data[AvrCpu.ZAddress] | (cpu.Data[AvrCpu.ZAddress + 1] << 8)
+        | (config.UsesRampz ? cpu.Data[AvrCpu.RampzAddress] << 16 : 0);
 
     /// <summary>True when the lock bits let SPM change the page that starts at <paramref name="pageWord"/>.</summary>
     private bool WriteAllowed(int pageWord)
@@ -145,7 +180,7 @@ public sealed class AvrSelfProgramming
         {
             case SPMEN:
             {
-                int word = (z >> 1) & (PageWords - 1);
+                int word = (z >> 1) & (pageWords - 1);
                 if (!bufferLoaded[word])
                 {
                     pageBuffer[word] = (ushort)(cpu.Data[0] | (cpu.Data[1] << 8));
@@ -155,7 +190,7 @@ public sealed class AvrSelfProgramming
                 break;
             }
             case RWWSRE | SPMEN:
-                cpu.Data[SPMCSR] &= unchecked((byte)~RWWSB);
+                cpu.Data[spmcsr] &= unchecked((byte)~RWWSB);
                 EraseBuffer();
                 Disarm();
                 break;
@@ -166,7 +201,7 @@ public sealed class AvrSelfProgramming
             case PGERS | SPMEN:
             case PGWRT | SPMEN:
             {
-                int pageWord = ((z >> 7) * PageWords) % cpu.ProgramMemory.Length;
+                int pageWord = ((z >> 1) & ~(pageWords - 1)) % cpu.ProgramMemory.Length;
                 if (!WriteAllowed(pageWord))
                 {
                     Disarm();
@@ -180,7 +215,7 @@ public sealed class AvrSelfProgramming
                 }
                 Program(pageWord, () =>
                 {
-                    for (int index = 0; PageWords > index; ++index)
+                    for (int index = 0; pageWords > index; ++index)
                     {
                         // Erasing sets every bit; writing can only clear bits.
                         cpu.ProgramMemory[pageWord + index] = erase
@@ -194,17 +229,17 @@ public sealed class AvrSelfProgramming
     }
 
     /// <summary>
-    /// Runs a flash operation for <see cref="ProgrammingSeconds"/>: SPMEN stays set until it ends. A page of the
+    /// Runs a flash operation for <see cref="AvrSelfProgrammingConfig.ProgrammingSeconds"/>: SPMEN stays set until it ends. A page of the
     /// read-while-write section sets RWWSB; a page of the no-read-while-write section halts the CPU.
     /// </summary>
     private void Program(int? pageWord, Action complete)
     {
         busy = true;
         armedUntil = long.MinValue;
-        long cycles = (long)Math.Round(ProgrammingSeconds * freqHz);
-        if (null != pageWord && NrwwStartWord > pageWord)
+        long cycles = (long)Math.Round(config.ProgrammingSeconds * freqHz);
+        if (null != pageWord && config.NrwwStartWord > pageWord)
         {
-            cpu.Data[SPMCSR] |= RWWSB;
+            cpu.Data[spmcsr] |= RWWSB;
         }
         else if (null != pageWord)
         {
@@ -257,7 +292,7 @@ public sealed class AvrSelfProgramming
         armedOperation = 0;
         armedUntil = long.MinValue;
         EraseBuffer();
-        cpu.Data[SPMCSR] = 0;
+        cpu.Data[spmcsr] = 0;
         cpu.SpmHook = Spm;
         cpu.LpmHook = Lpm;
     }

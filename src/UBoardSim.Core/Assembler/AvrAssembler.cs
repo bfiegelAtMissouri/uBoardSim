@@ -61,7 +61,7 @@ public sealed class AssemblyResult
 }
 
 /// <summary>
-/// Assembles AVR assembly for the ATmega328P in GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain,
+/// Assembles AVR assembly for the ATmega328P, or another part with a larger flash, in GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain,
 /// and avr-objdump. One source file, flat: labels are flash byte addresses starting at 0, as avr-ld places .text.
 /// </summary>
 public static class AvrAssembler
@@ -72,8 +72,9 @@ public static class AvrAssembler
     /// <summary>One statement: a source line can hold several, separated by '$'.</summary>
     private sealed record Statement(int Line, string Text);
 
-    private sealed class State
+    private sealed class State(int flashBytes)
     {
+        public readonly int FlashBytes = flashBytes;
         public readonly Dictionary<string, long> Symbols = new(StringComparer.Ordinal);
         public readonly HashSet<string> Labels = new(StringComparer.Ordinal);
 
@@ -104,12 +105,13 @@ public static class AvrAssembler
         }
     }
 
-    /// <summary>Assembles <paramref name="source"/>.</summary>
-    public static AssemblyResult Assemble(string source)
+    /// <summary>Assembles <paramref name="source"/> for a flash of <paramref name="flashBytes"/> bytes (the
+    /// ATmega328P's 32 KB by default, 256 KB for the ATmega2560).</summary>
+    public static AssemblyResult Assemble(string source, int flashBytes = FlashBytes)
     {
         string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
         var statements = SplitStatements(sourceLines);
-        var state = new State();
+        var state = new State(flashBytes);
 
         // Pass 1: addresses of labels. Pass 2: values and bytes.
         RunPass(state, statements);
@@ -550,9 +552,9 @@ public static class AvrAssembler
         int address = (int)state.Location;
         if (state.SecondPass)
         {
-            if (address < 0 || address >= FlashBytes)
+            if (address < 0 || address >= state.FlashBytes)
             {
-                throw new AssemblerException($"address 0x{address:X} is outside the {FlashBytes / 1024} KB flash");
+                throw new AssemblerException($"address 0x{address:X} is outside the {state.FlashBytes / 1024} KB flash");
             }
             if (state.Bytes.ContainsKey(address))
             {
@@ -897,9 +899,9 @@ public static class AvrAssembler
                 case OperandForm.LongJump:
                 {
                     long target = Expression(0);
-                    if (target < 0 || target >= FlashBytes)
+                    if (target < 0 || target >= state.FlashBytes)
                     {
-                        throw new AssemblerException($"{Name} target 0x{target:X} is outside the {FlashBytes / 1024} KB flash");
+                        throw new AssemblerException($"{Name} target 0x{target:X} is outside the {state.FlashBytes / 1024} KB flash");
                     }
                     if (0 != (target & 1))
                     {
