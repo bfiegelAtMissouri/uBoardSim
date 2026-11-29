@@ -14,6 +14,15 @@ namespace UBoardSim.Tests;
 /// </summary>
 public class TwiSlaveTests
 {
+    /// <summary>An Uno with pull-up resistors on SDA and SCL, as an I2C module wired to it would have (the Uno has
+    /// none).</summary>
+    private static ArduinoUno NewUno()
+    {
+        var uno = new ArduinoUno();
+        uno.I2cBus.PullUpResistors = true;
+        return uno;
+    }
+
     private const int Log = 0x0100, TransmitTable = 0x0200, DelayCount = 0x0280, TwcrTable = 0x0300;
     private const byte Continue = 0xC4; // TWINT | TWEA | TWEN
     private const byte LastOrNack = 0x84; // TWINT | TWEN: TWEA clear
@@ -70,7 +79,7 @@ public class TwiSlaveTests
     private static (ArduinoUno Uno, I2cMaster Master) Start(string program, byte[]? transmit = null,
         byte[]? twcr = null, byte delay = 0)
     {
-        var uno = new ArduinoUno();
+        var uno = NewUno();
         var result = AvrAssembler.Assemble(program);
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         uno.LoadProgram(result.ToBinary());
@@ -324,7 +333,7 @@ public class TwiSlaveTests
     [Fact(DisplayName = "TWI arbitration: a master that sends a 1 while the line is low loses (0x38) and releases the bus")]
     public void ArbitrationLost()
     {
-        var uno = new ArduinoUno();
+        var uno = NewUno();
         var result = AvrAssembler.Assemble(MasterProgram(0x02)); // own address 0x01
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         uno.LoadProgram(result.ToBinary());
@@ -339,7 +348,7 @@ public class TwiSlaveTests
     [Fact(DisplayName = "TWI arbitration: a master that loses to a master addressing it becomes the slave receiver (0x68)")]
     public void ArbitrationLostToOwnAddress()
     {
-        var uno = new ArduinoUno();
+        var uno = NewUno();
         var result = AvrAssembler.Assemble(MasterProgram(0x20)); // own address 0x10
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         uno.LoadProgram(result.ToBinary());
@@ -353,7 +362,7 @@ public class TwiSlaveTests
     [Fact(DisplayName = "TWI: a START requested while another master uses the bus waits for its STOP")]
     public void StartWaitsForBusFree()
     {
-        var uno = new ArduinoUno();
+        var uno = NewUno();
         var result = AvrAssembler.Assemble("""
               ldi r16, 72
               sts 0xB8, r16       ; TWBR: 100 kHz
@@ -424,7 +433,7 @@ public class TwiSlaveTests
     [Fact(DisplayName = "TWI arbitration: a master that loses to a master reading from it becomes the slave transmitter (0xB0)")]
     public void ArbitrationLostToOwnSlar()
     {
-        var uno = new ArduinoUno();
+        var uno = NewUno();
         var result = AvrAssembler.Assemble(MasterProgram(0x20)); // own address 0x10
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         uno.LoadProgram(result.ToBinary());

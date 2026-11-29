@@ -64,6 +64,7 @@ public sealed class AvrClock
             {
                 clockEnabledCycles = 0;
                 int index = clkpr & 0x0F;
+                FrequencyChanging?.Invoke();
                 nanosAtChange = TimeNanos;
                 cyclesAtChange = cpu.Cycles;
                 prescalerValue = Prescalers[index];
@@ -76,6 +77,7 @@ public sealed class AvrClock
     /// <summary>Sets the prescaler to 1 (the CKDIV8 fuse unprogrammed, as on the Arduino Uno). The time keeps counting.</summary>
     public void Reset()
     {
+        FrequencyChanging?.Invoke();
         nanosAtChange = TimeNanos;
         cyclesAtChange = cpu.Cycles;
         clockEnabledCycles = 0;
@@ -88,6 +90,10 @@ public sealed class AvrClock
         nanosAtChange = 0;
         cyclesAtChange = cpu.Cycles;
     }
+
+    /// <summary>Raised just before the CPU clock frequency changes (CLKPR, or a reset), while <see cref="Frequency"/>
+    /// is still the old one.</summary>
+    public event Action? FrequencyChanging;
 
     /// <summary>The CPU clock frequency in hertz.</summary>
     public double Frequency => (double)baseFreqHz / prescalerValue;

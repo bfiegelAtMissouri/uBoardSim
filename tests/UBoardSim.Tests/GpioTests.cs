@@ -51,7 +51,9 @@ public class GpioTests
         port.AddListener(listener.Listen);
         cpu.WriteData(PORTB, 0x55);
         Assert.Contains((0x55, 0), listener.Calls);
-        Assert.Equal(0x5, cpu.Data[0x23]); // PINB should return port value
+        // PINB returns the output levels, and the pull-ups (PB4 and PB6) of the unconnected inputs (datasheet; avr8js
+        // reads them as 0 and expects 0x05).
+        Assert.Equal(0x55, cpu.Data[0x23]);
     }
 
     [Fact(DisplayName = "GPIO: should invoke the listeners when DDR changes (issue #28)")]
@@ -88,7 +90,9 @@ public class GpioTests
         cpu.WriteData(PORTB, 0x55);
         cpu.WriteData(PINB, 0x01);
         Assert.Contains((0x54, 0x55), listener.Calls);
-        Assert.Equal(0x4, cpu.Data[PINB]); // PINB should return port value
+        // PINB returns the output levels, and the pull-ups (PB4 and PB6) of the unconnected inputs (datasheet; avr8js
+        // reads them as 0 and expects 0x04).
+        Assert.Equal(0x54, cpu.Data[PINB]);
     }
 
     [Fact(DisplayName = "GPIO: should only affect one pin when writing to PIN using SBI (issue #103)")]

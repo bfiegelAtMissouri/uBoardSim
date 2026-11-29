@@ -63,8 +63,8 @@ public static class AvrPowerManagementConfigs
 /// a conversion. Each power reduction bit (PRR, or PRR0 and PRR1) stops one peripheral's clock: its registers read 0
 /// and ignore writes, and its state is kept until the bit is cleared. On parts that have it, MCUCR BODS
 /// (<see cref="AvrMcuControl"/>) turns the brown-out detector off for a sleep that starts while it is set.
-/// Timer/Counter2's asynchronous operation (which keeps it running in power-save and extended standby) is not
-/// modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz crystal, and a Mega does not connect them to its headers.
+/// Timer/Counter2 counting asynchronously from TOSC1 (<see cref="AsynchronousTimer"/>) keeps running in ADC noise
+/// reduction, power-save, and extended standby.
 /// </summary>
 public sealed class AvrPowerManagement
 {
@@ -146,11 +146,47 @@ public sealed class AvrPowerManagement
         _ => 0,
     };
 
+    /// <summary>
+    /// Timer/Counter2, which counts the TOSC1 clock with ASSR AS2 set: it then runs in idle, ADC noise reduction,
+    /// power-save, and extended standby, and stops in power-down and standby (and with PRTIM2). Null for none.
+    /// </summary>
+    public AvrTimer? AsynchronousTimer
+    {
+        get => asynchronousTimer;
+        set
+        {
+            asynchronousTimer = value;
+            if (null != value)
+            {
+                value.AsynchronousChanged += UpdateClocks;
+            }
+            UpdateClocks();
+        }
+    }
+
+    private AvrTimer? asynchronousTimer;
+
+    /// <summary>The clock domains that the current sleep mode stops.</summary>
+    private int CurrentSleepMask
+    {
+        get
+        {
+            int mode = cpu.SleepMode;
+            int mask = SleepMask(mode);
+            if (true == asynchronousTimer?.Asynchronous && (AdcNoiseReduction == mode || PowerSave == mode
+                || ExtendedStandby == mode))
+            {
+                mask &= ~Mask(asynchronousTimer.Domain);
+            }
+            return mask;
+        }
+    }
+
     private void UpdateClocks()
     {
         int prr = PrrMask;
         cpu.RegisterBlockMask = prr;
-        cpu.SetFrozenDomains(prr | (cpu.Sleeping ? SleepMask(cpu.SleepMode) : 0));
+        cpu.SetFrozenDomains(prr | (cpu.Sleeping ? CurrentSleepMask : 0));
     }
 
     private void EnterSleep()

@@ -299,7 +299,9 @@ public class SerialAndI2cPinTests
         long heldByDevice = 0;
         while (TestUtilities.BreakOpcode != uno.Cpu.ProgramWord(uno.Cpu.PC) && 2_000_000 > uno.Cpu.Cycles)
         {
-            bool held = PinDrive.Input == scl.Drive && !uno.PortC.PinLevel(5);
+            bool released = PinDrive.Input == scl.Drive || PinDrive.InputPullUp == scl.Drive;
+            // Released by the TWI and pulled up (once the program enables the pull-ups), but low on the wire.
+            bool held = released && 0 != (uno.Cpu.Data[0x28] & 0x20) && !uno.PortC.PinLevel(5);
             long before = uno.Cpu.Cycles;
             uno.Step();
             if (held)
@@ -485,9 +487,10 @@ public class SerialAndI2cPinTests
         Assert.Equal(0x5A, uno.Cpu.Data[20]);
         Assert.Equal(0xA5, uno.Cpu.Data[21]);
 
-        // With TWEN set, both lines are open-drain: released (inputs) and high when idle.
-        Assert.Equal(PinDrive.Input, uno.Pin("A4").Drive);
-        Assert.Equal(PinDrive.Input, uno.Pin("A5").Drive);
+        // With TWEN set, both lines are open-drain: released (inputs, with the pull-ups the program enabled) and high
+        // when idle.
+        Assert.Equal(PinDrive.InputPullUp, uno.Pin("A4").Drive);
+        Assert.Equal(PinDrive.InputPullUp, uno.Pin("A5").Drive);
         Assert.True(uno.PortC.PinLevel(4));
         Assert.True(uno.PortC.PinLevel(5));
     }

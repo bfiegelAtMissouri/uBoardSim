@@ -68,6 +68,9 @@ public sealed record AvrTimerConfig
     // External clock input pin: the PORTx address of the port (0 means none), and the pin number.
     public int ExternalClockPort { get; init; }
     public int ExternalClockPin { get; init; }
+
+    /// <summary>ASSR, for a timer that can be clocked asynchronously from TOSC1 (Timer/Counter2); 0 for none.</summary>
+    public int ASSR { get; init; }
 }
 
 /// <summary>The ATmega328P's timer/counters.</summary>
@@ -149,6 +152,7 @@ public static class AvrTimerConfigs
         TCCRB = 0xB1,
         TIMSK = 0x70,
         Dividers = [0, 1, 8, 32, 64, 128, 256, 1024],
+        ASSR = 0xB6,
         CompPortA = AvrPortConfigs.PortB.PORT,
         CompPinA = 3,
         CompPortB = AvrPortConfigs.PortD.PORT,
@@ -162,8 +166,11 @@ public static class AvrTimerConfigs
 /// match interrupts. Timer/Counter1 also has the input capture unit: an edge on ICP1 (or of the analog comparator
 /// output, with ACIC set) copies TCNT1 to ICR1 and sets ICF1, after the optional noise canceler. The input
 /// synchronizer's delay (the datasheet gives 2.5 to 3.5 system clock cycles for the identical T1 pin logic) is not
-/// modeled. The counter advances only when the CPU reads TCNT or a scheduled clock event runs, so it costs
-/// nothing between those times.
+/// modeled. Timer/Counter2 can count asynchronously (ASSR AS2) from the clock on TOSC1
+/// (<see cref="AsynchronousClockHz"/>, a 32.768 kHz watch crystal or an external clock): it then keeps counting in
+/// power-save and extended standby, and a write to TCNT2, OCR2A, OCR2B, TCCR2A, or TCCR2B takes effect after two
+/// rising edges of TOSC1, with its update busy flag in ASSR set until then. The counter advances only when the CPU
+/// reads TCNT or a scheduled clock event runs, so it costs nothing between those times.
 /// </summary>
 public sealed class AvrTimer
 {
@@ -255,6 +262,7 @@ public sealed class AvrTimer
 
     private readonly Action<bool> externalClockCallback;
 
+    /// <summary>The cycle (or, counting asynchronously, the TOSC1 clock edge) up to which the counter has counted.</summary>
     private long lastCycle;
     private int ocrA;
     private int nextOcrA;
@@ -278,6 +286,98 @@ public sealed class AvrTimer
     private int divider;
     private AvrIoPort? externalClockPort;
     private bool externalClockRisingEdge;
+
+    /// <summary>True while ASSR AS2 is set: the counter counts the TOSC1 clock.</summary>
+    private bool asynchronous;
+
+    // The time base of the asynchronous clock: the TOSC1 edges counted (with the fraction of the next) at a cycle.
+    private long asyncBaseCycle;
+    private double asyncBaseTicks;
+
+    /// <summary>Counts asynchronous register writes, so one that a reset abandoned does nothing.</summary>
+    private int asyncWriteGeneration;
+
+    /// <summary>
+    /// The frequency of the clock on TOSC1, in hertz: a 32.768 kHz watch crystal, or an external clock with ASSR
+    /// EXCLK; 0 when nothing is connected (an Uno, whose TOSC1 and TOSC2 carry the 16 MHz crystal, and a Mega, which
+    /// does not connect them). Only Timer/Counter2 uses it.
+    /// </summary>
+    public double AsynchronousClockHz
+    {
+        get => asynchronousClockHz;
+        set
+        {
+            RebaseAsynchronousClock();
+            asynchronousClockHz = value;
+            Reschedule();
+        }
+    }
+
+    private double asynchronousClockHz;
+
+    /// <summary>The system clock, whose frequency relates the TOSC1 clock to CPU cycles; null for 16 MHz.</summary>
+    public AvrClock? Clock
+    {
+        get => clock;
+        set
+        {
+            clock = value;
+            if (null != value)
+            {
+                value.FrequencyChanging += RebaseAsynchronousClock;
+            }
+        }
+    }
+
+    private AvrClock? clock;
+
+    /// <summary>True while the timer counts the TOSC1 clock (ASSR AS2 set).</summary>
+    public bool Asynchronous => asynchronous;
+
+    /// <summary>The timer's clock domain.</summary>
+    public ClockDomain Domain => config.Domain;
+
+    /// <summary>Raised when ASSR AS2 changes, for the sleep modes, which stop an asynchronous Timer/Counter2 only in
+    /// power-down and standby.</summary>
+    public event Action? AsynchronousChanged;
+
+    private double CpuHz => clock?.Frequency ?? 16e6;
+
+    /// <summary>The TOSC1 edges since the time base, with the fraction of the next, at <paramref name="cycles"/>.</summary>
+    private double AsyncTicks(long cycles) => asyncBaseTicks + (cycles - asyncBaseCycle) * asynchronousClockHz / CpuHz;
+
+    /// <summary>Moves the asynchronous time base to now, before the CPU clock or the TOSC1 clock changes.</summary>
+    private void RebaseAsynchronousClock()
+    {
+        asyncBaseTicks = AsyncTicks(cpu.Cycles);
+        asyncBaseCycle = cpu.Cycles;
+    }
+
+    /// <summary>Now, in the counter's clock: the CPU cycle, or, counting asynchronously, the TOSC1 edge.</summary>
+    private long Now => asynchronous ? (long)Math.Floor(AsyncTicks(cpu.Cycles) + 1e-9) : cpu.Cycles;
+
+    /// <summary>The CPU cycles from now until <paramref name="time"/> in the counter's clock.</summary>
+    private long CyclesUntil(long time)
+    {
+        if (!asynchronous)
+        {
+            return time - cpu.Cycles;
+        }
+        double cycle = asyncBaseCycle + (time - asyncBaseTicks) * CpuHz / asynchronousClockHz;
+        return Math.Max(0, (long)Math.Ceiling(cycle - 1e-9) - cpu.Cycles);
+    }
+
+    /// <summary>Counts up to now and schedules the next count again with the current clock.</summary>
+    private void Reschedule()
+    {
+        updateDivider = true;
+        cpu.ClearClockEvent(countEvent);
+        AddClockEvent(countEvent, 0);
+    }
+
+    // ASSR bits
+    private const byte EXCLK = 0x40, AS2 = 0x20, TCN2UB = 0x10, OCR2AUB = 0x08, OCR2BUB = 0x04, TCR2AUB = 0x02,
+        TCR2BUB = 0x01;
 
     /// <summary>The temporary register used to access 16-bit registers (datasheet section 16.3).</summary>
     private byte highByteTemp;
@@ -379,7 +479,9 @@ public sealed class AvrTimer
             // The counter did not count while its clock was stopped.
             if (0 != divider)
             {
-                lastCycle += stoppedCycles;
+                lastCycle += asynchronous
+                    ? (long)Math.Floor(stoppedCycles * AsynchronousClockHz / CpuHz)
+                    : stoppedCycles;
             }
             CaptureInputChanged(); // the edge detector sees the input as it is now
         };
@@ -509,23 +611,98 @@ public sealed class AvrTimer
             cpu.ClearInterruptByFlag(ovf, value);
             cpu.ClearInterruptByFlag(ocfA, value);
             cpu.ClearInterruptByFlag(ocfB, value);
+            if (hasOcrC)
+            {
+                cpu.ClearInterruptByFlag(ocfC, value);
+            }
             if (null != icf)
             {
                 cpu.ClearInterruptByFlag(icf, value);
             }
             return true;
         };
+        if (0 != config.ASSR)
+        {
+            AttachAsynchronousRegisters();
+        }
         cpu.WriteHooks[config.TIMSK] = (value, _, _, _) =>
         {
             cpu.UpdateInterruptEnable(ovf, value);
             cpu.UpdateInterruptEnable(ocfA, value);
             cpu.UpdateInterruptEnable(ocfB, value);
+            if (hasOcrC)
+            {
+                cpu.UpdateInterruptEnable(ocfC, value);
+            }
             if (null != icf)
             {
                 cpu.UpdateInterruptEnable(icf, value);
             }
             return false;
         };
+    }
+
+    /// <summary>
+    /// ASSR, and the update of TCNT2, OCR2A, OCR2B, TCCR2A, and TCCR2B through temporary registers while the timer
+    /// counts asynchronously: a write takes effect after two rising edges of TOSC1, with its busy flag set until then.
+    /// The datasheet does not say what a register reads during an update; the simulator reads its previous value.
+    /// </summary>
+    private void AttachAsynchronousRegisters()
+    {
+        int assr = config.ASSR;
+        cpu.SetRegisterDomain(config.Domain, assr);
+        cpu.WriteHooks[assr] = (value, oldValue, _, _) =>
+        {
+            // The update busy flags are read only.
+            byte stored = (byte)((value & (EXCLK | AS2)) | (oldValue & ~(EXCLK | AS2)));
+            cpu.Data[assr] = stored;
+            bool newAsynchronous = 0 != (stored & AS2);
+            if (newAsynchronous != asynchronous)
+            {
+                Count(false); // up to now with the old clock
+                RebaseAsynchronousClock();
+                asynchronous = newAsynchronous;
+                Reschedule();
+                AsynchronousChanged?.Invoke();
+            }
+            return true;
+        };
+        (int Address, byte BusyFlag)[] registers =
+        [
+            (config.TCNT, TCN2UB), (config.OCRA, OCR2AUB), (config.OCRB, OCR2BUB), (config.TCCRA, TCR2AUB),
+            (config.TCCRB, TCR2BUB),
+        ];
+        foreach (var (address, busyFlag) in registers)
+        {
+            var update = cpu.WriteHooks[address];
+            cpu.WriteHooks[address] = (value, oldValue, written, mask) =>
+            {
+                if (!asynchronous)
+                {
+                    return update?.Invoke(value, oldValue, written, mask) ?? false;
+                }
+                cpu.Data[assr] |= busyFlag;
+                if (0 >= asynchronousClockHz)
+                {
+                    return true; // no clock on TOSC1: the write is never latched
+                }
+                int generation = asyncWriteGeneration;
+                AddClockEvent(() =>
+                {
+                    if (generation != asyncWriteGeneration)
+                    {
+                        return;
+                    }
+                    byte previous = cpu.Data[address];
+                    if (!(update?.Invoke(value, previous, written, mask) ?? false))
+                    {
+                        cpu.Data[address] = value;
+                    }
+                    cpu.Data[assr] &= unchecked((byte)~busyFlag);
+                }, Math.Max(1, CyclesUntil(Now + 2)));
+                return true;
+            };
+        }
     }
 
     /// <summary>
@@ -536,6 +713,16 @@ public sealed class AvrTimer
     {
         divider = 0;
         lastCycle = 0;
+        ++asyncWriteGeneration;
+        if (asynchronous)
+        {
+            asynchronous = false;
+            AsynchronousChanged?.Invoke();
+        }
+        if (0 != config.ASSR)
+        {
+            cpu.Data[config.ASSR] = 0;
+        }
         ocrA = 0;
         nextOcrA = 0;
         ocrB = 0;
@@ -721,7 +908,7 @@ public sealed class AvrTimer
     private void Count(bool reschedule = true, bool external = false)
     {
         int currentDivider = divider;
-        long delta = cpu.Cycles - lastCycle;
+        long delta = Now - lastCycle;
         if ((0 != currentDivider && delta >= currentDivider) || external)
         {
             long counterDelta = external ? 1 : delta / currentDivider;
@@ -795,7 +982,11 @@ public sealed class AvrTimer
             int cs = CS;
             int externalClockPin = config.ExternalClockPin;
             int newDivider = config.Dividers[cs];
-            lastCycle = 0 != newDivider ? cpu.Cycles : 0;
+            if (asynchronous && 0 >= AsynchronousClockHz)
+            {
+                newDivider = 0; // nothing on TOSC1: no clock
+            }
+            lastCycle = 0 != newDivider ? Now : 0;
             updateDivider = false;
             divider = newDivider;
             if (0 != config.ExternalClockPort && null == externalClockPort)
@@ -808,7 +999,7 @@ public sealed class AvrTimer
             }
             if (0 != newDivider)
             {
-                AddClockEvent(countEvent, lastCycle + newDivider - cpu.Cycles);
+                AddClockEvent(countEvent, CyclesUntil(lastCycle + newDivider));
             }
             else if (null != externalClockPort && (ExternalClockFallingEdge == cs || ExternalClockRisingEdge == cs))
             {
@@ -819,7 +1010,7 @@ public sealed class AvrTimer
         }
         if (reschedule && 0 != currentDivider)
         {
-            AddClockEvent(countEvent, lastCycle + currentDivider - cpu.Cycles);
+            AddClockEvent(countEvent, CyclesUntil(lastCycle + currentDivider));
         }
     }
 
@@ -1017,7 +1208,7 @@ public sealed class AvrTimer
     {
         if (cpu.GpioByPort.TryGetValue(portAddress, out var port))
         {
-            port.TimerOverridePin(pin, value);
+            port.TimerOverridePin(pin, value, this);
         }
     }
 }

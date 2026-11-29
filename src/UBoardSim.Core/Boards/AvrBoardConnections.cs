@@ -79,8 +79,10 @@ public sealed class AvrSpiBus : ISpiBus
 /// <summary>
 /// An AVR TWI peripheral as an I2C bus. The program's START, address, data, and STOP go to the device at the address,
 /// and each step finishes after the time it takes at the SCL frequency. The bus also puts each step on the SDA and
-/// SCL pins, as open-drain lines held high by pull-up resistors: the TWI drives a line low or releases it, and the
-/// addressed device drives SDA low for its ACK and its 0 data bits. After the acknowledge bit of each byte, the device
+/// SCL pins, as open-drain lines: the TWI drives a line low or releases it, and the addressed device drives SDA low
+/// for its ACK and its 0 data bits. A released line is high if the board has pull-up resistors on it (the Mega's 10 kΩ
+/// on D20 and D21), or if the pin's internal pull-up is enabled (the Wire library enables both pins' pull-ups);
+/// otherwise nothing pulls it up, and it reads 0, as a floating line does in the simulator. After the acknowledge bit of each byte, the device
 /// can hold SCL low (<see cref="II2cDevice.ClockStretchSeconds"/>); the next step then waits for SCL to go high before
 /// its first SCL high period. When another master wins the arbitration (see AvrTwi.Slave.cs), the bus clocks out the
 /// rest of the byte without driving SDA.
@@ -102,15 +104,81 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     /// <summary>The delay added to the events of the step being scheduled, for a device holding SCL low.</summary>
     private long stretchDelay;
 
-    public AvrI2cBus(AvrCpu cpu, AvrTwi twi, long freqHz)
+    /// <param name="pullUpResistors">True when the board has pull-up resistors on SDA and SCL.</param>
+    public AvrI2cBus(AvrCpu cpu, AvrTwi twi, long freqHz, bool pullUpResistors = true)
     {
         this.cpu = cpu;
         this.twi = twi;
         this.freqHz = freqHz;
+        this.pullUpResistors = pullUpResistors;
         twi.EventHandler = this;
         ReleaseDeviceSda();
         var (sclPort, sclPin) = twi.Scl;
-        sclPort?.SetPin(sclPin, true);
+        ReleaseLine(sclPort, sclPin);
+    }
+
+    /// <summary>
+    /// True when the board, or a module wired to the bus, has pull-up resistors on SDA and SCL, which hold a released
+    /// line high. Most I2C breakout modules have them; set this when one is wired to a board without them.
+    /// </summary>
+    public bool PullUpResistors
+    {
+        get => pullUpResistors;
+        set
+        {
+            pullUpResistors = value;
+            var (sdaPort, sdaPin) = twi.Sda;
+            var (sclPort, sclPin) = twi.Scl;
+            if (!busHoldsSdaLow)
+            {
+                ReleaseLine(sdaPort, sdaPin);
+            }
+            if (!busHoldsSclLow)
+            {
+                ReleaseLine(sclPort, sclPin);
+            }
+        }
+    }
+
+    private bool pullUpResistors;
+
+    // A device on the bus holds the line low.
+    private bool busHoldsSdaLow;
+    private bool busHoldsSclLow;
+
+    /// <summary>Drives a line low from the bus side (a device).</summary>
+    private void HoldLineLow(AvrIoPort? port, int pin, bool sda)
+    {
+        if (sda)
+        {
+            busHoldsSdaLow = true;
+        }
+        else
+        {
+            busHoldsSclLow = true;
+        }
+        port?.SetPin(pin, false);
+    }
+
+    /// <summary>Stops the bus side (a device) from pulling a line low: the pull-ups, if any, hold it high.</summary>
+    private void ReleaseLine(AvrIoPort? port, int pin)
+    {
+        if (twi.Sda == (port, pin))
+        {
+            busHoldsSdaLow = false;
+        }
+        else
+        {
+            busHoldsSclLow = false;
+        }
+        if (PullUpResistors)
+        {
+            port?.SetPin(pin, true);
+        }
+        else
+        {
+            port?.ReleasePin(pin);
+        }
     }
 
     public void AddDevice(II2cDevice device) => devices.Add(device);
@@ -169,14 +237,21 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         }
         var (port, pin) = twi.Scl;
         sclHeldUntil = fallsAt + cycles;
-        port?.SetPin(pin, false);
-        AddClockEvent(() => port?.SetPin(pin, true), sclHeldUntil - cpu.Cycles);
+        HoldLineLow(port, pin, false);
+        AddClockEvent(() => ReleaseLine(port, pin), sclHeldUntil - cpu.Cycles);
     }
 
     private void DeviceSda(bool low)
     {
         var (port, pin) = twi.Sda;
-        port?.SetPin(pin, !low);
+        if (low)
+        {
+            HoldLineLow(port, pin, true);
+        }
+        else
+        {
+            ReleaseLine(port, pin);
+        }
     }
 
     private void ReleaseDeviceSda() => DeviceSda(false);
@@ -324,9 +399,9 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
             return;
         }
         var (port, pin) = twi.Scl;
-        At(offset - Half, () => port?.SetPin(pin, false));
+        At(offset - Half, () => HoldLineLow(port, pin, false));
         At(offset, () => twi.DriveScl(false));
-        At(offset + stretch, () => port?.SetPin(pin, true));
+        At(offset + stretch, () => ReleaseLine(port, pin));
         At(offset + stretch + Half, () => twi.DriveScl(true));
     }
 

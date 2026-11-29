@@ -108,21 +108,25 @@ public abstract class AvrBoard : IBoard
     /// <param name="chip">The microcontroller.</param>
     /// <param name="frequencyHz">The CPU clock frequency.</param>
     /// <param name="headerPins">The header pins, by Arduino pin number: D0 and up, then A0 and up.</param>
+    /// <param name="i2cPullUpResistors">True when the board has pull-up resistors on SDA and SCL.</param>
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     /// <param name="fuses">The fuses and lock bits; null for the chip's <see cref="AvrChipConfig.DefaultFuses"/>.</param>
     protected AvrBoard(AvrChipConfig chip, long frequencyHz, IReadOnlyList<AvrHeaderPin> headerPins,
-        IEepromBackend? eepromBackend, AvrFuses? fuses)
+        bool i2cPullUpResistors, IEepromBackend? eepromBackend, AvrFuses? fuses)
     {
         Chip = chip;
         CpuFrequencyHz = frequencyHz;
         ResetTimeout = 14 + 65 * frequencyHz / 1000;
         Fuses = fuses ?? chip.DefaultFuses;
-        Cpu = new AvrCpu(new ushort[chip.FlashBytes / 2], chip.SramBytes, chip.RegisterSpace);
+        // The flash starts erased: every word 0xFFFF, as on a chip that holds only what has been programmed.
+        var flash = new ushort[chip.FlashBytes / 2];
+        Array.Fill(flash, (ushort)0xFFFF);
+        Cpu = new AvrCpu(flash, chip.SramBytes, chip.RegisterSpace);
         Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
         Spi = new AvrSpi(Cpu, chip.Spi, frequencyHz);
         Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
-        Adc = new AvrAdc(Cpu, chip.Adc);
+        Adc = new AvrAdc(Cpu, chip.Adc, frequencyHz);
         Twi = new AvrTwi(Cpu, chip.Twi, frequencyHz);
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc, Timers[chip.ComparatorCaptureTimer]);
         McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl);
@@ -132,8 +136,13 @@ public abstract class AvrBoard : IBoard
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
         Clock = new AvrClock(Cpu, frequencyHz);
         Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = ResetPeripherals };
+        foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
+        {
+            timer.Clock = Clock;
+            PowerManagement.AsynchronousTimer = timer;
+        }
         SpiBus = new AvrSpiBus(Spi);
-        I2cBus = new AvrI2cBus(Cpu, Twi, frequencyHz);
+        I2cBus = new AvrI2cBus(Cpu, Twi, frequencyHz, i2cPullUpResistors);
 
         this.headerPins = headerPins.ToArray();
         pins = this.headerPins.Select(pin => new AvrDigitalPin(pin.Name, Port(pin.Port), pin.Bit)).ToArray();

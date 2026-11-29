@@ -214,7 +214,8 @@ public static class Atmega2560Configs
     public static readonly AvrTimerConfig Timer1 = SixteenBitTimer(ClockDomain.Timer1, 0x80, 0x36, 0x6F, 16,
         PortB, 5, 6, 7, PortD, 6, PortD, 4);
 
-    /// <summary>Timer/Counter2 (8-bit, with its own prescaler). OC2A is PB4 and OC2B is PH6.</summary>
+    /// <summary>Timer/Counter2 (8-bit, with its own prescaler, and asynchronous operation from TOSC1, PG4). OC2A is PB4 and
+    /// OC2B is PH6.</summary>
     public static readonly AvrTimerConfig Timer2 = new()
     {
         Domain = ClockDomain.Timer2,
@@ -231,6 +232,7 @@ public static class Atmega2560Configs
         TCCRB = 0xB1,
         TIMSK = 0x70,
         Dividers = [0, 1, 8, 32, 64, 128, 256, 1024],
+        ASSR = 0xB6,
         CompPortA = PortB.PORT,
         CompPinA = 4,
         CompPortB = PortH.PORT,
@@ -392,6 +394,7 @@ public static class Atmega2560Configs
         MuxChannels = AdcChannels,
         // REFS1:0 (datasheet Table 26-3, "Voltage Reference Selections for ADC")
         AdcReferences = [AdcReference.Aref, AdcReference.Avcc, AdcReference.Internal1V1, AdcReference.Internal2V56],
+        DifferentialSettlingSeconds = 125e-6, // the gain stage "may take as much as 125µs to stabilize"
         // ADTS2:0 (datasheet Table 26-6, "ADC Auto Trigger Source Selections")
         AutoTriggerSources =
         [

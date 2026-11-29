@@ -10,11 +10,12 @@ namespace UBoardSim.Core.Boards;
 /// <summary>
 /// An Arduino Mega 2560 R3: an ATmega2560 at 16 MHz with all of its simulated peripherals connected, the Mega's pin
 /// numbering, and a run loop. Parts connect through <see cref="UBoardSim.Components.IBoard"/>: the header pins D0 to
-/// D53 and A0 to A15, the SPI bus (D50 MISO, D51 MOSI, D52 SCK, D53 SS), the I2C bus (D20 SDA, D21 SCL), and the RESET
-/// line. Serial is USART0 on D0 and D1; Serial1, Serial2, and Serial3 are USART1 to USART3 on D19 and D18, D17 and D16,
-/// and D15 and D14. The program starts at address 0, or at the boot loader section with BOOTRST programmed; the
-/// STK500v2 boot loader is not included. The USB interface chip (an ATmega16U2) is not simulated: USART0 is the serial
-/// connection to the computer.
+/// D53 and A0 to A15, the SPI bus (D50 MISO, D51 MOSI, D52 SCK, D53 SS), the I2C bus (D20 SDA, D21 SCL, with the
+/// board's 10 kΩ pull-up resistors), and the RESET line. Serial is USART0 on D0 and D1; Serial1, Serial2, and
+/// Serial3 are USART1 to USART3 on D19 and D18, D17 and D16, and D15 and D14. The program starts at address 0, or at
+/// the boot loader section with BOOTRST programmed (the Mega's high fuse, 0xD8): the STK500v2 boot loader is not
+/// included, but it runs when it is loaded there. The USB interface chip (an ATmega16U2) is not simulated: USART0 is
+/// the serial connection to the computer.
 /// </summary>
 public sealed class ArduinoMega2560 : AvrBoard
 {
@@ -88,7 +89,7 @@ public sealed class ArduinoMega2560 : AvrBoard
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     /// <param name="fuses">The fuses and lock bits; null for <see cref="AvrFuses.Atmega2560"/> (the Mega's fuses).</param>
     public ArduinoMega2560(IEepromBackend? eepromBackend = null, AvrFuses? fuses = null)
-        : base(AvrChipConfigs.Atmega2560, FrequencyHz, HeaderPins, eepromBackend, fuses)
+        : base(AvrChipConfigs.Atmega2560, FrequencyHz, HeaderPins, true, eepromBackend, fuses)
     {
         PortA = Port('A');
         PortB = Port('B');

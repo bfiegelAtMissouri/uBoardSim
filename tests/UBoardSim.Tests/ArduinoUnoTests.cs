@@ -227,10 +227,13 @@ public class ArduinoUnoTests
     }
 
     /// <summary>
-    /// Master transmitter, then master receiver, at 100 kHz (TWBR = 72): START, SLA+W 0x22, 0x10, repeated START,
+    /// Master transmitter, then master receiver, at 100 kHz (TWBR = 72), with the internal pull-ups on SDA and SCL (the
+    /// Uno has no pull-up resistors on them): START, SLA+W 0x22, 0x10, repeated START,
     /// SLA+R, a read with ACK into r20, a read with NACK into r21, and STOP. Each step waits for TWINT.
     /// </summary>
     internal const string I2cProgram = """
+          sbi 0x08, 4         ; PORTC: the pull-ups on SDA (PC4) and SCL (PC5), as the Wire library enables them
+          sbi 0x08, 5
           ldi r16, 72
           sts 0xB8, r16       ; TWBR: 100 kHz at 16 MHz
           ldi r16, 0xA4       ; TWINT | TWSTA | TWEN
@@ -346,4 +349,38 @@ public class ArduinoUnoTests
         }
         Assert.InRange(high / 5100.0, 64 / 255.0 - 0.01, 64 / 255.0 + 0.01);
     }
+
+    [Fact(DisplayName = "Uno: an unconnected input reads its pull-up: 1 with PORTx set, 0 with PUD or without the pull-up")]
+    public void UnconnectedInputReadsPullUp()
+    {
+        var uno = new ArduinoUno();
+        Assert.False(uno.PortD.PinLevel(5));
+        uno.Cpu.WriteData(0x2B, 0x20); // PORTD: the pull-up on PD5 (D5)
+        Assert.True(uno.PortD.PinLevel(5));
+        uno.Cpu.WriteData(0x55, 0x10); // MCUCR: PUD
+        Assert.False(uno.PortD.PinLevel(5));
+        uno.Cpu.WriteData(0x55, 0);
+        Assert.True(uno.PortD.PinLevel(5));
+        uno.SetPin(5, false); // a button to ground
+        Assert.False(uno.PortD.PinLevel(5));
+        uno.PortD.ReleasePin(5); // the button released and disconnected
+        Assert.True(uno.PortD.PinLevel(5));
+    }
+
+    [Fact(DisplayName = "Uno: SDA and SCL have no pull-up resistors; with TWEN they read 0 until the internal pull-ups are on")]
+    public void I2cLinesWithoutPullUps()
+    {
+        var uno = new ArduinoUno();
+        uno.Cpu.WriteData(0xBC, 0x04); // TWCR: TWEN
+        Assert.False(uno.PortC.PinLevel(4));
+        Assert.False(uno.PortC.PinLevel(5));
+        uno.Cpu.WriteData(0x28, 0x30); // PORTC: the pull-ups on PC4 and PC5, as the Wire library sets them
+        Assert.True(uno.PortC.PinLevel(4));
+        Assert.True(uno.PortC.PinLevel(5));
+        uno.Cpu.WriteData(0x28, 0);
+        uno.I2cBus.PullUpResistors = true; // a module with pull-up resistors
+        Assert.True(uno.PortC.PinLevel(4));
+        Assert.True(uno.PortC.PinLevel(5));
+    }
 }
+

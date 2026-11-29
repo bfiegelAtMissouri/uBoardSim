@@ -516,4 +516,113 @@ public class ArduinoMega2560Tests
         Assert.InRange(highC, 10 * 64, 10 * 65); // ten periods of 256 cycles
         Assert.Equal(highA, highC);
     }
+
+    [Fact(DisplayName = "Mega: the board's pull-up resistors hold SDA (D20) and SCL (D21) high without the internal pull-ups")]
+    public void I2cPullUpResistors()
+    {
+        var mega = new ArduinoMega2560();
+        Assert.True(mega.I2cBus.PullUpResistors);
+        mega.Cpu.WriteData(0xBC, 0x04); // TWCR: TWEN
+        Assert.Equal(0, mega.Cpu.Data[Atmega2560Configs.PortD.PORT]);
+        Assert.True(mega.PortD.PinLevel(0));
+        Assert.True(mega.PortD.PinLevel(1));
+    }
+
+    [Fact(DisplayName = "Mega: OCF1C requests vector 19 when OCIE1C is set after it; writing 1 to OCF1C withdraws the request")]
+    public void CompareMatchCInterrupt()
+    {
+        var mega = Load($"""
+              jmp start
+              .org 0x4C
+              jmp compc_handler
+              .org {CodeStart}
+        start:
+              clr r20
+              ldi r16, 0
+              sts 0x8D, r16
+              ldi r16, 100
+              sts 0x8C, r16       ; OCR1C = 100
+              ldi r16, 0x01
+              sts 0x81, r16       ; TCCR1B: CS10
+        loop:
+              rjmp loop
+        compc_handler:
+              inc r20
+              reti
+        """);
+        var cpu = mega.Cpu;
+        mega.RunCycles(400); // a compare match with OCIE1C clear and interrupts disabled
+        Assert.Equal(0x08, cpu.Data[0x36] & 0x08); // TIFR1.OCF1C
+        cpu.WriteData(0x6F, 0x08); // TIMSK1: OCIE1C, after the flag
+        cpu.Data[0x5F] |= 0x80; // SREG.I
+        mega.RunCycles(50);
+        Assert.Equal(1, cpu.Data[20]);
+        Assert.Equal(0, cpu.Data[0x36] & 0x08); // cleared by taking the interrupt
+        cpu.Data[0x5F] &= 0x7F; // interrupts disabled again
+        mega.RunCycles(0x10000); // the next match: requested, but not taken
+        Assert.Equal(0x08, cpu.Data[0x36] & 0x08);
+        cpu.WriteData(0x36, 0x08); // writing 1 clears OCF1C and the request
+        cpu.Data[0x5F] |= 0x80;
+        mega.RunCycles(50);
+        Assert.Equal(1, cpu.Data[20]);
+    }
+
+    [Fact(DisplayName = "Mega: the output compare modulator gives PB7 (D13) OC0A AND OC1C with PORTB7 = 0, and OR with 1")]
+    public void OutputCompareModulator()
+    {
+        var mega = new ArduinoMega2560();
+        var cpu = mega.Cpu;
+        bool Pb7() => PinState.High == mega.GetPinState(13);
+        cpu.WriteData(Atmega2560Configs.PortB.DDR, 0x80);
+        cpu.WriteData(0x44, 0xC0); // TCCR0A: COM0A1:0 = 11, set OC0A at a compare match (normal mode)
+        cpu.WriteData(0x45, 0x80); // TCCR0B: FOC0A, so OC0A = 1
+        Assert.True(Pb7()); // OC0A alone drives the pin
+        cpu.WriteData(0x80, 0x08); // TCCR1A: COM1C1:0 = 10, clear OC1C at a compare match
+        cpu.WriteData(0x82, 0x20); // TCCR1C: FOC1C, so OC1C = 0
+        Assert.False(Pb7()); // PORTB7 = 0: 1 AND 0
+        cpu.WriteData(Atmega2560Configs.PortB.PORT, 0x80);
+        Assert.True(Pb7()); // PORTB7 = 1: 1 OR 0
+        cpu.WriteData(0x80, 0x0C); // TCCR1A: COM1C1:0 = 11, set OC1C
+        cpu.WriteData(0x82, 0x20); // FOC1C: OC1C = 1
+        cpu.WriteData(Atmega2560Configs.PortB.PORT, 0);
+        Assert.True(Pb7()); // 1 AND 1
+        cpu.WriteData(0x80, 0); // OC1C disconnected: OC0A alone again
+        cpu.WriteData(0x44, 0x80); // COM0A1:0 = 10, clear OC0A
+        cpu.WriteData(0x45, 0x80); // FOC0A: OC0A = 0
+        Assert.False(Pb7());
+        cpu.WriteData(Atmega2560Configs.PortB.PORT, 0x80); // PORTB7 does not drive the pin while OC0A overrides it
+        Assert.False(Pb7());
+    }
+
+    [Fact(DisplayName = "Mega: the ADC reports the first conversion after a reference change and a differential conversion within 125 us")]
+    public void AdcSettlingReports()
+    {
+        var mega = new ArduinoMega2560();
+        var issues = new List<AdcSettlingIssue>();
+        mega.Adc.UnsettledConversion += issues.Add;
+        Convert(mega, 0x40, 0x00); // AVCC (changed from AREF), ADC0
+        Assert.Equal([AdcSettlingIssue.FirstAfterReferenceChange], issues);
+        issues.Clear();
+        Convert(mega, 0x41, 0x00); // the same reference, ADC1: nothing to report
+        Assert.Empty(issues);
+        Convert(mega, 0x49, 0x00); // ADC1 - ADC0 at 10x, just selected
+        Assert.Equal([AdcSettlingIssue.DifferentialNotSettled], issues);
+        issues.Clear();
+        mega.RunCycles(125 * 16);
+        Convert(mega, 0x49, 0x00); // the same differential input, 125 us later
+        Assert.Empty(issues);
+        Convert(mega, 0xC9, 0x00); // the 2.56 V reference: both reports
+        Assert.Equal([AdcSettlingIssue.FirstAfterReferenceChange, AdcSettlingIssue.DifferentialNotSettled], issues);
+        issues.Clear();
+        mega.Cpu.WriteData(ADMUX, 0xCB); // ADC1 - ADC0 at 200x: a new differential input
+        mega.RunCycles(100 * 16);
+        Convert(mega, 0xCB, 0x00); // 100 us later: not settled
+        Assert.Equal([AdcSettlingIssue.DifferentialNotSettled], issues);
+        issues.Clear();
+        mega.Cpu.WriteData(ADMUX, 0xC9); // ADC1 - ADC0 at 10x
+        mega.RunCycles(130 * 16);
+        Convert(mega, 0xC9, 0x00); // 130 us later: settled
+        Assert.Empty(issues);
+    }
 }
+

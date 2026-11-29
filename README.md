@@ -34,6 +34,28 @@ header pin map. The ATmega2560 adds to the ATmega328P's peripherals:
   4096 words; the no-read-while-write section is the last 4096 words. The signature is 1E 98 01, and the default
   fuses are the Mega's (low 0xFF, high 0xD9, extended 0xFD: BOD at 2.7 V), with BOOTRST unprogrammed.
 - The enhanced power-on reset: 1.4 V rising and 1.3 V falling (typical).
+- The output compare modulator: when OC0A and OC1C both drive PB7 (D13), the pin is their logical AND with PORTB7
+  0 and their OR with PORTB7 1. The datasheet's text does not give the mapping; it is taken from its timing example,
+  where the PORTB7 = 0 output shows the resolution reduction that only AND produces.
+- The 10 kΩ pull-up resistors on the Mega's SDA (D20) and SCL (D21).
+- The ADC reports (`UnsettledConversion`) a differential conversion started within 125 µs of selecting a new
+  differential input or changing the reference, which the datasheet says to discard; it still gives the exact
+  result, since the datasheet does not say what an unsettled conversion reads.
+- The STK500v2 boot loader runs from the boot loader section when it is loaded there with the Mega's fuses (high
+  0xD8). The boot loader is GPL software, so it is not in this repository; the tests load it from the Arduino AVR
+  core. The `Stk500v2Programmer` part uploads through it as the Arduino IDE (avrdude) does.
+
+Both boards also have:
+
+- Flash that starts erased (0xFFFF), as on a chip that holds only what has been programmed.
+- Unconnected input pins that read their pull-up level: 1 with PORTx set (and PUD clear), 0 without it. A floating
+  input has no defined level on the chip; the simulator reads it as 0.
+- Timer/Counter2's asynchronous mode (ASSR AS2), counting a clock on TOSC1 (`AsynchronousClockHz`: a 32.768 kHz
+  watch crystal on a board built for one; nothing on an Uno, whose TOSC1 and TOSC2 carry the 16 MHz crystal, or on
+  a Mega, which does not connect them). It keeps counting in ADC noise reduction, power-save, and extended standby,
+  stops in power-down and standby, keeps real time when CLKPR changes the CPU clock, and latches writes to TCNT2,
+  OCR2A, OCR2B, TCCR2A, and TCCR2B two TOSC1 edges later, with their update busy flags in ASSR set until then.
+- The ADC reports the first conversion after the reference changes, which both datasheets say may be inaccurate.
 
 Ported from avr8js, with its tests:
 
@@ -101,26 +123,34 @@ What is simplified or left out:
 - Reset: `PowerOn` and `PressReset` start the program at once, without the reset time-out; the supply voltage's
   resets have it. The reset and brown-out thresholds are the datasheet's typical values, without their spread from
   chip to chip.
-- I2C: the lines are taken to have pull-up resistors. The clock synchronization of two masters is not modeled: the
-  TWI checks arbitration on its own clock, in the address and data bytes it sends.
+- I2C: a released line is high when the board has pull-up resistors on it (the Mega), when the pin's internal
+  pull-up is on (the Wire library turns both on), or when `AvrI2cBus.PullUpResistors` is set for a module with
+  resistors; otherwise it floats and reads 0. The Uno has no pull-up resistors on A4 and A5. The clock
+  synchronization of two masters is not modeled: the TWI checks arbitration on its own clock, in the address and
+  data bytes it sends.
 - Lock bits: only the restriction of SPM writes is modeled, not the LPM read and interrupt restrictions, and the
   read-while-write section can be read while RWWSB is set.
-- Sleep: Timer2's asynchronous mode (ASSR), which keeps it running in power-save and extended standby, is not
-  modeled: on an Uno, TOSC1 and TOSC2 carry the 16 MHz crystal. The reserved sleep modes (SM2:0 = 4 and 5) stop no
-  clock. BODS turns the BOD off in power-down, power-save, standby, and extended standby, and not in idle or ADC
+- Timer2's asynchronous mode: the synchronization of its interrupt flags (3 CPU cycles and one timer cycle), the
+  start of a wake-up on the next timer clock, the oscillator's start-up time (up to one second), and TCNT2 reading
+  its value from before a sleep until the next TOSC1 edge are not modeled. The datasheet does not say what a register
+  reads while its update is pending; the simulator reads its previous value. TOSC1 and TOSC2 remain port pins.
+- Sleep: the reserved sleep modes (SM2:0 = 4 and 5) stop no clock. BODS turns the BOD off in power-down, power-save, standby, and extended standby, and not in idle or ADC
   noise reduction mode.
 - Analog comparator: changing ACD or ACIS1:0 sets no flag, although the datasheet warns that it can.
-- ATmega2560: the JTAG interface (PF4 to PF7 stay port pins with JTAGEN programmed), the external memory interface
-  (XMCRA, XMCRB), the output compare modulator that combines OC0A and OC1C on PB7 (only one of them should drive
-  the pin), the settling time of the ADC gain stages, and Timer2's asynchronous mode (TOSC1 and TOSC2 are not on
-  the Mega's headers). The Mega's USB interface chip (an ATmega16U2) and its STK500v2 boot loader are not
-  simulated: USART0 is the serial connection to the computer.
+- ATmega2560: the JTAG interface (PF4 to PF7 stay port pins with JTAGEN programmed) and the external memory
+  interface (XMCRA, XMCRB). The Mega's USB interface chip (an ATmega16U2) is not simulated: USART0 is the serial
+  connection to the computer, and the programmer part's reset stands in for the pulse on RESET when the port opens.
+- The Mega's boot loader, as built in the Arduino AVR core, handles a watchdog reset by calling the program at word
+  0 with EICALL; its startup code has set EIND to 1 (the boot loader section is above 128 KB), so the call goes to
+  word 0x10000. The simulator runs that code as the chip would: the CPU runs through erased flash into the boot
+  loader section, which runs again with MCUSR now 0 and starts the program after its time-out of about 0.8 s.
 
 Parts: a matrix keypad, the CD4015B shift register, the CD4511B BCD to 7-segment latch and decoder, a
 common-cathode 7-segment display, LEDs, an ST7789V TFT display on SPI, a serial terminal on the UART pins (the
 Arduino's USB serial adapter and the Serial Monitor), which sends and receives frames bit by bit, and an SPI master
-on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI in slave mode, and an I2C master on
-the SDA and SCL pins, which waits for a slave that stretches the clock.
+on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI in slave mode, an I2C master on
+the SDA and SCL pins, which waits for a slave that stretches the clock, and an STK500v2 programmer, which uploads
+through a boot loader on the serial pins.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
@@ -134,6 +164,15 @@ opcode, and its debugger has breakpoints, data watches, and step, step over, and
 
 Not written yet: the user interface.
 
+Boards for future development:
+
+- AVR boards that need only a pin map and a chip description: the Arduino Nano (classic; an ATmega328P, with A6 and
+  A7 as analog-only inputs), the Arduino Leonardo and the Arduino Micro (an ATmega32U4: its USB controller and
+  Timer/Counter4 are new peripherals), and the Arduino Fio (an ATmega328P at 3.3 V and 8 MHz).
+- Boards with other processors, which need a new CPU core and peripherals behind `IBoard`: the Arduino UNO R4
+  (Renesas RA4M1, Arm Cortex-M4), the Arduino GIGA R1 WiFi (STMicroelectronics STM32H747, Cortex-M7 and Cortex-M4),
+  the Adafruit ESP32 Feather (Espressif ESP32, Xtensa LX6), and the MKS DLC32 laser engraver controller (ESP32).
+
 Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P or ATmega2560 datasheet, uBoardSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 
@@ -146,7 +185,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`) and the Arduino Mega 2560 (`ArduinoMega2560`) with their pin maps, and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, and `I2cMaster` |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, and `Stk500v2Programmer` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping |
@@ -205,7 +244,9 @@ libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this 
 `tools/build_arduino_sketch.sh` (the script lists the source checkouts it needs) and set the environment variable
 `UBOARDSIM_TICTACTOE_HEX` to its path. Without it, those tests are skipped. The tests in `MegaSketchTests` run
 `tests/Sketches/MegaCheck` on the Mega in the same way: build it with `BOARD=mega tools/build_arduino_sketch.sh` (the
-command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`.
+command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`. The tests in `MegaBootloaderTests` that
+need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: the Arduino AVR core's
+`bootloaders/stk500v2/stk500boot_v2_mega2560.hex`.
 
 | Tests | What they check |
 |:--|:--|
@@ -221,7 +262,7 @@ command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`.
 | `WatchdogTests` | The prescaler, the timed sequence, reset and interrupt on timeout, WDR, and the datasheet rules for WDRF, WDIF, and MCUSR (the avr8js watchdog tests, and tests of the differences below) |
 | `ClockTests` | The CLKPR change sequence and the elapsed time across prescaler changes (the avr8js clock tests) |
 | `InterruptTimingTests` | The interrupt response time, the instruction that runs after RETI and after SEI, and SLEEP |
-| `ArduinoUnoTests` | `board_test.hex` and `tft_test.hex` on the Uno with the tic-tac-toe parts wired to it; an I2C device; the reset button and the RESET line, sleep, the pin names and map, the power-on state, and phase correct PWM on D9 after a reset |
+| `ArduinoUnoTests` | `board_test.hex` and `tft_test.hex` on the Uno with the tic-tac-toe parts wired to it; an I2C device; the reset button and the RESET line, sleep, the pin names and map, the power-on state, phase correct PWM on D9 after a reset, an unconnected input reading its pull-up, and the I2C lines without pull-up resistors |
 | `PartsTests` | Each part wired to test pins and a test SPI bus that belong to no microcontroller: the CD4015, the CD4511 truth table, the 7-segment display, LEDs, the keypad (including pull-down scanning and ghosting), and the ST7789 commands, rotations, and colors |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
@@ -243,7 +284,9 @@ command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`.
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
-| `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; and OC1C in fast PWM |
+| `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; OC1C in fast PWM and the OCF1C interrupt; the output compare modulator; the I2C pull-up resistors; and the ADC's settling reports |
+| `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, and CLKPR before and during counting |
+| `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 
 ## Assembler
@@ -347,12 +390,14 @@ the test file for each peripheral test each row.
 | SPI mode | Mode 1 is CPOL = 0, CPHA = 1; mode 2 is CPOL = 1, CPHA = 0 | Mode 1 and mode 2 reversed (its test also reverses the CPOL and CPHA bit values, so it passes) |
 | SPSR | SPIF and WCOL are read only; writing SPSR changes only SPI2X | Writing SPSR clears SPIF whatever is written, and writing 1 to WCOL sets it |
 | SPIF, WCOL | Cleared by reading SPSR with the flag set, then accessing SPDR (or, for SPIF, by taking the interrupt) | Cleared by every SPDR write that starts a transfer; not cleared by reading SPDR |
+| PINx of an unconnected input | Reads 1 with the pull-up enabled (PORTx set, PUD clear) | Reads 0 until a level is applied from outside (tested in `GpioTests` and `ArduinoUnoTests`) |
 | UCSR0A | RXC, UDRE, FE, DOR, and UPE are read only; TXC is cleared by writing 1 | Every write clears RXC, TXC, UDRE, FE, DOR, and UPE |
 | USART receive buffer | Two characters, and a third in the shift register; a start bit while it waits loses it and sets DOR on the next character; FE, DOR, UPE, and RXB8 are those of the character at the head of the buffer | One character, replaced by the next; DOR is never set |
 | UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
 | SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |
 | TIFR0, TIFR1, TIFR2 | A flag is cleared by writing 1 to it; writing 0 leaves it | Writing TIFRn clears every flag, whatever is written (tested in `InputCaptureTests`) |
 | Phase correct PWM after a reset | The counter counts up from BOTTOM | The counter starts counting down from 0, below BOTTOM, so the compare outputs do not follow OCRnx (analogWrite on a timer in phase correct mode drives no PWM) until the program writes TCNTn (tested in `ArduinoUnoTests` and `MegaSketchTests`) |
+| OCIEnC, OCFnC | Setting OCIEnC with OCFnC set requests the interrupt; writing 1 to OCFnC clears it and withdraws the request | TIMSKn and TIFRn writes do not reach the compare match C interrupt (tested in `ArduinoMega2560Tests`) |
 | Fast PWM, OCnC | OCnC is set (non-inverting) or cleared (inverting) at BOTTOM, as OCnA and OCnB are | OCnC is not changed at BOTTOM (tested in `ArduinoMega2560Tests`) |
 | EIFR INTF0, INTF1 | An edge sets the flag whatever EIMSK holds; in low level mode the flag stays clear | The flag is set only with the interrupt enabled in EIMSK, and is set in low level mode |
 | ADCSRA ADEN | Clearing ADEN during a conversion ends it | The conversion completes |

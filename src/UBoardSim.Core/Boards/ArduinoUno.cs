@@ -10,7 +10,8 @@ namespace UBoardSim.Core.Boards;
 /// <summary>
 /// An Arduino Uno R3: an ATmega328P at 16 MHz with all of its simulated peripherals connected, the Uno's pin
 /// numbering, and a run loop. Parts connect through <see cref="UBoardSim.Components.IBoard"/>: the header pins D0 to
-/// D13 and A0 to A5, the SPI bus (D11 MOSI, D12 MISO, D13 SCK), the I2C bus (A4 SDA, A5 SCL), and the RESET line. The
+/// D13 and A0 to A5, the SPI bus (D11 MOSI, D12 MISO, D13 SCK), the I2C bus (A4 SDA, A5 SCL; the Uno has no pull-up
+/// resistors on them, so a program enables the internal pull-ups, as the Wire library does), and the RESET line. The
 /// program starts at address 0, or at the boot loader section with BOOTRST programmed; the Optiboot boot loader is not
 /// included, but one loaded into the boot loader section runs and can program the flash with SPM.
 /// </summary>
@@ -56,7 +57,7 @@ public sealed class ArduinoUno : AvrBoard
     /// <param name="eepromBackend">The EEPROM contents; null for a new, erased EEPROM.</param>
     /// <param name="fuses">The fuses and lock bits; null for <see cref="AvrFuses"/>'s defaults (the Uno's fuses).</param>
     public ArduinoUno(IEepromBackend? eepromBackend = null, AvrFuses? fuses = null)
-        : base(AvrChipConfigs.Atmega328P, FrequencyHz, HeaderPins, eepromBackend, fuses)
+        : base(AvrChipConfigs.Atmega328P, FrequencyHz, HeaderPins, false, eepromBackend, fuses)
     {
         PortB = Port('B');
         PortC = Port('C');

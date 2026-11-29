@@ -68,6 +68,24 @@ public sealed record AvrAdcConfig
     /// starts a conversion. An entry of (0, 0) is free running mode.
     /// </summary>
     public IReadOnlyList<(int FlagRegister, byte FlagMask)> AutoTriggerSources { get; init; } = [];
+
+    /// <summary>
+    /// The time the gain stage takes to settle after a new differential input is selected, or after the reference
+    /// changes, in seconds: 125 µs on the ATmega2560 (0 for parts without differential inputs).
+    /// </summary>
+    public double DifferentialSettlingSeconds { get; init; }
+}
+
+/// <summary>Why a conversion's result may be inaccurate, as the datasheet warns.</summary>
+public enum AdcSettlingIssue
+{
+    /// <summary>The first conversion after the voltage reference changed (both parts: the user is advised to discard
+    /// it).</summary>
+    FirstAfterReferenceChange,
+
+    /// <summary>A differential conversion started within the gain stage's settling time (125 µs on the ATmega2560)
+    /// after a new differential input was selected or the reference changed.</summary>
+    DifferentialNotSettled,
 }
 
 /// <summary>The ATmega328P's ADC.</summary>
@@ -192,10 +210,30 @@ public sealed class AvrAdc
     /// </summary>
     public Action<AdcMuxInput> OnAdcRead { get; set; }
 
-    public AvrAdc(AvrCpu cpu, AvrAdcConfig config)
+    /// <summary>
+    /// Raised when a conversion starts whose result the datasheet says may be inaccurate. The simulator still gives
+    /// the exact result: the datasheet does not say what an unsettled conversion reads, so this event reports the
+    /// condition for a program or a user interface to show.
+    /// </summary>
+    public event Action<AdcSettlingIssue>? UnsettledConversion;
+
+    private readonly long freqHz;
+
+    // The reference of the last conversion, and whether the reference changed after it.
+    private AdcReference lastConversionReference = AdcReference.Aref;
+    private bool referenceChanged;
+    private AdcReference selectedReference = AdcReference.Aref;
+    private AdcMuxInput? selectedInput;
+
+    /// <summary>The cycle on which the gain stage started settling: a new differential input or reference.</summary>
+    private long settlingSince = long.MinValue / 2;
+
+    /// <param name="freqHz">The CPU clock frequency, for the settling time.</param>
+    public AvrAdc(AvrCpu cpu, AvrAdcConfig config, long freqHz = 16_000_000)
     {
         this.cpu = cpu;
         this.config = config;
+        this.freqHz = freqHz;
         ChannelValues = new double[config.NumChannels];
         adcInterrupt = new AvrInterruptConfig
         {
@@ -249,6 +287,8 @@ public sealed class AvrAdc
 
         cpu.SetRegisterDomain(ClockDomain.Adc, config.ADMUX, config.ADCSRA, config.ADCSRB, config.ADCL, config.ADCH,
             config.DIDR0);
+        cpu.AddWriteListener(config.ADMUX, SelectionChanged);
+        cpu.AddWriteListener(config.ADCSRB, SelectionChanged);
 
         cpu.WriteHooks[config.DIDR0] = (value, _, _, _) =>
         {
@@ -310,19 +350,63 @@ public sealed class AvrAdc
         };
     }
 
+    /// <summary>The input that ADMUX (and ADCSRB MUX5) selects.</summary>
+    private AdcMuxInput SelectedInput
+    {
+        get
+        {
+            int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+            if (0 != (cpu.Data[config.ADCSRB] & MUX5))
+            {
+                channel |= 0x20;
+            }
+            channel &= config.MuxInputMask;
+            return config.MuxChannels.GetValueOrDefault(channel, FallbackMuxInput);
+        }
+    }
+
+    /// <summary>Notes a change of reference, and a new differential input, for the settling checks.</summary>
+    private void SelectionChanged()
+    {
+        var reference = ReferenceVoltageType;
+        var input = SelectedInput;
+        if (reference != selectedReference)
+        {
+            selectedReference = reference;
+            referenceChanged = reference != lastConversionReference;
+            settlingSince = cpu.Cycles;
+        }
+        if (input is AdcDifferentialInput && input != selectedInput)
+        {
+            settlingSince = cpu.Cycles;
+        }
+        selectedInput = input;
+    }
+
+    /// <summary>Raises <see cref="UnsettledConversion"/> for a conversion of <paramref name="input"/> starting now.</summary>
+    private void CheckSettling(AdcMuxInput input)
+    {
+        if (referenceChanged)
+        {
+            referenceChanged = false;
+            UnsettledConversion?.Invoke(AdcSettlingIssue.FirstAfterReferenceChange);
+        }
+        lastConversionReference = selectedReference;
+        if (input is AdcDifferentialInput && 0 < config.DifferentialSettlingSeconds
+            && cpu.Cycles - settlingSince < (long)Math.Round(config.DifferentialSettlingSeconds * freqHz))
+        {
+            UnsettledConversion?.Invoke(AdcSettlingIssue.DifferentialNotSettled);
+        }
+    }
+
     /// <summary>
     /// Starts a conversion of the input that ADMUX selects. It takes 25 ADC clocks if it is the first after ADEN was
     /// set, 13.5 if it was auto-triggered, and 13 otherwise.
     /// </summary>
     private void StartConversion(bool autoTriggered)
     {
-        int channel = cpu.Data[config.ADMUX] & MUX_MASK;
-        if (0 != (cpu.Data[config.ADCSRB] & MUX5))
-        {
-            channel |= 0x20;
-        }
-        channel &= config.MuxInputMask;
-        var muxInput = config.MuxChannels.GetValueOrDefault(channel, FallbackMuxInput);
+        var muxInput = SelectedInput;
+        CheckSettling(muxInput);
         conversionHalfClocks = firstConversion ? FirstConversionHalfClocks
             : autoTriggered ? AutoTriggeredHalfClocks : ConversionHalfClocks;
         firstConversion = false;
@@ -395,6 +479,11 @@ public sealed class AvrAdc
         converting = false;
         firstConversion = true;
         ++conversionGeneration;
+        lastConversionReference = AdcReference.Aref;
+        selectedReference = AdcReference.Aref;
+        referenceChanged = false;
+        selectedInput = null;
+        settlingSince = long.MinValue / 2;
     }
 
     /// <summary>The ADC clock prescaler from ADPS2:0 (ADPS = 0 and 1 both divide by 2).</summary>

@@ -169,6 +169,9 @@ public sealed class AvrIoPort
     private readonly AvrInterruptConfig? pcint;
     private readonly List<GpioListener> listeners = [];
     private byte pinValue;
+
+    /// <summary>The pins with a level applied from outside (<see cref="SetPin"/>); the others are unconnected.</summary>
+    private byte appliedPins;
     private byte overrideMask = 0xFF;
     private byte overrideValue;
 
@@ -205,6 +208,7 @@ public sealed class AvrIoPort
         {
             value &= implemented;
             cpu.Data[portConfig.PORT] = value;
+            UpdateModulatedPins();
             WriteGpio(value, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
             return true;
@@ -215,6 +219,7 @@ public sealed class AvrIoPort
             byte oldPortValue = cpu.Data[portConfig.PORT];
             byte portValue = (byte)(oldPortValue ^ (value & mask & implemented));
             cpu.Data[portConfig.PORT] = portValue;
+            UpdateModulatedPins();
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
             return true;
@@ -291,6 +296,10 @@ public sealed class AvrIoPort
     /// </summary>
     public void Reset()
     {
+        foreach (var outputs in compareOutputs)
+        {
+            outputs.Clear();
+        }
         overrideMask = 0xFF;
         overrideValue = 0;
         forcedOutput = 0;
@@ -306,9 +315,11 @@ public sealed class AvrIoPort
 
     public void AddListener(GpioListener listener) => listeners.Add(listener);
 
-    /// <summary>Tells the listeners that the pin states may have changed because MCUCR.PUD changed.</summary>
+    /// <summary>Tells the listeners that the pin states may have changed because MCUCR.PUD changed, and reads the
+    /// unconnected input pins again.</summary>
     public void RefreshPullUps()
     {
+        UpdatePinRegister(EffectiveDdr);
         foreach (var listener in listeners.ToArray())
         {
             listener(lastValue, lastValue);
@@ -335,15 +346,28 @@ public sealed class AvrIoPort
         return openState;
     }
 
-    /// <summary>Sets the level applied to pin <paramref name="index"/> from outside; reading PINx returns it.</summary>
+    /// <summary>Sets the level applied to pin <paramref name="index"/> from outside; reading PINx returns it while the
+    /// pin is an input.</summary>
     public void SetPin(int index, bool value)
     {
         int bitMask = 1 << index;
+        appliedPins |= (byte)bitMask;
         pinValue &= (byte)~bitMask;
         if (value)
         {
             pinValue |= (byte)bitMask;
         }
+        UpdatePinRegister(EffectiveDdr);
+    }
+
+    /// <summary>
+    /// Stops applying a level to pin <paramref name="index"/> from outside, as when nothing drives the wire. An
+    /// unconnected input reads 1 with its pull-up enabled and 0 without it (a floating CMOS input has no defined
+    /// level; the simulator reads it as 0).
+    /// </summary>
+    public void ReleasePin(int index)
+    {
+        appliedPins &= (byte)~(1 << index);
         UpdatePinRegister(EffectiveDdr);
     }
 
@@ -381,38 +405,83 @@ public sealed class AvrIoPort
     /// </summary>
     public event Action<int, PinOverrideMode>? TimerOverridden;
 
-    /// <summary>Used by the timer compare output units to override GPIO pins; programs do not call this.</summary>
-    public void TimerOverridePin(int pin, PinOverrideMode mode)
+    /// <summary>The level of each compare output (OCnx) that overrides a pin, by pin, keyed by the timer.</summary>
+    private readonly Dictionary<object, bool>[] compareOutputs =
+        Enumerable.Range(0, 8).Select(_ => new Dictionary<object, bool>()).ToArray();
+
+    private static readonly object DefaultCompareOutput = new();
+
+    /// <summary>
+    /// Used by the timer compare output units to override GPIO pins; programs do not call this.
+    /// <paramref name="source"/> is the timer (null for one source). When two compare outputs override the same pin
+    /// (OC0A and OC1C on PB7 of the ATmega2560), the output compare modulator combines them: with PORTx of the pin 0,
+    /// the pin is the logical AND of the two outputs, and with 1, the OR.
+    /// </summary>
+    public void TimerOverridePin(int pin, PinOverrideMode mode, object? source = null)
     {
         TimerOverridden?.Invoke(pin, mode);
+        source ??= DefaultCompareOutput;
+        var outputs = compareOutputs[pin];
         int pinMask = 1 << pin;
-        if (PinOverrideMode.None == mode)
+        switch (mode)
         {
-            overrideMask |= (byte)pinMask;
-            overrideValue &= (byte)~pinMask;
+            case PinOverrideMode.None:
+                outputs.Remove(source);
+                break;
+            case PinOverrideMode.Enable:
+                outputs[source] = 0 != (cpu.Data[PortConfig.PORT] & pinMask);
+                break;
+            case PinOverrideMode.Set:
+                outputs[source] = true;
+                break;
+            case PinOverrideMode.Clear:
+                outputs[source] = false;
+                break;
+            case PinOverrideMode.Toggle:
+                outputs[source] = !outputs.GetValueOrDefault(source);
+                break;
         }
-        else
-        {
-            overrideMask &= (byte)~pinMask;
-            switch (mode)
-            {
-                case PinOverrideMode.Enable:
-                    overrideValue &= (byte)~pinMask;
-                    overrideValue |= (byte)(cpu.Data[PortConfig.PORT] & pinMask);
-                    break;
-                case PinOverrideMode.Set:
-                    overrideValue |= (byte)pinMask;
-                    break;
-                case PinOverrideMode.Clear:
-                    overrideValue &= (byte)~pinMask;
-                    break;
-                case PinOverrideMode.Toggle:
-                    overrideValue ^= (byte)pinMask;
-                    break;
-            }
-        }
+        UpdateCompareOutputs(pin);
         WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
         UpdatePinRegister(EffectiveDdr);
+    }
+
+    /// <summary>Sets the override of pin <paramref name="pin"/> from the compare outputs that drive it.</summary>
+    private void UpdateCompareOutputs(int pin)
+    {
+        var outputs = compareOutputs[pin];
+        int pinMask = 1 << pin;
+        bool level;
+        switch (outputs.Count)
+        {
+            case 0:
+                overrideMask |= (byte)pinMask;
+                overrideValue &= (byte)~pinMask;
+                return;
+            case 1:
+                level = outputs.Values.First();
+                break;
+            default:
+                // The output compare modulator: PORTx selects the modulation type.
+                level = 0 != (cpu.Data[PortConfig.PORT] & pinMask)
+                    ? outputs.Values.Any(value => value)
+                    : outputs.Values.All(value => value);
+                break;
+        }
+        overrideMask &= (byte)~pinMask;
+        overrideValue = (byte)(level ? overrideValue | pinMask : overrideValue & ~pinMask);
+    }
+
+    /// <summary>Applies a PORTx change to the modulated pins, where PORTx selects AND or OR.</summary>
+    private void UpdateModulatedPins()
+    {
+        for (int pin = 0; 8 > pin; ++pin)
+        {
+            if (1 < compareOutputs[pin].Count)
+            {
+                UpdateCompareOutputs(pin);
+            }
+        }
     }
 
     /// <summary>The pins whose digital input buffer is disabled (DIDR0, DIDR1): their PINx bits read 0.</summary>
@@ -431,7 +500,10 @@ public sealed class AvrIoPort
 
     private void UpdatePinRegister(byte ddr)
     {
-        byte newPin = (byte)(((pinValue & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
+        // An input pin reads the level applied to it, or, if nothing is applied, its pull-up (PORTx set, PUD clear).
+        byte pullUps = cpu.PullUpsDisabled ? (byte)0 : cpu.Data[PortConfig.PORT];
+        byte inputLevels = (byte)((pinValue & appliedPins) | (pullUps & ~appliedPins));
+        byte newPin = (byte)(((inputLevels & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
             & PortConfig.ImplementedPins);
         cpu.Data[PortConfig.PIN] = newPin;
         byte changed = (byte)(lastPin ^ newPin);
