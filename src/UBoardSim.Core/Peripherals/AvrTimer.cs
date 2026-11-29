@@ -71,6 +71,13 @@ public sealed record AvrTimerConfig
 
     /// <summary>ASSR, for a timer that can be clocked asynchronously from TOSC1 (Timer/Counter2); 0 for none.</summary>
     public int ASSR { get; init; }
+
+    // TOSC1 and TOSC2: the PORTx address of the port (0 means none), and the pin number. With AS2 set they are
+    // disconnected from the port, as the oscillator's input and output.
+    public int Tosc1Port { get; init; }
+    public int Tosc1Pin { get; init; }
+    public int Tosc2Port { get; init; }
+    public int Tosc2Pin { get; init; }
 }
 
 /// <summary>The ATmega328P's timer/counters.</summary>
@@ -153,6 +160,10 @@ public static class AvrTimerConfigs
         TIMSK = 0x70,
         Dividers = [0, 1, 8, 32, 64, 128, 256, 1024],
         ASSR = 0xB6,
+        Tosc1Port = AvrPortConfigs.PortB.PORT,
+        Tosc1Pin = 6,
+        Tosc2Port = AvrPortConfigs.PortB.PORT,
+        Tosc2Pin = 7,
         CompPortA = AvrPortConfigs.PortB.PORT,
         CompPinA = 3,
         CompPortB = AvrPortConfigs.PortD.PORT,
@@ -489,6 +500,10 @@ public sealed class AvrTimer
         UpdateWgmConfig();
         cpu.ReadHooks[config.TCNT] = address =>
         {
+            if (asynchronous && cpu.Cycles < countStaleUntil)
+            {
+                return cpu.Data[address] = (byte)countBeforeSleep;
+            }
             if (!cpu.IsFrozen(config.Domain))
             {
                 Count(false); // while the clock is stopped, the count is as it was when it stopped
@@ -624,6 +639,7 @@ public sealed class AvrTimer
         if (0 != config.ASSR)
         {
             AttachAsynchronousRegisters();
+            cpu.SleepChanged += SleepChanged;
         }
         cpu.WriteHooks[config.TIMSK] = (value, _, _, _) =>
         {
@@ -663,6 +679,7 @@ public sealed class AvrTimer
                 RebaseAsynchronousClock();
                 asynchronous = newAsynchronous;
                 Reschedule();
+                UpdateOscillatorPins();
                 AsynchronousChanged?.Invoke();
             }
             return true;
@@ -705,6 +722,45 @@ public sealed class AvrTimer
         }
     }
 
+    /// <summary>With AS2 set, TOSC1 and TOSC2 are the oscillator's input and output, disconnected from their ports.</summary>
+    private void UpdateOscillatorPins()
+    {
+        var mode = asynchronous ? PortFunctionOverride.Disconnected : PortFunctionOverride.None;
+        if (cpu.GpioByPort.TryGetValue(config.Tosc1Port, out var tosc1Port))
+        {
+            tosc1Port.SetPortFunctionOverride(config.Tosc1Pin, mode);
+        }
+        if (cpu.GpioByPort.TryGetValue(config.Tosc2Port, out var tosc2Port))
+        {
+            tosc2Port.SetPortFunctionOverride(config.Tosc2Pin, mode);
+        }
+    }
+
+    // TCNT2 after a wake-up from a sleep while counting asynchronously: it reads its value from before the sleep until
+    // the next rising edge of TOSC1.
+    private int countBeforeSleep;
+    private long countStaleUntil = long.MinValue;
+
+    private void SleepChanged(bool sleeping)
+    {
+        if (!asynchronous)
+        {
+            return;
+        }
+        if (sleeping)
+        {
+            if (!cpu.IsFrozen(config.Domain))
+            {
+                Count(false);
+            }
+            countBeforeSleep = tcnt;
+        }
+        else if (0 < asynchronousClockHz)
+        {
+            countStaleUntil = cpu.Cycles + CyclesUntil(Now + 1);
+        }
+    }
+
     /// <summary>
     /// Stops the timer and clears its counter and compare registers, and takes the waveform mode and compare output
     /// settings from TCCRnA and TCCRnB (zero after a reset), releasing any output compare pins.
@@ -714,9 +770,11 @@ public sealed class AvrTimer
         divider = 0;
         lastCycle = 0;
         ++asyncWriteGeneration;
+        countStaleUntil = long.MinValue;
         if (asynchronous)
         {
             asynchronous = false;
+            UpdateOscillatorPins();
             AsynchronousChanged?.Invoke();
         }
         if (0 != config.ASSR)

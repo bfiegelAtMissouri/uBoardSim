@@ -54,7 +54,8 @@ public static class AvrSelfProgrammingConfigs
 /// ends. SPM in the application section does
 /// nothing, and so does SPM while an EEPROM write is in progress. BLB02:01 and BLB12:11 modes 2 and 3 forbid SPM writes
 /// to the application and boot loader sections. With SPMIE set, the SPM ready interrupt is requested while SPMEN is
-/// clear. Not modeled: the LPM read restrictions of the lock modes, the interrupt restrictions of lock modes 3 and 4,
+/// clear. Lock modes 3 and 4 disable interrupts while the CPU executes from one section with the vectors in the other.
+/// Not modeled: the LPM read restrictions of the lock modes (the datasheet does not say what a forbidden read returns),
 /// and reading the read-while-write section while RWWSB is set (it reads the flash as it is).
 /// </summary>
 public sealed class AvrSelfProgramming
@@ -133,6 +134,22 @@ public sealed class AvrSelfProgramming
         };
         cpu.SpmHook = Spm;
         cpu.LpmHook = Lpm;
+        cpu.InterruptGate = InterruptsAllowedByLocks;
+    }
+
+    /// <summary>
+    /// The interrupt restriction of boot lock modes 3 and 4 (BLBx2 programmed): with BLB02:01 in mode 3 or 4 and the
+    /// vectors in the boot loader section (IVSEL), interrupts are disabled while the CPU executes from the application
+    /// section; with BLB12:11 in mode 3 or 4 and the vectors in the application section, while it executes from the
+    /// boot loader section.
+    /// </summary>
+    private bool InterruptsAllowedByLocks()
+    {
+        bool vectorsInBoot = 0 != cpu.InterruptVectorBase;
+        bool inBoot = fuses.BootStartWord <= cpu.PC;
+        bool applicationRestricted = 0 == (LockBits & 0x08); // BLB02 programmed: mode 3 or 4
+        bool bootRestricted = 0 == (LockBits & 0x20); // BLB12 programmed: mode 3 or 4
+        return !(vectorsInBoot && !inBoot && applicationRestricted) && !(!vectorsInBoot && inBoot && bootRestricted);
     }
 
     /// <summary>True while a page erase, page write, or lock bit write is in progress.</summary>
@@ -295,5 +312,6 @@ public sealed class AvrSelfProgramming
         cpu.Data[spmcsr] = 0;
         cpu.SpmHook = Spm;
         cpu.LpmHook = Lpm;
+        cpu.InterruptGate = InterruptsAllowedByLocks;
     }
 }

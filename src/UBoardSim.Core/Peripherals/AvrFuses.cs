@@ -78,6 +78,10 @@ public sealed record AvrFuses
     /// 0x3F00 to 0x3800.</summary>
     public int BootStartWord => FlashWords - BootSizeWords;
 
+    /// <summary>True when the JTAGEN fuse (high fuse bit 6) is programmed, on parts with a JTAG interface (the
+    /// ATmega2560); the ATmega328P has no JTAG interface, and its bit 6 is DWEN, which is not modeled.</summary>
+    public bool JtagEnabled => 0 == (High & 0x40);
+
     /// <summary>True when BOOTRST is programmed: reset starts the program at the boot loader section.</summary>
     public bool BootReset => 0 == (High & 0x01);
 

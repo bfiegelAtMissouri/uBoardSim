@@ -438,4 +438,63 @@ public class SelfProgrammingTests
         cpu.Tick();
         Assert.Equal(0x20, (int)cpu.PC);
     }
+
+    /// <summary>A program in the application section that moves the vectors to the boot loader section (IVSEL) and
+    /// takes the Timer0 overflow interrupt there, counting it in r20.</summary>
+    private const string ApplicationWithBootVectors = """
+              rjmp start
+        start:
+              clr r20
+              ldi r16, 0x01
+              out 0x35, r16       ; MCUCR: IVCE
+              ldi r16, 0x02
+              out 0x35, r16       ; MCUCR: IVSEL
+              ldi r16, 0x01
+              sts 0x6E, r16       ; TIMSK0: TOIE0
+              out 0x25, r16       ; TCCR0B: no prescaling
+              sei
+        loop:
+              rjmp loop
+              .org 0x7E40         ; the Timer0 overflow vector in the boot loader section, 0x3F00 + 0x20 words
+              inc r20
+              reti
+        """;
+
+    [Theory(DisplayName = "Lock bits: BLB02:01 modes 3 and 4 disable interrupts in the application section with the vectors in the boot loader section")]
+    [InlineData(0xFF, true)] // mode 1
+    [InlineData(0xFB, true)] // mode 2: SPM writes forbidden, interrupts allowed
+    [InlineData(0xF3, false)] // mode 3
+    [InlineData(0xF7, false)] // mode 4
+    public void ApplicationLockDisablesInterrupts(int lockByte, bool taken)
+    {
+        var uno = Load(ApplicationWithBootVectors, new AvrFuses { Lock = (byte)lockByte });
+        uno.RunCycles(2000);
+        Assert.Equal(taken, 0 < uno.Cpu.Data[20]);
+    }
+
+    [Theory(DisplayName = "Lock bits: BLB12:11 modes 3 and 4 disable interrupts in the boot loader section with the vectors in the application section")]
+    [InlineData(0xFF, true)] // mode 1
+    [InlineData(0xEF, true)] // mode 2
+    [InlineData(0xCF, false)] // mode 3
+    [InlineData(0xDF, false)] // mode 4
+    public void BootLockDisablesInterrupts(int lockByte, bool taken)
+    {
+        var uno = Load("""
+              jmp 0x7E00          ; not used: BOOTRST starts the program at 0x7E00
+              .org 0x40           ; the Timer0 overflow vector in the application section
+              inc r20
+              reti
+              .org 0x7E00
+              clr r20
+              ldi r16, 0x01
+              sts 0x6E, r16       ; TIMSK0: TOIE0
+              out 0x25, r16       ; TCCR0B: no prescaling
+              sei
+        loop:
+              rjmp loop
+        """, new AvrFuses { High = 0xDE, Lock = (byte)lockByte }); // BOOTRST: reset to 0x3F00
+        uno.RunCycles(2000);
+        Assert.Equal(taken, 0 < uno.Cpu.Data[20]);
+    }
 }
+

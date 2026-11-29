@@ -86,6 +86,11 @@ public enum AdcSettlingIssue
     /// <summary>A differential conversion started within the gain stage's settling time (125 µs on the ATmega2560)
     /// after a new differential input was selected or the reference changed.</summary>
     DifferentialNotSettled,
+
+    /// <summary>An auto-triggered differential conversion that is not the first after ADEN was set: the datasheet says
+    /// to switch the ADC off between auto-triggered differential conversions, as only the first gives a valid
+    /// result.</summary>
+    DifferentialAutoTriggered,
 }
 
 /// <summary>The ATmega328P's ADC.</summary>
@@ -176,7 +181,8 @@ public sealed class AvrAdc
     /// ADC clock cycles for the first conversion after the ADC is enabled, and for each one after that (datasheet
     /// table "ADC Conversion Time"), in half cycles: an auto-triggered conversion takes 13.5.
     /// </summary>
-    private const int FirstConversionHalfClocks = 50, ConversionHalfClocks = 26, AutoTriggeredHalfClocks = 27;
+    private const int FirstConversionHalfClocks = 50, ConversionHalfClocks = 26, AutoTriggeredHalfClocks = 27,
+        DifferentialFreeRunningHalfClocks = 28;
 
     /// <summary>The temperature sensor's typical output at +25 °C (datasheet table "Temperature vs. Sensor Output Voltage").</summary>
     public const double TemperatureSensorVoltageAt25C = 0.314;
@@ -401,13 +407,24 @@ public sealed class AvrAdc
 
     /// <summary>
     /// Starts a conversion of the input that ADMUX selects. It takes 25 ADC clocks if it is the first after ADEN was
-    /// set, 13.5 if it was auto-triggered, and 13 otherwise.
+    /// set, 13.5 if it was auto-triggered, and 13 otherwise; on parts with differential inputs, a differential
+    /// conversion that free running mode starts after the previous one takes 14 (it waits for CKADC2, half the ADC
+    /// clock, which is high then). The phase of CKADC2 for a conversion the program starts is not modeled: those take
+    /// 13.
     /// </summary>
-    private void StartConversion(bool autoTriggered)
+    private void StartConversion(bool autoTriggered, bool freeRunningRestart = false)
     {
         var muxInput = SelectedInput;
         CheckSettling(muxInput);
+        bool differential = muxInput is AdcDifferentialInput && 0 < config.DifferentialSettlingSeconds;
+        if (differential && autoTriggered && !firstConversion)
+        {
+            // With differential inputs, the ADC must be switched off between auto-triggered conversions: only the
+            // extended (first) conversions give valid results.
+            UnsettledConversion?.Invoke(AdcSettlingIssue.DifferentialAutoTriggered);
+        }
         conversionHalfClocks = firstConversion ? FirstConversionHalfClocks
+            : differential && freeRunningRestart ? DifferentialFreeRunningHalfClocks
             : autoTriggered ? AutoTriggeredHalfClocks : ConversionHalfClocks;
         firstConversion = false;
         converting = true;
@@ -462,7 +479,7 @@ public sealed class AvrAdc
         if (FreeRunning && 0 != (cpu.Data[config.ADCSRA] & ADEN))
         {
             // Free running: the next conversion starts at once, and ADSC stays set.
-            StartConversion(false);
+            StartConversion(false, true);
         }
         else
         {

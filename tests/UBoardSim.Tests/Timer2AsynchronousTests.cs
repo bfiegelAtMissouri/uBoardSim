@@ -189,5 +189,70 @@ public class Timer2AsynchronousTests
         uno.RunCycles(4_000_000); // 0.5 s more: the third overflow at 3 s
         Assert.Equal(3, uno.Cpu.Data[20]);
     }
+
+    [Fact(DisplayName = "Timer2 asynchronous: after a wake-up from power-save, TCNT2 reads its value from before the sleep until the next TOSC1 edge")]
+    public void CountAfterWakeUp()
+    {
+        var uno = new ArduinoUno();
+        uno.Timer2.AsynchronousClockHz = CrystalHz;
+        var result = AvrAssembler.Assemble($"""
+              rjmp start
+              .org 0x1C           ; TIMER2 COMPA (vector 7)
+              rjmp compare
+              .org 0x68
+        start:
+              ldi r16, {AS2}
+              sts {ASSR}, r16
+              ldi r16, 50
+              sts {OCR2A}, r16
+              ldi r16, 0x01       ; CS22:0 = 001: clkT2S, no prescaling
+              sts {TCCR2B}, r16
+        wait_update:
+              lds r16, {ASSR}
+              andi r16, 0x1F
+              brne wait_update
+              ldi r16, 0x02
+              sts 0x70, r16       ; TIMSK2: OCIE2A
+              ldi r16, 0x07       ; SMCR: power-save, SE
+              out 0x33, r16
+              sei
+              lds r20, {TCNT2}    ; the count as the CPU goes to sleep
+              sleep
+        done:
+              rjmp done
+        compare:
+              lds r21, {TCNT2}    ; read at once after the wake-up
+              ldi r17, 0
+        delay:
+              dec r17
+              brne delay          ; 767 cycles: past the next TOSC1 edge (every 488.28 cycles)
+              lds r22, {TCNT2}
+              reti
+        """);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        uno.LoadProgram(result.ToBinary());
+        uno.RunMilliseconds(5); // one compare match: the next comes 256 edges (7.8 ms) later
+        byte beforeSleep = uno.Cpu.Data[20];
+        Assert.True(50 > beforeSleep);
+        Assert.Equal(beforeSleep, uno.Cpu.Data[21]);
+        // The compare match at 50 woke the CPU; the oscillator start-up (16K CK) let about 33 more edges pass.
+        Assert.InRange(uno.Cpu.Data[22], 80, 90);
+    }
+
+    [Fact(DisplayName = "Timer2 asynchronous: with AS2 set, TOSC1 (PB6) and TOSC2 (PB7) are disconnected from port B")]
+    public void OscillatorPins()
+    {
+        var uno = new ArduinoUno();
+        uno.Cpu.WriteData(0x24, 0xC0); // DDRB: PB6 and PB7 outputs
+        uno.Cpu.WriteData(0x25, 0xC0);
+        Assert.Equal(0xC0, uno.Cpu.Data[0x23] & 0xC0);
+        uno.Cpu.WriteData(ASSR, AS2);
+        Assert.Equal(0, uno.Cpu.Data[0x23] & 0xC0);
+        Assert.Equal(PinState.Input, uno.PortB.GetPinState(6));
+        uno.PortB.SetPin(6, true); // the crystal's signal is not a digital input
+        Assert.Equal(0, uno.Cpu.Data[0x23] & 0xC0);
+        uno.Cpu.WriteData(ASSR, 0);
+        Assert.Equal(PinState.High, uno.PortB.GetPinState(6));
+    }
 }
 

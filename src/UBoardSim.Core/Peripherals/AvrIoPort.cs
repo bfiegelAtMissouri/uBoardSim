@@ -80,6 +80,13 @@ public sealed class AvrPortConfig
 /// <summary>The state of a pin as the outside world sees it.</summary>
 public enum PinState { Low, High, Input, InputPullUp }
 
+/// <summary>
+/// How a function that is not the port takes over a pin, whatever DDRx, PORTx, and PUD hold: an input with its
+/// pull-up (JTAG TCK, TMS, and TDI), an input without one (JTAG TDO, tri-stated), or disconnected from the port (the
+/// Timer/Counter2 oscillator: no pull-up, and PINx reads 0).
+/// </summary>
+public enum PortFunctionOverride { None, InputPullUp, Input, Disconnected }
+
 /// <summary>How a timer's compare output unit overrides a GPIO pin.</summary>
 public enum PinOverrideMode { None, Enable, Set, Clear, Toggle }
 
@@ -304,6 +311,9 @@ public sealed class AvrIoPort
         overrideValue = 0;
         forcedOutput = 0;
         forcedInput = 0;
+        functionPullUps = 0;
+        functionNoPullUps = 0;
+        functionDisconnected = 0;
         peripheralMask = 0;
         peripheralValue = 0;
         digitalInputDisabled = 0;
@@ -335,9 +345,8 @@ public sealed class AvrIoPort
     public PinState GetPinState(int index)
     {
         byte ddr = EffectiveDdr;
-        byte port = cpu.Data[PortConfig.PORT];
         int bitMask = 1 << index;
-        var openState = 0 != (port & bitMask) && !cpu.PullUpsDisabled ? PinState.InputPullUp : PinState.Input;
+        var openState = 0 != (PullUps & bitMask) ? PinState.InputPullUp : PinState.Input;
         var highValue = 0 != (OpenCollector & bitMask) ? openState : PinState.High;
         if (0 != (ddr & bitMask))
         {
@@ -394,6 +403,28 @@ public sealed class AvrIoPort
         peripheralValue = (byte)(true == level ? peripheralValue | pinMask : peripheralValue & ~pinMask);
         WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
         UpdatePinRegister(EffectiveDdr);
+    }
+
+    // Pins taken over by another function (PortFunctionOverride): with their pull-up forced on, and disconnected.
+    private byte functionPullUps;
+    private byte functionNoPullUps;
+    private byte functionDisconnected;
+
+    /// <summary>Takes pin <paramref name="pin"/> from the port for another function, or gives it back
+    /// (<see cref="PortFunctionOverride.None"/>).</summary>
+    public void SetPortFunctionOverride(int pin, PortFunctionOverride mode)
+    {
+        byte pinMask = (byte)(1 << pin);
+        functionPullUps = (byte)(PortFunctionOverride.InputPullUp == mode
+            ? functionPullUps | pinMask
+            : functionPullUps & ~pinMask);
+        functionNoPullUps = (byte)(PortFunctionOverride.None != mode && PortFunctionOverride.InputPullUp != mode
+            ? functionNoPullUps | pinMask
+            : functionNoPullUps & ~pinMask);
+        functionDisconnected = (byte)(PortFunctionOverride.Disconnected == mode
+            ? functionDisconnected | pinMask
+            : functionDisconnected & ~pinMask);
+        PeripheralOverridePin(pin, PortFunctionOverride.None == mode ? null : false, null);
     }
 
     /// <summary>DDRx with the peripheral direction overrides applied.</summary>
@@ -498,13 +529,17 @@ public sealed class AvrIoPort
         UpdatePinRegister(EffectiveDdr);
     }
 
+    /// <summary>The pins whose pull-up is on: PORTx set with PUD clear, or forced on by another function.</summary>
+    private byte PullUps => (byte)(((cpu.PullUpsDisabled ? 0 : cpu.Data[PortConfig.PORT]) & ~functionNoPullUps)
+        | functionPullUps);
+
     private void UpdatePinRegister(byte ddr)
     {
         // An input pin reads the level applied to it, or, if nothing is applied, its pull-up (PORTx set, PUD clear).
-        byte pullUps = cpu.PullUpsDisabled ? (byte)0 : cpu.Data[PortConfig.PORT];
+        byte pullUps = PullUps;
         byte inputLevels = (byte)((pinValue & appliedPins) | (pullUps & ~appliedPins));
         byte newPin = (byte)(((inputLevels & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
-            & PortConfig.ImplementedPins);
+            & ~functionDisconnected & PortConfig.ImplementedPins);
         cpu.Data[PortConfig.PIN] = newPin;
         byte changed = (byte)(lastPin ^ newPin);
         // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode

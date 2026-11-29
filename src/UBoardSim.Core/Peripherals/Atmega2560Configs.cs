@@ -214,8 +214,8 @@ public static class Atmega2560Configs
     public static readonly AvrTimerConfig Timer1 = SixteenBitTimer(ClockDomain.Timer1, 0x80, 0x36, 0x6F, 16,
         PortB, 5, 6, 7, PortD, 6, PortD, 4);
 
-    /// <summary>Timer/Counter2 (8-bit, with its own prescaler, and asynchronous operation from TOSC1, PG4). OC2A is PB4 and
-    /// OC2B is PH6.</summary>
+    /// <summary>Timer/Counter2 (8-bit, with its own prescaler, and asynchronous operation from TOSC1, PG4, with TOSC2
+    /// PG3). OC2A is PB4 and OC2B is PH6.</summary>
     public static readonly AvrTimerConfig Timer2 = new()
     {
         Domain = ClockDomain.Timer2,
@@ -233,6 +233,10 @@ public static class Atmega2560Configs
         TIMSK = 0x70,
         Dividers = [0, 1, 8, 32, 64, 128, 256, 1024],
         ASSR = 0xB6,
+        Tosc1Port = PortG.PORT,
+        Tosc1Pin = 4,
+        Tosc2Port = PortG.PORT,
+        Tosc2Pin = 3,
         CompPortA = PortB.PORT,
         CompPinA = 4,
         CompPortB = PortH.PORT,

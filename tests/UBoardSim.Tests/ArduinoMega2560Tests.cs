@@ -624,5 +624,90 @@ public class ArduinoMega2560Tests
         Convert(mega, 0xC9, 0x00); // 130 us later: settled
         Assert.Empty(issues);
     }
+
+    [Fact(DisplayName = "Mega: with JTAGEN programmed, PF4 to PF7 belong to JTAG (pull-ups on TCK, TMS, TDI) until JTD is written twice")]
+    public void JtagPins()
+    {
+        var mega = new ArduinoMega2560(fuses: AvrFuses.Atmega2560 with { High = 0x99 }); // the factory high fuse
+        var cpu = mega.Cpu;
+        int pinF = Atmega2560Configs.PortF.PIN;
+        cpu.WriteData(Atmega2560Configs.PortF.DDR, 0xF0);
+        cpu.WriteData(Atmega2560Configs.PortF.PORT, 0x00);
+        Assert.Equal(0xB0, cpu.Data[pinF] & 0xF0); // TCK, TMS, TDI pulled up; TDO tri-stated
+        Assert.Equal(PinState.InputPullUp, mega.GetPinState(ArduinoMega2560.A0 + 4));
+        Assert.Equal(PinState.Input, mega.GetPinState(ArduinoMega2560.A0 + 6));
+        cpu.WriteData(MCUCR, 0x80);
+        Assert.Equal(0xB0, cpu.Data[pinF] & 0xF0); // JTD written once: no change
+        cpu.WriteData(MCUCR, 0x80);
+        Assert.Equal(0x00, cpu.Data[pinF] & 0xF0); // JTD set: the port's outputs, low
+        Assert.Equal(PinState.Low, mega.GetPinState(ArduinoMega2560.A0 + 4));
+        mega.PressReset(); // JTD is 0 after a reset: JTAG has the pins again
+        Assert.Equal(0xB0, cpu.Data[pinF] & 0xF0);
+        var unprogrammed = new ArduinoMega2560(); // the Mega's fuses: JTAGEN unprogrammed
+        unprogrammed.Cpu.WriteData(Atmega2560Configs.PortF.DDR, 0xF0);
+        Assert.Equal(PinState.Low, unprogrammed.GetPinState(ArduinoMega2560.A0 + 4));
+    }
+
+    [Fact(DisplayName = "Mega: with AS2 set, TOSC1 (PG4) and TOSC2 (PG3) are disconnected from port G")]
+    public void OscillatorPins()
+    {
+        var mega = new ArduinoMega2560();
+        var cpu = mega.Cpu;
+        cpu.WriteData(Atmega2560Configs.PortG.DDR, 0x18);
+        cpu.WriteData(Atmega2560Configs.PortG.PORT, 0x18);
+        Assert.Equal(0x18, cpu.Data[Atmega2560Configs.PortG.PIN] & 0x18);
+        cpu.WriteData(0xB6, 0x20); // ASSR: AS2
+        Assert.Equal(0, cpu.Data[Atmega2560Configs.PortG.PIN] & 0x18);
+        Assert.Equal(PinState.Input, mega.PortG.GetPinState(4));
+        Assert.Equal(PinState.Input, mega.PortG.GetPinState(3));
+        cpu.WriteData(0xB6, 0);
+        Assert.Equal(PinState.High, mega.PortG.GetPinState(4));
+    }
+
+    [Fact(DisplayName = "Mega: differential conversions that free running mode starts take 14 ADC clocks; the first takes 25")]
+    public void DifferentialFreeRunningTiming()
+    {
+        var mega = new ArduinoMega2560();
+        var issues = new List<AdcSettlingIssue>();
+        mega.Adc.UnsettledConversion += issues.Add;
+        var starts = new List<long>();
+        var convert = mega.Adc.OnAdcRead;
+        mega.Adc.OnAdcRead = input =>
+        {
+            starts.Add(mega.Cpu.Cycles);
+            convert(input);
+        };
+        mega.Cpu.WriteData(ADMUX, 0xC9); // ADC1 - ADC0 at 10x, 2.56 V
+        mega.RunCycles(130 * 16); // settled
+        mega.Cpu.WriteData(ADCSRB, 0x00); // ADTS = 0: free running
+        mega.Cpu.WriteData(ADCSRA, 0xE7); // ADEN, ADSC, ADATE, prescaler 128
+        mega.RunCycles(60 * 128);
+        Assert.True(4 <= starts.Count);
+        Assert.Equal(25 * 128, starts[1] - starts[0]);
+        Assert.Equal(14 * 128, starts[2] - starts[1]);
+        Assert.Equal(14 * 128, starts[3] - starts[2]);
+        Assert.DoesNotContain(AdcSettlingIssue.DifferentialAutoTriggered, issues); // free running gives valid results
+    }
+
+    [Fact(DisplayName = "Mega: an auto-triggered differential conversion after the first is reported; turning ADEN off and on avoids it")]
+    public void DifferentialAutoTrigger()
+    {
+        var mega = new ArduinoMega2560();
+        var issues = new List<AdcSettlingIssue>();
+        mega.Adc.UnsettledConversion += issues.Add;
+        var cpu = mega.Cpu;
+        cpu.WriteData(ADMUX, 0xC9);
+        mega.RunCycles(130 * 16);
+        cpu.WriteData(ADCSRB, 0x04); // ADTS = 100: Timer/Counter0 overflow
+        cpu.WriteData(ADCSRA, 0xA7); // ADEN, ADATE, prescaler 128
+        cpu.WriteData(0x45, 0x01); // TCCR0B: Timer/Counter0, no prescaling: an overflow each 256 cycles
+        mega.RunCycles(300); // the first trigger: an extended conversion
+        Assert.DoesNotContain(AdcSettlingIssue.DifferentialAutoTriggered, issues);
+        issues.Clear();
+        mega.RunCycles(26 * 128);
+        cpu.WriteData(0x35, 0x01); // TIFR0: clear TOV0, so the next overflow is a new trigger
+        mega.RunCycles(300);
+        Assert.Equal([AdcSettlingIssue.DifferentialAutoTriggered], issues);
+    }
 }
 

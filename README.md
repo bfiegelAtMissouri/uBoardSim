@@ -28,7 +28,12 @@ header pin map. The ATmega2560 adds to the ATmega328P's peripherals:
 - The ADC with 16 inputs (MUX5 selects ADC8 to ADC15), the differential inputs with gains of 1, 10, and 200 and their
   two's complement results, the 2.56 V reference, and DIDR2. The comparator's negative input can be ADC0 to ADC15.
 - PRR0 and PRR1 (Timer/Counter3 to 5 and USART1 to 3). MCUCR has JTD (written twice within 4 cycles to change) and
-  no BODS.
+  no BODS. With the JTAGEN fuse programmed (the factory setting; the Mega's fuses leave it unprogrammed) and JTD 0,
+  PF4 to PF7 (A4 to A7) belong to the JTAG interface: they are not port pins, TCK, TMS, and TDI have their pull-ups
+  on, also through a reset, and TDO is tri-stated. The JTAG protocol itself is not modeled.
+- Differential ADC conversions that free running mode starts take 14 ADC clocks (they wait for CKADC2, half the ADC
+  clock), and an auto-triggered differential conversion after the first is reported, as the datasheet says to turn
+  the ADC off between them.
 - A 17-bit program counter: CALL, RCALL, ICALL, EICALL, and interrupts push 3-byte return addresses and take one
   more cycle. SPM programs 128-word pages anywhere in the 256 KB, with RAMPZ, from a boot loader section of 512 to
   4096 words; the no-read-while-write section is the last 4096 words. The signature is 1E 98 01, and the default
@@ -54,7 +59,11 @@ Both boards also have:
   watch crystal on a board built for one; nothing on an Uno, whose TOSC1 and TOSC2 carry the 16 MHz crystal, or on
   a Mega, which does not connect them). It keeps counting in ADC noise reduction, power-save, and extended standby,
   stops in power-down and standby, keeps real time when CLKPR changes the CPU clock, and latches writes to TCNT2,
-  OCR2A, OCR2B, TCCR2A, and TCCR2B two TOSC1 edges later, with their update busy flags in ASSR set until then.
+  OCR2A, OCR2B, TCCR2A, and TCCR2B two TOSC1 edges later, with their update busy flags in ASSR set until then. With
+  AS2 set, TOSC1 and TOSC2 are disconnected from their port (PB6 and PB7 on the ATmega328P, PG4 and PG3 on the
+  ATmega2560). After a wake-up, TCNT2 reads its value from before the sleep until the next TOSC1 edge.
+- Boot lock modes 3 and 4 disable interrupts while the CPU executes from one section with the vectors in the other:
+  BLB02:01 in the application section with the vectors in the boot loader section, BLB12:11 the other way round.
 - The ADC reports the first conversion after the reference changes, which both datasheets say may be inaccurate.
 
 Ported from avr8js, with its tests:
@@ -128,17 +137,21 @@ What is simplified or left out:
   resistors; otherwise it floats and reads 0. The Uno has no pull-up resistors on A4 and A5. The clock
   synchronization of two masters is not modeled: the TWI checks arbitration on its own clock, in the address and
   data bytes it sends.
-- Lock bits: only the restriction of SPM writes is modeled, not the LPM read and interrupt restrictions, and the
-  read-while-write section can be read while RWWSB is set.
-- Timer2's asynchronous mode: the synchronization of its interrupt flags (3 CPU cycles and one timer cycle), the
-  start of a wake-up on the next timer clock, the oscillator's start-up time (up to one second), and TCNT2 reading
-  its value from before a sleep until the next TOSC1 edge are not modeled. The datasheet does not say what a register
-  reads while its update is pending; the simulator reads its previous value. TOSC1 and TOSC2 remain port pins.
-- Sleep: the reserved sleep modes (SM2:0 = 4 and 5) stop no clock. BODS turns the BOD off in power-down, power-save, standby, and extended standby, and not in idle or ADC
-  noise reduction mode.
+- Lock bits: the LPM read restrictions are not modeled, because the datasheet does not say what a forbidden read
+  returns, and the read-while-write section can be read while RWWSB is set (the datasheet leaves the result
+  undefined).
+- Timer2's asynchronous mode: the synchronization of its interrupt flags ("3 processor cycles plus one timer
+  cycle") and the start of a wake-up "on the following cycle of the timer clock" are not modeled, because the
+  datasheet does not say whether a timer cycle is a TOSC1 cycle or a prescaled count; nor the oscillator's start-up
+  time, which the datasheet gives only as up to one second. The datasheet does not say what a register reads while
+  its update is pending; the simulator reads its previous value.
+- ADC: the phase of CKADC2 is not modeled, so a differential conversion the program starts takes 13 ADC clocks,
+  where the chip takes 14 when CKADC2 is high.
+- Sleep: the reserved sleep modes (SM2:0 = 4 and 5) stop no clock. BODS turns the BOD off in power-down,
+  power-save, standby, and extended standby, and not in idle or ADC noise reduction mode.
 - Analog comparator: changing ACD or ACIS1:0 sets no flag, although the datasheet warns that it can.
-- ATmega2560: the JTAG interface (PF4 to PF7 stay port pins with JTAGEN programmed) and the external memory
-  interface (XMCRA, XMCRB). The Mega's USB interface chip (an ATmega16U2) is not simulated: USART0 is the serial
+- ATmega2560: the JTAG protocol (TAP states, scan chains, and on-chip debugging) and the external memory interface
+  (XMCRA, XMCRB). The Mega's USB interface chip (an ATmega16U2) is not simulated: USART0 is the serial
   connection to the computer, and the programmer part's reset stands in for the pulse on RESET when the port opens.
 - The Mega's boot loader, as built in the Arduino AVR core, handles a watchdog reset by calling the program at word
   0 with EICALL; its startup code has set EIND to 1 (the boot loader section is above 128 KB), so the call goes to
@@ -275,7 +288,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `AdcAutoTriggerTests` | Free running mode (timing, following the input, stopping, needing ADSC and ADEN), each trigger source, a trigger needing its flag cleared, the 13.5-clock auto-triggered conversion, triggers during a conversion, another flag of the same register, and clearing ADEN during a conversion |
 | `SleepModeTests` | Each sleep mode's wake-up time from the watchdog, Timer0 stopping and resuming, INT0 at a low level and not at an edge, pin change, a level that ends during the start-up time, ADC noise reduction and idle conversions, the ADC and USART stopped in power-down, the comparator in power-down, PRR (each bit, register access, the comparator multiplexer, SPI, T0, and input capture), the BODS timed sequence, the clock domains' parked events, and the reserved modes |
 | `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
-| `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, and PUD |
+| `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
@@ -284,8 +297,8 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |
 | `CpuTests` | The initial stack pointer, clock-event ordering, rescheduling, and removal, an event that resets the CPU, and interrupt entry with 2-byte and 3-byte return addresses |
 | `TestAssemblerTests` | The test assembler's encoding of each instruction, labels, and error reporting |
-| `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; OC1C in fast PWM and the OCF1C interrupt; the output compare modulator; the I2C pull-up resistors; and the ADC's settling reports |
-| `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, and CLKPR before and during counting |
+| `ArduinoMega2560Tests` | The Mega's memory sizes, pin map, and port G; the 3-byte return address; INT6, INT0 waking from power-down at an edge and INT4 only at a low level, and the pin change group across ports E and J; Timer/Counter5 and PRR1; USART1 and USART3; the ADC's MUX5, differential inputs, and DIDR2; the comparator multiplexer with MUX5; the signature and fuses; SPM above 128 KB with RAMPZ; MCUCR JTD; the power-on reset thresholds; OC1C in fast PWM and the OCF1C interrupt; the output compare modulator; the I2C pull-up resistors; the ADC's settling reports, differential free running timing, and auto-triggered differential report; the JTAG pins; and the TOSC pins |
+| `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 

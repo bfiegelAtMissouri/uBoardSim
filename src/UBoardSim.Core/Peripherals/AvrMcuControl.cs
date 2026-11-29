@@ -19,6 +19,11 @@ public sealed record AvrMcuControlConfig
 
     /// <summary>JTD, the JTAG interface disable (the ATmega2560).</summary>
     public bool HasJtd { get; init; }
+
+    /// <summary>The PORTx address of the port with the JTAG pins (0 for none), and the pin numbers of TCK, TMS, TDO,
+    /// and TDI.</summary>
+    public int JtagPort { get; init; }
+    public IReadOnlyList<int> JtagPins { get; init; } = [];
 }
 
 /// <summary>The MCU control registers of the supported parts.</summary>
@@ -26,7 +31,11 @@ public static class AvrMcuControlConfigs
 {
     public static readonly AvrMcuControlConfig Atmega328 = new() { MCUCR = 0x55, HasBods = true };
 
-    public static readonly AvrMcuControlConfig Atmega2560 = new() { MCUCR = 0x55, HasJtd = true };
+    /// <summary>The ATmega2560: TCK, TMS, TDO, and TDI are PF4 to PF7.</summary>
+    public static readonly AvrMcuControlConfig Atmega2560 = new()
+    {
+        MCUCR = 0x55, HasJtd = true, JtagPort = 0x31, JtagPins = [4, 5, 6, 7],
+    };
 }
 
 /// <summary>
@@ -35,8 +44,10 @@ public static class AvrMcuControlConfigs
 /// IVSEL written with IVCE 0), and interrupts are not taken from the cycle IVCE is set until after the instruction
 /// that follows the IVSEL write, or for 4 cycles. BODS turns the brown-out detector off for a sleep: it is set by
 /// writing BODS and BODSE to 1, then within 4 cycles BODS to 1 and BODSE to 0, and clears itself 3 cycles later. JTD
-/// changes only when it is written with the same value twice within 4 cycles; the JTAG interface it disables is not
-/// modeled, so PF4 to PF7 of the ATmega2560 stay port pins with JTAGEN programmed.
+/// changes only when it is written with the same value twice within 4 cycles. While the JTAGEN fuse is programmed and
+/// JTD is 0, the JTAG interface has the JTAG pins (PF4 to PF7 on the ATmega2560): they are not port pins, TCK, TMS, and
+/// TDI have their pull-ups on (through a reset too), and TDO is tri-stated (the JTAG protocol itself is not modeled,
+/// so TDO never shifts data out).
 /// </summary>
 public sealed class AvrMcuControl
 {
@@ -46,6 +57,8 @@ public sealed class AvrMcuControl
     private const int TimedWindowCycles = 4, BodsActiveCycles = 3;
 
     private readonly AvrCpu cpu;
+    private readonly AvrMcuControlConfig config;
+    private readonly bool jtagFuseProgrammed;
     private readonly int bootStartWord;
     private readonly int mcucr;
     private long bodseUntil = long.MinValue;
@@ -58,11 +71,15 @@ public sealed class AvrMcuControl
 
     /// <param name="bootStartWord">The word address that IVSEL moves the interrupt vectors to.</param>
     /// <param name="config">The MCUCR address and bits; null for the ATmega328P's.</param>
-    public AvrMcuControl(AvrCpu cpu, int bootStartWord, AvrMcuControlConfig? config = null)
+    /// <param name="jtagFuseProgrammed">True when the JTAGEN fuse is programmed.</param>
+    public AvrMcuControl(AvrCpu cpu, int bootStartWord, AvrMcuControlConfig? config = null,
+        bool jtagFuseProgrammed = false)
     {
         this.cpu = cpu;
         this.bootStartWord = bootStartWord;
         config ??= AvrMcuControlConfigs.Atmega328;
+        this.config = config;
+        this.jtagFuseProgrammed = jtagFuseProgrammed;
         mcucr = config.MCUCR;
         bool hasBods = config.HasBods;
         bool hasJtd = config.HasJtd;
@@ -120,6 +137,10 @@ public sealed class AvrMcuControl
             }
 
             cpu.Data[mcucr] = stored;
+            if (0 != ((oldValue ^ stored) & JTD))
+            {
+                ApplyJtagPins();
+            }
             bool pullUpsDisabled = 0 != (stored & PUD);
             if (pullUpsDisabled != cpu.PullUpsDisabled)
             {
@@ -131,6 +152,27 @@ public sealed class AvrMcuControl
             }
             return true;
         };
+    }
+
+    /// <summary>True while the JTAG interface has its pins: JTAGEN programmed and JTD 0.</summary>
+    public bool JtagEnabled => jtagFuseProgrammed && 0 != config.JtagPort && 0 == (cpu.Data[mcucr] & JTD);
+
+    /// <summary>Gives the JTAG pins to the JTAG interface or back to their port, as <see cref="JtagEnabled"/> says.
+    /// The board calls this after it resets the ports.</summary>
+    public void ApplyJtagPins()
+    {
+        if (0 == config.JtagPort || !cpu.GpioByPort.TryGetValue(config.JtagPort, out var port))
+        {
+            return;
+        }
+        bool enabled = JtagEnabled;
+        for (int index = 0; config.JtagPins.Count > index; ++index)
+        {
+            // TDO (the third pin) is tri-stated without a pull-up; the others have their pull-ups on.
+            var mode = !enabled ? PortFunctionOverride.None
+                : 2 == index ? PortFunctionOverride.Input : PortFunctionOverride.InputPullUp;
+            port.SetPortFunctionOverride(config.JtagPins[index], mode);
+        }
     }
 
     /// <summary>True while BODS is set: a SLEEP now turns the brown-out detector off.</summary>

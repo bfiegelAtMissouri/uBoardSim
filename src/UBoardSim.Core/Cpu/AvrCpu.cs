@@ -430,6 +430,15 @@ public sealed class AvrCpu
     /// <summary>Until this cycle, no interrupt is taken (the IVCE timed sequence), whatever SREG's I bit is.</summary>
     public long InterruptsBlockedUntil { get; set; } = long.MinValue;
 
+    /// <summary>
+    /// Returns false while the program may not take interrupts although they are enabled: the boot lock bits disable
+    /// interrupts while the CPU executes from one section with the vectors in the other. Null for no restriction.
+    /// </summary>
+    public Func<bool>? InterruptGate { get; set; }
+
+    /// <summary>True unless <see cref="InterruptGate"/> disables interrupts now.</summary>
+    public bool InterruptsAllowed => InterruptGate?.Invoke() ?? true;
+
     /// <summary>Until this cycle, the CPU is halted (a flash page erase or write in the NRWW section).</summary>
     public long StalledUntil { get; set; } = long.MinValue;
 
@@ -744,7 +753,8 @@ public sealed class AvrCpu
         {
             interruptDeferred = false;
         }
-        else if (InterruptsEnabled && 0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil)
+        else if (InterruptsEnabled && 0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil
+            && InterruptsAllowed)
         {
             var interrupt = pendingInterrupts[next]!;
             if (Sleeping)

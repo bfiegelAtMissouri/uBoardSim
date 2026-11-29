@@ -129,7 +129,7 @@ public abstract class AvrBoard : IBoard
         Adc = new AvrAdc(Cpu, chip.Adc, frequencyHz);
         Twi = new AvrTwi(Cpu, chip.Twi, frequencyHz);
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc, Timers[chip.ComparatorCaptureTimer]);
-        McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl);
+        McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl, Fuses.JtagEnabled);
         SelfProgramming = new AvrSelfProgramming(Cpu, Fuses, frequencyHz, chip.SelfProgramming);
         PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
@@ -322,6 +322,7 @@ public abstract class AvrBoard : IBoard
         {
             port.Reset();
         }
+        McuControl.ApplyJtagPins(); // the JTAG pins' pull-ups stay on through a reset
         foreach (var timer in Timers)
         {
             timer.Reset();
@@ -385,7 +386,8 @@ public abstract class AvrBoard : IBoard
             if (Cpu.Sleeping)
             {
                 long? next = Cpu.NextClockEventCycles;
-                bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.NextInterrupt && !Cpu.WakingUp;
+                bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.NextInterrupt && !Cpu.WakingUp
+                    && Cpu.InterruptsAllowed;
                 if ((null == next || end < next.Value) && !wakeToStart)
                 {
                     // Asleep with nothing due before the end: skip ahead, without going past the end.
