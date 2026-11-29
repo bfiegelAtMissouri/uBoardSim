@@ -200,8 +200,15 @@ public sealed class AvrAdc
     /// <summary>Counts conversions, so the completion of one that was ended by clearing ADEN does nothing.</summary>
     private int conversionGeneration;
 
-    /// <summary>The voltage on each analog input pin, read by the default <see cref="OnAdcRead"/>.</summary>
+    /// <summary>The voltage applied to each analog input pin from outside, read by the default
+    /// <see cref="OnAdcRead"/> unless <see cref="DrivenChannelVolts"/> gives the pin's own output level.</summary>
     public double[] ChannelValues { get; }
+
+    /// <summary>
+    /// The voltage that the chip itself drives on an analog input pin, or null when the pin is an input: a board
+    /// sets it so a pin that is an output converts as its output level. Null for every channel by default.
+    /// </summary>
+    public Func<int, double?>? DrivenChannelVolts { get; set; }
 
     /// <summary>The AVCC reference voltage.</summary>
     public double Avcc { get; set; } = 5;
@@ -546,6 +553,10 @@ public sealed class AvrAdc
         (converting ? conversionHalfClocks : firstConversion ? FirstConversionHalfClocks : ConversionHalfClocks)
         * Prescaler / 2;
 
-    private double ChannelVoltage(int channel) =>
-        0 <= channel && channel < ChannelValues.Length ? ChannelValues[channel] : 0;
+    /// <summary>The voltage on analog input <paramref name="channel"/>: the pin's output level while it is an output
+    /// (<see cref="DrivenChannelVolts"/>), otherwise the voltage applied to it (<see cref="ChannelValues"/>).</summary>
+    public double ChannelVoltage(int channel) =>
+        0 <= channel && channel < ChannelValues.Length
+            ? DrivenChannelVolts?.Invoke(channel) ?? ChannelValues[channel]
+            : 0;
 }

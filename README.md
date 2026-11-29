@@ -93,7 +93,8 @@ Ported from avr8js, with its tests:
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
   references, the prescaler, left adjust, and the conversion complete interrupt; auto triggering from each of the
   seven trigger sources, free running mode, and the conversion times of the first, normal, and auto-triggered
-  conversions.
+  conversions. An analog input pin that the program makes an output converts, and compares on the analog comparator,
+  as its output level (0 V, or the supply voltage when high); as an input, it reads the voltage applied to it.
 - Analog comparator: AIN0 (D6) against AIN1 (D7), the 1.1 V bandgap as the positive input, an ADC input as the
   negative input (ACME), the toggle, falling edge, and rising edge interrupts, and Timer1 input capture (ACIC).
   DIDR0 and DIDR1 disable the digital input buffers of the analog pins.
@@ -144,9 +145,11 @@ What is simplified or left out:
 - I2C: a released line is high when the board has pull-up resistors on it (the Mega), when the pin's internal
   pull-up is on (the Wire library turns both on), or when `AvrI2cBus.PullUpResistors` is set for a module with
   resistors; otherwise it floats and reads 0. The Uno, the Nano, and the Fio have no pull-up resistors on A4 and A5
-  (the Fio's schematic runs them straight to its header). The clock
-  synchronization of two masters is not modeled: the TWI checks arbitration on its own clock, in the address and
-  data bytes it sends.
+  (the Fio's schematic runs them straight to its header). As a master, the TWI releases SCL at the end of its low
+  period and counts its high period from when the line rises, so a device stretching the clock or another master
+  with a longer low period delays it; a master that pulls SCL low first ends the high period, and the TWI's low
+  period starts at that fall (clock synchronization). With nothing pulling SCL up, the line never rises and the
+  transfer waits, as on the chip. The TWI checks arbitration in the address and data bytes it sends.
 - Lock bits: the LPM read restrictions are not modeled, because the datasheet does not say what a forbidden read
   returns, and the read-while-write section can be read while RWWSB is set (the datasheet leaves the result
   undefined).
@@ -299,11 +302,13 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `AdcAutoTriggerTests` | Free running mode (timing, following the input, stopping, needing ADSC and ADEN), each trigger source, a trigger needing its flag cleared, the 13.5-clock auto-triggered conversion, triggers during a conversion, another flag of the same register, and clearing ADEN during a conversion |
 | `SleepModeTests` | Each sleep mode's wake-up time from the watchdog, Timer0 stopping and resuming, INT0 at a low level and not at an edge, pin change, a level that ends during the start-up time, ADC noise reduction and idle conversions, the ADC and USART stopped in power-down, the comparator in power-down, PRR (each bit, register access, the comparator multiplexer, SPI, T0, and input capture), the BODS timed sequence, the clock domains' parked events, and the reserved modes |
 | `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
+| `DrivenAnalogInputTests` | An analog input pin made an output: the ADC converts its output level, which follows the supply, and the comparator compares it on AIN1 and through the ADC multiplexer |
 | `ResetTimeoutTests` | The reset time-out's length on the Uno, Mega, and Fio; a new board starting at cycle 0; the time-out after `PowerOn`, the reset button, a second press during the time-out, and a watchdog reset, with the watchdog counting from the release |
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
+| `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
 | `SpiSlaveTests` | The SPI in slave mode with the SPI master part: bytes exchanged in each mode and bit order, the received byte sent back, SS high discarding a partial byte and making MISO an input, SCK ignored while SS is high, WCOL, the interrupt, the 2-cycle SCK limit, and a glitch on SCK |
 | `DebuggerTests` | Breakpoints, BREAK, step, step over (including a recursive call), step out, data watches, the cycle limit, and pause |

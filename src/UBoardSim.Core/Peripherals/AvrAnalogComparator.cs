@@ -88,6 +88,15 @@ public sealed class AvrAnalogComparator
     /// <summary>The voltage on AIN1 (PD7 on the ATmega328P), in volts.</summary>
     public double Ain1Volts { get; private set; }
 
+    /// <summary>
+    /// The voltage that the chip itself drives on AIN0 and on AIN1, or null when the pin is an input: a board sets
+    /// them so a pin that is an output compares as its output level. Null by default.
+    /// </summary>
+    public Func<double?>? DrivenAin0Volts { get; set; }
+
+    /// <inheritdoc cref="DrivenAin0Volts"/>
+    public Func<double?>? DrivenAin1Volts { get; set; }
+
     /// <param name="adc">The ADC, whose multiplexer and input voltages the negative input can use.</param>
     /// <param name="captureTimer">The timer whose input capture unit ACIC connects the output to, or null.</param>
     public AvrAnalogComparator(AvrCpu cpu, AvrAnalogComparatorConfig config, AvrAdc adc, AvrTimer? captureTimer)
@@ -157,7 +166,9 @@ public sealed class AvrAnalogComparator
     }
 
     /// <summary>The positive input: the bandgap with ACBG set, otherwise AIN0.</summary>
-    public double PositiveVolts => 0 != (cpu.Data[config.ACSR] & ACBG) ? config.BandgapVolts : Ain0Volts;
+    public double PositiveVolts => 0 != (cpu.Data[config.ACSR] & ACBG)
+        ? config.BandgapVolts
+        : DrivenAin0Volts?.Invoke() ?? Ain0Volts;
 
     /// <summary>The negative input: the ADC input selected by MUX2:0 when ACME is set and ADEN is clear, otherwise AIN1.</summary>
     public double NegativeVolts
@@ -169,14 +180,14 @@ public sealed class AvrAnalogComparator
                 && !cpu.IsFrozen(ClockDomain.Adc);
             if (!multiplexed)
             {
-                return Ain1Volts;
+                return DrivenAin1Volts?.Invoke() ?? Ain1Volts;
             }
             int channel = cpu.Data[config.ADMUX] & MUX_MASK;
             if (config.HasMux5 && 0 != (cpu.Data[config.ADCSRB] & MUX5))
             {
                 channel += 8;
             }
-            return channel < adc.ChannelValues.Length ? adc.ChannelValues[channel] : 0;
+            return adc.ChannelVoltage(channel);
         }
     }
 

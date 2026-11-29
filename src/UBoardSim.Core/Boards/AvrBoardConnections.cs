@@ -82,10 +82,13 @@ public sealed class AvrSpiBus : ISpiBus
 /// SCL pins, as open-drain lines: the TWI drives a line low or releases it, and the addressed device drives SDA low
 /// for its ACK and its 0 data bits. A released line is high if the board has pull-up resistors on it (the Mega's 10 kΩ
 /// on D20 and D21), or if the pin's internal pull-up is enabled (the Wire library enables both pins' pull-ups);
-/// otherwise nothing pulls it up, and it reads 0, as a floating line does in the simulator. After the acknowledge bit of each byte, the device
-/// can hold SCL low (<see cref="II2cDevice.ClockStretchSeconds"/>); the next step then waits for SCL to go high before
-/// its first SCL high period. When another master wins the arbitration (see AvrTwi.Slave.cs), the bus clocks out the
-/// rest of the byte without driving SDA.
+/// otherwise nothing pulls it up, and it reads 0, as a floating line does in the simulator. The TWI's SCL follows the
+/// wired-AND line (datasheet "Multi-master Bus Systems, Arbitration and Synchronization"): at the end of its low
+/// period it releases SCL and counts its high period from when the line rises, and when the line falls during its
+/// high period (another master's shorter high period) its low period starts at once. A device can hold SCL low after
+/// the acknowledge bit of each byte (<see cref="II2cDevice.ClockStretchSeconds"/>) or before each bit
+/// (<see cref="II2cDevice.BitClockStretchSeconds"/>), which delays the TWI the same way. When another master wins the
+/// arbitration (see AvrTwi.Slave.cs), the bus clocks out the rest of the byte without driving SDA.
 /// </summary>
 public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 {
@@ -98,12 +101,6 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     private readonly List<II2cDevice> devices = [];
     private II2cDevice? current;
 
-    /// <summary>The cycle until which a device holds SCL low.</summary>
-    private long sclHeldUntil;
-
-    /// <summary>The delay added to the events of the step being scheduled, for a device holding SCL low.</summary>
-    private long stretchDelay;
-
     /// <param name="pullUpResistors">True when the board has pull-up resistors on SDA and SCL.</param>
     public AvrI2cBus(AvrCpu cpu, AvrTwi twi, long freqHz, bool pullUpResistors = true)
     {
@@ -115,6 +112,17 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         ReleaseDeviceSda();
         var (sclPort, sclPin) = twi.Scl;
         ReleaseLine(sclPort, sclPin);
+        if (null != sclPort)
+        {
+            sclPort.PinChanged += (pin, high) =>
+            {
+                if (sclPin == pin)
+                {
+                    SclChanged(high);
+                }
+            };
+        }
+        twi.WasReset += StopClock;
     }
 
     /// <summary>
@@ -194,51 +202,243 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     /// <summary>A quarter period: SDA changes this long after SCL falls, so it never changes while SCL is high.</summary>
     private long Quarter => Math.Max(1, BitCycles / 4);
 
-    /// <summary>
-    /// Runs <paramref name="action"/> <paramref name="offset"/> cycles from now (at once for 0). Offsets after the
-    /// step's first SCL release are delayed by <see cref="stretchDelay"/>.
-    /// </summary>
-    private void At(long offset, Action action)
+    /// <summary>One SCL clock cycle that the TWI drives as master: a low period, then a high period.</summary>
+    private sealed class ClockCycle
     {
-        if (0 >= offset)
+        /// <summary>Runs when the low period starts.</summary>
+        public Action? AtLowStart { get; init; }
+
+        /// <summary>Runs <see cref="DataOffset"/> cycles into the low period: puts a bit on SDA.</summary>
+        public Action? Data { get; init; }
+
+        public long DataOffset { get; init; }
+
+        /// <summary>Runs <see cref="HighOffset"/> cycles after SCL rises, unless SCL falls first.</summary>
+        public Action? High { get; init; }
+
+        public long HighOffset { get; init; } = 1;
+
+        /// <summary>The TWI's high period, in cycles; 0 for half an SCL period.</summary>
+        public long HighCycles { get; init; }
+
+        /// <summary>True for a STOP: the TWI leaves SCL high at the end of the high period.</summary>
+        public bool EndsHigh { get; init; }
+
+        /// <summary>Runs when SCL falls at the end of the cycle, with the cycle of the fall.</summary>
+        public Action<long>? AtFall { get; init; }
+    }
+
+    private enum ClockState
+    {
+        /// <summary>The TWI is not clocking the bus.</summary>
+        Idle,
+
+        /// <summary>The TWI drives SCL low and counts its low period.</summary>
+        Low,
+
+        /// <summary>The TWI has released SCL and waits for the line to go high.</summary>
+        WaitingHigh,
+
+        /// <summary>SCL is high and the TWI counts its high period.</summary>
+        High,
+    }
+
+    private ClockState clockState;
+    private readonly Queue<ClockCycle> cycles = new();
+    private ClockCycle? cycle;
+    private Action? stepDone;
+    private long stepDoneOffset;
+
+    /// <summary>Counts the clock's scheduled events, so an event of a period that ended early does nothing.</summary>
+    private int clockGeneration;
+
+    /// <summary>The cycle at which the TWI releases SCL; the high period starts then if the line rises at once.</summary>
+    private long releaseCycle;
+    private bool releasing;
+    /// <summary>The high action of the current high period, until it runs.</summary>
+    private Action? pendingHighAction;
+
+    /// <summary>Runs <paramref name="action"/> at CPU cycle <paramref name="at"/>, or at once if that has passed.</summary>
+    private void AtCycle(long at, Action action)
+    {
+        long delay = at - cpu.Cycles;
+        if (0 >= delay)
         {
             action();
         }
         else
         {
-            AddClockEvent(action, Half >= offset ? offset : offset + stretchDelay);
+            AddClockEvent(action, delay);
         }
     }
 
-    /// <summary>
-    /// Starts scheduling a step. Each step first releases SCL half a period from now. If a device holds SCL low past
-    /// that, SCL stays low on the wire, and the rest of the step waits until the device releases it.
-    /// </summary>
-    private void BeginStep() => stretchDelay = Math.Max(0, sclHeldUntil - (cpu.Cycles + Half));
-
-    /// <summary>
-    /// Schedules the end of a byte's acknowledge bit, <paramref name="offset"/> cycles from now: when SCL falls, the
-    /// device may hold it low. The hold is counted from the scheduled cycle, not from the instruction boundary at which
-    /// the event runs.
-    /// </summary>
-    private void StretchAfterAcknowledge(long offset, II2cDevice? device)
+    /// <summary>Runs <paramref name="action"/> at CPU cycle <paramref name="at"/> if the clock has not moved on to
+    /// another period by then.</summary>
+    private void AtCycleInPeriod(long at, Action action)
     {
-        long fallsAt = cpu.Cycles + offset + stretchDelay;
-        At(offset, () => Stretch(fallsAt, device));
+        int generation = clockGeneration;
+        AtCycle(at, () =>
+        {
+            if (generation == clockGeneration)
+            {
+                action();
+            }
+        });
     }
 
+    /// <summary>The TWI's reset: it stops clocking the bus.</summary>
+    private void StopClock()
+    {
+        ++clockGeneration;
+        clockState = ClockState.Idle;
+        cycles.Clear();
+        cycle = null;
+        stepDone = null;
+        pendingHighAction = null;
+    }
+
+    /// <summary>
+    /// Clocks <paramref name="steps"/> on SCL, the first low period starting now (SCL is low), then runs
+    /// <paramref name="done"/> <paramref name="doneOffset"/> cycles after the last cycle ends.
+    /// </summary>
+    private void RunClock(IEnumerable<ClockCycle> steps, long doneOffset, Action done)
+    {
+        cycles.Clear();
+        foreach (var step in steps)
+        {
+            cycles.Enqueue(step);
+        }
+        stepDone = done;
+        stepDoneOffset = doneOffset;
+        StartLow(cpu.Cycles);
+    }
+
+    private void StartLow(long lowStart)
+    {
+        ++clockGeneration;
+        clockState = ClockState.Low;
+        cycle = cycles.Dequeue();
+        cycle.AtLowStart?.Invoke();
+        if (null != cycle.Data)
+        {
+            AtCycleInPeriod(lowStart + cycle.DataOffset, cycle.Data);
+        }
+        AtCycleInPeriod(lowStart + Half, () => ReleaseScl(lowStart + Half));
+    }
+
+    /// <summary>The end of the TWI's low period: it releases SCL, and its high period starts when the line rises,
+    /// which another master or a device holding SCL low delays.</summary>
+    private void ReleaseScl(long at)
+    {
+        clockState = ClockState.WaitingHigh;
+        releaseCycle = at;
+        releasing = true;
+        twi.DriveScl(false);
+        releasing = false;
+        if (ClockState.WaitingHigh == clockState && SclHigh)
+        {
+            Rise(at);
+        }
+    }
+
+    private bool SclHigh
+    {
+        get
+        {
+            var (port, pin) = twi.Scl;
+            return port?.PinLevel(pin) ?? true;
+        }
+    }
+
+    /// <summary>The SCL line changed: it rose after every driver released it, or another master pulled it low.</summary>
+    private void SclChanged(bool high)
+    {
+        if (high && ClockState.WaitingHigh == clockState)
+        {
+            Rise(releasing ? releaseCycle : cpu.Cycles);
+        }
+        else if (!high && ClockState.High == clockState && !cycle!.EndsHigh)
+        {
+            // Another master's high period is shorter: the TWI's low period starts now (wired-AND SCL).
+            Fall(cpu.Cycles);
+        }
+    }
+
+    private void Rise(long at)
+    {
+        ++clockGeneration;
+        clockState = ClockState.High;
+        var current = cycle!;
+        long high = 0 < current.HighCycles ? current.HighCycles : Half;
+        pendingHighAction = current.High;
+        if (null != current.High)
+        {
+            AtCycleInPeriod(at + current.HighOffset, RunHighAction);
+        }
+        if (current.EndsHigh)
+        {
+            AtCycleInPeriod(at + high, () => EndCycle(at + high));
+        }
+        else
+        {
+            AtCycleInPeriod(at + high, () => Fall(at + high));
+        }
+    }
+
+    private void RunHighAction()
+    {
+        var action = pendingHighAction;
+        pendingHighAction = null;
+        action?.Invoke();
+    }
+
+    /// <summary>The end of the high period: the TWI drives SCL low, and its low period starts.</summary>
+    private void Fall(long at)
+    {
+        RunHighAction(); // a high period cut short by another master still samples SDA
+        ++clockGeneration;
+        clockState = ClockState.Low;
+        twi.DriveScl(true);
+        cycle!.AtFall?.Invoke(at);
+        EndCycle(at);
+    }
+
+    private void EndCycle(long at)
+    {
+        RunHighAction();
+        if (0 < cycles.Count)
+        {
+            StartLow(at);
+            return;
+        }
+        clockState = ClockState.Idle;
+        cycle = null;
+        var done = stepDone;
+        stepDone = null;
+        if (null != done)
+        {
+            AtCycle(at + stepDoneOffset, done);
+        }
+    }
+
+    /// <summary>A device on the bus holds SCL low for its clock stretch after the acknowledge bit, from the fall at
+    /// <paramref name="fallsAt"/>.</summary>
     private void Stretch(long fallsAt, II2cDevice? device)
     {
         double seconds = device?.ClockStretchSeconds ?? 0;
-        long cycles = (long)Math.Round(seconds * freqHz);
-        if (0 >= cycles)
+        HoldScl(fallsAt + (long)Math.Round(seconds * freqHz));
+    }
+
+    /// <summary>A device holds SCL low until <paramref name="until"/>.</summary>
+    private void HoldScl(long until)
+    {
+        if (until <= cpu.Cycles)
         {
             return;
         }
         var (port, pin) = twi.Scl;
-        sclHeldUntil = fallsAt + cycles;
         HoldLineLow(port, pin, false);
-        AddClockEvent(() => ReleaseLine(port, pin), sclHeldUntil - cpu.Cycles);
+        AddClockEvent(() => ReleaseLine(port, pin), until - cpu.Cycles);
     }
 
     private void DeviceSda(bool low)
@@ -258,23 +458,26 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 
     void ITwiEventHandler.Start(bool repeated)
     {
-        BeginStep();
-        long half = Half;
         if (repeated)
         {
-            // SCL is low after the last byte: release SDA, then SCL, then pull SDA low while SCL is high.
-            At(0, () => twi.DriveSda(false));
-            At(half, () => twi.DriveScl(false));
-            At(2 * half, () => twi.DriveSda(true));
-            At(3 * half, () => twi.DriveScl(true));
-            At(4 * half, twi.CompleteStart);
+            // SCL is low after the last byte: release SDA, then SCL; pull SDA low while SCL is high, then SCL.
+            long half = Half;
+            RunClock([new ClockCycle
+            {
+                AtLowStart = () => twi.DriveSda(false),
+                HighCycles = 2 * half,
+                HighOffset = half,
+                High = () => twi.DriveSda(true),
+            }], half, twi.CompleteStart);
         }
         else
         {
             // SDA falls while SCL is high, then SCL falls.
-            At(0, () => twi.DriveSda(true));
-            At(half, () => twi.DriveScl(true));
-            At(2 * half, twi.CompleteStart);
+            long start = cpu.Cycles;
+            long half = Half;
+            twi.DriveSda(true);
+            AtCycle(start + half, () => twi.DriveScl(true));
+            AtCycle(start + 2 * half, twi.CompleteStart);
         }
     }
 
@@ -282,13 +485,14 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     {
         current?.Stop();
         current = null;
-        BeginStep();
-        long half = Half;
         // SDA low while SCL is low, SCL released, then SDA released while SCL is high.
-        At(0, () => twi.DriveSda(true));
-        At(half, () => twi.DriveScl(false));
-        At(2 * half, () => twi.DriveSda(false));
-        At(2 * half + Quarter, twi.CompleteStop);
+        RunClock([new ClockCycle
+        {
+            AtLowStart = () => twi.DriveSda(true),
+            HighOffset = Half,
+            High = () => twi.DriveSda(false),
+            EndsHigh = true,
+        }], Quarter, twi.CompleteStop);
     }
 
     void ITwiEventHandler.ConnectToSlave(byte address, bool write)
@@ -308,68 +512,85 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         SendByte(value, ack, current, () => twi.CompleteWrite(ack), BitStretchCycles(current));
     }
 
+    /// <summary>A device that stretches each bit holds SCL low from the start of the low period until
+    /// <paramref name="stretch"/> cycles after the TWI would release it.</summary>
+    private Action? BitStretch(long stretch) =>
+        0 >= stretch ? null : () => HoldScl(cpu.Cycles + Half + stretch);
+
     void ITwiEventHandler.ReadByte(bool ack)
     {
         var device = current;
         byte value = device?.Read(ack) ?? 0xFF;
         long stretch = BitStretchCycles(device);
-        BeginStep();
-        long half = Half;
-        long period = 2 * half + stretch;
-        At(0, () => twi.DriveSda(false)); // the TWI releases SDA; the device drives the data bits
+        var steps = new List<ClockCycle>();
         for (int bit = 0; 8 > bit; ++bit)
         {
             bool one = 0 != (value & (0x80 >> bit));
-            long start = bit * period;
-            At(start + Quarter, () => DeviceSda(!one));
-            Pulse(start + half, stretch);
+            var bitStretch = BitStretch(stretch);
+            steps.Add(new ClockCycle
+            {
+                AtLowStart = 0 == bit
+                    ? () =>
+                    {
+                        twi.DriveSda(false); // the TWI releases SDA; the device drives the data bits
+                        bitStretch?.Invoke();
+                    }
+                    : bitStretch,
+                DataOffset = Quarter,
+                Data = () => DeviceSda(!one),
+            });
         }
-        long ackStart = 8 * period;
-        At(ackStart + Quarter, () =>
+        steps.Add(new ClockCycle
         {
-            ReleaseDeviceSda();
-            twi.DriveSda(ack); // ACK: the TWI pulls SDA low; NACK: it leaves SDA high
+            DataOffset = Quarter,
+            Data = () =>
+            {
+                ReleaseDeviceSda();
+                twi.DriveSda(ack); // ACK: the TWI pulls SDA low; NACK: it leaves SDA high
+            },
+            AtFall = fallsAt => Stretch(fallsAt, device),
         });
-        Pulse(ackStart + half);
-        StretchAfterAcknowledge(ackStart + 2 * half, device);
-        At(ackStart + 2 * half + Quarter, () => twi.CompleteRead(value));
+        RunClock(steps, Quarter, () => twi.CompleteRead(value));
     }
 
     /// <summary>Puts a byte on SDA, most significant bit first, then the device's ACK or NACK, with nine SCL pulses.</summary>
     private void SendByte(byte value, bool ack, II2cDevice? device, Action complete, long stretch = 0)
     {
-        BeginStep();
-        long half = Half;
-        long period = 2 * half + stretch;
+        var steps = new List<ClockCycle>();
         for (int bit = 0; 8 > bit; ++bit)
         {
             bool one = 0 != (value & (0x80 >> bit));
-            long start = bit * period;
-            At(start + Quarter, () =>
+            steps.Add(new ClockCycle
             {
-                if (!twi.ArbitrationLost)
+                AtLowStart = BitStretch(stretch),
+                DataOffset = Quarter,
+                Data = () =>
                 {
-                    twi.DriveSda(!one);
-                }
+                    if (!twi.ArbitrationLost)
+                    {
+                        twi.DriveSda(!one);
+                    }
+                },
+                High = () => twi.CheckArbitration(one), // SDA as it is while SCL is high
             });
-            Pulse(start + half, stretch);
-            At(start + half + stretch + 1, () => twi.CheckArbitration(one)); // SDA as it is while SCL is high
         }
-        long ackStart = 8 * period;
-        At(ackStart + Quarter, () =>
+        steps.Add(new ClockCycle
         {
-            if (twi.ArbitrationLost)
+            DataOffset = Quarter,
+            Data = () =>
             {
-                return; // the TWI is no longer the master; it may be the addressed slave
-            }
-            twi.DriveSda(false); // the TWI releases SDA for the acknowledge bit
-            DeviceSda(ack);
+                if (twi.ArbitrationLost)
+                {
+                    return; // the TWI is no longer the master; it may be the addressed slave
+                }
+                twi.DriveSda(false); // the TWI releases SDA for the acknowledge bit
+                DeviceSda(ack);
+            },
+            AtFall = fallsAt => Stretch(fallsAt, device),
         });
-        Pulse(ackStart + half);
-        StretchAfterAcknowledge(ackStart + 2 * half, device);
-        At(ackStart + 2 * half + Quarter, ReleaseDeviceSda);
-        At(ackStart + 2 * half + Quarter, () =>
+        RunClock(steps, Quarter, () =>
         {
+            ReleaseDeviceSda();
             if (twi.ArbitrationLost)
             {
                 current = null;
@@ -385,30 +606,4 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     /// <summary>The cycles a device holds SCL low before each bit of a data byte.</summary>
     private long BitStretchCycles(II2cDevice? device) =>
         Math.Max(0, (long)Math.Round((device?.BitClockStretchSeconds ?? 0) * freqHz));
-
-    /// <summary>
-    /// Releases SCL at <paramref name="offset"/>; a device stretching the clock by <paramref name="stretch"/> cycles
-    /// holds it low from the start of the low period until <paramref name="stretch"/> cycles after the release. SCL is
-    /// driven low again half a period after it rises.
-    /// </summary>
-    private void Pulse(long offset, long stretch)
-    {
-        if (0 >= stretch)
-        {
-            Pulse(offset);
-            return;
-        }
-        var (port, pin) = twi.Scl;
-        At(offset - Half, () => HoldLineLow(port, pin, false));
-        At(offset, () => twi.DriveScl(false));
-        At(offset + stretch, () => ReleaseLine(port, pin));
-        At(offset + stretch + Half, () => twi.DriveScl(true));
-    }
-
-    /// <summary>Releases SCL at <paramref name="offset"/> and drives it low again half a period later.</summary>
-    private void Pulse(long offset)
-    {
-        At(offset, () => twi.DriveScl(false));
-        At(offset + Half, () => twi.DriveScl(true));
-    }
 }

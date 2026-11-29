@@ -18,9 +18,8 @@ namespace UBoardSim.Core.Peripherals;
 /// until TWINT is cleared. A STOP or repeated START while addressed gives status 0xA0; a START or STOP inside a byte
 /// gives the bus error status 0x00. As a master, the TWI loses arbitration when it leaves SDA high for a 1 and the line
 /// is low: it stops driving SDA, clocks out the rest of the byte, and reports 0x38, or, if the other master addressed
-/// it, 0x68, 0x78, or 0xB0. A START requested while another master uses the bus waits for its STOP. The clock
-/// synchronization of two masters (wired-AND SCL) is not modeled: arbitration is checked on the TWI's own clock, and
-/// only in address and data bytes the TWI sends.
+/// it, 0x68, 0x78, or 0xB0. A START requested while another master uses the bus waits for its STOP. Arbitration is
+/// checked only in address and data bytes the TWI sends; the clock synchronization of two masters is in AvrI2cBus.
 /// </summary>
 public sealed partial class AvrTwi
 {

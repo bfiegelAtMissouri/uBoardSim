@@ -165,6 +165,7 @@ public abstract class AvrBoard : IBoard
         AnalogPinCount = DigitalAnalogPinCount + analogOnlyInputs;
         ain0PinName = HeaderPinAt(chip.Comparator.Ain0Port, chip.Comparator.Ain0Pin);
         ain1PinName = HeaderPinAt(chip.Comparator.Ain1Port, chip.Comparator.Ain1Pin);
+        ConnectDrivenAnalogInputs();
 
         Cpu.SleepChanged += sleeping =>
         {
@@ -175,6 +176,36 @@ public abstract class AvrBoard : IBoard
         };
         PowerOn(false);
     }
+
+    /// <summary>
+    /// Makes the ADC and the analog comparator read a pin that is an output at its output level (0 V, or the supply
+    /// when high), and compare again whenever a port with one of those pins changes.
+    /// </summary>
+    private void ConnectDrivenAnalogInputs()
+    {
+        Adc.DrivenChannelVolts = channel => DigitalAnalogPinCount > channel
+            ? DrivenVolts(pins[AnalogPinBase + channel].Port, pins[AnalogPinBase + channel].Bit)
+            : null;
+        var ain0Port = Cpu.GpioByPort.GetValueOrDefault(Chip.Comparator.Ain0Port);
+        var ain1Port = Cpu.GpioByPort.GetValueOrDefault(Chip.Comparator.Ain1Port);
+        Comparator.DrivenAin0Volts = () => null == ain0Port ? null : DrivenVolts(ain0Port, Chip.Comparator.Ain0Pin);
+        Comparator.DrivenAin1Volts = () => null == ain1Port ? null : DrivenVolts(ain1Port, Chip.Comparator.Ain1Pin);
+        var analogPorts = pins.Skip(Math.Max(0, AnalogPinBase)).Take(DigitalAnalogPinCount).Select(pin => pin.Port)
+            .Append(ain0Port).Append(ain1Port).OfType<AvrIoPort>().Distinct();
+        foreach (var port in analogPorts)
+        {
+            port.AddListener((_, _) => Comparator.Update());
+        }
+    }
+
+    /// <summary>The voltage the chip drives on a port pin: 0 V when it is an output driving low, the supply when it
+    /// is an output driving high, or null when it is an input.</summary>
+    private double? DrivenVolts(AvrIoPort port, int bit) => port.GetPinState(bit) switch
+    {
+        PinState.Low => 0.0,
+        PinState.High => supplyVolts,
+        _ => null,
+    };
 
     /// <summary>The name of the header pin on port pin <paramref name="bit"/> of the port at
     /// <paramref name="portAddress"/>, or null if no header pin is connected to it.</summary>

@@ -235,7 +235,11 @@ public sealed partial class AvrTwi
         TakeOverPins(false);
         cpu.Data[config.TWSR] = StatusIdle;
         cpu.Data[config.TWCR] = 0;
+        WasReset?.Invoke();
     }
+
+    /// <summary>Raised after a reset, for the bus to stop clocking.</summary>
+    public event Action? WasReset;
 
     /// <summary>The bit rate prescaler from TWPS1:0.</summary>
     public int Prescaler => (cpu.Data[config.TWSR] & TWPS_MASK) switch
