@@ -729,3 +729,34 @@ public class CircuitPythonTouchAlarmTests
         Assert.Equal(1, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
     }
 }
+
+public class CircuitPythonProgramFileTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython runs code.txt before code.py, and FindPrograms lists the program files in that order")]
+    public void ProgramFileOrder()
+    {
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var feather = new CircuitPythonFeather(File.ReadAllBytes(rom), File.ReadAllBytes(image), new Dictionary<string, byte[]>
+        {
+            ["main.py"] = Encoding.UTF8.GetBytes("import time\nwhile True:\n    print('ran main.py')\n    time.sleep(0.5)\n"),
+            ["code.py"] = Encoding.UTF8.GetBytes("import time\nwhile True:\n    print('ran code.py')\n    time.sleep(0.5)\n"),
+            ["code.txt"] = Encoding.UTF8.GetBytes("import time\nwhile True:\n    print('ran code.txt')\n    time.sleep(0.5)\n"),
+        });
+        IReadOnlyList<string>? before = null;
+        feather.FindPrograms(found => before = found);
+        Assert.Equal(new[] { "code.txt", "code.py", "main.py" }, before);
+        var serial = new StringBuilder();
+        feather.SerialReceived += text => serial.Append(text);
+        for (double t = 0; 15 > t && !serial.ToString().Contains("ran "); t += 0.05) feather.Run(0.05);
+        feather.Run(1);
+        Assert.True(serial.ToString().Contains("ran code.txt"), serial.ToString());
+        Assert.DoesNotContain("ran code.py", serial.ToString());
+        IReadOnlyList<string>? over = null;
+        feather.FindPrograms(found => over = found);
+        for (double t = 0; 10 > t && null == over; t += 0.05) feather.Run(0.05);
+        Assert.Equal(new[] { "code.txt", "code.py", "main.py" }, over);
+    }
+}

@@ -378,8 +378,8 @@ public sealed class TimerGroup : IEspDevice
 /// RTC_CNTL_INT_RAW and in SENS_SAR_COCPU_INT_RAW, and records the last pad in SENS_SAR_TOUCH_STATUS0 TOUCH_SCAN_CURR.
 /// With touch wakeup enabled (RTC_TOUCH_TRIG_EN), a scan wakes a sleeping chip when the sleep pad
 /// (RTC_CNTL_TOUCH_SLP_THRES TOUCH_SLP_PAD) exceeds the benchmark by more than TOUCH_SLP_TH, or when a scanned pad is
-/// active; TOUCH_SCAN_CURR then names that pad. (On the chip, pads other than the sleep pad wake it only while the
-/// RTC peripheral power domain is on, which is not modeled.) Measurements take no time.
+/// active while the RTC peripheral power domain stays on in sleep (RTC_CNTL_PWC PD_EN clear), as Espressif describes
+/// it; TOUCH_SCAN_CURR then names that pad. Measurements take no time.
 /// </para>
 /// <para>
 /// The ULP-RISC-V core's peripheral interrupt is raised while SENS_SAR_COCPU_INT_ST (SENS_SAR_COCPU_INT_RAW with
@@ -506,7 +506,9 @@ public sealed class RtcControl : IEspDevice
         int sleepPad = SleepPad;
         int waking = 0;
         if (1 <= sleepPad && 14 >= sleepPad && TouchExceeds(sleepPad, Ram.Read(0x114) & 0x3F_FFFF)) waking = sleepPad;
-        else if (0 != active) waking = System.Numerics.BitOperations.TrailingZeroCount(active);
+        // RTC_CNTL_PWC PD_EN (bit 20) powers the RTC peripherals down in sleep: then only the sleep pad wakes.
+        else if (0 != active && 0 == (Ram.Read(0x88) & (1u << 20)))
+            waking = System.Numerics.BitOperations.TrailingZeroCount(active);
         if (0 == waking) return;
         touchCurrent = (uint)waking;
         EndSleep(WakeTouch);

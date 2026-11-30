@@ -319,9 +319,11 @@ first time, it asks to download the ESP32-S3 mask ROM from Espressif's esp-rom-e
 this repository because its release does not state a license for redistribution; it checks the file's SHA-256 digest
 and keeps it in a `uBoardSim/firmware` folder in the user's local application data, so later runs work offline. The
 window shows the board's screen, NeoPixel, and red
-LED, with its RESET and BOOT buttons (BOOT is held while the mouse button is down). The code.py tab edits the program:
+LED, with its RESET and BOOT buttons (BOOT is held while the mouse button is down). The program tab edits the program:
 before the first run it is the drive's starting code.py, and Save to CIRCUITPY writes it over USB while CircuitPython
-runs, which restarts the program. The Serial tab is the USB serial console (Ctrl-C enters the REPL and Ctrl-D leaves
+runs, which restarts the program. CircuitPython runs the first of code.txt, code.py, main.txt, and main.py that it
+finds on the drive, so when another of those files comes before the one being edited, saving says which file runs
+instead; Open from CIRCUITPY loads the file that runs into the editor, and the tab is named for it. The Serial tab is the USB serial console (Ctrl-C enters the REPL and Ctrl-D leaves
 it), and the Sensors and pins tab sets what the BME280, VL53L1X, and LSM6DSOX on the STEMMA QT connector measure,
 the voltages on A0 to A5, the CPU temperature, and the battery's voltage and charge. While the board runs, the
 toolbar shows the emulated time and its speed as a percentage of real time.
@@ -464,8 +466,9 @@ repository.
   LCD_CAM, UHCI, the ADC, AES, and SHA, and the USB-OTG controller in device mode with internal DMA. The RTC
   controller's interrupts reach the CPUs as the RTC_CORE source. Not modeled: Wi-Fi and Bluetooth; UHCI's formatted
   packet header, its CRC, sequence and acknowledgment numbers, and its short-packet send registers (the header's
-  layout is not in ESP-IDF's headers); and the RTC peripheral power domain, so any scanned touch pad can wake the chip,
-  as Espressif describes it for the domain powered on. The ULP-RISC-V's peripheral interrupt is taken as a level
+  layout is not in ESP-IDF's headers). Any scanned touch pad wakes the chip while the RTC peripheral power domain
+  stays on in sleep (RTC_CNTL_PWC PD_EN clear), and only the sleep pad when it is powered down, as Espressif describes
+  it. The ULP-RISC-V's peripheral interrupt is taken as a level
   that latches into its pending bits each cycle, as in the PicoRV32 scheme that ESP-IDF's interrupt code follows, so
   a handler that clears its source last is entered a second time; whether the chip latches it on an edge instead is
   not documented. Blocks not listed are register memory.
@@ -618,6 +621,7 @@ folder in the local application data. If neither works, those tests are skipped.
 | `CircuitPythonAudioTests` | CircuitPython's `audiobusio.I2SOut` playing a `RawSample` on D11 at its sample rate, and `audiobusio.PDMIn` recording a microphone's samples on D10 |
 | `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
+| `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus |
 | `CircuitPythonSdCardTests` | CircuitPython's `sdcardio` reading and writing files on a microSD card in SPI mode with CS on D10 |

@@ -641,7 +641,7 @@ public class Esp32S3InterruptAndBridgeTests
         rtc.Write(0x4C, ~0u);
         // Deep sleep with touch wakeup from sleep pad 6.
         rtc.Write(0x13C, ~0u);
-        rtc.Write(0x864 + 4 * 5, 0x3F_FFFF);                // the scanned pad's own threshold out of reach
+        rtc.Write(0x88, 1u << 20);                          // PD_EN: the RTC peripherals powered down, so only the sleep pad wakes
         rtc.Write(0x114, 6u << 27 | 2000);                  // TOUCH_SLP_PAD 6, TOUCH_SLP_TH 2000
         rtc.Write(0x3C, 1u << (15 + 8));                    // RTC_TOUCH_TRIG_EN
         rtc.Write(0x90, 1u << 31);                          // DG_WRAP_PD_EN: deep sleep

@@ -33,6 +33,10 @@ public sealed class CircuitPythonFeather
 
         """;
 
+    /// <summary>The program file names CircuitPython looks for in CIRCUITPY's root folder, in its order: it runs the
+    /// first one it finds.</summary>
+    public static readonly IReadOnlyList<string> ProgramNames = ["code.txt", "code.py", "main.txt", "main.py"];
+
     public FeatherEsp32S3Tft Board { get; }
 
     public UsbComputer Computer { get; }
@@ -100,6 +104,21 @@ public sealed class CircuitPythonFeather
             return;
         }
         Computer.EditDrive(drive => drive.WriteAllText(path, text), done);
+    }
+
+    /// <summary>
+    /// The program files on the CIRCUITPY drive, in <see cref="ProgramNames"/> order (read over USB once the board has
+    /// run): the first is the one CircuitPython runs; an empty list if there is none.
+    /// </summary>
+    public void FindPrograms(Action<IReadOnlyList<string>> done)
+    {
+        static IReadOnlyList<string> Present(Storage.FatVolume drive) => ProgramNames.Where(drive.FileExists).ToArray();
+        if (0 == Seconds)
+        {
+            done(Present(Board.OpenFatPartition()!));
+            return;
+        }
+        Computer.ReadDrive(drive => done(Present(drive)));
     }
 
     /// <summary>Reads a file from the CIRCUITPY drive (over USB once the board has run); null if it is missing.</summary>

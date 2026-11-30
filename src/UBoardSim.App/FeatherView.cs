@@ -21,7 +21,8 @@ namespace UBoardSim.App;
 
 /// <summary>
 /// The workspace of a Feather ESP32-S3 TFT running CircuitPython: the board with its screen, NeoPixel, red LED, and
-/// BOOT and RESET buttons; an editor for code.py on the CIRCUITPY drive; the serial console; and controls for the
+/// BOOT and RESET buttons; an editor for the program on the CIRCUITPY drive (code.py unless another program file is
+/// opened from the drive); the serial console; and controls for the
 /// sensors on the STEMMA QT connector, the analog pins, and the battery. The board runs at up to real time on the
 /// user-interface thread, as the breadboard's simulation does.
 /// </summary>
@@ -87,7 +88,12 @@ public sealed class FeatherView : UserControl
     /// <summary>Whether the ROM and the firmware are at hand, so the board can run.</summary>
     public bool FirmwareReady => null != rom && null != firmware;
 
-    /// <summary>The text in the code.py editor.</summary>
+    /// <summary>The program file the editor saves to on CIRCUITPY.</summary>
+    public string EditedFile { get; private set; } = "code.py";
+
+    private readonly TabItem editorTab = new() { Header = "code.py" };
+
+    /// <summary>The text in the program editor.</summary>
     public string Code
     {
         get => codeBox.Text ?? "";
@@ -133,7 +139,8 @@ public sealed class FeatherView : UserControl
 
         var board = BuildBoardPanel();
         var tabs = new TabControl { Padding = new Thickness(4) };
-        tabs.Items.Add(new TabItem { Header = "code.py", Content = BuildEditor() });
+        editorTab.Content = BuildEditor();
+        tabs.Items.Add(editorTab);
         tabs.Items.Add(new TabItem { Header = "Serial", Content = BuildSerial() });
         tabs.Items.Add(new TabItem { Header = "Sensors and pins", Content = new ScrollViewer { Content = BuildSensors() } });
 
@@ -203,7 +210,10 @@ public sealed class FeatherView : UserControl
     {
         var save = new Button { Content = "Save to CIRCUITPY" };
         save.Click += (_, _) => SaveCode();
-        ToolTip.SetTip(save, "Write code.py to the board's drive; CircuitPython restarts the program");
+        ToolTip.SetTip(save, "Write the program to the board's drive; CircuitPython restarts the program");
+        var openDrive = new Button { Content = "Open from CIRCUITPY" };
+        openDrive.Click += (_, _) => OpenProgramFromDrive();
+        ToolTip.SetTip(openDrive, "Open the file CircuitPython runs: the first of code.txt, code.py, main.txt, and main.py on the drive");
         var open = new Button { Content = "Open from computer..." };
         open.Click += async (_, _) => await OpenCode();
         var export = new Button { Content = "Save to computer..." };
@@ -211,7 +221,7 @@ public sealed class FeatherView : UserControl
         var bar = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 4),
-            Children = { save, open, export },
+            Children = { save, openDrive, open, export },
         };
         var panel = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
@@ -235,7 +245,7 @@ public sealed class FeatherView : UserControl
         ToolTip.SetTip(interrupt, "Stop the program and enter the REPL");
         var reload = new Button { Content = "Ctrl-D" };
         reload.Click += (_, _) => feather?.Type("\x04");
-        ToolTip.SetTip(reload, "Leave the REPL and run code.py again");
+        ToolTip.SetTip(reload, "Leave the REPL and run the program again");
         var clear = new Button { Content = "Clear" };
         clear.Click += (_, _) =>
         {
@@ -372,7 +382,7 @@ public sealed class FeatherView : UserControl
         if (null == feather)
         {
             feather = new CircuitPythonFeather(rom, firmware,
-                new Dictionary<string, byte[]> { ["code.py"] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") });
+                new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") });
             feather.SerialReceived += AppendSerial;
             Apply();
         }
@@ -479,17 +489,69 @@ public sealed class FeatherView : UserControl
         sendBox.Text = "";
     }
 
-    /// <summary>Saves the editor's text as code.py on the CIRCUITPY drive.</summary>
+    /// <summary>
+    /// Saves the editor's text as <see cref="EditedFile"/> on the CIRCUITPY drive. CircuitPython runs the first of
+    /// code.txt, code.py, main.txt, and main.py it finds, so when another program file comes first the status says
+    /// which file runs instead.
+    /// </summary>
     public void SaveCode()
     {
         string text = codeBox.Text ?? "";
+        string file = EditedFile;
         if (null == feather)
         {
-            Status("code.py saved; the board runs it when it starts.");
+            Status($"{file} saved; the board runs it when it starts.");
             return;
         }
-        Status("Saving code.py to CIRCUITPY...");
-        feather.SaveFile("code.py", text, ok => Status(ok ? "Saved code.py; CircuitPython restarts the program." : "Saving code.py failed."));
+        var board = feather;
+        Status($"Saving {file} to CIRCUITPY...");
+        board.SaveFile(file, text, ok =>
+        {
+            if (!ok)
+            {
+                Status($"Saving {file} failed.");
+                return;
+            }
+            board.FindPrograms(programs => Status(ProgramNote(programs, file, $"Saved {file}; CircuitPython restarts the program.")));
+        });
+    }
+
+    /// <summary>The status after saving or opening <paramref name="file"/>: <paramref name="ok"/>, or a warning when
+    /// CircuitPython runs another program file that comes first in its order.</summary>
+    private static string ProgramNote(IReadOnlyList<string> programs, string file, string ok)
+    {
+        string? runs = programs.FirstOrDefault();
+        if (null == runs || string.Equals(runs, file, StringComparison.OrdinalIgnoreCase)) return ok;
+        return $"Saved {file}, but CircuitPython runs {runs}, which comes first in its order (code.txt, code.py, "
+            + $"main.txt, main.py). Rename or delete {runs}, or use Open from CIRCUITPY to edit it.";
+    }
+
+    /// <summary>Opens the program CircuitPython runs from the CIRCUITPY drive into the editor.</summary>
+    public void OpenProgramFromDrive()
+    {
+        if (null == feather)
+        {
+            Status("Press Run first: the drive is made when the board starts.");
+            return;
+        }
+        var board = feather;
+        board.FindPrograms(programs =>
+        {
+            if (0 == programs.Count)
+            {
+                Status("CIRCUITPY has no code.txt, code.py, main.txt, or main.py.");
+                return;
+            }
+            string file = programs[0];
+            board.ReadFile(file, text => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                codeBox.Text = text ?? "";
+                EditedFile = file;
+                editorTab.Header = file;
+                string others = 1 < programs.Count ? $" Also on the drive, not run: {string.Join(", ", programs.Skip(1))}." : "";
+                Status($"Opened {file}, the file CircuitPython runs.{others}");
+            }));
+        });
     }
 
     private async Task OpenCode()
@@ -512,7 +574,7 @@ public sealed class FeatherView : UserControl
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save code.py", SuggestedFileName = "code.py", DefaultExtension = "py",
+            Title = $"Save {EditedFile}", SuggestedFileName = EditedFile, DefaultExtension = System.IO.Path.GetExtension(EditedFile).TrimStart('.'),
         });
         if (null == file) return;
         await using var stream = await file.OpenWriteAsync();
