@@ -799,12 +799,13 @@ public partial class MainView : UserControl
                 }
             };
             Field("Color", colors);
+            Note("Drag the wire to add a bend there; drag a bend to move it; double-click a bend to remove it.");
         }
         else
         {
             Heading("Breadboard");
             Note("Drag a part to move it; R turns the selected part; Delete removes it.");
-            Note("Drag from a hole or a pin to another to add a wire.");
+            Note("Drag from a hole or a pin to another to add a wire. Drag a wire to bend it.");
             Note("Drag empty space (or with the right button) to pan; the wheel zooms.");
             Note("The status bar names the pin under the mouse and what it connects to; while running, its voltage.");
         }

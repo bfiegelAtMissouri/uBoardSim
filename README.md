@@ -225,7 +225,8 @@ dotnet run --project src/UBoardSim.Desktop
 **Editing.** Click a part in the parts list, then click the breadboard to place it. Drag a part to move it; a leg
 that lands on a breadboard hole or a board socket is in that hole. Drag one leg of a resistor, LED, or capacitor to
 move that leg alone. Drag from a hole or a pin to another hole or pin to add a wire, in the color chosen on the
-toolbar. R turns the selected part a quarter turn, Delete removes it (with its wires), and Ctrl+Z and Ctrl+Y undo
+toolbar. Drag a wire to put a bend where it was grabbed, drag a bend to move it, and double-click a bend to remove
+it. R turns the selected part a quarter turn, Delete removes it (with its wires), and Ctrl+Z and Ctrl+Y undo
 and redo. Drag empty space or use the right button to pan; the wheel zooms. View > Turn a quarter turn turns the view
 to match a breadboard that sits on the bench the other way. The status bar names the pin or hole under the mouse and
 the part pins on its net. The right panel shows the selected part's settings (a resistor's resistance, an LED's
@@ -265,7 +266,7 @@ Uno's places, with the communication header, A8 to A15, and the double header (D
 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and A7 are analog inputs
 only. The Fio is simulated but not yet in the parts list.
 
-**Limits.** The parts list holds the Tic-Tac-Toe build's parts. Wires are straight lines between their ends.
+**Limits.** The parts list holds the Tic-Tac-Toe build's parts.
 
 ## Measured on real boards
 
@@ -425,7 +426,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 
 | Tests | What they check |
 |:--|:--|
-| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; and the Mega and a Nano placed across the gap |
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; and a wire's bend added, moved, undone, and removed |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

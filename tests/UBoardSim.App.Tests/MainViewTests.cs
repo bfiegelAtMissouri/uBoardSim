@@ -252,4 +252,30 @@ public class MainViewTests
         canvas.FitToView();
         Gui.Screenshot(window, "mega-and-nano");
     });
+
+    [Fact(DisplayName = "App: dragging a wire adds a bend; dragging the bend moves it; double-clicking it removes it")]
+    public void WireBends() => Gui.Run(window =>
+    {
+        var canvas = window.View.Board;
+        Drag(window, new Point(30, 0), new Point(40, 0)); // a31 to a41
+        var wire = Assert.Single(canvas.Project.Wires);
+        // The wire runs along row a, over holes; grab it between holes, where no pin is near.
+        Drag(window, new Point(34.5, 0.2), new Point(35, 6));
+        Assert.Equal([new GridPoint(35, 6)], wire.Bends!);
+        Drag(window, new Point(35, 6), new Point(37, 6));
+        Assert.Equal([new GridPoint(37, 6)], wire.Bends!);
+        Assert.Equal("bb.a31", wire.From);
+        window.View.Undo();
+        Assert.Equal([new GridPoint(35, 6)], canvas.Project.Wires.Single().Bends!);
+        window.View.Redo();
+        canvas.Select(null, canvas.Project.Wires.Single());
+        var at = WindowPoint(window, new Point(37, 6));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Gui.Settle();
+        Assert.Null(canvas.Project.Wires.Single().Bends);
+    });
 }

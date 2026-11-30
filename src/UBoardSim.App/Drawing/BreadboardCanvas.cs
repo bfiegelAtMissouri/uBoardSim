@@ -25,7 +25,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>How close to a pin or hole, in grid units, the mouse must be to pick it.</summary>
     public const double PickRadius = 0.45;
 
-    private enum Gesture { None, Pan, MovePart, MoveLeg, Wire, PressKey }
+    private enum Gesture { None, Pan, MovePart, MoveLeg, Wire, PressKey, MoveBend, NewBend }
 
     private Gesture gesture;
     private Point pressScreen;
@@ -36,6 +36,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private GridPoint dragOrigin;
     private Dictionary<string, GridPoint>? dragLegsOrigin;
     private PinRef? wireStart;
+    private Wire? bendWire;
+    private int bendIndex;
+    private (Wire? Wire, int Index, long Ticks) lastBendPress = (null, -1, 0);
     private Point mouseGrid;
     private (Keypad Keypad, char Key)? pressedKey;
     private PinRef? hoverPin;
@@ -198,6 +201,13 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         foreach (var wire in Project.Wires)
         {
             DrawWire(context, wire, wire == SelectedWire);
+        }
+        if (null != SelectedWire && null == Run)
+        {
+            foreach (var bend in SelectedWire.Bends ?? [])
+            {
+                context.DrawEllipse(Brushes.White, new Pen(Brushes.DodgerBlue, 0.1), At(bend), 0.3, 0.3);
+            }
         }
         if (null != SelectedPart && Project.Parts.Contains(SelectedPart))
         {
@@ -362,7 +372,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         return null;
     }
 
-    private Wire? WireAt(Point grid)
+    private Wire? WireAt(Point grid) => WireSegmentAt(grid)?.Wire;
+
+    /// <summary>The wire under the mouse and the index of the segment hit (0 from the wire's start).</summary>
+    private (Wire Wire, int Segment)? WireSegmentAt(Point grid)
     {
         foreach (var wire in Enumerable.Reverse(Project.Wires))
         {
@@ -377,11 +390,29 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 if (0.3 > DistanceToSegment(grid, points[i], points[i + 1]))
                 {
-                    return wire;
+                    return (wire, i);
                 }
             }
         }
         return null;
+    }
+
+    /// <summary>The bend of the selected wire under the mouse, or -1.</summary>
+    private int BendAt(Point grid)
+    {
+        var bends = SelectedWire?.Bends;
+        if (null == bends)
+        {
+            return -1;
+        }
+        for (int i = 0; bends.Count > i; ++i)
+        {
+            if (0.4 > Distance(grid, At(bends[i])))
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /// <summary>Whether a leg sits in a hole of another part (a breadboard hole or a board socket).</summary>
@@ -509,6 +540,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         gesture = Gesture.None;
         wireStart = null;
         dragPart = null;
+        bendWire = null;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -541,6 +573,38 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             Changed();
             return;
         }
+        // Wires lie on top: a bend of the selected wire, then a wire (away from any pin, where a new wire starts).
+        if (BendAt(pressGrid) is var bend and >= 0)
+        {
+            // A second press on the same bend within half a second removes it.
+            long now = Environment.TickCount64;
+            bool second = 2 <= e.ClickCount || (lastBendPress.Wire == SelectedWire && lastBendPress.Index == bend &&
+                500 > now - lastBendPress.Ticks);
+            lastBendPress = (SelectedWire, bend, now);
+            if (second)
+            {
+                lastBendPress = (null, -1, 0);
+                SelectedWire!.Bends!.RemoveAt(bend);
+                if (0 == SelectedWire.Bends.Count)
+                {
+                    SelectedWire.Bends = null;
+                }
+                Changed();
+                return;
+            }
+            bendWire = SelectedWire;
+            bendIndex = bend;
+            gesture = Gesture.MoveBend;
+            return;
+        }
+        if (null == PinAt(pressGrid) && WireSegmentAt(pressGrid) is { } hit)
+        {
+            Select(null, hit.Wire);
+            bendWire = hit.Wire;
+            bendIndex = hit.Segment;
+            gesture = Gesture.NewBend;
+            return;
+        }
         foreach (var part in TopDown.Where(part => !IsBreadboard(part)))
         {
             var pin = PinNear(part, pressGrid);
@@ -562,11 +626,6 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 BeginPartDrag(part);
             }
-            return;
-        }
-        if (WireAt(pressGrid) is { } wire)
-        {
-            Select(null, wire);
             return;
         }
         foreach (var board in TopDown.Where(IsBreadboard))
@@ -673,6 +732,15 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                         pair => new GridPoint(pair.Value.X + dx, pair.Value.Y + dy));
                 }
                 break;
+            case Gesture.NewBend when null != bendWire && moved:
+                // Dragging a wire's segment puts a bend there, then moves it.
+                bendWire.Bends ??= [];
+                bendWire.Bends.Insert(bendIndex, SnapGrid(mouseGrid));
+                gesture = Gesture.MoveBend;
+                break;
+            case Gesture.MoveBend when null != bendWire && null != bendWire.Bends:
+                bendWire.Bends[bendIndex] = SnapGrid(mouseGrid);
+                break;
             case Gesture.MoveLeg when null != dragPart && null != dragLeg && null != dragPart.Legs:
                 dragPart.Legs[dragLeg] = SnapGrid(mouseGrid);
                 var first = dragPart.Legs.Values.First();
@@ -731,7 +799,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                     Changed();
                 }
                 break;
-            case Gesture.MovePart or Gesture.MoveLeg when moved:
+            case Gesture.MovePart or Gesture.MoveLeg or Gesture.MoveBend when moved:
                 Changed();
                 break;
         }
