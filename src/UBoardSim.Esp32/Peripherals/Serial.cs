@@ -106,6 +106,23 @@ public sealed class Uart : IEspDevice
         }
     }
 
+    /// <summary>
+    /// The time one 10-bit character takes at the programmed baud rate: the clock CLK_CONF selects (SCLK_SEL 1 the
+    /// 80 MHz APB clock, 2 the 17.5 MHz RC clock, 3 the 40 MHz crystal) divided by SCLK_DIV_NUM + 1, then by CLKDIV
+    /// plus CLKDIV_FRAG / 16. Before the program sets CLKDIV, 115200 baud.
+    /// </summary>
+    public double CharacterSeconds
+    {
+        get
+        {
+            uint clock = ram.Read(0x78), divider = ram.Read(0x14);
+            double source = ((clock >> 20) & 3) switch { 2 => 17_500_000, 3 => 40_000_000, _ => 80_000_000 };
+            double core = source / (((clock >> 12) & 255) + 1);
+            double divisor = (divider & 0xFFF) + ((divider >> 20) & 0xF) / 16.0;
+            return 10 * (0 < divisor ? divisor / core : 1.0 / 115_200);
+        }
+    }
+
     public uint Read(uint offset)
     {
         if (AutobaudRegisters <= offset && AutobaudRegisters + 8 >= offset)

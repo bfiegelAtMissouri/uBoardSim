@@ -27,7 +27,11 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     const int DescriptorStepLimit = 1024;
 
     // IN interrupt bits.
-    const uint InDone = 1u << 0, InSuccessEof = 1u << 1, InDescriptorError = 1u << 3, InDescriptorEmpty = 1u << 4;
+    const uint InDone = 1u << 0, InSuccessEof = 1u << 1, InErrorEof = 1u << 2, InDescriptorError = 1u << 3,
+        InDescriptorEmpty = 1u << 4;
+
+    // Descriptor word 0 bit 28: the frame ended with an error (UHCI's bad packets).
+    const uint DescriptorErrorEof = 1u << 28;
 
     /// <summary>Internal SRAM, the only memory the USB controller's DMA reaches: its offset, or -1.</summary>
     static int SramOffset(uint address, int length)
@@ -133,7 +137,8 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
         {
             byte[] received = uart.TakeReceived();
             if (0 == received.Length && !lineBreak) return;
-            foreach (var (data, endOfFrame) in uhci.Decode(received, true, lineBreak)) ScatterFrame(input, data, endOfFrame);
+            foreach (var frame in uhci.Decode(received, true, lineBreak))
+                ScatterFrame(input, frame.Data, frame.EndOfFrame, frame.Error);
             InterruptsDirty = true;
         }
     }
@@ -153,6 +158,13 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     {
         Peripherals.Rtc.Ulp.Memory = RtcSlow;
         foreach (var uart in Peripherals.Uart) uart.Received = lineBreak => ServiceUhci(lineBreak);
+        Peripherals.Uhci.Transmit = bytes =>
+        {
+            int linked = Peripherals.Uhci.LinkedUart;
+            if (0 <= linked) foreach (byte b in bytes) Peripherals.Uart[linked].Send(b);
+        };
+        Peripherals.Uhci.CharacterSeconds = () =>
+            Peripherals.Uart[Math.Max(0, Peripherals.Uhci.LinkedUart)].CharacterSeconds;
         Peripherals.SdHost.Memory = this;
         var gdma = Peripherals.Gdma;
         for (int h = 0; Peripherals.GpSpi.Length > h; ++h)
@@ -311,17 +323,19 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// Writes part of a frame into an IN channel, continuing inside the current descriptor: a full descriptor is
     /// closed with IN_DONE; with <paramref name="endOfFrame"/> the descriptor that takes the last byte is closed marked
     /// EOF, with IN_SUC_EOF (when the frame's bytes all came earlier, the current descriptor is closed with what it
-    /// holds). Bytes that find no descriptor are dropped with IN_DSCR_EMPTY.
+    /// holds). With <paramref name="error"/> the current descriptor is closed with what it holds and its error flag
+    /// (bit 28), not EOF, with IN_ERR_EOF. Bytes that find no descriptor are dropped with IN_DSCR_EMPTY.
     /// </summary>
-    void ScatterFrame(Gdma.Half channel, byte[] data, bool endOfFrame)
+    void ScatterFrame(Gdma.Half channel, byte[] data, bool endOfFrame, bool error = false)
     {
         int sinceEof = 0;
-        if (0 < data.Length)
+        if (0 < data.Length && !error)
         {
             ScatterStream(channel, data, endOfFrame ? data.Length : 0, ref sinceEof);
             return;
         }
-        if (!endOfFrame) return;
+        if (0 < data.Length) ScatterStream(channel, data, 0, ref sinceEof);
+        if (!endOfFrame && !error) return;
         if (!channel.Running || 0 == channel.Descriptor)
         {
             channel.InterruptRaw |= InDescriptorEmpty;
@@ -331,8 +345,9 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
         try
         {
             uint control = Read32(at), next = Read32(at + 8);
-            Write32(at, (control & ~(DescriptorOwner | 0xFFF000u)) | channel.BufferPosition << 12 | DescriptorEof);
-            channel.InterruptRaw |= InDone | InSuccessEof;
+            Write32(at, (control & ~(DescriptorOwner | DescriptorEof | DescriptorErrorEof | 0xFFF000u))
+                | channel.BufferPosition << 12 | (error ? DescriptorErrorEof : DescriptorEof));
+            channel.InterruptRaw |= InDone | (error ? InErrorEof : InSuccessEof);
             channel.EofDescriptor = at;
             channel.BufferPosition = 0;
             channel.Descriptor = next;

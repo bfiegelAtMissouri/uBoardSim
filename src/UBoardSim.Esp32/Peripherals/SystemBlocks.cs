@@ -124,6 +124,10 @@ public sealed class SystemRegisters : IEspDevice
         return 0xFFC == offset ? 0x0210_1220u : Ram.Read(offset);
     }
 
+    /// <summary>SYSTEM_PERIP_RST_EN0 (0x20): called with the reset bits a write sets. Only UHCI0's (bit 8) is acted on.
+    /// </summary>
+    public Action<uint>? PeripheralReset0 { get; set; }
+
     public WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
@@ -131,6 +135,7 @@ public sealed class SystemRegisters : IEspDevice
             if (0 != (value & 1)) softwareInterrupts |= 1u << bit;
             else softwareInterrupts &= ~(1u << bit);
         }
+        if (0x20 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset0?.Invoke(value & ~Ram.Read(offset));
         Ram.Set(offset, value);
         return WriteEffect.None;
     }

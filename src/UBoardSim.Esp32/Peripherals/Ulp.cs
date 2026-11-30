@@ -11,15 +11,17 @@ namespace UBoardSim.Esp32.Peripherals;
 /// core (ULP-RISC-V). The ULP timer (RTC_CNTL_ULP_CP_TIMER SLP_TIMER_EN) starts the coprocessor at once and again
 /// ULP_CP_TIMER_SLP_CYCLE slow-clock cycles after each halt; the FSM starts at ULP_CP_PC_INIT, the RISC-V core at
 /// address 0. Instruction times follow ESP-IDF's ULP instruction set guide for the FSM (2 to 4 cycles to execute
-/// and 2 or 4 to fetch) and are one cycle an instruction for RISC-V; the ADC, temperature sensor, and I2C
+/// and 2 or 4 to fetch) and are fitted to measurements for RISC-V; the ADC, temperature sensor, and I2C
 /// instructions take fixed times, not the hardware's.
 /// <para>
 /// The RISC-V core takes interrupts as ESP-IDF's ulp_riscv_vectors.S and ulp_riscv_interrupt_ops.h use them (the
 /// PicoRV32 scheme): an unmasked pending interrupt saves the return address in q0 and the pending bits in q1, masks
 /// further interrupts, and jumps to the vector at 0x10; getq, setq, retirq, maskirq, waitirq, and timer are the custom
-/// instructions (opcode 0x0B, picked by funct7). Interrupt 0 is the core's timer, 1 ECALL, EBREAK, or an illegal
-/// instruction, 2 a bad memory access, and 31 the RTC peripherals (<see cref="PeripheralInterrupt"/>). An exception
-/// whose interrupt is masked, or that comes inside a handler, traps instead. At each start all interrupts are masked.
+/// instructions (opcode 0x0B, picked by funct7). Interrupt 1 is ECALL, EBREAK, or an illegal instruction, 2 a bad
+/// memory access, and 31 the RTC peripherals (<see cref="PeripheralInterrupt"/>), a level that latches only outside a
+/// handler. The core timer (the timer instruction) counts down cycles but raises no interrupt 0, as on a Feather
+/// ESP32-S3 TFT. An exception whose interrupt is masked, or that comes inside a handler, traps instead. At each start
+/// all interrupts are masked. Instruction times are approximate (see SimpleCycles).
 /// </para>
 /// </summary>
 public sealed class Ulp
@@ -312,6 +314,19 @@ public sealed class Ulp
     // ULP-RISC-V: RV32IMC. An access outside the RTC slow memory and the RTC registers, or not aligned to its size,
     // throws IndexOutOfRangeException (a bus error); an illegal instruction throws InvalidOperationException.
 
+    /// <summary>
+    /// The RTC register (an offset from 0x60008000) at a ULP-RISC-V address, or null. The core decodes the low 16 bits
+    /// of the address, as ESP-IDF's RISCV_REG_CONV encodes them: 0x8000 and up are the registers, bits 13 and 14 pick
+    /// the 1 KB block (RTC_CNTL, RTC_IO, SENS, RTC_I2C), and bits 0 to 9 the register in it. So SENS_SAR_COCPU_INT_ENA
+    /// (0x600088EC) is at 0xC8EC, and 0x600088EC itself reaches RTC_CNTL's 0xEC, as on a Feather ESP32-S3 TFT.
+    /// </summary>
+    static uint? RegisterAt(uint address)
+    {
+        uint low = address & 0xFFFF;
+        if (0x8000 > low) return null;
+        return ((low >> 13) & 3) * 0x400 + (low & 0x3FF);
+    }
+
     uint Load(uint address, int bytes)
     {
         if (0 != (address & (uint)(bytes - 1))) throw new IndexOutOfRangeException();
@@ -321,7 +336,7 @@ public sealed class Ulp
             for (int i = 0; bytes > i; ++i) value |= (uint)Memory[address + i] << (8 * i);
             return value;
         }
-        if (0x6000_8000 <= address && 0x6000_9000 > address) return ReadRegister((address - 0x6000_8000) & ~3u) >> (int)(8 * (address & 3));
+        if (RegisterAt(address) is uint register) return ReadRegister(register & ~3u) >> (int)(8 * (address & 3));
         throw new IndexOutOfRangeException();
     }
 
@@ -333,9 +348,9 @@ public sealed class Ulp
             for (int i = 0; bytes > i; ++i) Memory[address + i] = (byte)(value >> (8 * i));
             return;
         }
-        if (0x6000_8000 <= address && 0x6000_9000 > address)
+        if (RegisterAt(address) is uint register)
         {
-            uint offset = (address - 0x6000_8000) & ~3u;
+            uint offset = register & ~3u;
             if (4 == bytes) WriteRegister(offset, value);
             else
             {
@@ -350,14 +365,16 @@ public sealed class Ulp
 
     int StepRiscV()
     {
-        if (0 != timer && 0 == --timer) interruptPending |= InterruptTimer;
-        if (PeripheralInterrupt()) interruptPending |= InterruptPeripheral;
+        // The peripheral line latches only outside a handler: a handler that clears its source before RETIRQ runs once
+        // per event, and one that does not is entered again after RETIRQ (both measured on a Feather ESP32-S3 TFT).
+        if (!inHandler && PeripheralInterrupt()) interruptPending |= InterruptPeripheral;
         uint taken = interruptPending & ~interruptMask;
         if (!inHandler && 0 != taken)
         {
             EnterInterrupt(pc, taken);
-            return 1;
+            return SimpleCycles;
         }
+        stepCycles = SimpleCycles;
         uint length = 4;
         try
         {
@@ -381,8 +398,16 @@ public sealed class Ulp
             Fault(InterruptBusError, length);
         }
         x[0] = 0;
-        return 1;
+        // The core timer counts down cycles; on a Feather ESP32-S3 TFT it reaching 0 raised no interrupt.
+        timer = stepCycles >= timer ? 0 : timer - (uint)stepCycles;
+        return stepCycles;
     }
+
+    // Cycles an instruction takes, fitted to two measurements on a Feather ESP32-S3 TFT (a loop of two loads, a
+    // store, an add, and a taken branch took about 41 cycles; the core timer showed about 14 cycles across two NOPs):
+    // approximate, and not measured for multiplication and division, which take the simple time here.
+    const int SimpleCycles = 4, MemoryCycles = 10, TakenBranchCycles = 7;
+    int stepCycles;
 
     /// <summary>Saves the return address in q0 and the interrupts taken in q1, and jumps to the vector.</summary>
     void EnterInterrupt(uint returnAddress, uint taken)
@@ -427,10 +452,12 @@ public sealed class Ulp
             case 0x37: x[rd] = i & 0xFFFF_F000; break;
             case 0x17: x[rd] = pc + (i & 0xFFFF_F000); break;
             case 0x6F:
+                stepCycles = TakenBranchCycles;
                 x[rd] = next;
                 next = pc + (uint)immJ;
                 break;
             case 0x67:
+                stepCycles = TakenBranchCycles;
                 next = (a + (uint)immI) & ~1u;
                 x[rd] = pc + length;
                 break;
@@ -441,11 +468,16 @@ public sealed class Ulp
                     0 => a == b, 1 => a != b, 4 => (int)a < (int)b, 5 => (int)a >= (int)b, 6 => a < b, 7 => a >= b,
                     _ => throw new InvalidOperationException(),
                 };
-                if (taken) next = pc + (uint)immB;
+                if (taken)
+                {
+                    next = pc + (uint)immB;
+                    stepCycles = TakenBranchCycles;
+                }
                 break;
             }
             case 0x03:
             {
+                stepCycles = MemoryCycles;
                 uint address = a + (uint)immI;
                 x[rd] = funct3 switch
                 {
@@ -459,6 +491,7 @@ public sealed class Ulp
                 break;
             }
             case 0x23:
+                stepCycles = MemoryCycles;
                 StoreBytes(a + (uint)immS, b, funct3 switch { 0 => 1, 1 => 2, 2 => 4, _ => throw new InvalidOperationException() });
                 break;
             case 0x13:

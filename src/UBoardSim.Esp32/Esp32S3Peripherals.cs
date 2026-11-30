@@ -158,6 +158,10 @@ public sealed class Esp32S3Peripherals
         Rtc.PinWakeLevel = pin => 0 == (Gpio.PinConfig[pin] & (1u << 10)) ? null
             : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
+        System.PeripheralReset0 = bits =>
+        {
+            if (0 != (bits & (1u << 8))) Uhci.ModuleReset();
+        };
         clocked = Clocks.Select(c => entries.Where(e => c.Domain == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }

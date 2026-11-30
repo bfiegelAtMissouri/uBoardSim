@@ -420,7 +420,7 @@ public class Esp32S3MoreBlockTests
         rtc.Ulp.Memory = memory;
         IEspDevice device = rtc;
         rtc.Write(0xFC, 1u << 31);                         // ULP timer on; COCPU_SEL 0: RISC-V
-        device.Tick(5);
+        device.Tick(20);
         Assert.False(rtc.Ulp.Running);
         Assert.Equal(5u, BitConverter.ToUInt32(memory, 0x100));
         Assert.Equal(unchecked((uint)-21), BitConverter.ToUInt32(memory, 0x104));
@@ -497,20 +497,21 @@ public class Esp32S3MoreBlockTests
 
 public class Esp32S3InterruptAndBridgeTests
 {
-    [Fact(DisplayName = "ESP32-S3: the ULP-RISC-V takes its timer, EBREAK, software, and RTC GPIO interrupts, waits with waitirq, and traps on a masked EBREAK")]
+    [Fact(DisplayName = "ESP32-S3: the ULP-RISC-V takes EBREAK, software, and RTC GPIO interrupts once each, its core timer counts without interrupting, waitirq returns a masked interrupt, and a masked EBREAK traps")]
     public void UlpRiscVInterrupts()
     {
-        // The program (llvm-mc built) logs q1 and q0 at 0x210 + 8n for each interrupt, with the count at 0x200; see the
-        // assembly in the commit notes. It unmasks all interrupts, sets the core timer to 40 cycles, waits for it, runs
-        // a compressed EBREAK, waits until six have been logged, then masks all, sets the timer to 10 cycles, stores
-        // what waitirq returns at 0x208, and runs a masked EBREAK. The peripheral line is a level that latches into the
-        // pending bits each cycle, so it latches again while the handler runs, before the handler clears its source:
-        // each peripheral interrupt is taken twice, the second time with nothing left to handle.
+        // The program (llvm-mc built) logs q1 and q0 at 0x210 + 8n for each interrupt, with the count at 0x200, and
+        // clears SENS_SAR_COCPU_INT_CLR and RTC_GPIO_STATUS_W1TC last, as ESP-IDF's handler does. It reaches SENS at
+        // 0xC800 and RTC_IO at 0xA400, as ESP-IDF's RISCV_REG_CONV addresses them. It enables the software interrupt
+        // and a rising edge on RTC GPIO 5, unmasks all interrupts, sets the core timer to 40 cycles and stores what is
+        // left of it two NOPs later at 0x20C, runs a compressed EBREAK at 0x94, waits for two more interrupts, then
+        // masks all, stores what waitirq returns at 0x208, and runs a masked EBREAK. As on a Feather ESP32-S3 TFT, each
+        // interrupt is taken once, since the handler clears its source, and the core timer raises no interrupt.
         byte[] code = Convert.FromHexString(
             "6F0000051300000013000000130000000BC500008B45000083220020139332002328A320232AB3209382120023205020"
-            + "B793006093830380130EF0FF23AAC30FB78300609383034023A0C3030B0000041301F00113118100B793006093830380"
-            + "130E000823A6C30FB783006093830340130E000823AEC3030B600006930E80020BE00E0A83220020E38E02FE0290130F"
-            + "50052322E021930F600083220020E3CEF2FF130EF0FF0B600E06930EA0000BE00E0A0B4600082324C02073001000");
+            + "930390019393B300130EF0FF23AAC30FB7A300009383034023A0C3030B0000041301F00113118100930390019393B300"
+            + "130E000823A6C30FB7A3000093830340130E000823AEC3030B600006930E80020BE00E0A13000000130000000BEF0E0A"
+            + "2326E0210290130F50052322E021930F300083220020E3CEF2FF130EF0FF0B600E060B4600082324C02073001000");
         var rtc = new RtcControl();
         var levels = new bool[49];
         rtc.PinLevel = pin => levels[pin];
@@ -520,28 +521,30 @@ public class Esp32S3InterruptAndBridgeTests
         IEspDevice device = rtc;
         uint Word(int address) => BitConverter.ToUInt32(memory, address);
         rtc.Write(0xFC, 1u << 31);                         // ULP timer on; COCPU_SEL 0: RISC-V
-        device.Tick(2);
-        Assert.Equal(2u, Word(0x200));
-        Assert.Equal(Ulp.InterruptTimer, Word(0x210));
-        Assert.InRange(Word(0x214), 0x84u, 0x88u);         // in the first wait loop
-        Assert.Equal(Ulp.InterruptException, Word(0x218));
-        Assert.Equal(0x8Fu, Word(0x21C));                  // after the 2-byte EBREAK at 0x8C, bit 0 set: compressed
+        device.Tick(10);
+        Assert.Equal(1u, Word(0x200));
+        Assert.Equal(Ulp.InterruptException, Word(0x210));
+        Assert.Equal(0x97u, Word(0x214));                  // after the 2-byte EBREAK at 0x94, bit 0 set: compressed
         Assert.Equal(0x55u, Word(0x204));                  // RETIRQ returned past the EBREAK
+        Assert.InRange(Word(0x20C), 1u, 39u);              // the core timer counted down
         rtc.Write(0x104, 1u << 26);                        // COCPU_SW_INT_TRIGGER
         Assert.Equal(1u << 7, rtc.Read(0x8E8));            // SENS_SAR_COCPU_INT_RAW: the software interrupt
-        device.Tick(1);
-        Assert.Equal(4u, Word(0x200));
-        Assert.Equal(Ulp.InterruptPeripheral, Word(0x220));
-        Assert.Equal(Ulp.InterruptPeripheral, Word(0x228));
+        device.Tick(5);
+        Assert.Equal(2u, Word(0x200));
+        Assert.Equal(Ulp.InterruptPeripheral, Word(0x218));
         Assert.Equal(0u, rtc.Read(0x8F0));                 // the handler cleared it
         levels[5] = true;                                  // a rising edge on RTC GPIO 5, set for INT_TYPE 1
         rtc.PinChanged();
         Assert.Equal(1u << 15, rtc.Read(0x418));           // RTC_GPIO_STATUS
-        device.Tick(1);
-        Assert.Equal(6u, Word(0x200));
-        Assert.Equal(Ulp.InterruptPeripheral, Word(0x230));
+        device.Tick(5);
+        Assert.Equal(3u, Word(0x200));
+        Assert.Equal(Ulp.InterruptPeripheral, Word(0x220));
         Assert.Equal(0u, rtc.Read(0x418));
-        Assert.Equal(Ulp.InterruptTimer, Word(0x208));     // waitirq: the masked timer interrupt is pending
+        Assert.True(rtc.Ulp.Running);                      // waiting in waitirq, all masked
+        rtc.Write(0x104, 1u << 26);
+        device.Tick(5);
+        Assert.Equal(3u, Word(0x200));                     // masked: not taken
+        Assert.Equal(Ulp.InterruptPeripheral, Word(0x208)); // what waitirq returned
         Assert.False(rtc.Ulp.Running);                     // the masked EBREAK trapped
         Assert.Equal(1u << 17, rtc.Read(0x44) & (1u << 17)); // COCPU_TRAP_INT_RAW
     }
@@ -586,6 +589,149 @@ public class Esp32S3InterruptAndBridgeTests
         Assert.Equal(1u << 1, bus.Read32(Uhci + 0x04) & (1u << 1)); // TX_START: a separator was detected
         Assert.Equal(1u << 1, bus.Read32(Gdma + 0xC0 + 0x08) & (1u << 1)); // IN_SUC_EOF
         Assert.Equal(0u, uart.Read(0x1C) & 0x3FF);           // the UART's receive FIFO is empty
+        // SYSTEM_PERIP_RST_EN0 UHCI0_RST resets UHCI: ACK_NUM, RX_HEAD, and the expected sequence number to 0.
+        bus.Write32(Uhci + 0x2C, 5);
+        bus.Write32(Uhci + 0x2C, 6 | 1u << 3);
+        Assert.Equal(5, bus.Peripherals.Uhci.ReceiveSequence);
+        bus.Write32(0x600C_0020, 1u << 8);
+        bus.Write32(0x600C_0020, 0);
+        Assert.Equal(0u, bus.Read32(Uhci + 0x2C));
+        Assert.Equal(0u, bus.Read32(Uhci + 0x30));
+        Assert.Equal(0, bus.Peripherals.Uhci.ReceiveSequence);
+        Assert.Equal(0x6E0u, bus.Read32(Uhci + 0x00));      // CONF0's reset value
+    }
+
+    [Theory(DisplayName = "ESP32-S3: UHCI's packet encoder sends what a Feather ESP32-S3 TFT sent for the same DMA data")]
+    // CONF0, CONF1, the DMA data (one frame, ending with an EOF descriptor), and the bytes on the wire, all recorded on
+    // the Feather. CONF0 0x0E60 is CLK_EN, UART1_CE, SEPER_EN, and HEAD_EN; 0x0FE8 adds CRC_REC_EN, LEN_EOF_EN, and
+    // ENCODE_CRC_EN.
+    [InlineData(0x0E68u, 0x00u, "1122C0DB33", "C01122DBDCDBDD33", true)]
+    [InlineData(0x0E68u, 0x10u, "1122C0DB33", "C01122DBDC0C33", true)]
+    [InlineData(0x0E68u, 0x30u, "1122C0DB33", "C00122DBDC1C33", true)]
+    [InlineData(0x0E68u | 0x400, 0x30u, "0102030405060708090A0B0C0D0E0F1011121314", "C0010203F905060708090A0B0C0D0E0F1011121314", true)]
+    [InlineData(0x0FE8u, 0x33u, "805E00211122C0DB33", "C0805E00211122DBDCDBDD33C0", false)]
+    [InlineData(0x0FE8u, 0x33u, "C15E00E01122C0DB33", "C0C15E00E01122DBDCDBDD336F68C0", false)]
+    [InlineData(0x0FE8u, 0x33u, "C29E009F313233343536373839", "C0C29E009F313233343536373839AE2BC0", false)]
+    [InlineData(0x0FE8u, 0x33u, "439E001E313233343536373839", "C0439E001E313233343536373839D599C0", false)]
+    [InlineData(0x0FE8u, 0x33u, "803E00411122C0DB33", "C0803E00411122DBDCC0C0C333", true)]
+    [InlineData(0x0FE8u, 0x33u, "000000FF", "C0000000FFC0", false)]
+    [InlineData(0x0FE8u, 0x33u, "B85E00E91122C0DB33", "C0805E00211122DBDCDBDD33C0", false)]
+    [InlineData(0x0FE8u, 0x13u, "B85E00E91122C0DB33", "C0B85E00E91122DBDCDBDD33C0", false)]
+    public void UhciPacketEncoder(uint conf0, uint conf1, string dma, string wire, bool incomplete)
+    {
+        var uhci = new Uhci();
+        uhci.Write(0x00, conf0);
+        uhci.Write(0x18, conf1);
+        byte[] sent = uhci.Encode(Convert.FromHexString(dma), true);
+        Assert.Equal(wire, Convert.ToHexString(sent));
+        Assert.Equal(incomplete ? Uhci.OutlinkEofError | Uhci.RxHung : 0u, uhci.Read(0x04) & (Uhci.OutlinkEofError | Uhci.RxHung));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: UHCI's packet decoder accepts and rejects packets as a Feather ESP32-S3 TFT did, in the same order")]
+    public void UhciPacketDecoder()
+    {
+        // Each step: CONF0, CONF1, the bytes UART1 received, then what the Feather did: the bytes written to DMA, how
+        // the frame ended (good, or with the descriptor's error flag), STATE0, and the sequence number the decoder
+        // expected next. CONF0 0x0EE8: CLK_EN, UART1_CE, SEPER_EN, HEAD_EN, CRC_REC_EN, LEN_EOF_EN, ENCODE_CRC_EN.
+        // CONF1 0x33: CHECK_SUM_EN, CHECK_SEQ_EN, TX_CHECK_SUM_RE, TX_ACK_NUM_RE; 0x04 adds CRC_DISABLE, 0x08 SAVE_HEAD.
+        var uhci = new Uhci();
+        void Step(uint conf0, uint conf1, string sent, string data, bool good, uint state, int expected)
+        {
+            uhci.Write(0x00, conf0);
+            uhci.Write(0x18, conf1);
+            var frame = Assert.Single(uhci.Decode(Convert.FromHexString(sent), true, false));
+            Assert.Equal(data, Convert.ToHexString(frame.Data));
+            Assert.Equal(good, frame.EndOfFrame);
+            Assert.Equal(!good, frame.Error);
+            Assert.Equal(state, uhci.Read(0x1C));
+            Assert.Equal(expected, uhci.ReceiveSequence);
+        }
+        uhci.Write(0x2C, 3 | 1u << 3);                     // ACK_NUM 3, ACK_NUM_LOAD: the decoder expects the old 0
+        Assert.Equal(0, uhci.ReceiveSequence);
+        uhci.Write(0x2C, 6 | 1u << 3);                     // now the old 3
+        Assert.Equal(3, uhci.ReceiveSequence);
+        uhci.Write(0x2C, 2);                               // without ACK_NUM_LOAD: no change
+        Assert.Equal(3, uhci.ReceiveSequence);
+        const uint Conf0 = 0x0EE8;
+        // Unreliable with seq 0: accepted, the sequence unchanged; unreliable with seq 3: dropped.
+        Step(Conf0, 0x33, "C0005E00A11122DBDCDBDD33C0", "1122C0DB33", true, 0, 3);
+        Step(Conf0, 0x33, "C0035E009E1122DBDCDBDD33C0", "", false, 0x08, 3);
+        // CRC_DISABLE: a packet without a CRC is accepted, one with the data integrity bit dropped.
+        Step(Conf0, 0x37, "C0835E001E1122DBDCDBDD33C0", "1122C0DB33", true, 0, 4);
+        Step(Conf0, 0x37, "C0C45E00DD1122DBDCDBDD338769C0", "", false, 0x08, 4);
+        // CRC_REC_EN off: the CRC is two bytes past the packet's end.
+        Step(Conf0 & ~0x80u, 0x33, "C0C45E00DD1122DBDCDBDD338769C0", "1122C0DB33", false, 0x08, 4);
+        // CHECK_SEQ_EN off: seq 6 accepted while 4 was expected, and the expected number goes to 5.
+        Step(Conf0, 0x31, "C0865E001B1122DBDCDBDD33C0", "1122C0DB33", true, 0, 5);
+        // CHECK_SUM_EN off: a bad checksum accepted; on: dropped.
+        Step(Conf0, 0x32, "C0855E001D1122DBDCDBDD33C0", "1122C0DB33", true, 0, 6);
+        Step(Conf0, 0x33, "C0865E001A1122DBDCDBDD33C0", "", false, 0x08, 6);
+        // Length 3 with 5 bytes: the 3 written, then the error. Length 8 with 5 bytes: an early end.
+        Step(Conf0, 0x33, "C0863E003B1122DBDCDBDD33C0", "1122C0", false, 0x08, 6);
+        Step(Conf0, 0x33, "C0868E00EB1122DBDCDBDD33C0", "1122C0DB33", false, 0x04, 6);
+        Step(Conf0, 0x3B, "C0868E00EB1122DBDCDBDD33C0", "868E00EB1122C0DB33", false, 0x04, 6);
+        // SAVE_HEAD: a dropped packet still writes its header.
+        Step(Conf0, 0x3B, "C0875E001A1122DBDCDBDD33C0", "875E001A", false, 0x08, 6);
+        // Two separators before a packet.
+        Step(Conf0, 0x33, "C0C0865E001B1122DBDCDBDD33C0", "1122C0DB33", true, 0, 7);
+        // With SAVE_HEAD a good packet writes header and payload; a good CRC is not written; a bad one leaves the
+        // payload written and STATE0 6.
+        uhci.Write(0x2C, 0);
+        uhci.Write(0x2C, 1u << 3);                         // expect 0
+        Step(Conf0, 0x3B, "C0805E00211122DBDCDBDD33C0", "805E00211122C0DB33", true, 0, 1);
+        Step(Conf0, 0x33, "C0C15E00E01122DBDCDBDD336F68C0", "1122C0DB33", true, 0, 2);
+        Step(Conf0, 0x33, "C0C25E00DF1022DBDCDBDD33155CC0", "1022C0DB33", false, 0x06, 2);
+        Assert.Equal(0x1F005E82u, Step2(uhci, "C0825E001F1122DBDCDBDD33C0"));
+        Assert.Equal(3, uhci.ReceiveSequence);
+    }
+
+    /// <summary>Decodes a packet and returns RX_HEAD.</summary>
+    static uint Step2(Uhci uhci, string sent)
+    {
+        uhci.Decode(Convert.FromHexString(sent), true, false);
+        return uhci.Read(0x30);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: UHCI's quick-send registers send the packets a Feather ESP32-S3 TFT sent")]
+    public void UhciQuickSend()
+    {
+        var uhci = new Uhci();
+        var wire = new List<byte>();
+        uhci.Transmit = bytes => wire.AddRange(bytes);
+        uhci.Write(0x2C, 1);
+        uhci.Write(0x2C, 1u << 3);                         // the decoder expects 1, as on the Feather then
+        uhci.Write(0x00, 0x0EE8);
+        uhci.Write(0x18, 0x33);
+        uhci.Write(0x48, 0xEF028E80);                      // Q2 WORD0: reliable header, length 40
+        uhci.Write(0x4C, 0x22222222);                      // Q2 WORD1
+        uhci.Write(0x34, 1u << 3 | 2);                     // SINGLE_SEND_EN, Q2
+        Assert.Equal("C0888E02E7" + "22222222" + "0000000000000000" + "808E02EF22222222" + "0000000000000000"
+            + "808E02EF22222222" + "00000000" + "C0", Convert.ToHexString(wire.ToArray()));
+        Assert.Equal(Uhci.SendSingle, uhci.Read(0x04) & Uhci.SendSingle);
+        Assert.Equal(0u, uhci.Read(0x34) & (1u << 3));     // SINGLE_SEND_EN clears itself
+        wire.Clear();
+        uhci.Write(0x48, 0x01003EC0);                      // CRC present, length 3
+        uhci.Write(0x34, 1u << 3 | 2);
+        Assert.Equal("C0C83E00F92222224A1CC0", Convert.ToHexString(wire.ToArray()));
+        wire.Clear();
+        uhci.Write(0x50, 0x31313131);                      // Q3 WORD0
+        uhci.Write(0x00, 0x0A28);                          // separators and LEN_EOF_EN, no header
+        uhci.Write(0x80, 6);
+        uhci.Write(0x34, 1u << 3 | 3);
+        Assert.Equal("C031C0", Convert.ToHexString(wire.ToArray()));
+        wire.Clear();
+        uhci.Write(0x00, 0x0808);                          // no separators
+        uhci.Write(0x34, 1u << 3 | 3);
+        Assert.Equal("31", Convert.ToHexString(wire.ToArray()));
+        // always_send repeats its packet at the UART's pace: 1 ms at 0.1 ms a character is three 3-byte packets.
+        wire.Clear();
+        uhci.CharacterSeconds = () => 1e-4;
+        uhci.Write(0x00, 0x0828);
+        uhci.Write(0x58, 0x41414141);                      // Q4 WORD0
+        uhci.Write(0x34, 1u << 7 | 4u << 4);               // ALWAYS_SEND_EN, Q4
+        ((IEspDevice)uhci).Tick(80_000);
+        Assert.Equal("C041C0C041C0C041C0", Convert.ToHexString(wire.ToArray()));
+        Assert.Equal(Uhci.SendAlways, uhci.Read(0x04) & Uhci.SendAlways);
     }
 
     [Fact(DisplayName = "ESP32-S3: UHCI ends received frames by length, at UART idle, and at a break")]
