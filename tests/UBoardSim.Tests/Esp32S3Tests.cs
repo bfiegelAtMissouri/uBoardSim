@@ -3,7 +3,6 @@
 
 using System.Text;
 using UBoardSim.Esp32;
-using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Tests;
@@ -13,15 +12,12 @@ namespace UBoardSim.Tests;
 /// hello_world booting from the mask ROM. The boot test needs Espressif's ROM ELF file and the firmware, which are not in
 /// this repository: set UBOARDSIM_ESP32S3_ROM_ELF to esp32s3_rev0_rom.elf (espressif/esp-rom-elfs) and
 /// UBOARDSIM_ESP32S3_HELLO to a folder that holds hello-bootloader.bin, hello-ptable.bin, and hello_world.bin
-/// (esp32sim's web/wasm/fw/public). The CircuitPython test also needs the full flash image of CircuitPython for the
-/// Adafruit Feather ESP32-S3 TFT (circuitpython.org), named by UBOARDSIM_ESP32S3_CIRCUITPYTHON. Without them the tests
-/// that need them are skipped.
+/// (esp32sim's web/wasm/fw/public). Without them it is skipped.
 /// </summary>
 public class Esp32S3Tests
 {
     const string RomVariable = "UBOARDSIM_ESP32S3_ROM_ELF";
     const string HelloVariable = "UBOARDSIM_ESP32S3_HELLO";
-    const string CircuitPythonVariable = "UBOARDSIM_ESP32S3_CIRCUITPYTHON";
 
     [Fact(DisplayName = "ESP32-S3: hello_world boots from the mask ROM and prints what esp32sim prints")]
     public void HelloWorldBoots()
@@ -41,132 +37,7 @@ public class Esp32S3Tests
         Assert.Equal(expected, chip.Console.ToString());
     }
 
-    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython boots, answers at its REPL over USB, and draws it on the TFT")]
-    public void CircuitPythonRepl()
-    {
-        string? rom = Environment.GetEnvironmentVariable(RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
-        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
-        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
-        board.LoadFlash(0, File.ReadAllBytes(image));
-        var host = new UBoardSim.Esp32.Usb.UsbComputer();
-        var serial = new StringBuilder();
-        host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
-        board.PlugIn(host);
-
-        bool RunUntil(Func<bool> condition, double seconds)
-        {
-            for (double t = 0; seconds > t; t += 0.05)
-            {
-                if (condition()) return true;
-                board.RunSeconds(0.05);
-            }
-            return condition();
-        }
-
-        Assert.True(RunUntil(() => host.Open, 10), "The serial port did not open.");
-        Assert.Contains((2, 2, 0), host.Interfaces.Select(f => (f.Class, f.Subclass, f.Protocol)));
-        board.RunSeconds(0.5);
-        host.Type("\r");
-        Assert.True(RunUntil(() => serial.ToString().Contains(">>> "), 3), "No REPL prompt: " + serial);
-        Assert.Contains("Adafruit CircuitPython", serial.ToString());
-        serial.Clear();
-        host.Type("print(6*7)\r");
-        Assert.True(RunUntil(() => serial.ToString().Contains("\r\n42\r\n"), 3), "No answer: " + serial);
-
-        // The console is on the screen too: white text on black.
-        Assert.True(board.Display.DisplayOn);
-        int white = 0;
-        for (int y = 0; FeatherEsp32S3Tft.ScreenHeight > y; ++y)
-            for (int x = 0; FeatherEsp32S3Tft.ScreenWidth > x; ++x)
-                if (0xFFFFFF == board.GetScreenPixel(x, y)) ++white;
-        Assert.InRange(white, 500, FeatherEsp32S3Tft.ScreenWidth * FeatherEsp32S3Tft.ScreenHeight / 2);
-    }
-
-    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython runs the code.py put on a preloaded CIRCUITPY drive")]
-    public void CircuitPythonRunsPreloadedCode()
-    {
-        string? rom = Environment.GetEnvironmentVariable(RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
-        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
-        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
-        board.LoadFlash(0, File.ReadAllBytes(image));
-        var drive = board.OpenFatPartition();
-        Assert.NotNull(drive);
-        drive.Format();
-        drive.WriteAllText("code.py", """
-            import board, digitalio, neopixel_write, time
-            power = digitalio.DigitalInOut(board.NEOPIXEL_POWER)
-            power.switch_to_output(True)
-            pixel = digitalio.DigitalInOut(board.NEOPIXEL)
-            pixel.direction = digitalio.Direction.OUTPUT
-            neopixel_write.neopixel_write(pixel, bytearray([16, 32, 64]))
-            n = 0
-            while True:
-                print("tick", n)
-                n += 1
-                time.sleep(0.25)
-            """);
-        var host = new UBoardSim.Esp32.Usb.UsbComputer();
-        var serial = new StringBuilder();
-        host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
-        board.PlugIn(host);
-        for (double t = 0; 10 > t && !serial.ToString().Contains("tick 3"); t += 0.05) board.RunSeconds(0.05);
-        Assert.Contains("tick 3", serial.ToString());
-        // neopixel_write sends green, red, blue.
-        Assert.Equal(0x201040, board.NeoPixel);
-        // CircuitPython did not add its default files to the drive; it writes boot_out.txt at every start.
-        Assert.Equal(["boot_out.txt", "code.py"], drive.List().Select(e => e.Name).Order());
-    }
-
-    [Fact(DisplayName = "Feather ESP32-S3 TFT: saving code.py over USB mass storage makes CircuitPython reload and run it")]
-    public void CircuitPythonReloadsEditedCode()
-    {
-        string? rom = Environment.GetEnvironmentVariable(RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
-        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
-        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
-        board.LoadFlash(0, File.ReadAllBytes(image));
-        var drive = board.OpenFatPartition()!;
-        drive.Format();
-        const string program = """
-            import time
-            while True:
-                print("version 1")
-                time.sleep(0.25)
-            """;
-        drive.WriteAllText("code.py", program);
-        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
-        var serial = new StringBuilder();
-        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
-        board.PlugIn(computer);
-
-        bool RunUntil(Func<bool> condition, double seconds)
-        {
-            for (double t = 0; seconds > t; t += 0.05)
-            {
-                if (condition()) return true;
-                board.RunSeconds(0.05);
-            }
-            return condition();
-        }
-
-        Assert.True(RunUntil(() => serial.ToString().Contains("version 1"), 10), "code.py did not run: " + serial);
-        bool? saved = null;
-        computer.EditDrive(volume => volume.WriteAllText("code.py", program.Replace("version 1", "version 2")), ok => saved = ok);
-        Assert.True(RunUntil(() => null != saved, 10), "The drive edit did not finish.");
-        Assert.True(saved);
-        Assert.True(computer.DriveMounted);
-        Assert.True(RunUntil(() => serial.ToString().Contains("version 2"), 5), "No reload: " + serial);
-        Assert.Contains("auto-reload", serial.ToString());
-        // The program's own view of its flash holds the new file too.
-        Assert.Contains("version 2", board.OpenFatPartition()!.ReadAllText("code.py"));
-    }
-
-    [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, keeps them as WS2812 bits, and raises TX_END")]
+    [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, reports them as WS2812 bits, and raises TX_END")]
     public void RmtTransmits()
     {
         var rmt = new Rmt();

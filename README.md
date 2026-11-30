@@ -419,11 +419,13 @@ repository.
   WAITI, time skips to the next device deadline. Peripherals see time at the start of each turn.
 - Peripherals: UART0 to UART2, USB Serial/JTAG, the system timer, the two timer groups (without their watchdogs), the
   interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog, eFuse, SYSTEM (core 1's control and the CPU-to-CPU
-  interrupts), the cache controller, the SPI memory controller (flash and PSRAM commands), SHA in register mode, and the
-  analog I2C master, the RMT transmitters (frames are kept as WS2812 bits, which is how a NeoPixel reads them), SPI2
-  and SPI3 as masters, the general DMA controller for SPI, and the USB-OTG controller in device mode with internal
-  DMA. Other blocks are register memory. A software or watchdog reset is recorded (`RtcControl.ResetRequest`) but not
-  carried out yet.
+  interrupts), the cache controller, the SPI memory controller (flash and PSRAM commands), SHA in register mode, the
+  analog I2C master, the RMT transmitters (finished frames are reported as WS2812 bits, which is how a NeoPixel reads
+  them), SPI2 and SPI3 as masters, the general DMA controller for SPI, and the USB-OTG controller in device mode with
+  internal DMA. Other blocks are register memory.
+- Reset: a software or watchdog reset the program requests, or `Esp32S3.Reset` (a board's reset button), resets the
+  cores and all peripherals and boots the ROM again; memory keeps its contents. The USB-OTG controller is reset in
+  place, so that the host on its cable sees the device disconnect and enumerates it again.
 - USB: `UsbLink` is the cable, splitting transfers into transactions in 1 ms frames and retrying NAKed ones in the
   next frame. `UsbComputer` is a computer with a terminal open and the device's drive mounted: it enumerates the
   device, finds its CDC-ACM serial interface, raises DTR, polls for output, and sends typed input; and it reads and
@@ -433,8 +435,9 @@ repository.
 - Board: `FeatherEsp32S3Tft` is the Adafruit Feather ESP32-S3 TFT: the chip with 4 MB of flash and 2 MB of PSRAM, the
   `St7789Display` part on the SPI controllers with CS on GPIO7, DC on GPIO39, and RST on GPIO40, the 240 x 135 window
   of the display's frame memory that the panel shows (`GetScreenPixel`), the NeoPixel's color from the RMT frames sent
-  to GPIO33, the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`), which can be prepared before
-  running, so that a course starts every student from the same files. The backlight is taken to be on.
+  to GPIO33, the RESET button (`PressReset`), the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`),
+  which can be prepared before running, so that a course starts every student from the same files. The backlight is
+  taken to be on.
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12 or FAT16 file system in memory,
   with long file names, at the start of a disk or in the first partition of its master boot record.
 
@@ -545,7 +548,8 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
-| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; and CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT, and running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel, and reloading after code.py is changed over USB mass storage (skipped unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` also names the full flash image for the Adafruit Feather ESP32-S3 TFT from circuitpython.org) |
+| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); and an RMT channel playing WS2812 symbols |
+| `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names the ROM ELF file and `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names the full flash image for the Adafruit Feather ESP32-S3 TFT from circuitpython.org) |
 | `FatVolumeTests` | Formatting a 960 KB FAT12 drive with CircuitPython's layout; writing, listing, reading, replacing, and deleting files and directories with long and short names, across directory clusters; finding the file system behind a master boot record |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 

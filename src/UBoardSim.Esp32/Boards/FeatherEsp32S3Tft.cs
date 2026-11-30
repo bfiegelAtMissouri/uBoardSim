@@ -89,6 +89,18 @@ public sealed class FeatherEsp32S3Tft
     {
         Chip = new Esp32S3(FlashSize, PsramSize, mac);
         Chip.LoadRom(romElf);
+        Connect();
+        Chip.Rebooted += () =>
+        {
+            Connect();
+            foreach (var pin in pins) pin?.Raise();
+        };
+        Display = new St7789Display(spi, GetPin(TftChipSelect), GetPin(TftDataCommand), tftReset, 240, 320);
+    }
+
+    /// <summary>Connects the board's parts to the chip's peripherals (again after a chip reset).</summary>
+    void Connect()
+    {
         var peripherals = Chip.Bus.Peripherals;
         peripherals.Gpio.OutputChanged = (pin, level) =>
         {
@@ -97,8 +109,10 @@ public sealed class FeatherEsp32S3Tft
         };
         foreach (var host in peripherals.GpSpi) host.Device = spi.Transfer;
         peripherals.Rmt.FrameSent = RmtFrameSent;
-        Display = new St7789Display(spi, GetPin(TftChipSelect), GetPin(TftDataCommand), tftReset, 240, 320);
     }
+
+    /// <summary>Presses and releases the RESET button: a power-on reset of the chip.</summary>
+    public void PressReset() => Chip.Reset();
 
     /// <summary>The pin a part wires to, by GPIO number.</summary>
     public IDigitalPin GetPin(int number) => pins[number] ??= new Pin(this, number);

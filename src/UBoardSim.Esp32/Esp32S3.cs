@@ -4,6 +4,7 @@
 // Mattia Fiumara, MIT License.
 
 using System.Text;
+using UBoardSim.Esp32.Peripherals;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32;
@@ -46,8 +47,40 @@ public sealed class Esp32S3
         {
             foreach (var core in Cores) core.InvalidateCode();
         };
+        ConnectConsoles();
+    }
+
+    void ConnectConsoles()
+    {
         Bus.Peripherals.Uart[0].Transmit = b => Console.Append((char)b);
         Bus.Peripherals.UsbSerialJtag.Transmit = packet => UsbConsole.Append(Encoding.Latin1.GetString(packet));
+    }
+
+    /// <summary>Raised after a chip reset, when the peripherals are new objects: a board connects to them again.
+    /// </summary>
+    public event Action? Rebooted;
+
+    /// <summary>The number of chip resets since the chip was made.</summary>
+    public int Resets { get; private set; }
+
+    /// <summary>
+    /// Resets the chip with reset cause <paramref name="cause"/> (an <see cref="RtcControl"/> Reset value; a board's
+    /// reset button gives power-on): the cores and peripherals reset and the ROM boots again from flash. Memory and
+    /// time are kept. A software or watchdog reset the program requests runs through here at the end of the round. A
+    /// software CPU reset, which ESP-IDF's esp_restart ends with after resetting the peripherals it uses, also resets
+    /// all peripherals here.
+    /// </summary>
+    public void Reset(uint cause = RtcControl.ResetPowerOn)
+    {
+        Bus.Reset(cause);
+        foreach (var core in Cores)
+        {
+            core.Reset();
+            core.InvalidateCode();
+        }
+        ConnectConsoles();
+        ++Resets;
+        Rebooted?.Invoke();
     }
 
     /// <summary>Loads the mask ROM from Espressif's ROM ELF file (esp32s3_rev0_rom.elf from espressif/esp-rom-elfs):
@@ -150,6 +183,7 @@ public sealed class Esp32S3
         Cycles += cycles;
         Bus.AddCycles(cycles);
         Bus.FlushTicks();
+        if (Bus.Peripherals.Rtc.ResetRequest is uint cause) Reset(cause);
         return cycles;
     }
 

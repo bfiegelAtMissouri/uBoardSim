@@ -4,6 +4,7 @@
 // License.
 
 using System.Buffers.Binary;
+using UBoardSim.Esp32.Peripherals;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32;
@@ -39,7 +40,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     public readonly byte[] Flash;
     public readonly byte[] Psram;
     public readonly uint[] Mmu = Enumerable.Repeat(MmuInvalid, MmuEntries).ToArray();
-    public readonly Esp32S3Peripherals Peripherals;
+    public Esp32S3Peripherals Peripherals { get; private set; }
 
     /// <summary>Cycles not yet delivered to the peripherals; they see them before any register access.</summary>
     ulong pendingCycles;
@@ -57,9 +58,35 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Flash = new byte[flashSize];
         Array.Fill(Flash, (byte)0xFF);
         Psram = new byte[psramSize];
+        this.mac = mac;
         Peripherals = new Esp32S3Peripherals(mac);
         Peripherals.Spi0.SetFlashSize(flashSize);
         Peripherals.Spi1.SetFlashSize(flashSize);
+    }
+
+    readonly byte[] mac;
+
+    /// <summary>
+    /// A chip reset with reset cause <paramref name="cause"/> (an <see cref="RtcControl"/> Reset value): the
+    /// peripherals return to their reset state and the MMU maps nothing; memory keeps its contents. A reset other than
+    /// power-on keeps RTC_CNTL_USB_CONF, and with it which controller has the USB PHY. The USB-OTG controller is reset
+    /// in place, so that a host on its cable sees the device disconnect and connect again.
+    /// </summary>
+    public void Reset(uint cause)
+    {
+        var old = Peripherals;
+        uint usbConf = old.Rtc.Ram.Read(0x120);
+        old.UsbOtg.SetReset(true);
+        old.UsbOtg.SetReset(false);
+        Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg);
+        Peripherals.Spi0.SetFlashSize(Flash.Length);
+        Peripherals.Spi1.SetFlashSize(Flash.Length);
+        Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
+        if (RtcControl.ResetPowerOn != cause) Peripherals.Rtc.Ram.Set(0x120, usbConf);
+        Peripherals.RouteUsbPhy();
+        Array.Fill(Mmu, MmuInvalid);
+        CodeMapChanged?.Invoke();
+        InterruptsDirty = true;
     }
 
     /// <summary>Adds CPU cycles to device time; the devices receive them at the next register access or flush.</summary>

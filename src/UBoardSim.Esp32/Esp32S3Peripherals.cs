@@ -46,7 +46,7 @@ public sealed class Esp32S3Peripherals
     public readonly Rmt Rmt = new();
     public readonly GpSpi[] GpSpi = [new(), new()];
     public readonly Gdma Gdma = new();
-    public readonly UsbOtg UsbOtg = new();
+    public readonly UsbOtg UsbOtg;
 
     readonly Entry[] entries;
     readonly Entry?[][] byBlock = new Entry?[256][];
@@ -64,9 +64,13 @@ public sealed class Esp32S3Peripherals
     /// <summary>A SPI1 command waits to run against the flash.</summary>
     public bool SpiExecutePending { get; set; }
 
-    public Esp32S3Peripherals(byte[] mac)
+    /// <param name="mac">The MAC address in eFuse.</param>
+    /// <param name="usbOtg">The USB-OTG controller to keep across a chip reset, so that the host on its cable stays
+    /// plugged in; null for a new one.</param>
+    public Esp32S3Peripherals(byte[] mac, UsbOtg? usbOtg = null)
     {
         Efuse = new Efuse(mac);
+        UsbOtg = usbOtg ?? new UsbOtg();
         entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),
@@ -141,7 +145,7 @@ public sealed class Esp32S3Peripherals
     /// makes it. The OTG core reaches the cable when it has the PHY and USB_WRAP_OTG_CONF.PHY_SEL (bit 2) does not
     /// pick an external PHY.
     /// </summary>
-    void RouteUsbPhy()
+    internal void RouteUsbPhy()
     {
         uint conf = Rtc.Ram.Read(0x120);
         bool otg = 0 != (conf & (1u << 20)) ? 0 != (conf & (1u << 19)) : 0 != (Efuse.Read(0x34) & (1u << 25));
