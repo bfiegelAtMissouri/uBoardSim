@@ -18,7 +18,7 @@ public class FeatherViewTests
     }
 
     [Fact(DisplayName = "App: the Feather window asks to download the firmware it lacks and cannot run without it")]
-    public void AsksForFirmware() => Gui.RunFeather(new FirmwareStore(NewFolder()), window =>
+    public void AsksForFirmware() => Gui.RunFeather(new FirmwareStore(NewFolder(), ""), window =>
     {
         Assert.False(window.View.FirmwareReady);
         Gui.Screenshot(window, "feather-no-firmware");
@@ -27,13 +27,14 @@ public class FeatherViewTests
     [Fact(DisplayName = "App: the Feather window runs CircuitPython, shows its console and screen, and reloads saved code")]
     public void RunsCircuitPython()
     {
-        string? rom = Environment.GetEnvironmentVariable(RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
-        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
+        // The ROM from UBOARDSIM_ESP32S3_ROM_ELF or the app's cache; the CircuitPython image ships with the app.
+        string rom = Environment.GetEnvironmentVariable(RomVariable)
+            ?? Path.Combine(FirmwareStore.DefaultFolder, FirmwareStore.Esp32S3Rom.Name);
+        Assert.SkipUnless(File.Exists(rom), $"{RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         string folder = NewFolder();
         File.Copy(rom, Path.Combine(folder, FirmwareStore.Esp32S3Rom.Name));
-        File.Copy(image, Path.Combine(folder, FirmwareStore.CircuitPythonFeatherS3Tft.Name));
+        if (Environment.GetEnvironmentVariable(CircuitPythonVariable) is string image)
+            File.Copy(image, Path.Combine(folder, FirmwareStore.CircuitPythonFeatherS3Tft.Name));
         var store = new FirmwareStore(folder);
         Assert.SkipUnless(null != store.TryLoad(FirmwareStore.CircuitPythonFeatherS3Tft),
             "The firmware image is not CircuitPython 10.3.2 for the Feather ESP32-S3 TFT.");

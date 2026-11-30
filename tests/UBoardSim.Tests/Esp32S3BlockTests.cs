@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Numerics;
+using System.Security.Cryptography;
+using UBoardSim.Esp32.Peripherals;
+
+namespace UBoardSim.Tests;
+
+public class Esp32S3BlockTests
+{
+    static readonly byte[] Mac = [0x7C, 0xDF, 0xA1, 0, 0, 1];
+
+    static byte[] Little(BigInteger value, int length)
+    {
+        var bytes = new byte[length];
+        value.ToByteArray(isUnsigned: true).CopyTo(bytes, 0);
+        return bytes;
+    }
+
+    static void WriteBytes(IEspDevice device, uint offset, ReadOnlySpan<byte> bytes)
+    {
+        for (int i = 0; bytes.Length > i; i += 4) device.Write(offset + (uint)i, BitConverter.ToUInt32(bytes[i..]));
+    }
+
+    static byte[] ReadBytes(IEspDevice device, uint offset, int count)
+    {
+        var bytes = new byte[count];
+        for (int i = 0; count > i; i += 4) BitConverter.TryWriteBytes(bytes.AsSpan(i), device.Read(offset + (uint)i));
+        return bytes;
+    }
+
+    [Fact(DisplayName = "ESP32-S3: eFuse program and read commands burn bits into a block, which only reads back after a read command")]
+    public void EfuseProgramAndRead()
+    {
+        var efuse = new Efuse(Mac);
+        Assert.Equal(0x7CDFu, efuse.Read(0x48) & 0xFFFF);  // the MAC address in BLOCK1
+        efuse.Write(0x00, 0x1234_0000);                    // PGM_DATA0
+        efuse.Write(0x04, 0x0000_00F0);
+        efuse.Write(0x1CC, 0x5A5A);                        // program
+        efuse.Write(0x1D4, 2 | 3u << 2);                   // PGM_CMD, BLOCK3 (user data)
+        Assert.Equal(0u, efuse.Read(0x7C));                // not read yet
+        efuse.Write(0x1CC, 0x5AA5);
+        efuse.Write(0x1D4, 1);                             // READ_CMD
+        Assert.Equal(0x1234_0000u, efuse.Read(0x7C));
+        Assert.Equal(0xF0u, efuse.Read(0x80));
+        efuse.Write(0x00, 0x0000_0001);                    // bits only go from 0 to 1
+        efuse.Write(0x04, 0);
+        efuse.Write(0x1CC, 0x5A5A);
+        efuse.Write(0x1D4, 2 | 3u << 2);
+        efuse.Write(0x1CC, 0x5AA5);
+        efuse.Write(0x1D4, 1);
+        Assert.Equal(0x1234_0001u, efuse.Read(0x7C));
+        Assert.Equal(0xF0u, efuse.Read(0x80));
+        Assert.Equal(3u, efuse.Read(0x1D8));               // read and program done
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the HMAC block computes HMAC-SHA256 with an eFuse key whose purpose is HMAC_UP, and refuses other keys")]
+    public void HmacUpstream()
+    {
+        var efuse = new Efuse(Mac);
+        byte[] key = Enumerable.Range(0, 32).Select(i => (byte)(3 * i + 1)).ToArray();
+        efuse.BurnKey(2, key, Hmac.PurposeUp);
+        efuse.BurnKey(3, key, Hmac.PurposeDownDigitalSignature);
+        var hmac = new Hmac(efuse);
+        byte[] message = "hello, simulated world"u8.ToArray();
+        // ESP-IDF pads the message in software, counting the 64-byte inner key block in the length.
+        var block = new byte[64];
+        message.CopyTo(block, 0);
+        block[message.Length] = 0x80;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(block.AsSpan(56), (ulong)(64 + message.Length) * 8);
+
+        hmac.Write(0x40, 1);                               // START
+        hmac.Write(0x44, Hmac.PurposeUp);
+        hmac.Write(0x48, 3);                               // KEY3: wrong purpose
+        hmac.Write(0x4C, 1);
+        Assert.Equal(1u, hmac.Read(0x68));                 // QUERY_ERROR
+        hmac.Write(0x40, 1);
+        hmac.Write(0x44, Hmac.PurposeUp);
+        hmac.Write(0x48, 2);
+        hmac.Write(0x4C, 1);
+        Assert.Equal(0u, hmac.Read(0x68));
+        WriteBytes(hmac, 0x80, block);
+        hmac.Write(0x50, 1);                               // SET_MESSAGE_ONE
+        hmac.Write(0xF4, 1);                               // ONE_BLOCK
+        Assert.Equal(HMACSHA256.HashData(key, message), ReadBytes(hmac, 0xC0, 32));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the digital signature block signs with parameters encrypted as configure_ds.py does, and flags a wrong digest")]
+    public void DigitalSignatureSigns()
+    {
+        using var rsa = RSA.Create(1024);
+        var parameters = rsa.ExportParameters(true);
+        var n = new BigInteger(parameters.Modulus, isUnsigned: true, isBigEndian: true);
+        var d = new BigInteger(parameters.D, isUnsigned: true, isBigEndian: true);
+        const int Bits = 1024, MaxBytes = 512;
+        var rinv = (BigInteger.One << (2 * Bits)) % n;
+        uint mprime = (uint)((BigInteger.One << 32) - ModInverse(n % (BigInteger.One << 32), BigInteger.One << 32));
+        uint length = Bits / 32 - 1;
+        byte[] hmacKey = Enumerable.Range(0, 32).Select(i => (byte)(255 - i)).ToArray();
+        byte[] iv = Enumerable.Range(0, 16).Select(i => (byte)(i * 7)).ToArray();
+        byte[] aesKey = HMACSHA256.HashData(hmacKey, Enumerable.Repeat((byte)0xFF, 32).ToArray());
+        byte[] packed = [.. BitConverter.GetBytes(mprime), .. BitConverter.GetBytes(length)];
+        byte[] numbers = [.. Little(d, MaxBytes), .. Little(n, MaxBytes), .. Little(rinv, MaxBytes)];
+        byte[] md = SHA256.HashData([.. numbers, .. packed, .. iv]);
+        byte[] plain = [.. numbers, .. md, .. packed, .. Enumerable.Repeat((byte)8, 8)];
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = aesKey;
+        byte[] c = aes.EncryptCbc(plain, iv, PaddingMode.None);
+
+        var efuse = new Efuse(Mac);
+        efuse.BurnKey(1, hmacKey, Hmac.PurposeDownDigitalSignature);
+        var hmac = new Hmac(efuse);
+        var ds = new DigitalSignature(hmac);
+        ds.Write(0xE00, 1);                                // START without a key
+        Assert.Equal(1u, ds.Read(0xE0C));                  // busy: ESP-IDF reports an HMAC failure
+        ds.Write(0xE08, 1);
+        hmac.Write(0x40, 1);
+        hmac.Write(0x44, Hmac.PurposeDownDigitalSignature);
+        hmac.Write(0x48, 1);
+        hmac.Write(0x4C, 1);
+        ds.Write(0xE00, 1);
+        Assert.Equal(0u, ds.Read(0xE0C));
+        var x = new BigInteger(RandomNumberGenerator.GetBytes(100), isUnsigned: true) % n;
+        WriteBytes(ds, 0x630, iv);
+        WriteBytes(ds, 0x800, Little(x, Bits / 8));
+        WriteBytes(ds, 0x000, c);
+        ds.Write(0xE04, 1);                                // SET_ME
+        Assert.Equal(0u, ds.Read(0xE14));                  // QUERY_CHECK: digest and padding valid
+        Assert.Equal(BigInteger.ModPow(x, d, n), new BigInteger(ReadBytes(ds, 0xA00, Bits / 8), isUnsigned: true));
+        c[5] ^= 1;                                         // corrupt Y: its digest no longer matches
+        WriteBytes(ds, 0x000, c);
+        ds.Write(0xE04, 1);
+        Assert.Equal(1u, ds.Read(0xE14) & 1);
+    }
+
+    static BigInteger ModInverse(BigInteger a, BigInteger m) => BigInteger.ModPow(a, Totient(m) - 1, m);
+
+    /// <summary>Euler's totient of a power of two.</summary>
+    static BigInteger Totient(BigInteger powerOfTwo) => powerOfTwo / 2;
+
+    [Fact(DisplayName = "ESP32-S3: the SHA accelerator's DMA mode hashes the blocks it is given, continuing across calls")]
+    public void ShaDma()
+    {
+        var sha = new Sha();
+        byte[] message = Enumerable.Range(0, 200).Select(i => (byte)i).ToArray();
+        byte[] padded = new byte[256];
+        message.CopyTo(padded, 0);
+        padded[200] = 0x80;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(padded.AsSpan(248), 200 * 8);
+        sha.Write(0x00, 2);                                // SHA-256
+        sha.Write(0x0C, 2);                                // DMA_BLOCK_NUM
+        sha.Write(0x1C, 1);                                // DMA_START
+        Assert.Equal(128, sha.DmaBytesPending);
+        sha.RunDma(padded.AsSpan(0, 128));
+        sha.Write(0x0C, 2);
+        sha.Write(0x20, 1);                                // DMA_CONTINUE
+        sha.RunDma(padded.AsSpan(128, 128));
+        Assert.Equal(SHA256.HashData(message), ReadBytes(sha, 0x40, 32));
+        sha.Write(0x00, 6);                                // SHA-512/256 of "abc", from FIPS 180-4's examples
+        sha.Write(0x0C, 1);
+        sha.Write(0x1C, 1);
+        var abc = new byte[128];
+        "abc"u8.CopyTo(abc);
+        abc[3] = 0x80;
+        abc[127] = 24;
+        sha.RunDma(abc);
+        Assert.Equal(Convert.FromHexString("53048E2681941EF99B2E29B76B4C7DABE4C2D0C634FC6D46E0E2F13107E7AF23"), ReadBytes(sha, 0x40, 32));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: TWAI sends a frame at its bit rate, retries without an acknowledgment, and filters received frames")]
+    public void TwaiFrames()
+    {
+        var twai = new Twai();
+        IEspDevice device = twai;
+        var sent = new List<TwaiFrame>();
+        twai.FrameSent = sent.Add;
+        bool nodes = false;
+        twai.Acknowledged = () => nodes;
+        // 500 kbit/s: BRP register 7 (16 APB cycles a quantum), TSEG1 6 and TSEG2 1 (10 quanta a bit).
+        twai.Write(0x18, 7);
+        twai.Write(0x1C, 6 | 1u << 4);
+        Assert.Equal(2e-6, twai.BitSeconds, 12);
+        // Accept only standard ID 0x123 (single filter on the ID and RTR bits).
+        twai.Write(0x00, 1 | 8);                           // reset mode, single filter
+        twai.Write(0x40, 0x123 >> 3);
+        twai.Write(0x44, (0x123 & 7) << 5);
+        twai.Write(0x50, 0);
+        twai.Write(0x54, 0x0F);
+        twai.Write(0x58, 0xFF);
+        twai.Write(0x5C, 0xFF);
+        twai.Write(0x10, 0xFF);                            // all interrupts
+        twai.Write(0x00, 8);                               // operating mode
+        // Transmit standard frame 0x321 with two data bytes.
+        twai.Write(0x40, 2);
+        twai.Write(0x44, 0x321 >> 3);
+        twai.Write(0x48, (0x321 & 7) << 5);
+        twai.Write(0x4C, 0xAB);
+        twai.Write(0x50, 0xCD);
+        twai.Write(0x04, 1);                               // TR
+        const ulong ApbPerBit = 160;
+        device.Tick(60 * ApbPerBit);                       // 44 + 16 bits, no node to acknowledge
+        Assert.Empty(sent);
+        Assert.Equal(8u, twai.Read(0x3C));                 // TX error counter
+        Assert.Equal(0x80u, twai.Read(0x0C) & 0x80);       // bus error interrupt (read clears it)
+        nodes = true;
+        device.Tick(60 * ApbPerBit);
+        Assert.Equal([new TwaiFrame(0x321, false, false, [0xAB, 0xCD])], sent);
+        Assert.Equal(2u, twai.Read(0x0C) & 2);             // transmit interrupt
+        Assert.Equal(7u, twai.Read(0x3C));                 // a success counts the error counter down
+        Assert.False(twai.Receive(new TwaiFrame(0x124, false, false, [1])));
+        Assert.True(twai.Receive(new TwaiFrame(0x123, false, false, [9, 8, 7])));
+        Assert.Equal(1u, twai.Read(0x08) & 1);             // RX buffer status
+        Assert.Equal(3u, twai.Read(0x40));                 // DLC
+        Assert.Equal(9u, twai.Read(0x4C));                 // first data byte
+        twai.Write(0x04, 4);                               // release the receive buffer
+        Assert.Equal(0u, twai.Read(0x08) & 1);
+    }
+}
+
+public class Esp32S3MoreBlockTests
+{
+    /// <summary>A flat memory for a DMA engine, at address 0x3FC8_0000.</summary>
+    sealed class FlatMemory : UBoardSim.Xtensa.IXtensaBus
+    {
+        public const uint Base = 0x3FC8_0000;
+        public readonly byte[] Bytes = new byte[0x10000];
+        public byte Read8(uint address) => Bytes[address - Base];
+        public ushort Read16(uint address) => BitConverter.ToUInt16(Bytes, (int)(address - Base));
+        public uint Read32(uint address) => BitConverter.ToUInt32(Bytes, (int)(address - Base));
+        public void Write8(uint address, byte value) => Bytes[address - Base] = value;
+        public void Write16(uint address, ushort value) => BitConverter.TryWriteBytes(Bytes.AsSpan((int)(address - Base)), value);
+        public void Write32(uint address, uint value) => BitConverter.TryWriteBytes(Bytes.AsSpan((int)(address - Base)), value);
+        public uint Fetch(uint address) => Read32(address);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the SD host enumerates an SD card and reads and writes blocks through its DMA descriptors")]
+    public void SdHostReadsAndWrites()
+    {
+        var image = new byte[1024 * 1024];
+        for (int i = 0; image.Length > i; ++i) image[i] = (byte)(i * 7 + (i >> 9));
+        var card = new UBoardSim.Components.SdCard(image);
+        var memory = new FlatMemory();
+        var host = new SdHost { Memory = memory };
+        host.Cards[0] = card;
+        Assert.Equal(2u, host.Read(0x50));                // CDETECT: slot 0 has a card
+        uint[] Send(int index, uint argument, uint flags)
+        {
+            host.Write(0x44, 0xFFFF_FFFF);
+            host.Write(0x28, argument);
+            host.Write(0x2C, 1u << 31 | flags | (uint)index);
+            return [host.Read(0x30), host.Read(0x34), host.Read(0x38), host.Read(0x3C)];
+        }
+        const uint Response = 1u << 6, Long = 1u << 7, DataExpected = 1u << 9, Write = 1u << 10;
+        Send(0, 0, 0);
+        Assert.Equal(0x1AAu, Send(8, 0x1AA, Response)[0]);
+        Send(5, 0, Response);
+        Assert.Equal(1u << 8, host.Read(0x44) & (1u << 8)); // CMD5 (SDIO) times out
+        Send(55, 0, Response);
+        Assert.Equal(0xC0FF_8000u, Send(41, 0x4030_0000, Response)[0]);
+        Send(2, 0, Response | Long);
+        uint rca = Send(3, 0, Response)[0] >> 16;
+        uint[] csd = Send(9, rca << 16, Response | Long);
+        var csdValue = (UInt128)csd[3] << 96 | (UInt128)csd[2] << 64 | (UInt128)csd[1] << 32 | csd[0];
+        Assert.Equal(1u, (uint)(csdValue >> 126));         // CSD version 2.0
+        Assert.Equal((ulong)(image.Length / 512 / 1024 - 1), (ulong)(csdValue >> 48) & 0x3F_FFFF);
+        Send(7, rca << 16, Response);
+
+        // Read blocks 2 and 3 into two chained descriptors of 512 bytes.
+        const uint Descriptors = FlatMemory.Base, Buffer = FlatMemory.Base + 0x1000;
+        void Describe(uint at, uint buffer, bool last, uint next)
+        {
+            memory.Write32(at, 1u << 31 | 1u << 4 | (last ? 1u << 2 : 0));
+            memory.Write32(at + 4, 512);
+            memory.Write32(at + 8, buffer);
+            memory.Write32(at + 12, next);
+        }
+        Describe(Descriptors, Buffer, false, Descriptors + 16);
+        Describe(Descriptors + 16, Buffer + 512, true, 0);
+        host.Write(0x80, 1u << 7);                         // BMOD: internal DMA on
+        host.Write(0x88, Descriptors);
+        host.Write(0x1C, 512);
+        host.Write(0x20, 1024);
+        Send(18, 2, Response | DataExpected | 1u << 12);   // with auto stop
+        Assert.Equal(image.AsSpan(1024, 1024).ToArray(), memory.Bytes.AsSpan(0x1000, 1024).ToArray());
+        Assert.Equal(1u << 3 | 1u << 14, host.Read(0x44) & (1u << 3 | 1u << 14)); // data over, auto command done
+        Assert.Equal(2u, host.Read(0x8C) & 2);             // IDSTS RI
+        Assert.Equal(0u, memory.Read32(Descriptors) >> 31); // the CPU owns the descriptor again
+
+        // Write one block from the buffer to block 5.
+        for (int i = 0; 512 > i; ++i) memory.Bytes[0x1000 + i] = (byte)(255 - i);
+        Describe(Descriptors, Buffer, true, 0);
+        host.Write(0x88, Descriptors);
+        host.Write(0x20, 512);
+        Send(24, 5, Response | DataExpected | Write);
+        Assert.Equal(memory.Bytes.AsSpan(0x1000, 512).ToArray(), image.AsSpan(5 * 512, 512).ToArray());
+        Assert.Equal(1u, host.Read(0x8C) & 1);             // IDSTS TI
+    }
+
+    sealed class SelectPin : UBoardSim.Components.IDigitalPin
+    {
+        public string Name => "CS";
+        public UBoardSim.Components.PinDrive Drive { get; set; } = UBoardSim.Components.PinDrive.High;
+        public event Action<UBoardSim.Components.IDigitalPin>? DriveChanged;
+        public void Apply(bool high) { }
+        public void Set(UBoardSim.Components.PinDrive drive)
+        {
+            Drive = drive;
+            DriveChanged?.Invoke(this);
+        }
+    }
+
+    sealed class Bus : UBoardSim.Components.ISpiBus
+    {
+        public UBoardSim.Components.ISpiDevice? Device;
+        public void AddDevice(UBoardSim.Components.ISpiDevice device) => Device = device;
+        public void RemoveDevice(UBoardSim.Components.ISpiDevice device) => Device = null;
+    }
+
+    [Fact(DisplayName = "SD card: SPI mode initializes, reads a block, and writes a block as the SD Simplified Specification describes")]
+    public void SdCardSpiMode()
+    {
+        var image = new byte[512 * 1024];
+        image[512 * 3] = 0xA5;
+        var bus = new Bus();
+        var cs = new SelectPin();
+        var card = new UBoardSim.Components.SdCard(image, bus, cs);
+        byte Exchange(byte b) => bus.Device!.Transfer(b) ?? 0xFF;
+        byte Command(int index, uint argument, int extra = 0)
+        {
+            foreach (byte b in new[] { (byte)(0x40 | index), (byte)(argument >> 24), (byte)(argument >> 16), (byte)(argument >> 8), (byte)argument, (byte)0x95 })
+                Exchange(b);
+            for (int i = 0; 8 > i; ++i)
+            {
+                byte reply = Exchange(0xFF);
+                if (0xFF != reply) return reply;
+            }
+            return 0xFF;
+        }
+        cs.Set(UBoardSim.Components.PinDrive.Low);
+        Assert.Equal(1, Command(0, 0));                    // idle
+        Assert.Equal(1, Command(8, 0x1AA));
+        Assert.Equal(new byte[] { 0, 0, 1, 0xAA }, new[] { Exchange(0xFF), Exchange(0xFF), Exchange(0xFF), Exchange(0xFF) });
+        Assert.Equal(1, Command(55, 0));
+        Assert.Equal(0, Command(41, 0x4000_0000));         // ready
+        Assert.Equal(0, Command(17, 3));
+        while (0xFE != Exchange(0xFF)) { }
+        Assert.Equal(0xA5, Exchange(0xFF));
+        for (int i = 1; 514 > i; ++i) Exchange(0xFF);
+        Assert.Equal(0, Command(24, 7));
+        Exchange(0xFF);
+        Exchange(0xFE);
+        for (int i = 0; 512 > i; ++i) Exchange((byte)i);
+        Exchange(0xFF);
+        Exchange(0xFF);
+        Assert.Equal(0x05, Exchange(0xFF) & 0x1F);         // data accepted
+        Assert.Equal(0x10, image[512 * 7 + 0x10]);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the ULP-FSM loops with the stage counter, stores, loads, branches, drives an RTC GPIO, wakes the CPU, and halts")]
+    public void UlpFsm()
+    {
+        static uint AluImm(uint select, int dreg, int sreg, uint imm) => 7u << 28 | 1u << 26 | select << 21 | imm << 4 | (uint)sreg << 2 | (uint)dreg;
+        static uint Stage(uint select, uint imm) => 7u << 28 | 2u << 26 | select << 21 | imm << 4;
+        static uint WriteReg(uint periph, uint address, int bit) =>
+            1u << 28 | (uint)bit << 23 | (uint)bit << 18 | 1u << 10 | periph << 8 | address;
+        uint[] program =
+        [
+            AluImm(4, 0, 0, 0),                            // 0: MOVE R0, 0
+            Stage(2, 0),                                   // 1: STAGE_RST
+            AluImm(0, 0, 0, 3),                            // 2: ADD R0, R0, 3
+            Stage(0, 1),                                   // 3: STAGE_INC 1
+            8u << 28 | 2u << 26 | 1u << 25 | 2u << 18 | 0u << 16 | 4, // 4: JUMPS -2, 4, LT
+            AluImm(4, 1, 0, 100),                          // 5: MOVE R1, 100
+            6u << 28 | 4u << 25 | 0u << 7 | 1u << 4 | 1u << 2 | 0, // 6: ST32 R0, R1, 0, label 1
+            13u << 28 | 1u << 2 | 2,                       // 7: LD R2, R1, 0
+            6u << 28 | 4u << 25 | 1u << 10 | 3u << 7 | 1u << 6 | 1u << 2 | 2, // 8: STH R2, R1, 4
+            8u << 28 | 2u << 18 | 2u << 16 | 12,           // 9: JUMPR +2 if R0 == 12
+            11u << 28,                                     // 10: HALT (skipped)
+            WriteReg(1, 4, 13),                            // 11: RTC_GPIO_ENABLE_W1TS pad 3
+            WriteReg(1, 1, 13),                            // 12: RTC_GPIO_OUT_W1TS pad 3
+            9u << 28 | 1,                                  // 13: WAKE
+            11u << 28,                                     // 14: HALT
+        ];
+        var rtc = new RtcControl();
+        var memory = new byte[0x2000];
+        rtc.Ulp.Memory = memory;
+        for (int i = 0; program.Length > i; ++i) BitConverter.TryWriteBytes(memory.AsSpan(4 * i), program[i]);
+        var gpio = new Gpio();
+        rtc.RtcGpioDrive = gpio.SetRtcDrive;
+        IEspDevice device = rtc;
+        rtc.Write(0x104, 1u << 23);                        // COCPU_SEL: the FSM
+        rtc.Write(0x134, 1000u << 8);                      // 1000 slow cycles between runs
+        rtc.Write(0xFC, 1u << 31);                         // ULP timer on, PC 0
+        device.Tick(5);                                    // 583 cycles of the 17.5 MHz clock
+        Assert.False(rtc.Ulp.Running);
+        Assert.Equal(6u << 21 | 1u << 16 | 12, BitConverter.ToUInt32(memory, 400));
+        Assert.Equal(12u << 16, BitConverter.ToUInt32(memory, 404));
+        Assert.Equal(1ul << 3, gpio.Output & gpio.Enable & (1ul << 3));
+        Assert.Equal(1u << 5, rtc.Read(0x44) & (1u << 5)); // ULP_CP interrupt
+        BitConverter.TryWriteBytes(memory.AsSpan(400), 0u);
+        device.Tick(990);
+        Assert.Equal(0u, BitConverter.ToUInt32(memory, 400));
+        device.Tick(20);
+        Assert.NotEqual(0u, BitConverter.ToUInt32(memory, 400)); // ran again after the sleep period
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the ULP-RISC-V runs RV32IMC code (llvm-mc built) from RTC slow memory and halts with COCPU_DONE")]
+    public void UlpRiscV()
+    {
+        // tests: loop, MUL, DIV, REMU, stores, and the compressed instructions; see the assembly in the commit notes.
+        byte[] code = Convert.FromHexString(
+            "1301F001131181001305000093055000130515009385F5FFE39C05FE1303D0FF93037000330E7302B34E6E0233FF6302"
+            + "2320A0102322C0112328D011232AE0119307801025460D0690C394439206858236873297118F799B49643D713AC29244"
+            + "2800292091C1814421A0854481458280232C9010232E80102320A012F32E00C02326D011B78200609382421003AF0200"
+            + "B70F0002336FFF0123A0E2016F000000");
+        var rtc = new RtcControl();
+        var memory = new byte[0x2000];
+        code.CopyTo(memory, 0);
+        rtc.Ulp.Memory = memory;
+        IEspDevice device = rtc;
+        rtc.Write(0xFC, 1u << 31);                         // ULP timer on; COCPU_SEL 0: RISC-V
+        device.Tick(5);
+        Assert.False(rtc.Ulp.Running);
+        Assert.Equal(5u, BitConverter.ToUInt32(memory, 0x100));
+        Assert.Equal(unchecked((uint)-21), BitConverter.ToUInt32(memory, 0x104));
+        Assert.Equal(12u, BitConverter.ToUInt32(memory, 0x108));
+        Assert.NotEqual(0u, BitConverter.ToUInt32(memory, 0x10C)); // rdcycle
+        Assert.Equal(7u, BitConverter.ToUInt32(memory, 0x110));    // -21 / -3
+        Assert.Equal(7u, BitConverter.ToUInt32(memory, 0x114));    // 7 % 0xFFFFFFFD
+        Assert.Equal(96u, BitConverter.ToUInt32(memory, 0x118));   // through the compressed ALU, stack, and jumps
+        Assert.Equal(0x12000u, BitConverter.ToUInt32(memory, 0x11C)); // C.LUI
+        Assert.Equal(0x1EE8u, BitConverter.ToUInt32(memory, 0x120)); // C.ADDI16SP and C.ADDI4SPN
+        Assert.Equal(1u << 25, rtc.Read(0x104) & (1u << 25));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the RTC I2C controller reads a register a byte at a time, as ulp_riscv_i2c does")]
+    public void RtcI2cRead()
+    {
+        var rtc = new RtcControl();
+        var sensor = new UBoardSim.Components.Bme280();
+        rtc.I2cDevices = () => [sensor];
+        rtc.Write(0xC40, 2u << 11 | 1);                    // CMD2: READ 1 byte
+        rtc.Write(0x858, 0x77 | 0xD0u << 11);              // the BME280's ID register
+        rtc.Write(0x858, 0x77 | 0xD0u << 11 | 1u << 28 | 1u << 29);
+        Assert.Equal(1u << 6, rtc.Read(0xC28) & (1u << 6)); // RX_DATA
+        Assert.Equal(0x60u, rtc.Read(0xC34) & 0xFF);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the LCD controller runs an i80 transaction from DMA, and the digital ADC streams pattern-table conversions")]
+    public void LcdAndDigitalAdc()
+    {
+        var lcd = new LcdCam();
+        var transactions = new List<(uint?, byte[])>();
+        lcd.Transaction = (command, data) => transactions.Add((command, data));
+        lcd.PullDma = wanted => Enumerable.Range(1, Math.Min(Math.Abs(wanted), 6)).Select(i => (byte)i).ToArray();
+        lcd.Write(0x28, 0x2C);                             // LCD_CMD_VALUE: RAMWR
+        lcd.Write(0x14, 1u << 26 | 1u << 24 | 3 | 1u << 27); // command and data phases, 4 cycles, start
+        Assert.Single(transactions);
+        Assert.Equal(0x2Cu, transactions[0].Item1);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, transactions[0].Item2);
+        Assert.Equal(LcdCam.LcdTransDone, lcd.Read(0x68) & LcdCam.LcdTransDone);
+
+        var adc = new DigitalAdc { PinVolts = gpio => 3 == gpio ? 1.0 : 0 };
+        var conversions = new List<byte>();
+        int eof = -1;
+        adc.PushDma = (data, every) =>
+        {
+            conversions.AddRange(data);
+            eof = every;
+        };
+        adc.Write(0x18, (2u << 2 | 3) << 18);              // pattern 0: ADC1 channel 2 (GPIO3), 12 dB
+        adc.Write(0x00, 0);                                // single mode, ADC1, one-item table
+        adc.Write(0x70, 15 | 2u << 21);                    // 80 MHz / 16 = 5 MHz
+        adc.Write(0x04, 250u << 12 | 1u << 24);            // 5 MHz / 2 / 250 = 10 kHz
+        adc.Write(0x6C, 8 | 1u << 31);                     // DMA, EOF every 8 conversions
+        Assert.Equal(10_000, adc.SampleRate, 6);
+        ((IEspDevice)adc).Tick(80_000);                    // 1 ms
+        Assert.Equal(10 * 4, conversions.Count);
+        Assert.Equal(32, eof);
+        uint word = BitConverter.ToUInt32(conversions.ToArray(), 0);
+        Assert.Equal(2u, (word >> 13) & 0xF);
+        Assert.Equal(SarAdc.Code(1.0, 3, false), word & 0xFFF);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: a sigma-delta channel routed to a pin gives its clock and density")]
+    public void SigmaDelta()
+    {
+        var gpio = new Gpio();
+        gpio.Write(0xF20, 1u << 31);                       // clock on
+        gpio.Write(0xF04, 64 | 79u << 8);                  // channel 1: duty 64, prescale 79 (1 MHz)
+        gpio.Write(0x554 + 4 * 4, Gpio.SigmaDeltaSignal0 + 1);
+        gpio.Write(0x24, 1u << 4);
+        Assert.Equal((1_000_000.0, (int)Math.Round(192 * 65535.0 / 256)), gpio.SigmaDeltaOutput(4));
+    }
+}

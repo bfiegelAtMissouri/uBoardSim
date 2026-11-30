@@ -28,6 +28,20 @@ esp32sim (ESP32 emulator), https://github.com/mikroverk/esp32sim
     and some reset values and behaviors of the Xtensa core (src/UBoardSim.Xtensa) follow it. Each ported file names
     the esp32sim files it comes from.
 
+CircuitPython 10.3.2, https://github.com/adafruit/circuitpython
+    Copyright (c) 2013-2025 Damien P. George, and the CircuitPython contributors (Adafruit Industries and others)
+    firmware/circuitpython holds the unmodified CircuitPython firmware image for the Adafruit Feather ESP32-S3 TFT,
+    from https://circuitpython.org/board/adafruit_feather_esp32s3_tft/. The app and the tests run it in the emulator;
+    it is not linked with uBoardSim. The image also contains components under their own licenses, among them ESP-IDF
+    (Apache License 2.0), TinyUSB (MIT), and FreeRTOS (MIT), as listed in the CircuitPython source repository at tag
+    10.3.2 (its LICENSE files and the licenses of its submodules).
+
+Adafruit CircuitPython libraries (test files only), https://github.com/adafruit
+    Copyright the authors each file names (Adafruit Industries and others)
+    tests/CircuitPythonLibraries holds unmodified copies of Adafruit_CircuitPython_BusDevice, Register, LSM6DS,
+    BME280, VL53L1X, and MAX1704x, which the sensor tests copy to the emulated CIRCUITPY drive. Each file keeps its
+    SPDX copyright and license header.
+
 The MIT License, for each component above:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

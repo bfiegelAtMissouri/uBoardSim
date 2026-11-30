@@ -126,6 +126,11 @@ public sealed class FeatherEsp32S3Tft
         peripherals.Rtc.DieTemperature = dieTemperature;
         peripherals.Rtc.TouchReading = pad => touched.Contains(pad) ? RtcControl.TouchUntouched + TouchIncrease : RtcControl.TouchUntouched;
         ConnectAudio(peripherals);
+        peripherals.Twai.FrameSent = frame => CanFrameSent?.Invoke(frame);
+        peripherals.Twai.Acknowledged = () => CanNodes;
+        peripherals.LcdCam.Transaction = (command, data) => LcdTransaction?.Invoke(command, data);
+        peripherals.LcdCam.FrameSent = (frame, width, height) => LcdFrameSent?.Invoke(frame, width, height);
+        for (int slot = 0; sdCards.Length > slot; ++slot) peripherals.SdHost.Cards[slot] = sdCards[slot];
         foreach (var controller in peripherals.I2c)
         {
             controller.Devices.Clear();
@@ -183,6 +188,48 @@ public sealed class FeatherEsp32S3Tft
         Chip.Bus.InterruptsDirty = true;
         return miso;
     }
+
+    /// <summary>A frame the TWAI (CAN) controller sent and another node acknowledged.</summary>
+    public event Action<TwaiFrame>? CanFrameSent;
+
+    /// <summary>Whether other nodes are on the CAN bus to acknowledge frames (with a transceiver on the TWAI pins).
+    /// </summary>
+    public bool CanNodes { get; set; }
+
+    /// <summary>A frame from another node on the CAN bus; returns whether the controller took it.</summary>
+    public bool SendCanFrame(TwaiFrame frame)
+    {
+        bool taken = Chip.Bus.Peripherals.Twai.Receive(frame);
+        Chip.Bus.InterruptsDirty = true;
+        return taken;
+    }
+
+    /// <summary>An i80 transaction of the LCD controller: the command, or null, and the data.</summary>
+    public event Action<uint?, byte[]>? LcdTransaction;
+
+    /// <summary>A frame of the LCD controller in RGB mode: the bytes, width, and height.</summary>
+    public event Action<byte[], int, int>? LcdFrameSent;
+
+    /// <summary>A frame from a camera on the camera controller's pins; returns whether it was taken.</summary>
+    public bool SendCameraFrame(byte[] frame)
+    {
+        bool taken = Chip.Bus.Peripherals.LcdCam.ReceiveCameraFrame(frame);
+        Chip.Bus.InterruptsDirty = true;
+        return taken;
+    }
+
+    readonly SdCard?[] sdCards = new SdCard?[2];
+
+    /// <summary>Puts a card in a slot of the SD/MMC host controller (0 or 1), or takes it out (null).</summary>
+    public void InsertSdCard(int slot, SdCard? card)
+    {
+        sdCards[slot] = card;
+        Chip.Bus.Peripherals.SdHost.Cards[slot] = card;
+    }
+
+    /// <summary>Connects a microSD card in SPI mode to the SPI bus (SCK, MOSI, MISO), with its chip select on
+    /// <paramref name="chipSelectPin"/>, as an SD breakout or FeatherWing does.</summary>
+    public SdCard AttachSpiSdCard(byte[] image, int chipSelectPin) => new(image, spi, GetPin(chipSelectPin));
 
     /// <summary>A frame an I2S controller sent on a pin (its serial data output): one sample per slot, the left
     /// channel first in standard stereo mode.</summary>
@@ -267,13 +314,14 @@ public sealed class FeatherEsp32S3Tft
         foreach (var controller in Chip.Bus.Peripherals.I2c) controller.Devices.Add(device);
     }
 
-    /// <summary>The PWM wave on a GPIO from the LED PWM controller or a motor control PWM unit (frequency in hertz,
-    /// duty cycle 0 to 65535), or null if the pin is not driven by one.</summary>
+    /// <summary>The PWM wave on a GPIO from the LED PWM controller, a motor control PWM unit, or the sigma-delta
+    /// modulator (frequency in hertz, duty cycle 0 to 65535; for the modulator, its clock and density), or null if the
+    /// pin is not driven by one.</summary>
     public (double Hz, int Duty)? PwmOutput(int pin)
     {
         var peripherals = Chip.Bus.Peripherals;
         return peripherals.Ledc.Output(peripherals.Gpio, pin) ?? peripherals.Mcpwm[0].Output(peripherals.Gpio, pin)
-            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, pin);
+            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, pin) ?? peripherals.Gpio.SigmaDeltaOutput(pin);
     }
 
     /// <summary>The level a GPIO drives (true high), or null if it is not an output.</summary>

@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The CircuitPython image the Feather window runs (MIT; see THIRD-PARTY-NOTICES.txt). -->
+    <None Include="..\..\firmware\circuitpython\*.bin" Link="firmware\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="..\..\tests\Projects\tic-tac-toe.ubsim" LogicalName="UBoardSim.App.Examples.tic-tac-toe.ubsim" />
   </ItemGroup>
 

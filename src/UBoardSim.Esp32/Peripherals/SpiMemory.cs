@@ -207,8 +207,12 @@ public sealed class SpiMemory : IEspDevice
     }
 }
 
-/// <summary>The SHA accelerator in register mode: SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512, one block per START or
-/// CONTINUE. DMA mode is not modeled.</summary>
+/// <summary>
+/// The SHA accelerator: SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224, and SHA-512/256 (MODE 0 to 6). In
+/// register mode START (from the initial hash) or CONTINUE (from H_MEM) hashes the block in M_MEM. In DMA mode
+/// DMA_START or DMA_CONTINUE hashes DMA_BLOCK_NUM blocks that the chip moves from the GDMA OUT channel bound to the
+/// SHA (trigger 7; see <see cref="Esp32S3Bus"/>) and raises the interrupt. SHA-512/t (MODE 7) is not modeled.
+/// </summary>
 public sealed class Sha : IEspDevice
 {
     readonly RegRam ram = new();
@@ -216,6 +220,28 @@ public sealed class Sha : IEspDevice
     readonly uint[] h = new uint[16];
     readonly uint[] m = new uint[32];
     uint blockCount;
+    bool interrupt;
+    bool fromInitial;
+
+    /// <summary>Bytes a DMA-mode operation waits to read, or null.</summary>
+    public int? DmaBytesPending { get; private set; }
+
+    public ulong InterruptSources => interrupt && 0 != (ram.Read(0x28) & 1) ? 1ul : 0ul;
+
+    int BlockBytes => 3 <= mode ? 128 : 64;
+
+    /// <summary>Hashes the blocks of a DMA-mode operation; called by the bus with the bytes from the OUT channel.</summary>
+    public void RunDma(ReadOnlySpan<byte> data)
+    {
+        DmaBytesPending = null;
+        if (fromInitial) Initialize();
+        for (int at = 0; data.Length >= at + BlockBytes; at += BlockBytes)
+        {
+            for (int i = 0; BlockBytes / 4 > i; ++i) m[i] = BitConverter.ToUInt32(data[(at + 4 * i)..]);
+            Compress();
+        }
+        interrupt = true;
+    }
 
     void Initialize()
     {
@@ -225,6 +251,14 @@ public sealed class Sha : IEspDevice
             case 0: new uint[] { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 }.CopyTo(h, 0); break;
             case 1: new uint[] { 0xC1059ED8, 0x367CD507, 0x3070DD17, 0xF70E5939, 0xFFC00B31, 0x68581511, 0x64F98FA7, 0xBEFA4FA4 }.CopyTo(h, 0); break;
             case 2: new uint[] { 0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19 }.CopyTo(h, 0); break;
+            case 5:
+                SetH64([0x8C3D37C819544DA2, 0x73E1996689DCD4D6, 0x1DFAB7AE32FF9C82, 0x679DD514582F9FCF,
+                    0x0F6D2B697BD44DA8, 0x77E36F7304C48942, 0x3F9D85A86A1D36C8, 0x1112E6AD91D692A1]);
+                break;
+            case 6:
+                SetH64([0x22312194FC2BF72C, 0x9F555FA3C84C64C2, 0x2393B86B6F53B151, 0x963877195940EABD,
+                    0x96283EE2A88EFFE3, 0xBE5E1E2553863992, 0x2B0199FC2C85B8AA, 0x0EB72DDC81C52CA2]);
+                break;
             case 3:
                 SetH64([0xCBBB9D5DC1059ED8, 0x629A292A367CD507, 0x9159015A3070DD17, 0x152FECD8F70E5939,
                     0x67332667FFC00B31, 0x8EB44A8768581511, 0xDB0C2E0D64F98FA7, 0x47B5481DBEFA4FA4]);
@@ -293,6 +327,12 @@ public sealed class Sha : IEspDevice
             Compress();
         }
         else if (0x14 == offset) Compress();
+        else if (0x1C == offset || 0x20 == offset)
+        {
+            fromInitial = 0x1C == offset;
+            DmaBytesPending = (int)blockCount * BlockBytes;
+        }
+        else if (0x24 == offset) interrupt = false;
         else ram.Set(offset, value);
         return WriteEffect.None;
     }

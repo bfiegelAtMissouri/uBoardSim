@@ -20,11 +20,11 @@ public sealed class Esp32S3Peripherals
     public const ulong CpuHz = 240_000_000;
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
-    public const int SourceGpio = 16, SourceSpi2 = 21, SourceSpi3 = 22, SourceI2s0 = 25, SourceI2s1 = 26,
-        SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35,
+    public const int SourceGpio = 16, SourceSpi2 = 21, SourceSpi3 = 22, SourceLcdCam = 24, SourceI2s0 = 25, SourceI2s1 = 26,
+        SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceSdHost = 30, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35, SourceTwai = 37,
         SourceUsbOtg = 38, SourceRmt = 40, SourcePcnt = 41, SourceI2c0 = 42, SourceI2c1 = 43, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg0Wdt = 52, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceTg1Wdt = 55,
-        SourceSystimerT0 = 57, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77,
+        SourceSystimerT0 = 57, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77, SourceSha = 78,
         SourceFromCpu0 = 79, SourceUsbSerialJtag = 96;
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
@@ -56,6 +56,12 @@ public sealed class Esp32S3Peripherals
     public readonly Mcpwm[] Mcpwm = [new(0), new(1)];
     public readonly Aes Aes = new();
     public readonly Rsa Rsa = new();
+    public readonly Hmac Hmac;
+    public readonly DigitalSignature DigitalSignature;
+    public readonly Twai Twai = new();
+    public readonly LcdCam LcdCam = new();
+    public readonly DigitalAdc DigitalAdc = new();
+    public readonly SdHost SdHost = new();
     public readonly UsbOtg UsbOtg;
 
     readonly Entry[] entries;
@@ -79,9 +85,13 @@ public sealed class Esp32S3Peripherals
     /// plugged in; null for a new one.</param>
     /// <param name="rtc">The RTC controller to keep across a reset that does not reset the RTC domain; null for a new
     /// one.</param>
-    public Esp32S3Peripherals(byte[] mac, UsbOtg? usbOtg = null, RtcControl? rtc = null)
+    /// <param name="efuse">The eFuses to keep across a reset; null for new ones holding <paramref name="mac"/>.</param>
+    public Esp32S3Peripherals(byte[] mac, UsbOtg? usbOtg = null, RtcControl? rtc = null, Efuse? efuse = null)
     {
-        Efuse = new Efuse(mac);
+        // eFuses keep what was burned across resets.
+        Efuse = efuse ?? new Efuse(mac);
+        Hmac = new Hmac(Efuse);
+        DigitalSignature = new DigitalSignature(Hmac);
         UsbOtg = usbOtg ?? new UsbOtg();
         Rtc = rtc ?? new RtcControl();
         entries =
@@ -102,7 +112,7 @@ public sealed class Esp32S3Peripherals
             new(0x09, "IO_MUX", IoMux, []),
             new(0x02, "SPI1", Spi1, []),
             new(0x03, "SPI0", Spi0, []),
-            new(0x3B, "SHA", Sha, []),
+            new(0x3B, "SHA", Sha, [SourceSha]),
             new(0x0E, "I2C_MST", I2cMaster, []),
             new(0x35, "WDEV", Wdev, []),
             new(0x06, "FE", FrontEnd, [], 0x174, 0x177),
@@ -118,6 +128,12 @@ public sealed class Esp32S3Peripherals
             new(0x2C, "MCPWM1", Mcpwm[1], [SourcePwm1]),
             new(0x3A, "AES", Aes, [SourceAes]),
             new(0x3C, "RSA", Rsa, [SourceRsa]),
+            new(0x3E, "HMAC", Hmac, []),
+            new(0x3D, "DS", DigitalSignature, []),
+            new(0x2B, "TWAI", Twai, [SourceTwai]),
+            new(0x41, "LCD_CAM", LcdCam, [SourceLcdCam]),
+            new(0x40, "APB_SARADC", DigitalAdc, []),
+            new(0x28, "SDHOST", SdHost, [SourceSdHost]),
             new(0x13, "I2C0", I2c[0], [SourceI2c0]),
             new(0x27, "I2C1", I2c[1], [SourceI2c1]),
             new(0x3F, "GDMA", Gdma, [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaOut0 + 3,
@@ -132,6 +148,10 @@ public sealed class Esp32S3Peripherals
             Rtc.PinChanged();
         };
         Rtc.PinLevel = Gpio.Level;
+        DigitalAdc.PinVolts = pin => Rtc.PinVolts(pin);
+        Rtc.RtcGpioDrive = Gpio.SetRtcDrive;
+        Rtc.ReapplyRtcGpio();
+        Rtc.I2cDevices = () => I2c[0].Devices;
         // GPIO_PINn: WAKEUP_ENABLE (bit 10) with a level interrupt type (bits 7 to 9: 4 low, 5 high).
         Rtc.PinWakeLevel = pin => 0 == (Gpio.PinConfig[pin] & (1u << 10)) ? null
             : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };

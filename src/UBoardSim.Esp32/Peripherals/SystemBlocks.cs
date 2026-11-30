@@ -5,26 +5,97 @@
 
 namespace UBoardSim.Esp32.Peripherals;
 
-/// <summary>The eFuse block, read back as a chip with the given MAC address, wafer version v0.2, and block version 1.
-/// Programming and reading complete at once.</summary>
+/// <summary>
+/// The eFuse controller (ESP-IDF soc/esp32s3/include/soc/efuse_reg.h): eleven blocks of fuses, BLOCK0 (6 words) and
+/// BLOCK1 (6 words) to BLOCK10 (8 words each; BLOCK4 to BLOCK9 are KEY0 to KEY5). The read registers show the blocks
+/// as of the last read command (EFUSE_CMD READ_CMD with CONF 0x5AA5) or reset. A program command (PGM_CMD with CONF
+/// 0x5A5A) burns PGM_DATA's set bits into the block BLK_NUM names; bits only go from 0 to 1. The write-disable bits,
+/// the Reed-Solomon check values, and the timing registers are not enforced. BLOCK1 holds the MAC address.
+/// </summary>
 public sealed class Efuse : IEspDevice
 {
     public readonly RegRam Ram = new();
+    readonly uint[][] blocks = Enumerable.Range(0, 11).Select(b => new uint[2 > b ? 6 : 8]).ToArray();
+    readonly uint[][] loaded = Enumerable.Range(0, 11).Select(b => new uint[2 > b ? 6 : 8]).ToArray();
+    readonly uint[] programData = new uint[8];
+    uint interruptRaw;
+
+    // The read registers of each block.
+    static readonly uint[] BlockRead = [0x2C, 0x44, 0x5C, 0x7C, 0x9C, 0xBC, 0xDC, 0xFC, 0x11C, 0x13C, 0x15C];
 
     public Efuse(byte[] mac)
     {
-        Ram.Set(0x44, (uint)(mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5]));
-        Ram.Set(0x48, (uint)(mac[0] << 8 | mac[1]) | (2u << 18));
-        Ram.Set(0x6C, 1);
+        blocks[1][0] = (uint)(mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5]);
+        blocks[1][1] = (uint)(mac[0] << 8 | mac[1]) | (2u << 18);
+        blocks[2][4] = 1;
         Ram.Set(0x1CC, 0x8C);
-        Ram.Set(0x1D0, 0);
+        Load();
     }
 
-    public uint Read(uint offset) => Ram.Read(offset);
+    void Load()
+    {
+        for (int b = 0; blocks.Length > b; ++b) blocks[b].CopyTo(loaded[b], 0);
+    }
+
+    /// <summary>A key block's 32 bytes (KEY0 to KEY5).</summary>
+    public byte[] Key(int key)
+    {
+        var bytes = new byte[32];
+        for (int i = 0; 8 > i; ++i) BitConverter.TryWriteBytes(bytes.AsSpan(4 * i), blocks[4 + key][i]);
+        return bytes;
+    }
+
+    /// <summary>KEY_PURPOSE_n (BLOCK0: KEY0 and KEY1 in bits 24 to 31 of word 2, KEY2 to KEY5 in bits 0 to 15 of word
+    /// 3): 4 XTS_AES_256_KEY_1, 5 HMAC_DOWN_ALL, 6 HMAC_DOWN_JTAG, 7 HMAC_DOWN_DIGITAL_SIGNATURE, 8 HMAC_UP, and so
+    /// on.</summary>
+    public int KeyPurpose(int key) => (int)(2 > key ? blocks[0][2] >> (24 + 4 * key) : blocks[0][3] >> (4 * (key - 2))) & 0xF;
+
+    /// <summary>Burns a key and its purpose, as espefuse.py burn_key does (the bits already set stay set).</summary>
+    public void BurnKey(int key, ReadOnlySpan<byte> bytes, int purpose)
+    {
+        for (int i = 0; 8 > i; ++i) blocks[4 + key][i] |= BitConverter.ToUInt32(bytes[(4 * i)..]);
+        if (2 > key) blocks[0][2] |= (uint)(purpose & 0xF) << (24 + 4 * key);
+        else blocks[0][3] |= (uint)(purpose & 0xF) << (4 * (key - 2));
+        Load();
+    }
+
+    public uint Read(uint offset)
+    {
+        for (int b = 0; BlockRead.Length > b; ++b)
+            if (BlockRead[b] <= offset && BlockRead[b] + 4 * loaded[b].Length > offset)
+                return loaded[b][(offset - BlockRead[b]) / 4];
+        if (0x20 > offset) return programData[offset / 4];
+        return offset switch
+        {
+            0x1D0 => 1,                        // STATUS: idle
+            0x1D4 => 0,                        // CMD: done
+            0x1D8 => interruptRaw,
+            0x1DC => interruptRaw & Ram.Read(0x1E0),
+            _ => Ram.Read(offset),
+        };
+    }
 
     public WriteEffect Write(uint offset, uint value)
     {
-        if (0x1D4 != offset) Ram.Set(offset, value);
+        if (0x20 > offset) programData[offset / 4] = value;
+        else if (0x1D4 == offset)
+        {
+            uint opCode = Ram.Read(0x1CC) & 0xFFFF;
+            if (0 != (value & 1) && 0x5AA5 == opCode)
+            {
+                Load();
+                interruptRaw |= 1;
+            }
+            if (0 != (value & 2) && 0x5A5A == opCode)
+            {
+                int block = (int)((value >> 2) & 0xF);
+                if (blocks.Length > block)
+                    for (int i = 0; blocks[block].Length > i; ++i) blocks[block][i] |= programData[i];
+                interruptRaw |= 2;
+            }
+        }
+        else if (0x1E4 == offset) interruptRaw &= ~value;
+        else Ram.Set(offset, value);
         return WriteEffect.None;
     }
 }

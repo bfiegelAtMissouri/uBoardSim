@@ -42,12 +42,12 @@ public class FirmwareStoreTests
             Convert.ToHexString(SHA256.HashData(rom)));
         var handler = new OneFileHandler(TarGz("roms/rom.elf", rom));
         using var client = new HttpClient(handler);
-        var store = new FirmwareStore(NewFolder());
+        var store = new FirmwareStore(NewFolder(), "");
         Assert.Null(store.TryLoad(file));
         Assert.Equal(rom, await store.GetAsync(file, client, TestContext.Current.CancellationToken));
         Assert.Equal(rom, await store.GetAsync(file, client, TestContext.Current.CancellationToken));
         Assert.Equal(1, handler.Requests);
-        Assert.Equal(rom, new FirmwareStore(store.Folder).TryLoad(file));
+        Assert.Equal(rom, new FirmwareStore(store.Folder, "").TryLoad(file));
     }
 
     [Fact(DisplayName = "Firmware store: a download whose digest does not match is refused and not kept")]
@@ -56,7 +56,7 @@ public class FirmwareStoreTests
         var file = new FirmwareFile("image.bin", "a test image", new Uri("https://example.com/image.bin"), null,
             Convert.ToHexString(SHA256.HashData([9, 9, 9])));
         using var client = new HttpClient(new OneFileHandler([1, 2, 3]));
-        var store = new FirmwareStore(NewFolder());
+        var store = new FirmwareStore(NewFolder(), "");
         await Assert.ThrowsAsync<InvalidDataException>(() => store.GetAsync(file, client, TestContext.Current.CancellationToken));
         Assert.False(File.Exists(Path.Combine(store.Folder, file.Name)));
     }

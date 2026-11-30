@@ -3,23 +3,47 @@
 
 using System.Text;
 using UBoardSim.Esp32.Boards;
+using UBoardSim.Esp32.Storage;
 
 namespace UBoardSim.Tests;
 
 /// <summary>
-/// The official CircuitPython firmware on the Feather ESP32-S3 TFT. These tests need Espressif's ROM ELF file and the
-/// firmware, which are not in this repository: set UBOARDSIM_ESP32S3_ROM_ELF to esp32s3_rev0_rom.elf
-/// (espressif/esp-rom-elfs) and UBOARDSIM_ESP32S3_CIRCUITPYTHON to the full flash image for the Adafruit Feather
-/// ESP32-S3 TFT (circuitpython.org). Without them they are skipped. The sensor test also needs Adafruit's CircuitPython
-/// libraries for the sensors, as .py or .mpy files in the layout of a CIRCUITPY lib folder (adafruit_bus_device,
-/// adafruit_register, adafruit_lsm6ds, adafruit_bme280, and adafruit_vl53l1x), in the folder that
-/// UBOARDSIM_CIRCUITPYTHON_LIBS names. Each test is a class of its own so that they run in parallel.
+/// The official CircuitPython firmware on the Feather ESP32-S3 TFT. The firmware image (firmware/circuitpython) and
+/// Adafruit's CircuitPython libraries for the sensors (tests/CircuitPythonLibraries) are in this repository;
+/// UBOARDSIM_ESP32S3_CIRCUITPYTHON and UBOARDSIM_CIRCUITPYTHON_LIBS can name others. Espressif's ROM ELF file is not:
+/// set UBOARDSIM_ESP32S3_ROM_ELF to esp32s3_rev0_rom.elf (espressif/esp-rom-elfs), or run the app once to download it
+/// into its firmware cache, which the tests also look in. Without it they are skipped. Each test is a class of its own
+/// so that they run in parallel.
 /// </summary>
 static class CircuitPythonFirmware
 {
     public const string RomVariable = "UBOARDSIM_ESP32S3_ROM_ELF";
     public const string CircuitPythonVariable = "UBOARDSIM_ESP32S3_CIRCUITPYTHON";
     public const string LibrariesVariable = "UBOARDSIM_CIRCUITPYTHON_LIBS";
+
+    /// <summary>The repository's root: the folder above the tests that holds UBoardSim.sln.</summary>
+    public static string? RepositoryRoot
+    {
+        get
+        {
+            for (var folder = new DirectoryInfo(AppContext.BaseDirectory); null != folder; folder = folder.Parent)
+                if (File.Exists(Path.Combine(folder.FullName, "UBoardSim.sln"))) return folder.FullName;
+            return null;
+        }
+    }
+
+    /// <summary>The ROM ELF: UBOARDSIM_ESP32S3_ROM_ELF, or the app's firmware cache.</summary>
+    public static string? RomPath => Environment.GetEnvironmentVariable(RomVariable)
+        ?? Path.Combine(UBoardSim.Esp32.Firmware.FirmwareStore.DefaultFolder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name);
+
+    /// <summary>The CircuitPython image: UBOARDSIM_ESP32S3_CIRCUITPYTHON, or the repository's.</summary>
+    public static string? ImagePath => Environment.GetEnvironmentVariable(CircuitPythonVariable)
+        ?? (RepositoryRoot is string root ? Path.Combine(root, "firmware", "circuitpython",
+            UBoardSim.Esp32.Firmware.FirmwareStore.CircuitPythonFeatherS3Tft.Name) : null);
+
+    /// <summary>The libraries folder: UBOARDSIM_CIRCUITPYTHON_LIBS, or the repository's.</summary>
+    public static string? LibrariesPath => Environment.GetEnvironmentVariable(LibrariesVariable)
+        ?? (RepositoryRoot is string root ? Path.Combine(root, "tests", "CircuitPythonLibraries") : null);
 }
 
 public class CircuitPythonReplTests
@@ -27,9 +51,9 @@ public class CircuitPythonReplTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython boots, answers at its REPL over USB, and draws it on the TFT")]
     public void CircuitPythonRepl()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -73,9 +97,9 @@ public class CircuitPythonPreloadedDriveTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython runs the code.py put on a preloaded CIRCUITPY drive")]
     public void CircuitPythonRunsPreloadedCode()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -113,9 +137,9 @@ public class CircuitPythonDriveEditTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: saving code.py over USB mass storage makes CircuitPython reload and run it")]
     public void CircuitPythonReloadsEditedCode()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -161,9 +185,9 @@ public class CircuitPythonResetTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: microcontroller.reset() reboots the chip, and the computer enumerates it again")]
     public void CircuitPythonResets()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -197,10 +221,10 @@ public class CircuitPythonSensorTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: Adafruit's CircuitPython libraries read the VL53L1X, LSM6DSOX, and BME280 on STEMMA QT")]
     public void SensorsReadThroughAdafruitLibraries()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        string? libraries = Environment.GetEnvironmentVariable(CircuitPythonFirmware.LibrariesVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        string? libraries = CircuitPythonFirmware.LibrariesPath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         Assert.SkipUnless(null != libraries && Directory.Exists(libraries), $"{CircuitPythonFirmware.LibrariesVariable} does not name the libraries folder.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
@@ -254,9 +278,9 @@ public class CircuitPythonIoTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython's pwmio, analogio, and CPU temperature on the emulated chip")]
     public void PwmAnalogAndTemperature()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -296,9 +320,9 @@ public class CircuitPythonBoardIoTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: busio.UART on TX and RX, the BOOT button, the red LED, and the NeoPixel power pin")]
     public void UartButtonLedAndNeoPixelPower()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -354,9 +378,9 @@ public class CircuitPythonPulseInTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: pulseio.PulseIn measures the pulse widths of a waveform on D5")]
     public void PulseInWidths()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -404,9 +428,9 @@ public class CircuitPythonAudioTests
 {
     static FeatherEsp32S3Tft? Board(string code)
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -477,14 +501,61 @@ public class CircuitPythonAudioTests
     }
 }
 
+public class CircuitPythonSdCardTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: sdcardio reads and writes files on a microSD card in SPI mode with CS on D10")]
+    public void SdCardReadAndWrite()
+    {
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.CreateDirectory("sd");
+        drive.WriteAllText("code.py", """
+            import board, sdcardio, storage, time
+            message = ""
+            try:
+                sd = sdcardio.SDCard(board.SPI(), board.D10)
+                storage.mount(storage.VfsFat(sd), "/sd")
+                with open("/sd/hello.txt") as f:
+                    message = "read: " + f.read()
+                with open("/sd/out.txt", "w") as f:
+                    f.write("written by CircuitPython")
+                storage.umount("/sd")
+            except Exception as e:
+                message = "error: " + repr(e)
+            while True:
+                print(message)
+                time.sleep(0.2)
+            """);
+        var card = new byte[4 << 20];
+        var volume = new FatVolume(card, 0, card.Length);
+        volume.Format("SD");
+        volume.WriteAllText("hello.txt", "hello from the card");
+        board.AttachSpiSdCard(card, 10);
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        for (double t = 0; 15 > t && !serial.ToString().Contains("read:") && !serial.ToString().Contains("error:"); t += 0.05)
+            board.RunSeconds(0.05);
+        Assert.Contains("read: hello from the card", serial.ToString());
+        Assert.Equal("written by CircuitPython", volume.ReadAllText("out.txt"));
+    }
+}
+
 public class CircuitPythonCounterTests
 {
     [Fact(DisplayName = "Feather ESP32-S3 TFT: countio counts pulses on D5 and rotaryio follows a quadrature encoder on D9 and D10")]
     public void CountioAndRotaryio()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -542,9 +613,9 @@ public class CircuitPythonTouchTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: touchio reads a touch on D6 and its release")]
     public void TouchPad()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
@@ -587,9 +658,9 @@ public class CircuitPythonSleepTests
     [Fact(DisplayName = "Feather ESP32-S3 TFT: on battery, CircuitPython deep sleeps until a TimeAlarm and wakes through a DSLEEP reset")]
     public void DeepSleepWithoutUsb()
     {
-        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));

@@ -14,7 +14,9 @@ namespace UBoardSim.Esp32;
 /// data comes by DMA gathers it from the OUT channel bound to the controller (GDMA trigger 0 for SPI2, 1 for SPI3),
 /// and MISO data read by DMA is scattered into the bound IN channel. The I2S controllers (triggers 3 and 4) stream:
 /// they take and give bytes as their frames fall due, so a descriptor can be part used. The AES accelerator (trigger
-/// 6) takes its blocks from its OUT channel and returns the result to its IN channel. Moves are instantaneous.
+/// 6) takes its blocks from its OUT channel and returns the result to its IN channel; the SHA accelerator (trigger 7)
+/// takes its blocks from its OUT channel. The LCD and camera controller (trigger 5) and the ADC's digital controller
+/// (trigger 8) stream as the I2S controllers do. Moves are instantaneous.
 /// </summary>
 public sealed partial class Esp32S3Bus : IUsbDmaMemory
 {
@@ -79,6 +81,13 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                 InterruptsDirty = true;
             }
         }
+        var sha = Peripherals.Sha;
+        if (sha.DmaBytesPending is int shaBytes && gdma.OutFor(DmaTriggerSha) is { } shaOut)
+        {
+            var data = new List<byte>(shaBytes);
+            if (GatherOut(shaOut, shaBytes, data)) sha.RunDma(data.ToArray());
+            InterruptsDirty = true;
+        }
         var aes = Peripherals.Aes;
         if (aes.DmaBlocksPending is int blocks && gdma.OutFor(DmaTriggerAes) is { } aesOut
             && gdma.InFor(DmaTriggerAes) is { } aesIn)
@@ -92,16 +101,25 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// <summary>GDMA peripheral selections (PERI_IN_SEL and PERI_OUT_SEL) of the I2S controllers.</summary>
     const uint DmaTriggerI2s0 = 3;
 
+    /// <summary>GDMA peripheral selections of the LCD and camera controller and of the ADC's digital controller.
+    /// </summary>
+    const uint DmaTriggerLcdCam = 5, DmaTriggerAdc = 8;
+
     /// <summary>GDMA peripheral selection of the AES accelerator.</summary>
     const uint DmaTriggerAes = 6;
+
+    /// <summary>GDMA peripheral selection of the SHA accelerator.</summary>
+    const uint DmaTriggerSha = 7;
 
     // OUT_CONF0 OUT_AUTO_WRBACK (bit 2); OUT_CONF1 and IN_CONF1 CHECK_OWNER (bit 12).
     const uint AutoWriteBack = 1u << 2, CheckOwner = 1u << 12;
 
-    /// <summary>Binds the streaming users of DMA to their channels: the SPI controllers as slaves and the I2S
-    /// controllers.</summary>
+    /// <summary>Binds the streaming users of DMA to their channels: the SPI controllers as slaves, the LCD and camera
+    /// controller, the ADC's digital controller, and the I2S controllers.</summary>
     void ConnectStreams()
     {
+        Peripherals.Rtc.Ulp.Memory = RtcSlow;
+        Peripherals.SdHost.Memory = this;
         var gdma = Peripherals.Gdma;
         for (int h = 0; Peripherals.GpSpi.Length > h; ++h)
         {
@@ -112,6 +130,20 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                 if (gdma.InFor(trigger) is { } input) ScatterIn(input, data);
             };
         }
+        var lcd = Peripherals.LcdCam;
+        int cameraSinceEof = 0;
+        lcd.PullDma = wanted => gdma.OutFor(DmaTriggerLcdCam) is { } output
+            ? GatherStream(output, Math.Abs(wanted), 0 > wanted) : [];
+        lcd.PushDma = (data, eofEvery) =>
+        {
+            if (gdma.InFor(DmaTriggerLcdCam) is { } input)
+                ScatterStream(input, data, 0 == eofEvery ? data.Length : eofEvery, ref cameraSinceEof);
+        };
+        int adcSinceEof = 0;
+        Peripherals.DigitalAdc.PushDma = (data, eofEvery) =>
+        {
+            if (gdma.InFor(DmaTriggerAdc) is { } input) ScatterStream(input, data, eofEvery, ref adcSinceEof);
+        };
         for (int n = 0; Peripherals.I2s.Length > n; ++n)
         {
             uint trigger = DmaTriggerI2s0 + (uint)n;
@@ -130,7 +162,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// end of the list raises OUT_TOTAL_EOF and stops the channel. With CHECK_OWNER a descriptor the CPU owns stops
     /// the channel with a descriptor error.
     /// </summary>
-    byte[] GatherStream(Gdma.Half channel, int wanted)
+    byte[] GatherStream(Gdma.Half channel, int wanted, bool stopAtEof = false)
     {
         var data = new List<byte>(wanted);
         bool writeBack = 0 != (channel.Conf0 & AutoWriteBack);
@@ -166,6 +198,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                     channel.InterruptRaw |= Gdma.TotalEof;
                 }
                 else channel.Descriptor = next;
+                if (stopAtEof && 0 != (control & DescriptorEof)) break;
             }
             catch (XtensaBusException)
             {

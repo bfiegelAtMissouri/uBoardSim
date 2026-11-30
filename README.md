@@ -314,10 +314,11 @@ The LM317, LM337, LM336, LM3900, LM386, MAX232, MC1488, MC1489, and the monostab
 74LS221, CD4538) are not in the catalog yet.
 
 **Feather ESP32-S3 TFT.** Boards > Feather ESP32-S3 TFT (CircuitPython) opens a window for the Adafruit Feather
-ESP32-S3 TFT running CircuitPython 10.3.2. The first time, it asks to download the ESP32-S3 mask ROM (from
-Espressif's esp-rom-elfs release on GitHub) and the CircuitPython image (from circuitpython.org); it checks each
-file's SHA-256 digest and keeps them in a `uBoardSim/firmware` folder in the user's local application data, so later
-runs work offline. Neither file is part of this repository. The window shows the board's screen, NeoPixel, and red
+ESP32-S3 TFT running CircuitPython 10.3.2, whose unmodified image ships with the app (`firmware/circuitpython`). The
+first time, it asks to download the ESP32-S3 mask ROM from Espressif's esp-rom-elfs release on GitHub, which is not in
+this repository because its release does not state a license for redistribution; it checks the file's SHA-256 digest
+and keeps it in a `uBoardSim/firmware` folder in the user's local application data, so later runs work offline. The
+window shows the board's screen, NeoPixel, and red
 LED, with its RESET and BOOT buttons (BOOT is held while the mouse button is down). The code.py tab edits the program:
 before the first run it is the drive's starting code.py, and Save to CIRCUITPY writes it over USB while CircuitPython
 runs, which restarts the program. The Serial tab is the USB serial console (Ctrl-C enters the REPL and Ctrl-D leaves
@@ -375,6 +376,8 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
 | `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the Feather ESP32-S3 TFT board and its CircuitPython setup (`Boards/`), the firmware download and cache (`Firmware/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
+| `firmware/circuitpython/` | The unmodified CircuitPython 10.3.2 image for the Feather ESP32-S3 TFT, which the app ships and runs |
+| `tests/CircuitPythonLibraries/` | Unmodified Adafruit CircuitPython libraries for the sensor tests |
 | `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
 | `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
 | `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
@@ -438,19 +441,26 @@ repository.
 - Peripherals: UART0 to UART2, USB Serial/JTAG, the system timer, the two timer groups with their watchdogs, the
   interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog and light and deep sleep (waking on the RTC timer, EXT0, EXT1,
   or a GPIO), eFuse, SYSTEM (core 1's control and the CPU-to-CPU interrupts), the cache controller, the SPI memory
-  controller (flash and PSRAM commands), SHA in register mode, AES (typical and DMA modes, without GCM), RSA, the
-  analog I2C master, the RMT transmitters (finished frames are reported as WS2812 bits, which is how a NeoPixel reads
-  them) and receivers (recording a pin's levels as symbols), SPI2 and SPI3 as masters and as full-duplex slaves, I2C0
-  and I2C1 as masters (the command list, the FIFOs, and the bus time from the SCL timing registers), I2S0 and I2S1 as
-  masters (standard, TDM, and PDM modes, with PCM samples on the memory side), the LED PWM controller (`Ledc.Output`
-  gives the frequency and duty cycle on a pin), the two motor control PWM units (timers, comparators, generators, and
-  capture; not dead time, the carrier, fault handling, or synchronization), the SAR ADCs as their RTC controller
-  converts (`SarAdc`: the code that ESP-IDF's curve-fitting calibration turns back into the pin's voltage), the
-  temperature sensor, the touch pads (`RtcControl.TouchReading`), the pulse counter (counting edges on input pins), the
-  general DMA controller for SPI, I2S, and AES, and the USB-OTG controller in device mode with internal DMA. Wi-Fi,
-  Bluetooth, TWAI, LCD_CAM, the SD/MMC host, the ULP coprocessors, HMAC, and the digital signature block are not
-  modeled; they and other blocks are register memory. `Esp32S3.ScheduleIn` runs an action at a time in emulated
-  time, as a part driving a waveform on a pin does.
+  controller (flash and PSRAM commands), SHA (register and DMA modes; SHA-1, SHA-224, SHA-256, SHA-384, SHA-512,
+  SHA-512/224, and SHA-512/256), AES (typical and DMA modes, without GCM), RSA, HMAC with eFuse keys, the digital
+  signature block (decrypting its parameters as ESP-IDF's configure_ds.py encrypts them), eFuse programming and
+  reading (keys and their purposes kept across resets), the analog I2C master, the RMT transmitters (finished frames
+  are reported as WS2812 bits, which is how a NeoPixel reads them) and receivers (recording a pin's levels as
+  symbols), SPI2 and SPI3 as masters and as full-duplex slaves, I2C0 and I2C1 as masters (the command list, the
+  FIFOs, and the bus time from the SCL timing registers), I2S0 and I2S1 as masters (standard, TDM, and PDM modes, with
+  PCM samples on the memory side), TWAI (CAN 2.0 at the frame level: bit-rate timing, acknowledgment, error counters,
+  bus-off, and the acceptance filter), the LCD and camera controller (i80 transactions, RGB frames, and camera
+  frames through DMA), the SD/MMC host with its internal DMA (`SdCard` is the card), the LED PWM controller
+  (`Ledc.Output` gives the frequency and duty cycle on a pin), the sigma-delta modulator, the two motor control PWM
+  units (timers, comparators, generators, and capture; not dead time, the carrier, fault handling, or
+  synchronization), the SAR ADCs as their RTC controller converts (`SarAdc`: the code that ESP-IDF's curve-fitting
+  calibration turns back into the pin's voltage) and as their digital controller streams them to DMA, the
+  temperature sensor, the touch pads (`RtcControl.TouchReading`), the pulse counter (counting edges on input pins),
+  the RTC GPIOs and the RTC I2C controller, the ULP coprocessors (the ULP-FSM's instruction set and an RV32IMC
+  ULP-RISC-V core, started by the ULP timer, waking the chip), the general DMA controller for SPI, I2S, LCD_CAM, the
+  ADC, AES, and SHA, and the USB-OTG controller in device mode with internal DMA. Wi-Fi, Bluetooth, UHCI, the touch
+  wakeup, and the ULP-RISC-V's interrupts are not modeled; they and other blocks are register memory.
+  `Esp32S3.ScheduleIn` runs an action at a time in emulated time, as a part driving a waveform on a pin does.
 - Reset: a software or watchdog reset the program requests, a wake from deep sleep, or `Esp32S3.Reset` (a board's reset
   button) resets the cores and all peripherals and boots the ROM again; memory keeps its contents. Resets other than
   power-on keep the RTC domain (its registers, memory, and time). The USB-OTG controller is reset in place, so that the
@@ -470,7 +480,10 @@ repository.
   button on GPIO0 (`SetBootButton`), the RESET button (`PressReset`), serial bytes on the pins a UART is routed to, TX
   on GPIO1 and RX on GPIO2 (`SerialTransmitted`, `SendSerial`; at no baud-rate timing), I2S frames on the pin an I2S
   controller's data output is routed to and samples for a microphone on its data input (`AudioFrameSent`,
-  `AudioInput`), a transaction from an external SPI master (`SpiSlaveExchange`), the MAX17048 fuel gauge
+  `AudioInput`), a transaction from an external SPI master (`SpiSlaveExchange`), CAN frames (`CanFrameSent`,
+  `SendCanFrame`, `CanNodes`), the LCD controller's output and a camera's frames (`LcdTransaction`, `LcdFrameSent`,
+  `SendCameraFrame`), microSD cards on the SD/MMC host (`InsertSdCard`) or on the SPI bus (`AttachSpiSdCard`), the
+  MAX17048 fuel gauge
   (`Battery`), the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`), which can be prepared before
   running, so that a course starts every student from the same files. `AddI2cDevice` connects a part to the STEMMA QT
   connector; both I2C controllers reach it, whatever pins the program routes them to. `SetVoltage` applies a voltage to
@@ -586,7 +599,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
-| `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names the ROM ELF file and `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names the full flash image for the Adafruit Feather ESP32-S3 TFT from circuitpython.org) |
+| `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it; the CircuitPython image is `firmware/circuitpython`'s unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names another) |
 | `CircuitPythonIoTests` | CircuitPython's `pwmio` on D13, `analogio` on A0 (ADC2) and A5 (ADC1), and `microcontroller.cpu.temperature` reading the set voltages and die temperature, and the backlight at full brightness |
 | `CircuitPythonBoardIoTests` | CircuitPython's `busio.UART` sending on TX and receiving on RX, the BOOT button and the red LED through `digitalio`, and the NeoPixel dark until its power pin drives high |
 | `CircuitPythonCounterTests` | CircuitPython's `countio` counting pulses on D5 and `rotaryio` following a quadrature encoder on D9 and D10 |
@@ -594,8 +607,10 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `CircuitPythonAudioTests` | CircuitPython's `audiobusio.I2SOut` playing a `RawSample` on D11 at its sample rate, and `audiobusio.PDMIn` recording a microphone's samples on D10 |
 | `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
-| `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus (skipped unless `UBOARDSIM_CIRCUITPYTHON_LIBS` also names a folder with the libraries in the layout of a CIRCUITPY lib folder) |
+| `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus |
+| `CircuitPythonSdCardTests` | CircuitPython's `sdcardio` reading and writing files on a microSD card in SPI mode with CS on D10 |
 | `FirmwareStoreTests` | The firmware store taking a file from a .tar.gz download, checking its digest, caching it, and reading it again without the network; and refusing a download whose digest does not match |
+| `Esp32S3BlockTests`, `Esp32S3MoreBlockTests` | eFuse programming and reading; HMAC with an HMAC_UP key and a refused key; a digital signature from parameters encrypted as configure_ds.py does, and a corrupted digest flagged; SHA DMA mode across calls and SHA-512/256 against FIPS 180-4; TWAI bit timing, a retry without acknowledgment, and the acceptance filter; the SD host enumerating a card and reading and writing blocks through DMA descriptors; an SD card in SPI mode; a ULP-FSM program (stage loop, stores, loads, branches, an RTC GPIO, WAKE, HALT, and the timer); an RV32IMC ULP-RISC-V program built with llvm-mc; an RTC I2C read; an LCD i80 transaction; the digital ADC's DMA stream; and a sigma-delta channel |
 | `FatVolumeTests` | Formatting a 960 KB FAT12 drive with CircuitPython's layout; writing, listing, reading, replacing, and deleting files and directories with long and short names, across directory clusters; finding the file system behind a master boot record |
 | `SensorPartsTests` | The VL53L1X, LSM6DSOX, and BME280 through their registers: identification, reset, full-scale ranges, ranging with data ready and interrupt clear, BME280 readings checked against the datasheet's compensation formulas; and the MAX17048's readings and its reset command's NACK |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
@@ -610,7 +625,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; and a 555 blinker on a bench supply with no board, running |
-| `FeatherViewTests` | The Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` and `UBOARDSIM_ESP32S3_CIRCUITPYTHON` name the ROM ELF and CircuitPython 10.3.2 for the Feather ESP32-S3 TFT) |
+| `FeatherViewTests` | The Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

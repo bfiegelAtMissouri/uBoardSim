@@ -14,8 +14,9 @@ namespace UBoardSim.Esp32.Firmware;
 public sealed record FirmwareFile(string Name, string Description, Uri Source, string? ArchiveMember, string Sha256);
 
 /// <summary>
-/// Downloads the ESP32-S3 mask ROM and the CircuitPython firmware on first use and keeps them in a cache folder, so
-/// later runs work offline.
+/// The firmware files: those shipped with the app (a firmware folder next to it; the app ships the CircuitPython
+/// image), and the others downloaded on first use into a cache folder, so that later runs work offline (the ESP32-S3
+/// mask ROM, whose license does not say it may be redistributed).
 /// </summary>
 public sealed class FirmwareStore
 {
@@ -40,15 +41,32 @@ public sealed class FirmwareStore
     public static string DefaultFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uBoardSim", "firmware");
 
+    /// <summary>The firmware folder next to the app.</summary>
+    public static string BundledFolder => Path.Combine(AppContext.BaseDirectory, "firmware");
+
     public string Folder { get; }
 
-    public FirmwareStore(string? folder = null) => Folder = folder ?? DefaultFolder;
+    readonly string? bundled;
+
+    /// <param name="folder">The cache folder; null for <see cref="DefaultFolder"/>.</param>
+    /// <param name="bundled">The folder of shipped files; null for <see cref="BundledFolder"/>, "" for none.</param>
+    public FirmwareStore(string? folder = null, string? bundled = null)
+    {
+        Folder = folder ?? DefaultFolder;
+        this.bundled = "" == bundled ? null : bundled ?? BundledFolder;
+    }
 
     string PathOf(FirmwareFile file) => Path.Combine(Folder, file.Name);
 
-    /// <summary>The file from the cache, or null if it is not there or its digest does not match.</summary>
+    /// <summary>The file as shipped or from the cache, or null if it is in neither or its digest does not match.
+    /// </summary>
     public byte[]? TryLoad(FirmwareFile file)
     {
+        if (null != bundled && File.Exists(Path.Combine(bundled, file.Name)))
+        {
+            byte[] shipped = File.ReadAllBytes(Path.Combine(bundled, file.Name));
+            if (Matches(file, shipped)) return shipped;
+        }
         string path = PathOf(file);
         if (!File.Exists(path)) return null;
         byte[] bytes = File.ReadAllBytes(path);
@@ -59,7 +77,7 @@ public sealed class FirmwareStore
         string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), file.Sha256, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The file from the cache, or downloaded into it. Throws <see cref="InvalidDataException"/> if the download does
+    /// The file as shipped, from the cache, or downloaded into the cache. Throws <see cref="InvalidDataException"/> if the download does
     /// not hold the expected file, and <see cref="HttpRequestException"/> if it fails.
     /// </summary>
     public async Task<byte[]> GetAsync(FirmwareFile file, HttpClient client, CancellationToken cancel = default)

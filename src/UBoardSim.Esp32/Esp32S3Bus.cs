@@ -82,7 +82,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         // Power-on and an RTC watchdog's RTC reset reset the RTC domain; other resets keep it.
         bool rtcReset = RtcControl.ResetPowerOn == cause || RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
-        Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg, rtcReset ? null : old.Rtc);
+        Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg, rtcReset ? null : old.Rtc, old.Efuse);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);

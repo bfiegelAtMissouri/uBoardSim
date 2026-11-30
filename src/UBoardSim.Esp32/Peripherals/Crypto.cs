@@ -269,7 +269,7 @@ public sealed class Rsa : IEspDevice
 
     /// <summary>The inverse of <paramref name="a"/> modulo <paramref name="m"/> (they must be coprime), by the
     /// extended Euclidean algorithm.</summary>
-    static BigInteger Inverse(BigInteger a, BigInteger m)
+    internal static BigInteger Inverse(BigInteger a, BigInteger m)
     {
         BigInteger oldR = a, r = m, oldS = 1, s = 0;
         while (!r.IsZero)
@@ -309,5 +309,207 @@ public sealed class Rsa : IEspDevice
     {
         int n = Words / 2;
         SetZ(Number(BlockX, 0, n) * Number(BlockZ, n, n), 2 * n);
+    }
+}
+
+/// <summary>
+/// The HMAC accelerator: HMAC-SHA256 with a key in eFuse. START begins; SET_PARA_PURPOSE (8 HMAC_UP for the program, 7
+/// for the digital signature block, 6 for JTAG, 5 for both downstream uses) and SET_PARA_KEY (KEY0 to KEY5) choose the
+/// key, and SET_PARA_FINISH checks that the key's eFuse purpose allows that use (QUERY_ERROR 1 if not). Upstream, each
+/// SET_MESSAGE_ONE hashes the 64-byte block in WR_MESSAGE; the program pads the message itself, as ESP-IDF does, and
+/// RD_RESULT gives the HMAC. Downstream, the key derived for the digital signature block is HMAC(key, 32 bytes of
+/// 0xFF), as ESP-IDF's configure_ds.py computes it, and stays available until SET_INVALIDATE_DS. Operations finish at
+/// once (QUERY_BUSY reads 0).
+/// </summary>
+public sealed class Hmac : IEspDevice
+{
+    const uint Start = 0x40, Purpose = 0x44, Key = 0x48, ParameterFinish = 0x4C, MessageOne = 0x50;
+    const uint InvalidateJtag = 0x60, InvalidateDs = 0x64, QueryError = 0x68, QueryBusy = 0x6C, Message = 0x80, Result = 0xC0;
+
+    public const int PurposeDownAll = 5, PurposeDownJtag = 6, PurposeDownDigitalSignature = 7, PurposeUp = 8;
+
+    readonly Efuse efuse;
+    readonly RegRam registers = new();
+    readonly uint[] message = new uint[16];
+    readonly uint[] inner = new uint[8];
+    byte[]? key;
+    bool error;
+    byte[]? result;
+
+    /// <summary>The key the digital signature block decrypts its parameters with, or null.</summary>
+    public byte[]? DigitalSignatureKey { get; private set; }
+
+    public Hmac(Efuse efuse) => this.efuse = efuse;
+
+    static readonly uint[] Sha256Initial =
+        [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];
+
+    static uint[] BigEndianWords(ReadOnlySpan<byte> block)
+    {
+        var w = new uint[16];
+        for (int i = 0; 16 > i; ++i) w[i] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(block[(4 * i)..]);
+        return w;
+    }
+
+    public uint Read(uint offset) => offset switch
+    {
+        QueryError => error ? 1u : 0,
+        QueryBusy => 0,
+        >= Result and < Result + 32 => ReadResult(offset),
+        _ => registers.Read(offset),
+    };
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case Start:
+                key = null;
+                result = null;
+                error = false;
+                break;
+            case ParameterFinish: Configure(); break;
+            case >= Message and < Message + 64: message[(offset - Message) / 4] = value; break;
+            case MessageOne when null != key:
+            {
+                var block = new byte[64];
+                for (int i = 0; 16 > i; ++i) BitConverter.TryWriteBytes(block.AsSpan(4 * i), message[i]);
+                ShaCompression.Sha256(inner, BigEndianWords(block));
+                result = null;
+                break;
+            }
+            case InvalidateDs: DigitalSignatureKey = null; break;
+            case InvalidateJtag: break;
+            default: registers.Write(offset, value); break;
+        }
+        return WriteEffect.None;
+    }
+
+    void Configure()
+    {
+        int purpose = (int)registers.Read(Purpose) & 0xF;
+        int keyBlock = (int)registers.Read(Key) & 7;
+        int fuse = 6 > keyBlock ? efuse.KeyPurpose(keyBlock) : -1;
+        bool allowed = purpose == fuse || (PurposeDownAll == fuse && (PurposeDownJtag == purpose || PurposeDownDigitalSignature == purpose));
+        error = !allowed;
+        if (!allowed) return;
+        byte[] secret = efuse.Key(keyBlock);
+        if (PurposeUp == purpose)
+        {
+            key = secret;
+            Sha256Initial.CopyTo(inner, 0);
+            var pad = new byte[64];
+            for (int i = 0; 64 > i; ++i) pad[i] = (byte)((32 > i ? secret[i] : 0) ^ 0x36);
+            ShaCompression.Sha256(inner, BigEndianWords(pad));
+            return;
+        }
+        if (PurposeDownDigitalSignature == purpose)
+            DigitalSignatureKey = System.Security.Cryptography.HMACSHA256.HashData(secret, Enumerable.Repeat((byte)0xFF, 32).ToArray());
+    }
+
+    /// <summary>The upstream result: SHA-256 of (key XOR opad) and the inner digest.</summary>
+    uint ReadResult(uint offset)
+    {
+        if (null == key) return 0;
+        if (null == result)
+        {
+            var innerDigest = new byte[32];
+            for (int i = 0; 8 > i; ++i) System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(innerDigest.AsSpan(4 * i), inner[i]);
+            var outer = new byte[96];
+            for (int i = 0; 64 > i; ++i) outer[i] = (byte)((32 > i ? key[i] : 0) ^ 0x5C);
+            innerDigest.CopyTo(outer, 64);
+            result = System.Security.Cryptography.SHA256.HashData(outer);
+        }
+        return BitConverter.ToUInt32(result, (int)(offset - Result));
+    }
+}
+
+/// <summary>
+/// The digital signature block: RSA signing with a private key that only the chip can decrypt. START takes the key
+/// the HMAC block derived (QUERY_BUSY stays 1 without one, which ESP-IDF reports as an HMAC failure). SET_ME decrypts
+/// the parameters C (C_Y, C_M, C_RB, and C_BOX at 0x000 to 0x62F) with AES-256-CBC under that key and the IV at
+/// 0x630, giving Y, M, Rb (512 bytes each, least significant byte first), the digest MD, M', L, and the 8-byte padding
+/// of 0x08, as ESP-IDF's configure_ds.py builds them. It checks MD against SHA-256(Y, M, Rb, M', L, IV) and the
+/// padding (QUERY_CHECK bit 0 and bit 1 set on failure) and, if both pass, writes Z = X ** Y mod M (through the
+/// Montgomery form with Rb, as the RSA block computes) for X at 0x800, numbers of 32 (L + 1) bits. Operations finish
+/// at once.
+/// </summary>
+public sealed class DigitalSignature : IEspDevice
+{
+    const uint IvBase = 0x630, XBase = 0x800, ZBase = 0xA00, Start = 0xE00, SignStart = 0xE04, Finish = 0xE08;
+    const uint QueryBusy = 0xE0C, QueryKeyWrong = 0xE10, QueryCheck = 0xE14, Date = 0xE20;
+    const int NumberBytes = 512;
+
+    readonly Hmac hmac;
+    readonly byte[] memory = new byte[0xC00];
+    byte[]? key;
+    bool started;
+    uint check;
+
+    public DigitalSignature(Hmac hmac) => this.hmac = hmac;
+
+    public uint Read(uint offset) => offset switch
+    {
+        < 0xC00 => BitConverter.ToUInt32(memory, (int)offset),
+        QueryBusy => started && null == key ? 1u : 0,
+        QueryKeyWrong => started && null == key ? 0u : 1,
+        QueryCheck => check,
+        Date => 0x2019_1210,
+        _ => 0,
+    };
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case < 0xC00: BitConverter.TryWriteBytes(memory.AsSpan((int)offset), value); break;
+            case Start:
+                started = true;
+                key = hmac.DigitalSignatureKey;
+                check = 0;
+                break;
+            case SignStart when null != key: Sign(key); break;
+            case Finish:
+                started = false;
+                key = null;
+                Array.Clear(memory);
+                break;
+        }
+        return WriteEffect.None;
+    }
+
+    static System.Numerics.BigInteger Number(ReadOnlySpan<byte> bytes) => new(bytes, isUnsigned: true);
+
+    void Sign(byte[] aesKey)
+    {
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = aesKey;
+        byte[] iv = memory.AsSpan((int)IvBase, 16).ToArray();
+        byte[] plain = aes.DecryptCbc(memory.AsSpan(0, 3 * NumberBytes + 48), iv, System.Security.Cryptography.PaddingMode.None);
+        var y = plain.AsSpan(0, NumberBytes);
+        var m = plain.AsSpan(NumberBytes, NumberBytes);
+        var rb = plain.AsSpan(2 * NumberBytes, NumberBytes);
+        var md = plain.AsSpan(3 * NumberBytes, 32);
+        var primeAndLength = plain.AsSpan(3 * NumberBytes + 32, 8);
+        var padding = plain.AsSpan(3 * NumberBytes + 40, 8);
+        var digestInput = new byte[3 * NumberBytes + 8 + 16];
+        plain.AsSpan(0, 3 * NumberBytes).CopyTo(digestInput);
+        primeAndLength.CopyTo(digestInput.AsSpan(3 * NumberBytes));
+        iv.CopyTo(digestInput, 3 * NumberBytes + 8);
+        check = 0;
+        if (!md.SequenceEqual(System.Security.Cryptography.SHA256.HashData(digestInput))) check |= 1;
+        foreach (byte b in padding)
+            if (8 != b) check |= 2;
+        Array.Clear(memory, (int)ZBase, NumberBytes);
+        if (0 != check) return;
+        int bits = 32 * ((BitConverter.ToInt32(primeAndLength[4..]) & 0x7F) + 1);
+        var modulus = Number(m);
+        if (modulus.IsZero) return;
+        var x = Number(memory.AsSpan((int)XBase, bits / 8));
+        var r = System.Numerics.BigInteger.One << bits;
+        var montgomery = modulus.IsEven ? x % modulus
+            : x * Number(rb) % modulus * Rsa.Inverse(r % modulus, modulus) % modulus * Rsa.Inverse(r % modulus, modulus) % modulus;
+        var z = System.Numerics.BigInteger.ModPow(montgomery, Number(y), modulus).ToByteArray(isUnsigned: true);
+        z.AsSpan(0, Math.Min(z.Length, bits / 8)).CopyTo(memory.AsSpan((int)ZBase));
     }
 }

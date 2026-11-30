@@ -375,10 +375,24 @@ public sealed class RtcControl : IEspDevice
     public const uint ResetPowerOn = 1, ResetSoftwareSystem = 3, ResetDeepSleep = 5, ResetRtcWatchdogSystem = 9,
         ResetSoftwareCpu = 12, ResetRtcWatchdogCpu = 13, ResetRtcWatchdogRtc = 16;
     // Wakeup sources (WAKEUP_STATE bits 15 and up, and the cause in SLP_WAKEUP_CAUSE; ESP-IDF soc/rtc.h).
-    const uint WakeExt0 = 1u << 0, WakeExt1 = 1u << 1, WakeGpio = 1u << 2, WakeTimer = 1u << 3;
+    const uint WakeExt0 = 1u << 0, WakeExt1 = 1u << 1, WakeGpio = 1u << 2, WakeTimer = 1u << 3, WakeUlp = 1u << 9;
+    const uint WakeCoprocessor = 1u << 11, WakeCoprocessorTrap = 1u << 13;
+    const double SlowClockHz = 150_000;
     const uint WatchdogBase = 0x98;
 
     public readonly RegRam Ram = new();
+
+    /// <summary>The ULP coprocessors.</summary>
+    public readonly Ulp Ulp = new();
+    ulong? ulpNextStart;
+    uint rtcGpioOutput, rtcGpioEnable;
+
+    /// <summary>The RTC GPIO controller drives the pins it enables (pads 0 to 21 are GPIO0 to GPIO21): the enable and
+    /// output masks.</summary>
+    public Action<ulong, ulong>? RtcGpioDrive { get; set; }
+
+    /// <summary>The devices on the RTC I2C bus, for the ULP-FSM's I2C instruction.</summary>
+    public Func<IEnumerable<UBoardSim.Components.II2cDevice>> I2cDevices { get; set; } = () => [];
     ulong slowTicks;
     ulong timeLatch;
     ulong watchdogCount;
@@ -481,12 +495,138 @@ public sealed class RtcControl : IEspDevice
             for (int pin = 0; Gpio.Pins > pin; ++pin)
                 if (PinWakeLevel(pin) is bool level && level == PinLevel(pin)) cause |= WakeGpio;
         if (0 == cause) return;
+        EndSleep(cause);
+    }
+
+    void EndSleep(uint cause)
+    {
         Sleeping = false;
         wakeTime = null;
         Ram.Set(0x130, cause);
         if (DeepSleep) RequestReset(ResetDeepSleep);
         // SLP_WAKEUP_INT_RAW.
         else Ram.Set(0x44, Ram.Read(0x44) | 1);
+    }
+
+    // The RTC I2C controller, as ESP-IDF's ulp_riscv_i2c drives it: a byte at a time.
+    uint rtcI2cInterrupt, rtcI2cData;
+    UBoardSim.Components.II2cDevice? rtcI2cDevice;
+    int rtcI2cBytesLeft;
+    bool rtcI2cWriting, rtcI2cWaitingForData;
+    const uint RtcI2cRxData = 1u << 6, RtcI2cTxData = 1u << 7, RtcI2cAckError = 1u << 5, RtcI2cComplete = 1u << 3;
+
+    /// <summary>
+    /// SENS_SAR_I2C_CTRL: the slave address (bits 0 to 7), the register (bits 11 to 18), the byte to write (bits 19 to
+    /// 26), write (bit 27), and START (bit 28). START sends the address and the register; a read then delivers the
+    /// bytes the READ commands from RTC_I2C_CMD2 on count, one at a time in RTC_I2C_DATA with RX_DATA; a write sends
+    /// the bytes RTC_I2C_CMD0's WRITE counts past the address and register, each when the program has cleared TX_DATA
+    /// and written the next one. A device that does not acknowledge raises ACK_ERR.
+    /// </summary>
+    void WriteRtcI2cControl(uint value)
+    {
+        bool starting = 0 == (Ram.Read(0x858) & (1u << 28)) && 0 != (value & (1u << 28));
+        Ram.Set(0x858, value);
+        if (starting)
+        {
+            rtcI2cDevice?.Stop();
+            byte address = (byte)(value & 0x7F);
+            rtcI2cDevice = I2cDevices().FirstOrDefault(d => address == d.Address);
+            rtcI2cWriting = 0 != (value & (1u << 27));
+            if (null == rtcI2cDevice || !rtcI2cDevice.Connect(false) || !rtcI2cDevice.Write((byte)(value >> 11)))
+            {
+                rtcI2cInterrupt |= RtcI2cAckError;
+                rtcI2cDevice = null;
+                return;
+            }
+            if (rtcI2cWriting)
+            {
+                rtcI2cBytesLeft = (int)(Ram.Read(0xC38) & 0xFF) - 2;
+                SendRtcI2cByte((byte)(value >> 19));
+            }
+            else
+            {
+                rtcI2cBytesLeft = 0;
+                for (uint command = 0xC40; 0xC74 >= command; command += 4)
+                {
+                    uint word = Ram.Read(command);
+                    if (2 == ((word >> 11) & 7)) rtcI2cBytesLeft += (int)(word & 0xFF);
+                }
+                rtcI2cDevice.Stop();
+                if (!rtcI2cDevice.Connect(true))
+                {
+                    rtcI2cInterrupt |= RtcI2cAckError;
+                    rtcI2cDevice = null;
+                    return;
+                }
+                ReceiveRtcI2cByte();
+            }
+        }
+        else if (rtcI2cWaitingForData && null != rtcI2cDevice)
+        {
+            rtcI2cWaitingForData = false;
+            SendRtcI2cByte((byte)(value >> 19));
+        }
+    }
+
+    void SendRtcI2cByte(byte data)
+    {
+        if (0 >= rtcI2cBytesLeft || null == rtcI2cDevice) return;
+        if (!rtcI2cDevice.Write(data)) rtcI2cInterrupt |= RtcI2cAckError;
+        --rtcI2cBytesLeft;
+        rtcI2cInterrupt |= RtcI2cTxData;
+        if (0 == rtcI2cBytesLeft) FinishRtcI2c();
+    }
+
+    void ReceiveRtcI2cByte()
+    {
+        if (0 >= rtcI2cBytesLeft || null == rtcI2cDevice) return;
+        --rtcI2cBytesLeft;
+        rtcI2cData = rtcI2cDevice.Read(0 < rtcI2cBytesLeft);
+        rtcI2cInterrupt |= RtcI2cRxData;
+        if (0 == rtcI2cBytesLeft) FinishRtcI2c();
+    }
+
+    void FinishRtcI2c()
+    {
+        rtcI2cDevice?.Stop();
+        rtcI2cDevice = null;
+        rtcI2cInterrupt |= RtcI2cComplete;
+    }
+
+    void ClearRtcI2c(uint bits)
+    {
+        rtcI2cInterrupt &= ~bits;
+        if (0 != (bits & RtcI2cRxData) && 0 < rtcI2cBytesLeft && !rtcI2cWriting) ReceiveRtcI2cByte();
+        if (0 != (bits & RtcI2cTxData) && 0 < rtcI2cBytesLeft && rtcI2cWriting) rtcI2cWaitingForData = true;
+    }
+
+    /// <summary>Applies the RTC GPIO controller's drive again, for new GPIO registers after a chip reset.</summary>
+    public void ReapplyRtcGpio() => RtcGpioDrive?.Invoke(rtcGpioEnable, rtcGpioOutput);
+
+    uint RtcPadLevels()
+    {
+        uint levels = 0;
+        for (int pad = 0; 22 > pad; ++pad)
+            if (PinLevel(pad)) levels |= 1u << pad;
+        return levels;
+    }
+
+    /// <summary>RTC_GPIO_OUT, its W1TS and W1TC, RTC_GPIO_ENABLE, and its W1TS and W1TC (pads in bits 10 to 31).
+    /// </summary>
+    void WriteRtcGpio(uint offset, uint pads)
+    {
+        pads &= 0x3F_FFFF;
+        switch (offset)
+        {
+            case 0x400: rtcGpioOutput = pads; break;
+            case 0x404: rtcGpioOutput |= pads; break;
+            case 0x408: rtcGpioOutput &= ~pads; break;
+            case 0x40C: rtcGpioEnable = pads; break;
+            case 0x410: rtcGpioEnable |= pads; break;
+            case 0x414: rtcGpioEnable &= ~pads; break;
+            default: return;
+        }
+        RtcGpioDrive?.Invoke(rtcGpioEnable, rtcGpioOutput);
     }
 
     /// <summary>A pin's level changed: a sleeping chip checks its wakeup sources.</summary>
@@ -505,12 +645,70 @@ public sealed class RtcControl : IEspDevice
         Ram.Set(0x38, cause | cause << 6);
     }
 
-    public ulong? NextDeadline => Sleeping && wakeTime is ulong t ? (t > slowTicks ? t - slowTicks : 0) : null;
+    public ulong? NextDeadline
+    {
+        get
+        {
+            ulong? best = Sleeping && wakeTime is ulong t ? (t > slowTicks ? t - slowTicks : 0) : null;
+            if (Ulp.Running) return 1;
+            if (0 != (Ram.Read(0xFC) & (1u << 31)))
+            {
+                ulong ulp = ulpNextStart is ulong start ? (start > slowTicks ? start - slowTicks : 1) : 1;
+                best = null == best ? ulp : Math.Min(best.Value, ulp);
+            }
+            return best;
+        }
+    }
 
     public RtcControl()
     {
         Ram.Set(0x38, 1 | (1u << 6));
         Ram.Set(0x74, 0);
+        Ulp.ReadRegister = Read;
+        Ulp.WriteRegister = (offset, value) => Write(offset, value);
+        Ulp.Wake = () => CoprocessorWake(WakeUlp, 1u << 5);
+        Ulp.Trap = () => CoprocessorWake(WakeCoprocessorTrap, 1u << 17);
+        Ulp.TemperatureCode = () => TemperatureCode;
+        Ulp.I2cDevices = () => I2cDevices();
+        // SENS_SAR_ATTEN1 and SENS_SAR_ATTEN2: 2 bits a channel.
+        Ulp.AdcCode = (unit, channel) => SarAdc.Code(PinVolts(channel + (0 == unit ? 1 : 11)),
+            (Ram.Read(0 == unit ? 0x814u : 0x838u) >> (2 * channel)) & 3, 1 == unit);
+    }
+
+    /// <summary>
+    /// A coprocessor wakes the chip (the ULP-FSM's WAKE, the ULP-RISC-V writing RTC_CNTL_STATE0 SW_CPU_INT, or its
+    /// trap): a sleeping chip wakes if that source is enabled (RTC_ULP_TRIG_EN, RTC_COCPU_TRIG_EN, or
+    /// RTC_COCPU_TRAP_TRIG_EN); otherwise the interrupt (ULP_CP, COCPU, or COCPU_TRAP) is raised.
+    /// </summary>
+    void CoprocessorWake(uint source, uint interrupt)
+    {
+        if (Sleeping && 0 != ((Ram.Read(0x3C) >> 15) & source)) EndSleep(source);
+        else Ram.Set(0x44, Ram.Read(0x44) | interrupt);
+    }
+
+    /// <summary>
+    /// The ULP timer (ULP_CP_TIMER SLP_TIMER_EN) starts the coprocessor COCPU_SEL picks (1 the FSM at ULP_CP_PC_INIT,
+    /// 0 the RISC-V core), at once and again ULP_CP_TIMER_SLP_CYCLE slow-clock cycles after each halt: the FSM's HALT,
+    /// or the RISC-V core setting COCPU_DONE.
+    /// </summary>
+    void RunCoprocessor(ulong ticks)
+    {
+        bool enabled = 0 != (Ram.Read(0xFC) & (1u << 31));
+        if (!enabled)
+        {
+            ulpNextStart = null;
+            return;
+        }
+        ulpNextStart ??= slowTicks;
+        if (!Ulp.Running && ulpNextStart <= slowTicks)
+        {
+            bool riscV = 0 == (Ram.Read(0x104) & (1u << 23));
+            if (riscV) Ram.Set(0x104, Ram.Read(0x104) & ~(1u << 25));
+            Ulp.Start(riscV, Ram.Read(0xFC) & 0x7FF);
+            ulpNextStart = null;
+        }
+        if (Ulp.Running) Ulp.Run(ticks * Ulp.ClockHz / SlowClockHz);
+        if (!Ulp.Running && null == ulpNextStart) ulpNextStart = slowTicks + (Ram.Read(0x134) >> 8);
     }
 
     /// <summary>Records a reset request; the first one stands until the chip carries it out.</summary>
@@ -522,6 +720,7 @@ public sealed class RtcControl : IEspDevice
     {
         slowTicks += ticks;
         if (Sleeping && null != wakeTime) CheckWake();
+        RunCoprocessor(ticks);
         uint conf0 = Ram.Read(WatchdogBase);
         if (0 == (conf0 & (1u << 31))) return;
         watchdogCount += ticks;
@@ -555,6 +754,14 @@ public sealed class RtcControl : IEspDevice
         0x14 => (uint)(timeLatch >> 32),
         0xC => Ram.Read(offset) | (1u << 30),
         0x1FC => 0x0200_7270,
+        0x400 => rtcGpioOutput << 10,
+        0x40C => rtcGpioEnable << 10,
+        // RTC_GPIO_IN: the pads' levels in bits 10 to 31.
+        0x424 => RtcPadLevels() << 10,
+        // RTC_I2C_INT_ST, RTC_I2C_INT_RAW, and RTC_I2C_DATA.
+        0xC28 => rtcI2cInterrupt,
+        0xC2C => rtcI2cInterrupt & Ram.Read(0xC30),
+        0xC34 => rtcI2cData,
         0x850 => (Ram.Read(offset) & ~0x1FFu) | (1u << 8) | TemperatureCode,
         // SENS_SAR_TOUCH_CHN_ST: TOUCH_MEAS_DONE (bit 31) and the active pads.
         0x89C => 1u << 31 | TouchActive,
@@ -568,9 +775,27 @@ public sealed class RtcControl : IEspDevice
     {
         if (0x18 == offset)
         {
-            Ram.Set(offset, value & ~(7u << 29));
+            Ram.Set(offset, value & ~(7u << 29 | 1u));
+            // SW_CPU_INT (bit 0): the ULP-RISC-V wakes the main CPU.
+            if (0 != (value & 1)) CoprocessorWake(WakeCoprocessor, 1u << 13);
             if (0 != (value & (1u << 31))) StartSleep();
         }
+        else if (0x104 == offset)
+        {
+            Ram.Set(offset, value);
+            // COCPU_DONE (bit 25) set by the ULP-RISC-V halts it.
+            if (0 != (value & (1u << 25)) && Ulp.RiscV) Ulp.Halt();
+        }
+        else if (0xFC == offset)
+        {
+            bool starting = 0 == (Ram.Read(offset) & (1u << 31)) && 0 != (value & (1u << 31));
+            Ram.Set(offset, value);
+            if (starting) ulpNextStart = slowTicks;
+            if (0 == (value & (1u << 31)) && !Ulp.Running) ulpNextStart = null;
+        }
+        else if (0x400 <= offset && 0x414 >= offset) WriteRtcGpio(offset, value >> 10);
+        else if (0x858 == offset) WriteRtcI2cControl(value);
+        else if (0xC24 == offset) ClearRtcI2c(value);
         // INT_CLR.
         else if (0x4C == offset) Ram.Set(0x44, Ram.Read(0x44) & ~value);
         else if (0 == offset)

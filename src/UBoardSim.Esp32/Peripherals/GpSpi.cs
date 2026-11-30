@@ -29,6 +29,7 @@ public sealed class GpSpi : IEspDevice
     {
         public readonly List<byte> Tx = [];
         public int RxLength, DataLength, RxWordBase;
+        public bool FullDuplex;
     }
 
     /// <summary>The device on the bus: receives the bytes the controller sent and the number of bytes it reads back,
@@ -116,6 +117,7 @@ public sealed class GpSpi : IEspDevice
         }
         transfer.RxLength = 0 != (user & (1u << 28)) ? (dataBits + 7) / 8 : 0;
         transfer.RxWordBase = 0 != (user & (1u << 24)) ? 8 : 0;
+        transfer.FullDuplex = 0 != (user & 1);
         pending = transfer;
         if (0 == dmaDataBits) Finish();
     }
@@ -133,6 +135,8 @@ public sealed class GpSpi : IEspDevice
     {
         var transfer = pending!;
         pending = null;
+        // In half duplex (DOUTDIN clear) the MISO phase follows the others: the clock runs on with MOSI high.
+        if (!transfer.FullDuplex && 0 < transfer.RxLength) transfer.Tx.AddRange(Enumerable.Repeat((byte)0xFF, transfer.RxLength));
         byte[] rx = Device?.Invoke(transfer.Tx.ToArray(), transfer.RxLength) ?? [];
         if (0 != transfer.RxLength)
         {

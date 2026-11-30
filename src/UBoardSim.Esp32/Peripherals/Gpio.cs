@@ -20,7 +20,11 @@ public sealed class Gpio : IEspDevice
     const uint InputSelect = 0x80;
 
     readonly RegRam ram = new();
-    public ulong Output, Enable, Input = PinMask, Status;
+    /// <summary>The levels and output enables the pins are driven with: the GPIO registers', with the RTC GPIO
+    /// controller's taking over the pins it enables (see <see cref="SetRtcDrive"/>).</summary>
+    public ulong Output, Enable;
+    public ulong Input = PinMask, Status;
+    ulong digitalOutput, digitalEnable, rtcOutput, rtcEnable;
     public readonly uint[] PinConfig = new uint[Pins];
     public readonly uint[] FunctionInSelect = Enumerable.Repeat(0x3Cu, 256).ToArray();
     public readonly uint[] FunctionOutSelect = Enumerable.Repeat(0x100u, Pins).ToArray();
@@ -135,10 +139,10 @@ public sealed class Gpio : IEspDevice
     {
         switch (offset)
         {
-            case 0x4: return (uint)Output;
-            case 0x10: return (uint)(Output >> 32);
-            case 0x20: return (uint)Enable;
-            case 0x2C: return (uint)(Enable >> 32);
+            case 0x4: return (uint)digitalOutput;
+            case 0x10: return (uint)(digitalOutput >> 32);
+            case 0x20: return (uint)digitalEnable;
+            case 0x2C: return (uint)(digitalEnable >> 32);
             case 0x38: return Strap;
             case 0x3C: return (uint)Input;
             case 0x40: return (uint)(Input >> 32);
@@ -152,6 +156,25 @@ public sealed class Gpio : IEspDevice
         return ram.Read(offset);
     }
 
+    /// <summary>GPIO matrix output signal of sigma-delta channel 0 (ESP-IDF soc/gpio_sig_map.h: GPIO_SD0_OUT_IDX);
+    /// channels 1 to 7 follow.</summary>
+    public const uint SigmaDeltaSignal0 = 100;
+
+    /// <summary>
+    /// The sigma-delta modulator on a pin, if the matrix routes one of its eight channels there and its clock runs
+    /// (GPIO_SIGMADELTA_MISC bit 31): the modulator's clock (80 MHz over SIGMADELTAn PRESCALE + 1, bits 8 to 15) and
+    /// its density of high bits, (DUTY + 128) / 256 with DUTY the signed byte in bits 0 to 7, as 0 to 65535.
+    /// </summary>
+    public (double Hz, int Duty)? SigmaDeltaOutput(int pin)
+    {
+        if (0 > pin || Pins <= pin || 0 == (Enable & (1ul << pin))) return null;
+        uint signal = FunctionOutSelect[pin] & 0x1FF;
+        if (SigmaDeltaSignal0 > signal || SigmaDeltaSignal0 + 8 <= signal || 0 == (ram.Read(0xF20) & (1u << 31))) return null;
+        uint config = ram.Read(0xF00 + 4 * (signal - SigmaDeltaSignal0));
+        int duty = (sbyte)(config & 0xFF);
+        return (80_000_000.0 / (((config >> 8) & 0xFF) + 1), (int)Math.Round((duty + 128) * 65535.0 / 256));
+    }
+
     public WriteEffect Write(uint offset, uint value)
     {
         ulong oldOutput = Output, oldEnable = Enable;
@@ -159,18 +182,18 @@ public sealed class Gpio : IEspDevice
         bool outputs = true;
         switch (offset)
         {
-            case 0x4: Output = (Output & ~0xFFFF_FFFFul) | v; break;
-            case 0x8: Output |= v; break;
-            case 0xC: Output &= ~v; break;
-            case 0x10: Output = (Output & 0xFFFF_FFFF) | ((v & (PinMask >> 32)) << 32); break;
-            case 0x14: Output |= v << 32; break;
-            case 0x18: Output &= ~(v << 32); break;
-            case 0x20: Enable = (Enable & ~0xFFFF_FFFFul) | v; break;
-            case 0x24: Enable |= v; break;
-            case 0x28: Enable &= ~v; break;
-            case 0x2C: Enable = (Enable & 0xFFFF_FFFF) | ((v & (PinMask >> 32)) << 32); break;
-            case 0x30: Enable |= v << 32; break;
-            case 0x34: Enable &= ~(v << 32); break;
+            case 0x4: digitalOutput = (digitalOutput & ~0xFFFF_FFFFul) | v; break;
+            case 0x8: digitalOutput |= v; break;
+            case 0xC: digitalOutput &= ~v; break;
+            case 0x10: digitalOutput = (digitalOutput & 0xFFFF_FFFF) | ((v & (PinMask >> 32)) << 32); break;
+            case 0x14: digitalOutput |= v << 32; break;
+            case 0x18: digitalOutput &= ~(v << 32); break;
+            case 0x20: digitalEnable = (digitalEnable & ~0xFFFF_FFFFul) | v; break;
+            case 0x24: digitalEnable |= v; break;
+            case 0x28: digitalEnable &= ~v; break;
+            case 0x2C: digitalEnable = (digitalEnable & 0xFFFF_FFFF) | ((v & (PinMask >> 32)) << 32); break;
+            case 0x30: digitalEnable |= v << 32; break;
+            case 0x34: digitalEnable &= ~(v << 32); break;
             default:
                 outputs = false;
                 if (0x44 == offset) Status = (Status & ~0xFFFF_FFFFul) | v;
@@ -192,7 +215,24 @@ public sealed class Gpio : IEspDevice
                 else ram.Set(offset, value);
                 break;
         }
-        if (outputs)
+        if (outputs) Drive(oldOutput, oldEnable);
+        return WriteEffect.None;
+    }
+
+    /// <summary>The RTC GPIO controller's output and output enable for RTC GPIO 0 to 21 (GPIO0 to GPIO21): the pins
+    /// it enables follow its output.</summary>
+    public void SetRtcDrive(ulong enable, ulong output)
+    {
+        ulong oldOutput = Output, oldEnable = Enable;
+        rtcEnable = enable & 0x3F_FFFF;
+        rtcOutput = output & 0x3F_FFFF;
+        Drive(oldOutput, oldEnable);
+    }
+
+    void Drive(ulong oldOutput, ulong oldEnable)
+    {
+        Output = (digitalOutput & ~rtcEnable) | (rtcOutput & rtcEnable);
+        Enable = digitalEnable | rtcEnable;
         {
             ulong visible = Output & Enable, oldVisible = oldOutput & oldEnable;
             for (ulong diff = (visible ^ oldVisible) & PinMask; 0 != diff; diff &= diff - 1)
@@ -202,6 +242,5 @@ public sealed class Gpio : IEspDevice
             }
             Resolve((oldOutput ^ Output) | (oldEnable ^ Enable));
         }
-        return WriteEffect.None;
     }
 }
