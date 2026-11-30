@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The ESP32-S3 chip around the Xtensa core: memory map, flash and PSRAM through the cache MMU, the mask ROM, and the
+       peripherals at the register level. Ported from esp32sim (MIT). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Esp32</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Ported from esp32sim (esp32s3/src/periph.rs, esp-periph/src/mmio.rs), Copyright (c) 2026 Joakim Eriksson, Alice,
+// and Mattia Fiumara, MIT License.
+
+using System.Numerics;
+using UBoardSim.Esp32.Peripherals;
+
+namespace UBoardSim.Esp32;
+
+/// <summary>
+/// The ESP32-S3's peripherals at 0x60000000 to 0x600CFFFF: one table says where each modeled device sits (address bits
+/// 12 to 19 select its 4 KB block) and how its interrupt sources are numbered; it drives register dispatch, the source
+/// status the interrupt matrix routes, and the clock ticks. A block with no model is register memory.
+/// </summary>
+public sealed class Esp32S3Peripherals
+{
+    public const uint Base = 0x6000_0000;
+    public const uint End = 0x600D_0000;
+    public const ulong CpuHz = 240_000_000;
+
+    // Interrupt sources (ESP-IDF soc/interrupts.h).
+    public const int SourceGpio = 16, SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceTg0T0 = 50,
+        SourceTg0T1 = 51, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceSystimerT0 = 57, SourceFromCpu0 = 79,
+        SourceUsbSerialJtag = 96;
+
+    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
+
+    public readonly Uart[] Uart = [new(), new(), new()];
+    public readonly UsbSerialJtag UsbSerialJtag = new(CpuHz);
+    public readonly Systimer Systimer = new();
+    public readonly TimerGroup[] TimerGroup = [new(), new()];
+    public readonly InterruptMatrix InterruptMatrix = new();
+    public readonly Gpio Gpio = new();
+    public readonly RtcControl Rtc = new();
+    public readonly Efuse Efuse;
+    public readonly SystemRegisters System = new();
+    public readonly Extmem Extmem = new();
+    public readonly RegRam IoMux = new();
+    public readonly SpiMemory Spi0 = new(false);
+    public readonly SpiMemory Spi1 = new(true);
+    public readonly Sha Sha = new();
+    public readonly I2cMaster I2cMaster = new();
+    public readonly Wdev Wdev = new();
+    public readonly FrontEnd FrontEnd = new();
+
+    readonly Entry[] entries;
+    readonly Entry?[][] byBlock = new Entry?[256][];
+    readonly Dictionary<uint, RegRam> generic = [];
+
+    static readonly (ClockDomain Domain, ulong Divider)[] Clocks =
+        [(ClockDomain.Systimer, 15), (ClockDomain.Apb, 3), (ClockDomain.RtcSlow, 1600), (ClockDomain.Cpu, 1)];
+    ulong totalCycles;
+    readonly ulong[] ticksDone = new ulong[Clocks.Length];
+
+    /// <summary>A SPI1 command waits to run against the flash.</summary>
+    public bool SpiExecutePending { get; set; }
+
+    public Esp32S3Peripherals(byte[] mac)
+    {
+        Efuse = new Efuse(mac);
+        entries =
+        [
+            new(0x00, "UART0", Uart[0], [SourceUart0]),
+            new(0x10, "UART1", Uart[1], [SourceUart1]),
+            new(0x2E, "UART2", Uart[2], [SourceUart2]),
+            new(0x38, "USB_SERIAL_JTAG", UsbSerialJtag, [SourceUsbSerialJtag]),
+            new(0x23, "SYSTIMER", Systimer, [SourceSystimerT0, SourceSystimerT0 + 1, SourceSystimerT0 + 2]),
+            new(0x1F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0T1]),
+            new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T1]),
+            new(0xC2, "INTERRUPT", InterruptMatrix, []),
+            new(0x04, "GPIO", Gpio, [SourceGpio]),
+            new(0x08, "RTC", Rtc, []),
+            new(0x07, "EFUSE", Efuse, []),
+            new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
+            new(0xC4, "EXTMEM", Extmem, []),
+            new(0x09, "IO_MUX", IoMux, []),
+            new(0x02, "SPI1", Spi1, []),
+            new(0x03, "SPI0", Spi0, []),
+            new(0x3B, "SHA", Sha, []),
+            new(0x0E, "I2C_MST", I2cMaster, []),
+            new(0x35, "WDEV", Wdev, []),
+            new(0x06, "FE", FrontEnd, [], 0x174, 0x177),
+        ];
+        foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
+    }
+
+    Entry? Find(uint block, uint offset)
+    {
+        if (256 <= block || byBlock[block] is not { } candidates) return null;
+        foreach (var e in candidates)
+            if (e.Low <= offset && e.High >= offset) return e;
+        return null;
+    }
+
+    RegRam Generic(uint block)
+    {
+        if (!generic.TryGetValue(block, out var ram)) generic[block] = ram = new RegRam();
+        return ram;
+    }
+
+    public uint Read32(uint address)
+    {
+        uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (0xC2 == block) InterruptMatrix.Status = SourceStatus();
+        return Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset);
+    }
+
+    public void Write32(uint address, uint value)
+    {
+        if (0x6000_9004 <= address && 0x6000_90C4 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
+        uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (Find(block, offset) is { } e)
+        {
+            if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
+        }
+        else Generic(block).Set(offset, value);
+    }
+
+    /// <summary>The interrupt sources asserted now, one bit per source number.</summary>
+    public uint[] SourceStatus()
+    {
+        var status = new uint[4];
+        foreach (var e in entries)
+        {
+            ulong bits = e.Device.InterruptSources;
+            for (int b = 0; 0 != bits && e.Sources.Length > b; ++b, bits >>= 1)
+                if (0 != (bits & 1)) status[e.Sources[b] / 32] |= 1u << (e.Sources[b] % 32);
+        }
+        return status;
+    }
+
+    /// <summary>The CPU interrupt lines of each core: each asserted source routed through the interrupt matrix.</summary>
+    public (uint Core0, uint Core1) CpuLines()
+    {
+        uint[] status = SourceStatus();
+        uint line0 = 0, line1 = 0;
+        for (int word = 0; 4 > word; ++word)
+        {
+            for (uint bits = status[word]; 0 != bits; bits &= bits - 1)
+            {
+                int source = word * 32 + BitOperations.TrailingZeroCount(bits);
+                if (InterruptMatrix.Sources <= source) break;
+                uint n0 = InterruptMatrix.Map[0][source], n1 = InterruptMatrix.Map[1][source];
+                if (32 > n0) line0 |= 1u << (int)n0;
+                if (32 > n1) line1 |= 1u << (int)n1;
+            }
+        }
+        return (line0, line1);
+    }
+
+    /// <summary>Advances device time by <paramref name="cycles"/> CPU cycles: each clocked device receives the ticks
+    /// its clock gained.</summary>
+    public void Tick(ulong cycles)
+    {
+        totalCycles += cycles;
+        for (int d = 0; Clocks.Length > d; ++d)
+        {
+            ulong ticks = totalCycles / Clocks[d].Divider - ticksDone[d];
+            if (0 == ticks) continue;
+            ticksDone[d] += ticks;
+            foreach (var e in entries)
+                if (Clocks[d].Domain == e.Device.Clock) e.Device.Tick(ticks);
+        }
+    }
+
+    /// <summary>CPU cycles until the earliest device deadline, or null if no device has one.</summary>
+    public ulong? CyclesUntilDeadline()
+    {
+        ulong? best = null;
+        foreach (var e in entries)
+        {
+            if (e.Device.NextDeadline is not ulong ticks || e.Device.Clock is not ClockDomain domain) continue;
+            ulong divider = Clocks.First(c => c.Domain == domain).Divider;
+            ulong cycles = (0 < ticks ? ticks - 1 : 0) * divider;
+            best = null == best ? cycles : Math.Min(best.Value, cycles);
+        }
+        return best;
+    }
+}

@@ -37,11 +37,13 @@ public sealed partial class XtensaCpu
     public const int Level1InterruptCause = 4;
     public const int AllocaCause = 5;
     public const int IntegerDivideByZeroCause = 6;
+    public const int LoadProhibitedCause = 28;
+    public const int StoreProhibitedCause = 29;
     public const int Coprocessor0DisabledCause = 32;
 
     // Special register numbers.
     public const int LBEG = 0, LEND = 1, LCOUNT = 2, SAR = 3, BR = 4, LITBASE = 5, SCOMPARE1 = 12, ACCLO = 16,
-        ACCHI = 17, M0 = 32, WINDOWBASE = 72, WINDOWSTART = 73, ATOMCTL = 99, EPC1 = 177, DEPC = 192, EPS2 = 194,
+        ACCHI = 17, M0 = 32, WINDOWBASE = 72, WINDOWSTART = 73, ATOMCTL = 99, MEMCTL = 97, CONFIGID0 = 176, CONFIGID1 = 208, ICOUNTLEVEL = 237, EPC1 = 177, DEPC = 192, EPS2 = 194,
         EXCSAVE1 = 209, CPENABLE = 224, INTERRUPT = 226, INTCLEAR = 227, INTENABLE = 228, PS = 230, VECBASE = 231,
         EXCCAUSE = 232, DEBUGCAUSE = 233, CCOUNT = 234, PRID = 235, EXCVADDR = 238, CCOMPARE0 = 240;
 
@@ -138,17 +140,23 @@ public sealed partial class XtensaCpu
     /// <summary>Puts the core in its reset state and sets the PC to the reset vector.</summary>
     public void Reset()
     {
+        uint prid = specialRegisters[PRID];
         Array.Clear(physical);
         Array.Clear(specialRegisters);
         Array.Clear(userRegisters);
         Array.Clear(floatRegisters);
         softwareInterrupts = edgeInterrupts = levelLines = timerInterrupts = 0;
-        uint prid = specialRegisters[PRID];
         specialRegisters[PS] = PsExcm | PsIntLevel;
         specialRegisters[VECBASE] = ResetVecbase;
         specialRegisters[WINDOWBASE] = 0;
         specialRegisters[WINDOWSTART] = 1;
         specialRegisters[PRID] = 0 == prid ? 0xCDCD : prid;
+        // Values read on ESP32-S3 silicon after reset (esp32sim, xtensa-lx7/src/state.rs): CPENABLE 0xFF, MEMCTL 1,
+        // and the two configuration ID registers.
+        specialRegisters[CPENABLE] = 0xFF;
+        specialRegisters[MEMCTL] = 1;
+        specialRegisters[CONFIGID0] = 0xC2EC_FAFE;
+        specialRegisters[CONFIGID1] = 0x22F8_6EDF;
         Pc = ResetVector;
         Waiting = false;
         Instructions = 0;
@@ -197,7 +205,7 @@ public sealed partial class XtensaCpu
             case INTERRUPT: softwareInterrupts |= value & SoftwareMask; break;
             case INTCLEAR:
                 softwareInterrupts &= ~value;
-                edgeInterrupts &= ~value;
+                edgeInterrupts &= ~(value & ~NmiBit);
                 break;
             case INTENABLE: specialRegisters[sr] = value; break;
             case CCOMPARE0: case CCOMPARE0 + 1: case CCOMPARE0 + 2:
@@ -205,7 +213,10 @@ public sealed partial class XtensaCpu
                 timerInterrupts &= ~(1u << TimerInterrupts[sr - CCOMPARE0]);
                 break;
             case CPENABLE: specialRegisters[sr] = value & 0xFF; break;
-            case PRID: case 176: case 208: break;
+            case VECBASE: specialRegisters[sr] = value & ~0x3FFu; break;
+            case EXCCAUSE: specialRegisters[sr] = value & 0x3F; break;
+            case ICOUNTLEVEL: specialRegisters[sr] = value & 0xF; break;
+            case PRID: case CONFIGID0: case CONFIGID1: case DEBUGCAUSE: break;
             default: specialRegisters[sr] = value; break;
         }
     }
@@ -249,6 +260,43 @@ public sealed partial class XtensaCpu
         if (high && !wasHigh && 0 != (EdgeMask & bit)) edgeInterrupts |= bit;
     }
 
+    /// <summary>True if an interrupt would be taken before the next instruction.</summary>
+    public bool InterruptPending
+    {
+        get
+        {
+            uint enabled = Interrupts & (specialRegisters[INTENABLE] | NmiBit);
+            if (0 == enabled) return false;
+            if (0 != (enabled & NmiBit)) return true;
+            uint ps = specialRegisters[PS];
+            int current = (int)(ps & PsIntLevel);
+            if (0 != (ps & PsExcm) && ExcmLevel > current) current = ExcmLevel;
+            for (uint bits = enabled; 0 != bits; bits &= bits - 1)
+                if (InterruptLevels[BitOperations.TrailingZeroCount(bits)] > current) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Sets all 32 interrupt input lines at once (bit n is line n), as <see cref="SetInterruptLine"/> does for
+    /// each.</summary>
+    public void SetInterruptLines(uint lines)
+    {
+        uint rising = lines & ~levelLines;
+        levelLines = lines;
+        edgeInterrupts |= rising & EdgeMask;
+    }
+
+    /// <summary>Lets <paramref name="cycles"/> cycles pass while the core waits in WAITI (CCOUNT counts them and the
+    /// CCOMPARE timers fire), without stepping.</summary>
+    public void AdvanceWhileWaiting(uint cycles)
+    {
+        if (0 == cycles) return;
+        uint before = specialRegisters[CCOUNT];
+        specialRegisters[CCOUNT] = before + cycles;
+        for (int n = 0; 3 > n; ++n)
+            if (specialRegisters[CCOMPARE0 + n] - before - 1 < cycles) timerInterrupts |= 1u << TimerInterrupts[n];
+    }
+
     /// <summary>Takes the highest-level requested interrupt if its level is above the current level. Returns true if one
     /// was taken.</summary>
     bool TakeInterrupt()
@@ -265,7 +313,14 @@ public sealed partial class XtensaCpu
             int level = InterruptLevels[BitOperations.TrailingZeroCount(bits)];
             if (level > best) best = level;
         }
-        if (best <= current) return false;
+        if (best <= current && 0 == (enabled & NmiBit)) return false;
+        if (0 != (enabled & NmiBit))
+        {
+            // The NMI is taken whatever the current level. As in esp32sim, taking it clears its request, and INTCLEAR
+            // does not.
+            best = InterruptLevels[14];
+            edgeInterrupts &= ~NmiBit;
+        }
         Waiting = false;
         if (1 == best)
         {
@@ -380,7 +435,7 @@ public sealed partial class XtensaCpu
             catch (XtensaBusException error)
             {
                 Pc = pc;
-                GeneralException(LoadStoreErrorCause, error.Address);
+                GeneralException(error.Write ? StoreProhibitedCause : LoadProhibitedCause, error.Address);
             }
         }
         Tick();

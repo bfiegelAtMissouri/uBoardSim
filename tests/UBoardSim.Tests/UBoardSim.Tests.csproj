@@ -32,6 +32,7 @@
     <None Include="..\Projects\**" LinkBase="Projects" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\XtensaGolden\**" LinkBase="XtensaGolden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\XtensaPrograms\**" LinkBase="XtensaPrograms" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Esp32Golden\**" LinkBase="Esp32Golden" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -39,6 +40,7 @@
     <ProjectReference Include="..\..\src\UBoardSim.Components\UBoardSim.Components.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Circuit\UBoardSim.Circuit.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.Esp32\UBoardSim.Esp32.csproj" />
   </ItemGroup>
 
 </Project>

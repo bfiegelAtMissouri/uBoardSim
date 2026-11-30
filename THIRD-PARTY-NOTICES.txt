@@ -22,6 +22,12 @@ Avrian-Jump assembler, https://github.com/tadpol/Avrian-Jump
     The .NET runtime's own third-party notices:
     https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT
 
+esp32sim (ESP32 emulator), https://github.com/mikroverk/esp32sim
+    Copyright (c) 2026 Joakim Eriksson (@joakimeriksson), Alice (@aliceisjustplaying) and Mattia Fiumara (@mfiumara)
+    The ESP32-S3 chip model (src/UBoardSim.Esp32) is a C# port of parts of esp32sim's ESP32-S3 and peripheral models,
+    and some reset values and behaviors of the Xtensa core (src/UBoardSim.Xtensa) follow it. Each ported file names
+    the esp32sim files it comes from.
+
 The MIT License, for each component above:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -200,10 +200,11 @@ avr-objdump. See [Assembler](#assembler). Its disassembler gives the same text a
 opcode, and its debugger has breakpoints, data watches, and step, step over, and step out (see
 [Disassembler and debugger](#disassembler-and-debugger)).
 
-The Xtensa LX7 processor core of the ESP32-S3 is written and tested (see [The Xtensa core](#the-xtensa-core)); it is
-the first step toward the Adafruit ESP32-S3 TFT Feather running the official CircuitPython firmware. Not written yet:
-the rest of the ESP32-S3 chip (its memory map, boot ROM, flash and cache, and peripherals, including the USB serial
-port that carries the CircuitPython console) and the board.
+The Xtensa LX7 processor core of the ESP32-S3 is written and tested (see [The Xtensa core](#the-xtensa-core)), and
+`UBoardSim.Esp32` models the chip around it well enough to boot ESP-IDF's hello_world from Espressif's mask ROM through
+the second-stage bootloader to `app_main`, with both cores running (see [The ESP32-S3 chip](#the-esp32-s3-chip)). These are the
+steps toward the Adafruit ESP32-S3 TFT Feather running the official CircuitPython firmware. Not written yet: the
+USB-OTG controller that carries the CircuitPython console and drive, the display, and the board.
 
 Boards for future development:
 
@@ -358,6 +359,8 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
+| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), and the ELF reader for the ROM (`ElfImage`) |
+| `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
 | `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
 | `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
@@ -399,6 +402,25 @@ contact bounce, and brightness are not modeled. `St7789Display` shows the frame 
 orientation in which Adafruit_ST7789 rotation 0 draws upright, and assumes an IPS panel that shows colors as
 written when INVON is set, as Adafruit_ST7789 sets it.
 
+## The ESP32-S3 chip
+
+`UBoardSim.Esp32` is the ESP32-S3 around the Xtensa core, a C# port of parts of
+[esp32sim](https://github.com/mikroverk/esp32sim) (MIT License), an ESP32 emulator in Rust. `Esp32S3` holds two cores on
+one `Esp32S3Bus` and boots from the mask ROM's reset vector: the ROM loads the second-stage bootloader from flash at
+0x0, the bootloader reads the partition table at 0x8000 and loads the application. The ROM is Espressif's ROM ELF file
+(`esp32s3_rev0_rom.elf` from [espressif/esp-rom-elfs](https://github.com/espressif/esp-rom-elfs)), which is not in this
+repository.
+
+- Memory: 512 KB of SRAM seen on the instruction and data buses, the ROM, the RTC fast and slow memories, and 8 MB of
+  flash and 2 MB of PSRAM mapped through the 512-entry cache MMU. Cache timing is not modeled.
+- Timing: each core runs one instruction per cycle at 240 MHz, in turns of 64 instructions. While both cores wait in
+  WAITI, time skips to the next device deadline. Peripherals see time at the start of each turn.
+- Peripherals: UART0 to UART2, USB Serial/JTAG, the system timer, the two timer groups (without their watchdogs), the
+  interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog, eFuse, SYSTEM (core 1's control and the CPU-to-CPU
+  interrupts), the cache controller, the SPI memory controller (flash and PSRAM commands), SHA in register mode, and the
+  analog I2C master. Other blocks are register memory. A software or watchdog reset is recorded
+  (`RtcControl.ResetRequest`) but not carried out yet.
+
 ## The Xtensa core
 
 `UBoardSim.Xtensa` is the processor core of the ESP32-S3: Xtensa LX7 in Espressif's configuration (LX7.0.12, from
@@ -426,7 +448,8 @@ around it reaches the core through `IXtensaBus` (memory reads, writes, and instr
   ADDEXPM.S copies it to the result register, and the other steps change nothing. The libgcc sequences then return
   the correctly rounded result; the other registers they write do not hold what the hardware leaves in them.
 - Not emulated: the ESP32-S3 vector extension (PIE: the `ee.` instructions and the Q registers), whose encodings
-  raise the illegal instruction exception (its user registers, such as ACCX and SAR_BYTE, can be read and written);
+  raise the illegal instruction exception (its user registers, such as ACCX and SAR_BYTE, can be read and written;
+  esp32sim emulates the vector extension, and its model can be ported later);
   the debug option's on-chip debug mode (LDDR32.P, SDDR32.P, RFDO, RFDD, breakpoint registers); and the
   performance monitor.
 
@@ -505,6 +528,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
+| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; and ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`) |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 
 The app's tests (`tests/UBoardSim.App.Tests`) run its user interface without a screen and click and drag with a
@@ -665,6 +689,7 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) has the full license texts.
 
 - avr8js (MIT): the simulator core is ported from it.
+- esp32sim (MIT): the ESP32-S3 chip model is ported from parts of it.
 - Avrian-Jump assembler, as adapted in avr8js (MIT): the test assembler is ported from it; it is part of the tests
   only.
 - avr-libc (BSD 3-clause license): the HEX files in `tests/Programs` contain its startup code and library functions;

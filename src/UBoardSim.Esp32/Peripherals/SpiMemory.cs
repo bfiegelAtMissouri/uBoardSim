@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Ported from esp32sim (esp-periph/src/spi_mem.rs, sha.rs), Copyright (c) 2026 Joakim Eriksson, Alice, and Mattia
+// Fiumara, MIT License.
+
+namespace UBoardSim.Esp32.Peripherals;
+
+/// <summary>
+/// The SPI memory controller: SPI1 runs commands against the flash on CS0 and the PSRAM on CS1; SPI0 is the cache's
+/// path, whose command bit does nothing. The flash is a quad SPI chip (JEDEC ID 20 40 log2(size)); the PSRAM answers
+/// the AP Memory quad commands. Program and erase do not check the write-enable latch.
+/// </summary>
+public sealed class SpiMemory : IEspDevice
+{
+    public readonly RegRam Registers = new();
+    readonly uint[] w = new uint[16];
+    readonly bool isSpi1;
+    uint pendingCommand;
+    uint status = 0x200;
+    public byte[] Jedec = [0x20, 0x40, 0x17];
+    readonly byte[] psramModeRegisters = [0x09, 0x0D, 0x8B, 0x00, 0x20, 0, 0, 0, 0x03];
+
+    public SpiMemory(bool isSpi1)
+    {
+        this.isSpi1 = isSpi1;
+        if (isSpi1)
+        {
+            Registers.Set(0x18, 1u << 31);
+            Registers.Set(0x20, 7u << 28);
+        }
+    }
+
+    /// <summary>Sets the flash size the JEDEC ID reports.</summary>
+    public void SetFlashSize(int bytes) => Jedec = [0x20, 0x40, (byte)System.Numerics.BitOperations.TrailingZeroCount(bytes)];
+
+    public uint Read(uint offset)
+    {
+        if (0x58 <= offset && 0x94 >= offset) return w[(offset - 0x58) / 4];
+        return offset switch
+        {
+            0x0 => 0,
+            0x2C => status,
+            0x54 => 0,
+            0xA4 => 0,
+            0x3FC => 0x0210_1040,
+            _ => Registers.Read(offset),
+        };
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0 == offset)
+        {
+            pendingCommand = value;
+            return isSpi1 && 0 != (value & 0xFFFF_0003) ? WriteEffect.SpiExecute : WriteEffect.None;
+        }
+        if (0x2C == offset) return WriteEffect.None;
+        if (0x58 <= offset && 0x94 >= offset) w[(offset - 0x58) / 4] = value;
+        else Registers.Set(offset, value);
+        return WriteEffect.None;
+    }
+
+    byte[] WBytes(int n)
+    {
+        var bytes = new byte[n];
+        for (int i = 0; n > i; ++i) bytes[i] = (byte)(w[(i / 4) & 15] >> (i % 4 * 8));
+        return bytes;
+    }
+
+    void SetWBytes(ReadOnlySpan<byte> data)
+    {
+        Array.Clear(w);
+        for (int i = 0; data.Length > i && 64 > i; ++i) w[i / 4] |= (uint)data[i] << (i % 4 * 8);
+    }
+
+    void Fill(int count, byte value) => SetWBytes(Enumerable.Repeat(value, count).ToArray());
+
+    static void Erase(byte[] flash, int address, int size)
+    {
+        int start = address & ~(size - 1);
+        for (int i = start; Math.Min(start + size, flash.Length) > i; ++i) flash[i] = 0xFF;
+    }
+
+    /// <summary>Runs the pending command against the flash and PSRAM arrays.</summary>
+    public void Execute(byte[] flash, byte[] psram)
+    {
+        uint command = pendingCommand;
+        pendingCommand = 0;
+        uint user = Registers.Read(0x18), user1 = Registers.Read(0x1C), user2 = Registers.Read(0x20);
+        uint addressRegister = Registers.Read(0x4);
+        int misoBytes = ((int)(Registers.Read(0x28) & 0x3FF) + 8) / 8;
+        int mosiBytes = ((int)(Registers.Read(0x24) & 0x3FF) + 8) / 8;
+        uint addressBits = ((user1 >> 26) & 0x3F) + 1;
+        uint address = 24 < addressBits ? addressRegister : addressRegister & 0xFF_FFFF;
+        byte FlashByte(long x) => flash.Length > x ? flash[x] : (byte)0xFF;
+        byte[] FlashRead(uint a, int n) => Enumerable.Range(0, n).Select(i => FlashByte(a + (long)i)).ToArray();
+        uint misc = Registers.Read(0x34);
+        bool hasMiso = 0 != (user & (1u << 28));
+        bool hasMosi = 0 != (user & (1u << 27));
+        if (0 != (command & (1u << 18)) && 0 != (misc & 1) && 0 == (misc & 2))
+        {
+            ExecutePsram(user2 & 0xFFFF, address, hasMiso, hasMosi, misoBytes, mosiBytes, psram);
+            return;
+        }
+        if (0 != (command & (1u << 18)))
+        {
+            byte c = 0 != (user & (1u << 31)) ? (byte)(user2 & 0xFF) : (byte)0;
+            uint eraseAddress = address;
+            if (hasMosi && 24 > addressBits)
+                foreach (byte b in WBytes((int)((24 - addressBits) / 8))) eraseAddress = (eraseAddress << 8) | b;
+            switch (c)
+            {
+                case 0x03: case 0x0B: case 0x3B: case 0x6B: case 0xBB: case 0xEB:
+                    SetWBytes(FlashRead(address, misoBytes));
+                    break;
+                case 0x9F: SetWBytes(Jedec); break;
+                case 0x05: SetWBytes([(byte)status]); break;
+                case 0x35: SetWBytes([(byte)(status >> 8)]); break;
+                case 0x06: status |= 0x02; break;
+                case 0x04: case 0x01: case 0x31: case 0x11: status &= ~0x02u; break;
+                case 0x15: SetWBytes([0]); break;
+                case 0x02: case 0x32: case 0x38:
+                {
+                    byte[] data = WBytes(mosiBytes);
+                    for (int i = 0; data.Length > i; ++i)
+                        if (flash.Length > address + (long)i) flash[address + i] &= data[i];
+                    status &= ~0x02u;
+                    break;
+                }
+                case 0x20: Erase(flash, (int)eraseAddress, 0x1000); status &= ~0x02u; break;
+                case 0x52: Erase(flash, (int)eraseAddress, 0x8000); status &= ~0x02u; break;
+                case 0xD8: Erase(flash, (int)eraseAddress, 0x10000); status &= ~0x02u; break;
+                case 0xC7: case 0x60: Array.Fill(flash, (byte)0xFF); status &= ~0x02u; break;
+                default: if (hasMiso) Fill(misoBytes, 0); break;
+            }
+            return;
+        }
+        if (0 != (command & (1u << 31))) SetWBytes(FlashRead(address, misoBytes));
+        if (0 != (command & (1u << 28))) SetWBytes(Jedec);
+        if (0 != (command & (1u << 30))) status |= 0x02;
+        if (0 != (command & (1u << 29))) status &= ~0x02u;
+        if (0 != (command & (1u << 26))) status &= ~0x02u;
+        if (0 != (command & (1u << 25)))
+        {
+            int n = 0 != addressRegister >> 24 ? (int)(addressRegister >> 24) : mosiBytes;
+            byte[] data = WBytes(n);
+            uint start = address & 0xFF_FFFF;
+            for (int i = 0; data.Length > i; ++i)
+                if (flash.Length > start + (long)i) flash[start + i] &= data[i];
+            status &= ~0x02u;
+        }
+        if (0 != (command & (1u << 24)))
+        {
+            Erase(flash, (int)address, 0x1000);
+            status &= ~0x02u;
+        }
+        if (0 != (command & (1u << 23))) Erase(flash, (int)address, 0x10000);
+        if (0 != (command & (1u << 22))) Array.Fill(flash, (byte)0xFF);
+    }
+
+    void ExecutePsram(uint command, uint address, bool hasMiso, bool hasMosi, int misoBytes, int mosiBytes, byte[] psram)
+    {
+        if (0 == psram.Length)
+        {
+            if (hasMiso) Fill(misoBytes, 0xFF);
+            return;
+        }
+        switch (command)
+        {
+            case 0x9F:
+            {
+                byte? density = psram.Length switch { 0x200000 => 0x02, 0x400000 => 0x22, 0x800000 => 0x42, _ => null };
+                if (null == density) Fill(misoBytes, 0xFF);
+                else SetWBytes(new byte[] { 0x0D, 0x5D, density.Value }.AsSpan(0, Math.Min(3, misoBytes)));
+                break;
+            }
+            case 0x4040:
+            {
+                int index = (int)(address & 0xF);
+                SetWBytes(Enumerable.Range(0, misoBytes)
+                    .Select(k => psramModeRegisters.Length > index + k ? psramModeRegisters[index + k] : (byte)0).ToArray());
+                break;
+            }
+            case 0xC0C0:
+            {
+                byte[] data = WBytes(mosiBytes);
+                int index = (int)(address & 0xF);
+                for (int k = 0; data.Length > k; ++k)
+                    if (0 == index + k || 8 == index + k) psramModeRegisters[index + k] = data[k];
+                break;
+            }
+            case 0x02: case 0x38: case 0x8080:
+            {
+                byte[] data = WBytes(mosiBytes);
+                for (int k = 0; data.Length > k; ++k)
+                    if (psram.Length > address + (long)k) psram[address + k] = data[k];
+                break;
+            }
+            case 0x03: case 0x0B: case 0xEB: case 0x0000:
+                SetWBytes(Enumerable.Range(0, misoBytes)
+                    .Select(k => psram.Length > address + (long)k ? psram[address + k] : (byte)0).ToArray());
+                break;
+            default:
+                if (hasMiso) Fill(misoBytes, 0);
+                break;
+        }
+    }
+}
+
+/// <summary>The SHA accelerator in register mode: SHA-1, SHA-224, SHA-256, SHA-384, and SHA-512, one block per START or
+/// CONTINUE. DMA mode is not modeled.</summary>
+public sealed class Sha : IEspDevice
+{
+    readonly RegRam ram = new();
+    uint mode = 2;
+    readonly uint[] h = new uint[16];
+    readonly uint[] m = new uint[32];
+    uint blockCount;
+
+    void Initialize()
+    {
+        Array.Clear(h);
+        switch (mode)
+        {
+            case 0: new uint[] { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 }.CopyTo(h, 0); break;
+            case 1: new uint[] { 0xC1059ED8, 0x367CD507, 0x3070DD17, 0xF70E5939, 0xFFC00B31, 0x68581511, 0x64F98FA7, 0xBEFA4FA4 }.CopyTo(h, 0); break;
+            case 2: new uint[] { 0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19 }.CopyTo(h, 0); break;
+            case 3:
+                SetH64([0xCBBB9D5DC1059ED8, 0x629A292A367CD507, 0x9159015A3070DD17, 0x152FECD8F70E5939,
+                    0x67332667FFC00B31, 0x8EB44A8768581511, 0xDB0C2E0D64F98FA7, 0x47B5481DBEFA4FA4]);
+                break;
+            default:
+                SetH64([0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1,
+                    0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179]);
+                break;
+        }
+    }
+
+    void SetH64(ulong[] values)
+    {
+        for (int i = 0; 8 > i; ++i)
+        {
+            h[2 * i] = (uint)(values[i] >> 32);
+            h[2 * i + 1] = (uint)values[i];
+        }
+    }
+
+    void Compress()
+    {
+        if (3 <= mode)
+        {
+            var w = new ulong[16];
+            for (int j = 0; 16 > j; ++j)
+                w[j] = ((ulong)System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(m[2 * j]) << 32)
+                    | System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(m[2 * j + 1]);
+            var state = new ulong[8];
+            for (int i = 0; 8 > i; ++i) state[i] = ((ulong)h[2 * i] << 32) | h[2 * i + 1];
+            ShaCompression.Sha512(state, w);
+            SetH64(state);
+        }
+        else
+        {
+            var w = new uint[16];
+            for (int i = 0; 16 > i; ++i) w[i] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(m[i]);
+            if (0 == mode) ShaCompression.Sha1(h, w);
+            else ShaCompression.Sha256(h, w);
+        }
+    }
+
+    public uint Read(uint offset)
+    {
+        if (0x40 <= offset && 0x7C >= offset) return System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(h[(offset - 0x40) / 4]);
+        if (0x80 <= offset && 0xFC >= offset) return m[(offset - 0x80) / 4];
+        return offset switch
+        {
+            0x0 => mode,
+            0xC => blockCount,
+            0x18 => 0,
+            0x2C => 0x2019_0402,
+            _ => ram.Read(offset),
+        };
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0x40 <= offset && 0x7C >= offset) h[(offset - 0x40) / 4] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(value);
+        else if (0x80 <= offset && 0xFC >= offset) m[(offset - 0x80) / 4] = value;
+        else if (0 == offset) mode = value & 7;
+        else if (0xC == offset) blockCount = value & 0x3F;
+        else if (0x10 == offset)
+        {
+            Initialize();
+            Compress();
+        }
+        else if (0x14 == offset) Compress();
+        else ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>The SHA-1, SHA-256, and SHA-512 compression functions (FIPS 180-4).</summary>
+static class ShaCompression
+{
+    static uint R(uint x, int n) => System.Numerics.BitOperations.RotateRight(x, n);
+
+    static ulong R(ulong x, int n) => System.Numerics.BitOperations.RotateRight(x, n);
+
+    static readonly uint[] K256 =
+    [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+
+    static readonly ulong[] K512 =
+    [
+        0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc, 0x3956c25bf348b538,
+        0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118, 0xd807aa98a3030242, 0x12835b0145706fbe,
+        0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2, 0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235,
+        0xc19bf174cf692694, 0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
+        0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5, 0x983e5152ee66dfab,
+        0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4, 0xc6e00bf33da88fc2, 0xd5a79147930aa725,
+        0x06ca6351e003826f, 0x142929670a0e6e70, 0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed,
+        0x53380d139d95b3df, 0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
+        0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30, 0xd192e819d6ef5218,
+        0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8, 0x19a4c116b8d2d0c8, 0x1e376c085141ab53,
+        0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8, 0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373,
+        0x682e6ff3d6b2b8a3, 0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
+        0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b, 0xca273eceea26619c,
+        0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178, 0x06f067aa72176fba, 0x0a637dc5a2c898a6,
+        0x113f9804bef90dae, 0x1b710b35131c471b, 0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc,
+        0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
+    ];
+
+    public static void Sha256(uint[] h, uint[] block)
+    {
+        var w = new uint[64];
+        Array.Copy(block, w, 16);
+        for (int i = 16; 64 > i; ++i)
+        {
+            uint s0 = R(w[i - 15], 7) ^ R(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            uint s1 = R(w[i - 2], 17) ^ R(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; 64 > i; ++i)
+        {
+            uint t1 = hh + (R(e, 6) ^ R(e, 11) ^ R(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i];
+            uint t2 = (R(a, 2) ^ R(a, 13) ^ R(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+
+    public static void Sha512(ulong[] h, ulong[] block)
+    {
+        var w = new ulong[80];
+        Array.Copy(block, w, 16);
+        for (int i = 16; 80 > i; ++i)
+        {
+            ulong s0 = R(w[i - 15], 1) ^ R(w[i - 15], 8) ^ (w[i - 15] >> 7);
+            ulong s1 = R(w[i - 2], 19) ^ R(w[i - 2], 61) ^ (w[i - 2] >> 6);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        ulong a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; 80 > i; ++i)
+        {
+            ulong t1 = hh + (R(e, 14) ^ R(e, 18) ^ R(e, 41)) + ((e & f) ^ (~e & g)) + K512[i] + w[i];
+            ulong t2 = (R(a, 28) ^ R(a, 34) ^ R(a, 39)) + ((a & b) ^ (a & c) ^ (b & c));
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+
+    public static void Sha1(uint[] h, uint[] block)
+    {
+        var w = new uint[80];
+        Array.Copy(block, w, 16);
+        for (int i = 16; 80 > i; ++i) w[i] = System.Numerics.BitOperations.RotateLeft(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (int i = 0; 80 > i; ++i)
+        {
+            uint f, k;
+            if (20 > i) { f = (b & c) | (~b & d); k = 0x5A827999; }
+            else if (40 > i) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+            else if (60 > i) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+            else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+            uint t = System.Numerics.BitOperations.RotateLeft(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = System.Numerics.BitOperations.RotateLeft(b, 30); b = a; a = t;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+    }
+}

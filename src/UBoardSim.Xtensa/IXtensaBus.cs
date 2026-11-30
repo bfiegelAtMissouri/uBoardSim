@@ -5,8 +5,9 @@ namespace UBoardSim.Xtensa;
 
 /// <summary>
 /// The memory and devices the core reads and writes. Addresses are the core's virtual addresses, which on the ESP32-S3
-/// equal the physical addresses. A bus that has nothing at an address throws <see cref="XtensaBusException"/>; the core
-/// turns that into the InstructionFetchError, LoadStoreError, or (for a store) LoadStoreError exception.
+/// equal the physical addresses. A bus that refuses an access (nothing at the address, a read-only region, or a width
+/// the device does not take) throws <see cref="XtensaBusException"/>; the core turns that into the InstructionFetchError,
+/// LoadProhibited, or StoreProhibited exception, as esp32sim does.
 /// </summary>
 public interface IXtensaBus
 {
@@ -22,8 +23,12 @@ public interface IXtensaBus
     uint Fetch(uint address);
 }
 
-/// <summary>Thrown by a bus for an access to an address where nothing responds.</summary>
-public sealed class XtensaBusException(uint address) : Exception($"No memory or device at 0x{address:X8}")
+/// <summary>Thrown by a bus for an access it refuses.</summary>
+public sealed class XtensaBusException(uint address, bool write = false)
+    : Exception($"Bus refused the {(write ? "write to" : "read of")} 0x{address:X8}")
 {
     public uint Address { get; } = address;
+
+    /// <summary>True for a store.</summary>
+    public bool Write { get; } = write;
 }
