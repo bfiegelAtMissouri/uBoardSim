@@ -58,8 +58,8 @@ header pin map. The ATmega2560 adds to the ATmega328P's peripherals:
   differential input or changing the reference, which the datasheet says to discard; it still gives the exact
   result, as a Mega did (see [Measured on real boards](#measured-on-real-boards)).
 - The STK500v2 boot loader runs from the boot loader section when it is loaded there with the Mega's fuses (high
-  0xD8). The boot loader is GPL software, so it is not in this repository; the tests load it from the Arduino AVR
-  core. The `Stk500v2Programmer` part uploads through it as the Arduino IDE (avrdude) does.
+  0xD8). The boot loader is GPL software, so it is not in this repository; the tests download it from a fork of the
+  Arduino AVR core at a fixed commit. The `Stk500v2Programmer` part uploads through it as the Arduino IDE (avrdude) does.
 
 `ArduinoNano` and `ArduinoFio` are ATmega328P boards with the Uno's pins (D0 to D13, A0 to A5) and two more analog
 inputs, A6 and A7, which are analog inputs only (the Arduino core's eightanaloginputs variant). The Nano runs at
@@ -384,6 +384,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
 | `tools/build_xtensa_programs.sh` | Builds `tests/XtensaPrograms` with xtensa-esp32s3-elf-gcc, and the C program for the build computer to make its expected output |
 | `tools/build_arduino_sketch.sh` | Builds an Arduino Uno or Mega 2560 sketch into a HEX file with avr-gcc, from source checkouts of the Arduino AVR core and the libraries |
+| `tools/fetch_arduino_sources.sh` | Checks out the Arduino AVR core and the libraries that the test sketches use, from the bfiegelAtMissouri forks at fixed commits |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
 | `tests/Sketches/` | Arduino sketches that the tests run once they are built (the HEX files are not in the repository) |
@@ -539,12 +540,14 @@ dotnet test --project tests/UBoardSim.Tests
 
 The tests in `TicTacToeSketchTests` run the tic-tac-toe reference sketch, built with the Arduino core and its
 libraries. Its HEX file contains Arduino core code (LGPL), so it is not in this repository: build it with
-`tools/build_arduino_sketch.sh` (the script lists the source checkouts it needs) and set the environment variable
+`tools/build_arduino_sketch.sh` from the sources that `tools/fetch_arduino_sources.sh` checks out, and set the environment variable
 `UBOARDSIM_TICTACTOE_HEX` to its path. Without it, those tests are skipped. The tests in `MegaSketchTests` run
 `tests/Sketches/MegaCheck` on the Mega in the same way: build it with `BOARD=mega tools/build_arduino_sketch.sh` (the
 command is in `MegaSketchTests.cs`) and set `UBOARDSIM_MEGA_SKETCH_HEX`. The tests in `MegaBootloaderTests` that
-need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: the Arduino AVR core's
-`bootloaders/stk500v2/stk500boot_v2_mega2560.hex`. The sketch tests in `NanoAndFioTests` run
+need the Mega's boot loader (GPL) load the Arduino AVR core's `bootloaders/stk500v2/stk500boot_v2_mega2560.hex`
+from `UBOARDSIM_MEGA_BOOTLOADER_HEX` if it is set. Otherwise they download it on first use from the bfiegelAtMissouri
+fork of the core at the commit of release 1.8.6, check its SHA-256 digest, and keep it in a `uBoardSim/test-files`
+folder in the local application data. If neither works, those tests are skipped. The sketch tests in `NanoAndFioTests` run
 `tests/Sketches/AnalogAndTimeCheck`, built with `BOARD=nano` and `BOARD=fio`, from `UBOARDSIM_NANO_SKETCH_HEX` and
 `UBOARDSIM_FIO_SKETCH_HEX`.
 

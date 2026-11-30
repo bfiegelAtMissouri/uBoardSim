@@ -5,27 +5,61 @@ using UBoardSim.Components;
 using UBoardSim.Core.Assembler;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Peripherals;
+using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.Tests;
 
 /// <summary>
 /// The Arduino Mega 2560's STK500v2 boot loader (ArduinoCore-avr bootloaders/stk500v2/stk500boot_v2_mega2560.hex), with
 /// the Mega's fuses (high 0xD8: BOOTRST programmed, a 4096-word boot loader section), and uploads through it with the
-/// <see cref="Stk500v2Programmer"/> part. The boot loader is GPL software and is not part of this repository: set the
-/// environment variable UBOARDSIM_MEGA_BOOTLOADER_HEX to the path of the HEX file. Without it, the tests that need it
-/// are skipped.
+/// <see cref="Stk500v2Programmer"/> part. The boot loader is GPL software and is not part of this repository. The tests
+/// take the HEX file from the environment variable UBOARDSIM_MEGA_BOOTLOADER_HEX if it is set. Otherwise they download it
+/// on first use from the bfiegelAtMissouri fork of ArduinoCore-avr at a fixed commit, check its SHA-256 digest, and keep
+/// it in a uBoardSim/test-files folder in the user's local application data. If the file cannot be had, the tests that
+/// need it are skipped.
 /// </summary>
 public class MegaBootloaderTests
 {
     private const string HexVariable = "UBOARDSIM_MEGA_BOOTLOADER_HEX";
 
+    /// <summary>The boot loader as published in the fork of ArduinoCore-avr, at the commit of release 1.8.6.</summary>
+    private static readonly FirmwareFile Bootloader = new(
+        "stk500boot_v2_mega2560.hex",
+        "the Arduino Mega 2560 STK500v2 boot loader",
+        new Uri("https://raw.githubusercontent.com/bfiegelAtMissouri/ArduinoCore-avr/"
+            + "42fa4a1ea1b1b11d1cc0a60298e529d37f9d14bd/bootloaders/stk500v2/stk500boot_v2_mega2560.hex"),
+        null,
+        "081bd53f385df747b03bdafe7e154c1f72589f490be8138f3c4cc5517c93253b");
+
+    private static readonly Lazy<string?> BootloaderText = new(LoadBootloader);
+
+    /// <summary>The HEX file's text from UBOARDSIM_MEGA_BOOTLOADER_HEX, the cache, or a download; null if none works.
+    /// </summary>
+    private static string? LoadBootloader()
+    {
+        string? path = Environment.GetEnvironmentVariable(HexVariable);
+        if (null != path) return File.Exists(path) ? File.ReadAllText(path) : null;
+        var store = new FirmwareStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uBoardSim", "test-files"), "");
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            return System.Text.Encoding.ASCII.GetString(store.GetAsync(Bootloader, client).GetAwaiter().GetResult());
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidDataException
+            or TaskCanceledException or IOException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>A Mega with the boot loader in its boot loader section and the Mega's fuses, powered on.</summary>
     private static ArduinoMega2560 Start()
     {
-        string? path = Environment.GetEnvironmentVariable(HexVariable);
-        Assert.SkipUnless(null != path && File.Exists(path), $"{HexVariable} does not name the boot loader's HEX file.");
+        string? text = BootloaderText.Value;
+        Assert.SkipUnless(null != text, $"The boot loader could not be downloaded and {HexVariable} is not set.");
         var mega = new ArduinoMega2560(fuses: AvrFuses.Atmega2560 with { High = 0xD8 });
-        mega.LoadHex(File.ReadAllText(path!));
+        mega.LoadHex(text!);
         mega.PowerOn();
         return mega;
     }
@@ -165,10 +199,10 @@ public class MegaBootloaderTests
     [Fact(DisplayName = "Mega boot loader: with BLB02:01 forbidding SPM writes to the application section, verification fails")]
     public void VerificationFailsWithLockedApplication()
     {
-        string? path = Environment.GetEnvironmentVariable(HexVariable);
-        Assert.SkipUnless(null != path && File.Exists(path), $"{HexVariable} does not name the boot loader's HEX file.");
+        string? text = BootloaderText.Value;
+        Assert.SkipUnless(null != text, $"The boot loader could not be downloaded and {HexVariable} is not set.");
         var mega = new ArduinoMega2560(fuses: AvrFuses.Atmega2560 with { High = 0xD8, Lock = 0xFB });
-        mega.LoadHex(File.ReadAllText(path!));
+        mega.LoadHex(text!);
         mega.PowerOn();
         IBoard board = mega;
         var programmer = new Stk500v2Programmer(board, board.Pin("D1"), board.Pin("D0"), mega.PressReset);

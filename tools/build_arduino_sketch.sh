@@ -6,14 +6,9 @@
 # Usage: build_arduino_sketch.sh <ArduinoCore-avr checkout> <sketch.ino> <output folder> [<library source folder>...]
 #
 # A library source folder is the folder that holds its .h and .cpp files: the library's src folder if it has one.
-# For example, for the tic-tac-toe reference sketch:
-#   git clone --depth 1 --branch 1.8.6 https://github.com/arduino/ArduinoCore-avr
-#   git clone --depth 1 --branch 1.11.0 https://github.com/adafruit/Adafruit-ST7735-Library
-#   git clone --depth 1 https://github.com/adafruit/Adafruit-GFX-Library
-#   git clone --depth 1 https://github.com/adafruit/Adafruit_BusIO
-#   git clone --depth 1 --branch 3.1.1 https://github.com/Chris--A/Keypad
-#   git clone --depth 1 --branch v2.3.0 https://github.com/tfeldmann/Arduino-Blinkenlight
-#   build_arduino_sketch.sh ArduinoCore-avr TicTacToe_Reference/TicTacToe_Reference.ino build \
+# For example, for the tic-tac-toe reference sketch, with the sources from fetch_arduino_sources.sh:
+#   tools/fetch_arduino_sources.sh src && cd src
+#   ../tools/build_arduino_sketch.sh ArduinoCore-avr TicTacToe_Reference/TicTacToe_Reference.ino build \
 #     TTTDisplay/src Adafruit-ST7735-Library Adafruit-GFX-Library/src Adafruit_BusIO Keypad/src Arduino-Blinkenlight/src
 # Folder names must not contain spaces. Set BOARD=mega, nano, or fio to build for the Arduino Mega 2560, Nano, or
 # Fio (the default is BOARD=uno).
