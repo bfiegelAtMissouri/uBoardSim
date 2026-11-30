@@ -133,7 +133,7 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
                     {
                         context.DrawEllipse(null, new Pen(Brushes.Gold, 0.2), pin.End, 0.5, 0.5);
                     }
-                    var brush = net is "GND" or "5V" or "3V3" ? SupplyBrush : NetBrush;
+                    var brush = net is "GND" or "5V" or "3V3" || net.StartsWith('+') || net.StartsWith('-') ? SupplyBrush : NetBrush;
                     Text(context, net, pin.End + new Vector(pin.LeftSide ? -0.3 : 0.3, -0.45), 0.8, brush, pin.LeftSide);
                 }
             }
@@ -187,13 +187,43 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
                 Text(context, title, new Point(4, -2.0), 0.7, Brushes.Black, false, true);
                 break;
             }
-            case "capacitor":
+            case "capacitor" or "capacitor-electrolytic":
+            {
+                bool polarized = "capacitor-electrolytic" == symbol.Part.Type;
                 context.DrawLine(LinePen, new Point(2, 1), new Point(3.7, 1));
                 context.DrawLine(LinePen, new Point(4.3, 1), new Point(6, 1));
                 context.DrawLine(LinePen, new Point(3.7, 0.1), new Point(3.7, 1.9));
-                context.DrawLine(LinePen, new Point(4.3, 0.1), new Point(4.3, 1.9));
+                if (polarized)
+                {
+                    // The negative plate curved, and + marking the positive lead.
+                    var plate = new StreamGeometry();
+                    using (var path = plate.Open())
+                    {
+                        path.BeginFigure(new Point(4.6, 0.1), false);
+                        path.QuadraticBezierTo(new Point(4.1, 1), new Point(4.6, 1.9));
+                        path.EndFigure(false);
+                    }
+                    context.DrawGeometry(null, LinePen, plate);
+                    Text(context, "+", new Point(2.9, -0.2), 0.7, Brushes.Black, false);
+                }
+                else
+                {
+                    context.DrawLine(LinePen, new Point(4.3, 0.1), new Point(4.3, 1.9));
+                }
                 Text(context, title, new Point(4, -1.0), 0.7, Brushes.Black, false, true);
-                Text(context, "0.1 µF", new Point(4, 2.0), 0.7, Brushes.DimGray, false, true);
+                Text(context, PartArt.FormatFarads(PartArt.Parameter(symbol.Part, "farads", polarized ? 1e-5 : 1e-7)),
+                    new Point(4, 2.0), 0.7, Brushes.DimGray, false, true);
+                break;
+            }
+            case "dc-supply":
+                // A battery symbol: the long plate is +.
+                context.DrawLine(LinePen, new Point(2, 1), new Point(3.7, 1));
+                context.DrawLine(LinePen, new Point(4.3, 1), new Point(6, 1));
+                context.DrawLine(LinePen, new Point(3.7, -0.2), new Point(3.7, 2.2));
+                context.DrawLine(new Pen(Brushes.Black, 0.25), new Point(4.3, 0.5), new Point(4.3, 1.5));
+                Text(context, title, new Point(4, -1.6), 0.7, Brushes.Black, false, true);
+                Text(context, $"{PartArt.Parameter(symbol.Part, "volts", 12):0.##} V", new Point(4, 2.3), 0.7,
+                    Brushes.DimGray, false, true);
                 break;
             default:
                 context.DrawRectangle(BodyBrush, LinePen, body);
@@ -216,7 +246,7 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
 
     private string ShortTitle(SchematicSymbol symbol) => symbol.Part.Type switch
     {
-        "resistor" or "led" or "capacitor" => "",
+        "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply" => "",
         "kyx-3102as" => "KYX-3102AS",
         "keypad-4x4" => "keypad",
         "st7789-240x320" => "ST7789V screen",

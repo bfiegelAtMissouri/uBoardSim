@@ -34,7 +34,12 @@ public static class PartArt
     public static readonly string[] KeypadFaces = ["123A", "456B", "789C", "*0#D"];
 
     /// <summary>Whether a part is a logic chip in a DIP package.</summary>
-    public static bool IsChip(PartDefinition definition) => definition.Category is "74LS TTL" or "CD4000 CMOS";
+    public static bool IsChip(PartDefinition definition) =>
+        definition.Category is "74LS TTL" or "CD4000 CMOS" or "Linear ICs";
+
+    /// <summary>Whether a part is a three-lead package in a row (a TO-220 or TO-92 regulator).</summary>
+    public static bool IsInLine(PartDefinition definition) =>
+        "Power" == definition.Category && null != definition.Marking && 3 == definition.Pins.Count;
 
     /// <summary>Whether a part is drawn between its legs rather than in its own coordinates.</summary>
     public static bool IsTwoLead(PartDefinition definition) => definition.FlexibleLeads;
@@ -54,6 +59,10 @@ public static class PartArt
                 return new Rect(new Point(-0.45, -1.4), new Point(6.45, 4.4));
             case var _ when IsChip(definition):
                 return DipBody(definition);
+            case var _ when IsInLine(definition):
+                return new Rect(new Point(-0.6, -3.8), new Point(2.6, 0.4));
+            case "dc-supply":
+                return new Rect(new Point(-2, -7), new Point(6, 1.4));
         }
         if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
         {
@@ -90,6 +99,12 @@ public static class PartArt
                 return;
             case var _ when IsChip(definition):
                 DrawDip(context, definition, definition.Marking ?? definition.Type.ToUpperInvariant());
+                return;
+            case var _ when IsInLine(definition):
+                DrawInLine(context, definition);
+                return;
+            case "dc-supply":
+                DrawSupply(context, part, definition);
                 return;
         }
         if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
@@ -273,6 +288,50 @@ public static class PartArt
         Label(context, label, new Point(body.X + 0.7, body.Center.Y - 0.4), 0.7, Brushes.White);
     }
 
+    /// <summary>A TO-220 regulator (body and metal tab above its legs) or a TO-92 one (a smaller black half-round).</summary>
+    private static void DrawInLine(DrawingContext context, PartDefinition definition)
+    {
+        DrawLegs(context, definition);
+        bool to92 = definition.Title.Contains("TO-92", StringComparison.Ordinal);
+        if (to92)
+        {
+            context.DrawRectangle(ChipBrush, null, new Rect(new Point(-0.5, -1.6), new Point(2.5, -0.3)), 0.6, 0.6);
+            Label(context, definition.Marking!, new Point(-0.3, -1.35), 0.45, Brushes.White);
+            return;
+        }
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(-0.6, -3.8), new Point(2.6, -2.6)), 0.1, 0.1);
+        context.DrawEllipse(Brushes.DimGray, null, new Point(1, -3.2), 0.3, 0.3);
+        context.DrawRectangle(ChipBrush, null, new Rect(new Point(-0.6, -2.6), new Point(2.6, -0.4)));
+        Label(context, definition.Marking!, new Point(-0.4, -1.9), 0.55, Brushes.White);
+        for (int i = 0; definition.Pins.Count > i; ++i)
+        {
+            Label(context, definition.Pins[i].Name, new Point(definition.Pins[i].X - 0.4, 0.4), 0.35, Brushes.DimGray);
+        }
+    }
+
+    /// <summary>A bench power supply: its set voltage, and red (+) and black (−) binding posts.</summary>
+    private static void DrawSupply(DrawingContext context, PartInstance part, PartDefinition definition)
+    {
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xD8, 0xDC, 0xE0)), Outline, Body(definition), 0.4, 0.4);
+        context.DrawRectangle(Brushes.Black, null, new Rect(new Point(-1.2, -6.2), new Point(5.2, -3.4)), 0.2, 0.2);
+        Label(context, $"{Parameter(part, "volts", 12):0.00} V", new Point(-0.8, -5.9), 1.4, Brushes.LimeGreen);
+        Label(context, "DC SUPPLY", new Point(-0.8, -2.6), 0.6, Brushes.DimGray);
+        context.DrawEllipse(Brushes.Red, Outline, new Point(0, 0), 0.7, 0.7);
+        context.DrawEllipse(Brushes.Black, Outline, new Point(4, 0), 0.7, 0.7);
+        context.DrawEllipse(HoleBrush, null, new Point(0, 0), 0.2, 0.2);
+        context.DrawEllipse(Brushes.Gray, null, new Point(4, 0), 0.2, 0.2);
+        Label(context, "+", new Point(1.0, -0.6), 0.8, Brushes.Red);
+        Label(context, "−", new Point(4.9, -0.6), 0.8, Brushes.Black);
+    }
+
+    /// <summary>Capacitance as it is written: 100 nF, 10 µF.</summary>
+    public static string FormatFarads(double farads) => farads switch
+    {
+        >= 1e-6 => $"{farads * 1e6:0.###} µF",
+        >= 1e-9 => $"{farads * 1e9:0.###} nF",
+        _ => $"{farads * 1e12:0.###} pF",
+    };
+
     private static void DrawLegs(DrawingContext context, PartDefinition definition)
     {
         foreach (var pin in definition.Pins)
@@ -349,7 +408,12 @@ public static class PartArt
             case "capacitor":
                 context.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xE8, 0x9A, 0x30)), Outline, new Point(0, 0),
                     0.55, 0.45);
-                Label(context, "104", new Point(-0.4, -0.25), 0.4, Brushes.Black);
+                break;
+            case "capacitor-electrolytic":
+                // A can lying along its leads, the stripe on the negative side.
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x40, 0x90)), Outline,
+                    new Rect(-0.9, -0.6, 1.8, 1.2), 0.3, 0.3);
+                context.DrawRectangle(Brushes.LightGray, null, new Rect(0.45, -0.6, 0.3, 1.2));
                 break;
         }
     }

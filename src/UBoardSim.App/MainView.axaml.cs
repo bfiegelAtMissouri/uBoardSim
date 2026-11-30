@@ -89,7 +89,8 @@ public partial class MainView : UserControl
 
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
-        ["Boards", "Breadboards", "Basic parts", "Displays and input", "74LS TTL", "CD4000 CMOS", "Parts"];
+        ["Boards", "Breadboards", "Basic parts", "Power", "Displays and input", "Linear ICs", "74LS TTL", "CD4000 CMOS",
+            "Parts"];
 
     /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>
     private void FillPalette(string filter)
@@ -536,13 +537,7 @@ public partial class MainView : UserControl
     {
         Stop();
         var board = BoardPart;
-        if (null == board)
-        {
-            Message("The design has no board to run.");
-            BottomTabs.SelectedIndex = 1;
-            return;
-        }
-        if (!programs.ContainsKey(board.Id))
+        if (null != board && !programs.ContainsKey(board.Id))
         {
             Message("Load a program for the board first (Program > Load HEX or assembly).");
             BottomTabs.SelectedIndex = 1;
@@ -793,8 +788,18 @@ public partial class MainView : UserControl
                     Field("Color", colors);
                     Note("Forward voltage: 1.8 V red, 2.0 V yellow and green, 3.0 V blue and white.");
                     break;
-                case "capacitor":
-                    Note("Placed for decoupling; the simulation leaves it out.");
+                case "capacitor" or "capacitor-electrolytic":
+                    NumberField(part, editing, "Capacitance", "farads", "capacitor" == part.Type ? 1e-7 : 1e-5,
+                        PartArt.FormatFarads, ParseFarads, "A capacitance such as 100n, 0.1u, or 10uF.");
+                    if ("capacitor-electrolytic" == part.Type)
+                    {
+                        Note("Polarized: + to the higher voltage.");
+                    }
+                    break;
+                case "dc-supply":
+                    NumberField(part, editing, "Voltage", "volts", 12, volts => $"{volts:0.##} V", ParseVolts,
+                        "A voltage from 0 to 30 V.");
+                    Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
                 case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
                     Field("Program", new TextBlock { Text = ProgramText.Text, TextWrapping = TextWrapping.Wrap });
@@ -839,6 +844,56 @@ public partial class MainView : UserControl
             Note("The status bar names the pin under the mouse and what it connects to; while running, its voltage.");
         }
     }
+
+    /// <summary>A text box for a part's numeric setting, shown and read in its own units.</summary>
+    private void NumberField(PartInstance part, bool editing, string label, string name, double fallback,
+        Func<double, string> format, Func<string, double?> parse, string hint)
+    {
+        var box = new TextBox { Text = format(PartArt.Parameter(part, name, fallback)), IsEnabled = editing };
+        void Apply()
+        {
+            if (parse(box.Text ?? "") is { } value)
+            {
+                SetParam(part, name, Project.Value(value));
+                box.Text = format(value);
+            }
+            else
+            {
+                StatusText.Text = hint;
+            }
+        }
+        box.LostFocus += (_, _) => Apply();
+        box.KeyDown += (_, e) =>
+        {
+            if (Key.Enter == e.Key)
+            {
+                Apply();
+            }
+        };
+        Field(label, box);
+    }
+
+    /// <summary>Farads from text such as 100n, 0.1u, 10uF, 4.7 µF, or 1e-6; null if it isn't one.</summary>
+    public static double? ParseFarads(string text)
+    {
+        text = text.Replace(" ", "").Replace("F", "").Replace("f", "").Trim();
+        double multiplier = 1;
+        if (0 < text.Length && "pnuµm".Contains(text[^1]))
+        {
+            multiplier = text[^1] switch { 'p' => 1e-12, 'n' => 1e-9, 'm' => 1e-3, _ => 1e-6 };
+            text = text[..^1];
+        }
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && 0 < value
+            ? value * multiplier
+            : null;
+    }
+
+    /// <summary>Volts from text such as 12, 9V, or 3.3 V, from 0 to 30; null otherwise.</summary>
+    public static double? ParseVolts(string text) =>
+        double.TryParse(text.Replace("V", "").Replace("v", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture,
+            out double value) && 0 <= value && 30 >= value
+            ? value
+            : null;
 
     private void Heading(string text) => PropertiesPanel.Children.Add(new TextBlock
     {

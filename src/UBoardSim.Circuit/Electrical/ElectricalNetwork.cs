@@ -130,6 +130,57 @@ public sealed class Diode(Node anode, Node cathode, double forwardVolts, double 
 }
 
 /// <summary>
+/// A capacitor, stepped through time by the backward Euler method: over a step of dt it is a conductance C / dt with
+/// the voltage it had at the start of the step behind it. Within one instant (dt = 0) it holds its voltage.
+/// </summary>
+public sealed class Capacitor(Node a, Node b, double farads) : Element
+{
+    public Node A { get; } = a;
+
+    public Node B { get; } = b;
+
+    public double Farads { get; } = farads;
+
+    /// <summary>The voltage from A to B at the last solve, and when that was.</summary>
+    public double Volts { get; internal set; }
+
+    internal double SolvedAt = double.NaN;
+
+    internal override Node[] Terminals { get; } = [a, b];
+
+    public void SetVolts(double volts) => Volts = volts;
+}
+
+/// <summary>
+/// An operational amplifier's output: the gain times the difference of its inputs, behind an output resistance,
+/// limited to <see cref="LowVolts"/> and <see cref="HighVolts"/> (how close the output gets to each supply rail). The
+/// inputs draw no current.
+/// </summary>
+public sealed class OpAmp(Node plus, Node minus, Node output, double lowVolts, double highVolts, double gain = 1e5,
+    double outputOhms = 50) : Element
+{
+    public enum Region { Linear, High, Low }
+
+    public Node Plus { get; } = plus;
+
+    public Node Minus { get; } = minus;
+
+    public Node Output { get; } = output;
+
+    public double LowVolts { get; } = lowVolts;
+
+    public double HighVolts { get; } = highVolts;
+
+    public double Gain { get; } = gain;
+
+    public double OutputOhms { get; } = outputOhms;
+
+    public Region State { get; internal set; }
+
+    internal override Node[] Terminals { get; } = [plus, minus, output];
+}
+
+/// <summary>
 /// The circuit's nodes and elements, solved by nodal analysis. Nodes joined by elements form an island (nodes at a
 /// fixed voltage, such as the supply rails, separate islands); a change to an element solves only its islands. Diodes
 /// are piecewise linear: off, or on as a forward voltage behind a resistance, repeated until each diode's state
@@ -151,6 +202,9 @@ public sealed class ElectricalNetwork
         public readonly Node[] Nodes = nodes;
         public readonly Element[] Elements = elements;
         public readonly Diode[] Diodes = elements.OfType<Diode>().ToArray();
+        public readonly Capacitor[] Capacitors = elements.OfType<Capacitor>().ToArray();
+        public readonly OpAmp[] OpAmps = elements.OfType<OpAmp>().ToArray();
+        public bool Settled;
         public readonly double[,] G = new double[nodes.Length, nodes.Length];
         public readonly double[] Current = new double[nodes.Length];
         public readonly double[] Volts = new double[nodes.Length];
@@ -165,6 +219,43 @@ public sealed class ElectricalNetwork
     private bool solving;
 
     public IReadOnlyList<Node> Nodes => nodes;
+
+    /// <summary>The time now, in seconds, for stepping capacitors. Without a clock, time stands still.</summary>
+    public Func<double>? Clock { get; set; }
+
+    /// <summary>Whether any island has a capacitor that can charge or discharge (not between two supply nets).</summary>
+    public bool HasDynamics
+    {
+        get
+        {
+            if (null == islands)
+            {
+                BuildIslands();
+            }
+            return islands!.Any(island => 0 < island.Capacitors.Length);
+        }
+    }
+
+    /// <summary>
+    /// Advances the capacitors to the time now: solves each island with a capacitor that is still charging or
+    /// discharging. An island whose capacitor voltages stop changing rests until something on it changes.
+    /// </summary>
+    public void Step()
+    {
+        if (null == islands)
+        {
+            BuildIslands();
+        }
+        foreach (var island in islands!)
+        {
+            if (0 < island.Capacitors.Length && !island.Settled && !island.Dirty)
+            {
+                island.Dirty = true;
+                dirty.Enqueue(island);
+            }
+        }
+        Drain();
+    }
 
     public Node AddNode(string name)
     {
@@ -331,6 +422,7 @@ public sealed class ElectricalNetwork
 
     private void Solve(Island island, bool reportAll)
     {
+        double now = Clock?.Invoke() ?? 0;
         var members = island.Nodes;
         int n = members.Length;
         for (int i = 0; n > i; ++i)
@@ -357,6 +449,16 @@ public sealed class ElectricalNetwork
                         island.G[i, i] += 1 / driver.Ohms;
                         island.Current[i] += driver.Volts / driver.Ohms;
                         break;
+                    case Capacitor capacitor:
+                    {
+                        double dt = now - capacitor.SolvedAt;
+                        dt = double.IsNaN(dt) || 1e-9 > dt ? 1e-9 : dt;
+                        Between(island, capacitor.A, capacitor.B, capacitor.Farads / dt, capacitor.Volts);
+                        break;
+                    }
+                    case OpAmp amp:
+                        StampOpAmp(island, amp);
+                        break;
                     case Diode diode:
                         if (diode.Conducting)
                         {
@@ -375,6 +477,23 @@ public sealed class ElectricalNetwork
                 members[i].Volts = island.Volts[i];
             }
             bool consistent = true;
+            foreach (var amp in island.OpAmps)
+            {
+                double target = amp.Gain * (amp.Plus.Volts - amp.Minus.Volts);
+                var region = amp.State switch
+                {
+                    OpAmp.Region.Linear when target > amp.HighVolts => OpAmp.Region.High,
+                    OpAmp.Region.Linear when target < amp.LowVolts => OpAmp.Region.Low,
+                    OpAmp.Region.High when target < amp.HighVolts => OpAmp.Region.Linear,
+                    OpAmp.Region.Low when target > amp.LowVolts => OpAmp.Region.Linear,
+                    _ => amp.State,
+                };
+                if (region != amp.State)
+                {
+                    amp.State = region;
+                    consistent = false;
+                }
+            }
             foreach (var diode in island.Diodes)
             {
                 double across = diode.Anode.Volts - diode.Cathode.Volts;
@@ -390,12 +509,65 @@ public sealed class ElectricalNetwork
                 break;
             }
         }
+        bool settled = true;
+        foreach (var capacitor in island.Capacitors)
+        {
+            double volts = capacitor.A.Volts - capacitor.B.Volts;
+            double dt = now - capacitor.SolvedAt;
+            dt = double.IsNaN(dt) || 1e-9 > dt ? 1e-9 : dt;
+            if (SettledAmps < Math.Abs(capacitor.Farads / dt * (volts - capacitor.Volts)))
+            {
+                settled = false;
+            }
+            capacitor.Volts = volts;
+            capacitor.SolvedAt = now;
+        }
+        island.Settled = settled;
         for (int i = 0; n > i; ++i)
         {
             if (reportAll || ChangeVolts < Math.Abs(members[i].Volts - island.Before[i]))
             {
                 members[i].RaiseChanged();
             }
+        }
+    }
+
+    /// <summary>A capacitor whose current is below this has finished charging.</summary>
+    private const double SettledAmps = 1e-9;
+
+    private static void StampOpAmp(Island island, OpAmp amp)
+    {
+        var output = amp.Output;
+        if (null != output.FixedVolts)
+        {
+            return;
+        }
+        double g = 1 / amp.OutputOhms;
+        int o = output.Position;
+        island.G[o, o] += g;
+        switch (amp.State)
+        {
+            case OpAmp.Region.High:
+                island.Current[o] += g * amp.HighVolts;
+                break;
+            case OpAmp.Region.Low:
+                island.Current[o] += g * amp.LowVolts;
+                break;
+            default:
+                // Current into the output: g * (A * (V+ - V-) - Vout).
+                double ga = g * amp.Gain;
+                foreach (var (input, sign) in new[] { (amp.Plus, 1.0), (amp.Minus, -1.0) })
+                {
+                    if (null == input.FixedVolts)
+                    {
+                        island.G[o, input.Position] -= sign * ga;
+                    }
+                    else
+                    {
+                        island.Current[o] += sign * ga * input.FixedVolts.Value;
+                    }
+                }
+                break;
         }
     }
 

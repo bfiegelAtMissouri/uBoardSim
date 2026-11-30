@@ -456,7 +456,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             "resistor" => "r",
             "led" => "led",
-            "capacitor" => "c",
+            "capacitor" or "capacitor-electrolytic" => "c",
+            "dc-supply" => "ps",
             "arduino-uno-r3" => "uno",
             "arduino-mega-2560" => "mega",
             "arduino-nano" => "nano",
@@ -482,6 +483,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "resistor" => new Dictionary<string, JsonElement> { ["ohms"] = Project.Value(330) },
             "led" => new Dictionary<string, JsonElement> { ["color"] = Project.Value("red") },
             "capacitor" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-7) },
+            "capacitor-electrolytic" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-5) },
+            "dc-supply" => new Dictionary<string, JsonElement> { ["volts"] = Project.Value(12) },
             _ => null,
         };
         return part;

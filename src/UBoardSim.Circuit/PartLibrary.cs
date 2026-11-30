@@ -24,6 +24,13 @@ public sealed class PartLibrary
         library.Add(Breadboard("breadboard-400", "400-point breadboard", 30, 25, 0));
         library.Add(Categorized(TwoLeads("resistor", "Resistor", "1", "2", 4), "Basic parts"));
         library.Add(Categorized(TwoLeads("capacitor", "Ceramic capacitor", "1", "2", 1), "Basic parts"));
+        library.Add(Categorized(TwoLeads("capacitor-electrolytic", "Electrolytic capacitor", "+", "-", 2), "Basic parts"));
+        // A bench supply's two binding posts, 0.4 in apart; wires start and end at them.
+        library.Add(new PartDefinition
+        {
+            Type = "dc-supply", Title = "DC power supply", Category = "Power",
+            Pins = [new PinDefinition("+", 0, 0, PinContact.Hole), new PinDefinition("-", 4, 0, PinContact.Hole)],
+        });
         library.Add(Categorized(TwoLeads("led", "LED", "A", "K", 1), "Basic parts"));
         library.Add(Categorized(ArduinoUno(), "Boards"));
         library.Add(Categorized(ArduinoMega2560(), "Boards"));
@@ -44,6 +51,20 @@ public sealed class PartLibrary
         // rows straddle the breadboard's center gap, as a DIP chip's do.
         library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 3,
             ["f", "g", null, "COM", null, "e", "d", "c", "DP", null, null, "NC", "b", "a"]));
+        foreach (var analog in Analog.AnalogCatalog.All)
+        {
+            string category = Analog.AnalogKind.Regulator == analog.Kind ? "Power" : "Linear ICs";
+            var definition = analog.InLine
+                ? Header(analog.Type, analog.Title, analog.Pins)
+                : Dip(analog.Type, analog.Title, 3, analog.Pins, category, analog.Marking);
+            library.Add(analog.InLine
+                ? new PartDefinition
+                {
+                    Type = definition.Type, Title = definition.Title, Pins = definition.Pins, Category = category,
+                    Marking = analog.Marking,
+                }
+                : definition);
+        }
         foreach (var chip in Chips.ChipCatalog.All)
         {
             library.Add(Dip(chip.Type, chip.Title, 3, chip.Pins,

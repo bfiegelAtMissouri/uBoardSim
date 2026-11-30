@@ -316,4 +316,56 @@ public class MainViewTests
         view.SchematicView.FitToView();
         Gui.Screenshot(window, "catalog-schematic");
     });
+
+    [Fact(DisplayName = "App: a 555 blinker on the breadboard, powered by a bench supply with no board, runs and blinks its LED")]
+    public void Timer555Blinker() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "ps1", "type": "dc-supply", "x": 2, "y": -8, "params": { "volts": 9 } },
+                { "id": "u1", "type": "ne555", "x": 10, "y": 4 },
+                { "id": "r1", "type": "resistor", "x": 10, "y": 2, "legs": { "1": { "x": 10, "y": 2 }, "2": { "x": 11, "y": 2 } }, "params": { "ohms": 1000 } },
+                { "id": "r2", "type": "resistor", "x": 11, "y": 3, "legs": { "1": { "x": 11, "y": 3 }, "2": { "x": 12, "y": 3 } }, "params": { "ohms": 10000 } },
+                { "id": "c1", "type": "capacitor-electrolytic", "x": 12, "y": 1, "legs": { "+": { "x": 12, "y": 1 }, "-": { "x": 12, "y": -2 } }, "params": { "farads": 1e-5 } },
+                { "id": "r3", "type": "resistor", "x": 12, "y": 9, "legs": { "1": { "x": 12, "y": 9 }, "2": { "x": 17, "y": 9 } }, "params": { "ohms": 470 } },
+                { "id": "led1", "type": "led", "x": 17, "y": 10, "legs": { "A": { "x": 17, "y": 10 }, "K": { "x": 18, "y": 10 } } }
+              ],
+              "wires": [
+                { "from": "ps1.+", "to": "bb.tp1", "color": "red" },
+                { "from": "ps1.-", "to": "bb.tn1", "color": "black" },
+                { "from": "bb.tp50", "to": "bb.bp50", "color": "red" },
+                { "from": "bb.tn50", "to": "bb.bn50", "color": "black" },
+                { "from": "bb.a11", "to": "bb.tp8", "color": "red" },
+                { "from": "bb.j14", "to": "bb.bp11", "color": "red" },
+                { "from": "bb.j11", "to": "bb.bn8", "color": "black" },
+                { "from": "bb.h12", "to": "bb.a13", "color": "yellow" },
+                { "from": "bb.j19", "to": "bb.bn14", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "blinker.ubsim", null);
+        Assert.Empty(view.Board.Nets!.UnconnectedLegs);
+        view.Run();
+        Assert.NotNull(view.Runner);
+        var led = view.Board.Run!.Led("led1")!;
+        var samples = new List<bool>();
+        for (int i = 0; 40 > i; ++i)
+        {
+            view.Runner!.Advance(10);
+            samples.Add(led.IsOn);
+        }
+        // About 76 ms on and 69 ms off: both seen, with changes.
+        Assert.Contains(true, samples);
+        Assert.Contains(false, samples);
+        Assert.InRange(samples.Zip(samples.Skip(1)).Count(pair => pair.First != pair.Second), 3, 8);
+        Gui.Screenshot(window, "555-blinker");
+        view.ShowingSchematic = true;
+        Gui.Settle();
+        view.SchematicView.FitToView();
+        Gui.Screenshot(window, "555-schematic");
+    });
 }

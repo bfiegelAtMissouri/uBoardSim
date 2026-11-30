@@ -12,7 +12,7 @@ namespace UBoardSim.Circuit.Simulation;
 /// node of the network; board pins, chip outputs, resistors, LEDs, and switches are its elements, and each pin or chip
 /// input reads its node's voltage through its logic family's thresholds. One microcontroller board per project.
 /// </summary>
-public sealed class CircuitSimulation
+public sealed partial class CircuitSimulation
 {
     /// <summary>An AVR output pin's resistance, from the ATmega328P's output voltage curves (about 0.5 V at 20 mA).</summary>
     public const double AvrOutputOhms = 25;
@@ -70,7 +70,9 @@ public sealed class CircuitSimulation
         Project = project;
         Netlist = Netlist.Build(project, library);
         nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();
+        Network.Clock = () => Time;
         FixSupplies();
+        FixBenchSupplies();
         foreach (var part in project.Parts)
         {
             AddBoard(part);
@@ -93,6 +95,11 @@ public sealed class CircuitSimulation
         {
             chip.Chip.Evaluate();
         }
+        foreach (var update in analogUpdates)
+        {
+            update();
+        }
+        dynamics = Network.HasDynamics;
     }
 
     private string? BoardId;
@@ -113,7 +120,49 @@ public sealed class CircuitSimulation
         ? typed
         : throw new ArgumentException($"Part \"{id}\" is not a {typeof(T).Name}.", nameof(id));
 
-    public void RunMilliseconds(double milliseconds) => Board?.RunMilliseconds(milliseconds);
+    /// <summary>
+    /// Runs the design for <paramref name="milliseconds"/>. With capacitors that can charge, the board runs in steps
+    /// of <see cref="StepSeconds"/> and the capacitors advance after each; a design without a board runs on its own
+    /// clock.
+    /// </summary>
+    public void RunMilliseconds(double milliseconds)
+    {
+        if (!dynamics)
+        {
+            if (null == Board)
+            {
+                ownTime += milliseconds / 1000;
+            }
+            else
+            {
+                Board.RunMilliseconds(milliseconds);
+            }
+            return;
+        }
+        double end = Time + milliseconds / 1000;
+        while (end - Time > 1e-12)
+        {
+            double step = Math.Min(StepSeconds, end - Time);
+            if (null == Board)
+            {
+                ownTime += step;
+            }
+            else
+            {
+                Board.RunCycles(Math.Max(1, (long)Math.Round(step * Board.CpuFrequencyHz)));
+            }
+            Network.Step();
+        }
+    }
+
+    /// <summary>The time step for capacitors.</summary>
+    public double StepSeconds { get; set; } = 10e-6;
+
+    /// <summary>The design's time: the board's, or the design's own without a board.</summary>
+    public double Time => Board?.TimeSeconds ?? ownTime;
+
+    private double ownTime;
+    private bool dynamics;
 
     private readonly Dictionary<Node, AvrDigitalPin> directPins = [];
 
@@ -294,7 +343,14 @@ public sealed class CircuitSimulation
                 Network.Add(new Conductance(N("1"), N("2"), Param(part, "ohms", 1000)));
                 break;
             case "capacitor":
-                break; // decoupling: placed, with no electrical effect
+                Network.Add(new Capacitor(N("1"), N("2"), Param(part, "farads", 1e-7)));
+                break;
+            case "capacitor-electrolytic":
+                Network.Add(new Capacitor(N("+"), N("-"), Param(part, "farads", 1e-5)));
+                break;
+            case var type when Analog.AnalogCatalog.IsAnalog(type):
+                AddAnalog(part, Analog.AnalogCatalog.Spec(type));
+                break;
             case "led":
                 var led = new LedState(Network.Add(new Diode(N("A"), N("K"), ForwardVolts(part))));
                 behaviors[part.Id] = led;

@@ -81,8 +81,34 @@ public sealed class SchematicLayout
                 : boardPins.Contains("3V3") ? "3V3"
                 : boardPins.Any(pin => pin.StartsWith("RESET", StringComparison.Ordinal)) ? "RESET"
                 : boardPins.OrderBy(pin => pin.Length).ThenBy(pin => pin, StringComparer.Ordinal).FirstOrDefault();
+            name ??= SupplyName(pins);
             netNames[net] = name ?? $"N{next++}";
         }
+    }
+
+    /// <summary>
+    /// A supply net's name where no board names it: a bench supply's − terminal is GND, its + terminal and a
+    /// regulator's output are named by voltage (+9V, +5V, −12V).
+    /// </summary>
+    private string? SupplyName(IReadOnlyList<PinRef> pins)
+    {
+        foreach (var pin in pins)
+        {
+            if (project.TryPart(pin.Part) is not { } part)
+            {
+                continue;
+            }
+            if ("dc-supply" == part.Type)
+            {
+                return "-" == pin.Pin ? "GND" : $"+{PartArt.Parameter(part, "volts", 12):0.##}V";
+            }
+            if (UBoardSim.Circuit.Analog.AnalogCatalog.IsAnalog(part.Type) && "OUT" == pin.Pin &&
+                UBoardSim.Circuit.Analog.AnalogCatalog.Spec(part.Type) is { RegulatorVolts: not 0 } regulator)
+            {
+                return regulator.RegulatorVolts > 0 ? $"+{regulator.RegulatorVolts:0.##}V" : $"{regulator.RegulatorVolts:0.##}V";
+            }
+        }
+        return null;
     }
 
     /// <summary>The name of a pin's net, or null when nothing else connects to the pin.</summary>
@@ -92,7 +118,7 @@ public sealed class SchematicLayout
     {
         switch (part.Type)
         {
-            case "resistor" or "led" or "capacitor":
+            case "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply":
             {
                 var pins = new List<SchematicPin>
                 {
@@ -189,7 +215,7 @@ public sealed class SchematicLayout
             foreach (var net in netlist.Nets.Where(net => net.Pins.Any(pin => pin.Part == id)))
             {
                 string? name = netNames.GetValueOrDefault(net);
-                if (name is null or "GND" or "5V" or "3V3")
+                if (name is null or "GND" or "5V" or "3V3" || name.StartsWith('+') || name.StartsWith('-'))
                 {
                     continue;
                 }
