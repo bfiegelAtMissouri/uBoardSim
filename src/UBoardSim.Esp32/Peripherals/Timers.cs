@@ -295,8 +295,9 @@ public sealed class TimerGroup : IEspDevice
 
 /// <summary>
 /// RTC_CNTL: the reset cause, the RTC slow clock time (latched by TIME_UPDATE), software resets, and the RTC watchdog
-/// (WDTCONFIG0 to WDTWPROTECT at 0x98 to 0xB0), which ESP-IDF's esp_restart() arms before it waits to be reset. The
-/// SENS block at +0x800 reads its temperature sensor as ready at about room temperature; its ADC is not modeled.
+/// (WDTCONFIG0 to WDTWPROTECT at 0x98 to 0xB0), which ESP-IDF's esp_restart() arms before it waits to be reset. In the
+/// SENS block at +0x800, the ADCs convert the voltages <see cref="PinVolts"/> gives (see <see cref="SarAdc"/>) and the
+/// temperature sensor reads <see cref="DieTemperature"/>.
 /// </summary>
 public sealed class RtcControl : IEspDevice
 {
@@ -310,6 +311,19 @@ public sealed class RtcControl : IEspDevice
     ulong watchdogCount;
     int watchdogStage;
     bool watchdogUnlocked;
+
+    /// <summary>The voltage on a GPIO, for the ADCs. Pins nothing drives read 0 V.</summary>
+    public Func<int, double> PinVolts { get; set; } = _ => 0;
+
+    /// <summary>The die temperature in °C that the temperature sensor measures.</summary>
+    public double DieTemperature { get; set; } = 30;
+
+    /// <summary>
+    /// SENS_SAR_TSENS_CTRL's TSENS_OUT for <see cref="DieTemperature"/>: ESP-IDF computes 0.4386 x code - 27.88 x
+    /// offset - 20.52 °C (temperature_sensor_ll.h), and the code here assumes the DAC offset 0 of its default range,
+    /// -10 to 80 °C. The code is rounded up, so that ESP-IDF's whole degrees match the set temperature.
+    /// </summary>
+    uint TemperatureCode => (uint)Math.Clamp(Math.Ceiling((DieTemperature + 20.52) / 0.4386), 0, 255);
 
     /// <summary>A reset the program requested (software or watchdog), with its cause, not yet carried out.</summary>
     public uint? ResetRequest { get; set; }
@@ -360,7 +374,7 @@ public sealed class RtcControl : IEspDevice
         0x14 => (uint)(timeLatch >> 32),
         0xC => Ram.Read(offset) | (1u << 30),
         0x1FC => 0x0200_7270,
-        0x850 => (Ram.Read(offset) & ~0x1FFu) | (1u << 8) | 0x80,
+        0x850 => (Ram.Read(offset) & ~0x1FFu) | (1u << 8) | TemperatureCode,
         _ => Ram.Read(offset),
     };
 
@@ -402,6 +416,9 @@ public sealed class RtcControl : IEspDevice
                 watchdogStage = 0;
             }
         }
+        // SENS_SAR_MEAS1_CTRL2 and SENS_SAR_MEAS2_CTRL2, with the attenuations in SENS_SAR_ATTEN1 and SENS_SAR_ATTEN2.
+        else if (0x80C == offset) Ram.Set(offset, SarAdc.Measure(Ram.Read(offset), value, Ram.Read(0x814), false, PinVolts));
+        else if (0x830 == offset) Ram.Set(offset, SarAdc.Measure(Ram.Read(offset), value, Ram.Read(0x838), true, PinVolts));
         else Ram.Set(offset, value);
         return WriteEffect.None;
     }

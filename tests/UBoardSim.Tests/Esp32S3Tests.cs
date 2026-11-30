@@ -90,6 +90,40 @@ public class Esp32S3Tests
         Assert.Equal(0u, i2c.Read(0x08) & 1);
     }
 
+    [Fact(DisplayName = "ESP32-S3: an LEDC channel's wave on its pin, with a new duty taking effect at the timer overflow")]
+    public void LedcWave()
+    {
+        var gpio = new Gpio();
+        var ledc = new Ledc();
+        IEspDevice device = ledc;
+        ledc.Write(0xD0, 1);                                   // LEDC_CONF: APB clock
+        // Timer 0: 10-bit resolution, divider 80 (80 MHz / 80 / 1024 = 976.5625 Hz), PARA_UP.
+        ledc.Write(0xA0, 10 | (80u * 256) << 4 | 1u << 25);
+        ledc.Write(0x08, 256u << 4);                          // duty 256 of 1024
+        ledc.Write(0x0C, 1u << 31);                           // DUTY_START
+        ledc.Write(0x00, 4 | 1u << 4);                        // timer 0, SIG_OUT_EN, PARA_UP
+        gpio.Write(0x20, 1u << 13);                            // enable GPIO13 as an output
+        gpio.Write(0x554 + 13 * 4, Ledc.Signal0);              // route channel 0 to it
+        Assert.Equal((976.5625, 0), ledc.Output(gpio, 13));  // the duty waits for an overflow
+        device.Tick(80 * 1024);
+        Assert.Equal((976.5625, 16384), ledc.Output(gpio, 13));
+        Assert.Null(ledc.Output(gpio, 12));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the ADC code for a voltage reads back through ESP-IDF's calibration to within a code")]
+    public void AdcCodes()
+    {
+        foreach (bool adc2 in new[] { false, true })
+        {
+            for (double volts = 0.1; 3.1 > volts; volts += 0.25)
+            {
+                uint code = SarAdc.Code(volts, 3, adc2);
+                int millivolts = SarAdc.Millivolts(code, 3, adc2);
+                Assert.InRange(millivolts, volts * 1000 - 2, volts * 1000 + 2);
+            }
+        }
+    }
+
     [Fact(DisplayName = "ESP32-S3: the cache MMU maps flash pages into the data and instruction buses")]
     public void MmuMapsFlash()
     {

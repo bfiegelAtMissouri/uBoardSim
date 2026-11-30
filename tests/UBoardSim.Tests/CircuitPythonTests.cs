@@ -248,3 +248,45 @@ public class CircuitPythonSensorTests
         Assert.Equal("reading 12.3 1.00 2.00 9.80 0.175 -0.349 0.524 21.50 990.50 37.25", line.TrimEnd());
     }
 }
+
+public class CircuitPythonIoTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython's pwmio, analogio, and CPU temperature on the emulated chip")]
+    public void PwmAnalogAndTemperature()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.WriteAllText("code.py", """
+            import board, pwmio, analogio, microcontroller, time
+            led = pwmio.PWMOut(board.D13, frequency=1000, duty_cycle=16384)
+            a0 = analogio.AnalogIn(board.A0)
+            a5 = analogio.AnalogIn(board.A5)
+            while True:
+                print("io %.3f %.3f %.1f" % (a0.value * 3.3 / 65535, a5.value * 3.3 / 65535, microcontroller.cpu.temperature))
+                time.sleep(0.25)
+            """);
+        board.SetVoltage(18, 1.0);   // A0, on ADC2
+        board.SetVoltage(8, 2.5);    // A5, on ADC1
+        board.DieTemperature = 41;
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        string? line = null;
+        for (double t = 0; 12 > t && null == line; t += 0.05)
+        {
+            board.RunSeconds(0.05);
+            line = serial.ToString().Split('\n').FirstOrDefault(l => l.StartsWith("io ") && l.EndsWith("\r"));
+        }
+        Assert.Equal("io 1.000 2.500 41.0", line?.TrimEnd());
+        Assert.Equal((1000.0, 16384), board.PwmOutput(13));
+        // CircuitPython drives the backlight with PWM at full brightness.
+        Assert.InRange(board.Backlight, 0.99, 1.0);
+    }
+}

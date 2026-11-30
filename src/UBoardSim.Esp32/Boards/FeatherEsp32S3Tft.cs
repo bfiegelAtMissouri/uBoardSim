@@ -10,14 +10,14 @@ namespace UBoardSim.Esp32.Boards;
 /// <summary>
 /// The Adafruit Feather ESP32-S3 TFT: an ESP32-S3 with 4 MB of flash and 2 MB of PSRAM, a 1.14 inch 240 x 135 TFT
 /// (an ST7789 on SPI with CS on GPIO7, DC on GPIO39, and RST on GPIO40), a NeoPixel on GPIO33, and the USB port of the
-/// chip's USB-OTG controller, which a <see cref="UsbComputer"/> can be plugged into. The backlight (GPIO45) is taken
-/// to be on.
+/// chip's USB-OTG controller, which a <see cref="UsbComputer"/> can be plugged into. The TFT backlight is on GPIO45
+/// (<see cref="Backlight"/>).
 /// </summary>
 public sealed class FeatherEsp32S3Tft
 {
     public const int ScreenWidth = 240, ScreenHeight = 135;
     public const int FlashSize = 4 << 20, PsramSize = 2 << 20;
-    public const int TftChipSelect = 7, TftDataCommand = 39, TftReset = 40, NeoPixelData = 33;
+    public const int TftChipSelect = 7, TftDataCommand = 39, TftReset = 40, TftBacklight = 45, NeoPixelData = 33;
     // The panel's window in the ST7789's 240 x 320 frame memory: CircuitPython sets MADCTL to 0x68 (row and column
     // exchange, column mirror, BGR) and draws at column offset 40 and row offset 53.
     const int ScreenMemoryRow = 40, ScreenMemoryColumn = 239 - 53;
@@ -109,6 +109,8 @@ public sealed class FeatherEsp32S3Tft
         };
         foreach (var host in peripherals.GpSpi) host.Device = spi.Transfer;
         peripherals.Rmt.FrameSent = RmtFrameSent;
+        peripherals.Rtc.PinVolts = pin => pinVolts.TryGetValue(pin, out double volts) ? volts : 0;
+        peripherals.Rtc.DieTemperature = dieTemperature;
         foreach (var controller in peripherals.I2c)
         {
             controller.Devices.Clear();
@@ -117,6 +119,23 @@ public sealed class FeatherEsp32S3Tft
     }
 
     readonly List<II2cDevice> i2cDevices = [];
+    readonly Dictionary<int, double> pinVolts = [];
+    double dieTemperature = 30;
+
+    /// <summary>Applies a voltage to a GPIO for the ADC to read (0 to 3.3 V; A0 to A5 are GPIO18, 17, 16, 15, 14, and
+    /// 8). The pin's digital level is not changed.</summary>
+    public void SetVoltage(int pin, double volts) => pinVolts[pin] = volts;
+
+    /// <summary>The chip's die temperature in °C, which its temperature sensor measures.</summary>
+    public double DieTemperature
+    {
+        get => dieTemperature;
+        set
+        {
+            dieTemperature = value;
+            Chip.Bus.Peripherals.Rtc.DieTemperature = value;
+        }
+    }
 
     /// <summary>
     /// Connects a device to the I2C bus of the STEMMA QT connector (SCL GPIO41, SDA GPIO42; Qwiic on SparkFun parts).
@@ -127,6 +146,24 @@ public sealed class FeatherEsp32S3Tft
         i2cDevices.Add(device);
         foreach (var controller in Chip.Bus.Peripherals.I2c) controller.Devices.Add(device);
     }
+
+    /// <summary>The PWM wave on a GPIO from the LED PWM controller (frequency in hertz, duty cycle 0 to 65535), or
+    /// null if the pin is not driven by it.</summary>
+    public (double Hz, int Duty)? PwmOutput(int pin) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, pin);
+
+    /// <summary>The level a GPIO drives (true high), or null if it is not an output.</summary>
+    public bool? OutputLevel(int pin) => GetPin(pin).Drive switch
+    {
+        PinDrive.High => true,
+        PinDrive.Low => false,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The TFT backlight's brightness from 0 to 1: the duty cycle of the PWM on GPIO45, or 1 or 0 when the pin is a
+    /// plain output; 0 when nothing drives it.
+    /// </summary>
+    public double Backlight => PwmOutput(TftBacklight) is var (_, duty) ? duty / 65535.0 : OutputLevel(TftBacklight) is true ? 1 : 0;
 
     /// <summary>Presses and releases the RESET button: a power-on reset of the chip.</summary>
     public void PressReset() => Chip.Reset();
