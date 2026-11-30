@@ -109,6 +109,23 @@ public sealed class FeatherEsp32S3Tft
         };
         foreach (var host in peripherals.GpSpi) host.Device = spi.Transfer;
         peripherals.Rmt.FrameSent = RmtFrameSent;
+        foreach (var controller in peripherals.I2c)
+        {
+            controller.Devices.Clear();
+            controller.Devices.AddRange(i2cDevices);
+        }
+    }
+
+    readonly List<II2cDevice> i2cDevices = [];
+
+    /// <summary>
+    /// Connects a device to the I2C bus of the STEMMA QT connector (SCL GPIO41, SDA GPIO42; Qwiic on SparkFun parts).
+    /// Either I2C controller reaches it, whichever pins the program routes it to.
+    /// </summary>
+    public void AddI2cDevice(II2cDevice device)
+    {
+        i2cDevices.Add(device);
+        foreach (var controller in Chip.Bus.Peripherals.I2c) controller.Devices.Add(device);
     }
 
     /// <summary>Presses and releases the RESET button: a power-on reset of the chip.</summary>

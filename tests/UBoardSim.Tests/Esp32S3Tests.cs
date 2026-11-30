@@ -60,6 +60,36 @@ public class Esp32S3Tests
         Assert.Equal(0ul, device.InterruptSources);
     }
 
+    [Fact(DisplayName = "ESP32-S3: the I2C controller runs a register read from its command list; a missing device NACKs")]
+    public void I2cRegisterRead()
+    {
+        var i2c = new I2c();
+        IEspDevice device = i2c;
+        i2c.Devices.Add(new UBoardSim.Components.Lsm6dsox());
+        i2c.Write(0x28, I2c.TransComplete | I2c.Nack);
+        // RSTART; WRITE 2 (address and register, checking the acknowledge); RSTART; WRITE 1 (address, read);
+        // READ 1 with NACK; STOP. Opcodes in bits 11 to 13, ACK_CHECK_EN bit 8, ACK_VALUE bit 10.
+        uint[] commands = [6u << 11, 1u << 11 | 1u << 8 | 2, 6u << 11, 1u << 11 | 1u << 8 | 1, 3u << 11 | 1u << 10 | 1, 2u << 11];
+        for (int i = 0; commands.Length > i; ++i) i2c.Write(0x58 + 4 * (uint)i, commands[i]);
+        foreach (byte b in new byte[] { 0x6A << 1, 0x0F, 0x6A << 1 | 1 }) i2c.Write(0x1C, b);
+        i2c.Write(0x04, 1u << 5);
+        Assert.NotNull(device.NextDeadline);
+        device.Tick(100_000);
+        Assert.Null(device.NextDeadline);
+        Assert.Equal(1ul, device.InterruptSources);
+        Assert.Equal(I2c.TransComplete, i2c.Read(0x2C));
+        Assert.Equal(0x6Cu, i2c.Read(0x1C));
+        i2c.Write(0x24, I2c.TransComplete);
+
+        // No device at 0x50: the address byte is not acknowledged.
+        for (int i = 0; commands.Length > i; ++i) i2c.Write(0x58 + 4 * (uint)i, commands[i]);
+        foreach (byte b in new byte[] { 0x50 << 1, 0x0F, 0x50 << 1 | 1 }) i2c.Write(0x1C, b);
+        i2c.Write(0x04, 1u << 5);
+        device.Tick(100_000);
+        Assert.Equal(I2c.Nack, i2c.Read(0x2C));
+        Assert.Equal(0u, i2c.Read(0x08) & 1);
+    }
+
     [Fact(DisplayName = "ESP32-S3: the cache MMU maps flash pages into the data and instruction buses")]
     public void MmuMapsFlash()
     {

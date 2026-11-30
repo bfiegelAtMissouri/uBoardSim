@@ -10,13 +10,16 @@ namespace UBoardSim.Tests;
 /// The official CircuitPython firmware on the Feather ESP32-S3 TFT. These tests need Espressif's ROM ELF file and the
 /// firmware, which are not in this repository: set UBOARDSIM_ESP32S3_ROM_ELF to esp32s3_rev0_rom.elf
 /// (espressif/esp-rom-elfs) and UBOARDSIM_ESP32S3_CIRCUITPYTHON to the full flash image for the Adafruit Feather
-/// ESP32-S3 TFT (circuitpython.org). Without them they are skipped. Each test is a class of its own so that they run
-/// in parallel.
+/// ESP32-S3 TFT (circuitpython.org). Without them they are skipped. The sensor test also needs Adafruit's CircuitPython
+/// libraries for the sensors, as .py or .mpy files in the layout of a CIRCUITPY lib folder (adafruit_bus_device,
+/// adafruit_register, adafruit_lsm6ds, adafruit_bme280, and adafruit_vl53l1x), in the folder that
+/// UBOARDSIM_CIRCUITPYTHON_LIBS names. Each test is a class of its own so that they run in parallel.
 /// </summary>
 static class CircuitPythonFirmware
 {
     public const string RomVariable = "UBOARDSIM_ESP32S3_ROM_ELF";
     public const string CircuitPythonVariable = "UBOARDSIM_ESP32S3_CIRCUITPYTHON";
+    public const string LibrariesVariable = "UBOARDSIM_CIRCUITPYTHON_LIBS";
 }
 
 public class CircuitPythonReplTests
@@ -186,5 +189,62 @@ public class CircuitPythonResetTests
         Assert.Equal([false, true, false], states.Take(3));
         // ESP-IDF's esp_restart ends in a software CPU reset, which the ROM reports on UART0 (RTC_SW_CPU_RST, 0xC).
         Assert.Contains("rst:0xc (RTC_SW_CPU_RST)", board.Chip.Console.ToString());
+    }
+}
+
+public class CircuitPythonSensorTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: Adafruit's CircuitPython libraries read the VL53L1X, LSM6DSOX, and BME280 on STEMMA QT")]
+    public void SensorsReadThroughAdafruitLibraries()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        string? libraries = Environment.GetEnvironmentVariable(CircuitPythonFirmware.LibrariesVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        Assert.SkipUnless(null != libraries && Directory.Exists(libraries), $"{CircuitPythonFirmware.LibrariesVariable} does not name the libraries folder.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        foreach (string file in Directory.GetFiles(libraries, "*", SearchOption.AllDirectories))
+            if (file.EndsWith(".py") || file.EndsWith(".mpy"))
+                drive.WriteAllBytes("lib/" + Path.GetRelativePath(libraries, file).Replace('\\', '/'), File.ReadAllBytes(file));
+        drive.WriteAllText("code.py", """
+            import time, board
+            import adafruit_vl53l1x
+            from adafruit_lsm6ds.lsm6dsox import LSM6DSOX
+            from adafruit_bme280 import basic as adafruit_bme280
+            i2c = board.STEMMA_I2C()
+            tof = adafruit_vl53l1x.VL53L1X(i2c)
+            tof.start_ranging()
+            imu = LSM6DSOX(i2c)
+            bme = adafruit_bme280.Adafruit_BME280_I2C(i2c)
+            while True:
+                while not tof.data_ready:
+                    pass
+                d = tof.distance
+                tof.clear_interrupt()
+                a = imu.acceleration
+                g = imu.gyro
+                print("reading %s %.2f %.2f %.2f %.3f %.3f %.3f %.2f %.2f %.2f" % (d, a[0], a[1], a[2], g[0], g[1], g[2], bme.temperature, bme.pressure, bme.relative_humidity))
+                time.sleep(0.25)
+            """);
+        board.AddI2cDevice(new UBoardSim.Components.Vl53l1x { Distance = 123.4 });
+        board.AddI2cDevice(new UBoardSim.Components.Lsm6dsox { Acceleration = (1, 2, 9.8), AngularRate = (10, -20, 30) });
+        board.AddI2cDevice(new UBoardSim.Components.Bme280 { Temperature = 21.5, Pressure = 990.5, Humidity = 37.25 });
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        string? line = null;
+        for (double t = 0; 15 > t && null == line; t += 0.05)
+        {
+            board.RunSeconds(0.05);
+            line = serial.ToString().Split('\n').FirstOrDefault(l => l.StartsWith("reading ") && l.EndsWith("\r"));
+        }
+        Assert.True(null != line, "No reading: " + serial);
+        // The distance in cm (from 123 mm), acceleration in m/s², the angular rate in rad/s, °C, hPa, and %RH.
+        Assert.Equal("reading 12.3 1.00 2.00 9.80 0.175 -0.349 0.524 21.50 990.50 37.25", line.TrimEnd());
     }
 }

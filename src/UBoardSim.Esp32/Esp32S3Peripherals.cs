@@ -20,7 +20,7 @@ public sealed class Esp32S3Peripherals
     public const ulong CpuHz = 240_000_000;
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
-    public const int SourceGpio = 16, SourceUart0 = 27, SourceSpi2 = 21, SourceUsbOtg = 38, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceSpi3 = 22, SourceRmt = 40, SourceUart1 = 28, SourceUart2 = 29, SourceTg0T0 = 50,
+    public const int SourceGpio = 16, SourceUart0 = 27, SourceSpi2 = 21, SourceUsbOtg = 38, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceSpi3 = 22, SourceRmt = 40, SourceI2c0 = 42, SourceI2c1 = 43, SourceUart1 = 28, SourceUart2 = 29, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceSystimerT0 = 57, SourceFromCpu0 = 79,
         SourceUsbSerialJtag = 96;
 
@@ -46,6 +46,7 @@ public sealed class Esp32S3Peripherals
     public readonly Rmt Rmt = new();
     public readonly GpSpi[] GpSpi = [new(), new()];
     public readonly Gdma Gdma = new();
+    public readonly I2c[] I2c = [new(), new()];
     public readonly UsbOtg UsbOtg;
 
     readonly Entry[] entries;
@@ -97,6 +98,8 @@ public sealed class Esp32S3Peripherals
             new(0x24, "SPI2", GpSpi[0], [SourceSpi2]),
             new(0x25, "SPI3", GpSpi[1], [SourceSpi3]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsbOtg]),
+            new(0x13, "I2C0", I2c[0], [SourceI2c0]),
+            new(0x27, "I2C1", I2c[1], [SourceI2c1]),
             new(0x3F, "GDMA", Gdma, [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaOut0 + 3,
                 SourceDmaOut0 + 4, SourceDmaIn0, SourceDmaIn0 + 1, SourceDmaIn0 + 2, SourceDmaIn0 + 3, SourceDmaIn0 + 4]),
         ];

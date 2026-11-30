@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Buffers.Binary;
+using UBoardSim.Components;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The I2C sensors of the Qwiic and STEMMA QT kits, driven through their registers the way their drivers do, with no
+/// microcontroller: the LSM6DSOX, the BME280 (checked against the datasheet's compensation formulas), and the
+/// VL53L1X.
+/// </summary>
+public class SensorPartsTests
+{
+    static void Write(II2cDevice device, params byte[] bytes)
+    {
+        Assert.True(device.Connect(false));
+        foreach (byte b in bytes) Assert.True(device.Write(b));
+        device.Stop();
+    }
+
+    static byte[] Read(II2cDevice device, byte[] address, int count)
+    {
+        Assert.True(device.Connect(false));
+        foreach (byte b in address) device.Write(b);
+        Assert.True(device.Connect(true));
+        var data = new byte[count];
+        for (int i = 0; count > i; ++i) data[i] = device.Read(count - 1 > i);
+        device.Stop();
+        return data;
+    }
+
+    [Fact(DisplayName = "LSM6DSOX: WHO_AM_I, reset, and acceleration, angular rate, and temperature at the selected full scales")]
+    public void Lsm6dsoxReadings()
+    {
+        var imu = new Lsm6dsox { Acceleration = (1, -2, 9.80665), AngularRate = (100, -50, 25), Temperature = 30 };
+        Assert.Equal(0x6A, imu.Address);
+        Assert.Equal([0x6C], Read(imu, [0x0F], 1));
+        // Powered down: the outputs read 0.
+        Assert.Equal(new byte[14], Read(imu, [0x20], 14));
+        Write(imu, 0x10, 0x48);     // CTRL1_XL: 104 Hz, ±4 g (0.122 mg/LSB)
+        Write(imu, 0x11, 0x4C);     // CTRL2_G: 104 Hz, ±2000 dps (70 mdps/LSB)
+        Assert.Equal([0x07], Read(imu, [0x1E], 1));
+        var data = Read(imu, [0x20], 14);
+        short Word(int i) => BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(i));
+        Assert.Equal(5 * 256, Word(0));
+        Assert.Equal((short)Math.Round(100 * 1000 / 70.0), Word(2));
+        Assert.Equal((short)Math.Round(-50 * 1000 / 70.0), Word(4));
+        Assert.Equal((short)Math.Round(1 / 9.80665 * 1000 / 0.122), Word(8));
+        Assert.Equal((short)Math.Round(1000 / 0.122), Word(12));
+        Write(imu, 0x12, 0x01);     // CTRL3_C: SW_RESET
+        Assert.Equal([0x04], Read(imu, [0x12], 1));
+        Assert.Equal([0x00], Read(imu, [0x10], 1));
+    }
+
+    [Fact(DisplayName = "BME280: a forced measurement compensates, with the calibration words read back, to the set values")]
+    public void Bme280Readings()
+    {
+        var sensor = new Bme280 { Temperature = 23.4, Pressure = 987.6, Humidity = 55.5 };
+        Assert.Equal([0x60], Read(sensor, [0xD0], 1));
+        var c = Read(sensor, [0x88], 24);
+        var h = Read(sensor, [0xE1], 7);
+        byte h1 = Read(sensor, [0xA1], 1)[0];
+        Write(sensor, 0xF2, 0x01, 0xF4, 0x25);   // humidity x1; temperature x1, pressure x1, forced
+        Assert.Equal([0x24], Read(sensor, [0xF4], 1));   // back to sleep
+        var raw = Read(sensor, [0xF7], 8);
+        int adcP = raw[0] << 12 | raw[1] << 4 | raw[2] >> 4, adcT = raw[3] << 12 | raw[4] << 4 | raw[5] >> 4;
+        int adcH = raw[6] << 8 | raw[7];
+
+        // The datasheet's floating point compensation (section 8.1), from the calibration words the sensor gives.
+        ushort U(int i) => BinaryPrimitives.ReadUInt16LittleEndian(c.AsSpan(i));
+        short S(int i) => BinaryPrimitives.ReadInt16LittleEndian(c.AsSpan(i));
+        double var1 = (adcT / 16384.0 - U(0) / 1024.0) * S(2);
+        double var2 = Math.Pow(adcT / 131072.0 - U(0) / 8192.0, 2) * S(4);
+        double tFine = var1 + var2;
+        Assert.Equal(23.4, tFine / 5120.0, 0.01);
+        var1 = tFine / 2.0 - 64000.0;
+        var2 = var1 * var1 * S(16) / 32768.0 + var1 * S(14) * 2.0;
+        var2 = var2 / 4.0 + S(12) * 65536.0;
+        var1 = (S(10) * var1 * var1 / 524288.0 + S(8) * var1) / 524288.0;
+        var1 = (1.0 + var1 / 32768.0) * U(6);
+        double p = (1048576.0 - adcP - var2 / 4096.0) * 6250.0 / var1;
+        p += (S(22) * p * p / 2147483648.0 + p * S(20) / 32768.0 + S(18)) / 16.0;
+        Assert.Equal(987.6, p / 100, 0.01);
+        short h2 = BinaryPrimitives.ReadInt16LittleEndian(h);
+        int h4 = h[3] << 4 | (h[4] & 0x0F), h5 = h[5] << 4 | h[4] >> 4;
+        double x = tFine - 76800.0;
+        x = (adcH - (h4 * 64.0 + h5 / 16384.0 * x)) * (h2 / 65536.0 * (1.0 + (sbyte)h[6] / 67108864.0 * x * (1.0 + h[2] / 67108864.0 * x)));
+        x *= 1.0 - h1 * x / 524288.0;
+        Assert.Equal(55.5, x, 0.05);
+    }
+
+    [Fact(DisplayName = "VL53L1X: model ID, ranging with data ready and interrupt clear, and a target out of range")]
+    public void Vl53l1xRanging()
+    {
+        var sensor = new Vl53l1x { Distance = 812 };
+        Assert.Equal([0xEA, 0xCC, 0x10], Read(sensor, [0x01, 0x0F], 3));
+        Assert.Equal(0, Read(sensor, [0x00, 0x31], 1)[0] & 1);
+        Write(sensor, 0x00, 0x87, 0x40);           // start ranging
+        Assert.Equal(1, Read(sensor, [0x00, 0x31], 1)[0] & 1);
+        Assert.Equal([0x09], Read(sensor, [0x00, 0x89], 1));
+        Assert.Equal(812, BinaryPrimitives.ReadUInt16BigEndian(Read(sensor, [0x00, 0x96], 2)));
+        sensor.Distance = 5000;
+        Write(sensor, 0x00, 0x86, 0x01);           // clear the interrupt: the next measurement
+        Assert.Equal([0x04], Read(sensor, [0x00, 0x89], 1));
+        Write(sensor, 0x00, 0x30, 0x11);           // active low interrupt
+        Assert.Equal(0, Read(sensor, [0x00, 0x31], 1)[0] & 1);
+        Write(sensor, 0x00, 0x87, 0x00);           // stop
+        Assert.Equal(1, Read(sensor, [0x00, 0x31], 1)[0] & 1);
+    }
+}
