@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Components;
+using UBoardSim.Esp32.Storage;
 using UBoardSim.Esp32.Usb;
 
 namespace UBoardSim.Esp32.Boards;
@@ -95,6 +96,7 @@ public sealed class FeatherEsp32S3Tft
             if (TftReset == pin) tftReset.Drive(level);
         };
         foreach (var host in peripherals.GpSpi) host.Device = spi.Transfer;
+        peripherals.Rmt.FrameSent = RmtFrameSent;
         Display = new St7789Display(spi, GetPin(TftChipSelect), GetPin(TftDataCommand), tftReset, 240, 320);
     }
 
@@ -107,26 +109,40 @@ public sealed class FeatherEsp32S3Tft
     /// <paramref name="offset"/>.</summary>
     public void LoadFlash(uint offset, byte[] image) => Chip.LoadFlash(offset, image);
 
-    public void PlugIn(UsbHostPort host) => Chip.Bus.Peripherals.UsbOtg.Attach(host);
-
-    public void RunSeconds(double seconds)
+    /// <summary>
+    /// The FAT file system in the flash's first FAT data partition (in the partition table at 0x8000), which is
+    /// CircuitPython's CIRCUITPY drive; null if the table names none. Changes write straight to flash, so make them
+    /// before running: the program keeps its own view of the drive once it has mounted it. A drive made with
+    /// <see cref="FatVolume.Format"/> is taken as it is, without CircuitPython's default files (it writes
+    /// boot_out.txt at every start).
+    /// </summary>
+    public FatVolume? OpenFatPartition()
     {
-        Chip.RunSeconds(seconds);
-        TakeRmtFrames();
+        byte[] flash = Chip.Bus.Flash;
+        for (int at = 0x8000; 0x8C00 > at; at += 32)
+        {
+            // An entry: magic 0x50AA, type, subtype, offset, size (ESP-IDF esp_partition.h). Data type 1, FAT
+            // subtype 0x81.
+            if (0xAA != flash[at] || 0x50 != flash[at + 1]) break;
+            if (1 != flash[at + 2] || 0x81 != flash[at + 3]) continue;
+            int offset = BitConverter.ToInt32(flash, at + 4), size = BitConverter.ToInt32(flash, at + 8);
+            if (0 > offset || 0 >= size || flash.Length < (long)offset + size) return null;
+            return new FatVolume(flash, offset, size);
+        }
+        return null;
     }
 
-    void TakeRmtFrames()
+    public void PlugIn(UsbHostPort host) => Chip.Bus.Peripherals.UsbOtg.Attach(host);
+
+    public void RunSeconds(double seconds) => Chip.RunSeconds(seconds);
+
+    void RmtFrameSent(int channel, bool[] bits)
     {
-        var rmt = Chip.Bus.Peripherals.Rmt;
         uint signal = Chip.Bus.Peripherals.Gpio.FunctionOutSelect[NeoPixelData] & 0x1FF;
-        foreach (var (channel, bits) in rmt.Frames)
-        {
-            if (RmtSignal0 + (uint)channel != signal || 24 > bits.Length) continue;
-            int grb = 0;
-            for (int i = 0; 24 > i; ++i) grb = grb << 1 | (bits[i] ? 1 : 0);
-            NeoPixel = (grb >> 8 & 0xFF) << 16 | (grb >> 16 & 0xFF) << 8 | (grb & 0xFF);
-        }
-        rmt.Frames.Clear();
+        if (RmtSignal0 + (uint)channel != signal || 24 > bits.Length) return;
+        int grb = 0;
+        for (int i = 0; 24 > i; ++i) grb = grb << 1 | (bits[i] ? 1 : 0);
+        NeoPixel = (grb >> 8 & 0xFF) << 16 | (grb >> 16 & 0xFF) << 8 | (grb & 0xFF);
     }
 
     /// <summary>The screen pixel at (<paramref name="x"/>, <paramref name="y"/>) as 0xRRGGBB, in the coordinates of

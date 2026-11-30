@@ -7,7 +7,7 @@ namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
 /// The remote control peripheral's four transmit channels, playing symbols from channel RAM (48 words per block) at the
-/// APB clock divided by the channel divider. A finished frame raises TX_END and is kept as WS2812 bits (a symbol whose
+/// APB clock divided by the channel divider. A finished frame raises TX_END and is reported as WS2812 bits (a symbol whose
 /// high time exceeds its low time is a 1), which is how a NeoPixel reads it. The receive channels are register memory.
 /// </summary>
 public sealed class Rmt : IEspDevice
@@ -30,8 +30,9 @@ public sealed class Rmt : IEspDevice
     readonly RegRam other = new();
     uint interruptRaw, interruptEnable, systemConf;
 
-    /// <summary>Finished frames, oldest first: the channel and the bits it sent.</summary>
-    public readonly List<(int Channel, bool[] Bits)> Frames = [];
+    /// <summary>Called when a channel finishes a frame, with the channel and the bits it sent, while the GPIO matrix
+    /// still routes the channel to its pin.</summary>
+    public Action<int, bool[]>? FrameSent { get; set; }
 
     public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
@@ -167,7 +168,7 @@ public sealed class Rmt : IEspDevice
                 }
                 c.Running = false;
                 interruptRaw |= 1u << n;
-                if (MaxFrameBits >= c.Bits.Count) Frames.Add((n, c.Bits.ToArray()));
+                if (MaxFrameBits >= c.Bits.Count) FrameSent?.Invoke(n, c.Bits.ToArray());
                 c.Bits.Clear();
                 break;
             }

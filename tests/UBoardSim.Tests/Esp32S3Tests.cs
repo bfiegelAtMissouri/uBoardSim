@@ -84,10 +84,49 @@ public class Esp32S3Tests
         Assert.InRange(white, 500, FeatherEsp32S3Tft.ScreenWidth * FeatherEsp32S3Tft.ScreenHeight / 2);
     }
 
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython runs the code.py put on a preloaded CIRCUITPY drive")]
+    public void CircuitPythonRunsPreloadedCode()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition();
+        Assert.NotNull(drive);
+        drive.Format();
+        drive.WriteAllText("code.py", """
+            import board, digitalio, neopixel_write, time
+            power = digitalio.DigitalInOut(board.NEOPIXEL_POWER)
+            power.switch_to_output(True)
+            pixel = digitalio.DigitalInOut(board.NEOPIXEL)
+            pixel.direction = digitalio.Direction.OUTPUT
+            neopixel_write.neopixel_write(pixel, bytearray([16, 32, 64]))
+            n = 0
+            while True:
+                print("tick", n)
+                n += 1
+                time.sleep(0.25)
+            """);
+        var host = new UBoardSim.Esp32.Usb.UsbSerialHost();
+        var serial = new StringBuilder();
+        host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(host);
+        for (double t = 0; 10 > t && !serial.ToString().Contains("tick 3"); t += 0.05) board.RunSeconds(0.05);
+        Assert.Contains("tick 3", serial.ToString());
+        // neopixel_write sends green, red, blue.
+        Assert.Equal(0x201040, board.NeoPixel);
+        // CircuitPython did not add its default files to the drive; it writes boot_out.txt at every start.
+        Assert.Equal(["boot_out.txt", "code.py"], drive.List().Select(e => e.Name).Order());
+    }
+
     [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, keeps them as WS2812 bits, and raises TX_END")]
     public void RmtTransmits()
     {
         var rmt = new Rmt();
+        var frames = new List<(int Channel, bool[] Bits)>();
+        rmt.FrameSent = (channel, bits) => frames.Add((channel, bits));
         IEspDevice device = rmt;
         // A WS2812 1 (long high, short low), a 0 (short high, long low), and the end marker.
         rmt.Write(0x800, 0x0010_8030);
@@ -100,7 +139,7 @@ public class Esp32S3Tests
         Assert.Equal(0ul, device.InterruptSources);
         device.Tick(0x41);
         Assert.Equal(1ul, device.InterruptSources);
-        Assert.Equal([true, false], Assert.Single(rmt.Frames).Bits);
+        Assert.Equal([true, false], Assert.Single(frames).Bits);
         rmt.Write(0x7C, 1);
         Assert.Equal(0ul, device.InterruptSources);
     }
