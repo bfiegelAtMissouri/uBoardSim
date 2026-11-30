@@ -57,4 +57,20 @@ public class FatVolumeTests
         Assert.Equal(["code.py"], again.List().Select(e => e.Name));
         Assert.Equal(1880 * 512, again.FreeBytes);
     }
+
+    [Fact(DisplayName = "FAT: on a whole disk, the file system is found in the first partition of a master boot record")]
+    public void OpenOnDiskWithMasterBootRecord()
+    {
+        var (image, volume) = Fresh();
+        volume.WriteAllText("code.py", "print(1)\n");
+        var disk = new byte[512 + image.Length];
+        image.CopyTo(disk, 512);
+        disk[0x1C2] = 0x01;                                          // FAT12
+        BitConverter.GetBytes(1).CopyTo(disk, 0x1C6);                // first sector
+        BitConverter.GetBytes(image.Length / 512).CopyTo(disk, 0x1CA);
+        disk[510] = 0x55;
+        disk[511] = 0xAA;
+        Assert.Equal("print(1)\n", FatVolume.OnDisk(disk).ReadAllText("code.py"));
+        Assert.Equal("print(1)\n", FatVolume.OnDisk(image).ReadAllText("code.py"));
+    }
 }

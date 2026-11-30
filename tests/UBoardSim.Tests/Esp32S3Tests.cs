@@ -50,7 +50,7 @@ public class Esp32S3Tests
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
         var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
         board.LoadFlash(0, File.ReadAllBytes(image));
-        var host = new UBoardSim.Esp32.Usb.UsbSerialHost();
+        var host = new UBoardSim.Esp32.Usb.UsbComputer();
         var serial = new StringBuilder();
         host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
         board.PlugIn(host);
@@ -109,7 +109,7 @@ public class Esp32S3Tests
                 n += 1
                 time.sleep(0.25)
             """);
-        var host = new UBoardSim.Esp32.Usb.UsbSerialHost();
+        var host = new UBoardSim.Esp32.Usb.UsbComputer();
         var serial = new StringBuilder();
         host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
         board.PlugIn(host);
@@ -119,6 +119,51 @@ public class Esp32S3Tests
         Assert.Equal(0x201040, board.NeoPixel);
         // CircuitPython did not add its default files to the drive; it writes boot_out.txt at every start.
         Assert.Equal(["boot_out.txt", "code.py"], drive.List().Select(e => e.Name).Order());
+    }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: saving code.py over USB mass storage makes CircuitPython reload and run it")]
+    public void CircuitPythonReloadsEditedCode()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        const string program = """
+            import time
+            while True:
+                print("version 1")
+                time.sleep(0.25)
+            """;
+        drive.WriteAllText("code.py", program);
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+
+        bool RunUntil(Func<bool> condition, double seconds)
+        {
+            for (double t = 0; seconds > t; t += 0.05)
+            {
+                if (condition()) return true;
+                board.RunSeconds(0.05);
+            }
+            return condition();
+        }
+
+        Assert.True(RunUntil(() => serial.ToString().Contains("version 1"), 10), "code.py did not run: " + serial);
+        bool? saved = null;
+        computer.EditDrive(volume => volume.WriteAllText("code.py", program.Replace("version 1", "version 2")), ok => saved = ok);
+        Assert.True(RunUntil(() => null != saved, 10), "The drive edit did not finish.");
+        Assert.True(saved);
+        Assert.True(computer.DriveMounted);
+        Assert.True(RunUntil(() => serial.ToString().Contains("version 2"), 5), "No reload: " + serial);
+        Assert.Contains("auto-reload", serial.ToString());
+        // The program's own view of its flash holds the new file too.
+        Assert.Contains("version 2", board.OpenFatPartition()!.ReadAllText("code.py"));
     }
 
     [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, keeps them as WS2812 bits, and raises TX_END")]

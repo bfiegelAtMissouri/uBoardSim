@@ -10,7 +10,7 @@ namespace UBoardSim.Esp32.Boards;
 /// <summary>
 /// The Adafruit Feather ESP32-S3 TFT: an ESP32-S3 with 4 MB of flash and 2 MB of PSRAM, a 1.14 inch 240 x 135 TFT
 /// (an ST7789 on SPI with CS on GPIO7, DC on GPIO39, and RST on GPIO40), a NeoPixel on GPIO33, and the USB port of the
-/// chip's USB-OTG controller, which a <see cref="UsbSerialHost"/> can be plugged into. The backlight (GPIO45) is taken
+/// chip's USB-OTG controller, which a <see cref="UsbComputer"/> can be plugged into. The backlight (GPIO45) is taken
 /// to be on.
 /// </summary>
 public sealed class FeatherEsp32S3Tft

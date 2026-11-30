@@ -41,6 +41,21 @@ public sealed class FatVolume
         if (IsFormatted) ReadBootSector();
     }
 
+    /// <summary>
+    /// Opens the file system on a whole disk: at its start, or, if the disk starts with a master boot record instead
+    /// (as the disk CircuitPython presents over USB does), in its first partition.
+    /// </summary>
+    public static FatVolume OnDisk(byte[] disk)
+    {
+        var whole = new FatVolume(disk, 0, disk.Length);
+        if (whole.IsFormatted || 512 > disk.Length || 0x55 != disk[510] || 0xAA != disk[511]) return whole;
+        // Partition entry 1 at 0x1BE: type at +4, first sector at +8, sector count at +12.
+        long first = BinaryPrimitives.ReadUInt32LittleEndian(disk.AsSpan(0x1C6)) * 512L;
+        long count = BinaryPrimitives.ReadUInt32LittleEndian(disk.AsSpan(0x1CA)) * 512L;
+        if (0 == disk[0x1C2] || 0 >= first || disk.Length < first + count) return whole;
+        return new FatVolume(disk, (int)first, (int)count);
+    }
+
     Span<byte> Bytes(long at, int count) => image.AsSpan(baseOffset + (int)at, count);
 
     /// <summary>The region starts with a FAT boot sector (the 0x55AA signature and 512-byte sectors).</summary>
