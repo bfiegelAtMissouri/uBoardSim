@@ -20,7 +20,7 @@ public sealed class Esp32S3Peripherals
     public const ulong CpuHz = 240_000_000;
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
-    public const int SourceGpio = 16, SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceTg0T0 = 50,
+    public const int SourceGpio = 16, SourceUart0 = 27, SourceSpi2 = 21, SourceUsbOtg = 38, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceSpi3 = 22, SourceRmt = 40, SourceUart1 = 28, SourceUart2 = 29, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceSystimerT0 = 57, SourceFromCpu0 = 79,
         SourceUsbSerialJtag = 96;
 
@@ -43,6 +43,10 @@ public sealed class Esp32S3Peripherals
     public readonly I2cMaster I2cMaster = new();
     public readonly Wdev Wdev = new();
     public readonly FrontEnd FrontEnd = new();
+    public readonly Rmt Rmt = new();
+    public readonly GpSpi[] GpSpi = [new(), new()];
+    public readonly Gdma Gdma = new();
+    public readonly UsbOtg UsbOtg = new();
 
     readonly Entry[] entries;
     readonly Entry?[][] byBlock = new Entry?[256][];
@@ -81,6 +85,12 @@ public sealed class Esp32S3Peripherals
             new(0x0E, "I2C_MST", I2cMaster, []),
             new(0x35, "WDEV", Wdev, []),
             new(0x06, "FE", FrontEnd, [], 0x174, 0x177),
+            new(0x16, "RMT", Rmt, [SourceRmt]),
+            new(0x24, "SPI2", GpSpi[0], [SourceSpi2]),
+            new(0x25, "SPI3", GpSpi[1], [SourceSpi3]),
+            new(0x80, "USB_OTG", UsbOtg, [SourceUsbOtg]),
+            new(0x3F, "GDMA", Gdma, [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaOut0 + 3,
+                SourceDmaOut0 + 4, SourceDmaIn0, SourceDmaIn0 + 1, SourceDmaIn0 + 2, SourceDmaIn0 + 3, SourceDmaIn0 + 4]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
     }
@@ -115,6 +125,21 @@ public sealed class Esp32S3Peripherals
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }
         else Generic(block).Set(offset, value);
+        if (0x6000_8120 == address || 0x6003_9000 == address) RouteUsbPhy();
+        else if (0x600C_0020 == address) UsbOtg.SetReset(0 != (value & (1u << 23)));
+    }
+
+    /// <summary>
+    /// Gives the internal USB PHY to the controller that owns it: RTC_CNTL_USB_CONF.SW_HW_USB_PHY_SEL (bit 20) hands
+    /// the choice to SW_USB_PHY_SEL (bit 19), otherwise the eFuse USB_PHY_SEL bit (EFUSE_RD_REPEAT_DATA1 bit 25)
+    /// makes it. The OTG core reaches the cable when it has the PHY and USB_WRAP_OTG_CONF.PHY_SEL (bit 2) does not
+    /// pick an external PHY.
+    /// </summary>
+    void RouteUsbPhy()
+    {
+        uint conf = Rtc.Ram.Read(0x120);
+        bool otg = 0 != (conf & (1u << 20)) ? 0 != (conf & (1u << 19)) : 0 != (Efuse.Read(0x34) & (1u << 25));
+        UsbOtg.SetPhy(otg && 0 == (Generic(0x39).Read(0) & (1u << 2)));
     }
 
     /// <summary>The interrupt sources asserted now, one bit per source number.</summary>

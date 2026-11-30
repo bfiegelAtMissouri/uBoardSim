@@ -12,12 +12,15 @@ namespace UBoardSim.Tests;
 /// hello_world booting from the mask ROM. The boot test needs Espressif's ROM ELF file and the firmware, which are not in
 /// this repository: set UBOARDSIM_ESP32S3_ROM_ELF to esp32s3_rev0_rom.elf (espressif/esp-rom-elfs) and
 /// UBOARDSIM_ESP32S3_HELLO to a folder that holds hello-bootloader.bin, hello-ptable.bin, and hello_world.bin
-/// (esp32sim's web/wasm/fw/public). Without them it is skipped.
+/// (esp32sim's web/wasm/fw/public). The CircuitPython test also needs the full flash image of CircuitPython for the
+/// Adafruit Feather ESP32-S3 TFT (circuitpython.org), named by UBOARDSIM_ESP32S3_CIRCUITPYTHON. Without them the tests
+/// that need them are skipped.
 /// </summary>
 public class Esp32S3Tests
 {
     const string RomVariable = "UBOARDSIM_ESP32S3_ROM_ELF";
     const string HelloVariable = "UBOARDSIM_ESP32S3_HELLO";
+    const string CircuitPythonVariable = "UBOARDSIM_ESP32S3_CIRCUITPYTHON";
 
     [Fact(DisplayName = "ESP32-S3: hello_world boots from the mask ROM and prints what esp32sim prints")]
     public void HelloWorldBoots()
@@ -35,6 +38,63 @@ public class Esp32S3Tests
         chip.RunSeconds(3);
         string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Esp32Golden", "hello-s3.console.txt"));
         Assert.Equal(expected, chip.Console.ToString());
+    }
+
+    [Fact(DisplayName = "ESP32-S3: CircuitPython boots, enumerates over USB, and answers at its REPL")]
+    public void CircuitPythonRepl()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
+        var chip = new Esp32S3(flashSize: 4 << 20);
+        chip.LoadRom(File.ReadAllBytes(rom));
+        chip.LoadFlash(0, File.ReadAllBytes(image));
+        var host = new UBoardSim.Esp32.Usb.UsbSerialHost();
+        var serial = new StringBuilder();
+        host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        chip.Bus.Peripherals.UsbOtg.Attach(host);
+
+        bool RunUntil(Func<bool> condition, double seconds)
+        {
+            for (double t = 0; seconds > t; t += 0.05)
+            {
+                if (condition()) return true;
+                chip.RunSeconds(0.05);
+            }
+            return condition();
+        }
+
+        Assert.True(RunUntil(() => host.Open, 10), "The serial port did not open.");
+        Assert.Contains((2, 2, 0), host.Interfaces.Select(f => (f.Class, f.Subclass, f.Protocol)));
+        chip.RunSeconds(0.5);
+        host.Type("\r");
+        Assert.True(RunUntil(() => serial.ToString().Contains(">>> "), 3), "No REPL prompt: " + serial);
+        Assert.Contains("Adafruit CircuitPython", serial.ToString());
+        serial.Clear();
+        host.Type("print(6*7)\r");
+        Assert.True(RunUntil(() => serial.ToString().Contains("\r\n42\r\n"), 3), "No answer: " + serial);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, keeps them as WS2812 bits, and raises TX_END")]
+    public void RmtTransmits()
+    {
+        var rmt = new Rmt();
+        IEspDevice device = rmt;
+        // A WS2812 1 (long high, short low), a 0 (short high, long low), and the end marker.
+        rmt.Write(0x800, 0x0010_8030);
+        rmt.Write(0x804, 0x0030_8010);
+        rmt.Write(0x808, 0);
+        rmt.Write(0x78, 1);
+        rmt.Write(0x20, 1u << 8 | 1u << 16 | 1);    // divider 1, one memory block, TX_START
+        Assert.Equal(0ul, device.InterruptSources);
+        device.Tick(0x40);
+        Assert.Equal(0ul, device.InterruptSources);
+        device.Tick(0x41);
+        Assert.Equal(1ul, device.InterruptSources);
+        Assert.Equal([true, false], Assert.Single(rmt.Frames).Bits);
+        rmt.Write(0x7C, 1);
+        Assert.Equal(0ul, device.InterruptSources);
     }
 
     [Fact(DisplayName = "ESP32-S3: the cache MMU maps flash pages into the data and instruction buses")]

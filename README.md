@@ -202,9 +202,9 @@ opcode, and its debugger has breakpoints, data watches, and step, step over, and
 
 The Xtensa LX7 processor core of the ESP32-S3 is written and tested (see [The Xtensa core](#the-xtensa-core)), and
 `UBoardSim.Esp32` models the chip around it well enough to boot ESP-IDF's hello_world from Espressif's mask ROM through
-the second-stage bootloader to `app_main`, with both cores running (see [The ESP32-S3 chip](#the-esp32-s3-chip)). These are the
-steps toward the Adafruit ESP32-S3 TFT Feather running the official CircuitPython firmware. Not written yet: the
-USB-OTG controller that carries the CircuitPython console and drive, the display, and the board.
+the second-stage bootloader to `app_main`, with both cores running, and to run the official CircuitPython firmware for
+the Adafruit ESP32-S3 TFT Feather to its REPL over emulated USB (see [The ESP32-S3 chip](#the-esp32-s3-chip)). Not
+written yet: the CIRCUITPY drive, the display, and the board.
 
 Boards for future development:
 
@@ -359,7 +359,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
-| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), and the ELF reader for the ROM (`ElfImage`) |
+| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), and the ELF reader for the ROM (`ElfImage`) |
 | `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
 | `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
 | `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
@@ -418,8 +418,13 @@ repository.
 - Peripherals: UART0 to UART2, USB Serial/JTAG, the system timer, the two timer groups (without their watchdogs), the
   interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog, eFuse, SYSTEM (core 1's control and the CPU-to-CPU
   interrupts), the cache controller, the SPI memory controller (flash and PSRAM commands), SHA in register mode, and the
-  analog I2C master. Other blocks are register memory. A software or watchdog reset is recorded
-  (`RtcControl.ResetRequest`) but not carried out yet.
+  analog I2C master, the RMT transmitters (frames are kept as WS2812 bits, which is how a NeoPixel reads them), SPI2
+  and SPI3 as masters, the general DMA controller for SPI, and the USB-OTG controller in device mode with internal
+  DMA. Other blocks are register memory. A software or watchdog reset is recorded (`RtcControl.ResetRequest`) but not
+  carried out yet.
+- USB: `UsbLink` is the cable, splitting transfers into transactions in 1 ms frames and retrying NAKed ones in the
+  next frame. `UsbSerialHost` is a computer with a terminal open: it enumerates the device, finds its CDC-ACM serial
+  interface, raises DTR, polls for output, and sends typed input. Moving data takes no time on either side.
 
 ## The Xtensa core
 
@@ -528,7 +533,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
-| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; and ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`) |
+| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; and CircuitPython booting, enumerating over USB as a CDC-ACM serial device, and answering `print(6*7)` at its REPL (skipped unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` also names the full flash image for the Adafruit Feather ESP32-S3 TFT from circuitpython.org) |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 
 The app's tests (`tests/UBoardSim.App.Tests`) run its user interface without a screen and click and drag with a

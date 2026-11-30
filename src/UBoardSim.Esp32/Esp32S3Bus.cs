@@ -14,7 +14,7 @@ namespace UBoardSim.Esp32;
 /// memories, the external flash and PSRAM through the 512-entry cache MMU (data bus 0x3C000000, instruction bus
 /// 0x42000000), and the peripherals, which take only 32-bit accesses. Cache timing is not modeled.
 /// </summary>
-public sealed class Esp32S3Bus : IXtensaBus
+public sealed partial class Esp32S3Bus : IXtensaBus
 {
     public const int SramSize = 512 * 1024;
     public const uint IramLow = 0x4037_0000, IramHigh = 0x403E_0000;
@@ -44,6 +44,10 @@ public sealed class Esp32S3Bus : IXtensaBus
     /// <summary>Cycles not yet delivered to the peripherals; they see them before any register access.</summary>
     ulong pendingCycles;
 
+    /// <summary>Called for each peripheral register access with the address, the value, and true for a write (for
+    /// debugging).</summary>
+    public Action<uint, uint, bool>? PeripheralAccess { get; set; }
+
     /// <summary>Set by a peripheral access: the interrupt lines must be derived again before the next instruction.
     /// </summary>
     public bool InterruptsDirty { get; set; } = true;
@@ -68,6 +72,7 @@ public sealed class Esp32S3Bus : IXtensaBus
         Peripherals.Tick(pendingCycles);
         pendingCycles = 0;
         InterruptsDirty = true;
+        ServiceUsb();
     }
 
     /// <summary>The buffer and offset that hold <paramref name="address"/>, or null for an address with no memory.
@@ -134,7 +139,9 @@ public sealed class Esp32S3Bus : IXtensaBus
         if (MmuTable <= address && MmuTable + MmuEntries * 4 > address) return Mmu[(address - MmuTable) >> 2];
         FlushTicks();
         InterruptsDirty = true;
-        return Peripherals.Read32(address);
+        uint value = Peripherals.Read32(address);
+        PeripheralAccess?.Invoke(address, value, false);
+        return value;
     }
 
     void PeripheralWrite(uint address, uint value)
@@ -145,6 +152,7 @@ public sealed class Esp32S3Bus : IXtensaBus
             return;
         }
         FlushTicks();
+        PeripheralAccess?.Invoke(address, value, true);
         Peripherals.Write32(address & ~3u, value);
         InterruptsDirty = true;
         if (Peripherals.SpiExecutePending)
@@ -152,6 +160,8 @@ public sealed class Esp32S3Bus : IXtensaBus
             Peripherals.SpiExecutePending = false;
             Peripherals.Spi1.Execute(Flash, Psram);
         }
+        ServiceDma();
+        ServiceUsb();
     }
 
     public byte Read8(uint address)
