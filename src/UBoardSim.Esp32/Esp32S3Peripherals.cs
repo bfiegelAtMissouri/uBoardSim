@@ -20,7 +20,7 @@ public sealed class Esp32S3Peripherals
     public const ulong CpuHz = 240_000_000;
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
-    public const int SourceGpio = 16, SourceSpi2 = 21, SourceSpi3 = 22, SourceLcdCam = 24, SourceI2s0 = 25, SourceI2s1 = 26,
+    public const int SourceUhci0 = 14, SourceRtcCore = 39, SourceGpio = 16, SourceSpi2 = 21, SourceSpi3 = 22, SourceLcdCam = 24, SourceI2s0 = 25, SourceI2s1 = 26,
         SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceSdHost = 30, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35, SourceTwai = 37,
         SourceUsbOtg = 38, SourceRmt = 40, SourcePcnt = 41, SourceI2c0 = 42, SourceI2c1 = 43, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg0Wdt = 52, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceTg1Wdt = 55,
@@ -62,6 +62,7 @@ public sealed class Esp32S3Peripherals
     public readonly LcdCam LcdCam = new();
     public readonly DigitalAdc DigitalAdc = new();
     public readonly SdHost SdHost = new();
+    public readonly Uhci Uhci = new();
     public readonly UsbOtg UsbOtg;
 
     readonly Entry[] entries;
@@ -105,7 +106,7 @@ public sealed class Esp32S3Peripherals
             new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T1, SourceTg1Wdt]),
             new(0xC2, "INTERRUPT", InterruptMatrix, []),
             new(0x04, "GPIO", Gpio, [SourceGpio]),
-            new(0x08, "RTC", Rtc, []),
+            new(0x08, "RTC", Rtc, [SourceRtcCore]),
             new(0x07, "EFUSE", Efuse, []),
             new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
             new(0xC4, "EXTMEM", Extmem, []),
@@ -134,6 +135,7 @@ public sealed class Esp32S3Peripherals
             new(0x41, "LCD_CAM", LcdCam, [SourceLcdCam]),
             new(0x40, "APB_SARADC", DigitalAdc, []),
             new(0x28, "SDHOST", SdHost, [SourceSdHost]),
+            new(0x14, "UHCI0", Uhci, [SourceUhci0]),
             new(0x13, "I2C0", I2c[0], [SourceI2c0]),
             new(0x27, "I2C1", I2c[1], [SourceI2c1]),
             new(0x3F, "GDMA", Gdma, [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaOut0 + 3,

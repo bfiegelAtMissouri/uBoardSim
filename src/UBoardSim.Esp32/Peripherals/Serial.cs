@@ -17,6 +17,7 @@ public sealed class Uart : IEspDevice
     const uint RxFifoFull = 1u << 0;
     const uint TxFifoEmpty = 1u << 1;
     const uint RxFifoOverflow = 1u << 4;
+    const uint BreakDetected = 1u << 7;
     const uint RxFifoTimeout = 1u << 8;
     const uint TxDone = 1u << 14;
     const uint AlwaysRaised = TxFifoEmpty | TxDone;
@@ -38,6 +39,33 @@ public sealed class Uart : IEspDevice
     /// <summary>Called with each byte the program sends.</summary>
     public Action<byte>? Transmit;
 
+    /// <summary>Called after the host has sent bytes or a break (true), for a bridge that takes the received bytes.
+    /// </summary>
+    public Action<bool>? Received;
+
+    /// <summary>Sends a byte, as a write to the FIFO register does.</summary>
+    public void Send(byte value)
+    {
+        Transmitted.Add(value);
+        Transmit?.Invoke(value);
+    }
+
+    /// <summary>Takes all the bytes in the receive FIFO.</summary>
+    public byte[] TakeReceived()
+    {
+        byte[] bytes = receive.ToArray();
+        receive.Clear();
+        InterruptRaw &= ~(RxFifoFull | RxFifoTimeout);
+        return bytes;
+    }
+
+    /// <summary>The host holds the line low for longer than a frame: BRK_DET.</summary>
+    public void HostBreak()
+    {
+        InterruptRaw |= BreakDetected;
+        Received?.Invoke(true);
+    }
+
     /// <summary>Bytes from the host into the receive FIFO; what does not fit is dropped and flagged RXFIFO_OVF.</summary>
     public void HostInput(ReadOnlySpan<byte> data)
     {
@@ -52,6 +80,7 @@ public sealed class Uart : IEspDevice
             receive.Enqueue(b);
         }
         RefreshReceive();
+        Received?.Invoke(false);
     }
 
     bool AutobaudOn => 0 != (ram.Read(0x20) & AutobaudEnable);
@@ -105,8 +134,7 @@ public sealed class Uart : IEspDevice
         switch (offset)
         {
             case 0x0:
-                Transmitted.Add((byte)value);
-                Transmit?.Invoke((byte)value);
+                Send((byte)value);
                 break;
             case 0xC: InterruptEnable = value; break;
             case 0x10:

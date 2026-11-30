@@ -494,3 +494,168 @@ public class Esp32S3MoreBlockTests
         Assert.Equal((1_000_000.0, (int)Math.Round(192 * 65535.0 / 256)), gpio.SigmaDeltaOutput(4));
     }
 }
+
+public class Esp32S3InterruptAndBridgeTests
+{
+    [Fact(DisplayName = "ESP32-S3: the ULP-RISC-V takes its timer, EBREAK, software, and RTC GPIO interrupts, waits with waitirq, and traps on a masked EBREAK")]
+    public void UlpRiscVInterrupts()
+    {
+        // The program (llvm-mc built) logs q1 and q0 at 0x210 + 8n for each interrupt, with the count at 0x200; see the
+        // assembly in the commit notes. It unmasks all interrupts, sets the core timer to 40 cycles, waits for it, runs
+        // a compressed EBREAK, waits until six have been logged, then masks all, sets the timer to 10 cycles, stores
+        // what waitirq returns at 0x208, and runs a masked EBREAK. The peripheral line is a level that latches into the
+        // pending bits each cycle, so it latches again while the handler runs, before the handler clears its source:
+        // each peripheral interrupt is taken twice, the second time with nothing left to handle.
+        byte[] code = Convert.FromHexString(
+            "6F0000051300000013000000130000000BC500008B45000083220020139332002328A320232AB3209382120023205020"
+            + "B793006093830380130EF0FF23AAC30FB78300609383034023A0C3030B0000041301F00113118100B793006093830380"
+            + "130E000823A6C30FB783006093830340130E000823AEC3030B600006930E80020BE00E0A83220020E38E02FE0290130F"
+            + "50052322E021930F600083220020E3CEF2FF130EF0FF0B600E06930EA0000BE00E0A0B4600082324C02073001000");
+        var rtc = new RtcControl();
+        var levels = new bool[49];
+        rtc.PinLevel = pin => levels[pin];
+        var memory = new byte[0x2000];
+        code.CopyTo(memory, 0);
+        rtc.Ulp.Memory = memory;
+        IEspDevice device = rtc;
+        uint Word(int address) => BitConverter.ToUInt32(memory, address);
+        rtc.Write(0xFC, 1u << 31);                         // ULP timer on; COCPU_SEL 0: RISC-V
+        device.Tick(2);
+        Assert.Equal(2u, Word(0x200));
+        Assert.Equal(Ulp.InterruptTimer, Word(0x210));
+        Assert.InRange(Word(0x214), 0x84u, 0x88u);         // in the first wait loop
+        Assert.Equal(Ulp.InterruptException, Word(0x218));
+        Assert.Equal(0x8Fu, Word(0x21C));                  // after the 2-byte EBREAK at 0x8C, bit 0 set: compressed
+        Assert.Equal(0x55u, Word(0x204));                  // RETIRQ returned past the EBREAK
+        rtc.Write(0x104, 1u << 26);                        // COCPU_SW_INT_TRIGGER
+        Assert.Equal(1u << 7, rtc.Read(0x8E8));            // SENS_SAR_COCPU_INT_RAW: the software interrupt
+        device.Tick(1);
+        Assert.Equal(4u, Word(0x200));
+        Assert.Equal(Ulp.InterruptPeripheral, Word(0x220));
+        Assert.Equal(Ulp.InterruptPeripheral, Word(0x228));
+        Assert.Equal(0u, rtc.Read(0x8F0));                 // the handler cleared it
+        levels[5] = true;                                  // a rising edge on RTC GPIO 5, set for INT_TYPE 1
+        rtc.PinChanged();
+        Assert.Equal(1u << 15, rtc.Read(0x418));           // RTC_GPIO_STATUS
+        device.Tick(1);
+        Assert.Equal(6u, Word(0x200));
+        Assert.Equal(Ulp.InterruptPeripheral, Word(0x230));
+        Assert.Equal(0u, rtc.Read(0x418));
+        Assert.Equal(Ulp.InterruptTimer, Word(0x208));     // waitirq: the masked timer interrupt is pending
+        Assert.False(rtc.Ulp.Running);                     // the masked EBREAK trapped
+        Assert.Equal(1u << 17, rtc.Read(0x44) & (1u << 17)); // COCPU_TRAP_INT_RAW
+    }
+
+    [Fact(DisplayName = "ESP32-S3: UHCI sends a DMA frame through UART0 with SLIP separators and escapes, and writes separated frames from UART0 into DMA")]
+    public void UhciFrames()
+    {
+        const uint Gdma = 0x6003_F000, Uhci = 0x6001_4000, Descriptors = 0x3FC9_0000;
+        var chip = new UBoardSim.Esp32.Esp32S3();
+        var bus = chip.Bus;
+        var uart = bus.Peripherals.Uart[0];
+        bus.Write32(Uhci + 0x00, 1u << 11 | 1u << 5 | 1u << 2); // CLK_EN, SEPER_EN, UART0_CE
+        bus.Write32(Uhci + 0x0C, 3);                        // INT_ENA: RX_START, TX_START
+        // OUT channel 0: one descriptor, owned by DMA, EOF, 5 bytes.
+        byte[] frame = [1, 0xC0, 2, 0xDB, 3];
+        for (int i = 0; frame.Length > i; ++i) bus.Write8(Descriptors + 0x100 + (uint)i, frame[i]);
+        bus.Write32(Descriptors, 1u << 31 | 1u << 30 | 5u << 12 | 5);
+        bus.Write32(Descriptors + 4, Descriptors + 0x100);
+        bus.Write32(Descriptors + 8, 0);
+        bus.Write32(Gdma + 0xA8, 2);                        // OUT_PERI_SEL: UHCI0
+        bus.Write32(Gdma + 0x80, (Descriptors & 0xF_FFFF) | 1u << 21); // OUTLINK_START
+        Assert.Equal(new byte[] { 0xC0, 1, 0xDB, 0xDC, 2, 0xDB, 0xDD, 3, 0xC0 }, uart.Transmitted.ToArray());
+        Assert.Equal(1u, bus.Read32(Uhci + 0x04) & 1);      // RX_START: a separator was sent
+        Assert.Equal(1u << 1, bus.Read32(Gdma + 0x68) & (1u << 1)); // OUT_EOF
+        // IN channel 1: two 8-byte descriptors.
+        for (uint d = 0; 2 > d; ++d)
+        {
+            bus.Write32(Descriptors + 0x40 + 16 * d, 1u << 31 | 8);
+            bus.Write32(Descriptors + 0x44 + 16 * d, Descriptors + 0x200 + 0x10 * d);
+            bus.Write32(Descriptors + 0x48 + 16 * d, 1 == d ? 0 : Descriptors + 0x50);
+        }
+        bus.Write32(Gdma + 0xC0 + 0x48, 2);                 // IN_PERI_SEL: UHCI0
+        bus.Write32(Gdma + 0xC0 + 0x20, ((Descriptors + 0x40) & 0xF_FFFF) | 1u << 22); // INLINK_START
+        uart.HostInput([0xC0, 0x41, 0xDB, 0xDC, 0x42, 0xC0, 0xC0, 0x43, 0xC0]);
+        uint first = bus.Read32(Descriptors + 0x40), second = bus.Read32(Descriptors + 0x50);
+        Assert.Equal(3u, (first >> 12) & 0xFFF);
+        Assert.Equal(1u << 30, first & (1u << 30));         // EOF
+        Assert.Equal(new byte[] { 0x41, 0xC0, 0x42 }, Enumerable.Range(0, 3).Select(i => bus.Read8(Descriptors + 0x200 + (uint)i)).ToArray());
+        Assert.Equal(1u, (second >> 12) & 0xFFF);
+        Assert.Equal(1u << 30, second & (1u << 30));
+        Assert.Equal(0x43, bus.Read8(Descriptors + 0x210));
+        Assert.Equal(1u << 1, bus.Read32(Uhci + 0x04) & (1u << 1)); // TX_START: a separator was detected
+        Assert.Equal(1u << 1, bus.Read32(Gdma + 0xC0 + 0x08) & (1u << 1)); // IN_SUC_EOF
+        Assert.Equal(0u, uart.Read(0x1C) & 0x3FF);           // the UART's receive FIFO is empty
+    }
+
+    [Fact(DisplayName = "ESP32-S3: UHCI ends received frames by length, at UART idle, and at a break")]
+    public void UhciEndOfFrame()
+    {
+        var uhci = new Uhci();
+        uhci.Write(0x00, 1u << 9);                          // LEN_EOF_EN, no separators
+        uhci.Write(0x80, 3);                                // PKT_THRS
+        var frames = uhci.Decode([1, 2, 3, 4, 5], false, false);
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(new byte[] { 1, 2, 3 }, frames[0].Data);
+        Assert.True(frames[0].EndOfFrame);
+        Assert.Equal(new byte[] { 4, 5 }, frames[1].Data);
+        Assert.False(frames[1].EndOfFrame);
+        uhci.Write(0x00, 1u << 1);                          // RX_RST
+        uhci.Write(0x00, 1u << 8);                          // UART_IDLE_EOF_EN
+        frames = uhci.Decode([7, 8], true, false);
+        Assert.Single(frames);
+        Assert.True(frames[0].EndOfFrame);
+        uhci.Write(0x00, 1u << 12);                         // UART_RX_BRK_EOF_EN
+        frames = uhci.Decode([9], false, false);
+        Assert.False(Assert.Single(frames).EndOfFrame);
+        frames = uhci.Decode([], false, true);
+        Assert.Empty(Assert.Single(frames).Data);           // the break closes the frame begun before it
+        Assert.True(frames[0].EndOfFrame);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the touch scan raises TOUCH_ACTIVE and TOUCH_INACTIVE as RTC_CORE interrupts and wakes the chip from deep sleep through the sleep pad")]
+    public void TouchScanAndWake()
+    {
+        var rtc = new RtcControl();
+        bool touching = false;
+        rtc.TouchReading = pad => 6 == pad && touching ? RtcControl.TouchUntouched + 5000 : RtcControl.TouchUntouched;
+        IEspDevice device = rtc;
+        rtc.Write(0x110, 1u << (10 + 6));                   // TOUCH_SCAN_PAD_MAP: pad 6
+        rtc.Write(0x108, 100);                              // TOUCH_SLEEP_CYCLES
+        rtc.Write(0x864 + 4 * 5, 2000);                     // SENS_SAR_TOUCH_THRES6
+        rtc.Write(0x10C, 1u << 13);                         // TOUCH_SLP_TIMER_EN
+        rtc.Write(0x138, 1u << 7 | 1u << 8);                // INT_ENA_W1TS: TOUCH_ACTIVE, TOUCH_INACTIVE
+        Assert.Equal(100ul, device.NextDeadline);
+        device.Tick(100);
+        Assert.Equal(0ul, device.InterruptSources);
+        touching = true;
+        device.Tick(100);
+        Assert.Equal(1u << 7, rtc.Read(0x48) & (3u << 7)); // INT_ST: TOUCH_ACTIVE
+        Assert.Equal(1ul, device.InterruptSources);
+        Assert.Equal(1u << 6, rtc.Read(0x89C) & 0x7FFE);    // SENS_SAR_TOUCH_CHN_ST: pad 6 active
+        Assert.Equal(6u, (rtc.Read(0x8A0) >> 22) & 0xF);    // TOUCH_SCAN_CURR
+        rtc.Write(0x4C, ~0u);
+        touching = false;
+        device.Tick(100);
+        Assert.Equal(1u << 8, rtc.Read(0x48) & (3u << 7));  // TOUCH_INACTIVE
+        rtc.Write(0x4C, ~0u);
+        // Deep sleep with touch wakeup from sleep pad 6.
+        rtc.Write(0x13C, ~0u);
+        rtc.Write(0x864 + 4 * 5, 0x3F_FFFF);                // the scanned pad's own threshold out of reach
+        rtc.Write(0x114, 6u << 27 | 2000);                  // TOUCH_SLP_PAD 6, TOUCH_SLP_TH 2000
+        rtc.Write(0x3C, 1u << (15 + 8));                    // RTC_TOUCH_TRIG_EN
+        rtc.Write(0x90, 1u << 31);                          // DG_WRAP_PD_EN: deep sleep
+        rtc.Write(0x18, 1u << 31);                          // SLEEP_EN
+        Assert.True(rtc.Sleeping && rtc.DeepSleep);
+        Assert.Equal(100ul, device.NextDeadline);
+        device.Tick(100);
+        Assert.True(rtc.Sleeping);
+        touching = true;
+        Assert.Equal(RtcControl.TouchUntouched + 5000, rtc.Read(0x8DC)); // SENS_SAR_TOUCH_SLP_STATUS
+        device.Tick(100);
+        Assert.False(rtc.Sleeping);
+        Assert.Equal(RtcControl.ResetDeepSleep, rtc.ResetRequest);
+        Assert.Equal(1u << 8, rtc.Read(0x130));             // SLP_WAKEUP_CAUSE: touch
+        Assert.Equal(6u, (rtc.Read(0x8A0) >> 22) & 0xF);
+    }
+}

@@ -687,3 +687,45 @@ public class CircuitPythonSleepTests
         Assert.Equal(1, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
     }
 }
+
+public class CircuitPythonTouchAlarmTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: on battery, CircuitPython deep sleeps until a TouchAlarm on D6 and wakes with it as the wake alarm")]
+    public void DeepSleepUntilTouch()
+    {
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        // No USB host: the sleep is real. The LED shows whether a TouchAlarm woke the board (CircuitPython 10.3.2's
+        // TouchAlarm does not expose its pin).
+        drive.WriteAllText("code.py", """
+            import alarm, board, digitalio, time
+            woke = alarm.wake_alarm
+            led = digitalio.DigitalInOut(board.LED)
+            led.switch_to_output(isinstance(woke, alarm.touch.TouchAlarm))
+            time.sleep(0.5)
+            alarm.exit_and_deep_sleep_until_alarms(alarm.touch.TouchAlarm(pin=board.D6))
+            """);
+        bool slept = false;
+        for (double t = 0; 15 > t && !slept; t += 0.05)
+        {
+            board.RunSeconds(0.05);
+            slept = board.Chip.Bus.Peripherals.Rtc.Sleeping && board.Chip.Bus.Peripherals.Rtc.DeepSleep;
+        }
+        Assert.True(slept);
+        board.RunSeconds(0.5);
+        Assert.Equal(0, board.Chip.Resets);                // untouched, it sleeps on
+        board.SetTouch(6, true);
+        for (double t = 0; 2 > t && 0 == board.Chip.Resets; t += 0.01) board.RunSeconds(0.01);
+        board.SetTouch(6, false);
+        Assert.Equal(1, board.Chip.Resets);
+        Assert.Contains("rst:0x5 (DSLEEP)", board.Chip.Console.ToString());
+        for (double t = 0; 10 > t && 1 != board.DutyCycle(FeatherEsp32S3Tft.RedLed); t += 0.05) board.RunSeconds(0.05);
+        Assert.Equal(1, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
+    }
+}

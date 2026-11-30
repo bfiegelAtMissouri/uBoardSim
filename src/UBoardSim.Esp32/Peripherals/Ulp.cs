@@ -13,6 +13,14 @@ namespace UBoardSim.Esp32.Peripherals;
 /// address 0. Instruction times follow ESP-IDF's ULP instruction set guide for the FSM (2 to 4 cycles to execute
 /// and 2 or 4 to fetch) and are one cycle an instruction for RISC-V; the ADC, temperature sensor, and I2C
 /// instructions take fixed times, not the hardware's.
+/// <para>
+/// The RISC-V core takes interrupts as ESP-IDF's ulp_riscv_vectors.S and ulp_riscv_interrupt_ops.h use them (the
+/// PicoRV32 scheme): an unmasked pending interrupt saves the return address in q0 and the pending bits in q1, masks
+/// further interrupts, and jumps to the vector at 0x10; getq, setq, retirq, maskirq, waitirq, and timer are the custom
+/// instructions (opcode 0x0B, picked by funct7). Interrupt 0 is the core's timer, 1 ECALL, EBREAK, or an illegal
+/// instruction, 2 a bad memory access, and 31 the RTC peripherals (<see cref="PeripheralInterrupt"/>). An exception
+/// whose interrupt is masked, or that comes inside a handler, traps instead. At each start all interrupts are masked.
+/// </para>
 /// </summary>
 public sealed class Ulp
 {
@@ -39,8 +47,17 @@ public sealed class Ulp
     /// <summary>The devices on the RTC I2C bus.</summary>
     public Func<IEnumerable<II2cDevice>> I2cDevices { get; set; } = () => [];
 
-    /// <summary>The RISC-V core hit an exception (ECALL, EBREAK, or an illegal instruction or address).</summary>
+    /// <summary>The RISC-V core hit an exception (ECALL, EBREAK, or an illegal instruction or address) it could not
+    /// take as an interrupt.</summary>
     public Action? Trap { get; set; }
+
+    /// <summary>The RTC peripherals' interrupt line to the RISC-V core (interrupt 31), a level.</summary>
+    public Func<bool> PeripheralInterrupt { get; set; } = () => false;
+
+    // RISC-V interrupt numbers.
+    public const uint InterruptTimer = 1u << 0, InterruptException = 1u << 1, InterruptBusError = 1u << 2,
+        InterruptPeripheral = 1u << 31;
+    const uint InterruptVector = 0x10;
 
     public bool Running { get; private set; }
 
@@ -59,6 +76,12 @@ public sealed class Ulp
 
     // RISC-V state.
     readonly uint[] x = new uint[32];
+    readonly uint[] q = new uint[4];
+    uint interruptMask = ~0u, interruptPending, timer;
+    bool inHandler;
+
+    /// <summary>The RISC-V core's interrupts that are pending and not yet taken.</summary>
+    public uint InterruptsPending => interruptPending;
 
     /// <summary>Starts the coprocessor: the FSM at <paramref name="entry"/> (in words), the RISC-V core at 0 with its
     /// registers cleared.</summary>
@@ -70,7 +93,12 @@ public sealed class Ulp
         if (riscV)
         {
             Array.Clear(x);
+            Array.Clear(q);
             pc = 0;
+            interruptMask = ~0u;
+            interruptPending = 0;
+            timer = 0;
+            inHandler = false;
         }
         else pc = entry & 0x7FF;
     }
@@ -281,10 +309,12 @@ public sealed class Ulp
         return 6 + 7000;
     }
 
-    // ULP-RISC-V: RV32IMC.
+    // ULP-RISC-V: RV32IMC. An access outside the RTC slow memory and the RTC registers, or not aligned to its size,
+    // throws IndexOutOfRangeException (a bus error); an illegal instruction throws InvalidOperationException.
 
     uint Load(uint address, int bytes)
     {
+        if (0 != (address & (uint)(bytes - 1))) throw new IndexOutOfRangeException();
         if (0x2000 > address && 0x2000 >= address + (uint)bytes)
         {
             uint value = 0;
@@ -292,11 +322,12 @@ public sealed class Ulp
             return value;
         }
         if (0x6000_8000 <= address && 0x6000_9000 > address) return ReadRegister((address - 0x6000_8000) & ~3u) >> (int)(8 * (address & 3));
-        throw new InvalidOperationException();
+        throw new IndexOutOfRangeException();
     }
 
     void StoreBytes(uint address, uint value, int bytes)
     {
+        if (0 != (address & (uint)(bytes - 1))) throw new IndexOutOfRangeException();
         if (0x2000 > address && 0x2000 >= address + (uint)bytes)
         {
             for (int i = 0; bytes > i; ++i) Memory[address + i] = (byte)(value >> (8 * i));
@@ -314,27 +345,69 @@ public sealed class Ulp
             }
             return;
         }
-        throw new InvalidOperationException();
+        throw new IndexOutOfRangeException();
     }
 
     int StepRiscV()
     {
+        if (0 != timer && 0 == --timer) interruptPending |= InterruptTimer;
+        if (PeripheralInterrupt()) interruptPending |= InterruptPeripheral;
+        uint taken = interruptPending & ~interruptMask;
+        if (!inHandler && 0 != taken)
+        {
+            EnterInterrupt(pc, taken);
+            return 1;
+        }
+        uint length = 4;
         try
         {
             uint low = Load(pc, 2);
             if (3 == (low & 3))
             {
-                Execute(Load(pc, 4), 4);
+                Execute(low | Load(pc + 2, 2) << 16, 4);
             }
-            else Execute(Expand((ushort)low), 2);
+            else
+            {
+                length = 2;
+                Execute(Expand((ushort)low), 2);
+            }
         }
         catch (InvalidOperationException)
         {
-            Running = false;
-            Trap?.Invoke();
+            Fault(InterruptException, length);
+        }
+        catch (IndexOutOfRangeException)
+        {
+            Fault(InterruptBusError, length);
         }
         x[0] = 0;
         return 1;
+    }
+
+    /// <summary>Saves the return address in q0 and the interrupts taken in q1, and jumps to the vector.</summary>
+    void EnterInterrupt(uint returnAddress, uint taken)
+    {
+        q[0] = returnAddress;
+        q[1] = taken;
+        interruptPending &= ~taken;
+        inHandler = true;
+        pc = InterruptVector;
+    }
+
+    /// <summary>
+    /// An exception at pc: taken as interrupt 1 (ECALL, EBREAK, an illegal instruction) or 2 (a bad memory access)
+    /// with q0 the next instruction's address, its bit 0 set after a compressed instruction; or, masked or inside a
+    /// handler, a trap that halts the core.
+    /// </summary>
+    void Fault(uint interrupt, uint length)
+    {
+        if (inHandler || 0 != (interruptMask & interrupt))
+        {
+            Running = false;
+            Trap?.Invoke();
+            return;
+        }
+        EnterInterrupt((pc + length) | (2 == length ? 1u : 0), interrupt);
     }
 
     static int SignExtend(uint value, int bits) => (int)(value << (32 - bits)) >> (32 - bits);
@@ -436,8 +509,31 @@ public sealed class Ulp
                 };
                 break;
             case 0x0B:
+                switch (funct7)
+                {
+                    case 0: x[rd] = q[rs1 & 3]; break;                          // getq rd, qs
+                    case 1: q[rd & 3] = a; break;                               // setq qd, rs
+                    case 2:                                                     // retirq
+                        next = q[0] & ~1u;
+                        inHandler = false;
+                        break;
+                    case 3:                                                     // maskirq rd, rs
+                        x[rd] = interruptMask;
+                        interruptMask = a;
+                        break;
+                    case 4:                                                     // waitirq rd
+                        if (0 == interruptPending) next = pc;
+                        else x[rd] = interruptPending;
+                        break;
+                    case 5:                                                     // timer rd, rs
+                        x[rd] = timer;
+                        timer = a;
+                        break;
+                    default: throw new InvalidOperationException();
+                }
+                break;
             case 0x2B:
-                // ULP-RISC-V's custom interrupt instructions (getq, setq, retirq, maskirq): no interrupts modeled.
+                // The custom-1 opcode: no operation.
                 break;
             default: throw new InvalidOperationException();
         }

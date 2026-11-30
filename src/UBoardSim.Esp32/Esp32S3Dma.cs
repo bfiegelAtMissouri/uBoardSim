@@ -16,7 +16,8 @@ namespace UBoardSim.Esp32;
 /// they take and give bytes as their frames fall due, so a descriptor can be part used. The AES accelerator (trigger
 /// 6) takes its blocks from its OUT channel and returns the result to its IN channel; the SHA accelerator (trigger 7)
 /// takes its blocks from its OUT channel. The LCD and camera controller (trigger 5) and the ADC's digital controller
-/// (trigger 8) stream as the I2S controllers do. Moves are instantaneous.
+/// (trigger 8) stream as the I2S controllers do. UHCI0 (trigger 2) carries frames between its OUT and IN channels
+/// and the UART it is linked to (see <see cref="Uhci"/>). Moves are instantaneous.
 /// </summary>
 public sealed partial class Esp32S3Bus : IUsbDmaMemory
 {
@@ -88,6 +89,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             if (GatherOut(shaOut, shaBytes, data)) sha.RunDma(data.ToArray());
             InterruptsDirty = true;
         }
+        ServiceUhci(false);
         var aes = Peripherals.Aes;
         if (aes.DmaBlocksPending is int blocks && gdma.OutFor(DmaTriggerAes) is { } aesOut
             && gdma.InFor(DmaTriggerAes) is { } aesIn)
@@ -105,6 +107,37 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// </summary>
     const uint DmaTriggerLcdCam = 5, DmaTriggerAdc = 8;
 
+    /// <summary>GDMA peripheral selection of UHCI0.</summary>
+    const uint DmaTriggerUhci = 2;
+
+    /// <summary>
+    /// Moves UHCI0's data: frames from its OUT channel, encoded, out through the linked UART; and the bytes the UART
+    /// has received, when an IN channel is running, decoded into it. <paramref name="lineBreak"/>: the UART has just
+    /// received a break.
+    /// </summary>
+    void ServiceUhci(bool lineBreak)
+    {
+        var uhci = Peripherals.Uhci;
+        int linked = uhci.LinkedUart;
+        if (0 > linked) return;
+        var uart = Peripherals.Uart[linked];
+        var gdma = Peripherals.Gdma;
+        for (int frames = 0; 64 > frames && gdma.OutFor(DmaTriggerUhci) is { } output; ++frames)
+        {
+            byte[] data = GatherStream(output, 4096, true, out bool endOfFrame);
+            if (0 == data.Length && !endOfFrame) break;
+            foreach (byte b in uhci.Encode(data, endOfFrame)) uart.Send(b);
+            InterruptsDirty = true;
+        }
+        if (gdma.InFor(DmaTriggerUhci) is { } input)
+        {
+            byte[] received = uart.TakeReceived();
+            if (0 == received.Length && !lineBreak) return;
+            foreach (var (data, endOfFrame) in uhci.Decode(received, true, lineBreak)) ScatterFrame(input, data, endOfFrame);
+            InterruptsDirty = true;
+        }
+    }
+
     /// <summary>GDMA peripheral selection of the AES accelerator.</summary>
     const uint DmaTriggerAes = 6;
 
@@ -119,6 +152,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     void ConnectStreams()
     {
         Peripherals.Rtc.Ulp.Memory = RtcSlow;
+        foreach (var uart in Peripherals.Uart) uart.Received = lineBreak => ServiceUhci(lineBreak);
         Peripherals.SdHost.Memory = this;
         var gdma = Peripherals.Gdma;
         for (int h = 0; Peripherals.GpSpi.Length > h; ++h)
@@ -162,8 +196,14 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// end of the list raises OUT_TOTAL_EOF and stops the channel. With CHECK_OWNER a descriptor the CPU owns stops
     /// the channel with a descriptor error.
     /// </summary>
-    byte[] GatherStream(Gdma.Half channel, int wanted, bool stopAtEof = false)
+    byte[] GatherStream(Gdma.Half channel, int wanted, bool stopAtEof = false) =>
+        GatherStream(channel, wanted, stopAtEof, out _);
+
+    /// <inheritdoc cref="GatherStream(Gdma.Half, int, bool)"/>
+    /// <param name="reachedEof">The bytes end with a descriptor marked EOF.</param>
+    byte[] GatherStream(Gdma.Half channel, int wanted, bool stopAtEof, out bool reachedEof)
     {
+        reachedEof = false;
         var data = new List<byte>(wanted);
         bool writeBack = 0 != (channel.Conf0 & AutoWriteBack);
         bool checkOwner = 0 != (channel.Conf1 & CheckOwner);
@@ -198,7 +238,8 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                     channel.InterruptRaw |= Gdma.TotalEof;
                 }
                 else channel.Descriptor = next;
-                if (stopAtEof && 0 != (control & DescriptorEof)) break;
+                reachedEof = 0 != (control & DescriptorEof);
+                if (stopAtEof && reachedEof) break;
             }
             catch (XtensaBusException)
             {
@@ -263,6 +304,44 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                 channel.InterruptRaw |= InDescriptorError;
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Writes part of a frame into an IN channel, continuing inside the current descriptor: a full descriptor is
+    /// closed with IN_DONE; with <paramref name="endOfFrame"/> the descriptor that takes the last byte is closed marked
+    /// EOF, with IN_SUC_EOF (when the frame's bytes all came earlier, the current descriptor is closed with what it
+    /// holds). Bytes that find no descriptor are dropped with IN_DSCR_EMPTY.
+    /// </summary>
+    void ScatterFrame(Gdma.Half channel, byte[] data, bool endOfFrame)
+    {
+        int sinceEof = 0;
+        if (0 < data.Length)
+        {
+            ScatterStream(channel, data, endOfFrame ? data.Length : 0, ref sinceEof);
+            return;
+        }
+        if (!endOfFrame) return;
+        if (!channel.Running || 0 == channel.Descriptor)
+        {
+            channel.InterruptRaw |= InDescriptorEmpty;
+            return;
+        }
+        uint at = channel.Descriptor;
+        try
+        {
+            uint control = Read32(at), next = Read32(at + 8);
+            Write32(at, (control & ~(DescriptorOwner | 0xFFF000u)) | channel.BufferPosition << 12 | DescriptorEof);
+            channel.InterruptRaw |= InDone | InSuccessEof;
+            channel.EofDescriptor = at;
+            channel.BufferPosition = 0;
+            channel.Descriptor = next;
+            if (0 == next) channel.Running = false;
+        }
+        catch (XtensaBusException)
+        {
+            channel.Running = false;
+            channel.InterruptRaw |= InDescriptorError;
         }
     }
 

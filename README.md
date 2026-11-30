@@ -456,11 +456,19 @@ repository.
   units (timers, comparators, generators, and capture; not dead time, the carrier, fault handling, or
   synchronization), the SAR ADCs as their RTC controller converts (`SarAdc`: the code that ESP-IDF's curve-fitting
   calibration turns back into the pin's voltage) and as their digital controller streams them to DMA, the
-  temperature sensor, the touch pads (`RtcControl.TouchReading`), the pulse counter (counting edges on input pins),
-  the RTC GPIOs and the RTC I2C controller, the ULP coprocessors (the ULP-FSM's instruction set and an RV32IMC
-  ULP-RISC-V core, started by the ULP timer, waking the chip), the general DMA controller for SPI, I2S, LCD_CAM, the
-  ADC, AES, and SHA, and the USB-OTG controller in device mode with internal DMA. Wi-Fi, Bluetooth, UHCI, the touch
-  wakeup, and the ULP-RISC-V's interrupts are not modeled; they and other blocks are register memory.
+  temperature sensor, the touch pads (`RtcControl.TouchReading`; the scan with its thresholds, its interrupts, and
+  wakeup from sleep), the pulse counter (counting edges on input pins), the RTC GPIOs (with their interrupts) and the
+  RTC I2C controller, the ULP coprocessors (the ULP-FSM's instruction set and an RV32IMC ULP-RISC-V core, started by
+  the ULP timer, waking the chip, and taking interrupts from its timer, its exceptions, and the RTC peripherals),
+  UHCI0 (frames between DMA and a UART, with SLIP separators and escapes), the general DMA controller for SPI, I2S,
+  LCD_CAM, UHCI, the ADC, AES, and SHA, and the USB-OTG controller in device mode with internal DMA. The RTC
+  controller's interrupts reach the CPUs as the RTC_CORE source. Not modeled: Wi-Fi and Bluetooth; UHCI's formatted
+  packet header, its CRC, sequence and acknowledgment numbers, and its short-packet send registers (the header's
+  layout is not in ESP-IDF's headers); and the RTC peripheral power domain, so any scanned touch pad can wake the chip,
+  as Espressif describes it for the domain powered on. The ULP-RISC-V's peripheral interrupt is taken as a level
+  that latches into its pending bits each cycle, as in the PicoRV32 scheme that ESP-IDF's interrupt code follows, so
+  a handler that clears its source last is entered a second time; whether the chip latches it on an edge instead is
+  not documented. Blocks not listed are register memory.
   `Esp32S3.ScheduleIn` runs an action at a time in emulated time, as a part driving a waveform on a pin does.
 - Reset: a software or watchdog reset the program requests, a wake from deep sleep, or `Esp32S3.Reset` (a board's reset
   button) resets the cores and all peripherals and boots the ROM again; memory keeps its contents. Resets other than
@@ -610,10 +618,12 @@ folder in the local application data. If neither works, those tests are skipped.
 | `CircuitPythonAudioTests` | CircuitPython's `audiobusio.I2SOut` playing a `RawSample` on D11 at its sample rate, and `audiobusio.PDMIn` recording a microphone's samples on D10 |
 | `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
+| `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus |
 | `CircuitPythonSdCardTests` | CircuitPython's `sdcardio` reading and writing files on a microSD card in SPI mode with CS on D10 |
 | `FirmwareStoreTests` | The firmware store taking a file from a .tar.gz download, checking its digest, caching it, and reading it again without the network; and refusing a download whose digest does not match |
 | `Esp32S3BlockTests`, `Esp32S3MoreBlockTests` | eFuse programming and reading; HMAC with an HMAC_UP key and a refused key; a digital signature from parameters encrypted as configure_ds.py does, and a corrupted digest flagged; SHA DMA mode across calls and SHA-512/256 against FIPS 180-4; TWAI bit timing, a retry without acknowledgment, and the acceptance filter; the SD host enumerating a card and reading and writing blocks through DMA descriptors; an SD card in SPI mode; a ULP-FSM program (stage loop, stores, loads, branches, an RTC GPIO, WAKE, HALT, and the timer); an RV32IMC ULP-RISC-V program built with llvm-mc; an RTC I2C read; an LCD i80 transaction; the digital ADC's DMA stream; and a sigma-delta channel |
+| `Esp32S3InterruptAndBridgeTests` | ULP-RISC-V interrupts (its timer, a compressed EBREAK, the software interrupt, an RTC GPIO edge, `waitirq`, and a masked EBREAK that traps) in a program built with llvm-mc; UHCI sending a DMA frame through UART0 with SLIP separators and escapes and writing separated frames from UART0 into DMA; UHCI's end of frame by length, idle, and break; and the touch scan's interrupts and its wakeup from deep sleep |
 | `FatVolumeTests` | Formatting a 960 KB FAT12 drive with CircuitPython's layout; writing, listing, reading, replacing, and deleting files and directories with long and short names, across directory clusters; finding the file system behind a master boot record |
 | `SensorPartsTests` | The VL53L1X, LSM6DSOX, and BME280 through their registers: identification, reset, full-scale ranges, ranging with data ready and interrupt clear, BME280 readings checked against the datasheet's compensation formulas; and the MAX17048's readings and its reset command's NACK |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
