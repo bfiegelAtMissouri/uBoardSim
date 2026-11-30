@@ -200,15 +200,18 @@ avr-objdump. See [Assembler](#assembler). Its disassembler gives the same text a
 opcode, and its debugger has breakpoints, data watches, and step, step over, and step out (see
 [Disassembler and debugger](#disassembler-and-debugger)).
 
-Not written yet: the user interface.
+The Xtensa LX7 processor core of the ESP32-S3 is written and tested (see [The Xtensa core](#the-xtensa-core)); it is
+the first step toward the Adafruit ESP32-S3 TFT Feather running the official CircuitPython firmware. Not written yet:
+the rest of the ESP32-S3 chip (its memory map, boot ROM, flash and cache, and peripherals, including the USB serial
+port that carries the CircuitPython console) and the board.
 
 Boards for future development:
 
-- The Arduino Leonardo and the Arduino Micro (an ATmega32U4: its USB controller, which carries `Serial`, and
-  Timer/Counter4 are new peripherals).
+- The Adafruit ESP32-S3 TFT Feather (above).
 - Boards with other processors, which need a new CPU core and peripherals behind `IBoard`: the Arduino UNO R4
   (Renesas RA4M1, Arm Cortex-M4), the Arduino GIGA R1 WiFi (STMicroelectronics STM32H747, Cortex-M7 and Cortex-M4),
-  the Adafruit ESP32 Feather (Espressif ESP32, Xtensa LX6), and the MKS DLC32 laser engraver controller (ESP32).
+  and the MKS DLC32 laser engraver controller (Espressif ESP32, whose Xtensa LX6 cores are close to the LX7 core
+  above).
 
 Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P or ATmega2560 datasheet, uBoardSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
@@ -354,6 +357,11 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
+| `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
+| `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
+| `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
+| `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
+| `tools/build_xtensa_programs.sh` | Builds `tests/XtensaPrograms` with xtensa-esp32s3-elf-gcc, and the C program for the build computer to make its expected output |
 | `tools/build_arduino_sketch.sh` | Builds an Arduino Uno or Mega 2560 sketch into a HEX file with avr-gcc, from source checkouts of the Arduino AVR core and the libraries |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
@@ -390,6 +398,42 @@ The parts model logic levels and timing as the firmware sees them. Current, volt
 contact bounce, and brightness are not modeled. `St7789Display` shows the frame memory turned 180 degrees, the
 orientation in which Adafruit_ST7789 rotation 0 draws upright, and assumes an IPS panel that shows colors as
 written when INVON is set, as Adafruit_ST7789 sets it.
+
+## The Xtensa core
+
+`UBoardSim.Xtensa` is the processor core of the ESP32-S3: Xtensa LX7 in Espressif's configuration (LX7.0.12, from
+the ESP-IDF file `components/xtensa/esp32s3/include/xtensa/config/core-isa.h`). It has no dependencies; the chip
+around it reaches the core through `IXtensaBus` (memory reads, writes, and instruction fetches) and
+`XtensaCpu.SetInterruptLine`.
+
+- Instructions: the core instruction set; the code density (16-bit) instructions; 64 physical address registers in
+  windows of 16, with the window overflow check, the overflow and underflow exceptions, ENTRY, RETW, MOVSP and its
+  Alloca exception, and ROTW; zero-overhead loops; MUL16, MULL, MULUH, MULSH, and the 32-bit divides with their
+  divide-by-zero exception; MIN and MAX, NSA, SEXT, CLAMPS, SALT; the boolean registers; MAC16 with its 40-bit
+  accumulator; S32C1I; L32R with LITBASE; the region protection TLB instructions (their modes are kept but accesses
+  are not checked); and single precision floating point with its coprocessor enable (CPENABLE bit 0).
+- Exceptions and interrupts: exception architecture 2 (the user, kernel, and double exception vectors, EPC1, DEPC,
+  EXCCAUSE, and EXCVADDR); 32 interrupts at the ESP32-S3's levels and types (level, edge, software, timer, and the
+  NMI) with PS.INTLEVEL, PS.EXCM, and INTENABLE; the high-priority interrupt levels 2 to 7 with EPCn and EPSn and
+  RFI; the CCOMPARE0 to CCOMPARE2 timers; WAITI; and the debug exception for BREAK.
+- Timing: CCOUNT counts one cycle per instruction. Instruction timing (load delays, branch penalties, the loop
+  buffer) is not modeled.
+- Floating point: IEEE 754 single precision in all four FCR rounding modes, with subnormals. A NaN result is the
+  first NaN operand made quiet, or 0x7FC00000. FSR's exception flags are not set. The ESP32-S3 divides and takes
+  square roots in library sequences (DIV0.S, NEXP01.S, MADDN.S, MKDADJ.S, ADDEXP.S, ADDEXPM.S, DIVN.S, and their
+  square root counterparts) whose intermediate values the published documents do not define. The core models them
+  at the level of the sequence: MKDADJ.S gives the correctly rounded quotient and MKSADJ.S the correctly rounded root,
+  ADDEXPM.S copies it to the result register, and the other steps change nothing. The libgcc sequences then return
+  the correctly rounded result; the other registers they write do not hold what the hardware leaves in them.
+- Not emulated: the ESP32-S3 vector extension (PIE: the `ee.` instructions and the Q registers), whose encodings
+  raise the illegal instruction exception (its user registers, such as ACCX and SAR_BYTE, can be read and written);
+  the debug option's on-chip debug mode (LDDR32.P, SDDR32.P, RFDO, RFDD, breakpoint registers); and the
+  performance monitor.
+
+The decoder accepts exactly the encodings that the GNU disassembler for this configuration
+(`xtensa-esp32s3-elf-objdump`, binutils from Espressif's toolchain) accepts, apart from the vector extension, and
+`XtensaDisassembler` gives the same text. This was compared over every 24-bit and 16-bit encoding when the decoder was
+written; the test suite keeps a sample of them (see `XtensaTests`).
 
 ## Tests
 
@@ -460,6 +504,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
+| `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 
 The app's tests (`tests/UBoardSim.App.Tests`) run its user interface without a screen and click and drag with a
@@ -624,4 +669,7 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
   only.
 - avr-libc (BSD 3-clause license): the HEX files in `tests/Programs` contain its startup code and library functions;
   it is part of the tests only.
+- libgcc (GPL version 3 with the GCC Runtime Library Exception): `tests/XtensaPrograms/core_test.bin` contains its
+  integer, double, and floating point division and square root functions, which the exception lets a compiled
+  program carry under the program's own license; it is part of the tests only.
 - .NET runtime (MIT).

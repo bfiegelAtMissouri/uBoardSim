@@ -1,0 +1,404 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Numerics;
+
+namespace UBoardSim.Xtensa;
+
+/// <summary>The kinds of interrupt an interrupt number can be (the Xtensa configuration's interrupt types).</summary>
+public enum XtensaInterruptType
+{
+    /// <summary>Follows a level-sensitive input line.</summary>
+    Level,
+    /// <summary>Latched on a rising edge of an input line, cleared by INTCLEAR.</summary>
+    Edge,
+    /// <summary>Set by WSR.INTSET and cleared by WSR.INTCLEAR.</summary>
+    Software,
+    /// <summary>Set when CCOUNT reaches a CCOMPARE register, cleared by writing that CCOMPARE register.</summary>
+    Timer,
+    /// <summary>The performance monitor interrupt (not emulated; it is never set).</summary>
+    Profiling,
+    /// <summary>The non-maskable interrupt: edge-triggered, taken whatever INTENABLE and PS.INTLEVEL hold.</summary>
+    Nmi,
+}
+
+/// <summary>
+/// The Xtensa LX7 core of the ESP32-S3 (configuration LX7.0.12): 64 physical address registers in windows of 16,
+/// zero-overhead loops, 32-bit multiply and divide, MAC16, booleans, single precision floating point, exception
+/// architecture 2 with 32 interrupts at 7 levels, and 3 CCOMPARE timers.
+/// </summary>
+public sealed partial class XtensaCpu
+{
+    // Exception causes (EXCCAUSE).
+    public const int IllegalInstructionCause = 0;
+    public const int SyscallCause = 1;
+    public const int InstructionFetchErrorCause = 2;
+    public const int LoadStoreErrorCause = 3;
+    public const int Level1InterruptCause = 4;
+    public const int AllocaCause = 5;
+    public const int IntegerDivideByZeroCause = 6;
+    public const int Coprocessor0DisabledCause = 32;
+
+    // Special register numbers.
+    public const int LBEG = 0, LEND = 1, LCOUNT = 2, SAR = 3, BR = 4, LITBASE = 5, SCOMPARE1 = 12, ACCLO = 16,
+        ACCHI = 17, M0 = 32, WINDOWBASE = 72, WINDOWSTART = 73, ATOMCTL = 99, EPC1 = 177, DEPC = 192, EPS2 = 194,
+        EXCSAVE1 = 209, CPENABLE = 224, INTERRUPT = 226, INTCLEAR = 227, INTENABLE = 228, PS = 230, VECBASE = 231,
+        EXCCAUSE = 232, DEBUGCAUSE = 233, CCOUNT = 234, PRID = 235, EXCVADDR = 238, CCOMPARE0 = 240;
+
+    // User register numbers.
+    public const int THREADPTR = 231, FCR = 232, FSR = 233;
+
+    // PS fields.
+    const uint PsIntLevel = 0xF;
+    const uint PsExcm = 1u << 4;
+    const uint PsUm = 1u << 5;
+    const int PsOwbShift = 8;
+    const uint PsOwb = 0xFu << PsOwbShift;
+    const int PsCallIncShift = 16;
+    const uint PsCallInc = 3u << PsCallIncShift;
+    const uint PsWoe = 1u << 18;
+    const uint PsMask = 0x0007_0F3F;
+
+    /// <summary>The level at which PS.EXCM masks interrupts (XCHAL_EXCM_LEVEL).</summary>
+    public const int ExcmLevel = 3;
+
+    /// <summary>The debug exception level (XCHAL_DEBUGLEVEL).</summary>
+    public const int DebugLevel = 6;
+
+    /// <summary>The level of each interrupt number of the ESP32-S3 core.</summary>
+    public static readonly int[] InterruptLevels =
+        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 7, 3, 5, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 3, 4, 3, 4, 5];
+
+    /// <summary>The type of each interrupt number of the ESP32-S3 core.</summary>
+    public static readonly XtensaInterruptType[] InterruptTypes = BuildInterruptTypes();
+
+    /// <summary>The interrupt numbers that the CCOMPARE0, CCOMPARE1, and CCOMPARE2 timers set.</summary>
+    public static readonly int[] TimerInterrupts = [6, 15, 16];
+
+    static XtensaInterruptType[] BuildInterruptTypes()
+    {
+        var types = new XtensaInterruptType[32];
+        foreach (int n in new[] { 10, 22, 28, 30 }) types[n] = XtensaInterruptType.Edge;
+        types[6] = types[15] = types[16] = XtensaInterruptType.Timer;
+        types[7] = types[29] = XtensaInterruptType.Software;
+        types[11] = XtensaInterruptType.Profiling;
+        types[14] = XtensaInterruptType.Nmi;
+        return types;
+    }
+
+    static readonly uint[] InterruptVectorOffsets = [0, 0, 0x180, 0x1C0, 0x200, 0x240, 0x280, 0x2C0];
+    const uint KernelVectorOffset = 0x300;
+    const uint UserVectorOffset = 0x340;
+    const uint DoubleVectorOffset = 0x3C0;
+    static readonly uint[] OverflowVectorOffsets = [0, 0x00, 0x80, 0x100];
+    static readonly uint[] UnderflowVectorOffsets = [0, 0x40, 0xC0, 0x140];
+
+    /// <summary>The reset value of VECBASE (XCHAL_VECBASE_RESET_VADDR).</summary>
+    public const uint ResetVecbase = 0x4000_0000;
+
+    /// <summary>The reset vector (XCHAL_RESET_VECTOR_VADDR).</summary>
+    public const uint ResetVector = 0x4000_0400;
+
+    readonly IXtensaBus bus;
+    readonly uint[] physical = new uint[64];
+    readonly uint[] specialRegisters = new uint[256];
+    readonly uint[] userRegisters = new uint[256];
+    readonly uint[] floatRegisters = new uint[16];
+    uint softwareInterrupts;
+    uint edgeInterrupts;
+    uint levelLines;
+    uint timerInterrupts;
+
+    public XtensaCpu(IXtensaBus bus)
+    {
+        this.bus = bus;
+        Reset();
+    }
+
+    /// <summary>The address of the next instruction.</summary>
+    public uint Pc { get; set; }
+
+    /// <summary>True while WAITI waits for an interrupt.</summary>
+    public bool Waiting { get; private set; }
+
+    /// <summary>The number of instructions executed since reset (and of the cycles counted in CCOUNT).</summary>
+    public long Instructions { get; private set; }
+
+    /// <summary>The processor ID (PRID). The ESP32-S3 reads 0xCDCD on core 0 and 0xABAB on core 1.</summary>
+    public uint ProcessorId { get => specialRegisters[PRID]; set => specialRegisters[PRID] = value; }
+
+    /// <summary>Called for BREAK and BREAK.N with the two immediates. Return true if the host handled it (for example
+    /// to stop a test); otherwise the core takes the debug exception if PS.INTLEVEL is below the debug level.</summary>
+    public Func<XtensaCpu, int, int, bool>? Break { get; set; }
+
+    /// <summary>Called for SIMCALL. Return true if the host handled it; otherwise SIMCALL does nothing, as on hardware
+    /// without a simulator.</summary>
+    public Func<XtensaCpu, bool>? SimCall { get; set; }
+
+    /// <summary>Puts the core in its reset state and sets the PC to the reset vector.</summary>
+    public void Reset()
+    {
+        Array.Clear(physical);
+        Array.Clear(specialRegisters);
+        Array.Clear(userRegisters);
+        Array.Clear(floatRegisters);
+        softwareInterrupts = edgeInterrupts = levelLines = timerInterrupts = 0;
+        uint prid = specialRegisters[PRID];
+        specialRegisters[PS] = PsExcm | PsIntLevel;
+        specialRegisters[VECBASE] = ResetVecbase;
+        specialRegisters[WINDOWBASE] = 0;
+        specialRegisters[WINDOWSTART] = 1;
+        specialRegisters[PRID] = 0 == prid ? 0xCDCD : prid;
+        Pc = ResetVector;
+        Waiting = false;
+        Instructions = 0;
+    }
+
+    // ------------------------------------------------------------------------------------------------ Registers
+
+    int WindowBase => (int)specialRegisters[WINDOWBASE];
+
+    /// <summary>Address register a<paramref name="n"/> of the current window.</summary>
+    public uint GetA(int n) => physical[(WindowBase * 4 + n) & 63];
+
+    /// <summary>Sets address register a<paramref name="n"/> of the current window.</summary>
+    public void SetA(int n, uint value) => physical[(WindowBase * 4 + n) & 63] = value;
+
+    /// <summary>One of the 64 physical address registers.</summary>
+    public uint GetPhysical(int n) => physical[n & 63];
+
+    /// <summary>The bits of floating point register f<paramref name="n"/>.</summary>
+    public uint GetF(int n) => floatRegisters[n];
+
+    public void SetF(int n, uint bits) => floatRegisters[n] = bits;
+
+    /// <summary>A special register as RSR reads it.</summary>
+    public uint ReadSpecial(int sr) => sr switch
+    {
+        INTERRUPT => Interrupts,
+        ACCHI => (uint)(sbyte)specialRegisters[ACCHI],
+        _ => specialRegisters[sr],
+    };
+
+    /// <summary>A special register as WSR writes it.</summary>
+    public void WriteSpecial(int sr, uint value)
+    {
+        switch (sr)
+        {
+            case LCOUNT: case LBEG: case LEND: case LITBASE: case SCOMPARE1: case ACCLO:
+                specialRegisters[sr] = value;
+                break;
+            case SAR: specialRegisters[sr] = value & 0x3F; break;
+            case BR: specialRegisters[sr] = value & 0xFFFF; break;
+            case ACCHI: specialRegisters[sr] = value & 0xFF; break;
+            case WINDOWBASE: specialRegisters[sr] = value & 0xF; break;
+            case WINDOWSTART: specialRegisters[sr] = value & 0xFFFF; break;
+            case PS: specialRegisters[sr] = value & PsMask; break;
+            case INTERRUPT: softwareInterrupts |= value & SoftwareMask; break;
+            case INTCLEAR:
+                softwareInterrupts &= ~value;
+                edgeInterrupts &= ~value;
+                break;
+            case INTENABLE: specialRegisters[sr] = value; break;
+            case CCOMPARE0: case CCOMPARE0 + 1: case CCOMPARE0 + 2:
+                specialRegisters[sr] = value;
+                timerInterrupts &= ~(1u << TimerInterrupts[sr - CCOMPARE0]);
+                break;
+            case CPENABLE: specialRegisters[sr] = value & 0xFF; break;
+            case PRID: case 176: case 208: break;
+            default: specialRegisters[sr] = value; break;
+        }
+    }
+
+    /// <summary>A user register as RUR reads it.</summary>
+    public uint ReadUser(int ur) => userRegisters[ur];
+
+    /// <summary>A user register as WUR writes it.</summary>
+    public void WriteUser(int ur, uint value) => userRegisters[ur] = ur switch
+    {
+        FCR => value & 0xFFFF_F07F,
+        FSR => value & 0x0000_0F80,
+        _ => value,
+    };
+
+    // ------------------------------------------------------------------------------------------------ Interrupts
+
+    static uint MaskOf(XtensaInterruptType type)
+    {
+        uint mask = 0;
+        for (int n = 0; 32 > n; ++n)
+            if (type == InterruptTypes[n]) mask |= 1u << n;
+        return mask;
+    }
+
+    static readonly uint SoftwareMask = MaskOf(XtensaInterruptType.Software);
+    static readonly uint EdgeMask = MaskOf(XtensaInterruptType.Edge) | MaskOf(XtensaInterruptType.Nmi);
+    static readonly uint LevelMask = MaskOf(XtensaInterruptType.Level);
+    const uint NmiBit = 1u << 14;
+
+    /// <summary>The INTERRUPT register: the interrupts now requested.</summary>
+    public uint Interrupts => softwareInterrupts | edgeInterrupts | (levelLines & LevelMask) | timerInterrupts;
+
+    /// <summary>Sets the input line of an external interrupt. A level interrupt follows the line; an edge interrupt (and
+    /// the NMI) is latched when the line rises.</summary>
+    public void SetInterruptLine(int n, bool high)
+    {
+        uint bit = 1u << n;
+        bool wasHigh = 0 != (levelLines & bit);
+        if (high) levelLines |= bit; else levelLines &= ~bit;
+        if (high && !wasHigh && 0 != (EdgeMask & bit)) edgeInterrupts |= bit;
+    }
+
+    /// <summary>Takes the highest-level requested interrupt if its level is above the current level. Returns true if one
+    /// was taken.</summary>
+    bool TakeInterrupt()
+    {
+        uint requested = Interrupts;
+        uint enabled = requested & (specialRegisters[INTENABLE] | NmiBit);
+        if (0 == enabled) return false;
+        uint ps = specialRegisters[PS];
+        int current = (int)(ps & PsIntLevel);
+        if (0 != (ps & PsExcm) && ExcmLevel > current) current = ExcmLevel;
+        int best = 0;
+        for (uint bits = enabled; 0 != bits; bits &= bits - 1)
+        {
+            int level = InterruptLevels[BitOperations.TrailingZeroCount(bits)];
+            if (level > best) best = level;
+        }
+        if (best <= current) return false;
+        Waiting = false;
+        if (1 == best)
+        {
+            GeneralException(Level1InterruptCause);
+            return true;
+        }
+        specialRegisters[EPC1 + best - 1] = Pc;
+        specialRegisters[EPS2 + best - 2] = ps;
+        specialRegisters[PS] = (ps & ~PsIntLevel) | (uint)best | PsExcm;
+        Pc = specialRegisters[VECBASE] + InterruptVectorOffsets[best];
+        return true;
+    }
+
+    // ------------------------------------------------------------------------------------------------ Exceptions
+
+    /// <summary>Takes a general (level 1) exception at the current PC.</summary>
+    void GeneralException(int cause)
+    {
+        specialRegisters[EXCCAUSE] = (uint)cause;
+        uint ps = specialRegisters[PS];
+        uint vecbase = specialRegisters[VECBASE];
+        if (0 != (ps & PsExcm))
+        {
+            specialRegisters[DEPC] = Pc;
+            Pc = vecbase + DoubleVectorOffset;
+        }
+        else
+        {
+            specialRegisters[EPC1] = Pc;
+            Pc = vecbase + (0 != (ps & PsUm) ? UserVectorOffset : KernelVectorOffset);
+        }
+        specialRegisters[PS] = ps | PsExcm;
+    }
+
+    void GeneralException(int cause, uint virtualAddress)
+    {
+        specialRegisters[EXCVADDR] = virtualAddress;
+        GeneralException(cause);
+    }
+
+    /// <summary>Takes the debug exception (for BREAK) if PS.INTLEVEL is below the debug level.</summary>
+    void DebugException(uint cause)
+    {
+        uint ps = specialRegisters[PS];
+        if (DebugLevel <= (ps & PsIntLevel)) return;
+        specialRegisters[DEBUGCAUSE] = cause;
+        specialRegisters[EPC1 + DebugLevel - 1] = Pc;
+        specialRegisters[EPS2 + DebugLevel - 2] = ps;
+        specialRegisters[PS] = (ps & ~PsIntLevel) | DebugLevel | PsExcm;
+        Pc = specialRegisters[VECBASE] + InterruptVectorOffsets[DebugLevel];
+    }
+
+    // ------------------------------------------------------------------------------------------------ Windows
+
+    bool WindowStartBit(int frame) => 0 != (specialRegisters[WINDOWSTART] & (1u << (frame & 15)));
+
+    /// <summary>The window overflow check of an instruction that names registers up to a<paramref name="highest"/>:
+    /// takes the overflow exception and returns true if one of those registers belongs to a caller's frame.</summary>
+    bool WindowOverflowCheck(int highest)
+    {
+        uint ps = specialRegisters[PS];
+        if (4 > highest || 0 == (ps & PsWoe) || 0 != (ps & PsExcm)) return false;
+        int windowBase = WindowBase;
+        int n;
+        if (WindowStartBit(windowBase + 1)) n = 1;
+        else if (8 <= highest && WindowStartBit(windowBase + 2)) n = 2;
+        else if (12 <= highest && WindowStartBit(windowBase + 3)) n = 3;
+        else return false;
+        int m = (windowBase + n) & 15;
+        int size = WindowStartBit(m + 1) ? 1 : WindowStartBit(m + 2) ? 2 : 3;
+        specialRegisters[PS] = (ps & ~PsOwb) | ((uint)windowBase << PsOwbShift) | PsExcm;
+        specialRegisters[WINDOWBASE] = (uint)m;
+        specialRegisters[EPC1] = Pc;
+        Pc = specialRegisters[VECBASE] + OverflowVectorOffsets[size];
+        return true;
+    }
+
+    // ------------------------------------------------------------------------------------------------ Running
+
+    /// <summary>Executes one instruction, or takes one interrupt, or (while waiting) counts one cycle.</summary>
+    public void Step()
+    {
+        if (TakeInterrupt())
+        {
+            Tick();
+            return;
+        }
+        if (Waiting)
+        {
+            Tick();
+            return;
+        }
+        uint pc = Pc;
+        uint word;
+        try
+        {
+            word = bus.Fetch(pc);
+        }
+        catch (XtensaBusException)
+        {
+            GeneralException(InstructionFetchErrorCause, pc);
+            Tick();
+            return;
+        }
+        var instruction = XtensaDecoder.Decode(word);
+        if (!WindowOverflowCheck(instruction.HighestAr))
+        {
+            try
+            {
+                Execute(in instruction, pc);
+            }
+            catch (XtensaBusException error)
+            {
+                Pc = pc;
+                GeneralException(LoadStoreErrorCause, error.Address);
+            }
+        }
+        Tick();
+    }
+
+    /// <summary>Runs <paramref name="count"/> steps.</summary>
+    public void Run(long count)
+    {
+        for (long i = 0; count > i; ++i) Step();
+    }
+
+    void Tick()
+    {
+        ++Instructions;
+        uint ccount = specialRegisters[CCOUNT] + 1;
+        specialRegisters[CCOUNT] = ccount;
+        for (int n = 0; 3 > n; ++n)
+            if (ccount == specialRegisters[CCOMPARE0 + n])
+                timerInterrupts |= 1u << TimerInterrupts[n];
+    }
+}

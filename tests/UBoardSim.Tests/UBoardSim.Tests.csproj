@@ -30,12 +30,15 @@
     <None Include="..\AssemblerGolden\**" LinkBase="AssemblerGolden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\DisassemblerGolden\**" LinkBase="DisassemblerGolden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Projects\**" LinkBase="Projects" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\XtensaGolden\**" LinkBase="XtensaGolden" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\XtensaPrograms\**" LinkBase="XtensaPrograms" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\UBoardSim.Core\UBoardSim.Core.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Components\UBoardSim.Components.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Circuit\UBoardSim.Circuit.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
   </ItemGroup>
 
 </Project>

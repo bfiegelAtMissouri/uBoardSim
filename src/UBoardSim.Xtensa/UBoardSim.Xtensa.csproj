@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Xtensa LX7 processor core of the ESP32-S3 (instruction decoding, execution, exceptions, and interrupts).
+       The chip around it (memory map, ROM, peripherals) is a separate layer. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Xtensa</RootNamespace>
+  </PropertyGroup>
+
+</Project>

@@ -74,3 +74,16 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+
+=====================================================================================================================
+libgcc (test files only), https://gcc.gnu.org
+=====================================================================================================================
+
+tests/XtensaPrograms/core_test.bin, a test program built with xtensa-esp32s3-elf-gcc, contains functions from libgcc,
+the GCC support library (64-bit integer division, double precision arithmetic, and the single precision division and
+square root sequences). It is part of the tests only, not of the app. libgcc is copyright the Free Software
+Foundation, Inc., and is licensed under the GNU General Public License version 3 with the GCC Runtime Library
+Exception version 3.1, which permits a program compiled with GCC to include these functions under the program's own
+license terms:
+    https://www.gnu.org/licenses/gpl-3.0.html
+    https://www.gnu.org/licenses/gcc-exception-3.1.html
