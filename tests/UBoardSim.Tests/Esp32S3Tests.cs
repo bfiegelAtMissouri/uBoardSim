@@ -3,6 +3,7 @@
 
 using System.Text;
 using UBoardSim.Esp32;
+using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Tests;
@@ -40,40 +41,47 @@ public class Esp32S3Tests
         Assert.Equal(expected, chip.Console.ToString());
     }
 
-    [Fact(DisplayName = "ESP32-S3: CircuitPython boots, enumerates over USB, and answers at its REPL")]
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython boots, answers at its REPL over USB, and draws it on the TFT")]
     public void CircuitPythonRepl()
     {
         string? rom = Environment.GetEnvironmentVariable(RomVariable);
         string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
         Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
         Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
-        var chip = new Esp32S3(flashSize: 4 << 20);
-        chip.LoadRom(File.ReadAllBytes(rom));
-        chip.LoadFlash(0, File.ReadAllBytes(image));
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
         var host = new UBoardSim.Esp32.Usb.UsbSerialHost();
         var serial = new StringBuilder();
         host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
-        chip.Bus.Peripherals.UsbOtg.Attach(host);
+        board.PlugIn(host);
 
         bool RunUntil(Func<bool> condition, double seconds)
         {
             for (double t = 0; seconds > t; t += 0.05)
             {
                 if (condition()) return true;
-                chip.RunSeconds(0.05);
+                board.RunSeconds(0.05);
             }
             return condition();
         }
 
         Assert.True(RunUntil(() => host.Open, 10), "The serial port did not open.");
         Assert.Contains((2, 2, 0), host.Interfaces.Select(f => (f.Class, f.Subclass, f.Protocol)));
-        chip.RunSeconds(0.5);
+        board.RunSeconds(0.5);
         host.Type("\r");
         Assert.True(RunUntil(() => serial.ToString().Contains(">>> "), 3), "No REPL prompt: " + serial);
         Assert.Contains("Adafruit CircuitPython", serial.ToString());
         serial.Clear();
         host.Type("print(6*7)\r");
         Assert.True(RunUntil(() => serial.ToString().Contains("\r\n42\r\n"), 3), "No answer: " + serial);
+
+        // The console is on the screen too: white text on black.
+        Assert.True(board.Display.DisplayOn);
+        int white = 0;
+        for (int y = 0; FeatherEsp32S3Tft.ScreenHeight > y; ++y)
+            for (int x = 0; FeatherEsp32S3Tft.ScreenWidth > x; ++x)
+                if (0xFFFFFF == board.GetScreenPixel(x, y)) ++white;
+        Assert.InRange(white, 500, FeatherEsp32S3Tft.ScreenWidth * FeatherEsp32S3Tft.ScreenHeight / 2);
     }
 
     [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, keeps them as WS2812 bits, and raises TX_END")]

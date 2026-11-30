@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
+    <ProjectReference Include="..\UBoardSim.Components\UBoardSim.Components.csproj" />
   </ItemGroup>
 
 </Project>

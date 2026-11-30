@@ -85,8 +85,10 @@ public sealed class St7789Display : ISpiDevice
         {
             if (!Selected)
             {
-                // Raising CS ends a command; a later data byte without a new command is ignored.
-                command = 0;
+                // Raising CS resets the serial interface but not the command: a memory write continues with the
+                // data of the next selection, which drivers that send the command and the pixels in separate
+                // transactions (ESP-IDF's LCD driver, CircuitPython's displayio) rely on.
+                pixelBytes.Clear();
                 RaisePixelsChanged();
             }
         };
