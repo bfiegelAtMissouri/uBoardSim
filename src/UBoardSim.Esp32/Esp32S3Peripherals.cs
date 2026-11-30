@@ -51,6 +51,10 @@ public sealed class Esp32S3Peripherals
     readonly Entry[] entries;
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
+    // The devices each clock drives, and the devices with interrupt sources.
+    readonly IEspDevice[][] clocked;
+    readonly Entry[] sources;
+    readonly uint[] status = new uint[4];
 
     static readonly (ClockDomain Domain, ulong Divider)[] Clocks =
         [(ClockDomain.Systimer, 15), (ClockDomain.Apb, 3), (ClockDomain.RtcSlow, 1600), (ClockDomain.Cpu, 1)];
@@ -93,6 +97,8 @@ public sealed class Esp32S3Peripherals
                 SourceDmaOut0 + 4, SourceDmaIn0, SourceDmaIn0 + 1, SourceDmaIn0 + 2, SourceDmaIn0 + 3, SourceDmaIn0 + 4]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
+        clocked = Clocks.Select(c => entries.Where(e => c.Domain == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
+        sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
 
     Entry? Find(uint block, uint offset)
@@ -112,7 +118,7 @@ public sealed class Esp32S3Peripherals
     public uint Read32(uint address)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
-        if (0xC2 == block) InterruptMatrix.Status = SourceStatus();
+        if (0xC2 == block) InterruptMatrix.Status = (uint[])SourceStatus().Clone();
         return Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset);
     }
 
@@ -145,8 +151,8 @@ public sealed class Esp32S3Peripherals
     /// <summary>The interrupt sources asserted now, one bit per source number.</summary>
     public uint[] SourceStatus()
     {
-        var status = new uint[4];
-        foreach (var e in entries)
+        Array.Clear(status);
+        foreach (var e in sources)
         {
             ulong bits = e.Device.InterruptSources;
             for (int b = 0; 0 != bits && e.Sources.Length > b; ++b, bits >>= 1)
@@ -184,8 +190,7 @@ public sealed class Esp32S3Peripherals
             ulong ticks = totalCycles / Clocks[d].Divider - ticksDone[d];
             if (0 == ticks) continue;
             ticksDone[d] += ticks;
-            foreach (var e in entries)
-                if (Clocks[d].Domain == e.Device.Clock) e.Device.Tick(ticks);
+            foreach (var device in clocked[d]) device.Tick(ticks);
         }
     }
 
@@ -193,12 +198,14 @@ public sealed class Esp32S3Peripherals
     public ulong? CyclesUntilDeadline()
     {
         ulong? best = null;
-        foreach (var e in entries)
+        for (int d = 0; Clocks.Length > d; ++d)
         {
-            if (e.Device.NextDeadline is not ulong ticks || e.Device.Clock is not ClockDomain domain) continue;
-            ulong divider = Clocks.First(c => c.Domain == domain).Divider;
-            ulong cycles = (0 < ticks ? ticks - 1 : 0) * divider;
-            best = null == best ? cycles : Math.Min(best.Value, cycles);
+            foreach (var device in clocked[d])
+            {
+                if (device.NextDeadline is not ulong ticks) continue;
+                ulong cycles = (0 < ticks ? ticks - 1 : 0) * Clocks[d].Divider;
+                best = null == best ? cycles : Math.Min(best.Value, cycles);
+            }
         }
         return best;
     }

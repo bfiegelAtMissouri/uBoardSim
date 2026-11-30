@@ -599,7 +599,7 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
 
     // Time.
 
-    public ClockDomain? Clock => null != Host ? ClockDomain.Cpu : null;
+    public ClockDomain? Clock => ClockDomain.Cpu;
 
     public void Tick(ulong ticks)
     {

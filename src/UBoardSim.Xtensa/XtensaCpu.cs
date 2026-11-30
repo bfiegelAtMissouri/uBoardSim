@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Buffers.Binary;
 using System.Numerics;
 
 namespace UBoardSim.Xtensa;
@@ -297,6 +298,26 @@ public sealed partial class XtensaCpu
             if (specialRegisters[CCOMPARE0 + n] - before - 1 < cycles) timerInterrupts |= 1u << TimerInterrupts[n];
     }
 
+    /// <summary>
+    /// While the core waits in WAITI with no interrupt to take, counts up to <paramref name="maxCycles"/> cycles at
+    /// once, stopping at the cycle where a CCOMPARE timer fires, and returns the cycles counted: the same as that many
+    /// <see cref="Step"/> calls. Returns 0 if the core is not waiting or an interrupt is pending.
+    /// </summary>
+    public int SkipWait(int maxCycles)
+    {
+        if (!Waiting || InterruptPending || 0 >= maxCycles) return 0;
+        uint cycles = (uint)maxCycles;
+        uint ccount = specialRegisters[CCOUNT];
+        for (int n = 0; 3 > n; ++n)
+        {
+            uint distance = specialRegisters[CCOMPARE0 + n] - ccount;
+            if (0 != distance && distance < cycles) cycles = distance;
+        }
+        AdvanceWhileWaiting(cycles);
+        Instructions += cycles;
+        return (int)cycles;
+    }
+
     /// <summary>Takes the highest-level requested interrupt if its level is above the current level. Returns true if one
     /// was taken.</summary>
     bool TakeInterrupt()
@@ -415,9 +436,11 @@ public sealed partial class XtensaCpu
         }
         uint pc = Pc;
         uint word;
-        try
+        if (pc - codeStart < codeSpan)
+            word = BinaryPrimitives.ReadUInt32LittleEndian(codeMemory.AsSpan(codeOffset + (int)(pc - codeStart)));
+        else try
         {
-            word = bus.Fetch(pc);
+            word = FetchSlow(pc);
         }
         catch (XtensaBusException)
         {
@@ -425,7 +448,7 @@ public sealed partial class XtensaCpu
             Tick();
             return;
         }
-        var instruction = XtensaDecoder.Decode(word);
+        ref readonly var instruction = ref Decoded(word);
         if (!WindowOverflowCheck(instruction.HighestAr))
         {
             try
@@ -441,6 +464,63 @@ public sealed partial class XtensaCpu
         Tick();
     }
 
+    // The code region the core fetches from directly (see IXtensaBus.TryMapCode). codeSpan is the number of
+    // addresses from codeStart at which all 4 bytes of a fetch are inside the region (0: no region).
+    byte[] codeMemory = [];
+    int codeOffset;
+    uint codeStart, codeSpan;
+
+    // Recently used code regions, so that moving between IRAM and flash code does not ask the bus each time.
+    readonly (byte[] Memory, int Offset, uint Start, uint Span)[] codeRegions = new (byte[], int, uint, uint)[4];
+    int nextCodeRegion;
+
+    /// <summary>The bus's mapping of code changed: the core stops fetching from the regions it holds.</summary>
+    public void InvalidateCode()
+    {
+        codeSpan = 0;
+        codeMemory = [];
+        Array.Clear(codeRegions);
+    }
+
+    uint FetchSlow(uint pc)
+    {
+        foreach (var region in codeRegions)
+        {
+            if (pc - region.Start < region.Span)
+            {
+                (codeMemory, codeOffset, codeStart, codeSpan) = region;
+                return BinaryPrimitives.ReadUInt32LittleEndian(codeMemory.AsSpan(codeOffset + (int)(pc - codeStart)));
+            }
+        }
+        uint word = bus.Fetch(pc);
+        if (bus.TryMapCode(pc, out var memory, out int offset, out uint start, out uint end) && 4 <= end - start)
+        {
+            (codeMemory, codeOffset, codeStart, codeSpan) = (memory, offset, start, end - start - 3);
+            codeRegions[nextCodeRegion] = (memory, offset, start, codeSpan);
+            nextCodeRegion = (nextCodeRegion + 1) % codeRegions.Length;
+        }
+        return word;
+    }
+
+    // Decoded instructions by instruction word, direct mapped: decoding depends only on the instruction's bytes, so
+    // the cache needs no invalidation when memory changes.
+    const int DecodeCacheBits = 14;
+    readonly ulong[] decodedKeys = Enumerable.Repeat(ulong.MaxValue, 1 << DecodeCacheBits).ToArray();
+    readonly XtensaInstruction[] decoded = new XtensaInstruction[1 << DecodeCacheBits];
+
+    ref readonly XtensaInstruction Decoded(uint word)
+    {
+        int length = XtensaDecoder.LengthOf((byte)word);
+        uint key = 2 == length ? word & 0xFFFF : 3 == length ? word & 0xFF_FFFF : word;
+        int slot = (int)((key * 0x9E37_79B1u) >> (32 - DecodeCacheBits));
+        if (key != decodedKeys[slot])
+        {
+            decoded[slot] = XtensaDecoder.Decode(word);
+            decodedKeys[slot] = key;
+        }
+        return ref decoded[slot];
+    }
+
     /// <summary>Runs <paramref name="count"/> steps.</summary>
     public void Run(long count)
     {
@@ -452,8 +532,8 @@ public sealed partial class XtensaCpu
         ++Instructions;
         uint ccount = specialRegisters[CCOUNT] + 1;
         specialRegisters[CCOUNT] = ccount;
-        for (int n = 0; 3 > n; ++n)
-            if (ccount == specialRegisters[CCOMPARE0 + n])
-                timerInterrupts |= 1u << TimerInterrupts[n];
+        if (ccount == specialRegisters[CCOMPARE0]) timerInterrupts |= 1u << TimerInterrupts[0];
+        if (ccount == specialRegisters[CCOMPARE0 + 1]) timerInterrupts |= 1u << TimerInterrupts[1];
+        if (ccount == specialRegisters[CCOMPARE0 + 2]) timerInterrupts |= 1u << TimerInterrupts[2];
     }
 }

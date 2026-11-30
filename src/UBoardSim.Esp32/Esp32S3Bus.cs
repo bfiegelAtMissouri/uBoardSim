@@ -149,6 +149,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         if (MmuTable <= address && MmuTable + MmuEntries * 4 > address)
         {
             Mmu[(address - MmuTable) >> 2] = value & 0xFFFF;
+            CodeMapChanged?.Invoke();
             return;
         }
         FlushTicks();
@@ -253,6 +254,36 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             if (null != m) word |= (uint)m[o] << (8 * i);
         }
         return word;
+    }
+
+    /// <summary>Raised when the cache MMU changes, so the cores drop the code regions they fetch from.</summary>
+    public event Action? CodeMapChanged;
+
+    public bool TryMapCode(uint address, out byte[] memory, out int offset, out uint start, out uint end)
+    {
+        memory = Sram;
+        offset = 0;
+        start = end = 0;
+        if (IramLow <= address && IramHigh > address)
+        {
+            (start, end) = (IramLow, IramHigh);
+            return true;
+        }
+        if (IromLow <= address && IromHigh > address)
+        {
+            (memory, start, end) = (Irom, IromLow, IromHigh);
+            return true;
+        }
+        if (IbusLow <= address && IbusHigh > address)
+        {
+            // One MMU page.
+            start = address & ~(uint)(Page - 1);
+            byte[]? mapped = Resolve(start, out offset, out _);
+            if (null == mapped || mapped.Length < offset + Page) return false;
+            (memory, end) = (mapped, start + Page);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Writes bytes the way a loader does, ignoring read-only protection. Returns false if an address has no

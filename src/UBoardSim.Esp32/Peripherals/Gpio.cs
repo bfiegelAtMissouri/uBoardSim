@@ -26,6 +26,8 @@ public sealed class Gpio : IEspDevice
     public readonly uint[] FunctionOutSelect = Enumerable.Repeat(0x100u, Pins).ToArray();
     public uint Strap = 0x0F;
     ulong pullUp, pullDown, externalMask, externalLevels;
+    // The pins whose interrupt is enabled (PinConfig bit 13).
+    ulong interruptPins;
 
     /// <summary>Called with (pin, level) for each pin whose driven output changes.</summary>
     public Action<int, bool>? OutputChanged;
@@ -98,10 +100,11 @@ public sealed class Gpio : IEspDevice
     {
         get
         {
-            for (int p = 0; Pins > p; ++p)
+            if (0 == interruptPins) return 0;
+            for (ulong pins = interruptPins; 0 != pins; pins &= pins - 1)
             {
+                int p = BitOperations.TrailingZeroCount(pins);
                 uint config = PinConfig[p];
-                if (0 == ((config >> 13) & 1)) continue;
                 uint type = (config >> 7) & 7;
                 if (0 != (Status & (1ul << p)) || (4 == type && !Level(p)) || (5 == type && Level(p))) return 1;
             }
@@ -157,7 +160,14 @@ public sealed class Gpio : IEspDevice
                 else if (0x50 == offset) Status = (Status & 0xFFFF_FFFF) | (v << 32);
                 else if (0x54 == offset) Status |= v << 32;
                 else if (0x58 == offset) Status &= ~(v << 32);
-                else if (0x74 <= offset && 0x134 >= offset) PinConfig[(offset - 0x74) / 4] = value;
+                else if (0x74 <= offset && 0x134 >= offset)
+                {
+                    int pin = (int)((offset - 0x74) / 4);
+                    PinConfig[pin] = value;
+                    // INT_ENA (bits 13 to 17) routes the pin's interrupt to a CPU; bit 13 is the one modeled.
+                    if (0 != ((value >> 13) & 1)) interruptPins |= 1ul << pin;
+                    else interruptPins &= ~(1ul << pin);
+                }
                 else if (0x154 <= offset && 0x550 >= offset) FunctionInSelect[(offset - 0x154) / 4] = value;
                 else if (0x554 <= offset && 0x614 >= offset) FunctionOutSelect[(offset - 0x554) / 4] = value;
                 else ram.Set(offset, value);

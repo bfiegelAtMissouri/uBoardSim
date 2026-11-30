@@ -21,6 +21,20 @@ public interface IXtensaBus
     /// <summary>The 4 bytes at <paramref name="address"/>, the first in bits 0 to 7 (an instruction is 2, 3, or 4 of
     /// them).</summary>
     uint Fetch(uint address);
+
+    /// <summary>
+    /// The memory that holds the code at <paramref name="address"/>, for the core to fetch from directly: the array,
+    /// the offset in it of <paramref name="start"/>, and the address range [<paramref name="start"/>,
+    /// <paramref name="end"/>) it covers. The core keeps using the range until <see cref="InvalidateCode"/> tells it
+    /// the mapping changed. False if the bus has no such region; the core then calls <see cref="Fetch"/>.
+    /// </summary>
+    bool TryMapCode(uint address, out byte[] memory, out int offset, out uint start, out uint end)
+    {
+        memory = [];
+        offset = 0;
+        start = end = 0;
+        return false;
+    }
 }
 
 /// <summary>Thrown by a bus for an access it refuses.</summary>

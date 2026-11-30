@@ -42,6 +42,10 @@ public sealed class Esp32S3
         Bus = new Esp32S3Bus(flashSize, psramSize, mac ?? [0x7C, 0xDF, 0xA1, 0x00, 0x00, 0x01]);
         Cores = [new XtensaCpu(Bus) { ProcessorId = 0xCDCD }, new XtensaCpu(Bus) { ProcessorId = 0xABAB }];
         foreach (var core in Cores) core.Reset();
+        Bus.CodeMapChanged += () =>
+        {
+            foreach (var core in Cores) core.InvalidateCode();
+        };
         Bus.Peripherals.Uart[0].Transmit = b => Console.Append((char)b);
         Bus.Peripherals.UsbSerialJtag.Transmit = packet => UsbConsole.Append(Encoding.Latin1.GetString(packet));
     }
@@ -105,12 +109,12 @@ public sealed class Esp32S3
     /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
     public ulong RunRound()
     {
-        var states = new[] { StateOf(0), StateOf(1) };
-        if (CoreState.Reset == states[1]) Cores[1].Reset();
+        var core1State = StateOf(1);
+        if (CoreState.Reset == core1State) Cores[1].Reset();
         if (Bus.InterruptsDirty) UpdateInterruptLines();
-        bool idle = true;
-        for (int c = 0; 2 > c; ++c)
-            if (CoreState.Running == states[c] && (!Cores[c].Waiting || Cores[c].InterruptPending)) idle = false;
+        bool core1Running = CoreState.Running == core1State;
+        bool idle = (Cores[0].Waiting && !Cores[0].InterruptPending)
+            && (!core1Running || (Cores[1].Waiting && !Cores[1].InterruptPending));
         ulong cycles;
         if (idle)
         {
@@ -123,12 +127,22 @@ public sealed class Esp32S3
         {
             for (int c = 0; 2 > c; ++c)
             {
-                if (CoreState.Running != states[c]) continue;
+                if (1 == c && !core1Running) continue;
                 var core = Cores[c];
-                for (int i = 0; Quantum > i; ++i)
+                for (int i = 0; Quantum > i;)
                 {
                     if (Bus.InterruptsDirty) UpdateInterruptLines();
+                    if (core.Waiting)
+                    {
+                        int skipped = core.SkipWait(Quantum - i);
+                        if (0 < skipped)
+                        {
+                            i += skipped;
+                            continue;
+                        }
+                    }
                     core.Step();
+                    ++i;
                 }
             }
             cycles = Quantum;
