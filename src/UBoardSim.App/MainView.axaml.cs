@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -983,6 +984,18 @@ public partial class MainView : UserControl
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && 0 < value
             ? value * multiplier
             : null;
+    }
+
+    private void OnOpenFeather(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            new FeatherWindow().Show(owner);
+            return;
+        }
+        // In a browser there is one view: the Feather takes the page.
+        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = new FeatherView();
     }
 
     private void OnAbout(object? sender, RoutedEventArgs e)

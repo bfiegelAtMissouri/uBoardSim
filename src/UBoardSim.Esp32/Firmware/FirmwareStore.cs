@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+
+namespace UBoardSim.Esp32.Firmware;
+
+/// <summary>
+/// A file the emulator needs that cannot ship with it: where it is published, the member to take when it comes in a
+/// .tar.gz archive, and the SHA-256 digest of the file itself, which is checked before the file is used or kept.
+/// </summary>
+public sealed record FirmwareFile(string Name, string Description, Uri Source, string? ArchiveMember, string Sha256);
+
+/// <summary>
+/// Downloads the ESP32-S3 mask ROM and the CircuitPython firmware on first use and keeps them in a cache folder, so
+/// later runs work offline.
+/// </summary>
+public sealed class FirmwareStore
+{
+    /// <summary>The ESP32-S3's mask ROM as an ELF file, from Espressif's esp-rom-elfs release 20241011.</summary>
+    public static readonly FirmwareFile Esp32S3Rom = new(
+        "esp32s3_rev0_rom.elf",
+        "the ESP32-S3 mask ROM (Espressif esp-rom-elfs 20241011)",
+        new Uri("https://github.com/espressif/esp-rom-elfs/releases/download/20241011/esp-rom-elfs-20241011.tar.gz"),
+        "esp32s3_rev0_rom.elf",
+        "c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd");
+
+    /// <summary>CircuitPython 10.3.2 for the Adafruit Feather ESP32-S3 TFT, the full flash image (US English).</summary>
+    public static readonly FirmwareFile CircuitPythonFeatherS3Tft = new(
+        "adafruit-circuitpython-adafruit_feather_esp32s3_tft-en_US-10.3.2.bin",
+        "CircuitPython 10.3.2 for the Feather ESP32-S3 TFT",
+        new Uri("https://downloads.circuitpython.org/bin/adafruit_feather_esp32s3_tft/en_US/"
+            + "adafruit-circuitpython-adafruit_feather_esp32s3_tft-en_US-10.3.2.bin"),
+        null,
+        "9edaf5a59343d6f5539e54c7d45d6066a3a5f640c7401dc6f7c1c17c509d0357");
+
+    /// <summary>The cache folder: a uBoardSim/firmware folder in the user's local application data.</summary>
+    public static string DefaultFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uBoardSim", "firmware");
+
+    public string Folder { get; }
+
+    public FirmwareStore(string? folder = null) => Folder = folder ?? DefaultFolder;
+
+    string PathOf(FirmwareFile file) => Path.Combine(Folder, file.Name);
+
+    /// <summary>The file from the cache, or null if it is not there or its digest does not match.</summary>
+    public byte[]? TryLoad(FirmwareFile file)
+    {
+        string path = PathOf(file);
+        if (!File.Exists(path)) return null;
+        byte[] bytes = File.ReadAllBytes(path);
+        return Matches(file, bytes) ? bytes : null;
+    }
+
+    static bool Matches(FirmwareFile file, byte[] bytes) =>
+        string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), file.Sha256, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The file from the cache, or downloaded into it. Throws <see cref="InvalidDataException"/> if the download does
+    /// not hold the expected file, and <see cref="HttpRequestException"/> if it fails.
+    /// </summary>
+    public async Task<byte[]> GetAsync(FirmwareFile file, HttpClient client, CancellationToken cancel = default)
+    {
+        if (TryLoad(file) is { } cached) return cached;
+        byte[] download = await client.GetByteArrayAsync(file.Source, cancel);
+        byte[] bytes = null == file.ArchiveMember ? download : Extract(download, file.ArchiveMember);
+        if (!Matches(file, bytes)) throw new InvalidDataException($"The download of {file.Description} does not match its SHA-256 digest.");
+        Directory.CreateDirectory(Folder);
+        string temporary = PathOf(file) + ".part";
+        await File.WriteAllBytesAsync(temporary, bytes, cancel);
+        File.Move(temporary, PathOf(file), true);
+        return bytes;
+    }
+
+    /// <summary>A member of a .tar.gz archive, found by its file name in any folder.</summary>
+    static byte[] Extract(byte[] archive, string member)
+    {
+        using var gzip = new GZipStream(new MemoryStream(archive), CompressionMode.Decompress);
+        using var tar = new TarReader(gzip);
+        while (tar.GetNextEntry() is { } entry)
+        {
+            if (member != Path.GetFileName(entry.Name) || null == entry.DataStream) continue;
+            using var data = new MemoryStream();
+            entry.DataStream.CopyTo(data);
+            return data.ToArray();
+        }
+        throw new InvalidDataException($"The archive has no {member}.");
+    }
+}

@@ -40,6 +40,26 @@ public static class Gui
         }
     }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
+    /// <summary>Runs <paramref name="test"/> with a shown Feather window whose firmware comes from
+    /// <paramref name="store"/>, and closes the window afterward.</summary>
+    public static void RunFeather(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<FeatherWindow> test) =>
+        Session.Value.Dispatch(() =>
+        {
+            var window = new FeatherWindow(store) { Width = 1200, Height = 760 };
+            window.Show();
+            Settle();
+            try
+            {
+                test(window);
+            }
+            finally
+            {
+                window.View.Stop();
+                window.Close();
+                Settle();
+            }
+        }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+
     /// <summary>Runs queued work (layout, posted calls) and renders a frame.</summary>
     public static void Settle()
     {
@@ -52,7 +72,7 @@ public static class Gui
     }
 
     /// <summary>Saves the window's picture to UBOARDSIM_SCREENSHOTS/<paramref name="name"/>.png, when that is set.</summary>
-    public static void Screenshot(MainWindow window, string name)
+    public static void Screenshot(Avalonia.Controls.Window window, string name)
     {
         string? folder = Environment.GetEnvironmentVariable("UBOARDSIM_SCREENSHOTS");
         Settle();

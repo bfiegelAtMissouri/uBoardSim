@@ -313,6 +313,18 @@ is ground. The linear ICs:
 The LM317, LM337, LM336, LM3900, LM386, MAX232, MC1488, MC1489, and the monostable chips (74LS122, 74LS123,
 74LS221, CD4538) are not in the catalog yet.
 
+**Feather ESP32-S3 TFT.** Boards > Feather ESP32-S3 TFT (CircuitPython) opens a window for the Adafruit Feather
+ESP32-S3 TFT running CircuitPython 10.3.2. The first time, it asks to download the ESP32-S3 mask ROM (from
+Espressif's esp-rom-elfs release on GitHub) and the CircuitPython image (from circuitpython.org); it checks each
+file's SHA-256 digest and keeps them in a `uBoardSim/firmware` folder in the user's local application data, so later
+runs work offline. Neither file is part of this repository. The window shows the board's screen, NeoPixel, and red
+LED, with its RESET and BOOT buttons (BOOT is held while the mouse button is down). The code.py tab edits the program:
+before the first run it is the drive's starting code.py, and Save to CIRCUITPY writes it over USB while CircuitPython
+runs, which restarts the program. The Serial tab is the USB serial console (Ctrl-C enters the REPL and Ctrl-D leaves
+it), and the Sensors and pins tab sets what the BME280, VL53L1X, and LSM6DSOX on the STEMMA QT connector measure,
+the voltages on A0 to A5, the CPU temperature, and the battery's voltage and charge. While the board runs, the
+toolbar shows the emulated time and its speed as a percentage of real time.
+
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board runs only
 once the board has a program.
 
@@ -362,7 +374,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
-| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the Feather ESP32-S3 TFT board (`Boards/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
+| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the Feather ESP32-S3 TFT board and its CircuitPython setup (`Boards/`), the firmware download and cache (`Firmware/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
 | `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
 | `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
 | `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
@@ -583,6 +595,7 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus (skipped unless `UBOARDSIM_CIRCUITPYTHON_LIBS` also names a folder with the libraries in the layout of a CIRCUITPY lib folder) |
+| `FirmwareStoreTests` | The firmware store taking a file from a .tar.gz download, checking its digest, caching it, and reading it again without the network; and refusing a download whose digest does not match |
 | `FatVolumeTests` | Formatting a 960 KB FAT12 drive with CircuitPython's layout; writing, listing, reading, replacing, and deleting files and directories with long and short names, across directory clusters; finding the file system behind a master boot record |
 | `SensorPartsTests` | The VL53L1X, LSM6DSOX, and BME280 through their registers: identification, reset, full-scale ranges, ranging with data ready and interrupt clear, BME280 readings checked against the datasheet's compensation formulas; and the MAX17048's readings and its reset command's NACK |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
@@ -597,6 +610,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; and a 555 blinker on a bench supply with no board, running |
+| `FeatherViewTests` | The Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` and `UBOARDSIM_ESP32S3_CIRCUITPYTHON` name the ROM ELF and CircuitPython 10.3.2 for the Feather ESP32-S3 TFT) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

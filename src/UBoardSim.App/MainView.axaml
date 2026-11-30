@@ -29,6 +29,9 @@
         <MenuItem Header="_Stop" InputGesture="Shift+F5" Click="OnStop" />
         <MenuItem Header="Press _Reset" Click="OnReset" />
       </MenuItem>
+      <MenuItem Header="_Boards">
+        <MenuItem Header="_Feather ESP32-S3 TFT (CircuitPython)..." Click="OnOpenFeather" />
+      </MenuItem>
       <MenuItem Header="_View">
         <MenuItem Header="_Fit to window" InputGesture="Ctrl+0" Click="OnFit" />
         <MenuItem Header="_Turn a quarter turn" InputGesture="Ctrl+T" Click="OnTurnView" />
