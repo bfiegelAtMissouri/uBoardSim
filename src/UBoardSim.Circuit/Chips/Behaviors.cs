@@ -426,3 +426,58 @@ public sealed class AnalogMultiplexer(IReadOnlyList<(int Switch, Func<AnalogMult
         }
     }
 }
+
+/// <summary>
+/// The 74LS75 4-bit latch: while an enable (1C2C for latches 1 and 2, 3C4C for 3 and 4) is high, its latches' Q
+/// outputs follow their D inputs; when it goes low, they keep the last level. Each latch also has a Q̄ output.
+/// </summary>
+public sealed class Latch75 : LogicChip
+{
+    private readonly bool[] state = new bool[4];
+
+    protected override void Update()
+    {
+        for (int i = 0; 4 > i; ++i)
+        {
+            if (In(2 > i ? "1C2C" : "3C4C"))
+            {
+                state[i] = In($"{i + 1}D");
+            }
+            Out($"{i + 1}Q", state[i]);
+            Out($"~{i + 1}Q", !state[i]);
+        }
+    }
+}
+
+/// <summary>
+/// The CD4029B presettable up/down counter: PRESET ENABLE high loads JAM1 to JAM4 at once; otherwise the count
+/// advances on CLOCK's rising edge while CARRY IN is low, up while UP/DOWN is high and down while it is low, in
+/// binary (0 to 15) while BINARY/DECADE is high and in decades (0 to 9) while it is low. CARRY OUT goes low at the
+/// last count (15 or 9 counting up, 0 counting down) while CARRY IN is low. A decade count preset to 10 to 15 counts
+/// on as a binary count until it reaches 0 or 9; the datasheet's sequence for those states is not modeled.
+/// </summary>
+public sealed class Counter4029 : LogicChip
+{
+    private int count;
+
+    protected override void Update()
+    {
+        bool up = In("UP/~DOWN"), binary = In("BIN/~DEC");
+        int last = binary ? 15 : 9;
+        if (In("PE"))
+        {
+            count = Number("JAM1", "JAM2", "JAM3", "JAM4");
+        }
+        else if (Rose("CLK") && !In("~CI"))
+        {
+            count = up
+                ? (last == count ? 0 : (count + 1) & 15)
+                : (0 == count ? last : count - 1);
+        }
+        for (int i = 0; 4 > i; ++i)
+        {
+            Out($"Q{i + 1}", 0 != (count & (1 << i)));
+        }
+        Out("~CO", !(!In("~CI") && (up ? last == count : 0 == count)));
+    }
+}

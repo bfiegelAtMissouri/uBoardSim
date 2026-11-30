@@ -41,6 +41,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private (Wire? Wire, int Index, long Ticks) lastBendPress = (null, -1, 0);
     private Point mouseGrid;
     private (Keypad Keypad, char Key)? pressedKey;
+    private PushbuttonState? pressedButton;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -462,6 +463,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "arduino-mega-2560" => "mega",
             "arduino-nano" => "nano",
             "keypad-4x4" => "keypad",
+            "potentiometer" => "pot",
+            "pushbutton" => "sw",
             "st7789-240x320" => "screen",
             "kyx-3102as" => "digit",
             _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
@@ -485,10 +488,17 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "capacitor" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-7) },
             "capacitor-electrolytic" => new Dictionary<string, JsonElement> { ["farads"] = Project.Value(1e-5) },
             "dc-supply" => new Dictionary<string, JsonElement> { ["volts"] = Project.Value(12) },
+            "potentiometer" => new Dictionary<string, JsonElement>
+            {
+                ["ohms"] = Project.Value(10_000), ["position"] = Project.Value(0.5),
+            },
             _ => null,
         };
         return part;
     }
+
+    /// <summary>Raised when the wheel turns a potentiometer while the design runs, with its new position.</summary>
+    public event Action<PartInstance, double>? PotentiometerTurned;
 
     public void Select(PartInstance? part, Wire? wire = null)
     {
@@ -539,6 +549,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             pressedKey.Value.Keypad.Release(pressedKey.Value.Key);
             pressedKey = null;
+        }
+        if (null != pressedButton)
+        {
+            pressedButton.Release();
+            pressedButton = null;
+            InvalidateVisual();
         }
         gesture = Gesture.None;
         wireStart = null;
@@ -700,6 +716,14 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                     }
                 }
             }
+            if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
+            {
+                button.Press();
+                pressedButton = button;
+                gesture = Gesture.PressKey;
+                InvalidateVisual();
+                return;
+            }
             if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
             {
                 Run?.Simulation.Board?.PressReset();
@@ -812,8 +836,28 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        ZoomAt(e.GetPosition(this), Math.Pow(1.15, e.Delta.Y));
         e.Handled = true;
+        // While the design runs, the wheel over a potentiometer turns it.
+        if (null != Run)
+        {
+            var grid = ToGrid(e.GetPosition(this));
+            foreach (var part in TopDown)
+            {
+                if (!HitsBody(part, grid))
+                {
+                    continue;
+                }
+                if ("potentiometer" == part.Type && Run.Potentiometer(part.Id) is { } pot)
+                {
+                    pot.Position += 0.05 * Math.Sign(e.Delta.Y);
+                    PotentiometerTurned?.Invoke(part, pot.Position);
+                    InvalidateVisual();
+                    return;
+                }
+                break;
+            }
+        }
+        ZoomAt(e.GetPosition(this), Math.Pow(1.15, e.Delta.Y));
     }
 
     /// <summary>Zooms by <paramref name="factor"/>, keeping the point under <paramref name="screen"/> in place.</summary>

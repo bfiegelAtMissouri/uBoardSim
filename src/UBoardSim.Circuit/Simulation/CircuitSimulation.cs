@@ -355,6 +355,13 @@ public sealed partial class CircuitSimulation
                 var led = new LedState(Network.Add(new Diode(N("A"), N("K"), ForwardVolts(part))));
                 behaviors[part.Id] = led;
                 break;
+            case "potentiometer":
+                behaviors[part.Id] = new PotentiometerState(Network, N("1"), N("W"), N("3"), Param(part, "ohms", 10_000),
+                    Param(part, "position", 0.5));
+                break;
+            case "pushbutton":
+                behaviors[part.Id] = new PushbuttonState(Network.Add(new Conductance(N("1"), N("3"), OpenOhms)));
+                break;
             case "keypad-4x4":
                 behaviors[part.Id] = new Keypad(Network, [N("R1"), N("R2"), N("R3"), N("R4")],
                     [N("C1"), N("C2"), N("C3"), N("C4")], MatrixKeypad.TicTacToeLayout);
@@ -578,4 +585,45 @@ public sealed class Keypad
     public void Release(char key) => switches[key].SetOhms(CircuitSimulation.OpenOhms);
 
     public bool IsPressed(char key) => CircuitSimulation.ClosedOhms == switches[key].Ohms;
+}
+
+/// <summary>
+/// A potentiometer in a running circuit: its resistance split between the ends at the wiper's position, 0 at end 1 and
+/// 1 at end 3. Each side keeps at least <see cref="CircuitSimulation.ClosedOhms"/>.
+/// </summary>
+public sealed class PotentiometerState
+{
+    private readonly Conductance first, second;
+
+    public double Ohms { get; }
+
+    public PotentiometerState(ElectricalNetwork network, Node end1, Node wiper, Node end3, double ohms, double position)
+    {
+        Ohms = ohms;
+        first = network.Add(new Conductance(end1, wiper, CircuitSimulation.OpenOhms));
+        second = network.Add(new Conductance(wiper, end3, CircuitSimulation.OpenOhms));
+        Position = position;
+    }
+
+    /// <summary>The wiper's position from end 1 (0) to end 3 (1).</summary>
+    public double Position
+    {
+        get;
+        set
+        {
+            field = Math.Clamp(value, 0, 1);
+            first.SetOhms(Math.Max(CircuitSimulation.ClosedOhms, Ohms * field));
+            second.SetOhms(Math.Max(CircuitSimulation.ClosedOhms, Ohms * (1 - field)));
+        }
+    }
+}
+
+/// <summary>A pushbutton in a running circuit: pressed, it joins legs 1 and 2 to legs 3 and 4.</summary>
+public sealed class PushbuttonState(Conductance contact)
+{
+    public void Press() => contact.SetOhms(CircuitSimulation.ClosedOhms);
+
+    public void Release() => contact.SetOhms(CircuitSimulation.OpenOhms);
+
+    public bool IsPressed => CircuitSimulation.ClosedOhms == contact.Ohms;
 }

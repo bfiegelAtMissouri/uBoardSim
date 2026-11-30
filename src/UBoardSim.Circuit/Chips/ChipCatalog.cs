@@ -136,7 +136,10 @@ public static class ChipCatalog
                 ["S", "1A", "1B", "1Y", "2A", "2B", "2Y", "GND", "3Y", "3B", "3A", "4Y", "4B", "4A", "~G", "VCC"],
                 ["1Y", "2Y", "3Y", "4Y"], () => new Selector157(true)),
 
-            // 74LS flip-flops, counters, and registers.
+            // 74LS flip-flops, latches, counters, and registers.
+            new("74ls75", "74LS75", "74LS75 4-bit latch", ttl,
+                ["~1Q", "1D", "2D", "3C4C", "VCC", "3D", "4D", "~4Q", "4Q", "3Q", "~3Q", "GND", "1C2C", "~2Q", "2Q", "1Q"],
+                ["1Q", "~1Q", "2Q", "~2Q", "3Q", "~3Q", "4Q", "~4Q"], () => new Latch75()),
             new("74ls73", "74LS73", "74LS73 dual JK flip-flop with clear", ttl,
                 ["1CLK", "~1CLR", "1K", "VCC", "2CLK", "~2CLR", "2J", "~2Q", "2Q", "2K", "GND", "1Q", "~1Q", "1J"],
                 ["1Q", "~1Q", "2Q", "~2Q"],
@@ -188,6 +191,9 @@ public static class ChipCatalog
             // CD4000 gates.
             Gates("cd4001", "CD4001B quad 2-input NOR", cmos, Quad2Cmos, Quad2CmosGates, GateKind.Nor),
             Gates("cd4011", "CD4011B quad 2-input NAND", cmos, Quad2Cmos, Quad2CmosGates, GateKind.Nand),
+            Gates("cd4023", "CD4023B triple 3-input NAND", cmos,
+                ["A", "B", "D", "E", "F", "K", "VSS", "C", "J", "L", "G", "H", "I", "VDD"],
+                [("J", ["A", "B", "C"]), ("K", ["D", "E", "F"]), ("L", ["G", "H", "I"])], GateKind.Nand),
             Gates("cd4049", "CD4049UB hex inverting buffer", cmos,
                 ["VDD", "G", "A", "H", "B", "I", "C", "VSS", "D", "J", "E", "K", "NC1", "F", "L", "NC2"],
                 [("G", ["A"]), ("H", ["B"]), ("I", ["C"]), ("J", ["D"]), ("K", ["E"]), ("L", ["F"])], GateKind.Not),
@@ -216,6 +222,9 @@ public static class ChipCatalog
                 ["Q1", "~Q1", "Q2", "~Q2"],
                 () => new JkFlipFlops([("CLK1", "J1", "K1", "S1", "R1", "Q1", "~Q1"), ("CLK2", "J2", "K2", "S2", "R2", "Q2", "~Q2")],
                     activeLow: false, risingEdge: true)),
+            new("cd4029", "CD4029B", "CD4029B presettable up/down counter, binary or decade", cmos,
+                ["PE", "Q4", "JAM4", "JAM1", "~CI", "Q1", "~CO", "VSS", "BIN/~DEC", "UP/~DOWN", "Q2", "JAM2", "JAM3", "Q3", "CLK", "VDD"],
+                ["Q1", "Q2", "Q3", "Q4", "~CO"], () => new Counter4029()),
             new("cd4040", "CD4040B", "CD4040B 12-stage binary counter", cmos,
                 ["Q12", "Q6", "Q5", "Q7", "Q4", "Q3", "Q2", "VSS", "Q1", "CLK", "RST", "Q9", "Q8", "Q10", "Q11", "VDD"],
                 [.. Enumerable.Range(1, 12).Select(i => $"Q{i}")], () => new RippleCounter(12, [.. Enumerable.Range(1, 12)])),

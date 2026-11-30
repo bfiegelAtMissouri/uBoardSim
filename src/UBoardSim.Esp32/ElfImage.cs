@@ -6,8 +6,9 @@ using System.Text;
 
 namespace UBoardSim.Esp32;
 
-/// <summary>The parts of a 32-bit little-endian ELF file that loading a ROM needs: the loadable segments, the sections of
-/// program data and of allocated zero-filled data, and the symbols.</summary>
+/// <summary>The parts of a 32-bit little-endian ELF file that loading a ROM or converting a program needs: the entry
+/// point, the loadable segments, the sections of program data and of allocated zero-filled data, the allocated sections
+/// a program image is made of, and the symbols.</summary>
 public sealed class ElfImage
 {
     public sealed record Segment(uint VirtualAddress, uint PhysicalAddress, byte[] Data);
@@ -16,6 +17,12 @@ public sealed class ElfImage
 
     public List<Segment> Segments { get; } = [];
     public List<Section> Sections { get; } = [];
+
+    /// <summary>The allocated sections with contents (program data, and the init, fini, and preinit arrays), the ones
+    /// Espressif's esptool puts in a program image.</summary>
+    public List<Section> ProgramSections { get; } = [];
+
+    public uint Entry { get; private set; }
     public Dictionary<string, uint> Symbols { get; } = [];
 
     public static ElfImage Parse(byte[] file)
@@ -24,6 +31,7 @@ public sealed class ElfImage
             throw new InvalidDataException("Not an ELF file");
         if (1 != file[4] || 1 != file[5]) throw new InvalidDataException("Not a 32-bit little-endian ELF file");
         var elf = new ElfImage();
+        elf.Entry = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(24));
         uint U32(int at) => BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(at));
         ushort U16(int at) => BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(at));
         byte[] Bytes(uint offset, uint size) => file.AsSpan((int)offset, (int)size).ToArray();
@@ -64,6 +72,8 @@ public sealed class ElfImage
                 }
                 continue;
             }
+            if ((1 == type || 14 == type || 15 == type || 16 == type) && 0 != (flags & 2) && 0 != size && 0 != address)
+                elf.ProgramSections.Add(new Section(Name(namesOffset, U32(at)), address, Bytes(offset, size), false));
             // Program data, and zero-filled data that is allocated. The ROM ELF files mark their RAM initializers
             // writable but not allocated, so allocation is not required of program data.
             bool bss = 8 == type;

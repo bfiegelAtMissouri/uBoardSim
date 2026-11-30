@@ -63,6 +63,10 @@ public static class PartArt
                 return new Rect(new Point(-0.6, -3.8), new Point(2.6, 0.4));
             case "dc-supply":
                 return new Rect(new Point(-2, -7), new Point(6, 1.4));
+            case "potentiometer":
+                return new Rect(new Point(-0.7, -3.4), new Point(2.7, 0.5));
+            case "pushbutton":
+                return new Rect(new Point(-0.5, -0.3), new Point(2.5, 3.3));
         }
         if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
         {
@@ -105,6 +109,12 @@ public static class PartArt
                 return;
             case "dc-supply":
                 DrawSupply(context, part, definition);
+                return;
+            case "potentiometer":
+                DrawPotentiometer(context, part, definition, run);
+                return;
+            case "pushbutton":
+                DrawPushbutton(context, part, definition, run);
                 return;
         }
         if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
@@ -331,6 +341,42 @@ public static class PartArt
         >= 1e-9 => $"{farads * 1e9:0.###} nF",
         _ => $"{farads * 1e12:0.###} pF",
     };
+
+    /// <summary>A trimmer potentiometer: a blue square with its adjusting dial, whose slot points at the wiper's
+    /// position (from end 1, lower left, around to end 3, lower right).</summary>
+    private static void DrawPotentiometer(DrawingContext context, PartInstance part, PartDefinition definition,
+        RunState? run)
+    {
+        DrawLegs(context, definition);
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2B, 0x5C, 0xB8)), Outline,
+            new Rect(new Point(-0.7, -3.4), new Point(2.7, -0.2)), 0.2, 0.2);
+        var center = new Point(1, -1.8);
+        context.DrawEllipse(Brushes.WhiteSmoke, Outline, center, 1.2, 1.2);
+        double position = run?.Potentiometer(part.Id)?.Position ?? Parameter(part, "position", 0.5);
+        // The dial turns through 270°: end 1 at 225° (lower left), end 3 at -45° (lower right), screen angles.
+        double angle = (225 - 270 * position) * Math.PI / 180;
+        var tip = new Point(center.X + Math.Cos(angle), center.Y - Math.Sin(angle));
+        context.DrawLine(new Pen(Brushes.Black, 0.25, lineCap: PenLineCap.Round), center, tip);
+        Label(context, FormatOhmsShort(Parameter(part, "ohms", 10_000)), new Point(-0.6, -3.35), 0.5, Brushes.White);
+    }
+
+    private static string FormatOhmsShort(double ohms) => ohms switch
+    {
+        >= 1e6 => $"{ohms / 1e6:0.#}M",
+        >= 1e3 => $"{ohms / 1e3:0.#}k",
+        _ => $"{ohms:0}",
+    };
+
+    /// <summary>A tactile pushbutton: a black square body with a round cap, darker while pressed.</summary>
+    private static void DrawPushbutton(DrawingContext context, PartInstance part, PartDefinition definition,
+        RunState? run)
+    {
+        DrawLegs(context, definition);
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x30, 0x30, 0x30)), Outline,
+            new Rect(new Point(-0.5, -0.3), new Point(2.5, 3.3)), 0.15, 0.15);
+        bool pressed = run?.Pushbutton(part.Id)?.IsPressed ?? false;
+        context.DrawEllipse(pressed ? Brushes.DimGray : Brushes.Silver, Outline, new Point(1, 1.5), 0.9, 0.9);
+    }
 
     private static void DrawLegs(DrawingContext context, PartDefinition definition)
     {

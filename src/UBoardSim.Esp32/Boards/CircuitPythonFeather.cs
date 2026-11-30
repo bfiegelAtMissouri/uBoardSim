@@ -2,20 +2,18 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Text;
-using UBoardSim.Components;
 using UBoardSim.Esp32.Storage;
-using UBoardSim.Esp32.Usb;
 
 namespace UBoardSim.Esp32.Boards;
 
 /// <summary>
-/// A Feather ESP32-S3 TFT running CircuitPython on a computer's USB port, with a sensor on its STEMMA QT connector of
-/// each kind the course uses (a BME280, a VL53L1X, and an LSM6DSOX). The CIRCUITPY drive starts with the given files
+/// A Feather ESP32-S3 TFT running CircuitPython on a computer's USB port (see <see cref="FeatherSession"/>). The
+/// CIRCUITPY drive starts with the given files
 /// (by default a <c>code.py</c> that blinks the red LED), so every student starts from the same files, or with a drive
 /// saved from an earlier session (<see cref="DriveImage"/>). Changing the drive while CircuitPython runs goes over USB,
 /// as a computer's editor or file manager does, and CircuitPython reloads.
 /// </summary>
-public sealed class CircuitPythonFeather
+public sealed class CircuitPythonFeather : FeatherSession
 {
     /// <summary>The <c>code.py</c> a new board starts with.</summary>
     public const string StarterCode = """
@@ -39,24 +37,6 @@ public sealed class CircuitPythonFeather
     /// first one it finds.</summary>
     public static readonly IReadOnlyList<string> ProgramNames = ["code.txt", "code.py", "main.txt", "main.py"];
 
-    public FeatherEsp32S3Tft Board { get; }
-
-    public UsbComputer Computer { get; }
-
-    public Bme280 Environment { get; } = new();
-
-    public Vl53l1x Distance { get; } = new();
-
-    public Lsm6dsox Motion { get; } = new();
-
-    /// <summary>Emulated time since power-on, in seconds.</summary>
-    public double Seconds { get; private set; }
-
-    /// <summary>Text CircuitPython wrote to the USB serial port, as it arrives.</summary>
-    public event Action<string>? SerialReceived;
-
-    readonly Decoder decoder = Encoding.UTF8.GetDecoder();
-
     /// <param name="romElf">The ESP32-S3 mask ROM (<see cref="Firmware.FirmwareStore.Esp32S3Rom"/>).</param>
     /// <param name="firmware">The CircuitPython flash image.</param>
     /// <param name="files">The CIRCUITPY drive's starting files by path; null for <see cref="StarterCode"/> alone. With
@@ -64,16 +44,19 @@ public sealed class CircuitPythonFeather
     /// <param name="drive">A CIRCUITPY drive saved with <see cref="DriveImage"/>; ignored unless it is the partition's
     /// size.</param>
     public CircuitPythonFeather(byte[] romElf, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files = null,
-        byte[]? drive = null)
+        byte[]? drive = null) : base(romElf, board => Prepare(board, firmware, files, drive), false)
     {
-        Board = new FeatherEsp32S3Tft(romElf);
-        Board.LoadFlash(0, firmware);
-        var (offset, size) = Board.FatPartition() ?? throw new InvalidDataException("The firmware has no CIRCUITPY partition.");
-        var volume = Board.OpenFatPartition()!;
+    }
+
+    static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
+    {
+        board.LoadFlash(0, firmware);
+        var (offset, size) = board.FatPartition() ?? throw new InvalidDataException("The firmware has no CIRCUITPY partition.");
+        var volume = board.OpenFatPartition()!;
         if (null != drive && size == drive.Length)
         {
-            drive.CopyTo(Board.Chip.Bus.Flash, offset);
-            volume = Board.OpenFatPartition()!;
+            drive.CopyTo(board.Chip.Bus.Flash, offset);
+            volume = board.OpenFatPartition()!;
         }
         else
         {
@@ -88,28 +71,7 @@ public sealed class CircuitPythonFeather
             if (0 < folder.Length) volume.CreateDirectory(folder);
             volume.WriteAllBytes(path, bytes);
         }
-        Board.AddI2cDevice(Environment);
-        Board.AddI2cDevice(Distance);
-        Board.AddI2cDevice(Motion);
-        Computer = new UsbComputer { Received = Receive };
-        Board.PlugIn(Computer);
     }
-
-    void Receive(byte[] bytes)
-    {
-        var chars = new char[decoder.GetCharCount(bytes, false)];
-        decoder.GetChars(bytes, chars, false);
-        if (0 < chars.Length) SerialReceived?.Invoke(new string(chars));
-    }
-
-    public void Run(double seconds)
-    {
-        Board.RunSeconds(seconds);
-        Seconds += seconds;
-    }
-
-    /// <summary>Types text at the serial console (a Ctrl-C is "\x03").</summary>
-    public void Type(string text) => Computer.Type(text);
 
     /// <summary>A copy of the CIRCUITPY partition as it is in flash, to give a later board as its drive. (What
     /// CircuitPython still holds in its write cache is not in it.)</summary>

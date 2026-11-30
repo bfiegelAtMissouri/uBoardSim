@@ -368,4 +368,68 @@ public class MainViewTests
         view.SchematicView.FitToView();
         Gui.Screenshot(window, "555-schematic");
     });
+
+    [Fact(DisplayName = "App: clicking a pushbutton holds it down for the program, and a potentiometer sets the voltage on A0")]
+    public void PushbuttonAndPotentiometer() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "r1", "type": "resistor", "x": 4, "y": 0, "legs": { "1": { "x": 4, "y": 0 }, "2": { "x": 8, "y": 0 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 8, "y": 1, "legs": { "A": { "x": 8, "y": 1 }, "K": { "x": 9, "y": 1 } } },
+                { "id": "sw1", "type": "pushbutton", "x": 19, "y": 4 },
+                { "id": "pot1", "type": "potentiometer", "x": 30, "y": 0, "params": { "ohms": 10000, "position": 0.5 } }
+              ],
+              "wires": [
+                { "from": "uno.D13", "to": "bb.a5", "color": "yellow" },
+                { "from": "uno.GND3", "to": "bb.tn6", "color": "black" },
+                { "from": "uno.5V", "to": "bb.tp6", "color": "red" },
+                { "from": "bb.c10", "to": "bb.tn9", "color": "black" },
+                { "from": "uno.D2", "to": "bb.a20", "color": "blue" },
+                { "from": "bb.a22", "to": "bb.tn20", "color": "black" },
+                { "from": "bb.c31", "to": "bb.tp27", "color": "red" },
+                { "from": "bb.c33", "to": "bb.tn27", "color": "black" },
+                { "from": "bb.c32", "to": "uno.A0", "color": "green" }
+              ]
+            }
+            """);
+        view.Show(project, "button.ubsim", null);
+        Assert.Empty(view.Board.Nets!.UnconnectedLegs);
+        // The LED follows the button on D2, read with its pull-up.
+        Assert.True(view.SetProgram(project.Part("uno"), "button.S", """
+            sbi 0x04, 5
+            sbi 0x0B, 2
+            loop:
+            sbis 0x09, 2
+            rjmp pressed
+            cbi 0x05, 5
+            rjmp loop
+            pressed:
+            sbi 0x05, 5
+            rjmp loop
+            """, null));
+        view.Run();
+        view.Runner!.Advance(50);
+        var run = view.Board.Run!;
+        Assert.False(run.Led("led1")!.IsOn);
+        var at = WindowPoint(window, new Point(1, 1.5).Transform(BreadboardCanvas.PartMatrix(project.Part("sw1"))));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        view.Runner.Advance(20);
+        Assert.True(run.Pushbutton("sw1")!.IsPressed);
+        Assert.True(run.Led("led1")!.IsOn);
+        Gui.Screenshot(window, "pushbutton-pressed");
+        window.MouseUp(at, MouseButton.Left);
+        view.Runner.Advance(20);
+        Assert.False(run.Led("led1")!.IsOn);
+
+        Assert.Equal(2.5, run.Volts(new PinRef("uno", "A0")), 2);
+        run.Potentiometer("pot1")!.Position = 0.2;
+        Assert.Equal(4.0, run.Volts(new PinRef("uno", "A0")), 2);
+        view.Stop();
+    });
 }

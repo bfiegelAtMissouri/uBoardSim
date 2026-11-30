@@ -72,6 +72,43 @@ public class AnalogTests
         Assert.InRange(V(simulation, "c1.+"), 4.99, 5.0);
     }
 
+    [Fact(DisplayName = "Analog: a potentiometer divides its supply at the wiper's position, and turning it moves the wiper's voltage")]
+    public void PotentiometerDivides()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("pot1", "potentiometer", ("ohms", 10_000), ("position", 0.5))
+            .Wire("supply.+", "pot1.1").Wire("pot1.3", "supply.-")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        Assert.Equal(2.5, V(simulation, "pot1.W"), 3);
+        var pot = simulation.Part<PotentiometerState>("pot1");
+        pot.Position = 0.2;
+        Assert.Equal(4.0, V(simulation, "pot1.W"), 3);
+        pot.Position = 1.5;
+        Assert.Equal(1, pot.Position);
+        Assert.Equal(0, V(simulation, "pot1.W"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: a pushbutton's legs 1 and 2 are joined, as are 3 and 4, and pressing it joins the pairs")]
+    public void PushbuttonJoins()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("r1", "resistor", ("ohms", 10_000))
+            .Part("sw1", "pushbutton")
+            .Wire("supply.+", "r1.1").Wire("r1.2", "sw1.1").Wire("sw1.4", "supply.-")
+            .Build();
+        Assert.Equal(5, V(simulation, "sw1.2"), 3);
+        Assert.Equal(0, V(simulation, "sw1.3"), 3);
+        var button = simulation.Part<PushbuttonState>("sw1");
+        button.Press();
+        Assert.True(button.IsPressed);
+        Assert.Equal(0, V(simulation, "sw1.2"), 3);
+        button.Release();
+        Assert.Equal(5, V(simulation, "sw1.2"), 3);
+    }
+
     [Fact(DisplayName = "Analog: an NE555 astable at R1 = 1 kΩ, R2 = 10 kΩ, C = 10 µF: high 0.693(R1 + R2)C, low 0.693 R2 C")]
     public void Timer555Astable()
     {

@@ -101,6 +101,37 @@ public class FeatherViewTests
         }, drives);
     }
 
+    [Fact(DisplayName = "App: the Feather window runs a compiled program from its Arduino-named files, shows its UART0 output, and goes back to CircuitPython")]
+    public void RunsCompiledProgram()
+    {
+        var store = FirmwareOrSkip()!;
+        string? hello = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_HELLO");
+        Assert.SkipUnless(null != hello && File.Exists(Path.Combine(hello, "hello_world.bin")),
+            "UBOARDSIM_ESP32S3_HELLO does not name the folder with hello_world.bin.");
+        string build = NewFolder();
+        File.Copy(Path.Combine(hello, "hello_world.bin"), Path.Combine(build, "Hello.ino.bin"));
+        File.Copy(Path.Combine(hello, "hello-bootloader.bin"), Path.Combine(build, "Hello.ino.bootloader.bin"));
+        File.Copy(Path.Combine(hello, "hello-ptable.bin"), Path.Combine(build, "Hello.ino.partitions.bin"));
+        File.WriteAllText(Path.Combine(build, "notes.txt"), "not a program");
+        Gui.RunFeather(store, window =>
+        {
+            var view = window.View;
+            Assert.False(view.LoadProgram(Path.Combine(build, "notes.txt")));
+            Assert.Null(view.Program);
+            Assert.True(view.LoadProgram(Path.Combine(build, "Hello.ino.bin")));
+            Assert.NotNull(view.Program);
+            RunUntil(view, () => view.UartOutput.Contains("Hello world!"), 5);
+            Assert.Contains("Hello world!", view.UartOutput);
+            Assert.Contains("2nd stage bootloader", view.UartOutput);
+            Gui.Screenshot(window, "feather-compiled-program");
+            view.UseCircuitPython();
+            Assert.Null(view.Program);
+            Assert.Equal("", view.UartOutput);
+            RunUntil(view, () => view.SerialOutput.Contains("CPU temperature"));
+            Assert.Contains("CPU temperature", view.SerialOutput);
+        });
+    }
+
     [Fact(DisplayName = "App: the Feather window runs CircuitPython, shows its console and screen, and reloads saved code")]
     public void RunsCircuitPython()
     {

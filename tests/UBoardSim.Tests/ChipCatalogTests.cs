@@ -74,7 +74,7 @@ public class ChipCatalogTests
     private static readonly HashSet<string> Inventory74 =
     [
         "74ls00", "74ls02", "74ls04", "74ls05", "74ls08", "74ls10", "74ls11", "74ls14", "74ls20", "74ls30", "74ls32",
-        "74ls47", "74ls73", "74ls74", "74ls85", "74ls86", "74ls90", "74ls112", "74ls125", "74ls138", "74ls139",
+        "74ls47", "74ls73", "74ls75", "74ls74", "74ls85", "74ls86", "74ls90", "74ls112", "74ls125", "74ls138", "74ls139",
         "74ls151", "74ls157", "74ls173", "74ls174", "74ls175", "74ls240", "74ls244", "74ls245", "74ls257", "74ls273",
     ];
 
@@ -92,6 +92,7 @@ public class ChipCatalogTests
             (int Supply, int Ground) expected = spec.Type switch
             {
                 "74ls73" => (4, 11),
+                "74ls75" => (5, 12),
                 "74ls90" => (5, 10),
                 "cd4049" => (1, 8),
                 _ => (count, count / 2),
@@ -122,7 +123,9 @@ public class ChipCatalogTests
         { "74ls20", "2Y", ["2A", "2B", "2C", "2D"], "nand" },
         { "74ls30", "Y", ["A", "B", "C", "D", "E", "F", "G", "H"], "nand" },
         { "cd4001", "J", ["A", "B"], "nor" }, { "cd4001", "M", ["G", "H"], "nor" },
-        { "cd4011", "K", ["C", "D"], "nand" }, { "cd4093", "L", ["E", "F"], "nand" },
+        { "cd4011", "K", ["C", "D"], "nand" },
+        { "cd4023", "J", ["A", "B", "C"], "nand" }, { "cd4023", "K", ["D", "E", "F"], "nand" },
+        { "cd4023", "L", ["G", "H", "I"], "nand" }, { "cd4093", "L", ["E", "F"], "nand" },
         { "cd4070", "J", ["A", "B"], "xor" }, { "cd4071", "M", ["G", "H"], "or" }, { "cd4081", "K", ["C", "D"], "and" },
         { "cd4049", "G", ["A"], "not" }, { "cd4049", "L", ["F"], "not" },
         { "cd4069", "K", ["E"], "not" }, { "cd40106", "I", ["C"], "not" },
@@ -251,6 +254,54 @@ public class ChipCatalogTests
         Assert.Equal(true, counter["Q0"]); // 8, 9, then 0
         counter.Pulse("CLK").Set(("RST", true));
         Assert.Equal(true, counter["Q0"]);
+    }
+
+    [Fact(DisplayName = "Chips: 74LS75 latches follow D while their enable is high and hold when it goes low")]
+    public void Latch75()
+    {
+        var latch = new ChipBench("74ls75");
+        latch.Set(("1C2C", true), ("1D", true), ("3D", true));
+        Assert.Equal(true, latch["1Q"]);
+        Assert.Equal(false, latch["~1Q"]);
+        Assert.Equal(false, latch["3Q"]);       // 3C4C is low: latch 3 holds
+        latch.Set(("1C2C", false)).Set(("1D", false), ("2D", true));
+        Assert.Equal(true, latch["1Q"]);
+        Assert.Equal(false, latch["2Q"]);
+        latch.Set(("3C4C", true));
+        Assert.Equal(true, latch["3Q"]);
+        Assert.Equal(true, latch["~4Q"]);
+    }
+
+    [Fact(DisplayName = "Chips: CD4029B counts up and down in binary and decades, presets from the JAM inputs, and drives CARRY OUT")]
+    public void Counter4029()
+    {
+        var counter = new ChipBench("cd4029", ("UP/~DOWN", true), ("BIN/~DEC", true));
+        string[] q = ["Q1", "Q2", "Q3", "Q4"];
+        for (int i = 1; 15 >= i; ++i)
+        {
+            counter.Pulse("CLK");
+            Assert.Equal(i, counter.Number(q));
+            Assert.Equal(15 != i, counter["~CO"]);
+        }
+        counter.Pulse("CLK");
+        Assert.Equal(0, counter.Number(q));
+        counter.Set(("BIN/~DEC", false));
+        for (int i = 0; 9 > i; ++i) counter.Pulse("CLK");
+        Assert.Equal(9, counter.Number(q));
+        Assert.Equal(false, counter["~CO"]);
+        counter.Pulse("CLK");
+        Assert.Equal(0, counter.Number(q));
+        counter.Set(("UP/~DOWN", false));
+        Assert.Equal(false, counter["~CO"]);    // counting down, 0 is the last count
+        counter.Pulse("CLK");
+        Assert.Equal(9, counter.Number(q));
+        counter.Set(("~CI", true)).Pulse("CLK");
+        Assert.Equal(9, counter.Number(q));     // CARRY IN high stops the count
+        Assert.Equal(true, counter["~CO"]);
+        counter.Set(("~CI", false), ("JAM1", true), ("JAM3", true)).Set(("PE", true));
+        Assert.Equal(5, counter.Number(q));
+        counter.Pulse("CLK");
+        Assert.Equal(5, counter.Number(q));     // PRESET ENABLE high stops the count
     }
 
     [Fact(DisplayName = "Chips: CD4020B and CD4040B count on the clock's falling edge")]

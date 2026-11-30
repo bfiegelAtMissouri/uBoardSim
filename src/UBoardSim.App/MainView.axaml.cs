@@ -73,6 +73,14 @@ public partial class MainView : UserControl
         LineEndingBox.SelectedIndex = 1;
         Canvas.Edited += OnEdited;
         Canvas.SelectionChanged += ShowProperties;
+        Canvas.PotentiometerTurned += (part, position) =>
+        {
+            SetPosition(part, position);
+            if (part == Canvas.SelectedPart)
+            {
+                ShowProperties();
+            }
+        };
         Canvas.Status += text => StatusText.Text = text;
         Canvas.SelectionChanged += () =>
         {
@@ -811,6 +819,31 @@ public partial class MainView : UserControl
                 case "keypad-4x4":
                     Note("While running, click a key to press it; it stays pressed while the button is down.");
                     break;
+                case "potentiometer":
+                    NumberField(part, editing, "Resistance", "ohms", 10_000, FormatOhms, ParseOhms,
+                        "Resistance: a number of ohms, such as 10k or 1M.");
+                    var position = new Slider
+                    {
+                        Minimum = 0, Maximum = 1, Value = PartArt.Parameter(part, "position", 0.5), MinWidth = 160,
+                    };
+                    var positionText = new TextBlock { Text = $"{100 * position.Value:0} %" };
+                    position.PropertyChanged += (_, e) =>
+                    {
+                        if (Avalonia.Controls.Primitives.RangeBase.ValueProperty != e.Property)
+                        {
+                            return;
+                        }
+                        positionText.Text = $"{100 * position.Value:0} %";
+                        Canvas.Run?.Potentiometer(part.Id)?.Position = position.Value;
+                        SetPosition(part, position.Value);
+                    };
+                    Field("Wiper position (from pin 1 to pin 3)", position);
+                    PropertiesPanel.Children.Add(positionText);
+                    Note("While running, the slider or the mouse wheel over the part turns it.");
+                    break;
+                case "pushbutton":
+                    Note("Legs 1 and 2 are joined inside, as are 3 and 4; pressing joins the pairs. While running, click it to press it; it stays pressed while the button is down.");
+                    break;
             }
             if (definition.FlexibleLeads)
             {
@@ -912,6 +945,21 @@ public partial class MainView : UserControl
         Children = { new TextBlock { Text = label, FontSize = 12, Foreground = Brushes.DimGray }, control },
         HorizontalAlignment = HorizontalAlignment.Stretch,
     });
+
+    /// <summary>Keeps a potentiometer's position in the project: an edit while editing, and without an undo step for
+    /// each turn while the design runs.</summary>
+    private void SetPosition(PartInstance part, double position)
+    {
+        if (null == runner)
+        {
+            SetParam(part, "position", Project.Value(position));
+            return;
+        }
+        part.Params ??= [];
+        part.Params["position"] = Project.Value(position);
+        unsaved = true;
+        Canvas.InvalidateVisual();
+    }
 
     private void SetParam(PartInstance part, string name, JsonElement value)
     {

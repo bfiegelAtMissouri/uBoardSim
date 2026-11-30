@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text;
+using UBoardSim.Components;
+using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Usb;
+
+namespace UBoardSim.Esp32.Boards;
+
+/// <summary>
+/// A Feather ESP32-S3 TFT on a computer's USB port, with a sensor on its STEMMA QT connector of each kind the course
+/// uses (a BME280, a VL53L1X, and an LSM6DSOX). <see cref="CircuitPythonFeather"/> runs CircuitPython on it, and
+/// <see cref="FirmwareFeather"/> runs a program compiled for it.
+/// </summary>
+public abstract class FeatherSession
+{
+    public FeatherEsp32S3Tft Board { get; }
+
+    public UsbComputer Computer { get; }
+
+    public Bme280 Environment { get; } = new();
+
+    public Vl53l1x Distance { get; } = new();
+
+    public Lsm6dsox Motion { get; } = new();
+
+    /// <summary>Emulated time since power-on, in seconds.</summary>
+    public double Seconds { get; private set; }
+
+    /// <summary>Text the program wrote to the computer over USB, as it arrives: as a USB serial device, and, for a
+    /// compiled program, through the USB Serial/JTAG port (Arduino's "Hardware CDC" USB mode, where the ROM's boot
+    /// messages also appear).</summary>
+    public event Action<string>? SerialReceived;
+
+    /// <summary>Text UART0 sent, as it arrives. The ROM and the ESP-IDF bootloader write their messages there, on
+    /// GPIO43 by default.</summary>
+    public event Action<string>? UartReceived;
+
+    readonly Decoder usbDecoder = Encoding.UTF8.GetDecoder(), jtagDecoder = Encoding.UTF8.GetDecoder();
+
+    /// <param name="romElf">The ESP32-S3 mask ROM (<see cref="FirmwareStore.Esp32S3Rom"/>).</param>
+    /// <param name="prepare">Fills the flash before the board starts.</param>
+    /// <param name="serialJtag">Whether <see cref="SerialReceived"/> includes what the USB Serial/JTAG port sends.
+    /// CircuitPython does not use it; the USB port is its own serial device.</param>
+    protected FeatherSession(byte[] romElf, Action<FeatherEsp32S3Tft> prepare, bool serialJtag)
+    {
+        Board = new FeatherEsp32S3Tft(romElf);
+        prepare(Board);
+        Board.AddI2cDevice(Environment);
+        Board.AddI2cDevice(Distance);
+        Board.AddI2cDevice(Motion);
+        Board.Chip.ConsoleWritten += b => UartReceived?.Invoke(((char)b).ToString());
+        if (serialJtag) Board.Chip.UsbConsoleWritten += packet => Decode(jtagDecoder, packet);
+        Computer = new UsbComputer { Received = bytes => Decode(usbDecoder, bytes) };
+        Board.PlugIn(Computer);
+    }
+
+    void Decode(Decoder decoder, byte[] bytes)
+    {
+        var chars = new char[decoder.GetCharCount(bytes, false)];
+        decoder.GetChars(bytes, chars, false);
+        if (0 < chars.Length) SerialReceived?.Invoke(new string(chars));
+    }
+
+    public void Run(double seconds)
+    {
+        Board.RunSeconds(seconds);
+        Seconds += seconds;
+    }
+
+    /// <summary>Types text at the serial console (a Ctrl-C is "\x03"): to the program's USB serial device, and to the
+    /// USB Serial/JTAG port, whichever the program reads.</summary>
+    public void Type(string text)
+    {
+        Computer.Type(text);
+        Board.Chip.Bus.Peripherals.UsbSerialJtag.HostInput(Encoding.UTF8.GetBytes(text));
+    }
+}
+
+/// <summary>A Feather ESP32-S3 TFT running a program compiled for it: an Arduino sketch, a PlatformIO project, or an
+/// ESP-IDF application, written into flash as <see cref="FlashLoader"/> plans.</summary>
+public sealed class FirmwareFeather : FeatherSession
+{
+    public FlashPlan Plan { get; }
+
+    public FirmwareFeather(byte[] romElf, FlashPlan plan) : base(romElf, board =>
+    {
+        foreach (var part in plan.Parts) board.LoadFlash(part.Offset, part.Data);
+    }, true) => Plan = plan;
+}

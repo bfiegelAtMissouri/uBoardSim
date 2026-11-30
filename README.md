@@ -277,9 +277,9 @@ only. The Fio is simulated but not yet in the parts list.
 CD4000 CMOS) and has a search box. The logic chips are those of the lab's 74LS and CD4000 drawers that have no analog
 timing, with each pin named as in its datasheet (~ marks an active-low pin, as ~1CLR):
 
-- 74LS: 00, 02, 04, 05 (open collector), 08, 10, 11, 14, 20, 30, 32, 47 (open collector), 73, 74, 85, 86, 90, 112,
+- 74LS: 00, 02, 04, 05 (open collector), 08, 10, 11, 14, 20, 30, 32, 47 (open collector), 73, 74, 75, 85, 86, 90, 112,
   125, 138, 139, 151, 157, 173, 174, 175, 240, 244, 245, 257, 273.
-- CD4000: 4001, 4011, 4013, 4015, 4017, 4020, 4027, 4040, 4049, 4051, 4053, 4066, 4069, 4070, 4071, 4081, 4093,
+- CD4000: 4001, 4011, 4013, 4015, 4017, 4020, 4023, 4027, 4029, 4040, 4049, 4051, 4053, 4066, 4069, 4070, 4071, 4081, 4093,
   4511, 40106.
 
 A chip works only with its supply pin (VCC or VDD) on a supply and its ground pin (GND or VSS) on GND; a 74LS chip
@@ -292,8 +292,15 @@ electrical models:
 | CD4000 | Low at 30 % of VDD or less, high at 70 % or more; between, the input keeps its level. An open input keeps its last level. | VDD or 0 V behind 800 Ω. The CD4066B, CD4051B, and CD4053B switches are 470 Ω when closed (TI's typical value at VDD = 5 V). |
 
 Schmitt-trigger inputs (74LS14, CD4093B, CD40106B) use the same thresholds as the others. The CD4051B's and
-CD4053B's VEE pin is not modeled. The CD4016, CD4023, CD4029, CD4046, CD4538, CD4543, 74LS75, 74LS122, 74LS123, and
-74LS221 are not in the catalog yet.
+CD4053B's VEE pin is not modeled. The CD4029B counts in decades from a preset of 10 to 15 as it would in binary
+until it reaches 0 or 9; the datasheet's sequence for those states is not modeled. The CD4016, CD4046, CD4538, CD4543,
+74LS122, 74LS123, and 74LS221 are not in the catalog yet.
+
+**Potentiometers and pushbuttons.** A potentiometer (a trimmer with three legs in a row: the ends 1 and 3 and the
+wiper W) splits its resistance at the wiper's position, set in its settings; while the design runs, the settings'
+slider or the mouse wheel over the part turns it, and the project keeps the position. A pushbutton (a 6 mm tactile
+switch that straddles the breadboard's center gap) has legs 1 and 2 joined inside, as are 3 and 4; while the design
+runs, clicking it presses it until the mouse button is released, joining the pairs.
 
 **Analog parts.** Capacitors (ceramic and electrolytic, with their capacitance set in the part's settings) charge
 and discharge: while any capacitor can, the design runs in time steps of 10 µs, and each capacitor is stepped by the
@@ -336,6 +343,21 @@ CircuitPython has not finished, within about a second of a save, may not be kept
 console (Ctrl-C enters the REPL and Ctrl-D leaves it), and the Sensors and pins tab sets what the BME280, VL53L1X, and LSM6DSOX on the STEMMA QT connector measure,
 the voltages on A0 to A5, the CPU temperature, and the battery's voltage and charge. While the board runs, the
 toolbar shows the emulated time and its speed as a percentage of real time.
+
+Load program runs a program compiled for the Feather ESP32-S3 TFT instead of CircuitPython: an Arduino sketch, a
+PlatformIO project, or an ESP-IDF application. It takes the files the build makes: Arduino's `sketch.ino.merged.bin`
+(written whole), `sketch.ino.bin`, or `sketch.ino.elf`; PlatformIO's `firmware.bin` or `firmware.elf`; or ESP-IDF's
+application `.bin` or `flasher_args.json`. An application goes in the first application partition (factory, else
+app0) of the partition table beside it, with the bootloader beside it, found by the names Arduino
+(`sketch.ino.bootloader.bin`, `sketch.ino.partitions.bin`), PlatformIO (`bootloader.bin`, `partitions.bin`), and
+ESP-IDF (`bootloader/bootloader.bin`, `partition_table/partition-table.bin`, or the offsets in `flasher_args.json`)
+give them; without them it uses the bootloader and partition table of the CircuitPython image. An ELF file is made
+into an application image as esptool's elf2image does (for ESP-IDF's hello_world, byte for byte the image esptool
+made). A file built for another chip, or one that does not fit the board's 4 MB of flash or its partition, is refused
+with a sentence saying why. Reload loads the files again after the program is compiled again, and CircuitPython goes
+back to CircuitPython and its drive. The Serial tab shows what the program sends over USB, as a USB serial device
+(Arduino's USB-OTG TinyUSB mode) or through the USB Serial/JTAG port (its Hardware CDC mode, where the ROM's boot
+messages also appear), and the UART0 tab what UART0 sends, where the ROM and the bootloader write their messages.
 
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board runs only
 once the board has a program.
@@ -513,6 +535,10 @@ repository.
   running, so that a course starts every student from the same files. `AddI2cDevice` connects a part to the STEMMA QT
   connector; both I2C controllers reach it, whatever pins the program routes them to. `SetVoltage` applies a voltage to
   a pin for the ADC, `SetTouch` touches a touch pad, and `DieTemperature` sets what the temperature sensor measures.
+- Programs: `FlashLoader` plans what to write into flash from the files a build makes (see the Feather window's Load
+  program), `AppImage` reads program images and makes one from an ELF file as esptool's elf2image does, and
+  `FirmwareFeather` runs the plan on the Feather with the STEMMA QT sensors and the USB port, as `CircuitPythonFeather`
+  runs CircuitPython (both are `FeatherSession`s).
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12 or FAT16 file system in memory,
   with long file names, at the start of a disk or in the first partition of its master boot record.
 
@@ -620,11 +646,12 @@ folder in the local application data. If neither works, those tests are skipped.
 | `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
 | `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported; a Mega lighting an LED from D13 (PB7), with its GND and 5 V pins joined; a Nano across the gap running from its own legs; the Nano's A6 reading a divider; a 74LS00 with an open input, its output levels, and an LED; a 74LS05 output with and without its pull-up; a CD4066B switch; and a catalog chip without power |
-| `AnalogTests` | A capacitor charging through a resistor; an NE555 astable's high and low times; an LM358 amplifier and its saturation; an LM393 output; a 7805 from 12 V and from too low an input; a ULN2003A channel driving a 12 V LED; and a bench supply left floating |
-| `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
+| `AnalogTests` | A potentiometer dividing its supply as it turns; a pushbutton's joined legs and its press; a capacitor charging through a resistor; an NE555 astable's high and low times; an LM358 amplifier and its saturation; an LM393 output; a 7805 from 12 V and from too low an input; a ULN2003A channel driving a 12 V LED; and a bench supply left floating |
+| `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS75 latches; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the CD4029B's binary and decade counts up and down, preset, and CARRY OUT; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
+| `FirmwareLoadingTests` | An ELF file made into an application image whose flash segments line up with their addresses, with its checksum and digest; the plans for Arduino's merged image, sketch.ino.bin, and sketch.ino.elf, PlatformIO's firmware.bin, ESP-IDF's build folder and flasher_args.json, and an application with the board's bootloader and partition table; files refused for another chip, as a bootloader, as not a program, with a partition past the flash, and too large for their partition; and, with `UBOARDSIM_ESP32S3_HELLO` (and `UBOARDSIM_ESP32S3_ROM_ELF` for booting), ESP-IDF's hello_world image made again from its ELF byte for byte, and booting on the Feather from separate files, a merged image, and its ELF |
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
 | `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it; the CircuitPython image is `firmware/circuitpython`'s unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names another) |
 | `CircuitPythonIoTests` | CircuitPython's `pwmio` on D13, `analogio` on A0 (ADC2) and A5 (ADC1), and `microcontroller.cpu.temperature` reading the set voltages and die temperature, and the backlight at full brightness |
@@ -655,7 +682,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; and a 555 blinker on a bench supply with no board, running |
-| `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image; the Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; and a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
+| `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image; the Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

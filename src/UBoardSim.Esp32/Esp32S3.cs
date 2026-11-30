@@ -50,10 +50,24 @@ public sealed class Esp32S3
         ConnectConsoles();
     }
 
+    /// <summary>Called with each byte UART0 sends.</summary>
+    public event Action<byte>? ConsoleWritten;
+
+    /// <summary>Called with each packet the USB Serial/JTAG port sends to the host.</summary>
+    public event Action<byte[]>? UsbConsoleWritten;
+
     void ConnectConsoles()
     {
-        Bus.Peripherals.Uart[0].Transmit = b => Console.Append((char)b);
-        Bus.Peripherals.UsbSerialJtag.Transmit = packet => UsbConsole.Append(Encoding.Latin1.GetString(packet));
+        Bus.Peripherals.Uart[0].Transmit = b =>
+        {
+            Console.Append((char)b);
+            ConsoleWritten?.Invoke(b);
+        };
+        Bus.Peripherals.UsbSerialJtag.Transmit = packet =>
+        {
+            UsbConsole.Append(Encoding.Latin1.GetString(packet));
+            UsbConsoleWritten?.Invoke(packet);
+        };
     }
 
     /// <summary>Raised after a chip reset, when the peripherals are new objects: a board connects to them again.

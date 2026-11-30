@@ -22,6 +22,10 @@ public sealed class RunState(CircuitSimulation simulation)
 
     public Keypad? Keypad(string id) => Behavior<Keypad>(id);
 
+    public PotentiometerState? Potentiometer(string id) => Behavior<PotentiometerState>(id);
+
+    public PushbuttonState? Pushbutton(string id) => Behavior<PushbuttonState>(id);
+
     public LedState? Led(string id) => Behavior<LedState>(id);
 
     public SevenSegmentState? Digit(string id) => Behavior<SevenSegmentState>(id);

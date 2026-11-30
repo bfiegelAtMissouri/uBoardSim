@@ -21,7 +21,8 @@ using UBoardSim.Esp32.Storage;
 namespace UBoardSim.App;
 
 /// <summary>
-/// The workspace of a Feather ESP32-S3 TFT running CircuitPython: the board with its screen, NeoPixel, red LED, and
+/// The workspace of a Feather ESP32-S3 TFT running CircuitPython, or a program compiled for it (an Arduino sketch, a
+/// PlatformIO project, or an ESP-IDF application; see <see cref="LoadProgram"/>): the board with its screen, NeoPixel, red LED, and
 /// BOOT and RESET buttons; an editor for the program on the CIRCUITPY drive (code.py unless another program file is
 /// opened from the drive); the CIRCUITPY drive's files, for adding libraries and other files; the serial console; and
 /// controls for the sensors on the STEMMA QT connector, the analog pins, and the battery. The drive is kept between
@@ -41,8 +42,13 @@ public sealed class FeatherView : UserControl
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch wall = new();
     private double owedSeconds, lastWall, measuredSince, simulatedSince;
-    private CircuitPythonFeather? feather;
+    private FeatherSession? feather;
     private byte[]? rom, firmware;
+
+    // The compiled program the board runs, and its file; null for CircuitPython.
+    private FlashPlan? program;
+    private string? programPath;
+    private CircuitPythonFeather? Python => feather as CircuitPythonFeather;
 
     private readonly WriteableBitmap screen = new(
         new PixelSize(FeatherEsp32S3Tft.ScreenWidth, FeatherEsp32S3Tft.ScreenHeight), new Vector(96, 96),
@@ -66,6 +72,18 @@ public sealed class FeatherView : UserControl
         IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
         FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace"), FontSize = 12,
     };
+    private readonly TextBox uartBox = new()
+    {
+        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
+        FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace"), FontSize = 12,
+    };
+    private readonly StringBuilder uartText = new();
+    private readonly Button loadButton = new() { Content = "Load program..." };
+    private readonly Button reloadButton = new() { Content = "Reload", IsEnabled = false };
+    private readonly Button pythonButton = new() { Content = "CircuitPython", IsEnabled = false };
+    private readonly TabControl tabs = new() { Padding = new Thickness(4) };
+    private readonly TabItem driveTab = new() { Header = "CIRCUITPY" };
+    private readonly TabItem serialTab = new() { Header = "Serial" };
     private readonly TextBox sendBox = new() { Watermark = "Text to type at the console (Enter sends it with a return)" };
     private readonly StringBuilder serialText = new();
     private readonly Border firmwarePanel = new();
@@ -91,7 +109,14 @@ public sealed class FeatherView : UserControl
     /// <summary>Raised with a sentence for the window's status bar.</summary>
     public event Action<string>? StatusChanged;
 
-    public CircuitPythonFeather? Feather => feather;
+    public FeatherSession? Feather => feather;
+
+    /// <summary>The compiled program the board runs (see <see cref="LoadProgram"/>); null while it runs
+    /// CircuitPython.</summary>
+    public FlashPlan? Program => program;
+
+    /// <summary>What UART0 has sent.</summary>
+    public string UartOutput => uartText.ToString();
 
     /// <summary>Whether the ROM and the firmware are at hand, so the board can run.</summary>
     public bool FirmwareReady => null != rom && null != firmware;
@@ -145,19 +170,25 @@ public sealed class FeatherView : UserControl
         ToolTip.SetTip(bootButton, "Hold to press the BOOT button (GPIO0, board.BUTTON)");
         ToolTip.SetTip(resetButton, "Press the RESET button");
         downloadButton.Click += async (_, _) => await DownloadFirmware();
+        loadButton.Click += async (_, _) => await PickProgram();
+        ToolTip.SetTip(loadButton, "Run a program compiled for the Feather ESP32-S3 TFT: Arduino's .ino.merged.bin, .ino.bin, or .ino.elf, PlatformIO's firmware.bin or firmware.elf, or ESP-IDF's application .bin or flasher_args.json");
+        reloadButton.Click += (_, _) => ReloadProgram();
+        ToolTip.SetTip(reloadButton, "Load the program's files again, as after compiling it again, and restart the board");
+        pythonButton.Click += (_, _) => UseCircuitPython();
+        ToolTip.SetTip(pythonButton, "Run CircuitPython again, with the CIRCUITPY drive");
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
-        toolbar.Children.Add(runButton);
-        toolbar.Children.Add(resetButton);
-        toolbar.Children.Add(bootButton);
-        toolbar.Children.Add(statusText);
+        foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, statusText })
+            toolbar.Children.Add(control);
 
         var board = BuildBoardPanel();
-        var tabs = new TabControl { Padding = new Thickness(4) };
         editorTab.Content = BuildEditor();
+        driveTab.Content = BuildDrive();
+        serialTab.Content = BuildSerial();
         tabs.Items.Add(editorTab);
-        tabs.Items.Add(new TabItem { Header = "CIRCUITPY", Content = BuildDrive() });
-        tabs.Items.Add(new TabItem { Header = "Serial", Content = BuildSerial() });
+        tabs.Items.Add(driveTab);
+        tabs.Items.Add(serialTab);
+        tabs.Items.Add(new TabItem { Header = "UART0", Content = uartBox });
         tabs.Items.Add(new TabItem { Header = "Sensors and pins", Content = new ScrollViewer { Content = BuildSensors() } });
 
         firmwarePanel.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF4, 0xD6));
@@ -435,15 +466,18 @@ public sealed class FeatherView : UserControl
         Status("Running. CircuitPython takes a few seconds of emulated time to start.");
     }
 
-    /// <summary>The board, made with the saved drive (or a new one) and the editor's program if there is none yet;
-    /// null without the firmware.</summary>
-    private CircuitPythonFeather? CreateBoard()
+    /// <summary>The board, made if there is none yet: with the compiled program, or with CircuitPython, the saved drive
+    /// (or a new one), and the editor's program; null without the firmware.</summary>
+    private FeatherSession? CreateBoard()
     {
         if (null != feather) return feather;
         if (null == rom || null == firmware) return null;
-        feather = new CircuitPythonFeather(rom, firmware,
-            new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive);
+        feather = null != program
+            ? new FirmwareFeather(rom, program)
+            : new CircuitPythonFeather(rom, firmware,
+                new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive);
         feather.SerialReceived += AppendSerial;
+        feather.UartReceived += AppendUart;
         Apply();
         return feather;
     }
@@ -463,8 +497,8 @@ public sealed class FeatherView : UserControl
     /// finished, within about a second of a save, may not be in it.)</summary>
     private void SaveDrive()
     {
-        if (null == feather) return;
-        savedDrive = feather.DriveImage();
+        if (Python is not { } python) return;
+        savedDrive = python.DriveImage();
         if (!drives.Save(savedDrive)) Status($"The CIRCUITPY drive could not be saved in {drives.Folder}.");
     }
 
@@ -542,6 +576,14 @@ public sealed class FeatherView : UserControl
         serialBox.CaretIndex = serialBox.Text.Length;
     }
 
+    private void AppendUart(string text)
+    {
+        uartText.Append(text);
+        if (SerialLimit < uartText.Length) uartText.Remove(0, uartText.Length - SerialLimit);
+        uartBox.Text = uartText.ToString();
+        uartBox.CaretIndex = uartBox.Text.Length;
+    }
+
     private void SendLine()
     {
         feather?.Type((sendBox.Text ?? "") + "\r");
@@ -557,12 +599,16 @@ public sealed class FeatherView : UserControl
     {
         string text = codeBox.Text ?? "";
         string file = EditedFile;
-        if (null == feather)
+        if (null != program)
+        {
+            Status("The board runs a compiled program: press CircuitPython to edit and run Python programs.");
+            return;
+        }
+        if (Python is not { } board)
         {
             Status($"{file} saved; the board runs it when it starts.");
             return;
         }
-        var board = feather;
         Status($"Saving {file} to CIRCUITPY...");
         board.SaveFile(file, text, ok =>
         {
@@ -590,9 +636,9 @@ public sealed class FeatherView : UserControl
     /// <summary>Opens the program CircuitPython runs from the CIRCUITPY drive into the editor.</summary>
     public void OpenProgramFromDrive()
     {
-        if (CreateBoard() is not { } board)
+        if (CreateBoard() is not CircuitPythonFeather board)
         {
-            Status("Download the firmware first.");
+            Status(null == program ? "Download the firmware first." : "The board runs a compiled program, which has no CIRCUITPY drive.");
             return;
         }
         board.FindPrograms(programs =>
@@ -732,9 +778,9 @@ public sealed class FeatherView : UserControl
     /// the request back.</summary>
     private void UseDrive(Action<FatVolume> use, bool write, Action<bool> done)
     {
-        if (CreateBoard() is not { } board)
+        if (CreateBoard() is not CircuitPythonFeather board)
         {
-            Status("Download the firmware first.");
+            Status(null == program ? "Download the firmware first." : "The board runs a compiled program, which has no CIRCUITPY drive.");
             return;
         }
         if (0 < board.Seconds && !Running) Status("The board is paused: press Run to finish using the drive.");
@@ -754,7 +800,7 @@ public sealed class FeatherView : UserControl
             free = drive.FreeBytes;
         }, false, ok =>
         {
-            if (ok) Describe(all, free, feather?.DriveSize ?? 0, programs);
+            if (ok) Describe(all, free, Python?.DriveSize ?? 0, programs);
         });
     }
 
@@ -836,6 +882,7 @@ public sealed class FeatherView : UserControl
     /// drive is deleted.</summary>
     public void EraseDrive()
     {
+        if (null != program) return;
         timer.Stop();
         runButton.Content = "Run";
         resetButton.IsEnabled = bootButton.IsEnabled = false;
@@ -851,6 +898,95 @@ public sealed class FeatherView : UserControl
         driveList.ItemsSource = driveItems;
         driveText.Text = "The drive was erased. Press Run or Refresh to make the new one.";
         Status("Erased the CIRCUITPY drive.");
+    }
+
+    /// <summary>
+    /// Runs a program compiled for the Feather ESP32-S3 TFT instead of CircuitPython: the file a build made (see
+    /// <see cref="FlashLoader"/>), with the files beside it. An application without its bootloader and partition table
+    /// uses CircuitPython's. The board starts over, paused. Returns whether the file can run; if not, the status says
+    /// why.
+    /// </summary>
+    public bool LoadProgram(string path)
+    {
+        if (null == rom || null == firmware)
+        {
+            Status("Download the firmware first: the board needs the ESP32-S3 ROM.");
+            return false;
+        }
+        FlashPlan plan;
+        try
+        {
+            plan = FlashLoader.FromFile(path, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize, firmware);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            Status($"{System.IO.Path.GetFileName(path)} cannot run: {exception.Message}");
+            return false;
+        }
+        Stop();
+        feather = null;
+        program = plan;
+        programPath = path;
+        ClearConsoles();
+        DrawIdle();
+        editorTab.IsEnabled = driveTab.IsEnabled = false;
+        tabs.SelectedItem = serialTab;
+        reloadButton.IsEnabled = pythonButton.IsEnabled = true;
+        Status($"Loaded {plan.Description}. Press Run.");
+        return true;
+    }
+
+    /// <summary>Loads the program's file again (after it is compiled again) and runs it.</summary>
+    public void ReloadProgram()
+    {
+        if (null == programPath) return;
+        if (LoadProgram(programPath)) ToggleRun();
+    }
+
+    /// <summary>Runs CircuitPython again, with the saved CIRCUITPY drive.</summary>
+    public void UseCircuitPython()
+    {
+        if (null == program) return;
+        Stop();
+        feather = null;
+        program = null;
+        programPath = null;
+        ClearConsoles();
+        DrawIdle();
+        editorTab.IsEnabled = driveTab.IsEnabled = true;
+        tabs.SelectedItem = editorTab;
+        reloadButton.IsEnabled = pythonButton.IsEnabled = false;
+        Status("CircuitPython. Press Run.");
+    }
+
+    private void ClearConsoles()
+    {
+        serialText.Clear();
+        serialBox.Text = "";
+        uartText.Clear();
+        uartBox.Text = "";
+    }
+
+    private async Task PickProgram()
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load a program compiled for the Feather ESP32-S3 TFT",
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Compiled programs") { Patterns = ["*.bin", "*.elf", "flasher_args.json"] },
+                FilePickerFileTypes.All,
+            ],
+        });
+        if (0 == picked.Count) return;
+        if (picked[0].TryGetLocalPath() is not { } path)
+        {
+            Status("Choose a file on this computer.");
+            return;
+        }
+        if (LoadProgram(path)) ToggleRun();
     }
 
     private async Task PickFilesToAdd()

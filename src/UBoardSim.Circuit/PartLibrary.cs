@@ -32,6 +32,22 @@ public sealed class PartLibrary
             Pins = [new PinDefinition("+", 0, 0, PinContact.Hole), new PinDefinition("-", 4, 0, PinContact.Hole)],
         });
         library.Add(Categorized(TwoLeads("led", "LED", "A", "K", 1), "Basic parts"));
+        // A trimmer potentiometer's three legs in a row, 0.1 in apart: the ends 1 and 3 and the wiper W between.
+        library.Add(new PartDefinition
+        {
+            Type = "potentiometer", Title = "Potentiometer", Category = "Basic parts",
+            Pins = [new PinDefinition("1", 0, 0, PinContact.Leg), new PinDefinition("W", 1, 0, PinContact.Leg),
+                new PinDefinition("3", 2, 0, PinContact.Leg)],
+        });
+        // A 6 mm tactile pushbutton that straddles the breadboard's center gap: legs 1 and 2 are joined inside, as
+        // are 3 and 4, across the gap; pressing it joins the two pairs.
+        library.Add(new PartDefinition
+        {
+            Type = "pushbutton", Title = "Pushbutton", Category = "Displays and input",
+            Pins = [new PinDefinition("1", 0, 0, PinContact.Leg), new PinDefinition("2", 0, 3, PinContact.Leg),
+                new PinDefinition("3", 2, 0, PinContact.Leg), new PinDefinition("4", 2, 3, PinContact.Leg)],
+            InternalConnections = [["1", "2"], ["3", "4"]],
+        });
         library.Add(Categorized(ArduinoUno(), "Boards"));
         library.Add(Categorized(ArduinoMega2560(), "Boards"));
         library.Add(Categorized(ArduinoNano(), "Boards"));
