@@ -62,6 +62,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Peripherals = new Esp32S3Peripherals(mac);
         Peripherals.Spi0.SetFlashSize(flashSize);
         Peripherals.Spi1.SetFlashSize(flashSize);
+        ConnectStreams();
     }
 
     readonly byte[] mac;
@@ -69,21 +70,24 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// <summary>
     /// A chip reset with reset cause <paramref name="cause"/> (an <see cref="RtcControl"/> Reset value): the
     /// peripherals return to their reset state and the MMU maps nothing; memory keeps its contents. A reset other than
-    /// power-on keeps RTC_CNTL_USB_CONF, and with it which controller has the USB PHY. The USB-OTG controller is reset
-    /// in place, so that a host on its cable sees the device disconnect and connect again.
+    /// power-on (or an RTC watchdog's RTC reset) keeps the RTC domain: its registers (among them RTC_CNTL_USB_CONF, and
+    /// with it which controller has the USB PHY, and the wakeup cause after deep sleep), memory, and time. The USB-OTG
+    /// controller is reset in place, so that a host on its cable sees the device disconnect and connect again.
     /// </summary>
     public void Reset(uint cause)
     {
         var old = Peripherals;
-        uint usbConf = old.Rtc.Ram.Read(0x120);
         old.UsbOtg.SetReset(true);
         old.UsbOtg.SetReset(false);
-        Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg);
+        // Power-on and an RTC watchdog's RTC reset reset the RTC domain; other resets keep it.
+        bool rtcReset = RtcControl.ResetPowerOn == cause || RtcControl.ResetRtcWatchdogRtc == cause;
+        if (!rtcReset) old.Rtc.ChipReset(cause);
+        Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg, rtcReset ? null : old.Rtc);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
-        Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
-        if (RtcControl.ResetPowerOn != cause) Peripherals.Rtc.Ram.Set(0x120, usbConf);
+        if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
         Peripherals.RouteUsbPhy();
+        ConnectStreams();
         Array.Fill(Mmu, MmuInvalid);
         CodeMapChanged?.Invoke();
         InterruptsDirty = true;

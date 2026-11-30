@@ -124,6 +124,320 @@ public class Esp32S3Tests
         }
     }
 
+    [Fact(DisplayName = "ESP32-S3: the pulse counter counts a pin's rising edges, reversed by its control signal, and stops at the high limit")]
+    public void PulseCounter()
+    {
+        var gpio = new Gpio();
+        var pcnt = new Pcnt();
+        gpio.InputChanged = (pin, level) => pcnt.Edge(gpio, pin, level);
+        gpio.Write(0x154 + 33 * 4, 0x80 | 5);              // unit 0 channel 0 pulse: GPIO5
+        gpio.Write(0x154 + 35 * 4, 0x80 | 6);              // its control: GPIO6
+        // Count up on rising edges (POS_MODE 1); a low control reverses the direction (LCTRL_MODE 1); high limit 3.
+        pcnt.Write(0x00, 1u << 18 | 1u << 22 | 1u << 12);
+        pcnt.Write(0x08, 3);
+        gpio.SetInput(6, true);
+        void Pulse()
+        {
+            gpio.SetInput(5, false);
+            gpio.SetInput(5, true);
+        }
+        Pulse();
+        Pulse();
+        Assert.Equal(2u, pcnt.Read(0x30));
+        gpio.SetInput(6, false);
+        Pulse();
+        Assert.Equal(1u, pcnt.Read(0x30));
+        gpio.SetInput(6, true);
+        Pulse();
+        Pulse();
+        Assert.Equal(0u, pcnt.Read(0x30));                // reached the high limit of 3
+        Assert.Equal(1u, pcnt.Read(0x40) & 1);             // unit 0's interrupt
+        Assert.Equal(1u << 5, pcnt.Read(0x50));            // status: high limit
+    }
+
+    [Fact(DisplayName = "ESP32-S3: an RMT receive channel records a pin's levels as symbols and ends the frame after the idle threshold")]
+    public void RmtReceive()
+    {
+        var gpio = new Gpio();
+        var rmt = new Rmt();
+        gpio.InputChanged = (pin, level) => rmt.Edge(gpio, pin, level);
+        gpio.Write(0x154 + Rmt.RxSignal0 * 4, 0x80 | 5);  // receive channel 0 (CH4): GPIO5
+        gpio.SetInput(5, true);
+        // DIV_CNT 80 (1 MHz from the 80 MHz APB clock), IDLE_THRES 100 ticks, one memory block; RX_EN.
+        rmt.Write(0x30, 80 | 100u << 8 | 1u << 24);
+        rmt.Write(0x34, 1);
+        const ulong ApbPerMicrosecond = 80;
+        gpio.SetInput(5, false);
+        rmt.Tick(30 * ApbPerMicrosecond);
+        gpio.SetInput(5, true);
+        rmt.Tick(20 * ApbPerMicrosecond);
+        gpio.SetInput(5, false);
+        rmt.Tick(10 * ApbPerMicrosecond);
+        gpio.SetInput(5, true);
+        rmt.Tick(99 * ApbPerMicrosecond);
+        Assert.Equal(0u, rmt.Read(0x70) & (1u << 16));     // not idle long enough yet
+        rmt.Tick(1 * ApbPerMicrosecond);
+        Assert.Equal(1u << 16, rmt.Read(0x70) & (1u << 16)); // RX_END for CH4
+        const uint Channel4Ram = 0x800 + 4 * Rmt.MemoryWords * 4;
+        Assert.Equal(30u | (0x8000u | 20) << 16, rmt.Read(Channel4Ram));      // low 30, high 20
+        Assert.Equal(10u | 0x8000u << 16, rmt.Read(Channel4Ram + 4));         // low 10, then the end marker
+        Assert.Equal((uint)(4 * Rmt.MemoryWords + 2), rmt.Read(0x60) & 0x3FF); // two symbols written
+    }
+
+    [Fact(DisplayName = "ESP32-S3: an I2S transmitter sends stereo frames from DMA at the rate its clock dividers give, then signals TX_DONE")]
+    public void I2sTransmit()
+    {
+        var i2s = new I2s();
+        var memory = new Queue<byte>();
+        foreach (short sample in new short[] { 100, -100, 2000, -2000, 30000, -30000 })
+        {
+            memory.Enqueue((byte)sample);
+            memory.Enqueue((byte)(sample >> 8));
+        }
+        i2s.PullTx = wanted =>
+        {
+            var bytes = new List<byte>();
+            while (wanted > bytes.Count && 0 < memory.Count) bytes.Add(memory.Dequeue());
+            return bytes.ToArray();
+        };
+        var frames = new List<int[]>();
+        i2s.FrameSent = frames.Add;
+        // MCLK: PLL_F160M (CLK_SEL 2, CLK_ACTIVE) divided by 78 1/8 (Z 1, X 7: denominator 8, numerator 1) = 2.048 MHz;
+        // the bit clock divides by 8 (BCK_DIV_NUM 7); two 16-bit slots a frame: 8000 frames a second.
+        i2s.Write(0x34, 1u << 26 | 2u << 27 | 78);
+        i2s.Write(0x3C, 1 | 7u << 18);
+        i2s.Write(0x2C, 7u << 7 | 15u << 13 | 15u << 18 | 15u << 24);
+        i2s.Write(0x54, 1u << 16 | 3);
+        Assert.Equal(8000, i2s.TxSampleRate, 6);
+        i2s.Write(0x14, I2s.TxDone);
+        i2s.Write(0x24, 1u << 2);                         // TX_START
+        const ulong ApbPerFrame = 80_000_000 / 8000;
+        i2s.Tick(3 * ApbPerFrame);
+        Assert.Equal([[100, -100], [2000, -2000], [30000, -30000]], frames);
+        Assert.Equal(0u, ((IEspDevice)i2s).InterruptSources);
+        i2s.Tick(ApbPerFrame);                            // the DMA has no more data
+        Assert.Equal(4, frames.Count);
+        Assert.Equal(1u, ((IEspDevice)i2s).InterruptSources);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: an MCPWM generator's actions give its PWM, a timer raises TEZ, and a capture channel latches an edge")]
+    public void McpwmGeneratorsAndCapture()
+    {
+        var gpio = new Gpio();
+        var pwm = new Mcpwm(0);
+        gpio.InputChanged = (pin, level) => pwm.Edge(gpio, pin, level);
+        gpio.FunctionOutSelect[4] = pwm.OutputSignal0;     // operator 0 generator A on GPIO4
+        gpio.FunctionOutSelect[6] = pwm.OutputSignal0 + 1; // operator 0 generator B on GPIO6
+        pwm.Write(0x00, 15);                               // 160 MHz / 16 = 10 MHz
+        pwm.Write(0x04, 9 | 999u << 8);                    // timer 0: 1 MHz, period 999: 1 kHz counting up
+        pwm.Write(0x40, 250);                              // comparator A
+        pwm.Write(0x50, 2 | 1u << 4);                      // A: high on UTEZ, low on UTEA
+        pwm.Write(0x54, 3);                                // B: toggle on UTEZ
+        Assert.Null(pwm.Output(gpio, 4));                  // the timer is stopped
+        pwm.Write(0x08, 2 | 1u << 3);                      // run, counting up
+        Assert.Equal((1000.0, 16384), pwm.Output(gpio, 4));
+        Assert.Equal((500.0, 32768), pwm.Output(gpio, 6)); // a toggle a cycle: half the frequency
+        pwm.Write(0x4C, 2u << 6);                          // force A high
+        Assert.Equal(65535, pwm.Output(gpio, 4)!.Value.Duty);
+
+        pwm.Write(0x110, 1u << 3);                         // TIMER0_TEZ interrupt
+        const ulong ApbPerTimerTick = 80;
+        IEspDevice device = pwm;
+        device.Tick(500 * ApbPerTimerTick);
+        Assert.Equal(500u, pwm.Read(0x10) & 0xFFFF);       // TIMER0_STATUS value
+        Assert.Equal(0ul, device.InterruptSources);
+        device.Tick(500 * ApbPerTimerTick);
+        Assert.Equal(1ul, device.InterruptSources);
+
+        gpio.Write(0x154 + (uint)pwm.CaptureSignal0 * 4, 0x80 | 5); // capture channel 0: GPIO5
+        gpio.SetInput(5, false);
+        pwm.Write(0xE8, 1);                                // capture timer on
+        pwm.Write(0xF0, 1 | 1u << 2);                      // channel 0, rising edges
+        device.Tick(1234);
+        gpio.SetInput(5, true);
+        Assert.Equal(1234u, pwm.Read(0xFC));
+        Assert.Equal(1u << 27, pwm.Read(0x114) & (1u << 27));
+        Assert.Equal(0u, pwm.Read(0x108) & 1);             // a rising edge
+    }
+
+    static void WriteWords(IEspDevice device, uint offset, ReadOnlySpan<byte> bytes)
+    {
+        for (int i = 0; bytes.Length > i; i += 4) device.Write(offset + (uint)i, BitConverter.ToUInt32(bytes[i..]));
+    }
+
+    static byte[] ReadWords(IEspDevice device, uint offset, int count)
+    {
+        var bytes = new byte[count];
+        for (int i = 0; count > i; i += 4) BitConverter.TryWriteBytes(bytes.AsSpan(i), device.Read(offset + (uint)i));
+        return bytes;
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the AES accelerator encrypts and decrypts a block (FIPS-197 C.1) and chains CBC and CTR in DMA mode")]
+    public void AesAccelerator()
+    {
+        var aes = new Aes();
+        byte[] key = Convert.FromHexString("000102030405060708090a0b0c0d0e0f");
+        byte[] plain = Convert.FromHexString("00112233445566778899aabbccddeeff");
+        byte[] cipher = Convert.FromHexString("69c4e0d86a7b0430d8cdb78070b4c55a");
+        WriteWords(aes, 0x00, key);
+        WriteWords(aes, 0x20, plain);
+        aes.Write(0x40, 0);                                // AES-128 encrypt
+        aes.Write(0x48, 1);
+        Assert.Equal(cipher, ReadWords(aes, 0x30, 16));
+        WriteWords(aes, 0x20, cipher);
+        aes.Write(0x40, 4);                                // AES-128 decrypt
+        aes.Write(0x48, 1);
+        Assert.Equal(plain, ReadWords(aes, 0x30, 16));
+
+        byte[] iv = Convert.FromHexString("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");
+        byte[] message = Enumerable.Range(0, 48).Select(i => (byte)(7 * i)).ToArray();
+        using var reference = System.Security.Cryptography.Aes.Create();
+        reference.Key = key;
+        aes.Write(0x40, 0);
+        aes.Write(0x90, 1);                                // DMA mode
+        aes.Write(0x94, 1);                                // CBC
+        aes.Write(0x98, 3);
+        WriteWords(aes, 0x50, iv);
+        aes.Write(0x48, 1);
+        Assert.Equal(3, aes.DmaBlocksPending);
+        byte[] cbc = aes.RunDma(message);
+        Assert.Equal(reference.EncryptCbc(message, iv, System.Security.Cryptography.PaddingMode.None), cbc);
+        Assert.Equal(cbc[32..], ReadWords(aes, 0x50, 16)); // the IV memory holds the last ciphertext block
+        Assert.Equal(Aes.StateDone, aes.Read(0x4C));
+        aes.Write(0xB8, 1);                                // DMA_EXIT
+        Assert.Equal(Aes.StateIdle, aes.Read(0x4C));
+
+        aes.Write(0x94, 3);                                // CTR, 32-bit counter
+        byte[] counter = Convert.FromHexString("000102030405060708090a0bfffffffe");
+        WriteWords(aes, 0x50, counter);
+        aes.Write(0x48, 1);
+        byte[] ctr = aes.RunDma(message);
+        for (int b = 0; 3 > b; ++b)
+        {
+            var block = (byte[])counter.Clone();
+            uint low = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(block.AsSpan(12)) + (uint)b;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(block.AsSpan(12), low);
+            byte[] keystream = reference.EncryptEcb(block, System.Security.Cryptography.PaddingMode.None);
+            for (int i = 0; 16 > i; ++i) Assert.Equal((byte)(message[16 * b + i] ^ keystream[i]), ctr[16 * b + i]);
+        }
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the RSA accelerator computes modular exponentiation, modular multiplication, and multiplication")]
+    public void RsaAccelerator()
+    {
+        var rsa = new Rsa();
+        const uint Modulus = 4294967291;                   // the largest 32-bit prime
+        var r = System.Numerics.BigInteger.One << 32;
+        uint rinv = (uint)(r * r % Modulus);
+        rsa.Write(0x804, 0);                               // one word
+        rsa.Write(0x000, Modulus);
+        rsa.Write(0x600, 12345);                           // X
+        rsa.Write(0x400, 65537);                           // Y
+        rsa.Write(0x200, rinv);                            // Z: R ** 2 mod M
+        rsa.Write(0x80C, 1);                               // MODEXP_START
+        Assert.Equal(1u, rsa.Read(0x818));
+        Assert.Equal((uint)System.Numerics.BigInteger.ModPow(12345, 65537, Modulus), rsa.Read(0x200));
+        rsa.Write(0x81C, 1);
+        Assert.Equal(0u, rsa.Read(0x818));
+        rsa.Write(0x600, 4000000000);
+        rsa.Write(0x400, 3000000000);
+        rsa.Write(0x200, rinv);
+        rsa.Write(0x810, 1);                               // MOD_MULT_START
+        Assert.Equal((uint)((System.Numerics.BigInteger)4000000000 * 3000000000 % Modulus), rsa.Read(0x200));
+        rsa.Write(0x804, 1);                               // two words: one-word operands
+        rsa.Write(0x600, 0xFFFF_FFFF);                     // X low half
+        rsa.Write(0x204, 0xFFFF_FFFF);                     // Z high half
+        rsa.Write(0x814, 1);                               // MULT_START
+        Assert.Equal(0x0000_0001u, rsa.Read(0x200));
+        Assert.Equal(0xFFFF_FFFEu, rsa.Read(0x204));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: a general-purpose SPI controller in slave mode answers an armed transaction from its buffer")]
+    public void SpiSlave()
+    {
+        var spi = new GpSpi();
+        spi.Write(0xE0, 1u << 26);                         // SLAVE_MODE
+        spi.Write(0x98, 0x4433_2211);                      // W0: the reply
+        Assert.Equal(new byte[] { 0xFF, 0xFF }, spi.SlaveExchange([1, 2])); // not armed
+        spi.Write(0x34, 1u << 12);                         // TRANS_DONE interrupt
+        spi.Write(0x00, 1u << 24);                         // USR: arm
+        Assert.Equal(1u << 24, spi.Read(0x00) & (1u << 24));
+        Assert.Equal(new byte[] { 0x11, 0x22, 0x33 }, spi.SlaveExchange([0xA1, 0xB2, 0xC3]));
+        Assert.Equal(0u, spi.Read(0x00) & (1u << 24));
+        Assert.Equal(0x00C3_B2A1u, spi.Read(0x98) & 0x00FF_FFFF); // received into W0
+        Assert.Equal(24u, spi.Read(0xE4) & 0x3FFFF);       // SLAVE1 DATA_BITLEN
+        Assert.Equal(1ul, ((IEspDevice)spi).InterruptSources);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: a timer group watchdog interrupts, then resets unless fed, and takes writes only when unlocked")]
+    public void TimerGroupWatchdog()
+    {
+        var group = new TimerGroup();
+        IEspDevice device = group;
+        var resets = new List<uint>();
+        group.ResetRequested = resets.Add;
+        group.Write(0x48, 1u << 31);                       // locked: ignored
+        Assert.Equal(0x0004_C000u, group.Read(0x48));
+        group.Write(0x64, 0x50D8_3AA1);                    // unlock
+        group.Write(0x4C, 1u << 16);                       // prescaler 1: a watchdog tick per APB tick
+        group.Write(0x50, 100);                            // stage 0: 100 ticks
+        group.Write(0x54, 50);                             // stage 1: 50 ticks
+        group.Write(0x70, 1u << 2);                        // the watchdog interrupt
+        group.Write(0x48, 1u << 31 | 1u << 29 | 2u << 27); // on; stage 0 interrupts, stage 1 resets the CPU
+        device.Tick(99);
+        Assert.Equal(0ul, device.InterruptSources);
+        Assert.Equal(1ul, device.NextDeadline);
+        device.Tick(1);
+        Assert.Equal(4ul, device.InterruptSources);
+        group.Write(0x7C, 1u << 2);
+        group.Write(0x60, 1);                              // feed: back to stage 0
+        device.Tick(99);
+        Assert.Empty(resets);
+        device.Tick(51);
+        Assert.Equal([11u], resets);                       // TG0WDT_CPU_RESET
+    }
+
+    [Fact(DisplayName = "ESP32-S3: RTC sleep wakes on its timer (light: an interrupt; deep: a reset) and on an EXT1 pin")]
+    public void RtcSleep()
+    {
+        var rtc = new RtcControl();
+        IEspDevice device = rtc;
+        bool pin3 = false;
+        rtc.PinLevel = pin => 3 == pin && pin3;
+        // Light sleep with the timer: wake at slow clock tick 1000.
+        rtc.Write(0x3C, 1u << (15 + 3));                  // WAKEUP_ENA: timer
+        rtc.Write(0x04, 1000);
+        rtc.Write(0x08, 1u << 16);                         // MAIN_TIMER_ALARM_EN
+        rtc.Write(0x18, 1u << 31);                         // SLEEP_EN
+        Assert.True(rtc.Sleeping);
+        Assert.Equal(1000ul, device.NextDeadline);
+        device.Tick(999);
+        Assert.True(rtc.Sleeping);
+        device.Tick(1);
+        Assert.False(rtc.Sleeping);
+        Assert.Equal(1u, rtc.Read(0x44) & 1);              // SLP_WAKEUP_INT_RAW
+        Assert.Equal(1u << 3, rtc.Read(0x130));            // wakeup cause: timer
+        Assert.Null(rtc.ResetRequest);
+        rtc.Write(0x4C, 1);
+        Assert.Equal(0u, rtc.Read(0x44) & 1);
+
+        // Deep sleep with EXT1 on GPIO3, any high.
+        rtc.Write(0x90, 1u << 31);                         // DG_WRAP_PD_EN
+        rtc.Write(0x3C, 1u << (15 + 1));                   // WAKEUP_ENA: EXT1
+        rtc.Write(0xE0, 1u << 3);
+        rtc.Write(0x64, 1u << 31);
+        rtc.Write(0x18, 1u << 31);
+        Assert.True(rtc.DeepSleep);
+        device.Tick(5000);
+        Assert.True(rtc.Sleeping);
+        pin3 = true;
+        rtc.PinChanged();
+        Assert.False(rtc.Sleeping);
+        Assert.Equal(RtcControl.ResetDeepSleep, rtc.ResetRequest);
+        Assert.Equal(1u << 1, rtc.Read(0x130));
+        Assert.Equal(1u << 3, rtc.Read(0xE4));
+    }
+
     [Fact(DisplayName = "ESP32-S3: the cache MMU maps flash pages into the data and instruction buses")]
     public void MmuMapsFlash()
     {

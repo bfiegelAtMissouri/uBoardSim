@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace UBoardSim.Esp32.Peripherals;
+
+/// <summary>
+/// An I2S controller in master mode. Each running half moves frames at its sample rate: the transmitter reads samples
+/// from its GDMA OUT channel and reports each frame through <see cref="FrameSent"/>; the receiver takes samples from
+/// <see cref="ReceiveSample"/> and writes them to its GDMA IN channel, ending a DMA frame every RX_EOF_NUM bytes. In
+/// the PDM modes the memory side holds PCM samples, as with the converters enabled, and the frames are reported or
+/// supplied as PCM. The bit clock, word select and data pins are not driven, and slave mode moves no frames.
+/// </summary>
+public sealed class I2s : IEspDevice
+{
+    // Register offsets (ESP-IDF soc/esp32s3/include/soc/i2s_reg.h).
+    const uint IntRaw = 0x0C, IntSt = 0x10, IntEna = 0x14, IntClr = 0x18;
+    const uint RxConf = 0x20, TxConf = 0x24, RxConf1 = 0x28, TxConf1 = 0x2C;
+    const uint RxClkm = 0x30, TxClkm = 0x34, RxClkmDiv = 0x38, TxClkmDiv = 0x3C, TxPcm2PdmConf1 = 0x44;
+    const uint RxTdmCtrl = 0x50, TxTdmCtrl = 0x54, RxEofNum = 0x64, SingleData = 0x68, State = 0x6C, Date = 0x80;
+
+    // CONF bits shared by the two halves.
+    const uint ResetBit = 1u << 0, StartBit = 1u << 2, SlaveBit = 1u << 3, MonoBit = 1u << 5, UpdateBit = 1u << 8;
+    const uint TxChannelEqual = 1u << 6, TxBigEndian = 1u << 7, TxStopEnable = 1u << 13, PdmEnable = 1u << 20;
+    const uint RxPdmDownsample16 = 1u << 22;
+
+    /// <summary>Interrupt bits: RX_DONE and TX_DONE.</summary>
+    public const uint RxDone = 1u << 0, TxDone = 1u << 1;
+
+    const double ApbHz = 80_000_000;
+    /// <summary>Frames moved between deadlines, so the DMA interrupts come close to their time.</summary>
+    const int FramesPerDeadline = 32;
+
+    readonly RegRam registers = new();
+    uint interruptRaw, interruptEnable;
+    double txFramesOwed, rxFramesOwed;
+    bool txStarved;
+
+    /// <summary>Asks the bound GDMA OUT channel for up to the given number of bytes; returns those it had.</summary>
+    public Func<int, byte[]>? PullTx { get; set; }
+
+    /// <summary>Hands received bytes to the bound GDMA IN channel, with the EOF interval in bytes.</summary>
+    public Action<byte[], int>? PushRx { get; set; }
+
+    /// <summary>A transmitted frame: one sample per slot (TDM_TOT_CHAN_NUM + 1 slots).</summary>
+    public Action<int[]>? FrameSent { get; set; }
+
+    /// <summary>The sample the receiver reads for a slot; null reads silence (0).</summary>
+    public Func<int, int>? ReceiveSample { get; set; }
+
+    public ClockDomain? Clock => ClockDomain.Apb;
+
+    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1u : 0;
+
+    public bool TxRunning => 0 != (registers.Read(TxConf) & StartBit) && 0 == (registers.Read(TxConf) & SlaveBit);
+
+    public bool RxRunning => 0 != (registers.Read(RxConf) & StartBit) && 0 == (registers.Read(RxConf) & SlaveBit);
+
+    public ulong? NextDeadline
+    {
+        get
+        {
+            ulong? best = null;
+            if (TxRunning && 0 < TxSampleRate) best = (ulong)Math.Ceiling(FramesPerDeadline * ApbHz / TxSampleRate);
+            if (RxRunning && 0 < RxSampleRate)
+            {
+                ulong rx = (ulong)Math.Ceiling(FramesPerDeadline * ApbHz / RxSampleRate);
+                best = null == best ? rx : Math.Min(best.Value, rx);
+            }
+            return best;
+        }
+    }
+
+    /// <summary>Slots per frame: TDM_TOT_CHAN_NUM + 1, or the two (left and right) of PDM mode.</summary>
+    public int TxSlots => 0 != (registers.Read(TxConf) & PdmEnable) ? 2 : (int)((registers.Read(TxTdmCtrl) >> 16) & 0xF) + 1;
+
+    public int RxSlots => 0 != (registers.Read(RxConf) & PdmEnable) ? 2 : (int)((registers.Read(RxTdmCtrl) >> 16) & 0xF) + 1;
+
+    /// <summary>Data bits per sample: BITS_MOD + 1.</summary>
+    public int TxDataBits => (int)((registers.Read(TxConf1) >> 13) & 0x1F) + 1;
+
+    public int RxDataBits => (int)((registers.Read(RxConf1) >> 13) & 0x1F) + 1;
+
+    /// <summary>
+    /// Frames a second: the MCLK (the source clock over the CLKM divider, integer and fraction) over the bit clock
+    /// divider (BCK_DIV_NUM + 1) over the bits in a frame (slots times TDM_CHAN_BITS + 1). In PDM mode the bit clock
+    /// runs at 64 times the PCM rate, scaled by the up-sampling ratio FP/FS for transmit.
+    /// </summary>
+    public double TxSampleRate
+    {
+        get
+        {
+            double bitClock = BitClock(TxClkm, TxClkmDiv, TxConf1);
+            if (0 != (registers.Read(TxConf) & PdmEnable))
+            {
+                uint conf1 = registers.Read(TxPcm2PdmConf1);
+                double fp = conf1 & 0x3FF, fs = (conf1 >> 10) & 0x3FF;
+                return 0 == fp ? 0 : bitClock * fs / (64 * fp);
+            }
+            return bitClock / (TxSlots * (((registers.Read(TxConf1) >> 24) & 0x1F) + 1));
+        }
+    }
+
+    public double RxSampleRate
+    {
+        get
+        {
+            double bitClock = BitClock(RxClkm, RxClkmDiv, RxConf1);
+            if (0 != (registers.Read(RxConf) & PdmEnable))
+                return bitClock / (64 * (0 != (registers.Read(RxConf) & RxPdmDownsample16) ? 2 : 1));
+            return bitClock / (RxSlots * (((registers.Read(RxConf1) >> 24) & 0x1F) + 1));
+        }
+    }
+
+    /// <summary>
+    /// CLKM_CONF: DIV_NUM (bits 0 to 7), CLK_ACTIVE (bit 26), CLK_SEL (bits 27 and 28: 0 the 40 MHz crystal, 2
+    /// PLL_F160M; 1 and 3 are taken as 160 MHz). CLKM_DIV_CONF holds the fraction as Z (bits 0 to 8), Y (9 to 17), X
+    /// (18 to 26), and YN1 (27), the form ESP-IDF's i2s_ll_tx_set_mclk writes.
+    /// </summary>
+    double BitClock(uint clkm, uint clkmDiv, uint conf1)
+    {
+        uint conf = registers.Read(clkm);
+        if (0 == (conf & (1u << 26))) return 0;
+        double source = 0 == ((conf >> 27) & 3) ? 40_000_000 : 160_000_000;
+        uint integer = conf & 0xFF;
+        uint div = registers.Read(clkmDiv);
+        uint z = div & 0x1FF, y = (div >> 9) & 0x1FF, x = (div >> 18) & 0x1FF;
+        bool yn1 = 0 != (div & (1u << 27));
+        double fraction = 0;
+        if (0 != z)
+        {
+            double denominator = (x + 1.0) * z + y;
+            fraction = (yn1 ? denominator - z : z) / denominator;
+        }
+        double divider = integer + fraction;
+        if (0 == divider) return 0;
+        return source / divider / (((registers.Read(conf1) >> 7) & 0x3F) + 1);
+    }
+
+    public uint Read(uint offset)
+    {
+        switch (offset)
+        {
+            case IntRaw: return interruptRaw;
+            case IntSt: return interruptRaw & interruptEnable;
+            case IntEna: return interruptEnable;
+            case State: return TxRunning ? 0u : 1u;
+            case Date: return 0x0200_7220;
+            default: return registers.Read(offset);
+        }
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case IntEna: interruptEnable = value & 0xF; break;
+            case IntClr: interruptRaw &= ~value; break;
+            case RxConf:
+                // UPDATE latches the configuration at once; RESET clears the half.
+                registers.Write(offset, value & ~(UpdateBit | ResetBit | 1u << 1));
+                if (0 != (value & ResetBit)) rxFramesOwed = 0;
+                break;
+            case TxConf:
+                registers.Write(offset, value & ~(UpdateBit | ResetBit | 1u << 1));
+                if (0 != (value & ResetBit))
+                {
+                    txFramesOwed = 0;
+                    txStarved = false;
+                }
+                if (0 == (value & StartBit)) txStarved = false;
+                break;
+            default: registers.Write(offset, value); break;
+        }
+        return WriteEffect.None;
+    }
+
+    public void Tick(ulong ticks)
+    {
+        if (TxRunning && TxSampleRate is var txRate and > 0)
+        {
+            txFramesOwed += ticks * txRate / ApbHz;
+            int frames = (int)Math.Floor(txFramesOwed);
+            if (0 < frames)
+            {
+                txFramesOwed -= frames;
+                Transmit(frames);
+            }
+        }
+        if (RxRunning && RxSampleRate is var rxRate and > 0)
+        {
+            rxFramesOwed += ticks * rxRate / ApbHz;
+            int frames = (int)Math.Floor(rxFramesOwed);
+            if (0 < frames)
+            {
+                rxFramesOwed -= frames;
+                Receive(frames);
+            }
+        }
+    }
+
+    /// <summary>The slots that carry data from memory: TDM_CHAN_EN bits within the frame, or the first such slot in
+    /// mono mode.</summary>
+    static int[] ActiveSlots(uint tdmCtrl, int slots, bool mono)
+    {
+        var active = Enumerable.Range(0, slots).Where(s => 0 != (tdmCtrl & (1u << s))).ToArray();
+        return mono && 1 < active.Length ? active[..1] : active;
+    }
+
+    static int BytesPerSample(int dataBits) => (dataBits + 7) / 8;
+
+    /// <summary>
+    /// Sends frames from memory. Samples are signed integers of the data width, little-endian unless BIG_ENDIAN is set.
+    /// In mono mode with CHAN_EQUAL each frame's one sample goes to every enabled slot; a slot with no data sends
+    /// SINGLE_DATA. When the DMA has no more data the frames carry SINGLE_DATA and TX_DONE is raised; with STOP_EN the
+    /// transmitter then stops.
+    /// </summary>
+    void Transmit(int frames)
+    {
+        uint conf = registers.Read(TxConf);
+        uint tdm = registers.Read(TxTdmCtrl);
+        int slots = TxSlots, bits = TxDataBits, bytes = BytesPerSample(bits);
+        bool mono = 0 != (conf & MonoBit);
+        var active = ActiveSlots(tdm, slots, mono);
+        int frameBytes = active.Length * bytes;
+        byte[] data = 0 < frameBytes ? PullTx?.Invoke(frames * frameBytes) ?? [] : [];
+        int single = (int)registers.Read(SingleData);
+        bool equal = mono && 0 != (conf & TxChannelEqual);
+        bool bigEndian = 0 != (conf & TxBigEndian);
+        for (int f = 0; frames > f; ++f)
+        {
+            var frame = new int[slots];
+            Array.Fill(frame, single);
+            int at = f * frameBytes;
+            if (data.Length >= at + frameBytes)
+            {
+                for (int a = 0; active.Length > a; ++a)
+                    frame[active[a]] = Decode(data.AsSpan(at + a * bytes, bytes), bits, bigEndian);
+                if (equal && 1 == active.Length)
+                    for (int s = 0; slots > s; ++s)
+                        if (0 != (tdm & (1u << s))) frame[s] = frame[active[0]];
+            }
+            else if (!txStarved)
+            {
+                txStarved = true;
+                interruptRaw |= TxDone;
+                if (0 != (conf & TxStopEnable))
+                {
+                    registers.Write(TxConf, conf & ~StartBit);
+                    return;
+                }
+            }
+            FrameSent?.Invoke(frame);
+        }
+        if (data.Length >= frames * frameBytes) txStarved = false;
+    }
+
+    static int Decode(ReadOnlySpan<byte> sample, int bits, bool bigEndian)
+    {
+        long value = 0;
+        for (int i = 0; sample.Length > i; ++i)
+            value |= (long)sample[bigEndian ? sample.Length - 1 - i : i] << (8 * i);
+        int width = Math.Min(32, sample.Length * 8);
+        long sign = 1L << (Math.Min(bits, width) - 1);
+        value &= (sign << 1) - 1;
+        return (int)((value ^ sign) - sign);
+    }
+
+    /// <summary>Takes frames from <see cref="ReceiveSample"/> into memory (little-endian, data width), raising
+    /// RX_DONE.</summary>
+    void Receive(int frames)
+    {
+        uint conf = registers.Read(RxConf);
+        int slots = RxSlots, bits = RxDataBits, bytes = BytesPerSample(bits);
+        bool mono = 0 != (conf & MonoBit);
+        var active = ActiveSlots(registers.Read(RxTdmCtrl), slots, mono);
+        var data = new byte[frames * active.Length * bytes];
+        int at = 0;
+        for (int f = 0; frames > f; ++f)
+            foreach (int slot in active)
+            {
+                int sample = ReceiveSample?.Invoke(slot) ?? 0;
+                for (int i = 0; bytes > i; ++i) data[at++] = (byte)(sample >> (8 * i));
+            }
+        interruptRaw |= RxDone;
+        if (0 < data.Length) PushRx?.Invoke(data, (int)(registers.Read(RxEofNum) & 0xFFF));
+    }
+}

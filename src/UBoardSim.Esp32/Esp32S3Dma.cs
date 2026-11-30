@@ -10,9 +10,11 @@ using UBoardSim.Xtensa;
 namespace UBoardSim.Esp32;
 
 /// <summary>
-/// The data movement of the general DMA controller for the general-purpose SPI controllers: a transaction whose MOSI
+/// The data movement of the general DMA controller. For the general-purpose SPI controllers a transaction whose MOSI
 /// data comes by DMA gathers it from the OUT channel bound to the controller (GDMA trigger 0 for SPI2, 1 for SPI3),
-/// and MISO data read by DMA is scattered into the bound IN channel. Moves are instantaneous.
+/// and MISO data read by DMA is scattered into the bound IN channel. The I2S controllers (triggers 3 and 4) stream:
+/// they take and give bytes as their frames fall due, so a descriptor can be part used. The AES accelerator (trigger
+/// 6) takes its blocks from its OUT channel and returns the result to its IN channel. Moves are instantaneous.
 /// </summary>
 public sealed partial class Esp32S3Bus : IUsbDmaMemory
 {
@@ -75,6 +77,158 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
                 spi.DmaRx = null;
                 ScatterIn(input, received);
                 InterruptsDirty = true;
+            }
+        }
+        var aes = Peripherals.Aes;
+        if (aes.DmaBlocksPending is int blocks && gdma.OutFor(DmaTriggerAes) is { } aesOut
+            && gdma.InFor(DmaTriggerAes) is { } aesIn)
+        {
+            var data = new List<byte>(blocks * 16);
+            if (GatherOut(aesOut, blocks * 16, data)) ScatterIn(aesIn, aes.RunDma(data.ToArray()));
+            InterruptsDirty = true;
+        }
+    }
+
+    /// <summary>GDMA peripheral selections (PERI_IN_SEL and PERI_OUT_SEL) of the I2S controllers.</summary>
+    const uint DmaTriggerI2s0 = 3;
+
+    /// <summary>GDMA peripheral selection of the AES accelerator.</summary>
+    const uint DmaTriggerAes = 6;
+
+    // OUT_CONF0 OUT_AUTO_WRBACK (bit 2); OUT_CONF1 and IN_CONF1 CHECK_OWNER (bit 12).
+    const uint AutoWriteBack = 1u << 2, CheckOwner = 1u << 12;
+
+    /// <summary>Binds the streaming users of DMA to their channels: the SPI controllers as slaves and the I2S
+    /// controllers.</summary>
+    void ConnectStreams()
+    {
+        var gdma = Peripherals.Gdma;
+        for (int h = 0; Peripherals.GpSpi.Length > h; ++h)
+        {
+            uint trigger = (uint)h;
+            Peripherals.GpSpi[h].PullDma = wanted => gdma.OutFor(trigger) is { } output ? GatherStream(output, wanted) : [];
+            Peripherals.GpSpi[h].PushDma = data =>
+            {
+                if (gdma.InFor(trigger) is { } input) ScatterIn(input, data);
+            };
+        }
+        for (int n = 0; Peripherals.I2s.Length > n; ++n)
+        {
+            uint trigger = DmaTriggerI2s0 + (uint)n;
+            int sinceEof = 0;
+            Peripherals.I2s[n].PullTx = wanted => gdma.OutFor(trigger) is { } output ? GatherStream(output, wanted) : [];
+            Peripherals.I2s[n].PushRx = (data, eofEvery) =>
+            {
+                if (gdma.InFor(trigger) is { } input) ScatterStream(input, data, eofEvery, ref sinceEof);
+            };
+        }
+    }
+
+    /// <summary>
+    /// Takes up to <paramref name="wanted"/> bytes from an OUT channel, continuing inside the current descriptor. A
+    /// finished descriptor raises OUT_DONE (and OUT_EOF if it is marked EOF, recording it as the EOF descriptor); the
+    /// end of the list raises OUT_TOTAL_EOF and stops the channel. With CHECK_OWNER a descriptor the CPU owns stops
+    /// the channel with a descriptor error.
+    /// </summary>
+    byte[] GatherStream(Gdma.Half channel, int wanted)
+    {
+        var data = new List<byte>(wanted);
+        bool writeBack = 0 != (channel.Conf0 & AutoWriteBack);
+        bool checkOwner = 0 != (channel.Conf1 & CheckOwner);
+        for (int step = 0; data.Count < wanted && channel.Running && 0 != channel.Descriptor; ++step)
+        {
+            uint at = channel.Descriptor;
+            try
+            {
+                uint control = Read32(at), buffer = Read32(at + 4), next = Read32(at + 8);
+                if (DescriptorStepLimit <= step || (checkOwner && 0 == (control & DescriptorOwner)))
+                {
+                    channel.Running = false;
+                    channel.InterruptRaw |= Gdma.DescriptorError;
+                    break;
+                }
+                uint length = (control >> 12) & 0xFFF;
+                while (length > channel.BufferPosition && data.Count < wanted)
+                    data.Add(Read8(buffer + channel.BufferPosition++));
+                if (length > channel.BufferPosition) break;
+                if (writeBack) Write32(at, control & ~DescriptorOwner);
+                channel.InterruptRaw |= Gdma.Done;
+                if (0 != (control & DescriptorEof))
+                {
+                    channel.InterruptRaw |= Gdma.Eof;
+                    channel.EofDescriptor = at;
+                }
+                channel.BufferPosition = 0;
+                if (0 == next)
+                {
+                    channel.Running = false;
+                    channel.Descriptor = 0;
+                    channel.InterruptRaw |= Gdma.TotalEof;
+                }
+                else channel.Descriptor = next;
+            }
+            catch (XtensaBusException)
+            {
+                channel.Running = false;
+                channel.InterruptRaw |= Gdma.DescriptorError;
+                break;
+            }
+        }
+        return data.ToArray();
+    }
+
+    /// <summary>
+    /// Writes streamed bytes into an IN channel, continuing inside the current descriptor. A descriptor is closed (its
+    /// length written back, the CPU made its owner, IN_DONE raised) when its buffer is full or when
+    /// <paramref name="eofEvery"/> bytes have arrived since the last EOF, which also marks it EOF and raises
+    /// IN_SUC_EOF. Bytes that find no descriptor are dropped with IN_DSCR_EMPTY.
+    /// </summary>
+    void ScatterStream(Gdma.Half channel, byte[] data, int eofEvery, ref int sinceEof)
+    {
+        bool checkOwner = 0 != (channel.Conf1 & CheckOwner);
+        int done = 0;
+        for (int step = 0; data.Length > done; ++step)
+        {
+            if (!channel.Running || 0 == channel.Descriptor)
+            {
+                channel.InterruptRaw |= InDescriptorEmpty;
+                return;
+            }
+            uint at = channel.Descriptor;
+            try
+            {
+                uint control = Read32(at), buffer = Read32(at + 4), next = Read32(at + 8);
+                if (DescriptorStepLimit <= step || (checkOwner && 0 == (control & DescriptorOwner)))
+                {
+                    channel.InterruptRaw |= InDescriptorEmpty;
+                    return;
+                }
+                uint size = control & 0xFFF;
+                while (size > channel.BufferPosition && data.Length > done && (0 == eofEvery || eofEvery > sinceEof))
+                {
+                    Write8(buffer + channel.BufferPosition++, data[done++]);
+                    ++sinceEof;
+                }
+                bool eof = 0 != eofEvery && eofEvery <= sinceEof;
+                if (size > channel.BufferPosition && !eof) return;
+                Write32(at, (control & ~(DescriptorOwner | DescriptorEof | 0xFFF000u)) | channel.BufferPosition << 12
+                    | (eof ? DescriptorEof : 0));
+                channel.InterruptRaw |= InDone;
+                if (eof)
+                {
+                    sinceEof = 0;
+                    channel.InterruptRaw |= InSuccessEof;
+                    channel.EofDescriptor = at;
+                }
+                channel.BufferPosition = 0;
+                channel.Descriptor = next;
+                if (0 == next) channel.Running = false;
+            }
+            catch (XtensaBusException)
+            {
+                channel.Running = false;
+                channel.InterruptRaw |= InDescriptorError;
+                return;
             }
         }
     }

@@ -146,15 +146,18 @@ public sealed class Esp32S3
         if (CoreState.Reset == core1State) Cores[1].Reset();
         if (Bus.InterruptsDirty) UpdateInterruptLines();
         bool core1Running = CoreState.Running == core1State;
-        bool idle = (Cores[0].Waiting && !Cores[0].InterruptPending)
-            && (!core1Running || (Cores[1].Waiting && !Cores[1].InterruptPending));
+        bool idle = Bus.Peripherals.Rtc.Sleeping || ((Cores[0].Waiting && !Cores[0].InterruptPending)
+            && (!core1Running || (Cores[1].Waiting && !Cores[1].InterruptPending)));
         ulong cycles;
         if (idle)
         {
             ulong chunk = IdleChunk;
             if (Bus.Peripherals.CyclesUntilDeadline() is ulong deadline) chunk = Math.Clamp(deadline, 1, IdleChunk);
+            if (0 < scheduled.Count && scheduled.Peek().At > Cycles) chunk = Math.Min(chunk, scheduled.Peek().At - Cycles);
             cycles = chunk;
-            foreach (var core in Cores) core.AdvanceWhileWaiting((uint)chunk);
+            // A sleeping chip's cores do not count cycles.
+            if (!Bus.Peripherals.Rtc.Sleeping)
+                foreach (var core in Cores) core.AdvanceWhileWaiting((uint)chunk);
         }
         else
         {
@@ -183,9 +186,35 @@ public sealed class Esp32S3
         Cycles += cycles;
         Bus.AddCycles(cycles);
         Bus.FlushTicks();
+        while (0 < scheduled.Count && scheduled.Peek().At <= Cycles)
+        {
+            scheduled.Dequeue().Action();
+            Bus.InterruptsDirty = true;
+        }
         if (Bus.Peripherals.Rtc.ResetRequest is uint cause) Reset(cause);
         return cycles;
     }
+
+    readonly record struct ScheduledEvent(ulong At, long Order, Action Action);
+
+    readonly PriorityQueue<ScheduledEvent, (ulong, long)> scheduled = new();
+    long scheduledOrder;
+
+    /// <summary>
+    /// Runs <paramref name="action"/> when the chip's time reaches <paramref name="atCycle"/> (CPU cycles), at the end
+    /// of the turn in which it does (within 64 cycles): the way a part outside the chip changes a pin's level at a
+    /// set time, such as a sensor answering on a data line. Events at the same time run in the order scheduled.
+    /// </summary>
+    public void ScheduleAt(ulong atCycle, Action action)
+    {
+        var e = new ScheduledEvent(atCycle, ++scheduledOrder, action);
+        scheduled.Enqueue(e, (atCycle, e.Order));
+    }
+
+    /// <summary>Runs <paramref name="action"/> <paramref name="seconds"/> from now (see <see cref="ScheduleAt"/>).
+    /// </summary>
+    public void ScheduleIn(double seconds, Action action) =>
+        ScheduleAt(Cycles + (ulong)Math.Round(seconds * Esp32S3Peripherals.CpuHz), action);
 
     /// <summary>Runs for at least <paramref name="cycles"/> CPU cycles.</summary>
     public void Run(ulong cycles)

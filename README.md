@@ -190,7 +190,7 @@ on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI 
 the SDA and SCL pins, which waits for a slave that stretches the clock, an STK500v2 programmer, which uploads
 through a boot loader on the serial pins, a static RAM for the Mega's external memory interface, and three I2C
 sensors of the STEMMA QT and Qwiic kits: the VL53L1X time-of-flight distance sensor, the LSM6DSOX accelerometer and
-gyroscope, and the BME280 temperature, pressure, and humidity sensor.
+gyroscope, and the BME280 temperature, pressure, and humidity sensor; and the MAX17048 battery fuel gauge.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
 so it runs compiled C programs. The tests run four programs built with avr-gcc; two of them run on the tic-tac-toe
@@ -345,7 +345,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
-| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, `StaticRam`, `Vl53l1x`, `Lsm6dsox`, and `Bme280` |
+| `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, `StaticRam`, `Vl53l1x`, `Lsm6dsox`, `Bme280`, and `Max17048` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Circuit/Analog/` | The analog IC catalog (`AnalogCatalog`: timers, comparators, op-amps, Darlington arrays, regulators); `CircuitSimulation.Analog.cs` builds them in the circuit |
 | `src/UBoardSim.Circuit/Chips/` | The logic chip catalog (`ChipCatalog`: each chip's pins, family, and behavior) and the behaviors (`LogicChip`, with gates, flip-flops, counters, decoders, selectors, buffers, registers, and switches in `Behaviors.cs`); `ChipBinding` connects a chip's pins to the circuit |
@@ -423,18 +423,27 @@ repository.
   flash and 2 MB of PSRAM mapped through the 512-entry cache MMU. Cache timing is not modeled.
 - Timing: each core runs one instruction per cycle at 240 MHz, in turns of 64 instructions. While both cores wait in
   WAITI, time skips to the next device deadline. Peripherals see time at the start of each turn.
-- Peripherals: UART0 to UART2, USB Serial/JTAG, the system timer, the two timer groups (without their watchdogs), the
-  interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog, eFuse, SYSTEM (core 1's control and the CPU-to-CPU
-  interrupts), the cache controller, the SPI memory controller (flash and PSRAM commands), SHA in register mode, the
+- Peripherals: UART0 to UART2, USB Serial/JTAG, the system timer, the two timer groups with their watchdogs, the
+  interrupt matrix, GPIO, RTC_CNTL with the RTC watchdog and light and deep sleep (waking on the RTC timer, EXT0, EXT1,
+  or a GPIO), eFuse, SYSTEM (core 1's control and the CPU-to-CPU interrupts), the cache controller, the SPI memory
+  controller (flash and PSRAM commands), SHA in register mode, AES (typical and DMA modes, without GCM), RSA, the
   analog I2C master, the RMT transmitters (finished frames are reported as WS2812 bits, which is how a NeoPixel reads
-  them), SPI2 and SPI3 as masters, I2C0 and I2C1 as masters (the command list, the FIFOs, and the bus time from the SCL
-  timing registers), the LED PWM controller (`Ledc.Output` gives the frequency and duty cycle on a pin), the SAR ADCs as
-  their RTC controller converts (`SarAdc`: the code that ESP-IDF's curve-fitting calibration turns back into the pin's
-  voltage), the temperature sensor, the general DMA controller for SPI, and the USB-OTG controller in device mode with
-  internal DMA. Other blocks are register memory.
-- Reset: a software or watchdog reset the program requests, or `Esp32S3.Reset` (a board's reset button), resets the
-  cores and all peripherals and boots the ROM again; memory keeps its contents. The USB-OTG controller is reset in
-  place, so that the host on its cable sees the device disconnect and enumerates it again.
+  them) and receivers (recording a pin's levels as symbols), SPI2 and SPI3 as masters and as full-duplex slaves, I2C0
+  and I2C1 as masters (the command list, the FIFOs, and the bus time from the SCL timing registers), I2S0 and I2S1 as
+  masters (standard, TDM, and PDM modes, with PCM samples on the memory side), the LED PWM controller (`Ledc.Output`
+  gives the frequency and duty cycle on a pin), the two motor control PWM units (timers, comparators, generators, and
+  capture; not dead time, the carrier, fault handling, or synchronization), the SAR ADCs as their RTC controller
+  converts (`SarAdc`: the code that ESP-IDF's curve-fitting calibration turns back into the pin's voltage), the
+  temperature sensor, the touch pads (`RtcControl.TouchReading`), the pulse counter (counting edges on input pins), the
+  general DMA controller for SPI, I2S, and AES, and the USB-OTG controller in device mode with internal DMA. Wi-Fi,
+  Bluetooth, TWAI, LCD_CAM, the SD/MMC host, the ULP coprocessors, HMAC, and the digital signature block are not
+  modeled; they and other blocks are register memory. `Esp32S3.ScheduleIn` runs an action at a time in emulated
+  time, as a part driving a waveform on a pin does.
+- Reset: a software or watchdog reset the program requests, a wake from deep sleep, or `Esp32S3.Reset` (a board's reset
+  button) resets the cores and all peripherals and boots the ROM again; memory keeps its contents. Resets other than
+  power-on keep the RTC domain (its registers, memory, and time). The USB-OTG controller is reset in place, so that the
+  host on its cable sees the device disconnect and enumerates it again. While the chip sleeps, its cores stop and only
+  the RTC slow clock runs.
 - USB: `UsbLink` is the cable, splitting transfers into transactions in 1 ms frames and retrying NAKed ones in the
   next frame. `UsbComputer` is a computer with a terminal open and the device's drive mounted: it enumerates the
   device, finds its CDC-ACM serial interface, raises DTR, polls for output, and sends typed input; and it reads and
@@ -442,13 +451,18 @@ repository.
   caller change its files, and writes back the blocks that changed, as saving a file in an editor does: CircuitPython
   then reloads. Moving data takes no time on either side.
 - Board: `FeatherEsp32S3Tft` is the Adafruit Feather ESP32-S3 TFT: the chip with 4 MB of flash and 2 MB of PSRAM, the
-  `St7789Display` part on the SPI controllers with CS on GPIO7, DC on GPIO39, and RST on GPIO40, the 240 x 135 window
-  of the display's frame memory that the panel shows (`GetScreenPixel`), the NeoPixel's color from the RMT frames sent
-  to GPIO33, the RESET button (`PressReset`), the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`),
-  which can be prepared before running, so that a course starts every student from the same files. `AddI2cDevice`
-  connects a part to the STEMMA QT connector; both I2C controllers reach it, whatever pins the program routes them to.
-  `SetVoltage` applies a voltage to a pin for the ADC, `DieTemperature` sets what the temperature sensor measures,
-  `PwmOutput` and `OutputLevel` give what a pin drives, and `Backlight` the TFT backlight's brightness from its PWM.
+  `St7789Display` part on the SPI controllers with CS on GPIO7, DC on GPIO39, and RST on GPIO40, the 240 x 135 window of
+  the display's frame memory that the panel shows (`GetScreenPixel`), the TFT backlight's brightness from GPIO45
+  (`Backlight`), the NeoPixel's color from the RMT frames sent to GPIO33 while NEOPIXEL_POWER (GPIO34) drives high
+  (`NeoPixel`), the red LED on GPIO13 and any other pin's drive (`DutyCycle`, `PwmOutput`, `OutputLevel`), the BOOT
+  button on GPIO0 (`SetBootButton`), the RESET button (`PressReset`), serial bytes on the pins a UART is routed to, TX
+  on GPIO1 and RX on GPIO2 (`SerialTransmitted`, `SendSerial`; at no baud-rate timing), I2S frames on the pin an I2S
+  controller's data output is routed to and samples for a microphone on its data input (`AudioFrameSent`,
+  `AudioInput`), a transaction from an external SPI master (`SpiSlaveExchange`), the MAX17048 fuel gauge
+  (`Battery`), the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`), which can be prepared before
+  running, so that a course starts every student from the same files. `AddI2cDevice` connects a part to the STEMMA QT
+  connector; both I2C controllers reach it, whatever pins the program routes them to. `SetVoltage` applies a voltage to
+  a pin for the ADC, `SetTouch` touches a touch pad, and `DieTemperature` sets what the temperature sensor measures.
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12 or FAT16 file system in memory,
   with long file names, at the start of a disk or in the first partition of its master boot record.
 
@@ -559,12 +573,18 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
-| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; and ADC codes reading back through ESP-IDF's calibration |
+| `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
 | `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names the ROM ELF file and `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names the full flash image for the Adafruit Feather ESP32-S3 TFT from circuitpython.org) |
 | `CircuitPythonIoTests` | CircuitPython's `pwmio` on D13, `analogio` on A0 (ADC2) and A5 (ADC1), and `microcontroller.cpu.temperature` reading the set voltages and die temperature, and the backlight at full brightness |
+| `CircuitPythonBoardIoTests` | CircuitPython's `busio.UART` sending on TX and receiving on RX, the BOOT button and the red LED through `digitalio`, and the NeoPixel dark until its power pin drives high |
+| `CircuitPythonCounterTests` | CircuitPython's `countio` counting pulses on D5 and `rotaryio` following a quadrature encoder on D9 and D10 |
+| `CircuitPythonPulseInTests` | CircuitPython's `pulseio.PulseIn` measuring the pulse widths of a waveform scheduled on D5 |
+| `CircuitPythonAudioTests` | CircuitPython's `audiobusio.I2SOut` playing a `RawSample` on D11 at its sample rate, and `audiobusio.PDMIn` recording a microphone's samples on D10 |
+| `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
+| `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus (skipped unless `UBOARDSIM_CIRCUITPYTHON_LIBS` also names a folder with the libraries in the layout of a CIRCUITPY lib folder) |
 | `FatVolumeTests` | Formatting a 960 KB FAT12 drive with CircuitPython's layout; writing, listing, reading, replacing, and deleting files and directories with long and short names, across directory clusters; finding the file system behind a master boot record |
-| `SensorPartsTests` | The VL53L1X, LSM6DSOX, and BME280 through their registers: identification, reset, full-scale ranges, ranging with data ready and interrupt clear, and BME280 readings checked against the datasheet's compensation formulas |
+| `SensorPartsTests` | The VL53L1X, LSM6DSOX, and BME280 through their registers: identification, reset, full-scale ranges, ranging with data ready and interrupt clear, BME280 readings checked against the datasheet's compensation formulas; and the MAX17048's readings and its reset command's NACK |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
 
 The app's tests (`tests/UBoardSim.App.Tests`) run its user interface without a screen and click and drag with a

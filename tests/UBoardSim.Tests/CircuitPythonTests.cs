@@ -290,3 +290,329 @@ public class CircuitPythonIoTests
         Assert.InRange(board.Backlight, 0.99, 1.0);
     }
 }
+
+public class CircuitPythonBoardIoTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: busio.UART on TX and RX, the BOOT button, the red LED, and the NeoPixel power pin")]
+    public void UartButtonLedAndNeoPixelPower()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.WriteAllText("code.py", """
+            import board, busio, digitalio, neopixel_write, time
+            uart = busio.UART(board.TX, board.RX, baudrate=9600, timeout=0)
+            button = digitalio.DigitalInOut(board.BUTTON)
+            button.switch_to_input(pull=digitalio.Pull.UP)
+            led = digitalio.DigitalInOut(board.LED)
+            led.switch_to_output()
+            power = digitalio.DigitalInOut(board.NEOPIXEL_POWER)
+            power.switch_to_output(False)
+            pixel = digitalio.DigitalInOut(board.NEOPIXEL)
+            pixel.direction = digitalio.Direction.OUTPUT
+            neopixel_write.neopixel_write(pixel, bytearray([0, 255, 0]))
+            uart.write(b"hello")
+            while True:
+                data = uart.read(32)
+                if data:
+                    uart.write(data.upper())
+                led.value = not button.value
+                power.value = not button.value
+                time.sleep(0.05)
+            """);
+        var sent = new StringBuilder();
+        board.SerialTransmitted += (pin, b) =>
+        {
+            if (FeatherEsp32S3Tft.SerialTx == pin) sent.Append((char)b);
+        };
+        board.PlugIn(new UBoardSim.Esp32.Usb.UsbComputer());
+        for (double t = 0; 12 > t && "hello" != sent.ToString(); t += 0.05) board.RunSeconds(0.05);
+        Assert.Equal("hello", sent.ToString());
+        board.RunSeconds(0.2);
+        // The NeoPixel took its color but has no power; the LED is off until the button is pressed.
+        Assert.Equal(0, board.NeoPixel);
+        Assert.Equal(0, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
+        Assert.True(board.SendSerial(FeatherEsp32S3Tft.SerialRx, "ping"u8));
+        board.SetBootButton(true);
+        board.RunSeconds(0.3);
+        Assert.Equal("helloPING", sent.ToString());
+        Assert.Equal(1, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
+        Assert.Equal(0xFF0000, board.NeoPixel);
+        board.SetBootButton(false);
+        board.RunSeconds(0.3);
+        Assert.Equal(0, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
+    }
+}
+
+public class CircuitPythonPulseInTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: pulseio.PulseIn measures the pulse widths of a waveform on D5")]
+    public void PulseInWidths()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.WriteAllText("code.py", """
+            import board, pulseio, time
+            pulses = pulseio.PulseIn(board.D5, maxlen=20, idle_state=True)
+            end = time.monotonic() + 10
+            while len(pulses) < 6 and time.monotonic() < end:
+                print("waiting")
+                time.sleep(0.05)
+            time.sleep(0.1)
+            print("pulses", [pulses[i] for i in range(len(pulses))])
+            """);
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        var pin = board.GetPin(5);
+        pin.Apply(true);
+        for (double t = 0; 12 > t && !serial.ToString().Contains("waiting"); t += 0.05) board.RunSeconds(0.05);
+        // Low 500 us, high 1000 us, low 1500 us, high 2000 us, low 250 us, then high: the last level runs into the
+        // idle threshold, which PulseIn reports as 65535.
+        double at = 0.001;
+        bool level = false;
+        foreach (int widthUs in new[] { 500, 1000, 1500, 2000, 250 })
+        {
+            bool next = level;
+            board.Chip.ScheduleIn(at, () => pin.Apply(next));
+            at += widthUs * 1e-6;
+            level = !level;
+        }
+        board.Chip.ScheduleIn(at, () => pin.Apply(true));
+        for (double t = 0; 3 > t && !serial.ToString().Contains("pulses"); t += 0.05) board.RunSeconds(0.05);
+        board.RunSeconds(0.1);
+        string output = serial.ToString();
+        int start = output.IndexOf("pulses ", StringComparison.Ordinal);
+        Assert.True(0 <= start, output);
+        Assert.Equal("pulses [500, 1000, 1500, 2000, 250, 65535]", output[start..].Split('\r', '\n')[0]);
+    }
+}
+
+public class CircuitPythonAudioTests
+{
+    static FeatherEsp32S3Tft? Board(string code)
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.WriteAllText("code.py", code);
+        return board;
+    }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: audiobusio.I2SOut plays a RawSample on D11 at its sample rate")]
+    public void I2sOutPlaysSample()
+    {
+        var board = Board("""
+            import array, audiobusio, audiocore, board, time
+            wave = array.array("h", [0, 1000, 2000, -1000, -2000, 3000, 4000, -4000])
+            i2s = audiobusio.I2SOut(board.D9, board.D10, board.D11)
+            i2s.play(audiocore.RawSample(wave, sample_rate=8000), loop=True)
+            time.sleep(0.5)
+            i2s.stop()
+            print("stopped")
+            """)!;
+        var frames = new List<int[]>();
+        board.AudioFrameSent += (pin, frame) =>
+        {
+            if (11 == pin) frames.Add(frame);
+        };
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        for (double t = 0; 12 > t && !serial.ToString().Contains("stopped"); t += 0.05) board.RunSeconds(0.05);
+        Assert.Contains("stopped", serial.ToString());
+        // Half a second at 8000 frames a second, give or take the buffers in flight at the start and the stop.
+        Assert.InRange(frames.Count, 3600, 4400);
+        int[] wave = [0, 1000, 2000, -1000, -2000, 3000, 4000, -4000];
+        int start = Enumerable.Range(0, frames.Count - 1).First(i => 0 == frames[i][0] && 1000 == frames[i + 1][0]);
+        for (int i = 0; 64 > i; ++i) Assert.Equal([wave[i % 8], wave[i % 8]], frames[start + i]);
+    }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: audiobusio.PDMIn records the samples of a microphone on D10")]
+    public void PdmInRecords()
+    {
+        var board = Board("""
+            import array, audiobusio, board, time
+            mic = audiobusio.PDMIn(board.D9, board.D10, sample_rate=16000, bit_depth=16)
+            samples = array.array("H", [0] * 16)
+            while True:
+                mic.record(samples, len(samples))
+                print("recorded", list(samples))
+                time.sleep(0.2)
+            """)!;
+        int next = 0;
+        board.AudioInput = (pin, slot) => 10 == pin ? ++next & 0x7FFF : 0;
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        bool Recorded() => serial.ToString() is var text && text.IndexOf("recorded [", StringComparison.Ordinal) is int at
+            && 0 <= at && 0 < text.IndexOf(']', at);
+        for (double t = 0; 12 > t && !Recorded(); t += 0.05) board.RunSeconds(0.05);
+        string output = serial.ToString();
+        int at = output.IndexOf("recorded [", StringComparison.Ordinal);
+        Assert.True(0 <= at, output);
+        var values = output[(at + 10)..output.IndexOf(']', at)].Split(", ").Select(int.Parse).ToArray();
+        Assert.Equal(16, values.Length);
+        // Consecutive samples of the microphone's ramp.
+        for (int i = 1; values.Length > i; ++i) Assert.Equal(1, values[i] - values[i - 1]);
+    }
+}
+
+public class CircuitPythonCounterTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: countio counts pulses on D5 and rotaryio follows a quadrature encoder on D9 and D10")]
+    public void CountioAndRotaryio()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.WriteAllText("code.py", """
+            import board, countio, rotaryio, time
+            counter = countio.Counter(board.D5, edge=countio.Edge.RISE)
+            encoder = rotaryio.IncrementalEncoder(board.D9, board.D10)
+            print("ready")
+            while True:
+                print("count", counter.count, encoder.position)
+                time.sleep(0.1)
+            """);
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        for (double t = 0; 12 > t && !serial.ToString().Contains("count "); t += 0.05) board.RunSeconds(0.05);
+        var pulse = board.GetPin(5);
+        pulse.Apply(false);
+        for (int i = 0; 5 > i; ++i)
+        {
+            pulse.Apply(true);
+            board.RunSeconds(0.005);
+            pulse.Apply(false);
+            board.RunSeconds(0.005);
+        }
+        // Two turns of a quadrature encoder, four edges a detent, one way; then one turn back.
+        var a = board.GetPin(9);
+        var b = board.GetPin(10);
+        a.Apply(true);
+        b.Apply(true);
+        board.RunSeconds(0.01);
+        (bool A, bool B)[] forward = [(false, true), (false, false), (true, false), (true, true)];
+        foreach (var (x, y) in forward.Concat(forward).Concat(forward.Reverse().Skip(1).Append((true, true))))
+        {
+            a.Apply(x);
+            b.Apply(y);
+            board.RunSeconds(0.005);
+        }
+        serial.Clear();
+        string? line = null;
+        for (double t = 0; 2 > t && null == line; t += 0.05)
+        {
+            board.RunSeconds(0.05);
+            line = serial.ToString().Split('\n').FirstOrDefault(l => l.StartsWith("count ") && l.EndsWith("\r"));
+        }
+        Assert.Equal("count 5 1", line?.TrimEnd());
+    }
+}
+
+public class CircuitPythonTouchTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: touchio reads a touch on D6 and its release")]
+    public void TouchPad()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        drive.WriteAllText("code.py", """
+            import board, touchio, time
+            pad = touchio.TouchIn(board.D6)
+            while True:
+                print("touch", pad.value, pad.raw_value)
+                time.sleep(0.1)
+            """);
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        string? Next()
+        {
+            serial.Clear();
+            for (double t = 0; 12 > t; t += 0.05)
+            {
+                board.RunSeconds(0.05);
+                string? line = serial.ToString().Split('\n').FirstOrDefault(l => l.StartsWith("touch ") && l.EndsWith("\r"));
+                if (null != line) return line.TrimEnd();
+            }
+            return null;
+        }
+        Assert.Equal("touch False 20000", Next());
+        board.SetTouch(6, true);
+        board.RunSeconds(0.2);
+        Assert.Equal("touch True 25000", Next());
+        board.SetTouch(6, false);
+        board.RunSeconds(0.2);
+        Assert.Equal("touch False 20000", Next());
+    }
+}
+
+public class CircuitPythonSleepTests
+{
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: on battery, CircuitPython deep sleeps until a TimeAlarm and wakes through a DSLEEP reset")]
+    public void DeepSleepWithoutUsb()
+    {
+        string? rom = Environment.GetEnvironmentVariable(CircuitPythonFirmware.RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonFirmware.CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        // No USB host: the sleep is real, not CircuitPython's pretend deep sleep. The LED shows the wake alarm.
+        drive.WriteAllText("code.py", """
+            import alarm, board, digitalio, time
+            led = digitalio.DigitalInOut(board.LED)
+            led.switch_to_output(isinstance(alarm.wake_alarm, alarm.time.TimeAlarm))
+            time.sleep(0.5)
+            alarm.exit_and_deep_sleep_until_alarms(alarm.time.TimeAlarm(monotonic_time=time.monotonic() + 2))
+            """);
+        bool slept = false;
+        for (double t = 0; 15 > t && 0 == board.Chip.Resets; t += 0.05)
+        {
+            board.RunSeconds(0.05);
+            slept |= board.Chip.Bus.Peripherals.Rtc.Sleeping && board.Chip.Bus.Peripherals.Rtc.DeepSleep;
+        }
+        Assert.True(slept);
+        Assert.Equal(1, board.Chip.Resets);
+        Assert.Contains("rst:0x5 (DSLEEP)", board.Chip.Console.ToString());
+        for (double t = 0; 10 > t && 1 != board.DutyCycle(FeatherEsp32S3Tft.RedLed); t += 0.05) board.RunSeconds(0.05);
+        Assert.Equal(1, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
+    }
+}

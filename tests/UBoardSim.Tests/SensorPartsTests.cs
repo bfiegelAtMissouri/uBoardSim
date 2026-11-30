@@ -109,4 +109,22 @@ public class SensorPartsTests
         Write(sensor, 0x00, 0x87, 0x00);           // stop
         Assert.Equal(1, Read(sensor, [0x00, 0x31], 1)[0] & 1);
     }
+
+    [Fact(DisplayName = "MAX17048: version, cell voltage, state of charge, charge rate, and the reset command's NACK")]
+    public void Max17048Readings()
+    {
+        var gauge = new Max17048 { CellVoltage = 3.7, StateOfCharge = 42.5, ChargeRate = -10.4 };
+        Assert.Equal(0x36, gauge.Address);
+        Assert.Equal([0x00, 0x12], Read(gauge, [0x08], 2));
+        Assert.Equal((int)Math.Round(3.7 / 78.125e-6), BinaryPrimitives.ReadUInt16BigEndian(Read(gauge, [0x02], 2)));
+        Assert.Equal(42.5 * 256, BinaryPrimitives.ReadUInt16BigEndian(Read(gauge, [0x04], 2)));
+        Assert.Equal(-50, BinaryPrimitives.ReadInt16BigEndian(Read(gauge, [0x16], 2)));
+        Write(gauge, 0x0C, 0x97, 0x9C);                    // CONFIG: sleep
+        Assert.Equal([0x97, 0x9C], Read(gauge, [0x0C], 2));
+        Assert.True(gauge.Connect(false));
+        Assert.True(gauge.Write(0xFE));
+        Assert.True(gauge.Write(0x54));
+        Assert.False(gauge.Write(0x00));                   // the chip resets and does not acknowledge
+        Assert.Equal([0x97, 0x1C], Read(gauge, [0x0C], 2));
+    }
 }

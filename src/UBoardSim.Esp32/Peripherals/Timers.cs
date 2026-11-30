@@ -140,8 +140,9 @@ public sealed class Systimer : IEspDevice
     public ulong InterruptSources => interruptRaw & interruptEnable & 7;
 }
 
-/// <summary>A timer group: two 54-bit timers on the APB clock with a prescaler and an alarm, and the RTC slow clock
-/// calibration register (always ready). The watchdog is not modeled.</summary>
+/// <summary>A timer group: two 54-bit timers on the APB clock with a prescaler and an alarm, the main system watchdog
+/// with its four stages (interrupt, CPU reset, or system reset; its flash boot mode is not modeled), and the RTC slow
+/// clock calibration register (always ready).</summary>
 public sealed class TimerGroup : IEspDevice
 {
     const ulong WidthMask = (1ul << 54) - 1;
@@ -243,7 +244,31 @@ public sealed class TimerGroup : IEspDevice
     uint interruptRaw;
     uint interruptEnable;
 
+    // The main system watchdog: WDTCONFIG0 (0x48) enables it (bit 31) and gives each stage's action (stage 0 in bits
+    // 29 and 30 to stage 3 in bits 23 and 24: 1 interrupt, 2 CPU reset, 3 system reset); WDTCONFIG1 (0x4C) the clock
+    // prescaler (bits 16 to 31); WDTCONFIG2 to 5 each stage's timeout in prescaled ticks. WDTFEED (0x60) restarts it
+    // at stage 0, and WDTWPROTECT (0x64) must hold 0x50D83AA1 for the registers to take writes.
+    const uint WatchdogKey = 0x50D8_3AA1;
+    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect;
+    readonly uint[] watchdogHold = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
+    ulong watchdogTicks;
+    int watchdogStage;
+
+    /// <summary>The reset causes this group's watchdog gives: (CPU reset, system reset).</summary>
+    public (uint Cpu, uint System) WatchdogResetCauses { get; init; } = (11, 7);
+
+    /// <summary>Called with a reset cause when the watchdog resets the chip.</summary>
+    public Action<uint>? ResetRequested { get; set; }
+
     public ClockDomain? Clock => ClockDomain.Apb;
+
+    bool WatchdogOn => 0 != (watchdogConfig0 & (1u << 31));
+
+    ulong WatchdogPrescale => Math.Max(1, watchdogConfig1 >> 16);
+
+    /// <summary>APB ticks per watchdog tick: the prescaler counts the APB clock, or the 40 MHz XTAL clock when
+    /// USE_XTAL (WDTCONFIG0 bit 21) is set.</summary>
+    ulong WatchdogTickLength => 0 != (watchdogConfig0 & (1u << 21)) ? WatchdogPrescale * 2 : WatchdogPrescale;
 
     public void Tick(ulong apbTicks)
     {
@@ -252,6 +277,23 @@ public sealed class TimerGroup : IEspDevice
             int bit = i;
             timers[i].Step(apbTicks, () => interruptRaw |= 1u << bit);
         }
+        if (WatchdogOn) StepWatchdog(apbTicks);
+    }
+
+    void StepWatchdog(ulong apbTicks)
+    {
+        watchdogTicks += apbTicks;
+        for (int guard = 0; 8 > guard; ++guard)
+        {
+            ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
+            if (watchdogTicks < timeout) return;
+            watchdogTicks -= timeout;
+            uint action = (watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3;
+            if (1 == action) interruptRaw |= 1u << 2;
+            else if (2 == action) ResetRequested?.Invoke(WatchdogResetCauses.Cpu);
+            else if (3 == action) ResetRequested?.Invoke(WatchdogResetCauses.System);
+            watchdogStage = (watchdogStage + 1) & 3;
+        }
     }
 
     public ulong? NextDeadline
@@ -259,8 +301,14 @@ public sealed class TimerGroup : IEspDevice
         get
         {
             ulong? a = timers[0].Deadline, b = timers[1].Deadline;
-            if (null == a) return b;
-            return null == b ? a : Math.Min(a.Value, b.Value);
+            ulong? best = null == a ? b : null == b ? a : Math.Min(a.Value, b.Value);
+            if (WatchdogOn && 0 != ((watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3))
+            {
+                ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
+                ulong left = timeout > watchdogTicks ? timeout - watchdogTicks : 0;
+                best = null == best ? left : Math.Min(best.Value, left);
+            }
+            return best;
         }
     }
 
@@ -270,6 +318,10 @@ public sealed class TimerGroup : IEspDevice
         if (0x48 > offset) return timers[1].Read(offset - 0x24);
         return offset switch
         {
+            0x48 => watchdogConfig0,
+            0x4C => watchdogConfig1,
+            >= 0x50 and <= 0x5C => watchdogHold[(offset - 0x50) / 4],
+            0x64 => watchdogProtect,
             0x68 => ram.Read(offset) | (1u << 15),
             0x6C => (uint)(((ram.Read(0x68) >> 16) & 0x7FFF) * XtalHz / RtcSlowHz) << 7,
             0x70 => interruptEnable,
@@ -284,25 +336,46 @@ public sealed class TimerGroup : IEspDevice
     {
         if (0x24 > offset) timers[0].Write(offset, value);
         else if (0x48 > offset) timers[1].Write(offset - 0x24, value);
+        else if (0x64 == offset) watchdogProtect = value;
+        else if (0x48 <= offset && 0x60 >= offset)
+        {
+            if (WatchdogKey != watchdogProtect) return WriteEffect.None;
+            if (0x48 == offset)
+            {
+                // A write that changes the configuration starts again at stage 0.
+                if (value != watchdogConfig0) (watchdogStage, watchdogTicks) = (0, 0);
+                watchdogConfig0 = value & ~(1u << 22);
+            }
+            else if (0x4C == offset)
+            {
+                // WDT_DIVCNT_RST (bit 0) restarts the prescaler.
+                watchdogConfig1 = value & ~1u;
+                if (0 != (value & 1)) watchdogTicks = 0;
+            }
+            else if (0x60 == offset) (watchdogStage, watchdogTicks) = (0, 0);
+            else watchdogHold[(offset - 0x50) / 4] = value;
+        }
         else if (0x70 == offset) interruptEnable = value;
         else if (0x7C == offset) interruptRaw &= ~value;
         else ram.Set(offset, value);
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => interruptRaw & interruptEnable & 3;
+    public ulong InterruptSources => interruptRaw & interruptEnable & 7;
 }
 
 /// <summary>
 /// RTC_CNTL: the reset cause, the RTC slow clock time (latched by TIME_UPDATE), software resets, and the RTC watchdog
 /// (WDTCONFIG0 to WDTWPROTECT at 0x98 to 0xB0), which ESP-IDF's esp_restart() arms before it waits to be reset. In the
 /// SENS block at +0x800, the ADCs convert the voltages <see cref="PinVolts"/> gives (see <see cref="SarAdc"/>) and the
-/// temperature sensor reads <see cref="DieTemperature"/>.
+/// temperature sensor reads <see cref="DieTemperature"/>, and the touch pads read <see cref="TouchReading"/>.
 /// </summary>
 public sealed class RtcControl : IEspDevice
 {
-    public const uint ResetPowerOn = 1, ResetSoftwareSystem = 3, ResetRtcWatchdogSystem = 9, ResetSoftwareCpu = 12,
-        ResetRtcWatchdogCpu = 13, ResetRtcWatchdogRtc = 16;
+    public const uint ResetPowerOn = 1, ResetSoftwareSystem = 3, ResetDeepSleep = 5, ResetRtcWatchdogSystem = 9,
+        ResetSoftwareCpu = 12, ResetRtcWatchdogCpu = 13, ResetRtcWatchdogRtc = 16;
+    // Wakeup sources (WAKEUP_STATE bits 15 and up, and the cause in SLP_WAKEUP_CAUSE; ESP-IDF soc/rtc.h).
+    const uint WakeExt0 = 1u << 0, WakeExt1 = 1u << 1, WakeGpio = 1u << 2, WakeTimer = 1u << 3;
     const uint WatchdogBase = 0x98;
 
     public readonly RegRam Ram = new();
@@ -314,6 +387,24 @@ public sealed class RtcControl : IEspDevice
 
     /// <summary>The voltage on a GPIO, for the ADCs. Pins nothing drives read 0 V.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
+
+    /// <summary>A touch pad's reading (pads 1 to 14 are GPIO1 to GPIO14): larger the more capacitance a finger adds.
+    /// </summary>
+    public Func<int, uint> TouchReading { get; set; } = _ => TouchUntouched;
+
+    /// <summary>The reading of an untouched pad, which is also the benchmark the sensor reports.</summary>
+    public const uint TouchUntouched = 20_000;
+
+    uint TouchActive
+    {
+        get
+        {
+            uint active = 0;
+            for (int pad = 1; 14 >= pad; ++pad)
+                if (TouchReading(pad) > TouchUntouched + 1000) active |= 1u << pad;
+            return active;
+        }
+    }
 
     /// <summary>The die temperature in °C that the temperature sensor measures.</summary>
     public double DieTemperature { get; set; } = 30;
@@ -328,19 +419,109 @@ public sealed class RtcControl : IEspDevice
     /// <summary>A reset the program requested (software or watchdog), with its cause, not yet carried out.</summary>
     public uint? ResetRequest { get; set; }
 
+    /// <summary>The level of a GPIO, for the sleep wakeup sources.</summary>
+    public Func<int, bool> PinLevel { get; set; } = _ => true;
+
+    /// <summary>A pin whose GPIO interrupt wakes the chip from light sleep (GPIO_PINn_WAKEUP_ENABLE), and the level
+    /// that wakes it; null for a pin that does not.</summary>
+    public Func<int, bool?> PinWakeLevel { get; set; } = _ => null;
+
+    /// <summary>The chip sleeps (the program set SLEEP_EN): the cores and the digital peripherals' clocks stop until a
+    /// wakeup source fires.</summary>
+    public bool Sleeping { get; private set; }
+
+    /// <summary>The chip is in deep sleep: waking resets it with cause DEEPSLEEP_RESET.</summary>
+    public bool DeepSleep { get; private set; }
+
+    ulong? wakeTime;
+
+    /// <summary>
+    /// SLEEP_EN (RTC_CNTL_STATE0 bit 31) starts a sleep: a deep sleep when DIG_PWC's DG_WRAP_PD_EN (bit 31) powers the
+    /// digital domain down, else a light sleep. The wakeup sources modeled are the RTC timer (SLP_TIMER0 and 1, with
+    /// MAIN_TIMER_ALARM_EN), EXT0 (the RTC GPIO RTC_IO_EXT_WAKEUP0 selects, at the level EXT_WAKEUP_CONF bit 30 gives),
+    /// EXT1 (the RTC GPIOs EXT_WAKEUP1 selects: any high, or all low, by EXT_WAKEUP_CONF bit 31), and in light sleep
+    /// the GPIOs with wakeup enabled. A source that has already fired wakes the chip at once.
+    /// </summary>
+    void StartSleep()
+    {
+        DeepSleep = 0 != (Ram.Read(0x90) & (1u << 31));
+        Sleeping = true;
+        uint enables = Ram.Read(0x3C) >> 15;
+        wakeTime = null;
+        if (0 != (enables & WakeTimer) && 0 != (Ram.Read(0x08) & (1u << 16)))
+            wakeTime = Ram.Read(0x04) | (ulong)(Ram.Read(0x08) & 0xFFFF) << 32;
+        CheckWake();
+    }
+
+    void CheckWake()
+    {
+        if (!Sleeping) return;
+        uint enables = Ram.Read(0x3C) >> 15;
+        uint cause = 0;
+        if (wakeTime is ulong t && slowTicks >= t) cause |= WakeTimer;
+        if (0 != (enables & WakeExt0))
+        {
+            int pin = (int)(Ram.Read(0x4DC) >> 27);
+            if (PinLevel(pin) == (0 != (Ram.Read(0x64) & (1u << 30)))) cause |= WakeExt0;
+        }
+        uint pins = Ram.Read(0xE0) & 0x3F_FFFF;
+        if (0 != (enables & WakeExt1) && 0 != pins)
+        {
+            bool anyHigh = 0 != (Ram.Read(0x64) & (1u << 31));
+            uint high = 0;
+            for (int pin = 0; 22 > pin; ++pin)
+                if (0 != (pins & (1u << pin)) && PinLevel(pin)) high |= 1u << pin;
+            if (anyHigh ? 0 != high : 0 == high)
+            {
+                cause |= WakeExt1;
+                Ram.Set(0xE4, anyHigh ? high : pins);
+            }
+        }
+        if (!DeepSleep && 0 != (enables & WakeGpio))
+            for (int pin = 0; Gpio.Pins > pin; ++pin)
+                if (PinWakeLevel(pin) is bool level && level == PinLevel(pin)) cause |= WakeGpio;
+        if (0 == cause) return;
+        Sleeping = false;
+        wakeTime = null;
+        Ram.Set(0x130, cause);
+        if (DeepSleep) RequestReset(ResetDeepSleep);
+        // SLP_WAKEUP_INT_RAW.
+        else Ram.Set(0x44, Ram.Read(0x44) | 1);
+    }
+
+    /// <summary>A pin's level changed: a sleeping chip checks its wakeup sources.</summary>
+    public void PinChanged() => CheckWake();
+
+    /// <summary>
+    /// A reset other than power-on: the RTC domain keeps its registers, memory, and time, and records the new reset
+    /// cause. Pending requests and sleep end.
+    /// </summary>
+    public void ChipReset(uint cause)
+    {
+        ResetRequest = null;
+        Sleeping = false;
+        DeepSleep = false;
+        wakeTime = null;
+        Ram.Set(0x38, cause | cause << 6);
+    }
+
+    public ulong? NextDeadline => Sleeping && wakeTime is ulong t ? (t > slowTicks ? t - slowTicks : 0) : null;
+
     public RtcControl()
     {
         Ram.Set(0x38, 1 | (1u << 6));
         Ram.Set(0x74, 0);
     }
 
-    void RequestReset(uint cause) => ResetRequest ??= cause;
+    /// <summary>Records a reset request; the first one stands until the chip carries it out.</summary>
+    public void RequestReset(uint cause) => ResetRequest ??= cause;
 
     public ClockDomain? Clock => ClockDomain.RtcSlow;
 
     public void Tick(ulong ticks)
     {
         slowTicks += ticks;
+        if (Sleeping && null != wakeTime) CheckWake();
         uint conf0 = Ram.Read(WatchdogBase);
         if (0 == (conf0 & (1u << 31))) return;
         watchdogCount += ticks;
@@ -375,12 +556,24 @@ public sealed class RtcControl : IEspDevice
         0xC => Ram.Read(offset) | (1u << 30),
         0x1FC => 0x0200_7270,
         0x850 => (Ram.Read(offset) & ~0x1FFu) | (1u << 8) | TemperatureCode,
+        // SENS_SAR_TOUCH_CHN_ST: TOUCH_MEAS_DONE (bit 31) and the active pads.
+        0x89C => 1u << 31 | TouchActive,
+        // SENS_SAR_TOUCH_STATUS1 to 14: the pad's reading, or its benchmark when TOUCH_DATA_SEL (SENS_SAR_TOUCH_CONF
+        // bits 16 and 17) is 2.
+        >= 0x8A4 and <= 0x8D8 => 2 == ((Ram.Read(0x85C) >> 16) & 3) ? TouchUntouched : TouchReading((int)(offset - 0x8A4) / 4 + 1),
         _ => Ram.Read(offset),
     };
 
     public WriteEffect Write(uint offset, uint value)
     {
-        if (0 == offset)
+        if (0x18 == offset)
+        {
+            Ram.Set(offset, value & ~(7u << 29));
+            if (0 != (value & (1u << 31))) StartSleep();
+        }
+        // INT_CLR.
+        else if (0x4C == offset) Ram.Set(0x44, Ram.Read(0x44) & ~value);
+        else if (0 == offset)
         {
             if (0 != (value & (1u << 31))) RequestReset(ResetSoftwareSystem);
             else if (0 != (value & (1u << 5))) RequestReset(ResetSoftwareCpu);

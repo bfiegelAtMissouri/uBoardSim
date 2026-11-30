@@ -29,6 +29,24 @@ public sealed class Gpio : IEspDevice
     // The pins whose interrupt is enabled (PinConfig bit 13).
     ulong interruptPins;
 
+    /// <summary>Called with (pin, level) for each pin whose input level changes, for the peripherals that count or
+    /// sample edges.</summary>
+    public Action<int, bool>? InputChanged;
+
+    /// <summary>The level of an input signal of the GPIO matrix (GPIO_FUNCn_IN_SEL_CFG: the pin in bits 0 to 5,
+    /// inverted by bit 6, through the matrix when bit 7 is set; 0x38 is constant high and 0x3C constant low), and the
+    /// pin it comes from (-1 for a constant); null if the signal does not come through the matrix.</summary>
+    public (int Pin, bool Level)? Signal(int index)
+    {
+        if (0 > index || FunctionInSelect.Length <= index) return null;
+        uint select = FunctionInSelect[index];
+        if (0 == (select & 0x80)) return null;
+        int pin = (int)(select & 0x3F);
+        bool invert = 0 != (select & 0x40);
+        if (Pins > pin) return (pin, Level(pin) != invert);
+        return (-1, (0x38 == pin) != invert);
+    }
+
     /// <summary>Called with (pin, level) for each pin whose driven output changes.</summary>
     public Action<int, bool>? OutputChanged;
 
@@ -77,6 +95,7 @@ public sealed class Gpio : IEspDevice
             bool level = 0 != (Input & (1ul << pin));
             uint type = (PinConfig[pin] >> 7) & 7;
             if ((level && 1 == type) || (!level && 2 == type) || 3 == type) Status |= 1ul << pin;
+            InputChanged?.Invoke(pin, level);
             changed &= changed - 1;
         }
         return any;

@@ -20,19 +20,22 @@ public sealed class Esp32S3Peripherals
     public const ulong CpuHz = 240_000_000;
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
-    public const int SourceGpio = 16, SourceUart0 = 27, SourceSpi2 = 21, SourceLedc = 35, SourceUsbOtg = 38, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceSpi3 = 22, SourceRmt = 40, SourceI2c0 = 42, SourceI2c1 = 43, SourceUart1 = 28, SourceUart2 = 29, SourceTg0T0 = 50,
-        SourceTg0T1 = 51, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceSystimerT0 = 57, SourceFromCpu0 = 79,
-        SourceUsbSerialJtag = 96;
+    public const int SourceGpio = 16, SourceSpi2 = 21, SourceSpi3 = 22, SourceI2s0 = 25, SourceI2s1 = 26,
+        SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35,
+        SourceUsbOtg = 38, SourceRmt = 40, SourcePcnt = 41, SourceI2c0 = 42, SourceI2c1 = 43, SourceTg0T0 = 50,
+        SourceTg0T1 = 51, SourceTg0Wdt = 52, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceTg1Wdt = 55,
+        SourceSystimerT0 = 57, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77,
+        SourceFromCpu0 = 79, SourceUsbSerialJtag = 96;
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
     public readonly Uart[] Uart = [new(), new(), new()];
     public readonly UsbSerialJtag UsbSerialJtag = new(CpuHz);
     public readonly Systimer Systimer = new();
-    public readonly TimerGroup[] TimerGroup = [new(), new()];
+    public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
     public readonly InterruptMatrix InterruptMatrix = new();
     public readonly Gpio Gpio = new();
-    public readonly RtcControl Rtc = new();
+    public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly SystemRegisters System = new();
     public readonly Extmem Extmem = new();
@@ -48,6 +51,11 @@ public sealed class Esp32S3Peripherals
     public readonly Gdma Gdma = new();
     public readonly I2c[] I2c = [new(), new()];
     public readonly Ledc Ledc = new();
+    public readonly Pcnt Pcnt = new();
+    public readonly I2s[] I2s = [new(), new()];
+    public readonly Mcpwm[] Mcpwm = [new(0), new(1)];
+    public readonly Aes Aes = new();
+    public readonly Rsa Rsa = new();
     public readonly UsbOtg UsbOtg;
 
     readonly Entry[] entries;
@@ -69,10 +77,13 @@ public sealed class Esp32S3Peripherals
     /// <param name="mac">The MAC address in eFuse.</param>
     /// <param name="usbOtg">The USB-OTG controller to keep across a chip reset, so that the host on its cable stays
     /// plugged in; null for a new one.</param>
-    public Esp32S3Peripherals(byte[] mac, UsbOtg? usbOtg = null)
+    /// <param name="rtc">The RTC controller to keep across a reset that does not reset the RTC domain; null for a new
+    /// one.</param>
+    public Esp32S3Peripherals(byte[] mac, UsbOtg? usbOtg = null, RtcControl? rtc = null)
     {
         Efuse = new Efuse(mac);
         UsbOtg = usbOtg ?? new UsbOtg();
+        Rtc = rtc ?? new RtcControl();
         entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),
@@ -80,8 +91,8 @@ public sealed class Esp32S3Peripherals
             new(0x2E, "UART2", Uart[2], [SourceUart2]),
             new(0x38, "USB_SERIAL_JTAG", UsbSerialJtag, [SourceUsbSerialJtag]),
             new(0x23, "SYSTIMER", Systimer, [SourceSystimerT0, SourceSystimerT0 + 1, SourceSystimerT0 + 2]),
-            new(0x1F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0T1]),
-            new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T1]),
+            new(0x1F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0T1, SourceTg0Wdt]),
+            new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T1, SourceTg1Wdt]),
             new(0xC2, "INTERRUPT", InterruptMatrix, []),
             new(0x04, "GPIO", Gpio, [SourceGpio]),
             new(0x08, "RTC", Rtc, []),
@@ -100,12 +111,31 @@ public sealed class Esp32S3Peripherals
             new(0x25, "SPI3", GpSpi[1], [SourceSpi3]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsbOtg]),
             new(0x19, "LEDC", Ledc, [SourceLedc]),
+            new(0x17, "PCNT", Pcnt, [SourcePcnt]),
+            new(0x0F, "I2S0", I2s[0], [SourceI2s0]),
+            new(0x2D, "I2S1", I2s[1], [SourceI2s1]),
+            new(0x1E, "MCPWM0", Mcpwm[0], [SourcePwm0]),
+            new(0x2C, "MCPWM1", Mcpwm[1], [SourcePwm1]),
+            new(0x3A, "AES", Aes, [SourceAes]),
+            new(0x3C, "RSA", Rsa, [SourceRsa]),
             new(0x13, "I2C0", I2c[0], [SourceI2c0]),
             new(0x27, "I2C1", I2c[1], [SourceI2c1]),
             new(0x3F, "GDMA", Gdma, [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaOut0 + 3,
                 SourceDmaOut0 + 4, SourceDmaIn0, SourceDmaIn0 + 1, SourceDmaIn0 + 2, SourceDmaIn0 + 3, SourceDmaIn0 + 4]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
+        Gpio.InputChanged = (pin, level) =>
+        {
+            Pcnt.Edge(Gpio, pin, level);
+            Rmt.Edge(Gpio, pin, level);
+            foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
+            Rtc.PinChanged();
+        };
+        Rtc.PinLevel = Gpio.Level;
+        // GPIO_PINn: WAKEUP_ENABLE (bit 10) with a level interrupt type (bits 7 to 9: 4 low, 5 high).
+        Rtc.PinWakeLevel = pin => 0 == (Gpio.PinConfig[pin] & (1u << 10)) ? null
+            : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };
+        foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         clocked = Clocks.Select(c => entries.Where(e => c.Domain == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
@@ -199,6 +229,8 @@ public sealed class Esp32S3Peripherals
             ulong ticks = totalCycles / Clocks[d].Divider - ticksDone[d];
             if (0 == ticks) continue;
             ticksDone[d] += ticks;
+            // In sleep only the RTC slow clock runs.
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d].Domain) continue;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
     }
@@ -209,6 +241,7 @@ public sealed class Esp32S3Peripherals
         ulong? best = null;
         for (int d = 0; Clocks.Length > d; ++d)
         {
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d].Domain) continue;
             foreach (var device in clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;

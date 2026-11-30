@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Components;
+using UBoardSim.Esp32.Peripherals;
 using UBoardSim.Esp32.Storage;
 using UBoardSim.Esp32.Usb;
 
@@ -17,7 +18,8 @@ public sealed class FeatherEsp32S3Tft
 {
     public const int ScreenWidth = 240, ScreenHeight = 135;
     public const int FlashSize = 4 << 20, PsramSize = 2 << 20;
-    public const int TftChipSelect = 7, TftDataCommand = 39, TftReset = 40, TftBacklight = 45, NeoPixelData = 33;
+    public const int TftChipSelect = 7, TftDataCommand = 39, TftReset = 40, TftBacklight = 45, NeoPixelData = 33,
+        NeoPixelPower = 34, RedLed = 13, BootButton = 0, SerialTx = 1, SerialRx = 2;
     // The panel's window in the ST7789's 240 x 320 frame memory: CircuitPython sets MADCTL to 0x68 (row and column
     // exchange, column mirror, BGR) and draws at column offset 40 and row offset 53.
     const int ScreenMemoryRow = 40, ScreenMemoryColumn = 239 - 53;
@@ -82,8 +84,18 @@ public sealed class FeatherEsp32S3Tft
 
     public St7789Display Display { get; }
 
-    /// <summary>The NeoPixel's color as 0xRRGGBB, from the last frame the RMT sent to its pin.</summary>
-    public int NeoPixel { get; private set; }
+    int neoPixel;
+
+    /// <summary>The NeoPixel's color as 0xRRGGBB, from the last frame the RMT sent to its pin; 0 (off) while
+    /// NEOPIXEL_POWER (GPIO34) does not drive high.</summary>
+    public int NeoPixel => OutputLevel(NeoPixelPower) is true ? neoPixel : 0;
+
+    /// <summary>The MAX17048 battery fuel gauge on the I2C bus at 0x36.</summary>
+    public Max17048 Battery { get; } = new();
+
+    /// <summary>Called with each byte a UART sends on a pin the GPIO matrix routes its TXD to (the pin, the byte):
+    /// TX is GPIO1.</summary>
+    public event Action<int, byte>? SerialTransmitted;
 
     public FeatherEsp32S3Tft(byte[] romElf, byte[]? mac = null)
     {
@@ -96,6 +108,7 @@ public sealed class FeatherEsp32S3Tft
             foreach (var pin in pins) pin?.Raise();
         };
         Display = new St7789Display(spi, GetPin(TftChipSelect), GetPin(TftDataCommand), tftReset, 240, 320);
+        AddI2cDevice(Battery);
     }
 
     /// <summary>Connects the board's parts to the chip's peripherals (again after a chip reset).</summary>
@@ -111,12 +124,106 @@ public sealed class FeatherEsp32S3Tft
         peripherals.Rmt.FrameSent = RmtFrameSent;
         peripherals.Rtc.PinVolts = pin => pinVolts.TryGetValue(pin, out double volts) ? volts : 0;
         peripherals.Rtc.DieTemperature = dieTemperature;
+        peripherals.Rtc.TouchReading = pad => touched.Contains(pad) ? RtcControl.TouchUntouched + TouchIncrease : RtcControl.TouchUntouched;
+        ConnectAudio(peripherals);
         foreach (var controller in peripherals.I2c)
         {
             controller.Devices.Clear();
             controller.Devices.AddRange(i2cDevices);
         }
+        for (int n = 0; peripherals.Uart.Length > n; ++n)
+        {
+            int unit = n;
+            var console = peripherals.Uart[n].Transmit;
+            peripherals.Uart[n].Transmit = b =>
+            {
+                console?.Invoke(b);
+                if (null == SerialTransmitted) return;
+                var gpio = Chip.Bus.Peripherals.Gpio;
+                for (int pin = 0; Peripherals.Gpio.Pins > pin; ++pin)
+                    if (UartTxSignals[unit] == (gpio.FunctionOutSelect[pin] & 0x1FF) && 0 != (gpio.Enable & (1ul << pin)))
+                        SerialTransmitted(pin, b);
+            };
+        }
     }
+
+    // GPIO matrix signals of the I2S controllers' serial data (ESP-IDF soc/gpio_sig_map.h: I2SnO_SD_OUT_IDX and
+    // I2SnI_SD_IN_IDX).
+    static readonly uint[] I2sDataOutSignals = [25, 30];
+    static readonly int[] I2sDataInSignals = [25, 30];
+
+    void ConnectAudio(Esp32S3Peripherals peripherals)
+    {
+        for (int n = 0; peripherals.I2s.Length > n; ++n)
+        {
+            var controller = peripherals.I2s[n];
+            uint dataOut = I2sDataOutSignals[n];
+            int dataIn = I2sDataInSignals[n];
+            controller.FrameSent = frame =>
+            {
+                if (null == AudioFrameSent) return;
+                var gpio = Chip.Bus.Peripherals.Gpio;
+                for (int pin = 0; Peripherals.Gpio.Pins > pin; ++pin)
+                    if (dataOut == (gpio.FunctionOutSelect[pin] & 0x1FF) && 0 != (gpio.Enable & (1ul << pin)))
+                        AudioFrameSent(pin, frame);
+            };
+            controller.ReceiveSample = slot => null != AudioInput
+                && Chip.Bus.Peripherals.Gpio.Signal(dataIn) is (int pin and >= 0, _) ? AudioInput(pin, slot) : 0;
+        }
+    }
+
+    /// <summary>
+    /// An external SPI master runs a full-duplex transaction with a general-purpose SPI controller in slave mode
+    /// (<paramref name="controller"/> 0 is SPI2, 1 is SPI3): returns the bytes the chip sends for
+    /// <paramref name="mosi"/>. The pins are not checked.
+    /// </summary>
+    public byte[] SpiSlaveExchange(int controller, ReadOnlySpan<byte> mosi)
+    {
+        var miso = Chip.Bus.Peripherals.GpSpi[controller].SlaveExchange(mosi);
+        Chip.Bus.InterruptsDirty = true;
+        return miso;
+    }
+
+    /// <summary>A frame an I2S controller sent on a pin (its serial data output): one sample per slot, the left
+    /// channel first in standard stereo mode.</summary>
+    public event Action<int, int[]>? AudioFrameSent;
+
+    /// <summary>The sample an I2S microphone on a pin gives for a slot; for a PDM microphone, the PCM sample the
+    /// converter would produce. Null gives silence.</summary>
+    public Func<int, int, int>? AudioInput { get; set; }
+
+    // GPIO matrix signals of UART0 to UART2 (ESP-IDF soc/gpio_sig_map.h: UnTXD_OUT_IDX and UnRXD_IN_IDX).
+    static readonly uint[] UartTxSignals = [12, 15, 18];
+    static readonly int[] UartRxSignals = [12, 15, 18];
+
+    /// <summary>Sends bytes to a pin as a serial device would: the UART whose RXD the GPIO matrix takes from that pin
+    /// receives them (RX is GPIO2). Returns false if no UART listens on the pin.</summary>
+    public bool SendSerial(int pin, ReadOnlySpan<byte> data)
+    {
+        var peripherals = Chip.Bus.Peripherals;
+        for (int n = 0; peripherals.Uart.Length > n; ++n)
+        {
+            // GPIO_FUNCn_IN_SEL_CFG: the pin in bits 0 to 5, SIG_IN_SEL (bit 7) through the matrix.
+            uint select = peripherals.Gpio.FunctionInSelect[UartRxSignals[n]];
+            if (0 == (select & 0x80) || pin != (int)(select & 0x3F)) continue;
+            peripherals.Uart[n].HostInput(data);
+            Chip.Bus.InterruptsDirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Presses (true) or releases the BOOT button on GPIO0, which pulls the pin low while pressed.</summary>
+    public void SetBootButton(bool pressed)
+    {
+        if (pressed) Chip.Bus.Peripherals.Gpio.SetInput(BootButton, false);
+        else Chip.Bus.Peripherals.Gpio.ReleaseInput(BootButton);
+        Chip.Bus.InterruptsDirty = true;
+    }
+
+    /// <summary>The fraction of time a pin drives high, from 0 to 1: the duty cycle of its PWM, or 1 or 0 for a plain
+    /// output; 0 when it is not an output. The red LED is GPIO13.</summary>
+    public double DutyCycle(int pin) => PwmOutput(pin) is var (_, duty) ? duty / 65535.0 : OutputLevel(pin) is true ? 1 : 0;
 
     readonly List<II2cDevice> i2cDevices = [];
     readonly Dictionary<int, double> pinVolts = [];
@@ -125,6 +232,19 @@ public sealed class FeatherEsp32S3Tft
     /// <summary>Applies a voltage to a GPIO for the ADC to read (0 to 3.3 V; A0 to A5 are GPIO18, 17, 16, 15, 14, and
     /// 8). The pin's digital level is not changed.</summary>
     public void SetVoltage(int pin, double volts) => pinVolts[pin] = volts;
+
+    readonly HashSet<int> touched = [];
+
+    /// <summary>How much a finger raises a touch pad's reading over the untouched 20000.</summary>
+    public const uint TouchIncrease = 5000;
+
+    /// <summary>Touches (true) or lets go of a pin used as a touch pad (GPIO1 to GPIO14; on the Feather, TX, RX, A4,
+    /// A5, D5, D6, and D9 to D12).</summary>
+    public void SetTouch(int pin, bool touching)
+    {
+        if (touching) touched.Add(pin);
+        else touched.Remove(pin);
+    }
 
     /// <summary>The chip's die temperature in °C, which its temperature sensor measures.</summary>
     public double DieTemperature
@@ -147,9 +267,14 @@ public sealed class FeatherEsp32S3Tft
         foreach (var controller in Chip.Bus.Peripherals.I2c) controller.Devices.Add(device);
     }
 
-    /// <summary>The PWM wave on a GPIO from the LED PWM controller (frequency in hertz, duty cycle 0 to 65535), or
-    /// null if the pin is not driven by it.</summary>
-    public (double Hz, int Duty)? PwmOutput(int pin) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, pin);
+    /// <summary>The PWM wave on a GPIO from the LED PWM controller or a motor control PWM unit (frequency in hertz,
+    /// duty cycle 0 to 65535), or null if the pin is not driven by one.</summary>
+    public (double Hz, int Duty)? PwmOutput(int pin)
+    {
+        var peripherals = Chip.Bus.Peripherals;
+        return peripherals.Ledc.Output(peripherals.Gpio, pin) ?? peripherals.Mcpwm[0].Output(peripherals.Gpio, pin)
+            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, pin);
+    }
 
     /// <summary>The level a GPIO drives (true high), or null if it is not an output.</summary>
     public bool? OutputLevel(int pin) => GetPin(pin).Drive switch
@@ -163,7 +288,7 @@ public sealed class FeatherEsp32S3Tft
     /// The TFT backlight's brightness from 0 to 1: the duty cycle of the PWM on GPIO45, or 1 or 0 when the pin is a
     /// plain output; 0 when nothing drives it.
     /// </summary>
-    public double Backlight => PwmOutput(TftBacklight) is var (_, duty) ? duty / 65535.0 : OutputLevel(TftBacklight) is true ? 1 : 0;
+    public double Backlight => DutyCycle(TftBacklight);
 
     /// <summary>Presses and releases the RESET button: a power-on reset of the chip.</summary>
     public void PressReset() => Chip.Reset();
@@ -210,7 +335,7 @@ public sealed class FeatherEsp32S3Tft
         if (RmtSignal0 + (uint)channel != signal || 24 > bits.Length) return;
         int grb = 0;
         for (int i = 0; 24 > i; ++i) grb = grb << 1 | (bits[i] ? 1 : 0);
-        NeoPixel = (grb >> 8 & 0xFF) << 16 | (grb >> 16 & 0xFF) << 8 | (grb & 0xFF);
+        neoPixel = (grb >> 8 & 0xFF) << 16 | (grb >> 16 & 0xFF) << 8 | (grb & 0xFF);
     }
 
     /// <summary>The screen pixel at (<paramref name="x"/>, <paramref name="y"/>) as 0xRRGGBB, in the coordinates of
