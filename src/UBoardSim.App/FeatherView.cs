@@ -16,15 +16,17 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Storage;
 
 namespace UBoardSim.App;
 
 /// <summary>
 /// The workspace of a Feather ESP32-S3 TFT running CircuitPython: the board with its screen, NeoPixel, red LED, and
 /// BOOT and RESET buttons; an editor for the program on the CIRCUITPY drive (code.py unless another program file is
-/// opened from the drive); the serial console; and controls for the
-/// sensors on the STEMMA QT connector, the analog pins, and the battery. The board runs at up to real time on the
-/// user-interface thread, as the breadboard's simulation does.
+/// opened from the drive); the CIRCUITPY drive's files, for adding libraries and other files; the serial console; and
+/// controls for the sensors on the STEMMA QT connector, the analog pins, and the battery. The drive is kept between
+/// sessions (<see cref="DriveStore"/>). The board runs at up to real time on the user-interface thread, as the
+/// breadboard's simulation does.
 /// </summary>
 public sealed class FeatherView : UserControl
 {
@@ -34,6 +36,8 @@ public sealed class FeatherView : UserControl
     private const int SerialLimit = 200_000;
 
     private readonly FirmwareStore store;
+    private readonly DriveStore drives;
+    private byte[]? savedDrive;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch wall = new();
     private double owedSeconds, lastWall, measuredSince, simulatedSince;
@@ -67,6 +71,10 @@ public sealed class FeatherView : UserControl
     private readonly Border firmwarePanel = new();
     private readonly TextBlock firmwareText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button downloadButton = new() { Content = "Download" };
+    private readonly ListBox driveList = new();
+    private readonly TextBlock driveText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+    private readonly TextBox folderName = new() { Watermark = "Folder name", Width = 140 };
+    private IReadOnlyList<DriveItem> driveItems = [];
 
     // Sensor and pin settings, applied to each new board.
     private readonly Dictionary<string, double> settings = new()
@@ -111,9 +119,16 @@ public sealed class FeatherView : UserControl
     /// <summary>Simulated time over real time, measured over about the last second.</summary>
     public double Speed { get; private set; } = 1;
 
-    public FeatherView(FirmwareStore? store = null)
+    /// <summary>The paths of the files and folders on the CIRCUITPY drive, as last listed.</summary>
+    public IReadOnlyList<string> DriveFiles => driveItems.Select(item => item.Path).ToArray();
+
+    /// <param name="store">Where the firmware is kept; null for <see cref="FirmwareStore.DefaultFolder"/>.</param>
+    /// <param name="drives">Where the CIRCUITPY drive is kept between sessions; null for
+    /// <see cref="DriveStore.DefaultFolder"/>.</param>
+    public FeatherView(FirmwareStore? store = null, DriveStore? drives = null)
     {
         this.store = store ?? new FirmwareStore();
+        this.drives = drives ?? new DriveStore();
         timer.Tick += (_, _) => Tick();
         screenImage = new Image
         {
@@ -141,6 +156,7 @@ public sealed class FeatherView : UserControl
         var tabs = new TabControl { Padding = new Thickness(4) };
         editorTab.Content = BuildEditor();
         tabs.Items.Add(editorTab);
+        tabs.Items.Add(new TabItem { Header = "CIRCUITPY", Content = BuildDrive() });
         tabs.Items.Add(new TabItem { Header = "Serial", Content = BuildSerial() });
         tabs.Items.Add(new TabItem { Header = "Sensors and pins", Content = new ScrollViewer { Content = BuildSensors() } });
 
@@ -172,6 +188,36 @@ public sealed class FeatherView : UserControl
         firmware = this.store.TryLoad(FirmwareStore.CircuitPythonFeatherS3Tft);
         UpdateFirmwarePanel();
         DrawIdle();
+        savedDrive = this.drives.Load();
+        ShowSavedProgram();
+    }
+
+    /// <summary>Puts the program CircuitPython runs from the saved drive in the editor.</summary>
+    private void ShowSavedProgram()
+    {
+        if (null == savedDrive) return;
+        try
+        {
+            var drive = new FatVolume(savedDrive, 0, savedDrive.Length);
+            if (!drive.IsFormatted) return;
+            var programs = CircuitPythonFeather.Programs(drive);
+            Describe(drive.ListAll(), drive.FreeBytes, savedDrive.Length, programs);
+            if (0 == programs.Count) return;
+            codeBox.Text = drive.ReadAllText(programs[0]);
+            SetEditedFile(programs[0]);
+        }
+        catch (Exception exception) when (exception is IOException or ArgumentException or NotSupportedException
+            or IndexOutOfRangeException)
+        {
+            // Not a drive this version can read: the board starts with a new one.
+            savedDrive = null;
+        }
+    }
+
+    private void SetEditedFile(string path)
+    {
+        EditedFile = path;
+        editorTab.Header = path;
     }
 
     private Control BuildBoardPanel()
@@ -378,17 +424,10 @@ public sealed class FeatherView : UserControl
             Stop();
             return;
         }
-        if (null == rom || null == firmware) return;
-        if (null == feather)
-        {
-            feather = new CircuitPythonFeather(rom, firmware,
-                new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") });
-            feather.SerialReceived += AppendSerial;
-            Apply();
-        }
+        if (CreateBoard() is not { } board) return;
         wall.Restart();
         lastWall = measuredSince = 0;
-        simulatedSince = feather.Seconds;
+        simulatedSince = board.Seconds;
         owedSeconds = 0;
         timer.Start();
         runButton.Content = "Stop";
@@ -396,13 +435,37 @@ public sealed class FeatherView : UserControl
         Status("Running. CircuitPython takes a few seconds of emulated time to start.");
     }
 
-    /// <summary>Pauses the board; Run continues it.</summary>
+    /// <summary>The board, made with the saved drive (or a new one) and the editor's program if there is none yet;
+    /// null without the firmware.</summary>
+    private CircuitPythonFeather? CreateBoard()
+    {
+        if (null != feather) return feather;
+        if (null == rom || null == firmware) return null;
+        feather = new CircuitPythonFeather(rom, firmware,
+            new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive);
+        feather.SerialReceived += AppendSerial;
+        Apply();
+        return feather;
+    }
+
+    /// <summary>Pauses the board, which Run continues, and saves the CIRCUITPY drive for the next session.</summary>
     public void Stop()
     {
         timer.Stop();
         runButton.Content = "Run";
         resetButton.IsEnabled = bootButton.IsEnabled = false;
-        if (null != feather) Status($"Paused at {feather.Seconds:0.0} s of emulated time.");
+        if (null == feather) return;
+        SaveDrive();
+        Status($"Paused at {feather.Seconds:0.0} s of emulated time.");
+    }
+
+    /// <summary>Saves the CIRCUITPY drive as it is in flash for the next session. (A write CircuitPython has not
+    /// finished, within about a second of a save, may not be in it.)</summary>
+    private void SaveDrive()
+    {
+        if (null == feather) return;
+        savedDrive = feather.DriveImage();
+        if (!drives.Save(savedDrive)) Status($"The CIRCUITPY drive could not be saved in {drives.Folder}.");
     }
 
     private void Tick()
@@ -430,12 +493,8 @@ public sealed class FeatherView : UserControl
     /// <summary>Runs <paramref name="seconds"/> of emulated time at once and redraws, as tests do.</summary>
     public void Advance(double seconds)
     {
-        if (null == feather)
-        {
-            ToggleRun();
-            Stop();
-        }
-        for (double done = 0; seconds > done + 1e-9; done += SliceSeconds) feather!.Run(SliceSeconds);
+        if (CreateBoard() is not { } board) return;
+        for (double done = 0; seconds > done + 1e-9; done += SliceSeconds) board.Run(SliceSeconds);
         Draw();
     }
 
@@ -513,6 +572,7 @@ public sealed class FeatherView : UserControl
                 return;
             }
             board.FindPrograms(programs => Status(ProgramNote(programs, file, $"Saved {file}; CircuitPython restarts the program.")));
+            RefreshDrive();
         });
     }
 
@@ -521,6 +581,7 @@ public sealed class FeatherView : UserControl
     private static string ProgramNote(IReadOnlyList<string> programs, string file, string ok)
     {
         string? runs = programs.FirstOrDefault();
+        if (!CircuitPythonFeather.ProgramNames.Contains(file, StringComparer.OrdinalIgnoreCase)) return ok;
         if (null == runs || string.Equals(runs, file, StringComparison.OrdinalIgnoreCase)) return ok;
         return $"Saved {file}, but CircuitPython runs {runs}, which comes first in its order (code.txt, code.py, "
             + $"main.txt, main.py). Rename or delete {runs}, or use Open from CIRCUITPY to edit it.";
@@ -529,12 +590,11 @@ public sealed class FeatherView : UserControl
     /// <summary>Opens the program CircuitPython runs from the CIRCUITPY drive into the editor.</summary>
     public void OpenProgramFromDrive()
     {
-        if (null == feather)
+        if (CreateBoard() is not { } board)
         {
-            Status("Press Run first: the drive is made when the board starts.");
+            Status("Download the firmware first.");
             return;
         }
-        var board = feather;
         board.FindPrograms(programs =>
         {
             if (0 == programs.Count)
@@ -546,12 +606,332 @@ public sealed class FeatherView : UserControl
             board.ReadFile(file, text => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 codeBox.Text = text ?? "";
-                EditedFile = file;
-                editorTab.Header = file;
+                SetEditedFile(file);
                 string others = 1 < programs.Count ? $" Also on the drive, not run: {string.Join(", ", programs.Skip(1))}." : "";
                 Status($"Opened {file}, the file CircuitPython runs.{others}");
             }));
         });
+    }
+
+    /// <summary>A file or folder on the CIRCUITPY drive, as the drive tab lists it.</summary>
+    private sealed record DriveItem(string Path, FatEntry Entry)
+    {
+        public string Folder => Entry.IsDirectory ? Path : Path.Contains('/') ? Path[..Path.LastIndexOf('/')] : "";
+
+        public override string ToString()
+        {
+            string indent = new(' ', 4 * Path.Count(c => '/' == c));
+            return indent + (Entry.IsDirectory ? Entry.Name + "/" : $"{Entry.Name}    {Size(Entry.Size)}");
+        }
+    }
+
+    private static string Size(long bytes) => 1024 > bytes ? $"{bytes} bytes" : $"{(bytes + 1023) / 1024} KB";
+
+    private Control BuildDrive()
+    {
+        var refresh = new Button { Content = "Refresh" };
+        refresh.Click += (_, _) => RefreshDrive();
+        var addFiles = new Button { Content = "Add files..." };
+        addFiles.Click += async (_, _) => await PickFilesToAdd();
+        ToolTip.SetTip(addFiles, "Copy files from the computer into the selected folder, such as a library's .mpy file into lib");
+        var addFolder = new Button { Content = "Add folder..." };
+        addFolder.Click += async (_, _) => await PickFolderToAdd();
+        ToolTip.SetTip(addFolder, "Copy a folder and everything in it into the selected folder, such as a library's folder into lib");
+        var newFolder = new Button { Content = "New folder" };
+        newFolder.Click += (_, _) => CreateFolder(TargetFolder(), folderName.Text ?? "");
+        var edit = new Button { Content = "Open in editor" };
+        edit.Click += (_, _) =>
+        {
+            if (Selected() is { Entry.IsDirectory: false } item) OpenFromDrive(item.Path);
+        };
+        var export = new Button { Content = "Save to computer..." };
+        export.Click += async (_, _) => await ExportFromDrive();
+        var delete = new Button { Content = "Delete" };
+        Confirmed(delete, "Delete", () => Selected() is { } item ? $"Click again to delete {item.Path}" : null,
+            () =>
+            {
+                if (Selected() is { } item) DeleteFromDrive(item.Path);
+            });
+        var reset = new Button { Content = "Erase drive" };
+        ToolTip.SetTip(reset, "Start over with a new drive holding only the starting code.py and an empty lib folder");
+        Confirmed(reset, "Erase drive", () => "Click again to erase every file", EraseDrive);
+        driveList.SelectionChanged += (_, _) => DescribeTarget();
+
+        var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        foreach (var control in new Control[] { refresh, addFiles, addFolder, folderName, newFolder, edit, export, delete, reset })
+        {
+            control.Margin = new Thickness(0, 0, 6, 4);
+            bar.Children.Add(control);
+        }
+        var panel = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top);
+        DockPanel.SetDock(driveText, Dock.Bottom);
+        panel.Children.Add(bar);
+        panel.Children.Add(driveText);
+        panel.Children.Add(driveList);
+        driveText.Text = "Press Refresh to list the drive's files.";
+        return panel;
+    }
+
+    /// <summary>Makes <paramref name="button"/> act only on a second click within a few seconds; the first shows
+    /// what the second does (null for nothing to do).</summary>
+    private static void Confirmed(Button button, string label, Func<string?> warning, Action act)
+    {
+        var expire = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        bool armed = false;
+        void Disarm()
+        {
+            expire.Stop();
+            armed = false;
+            button.Content = label;
+        }
+        expire.Tick += (_, _) => Disarm();
+        button.Click += (_, _) =>
+        {
+            if (armed)
+            {
+                Disarm();
+                act();
+                return;
+            }
+            if (warning() is not { } text) return;
+            armed = true;
+            button.Content = text;
+            expire.Start();
+        };
+    }
+
+    private DriveItem? Selected() => driveList.SelectedItem as DriveItem;
+
+    /// <summary>The folder new files go in: the selected folder, the folder of the selected file, or the root.</summary>
+    private string TargetFolder() => Selected()?.Folder ?? "";
+
+    private void DescribeTarget()
+    {
+        string folder = TargetFolder();
+        string text = driveText.Text ?? "";
+        int at = text.IndexOf(" Files are added to ", StringComparison.Ordinal);
+        if (0 <= at) text = text[..at];
+        driveText.Text = text + " Files are added to " + (0 == folder.Length ? "the top folder." : folder + ".");
+    }
+
+    private void Describe(IReadOnlyList<(string Path, FatEntry Entry)> all, long free, long size, IReadOnlyList<string> programs)
+    {
+        var selected = Selected()?.Path;
+        driveItems = all.Select(e => new DriveItem(e.Path, e.Entry)).ToArray();
+        driveList.ItemsSource = driveItems;
+        driveList.SelectedItem = driveItems.FirstOrDefault(item => item.Path == selected);
+        string runs = 0 < programs.Count
+            ? $"CircuitPython runs {programs[0]}."
+            : "There is no code.txt, code.py, main.txt, or main.py to run.";
+        driveText.Text = $"{Size(free)} free of {Size(size)}. {runs}";
+        DescribeTarget();
+    }
+
+    /// <summary>Uses the drive (see <see cref="CircuitPythonFeather.UseDrive"/>), saying when the paused board holds
+    /// the request back.</summary>
+    private void UseDrive(Action<FatVolume> use, bool write, Action<bool> done)
+    {
+        if (CreateBoard() is not { } board)
+        {
+            Status("Download the firmware first.");
+            return;
+        }
+        if (0 < board.Seconds && !Running) Status("The board is paused: press Run to finish using the drive.");
+        board.UseDrive(use, write, done);
+    }
+
+    /// <summary>Lists the drive's files in the drive tab.</summary>
+    public void RefreshDrive()
+    {
+        IReadOnlyList<(string, FatEntry)> all = [];
+        IReadOnlyList<string> programs = [];
+        long free = 0;
+        UseDrive(drive =>
+        {
+            all = drive.ListAll();
+            programs = CircuitPythonFeather.Programs(drive);
+            free = drive.FreeBytes;
+        }, false, ok =>
+        {
+            if (ok) Describe(all, free, feather?.DriveSize ?? 0, programs);
+        });
+    }
+
+    /// <summary>Copies files to the drive by path (folders separated by "/"), making the folders they need.</summary>
+    public void AddToDrive(IReadOnlyList<(string Path, byte[] Bytes)> files)
+    {
+        if (0 == files.Count) return;
+        string? problem = null;
+        UseDrive(drive =>
+        {
+            long need = files.Sum(f => (long)f.Bytes.Length);
+            if (need > drive.FreeBytes)
+            {
+                problem = $"The files need {Size(need)}, but only {Size(drive.FreeBytes)} is free.";
+                throw new IOException(problem);
+            }
+            foreach (var (path, bytes) in files)
+            {
+                int slash = path.LastIndexOf('/');
+                if (0 < slash) drive.CreateDirectory(path[..slash]);
+                drive.WriteAllBytes(path, bytes);
+            }
+        }, true, ok =>
+        {
+            string what = 1 == files.Count ? files[0].Path : $"{files.Count} files";
+            Status(ok ? $"Added {what} to CIRCUITPY." : $"Adding {what} failed. {problem ?? "The drive is unchanged."}");
+            RefreshDrive();
+        });
+    }
+
+    /// <summary>Makes a folder on the drive inside <paramref name="parent"/> ("" for the top folder).</summary>
+    public void CreateFolder(string parent, string name)
+    {
+        name = name.Trim().Trim('/');
+        if (0 == name.Length || name.Contains('/') || name.Contains('\\'))
+        {
+            Status("Type a folder name (without slashes) first.");
+            return;
+        }
+        string path = 0 == parent.Length ? name : parent + "/" + name;
+        UseDrive(drive => drive.CreateDirectory(path), true, ok =>
+        {
+            Status(ok ? $"Made the folder {path}." : $"Making {path} failed.");
+            if (ok) folderName.Text = "";
+            RefreshDrive();
+        });
+    }
+
+    /// <summary>Deletes a file, or a folder with everything in it, from the drive.</summary>
+    public void DeleteFromDrive(string path) => UseDrive(drive => drive.Delete(path), true, ok =>
+    {
+        Status(ok ? $"Deleted {path}." : $"Deleting {path} failed.");
+        RefreshDrive();
+    });
+
+    /// <summary>Opens a text file from the drive into the editor, which then saves to it.</summary>
+    public void OpenFromDrive(string path)
+    {
+        byte[]? bytes = null;
+        UseDrive(drive => bytes = drive.ReadAllBytes(path), false, ok =>
+        {
+            if (!ok || null == bytes)
+            {
+                Status($"Reading {path} failed.");
+                return;
+            }
+            if (0 <= Array.IndexOf(bytes, (byte)0))
+            {
+                Status($"{path} is not a text file. (An .mpy file is compiled Python and cannot be edited.)");
+                return;
+            }
+            codeBox.Text = Encoding.UTF8.GetString(bytes);
+            SetEditedFile(path);
+            Status($"Opened {path}. Save to CIRCUITPY writes it back.");
+        });
+    }
+
+    /// <summary>Erases the drive: the board starts over with a new drive holding the starting code.py, and the saved
+    /// drive is deleted.</summary>
+    public void EraseDrive()
+    {
+        timer.Stop();
+        runButton.Content = "Run";
+        resetButton.IsEnabled = bootButton.IsEnabled = false;
+        feather = null;
+        savedDrive = null;
+        drives.Delete();
+        codeBox.Text = CircuitPythonFeather.StarterCode;
+        SetEditedFile("code.py");
+        serialText.Clear();
+        serialBox.Text = "";
+        DrawIdle();
+        driveItems = [];
+        driveList.ItemsSource = driveItems;
+        driveText.Text = "The drive was erased. Press Run or Refresh to make the new one.";
+        Status("Erased the CIRCUITPY drive.");
+    }
+
+    private async Task PickFilesToAdd()
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        string folder = TargetFolder();
+        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Add files to CIRCUITPY" + (0 == folder.Length ? "" : "/" + folder), AllowMultiple = true,
+        });
+        var files = new List<(string, byte[])>();
+        foreach (var file in picked)
+            files.Add((Join(folder, file.Name), await ReadAll(file)));
+        AddToDrive(files);
+    }
+
+    private async Task PickFolderToAdd()
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        string folder = TargetFolder();
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Add a folder to CIRCUITPY" + (0 == folder.Length ? "" : "/" + folder),
+        });
+        if (0 == picked.Count) return;
+        var files = new List<(string, byte[])>();
+        await Gather(picked[0], Join(folder, picked[0].Name), files);
+        if (0 == files.Count)
+        {
+            Status($"{picked[0].Name} has no files to add.");
+            return;
+        }
+        AddToDrive(files);
+    }
+
+    /// <summary>The files in a folder and its subfolders, leaving out hidden files (such as .DS_Store), which a
+    /// student does not mean to copy.</summary>
+    private static async Task Gather(IStorageFolder folder, string path, List<(string, byte[])> files)
+    {
+        await foreach (var item in folder.GetItemsAsync())
+        {
+            if (item.Name.StartsWith('.')) continue;
+            if (item is IStorageFile file) files.Add((path + "/" + file.Name, await ReadAll(file)));
+            else if (item is IStorageFolder child) await Gather(child, path + "/" + child.Name, files);
+        }
+    }
+
+    private static string Join(string folder, string name) => 0 == folder.Length ? name : folder + "/" + name;
+
+    private static async Task<byte[]> ReadAll(IStorageFile file)
+    {
+        await using var stream = await file.OpenReadAsync();
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory);
+        return memory.ToArray();
+    }
+
+    private async Task ExportFromDrive()
+    {
+        if (Selected() is not { Entry.IsDirectory: false } item)
+        {
+            Status("Select a file first.");
+            return;
+        }
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var done = new TaskCompletionSource<byte[]?>();
+        byte[]? bytes = null;
+        UseDrive(drive => bytes = drive.ReadAllBytes(item.Path), false, ok => done.TrySetResult(ok ? bytes : null));
+        if (await done.Task is not { } contents)
+        {
+            Status($"Reading {item.Path} failed.");
+            return;
+        }
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Save {item.Path}", SuggestedFileName = item.Entry.Name,
+        });
+        if (null == file) return;
+        await using var stream = await file.OpenWriteAsync();
+        await stream.WriteAsync(contents);
+        Status($"Saved {file.Name}.");
     }
 
     private async Task OpenCode()

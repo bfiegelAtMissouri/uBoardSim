@@ -326,6 +326,21 @@ public sealed class FatVolume
             .ToList();
     }
 
+    /// <summary>Everything under a directory ("" for the root), as paths with "/" between their parts: each directory
+    /// before its contents, in directory order.</summary>
+    public IReadOnlyList<(string Path, FatEntry Entry)> ListAll(string path = "")
+    {
+        var all = new List<(string, FatEntry)>();
+        string prefix = path.Trim('/');
+        foreach (var entry in List(prefix))
+        {
+            string full = 0 == prefix.Length ? entry.Name : prefix + "/" + entry.Name;
+            all.Add((full, entry));
+            if (entry.IsDirectory) all.AddRange(ListAll(full));
+        }
+        return all;
+    }
+
     public bool FileExists(string path) => FindEntry(path, out _) is { } f && 0 == (f.Attributes & AttributeDirectory);
 
     public bool DirectoryExists(string path) => 0 <= FindDirectory(Split(path));

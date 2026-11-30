@@ -357,18 +357,22 @@ public sealed class FeatherEsp32S3Tft
     /// <see cref="FatVolume.Format"/> is taken as it is, without CircuitPython's default files (it writes
     /// boot_out.txt at every start).
     /// </summary>
-    public FatVolume? OpenFatPartition()
+    public FatVolume? OpenFatPartition() =>
+        FatPartition() is var (offset, size) ? new FatVolume(Chip.Bus.Flash, offset, size) : null;
+
+    /// <summary>Where the partition table puts the FAT partition (data type 1, subtype 0x81) in flash, or null.
+    /// </summary>
+    public (int Offset, int Size)? FatPartition()
     {
         byte[] flash = Chip.Bus.Flash;
         for (int at = 0x8000; 0x8C00 > at; at += 32)
         {
-            // An entry: magic 0x50AA, type, subtype, offset, size (ESP-IDF esp_partition.h). Data type 1, FAT
-            // subtype 0x81.
+            // An entry: magic 0x50AA, type, subtype, offset, size (ESP-IDF esp_partition.h).
             if (0xAA != flash[at] || 0x50 != flash[at + 1]) break;
             if (1 != flash[at + 2] || 0x81 != flash[at + 3]) continue;
             int offset = BitConverter.ToInt32(flash, at + 4), size = BitConverter.ToInt32(flash, at + 8);
             if (0 > offset || 0 >= size || flash.Length < (long)offset + size) return null;
-            return new FatVolume(flash, offset, size);
+            return (offset, size);
         }
         return null;
     }

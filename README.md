@@ -323,8 +323,17 @@ LED, with its RESET and BOOT buttons (BOOT is held while the mouse button is dow
 before the first run it is the drive's starting code.py, and Save to CIRCUITPY writes it over USB while CircuitPython
 runs, which restarts the program. CircuitPython runs the first of code.txt, code.py, main.txt, and main.py that it
 finds on the drive, so when another of those files comes before the one being edited, saving says which file runs
-instead; Open from CIRCUITPY loads the file that runs into the editor, and the tab is named for it. The Serial tab is the USB serial console (Ctrl-C enters the REPL and Ctrl-D leaves
-it), and the Sensors and pins tab sets what the BME280, VL53L1X, and LSM6DSOX on the STEMMA QT connector measure,
+instead; Open from CIRCUITPY loads the file that runs into the editor, and the tab is named for it. The CIRCUITPY tab
+lists the drive's files and its free space. Add files and Add folder copy files from the computer into the selected
+folder (a library's .mpy file or folder goes in lib, which a new drive has), leaving out hidden files such as
+.DS_Store; New folder, Delete, Open in editor, and Save to computer work on the selected file or folder; and Erase
+drive starts over with the starting code.py. Delete and Erase drive act on a second click. A copy that does not fit
+changes nothing. While CircuitPython runs, these go over USB as a computer's file manager does, and CircuitPython
+restarts the program after a change; while the board is paused, they wait for Run. The drive is kept between
+sessions: stopping the board or closing the window saves it as `CIRCUITPY.img` in a `uBoardSim/feather` folder in the
+user's local application data, and the next window starts with it, with the program that runs in the editor. A write
+CircuitPython has not finished, within about a second of a save, may not be kept. The Serial tab is the USB serial
+console (Ctrl-C enters the REPL and Ctrl-D leaves it), and the Sensors and pins tab sets what the BME280, VL53L1X, and LSM6DSOX on the STEMMA QT connector measure,
 the voltages on A0 to A5, the CPU temperature, and the battery's voltage and charge. While the board runs, the
 toolbar shows the emulated time and its speed as a percentage of real time.
 
@@ -625,7 +634,7 @@ folder in the local application data. If neither works, those tests are skipped.
 | `CircuitPythonAudioTests` | CircuitPython's `audiobusio.I2SOut` playing a `RawSample` on D11 at its sample rate, and `audiobusio.PDMIn` recording a microphone's samples on D10 |
 | `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
-| `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB |
+| `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB; and a drive image carried to a new board, with code.py importing a library from lib, after a file larger than the drive was refused without changing it |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus |
 | `CircuitPythonSdCardTests` | CircuitPython's `sdcardio` reading and writing files on a microSD card in SPI mode with CS on D10 |
@@ -646,7 +655,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; and a 555 blinker on a bench supply with no board, running |
-| `FeatherViewTests` | The Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
+| `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image; the Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; and a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

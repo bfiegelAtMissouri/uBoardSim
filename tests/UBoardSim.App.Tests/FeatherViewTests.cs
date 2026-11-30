@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Text;
+using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.App.Tests;
@@ -24,10 +26,23 @@ public class FeatherViewTests
         Gui.Screenshot(window, "feather-no-firmware");
     });
 
-    [Fact(DisplayName = "App: the Feather window runs CircuitPython, shows its console and screen, and reloads saved code")]
-    public void RunsCircuitPython()
+    [Fact(DisplayName = "App: the CIRCUITPY drive store saves, loads, replaces, and deletes the drive image")]
+    public void DriveStoreRoundTrip()
     {
-        // The ROM from UBOARDSIM_ESP32S3_ROM_ELF or the app's cache; the CircuitPython image ships with the app.
+        var drives = new DriveStore(Path.Combine(NewFolder(), "feather"));
+        Assert.Null(drives.Load());
+        Assert.True(drives.Save([1, 2, 3]));
+        Assert.Equal(new byte[] { 1, 2, 3 }, drives.Load());
+        Assert.True(drives.Save([4, 5]));
+        Assert.Equal(new byte[] { 4, 5 }, drives.Load());
+        Assert.False(File.Exists(drives.FilePath + ".partial"));
+        drives.Delete();
+        Assert.Null(drives.Load());
+    }
+
+    /// <summary>A firmware folder with the ROM and CircuitPython, or null to skip.</summary>
+    static FirmwareStore? FirmwareOrSkip()
+    {
         string rom = Environment.GetEnvironmentVariable(RomVariable)
             ?? Path.Combine(FirmwareStore.DefaultFolder, FirmwareStore.Esp32S3Rom.Name);
         Assert.SkipUnless(File.Exists(rom), $"{RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
@@ -38,6 +53,59 @@ public class FeatherViewTests
         var store = new FirmwareStore(folder);
         Assert.SkipUnless(null != store.TryLoad(FirmwareStore.CircuitPythonFeatherS3Tft),
             "The firmware image is not CircuitPython 10.3.2 for the Feather ESP32-S3 TFT.");
+        return store;
+    }
+
+    static void RunUntil(FeatherView view, Func<bool> done, double seconds = 15)
+    {
+        for (double t = 0; seconds > t && !done(); t += 0.25) view.Advance(0.25);
+    }
+
+    [Fact(DisplayName = "App: the Feather window adds a library to CIRCUITPY, keeps the drive for the next window, and erases it on request")]
+    public void KeepsDriveBetweenSessions()
+    {
+        var store = FirmwareOrSkip()!;
+        var drives = new DriveStore(Path.Combine(NewFolder(), "feather"));
+        const string Program = "import time\nimport greeting\nwhile True:\n    print(greeting.text())\n    time.sleep(0.5)\n";
+        Gui.RunFeather(store, window =>
+        {
+            var view = window.View;
+            RunUntil(view, () => view.SerialOutput.Contains("CPU temperature"));
+            view.AddToDrive([("lib/greeting.py", Encoding.UTF8.GetBytes("def text():\n    return 'hello from lib'\n"))]);
+            RunUntil(view, () => view.DriveFiles.Contains("lib/greeting.py"));
+            Assert.Contains("lib/greeting.py", view.DriveFiles);
+            view.Code = Program;
+            view.SaveCode();
+            RunUntil(view, () => view.SerialOutput.Contains("hello from lib"));
+            Assert.Contains("hello from lib", view.SerialOutput);
+            // Give CircuitPython time to finish writing to flash.
+            view.Advance(2);
+            Gui.Screenshot(window, "feather-drive");
+        }, drives);
+        Assert.NotNull(drives.Load());
+
+        Gui.RunFeather(store, window =>
+        {
+            var view = window.View;
+            // The editor and the file list come from the saved drive before the board runs.
+            Assert.Equal(Program, view.Code);
+            Assert.Equal("code.py", view.EditedFile);
+            Assert.Contains("lib/greeting.py", view.DriveFiles);
+            RunUntil(view, () => view.SerialOutput.Contains("hello from lib"));
+            Assert.Contains("hello from lib", view.SerialOutput);
+            view.EraseDrive();
+            Assert.Equal(CircuitPythonFeather.StarterCode, view.Code);
+            Assert.Null(drives.Load());
+            view.RefreshDrive();
+            Assert.Equal(new[] { "lib", "code.py" }, view.DriveFiles);
+        }, drives);
+    }
+
+    [Fact(DisplayName = "App: the Feather window runs CircuitPython, shows its console and screen, and reloads saved code")]
+    public void RunsCircuitPython()
+    {
+        // The ROM from UBOARDSIM_ESP32S3_ROM_ELF or the app's cache; the CircuitPython image ships with the app.
+        var store = FirmwareOrSkip()!;
         Gui.RunFeather(store, window =>
         {
             var view = window.View;

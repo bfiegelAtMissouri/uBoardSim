@@ -294,7 +294,19 @@ public sealed class UsbComputer : UsbHostPort
             data.CopyTo(image, (long)block * blockSize);
         }
         var original = write ? (byte[])image.Clone() : image;
-        use(FatVolume.OnDisk(image));
+        bool used;
+        try
+        {
+            use(FatVolume.OnDisk(image));
+            used = true;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+            // The drive is full, or a path names a file where a folder must be: the drive is left as it was.
+            Say("drive request failed: " + exception.Message);
+            used = false;
+        }
+        if (!used) { finished(false); yield break; }
         if (!write) { finished(true); yield break; }
         int written = 0;
         for (uint block = 0; device.BlockCount > block;)

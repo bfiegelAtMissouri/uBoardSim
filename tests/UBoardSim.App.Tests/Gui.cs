@@ -42,10 +42,14 @@ public static class Gui
 
     /// <summary>Runs <paramref name="test"/> with a shown Feather window whose firmware comes from
     /// <paramref name="store"/>, and closes the window afterward.</summary>
-    public static void RunFeather(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<FeatherWindow> test) =>
+    /// <param name="drives">Where the window keeps the CIRCUITPY drive; null for a new temporary folder, so a test
+    /// never touches the drive the app keeps.</param>
+    public static void RunFeather(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<FeatherWindow> test,
+        DriveStore? drives = null) =>
         Session.Value.Dispatch(() =>
         {
-            var window = new FeatherWindow(store) { Width = 1200, Height = 760 };
+            drives ??= new DriveStore(Path.Combine(Path.GetTempPath(), "uboardsim-drive-" + Guid.NewGuid().ToString("N")));
+            var window = new FeatherWindow(store, drives) { Width = 1200, Height = 760 };
             window.Show();
             Settle();
             try

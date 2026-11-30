@@ -759,4 +759,35 @@ public class CircuitPythonProgramFileTests
         for (double t = 0; 10 > t && null == over; t += 0.05) feather.Run(0.05);
         Assert.Equal(new[] { "code.txt", "code.py", "main.py" }, over);
     }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: the CIRCUITPY drive carries to a new board, code.py imports a library from lib, and a write that does not fit changes nothing")]
+    public void DriveCarriesOver()
+    {
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        byte[] romBytes = File.ReadAllBytes(rom), firmware = File.ReadAllBytes(image);
+        var first = new CircuitPythonFeather(romBytes, firmware);
+        bool? saved = null;
+        first.SaveFiles([
+            ("lib/greeting.py", Encoding.UTF8.GetBytes("def text():\n    return 'hello from lib'\n")),
+            ("code.py", Encoding.UTF8.GetBytes("import time\nimport greeting\nwhile True:\n    print(greeting.text())\n    time.sleep(0.5)\n")),
+        ], ok => saved = ok);
+        Assert.True(saved);
+        // A file larger than the drive is refused, and the drive is left as it was.
+        bool? tooBig = null;
+        first.SaveFiles([("big.bin", new byte[first.DriveSize])], ok => tooBig = ok);
+        Assert.False(tooBig);
+        byte[] drive = first.DriveImage();
+
+        var second = new CircuitPythonFeather(romBytes, firmware, drive: drive);
+        IReadOnlyList<string>? files = null;
+        second.UseDrive(volume => files = volume.ListAll().Select(entry => entry.Path).ToArray(), false);
+        Assert.Equal(new[] { "lib", "lib/greeting.py", "code.py" }, files);
+        var serial = new StringBuilder();
+        second.SerialReceived += text => serial.Append(text);
+        for (double t = 0; 15 > t && !serial.ToString().Contains("hello from lib"); t += 0.05) second.Run(0.05);
+        Assert.True(serial.ToString().Contains("hello from lib"), serial.ToString());
+    }
 }
