@@ -36,6 +36,12 @@ public sealed class PartDefinition
     /// <summary>True when each leg is placed on its own (resistors, capacitors, LEDs, diodes).</summary>
     public bool FlexibleLeads { get; init; }
 
+    /// <summary>The text printed on the part, such as a chip's number.</summary>
+    public string? Marking { get; init; }
+
+    /// <summary>The parts list's group for the part.</summary>
+    public string Category { get; init; } = "Parts";
+
     private Dictionary<string, PinDefinition>? pinsByName;
 
     public PinDefinition Pin(string name)

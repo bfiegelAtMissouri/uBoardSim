@@ -22,25 +22,33 @@ public sealed class PartLibrary
         var library = new PartLibrary();
         library.Add(Breadboard("breadboard-830", "830-point breadboard", 63, 50, 2));
         library.Add(Breadboard("breadboard-400", "400-point breadboard", 30, 25, 0));
-        library.Add(TwoLeads("resistor", "Resistor", "1", "2", 4));
-        library.Add(TwoLeads("capacitor", "Ceramic capacitor", "1", "2", 1));
-        library.Add(TwoLeads("led", "LED", "A", "K", 1));
-        library.Add(ArduinoUno());
-        library.Add(ArduinoMega2560());
-        library.Add(ArduinoNano());
-        library.Add(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]));
+        library.Add(Categorized(TwoLeads("resistor", "Resistor", "1", "2", 4), "Basic parts"));
+        library.Add(Categorized(TwoLeads("capacitor", "Ceramic capacitor", "1", "2", 1), "Basic parts"));
+        library.Add(Categorized(TwoLeads("led", "LED", "A", "K", 1), "Basic parts"));
+        library.Add(Categorized(ArduinoUno(), "Boards"));
+        library.Add(Categorized(ArduinoMega2560(), "Boards"));
+        library.Add(Categorized(ArduinoNano(), "Boards"));
+        library.Add(Categorized(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
+            "Displays and input"));
         // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom
         // (pin 8 first); the sketch turns the image to suit.
-        library.Add(Header("st7789-240x320", "2.0 in ST7789V screen, 240x320",
-            ["BL", "CS", "DC", "RST", "SDA", "SCL", "VCC", "GND"]));
+        library.Add(Categorized(Header("st7789-240x320", "2.0 in ST7789V screen, 240x320",
+            ["BL", "CS", "DC", "RST", "SDA", "SCL", "VCC", "GND"]), "Displays and input"));
         library.Add(Dip("cd4015", "CD4015B dual 4-stage shift register", 3,
-            ["CLKB", "Q4B", "Q3A", "Q2A", "Q1A", "RSTA", "DA", "VSS", "CLKA", "Q4A", "Q3B", "Q2B", "Q1B", "RSTB", "DB", "VDD"]));
+            ["CLKB", "Q4B", "Q3A", "Q2A", "Q1A", "RSTA", "DA", "VSS", "CLKA", "Q4A", "Q3B", "Q2B", "Q1B", "RSTB", "DB", "VDD"],
+            "CD4000 CMOS", "CD4015B"));
         library.Add(Dip("cd4511", "CD4511B BCD to 7-segment latch, decoder, driver", 3,
-            ["B", "C", "LT", "BL", "LE", "D", "A", "VSS", "e", "d", "c", "b", "a", "g", "f", "VDD"]));
+            ["B", "C", "LT", "BL", "LE", "D", "A", "VSS", "e", "d", "c", "b", "a", "g", "f", "VDD"],
+            "CD4000 CMOS", "CD4511B"));
         // The KYX-3102AS's pins as measured on the stocked part: positions 3, 5, 10, and 11 have no pin. Its two
         // rows straddle the breadboard's center gap, as a DIP chip's do.
         library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 3,
             ["f", "g", null, "COM", null, "e", "d", "c", "DP", null, null, "NC", "b", "a"]));
+        foreach (var chip in Chips.ChipCatalog.All)
+        {
+            library.Add(Dip(chip.Type, chip.Title, 3, chip.Pins,
+                Chips.ChipFamily.Ttl == chip.Family ? "74LS TTL" : "CD4000 CMOS", chip.Marking));
+        }
         return library;
     }
 
@@ -80,10 +88,20 @@ public sealed class PartLibrary
             }
             groups.Add(names);
         }
-        return new PartDefinition { Type = type, Title = title, Pins = pins, InternalConnections = groups };
+        return new PartDefinition
+        {
+            Type = type, Title = title, Pins = pins, InternalConnections = groups, Category = "Breadboards",
+        };
     }
 
     /// <summary>A part with two flexible leads, <paramref name="span"/> holes apart by default.</summary>
+    private static PartDefinition Categorized(PartDefinition definition, string category) => new()
+    {
+        Type = definition.Type, Title = definition.Title, Pins = definition.Pins,
+        InternalConnections = definition.InternalConnections, FlexibleLeads = definition.FlexibleLeads,
+        Marking = definition.Marking, Category = category,
+    };
+
     private static PartDefinition TwoLeads(string type, string title, string first, string second, int span) => new()
     {
         Type = type,
@@ -105,7 +123,8 @@ public sealed class PartLibrary
     /// from above (1 to n/2 left to right along the lower row, the rest right to left along the upper row). A null
     /// name is a position with no pin.
     /// </summary>
-    private static PartDefinition Dip(string type, string title, int width, IReadOnlyList<string?> names)
+    private static PartDefinition Dip(string type, string title, int width, IReadOnlyList<string?> names,
+        string category = "Displays and input", string? marking = null)
     {
         int half = names.Count / 2;
         var pins = new List<PinDefinition>();
@@ -118,7 +137,7 @@ public sealed class PartLibrary
                     : new PinDefinition(name, names.Count - 1 - i, 0, PinContact.Leg));
             }
         }
-        return new PartDefinition { Type = type, Title = title, Pins = pins };
+        return new PartDefinition { Type = type, Title = title, Pins = pins, Category = category, Marking = marking };
     }
 
     /// <summary>

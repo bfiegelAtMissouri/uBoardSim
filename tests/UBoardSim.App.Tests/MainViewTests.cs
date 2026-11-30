@@ -3,7 +3,9 @@
 
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using UBoardSim.App.Drawing;
 using UBoardSim.Circuit;
 
@@ -277,5 +279,41 @@ public class MainViewTests
         window.MouseUp(at, MouseButton.Left);
         Gui.Settle();
         Assert.Null(canvas.Project.Wires.Single().Bends);
+    });
+
+    [Fact(DisplayName = "App: the parts list groups the catalog's 74LS and CD4000 chips and filters by search; a placed chip shows its number")]
+    public void PartsCatalog() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var palette = window.GetVisualDescendants().OfType<ListBox>().First(list => "Palette" == list.Name);
+        var titles = palette.Items.OfType<ListBoxItem>().Select(item => item.Content as string).ToList();
+        Assert.Contains("74LS TTL", titles);
+        Assert.Contains("CD4000 CMOS", titles);
+        Assert.True(titles.IndexOf("74LS04 hex inverter") < titles.IndexOf("74LS10 triple 3-input NAND"));
+        Assert.True(titles.IndexOf("74LS74 dual D flip-flop with preset and clear") < titles.IndexOf("74LS112 dual JK flip-flop with preset and clear"));
+        var filter = window.GetVisualDescendants().OfType<TextBox>().First(box => "PaletteFilter" == box.Name);
+        filter.Text = "flip-flop";
+        Gui.Settle();
+        var shown = palette.Items.OfType<ListBoxItem>().Where(item => item.IsEnabled).Select(item => (string)item.Content!).ToList();
+        Assert.NotEmpty(shown);
+        Assert.All(shown, title => Assert.Contains("flip-flop", title));
+
+        var canvas = view.Board;
+        foreach (var (type, x) in new[] { ("74ls00", 10), ("cd4017", 22), ("74ls245", 36) })
+        {
+            canvas.BeginPlacing(type);
+            var at = WindowPoint(window, new Point(x, 4));
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+        }
+        Gui.Settle();
+        Assert.Empty(canvas.Nets!.UnconnectedLegs.Where(leg => leg.Part.StartsWith('u')));
+        Assert.True(canvas.Nets!.Connected(new PinRef("u1", "VCC"), new PinRef("bb", "a11")));
+        Gui.Screenshot(window, "catalog-breadboard");
+        view.ShowingSchematic = true;
+        Gui.Settle();
+        view.SchematicView.FitToView();
+        Gui.Screenshot(window, "catalog-schematic");
     });
 }

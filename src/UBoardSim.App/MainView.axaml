@@ -69,6 +69,8 @@
     <Grid ColumnDefinitions="210,4,*,4,270">
       <DockPanel Grid.Column="0">
         <TextBlock DockPanel.Dock="Top" Text="Parts" FontWeight="SemiBold" Margin="8,6" />
+        <TextBox DockPanel.Dock="Top" x:Name="PaletteFilter" Watermark="Search parts" Margin="6,0,6,4"
+                 TextChanged="OnPaletteFilter" />
         <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8" Foreground="#666" FontSize="12"
                    Text="Click a part, then click the breadboard to place it." />
         <ListBox x:Name="Palette" SelectionChanged="OnPaletteSelection" />

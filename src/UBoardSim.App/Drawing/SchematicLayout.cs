@@ -60,7 +60,7 @@ public sealed class SchematicLayout
 
     /// <summary>
     /// Names each net: a supply's name (5V, 3V3, GND), else the board pin on it (D13, A0, RESET), else N1, N2, and so
-    /// on in project order. A net with one part pin has no name: nothing connects there.
+    /// on in project order. A net with the pins of one part only has no name: nothing else connects there.
     /// </summary>
     private void NameNets(PartLibrary library)
     {
@@ -68,7 +68,8 @@ public sealed class SchematicLayout
         foreach (var net in netlist.Nets)
         {
             var pins = PartPins(net).ToList();
-            if (2 > pins.Count)
+            // A net joining pins of one part only (a board's GND pins) connects nothing.
+            if (2 > pins.Select(pin => pin.Part).Distinct().Count())
             {
                 continue;
             }

@@ -229,4 +229,100 @@ public class CircuitSimulationTests
         Assert.Equal(2.5, simulation.NodeOf(new PinRef("nano", "A6")).Volts, 3);
         Assert.Equal(2.5, simulation.Board!.Adc.ChannelValues[6], 3);
     }
+
+    /// <summary>A project: an Uno below an 830-point breadboard with <paramref name="parts"/> and <paramref name="wires"/>.</summary>
+    private static Project Bench(IEnumerable<PartInstance> parts, params (string From, string To)[] wires)
+    {
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "bb", Type = "breadboard-830" });
+        project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        project.Parts.AddRange(parts);
+        project.Wires.AddRange(wires.Select(wire => new Wire { From = wire.From, To = wire.To }));
+        return project;
+    }
+
+    private static PartInstance Leads(string id, string type, (int X, int Y) first, (int X, int Y) second,
+        string? param = null, double value = 0)
+    {
+        var definition = Library.Definition(type);
+        var part = new PartInstance
+        {
+            Id = id, Type = type, X = first.X, Y = first.Y,
+            Legs = new Dictionary<string, GridPoint>
+            {
+                [definition.Pins[0].Name] = new(first.X, first.Y), [definition.Pins[1].Name] = new(second.X, second.Y),
+            },
+        };
+        if (null != param)
+        {
+            part.Params = new() { [param] = Project.Value(value) };
+        }
+        return part;
+    }
+
+    [Fact(DisplayName = "Circuit: a 74LS00 on the breadboard: a floating input reads high, the output levels are LS levels, and a high output lights an LED")]
+    public void TtlGate()
+    {
+        // The chip at (10, 4): pins 1 to 7 in row f, columns 11 to 17; pins 8 to 14 in row e, columns 17 to 11.
+        var simulation = new CircuitSimulation(Bench(
+            [
+                new PartInstance { Id = "u1", Type = "74ls00", X = 10, Y = 4 },
+                Leads("r1", "resistor", (15, 9), (19, 9), "ohms", 330), // from 2Y (column 16) to column 20
+                Leads("led1", "led", (19, 10), (20, 10)),
+            ],
+            ("uno.5V", "bb.a11"), ("uno.GND3", "bb.j17"), // VCC and GND
+            ("bb.j11", "uno.5V"), // 1A high, 1B (pin 2) left open
+            ("bb.j14", "uno.GND1"), // 2A low
+            ("bb.j21", "uno.GND2")), Library);
+        Assert.Empty(simulation.Warnings);
+        Assert.InRange(simulation.NodeOf(new PinRef("u1", "1B")).Volts, 1.4, 1.6); // open, about 1.5 V
+        Assert.InRange(simulation.NodeOf(new PinRef("u1", "1Y")).Volts, 0, 0.1);
+        Assert.InRange(simulation.NodeOf(new PinRef("u1", "2Y")).Volts, 2.9, 3.4);
+        var led = simulation.Part<UBoardSim.Circuit.Simulation.LedState>("led1");
+        Assert.True(led.IsOn);
+        Assert.InRange(led.Milliamps, 3, 4); // (3.4 - 1.8) / (330 + 120 + 10)
+    }
+
+    [Fact(DisplayName = "Circuit: a 74LS05 open-collector output needs its pull-up to go high; a grounded TTL input reads low")]
+    public void OpenCollector()
+    {
+        var project = Bench(
+            [
+                new PartInstance { Id = "u1", Type = "74ls05", X = 10, Y = 4 },
+                Leads("r1", "resistor", (11, 9), (11, 13), "ohms", 1000), // a pull-up from 1Y (h12) to the bp rail
+            ],
+            ("uno.5V", "bb.a11"), ("uno.GND3", "bb.j17"), ("uno.5V", "bb.bp1"));
+        var open = new CircuitSimulation(project, Library);
+        Assert.InRange(open.NodeOf(new PinRef("u1", "1Y")).Volts, 0, 0.2); // 1A open reads high: 1Y low
+
+        project.Wires.Add(new Wire { From = "bb.j11", To = "uno.GND1" }); // 1A grounded
+        var grounded = new CircuitSimulation(project, Library);
+        Assert.Equal(5.0, grounded.NodeOf(new PinRef("u1", "1Y")).Volts, 2); // released, pulled up
+    }
+
+    [Fact(DisplayName = "Circuit: a CD4066B switch passes a voltage through its 470 Ω while its control is high")]
+    public void AnalogSwitch()
+    {
+        // The chip at (10, 4): 1A pin 1 (j11), 1B pin 2 (j12), VSS pin 7 (j17), 1CTRL pin 13 (a12), VDD pin 14 (a11).
+        var project = Bench(
+            [
+                new PartInstance { Id = "u1", Type = "cd4066", X = 10, Y = 4 },
+                Leads("r1", "resistor", (11, 10), (11, 14), "ohms", 1000), // 1B to the bn rail
+            ],
+            ("uno.5V", "bb.a11"), ("uno.GND3", "bb.j17"), ("uno.GND1", "bb.bn1"), ("bb.j11", "uno.5V"));
+        var off = new CircuitSimulation(project, Library);
+        Assert.InRange(off.NodeOf(new PinRef("u1", "1B")).Volts, 0, 0.01);
+        project.Wires.Add(new Wire { From = "bb.a12", To = "uno.5V" });
+        var on = new CircuitSimulation(project, Library);
+        Assert.Equal(5.0 * 1000 / 1470, on.NodeOf(new PinRef("u1", "1B")).Volts, 2);
+    }
+
+    [Fact(DisplayName = "Circuit: a chip from the catalog without power is reported and does nothing")]
+    public void UnpoweredCatalogChip()
+    {
+        var simulation = new CircuitSimulation(Bench([new PartInstance { Id = "u1", Type = "74ls04", X = 10, Y = 4 }],
+            ("uno.GND3", "bb.j17")), Library);
+        Assert.Single(simulation.Warnings);
+        Assert.Contains("VCC", simulation.Warnings[0]);
+    }
 }

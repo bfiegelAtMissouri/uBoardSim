@@ -54,10 +54,7 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
-        foreach (var definition in Canvas.Library.Definitions.OrderBy(PaletteOrder).ThenBy(d => d.Title))
-        {
-            Palette.Items.Add(new ListBoxItem { Content = definition.Title, Tag = definition.Type });
-        }
+        FillPalette("");
         foreach (string color in BreadboardCanvas.WireColorNames)
         {
             WireColorBox.Items.Add(color);
@@ -90,13 +87,45 @@ public partial class MainView : UserControl
             Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
-    private static int PaletteOrder(PartDefinition definition) => definition.Type switch
+    /// <summary>The parts list's groups, in order.</summary>
+    private static readonly string[] Categories =
+        ["Boards", "Breadboards", "Basic parts", "Displays and input", "74LS TTL", "CD4000 CMOS", "Parts"];
+
+    /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>
+    private void FillPalette(string filter)
     {
-        var type when type.StartsWith("arduino", StringComparison.Ordinal) => 0,
-        var type when type.StartsWith("breadboard", StringComparison.Ordinal) => 1,
-        "resistor" or "capacitor" or "led" => 2,
-        _ => 3,
-    };
+        Palette.Items.Clear();
+        foreach (string category in Categories)
+        {
+            var parts = Canvas.Library.Definitions
+                .Where(definition => category == definition.Category &&
+                    definition.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(definition => NaturalKey(definition.Title), StringComparer.Ordinal).ToList();
+            if (0 == parts.Count)
+            {
+                continue;
+            }
+            Palette.Items.Add(new ListBoxItem
+            {
+                Content = category, IsEnabled = false, FontWeight = FontWeight.SemiBold, FontSize = 12,
+                Padding = new Thickness(8, 8, 8, 2),
+            });
+            foreach (var definition in parts)
+            {
+                Palette.Items.Add(new ListBoxItem
+                {
+                    Content = definition.Title, Tag = definition.Type, FontSize = 13, Padding = new Thickness(16, 4, 8, 4),
+                    [ToolTip.TipProperty] = definition.Title,
+                });
+            }
+        }
+    }
+
+    /// <summary>A sort key that puts 74LS2 before 74LS10: each run of digits padded to six places.</summary>
+    private static string NaturalKey(string title) =>
+        System.Text.RegularExpressions.Regex.Replace(title, @"\d+", match => match.Value.PadLeft(6, '0'));
+
+    private void OnPaletteFilter(object? sender, TextChangedEventArgs e) => FillPalette(PaletteFilter.Text ?? "");
 
     // ---- Projects -------------------------------------------------------------------------------------------
 

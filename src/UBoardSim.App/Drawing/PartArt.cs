@@ -33,6 +33,9 @@ public static class PartArt
     /// <summary>The keypad's printed key faces, row by row.</summary>
     public static readonly string[] KeypadFaces = ["123A", "456B", "789C", "*0#D"];
 
+    /// <summary>Whether a part is a logic chip in a DIP package.</summary>
+    public static bool IsChip(PartDefinition definition) => definition.Category is "74LS TTL" or "CD4000 CMOS";
+
     /// <summary>Whether a part is drawn between its legs rather than in its own coordinates.</summary>
     public static bool IsTwoLead(PartDefinition definition) => definition.FlexibleLeads;
 
@@ -49,7 +52,7 @@ public static class PartArt
                 return new Rect(new Point(-2.5, -21), new Point(9.5, 0.4));
             case "kyx-3102as":
                 return new Rect(new Point(-0.45, -1.4), new Point(6.45, 4.4));
-            case "cd4015" or "cd4511":
+            case var _ when IsChip(definition):
                 return DipBody(definition);
         }
         if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
@@ -85,8 +88,8 @@ public static class PartArt
             case "kyx-3102as":
                 DrawDigit(context, part, definition, run);
                 return;
-            case "cd4015" or "cd4511":
-                DrawDip(context, definition, definition.Type.ToUpperInvariant() + "B");
+            case var _ when IsChip(definition):
+                DrawDip(context, definition, definition.Marking ?? definition.Type.ToUpperInvariant());
                 return;
         }
         if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))

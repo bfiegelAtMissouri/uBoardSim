@@ -266,7 +266,29 @@ Uno's places, with the communication header, A8 to A15, and the double header (D
 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and A7 are analog inputs
 only. The Fio is simulated but not yet in the parts list.
 
-**Limits.** The parts list holds the Tic-Tac-Toe build's parts.
+**Parts catalog.** The parts list groups the parts (boards, breadboards, basic parts, displays and input, 74LS TTL,
+CD4000 CMOS) and has a search box. The logic chips are those of the lab's 74LS and CD4000 drawers that have no analog
+timing, with each pin named as in its datasheet (~ marks an active-low pin, as ~1CLR):
+
+- 74LS: 00, 02, 04, 05 (open collector), 08, 10, 11, 14, 20, 30, 32, 47 (open collector), 73, 74, 85, 86, 90, 112,
+  125, 138, 139, 151, 157, 173, 174, 175, 240, 244, 245, 257, 273.
+- CD4000: 4001, 4011, 4013, 4015, 4017, 4020, 4027, 4040, 4049, 4051, 4053, 4066, 4069, 4070, 4071, 4081, 4093,
+  4511, 40106.
+
+A chip works only with its supply pin (VCC or VDD) on a supply and its ground pin (GND or VSS) on GND; a 74LS chip
+also needs 4.75 to 5.25 V. Outputs change as soon as an input does (propagation delays are not modeled). The pins'
+electrical models:
+
+| Family | Inputs | Outputs |
+|:--|:--|:--|
+| 74LS | Each input sources current, as 1.5 V behind 6 kΩ (about 0.25 mA into a grounded input; an open input sits near 1.5 V and reads high). Low at 0.8 V or less, high at 1.4 V or more (the typical switching point; the datasheet guarantees high only from 2.0 V); between, the input keeps its level. | High: 3.4 V behind 120 Ω. Low: 0 V behind 30 Ω. An open-collector output that is off is released. |
+| CD4000 | Low at 30 % of VDD or less, high at 70 % or more; between, the input keeps its level. An open input keeps its last level. | VDD or 0 V behind 800 Ω. The CD4066B, CD4051B, and CD4053B switches are 470 Ω when closed (TI's typical value at VDD = 5 V). |
+
+Schmitt-trigger inputs (74LS14, CD4093B, CD40106B) use the same thresholds as the others. The CD4051B's and
+CD4053B's VEE pin is not modeled. The CD4016, CD4023, CD4029, CD4046, CD4538, CD4543, 74LS75, 74LS122, 74LS123, and
+74LS221 are not in the catalog yet.
+
+**Limits.** The parts list holds the logic chips above and the Tic-Tac-Toe build's parts.
 
 ## Measured on real boards
 
@@ -299,6 +321,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, and `StaticRam` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
+| `src/UBoardSim.Circuit/Chips/` | The logic chip catalog (`ChipCatalog`: each chip's pins, family, and behavior) and the behaviors (`LogicChip`, with gates, flip-flops, counters, decoders, selectors, buffers, registers, and switches in `Behaviors.cs`); `ChipBinding` connects a chip's pins to the circuit |
 | `src/UBoardSim.Circuit/` | The design side of the app: a project file of parts and wires (`Project`), the kinds of parts with their pins (`PartDefinition`, with the breadboards and the Tic-Tac-Toe build's parts in `PartLibrary`), the nets a design makes (`Netlist`: breadboard strips, legs in holes, and wires), and the boards a design can hold (`BoardKinds`), a design running (`CircuitSimulation`: each net a node of a nodal-analysis network (`ElectricalNetwork`) of board pins, chip outputs, resistors, LEDs, and keys; each input reads its node through its logic family's thresholds; decoupling capacitors are placed but have no electrical effect) |
 | `src/UBoardSim.App/` | The app's user interface (Avalonia): the main view (`MainView`: menus, parts list, settings, Serial Monitor, messages, and nets), the breadboard view (`BreadboardCanvas`, with each part's drawing in `PartArt` and the running design's LEDs, digits, and screens in `RunState`), the schematic view (`SchematicCanvas`, laid out by `SchematicLayout`), undo (`EditHistory`), and the real-time loop (`SimulationRunner`) |
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
@@ -412,7 +435,8 @@ need the Mega's boot loader (GPL) load it from `UBOARDSIM_MEGA_BOOTLOADER_HEX`: 
 | `ExternalMemoryTests` | The Mega's external memory interface with a static RAM: off by default, reads and writes above 0x21FF and the RAM's address wrap, the extra cycles with each wait state, the sectors, a stack in external memory (PUSH, POP, CALL, RET, an interrupt), the pins it takes over, the ALE, WR, and RD pulses, a port C pin released by XMM2:0, reads with nothing on the bus, reset, and XMCRB's reserved bits |
 | `Timer2AsynchronousTests` | Timer/Counter2 on a 32.768 kHz crystal: an overflow each second, counting in power-save, extended standby, and ADC noise reduction, stopping in power-down and standby (and the synchronous timer stopping in power-save), the update busy flags, no clock on TOSC1, CLKPR before and during counting, TCNT2 after a wake-up, and the TOSC pins |
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
-| `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported; a Mega lighting an LED from D13 (PB7), with its GND and 5 V pins joined; a Nano across the gap running from its own legs; and the Nano's A6 reading a divider |
+| `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported; a Mega lighting an LED from D13 (PB7), with its GND and 5 V pins joined; a Nano across the gap running from its own legs; the Nano's A6 reading a divider; a 74LS00 with an open input, its output levels, and an LED; a 74LS05 output with and without its pull-up; a CD4066B switch; and a catalog chip without power |
+| `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `MegaSketchTests` | `tests/Sketches/MegaCheck` built with the Arduino core for the Mega: Serial to Serial3 on their pins, analogRead on A0 to A15, attachInterrupt on D2 and D3, a pin change interrupt on A8, the EEPROM at address 4000, millis, digitalWrite on D22 to D37, and analogWrite on Timer/Counter0, 3, 4, and 5; skipped unless `UBOARDSIM_MEGA_SKETCH_HEX` names the built HEX file |
@@ -426,7 +450,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 
 | Tests | What they check |
 |:--|:--|
-| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; and a wire's bend added, moved, undone, and removed |
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; and the parts list's groups and search, with catalog chips placed and shown in the schematic |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

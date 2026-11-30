@@ -217,12 +217,10 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
     private string ShortTitle(SchematicSymbol symbol) => symbol.Part.Type switch
     {
         "resistor" or "led" or "capacitor" => "",
-        "cd4015" => "CD4015B",
-        "cd4511" => "CD4511B",
         "kyx-3102as" => "KYX-3102AS",
         "keypad-4x4" => "keypad",
         "st7789-240x320" => "ST7789V screen",
-        _ => symbol.Definition.Title,
+        _ => symbol.Definition.Marking ?? symbol.Definition.Title,
     };
 
     private static void Text(DrawingContext context, string text, Point at, double size, IBrush brush, bool rightAligned,

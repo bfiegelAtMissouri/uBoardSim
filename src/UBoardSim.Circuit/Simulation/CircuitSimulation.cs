@@ -88,6 +88,11 @@ public sealed class CircuitSimulation
             Terminal = new SerialTerminal(board, board.Pin("D1"), usbSerial, serialBaud);
         }
         Network.SolveAll();
+        // The chips set their outputs from their inputs as the power comes on.
+        foreach (var chip in chips)
+        {
+            chip.Chip.Evaluate();
+        }
     }
 
     private string? BoardId;
@@ -329,7 +334,36 @@ public sealed class CircuitSimulation
             case "st7789-240x320":
                 AddScreen(part);
                 break;
+            case var type when Chips.ChipCatalog.IsChip(type):
+                AddChip(part, Chips.ChipCatalog.Spec(type));
+                break;
         }
+    }
+
+    private readonly List<ChipBinding> chips = [];
+
+    /// <summary>
+    /// A catalog chip, working when its supply pin's net is held at a supply voltage and its ground pin's net at
+    /// 0 V; a 74LS chip also needs 4.75 to 5.25 V.
+    /// </summary>
+    private void AddChip(PartInstance part, Chips.ChipSpec spec)
+    {
+        var supply = NodeOf(new PinRef(part.Id, spec.Supply));
+        var ground = NodeOf(new PinRef(part.Id, spec.Ground));
+        if (supply.FixedVolts is not { } volts || 0 >= volts || 0 != ground.FixedVolts)
+        {
+            Warnings.Add($"{part.Id}: {spec.Supply} is not connected to a supply or {spec.Ground} is not connected to " +
+                "GND, so the chip does nothing.");
+            return;
+        }
+        if (Chips.ChipFamily.Ttl == spec.Family && (4.75 > volts || 5.25 < volts))
+        {
+            Warnings.Add($"{part.Id}: a 74LS chip needs 4.75 to 5.25 V on VCC; it has {volts} V, so it does nothing.");
+            return;
+        }
+        var binding = new ChipBinding(Network, pin => NodeOf(new PinRef(part.Id, pin)), spec, volts);
+        chips.Add(binding);
+        behaviors[part.Id] = binding.Chip;
     }
 
     /// <summary>A chip works when its VDD net is the 5 V supply and its VSS net is GND.</summary>
