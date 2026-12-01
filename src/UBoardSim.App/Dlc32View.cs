@@ -32,7 +32,7 @@ public sealed class Dlc32View : UserControl
     private const double BudgetMilliseconds = 12;
     private const int SerialLimit = 200_000;
     private const int PathLimit = 200_000;
-    private const int PathSpacing = 10;
+    private const double PathSpacing = 0.1;
     private const int FlashSize = 4 << 20;
 
     /// <summary>The microSD card's size: 256 MB, formatted FAT32 as cards are.</summary>
@@ -40,6 +40,12 @@ public sealed class Dlc32View : UserControl
 
     private readonly FirmwareStore store;
     private readonly DriveStore cardStore;
+    private readonly DriveStore flashStore;
+    private readonly byte[] flash;
+    private readonly MachineAxis[] machine = MksDlc32.DefaultMachine();
+    private readonly CheckBox machineAttached = new() { Content = "Machine connected", IsChecked = true };
+    private readonly TextBlock[] carriageTexts = new TextBlock[3];
+    private readonly Button eraseFlashButton = new() { Content = "Erase flash" };
     private byte[] cardImage;
     private readonly CheckBox cardInserted = new() { Content = "Card in the socket", IsChecked = true };
     private readonly ListBox cardList = new();
@@ -103,8 +109,9 @@ public sealed class Dlc32View : UserControl
         }
     }
 
-    /// <summary>The path's points: X and Y in steps and the laser's duty, oldest first.</summary>
-    public IReadOnlyList<(long X, long Y, double Laser)> PathPoints => plot.Points;
+    /// <summary>The path's points: the X and Y carriages in millimeters from their switches and the laser's duty,
+    /// oldest first.</summary>
+    public IReadOnlyList<(double X, double Y, double Laser)> PathPoints => plot.Points;
 
     public bool Running => timer.IsEnabled;
 
@@ -118,14 +125,27 @@ public sealed class Dlc32View : UserControl
     /// <summary>The microSD card's disk image.</summary>
     public byte[] CardImage => cardImage;
 
+    /// <summary>The flash as kept between sessions (the running board's flash is copied here when it stops).</summary>
+    public byte[] FlashImage => flash;
+
+    /// <summary>Whether the flash holds a bootloader, so the board can start.</summary>
+    public bool HasProgram => AppImage.Magic == flash[Esp32.Classic.Esp32.BootloaderOffset];
+
+    /// <summary>The machine the drivers move, kept across boards and resets.</summary>
+    public IReadOnlyList<MachineAxis> Machine => machine;
+
     /// <param name="store">Where the ESP32 ROM is kept; null for <see cref="FirmwareStore.DefaultFolder"/>.</param>
     /// <param name="cards">Where the microSD card is kept between sessions; null for <see cref="DriveStore.Dlc32Card"/>.
     /// </param>
-    public Dlc32View(FirmwareStore? store = null, DriveStore? cards = null)
+    /// <param name="flashes">Where the flash is kept between sessions; null for <see cref="DriveStore.Dlc32Flash"/>.
+    /// </param>
+    public Dlc32View(FirmwareStore? store = null, DriveStore? cards = null, DriveStore? flashes = null)
     {
         this.store = store ?? new FirmwareStore();
         cardStore = cards ?? DriveStore.Dlc32Card();
         cardImage = LoadCard();
+        flashStore = flashes ?? DriveStore.Dlc32Flash();
+        flash = flashStore.Load() is { Length: FlashSize } saved ? saved : Erased();
         timer.Tick += (_, _) => Tick();
 
         runButton.Click += (_, _) => ToggleRun();
@@ -137,10 +157,12 @@ public sealed class Dlc32View : UserControl
         reloadButton.Click += (_, _) => ReloadProgram();
         ToolTip.SetTip(reloadButton, "Load the program's files again, as after compiling it again, and restart the board");
         uploadButton.Click += async (_, _) => await PickUpload();
+        eraseFlashButton.Click += (_, _) => EraseFlash();
+        ToolTip.SetTip(eraseFlashButton, "Erase the whole flash, as esptool's erase_flash does: the program, FluidNC's settings, and its files");
         ToolTip.SetTip(uploadButton, "Send a file, such as config.yaml, to FluidNC's file system with $Xmodem/Receive");
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
-        foreach (var control in new Control[] { runButton, resetButton, loadButton, reloadButton, uploadButton, statusText })
+        foreach (var control in new Control[] { runButton, resetButton, loadButton, reloadButton, uploadButton, eraseFlashButton, statusText })
             toolbar.Children.Add(control);
 
         firmwarePanel.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF4, 0xD6));
@@ -153,6 +175,7 @@ public sealed class Dlc32View : UserControl
         tabs.Items.Add(new TabItem { Header = "Serial", Content = BuildSerial() });
         tabs.Items.Add(new TabItem { Header = "Path", Content = BuildPath() });
         tabs.Items.Add(new TabItem { Header = "SD card", Content = BuildCard() });
+        tabs.Items.Add(new TabItem { Header = "Machine", Content = new ScrollViewer { Content = BuildMachine() } });
 
         var boardPanel = new ScrollViewer { Content = BuildBoardPanel() };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,4,*") };
@@ -175,7 +198,8 @@ public sealed class Dlc32View : UserControl
         ListCard();
         rom = this.store.TryLoad(FirmwareStore.Esp32Rom);
         UpdateFirmwarePanel();
-        Status("Load a program compiled for the ESP32, such as FluidNC's firmware.bin.");
+        Status(HasProgram ? "The flash holds the program from last time. Press Run, or load another program."
+            : "Load a program compiled for the ESP32, such as FluidNC's firmware.bin.");
         DrawBoard();
     }
 
@@ -311,29 +335,114 @@ public sealed class Dlc32View : UserControl
     {
         var clear = new Button { Content = "Clear path" };
         clear.Click += (_, _) => plot.Clear();
-        var flipX = new CheckBox { Content = "Flip X", Margin = new Thickness(8, 0, 0, 0) };
-        var flipY = new CheckBox { Content = "Flip Y", Margin = new Thickness(8, 0, 0, 0) };
-        flipX.IsCheckedChanged += (_, _) => plot.Flip(true == flipX.IsChecked, true == flipY.IsChecked);
-        flipY.IsCheckedChanged += (_, _) => plot.Flip(true == flipX.IsChecked, true == flipY.IsChecked);
-        ToolTip.SetTip(flipY, "Draw the axis the other way, for a configuration in which DIR high moves it in the negative direction");
         var note = new TextBlock
         {
-            Text = "X and Y driver positions in steps, as a step with DIR high counts up. Red: the laser is on, darker for more power. Gray: travel with the laser off.",
+            Text = "The X and Y carriages, in millimeters from their limit switches (see the Machine tab). Red: the laser is on, darker for more power. Gray: travel with the laser off.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0),
         };
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-        foreach (var control in new Control[] { clear, flipX, flipY })
-        {
-            DockPanel.SetDock(control, Dock.Left);
-            bar.Children.Add(control);
-        }
+        DockPanel.SetDock(clear, Dock.Left);
+        bar.Children.Add(clear);
         bar.Children.Add(note);
         var panel = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
         panel.Children.Add(new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1), Child = plot });
         return panel;
+    }
+
+    private Control BuildMachine()
+    {
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(8) };
+        machineAttached.IsCheckedChanged += (_, _) =>
+        {
+            if (null != board) board.MachineAttached = true == machineAttached.IsChecked;
+        };
+        ToolTip.SetTip(machineAttached, "Connected: the carriages move with the drivers' steps and close the limit switches when they reach them. Not connected: only the limit buttons press the switches.");
+        panel.Children.Add(machineAttached);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Each axis is a carriage on a rail with its limit switch at one end. A step moves the carriage toward the switch or away from it, as the DIR level and the motor's wiring say; the switch closes when the carriage reaches it, and steps against the hard stops (1 mm past the switch, and the travel from it) are lost. The settings match FluidNC's MKS_DLC32_v21_laser.yaml.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray,
+        });
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("40,130,130,220,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto"),
+        };
+        void Cell(Control control, int row, int column)
+        {
+            Grid.SetRow(control, row);
+            Grid.SetColumn(control, column);
+            control.Margin = new Thickness(0, 2, 8, 2);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            grid.Children.Add(control);
+        }
+        string[] headings = ["Axis", "Steps per mm", "Travel (mm)", "Motor wiring", "Carriage"];
+        for (int column = 0; headings.Length > column; ++column)
+            Cell(new TextBlock { Text = headings[column], FontWeight = FontWeight.SemiBold }, 0, column);
+        for (int axis = 0; 3 > axis; ++axis)
+        {
+            var settings = machine[axis];
+            int row = axis + 1;
+            Cell(new TextBlock { Text = MksDlc32.AxisNames[axis] }, row, 0);
+            var steps = new NumericUpDown { Minimum = 1, Maximum = 10000, Increment = 1, Value = (decimal)settings.StepsPerMm, FormatString = "0.###" };
+            steps.ValueChanged += (_, e) =>
+            {
+                if (e.NewValue is decimal value) settings.StepsPerMm = (double)value;
+            };
+            Cell(steps, row, 1);
+            var travel = new NumericUpDown { Minimum = 1, Maximum = 5000, Increment = 10, Value = (decimal)settings.TravelMm, FormatString = "0.#" };
+            travel.ValueChanged += (_, e) =>
+            {
+                if (e.NewValue is decimal value) settings.TravelMm = (double)value;
+            };
+            Cell(travel, row, 2);
+            var toward = new CheckBox { Content = "DIR high moves toward the switch", IsChecked = settings.DirectionHighTowardSwitch };
+            toward.IsCheckedChanged += (_, _) => settings.DirectionHighTowardSwitch = true == toward.IsChecked;
+            Cell(toward, row, 3);
+            carriageTexts[axis] = new TextBlock();
+            Cell(carriageTexts[axis], row, 4);
+        }
+        panel.Children.Add(grid);
+        var center = new Button { Content = "Move the carriages to the middle" };
+        center.Click += (_, _) =>
+        {
+            foreach (var axis in machine) axis.PlaceAt(axis.TravelMm / 2);
+            if (null != board) board.Machine = machine;
+            DrawBoard();
+        };
+        ToolTip.SetTip(center, "Push the carriages by hand to the middle of their travel, as with the motors off");
+        panel.Children.Add(center);
+        return panel;
+    }
+
+    private static byte[] Erased()
+    {
+        var image = new byte[FlashSize];
+        Array.Fill(image, (byte)0xFF);
+        return image;
+    }
+
+    /// <summary>Copies the running board's flash into the kept flash and saves it.</summary>
+    private void SaveFlash()
+    {
+        board?.Flash.CopyTo(flash, 0);
+        if (!flashStore.Save(flash)) Status($"The flash could not be saved in {flashStore.Folder}.");
+    }
+
+    /// <summary>Erases the whole flash, as esptool's erase_flash does. The board starts over, paused.</summary>
+    public void EraseFlash()
+    {
+        Stop();
+        board = null;
+        Array.Fill(flash, (byte)0xFF);
+        SaveFlash();
+        program = null;
+        UpdateFirmwarePanel();
+        Status("Erased the flash. Load a program.");
+        DrawBoard();
     }
 
     /// <summary>The saved card, or a new formatted one.</summary>
@@ -471,7 +580,7 @@ public sealed class Dlc32View : UserControl
     private void UpdateFirmwarePanel()
     {
         firmwarePanel.IsVisible = null == rom;
-        runButton.IsEnabled = null != rom && null != program;
+        runButton.IsEnabled = null != rom && HasProgram;
         if (null == rom)
             firmwareText.Text = $"To run, uBoardSim needs {FirmwareStore.Esp32Rom.Description}, which it downloads once from {FirmwareStore.Esp32Rom.Source.Host} and keeps in {store.Folder}.";
     }
@@ -485,7 +594,7 @@ public sealed class Dlc32View : UserControl
             firmwareText.Text = $"Downloading {FirmwareStore.Esp32Rom.Description}...";
             rom = await store.GetAsync(FirmwareStore.Esp32Rom, client);
             UpdateFirmwarePanel();
-            Status(null == program ? "The ROM is ready. Load a program." : "The ROM is ready. Press Run.");
+            Status(HasProgram ? "The ROM is ready. Press Run." : "The ROM is ready. Load a program.");
         }
         catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or IOException
             or TaskCanceledException or PlatformNotSupportedException)
@@ -500,8 +609,12 @@ public sealed class Dlc32View : UserControl
     }
 
     /// <summary>
-    /// Loads a program compiled for the ESP32: the file a build made (see <see cref="FlashLoader"/>), with the files
-    /// beside it. The board starts over, paused. Returns whether the file can run; if not, the status says why.
+    /// Writes a program compiled for the ESP32 into the flash, as a flashing tool does: the file a build made (see
+    /// <see cref="FlashLoader"/>), with the files beside it, each over the 4 KB flash sectors it covers; the rest of
+    /// the flash keeps what it held, such as FluidNC's settings. A file system image beside the program (FluidNC's
+    /// littlefs.bin) is written only into an erased partition, so that loading FluidNC again keeps its config.yaml;
+    /// Erase flash starts over. The board starts over, paused. Returns whether the file can run; if not, the status
+    /// says why.
     /// </summary>
     public bool LoadProgram(string path)
     {
@@ -518,6 +631,19 @@ public sealed class Dlc32View : UserControl
         }
         Stop();
         board = null;
+        var kept = new List<string>();
+        foreach (var part in plan.Parts)
+        {
+            if (part.FileSystem && 0 <= flash.AsSpan((int)part.Offset, part.Data.Length).IndexOfAnyExcept((byte)0xFF))
+            {
+                kept.Add(part.Source);
+                continue;
+            }
+            int start = (int)(part.Offset & ~0xFFFu), end = Math.Min(FlashSize, (int)((part.Offset + part.Data.Length + 0xFFF) & ~0xFFFu));
+            flash.AsSpan(start, end - start).Fill(0xFF);
+            part.Data.CopyTo(flash, (int)part.Offset);
+        }
+        SaveFlash();
         program = plan;
         programPath = path;
         serialText.Clear();
@@ -526,7 +652,8 @@ public sealed class Dlc32View : UserControl
         plot.Clear();
         reloadButton.IsEnabled = true;
         UpdateFirmwarePanel();
-        Status(null == rom ? $"Loaded {plan.Description}. Download the ROM to run it." : $"Loaded {plan.Description}. Press Run.");
+        string keptNote = 0 == kept.Count ? "" : $" The file system already in flash was kept, so {string.Join(" and ", kept)} was not written.";
+        Status((null == rom ? $"Loaded {plan.Description}. Download the ROM to run it." : $"Loaded {plan.Description}. Press Run.") + keptNote);
         DrawBoard();
         return true;
     }
@@ -603,21 +730,23 @@ public sealed class Dlc32View : UserControl
     private MksDlc32? CreateBoard()
     {
         if (null != board) return board;
-        if (null == rom || null == program) return null;
-        board = new MksDlc32(rom, program);
+        if (null == rom || !HasProgram) return null;
+        board = new MksDlc32(rom, flash) { Machine = machine, MachineAttached = true == machineAttached.IsChecked };
         board.SerialReceived += text => serialPending.Append(text);
-        board.Stepped += _ => plot.Step(board.Position[0], board.Position[1], board.Laser.Duty);
+        board.Stepped += _ => plot.Step(machine[0].CarriageMm, machine[1].CarriageMm, board.Laser.Duty);
         for (int axis = 0; 3 > axis; ++axis) board.SetLimit(axis, true == limitButtons[axis].IsChecked);
         board.Probe = true == probeButton.IsChecked;
         PlaceCard();
         return board;
     }
 
-    /// <summary>Pauses the board, which Run continues, and saves the SD card for the next session.</summary>
+    /// <summary>Pauses the board, which Run continues, and saves the flash and the SD card for the next session.
+    /// </summary>
     public void Stop()
     {
         timer.Stop();
         SaveCard();
+        if (null != board) SaveFlash();
         runButton.Content = "Run";
         resetButton.IsEnabled = uploadButton.IsEnabled = false;
         if (null != board) Status($"Paused at {board.Seconds:0.0} s of emulated time.");
@@ -690,6 +819,13 @@ public sealed class Dlc32View : UserControl
         laserText.Text = 0 == hz ? (0 < duty ? "On (no PWM)" : "Off") : $"{100 * duty:0.0}% at {hz:0} Hz";
         laserLed.Fill = 0 < duty ? new SolidColorBrush(Color.FromRgb((byte)(120 + 135 * duty), 30, 30)) : Brushes.DimGray;
         beeperLed.Fill = true == board?.BeeperOn ? Brushes.Gold : Brushes.DimGray;
+        for (int axis = 0; 3 > axis; ++axis)
+        {
+            var carriage = machine[axis];
+            string switchText = carriage.SwitchClosed ? ", switch closed" : "";
+            string lost = 0 < carriage.LostSteps ? $", {carriage.LostSteps:N0} steps lost" : "";
+            if (null != carriageTexts[axis]) carriageTexts[axis].Text = $"{carriage.CarriageMm:0.00} mm from the switch{switchText}{lost}";
+        }
         plot.InvalidateVisual();
     }
 
@@ -699,24 +835,17 @@ public sealed class Dlc32View : UserControl
         StatusChanged?.Invoke(text);
     }
 
-    /// <summary>The X and Y path: a point every few steps and wherever the laser's power changes, scaled to fit.
-    /// </summary>
+    /// <summary>The X and Y path: a point every 0.1 mm and wherever the laser's power changes, scaled to fit, with the
+    /// distance across the plot labeled.</summary>
     private sealed class PathPlot : Control
     {
-        private readonly List<(long X, long Y, double Laser)> points = [];
-        private (long X, long Y, double Laser) current;
-        private long lastX, lastY;
+        private readonly List<(double X, double Y, double Laser)> points = [];
+        private (double X, double Y, double Laser) current;
+        private double lastX, lastY;
         private double lastLaser;
-        private bool flipX, flipY;
 
-        public void Flip(bool x, bool y)
-        {
-            (flipX, flipY) = (x, y);
-            InvalidateVisual();
-        }
-
-        /// <summary>The recorded points and the drivers' current position.</summary>
-        public IReadOnlyList<(long X, long Y, double Laser)> Points =>
+        /// <summary>The recorded points and the carriages' current position.</summary>
+        public IReadOnlyList<(double X, double Y, double Laser)> Points =>
             0 == points.Count || points[^1] == current ? points : [.. points, current];
 
         public void Clear()
@@ -725,7 +854,7 @@ public sealed class Dlc32View : UserControl
             InvalidateVisual();
         }
 
-        public void Step(long x, long y, double laser)
+        public void Step(double x, double y, double laser)
         {
             current = (x, y, laser);
             if (0 < points.Count && laser == lastLaser && PathSpacing > Math.Abs(x - lastX) + Math.Abs(y - lastY)) return;
@@ -741,17 +870,14 @@ public sealed class Dlc32View : UserControl
             context.FillRectangle(Brushes.White, new Rect(Bounds.Size));
             var points = Points;
             if (2 > points.Count) return;
-            long minX = points.Min(p => p.X), maxX = points.Max(p => p.X);
-            long minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
-            double span = Math.Max(1, Math.Max(maxX - minX, maxY - minY));
+            double minX = points.Min(p => p.X), maxX = points.Max(p => p.X);
+            double minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
+            double span = Math.Max(0.1, Math.Max(maxX - minX, maxY - minY));
             double margin = 12, size = Math.Min(Bounds.Width, Bounds.Height) - 2 * margin;
             if (0 >= size) return;
             double scale = size / span;
-            Point Map((long X, long Y, double Laser) p)
-            {
-                double x = (p.X - minX) * scale, y = (p.Y - minY) * scale;
-                return new(margin + (flipX ? span * scale - x : x), margin + (flipY ? y : size - y));
-            }
+            Point Map((double X, double Y, double Laser) p) =>
+                new(margin + (p.X - minX) * scale, margin + size - (p.Y - minY) * scale);
             var travel = new Pen(Brushes.Silver, 1);
             for (int i = 1; points.Count > i; ++i)
             {
@@ -761,6 +887,9 @@ public sealed class Dlc32View : UserControl
                     : travel;
                 context.DrawLine(pen, Map(points[i - 1]), Map(points[i]));
             }
+            var label = new FormattedText($"{span:0.##} mm across", System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, Typeface.Default, 11, Brushes.DimGray);
+            context.DrawText(label, new Point(margin, Bounds.Height - margin - label.Height));
         }
     }
 }

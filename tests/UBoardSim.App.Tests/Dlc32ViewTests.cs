@@ -36,7 +36,7 @@ public class Dlc32ViewTests
         });
     }
 
-    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, uploads its configuration, shows a cut and a travel move and their path, and gives FluidNC the SD card's files")]
+    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, uploads its configuration, shows a cut and a travel move and their path, gives FluidNC the SD card's files, and keeps the flash for the next window")]
     public void RunsFluidNc()
     {
         string rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32_ROM_ELF")
@@ -51,6 +51,7 @@ public class Dlc32ViewTests
         // The official file's Z limit input is active high; the board's pull-up holds an open input high.
         string config = File.ReadAllText(Path.Combine(configs, "official", "MKS_DLC32_v21_laser.yaml"))
             .Replace("limit_neg_pin: gpio.34\n", "limit_neg_pin: gpio.34:low\n");
+        string kept = NewFolder();
         Gui.RunDlc32(new FirmwareStore(folder, ""), window =>
         {
             var view = window.View;
@@ -71,14 +72,15 @@ public class Dlc32ViewTests
             view.Type("$Bye\n");
             RunUntil(() => view.SerialOutput.Contains("Board MKS-DLC32 V2.1"), 8);
             RunUntil(() => view.SerialOutput.EndsWith("for help]\r\n") || view.SerialOutput.EndsWith("for help]\n"), 4);
-            window.View.Board!.SetLimit(1, true);
             view.Type("M3 S300\nG1 X5 Y3 F600\nM5\nG0 X0 Y5\n");
             RunUntil(() => 0 == view.Board!.Position[0] && -500 == view.Board.Position[1], 5);
             Assert.Equal([0L, -500L, 0L], view.Board!.Position);
-            // The cut at 30% power reaches the corner; the travel back has the laser off.
-            Assert.Contains(view.PathPoints, p => 490 <= p.X && -290 >= p.Y && 0.299 < p.Laser && 0.301 > p.Laser);
+            // The carriages start in the middle of their travel (200 mm from the switches); +X and +Y move them away
+            // from the switches. The cut at 30% power reaches the corner; the travel back has the laser off.
+            Assert.Contains(view.PathPoints, p => 204.9 <= p.X && 202.9 <= p.Y && 0.299 < p.Laser && 0.301 > p.Laser);
             Assert.Equal(0, view.PathPoints[^1].Laser);
-            Assert.Equal((0L, -500L), (view.PathPoints[^1].X, view.PathPoints[^1].Y));
+            Assert.Equal(200.0, view.PathPoints[^1].X, 6);
+            Assert.Equal(205.0, view.PathPoints[^1].Y, 6);
             Gui.Screenshot(window, "dlc32-fluidnc");
             window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 1;
             Gui.Screenshot(window, "dlc32-path");
@@ -91,6 +93,28 @@ public class Dlc32ViewTests
             Assert.Equal(["cut.gcode"], view.CardFiles.Select(f => f.Path));
             window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 2;
             Gui.Screenshot(window, "dlc32-sd-card");
-        });
+            window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 3;
+            Gui.Screenshot(window, "dlc32-machine");
+        }, kept);
+
+        // A new window starts from the flash the first one saved: FluidNC boots with the uploaded configuration, and
+        // loading FluidNC again keeps its file system.
+        Gui.RunDlc32(new FirmwareStore(folder, ""), window =>
+        {
+            var view = window.View;
+            Assert.True(view.HasProgram);
+            Assert.Null(view.Program);
+            for (double t = 0; 8 > t && !view.SerialOutput.Contains("Board MKS-DLC32 V2.1"); t += 0.25) view.Advance(0.25);
+            Assert.Contains("Board MKS-DLC32 V2.1", view.SerialOutput);
+            view.Stop();
+            byte[] fileSystem = view.FlashImage[0x3D0000..0x400000];
+            string? status = null;
+            view.StatusChanged += text => status = text;
+            Assert.True(view.LoadProgram(Path.Combine(release, "wifi", "firmware.bin")));
+            Assert.Contains("littlefs.bin was not written", status);
+            Assert.Equal(fileSystem, view.FlashImage[0x3D0000..0x400000]);
+            view.EraseFlash();
+            Assert.False(view.HasProgram);
+        }, kept);
     }
 }

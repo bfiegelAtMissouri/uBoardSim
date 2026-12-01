@@ -65,13 +65,16 @@ public static class Gui
         }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
     /// <summary>Runs <paramref name="test"/> with a shown MKS DLC32 window whose ROM comes from
-    /// <paramref name="store"/>, with its SD card kept in a new temporary folder, and closes the window afterward.
+    /// <paramref name="store"/>, and closes the window afterward, which saves its flash and SD card.
     /// </summary>
-    public static void RunDlc32(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<Dlc32Window> test) =>
+    /// <param name="folder">Where the window keeps its flash and SD card; null for a new temporary folder, so a test
+    /// never touches the ones the app keeps.</param>
+    public static void RunDlc32(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<Dlc32Window> test, string? folder = null) =>
         Session.Value.Dispatch(() =>
         {
-            var cards = new DriveStore(Path.Combine(Path.GetTempPath(), "uboardsim-card-" + Guid.NewGuid().ToString("N")), "sdcard.sparse", true);
-            var window = new Dlc32Window(store, cards) { Width = 1200, Height = 760 };
+            folder ??= Path.Combine(Path.GetTempPath(), "uboardsim-dlc32-" + Guid.NewGuid().ToString("N"));
+            var window = new Dlc32Window(store, new DriveStore(folder, "sdcard.sparse", true),
+                new DriveStore(folder, "flash.sparse", true, 0xFF)) { Width = 1200, Height = 760 };
             window.Show();
             Settle();
             try

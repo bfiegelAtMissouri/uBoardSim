@@ -253,6 +253,52 @@ public class Esp32ClassicTests
         Assert.Equal(0, board.Outputs);
     }
 
+    [Fact(DisplayName = "DLC32: the machine's carriages follow the steps, close their limit switches at the switch, and lose steps at the hard stops")]
+    public void MachineCarriages()
+    {
+        var axis = new MachineAxis { StepsPerMm = 10, TravelMm = 5, OvertravelMm = 0.3, DirectionHighTowardSwitch = true };
+        axis.PlaceAt(0.2);
+        Assert.Equal(2L, axis.Carriage);
+        axis.Step(false);
+        Assert.Equal(3L, axis.Carriage);
+        Assert.False(axis.SwitchClosed);
+        for (int i = 0; 3 > i; ++i) axis.Step(true);
+        Assert.True(axis.SwitchClosed);
+        for (int i = 0; 5 > i; ++i) axis.Step(true);
+        Assert.Equal(-3L, axis.Carriage);   // the near hard stop, 0.3 mm past the switch
+        Assert.Equal(2L, axis.LostSteps);
+        for (int i = 0; 60 > i; ++i) axis.Step(false);
+        Assert.Equal(50L, axis.Carriage);   // the far hard stop
+        Assert.Equal(9L, axis.LostSteps);
+
+        // On the board, the X carriage closes GPIO36 when it reaches its switch, unless the machine is disconnected.
+        var board = new MksDlc32(new ClassicEsp32());
+        var gpio = board.Chip.Bus.Peripherals.Gpio;
+        board.Machine[0].Carriage = 1;
+        gpio.Write(0x24, (1u << MksDlc32.BckPin) | (1u << MksDlc32.WsPin) | (1u << MksDlc32.DataPin));
+        void ShiftOut(uint word)
+        {
+            gpio.Write(0x0C, 1u << MksDlc32.WsPin);
+            for (int bit = 31; 0 <= bit; --bit)
+            {
+                gpio.Write(0 != (word & (1u << bit)) ? 0x08u : 0x0Cu, 1u << MksDlc32.DataPin);
+                gpio.Write(0x08, 1u << MksDlc32.BckPin);
+                gpio.Write(0x0C, 1u << MksDlc32.BckPin);
+            }
+            gpio.Write(0x08, 1u << MksDlc32.WsPin);
+        }
+        Assert.True(gpio.Level(36));
+        ShiftOut(0x00);
+        ShiftOut(0x02);                         // X step, DIR low: toward X's switch in the DLC32 laser configuration
+        Assert.Equal(0L, board.Machine[0].Carriage);
+        Assert.True(board.Limit(0));
+        Assert.False(gpio.Level(36));
+        board.MachineAttached = false;
+        Assert.True(gpio.Level(36));
+        board.MachineAttached = true;
+        Assert.False(gpio.Level(36));
+    }
+
     [Fact(DisplayName = "DLC32: a pressed limit switch or probe pulls its input low; released, the pull-up holds it high")]
     public void LimitsAndProbe()
     {
@@ -270,8 +316,8 @@ public class Esp32ClassicTests
     }
 
     /// <summary>FluidNC's release folder and its MKS DLC32 V2.1 laser configuration, with the Z limit input marked
-    /// active low as the X and Y inputs are: the board's pull-up holds an open input high, which the official file's
-    /// active-high Z input reads as a pressed switch.</summary>
+    /// active low as the X and Y inputs are (the board's pull-up holds an open input high, which the official file's
+    /// active-high Z input reads as a pressed switch), and X homing.</summary>
     static (string Firmware, byte[] Config) FluidNc()
     {
         string? release = Environment.GetEnvironmentVariable(FluidNcVariable);
@@ -281,10 +327,13 @@ public class Esp32ClassicTests
         string? config = null == configs ? null : Path.Combine(configs, "official", "MKS_DLC32_v21_laser.yaml");
         Assert.SkipUnless(null != config && File.Exists(config), $"{ConfigsVariable} does not name fluidnc-config-files.");
         string text = File.ReadAllText(config).Replace("limit_neg_pin: gpio.34\n", "limit_neg_pin: gpio.34:low\n");
+        // X homes in the first cycle. (The file's start section already lets FluidNC run without homing first.)
+        int cycle = text.IndexOf("cycle: 0", StringComparison.Ordinal);
+        text = text[..cycle] + "cycle: 1" + text[(cycle + "cycle: 0".Length)..];
         return (Path.Combine(release, "wifi", "firmware.bin"), Encoding.UTF8.GetBytes(text));
     }
 
-    [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, runs the laser on LEDC, and reads and writes the SD card")]
+    [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, runs the laser on LEDC, reads and writes the SD card, and homes X against the machine's switch")]
     public void FluidNcRunsTheBoard()
     {
         byte[] rom = Rom();
@@ -343,6 +392,14 @@ public class Esp32ClassicTests
         Assert.True(uploaded);
         RunUntil("Received 6 bytes to file /sd/up.gcode", 1);
         Assert.Equal("G1 X0\n", new FatVolume(card, 0, card.Length).ReadAllText("up.gcode"));
+
+        // Homing X: the carriage seeks its switch, pulls off 2 mm, and FluidNC sets that place as X 0.
+        serial.Clear();
+        board.Type("$H\n");
+        RunUntil("Homed:X", 6);
+        board.Run(0.5);
+        Assert.InRange(board.Machine[0].CarriageMm, 1.9, 2.1);
+        Assert.Equal(0L, board.Machine[0].LostSteps);
 
         serial.Clear();
         board.SetLimit(1, true);

@@ -370,27 +370,46 @@ back to CircuitPython and its drive. The Serial tab shows what the program sends
 messages also appear), and the UART0 tab what UART0 sends, where the ROM and the bootloader write their messages.
 
 **MKS DLC32 V2.1.** Boards > MKS DLC32 V2.1 opens a window for the Makerbase laser and CNC controller. The first time, it
-asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept as the ESP32-S3 ROM is. Load program
-takes a program compiled for the ESP32 in the forms the Feather window takes, with the bootloader at 0x1000; for
-FluidNC, choose `wifi/firmware.bin` in FluidNC's release folder, which finds `bootloader.bin`,
-`partitions.bin`, and `littlefs.bin` beside it, as FluidNC's install-wifi and install-fs scripts write them. The left
-panel shows the 74HC595 shift register's outputs (I2SO.0 to I2SO.7), each A4988 driver's position in steps (a step
-with DIR high counts up) and DIR level, whether the drivers are enabled, the laser output's duty cycle and frequency on
-GPIO32, and the beeper. The limit switch and probe buttons press and release the switches. The Serial tab is the
-board's USB serial port (its CH340 on UART0), with buttons for FluidNC's real-time commands (`?`, `!`, `~`, and
-Ctrl-X). Upload file sends a file, such as a `config.yaml` from FluidNC's configuration files, to FluidNC's file system
-with its `$Xmodem/Receive` command, as fluidterm does; FluidNC reads a new `config.yaml` when it restarts (`$Bye` or
-Reset). The Path tab draws the X and Y drivers' positions, red where the laser is on (darker for more power) and gray
-where it is off; Flip X and Flip Y draw an axis the other way. The SD card tab holds the microSD card's files (a
-256 MB card formatted FAT32, as cards are, which FluidNC finds in `/sd`, for `$SD/List` and `$SD/Run=file.gcode`): Add files copies files from
-the computer, Delete and Save to computer work on the selected file, Erase card replaces it with an empty one, and clearing Card in the
-socket takes it out of the board. Change the files while FluidNC is not reading the card. Files FluidNC writes, such
-as an upload to `/sd/name`, appear there too. The card is kept between sessions as `sdcard.sparse` in a
-`uBoardSim/dlc32` folder in the user's local application data, which holds only the parts of the card that are not
-zeros, so a mostly empty card takes little space. The touch screen and Wi-Fi (FluidNC's web
-interface) are not modeled; FluidNC starts its access point and web server without a radio. FluidNC's official
-`MKS_DLC32_v21_laser.yaml` gives the Z limit input (GPIO34) without `:low`, so with the board's pull-up and no switch
-pressed, FluidNC reports that input as active at startup and enters an alarm; the X and Y inputs are active low.
+asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept as the ESP32-S3 ROM is.
+
+- Flash: the board's 4 MB of flash is kept between sessions, with what the program wrote to it, such as FluidNC's
+  settings and the `config.yaml` uploaded to it, so the next session starts the same program with them. Load program
+  writes a program compiled for the ESP32 into the flash, in the forms the Feather window takes, with the bootloader
+  at 0x1000. Each file goes over the 4 KB flash sectors it covers, and the rest of the flash keeps what it held, as
+  with esptool. For FluidNC, choose `wifi/firmware.bin` in FluidNC's release folder, which finds `bootloader.bin`,
+  `partitions.bin`, and `littlefs.bin` beside it. `littlefs.bin` (FluidNC's file system) is written only into an
+  erased partition, as FluidNC's install-fs script would write it the first time, so loading FluidNC again keeps its
+  `config.yaml`. Erase flash erases the whole flash, as esptool's erase_flash does.
+- Board: the left panel shows the 74HC595 shift register's outputs (I2SO.0 to I2SO.7), each A4988 driver's position
+  in steps (a step with DIR high counts up) and DIR level, whether the drivers are enabled, the laser output's duty
+  cycle and frequency on GPIO32, and the beeper. The limit switch and probe buttons press and release the switches.
+- Serial: the board's USB serial port (its CH340 on UART0), with buttons for FluidNC's real-time commands (`?`, `!`,
+  `~`, and Ctrl-X). Upload file sends a file, such as a `config.yaml` from FluidNC's configuration files, to FluidNC's
+  file system with its `$Xmodem/Receive` command, as fluidterm does; FluidNC reads a new `config.yaml` when it
+  restarts (`$Bye` or Reset).
+- Machine: each axis is a carriage on a rail, with the axis's limit switch at one end. A step moves the carriage toward
+  the switch or away from it, as the DIR level and the motor's wiring say; the switch closes when the carriage reaches
+  it, so FluidNC's homing (`$H`) finds it; and steps against the hard stops (1 mm past the switch, and the travel from
+  it) are lost and counted. The Machine tab sets each axis's steps per millimeter, travel, and wiring (the defaults
+  match FluidNC's `MKS_DLC32_v21_laser.yaml`, whose homing is turned off), shows each carriage's distance from its
+  switch, and moves the carriages to the middle of their travel, where they start. The machine stays where it is
+  across resets and new programs. Clearing Machine connected leaves the switches to the buttons. Inertia,
+  acceleration limits, and switch bounce are not modeled.
+- Path: the X and Y carriages' path in millimeters from their switches (FluidNC's machine coordinates after homing),
+  red where the laser is on (darker for more power) and gray where it is off.
+- SD card: the microSD card's files (a 256 MB card formatted FAT32, as cards are, which FluidNC finds in `/sd`, for
+  `$SD/List` and `$SD/Run=file.gcode`). Add files copies files from the computer, Delete and Save to computer work on
+  the selected file, Erase card replaces it with an empty one, and clearing Card in the socket takes it out of the
+  board. Change the files while FluidNC is not reading the card. Files FluidNC writes, such as an upload to
+  `/sd/name`, appear there too.
+- Storage: the flash and the card are kept as `flash.sparse` and `sdcard.sparse` in a `uBoardSim/dlc32` folder in the
+  user's local application data. They hold only the parts that are not erased (flash) or zeros (card), so they take
+  little space.
+- Not modeled: the touch screen and Wi-Fi (FluidNC's web interface); FluidNC starts its access point and web server
+  without a radio.
+- FluidNC's official `MKS_DLC32_v21_laser.yaml` gives the Z limit input (GPIO34) without `:low`, so with the board's
+  pull-up and no switch pressed, FluidNC reports that input as active at startup and enters an alarm; the X and Y
+  inputs are active low.
 
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board runs only
 once the board has a program.
@@ -613,7 +632,9 @@ second-stage bootloader from flash at 0x1000, which reads the partition table at
   74HC595 loaded from I2S0's words while GPIO16, GPIO17, and GPIO21 carry I2S0's signals and from those pins' levels
   while the program drives them as GPIO (`Outputs`), the three A4988 drivers counting steps while enabled
   (`Position`, `Stepped`), the limit switches on GPIO36, GPIO35, and GPIO34 and the probe on GPIO22 with pull-up
-  resistors (`SetLimit`, `Probe`), the laser output on GPIO32 (`Laser`), the microSD socket on SPI2 with its chip
+  resistors (`SetLimit`, `Probe`), the machine whose carriages the drivers move and which close the limit switches
+  (`Machine`, `MachineAxis`, `MachineAttached`), the laser output on GPIO32 (`Laser`), the flash as the program left
+  it (`Flash`), the microSD socket on SPI2 with its chip
   select on GPIO15 (`InsertCard`, `RemoveCard`; the card is the `SdCard` part in SPI mode), and FluidNC's XMODEM upload
   (`Upload`).
 - Programs: `FlashLoader` and `AppImage` take `EspChip.Esp32` for the classic chip: its flash address ranges, its
@@ -731,7 +752,7 @@ folder in the local application data. If neither works, those tests are skipped.
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `FirmwareLoadingTests` | An ELF file made into an application image whose flash segments line up with their addresses, with its checksum and digest; the plans for Arduino's merged image, sketch.ino.bin, and sketch.ino.elf, PlatformIO's firmware.bin, ESP-IDF's build folder and flasher_args.json, and an application with the board's bootloader and partition table; files refused for another chip, as a bootloader, as not a program, with a partition past the flash, and too large for their partition; and, with `UBOARDSIM_ESP32S3_HELLO` (and `UBOARDSIM_ESP32S3_ROM_ELF` for booting), ESP-IDF's hello_world image made again from its ELF byte for byte, and booting on the Feather from separate files, a merged image, and its ELF |
-| `Esp32ClassicTests` | The classic ESP32's I2S0 FIFO timing, repeated word, and TX_PUT_DATA level; a LEDC channel's frequency and duty, with DUTY_START applying the duty and clearing; FluidNC's files and an Arduino merged image planned for the ESP32 and an ESP32-S3 image refused; the DLC32's shift register loaded by GPIO and by I2S0, with the drivers counting steps only while enabled; the limit switches and probe pulling their inputs low; with `UBOARDSIM_ESP32_ROM_ELF` and `UBOARDSIM_ESP32_HELLO` (esp32sim's `web/wasm/fw/public`), ESP-IDF's hello_world booting with one-second delays taking one second; and with `UBOARDSIM_FLUIDNC` and `UBOARDSIM_FLUIDNC_CONFIGS` (see `tools/fetch_fluidnc.sh`), FluidNC booting, taking the DLC32 laser configuration over XMODEM, moving X 10 mm as 1000 steps, running the laser at 50% at 5000 Hz during a G1 move after M3 S500, listing and running a G-code file from a FAT32 SD card and writing an uploaded one to it, and reporting a pressed Y limit; and SPI2 transactions through DMA descriptors and through W0 to W15, and an SD card block's CRC-16 |
+| `Esp32ClassicTests` | The classic ESP32's I2S0 FIFO timing, repeated word, and TX_PUT_DATA level; a LEDC channel's frequency and duty, with DUTY_START applying the duty and clearing; FluidNC's files and an Arduino merged image planned for the ESP32 and an ESP32-S3 image refused; the DLC32's shift register loaded by GPIO and by I2S0, with the drivers counting steps only while enabled; the limit switches and probe pulling their inputs low; with `UBOARDSIM_ESP32_ROM_ELF` and `UBOARDSIM_ESP32_HELLO` (esp32sim's `web/wasm/fw/public`), ESP-IDF's hello_world booting with one-second delays taking one second; and with `UBOARDSIM_FLUIDNC` and `UBOARDSIM_FLUIDNC_CONFIGS` (see `tools/fetch_fluidnc.sh`), FluidNC booting, taking the DLC32 laser configuration over XMODEM, moving X 10 mm as 1000 steps, running the laser at 50% at 5000 Hz during a G1 move after M3 S500, listing and running a G-code file from a FAT32 SD card and writing an uploaded one to it, homing X against the machine's switch to 2 mm from it, and reporting a pressed Y limit; the machine's carriages following steps, closing their switches, and losing steps at the hard stops; and SPI2 transactions through DMA descriptors and through W0 to W15, and an SD card block's CRC-16 |
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
 | `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it; the CircuitPython image is `firmware/circuitpython`'s unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names another) |
 | `CircuitPythonIoTests` | CircuitPython's `pwmio` on D13, `analogio` on A0 (ADC2) and A5 (ADC1), and `microcontroller.cpu.temperature` reading the set voltages and die temperature, and the backlight at full brightness |
@@ -762,7 +783,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; and a 555 blinker on a bench supply with no board, running |
-| `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, and a file too large for the card refused without changing it (each window keeps its card in a temporary folder) |
+| `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder) |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.

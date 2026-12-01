@@ -8,8 +8,9 @@ using System.Text.Json;
 
 namespace UBoardSim.Esp32.Firmware;
 
-/// <summary>Bytes to write into flash at an offset, and the file they came from.</summary>
-public sealed record FlashPart(uint Offset, byte[] Data, string Source);
+/// <summary>Bytes to write into flash at an offset, the file they came from, and whether they are a file system image
+/// (which a flashing tool writes separately, as PlatformIO's uploadfs and FluidNC's install-fs do).</summary>
+public sealed record FlashPart(uint Offset, byte[] Data, string Source, bool FileSystem = false);
 
 /// <summary>What to write into a board's flash to run a program, and a sentence that says what it is.</summary>
 public sealed record FlashPlan(IReadOnlyList<FlashPart> Parts, string Description);
@@ -195,7 +196,7 @@ public static class FlashLoader
             if (beside(file) is not { } image) continue;
             var partition = entries.FirstOrDefault(e => 1 == e.Type && subtype == e.Subtype);
             if (null == partition || partition.Size < image.Length) continue;
-            parts.Add(new FlashPart(partition.Offset, image, file));
+            parts.Add(new FlashPart(partition.Offset, image, file, true));
             description += $", and {file} in the {partition.Label} partition";
             break;
         }

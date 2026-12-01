@@ -20,7 +20,8 @@ namespace UBoardSim.Esp32.Boards;
 /// beeper. The microSD socket is on SPI2 (HSPI: SCK GPIO14, MOSI GPIO13, MISO GPIO12) with its chip select on
 /// GPIO15. The shift register loads from the I2S0 transmitter while the pads route I2S0's signals, one word per
 /// latch (bits 0 to 7 are I2SO.0 to I2SO.7), and from the pads' levels while the program drives them as GPIO. The
-/// touch screen and Wi-Fi are not modeled.
+/// touch screen and Wi-Fi are not modeled. <see cref="Machine"/> is the machine the drivers move, whose carriages
+/// close the limit switches.
 /// </summary>
 public sealed class MksDlc32
 {
@@ -51,6 +52,52 @@ public sealed class MksDlc32
     public bool BeeperOn => 0 != (Outputs & (1 << BeeperBit));
 
     readonly bool[] limitPressed = new bool[3];
+
+    /// <summary>The machine's axes, in the order of <see cref="AxisNames"/>, set up for FluidNC's MKS DLC32 V2.1
+    /// laser configuration: 100 steps/mm for X and Y and 80 for Z, homing toward each axis's switch. With that file's
+    /// direction pins, a step with DIR low moves X toward its switch, and DIR high moves Y and Z toward theirs. The
+    /// carriages start in the middle of their travel. Setting it connects another machine, such as one kept across
+    /// boards, whose carriages stay where they are.</summary>
+    public MachineAxis[] Machine
+    {
+        get => machine;
+        set
+        {
+            if (3 != value.Length) throw new ArgumentException("The machine needs three axes.", nameof(value));
+            machine = value;
+            for (int axis = 0; 3 > axis; ++axis) DriveLimit(axis);
+        }
+    }
+
+    MachineAxis[] machine = DefaultMachine();
+
+    /// <summary>A machine set up as <see cref="Machine"/> describes, its carriages in the middle of their travel.
+    /// </summary>
+    public static MachineAxis[] DefaultMachine()
+    {
+        MachineAxis[] axes =
+        [
+            new() { StepsPerMm = 100, TravelMm = 400, DirectionHighTowardSwitch = false },
+            new() { StepsPerMm = 100, TravelMm = 400, DirectionHighTowardSwitch = true },
+            new() { StepsPerMm = 80, TravelMm = 80, DirectionHighTowardSwitch = true },
+        ];
+        foreach (var axis in axes) axis.PlaceAt(axis.TravelMm / 2);
+        return axes;
+    }
+
+    /// <summary>Whether the machine is connected: its carriages move with the drivers' steps and close the limit
+    /// switches. Without it, only <see cref="SetLimit"/> presses them.</summary>
+    public bool MachineAttached
+    {
+        get => machineAttached;
+        set
+        {
+            machineAttached = value;
+            for (int axis = 0; 3 > axis; ++axis) DriveLimit(axis);
+        }
+    }
+
+    bool machineAttached = true;
     bool probeTouching;
     uint shift;
     bool lastBck, lastWs;
@@ -143,6 +190,23 @@ public sealed class MksDlc32
         return chip;
     }
 
+    /// <param name="romElf">The ESP32 mask ROM.</param>
+    /// <param name="flash">The whole flash's contents (4 MB), as a board keeps them between power-ons.</param>
+    public MksDlc32(byte[] romElf, byte[] flash) : this(PrepareFlash(romElf, flash))
+    {
+    }
+
+    static Classic.Esp32 PrepareFlash(byte[] romElf, byte[] flash)
+    {
+        var chip = new Classic.Esp32();
+        chip.LoadRom(romElf);
+        chip.LoadFlash(0, flash);
+        return chip;
+    }
+
+    /// <summary>The flash's contents now, including what the program has written.</summary>
+    public byte[] Flash => Chip.Bus.Flash;
+
     /// <summary>The board around <paramref name="chip"/>, whose ROM and flash are loaded already.</summary>
     public MksDlc32(Classic.Esp32 chip)
     {
@@ -212,7 +276,12 @@ public sealed class MksDlc32
             var (step, direction) = DriverBits[axis];
             bool rising = 0 == (before & (1 << step)) && 0 != (outputs & (1 << step));
             if (!rising) continue;
-            Position[axis] += 0 != (outputs & (1 << direction)) ? 1 : -1;
+            bool directionHigh = 0 != (outputs & (1 << direction));
+            Position[axis] += directionHigh ? 1 : -1;
+            var carriage = machine[axis];
+            bool wasClosed = carriage.SwitchClosed;
+            carriage.Step(directionHigh);
+            if (machineAttached && wasClosed != carriage.SwitchClosed) DriveLimit(axis);
             Stepped?.Invoke(axis);
         }
     }
@@ -223,9 +292,10 @@ public sealed class MksDlc32
     /// <summary>Whether the DIR input of <paramref name="axis"/>'s driver is high.</summary>
     public bool DirectionHigh(int axis) => 0 != (Outputs & (1 << DriverBits[axis].Direction));
 
-    /// <summary>Whether <paramref name="axis"/>'s limit switch is pressed. A pressed switch pulls its input to ground;
-    /// a released one leaves the pull-up resistor holding it high.</summary>
-    public bool Limit(int axis) => limitPressed[axis];
+    /// <summary>Whether <paramref name="axis"/>'s limit switch is pressed, by <see cref="SetLimit"/> or by the
+    /// machine's carriage. A pressed switch pulls its input to ground; a released one leaves the pull-up resistor
+    /// holding it high.</summary>
+    public bool Limit(int axis) => limitPressed[axis] || (machineAttached && machine[axis].SwitchClosed);
 
     public void SetLimit(int axis, bool pressed)
     {
@@ -235,7 +305,7 @@ public sealed class MksDlc32
 
     void DriveLimit(int axis)
     {
-        Peripherals.Gpio.SetInput(LimitPins[axis], !limitPressed[axis]);
+        Peripherals.Gpio.SetInput(LimitPins[axis], !Limit(axis));
         Chip.Bus.InterruptsDirty = true;
     }
 
