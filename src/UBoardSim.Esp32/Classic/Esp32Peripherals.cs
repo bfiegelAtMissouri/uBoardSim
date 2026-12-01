@@ -41,6 +41,8 @@ public sealed class Esp32Peripherals
     public readonly ClassicSha Sha = new();
     public readonly ClassicI2s I2s0 = new();
     public readonly ClassicLedc Ledc = new();
+    /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
+    public readonly ClassicSpi[] Spi = [new(), new()];
     public readonly ClassicFrontEnd FrontEnd = new();
     public readonly ClassicTimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
 
@@ -96,6 +98,8 @@ public sealed class Esp32Peripherals
                 SourceTg0T0Edge, SourceTg0T0Edge + 1, SourceTg0T0Edge + 2, SourceTg0T0Edge + 3]),
             new(0x60, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T0 + 1, SourceTg1T0 + 2, SourceTg1T0 + 3,
                 SourceTg1T0Edge, SourceTg1T0Edge + 1, SourceTg1T0Edge + 2, SourceTg1T0Edge + 3]),
+            new(0x64, "SPI2", Spi[0], [SourceSpi2]),
+            new(0x65, "SPI3", Spi[1], [SourceSpi3]),
             new(0x66, "SYSCON", Syscon, []),
             new(0x6E, "UART2", Uart[2], [SourceUart2]),
             new(0x73, "WIFI_MAC", WifiMac, [SourceWifiMac]),

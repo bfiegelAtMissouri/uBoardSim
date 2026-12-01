@@ -36,7 +36,7 @@ public class Dlc32ViewTests
         });
     }
 
-    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, uploads its configuration, and shows the X move and its path")]
+    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, uploads its configuration, shows a cut and a travel move and their path, and gives FluidNC the SD card's files")]
     public void RunsFluidNc()
     {
         string rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32_ROM_ELF")
@@ -58,6 +58,8 @@ public class Dlc32ViewTests
             {
                 for (double t = 0; seconds > t && !done(); t += 0.25) view.Advance(0.25);
             }
+            Assert.True(view.AddCardFile("cut.gcode", Encoding.UTF8.GetBytes("G1 X1 F600\n")));
+            Assert.Contains(("cut.gcode", 11), view.CardFiles);
             Assert.True(view.LoadProgram(Path.Combine(release, "wifi", "firmware.bin")));
             Assert.Contains("littlefs.bin", view.Program!.Description);
             RunUntil(() => view.SerialOutput.Contains("Grbl 4.1 [FluidNC v4.1.1"), 6);
@@ -80,6 +82,13 @@ public class Dlc32ViewTests
             Gui.Screenshot(window, "dlc32-fluidnc");
             window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 1;
             Gui.Screenshot(window, "dlc32-path");
+            view.Type("$SD/List\n");
+            RunUntil(() => view.SerialOutput.Contains("[FILE: cut.gcode|SIZE:11]"), 2);
+            Assert.Contains("[FILE: cut.gcode|SIZE:11]", view.SerialOutput);
+            Assert.False(view.AddCardFile("big.bin", new byte[Dlc32View.CardSize]));
+            Assert.Equal(["cut.gcode"], view.CardFiles.Select(f => f.Path));
+            window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 2;
+            Gui.Screenshot(window, "dlc32-sd-card");
         });
     }
 }

@@ -5,7 +5,9 @@ using System.Text;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Classic;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Components;
 using UBoardSim.Esp32.Peripherals;
+using UBoardSim.Esp32.Storage;
 using ClassicEsp32 = UBoardSim.Esp32.Classic.Esp32;
 
 namespace UBoardSim.Tests;
@@ -119,6 +121,71 @@ public class Esp32ClassicTests
         Assert.Null(ledc.SignalOutput(70));
     }
 
+    [Fact(DisplayName = "ESP32: an SPI2 transaction sends its MOSI bytes from DMA descriptors and stores the MISO bytes through the IN link, or uses W0 to W15")]
+    public void SpiTransactions()
+    {
+        var memory = new byte[0x10000];
+        const uint Dram = 0x3FFB_0000;
+        var spi = new ClassicSpi
+        {
+            ReadMemory = address => memory[address - Dram],
+            WriteMemory = (address, value) => memory[address - Dram] = value,
+            Device = mosi => mosi.Select(b => (byte)(b + 1)).ToArray(),
+        };
+        void Descriptor(uint at, int size, int length, bool eof, uint buffer, uint next)
+        {
+            BitConverter.GetBytes((uint)size | (uint)length << 12 | (eof ? 1u << 30 : 0) | 1u << 31).CopyTo(memory, at - Dram);
+            BitConverter.GetBytes(buffer).CopyTo(memory, at + 4 - Dram);
+            BitConverter.GetBytes(next).CopyTo(memory, at + 8 - Dram);
+        }
+        // Full duplex, 6 bytes: the OUT link sends them from two descriptors, the IN link stores the answer.
+        new byte[] { 1, 2, 3, 4, 5, 6 }.CopyTo(memory, 0x100);
+        Descriptor(Dram + 0x10, 4, 4, false, Dram + 0x100, Dram + 0x20);
+        Descriptor(Dram + 0x20, 4, 2, true, Dram + 0x104, 0);
+        Descriptor(Dram + 0x30, 8, 0, false, Dram + 0x200, 0);
+        spi.Write(0x1C, 1 | 1u << 27 | 1u << 28);   // DOUTDIN, USR_MOSI, USR_MISO
+        spi.Write(0x28, 6 * 8 - 1);
+        spi.Write(0x2C, 6 * 8 - 1);
+        spi.Write(0x38, 1u << 9);                   // TRANS_INTEN
+        spi.Write(0x104, (Dram + 0x10) & 0xFFFFF | 1u << 29);
+        spi.Write(0x108, (Dram + 0x30) & 0xFFFFF | 1u << 29);
+        Assert.Equal(0ul, ((IEspDevice)spi).InterruptSources);
+        spi.Write(0x00, 1u << 18);
+        Assert.Equal(0u, spi.Read(0x00));
+        Assert.Equal(1ul, ((IEspDevice)spi).InterruptSources);
+        Assert.Equal(new byte[] { 2, 3, 4, 5, 6, 7 }, memory[0x200..0x206]);
+        uint control = BitConverter.ToUInt32(memory, 0x30);
+        Assert.Equal(6u, (control >> 12) & 0xFFF);
+        Assert.NotEqual(0u, control & (1u << 30));  // EOF
+        Assert.Equal(0u, control & (1u << 31));     // back to the CPU
+
+        // Without DMA, a half-duplex read: the MOSI byte from W0, then two MISO bytes clocked with the line high,
+        // stored from the start of W0.
+        byte[]? sent = null;
+        spi.Device = mosi =>
+        {
+            sent = mosi;
+            return mosi.Select((_, i) => (byte)(0xA0 + i)).ToArray();
+        };
+        spi.Write(0x38, 0);
+        spi.Write(0x1C, 1u << 27 | 1u << 28);
+        spi.Write(0x28, 7);
+        spi.Write(0x2C, 15);
+        spi.Write(0x80, 0x41);
+        spi.Write(0x00, 1u << 18);
+        Assert.Equal(new byte[] { 0x41, 0xFF, 0xFF }, sent);
+        Assert.Equal(0xA2A1u, spi.Read(0x80));
+        Assert.Equal(0ul, ((IEspDevice)spi).InterruptSources);
+        Assert.Equal(2ul, spi.Transfers);
+    }
+
+    [Fact(DisplayName = "SD card: a block read in SPI mode ends with its CRC-16, which ESP-IDF's sdspi driver checks")]
+    public void SdCardBlockCrc()
+    {
+        Assert.Equal(0x31C3, SdCard.Crc16("123456789"u8));
+        Assert.Equal(0x0000, SdCard.Crc16(new byte[512]));
+    }
+
     [Fact(DisplayName = "ESP32: an application goes into app0 at 0x1000-based offsets with FluidNC's littlefs.bin, and a merged image starts with padding")]
     public void ClassicProgramFiles()
     {
@@ -217,12 +284,17 @@ public class Esp32ClassicTests
         return (Path.Combine(release, "wifi", "firmware.bin"), Encoding.UTF8.GetBytes(text));
     }
 
-    [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, and runs the laser on LEDC")]
+    [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, runs the laser on LEDC, and reads and writes the SD card")]
     public void FluidNcRunsTheBoard()
     {
         byte[] rom = Rom();
         var (firmware, config) = FluidNc();
         var board = new MksDlc32(rom, FlashLoader.FromFile(firmware, EspChip.Esp32, 4 << 20));
+        var card = new byte[32 << 20];
+        var files = new FatVolume(card, 0, card.Length);
+        files.Format("DLC32");
+        files.WriteAllText("job.gcode", "G1 X14 F600\n");
+        board.InsertCard(card);
         var serial = new StringBuilder();
         board.SerialReceived += text => serial.Append(text);
         double laserWhileStepping = 0, laserHz = 0;
@@ -258,6 +330,19 @@ public class Esp32ClassicTests
         Assert.Equal(1200L, board.Position[0]);
         Assert.Equal(5000, laserHz, 6);
         Assert.InRange(laserWhileStepping, 0.499, 0.501);
+
+        serial.Clear();
+        board.Type("$SD/List\n");
+        RunUntil("[FILE: job.gcode|SIZE:12]", 1);
+        board.Type("$SD/Run=job.gcode\n");
+        board.Run(1);
+        Assert.Equal(1400L, board.Position[0]);
+        uploaded = null;
+        board.Upload("/sd/up.gcode", "G1 X0\n"u8.ToArray(), done => uploaded = done);
+        for (int i = 0; 50 > i && null == uploaded; ++i) board.Run(0.1);
+        Assert.True(uploaded);
+        RunUntil("Received 6 bytes to file /sd/up.gcode", 1);
+        Assert.Equal("G1 X0\n", new FatVolume(card, 0, card.Length).ReadAllText("up.gcode"));
 
         serial.Clear();
         board.SetLimit(1, true);

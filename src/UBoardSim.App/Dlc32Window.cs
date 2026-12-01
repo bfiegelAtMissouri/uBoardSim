@@ -12,9 +12,10 @@ public sealed class Dlc32Window : Window
     public Dlc32View View { get; }
 
     /// <param name="store">Where the ESP32 ROM is kept; null for <see cref="FirmwareStore.DefaultFolder"/>.</param>
-    public Dlc32Window(FirmwareStore? store = null)
+    /// <param name="cards">Where the microSD card is kept; null for <see cref="DriveStore.Dlc32Card"/>.</param>
+    public Dlc32Window(FirmwareStore? store = null, DriveStore? cards = null)
     {
-        View = new Dlc32View(store);
+        View = new Dlc32View(store, cards);
         Content = View;
         Width = 1200;
         Height = 760;

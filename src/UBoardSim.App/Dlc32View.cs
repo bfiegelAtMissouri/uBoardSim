@@ -13,6 +13,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Storage;
 
 namespace UBoardSim.App;
 
@@ -21,7 +22,7 @@ namespace UBoardSim.App;
 /// such as FluidNC (its release's <c>firmware.bin</c>, with the bootloader, partition table, and file system image
 /// beside it) or a student's own Arduino, PlatformIO, or ESP-IDF build: the shift register's outputs, the three
 /// stepper drivers' positions in steps, the limit switches and the probe (click to press them), the laser output,
-/// the serial console on the board's USB port, a file upload to FluidNC (its $Xmodem/Receive command, as fluidterm
+/// the serial console on the board's USB port, the microSD card's files (kept between sessions), a file upload to FluidNC (its $Xmodem/Receive command, as fluidterm
 /// sends files), and a plot of the X and Y drivers' path with the laser's power. The board runs at up to real time
 /// on the user-interface thread.
 /// </summary>
@@ -34,7 +35,15 @@ public sealed class Dlc32View : UserControl
     private const int PathSpacing = 10;
     private const int FlashSize = 4 << 20;
 
+    /// <summary>The microSD card's size: 32 MB, the largest FAT16 volume <see cref="FatVolume"/> formats.</summary>
+    public const int CardSize = 32 << 20;
+
     private readonly FirmwareStore store;
+    private readonly DriveStore cardStore;
+    private byte[] cardImage;
+    private readonly CheckBox cardInserted = new() { Content = "Card in the socket", IsChecked = true };
+    private readonly ListBox cardList = new();
+    private readonly TextBlock cardText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch wall = new();
     private double owedSeconds, lastWall, measuredSince, simulatedSince;
@@ -102,10 +111,21 @@ public sealed class Dlc32View : UserControl
     /// <summary>Simulated time over real time, measured over about the last second.</summary>
     public double Speed { get; private set; } = 1;
 
+    /// <summary>The files on the microSD card, with their sizes in bytes.</summary>
+    public IReadOnlyList<(string Path, int Size)> CardFiles =>
+        Card().ListAll().Where(f => !f.Entry.IsDirectory).Select(f => (f.Path, f.Entry.Size)).ToArray();
+
+    /// <summary>The microSD card's disk image.</summary>
+    public byte[] CardImage => cardImage;
+
     /// <param name="store">Where the ESP32 ROM is kept; null for <see cref="FirmwareStore.DefaultFolder"/>.</param>
-    public Dlc32View(FirmwareStore? store = null)
+    /// <param name="cards">Where the microSD card is kept between sessions; null for <see cref="DriveStore.Dlc32Card"/>.
+    /// </param>
+    public Dlc32View(FirmwareStore? store = null, DriveStore? cards = null)
     {
         this.store = store ?? new FirmwareStore();
+        cardStore = cards ?? DriveStore.Dlc32Card();
+        cardImage = LoadCard();
         timer.Tick += (_, _) => Tick();
 
         runButton.Click += (_, _) => ToggleRun();
@@ -132,6 +152,7 @@ public sealed class Dlc32View : UserControl
 
         tabs.Items.Add(new TabItem { Header = "Serial", Content = BuildSerial() });
         tabs.Items.Add(new TabItem { Header = "Path", Content = BuildPath() });
+        tabs.Items.Add(new TabItem { Header = "SD card", Content = BuildCard() });
 
         var boardPanel = new ScrollViewer { Content = BuildBoardPanel() };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,4,*") };
@@ -151,6 +172,7 @@ public sealed class Dlc32View : UserControl
         root.Children.Add(body);
         Content = root;
 
+        ListCard();
         rom = this.store.TryLoad(FirmwareStore.Esp32Rom);
         UpdateFirmwarePanel();
         Status("Load a program compiled for the ESP32, such as FluidNC's firmware.bin.");
@@ -314,6 +336,139 @@ public sealed class Dlc32View : UserControl
         return panel;
     }
 
+    /// <summary>The saved card, or a new formatted one.</summary>
+    private byte[] LoadCard()
+    {
+        if (cardStore.Load() is { Length: CardSize } saved && new FatVolume(saved, 0, saved.Length).IsFormatted) return saved;
+        return NewCard();
+    }
+
+    private static byte[] NewCard()
+    {
+        var image = new byte[CardSize];
+        new FatVolume(image, 0, image.Length).Format("DLC32");
+        return image;
+    }
+
+    private FatVolume Card() => new(cardImage, 0, cardImage.Length);
+
+    private Control BuildCard()
+    {
+        cardInserted.IsCheckedChanged += (_, _) => PlaceCard();
+        ToolTip.SetTip(cardInserted, "Clear to take the card out of the socket, as before carrying it to a computer");
+        var add = new Button { Content = "Add files..." };
+        add.Click += async (_, _) => await PickCardFiles();
+        var save = new Button { Content = "Save to computer..." };
+        save.Click += async (_, _) => await SaveCardFile();
+        var delete = new Button { Content = "Delete" };
+        delete.Click += (_, _) =>
+        {
+            if (cardList.SelectedItem is string path && DeleteCardFile(path)) cardText.Text = $"Deleted {path}. " + cardText.Text;
+        };
+        var erase = new Button { Content = "Erase card" };
+        erase.Click += (_, _) => EraseCard();
+        var bar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 4),
+            Children = { cardInserted, add, save, delete, erase },
+        };
+        var note = new TextBlock
+        {
+            Text = "FluidNC finds these files in /sd ($SD/List, $SD/Run=file.gcode). Change the files while FluidNC is not reading the card. The card is kept for the next session.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 4),
+        };
+        var panel = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top);
+        DockPanel.SetDock(note, Dock.Top);
+        DockPanel.SetDock(cardText, Dock.Bottom);
+        panel.Children.Add(bar);
+        panel.Children.Add(note);
+        panel.Children.Add(cardText);
+        panel.Children.Add(cardList);
+        return panel;
+    }
+
+    /// <summary>Puts the card in the board's socket or takes it out, as the check box says.</summary>
+    private void PlaceCard()
+    {
+        if (null == board) return;
+        if (true == cardInserted.IsChecked) board.InsertCard(cardImage);
+        else board.RemoveCard();
+    }
+
+    private void ListCard()
+    {
+        var files = CardFiles;
+        cardList.ItemsSource = files.Select(f => f.Path).ToArray();
+        cardText.Text = $"{files.Count} {(1 == files.Count ? "file" : "files")}, {Card().FreeBytes / 1024.0 / 1024:0.00} MB free of {CardSize >> 20} MB.";
+    }
+
+    /// <summary>Writes a file onto the card. Returns whether it fit; if not, the card is unchanged.</summary>
+    public bool AddCardFile(string path, byte[] data)
+    {
+        var backup = (byte[])cardImage.Clone();
+        try
+        {
+            Card().WriteAllBytes(path, data);
+        }
+        catch (Exception exception) when (exception is IOException or ArgumentException)
+        {
+            backup.CopyTo(cardImage, 0);
+            Status($"{path} could not be written to the card: {exception.Message}");
+            return false;
+        }
+        ListCard();
+        SaveCard();
+        return true;
+    }
+
+    public bool DeleteCardFile(string path)
+    {
+        bool deleted = Card().Delete(path);
+        ListCard();
+        SaveCard();
+        return deleted;
+    }
+
+    /// <summary>Formats the card, leaving it empty.</summary>
+    public void EraseCard()
+    {
+        Card().Format("DLC32");
+        ListCard();
+        SaveCard();
+    }
+
+    private void SaveCard()
+    {
+        if (!cardStore.Save(cardImage)) Status($"The SD card could not be saved in {cardStore.Folder}.");
+    }
+
+    private async Task PickCardFiles()
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Add files to the SD card", AllowMultiple = true });
+        foreach (var file in picked)
+        {
+            await using var stream = await file.OpenReadAsync();
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            if (!AddCardFile(file.Name, memory.ToArray())) return;
+        }
+    }
+
+    private async Task SaveCardFile()
+    {
+        if (cardList.SelectedItem is not string path) return;
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var target = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save a file from the SD card", SuggestedFileName = System.IO.Path.GetFileName(path),
+        });
+        if (null == target) return;
+        await using var stream = await target.OpenWriteAsync();
+        await stream.WriteAsync(Card().ReadAllBytes(path));
+    }
+
     private void UpdateFirmwarePanel()
     {
         firmwarePanel.IsVisible = null == rom;
@@ -455,13 +610,15 @@ public sealed class Dlc32View : UserControl
         board.Stepped += _ => plot.Step(board.Position[0], board.Position[1], board.Laser.Duty);
         for (int axis = 0; 3 > axis; ++axis) board.SetLimit(axis, true == limitButtons[axis].IsChecked);
         board.Probe = true == probeButton.IsChecked;
+        PlaceCard();
         return board;
     }
 
-    /// <summary>Pauses the board, which Run continues.</summary>
+    /// <summary>Pauses the board, which Run continues, and saves the SD card for the next session.</summary>
     public void Stop()
     {
         timer.Stop();
+        SaveCard();
         runButton.Content = "Run";
         resetButton.IsEnabled = uploadButton.IsEnabled = false;
         if (null != board) Status($"Paused at {board.Seconds:0.0} s of emulated time.");

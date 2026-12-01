@@ -67,6 +67,17 @@ public sealed class Esp32Bus : IXtensaBus
         this.mac = mac;
         foreach (var table in Mmu) Array.Fill(table, MmuInvalid);
         Peripherals = new Esp32Peripherals(mac, flashSize);
+        ConnectDma();
+    }
+
+    /// <summary>Gives the SPI controllers' DMA engines the memory.</summary>
+    void ConnectDma()
+    {
+        foreach (var spi in Peripherals.Spi)
+        {
+            spi.ReadMemory = Read8;
+            spi.WriteMemory = Write8;
+        }
     }
 
     /// <summary>A chip reset: the peripherals return to their reset state (the RTC domain too unless
@@ -77,6 +88,7 @@ public sealed class Esp32Bus : IXtensaBus
         Peripherals = new Esp32Peripherals(mac, Flash.Length, keepRtc ? old.Rtc : null, old.Efuse);
         Peripherals.Rtc.SetResetCause(cause);
         Peripherals.Gpio.KeepInputs(old.Gpio);
+        ConnectDma();
         foreach (var table in Mmu) Array.Fill(table, MmuInvalid);
         CodeMapChanged?.Invoke();
         InterruptsDirty = true;

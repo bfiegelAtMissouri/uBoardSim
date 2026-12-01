@@ -4,8 +4,9 @@
 namespace UBoardSim.App;
 
 /// <summary>
-/// Keeps the Feather's CIRCUITPY drive between sessions, as an image of the drive's partition in a file, so a
-/// student's programs and libraries are there the next time the Feather window opens.
+/// Keeps a disk between sessions as an image in a file: the Feather's CIRCUITPY drive (an image of the drive's
+/// partition), so a student's programs and libraries are there the next time the Feather window opens, and the MKS
+/// DLC32's microSD card.
 /// </summary>
 public sealed class DriveStore
 {
@@ -15,12 +16,22 @@ public sealed class DriveStore
 
     public const string FileName = "CIRCUITPY.img";
 
+    /// <summary>The DLC32's card: sdcard.img in a uBoardSim/dlc32 folder in the user's local application data.
+    /// </summary>
+    public static DriveStore Dlc32Card() => new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uBoardSim", "dlc32"), "sdcard.img");
+
     public string Folder { get; }
 
-    public string FilePath => Path.Combine(Folder, FileName);
+    public string FilePath { get; }
 
     /// <param name="folder">The folder; null for <see cref="DefaultFolder"/>.</param>
-    public DriveStore(string? folder = null) => Folder = folder ?? DefaultFolder;
+    /// <param name="fileName">The image's file name in the folder.</param>
+    public DriveStore(string? folder = null, string fileName = FileName)
+    {
+        Folder = folder ?? DefaultFolder;
+        FilePath = Path.Combine(Folder, fileName);
+    }
 
     /// <summary>The saved drive, or null if there is none or it cannot be read.</summary>
     public byte[]? Load()

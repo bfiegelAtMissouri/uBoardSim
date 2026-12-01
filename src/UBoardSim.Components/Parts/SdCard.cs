@@ -11,7 +11,8 @@ namespace UBoardSim.Components;
 /// an <see cref="ISpiDevice"/> with its own chip select). It answers the commands that ESP-IDF's sdmmc driver,
 /// CircuitPython's sdcardio, and the Arduino SD library send: CMD0, 2, 3, 6, 7, 8, 9, 10, 12, 13, 16, 17, 18, 24, 25,
 /// 55, 58, and 59, and ACMD6, 13, 41, and 51. SDIO commands (CMD5, 52, 53) get no response, as from a memory card.
-/// CRCs are not checked, and transfers take no time.
+/// The CRCs a host sends are not checked; in SPI mode, a read block ends with its CRC-16, which ESP-IDF's sdspi driver
+/// checks. Transfers take no time.
 /// </summary>
 public sealed class SdCard : ISpiDevice
 {
@@ -314,7 +315,7 @@ public sealed class SdCard : ISpiDevice
     /// <summary>
     /// SPI mode: commands are 6-byte frames (0x40 | index, the argument most significant byte first, CRC). Responses
     /// follow one byte later: R1 (bit 0 in idle state until ACMD41, bit 2 illegal command), R3 and R7 with 4 more
-    /// bytes. Reads send the token 0xFE, the block or register, and 2 CRC bytes; CMD18 sends blocks until CMD12. Writes
+    /// bytes. Reads send the token 0xFE, the block or register, and its CRC-16 (see <see cref="Crc16"/>); CMD18 sends blocks until CMD12. Writes
     /// take the token 0xFE (0xFC for each block of CMD25, ended by 0xFD), 512 bytes, and 2 CRC bytes, and answer
     /// 0x05 (data accepted).
     /// </summary>
@@ -461,8 +462,25 @@ public sealed class SdCard : ISpiDevice
         {
             spiReply.Enqueue(b);
         }
-        spiReply.Enqueue(0xFF);
-        spiReply.Enqueue(0xFF);
+        ushort crc = Crc16(block);
+        spiReply.Enqueue((byte)(crc >> 8));
+        spiReply.Enqueue((byte)crc);
+    }
+
+    /// <summary>The CRC-16 an SD card sends after a data block: polynomial 0x1021, initial value 0 (CRC-16/XMODEM).
+    /// </summary>
+    public static ushort Crc16(ReadOnlySpan<byte> data)
+    {
+        ushort crc = 0;
+        foreach (byte b in data)
+        {
+            crc ^= (ushort)(b << 8);
+            for (int bit = 0; 8 > bit; ++bit)
+            {
+                crc = 0 != (crc & 0x8000) ? (ushort)((crc << 1) ^ 0x1021) : (ushort)(crc << 1);
+            }
+        }
+        return crc;
     }
 
     private void ReceiveWriteByte(byte mosi)

@@ -4,6 +4,7 @@
 // V2.1_003) and the pin assignments in FluidNC's MKS DLC32 V2.1 configuration files.
 
 using System.Text;
+using UBoardSim.Components;
 using UBoardSim.Esp32.Classic;
 using UBoardSim.Esp32.Firmware;
 
@@ -16,13 +17,14 @@ namespace UBoardSim.Esp32.Boards;
 /// inputs on GPIO36 (X), GPIO35 (Y), and GPIO34 (Z) with pull-up resistors, the probe input on GPIO22, and the laser
 /// PWM output on GPIO32. The shift register's outputs are: I2SO.0 the drivers' shared enable (high disables them),
 /// I2SO.1 and I2SO.2 the X driver's STEP and DIR, I2SO.3 and I2SO.4 Z's, I2SO.5 and I2SO.6 Y's, and I2SO.7 the
-/// beeper. The shift register loads from the I2S0 transmitter while the pads route I2S0's signals, one word per
+/// beeper. The microSD socket is on SPI2 (HSPI: SCK GPIO14, MOSI GPIO13, MISO GPIO12) with its chip select on
+/// GPIO15. The shift register loads from the I2S0 transmitter while the pads route I2S0's signals, one word per
 /// latch (bits 0 to 7 are I2SO.0 to I2SO.7), and from the pads' levels while the program drives them as GPIO. The
-/// touch screen, the SD card, and Wi-Fi are not modeled.
+/// touch screen and Wi-Fi are not modeled.
 /// </summary>
 public sealed class MksDlc32
 {
-    public const int BckPin = 16, WsPin = 17, DataPin = 21, LaserPin = 32, ProbePin = 22;
+    public const int BckPin = 16, WsPin = 17, DataPin = 21, LaserPin = 32, ProbePin = 22, CardSelectPin = 15;
     public const int EnableBit = 0, BeeperBit = 7;
     const int I2sWsSignal = 25;
 
@@ -59,6 +61,71 @@ public sealed class MksDlc32
     /// <summary>Raised when a driver steps: the axis index.</summary>
     public event Action<int>? Stepped;
 
+    readonly CardSelect cardSelect;
+    readonly SpiBus cardBus = new();
+
+    /// <summary>The card in the microSD socket, or null.</summary>
+    public SdCard? Card { get; private set; }
+
+    /// <summary>The chip select pin as the card sees it: the level the program drives on GPIO15.</summary>
+    sealed class CardSelect(MksDlc32 board) : IDigitalPin
+    {
+        public string Name => "GPIO15";
+
+        public PinDrive Drive => board.Peripherals.Gpio.Driven(CardSelectPin) switch
+        {
+            true => PinDrive.High,
+            false => PinDrive.Low,
+            null => PinDrive.Input,
+        };
+
+        public event Action<IDigitalPin>? DriveChanged;
+
+        public void Raise() => DriveChanged?.Invoke(this);
+
+        public void Apply(bool high) => board.Peripherals.Gpio.SetInput(CardSelectPin, high);
+    }
+
+    /// <summary>The SPI bus to the socket: each byte SPI2 sends reaches the card, which answers while selected.
+    /// </summary>
+    sealed class SpiBus : ISpiBus
+    {
+        readonly List<ISpiDevice> devices = [];
+
+        public void AddDevice(ISpiDevice device) => devices.Add(device);
+
+        public void RemoveDevice(ISpiDevice device) => devices.Remove(device);
+
+        public byte[] Exchange(byte[] mosi)
+        {
+            var miso = new byte[mosi.Length];
+            for (int i = 0; mosi.Length > i; ++i)
+            {
+                byte answer = 0xFF;
+                foreach (var device in devices)
+                    if (device.Transfer(mosi[i]) is byte b) answer = b;
+                miso[i] = answer;
+            }
+            return miso;
+        }
+    }
+
+    /// <summary>Puts a card holding <paramref name="image"/> (a disk image; see <see cref="SdCard"/>) in the socket,
+    /// replacing any card there.</summary>
+    public SdCard InsertCard(byte[] image)
+    {
+        RemoveCard();
+        Card = new SdCard(image, cardBus, cardSelect);
+        return Card;
+    }
+
+    /// <summary>Takes the card out of the socket.</summary>
+    public void RemoveCard()
+    {
+        if (null != Card) cardBus.RemoveDevice(Card);
+        Card = null;
+    }
+
     XmodemSender? upload;
     Action<bool>? uploadFinished;
 
@@ -80,6 +147,7 @@ public sealed class MksDlc32
     public MksDlc32(Classic.Esp32 chip)
     {
         Chip = chip;
+        cardSelect = new CardSelect(this);
         Chip.ConsoleWritten += b =>
         {
             if (upload is { } sender)
@@ -110,6 +178,7 @@ public sealed class MksDlc32
             if (I2sWsSignal == (Peripherals.Gpio.OutSelect[WsPin] & 0x1FF)) Latch((byte)word);
         };
         Peripherals.Gpio.PadChanged = PadChanged;
+        Peripherals.Spi[0].Device = cardBus.Exchange;
         for (int axis = 0; 3 > axis; ++axis) DriveLimit(axis);
         DriveProbe();
         lastBck = Peripherals.Gpio.Level(BckPin);
@@ -118,6 +187,7 @@ public sealed class MksDlc32
 
     void PadChanged(int pin, bool? level)
     {
+        if (CardSelectPin == pin) cardSelect.Raise();
         // Only levels the program drives as GPIO clock the shift register; the I2S0 path delivers whole words.
         if (null == level || BckPin != pin && WsPin != pin) return;
         if (BckPin == pin)
