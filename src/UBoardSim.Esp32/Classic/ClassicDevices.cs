@@ -1,0 +1,892 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Ported from esp32sim (esp32/src/periph.rs, timers.rs; esp-periph/src/rtc_cntl.rs, timg.rs, uart.rs, regi2c.rs),
+// Copyright (c) 2026 Joakim Eriksson, Alice, and Mattia Fiumara, MIT License. Register layouts from ESP-IDF v4.4.7
+// components/soc/esp32/include/soc.
+
+using UBoardSim.Esp32.Peripherals;
+
+namespace UBoardSim.Esp32.Classic;
+
+/// <summary>
+/// DPORT: the interrupt matrix (PRO_*_MAP at 0x104 and APP_*_MAP at 0x218, one word per source), the four
+/// cross-core interrupts (CPU_INTR_FROM_CPU_n at 0xDC to 0xE8, bit 0), the APP CPU's reset, clock gate, and stall
+/// (APPCPU_CTRL_A to C at 0x2C to 0x34, bit 0), and the cache controllers, whose invalidation finishes at once.
+/// </summary>
+public sealed class Dport : IEspDevice
+{
+    public const int Sources = 69;
+    readonly RegRam ram = new();
+    public readonly uint[][] Map = [Enumerable.Repeat(16u, Sources).ToArray(), Enumerable.Repeat(16u, Sources).ToArray()];
+
+    public Dport()
+    {
+        ram.Set(0xCC, 0xFFFC_E030);
+        ram.Set(0x2C, 1);
+    }
+
+    /// <summary>The APP CPU's clock gate enabled, reset held, and stall.</summary>
+    public (bool Clock, bool Reset, bool Stall) AppCpuControl =>
+        (0 != (ram.Read(0x30) & 1), 0 != (ram.Read(0x2C) & 1), 0 != (ram.Read(0x34) & 1));
+
+    /// <summary>The peripheral clock enables (PERIP_CLK_EN) and resets (PERIP_RST_EN).</summary>
+    public uint PeripheralClocks => ram.Read(0xC0);
+
+    public Action<uint>? PeripheralReset { get; set; }
+
+    public uint Read(uint offset)
+    {
+        if (0x104 <= offset && 0x214 >= offset) return Map[0][(offset - 0x104) / 4];
+        if (0x218 <= offset && 0x328 >= offset) return Map[1][(offset - 0x218) / 4];
+        return offset switch
+        {
+            0x3F0 or 0x418 => 1u << 7,
+            _ => ram.Read(offset),
+        };
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0x104 <= offset && 0x214 >= offset)
+        {
+            Map[0][(offset - 0x104) / 4] = value & 31;
+            return WriteEffect.InterruptMap;
+        }
+        if (0x218 <= offset && 0x328 >= offset)
+        {
+            Map[1][(offset - 0x218) / 4] = value & 31;
+            return WriteEffect.InterruptMap;
+        }
+        if (0x40 == offset || 0x58 == offset)
+        {
+            // PRO and APP CACHE_CTRL: an invalidation (bit 4) is done (bit 5) at once.
+            if (0 != (value & (1u << 4))) value = (value & ~(1u << 4)) | (1u << 5);
+        }
+        if (0xC4 == offset && 0 != value) PeripheralReset?.Invoke(value);
+        ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+
+    public ulong InterruptSources
+    {
+        get
+        {
+            ulong bits = 0;
+            for (int n = 0; 4 > n; ++n) bits |= (ulong)(ram.Read(0xDC + 4 * (uint)n) & 1) << n;
+            return bits;
+        }
+    }
+}
+
+/// <summary>
+/// A classic ESP32 UART: transmitted bytes go to the host at once (the FIFO count is 0, TXFIFO_EMPTY stays raised,
+/// and TX_DONE is raised again by each byte written), and host bytes enter the 128-byte receive FIFO one character
+/// time apart at the programmed baud rate, waiting while it is full; the driver also reads the FIFO's length from
+/// MEM_RX_STATUS's write pointer. RXFIFO_FULL follows the count against the threshold,
+/// and RXFIFO_TOUT is raised while the FIFO holds bytes.
+/// </summary>
+public sealed class ClassicUart : IEspDevice
+{
+    const int ReceiveFifoSize = 128;
+    const uint RxFifoFull = 1u << 0, TxFifoEmpty = 1u << 1, RxFifoOverflow = 1u << 4, RxFifoTimeout = 1u << 8,
+        TxDone = 1u << 14;
+    const uint RxFifoReset = 1u << 17;
+
+    readonly RegRam ram = new();
+    readonly Queue<byte> receive = new();
+    readonly Queue<byte> incoming = new();
+    ulong lineTicks;
+    uint interruptRaw = TxFifoEmpty | TxDone;
+    uint interruptEnable;
+    bool txDoneCleared;
+
+    public readonly List<byte> Transmitted = [];
+
+    /// <summary>Called with each byte the program sends.</summary>
+    public Action<byte>? Transmit;
+
+    public ClassicUart()
+    {
+        ram.Set(0x20, 0x0800_001C | (1u << 27));
+        ram.Set(0x24, 0x0000_6060);
+        ram.Set(0x14, 0x2B6);
+        ram.Set(0x78, 0x1505_0700);
+    }
+
+    /// <summary>The bytes waiting in the receive FIFO.</summary>
+    public int Pending => receive.Count;
+
+    /// <summary>Bytes from the host, to arrive one character time apart.</summary>
+    public void HostInput(ReadOnlySpan<byte> data)
+    {
+        foreach (byte b in data) incoming.Enqueue(b);
+    }
+
+    /// <summary>APB ticks one 10-bit character takes at the programmed baud rate.</summary>
+    ulong CharacterTicks => (ulong)Math.Max(1, 10 * 80_000_000 / Baud);
+
+    public ClockDomain? Clock => ClockDomain.Apb;
+
+    public void Tick(ulong ticks)
+    {
+        if (0 == incoming.Count)
+        {
+            lineTicks = 0;
+            return;
+        }
+        lineTicks += ticks;
+        ulong character = CharacterTicks;
+        bool moved = false;
+        while (0 < incoming.Count && lineTicks >= character && ReceiveFifoSize > receive.Count)
+        {
+            lineTicks -= character;
+            receive.Enqueue(incoming.Dequeue());
+            moved = true;
+        }
+        if (ReceiveFifoSize <= receive.Count) lineTicks = Math.Min(lineTicks, character);
+        if (moved) Refresh();
+    }
+
+    public ulong? NextDeadline => 0 == incoming.Count || ReceiveFifoSize <= receive.Count ? null
+        : CharacterTicks > lineTicks ? CharacterTicks - lineTicks : 0;
+
+    int Threshold => Math.Max(1, (int)(ram.Read(0x24) & 0x7F));
+
+    void Refresh()
+    {
+        if (receive.Count >= Threshold) interruptRaw |= RxFifoFull;
+        if (0 != receive.Count) interruptRaw |= RxFifoTimeout;
+    }
+
+    uint Raw => interruptRaw & (txDoneCleared ? ~TxDone : ~0u);
+
+    /// <summary>The baud rate the clock divider gives, from the 80 MHz APB clock.</summary>
+    public double Baud
+    {
+        get
+        {
+            uint divider = ram.Read(0x14);
+            double divisor = (divider & 0xF_FFFF) + ((divider >> 20) & 0xF) / 16.0;
+            return 0 < divisor ? 80_000_000 / divisor : 115_200;
+        }
+    }
+
+    public uint Read(uint offset)
+    {
+        switch (offset)
+        {
+            case 0x0:
+            {
+                uint b = receive.TryDequeue(out byte value) ? value : 0u;
+                if (receive.Count < Threshold) interruptRaw &= ~RxFifoFull;
+                return b;
+            }
+            case 0x4: return Raw;
+            case 0x8: return Raw & interruptEnable;
+            case 0xC: return interruptEnable;
+            case 0x1C: return (uint)Math.Min(receive.Count, 255);
+            case 0x60: return (uint)(receive.Count % ReceiveFifoSize) << 13;
+            default: return ram.Read(offset);
+        }
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case 0x0:
+                Transmitted.Add((byte)value);
+                Transmit?.Invoke((byte)value);
+                txDoneCleared = false;
+                break;
+            case 0xC: interruptEnable = value; break;
+            case 0x10:
+                interruptRaw &= ~value | TxFifoEmpty | TxDone;
+                if (0 != (value & TxDone)) txDoneCleared = true;
+                Refresh();
+                break;
+            case 0x20:
+                if (0 != (value & RxFifoReset)) receive.Clear();
+                ram.Set(offset, value);
+                break;
+            case 0x24:
+                ram.Set(offset, value);
+                Refresh();
+                break;
+            default: ram.Set(offset, value); break;
+        }
+        return WriteEffect.None;
+    }
+
+    public ulong InterruptSources => 0 != (Raw & interruptEnable) ? 1ul : 0ul;
+}
+
+/// <summary>
+/// The classic ESP32's RTC_CNTL: the reset cause (RESET_STATE), software resets (OPTIONS0 SW_SYS_RST and
+/// SW_PROCPU_RST), the RTC slow clock time (150 kHz, latched by TIME_UPDATE), the RTC interrupt (INT_ENA at 0x3C to
+/// INT_CLR at 0x48), and the RTC watchdog (WDTCONFIG0 at 0x8C to WDTWPROTECT at 0xA4), which ESP-IDF's esp_restart
+/// arms and the bootloader uses. Sleep is not modeled.
+/// </summary>
+public sealed class ClassicRtc : IEspDevice
+{
+    const uint WatchdogBase = 0x8C;
+    public readonly RegRam Ram = new();
+    ulong slowTicks, timeLatch, watchdogCount;
+    int watchdogStage;
+    bool watchdogUnlocked;
+
+    /// <summary>A reset the program asked for (a reset cause), or null.</summary>
+    public uint? ResetRequest { get; private set; }
+
+    public ClassicRtc()
+    {
+        SetResetCause(1);
+        Ram.Set(0x13C, 0x0160_4280);
+    }
+
+    /// <summary>Records the cause of the reset that started the chip (1 power-on).</summary>
+    public void SetResetCause(uint cause)
+    {
+        Ram.Set(0x34, (Ram.Read(0x34) & ~0xFFFu) | cause | (cause << 6));
+        ResetRequest = null;
+    }
+
+    void Request(uint cause) => ResetRequest ??= cause;
+
+    public ClockDomain? Clock => ClockDomain.RtcSlow;
+
+    public void Tick(ulong ticks)
+    {
+        slowTicks += ticks;
+        uint config = Ram.Read(WatchdogBase);
+        if (0 == (config & (1u << 31))) return;
+        watchdogCount += ticks;
+        while (4 > watchdogStage)
+        {
+            ulong timeout = Ram.Read(WatchdogBase + 4 + 4 * (uint)watchdogStage);
+            uint action = (config >> (28 - 3 * watchdogStage)) & 7;
+            if (0 == action)
+            {
+                ++watchdogStage;
+                continue;
+            }
+            if (watchdogCount < timeout) break;
+            watchdogCount = 0;
+            ++watchdogStage;
+            switch (action)
+            {
+                case 1: Ram.Set(0x40, Ram.Read(0x40) | (1u << 3)); break;
+                case 2: Request(13); break;
+                case 3: Request(9); break;
+                case 4: Request(16); break;
+            }
+            if (null != ResetRequest) break;
+        }
+        if (4 <= watchdogStage) watchdogStage = 0;
+    }
+
+    public uint Read(uint offset) => offset switch
+    {
+        0x0C => Ram.Read(offset) | (1u << 30),
+        0x10 => (uint)timeLatch,
+        0x14 => (uint)(timeLatch >> 32),
+        0x44 => Ram.Read(0x40) & Ram.Read(0x3C),
+        _ => Ram.Read(offset),
+    };
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case 0x0:
+                if (0 != (value & (1u << 31))) Request(3);
+                else if (0 != (value & (1u << 5))) Request(12);
+                Ram.Set(offset, value & ~((1u << 31) | (1u << 5) | (1u << 4)));
+                break;
+            case 0x0C:
+                if (0 != (value & (1u << 31))) timeLatch = slowTicks;
+                Ram.Set(offset, value & ~(1u << 31));
+                break;
+            case 0x34: break;
+            case 0x48: Ram.Set(0x40, Ram.Read(0x40) & ~value); break;
+            case WatchdogBase + 0x18:
+                watchdogUnlocked = 0x50D8_3AA1 == value;
+                Ram.Set(offset, value);
+                break;
+            case WatchdogBase + 0x14:
+                if (watchdogUnlocked && 0 != (value & (1u << 31))) (watchdogCount, watchdogStage) = (0, 0);
+                break;
+            case >= WatchdogBase and <= WatchdogBase + 0x10:
+                if (!watchdogUnlocked) break;
+                if (WatchdogBase == offset && 0 != ((value ^ Ram.Read(offset)) & (1u << 31))) (watchdogCount, watchdogStage) = (0, 0);
+                Ram.Set(offset, value);
+                break;
+            default: Ram.Set(offset, value); break;
+        }
+        return WriteEffect.None;
+    }
+
+    public ulong InterruptSources => 0 != (Ram.Read(0x40) & Ram.Read(0x3C)) ? 1ul : 0ul;
+}
+
+/// <summary>
+/// A classic timer group: timers T0 and T1 (64-bit, CONFIG at 0x00 and 0x24), the LACT timer ESP-IDF's esp_timer
+/// counts with (CONFIG 0x70, RTC 0x74, the rest from 0x78), the main system watchdog (WDTCONFIG0 0x48 to WDTWPROTECT
+/// 0x64), the RTC slow clock calibration (RTCCALICFG 0x68, which finishes at once), and the interrupt registers
+/// (INT_ENA 0x98, INT_RAW 0x9C, INT_ST 0xA0, INT_CLR 0xA4). As on the classic chip, a timer's interrupt lines follow
+/// its raw status and its CONFIG LEVEL_INT_EN (bit 11) and EDGE_INT_EN (bit 12), not INT_ENA.
+/// </summary>
+public sealed class ClassicTimerGroup : IEspDevice
+{
+    const ulong XtalHz = 40_000_000;
+
+    /// <summary>The clock RTCCALICFG's RTC_CALI_CLK_SEL (bits 13 and 14) calibrates: the 150 kHz RC slow clock, the
+    /// 8 MHz RC clock divided by 256, or a 32.768 kHz crystal.</summary>
+    ulong CalibratedHz => ((ram.Read(0x68) >> 13) & 3) switch { 1 => 31_250, 2 => 32_768, _ => 150_000 };
+
+    sealed class Timer
+    {
+        public uint Config;
+        public ulong Count, Latch, Alarm, Load, PrescaleTicks;
+
+        static ulong Divisor(uint config) => ((config >> 13) & 0xFFFF) switch { 0 => 65536, 1 => 2, var d => d };
+
+        public void Step(ulong apbTicks, Action onAlarm)
+        {
+            if (0 == (Config & (1u << 31))) return;
+            ulong divisor = Divisor(Config);
+            PrescaleTicks += apbTicks;
+            bool increase = 0 != (Config & (1u << 30));
+            bool reached = increase ? Count >= Alarm : Count <= Alarm;
+            if (0 != (Config & (1u << 10)) && 0 == (Config & (1u << 29)) && reached)
+            {
+                onAlarm();
+                Config &= ~(1u << 10);
+            }
+            if (PrescaleTicks < divisor) return;
+            ulong steps = PrescaleTicks / divisor;
+            PrescaleTicks %= divisor;
+            ulong alarm = Alarm;
+            ulong? Gap(ulong c)
+            {
+                ulong? d = increase ? (alarm >= c ? alarm - c : null) : (c >= alarm ? c - alarm : null);
+                return 0 < d ? d : null;
+            }
+            if (0 != (Config & (1u << 10)) && Gap(Count) is ulong distance && distance <= steps)
+            {
+                onAlarm();
+                steps -= distance;
+                if (0 != (Config & (1u << 29)))
+                {
+                    Count = Load;
+                    if (Gap(Load) is ulong period) steps %= period;
+                }
+                else
+                {
+                    Count = Alarm;
+                    Config &= ~(1u << 10);
+                }
+            }
+            Count = increase ? Count + steps : Count - steps;
+        }
+
+        public ulong? Deadline
+        {
+            get
+            {
+                if (0 == (Config & (1u << 31)) || 0 == (Config & (1u << 10))) return null;
+                ulong divisor = Divisor(Config);
+                bool oneShot = 0 == (Config & (1u << 29));
+                ulong steps;
+                if (0 != (Config & (1u << 30)))
+                {
+                    if (Count >= Alarm) return oneShot ? 0 : null;
+                    steps = Alarm - Count;
+                }
+                else
+                {
+                    if (Count <= Alarm) return oneShot ? 0 : null;
+                    steps = Count - Alarm;
+                }
+                ulong ticks = ulong.MaxValue / divisor < steps ? ulong.MaxValue : steps * divisor;
+                return ticks > PrescaleTicks ? ticks - PrescaleTicks : 0;
+            }
+        }
+
+        public uint Read(uint o) => o switch
+        {
+            0x0 => Config, 0x4 => (uint)Latch, 0x8 => (uint)(Latch >> 32), 0x10 => (uint)Alarm,
+            0x14 => (uint)(Alarm >> 32), 0x18 => (uint)Load, 0x1C => (uint)(Load >> 32), _ => 0,
+        };
+
+        public void Write(uint o, uint v)
+        {
+            switch (o)
+            {
+                case 0x0: Config = v; break;
+                case 0xC: Latch = Count; break;
+                case 0x10: Alarm = (Alarm & ~0xFFFF_FFFFul) | v; break;
+                case 0x14: Alarm = (Alarm & 0xFFFF_FFFF) | ((ulong)v << 32); break;
+                case 0x18: Load = (Load & ~0xFFFF_FFFFul) | v; break;
+                case 0x1C: Load = (Load & 0xFFFF_FFFF) | ((ulong)v << 32); break;
+                case 0x20: Count = Load; break;
+            }
+        }
+    }
+
+    readonly RegRam ram = new();
+    readonly Timer[] timers = [new() { Config = 0x6000_2000 }, new() { Config = 0x6000_2000 }];
+    readonly Timer lact = new() { Config = 0x6000_2000 };
+    uint lactRtc, interruptRaw, interruptEnable;
+
+    const uint WatchdogKey = 0x50D8_3AA1;
+    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect;
+    readonly uint[] watchdogHold = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
+    ulong watchdogTicks;
+    int watchdogStage;
+
+    /// <summary>The reset causes this group's watchdog gives: (CPU reset, system reset).</summary>
+    public (uint Cpu, uint System) WatchdogResetCauses { get; init; } = (11, 7);
+
+    public Action<uint>? ResetRequested { get; set; }
+
+    public ClockDomain? Clock => ClockDomain.Apb;
+
+    bool WatchdogOn => 0 != (watchdogConfig0 & (1u << 31));
+
+    ulong WatchdogTickLength => Math.Max(1, watchdogConfig1 >> 16);
+
+    public void Tick(ulong apbTicks)
+    {
+        timers[0].Step(apbTicks, () => interruptRaw |= 1);
+        timers[1].Step(apbTicks, () => interruptRaw |= 2);
+        lact.Step(apbTicks, () => interruptRaw |= 8);
+        if (!WatchdogOn) return;
+        watchdogTicks += apbTicks;
+        for (int guard = 0; 8 > guard; ++guard)
+        {
+            ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
+            if (watchdogTicks < timeout) return;
+            watchdogTicks -= timeout;
+            uint action = (watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3;
+            if (1 == action) interruptRaw |= 4;
+            else if (2 == action) ResetRequested?.Invoke(WatchdogResetCauses.Cpu);
+            else if (3 == action) ResetRequested?.Invoke(WatchdogResetCauses.System);
+            watchdogStage = (watchdogStage + 1) & 3;
+        }
+    }
+
+    public ulong? NextDeadline
+    {
+        get
+        {
+            ulong? best = null;
+            foreach (var t in new[] { timers[0], timers[1], lact })
+                if (t.Deadline is ulong d) best = null == best ? d : Math.Min(best.Value, d);
+            if (WatchdogOn && 0 != ((watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3))
+            {
+                ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
+                ulong left = timeout > watchdogTicks ? timeout - watchdogTicks : 0;
+                best = null == best ? left : Math.Min(best.Value, left);
+            }
+            return best;
+        }
+    }
+
+    public uint Read(uint offset)
+    {
+        if (0x24 > offset) return timers[0].Read(offset);
+        if (0x48 > offset) return timers[1].Read(offset - 0x24);
+        return offset switch
+        {
+            0x48 => watchdogConfig0,
+            0x4C => watchdogConfig1,
+            >= 0x50 and <= 0x5C => watchdogHold[(offset - 0x50) / 4],
+            0x64 => watchdogProtect,
+            0x68 => ram.Read(offset) | (1u << 15),
+            0x6C => (uint)(((ram.Read(0x68) >> 16) & 0x7FFF) * XtalHz / CalibratedHz) << 7,
+            0x70 => lact.Config,
+            0x74 => lactRtc,
+            >= 0x78 and <= 0x94 => lact.Read(offset - 0x74),
+            0x98 => interruptEnable,
+            0x9C => interruptRaw,
+            0xA0 => interruptRaw & interruptEnable,
+            0xF8 => 0x1604_2000,
+            _ => ram.Read(offset),
+        };
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0x24 > offset) timers[0].Write(offset, value);
+        else if (0x48 > offset) timers[1].Write(offset - 0x24, value);
+        else if (0x64 == offset) watchdogProtect = value;
+        else if (0x48 <= offset && 0x60 >= offset)
+        {
+            if (WatchdogKey != watchdogProtect) return WriteEffect.None;
+            if (0x48 == offset)
+            {
+                if (value != watchdogConfig0) (watchdogStage, watchdogTicks) = (0, 0);
+                watchdogConfig0 = value;
+            }
+            else if (0x4C == offset) watchdogConfig1 = value;
+            else if (0x60 == offset) (watchdogStage, watchdogTicks) = (0, 0);
+            else watchdogHold[(offset - 0x50) / 4] = value;
+        }
+        else if (0x70 == offset) lact.Config = value;
+        else if (0x74 == offset) lactRtc = value;
+        else if (0x78 <= offset && 0x94 >= offset) lact.Write(offset - 0x74, value);
+        else if (0x98 == offset) interruptEnable = value;
+        else if (0xA4 == offset) interruptRaw &= ~value;
+        else ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+
+    /// <summary>Sources: T0, T1, WDT, LACT (level), then T0, T1, WDT, LACT (edge).</summary>
+    public ulong InterruptSources
+    {
+        get
+        {
+            ulong bits = 0;
+            for (int n = 0; 2 > n; ++n)
+            {
+                if (0 == (interruptRaw & (1u << n))) continue;
+                if (0 != (timers[n].Config & (1u << 11))) bits |= 1ul << n;
+                if (0 != (timers[n].Config & (1u << 12))) bits |= 1ul << (4 + n);
+            }
+            if (0 != (interruptRaw & 4) && 0 != (interruptEnable & 4)) bits |= 1ul << 2;
+            if (0 != (interruptRaw & 8))
+            {
+                if (0 != (lact.Config & (1u << 11))) bits |= 1ul << 3;
+                if (0 != (lact.Config & (1u << 12))) bits |= 1ul << 7;
+            }
+            return bits;
+        }
+    }
+}
+
+/// <summary>The classic ESP32's eFuses as read: the MAC address and its CRC, chip revision 3 (ECO3), and a
+/// package of ESP32-D0WD-V3. Reads and programming commands finish at once.</summary>
+public sealed class ClassicEfuse : IEspDevice
+{
+    readonly RegRam ram = new();
+
+    public ClassicEfuse(byte[] mac)
+    {
+        ram.Set(0x04, (uint)(mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5]));
+        byte crc = 0;
+        foreach (byte b in mac)
+        {
+            crc ^= b;
+            for (int i = 0; 8 > i; ++i) crc = (byte)((crc >> 1) ^ (0 != (crc & 1) ? 0x8C : 0));
+        }
+        ram.Set(0x08, (uint)(crc << 16 | mac[0] << 8 | mac[1]));
+        ram.Set(0x0C, 1u << 15);
+        ram.Set(0x10, 0x10u << 8);
+        ram.Set(0x14, 1u << 20);
+    }
+
+    uint command;
+
+    /// <summary>EFUSE_CMD reads back the command once (busy), then 0 (done).</summary>
+    public uint Read(uint offset)
+    {
+        if (0x104 != offset) return ram.Read(offset);
+        uint value = command;
+        command = 0;
+        return value;
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0x104 == offset) command = value;
+        else ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>The SDIO slave link controller, as far as the mask ROM's boot needs it: the link registers read as
+/// parked.</summary>
+public sealed class ClassicSlc : IEspDevice
+{
+    readonly RegRam ram = new();
+
+    public uint Read(uint offset)
+    {
+        uint v = ram.Read(offset);
+        return offset is 0x3C or 0x40 or 0x44 or 0x48 ? (v & ~(7u << 28)) | (1u << 31) : v;
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        ram.Set(offset, offset is 0x3C or 0x40 or 0x44 or 0x48 ? value & 0xF_FFFF : value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>The analog I2C master the ROM and ESP-IDF set the PLL and bias through (hosts at 0x0 to 0x10): writes are
+/// kept and read back, and the RF PLL's calibration reads as done.</summary>
+public sealed class ClassicAnalog : IEspDevice
+{
+    readonly RegRam ram = new();
+    readonly Dictionary<uint, byte> registers = [];
+
+    public uint Read(uint offset)
+    {
+        uint value = ram.Read(offset);
+        if (offset is 0 or 4 or 8 or 12 or 16)
+        {
+            if (0 != (value & (1u << 24))) return value & ~(1u << 25);
+            uint data = registers.GetValueOrDefault((offset << 16) | (value & 0xFFFF));
+            uint result = (value & ~(0xFFu << 16) & ~(1u << 25)) | (data << 16);
+            return 4 == offset && 0x0762 == (value & 0xFFFF) ? result | (1u << 23) : result;
+        }
+        return offset switch
+        {
+            0x4C => (value & 0x3FFF_FFFF) | (1u << 24),
+            0x50 => value & ~(7u << 24),
+            0x168 => value & ~(1u << 31),
+            0xC4 => value & ~(1u << 8),
+            _ => value,
+        };
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (offset is 0 or 4 or 8 or 12 or 16 && 0 != (value & (1u << 24)))
+            registers[(offset << 16) | (value & 0xFFFF)] = (byte)(value >> 16);
+        ram.Set(offset, value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>
+/// SPI0 or SPI1, the flash controllers, on the shared SPI memory engine (<see cref="SpiMemory"/>), whose registers
+/// are laid out as on the ESP32-S3: the classic offsets are translated, and the address register is MSB-aligned.
+/// </summary>
+public sealed class ClassicSpiFlash : IEspDevice
+{
+    readonly SpiMemory engine;
+    readonly RegRam sram = new();
+
+    public ClassicSpiFlash(bool isSpi1, int flashSize)
+    {
+        engine = new SpiMemory(isSpi1) { AddressMsbAligned = true };
+        engine.SetFlashSize(flashSize);
+    }
+
+    static uint Translate(uint offset) => offset switch
+    {
+        0x10 => 0x2C, 0x14 => 0x10, 0x18 => 0x14, 0x1C => 0x18, 0x20 => 0x1C, 0x24 => 0x20, 0x28 => 0x24, 0x2C => 0x28,
+        >= 0x80 and <= 0xBC => offset - 0x28,
+        _ => offset,
+    };
+
+    public uint Read(uint offset) => 0x54 <= offset && 0x7C >= offset ? sram.Read(offset) : engine.Read(Translate(offset));
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0x54 <= offset && 0x7C >= offset) return sram.Write(offset, value);
+        return engine.Write(Translate(offset), value);
+    }
+
+    /// <summary>Runs the pending command against the flash; true if it changed the flash.</summary>
+    public bool Execute(byte[] flash) => engine.Execute(flash, []);
+}
+
+/// <summary>
+/// The classic SHA accelerator (0x3FF03000): the message block and the digest share SHA_TEXT (32 words, big-endian
+/// message words as ESP-IDF writes them); each algorithm's START (from the initial hash) or CONTINUE hashes the block,
+/// LOAD copies the hash into SHA_TEXT, and BUSY reads 0. SHA-1, SHA-256, and SHA-384 with SHA-512 (which share one
+/// engine) keep their states apart. The 64-bit words of SHA-384 and SHA-512 are in SHA_TEXT high word first.
+/// </summary>
+public sealed class ClassicSha : IEspDevice
+{
+    readonly uint[] text = new uint[32];
+    readonly uint[] sha1 = new uint[5];
+    readonly uint[] sha256 = new uint[8];
+    readonly ulong[] sha512 = new ulong[8];
+
+    static readonly uint[] Sha1Initial = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    static readonly uint[] Sha256Initial =
+        [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];
+    static readonly ulong[] Sha384Initial =
+    [
+        0xCBBB9D5DC1059ED8, 0x629A292A367CD507, 0x9159015A3070DD17, 0x152FECD8F70E5939, 0x67332667FFC00B31,
+        0x8EB44A8768581511, 0xDB0C2E0D64F98FA7, 0x47B5481DBEFA4FA4,
+    ];
+    static readonly ulong[] Sha512Initial =
+    [
+        0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1, 0x510E527FADE682D1,
+        0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179,
+    ];
+
+    public uint Read(uint offset) => 0x80 > offset ? text[offset / 4] : 0;
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0x80 > offset)
+        {
+            text[offset / 4] = value;
+            return WriteEffect.None;
+        }
+        if (0xBC < offset || 0 == (value & 1)) return WriteEffect.None;
+        int algorithm = (int)((offset - 0x80) / 16);
+        uint operation = offset & 15;
+        if (0 == operation || 4 == operation)
+        {
+            bool start = 0 == operation;
+            switch (algorithm)
+            {
+                case 0:
+                    if (start) Sha1Initial.CopyTo(sha1, 0);
+                    ShaCompression.Sha1(sha1, text[..16]);
+                    break;
+                case 1:
+                    if (start) Sha256Initial.CopyTo(sha256, 0);
+                    ShaCompression.Sha256(sha256, text[..16]);
+                    break;
+                default:
+                    if (start) (2 == algorithm ? Sha384Initial : Sha512Initial).CopyTo(sha512, 0);
+                    var block = new ulong[16];
+                    for (int i = 0; 16 > i; ++i) block[i] = (ulong)text[2 * i] << 32 | text[2 * i + 1];
+                    ShaCompression.Sha512(sha512, block);
+                    break;
+            }
+        }
+        else if (8 == operation)
+        {
+            switch (algorithm)
+            {
+                case 0: sha1.CopyTo(text, 0); break;
+                case 1: sha256.CopyTo(text, 0); break;
+                default:
+                    for (int i = 0; 8 > i; ++i) (text[2 * i], text[2 * i + 1]) = ((uint)(sha512[i] >> 32), (uint)sha512[i]);
+                    break;
+            }
+        }
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>The radio front end (FE, 0x3FF46000): kept as register memory, except that the IQ estimation the Wi-Fi
+/// PHY's calibration starts (bits 0 and 1 at 0x7C) reads as done (bit 31) at once. The calibration's arithmetic is
+/// not modeled.</summary>
+public sealed class ClassicFrontEnd : IEspDevice
+{
+    readonly RegRam ram = new();
+
+    public uint Read(uint offset)
+    {
+        uint value = ram.Read(offset);
+        return 0x7C == offset && 3 == (value & 3) ? value | (1u << 31) : value;
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        ram.Set(offset, 0x7C == offset ? value & ~(1u << 31) : value);
+        return WriteEffect.None;
+    }
+}
+
+/// <summary>
+/// The Wi-Fi MAC (0x3FF73000 to 0x3FF75FFF), only as far as starting the Wi-Fi driver needs it, with no radio: its
+/// registers are memory, the hardware reads as ready (0xD24 bit 0), the microsecond counter (0xC00) and the TSF
+/// timers (latched by 0x2010) count, and a frame put on a transmit queue (0xD20 down to 0xD00 in steps of 8, bit 31)
+/// is sent at the next tick: its queue's done bit (0xCC8) and the transmit event (0xC48 bit 7) are raised, which the
+/// interrupt (with 0xC40) reports. Nothing is received. The random number register WDEV_RND (0x3FF75144) gives a new
+/// 32-bit value at each read.
+/// </summary>
+public sealed class ClassicWifiMac : IEspDevice
+{
+    const uint TransmitQueue0 = 0xD20;
+    const uint TransmitEvent = 1u << 7;
+
+    readonly RegRam[] ram = [new(), new(), new()];
+    ulong apbTicks;
+    uint events, transmitDone;
+    readonly ulong[] tsfOffset = new ulong[3], tsfLatched = new ulong[3];
+    readonly List<int> transmitting = [];
+    ulong random = 0x9E37_79B9_7F4A_7C15;
+
+    uint Get(uint offset) => ram[offset >> 12].Read(offset);
+    void Set(uint offset, uint value) => ram[offset >> 12].Set(offset, value);
+
+    ulong Microseconds => apbTicks / 80;
+
+    static int QueueOf(uint offset) =>
+        TransmitQueue0 >= offset && 0 == (TransmitQueue0 - offset) % 8 && 5 > (TransmitQueue0 - offset) / 8
+            ? (int)((TransmitQueue0 - offset) / 8) : -1;
+
+    public ClockDomain? Clock => ClockDomain.Apb;
+
+    public void Tick(ulong ticks)
+    {
+        apbTicks += ticks;
+        foreach (int queue in transmitting)
+        {
+            transmitDone |= 1u << queue;
+            events |= TransmitEvent;
+            uint register = TransmitQueue0 - 8 * (uint)queue;
+            Set(register, Get(register) & ~(3u << 30));
+            Set(0x1270 - 60 * (uint)queue, 0);
+        }
+        transmitting.Clear();
+    }
+
+    public uint Read(uint offset)
+    {
+        if (0x2144 == offset)
+        {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            return (uint)(random >> 16);
+        }
+        return offset switch
+        {
+            0xD24 => Get(offset) | 1,
+            0xC00 => (uint)Microseconds,
+            0xC48 => events,
+            0xCBC or 0xCC0 or 0xCC4 => 0,
+            0xCC8 => transmitDone,
+            0x2014 => (uint)tsfLatched[0],
+            0x2018 => (uint)(tsfLatched[0] >> 32),
+            0x2054 => (uint)tsfLatched[1],
+            0x2058 => (uint)(tsfLatched[1] >> 32),
+            0x2090 => (uint)tsfLatched[2],
+            0x2094 => (uint)(tsfLatched[2] >> 32),
+            _ => Get(offset),
+        };
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case 0x2144: break;
+            case 0xC4C: events &= ~value; break;
+            case 0xCC4: transmitDone &= ~value; break;
+            case 0x084: Set(offset, value & ~1u); break;
+            case 0x2010:
+            {
+                ulong now = Microseconds;
+                for (int n = 0; 3 > n; ++n)
+                    if (0 != (value & (1u << n))) tsfLatched[n] = now + tsfOffset[n];
+                uint[] lows = [0x2024, 0x2060, 0x209C];
+                for (int n = 0; 3 > n; ++n)
+                    if (0 != (value & (1u << (6 + n))))
+                        tsfOffset[n] = ((ulong)Get(lows[n] + 4) << 32 | Get(lows[n])) - now;
+                Set(offset, value & ~0x1C0u);
+                break;
+            }
+            default:
+                Set(offset, value);
+                if (QueueOf(offset) is int queue and >= 0 && 0 != (value & (1u << 31))) transmitting.Add(queue);
+                break;
+        }
+        return WriteEffect.None;
+    }
+
+    public ulong InterruptSources => 0 != (events & Get(0xC40)) ? 1ul : 0ul;
+}

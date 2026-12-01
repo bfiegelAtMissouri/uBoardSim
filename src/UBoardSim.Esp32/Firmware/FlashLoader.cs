@@ -18,7 +18,7 @@ public sealed record FlashPlan(IReadOnlyList<FlashPart> Parts, string Descriptio
 /// Works out what to write into flash from the files a build makes, as a flashing tool would:
 /// <list type="bullet">
 /// <item>a whole flash image (Arduino's <c>.merged.bin</c>, or a <c>.bin</c> from a firmware download such as
-/// CircuitPython's), written at 0;</item>
+/// CircuitPython's) with the bootloader at the chip's bootloader offset, written at 0;</item>
 /// <item>an application image (Arduino's <c>sketch.ino.bin</c>, PlatformIO's <c>firmware.bin</c>, ESP-IDF's
 /// <c>build/project.bin</c>), written into the partition table's first application partition with the bootloader
 /// and partition table found beside it;</item>
@@ -28,11 +28,16 @@ public sealed record FlashPlan(IReadOnlyList<FlashPart> Parts, string Descriptio
 /// </list>
 /// The files beside one are named as Arduino (<c>sketch.ino.bootloader.bin</c>, <c>sketch.ino.partitions.bin</c>),
 /// PlatformIO (<c>bootloader.bin</c>, <c>partitions.bin</c>), and ESP-IDF (<c>bootloader/bootloader.bin</c>,
-/// <c>partition_table/partition-table.bin</c>, or <c>flasher_args.json</c>) put them.
+/// <c>partition_table/partition-table.bin</c>, or <c>flasher_args.json</c>) put them. A file system image beside an
+/// application (PlatformIO's <c>littlefs.bin</c> or <c>spiffs.bin</c>, as FluidNC's releases ship one) is written
+/// into the partition table's partition of that kind.
 /// </summary>
 public static class FlashLoader
 {
     public const uint PartitionTableOffset = 0x8000;
+
+    /// <summary>File system images PlatformIO builds, and the data partition subtype each goes into.</summary>
+    static readonly (string File, byte Subtype)[] FileSystems = [("littlefs.bin", 0x82), ("littlefs.bin", 0x83), ("spiffs.bin", 0x82)];
     const int PartitionTableSize = 0xC00;
 
     /// <summary>A partition table entry.</summary>
@@ -68,24 +73,30 @@ public static class FlashLoader
             return PlaceApplication(name, app, Stem(name, ".elf"), beside, chip, flashSize, fallback,
                 $"{name}, made into an application image");
         }
-        if (!AppImage.IsImage(bytes))
-            throw new InvalidDataException($"{name} is not an ESP32 program: choose the .bin, .merged.bin, or .elf file the build made.");
-        CheckChip(name, bytes, chip);
-        if (IsWholeFlash(bytes))
+        if (IsWholeFlash(bytes, chip))
         {
+            CheckChip(name, bytes.AsSpan((int)chip.BootloaderOffset), chip);
             if (flashSize < bytes.Length) throw new InvalidDataException($"{name} is {Size(bytes.Length)}, more than the board's {Size(flashSize)} of flash.");
             CheckTable(name, bytes.AsSpan((int)PartitionTableOffset), flashSize);
             return new FlashPlan([new FlashPart(0, bytes, name)], $"{name}, a whole flash image");
         }
+        if (!AppImage.IsImage(bytes))
+            throw new InvalidDataException($"{name} is not an ESP32 program: choose the .bin, .merged.bin, or .elf file the build made.");
+        CheckChip(name, bytes, chip);
         if (!AppImage.IsApplication(bytes))
             throw new InvalidDataException($"{name} is a bootloader. Choose the application (.bin), the merged image (.merged.bin), or the .elf file.");
         return PlaceApplication(name, bytes, Stem(name, ".bin"), beside, chip, flashSize, fallback, name);
     }
 
-    /// <summary>Whether an image holds a bootloader at 0 and a partition table at 0x8000.</summary>
-    public static bool IsWholeFlash(ReadOnlySpan<byte> image) =>
-        PartitionTableOffset + 2 < image.Length && AppImage.IsImage(image) && !AppImage.IsApplication(image)
-        && 0xAA == image[(int)PartitionTableOffset] && 0x50 == image[(int)PartitionTableOffset + 1];
+    /// <summary>Whether an image holds a bootloader at the chip's bootloader offset and a partition table at 0x8000.
+    /// </summary>
+    public static bool IsWholeFlash(ReadOnlySpan<byte> image, EspChip chip)
+    {
+        if (PartitionTableOffset + 2 >= image.Length) return false;
+        var bootloader = image[(int)chip.BootloaderOffset..];
+        return AppImage.IsImage(bootloader) && !AppImage.IsApplication(bootloader)
+            && 0xAA == image[(int)PartitionTableOffset] && 0x50 == image[(int)PartitionTableOffset + 1];
+    }
 
     /// <summary>The entries of a partition table.</summary>
     public static IReadOnlyList<Partition> ReadTable(ReadOnlySpan<byte> table)
@@ -154,9 +165,9 @@ public static class FlashLoader
             CheckChip(bootloader.File, bootloader.Bytes, chip);
             from = $"with {bootloader.File} and {table.File}";
         }
-        else if (null != fallback && IsWholeFlash(fallback))
+        else if (null != fallback && IsWholeFlash(fallback, chip))
         {
-            bootloader = ("the board's bootloader", fallback[..(int)PartitionTableOffset]);
+            bootloader = ("the board's bootloader", fallback[(int)chip.BootloaderOffset..(int)PartitionTableOffset]);
             table = ("the board's partition table", fallback[(int)PartitionTableOffset..((int)PartitionTableOffset + PartitionTableSize)]);
             from = "with the bootloader and partition table of the board's CircuitPython image, because the build's were not beside it";
         }
@@ -172,13 +183,23 @@ public static class FlashLoader
             ?? throw new InvalidDataException($"{table.File} has no application partition.");
         if (target.Size < app.Length)
             throw new InvalidDataException($"{name} is {Size(app.Length)}, more than its {target.Label} partition's {Size(target.Size)}.");
-        return new FlashPlan(
-            [
-                new FlashPart(0, bootloader.Bytes, bootloader.File),
-                new FlashPart(PartitionTableOffset, table.Bytes, table.File),
-                new FlashPart(target.Offset, app, name),
-            ],
-            $"{what} in the {target.Label} partition at 0x{target.Offset:X}, {from}");
+        var parts = new List<FlashPart>
+        {
+            new(chip.BootloaderOffset, bootloader.Bytes, bootloader.File),
+            new(PartitionTableOffset, table.Bytes, table.File),
+            new(target.Offset, app, name),
+        };
+        string description = $"{what} in the {target.Label} partition at 0x{target.Offset:X}, {from}";
+        foreach (var (file, subtype) in FileSystems)
+        {
+            if (beside(file) is not { } image) continue;
+            var partition = entries.FirstOrDefault(e => 1 == e.Type && subtype == e.Subtype);
+            if (null == partition || partition.Size < image.Length) continue;
+            parts.Add(new FlashPart(partition.Offset, image, file));
+            description += $", and {file} in the {partition.Label} partition";
+            break;
+        }
+        return new FlashPlan(parts, description);
     }
 
     /// <summary>ESP-IDF's flasher_args.json: its "flash_files" object maps offsets to files relative to it.</summary>

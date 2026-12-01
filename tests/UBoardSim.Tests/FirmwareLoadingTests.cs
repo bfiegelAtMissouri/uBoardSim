@@ -88,10 +88,12 @@ static class FirmwareFiles
         return image;
     }
 
-    /// <summary>A bootloader image: one segment in IRAM, no application description.</summary>
-    public static byte[] Bootloader()
+    /// <summary>A bootloader image for <paramref name="chipId"/>: one segment in IRAM, no application description.
+    /// </summary>
+    public static byte[] Bootloader(ushort chipId = 9)
     {
         var image = AppImage.FromElf(ElfImage.Parse(Elf(0x403C_8000, [(0x403C_8000, new byte[128])])), EspChip.Esp32S3);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(12), chipId);
         return image;
     }
 

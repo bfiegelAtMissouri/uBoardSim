@@ -6,14 +6,25 @@ using System.Security.Cryptography;
 
 namespace UBoardSim.Esp32.Firmware;
 
-/// <summary>What a chip's program images need: its chip ID and the address ranges the cache maps from flash.</summary>
+/// <summary>What a chip's program images need: its chip ID, the address ranges the cache maps from flash, and where
+/// its ROM looks for the bootloader.</summary>
 /// <param name="Name">The chip's name, for messages.</param>
 /// <param name="ChipId">The image header's chip ID (esptool's IMAGE_CHIP_ID).</param>
 /// <param name="FlashRanges">The address ranges mapped from flash (instruction and data), as [start, end).</param>
-public sealed record EspChip(string Name, ushort ChipId, IReadOnlyList<(uint Start, uint End)> FlashRanges)
+/// <param name="BootloaderOffset">The flash offset of the second-stage bootloader.</param>
+/// <param name="MaxRevision">The highest chip revision (major * 100 + minor) that ESP-IDF builds for the chip accept
+/// by default, which an image made from an ELF file declares.</param>
+public sealed record EspChip(string Name, ushort ChipId, IReadOnlyList<(uint Start, uint End)> FlashRanges,
+    uint BootloaderOffset, ushort MaxRevision)
 {
     /// <summary>The ESP32-S3: its data and instruction buses map flash at 0x3C000000 and 0x42000000.</summary>
-    public static readonly EspChip Esp32S3 = new("ESP32-S3", 9, [(0x3C00_0000, 0x3E00_0000), (0x4200_0000, 0x4400_0000)]);
+    public static readonly EspChip Esp32S3 = new("ESP32-S3", 9, [(0x3C00_0000, 0x3E00_0000), (0x4200_0000, 0x4400_0000)],
+        0, 99);
+
+    /// <summary>The ESP32: its data and instruction buses map flash at 0x3F400000 and 0x400D0000; the bootloader is at
+    /// 0x1000.</summary>
+    public static readonly EspChip Esp32 = new("ESP32", 0, [(0x3F40_0000, 0x3F80_0000), (0x400D_0000, 0x4040_0000)],
+        0x1000, 399);
 
     public bool IsFlashAddress(uint address) => FlashRanges.Any(r => r.Start <= address && r.End > address);
 }
@@ -146,7 +157,7 @@ public static class AppImage
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(4), elf.Entry);
         image[8] = 0xEE;                                                // no write-protect pin
         BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(12), chip.ChipId);
-        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(17), 0x63);  // maximum chip revision v0.99
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(17), chip.MaxRevision);
         image[23] = 1;                                                  // a SHA-256 digest follows
         return [.. image, .. SHA256.HashData(image)];
     }

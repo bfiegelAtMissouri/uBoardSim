@@ -31,6 +31,7 @@
       </MenuItem>
       <MenuItem Header="_Boards">
         <MenuItem Header="_Feather ESP32-S3 TFT (CircuitPython)..." Click="OnOpenFeather" />
+        <MenuItem Header="MKS _DLC32 V2.1..." Click="OnOpenDlc32" />
       </MenuItem>
       <MenuItem Header="_View">
         <MenuItem Header="_Fit to window" InputGesture="Ctrl+0" Click="OnFit" />

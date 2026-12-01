@@ -47,9 +47,11 @@ public static class XtensaDecoder
     public static bool IsExchangeableSpecialRegister(int sr) =>
         IsReadableSpecialRegister(sr) && IsWritableSpecialRegister(sr) && 176 != sr && 226 != sr;
 
-    /// <summary>The user registers that RUR and WUR name: the vector extension's state (0 to 18), THREADPTR (231), and
-    /// the floating point control and status registers FCR (232) and FSR (233).</summary>
-    public static bool IsUserRegister(int ur) => 18 >= ur || 231 == ur || 232 == ur || 233 == ur;
+    /// <summary>The user registers that RUR and WUR name: the vector extension's state (0 to 18), THREADPTR (231), the
+    /// floating point control and status registers FCR (232) and FSR (233), and, on the classic ESP32's LX6 cores
+    /// (<paramref name="lx6"/>), its double-precision registers F64R_LO, F64R_HI, and F64S (234 to 236).</summary>
+    public static bool IsUserRegister(int ur, bool lx6 = false) =>
+        18 >= ur || 231 == ur || 232 == ur || 233 == ur || (lx6 && 234 <= ur && 236 >= ur);
 
     static XtensaInstruction Make(XtensaOp op, int length, int r, int s, int t, int imm, int imm2, int highestAr) =>
         new(op, length, r, s, t, imm, imm2) { HighestAr = highestAr };
@@ -65,8 +67,9 @@ public static class XtensaDecoder
     static int SignExtend(int value, int bits) => (value << (32 - bits)) >> (32 - bits);
 
     /// <summary>Decodes the instruction in the low bytes of <paramref name="word"/> (the instruction's first byte in bits
-    /// 0 to 7, and so on).</summary>
-    public static XtensaInstruction Decode(uint word)
+    /// 0 to 7, and so on). <paramref name="lx6"/> decodes for the classic ESP32's LX6 cores, which have more user
+    /// registers.</summary>
+    public static XtensaInstruction Decode(uint word, bool lx6 = false)
     {
         int op0 = (int)(word & 0xF);
         int t = (int)((word >> 4) & 0xF);
@@ -77,7 +80,7 @@ public static class XtensaDecoder
         int imm8 = (int)((word >> 16) & 0xFF);
         return op0 switch
         {
-            0 => DecodeQrst(op1, op2, r, s, t),
+            0 => DecodeQrst(op1, op2, r, s, t, lx6),
             1 => Make(XtensaOp.L32R, 3, 0, 0, t, (int)(0xFFFC0000 | ((word >> 6) & 0x3FFFC)), 0, t),
             2 => DecodeLsai(r, s, t, imm8),
             3 => DecodeLsci(r, s, t, imm8),
@@ -98,7 +101,7 @@ public static class XtensaDecoder
 
     static XtensaInstruction Rrr(XtensaOp op, int r, int s, int t) => Make(op, 3, r, s, t, 0, 0, Max(r, s, t));
 
-    static XtensaInstruction DecodeQrst(int op1, int op2, int r, int s, int t)
+    static XtensaInstruction DecodeQrst(int op1, int op2, int r, int s, int t, bool lx6)
     {
         switch (op1)
         {
@@ -126,7 +129,7 @@ public static class XtensaDecoder
                     _ => Illegal(3),
                 };
             case 3:
-                return DecodeRst3(op2, r, s, t);
+                return DecodeRst3(op2, r, s, t, lx6);
             case 4:
             case 5:
                 return Make(XtensaOp.EXTUI, 3, r, ((op1 & 1) << 4) | s, t, op2 + 1, 0, Max(r, t));
@@ -324,7 +327,7 @@ public static class XtensaDecoder
         }
     }
 
-    static XtensaInstruction DecodeRst3(int op2, int r, int s, int t)
+    static XtensaInstruction DecodeRst3(int op2, int r, int s, int t, bool lx6)
     {
         switch (op2)
         {
@@ -353,12 +356,12 @@ public static class XtensaDecoder
             case 0xE:
             {
                 int ur = (s << 4) | t;
-                return IsUserRegister(ur) ? Make(XtensaOp.RUR, 3, r, 0, 0, ur, 0, r) : Illegal(3);
+                return IsUserRegister(ur, lx6) ? Make(XtensaOp.RUR, 3, r, 0, 0, ur, 0, r) : Illegal(3);
             }
             default:
             {
                 int ur = (r << 4) | s;
-                return IsUserRegister(ur) ? Make(XtensaOp.WUR, 3, 0, 0, t, ur, 0, t) : Illegal(3);
+                return IsUserRegister(ur, lx6) ? Make(XtensaOp.WUR, 3, 0, 0, t, ur, 0, t) : Illegal(3);
             }
         }
     }

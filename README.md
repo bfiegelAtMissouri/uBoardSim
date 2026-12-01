@@ -207,15 +207,15 @@ The Xtensa LX7 processor core of the ESP32-S3 is written and tested (see [The Xt
 the second-stage bootloader to `app_main`, with both cores running, and to run the official CircuitPython firmware for
 the Adafruit ESP32-S3 TFT Feather to its REPL over emulated USB, with the console drawn on the board's TFT (see
 [The ESP32-S3 chip](#the-esp32-s3-chip)), to run a code.py placed on its CIRCUITPY drive, and to reload when code.py
-is saved over USB. Not written yet: the board in the application.
+is saved over USB. The classic ESP32 (two Xtensa LX6 cores) boots ESP-IDF's hello_world and FluidNC 4.1.1, which
+runs the MKS DLC32 V2.1 laser and CNC controller's stepper drivers and laser output (see
+[The classic ESP32 chip](#the-classic-esp32-chip)).
 
 Boards for future development:
 
-- The Adafruit ESP32-S3 TFT Feather (above).
 - Boards with other processors, which need a new CPU core and peripherals behind `IBoard`: the Arduino UNO R4
-  (Renesas RA4M1, Arm Cortex-M4), the Arduino GIGA R1 WiFi (STMicroelectronics STM32H747, Cortex-M7 and Cortex-M4),
-  and the MKS DLC32 laser engraver controller (Espressif ESP32, whose Xtensa LX6 cores are close to the LX7 core
-  above).
+  (Renesas RA4M1, Arm Cortex-M4) and the Arduino GIGA R1 WiFi (STMicroelectronics STM32H747, Cortex-M7 and
+  Cortex-M4).
 
 Where avr8js differs from the AVR Instruction Set Manual or the ATmega328P or ATmega2560 datasheet, uBoardSim follows the manual
 or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
@@ -359,6 +359,23 @@ back to CircuitPython and its drive. The Serial tab shows what the program sends
 (Arduino's USB-OTG TinyUSB mode) or through the USB Serial/JTAG port (its Hardware CDC mode, where the ROM's boot
 messages also appear), and the UART0 tab what UART0 sends, where the ROM and the bootloader write their messages.
 
+**MKS DLC32 V2.1.** Boards > MKS DLC32 V2.1 opens a window for the Makerbase laser and CNC controller. The first time, it
+asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept as the ESP32-S3 ROM is. Load program
+takes a program compiled for the ESP32 in the forms the Feather window takes, with the bootloader at 0x1000; for
+FluidNC, choose `wifi/firmware.bin` in FluidNC's release folder, which finds `bootloader.bin`,
+`partitions.bin`, and `littlefs.bin` beside it, as FluidNC's install-wifi and install-fs scripts write them. The left
+panel shows the 74HC595 shift register's outputs (I2SO.0 to I2SO.7), each A4988 driver's position in steps (a step
+with DIR high counts up) and DIR level, whether the drivers are enabled, the laser output's duty cycle and frequency on
+GPIO32, and the beeper. The limit switch and probe buttons press and release the switches. The Serial tab is the
+board's USB serial port (its CH340 on UART0), with buttons for FluidNC's real-time commands (`?`, `!`, `~`, and
+Ctrl-X). Upload file sends a file, such as a `config.yaml` from FluidNC's configuration files, to FluidNC's file system
+with its `$Xmodem/Receive` command, as fluidterm does; FluidNC reads a new `config.yaml` when it restarts (`$Bye` or
+Reset). The Path tab draws the X and Y drivers' positions, red where the laser is on (darker for more power) and gray
+where it is off; Flip X and Flip Y draw an axis the other way. The touch screen, the SD card, and Wi-Fi (FluidNC's web
+interface) are not modeled; FluidNC starts its access point and web server without a radio. FluidNC's official
+`MKS_DLC32_v21_laser.yaml` gives the Z limit input (GPIO34) without `:low`, so with the board's pull-up and no switch
+pressed, FluidNC reports that input as active at startup and enters an alarm; the X and Y inputs are active low.
+
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board runs only
 once the board has a program.
 
@@ -408,7 +425,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
-| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the Feather ESP32-S3 TFT board and its CircuitPython setup (`Boards/`), the firmware download and cache (`Firmware/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
+| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache (`Firmware/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
 | `firmware/circuitpython/` | The unmodified CircuitPython 10.3.2 image for the Feather ESP32-S3 TFT, which the app ships and runs |
 | `tests/CircuitPythonLibraries/` | Unmodified Adafruit CircuitPython libraries for the sensor tests |
 | `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
@@ -418,6 +435,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tools/build_xtensa_programs.sh` | Builds `tests/XtensaPrograms` with xtensa-esp32s3-elf-gcc, and the C program for the build computer to make its expected output |
 | `tools/build_arduino_sketch.sh` | Builds an Arduino Uno or Mega 2560 sketch into a HEX file with avr-gcc, from source checkouts of the Arduino AVR core and the libraries |
 | `tools/fetch_arduino_sources.sh` | Checks out the Arduino AVR core and the libraries that the test sketches use, from the bfiegelAtMissouri forks at fixed commits |
+| `tools/fetch_fluidnc.sh` | Downloads FluidNC's v4.1.1 release (checking its SHA-256 digest) and checks out bdring/fluidnc-config-files at a fixed commit, for the MKS DLC32 tests |
 | `tools/gen_assembler_golden.py` | Writes `tests/AssemblerGolden/instructions.s` and makes the `.hex` and `.warnings` files with avr-as, avr-ld, and avr-objcopy |
 | `tests/Programs/` | Example programs used by the tests: C source and the HEX file built from it (the build commands are at the top of each source file) |
 | `tests/Sketches/` | Arduino sketches that the tests run once they are built (the HEX files are not in the repository) |
@@ -542,12 +560,48 @@ repository.
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12 or FAT16 file system in memory,
   with long file names, at the start of a disk or in the first partition of its master boot record.
 
+## The classic ESP32 chip
+
+`UBoardSim.Esp32.Classic` is the ESP32 (ESP32-D0WD-V3, chip revision 3.0) as the MKS DLC32 V2.1 carries it in an
+ESP32-WROOM-32E module, also ported from parts of esp32sim. `Esp32` holds two LX6 cores on one `Esp32Bus` and boots from
+the mask ROM (`esp32_rev300_rom.elf` from espressif/esp-rom-elfs, not in this repository): the ROM loads the
+second-stage bootloader from flash at 0x1000, which reads the partition table at 0x8000 and loads the application.
+
+- Memory: the internal SRAM, the ROM, the RTC fast and slow memories, and 4 MB of flash mapped through the cache MMU
+  (64 KB pages) at 0x3F400000 on the data bus and 0x400D0000 on the instruction bus. The peripherals are also reached
+  through their AHB addresses at 0x60000000.
+- Timing: each core runs one instruction per cycle of the CPU clock the program selects (80, 160, or 240 MHz from the
+  PLL, or the 40 MHz crystal divided by SYSCON's divider), in turns of 64 instructions. Time is kept in ticks of a
+  240 MHz reference clock, and the APB clock is 80 MHz on the PLL. While both cores wait in WAITI, time skips to the
+  next device deadline.
+- Peripherals: DPORT (the interrupt matrix, the APP CPU's reset, clock, and stall, and the cache controls), UART0 to
+  UART2 (received bytes arrive at the programmed baud rate), the GPIO matrix and IO_MUX (pull resistors, pin
+  interrupts, and the routing of peripheral signals), RTC_CNTL (reset causes, the RTC timer, and the RTC watchdog),
+  the two timer groups (two timers, the watchdog, and the slow clock calibration each), eFuse (the MAC address and
+  chip revision), SHA (SHA-1, SHA-256, SHA-384, and SHA-512 in its register mode), the SPI0 and SPI1 flash
+  controllers, I2S0 in the FIFO mode FluidNC's I2S stepping uses (`ClassicI2s`: one word every 32 BCK periods, the
+  last word repeated when the FIFO is empty, and TX_PUT_DATA while the FIFO is at its threshold or below), and the LED
+  PWM controller's outputs (`ClassicLedc`: each channel's frequency and duty, without fades). The Wi-Fi MAC, the radio
+  front end, SLC, and the analog I2C master answer only what ESP-IDF waits for during start-up, so Wi-Fi starts
+  without sending or receiving. Blocks not listed are register memory.
+- Reset: a software or watchdog reset, or `Esp32.Reset` (the board's reset button), resets the cores and peripherals
+  and boots the ROM again; memory keeps its contents, and resets other than power-on keep the RTC domain.
+- Board: `MksDlc32` is the MKS DLC32 V2.1: UART0 through the CH340 to the USB port (`Type`, `SerialReceived`), the
+  74HC595 loaded from I2S0's words while GPIO16, GPIO17, and GPIO21 carry I2S0's signals and from those pins' levels
+  while the program drives them as GPIO (`Outputs`), the three A4988 drivers counting steps while enabled
+  (`Position`, `Stepped`), the limit switches on GPIO36, GPIO35, and GPIO34 and the probe on GPIO22 with pull-up
+  resistors (`SetLimit`, `Probe`), the laser output on GPIO32 (`Laser`), and FluidNC's XMODEM upload (`Upload`).
+- Programs: `FlashLoader` and `AppImage` take `EspChip.Esp32` for the classic chip: its flash address ranges, its
+  bootloader offset of 0x1000, and the chip revisions its builds accept.
+
 ## The Xtensa core
 
 `UBoardSim.Xtensa` is the processor core of the ESP32-S3: Xtensa LX7 in Espressif's configuration (LX7.0.12, from
 the ESP-IDF file `components/xtensa/esp32s3/include/xtensa/config/core-isa.h`). It has no dependencies; the chip
 around it reaches the core through `IXtensaBus` (memory reads, writes, and instruction fetches) and
-`XtensaCpu.SetInterruptLine`.
+`XtensaCpu.SetInterruptLine`. The classic ESP32's LX6 cores run on the same core with `XtensaCpu.Lx6` set, which gives
+CONFIGID0 and CONFIGID1 the ESP32's values and lets RUR and WUR reach its user registers 234 to 236 (F64R_LO,
+F64R_HI, and F64S); other instructions that the LX6 does not have are not refused.
 
 - Instructions: the core instruction set; the code density (16-bit) instructions; 64 physical address registers in
   windows of 16, with the window overflow check, the overflow and underflow exceptions, ENTRY, RETW, MOVSP and its
@@ -652,6 +706,7 @@ folder in the local application data. If neither works, those tests are skipped.
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `FirmwareLoadingTests` | An ELF file made into an application image whose flash segments line up with their addresses, with its checksum and digest; the plans for Arduino's merged image, sketch.ino.bin, and sketch.ino.elf, PlatformIO's firmware.bin, ESP-IDF's build folder and flasher_args.json, and an application with the board's bootloader and partition table; files refused for another chip, as a bootloader, as not a program, with a partition past the flash, and too large for their partition; and, with `UBOARDSIM_ESP32S3_HELLO` (and `UBOARDSIM_ESP32S3_ROM_ELF` for booting), ESP-IDF's hello_world image made again from its ELF byte for byte, and booting on the Feather from separate files, a merged image, and its ELF |
+| `Esp32ClassicTests` | The classic ESP32's I2S0 FIFO timing, repeated word, and TX_PUT_DATA level; a LEDC channel's frequency and duty, with DUTY_START applying the duty and clearing; FluidNC's files and an Arduino merged image planned for the ESP32 and an ESP32-S3 image refused; the DLC32's shift register loaded by GPIO and by I2S0, with the drivers counting steps only while enabled; the limit switches and probe pulling their inputs low; with `UBOARDSIM_ESP32_ROM_ELF` and `UBOARDSIM_ESP32_HELLO` (esp32sim's `web/wasm/fw/public`), ESP-IDF's hello_world booting with one-second delays taking one second; and with `UBOARDSIM_FLUIDNC` and `UBOARDSIM_FLUIDNC_CONFIGS` (see `tools/fetch_fluidnc.sh`), FluidNC booting, taking the DLC32 laser configuration over XMODEM, moving X 10 mm as 1000 steps, running the laser at 50% at 5000 Hz during a G1 move after M3 S500, and reporting a pressed Y limit |
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
 | `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it; the CircuitPython image is `firmware/circuitpython`'s unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names another) |
 | `CircuitPythonIoTests` | CircuitPython's `pwmio` on D13, `analogio` on A0 (ADC2) and A5 (ADC1), and `microcontroller.cpu.temperature` reading the set voltages and die temperature, and the backlight at full brightness |
@@ -682,6 +737,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; and a 555 blinker on a bench supply with no board, running |
+| `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image; the Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
@@ -831,7 +887,7 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) has the full license texts.
 
 - avr8js (MIT): the simulator core is ported from it.
-- esp32sim (MIT): the ESP32-S3 chip model is ported from parts of it.
+- esp32sim (MIT): the ESP32-S3 and classic ESP32 chip models are ported from parts of it.
 - Avrian-Jump assembler, as adapted in avr8js (MIT): the test assembler is ported from it; it is part of the tests
   only.
 - avr-libc (BSD 3-clause license): the HEX files in `tests/Programs` contain its startup code and library functions;

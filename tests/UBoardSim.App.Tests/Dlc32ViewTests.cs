@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text;
+using Avalonia.VisualTree;
+using UBoardSim.App;
+using UBoardSim.Esp32.Firmware;
+
+namespace UBoardSim.App.Tests;
+
+/// <summary>
+/// The MKS DLC32 window. Running FluidNC needs the ESP32 ROM (UBOARDSIM_ESP32_ROM_ELF, or the app's firmware cache),
+/// FluidNC's release folder (UBOARDSIM_FLUIDNC), and fluidnc-config-files (UBOARDSIM_FLUIDNC_CONFIGS); see
+/// tools/fetch_fluidnc.sh. Without them that test is skipped.
+/// </summary>
+public class Dlc32ViewTests
+{
+    static string NewFolder()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "uboardsim-dlc32-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    [Fact(DisplayName = "App: the DLC32 window asks for the ROM and refuses a file that is not an ESP32 program")]
+    public void AsksForRomAndProgram()
+    {
+        string folder = NewFolder();
+        File.WriteAllText(Path.Combine(folder, "notes.txt"), "not a program");
+        Gui.RunDlc32(new FirmwareStore(folder, ""), window =>
+        {
+            var view = window.View;
+            Assert.False(view.LoadProgram(Path.Combine(folder, "notes.txt")));
+            Assert.Null(view.Program);
+            Gui.Screenshot(window, "dlc32-no-rom");
+        });
+    }
+
+    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, uploads its configuration, and shows the X move and its path")]
+    public void RunsFluidNc()
+    {
+        string rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32_ROM_ELF")
+            ?? Path.Combine(FirmwareStore.DefaultFolder, FirmwareStore.Esp32Rom.Name);
+        Assert.SkipUnless(File.Exists(rom), "UBOARDSIM_ESP32_ROM_ELF does not name the ROM ELF file, and the app has not downloaded it.");
+        string? release = Environment.GetEnvironmentVariable("UBOARDSIM_FLUIDNC");
+        string? configs = Environment.GetEnvironmentVariable("UBOARDSIM_FLUIDNC_CONFIGS");
+        Assert.SkipUnless(null != release && File.Exists(Path.Combine(release, "wifi", "firmware.bin")), "UBOARDSIM_FLUIDNC does not name FluidNC's release folder.");
+        Assert.SkipUnless(null != configs && Directory.Exists(Path.Combine(configs, "official")), "UBOARDSIM_FLUIDNC_CONFIGS does not name fluidnc-config-files.");
+        string folder = NewFolder();
+        File.Copy(rom, Path.Combine(folder, FirmwareStore.Esp32Rom.Name));
+        // The official file's Z limit input is active high; the board's pull-up holds an open input high.
+        string config = File.ReadAllText(Path.Combine(configs, "official", "MKS_DLC32_v21_laser.yaml"))
+            .Replace("limit_neg_pin: gpio.34\n", "limit_neg_pin: gpio.34:low\n");
+        Gui.RunDlc32(new FirmwareStore(folder, ""), window =>
+        {
+            var view = window.View;
+            void RunUntil(Func<bool> done, double seconds)
+            {
+                for (double t = 0; seconds > t && !done(); t += 0.25) view.Advance(0.25);
+            }
+            Assert.True(view.LoadProgram(Path.Combine(release, "wifi", "firmware.bin")));
+            Assert.Contains("littlefs.bin", view.Program!.Description);
+            RunUntil(() => view.SerialOutput.Contains("Grbl 4.1 [FluidNC v4.1.1"), 6);
+            Assert.Contains("Grbl 4.1 [FluidNC v4.1.1", view.SerialOutput);
+            Assert.True(view.Upload("config.yaml", Encoding.UTF8.GetBytes(config)));
+            RunUntil(() => !view.Board!.Uploading, 10);
+            RunUntil(() => view.SerialOutput.Contains("/littlefs/config.yaml"), 2);
+            view.Advance(0.5);
+            view.Type("$Bye\n");
+            RunUntil(() => view.SerialOutput.Contains("Board MKS-DLC32 V2.1"), 8);
+            RunUntil(() => view.SerialOutput.EndsWith("for help]\r\n") || view.SerialOutput.EndsWith("for help]\n"), 4);
+            window.View.Board!.SetLimit(1, true);
+            view.Type("M3 S300\nG1 X5 Y3 F600\nM5\nG0 X0 Y5\n");
+            RunUntil(() => 0 == view.Board!.Position[0] && -500 == view.Board.Position[1], 5);
+            Assert.Equal([0L, -500L, 0L], view.Board!.Position);
+            // The cut at 30% power reaches the corner; the travel back has the laser off.
+            Assert.Contains(view.PathPoints, p => 490 <= p.X && -290 >= p.Y && 0.299 < p.Laser && 0.301 > p.Laser);
+            Assert.Equal(0, view.PathPoints[^1].Laser);
+            Assert.Equal((0L, -500L), (view.PathPoints[^1].X, view.PathPoints[^1].Y));
+            Gui.Screenshot(window, "dlc32-fluidnc");
+            window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 1;
+            Gui.Screenshot(window, "dlc32-path");
+        });
+    }
+}

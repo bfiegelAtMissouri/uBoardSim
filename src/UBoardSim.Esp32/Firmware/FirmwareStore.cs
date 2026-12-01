@@ -15,8 +15,8 @@ public sealed record FirmwareFile(string Name, string Description, Uri Source, s
 
 /// <summary>
 /// The firmware files: those shipped with the app (a firmware folder next to it; the app ships the CircuitPython
-/// image), and the others downloaded on first use into a cache folder, so that later runs work offline (the ESP32-S3
-/// mask ROM, whose license does not say it may be redistributed).
+/// image), and the others downloaded on first use into a cache folder, so that later runs work offline (the ESP32 and
+/// ESP32-S3 mask ROMs, whose license does not say they may be redistributed).
 /// </summary>
 public sealed class FirmwareStore
 {
@@ -27,6 +27,15 @@ public sealed class FirmwareStore
         new Uri("https://github.com/espressif/esp-rom-elfs/releases/download/20241011/esp-rom-elfs-20241011.tar.gz"),
         "esp32s3_rev0_rom.elf",
         "c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd");
+
+    /// <summary>The ESP32's mask ROM (chip revision 3) as an ELF file, from Espressif's esp-rom-elfs release 20241011.
+    /// </summary>
+    public static readonly FirmwareFile Esp32Rom = new(
+        "esp32_rev300_rom.elf",
+        "the ESP32 mask ROM (Espressif esp-rom-elfs 20241011)",
+        new Uri("https://github.com/espressif/esp-rom-elfs/releases/download/20241011/esp-rom-elfs-20241011.tar.gz"),
+        "esp32_rev300_rom.elf",
+        "920b70635440517866aab2230964a570d2cf2b676658d93c52fbac108c1cca31");
 
     /// <summary>CircuitPython 10.3.2 for the Adafruit Feather ESP32-S3 TFT, the full flash image (US English).</summary>
     public static readonly FirmwareFile CircuitPythonFeatherS3Tft = new(

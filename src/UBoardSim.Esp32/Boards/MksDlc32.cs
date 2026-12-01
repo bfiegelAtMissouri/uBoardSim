@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Connections from Makerbase's MKS DLC32 V2.1 schematic (github.com/makerbase-mks/MKS-DLC32, hardware/MKS DLC32
+// V2.1_003) and the pin assignments in FluidNC's MKS DLC32 V2.1 configuration files.
+
+using System.Text;
+using UBoardSim.Esp32.Classic;
+using UBoardSim.Esp32.Firmware;
+
+namespace UBoardSim.Esp32.Boards;
+
+/// <summary>
+/// A Makerbase MKS DLC32 V2.1 laser and CNC controller: an ESP32 (ESP32-WROOM-32E) whose USB port is a CH340 serial
+/// converter on UART0 (GPIO1 and GPIO3), a 74HC595 shift register (I2SO.0 to I2SO.7) fed from GPIO16 (BCK, the
+/// shift clock), GPIO21 (DATA), and GPIO17 (WS, the latch clock), three A4988 stepper drivers, the limit switch
+/// inputs on GPIO36 (X), GPIO35 (Y), and GPIO34 (Z) with pull-up resistors, the probe input on GPIO22, and the laser
+/// PWM output on GPIO32. The shift register's outputs are: I2SO.0 the drivers' shared enable (high disables them),
+/// I2SO.1 and I2SO.2 the X driver's STEP and DIR, I2SO.3 and I2SO.4 Z's, I2SO.5 and I2SO.6 Y's, and I2SO.7 the
+/// beeper. The shift register loads from the I2S0 transmitter while the pads route I2S0's signals, one word per
+/// latch (bits 0 to 7 are I2SO.0 to I2SO.7), and from the pads' levels while the program drives them as GPIO. The
+/// touch screen, the SD card, and Wi-Fi are not modeled.
+/// </summary>
+public sealed class MksDlc32
+{
+    public const int BckPin = 16, WsPin = 17, DataPin = 21, LaserPin = 32, ProbePin = 22;
+    public const int EnableBit = 0, BeeperBit = 7;
+    const int I2sWsSignal = 25;
+
+    /// <summary>The axes in the order <see cref="Position"/> and <see cref="Limit"/> list them.</summary>
+    public static readonly string[] AxisNames = ["X", "Y", "Z"];
+
+    /// <summary>Each axis's limit switch input.</summary>
+    public static readonly int[] LimitPins = [36, 35, 34];
+
+    static readonly (int Step, int Direction)[] DriverBits = [(1, 2), (5, 6), (3, 4)];
+
+    public Classic.Esp32 Chip { get; }
+
+    /// <summary>The shift register's outputs, I2SO.0 in bit 0.</summary>
+    public byte Outputs { get; private set; }
+
+    /// <summary>Each driver's position in steps from power-on: a step with DIR high counts up. The program's
+    /// configuration says which direction is positive for its axis.</summary>
+    public long[] Position { get; } = new long[3];
+
+    /// <summary>Whether the drivers are enabled (I2SO.0 low).</summary>
+    public bool DriversEnabled => 0 == (Outputs & (1 << EnableBit));
+
+    public bool BeeperOn => 0 != (Outputs & (1 << BeeperBit));
+
+    readonly bool[] limitPressed = new bool[3];
+    bool probeTouching;
+    uint shift;
+    bool lastBck, lastWs;
+
+    /// <summary>Text the board sent over USB (UART0 through the CH340), as it arrives.</summary>
+    public event Action<string>? SerialReceived;
+
+    /// <summary>Raised when a driver steps: the axis index.</summary>
+    public event Action<int>? Stepped;
+
+    XmodemSender? upload;
+    Action<bool>? uploadFinished;
+
+    /// <param name="romElf">The ESP32 mask ROM (<see cref="FirmwareStore.Esp32Rom"/>).</param>
+    /// <param name="plan">The images to write into the flash.</param>
+    public MksDlc32(byte[] romElf, FlashPlan plan) : this(Prepare(romElf, plan))
+    {
+    }
+
+    static Classic.Esp32 Prepare(byte[] romElf, FlashPlan plan)
+    {
+        var chip = new Classic.Esp32();
+        chip.LoadRom(romElf);
+        foreach (var part in plan.Parts) chip.LoadFlash(part.Offset, part.Data);
+        return chip;
+    }
+
+    /// <summary>The board around <paramref name="chip"/>, whose ROM and flash are loaded already.</summary>
+    public MksDlc32(Classic.Esp32 chip)
+    {
+        Chip = chip;
+        Chip.ConsoleWritten += b =>
+        {
+            if (upload is { } sender)
+            {
+                sender.Receive(b);
+                if (sender.Done || sender.Cancelled)
+                {
+                    upload = null;
+                    uploadFinished?.Invoke(sender.Done);
+                }
+                return;
+            }
+            SerialReceived?.Invoke(((char)b).ToString());
+        };
+        Chip.Rebooted += Connect;
+        Connect();
+    }
+
+    /// <summary>Emulated time since power-on, in seconds.</summary>
+    public double Seconds => (double)Chip.Cycles / Esp32Peripherals.ReferenceHz;
+
+    Esp32Peripherals Peripherals => Chip.Bus.Peripherals;
+
+    void Connect()
+    {
+        Peripherals.I2s0.WordChanged = word =>
+        {
+            if (I2sWsSignal == (Peripherals.Gpio.OutSelect[WsPin] & 0x1FF)) Latch((byte)word);
+        };
+        Peripherals.Gpio.PadChanged = PadChanged;
+        for (int axis = 0; 3 > axis; ++axis) DriveLimit(axis);
+        DriveProbe();
+        lastBck = Peripherals.Gpio.Level(BckPin);
+        lastWs = Peripherals.Gpio.Level(WsPin);
+    }
+
+    void PadChanged(int pin, bool? level)
+    {
+        // Only levels the program drives as GPIO clock the shift register; the I2S0 path delivers whole words.
+        if (null == level || BckPin != pin && WsPin != pin) return;
+        if (BckPin == pin)
+        {
+            if (level.Value && !lastBck) shift = (shift << 1) | (Peripherals.Gpio.Level(DataPin) ? 1u : 0);
+            lastBck = level.Value;
+        }
+        else
+        {
+            if (level.Value && !lastWs) Latch((byte)shift);
+            lastWs = level.Value;
+        }
+    }
+
+    void Latch(byte outputs)
+    {
+        byte before = Outputs;
+        Outputs = outputs;
+        if (0 != (before & (1 << EnableBit))) return;
+        for (int axis = 0; 3 > axis; ++axis)
+        {
+            var (step, direction) = DriverBits[axis];
+            bool rising = 0 == (before & (1 << step)) && 0 != (outputs & (1 << step));
+            if (!rising) continue;
+            Position[axis] += 0 != (outputs & (1 << direction)) ? 1 : -1;
+            Stepped?.Invoke(axis);
+        }
+    }
+
+    /// <summary>Whether the STEP input of <paramref name="axis"/>'s driver is high.</summary>
+    public bool StepHigh(int axis) => 0 != (Outputs & (1 << DriverBits[axis].Step));
+
+    /// <summary>Whether the DIR input of <paramref name="axis"/>'s driver is high.</summary>
+    public bool DirectionHigh(int axis) => 0 != (Outputs & (1 << DriverBits[axis].Direction));
+
+    /// <summary>Whether <paramref name="axis"/>'s limit switch is pressed. A pressed switch pulls its input to ground;
+    /// a released one leaves the pull-up resistor holding it high.</summary>
+    public bool Limit(int axis) => limitPressed[axis];
+
+    public void SetLimit(int axis, bool pressed)
+    {
+        limitPressed[axis] = pressed;
+        DriveLimit(axis);
+    }
+
+    void DriveLimit(int axis)
+    {
+        Peripherals.Gpio.SetInput(LimitPins[axis], !limitPressed[axis]);
+        Chip.Bus.InterruptsDirty = true;
+    }
+
+    /// <summary>Whether the probe touches its plate, pulling GPIO22 low.</summary>
+    public bool Probe
+    {
+        get => probeTouching;
+        set
+        {
+            probeTouching = value;
+            DriveProbe();
+        }
+    }
+
+    void DriveProbe()
+    {
+        Peripherals.Gpio.SetInput(ProbePin, !probeTouching);
+        Chip.Bus.InterruptsDirty = true;
+    }
+
+    /// <summary>The laser output on GPIO32: the PWM frequency in hertz (0 when the pad is a plain level) and the
+    /// fraction of time it is high.</summary>
+    public (double Hz, double Duty) Laser
+    {
+        get
+        {
+            var gpio = Peripherals.Gpio;
+            if (gpio.Driven(LaserPin) is not bool level) return (0, 0);
+            int signal = (int)(gpio.OutSelect[LaserPin] & 0x1FF);
+            if (Peripherals.Ledc.SignalOutput(signal) is { } pwm)
+            {
+                bool inverted = 0 != (gpio.OutSelect[LaserPin] & (1u << 9));
+                return (pwm.Hz, inverted ? 1 - pwm.Duty : pwm.Duty);
+            }
+            return (0, level ? 1 : 0);
+        }
+    }
+
+    /// <summary>Text typed at the serial console, sent to UART0 at the program's baud rate.</summary>
+    public void Type(string text) => Send(Encoding.UTF8.GetBytes(text));
+
+    void Send(byte[] bytes)
+    {
+        Peripherals.Uart[0].HostInput(bytes);
+        Chip.Bus.InterruptsDirty = true;
+    }
+
+    /// <summary>Whether a file upload is in progress.</summary>
+    public bool Uploading => null != upload;
+
+    /// <summary>Sends a file to FluidNC's local file system with its $Xmodem/Receive command and XMODEM, as
+    /// fluidterm does. <paramref name="finished"/> is called with whether the transfer completed. While the upload
+    /// runs, the board's serial output goes to the transfer instead of <see cref="SerialReceived"/>.</summary>
+    public void Upload(string name, byte[] data, Action<bool>? finished = null)
+    {
+        upload = new XmodemSender(data, Send);
+        uploadFinished = finished;
+        Type($"$Xmodem/Receive={name}\n");
+    }
+
+    /// <summary>Presses the board's reset button.</summary>
+    public void Reset()
+    {
+        upload = null;
+        Chip.Reset();
+    }
+
+    public void Run(double seconds) => Chip.RunSeconds(seconds);
+}

@@ -1046,6 +1046,17 @@ public partial class MainView : UserControl
             single.MainView = new FeatherView();
     }
 
+    private void OnOpenDlc32(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            new Dlc32Window().Show(owner);
+            return;
+        }
+        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = new Dlc32View();
+    }
+
     private void OnAbout(object? sender, RoutedEventArgs e)
     {
         string version = Assembly.GetExecutingAssembly()

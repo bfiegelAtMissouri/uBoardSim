@@ -30,6 +30,11 @@ public sealed class SpiMemory : IEspDevice
         }
     }
 
+    /// <summary>Whether the address register is MSB-aligned, as on the classic ESP32: a user command's address is the
+    /// first of its address bits (the flash sees the top 24 of them), and a dedicated flash command's is bits 0 to
+    /// 23.</summary>
+    public bool AddressMsbAligned { get; init; }
+
     /// <summary>Sets the flash size the JEDEC ID reports.</summary>
     public void SetFlashSize(int bytes) => Jedec = [0x20, 0x40, (byte)System.Numerics.BitOperations.TrailingZeroCount(bytes)];
 
@@ -81,8 +86,9 @@ public sealed class SpiMemory : IEspDevice
         for (int i = start; Math.Min(start + size, flash.Length) > i; ++i) flash[i] = 0xFF;
     }
 
-    /// <summary>Runs the pending command against the flash and PSRAM arrays.</summary>
-    public void Execute(byte[] flash, byte[] psram)
+    /// <summary>Runs the pending command against the flash and PSRAM arrays. Returns whether the flash changed.
+    /// </summary>
+    public bool Execute(byte[] flash, byte[] psram)
     {
         uint command = pendingCommand;
         pendingCommand = 0;
@@ -91,7 +97,11 @@ public sealed class SpiMemory : IEspDevice
         int misoBytes = ((int)(Registers.Read(0x28) & 0x3FF) + 8) / 8;
         int mosiBytes = ((int)(Registers.Read(0x24) & 0x3FF) + 8) / 8;
         uint addressBits = ((user1 >> 26) & 0x3F) + 1;
-        uint address = 24 < addressBits ? addressRegister : addressRegister & 0xFF_FFFF;
+        uint address = AddressMsbAligned
+            ? (24 <= addressBits ? addressRegister >> 8 : addressRegister >> (int)(32 - addressBits))
+            : 24 < addressBits ? addressRegister : addressRegister & 0xFF_FFFF;
+        // Dedicated flash commands take the address from bits 0 to 23 on the classic ESP32.
+        uint fixedAddress = AddressMsbAligned ? addressRegister & 0xFF_FFFF : address;
         byte FlashByte(long x) => flash.Length > x ? flash[x] : (byte)0xFF;
         byte[] FlashRead(uint a, int n) => Enumerable.Range(0, n).Select(i => FlashByte(a + (long)i)).ToArray();
         uint misc = Registers.Read(0x34);
@@ -100,7 +110,7 @@ public sealed class SpiMemory : IEspDevice
         if (0 != (command & (1u << 18)) && 0 != (misc & 1) && 0 == (misc & 2))
         {
             ExecutePsram(user2 & 0xFFFF, address, hasMiso, hasMosi, misoBytes, mosiBytes, psram);
-            return;
+            return false;
         }
         if (0 != (command & (1u << 18)))
         {
@@ -125,16 +135,18 @@ public sealed class SpiMemory : IEspDevice
                     for (int i = 0; data.Length > i; ++i)
                         if (flash.Length > address + (long)i) flash[address + i] &= data[i];
                     status &= ~0x02u;
-                    break;
+                    return true;
                 }
-                case 0x20: Erase(flash, (int)eraseAddress, 0x1000); status &= ~0x02u; break;
-                case 0x52: Erase(flash, (int)eraseAddress, 0x8000); status &= ~0x02u; break;
-                case 0xD8: Erase(flash, (int)eraseAddress, 0x10000); status &= ~0x02u; break;
-                case 0xC7: case 0x60: Array.Fill(flash, (byte)0xFF); status &= ~0x02u; break;
+                case 0x20: Erase(flash, (int)eraseAddress, 0x1000); status &= ~0x02u; return true;
+                case 0x52: Erase(flash, (int)eraseAddress, 0x8000); status &= ~0x02u; return true;
+                case 0xD8: Erase(flash, (int)eraseAddress, 0x10000); status &= ~0x02u; return true;
+                case 0xC7: case 0x60: Array.Fill(flash, (byte)0xFF); status &= ~0x02u; return true;
                 default: if (hasMiso) Fill(misoBytes, 0); break;
             }
-            return;
+            return false;
         }
+        bool changed = 0 != (command & ((1u << 25) | (1u << 24) | (1u << 23) | (1u << 22)));
+        address = fixedAddress;
         if (0 != (command & (1u << 31))) SetWBytes(FlashRead(address, misoBytes));
         if (0 != (command & (1u << 28))) SetWBytes(Jedec);
         if (0 != (command & (1u << 30))) status |= 0x02;
@@ -156,6 +168,7 @@ public sealed class SpiMemory : IEspDevice
         }
         if (0 != (command & (1u << 23))) Erase(flash, (int)address, 0x10000);
         if (0 != (command & (1u << 22))) Array.Fill(flash, (byte)0xFF);
+        return changed;
     }
 
     void ExecutePsram(uint command, uint address, bool hasMiso, bool hasMosi, int misoBytes, int mosiBytes, byte[] psram)

@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text;
+using UBoardSim.Esp32.Boards;
+using UBoardSim.Esp32.Classic;
+using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Peripherals;
+using ClassicEsp32 = UBoardSim.Esp32.Classic.Esp32;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The classic ESP32 and the MKS DLC32 V2.1 board: peripheral models through their registers, the board's shift
+/// register and stepper drivers, program loading, ESP-IDF's hello_world, and FluidNC. The tests that boot firmware need
+/// files that are not in this repository and are skipped without them: UBOARDSIM_ESP32_ROM_ELF names
+/// esp32_rev300_rom.elf (espressif/esp-rom-elfs); UBOARDSIM_ESP32_HELLO names a folder holding
+/// classic-hello-bootloader.bin, classic-hello-ptable.bin, and classic-hello_world.bin (esp32sim's web/wasm/fw/public);
+/// UBOARDSIM_FLUIDNC names the folder of FluidNC's v4.1.1 posix release; and UBOARDSIM_FLUIDNC_CONFIGS names a copy of
+/// bdring/fluidnc-config-files. tools/fetch_fluidnc.sh fetches the last two.
+/// </summary>
+public class Esp32ClassicTests
+{
+    const string RomVariable = "UBOARDSIM_ESP32_ROM_ELF";
+    const string HelloVariable = "UBOARDSIM_ESP32_HELLO";
+    const string FluidNcVariable = "UBOARDSIM_FLUIDNC";
+    const string ConfigsVariable = "UBOARDSIM_FLUIDNC_CONFIGS";
+
+    static byte[] Rom()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        return File.ReadAllBytes(rom);
+    }
+
+    [Fact(DisplayName = "ESP32: hello_world boots from the mask ROM, and its one-second delays take one second")]
+    public void HelloWorldBoots()
+    {
+        byte[] rom = Rom();
+        string? folder = Environment.GetEnvironmentVariable(HelloVariable);
+        Assert.SkipUnless(null != folder && File.Exists(Path.Combine(folder, "classic-hello_world.bin")),
+            $"{HelloVariable} does not name the folder with classic-hello_world.bin.");
+        var chip = new ClassicEsp32();
+        chip.LoadRom(rom);
+        chip.LoadFlash(ClassicEsp32.BootloaderOffset, File.ReadAllBytes(Path.Combine(folder, "classic-hello-bootloader.bin")));
+        chip.LoadFlash(ClassicEsp32.PartitionTableOffset, File.ReadAllBytes(Path.Combine(folder, "classic-hello-ptable.bin")));
+        chip.LoadFlash(0x10000, File.ReadAllBytes(Path.Combine(folder, "classic-hello_world.bin")));
+        var lineEnds = new List<double>();
+        chip.ConsoleWritten += b =>
+        {
+            if ('\n' == b) lineEnds.Add((double)chip.Cycles / Esp32Peripherals.ReferenceHz);
+        };
+        chip.RunSeconds(2.5);
+        string console = chip.Console.ToString();
+        Assert.StartsWith("ets Jul 29 2019 12:21:46", console);
+        Assert.Contains("Hello world!", console);
+        Assert.Contains("This is esp32 chip with 2 CPU core(s), WiFi/BTBLE, silicon revision v3.0, 4MB external flash", console);
+        string[] lines = console.Split('\n');
+        int ten = Array.FindIndex(lines, l => l.StartsWith("Restarting in 10 seconds"));
+        int nine = Array.FindIndex(lines, l => l.StartsWith("Restarting in 9 seconds"));
+        Assert.True(0 < ten && ten + 1 == nine, console);
+        Assert.InRange(lineEnds[nine] - lineEnds[ten], 0.99, 1.01);
+    }
+
+    [Fact(DisplayName = "ESP32: the I2S0 FIFO sends a word every 32 BCK periods, repeats the last word, and holds TX_PUT_DATA while at the threshold or below")]
+    public void I2sFifo()
+    {
+        var i2s = new ClassicI2s();
+        IEspDevice device = i2s;
+        var words = new List<uint>();
+        i2s.WordChanged = words.Add;
+        i2s.Write(0xAC, 5);                     // CLKM_DIV_NUM 5: 32 MHz
+        i2s.Write(0xB0, 2);                     // TX_BCK_DIV_NUM 2: BCK 16 MHz, a word every 2 us
+        i2s.Write(0x20, 2u << 6);               // TX_DATA_NUM 2
+        i2s.Write(0x14, 1u << 1);               // TX_PUT_DATA_INT_ENA
+        foreach (uint word in new uint[] { 1, 1, 2, 3 }) i2s.Write(0, word);
+        Assert.Equal(0ul, device.InterruptSources);
+        Assert.Null(device.NextDeadline);       // not started
+        i2s.Write(0x08, 1u << 4);               // TX_START
+        Assert.Equal(0ul, device.InterruptSources);
+        Assert.Equal(320ul, device.NextDeadline);   // two words of 160 APB ticks until two remain
+        device.Tick(159);
+        Assert.Empty(words);
+        device.Tick(1);
+        Assert.Equal([1u], words);
+        Assert.Equal(0ul, device.InterruptSources);
+        device.Tick(160);
+        Assert.Equal([1u], words);              // the same word again: no change
+        Assert.Equal(2, i2s.Count);
+        // Two words left: at the threshold, the interrupt holds until the handler refills the FIFO.
+        Assert.Equal(1ul, device.InterruptSources);
+        i2s.Write(0x18, 1u << 1);
+        Assert.Equal(1ul, device.InterruptSources);
+        Assert.Equal(0ul, device.NextDeadline);
+        device.Tick(320);
+        Assert.Equal([1u, 2u, 3u], words);
+        device.Tick(1600);
+        Assert.Equal(14ul, i2s.WordsSent);      // 4 words from the FIFO, then the last word 10 more times
+        i2s.Write(0x08, (1u << 4) | (1u << 2)); // TX_FIFO_RESET
+        Assert.Equal(0, i2s.Count);
+    }
+
+    [Fact(DisplayName = "ESP32: a LEDC channel's frequency and duty come from its timer and DUTY, which DUTY_START applies and then clears")]
+    public void LedcChannel()
+    {
+        var ledc = new ClassicLedc();
+        // High-speed timer 0: 13-bit duty, APB clock divided by 1.953125 (500 / 256): 80 MHz / 1.953125 / 8192 = 5000 Hz.
+        ledc.Write(0x140, 13u | (500u << 5) | (1u << 25));
+        ledc.Write(0x0, 1u << 2);               // channel 0 on timer 0, SIG_OUT_EN
+        ledc.Write(0x8, 4096u << 4);
+        Assert.Equal(0, ledc.ChannelOutput(false, 0).Duty);
+        ledc.Write(0xC, 1u << 31);
+        Assert.Equal(0u, ledc.Read(0xC) & (1u << 31));
+        var output = Assert.NotNull(ledc.SignalOutput(ClassicLedc.HighSpeedSignal0));
+        Assert.Equal(5000, output.Hz, 6);
+        Assert.Equal(0.5, output.Duty, 6);
+        ledc.Write(0x0, 1u << 3);               // output off, idle level high
+        Assert.Equal(1, ledc.ChannelOutput(false, 0).Duty);
+        Assert.Null(ledc.SignalOutput(70));
+    }
+
+    [Fact(DisplayName = "ESP32: an application goes into app0 at 0x1000-based offsets with FluidNC's littlefs.bin, and a merged image starts with padding")]
+    public void ClassicProgramFiles()
+    {
+        const int FlashSize = 4 << 20;
+        byte[] app = FirmwareFiles.App(0), bootloader = FirmwareFiles.Bootloader(0);
+        var table = FirmwareFiles.Table(("nvs", 1, 2, 0x9000, 0x5000), ("otadata", 1, 0, 0xE000, 0x2000),
+            ("app0", 0, 0x10, 0x10000, 0x1E0000), ("app1", 0, 0x11, 0x1F0000, 0x1E0000), ("spiffs", 1, 0x82, 0x3D0000, 0x30000));
+        var files = new Dictionary<string, byte[]>
+        {
+            ["bootloader.bin"] = bootloader, ["partitions.bin"] = table, ["littlefs.bin"] = new byte[0x30000],
+        };
+        var plan = FlashLoader.Plan("firmware.bin", app, FirmwareFiles.Folder(files), EspChip.Esp32, FlashSize);
+        Assert.Equal([(0x1000u, "bootloader.bin"), (0x8000u, "partitions.bin"), (0x10000u, "firmware.bin"), (0x3D0000u, "littlefs.bin")],
+            plan.Parts.Select(p => (p.Offset, p.Source)));
+
+        var merged = FirmwareFiles.Merged((0x1000, bootloader), (0x8000, table), (0x10000, app));
+        Assert.Equal(0xFF, merged[0]);
+        Assert.True(FlashLoader.IsWholeFlash(merged, EspChip.Esp32));
+        Assert.False(FlashLoader.IsWholeFlash(merged, EspChip.Esp32S3));
+        Assert.Equal(0u, Assert.Single(FlashLoader.Plan("sketch.ino.merged.bin", merged, _ => null, EspChip.Esp32, FlashSize).Parts).Offset);
+
+        // An image built for the ESP32-S3 is refused.
+        string message = Assert.Throws<InvalidDataException>(() => FlashLoader.Plan("firmware.bin", FirmwareFiles.App(),
+            FirmwareFiles.Folder(files), EspChip.Esp32, FlashSize)).Message;
+        Assert.Contains("ESP32-S3", message);
+    }
+
+    [Fact(DisplayName = "DLC32: the 74HC595 shifts on BCK and latches on WS from GPIO, takes I2S0's words, and the drivers count steps while enabled")]
+    public void ShiftRegisterAndDrivers()
+    {
+        var board = new MksDlc32(new ClassicEsp32());
+        var gpio = board.Chip.Bus.Peripherals.Gpio;
+        gpio.Write(0x24, (1u << MksDlc32.BckPin) | (1u << MksDlc32.WsPin) | (1u << MksDlc32.DataPin));
+        void Pin(int pin, bool high) => gpio.Write(high ? 0x08u : 0x0Cu, 1u << pin);
+        void ShiftOut(uint word)
+        {
+            Pin(MksDlc32.WsPin, false);
+            for (int bit = 31; 0 <= bit; --bit)
+            {
+                Pin(MksDlc32.DataPin, 0 != (word & (1u << bit)));
+                Pin(MksDlc32.BckPin, true);
+                Pin(MksDlc32.BckPin, false);
+            }
+            Pin(MksDlc32.WsPin, true);
+        }
+        ShiftOut(0x81);                         // disabled, beeper on
+        Assert.Equal(0x81, board.Outputs);
+        Assert.False(board.DriversEnabled);
+        Assert.True(board.BeeperOn);
+        ShiftOut(0x02);                         // an X step while disabled: not counted
+        Assert.Equal(0L, board.Position[0]);
+        ShiftOut(0x00);
+        ShiftOut(0x02 | 0x04);                  // X step with DIR high
+        Assert.Equal(1L, board.Position[0]);
+
+        // I2S0 drives the pads: each word it sends is latched.
+        gpio.Write(0x530 + 4 * MksDlc32.WsPin, 25);
+        var i2s = board.Chip.Bus.Peripherals.I2s0;
+        i2s.Write(0xAC, 5);
+        i2s.Write(0xB0, 2);
+        foreach (uint word in new uint[] { 0x00, 0x20, 0x00, 0x20, 0x08 | 0x10, 0x00 }) i2s.Write(0, word);
+        i2s.Write(0x08, 1u << 4);
+        ((IEspDevice)i2s).Tick(6 * 160);
+        Assert.Equal([1L, -2L, 1L], board.Position);
+        Assert.Equal(0, board.Outputs);
+    }
+
+    [Fact(DisplayName = "DLC32: a pressed limit switch or probe pulls its input low; released, the pull-up holds it high")]
+    public void LimitsAndProbe()
+    {
+        var board = new MksDlc32(new ClassicEsp32());
+        var gpio = board.Chip.Bus.Peripherals.Gpio;
+        Assert.True(gpio.Level(36));
+        board.SetLimit(0, true);
+        Assert.False(gpio.Level(36));
+        Assert.True(board.Limit(0));
+        Assert.True(gpio.Level(35));
+        board.Probe = true;
+        Assert.False(gpio.Level(MksDlc32.ProbePin));
+        board.SetLimit(0, false);
+        Assert.True(gpio.Level(36));
+    }
+
+    /// <summary>FluidNC's release folder and its MKS DLC32 V2.1 laser configuration, with the Z limit input marked
+    /// active low as the X and Y inputs are: the board's pull-up holds an open input high, which the official file's
+    /// active-high Z input reads as a pressed switch.</summary>
+    static (string Firmware, byte[] Config) FluidNc()
+    {
+        string? release = Environment.GetEnvironmentVariable(FluidNcVariable);
+        string? configs = Environment.GetEnvironmentVariable(ConfigsVariable);
+        Assert.SkipUnless(null != release && File.Exists(Path.Combine(release, "wifi", "firmware.bin")),
+            $"{FluidNcVariable} does not name FluidNC's release folder.");
+        string? config = null == configs ? null : Path.Combine(configs, "official", "MKS_DLC32_v21_laser.yaml");
+        Assert.SkipUnless(null != config && File.Exists(config), $"{ConfigsVariable} does not name fluidnc-config-files.");
+        string text = File.ReadAllText(config).Replace("limit_neg_pin: gpio.34\n", "limit_neg_pin: gpio.34:low\n");
+        return (Path.Combine(release, "wifi", "firmware.bin"), Encoding.UTF8.GetBytes(text));
+    }
+
+    [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, and runs the laser on LEDC")]
+    public void FluidNcRunsTheBoard()
+    {
+        byte[] rom = Rom();
+        var (firmware, config) = FluidNc();
+        var board = new MksDlc32(rom, FlashLoader.FromFile(firmware, EspChip.Esp32, 4 << 20));
+        var serial = new StringBuilder();
+        board.SerialReceived += text => serial.Append(text);
+        double laserWhileStepping = 0, laserHz = 0;
+        board.Stepped += _ => (laserHz, laserWhileStepping) = (board.Laser.Hz, Math.Max(laserWhileStepping, board.Laser.Duty));
+        void RunUntil(string text, double seconds)
+        {
+            for (double t = 0; seconds > t && !serial.ToString().Contains(text); t += 0.1) board.Run(0.1);
+            Assert.Contains(text, serial.ToString());
+        }
+        RunUntil("Grbl 4.1 [FluidNC v4.1.1", 6);
+
+        bool? uploaded = null;
+        board.Upload("config.yaml", config, done => uploaded = done);
+        for (int i = 0; 100 > i && null == uploaded; ++i) board.Run(0.1);
+        Assert.True(uploaded);
+        RunUntil($"Received {config.Length} bytes to file /littlefs/config.yaml", 2);
+        board.Run(0.5);
+        serial.Clear();
+        board.Type("$Bye\n");
+        RunUntil("Board MKS-DLC32 V2.1", 8);
+        RunUntil("Grbl 4.1 [FluidNC v4.1.1", 4);
+        Assert.DoesNotContain("ALARM", serial.ToString());
+
+        serial.Clear();
+        board.Type("G0 X10\n");
+        RunUntil("ok", 1);
+        board.Run(2);
+        Assert.Equal([1000L, 0L, 0L], board.Position);
+        Assert.Equal(0, laserWhileStepping);
+
+        board.Type("M3 S500\nG1 X12 F600\n");
+        board.Run(1);
+        Assert.Equal(1200L, board.Position[0]);
+        Assert.Equal(5000, laserHz, 6);
+        Assert.InRange(laserWhileStepping, 0.499, 0.501);
+
+        serial.Clear();
+        board.SetLimit(1, true);
+        board.Type("?");
+        RunUntil(">", 0.5);
+        Assert.Contains("Pn:Y", serial.ToString());
+    }
+}

@@ -138,6 +138,10 @@ public sealed partial class XtensaCpu
     /// without a simulator.</summary>
     public Func<XtensaCpu, bool>? SimCall { get; set; }
 
+    /// <summary>An Xtensa LX6 core as in the classic ESP32: its configuration ID registers (esp32sim,
+    /// esp32/src/soc.rs) and its user registers 234 to 236.</summary>
+    public bool Lx6 { get; init; }
+
     /// <summary>Puts the core in its reset state and sets the PC to the reset vector.</summary>
     public void Reset()
     {
@@ -156,8 +160,8 @@ public sealed partial class XtensaCpu
         // and the two configuration ID registers.
         specialRegisters[CPENABLE] = 0xFF;
         specialRegisters[MEMCTL] = 1;
-        specialRegisters[CONFIGID0] = 0xC2EC_FAFE;
-        specialRegisters[CONFIGID1] = 0x22F8_6EDF;
+        specialRegisters[CONFIGID0] = Lx6 ? 0xC2BC_FFFEu : 0xC2EC_FAFE;
+        specialRegisters[CONFIGID1] = Lx6 ? 0x1CC5_FE96u : 0x22F8_6EDF;
         Pc = ResetVector;
         Waiting = false;
         Instructions = 0;
@@ -515,7 +519,7 @@ public sealed partial class XtensaCpu
         int slot = (int)((key * 0x9E37_79B1u) >> (32 - DecodeCacheBits));
         if (key != decodedKeys[slot])
         {
-            decoded[slot] = XtensaDecoder.Decode(word);
+            decoded[slot] = XtensaDecoder.Decode(word, Lx6);
             decodedKeys[slot] = key;
         }
         return ref decoded[slot];
