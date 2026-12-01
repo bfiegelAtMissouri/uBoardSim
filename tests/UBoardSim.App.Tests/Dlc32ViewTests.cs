@@ -86,6 +86,8 @@ public class Dlc32ViewTests
             RunUntil(() => view.SerialOutput.Contains("[FILE: cut.gcode|SIZE:11]"), 2);
             Assert.Contains("[FILE: cut.gcode|SIZE:11]", view.SerialOutput);
             Assert.False(view.AddCardFile("big.bin", new byte[Dlc32View.CardSize]));
+            // The card is FAT32, as a card of its size comes formatted.
+            Assert.Equal("FAT32   ", Encoding.ASCII.GetString(view.CardImage, 82, 8));
             Assert.Equal(["cut.gcode"], view.CardFiles.Select(f => f.Path));
             window.GetVisualDescendants().OfType<Avalonia.Controls.TabControl>().First().SelectedIndex = 2;
             Gui.Screenshot(window, "dlc32-sd-card");

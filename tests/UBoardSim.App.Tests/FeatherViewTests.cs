@@ -40,6 +40,19 @@ public class FeatherViewTests
         Assert.Null(drives.Load());
     }
 
+    [Fact(DisplayName = "App: a sparse store keeps only the chunks that are not zeros and gives the whole image back")]
+    public void SparseStoreRoundTrip()
+    {
+        var cards = new DriveStore(NewFolder(), "sdcard.sparse", true);
+        var image = new byte[8 << 20];
+        image[5] = 1;
+        image[(3 << 20) + 70_000] = 2;
+        image[^1] = 3;
+        Assert.True(cards.Save(image));
+        Assert.InRange(new FileInfo(cards.FilePath).Length, 3 * 64 * 1024, 4 * 64 * 1024);
+        Assert.Equal(image, cards.Load());
+    }
+
     /// <summary>A firmware folder with the ROM and CircuitPython, or null to skip.</summary>
     static FirmwareStore? FirmwareOrSkip()
     {

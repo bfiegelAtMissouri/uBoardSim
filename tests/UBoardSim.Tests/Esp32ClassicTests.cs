@@ -290,9 +290,9 @@ public class Esp32ClassicTests
         byte[] rom = Rom();
         var (firmware, config) = FluidNc();
         var board = new MksDlc32(rom, FlashLoader.FromFile(firmware, EspChip.Esp32, 4 << 20));
-        var card = new byte[32 << 20];
+        var card = new byte[64 << 20];
         var files = new FatVolume(card, 0, card.Length);
-        files.Format("DLC32");
+        files.FormatFat32("DLC32");
         files.WriteAllText("job.gcode", "G1 X14 F600\n");
         board.InsertCard(card);
         var serial = new StringBuilder();

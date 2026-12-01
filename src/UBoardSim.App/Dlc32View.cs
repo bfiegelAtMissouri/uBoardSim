@@ -35,8 +35,8 @@ public sealed class Dlc32View : UserControl
     private const int PathSpacing = 10;
     private const int FlashSize = 4 << 20;
 
-    /// <summary>The microSD card's size: 32 MB, the largest FAT16 volume <see cref="FatVolume"/> formats.</summary>
-    public const int CardSize = 32 << 20;
+    /// <summary>The microSD card's size: 256 MB, formatted FAT32 as cards are.</summary>
+    public const int CardSize = 256 << 20;
 
     private readonly FirmwareStore store;
     private readonly DriveStore cardStore;
@@ -346,7 +346,7 @@ public sealed class Dlc32View : UserControl
     private static byte[] NewCard()
     {
         var image = new byte[CardSize];
-        new FatVolume(image, 0, image.Length).Format("DLC32");
+        new FatVolume(image, 0, image.Length).FormatFat32("DLC32");
         return image;
     }
 
@@ -406,14 +406,12 @@ public sealed class Dlc32View : UserControl
     /// <summary>Writes a file onto the card. Returns whether it fit; if not, the card is unchanged.</summary>
     public bool AddCardFile(string path, byte[] data)
     {
-        var backup = (byte[])cardImage.Clone();
         try
         {
             Card().WriteAllBytes(path, data);
         }
         catch (Exception exception) when (exception is IOException or ArgumentException)
         {
-            backup.CopyTo(cardImage, 0);
             Status($"{path} could not be written to the card: {exception.Message}");
             return false;
         }
@@ -430,10 +428,11 @@ public sealed class Dlc32View : UserControl
         return deleted;
     }
 
-    /// <summary>Formats the card, leaving it empty.</summary>
+    /// <summary>Replaces the card's contents with an empty FAT32 file system.</summary>
     public void EraseCard()
     {
-        Card().Format("DLC32");
+        cardImage = NewCard();
+        PlaceCard();
         ListCard();
         SaveCard();
     }

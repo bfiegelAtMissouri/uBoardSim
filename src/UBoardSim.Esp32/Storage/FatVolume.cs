@@ -10,8 +10,8 @@ namespace UBoardSim.Esp32.Storage;
 public sealed record FatEntry(string Name, bool IsDirectory, int Size);
 
 /// <summary>
-/// A FAT12 or FAT16 file system in a region of memory, such as the CIRCUITPY drive in the flash of a CircuitPython
-/// board: format it, list directories, and read, write, and delete files and directories by path ("lib/foo.py").
+/// A FAT12, FAT16, or FAT32 file system in a region of memory, such as the CIRCUITPY drive in the flash of a
+/// CircuitPython board or a microSD card: format it, list directories, and read, write, and delete files and directories by path ("lib/foo.py").
 /// Names longer than 8.3 or in mixed case get long file name entries. Paths are matched without regard to case.
 /// Timestamps are fixed at <see cref="Timestamp"/>, so that the same files give the same image.
 /// </summary>
@@ -26,7 +26,8 @@ public sealed class FatVolume
     readonly int length;
     int bytesPerSector, sectorsPerCluster, reservedSectors, fatCount, rootEntries, sectorsPerFat, totalSectors;
     int clusterCount;
-    bool fat16;
+    bool fat16, fat32;
+    int rootCluster, fsInfoSector;
 
     /// <summary>The time written into new directory entries.</summary>
     public DateTime Timestamp { get; set; } = new(2026, 1, 1);
@@ -65,11 +66,12 @@ public sealed class FatVolume
 
     /// <summary>
     /// Writes an empty file system over the whole region, with the layout FatFs chooses for CircuitPython's drive:
-    /// 512-byte sectors, one sector per cluster, one FAT, and 512 root directory entries, and the volume label.
+    /// 512-byte sectors, one sector per cluster, one FAT, and 512 root directory entries, and the volume label. The
+    /// rest of the region is filled with <paramref name="fill"/> (0xFF, as erased flash reads).
     /// </summary>
-    public void Format(string label = "CIRCUITPY")
+    public void Format(string label = "CIRCUITPY", byte fill = 0xFF)
     {
-        Bytes(0, length).Fill(0xFF);
+        Bytes(0, length).Fill(fill);
         int sectors = length / 512;
         Bytes(0, 512 * 2).Clear();
         var boot = Bytes(0, 512);
@@ -113,6 +115,81 @@ public sealed class FatVolume
         WriteTimes(volume);
     }
 
+    /// <summary>
+    /// Writes an empty FAT32 file system over the whole region, as a card's FAT32 format lays it out: 512-byte sectors,
+    /// 32 reserved sectors with the FSInfo sector at 1 and the boot sector's backup at 6, two FATs, the root directory
+    /// in cluster 2, and clusters of up to 8 sectors, as large as leaves at least 65,525 of them (the fewest FAT32
+    /// has). Like a quick format, it clears only the reserved sectors, the FATs, and the root directory's cluster;
+    /// the data clusters keep whatever they held. The region must be at least about 33 MB.
+    /// </summary>
+    public void FormatFat32(string label)
+    {
+        int sectors = length / 512;
+        const int Reserved = 32, Fats = 2;
+        int sectorsPerCluster = 8, fatSectors = 0, clusters = 0;
+        for (; 1 <= sectorsPerCluster; sectorsPerCluster /= 2)
+        {
+            // The smallest FAT that holds an entry for every cluster left after the FATs, as FatFs checks on mounting.
+            fatSectors = 1;
+            while (true)
+            {
+                clusters = (sectors - Reserved - Fats * fatSectors) / sectorsPerCluster;
+                if ((long)(clusters + 2) * 4 <= (long)fatSectors * 512) break;
+                ++fatSectors;
+            }
+            if (65525 <= clusters) break;
+        }
+        if (65525 > clusters) throw new ArgumentException("The region is too small for FAT32.");
+        Bytes(0, (Reserved + Fats * fatSectors + sectorsPerCluster) * 512).Clear();
+        var boot = Bytes(0, 512);
+        boot[0] = 0xEB; boot[1] = 0x58; boot[2] = 0x90;
+        Encoding.ASCII.GetBytes("MSDOS5.0").CopyTo(boot[3..]);
+        BinaryPrimitives.WriteUInt16LittleEndian(boot[11..], 512);
+        boot[13] = (byte)sectorsPerCluster;
+        BinaryPrimitives.WriteUInt16LittleEndian(boot[14..], Reserved);
+        boot[16] = Fats;
+        boot[21] = 0xF8;
+        BinaryPrimitives.WriteUInt16LittleEndian(boot[24..], 63);
+        BinaryPrimitives.WriteUInt16LittleEndian(boot[26..], 255);
+        BinaryPrimitives.WriteUInt32LittleEndian(boot[32..], (uint)sectors);
+        BinaryPrimitives.WriteUInt32LittleEndian(boot[36..], (uint)fatSectors);
+        BinaryPrimitives.WriteUInt32LittleEndian(boot[44..], 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(boot[48..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(boot[50..], 6);
+        boot[64] = 0x80;
+        boot[66] = 0x29;
+        BinaryPrimitives.WriteUInt32LittleEndian(boot[67..], 0x2026_0101);
+        Encoding.ASCII.GetBytes(label.ToUpperInvariant().PadRight(11)[..11]).CopyTo(boot[71..]);
+        Encoding.ASCII.GetBytes("FAT32   ").CopyTo(boot[82..]);
+        boot[510] = 0x55; boot[511] = 0xAA;
+        boot.CopyTo(Bytes(6 * 512, 512));
+        var info = Bytes(512, 512);
+        BinaryPrimitives.WriteUInt32LittleEndian(info, 0x4161_5252);
+        BinaryPrimitives.WriteUInt32LittleEndian(info[484..], 0x6141_7272);
+        BinaryPrimitives.WriteUInt32LittleEndian(info[508..], 0xAA55_0000);
+        info.CopyTo(Bytes(7 * 512, 512));
+        ReadBootSector();
+        InvalidateFsInfo();
+        SetFat(0, 0x0FFF_FFF8);
+        SetFat(1, 0x0FFF_FFFF);
+        SetFat(2, 0x0FFF_FFFF);
+        var volume = Bytes(ClusterOffset(2), EntrySize);
+        Encoding.ASCII.GetBytes(label.ToUpperInvariant().PadRight(11)[..11]).CopyTo(volume);
+        volume[11] = AttributeVolume;
+        WriteTimes(volume);
+    }
+
+    /// <summary>Marks the FAT32 FSInfo sector's free cluster count and next free cluster unknown, so that FatFs counts
+    /// them again after this class changes the FAT.</summary>
+    void InvalidateFsInfo()
+    {
+        if (!fat32 || 0 == fsInfoSector) return;
+        var info = Bytes((long)fsInfoSector * bytesPerSector, 512);
+        if (0x4161_5252 != BinaryPrimitives.ReadUInt32LittleEndian(info)) return;
+        BinaryPrimitives.WriteUInt32LittleEndian(info[488..], 0xFFFF_FFFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(info[492..], 0xFFFF_FFFF);
+    }
+
     void ReadBootSector()
     {
         var boot = Bytes(0, 512);
@@ -124,11 +201,15 @@ public sealed class FatVolume
         totalSectors = BinaryPrimitives.ReadUInt16LittleEndian(boot[19..]);
         if (0 == totalSectors) totalSectors = (int)BinaryPrimitives.ReadUInt32LittleEndian(boot[32..]);
         sectorsPerFat = BinaryPrimitives.ReadUInt16LittleEndian(boot[22..]);
+        if (0 == sectorsPerFat) sectorsPerFat = (int)BinaryPrimitives.ReadUInt32LittleEndian(boot[36..]);
         int rootSectors = (rootEntries * EntrySize + bytesPerSector - 1) / bytesPerSector;
         int dataSectors = totalSectors - reservedSectors - fatCount * sectorsPerFat - rootSectors;
         clusterCount = dataSectors / sectorsPerCluster;
-        if (65525 <= clusterCount) throw new NotSupportedException("FAT32 volumes are not supported.");
-        fat16 = 4085 <= clusterCount;
+        // The cluster count decides the type, as Microsoft's FAT specification says.
+        fat32 = 65525 <= clusterCount;
+        fat16 = !fat32 && 4085 <= clusterCount;
+        rootCluster = fat32 ? (int)BinaryPrimitives.ReadUInt32LittleEndian(boot[44..]) : 0;
+        fsInfoSector = fat32 ? BinaryPrimitives.ReadUInt16LittleEndian(boot[48..]) : 0;
     }
 
     long FatOffset => (long)reservedSectors * bytesPerSector;
@@ -136,10 +217,11 @@ public sealed class FatVolume
     long DataOffset => RootOffset + (long)((rootEntries * EntrySize + bytesPerSector - 1) / bytesPerSector) * bytesPerSector;
     int ClusterBytes => sectorsPerCluster * bytesPerSector;
     long ClusterOffset(int cluster) => DataOffset + (long)(cluster - 2) * ClusterBytes;
-    int EndOfChain => fat16 ? 0xFFF8 : 0xFF8;
+    int EndOfChain => fat32 ? 0x0FFF_FFF8 : fat16 ? 0xFFF8 : 0xFF8;
 
     int GetFat(int cluster)
     {
+        if (fat32) return (int)(BinaryPrimitives.ReadUInt32LittleEndian(Bytes(FatOffset + (long)cluster * 4, 4)) & 0x0FFF_FFFF);
         if (fat16) return BinaryPrimitives.ReadUInt16LittleEndian(Bytes(FatOffset + cluster * 2, 2));
         var pair = Bytes(FatOffset + cluster * 3 / 2, 2);
         int value = pair[0] | pair[1] << 8;
@@ -151,6 +233,14 @@ public sealed class FatVolume
         for (int copy = 0; fatCount > copy; ++copy)
         {
             long fat = FatOffset + (long)copy * sectorsPerFat * bytesPerSector;
+            if (fat32)
+            {
+                // The top four bits are reserved and kept.
+                var entry = Bytes(fat + (long)cluster * 4, 4);
+                uint kept = BinaryPrimitives.ReadUInt32LittleEndian(entry) & 0xF000_0000;
+                BinaryPrimitives.WriteUInt32LittleEndian(entry, kept | ((uint)value & 0x0FFF_FFFF));
+                continue;
+            }
             if (fat16)
             {
                 BinaryPrimitives.WriteUInt16LittleEndian(Bytes(fat + cluster * 2, 2), (ushort)value);
@@ -180,6 +270,7 @@ public sealed class FatVolume
     void FreeChain(int first)
     {
         foreach (int c in Chain(first)) SetFat(c, 0);
+        InvalidateFsInfo();
     }
 
     /// <summary>Allocates <paramref name="count"/> free clusters, chained in order, cleared to zero. Returns the
@@ -191,6 +282,7 @@ public sealed class FatVolume
         for (int c = 2; clusterCount + 2 > c && count > found.Count; ++c)
             if (0 == GetFat(c)) found.Add(c);
         if (count > found.Count) throw new IOException("The drive is full.");
+        InvalidateFsInfo();
         for (int i = 0; count > i; ++i)
         {
             SetFat(found[i], count - 1 > i ? found[i + 1] : EndOfChain | 0xF);
@@ -211,18 +303,20 @@ public sealed class FatVolume
         }
     }
 
-    // A directory is the fixed root (cluster 0) or a cluster chain; its entries are addressed by byte offsets in the
-    // image.
+    // A directory is the root (cluster 0: a fixed area, or on FAT32 the chain from the root cluster) or a cluster
+    // chain; its entries are addressed by byte offsets in the image.
+
+    int DirectoryChain(int directoryCluster) => 0 == directoryCluster && fat32 ? rootCluster : directoryCluster;
 
     List<long> EntrySlots(int directoryCluster)
     {
         var slots = new List<long>();
-        if (0 == directoryCluster)
+        if (0 == directoryCluster && !fat32)
         {
             for (int i = 0; rootEntries > i; ++i) slots.Add(RootOffset + (long)i * EntrySize);
             return slots;
         }
-        foreach (int c in Chain(directoryCluster))
+        foreach (int c in Chain(DirectoryChain(directoryCluster)))
             for (int i = 0; ClusterBytes / EntrySize > i; ++i) slots.Add(ClusterOffset(c) + (long)i * EntrySize);
         return slots;
     }
@@ -270,7 +364,8 @@ public sealed class FatVolume
                 continue;
             }
             string name = 0 < longName.Count ? string.Concat(longName.Values) : ShortName(e);
-            int cluster = BinaryPrimitives.ReadUInt16LittleEndian(e.AsSpan(26));
+            int cluster = BinaryPrimitives.ReadUInt16LittleEndian(e.AsSpan(26))
+                | (fat32 ? BinaryPrimitives.ReadUInt16LittleEndian(e.AsSpan(20)) << 16 : 0);
             int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(e.AsSpan(28));
             yield return new Found(name, slot, [.. longSlots], e[11], cluster, size);
             longSlots.Clear();
@@ -363,7 +458,9 @@ public sealed class FatVolume
 
     public string ReadAllText(string path) => Encoding.UTF8.GetString(ReadAllBytes(path));
 
-    /// <summary>Creates or replaces a file, creating the directories on its path.</summary>
+    /// <summary>Creates or replaces a file, creating the directories on its path. A file larger than the free space
+    /// (with the space of the file it replaces) is refused with an <see cref="IOException"/> before anything changes.
+    /// </summary>
     public void WriteAllBytes(string path, ReadOnlySpan<byte> data)
     {
         var parts = Split(path);
@@ -371,8 +468,12 @@ public sealed class FatVolume
         var existing = Entries(directory).FirstOrDefault(f => Same(f.Name, parts[^1]));
         if (null != existing && 0 != (existing.Attributes & AttributeDirectory))
             throw new IOException($"{path} is a directory.");
+        int needed = (data.Length + ClusterBytes - 1) / ClusterBytes;
+        // Refused before anything changes when it cannot fit, counting the clusters the old file frees.
+        if (needed > FreeBytes / ClusterBytes + (null == existing ? 0 : Chain(existing.Cluster).Count))
+            throw new IOException("The drive is full.");
         if (null != existing) FreeChain(existing.Cluster);
-        int first = Allocate((data.Length + ClusterBytes - 1) / ClusterBytes);
+        int first = Allocate(needed);
         int done = 0;
         foreach (int c in Chain(first))
         {
@@ -383,7 +484,7 @@ public sealed class FatVolume
         if (null != existing)
         {
             var e = Bytes(existing.Slot, EntrySize);
-            BinaryPrimitives.WriteUInt16LittleEndian(e[26..], (ushort)first);
+            SetCluster(e, first);
             BinaryPrimitives.WriteUInt32LittleEndian(e[28..], (uint)data.Length);
             e[11] |= AttributeArchive;
             WriteTimes(e);
@@ -412,12 +513,12 @@ public sealed class FatVolume
             var dot = Bytes(ClusterOffset(created), EntrySize);
             Encoding.ASCII.GetBytes(".          ").CopyTo(dot);
             dot[11] = AttributeDirectory;
-            BinaryPrimitives.WriteUInt16LittleEndian(dot[26..], (ushort)created);
+            SetCluster(dot, created);
             WriteTimes(dot);
             var dotdot = Bytes(ClusterOffset(created) + EntrySize, EntrySize);
             Encoding.ASCII.GetBytes("..         ").CopyTo(dotdot);
             dotdot[11] = AttributeDirectory;
-            BinaryPrimitives.WriteUInt16LittleEndian(dotdot[26..], (ushort)cluster);
+            SetCluster(dotdot, cluster);
             WriteTimes(dotdot);
             AddEntry(cluster, part, AttributeDirectory, created, 0);
             cluster = created;
@@ -436,6 +537,14 @@ public sealed class FatVolume
         if (0 != entry.Cluster) FreeChain(entry.Cluster);
         foreach (long slot in entry.LongSlots.Append(entry.Slot)) image[baseOffset + slot] = Deleted;
         return true;
+    }
+
+    /// <summary>Writes a directory entry's first cluster: the low 16 bits at 26, and on FAT32 the high 16 bits at 20.
+    /// </summary>
+    void SetCluster(Span<byte> e, int cluster)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(e[26..], (ushort)cluster);
+        if (fat32) BinaryPrimitives.WriteUInt16LittleEndian(e[20..], (ushort)(cluster >> 16));
     }
 
     void WriteTimes(Span<byte> e)
@@ -525,7 +634,7 @@ public sealed class FatVolume
         shortName.CopyTo(entry);
         entry[11] = attributes;
         entry[12] = caseBits;
-        BinaryPrimitives.WriteUInt16LittleEndian(entry[26..], (ushort)cluster);
+        SetCluster(entry, cluster);
         BinaryPrimitives.WriteUInt32LittleEndian(entry[28..], (uint)size);
         WriteTimes(entry);
     }
@@ -547,8 +656,8 @@ public sealed class FatVolume
                 }
                 else run = 0;
             }
-            if (0 == directory) throw new IOException("The root directory is full.");
-            var chain = Chain(directory);
+            if (0 == directory && !fat32) throw new IOException("The root directory is full.");
+            var chain = Chain(DirectoryChain(directory));
             int added = Allocate(1);
             SetFat(chain[^1], added);
         }

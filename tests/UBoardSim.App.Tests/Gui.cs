@@ -70,7 +70,7 @@ public static class Gui
     public static void RunDlc32(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<Dlc32Window> test) =>
         Session.Value.Dispatch(() =>
         {
-            var cards = new DriveStore(Path.Combine(Path.GetTempPath(), "uboardsim-card-" + Guid.NewGuid().ToString("N")), "sdcard.img");
+            var cards = new DriveStore(Path.Combine(Path.GetTempPath(), "uboardsim-card-" + Guid.NewGuid().ToString("N")), "sdcard.sparse", true);
             var window = new Dlc32Window(store, cards) { Width = 1200, Height = 760 };
             window.Show();
             Settle();
