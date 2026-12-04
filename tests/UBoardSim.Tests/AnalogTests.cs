@@ -287,10 +287,176 @@ public class AnalogTests
         double collector = 200 * 4.35 / (1e6 + 100);
         Assert.Equal(collector * 1000, Across(active), 3);
         Assert.Equal(collector, active.CreateAmmeter("q1")!.Instant, 6);
-        // Saturated: the collector at VCE(sat) (0.2 V, 0.25 V) from the emitter plus 0.1 Ω times about 4.8 mA.
+        // Saturated: the datasheet's maximum VCE(sat) (0.2 V, 0.25 V) is reached at its 10 mA test current; at about
+        // 4.8 mA the collector is within 1 mV of it.
         var saturated = Circuit(1000);
         double vce = Math.Abs(V(saturated, "q1.C") - V(saturated, "q1.E"));
-        Assert.InRange(vce, pnp ? 0.25 : 0.2, (pnp ? 0.25 : 0.2) + 0.001);
+        Assert.Equal(pnp ? 0.25 : 0.2, vce, 0.001);
         Assert.Equal(0, Across(Circuit(null)), 3);
+    }
+
+    [Fact(DisplayName = "Analog: a TIP120 Darlington runs at beta 1000 and saturates at its datasheet's 2.0 V at 3 A")]
+    public void PowerDarlington()
+    {
+        CircuitSimulation Circuit(double baseOhms) => new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("q1", "tip120")
+            .Part("rc", "resistor", ("ohms", 100))
+            .Part("rb", "resistor", ("ohms", baseOhms))
+            .Wire("supply.-", "q1.E").Wire("q1.C", "rc.1").Wire("rc.2", "supply.+")
+            .Wire("q1.B", "rb.1").Wire("rb.2", "supply.+")
+            .Build();
+        // Active: (5 - 1.2) / (10 MΩ + 10 Ω) on the base, 1000 times it in the collector.
+        double collector = 1000 * 3.8 / (10e6 + 10);
+        Assert.Equal(collector, Circuit(10e6).CreateAmmeter("q1")!.Instant, 6);
+        // Saturated: 2.0 V less 0.1 Ω times 3 A, plus 0.1 Ω times the collector current.
+        var saturated = Circuit(10_000);
+        double knee = 2.0 - 3 * 0.1, amps = (5 - knee) / 100.1;
+        Assert.Equal(knee + 0.1 * amps, V(saturated, "q1.C"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: a 2N7000 is open below 2.1 V on its gate and about 1.72 Ω at 5 V")]
+    public void MosfetSwitches()
+    {
+        CircuitSimulation Circuit(double gateVolts) => new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("gate", "dc-supply", ("volts", gateVolts))
+            .Part("q1", "2n7000")
+            .Part("rd", "resistor", ("ohms", 100))
+            .Wire("supply.-", "q1.S", "gate.-").Wire("gate.+", "q1.G").Wire("q1.D", "rd.1").Wire("rd.2", "supply.+")
+            .Build();
+        Assert.Equal(5, V(Circuit(2), "q1.D"), 3);
+        // 1/1.8 S at 4.5 V rising to 1/1.2 S at 10 V.
+        double siemens = 1 / 1.8 + (5 - 4.5) / (10 - 4.5) * (1 / 1.2 - 1 / 1.8), ohms = 1 / siemens;
+        var on = Circuit(5);
+        Assert.Equal(5 * ohms / (100 + ohms), V(on, "q1.D"), 3);
+        Assert.Equal(5 / (100 + ohms), on.CreateAmmeter("q1")!.Instant, 5);
+    }
+
+    [Theory(DisplayName = "Analog: a KBP02M bridge gives the same output with either polarity on its AC leads, less two diode drops")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BridgeRectifies(bool reversed)
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 10))
+            .Part("br1", "kbp02m")
+            .Part("rl", "resistor", ("ohms", 1000))
+            .Wire("supply.+", reversed ? "br1.AC2" : "br1.AC1").Wire("supply.-", reversed ? "br1.AC1" : "br1.AC2")
+            .Wire("br1.+", "rl.1").Wire("rl.2", "br1.-")
+            .Build();
+        double amps = (10 - 1.4) / 1000.6;
+        Assert.Equal(1000 * amps, V(simulation, "br1.+") - V(simulation, "br1.-"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: a C106B1 SCR fires from its gate, stays on with the gate released, and turns off when its anode current stops")]
+    public void ScrLatches()
+    {
+        // 12 V through 1 kΩ to the anode (about 11 mA, above the 0.19 mA holding current); one button feeds the gate
+        // through 100 kΩ (about 0.11 mA, above the 15 µA trigger current), the other shorts the anode to the cathode.
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("scr", "c106b1")
+            .Part("rl", "resistor", ("ohms", 1000))
+            .Part("rg", "resistor", ("ohms", 100_000))
+            .Part("fire", "pushbutton")
+            .Part("reset", "pushbutton")
+            .Wire("supply.+", "rl.1", "fire.1").Wire("rl.2", "scr.A", "reset.1").Wire("fire.3", "rg.1").Wire("rg.2", "scr.G")
+            .Wire("reset.3", "supply.-").Wire("scr.K", "supply.-")
+            .Build();
+        Assert.Equal(12, V(simulation, "scr.A"), 3);
+        var fire = simulation.Part<PushbuttonState>("fire");
+        var reset = simulation.Part<PushbuttonState>("reset");
+        fire.Press();
+        fire.Release();
+        double amps = (12 - 1.0) / 1000.3;
+        Assert.Equal(1.0 + 0.3 * amps, V(simulation, "scr.A"), 3);
+        Assert.Equal(amps, simulation.CreateAmmeter("scr")!.Instant, 5);
+        reset.Press();
+        reset.Release();
+        Assert.Equal(12, V(simulation, "scr.A"), 3);
+    }
+
+    [Theory(DisplayName = "Analog: diodes match their datasheets' forward voltages")]
+    [InlineData("1n4150", 0.010, 0.66, 0.74)]
+    [InlineData("1n4150", 0.100, 0.82, 0.92)]
+    [InlineData("1n4150", 0.200, 0.87, 1.0)]
+    [InlineData("1n5404", 3.0, 0.7, 1.0)]
+    [InlineData("1n5408", 3.0, 0.7, 1.0)]
+    public void DiodeForwardVolts(string type, double amps, double minimum, double maximum)
+    {
+        // About the test current from the 30 V bench supply through a resistor.
+        double supplyVolts = 30, ohms = (supplyVolts - (minimum + maximum) / 2) / amps;
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", supplyVolts))
+            .Part("d1", type)
+            .Part("r1", "resistor", ("ohms", ohms))
+            .Wire("supply.+", "r1.1").Wire("r1.2", "d1.A").Wire("d1.K", "supply.-")
+            .Build();
+        Assert.InRange(V(simulation, "d1.A"), minimum, maximum);
+    }
+
+    [Fact(DisplayName = "Analog: a 1N751A holds 5.1 V at its 20 mA test current")]
+    public void Zener751()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("r1", "resistor", ("ohms", 345))
+            .Part("z1", "1n751a")
+            .Wire("supply.+", "r1.1").Wire("r1.2", "z1.K").Wire("z1.A", "supply.-")
+            .Build();
+        Assert.Equal(5.1, V(simulation, "z1.K"), 2);
+    }
+
+    [Theory(DisplayName = "Analog: an LM317 or LM337 with 240 Ω and 720 Ω holds OUT at 1.25 V × (1 + 720 / 240) plus the ADJ current through 720 Ω")]
+    [InlineData("lm317t")]
+    [InlineData("lm317lz")]
+    [InlineData("lm337t")]
+    public void AdjustableRegulator(string type)
+    {
+        // OUT to ADJ through 240 Ω, ADJ to ground through 720 Ω, 1 kΩ of load; IN at ±15 V.
+        bool negative = "lm337t" == type;
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 15))
+            .Part("u1", type)
+            .Part("r1", "resistor", ("ohms", 240))
+            .Part("r2", "resistor", ("ohms", 720))
+            .Part("rl", "resistor", ("ohms", 1000))
+            .Wire(negative ? "supply.-" : "supply.+", "u1.IN")
+            .Wire("u1.OUT", "r1.1", "rl.1").Wire("r1.2", "u1.ADJ", "r2.1")
+            .Wire("r2.2", "rl.2", negative ? "supply.+" : "supply.-")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        double ground = negative ? V(simulation, "supply.+") : V(simulation, "supply.-");
+        double expected = negative ? -1.25 * 4 - 65e-6 * 720 : 1.25 * 4 + 50e-6 * 720;
+        Assert.Equal(expected, V(simulation, "u1.OUT") - ground, 3);
+        Assert.Equal(negative ? -1.25 : 1.25, V(simulation, "u1.OUT") - V(simulation, "u1.ADJ"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: an LM317 asked for more than its input allows stays 2 V below IN")]
+    public void AdjustableRegulatorDropout()
+    {
+        // 1.25 V × (1 + 2400 / 240) = 13.75 V asked for from 12 V.
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("u1", "lm317t")
+            .Part("r1", "resistor", ("ohms", 240))
+            .Part("r2", "resistor", ("ohms", 2400))
+            .Wire("supply.+", "u1.IN").Wire("u1.OUT", "r1.1").Wire("r1.2", "u1.ADJ", "r2.1").Wire("r2.2", "supply.-")
+            .Build();
+        Assert.InRange(V(simulation, "u1.OUT"), 10 - 0.01, 10);
+    }
+
+    [Fact(DisplayName = "Analog: an LM336-2.5 fed 1 mA holds its typical 2.490 V")]
+    public void VoltageReference()
+    {
+        // (5 - 2.49) / 2510 Ω = 1 mA.
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("r1", "resistor", ("ohms", 2510))
+            .Part("u1", "lm336-2.5")
+            .Wire("supply.+", "r1.1").Wire("r1.2", "u1.+").Wire("u1.-", "supply.-")
+            .Build();
+        Assert.Equal(2.490, V(simulation, "u1.+"), 4);
     }
 }

@@ -40,7 +40,8 @@ public static class PartArt
     /// <summary>Whether a part is a three-lead package in a row (a regulator or a transistor: TO-220, TO-92, or
     /// TO-18).</summary>
     public static bool IsInLine(PartDefinition definition) =>
-        definition.Category is "Power" or "Transistors" && null != definition.Marking && 3 == definition.Pins.Count;
+        (definition.Category is "Power" or "Transistors" && null != definition.Marking && 3 == definition.Pins.Count) ||
+        ("Diodes" == definition.Category && !definition.FlexibleLeads);
 
     /// <summary>Whether a part is drawn between its legs rather than in its own coordinates.</summary>
     public static bool IsTwoLead(PartDefinition definition) => definition.FlexibleLeads;
@@ -61,7 +62,7 @@ public static class PartArt
             case var _ when IsChip(definition):
                 return DipBody(definition);
             case var _ when IsInLine(definition):
-                return new Rect(new Point(-0.6, -3.8), new Point(2.6, 0.4));
+                return new Rect(new Point(-0.6, -3.8), new Point(definition.Pins.Count - 0.4, 0.4));
             case "dc-supply":
                 return new Rect(new Point(-2, -7), new Point(6, 1.4));
             case "potentiometer":
@@ -304,7 +305,22 @@ public static class PartArt
     {
         DrawLegs(context, definition);
         bool to92 = definition.Title.Contains("TO-92", StringComparison.Ordinal);
-        if (definition.Title.Contains("TO-18", StringComparison.Ordinal))
+        if ("kbp02m" == definition.Type)
+        {
+            // A flat black block, + by its cut corner.
+            context.DrawRectangle(ChipBrush, null, new Rect(new Point(-0.6, -2.6), new Point(3.6, -0.3)), 0.15, 0.15);
+            Label(context, definition.Marking!, new Point(0.2, -2.1), 0.5, Brushes.White);
+            Label(context, "+   ~   ~   −", new Point(-0.15, -1.1), 0.45, Brushes.White);
+            return;
+        }
+        if (definition.Title.Contains("TO-225", StringComparison.Ordinal) || definition.Title.Contains("SCR", StringComparison.Ordinal))
+        {
+            context.DrawRectangle(ChipBrush, null, new Rect(new Point(-0.6, -2.8), new Point(2.6, -0.4)), 0.1, 0.1);
+            context.DrawEllipse(Brushes.DimGray, null, new Point(1, -2.1), 0.3, 0.3);
+            Label(context, definition.Marking!, new Point(-0.4, -1.3), 0.5, Brushes.White);
+            return;
+        }
+        if (definition.Title.Contains("TO-18", StringComparison.Ordinal) || definition.Title.Contains("TO-39", StringComparison.Ordinal))
         {
             // A metal can seen from above, its tab by the emitter (the first lead).
             context.DrawEllipse(Brushes.Silver, Outline, new Point(1, -1.2), 1.0, 1.0);

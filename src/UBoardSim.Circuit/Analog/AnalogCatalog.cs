@@ -4,7 +4,7 @@
 namespace UBoardSim.Circuit.Analog;
 
 /// <summary>What an analog part is inside, which decides how the simulator builds it.</summary>
-public enum AnalogKind { Timer555, Comparator, OpAmp, DarlingtonArray, Regulator }
+public enum AnalogKind { Timer555, Comparator, OpAmp, DarlingtonArray, Regulator, AdjustableRegulator, Reference }
 
 /// <summary>
 /// An analog IC: its pins in package order and its kind. Op-amps carry how close their output gets to each supply
@@ -26,8 +26,16 @@ public sealed record AnalogSpec(string Type, string Marking, string Title, Analo
     /// <summary>A CMOS part (the LMC555): outputs reach the rails.</summary>
     public bool Cmos { get; init; }
 
-    /// <summary>A regulator's output voltage (negative for the 79xx).</summary>
+    /// <summary>A regulator's output voltage (negative for the 79xx); an adjustable regulator's reference voltage
+    /// from ADJ to OUT (negative for the LM337); a voltage reference's breakdown voltage.</summary>
     public double RegulatorVolts { get; init; }
+
+    /// <summary>An adjustable regulator's typical ADJ pin current, out of the pin for the LM317 and into it for the
+    /// LM337.</summary>
+    public double AdjustAmps { get; init; }
+
+    /// <summary>A voltage reference's dynamic impedance, in ohms.</summary>
+    public double ReferenceOhms { get; init; }
 
     /// <summary>A three-lead package in a row (TO-220 or TO-92) rather than a DIP.</summary>
     public bool InLine { get; init; }
@@ -144,5 +152,19 @@ public static class AnalogCatalog
         Regulator("7812", 12, false), Regulator("7815", 15, false), Regulator("7824", 24, false),
         Regulator("78L05", 5, true), Regulator("78L12", 12, true),
         Regulator("7905", -5, false), Regulator("7912", -12, false), Regulator("7915", -15, false),
+
+        // Adjustable regulators: OUT held the typical reference voltage from ADJ, with the typical ADJ pin current.
+        // Leads left to right with the marking toward you, as TI and onsemi number them (ST's TO-92 LM317LZ differs).
+        new("lm317t", "LM317T", "LM317T adjustable regulator, 1.5 A, TO-220", AnalogKind.AdjustableRegulator,
+            ["ADJ", "OUT", "IN"]) { RegulatorVolts = 1.25, AdjustAmps = 50e-6, InLine = true },
+        new("lm317lz", "LM317LZ", "LM317LZ adjustable regulator, 100 mA, TO-92", AnalogKind.AdjustableRegulator,
+            ["ADJ", "OUT", "IN"]) { RegulatorVolts = 1.25, AdjustAmps = 50e-6, InLine = true },
+        new("lm337t", "LM337T", "LM337T adjustable negative regulator, 1.5 A, TO-220", AnalogKind.AdjustableRegulator,
+            ["ADJ", "IN", "OUT"]) { RegulatorVolts = -1.25, AdjustAmps = 65e-6, InLine = true },
+
+        // A 2.5 V shunt reference: 2.490 V at 1 mA with 0.2 Ω (typical). Leads ADJ, +, − as ST draws them; ADJ is
+        // left unmodeled.
+        new("lm336-2.5", "LM336Z-2.5", "LM336Z-2.5 2.5 V reference diode, TO-92", AnalogKind.Reference,
+            ["ADJ", "+", "-"]) { RegulatorVolts = 2.490, ReferenceOhms = 0.2, InLine = true },
     ];
 }

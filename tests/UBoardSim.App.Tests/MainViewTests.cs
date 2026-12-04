@@ -352,6 +352,15 @@ public class MainViewTests
         Gui.Settle();
         Assert.Empty(canvas.Nets!.UnconnectedLegs.Where(leg => leg.Part.StartsWith('u')));
         Assert.True(canvas.Nets!.Connected(new PinRef("u1", "VCC"), new PinRef("bb", "a11")));
+        foreach (var (type, x) in new[] { ("tip120", 6), ("2n7000", 12), ("c106b1", 18), ("kbp02m", 24), ("lm317t", 32), ("lm317lz", 38), ("lm336-2.5", 44) })
+        {
+            canvas.BeginPlacing(type);
+            var at = WindowPoint(window, new Point(x, 12));
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+        }
+        Gui.Settle();
         Gui.Screenshot(window, "catalog-breadboard");
         view.ShowingSchematic = true;
         Gui.Settle();

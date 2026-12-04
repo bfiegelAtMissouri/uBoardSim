@@ -157,7 +157,7 @@ public sealed class Capacitor(Node a, Node b, double farads) : Element
 /// inputs draw no current.
 /// </summary>
 public sealed class OpAmp(Node plus, Node minus, Node output, double lowVolts, double highVolts, double gain = 1e5,
-    double outputOhms = 50) : Element
+    double outputOhms = 50, double offsetVolts = 0) : Element
 {
     public enum Region { Linear, High, Low }
 
@@ -175,9 +175,26 @@ public sealed class OpAmp(Node plus, Node minus, Node output, double lowVolts, d
 
     public double OutputOhms { get; } = outputOhms;
 
+    /// <summary>A voltage added to the difference of the inputs: the output aims for
+    /// <see cref="Gain"/> × (V+ − V− + <see cref="OffsetVolts"/>).</summary>
+    public double OffsetVolts { get; } = offsetVolts;
+
     public Region State { get; internal set; }
 
     internal override Node[] Terminals { get; } = [plus, minus, output];
+}
+
+/// <summary>A constant current from one node to another, whatever their voltages: a regulator's adjustment-pin
+/// current.</summary>
+public sealed class CurrentSource(Node from, Node to, double amps) : Element
+{
+    public Node From { get; } = from;
+
+    public Node To { get; } = to;
+
+    public double Amps { get; } = amps;
+
+    internal override Node[] Terminals { get; } = [from, to];
 }
 
 /// <summary>
@@ -188,8 +205,11 @@ public sealed class OpAmp(Node plus, Node minus, Node output, double lowVolts, d
 /// current would exceed the active one. A PNP transistor (<see cref="Pnp"/>) has every voltage and current reversed.
 /// </summary>
 public sealed class Bjt(Node collector, Node baseNode, Node emitter, bool pnp, double beta, double baseEmitterVolts,
-    double baseOhms, double saturationVolts, double saturationOhms = 0.1) : Element
+    double baseOhms, double saturationVolts, double saturationOhms = Bjt.DefaultSaturationOhms) : Element
 {
+    /// <summary>The saturated collector's resistance unless given.</summary>
+    public const double DefaultSaturationOhms = 0.1;
+
     public enum Region { Off, Active, Saturated }
 
     public Node Collector { get; } = collector;
@@ -510,6 +530,10 @@ public sealed class ElectricalNetwork
                     case OpAmp amp:
                         StampOpAmp(island, amp);
                         break;
+                    case CurrentSource source:
+                        if (null == source.From.FixedVolts) island.Current[source.From.Position] -= source.Amps;
+                        if (null == source.To.FixedVolts) island.Current[source.To.Position] += source.Amps;
+                        break;
                     case Bjt bjt:
                         StampBjt(island, bjt);
                         break;
@@ -533,7 +557,7 @@ public sealed class ElectricalNetwork
             bool consistent = true;
             foreach (var amp in island.OpAmps)
             {
-                double target = amp.Gain * (amp.Plus.Volts - amp.Minus.Volts);
+                double target = amp.Gain * (amp.Plus.Volts - amp.Minus.Volts + amp.OffsetVolts);
                 var region = amp.State switch
                 {
                     OpAmp.Region.Linear when target > amp.HighVolts => OpAmp.Region.High,
@@ -684,8 +708,9 @@ public sealed class ElectricalNetwork
                 island.Current[o] += g * amp.LowVolts;
                 break;
             default:
-                // Current into the output: g * (A * (V+ - V-) - Vout).
+                // Current into the output: g * (A * (V+ - V- + offset) - Vout).
                 double ga = g * amp.Gain;
+                island.Current[o] += ga * amp.OffsetVolts;
                 foreach (var (input, sign) in new[] { (amp.Plus, 1.0), (amp.Minus, -1.0) })
                 {
                     if (null == input.FixedVolts)

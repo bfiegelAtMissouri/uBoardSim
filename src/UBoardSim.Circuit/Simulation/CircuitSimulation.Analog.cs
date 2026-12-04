@@ -126,6 +126,18 @@ public sealed partial class CircuitSimulation
             return; // set up with the supplies
         }
         Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        if (AnalogKind.Reference == spec.Kind)
+        {
+            // A zener from − (anode) to + (cathode): the reference voltage at 1 mA with its dynamic impedance.
+            Network.Add(new Diode(N("-"), N("+"), 0.7, 2.5));
+            Network.Add(new Diode(N("+"), N("-"), spec.RegulatorVolts - 1e-3 * spec.ReferenceOhms, spec.ReferenceOhms));
+            return;
+        }
+        if (AnalogKind.AdjustableRegulator == spec.Kind)
+        {
+            AddAdjustableRegulator(part, spec, N);
+            return;
+        }
         var supply = N(spec.Supply);
         var ground = N(spec.Ground);
         if (supply.FixedVolts is not { } high || ground.FixedVolts is not { } low || high <= low)
@@ -246,6 +258,22 @@ public sealed partial class CircuitSimulation
     private void AddDiscrete(PartInstance part, DiscreteSpec spec)
     {
         Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        if (DiscreteKind.Nmos == spec.Kind)
+        {
+            AddMosfet(part);
+            return;
+        }
+        if (DiscreteKind.Bridge == spec.Kind)
+        {
+            foreach (var (anode, cathode) in new[] { ("AC1", "+"), ("AC2", "+"), ("-", "AC1"), ("-", "AC2") })
+                Network.Add(new Diode(N(anode), N(cathode), spec.ForwardVolts, spec.OnOhms));
+            return;
+        }
+        if (DiscreteKind.Scr == spec.Kind)
+        {
+            AddScr(part, spec);
+            return;
+        }
         if (spec.IsTransistor)
         {
             var transistor = Network.Add(new Bjt(N("C"), N("B"), N("E"), DiscreteKind.Pnp == spec.Kind, spec.Beta,
@@ -260,5 +288,98 @@ public sealed partial class CircuitSimulation
             : null;
         currentElements[part.Id] = (() => forward.Amps - (reverse?.Amps ?? 0),
             (new PinRef(part.Id, "A"), new PinRef(part.Id, "K")));
+    }
+
+    /// <summary>The 2N7000's gate threshold (typical VGS(th)) and its typical drain-source resistance at a VGS of 4.5 V
+    /// and of 10 V.</summary>
+    public const double MosfetThresholdVolts = 2.1, MosfetOhmsAt4V5 = 1.8, MosfetOhmsAt10V = 1.2;
+
+    /// <summary>
+    /// An N-channel MOSFET as a switch from D to S: open with VGS at the threshold or below; above it, a conductance
+    /// that rises in a straight line to the datasheet's typical on resistance at 4.5 V, then to its value at 10 V, and
+    /// stays there. The gate draws no current. The saturation region (current limiting near the threshold) and the
+    /// body diode are not modeled.
+    /// </summary>
+    private void AddMosfet(PartInstance part)
+    {
+        Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        var gate = N("G");
+        var source = N("S");
+        var channel = Network.Add(new Conductance(N("D"), source, OpenOhms));
+        void Update()
+        {
+            double vgs = gate.Volts - source.Volts;
+            double siemens = vgs <= MosfetThresholdVolts ? 0
+                : vgs <= 4.5 ? (vgs - MosfetThresholdVolts) / (4.5 - MosfetThresholdVolts) / MosfetOhmsAt4V5
+                : vgs <= 10 ? 1 / MosfetOhmsAt4V5 + (vgs - 4.5) / 5.5 * (1 / MosfetOhmsAt10V - 1 / MosfetOhmsAt4V5)
+                : 1 / MosfetOhmsAt10V;
+            channel.SetOhms(0 < siemens ? 1 / siemens : OpenOhms);
+        }
+        gate.Changed += _ => Update();
+        source.Changed += _ => Update();
+        analogUpdates.Add(Update);
+        currentElements[part.Id] = (() => channel.Amps, (new PinRef(part.Id, "D"), new PinRef(part.Id, "S")));
+    }
+
+    /// <summary>The C106B1's typical gate trigger current and holding current.</summary>
+    public const double ScrTriggerAmps = 15e-6, ScrHoldingAmps = 0.19e-3;
+
+    /// <summary>
+    /// A silicon controlled rectifier: a gate junction (0.55 V behind 1 kΩ) from G to K, and from A to K a diode that
+    /// conducts only while the SCR is on. A gate current of at least <see cref="ScrTriggerAmps"/> turns it on while
+    /// A is above K; it stays on, gate or no gate, until its anode current falls below <see cref="ScrHoldingAmps"/>.
+    /// </summary>
+    private void AddScr(PartInstance part, DiscreteSpec spec)
+    {
+        Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        var anode = N("A");
+        var cathode = N("K");
+        var gate = N("G");
+        var gateJunction = Network.Add(new Diode(gate, cathode, 0.55, 1000));
+        var inner = Network.AddNode($"{part.Id} A-K");
+        var main = Network.Add(new Diode(anode, inner, spec.ForwardVolts, spec.OnOhms));
+        var latch = Network.Add(new Conductance(inner, cathode, OpenOhms));
+        bool on = false;
+        void Update()
+        {
+            bool fire = gateJunction.Amps >= ScrTriggerAmps && anode.Volts > cathode.Volts;
+            bool next = on ? fire || main.Amps >= ScrHoldingAmps : fire;
+            if (next == on) return;
+            on = next;
+            latch.SetOhms(on ? 1e-3 : OpenOhms);
+        }
+        foreach (var node in new[] { anode, cathode, gate }) node.Changed += _ => Update();
+        analogUpdates.Add(Update);
+        currentElements[part.Id] = (() => on ? main.Amps : 0, (new PinRef(part.Id, "A"), new PinRef(part.Id, "K")));
+    }
+
+    /// <summary>The largest input-to-output voltage the LM317 and LM337 are rated for.</summary>
+    private const double AdjustableRegulatorMaximumVolts = 40;
+
+    /// <summary>The output stage of an adjustable regulator, in ohms.</summary>
+    private const double AdjustableRegulatorOutputOhms = 0.1;
+
+    /// <summary>
+    /// An LM317 or LM337: OUT is driven to hold the reference voltage from ADJ, within
+    /// <see cref="RegulatorDropoutVolts"/> of IN, and the ADJ pin current flows out of ADJ (into it for the LM337).
+    /// IN must be on a supply. The minimum load current, current limit, and thermal shutdown are not modeled.
+    /// </summary>
+    private void AddAdjustableRegulator(PartInstance part, AnalogSpec spec, Func<string, Node> N)
+    {
+        var input = N("IN");
+        var output = N("OUT");
+        var adjust = N("ADJ");
+        if (input.FixedVolts is not { } inVolts)
+        {
+            Warnings.Add($"{part.Id}: IN must be connected to a supply, so the {spec.Marking} does nothing.");
+            return;
+        }
+        bool negative = 0 > spec.RegulatorVolts;
+        double low = negative ? inVolts + RegulatorDropoutVolts : inVolts - AdjustableRegulatorMaximumVolts;
+        double high = negative ? inVolts + AdjustableRegulatorMaximumVolts : inVolts - RegulatorDropoutVolts;
+        Network.Add(new OpAmp(adjust, output, output, low, high, outputOhms: AdjustableRegulatorOutputOhms,
+            offsetVolts: spec.RegulatorVolts));
+        // The pin current comes from the input side inside the chip.
+        Network.Add(negative ? new CurrentSource(adjust, input, spec.AdjustAmps) : new CurrentSource(input, adjust, spec.AdjustAmps));
     }
 }

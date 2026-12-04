@@ -69,7 +69,12 @@ public sealed class PartLibrary
             ["f", "g", null, "COM", null, "e", "d", "c", "DP", null, null, "NC", "b", "a"]));
         foreach (var analog in Analog.AnalogCatalog.All)
         {
-            string category = Analog.AnalogKind.Regulator == analog.Kind ? "Power" : "Linear ICs";
+            string category = analog.Kind switch
+            {
+                Analog.AnalogKind.Regulator or Analog.AnalogKind.AdjustableRegulator => "Power",
+                Analog.AnalogKind.Reference => "Diodes",
+                _ => "Linear ICs",
+            };
             var definition = analog.InLine
                 ? Header(analog.Type, analog.Title, analog.Pins)
                 : Dip(analog.Type, analog.Title, 3, analog.Pins, category, analog.Marking);
@@ -88,7 +93,8 @@ public sealed class PartLibrary
                 var header = Header(discrete.Type, discrete.Title, discrete.Pins);
                 library.Add(new PartDefinition
                 {
-                    Type = header.Type, Title = header.Title, Pins = header.Pins, Category = "Transistors",
+                    Type = header.Type, Title = header.Title, Pins = header.Pins,
+                    Category = discrete.Kind is Analog.DiscreteKind.Bridge or Analog.DiscreteKind.Scr ? "Diodes" : "Transistors",
                     Marking = discrete.Marking,
                 });
             }
