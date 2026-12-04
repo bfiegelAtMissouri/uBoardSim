@@ -184,6 +184,7 @@ public partial class MainView : UserControl
         Stop();
         projectFile = file;
         projectName = name;
+        versionNotes = project.Notes ?? [];
         programs.Clear();
         history.Reset(project);
         Canvas.Select(null);
@@ -291,12 +292,18 @@ public partial class MainView : UserControl
             projectFile = file;
             projectName = file.Name;
         }
+        string? note = await AskVersionNote();
+        if (null == note)
+        {
+            return;
+        }
         try
         {
+            string json = ProjectJson(note);
             await using var stream = await projectFile.OpenWriteAsync();
             stream.SetLength(0);
             await using var writer = new StreamWriter(stream);
-            await writer.WriteAsync(Canvas.Project.ToJson());
+            await writer.WriteAsync(json);
             unsaved = false;
             UpdateTitle();
             StatusText.Text = $"Saved {projectName}.";
@@ -306,6 +313,89 @@ public partial class MainView : UserControl
             Message($"Could not save {projectName}: {exception.Message}");
         }
     }
+
+    // ---- Version notes ------------------------------------------------------------------------------------
+
+    /// <summary>The notes saved with the file's earlier versions, kept apart from the undo history so that undoing an
+    /// edit never removes one.</summary>
+    private List<VersionNote> versionNotes = [];
+
+    private TaskCompletionSource<string?>? pendingNote;
+
+    /// <summary>The notes saved with the file so far, oldest first.</summary>
+    public IReadOnlyList<VersionNote> VersionNotes => versionNotes;
+
+    /// <summary>The project's JSON as it is saved, with <paramref name="note"/> (if not blank) added to the notes with
+    /// the time now.</summary>
+    public string ProjectJson(string note)
+    {
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            versionNotes.Add(new VersionNote { Saved = DateTimeOffset.Now, Text = note.Trim() });
+        }
+        var project = Canvas.Project;
+        project.Notes = 0 < versionNotes.Count ? versionNotes : null;
+        return project.ToJson();
+    }
+
+    /// <summary>Shows the note bar and waits for Save or Enter (the note, possibly empty) or Cancel or Escape
+    /// (null).</summary>
+    public Task<string?> AskVersionNote()
+    {
+        pendingNote?.TrySetResult(null);
+        pendingNote = new TaskCompletionSource<string?>();
+        SaveNoteText.Text = "";
+        SaveNoteText.Watermark = 0 < versionNotes.Count
+            ? $"What changed (last note, {Stamp(versionNotes[^1])}: {versionNotes[^1].Text})"
+            : "What changed";
+        SaveNoteBar.IsVisible = true;
+        SaveNoteText.Focus();
+        return pendingNote.Task;
+    }
+
+    private void FinishVersionNote(string? note)
+    {
+        SaveNoteBar.IsVisible = false;
+        var pending = pendingNote;
+        pendingNote = null;
+        pending?.TrySetResult(note);
+    }
+
+    private void OnSaveNoteConfirm(object? sender, RoutedEventArgs e) => FinishVersionNote(SaveNoteText.Text ?? "");
+
+    private void OnSaveNoteCancel(object? sender, RoutedEventArgs e) => FinishVersionNote(null);
+
+    private void OnSaveNoteKey(object? sender, KeyEventArgs e)
+    {
+        if (Key.Enter == e.Key)
+        {
+            FinishVersionNote(SaveNoteText.Text ?? "");
+            e.Handled = true;
+        }
+        else if (Key.Escape == e.Key)
+        {
+            FinishVersionNote(null);
+            e.Handled = true;
+        }
+    }
+
+    private static string Stamp(VersionNote note) => note.Saved.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>Lists the version notes under Messages.</summary>
+    public void ShowVersionNotes()
+    {
+        if (0 == versionNotes.Count)
+        {
+            Message($"{projectName} has no version notes yet. Save asks for one.");
+        }
+        foreach (var note in versionNotes)
+        {
+            Message($"{Stamp(note)}  {note.Text}");
+        }
+        BottomTabs.SelectedIndex = 1;
+    }
+
+    private void OnShowNotes(object? sender, RoutedEventArgs e) => ShowVersionNotes();
 
     private void OnEdited()
     {
@@ -1074,6 +1164,17 @@ public partial class MainView : UserControl
         // In a browser there is one view: the Feather takes the page.
         if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
             single.MainView = new FeatherView();
+    }
+
+    private void OnOpenCompiledFeather(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            new FeatherWindow(mode: FeatherMode.Compiled).Show(owner);
+            return;
+        }
+        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = new FeatherView(mode: FeatherMode.Compiled);
     }
 
     private void OnOpenDlc32(object? sender, RoutedEventArgs e)

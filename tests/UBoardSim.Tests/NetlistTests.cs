@@ -113,6 +113,21 @@ public class NetlistTests
         Assert.Contains("uno1.D13", error.Message);
     }
 
+    [Fact(DisplayName = "Project file: version notes keep their text and their time, offset included")]
+    public void VersionNotesRoundTrip()
+    {
+        var project = WithBreadboard();
+        var saved = new DateTimeOffset(2026, 9, 14, 10, 30, 0, TimeSpan.FromHours(-5));
+        project.Notes = [new VersionNote { Saved = saved, Text = "Added the keypad" }];
+        string json = project.ToJson();
+        var note = Assert.Single(Project.FromJson(json).Notes!);
+        Assert.Equal("Added the keypad", note.Text);
+        Assert.Equal(saved, note.Saved);
+        Assert.Equal(saved.Offset, note.Saved.Offset);
+        Assert.Contains("\"saved\": \"2026-09-14T10:30:00-05:00\"", json);
+        Assert.DoesNotContain("notes", WithBreadboard().ToJson());
+    }
+
     [Fact(DisplayName = "Project file: parts, legs, parameters, and wires survive a save and a load")]
     public void ProjectRoundTrip()
     {

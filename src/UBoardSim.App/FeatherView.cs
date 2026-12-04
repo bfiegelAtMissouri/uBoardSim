@@ -20,6 +20,14 @@ using UBoardSim.Esp32.Storage;
 
 namespace UBoardSim.App;
 
+/// <summary>What a Feather window is for: CircuitPython with its CIRCUITPY drive, or programs compiled for the board
+/// (Arduino sketches, PlatformIO projects, and ESP-IDF applications) and nothing else.</summary>
+public enum FeatherMode
+{
+    CircuitPython,
+    Compiled,
+}
+
 /// <summary>
 /// The workspace of a Feather ESP32-S3 TFT running CircuitPython, or a program compiled for it (an Arduino sketch, a
 /// PlatformIO project, or an ESP-IDF application; see <see cref="LoadProgram"/>): the board with its screen, NeoPixel, red LED, and
@@ -38,6 +46,11 @@ public sealed class FeatherView : UserControl
 
     private readonly FirmwareStore store;
     private readonly DriveStore drives;
+    private readonly FeatherMode mode;
+
+    /// <summary>The file in the drive store's folder that names the last compiled program a compiled-program window
+    /// loaded, which the next one loads.</summary>
+    public const string LastProgramFile = "last-program.txt";
     private byte[]? savedDrive;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch wall = new();
@@ -118,8 +131,11 @@ public sealed class FeatherView : UserControl
     /// <summary>What UART0 has sent.</summary>
     public string UartOutput => uartText.ToString();
 
-    /// <summary>Whether the ROM and the firmware are at hand, so the board can run.</summary>
-    public bool FirmwareReady => null != rom && null != firmware;
+    /// <summary>Whether the ROM and, for CircuitPython, its firmware are at hand, so the board can run.</summary>
+    public bool FirmwareReady => null != rom && (FeatherMode.Compiled == mode || null != firmware);
+
+    /// <summary>What the window is for.</summary>
+    public FeatherMode Mode => mode;
 
     /// <summary>The program file the editor saves to on CIRCUITPY.</summary>
     public string EditedFile { get; private set; } = "code.py";
@@ -150,10 +166,13 @@ public sealed class FeatherView : UserControl
     /// <param name="store">Where the firmware is kept; null for <see cref="FirmwareStore.DefaultFolder"/>.</param>
     /// <param name="drives">Where the CIRCUITPY drive is kept between sessions; null for
     /// <see cref="DriveStore.DefaultFolder"/>.</param>
-    public FeatherView(FirmwareStore? store = null, DriveStore? drives = null)
+    /// <param name="mode">CircuitPython, or compiled programs only.</param>
+    public FeatherView(FirmwareStore? store = null, DriveStore? drives = null, FeatherMode mode = FeatherMode.CircuitPython)
     {
         this.store = store ?? new FirmwareStore();
         this.drives = drives ?? new DriveStore();
+        this.mode = mode;
+        bool compiled = FeatherMode.Compiled == mode;
         timer.Tick += (_, _) => Tick();
         screenImage = new Image
         {
@@ -179,14 +198,20 @@ public sealed class FeatherView : UserControl
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
         foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, statusText })
+        {
+            if (compiled && pythonButton == control) continue;
             toolbar.Children.Add(control);
+        }
 
         var board = BuildBoardPanel();
         editorTab.Content = BuildEditor();
         driveTab.Content = BuildDrive();
         serialTab.Content = BuildSerial();
-        tabs.Items.Add(editorTab);
-        tabs.Items.Add(driveTab);
+        if (!compiled)
+        {
+            tabs.Items.Add(editorTab);
+            tabs.Items.Add(driveTab);
+        }
         tabs.Items.Add(serialTab);
         tabs.Items.Add(new TabItem { Header = "UART0", Content = uartBox });
         tabs.Items.Add(new TabItem { Header = "Sensors and pins", Content = new ScrollViewer { Content = BuildSensors() } });
@@ -219,8 +244,43 @@ public sealed class FeatherView : UserControl
         firmware = this.store.TryLoad(FirmwareStore.CircuitPythonFeatherS3Tft);
         UpdateFirmwarePanel();
         DrawIdle();
+        if (compiled)
+        {
+            Status("Load a program compiled for the Feather ESP32-S3 TFT.");
+            if (LastProgram() is { } last && null != rom) LoadProgram(last);
+            return;
+        }
         savedDrive = this.drives.Load();
         ShowSavedProgram();
+    }
+
+    /// <summary>The program the last compiled-program window loaded, if its file is still there.</summary>
+    private string? LastProgram()
+    {
+        try
+        {
+            string file = System.IO.Path.Combine(drives.Folder, LastProgramFile);
+            if (!File.Exists(file)) return null;
+            string path = File.ReadAllText(file).Trim();
+            return File.Exists(path) ? path : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void RememberProgram(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(drives.Folder);
+            File.WriteAllText(System.IO.Path.Combine(drives.Folder, LastProgramFile), System.IO.Path.GetFullPath(path));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Status($"Could not remember the program in {drives.Folder}: {exception.Message}");
+        }
     }
 
     /// <summary>Puts the program CircuitPython runs from the saved drive in the editor.</summary>
@@ -414,9 +474,9 @@ public sealed class FeatherView : UserControl
     {
         var missing = new List<FirmwareFile>();
         if (null == rom) missing.Add(FirmwareStore.Esp32S3Rom);
-        if (null == firmware) missing.Add(FirmwareStore.CircuitPythonFeatherS3Tft);
+        if (null == firmware && FeatherMode.CircuitPython == mode) missing.Add(FirmwareStore.CircuitPythonFeatherS3Tft);
         firmwarePanel.IsVisible = 0 < missing.Count;
-        runButton.IsEnabled = 0 == missing.Count;
+        runButton.IsEnabled = 0 == missing.Count && (FeatherMode.CircuitPython == mode || null != program);
         if (0 < missing.Count)
             firmwareText.Text = "To run, uBoardSim needs " + string.Join(" and ", missing.Select(f => f.Description))
                 + ", which it downloads once from " + string.Join(" and ", missing.Select(f => f.Source.Host))
@@ -431,10 +491,13 @@ public sealed class FeatherView : UserControl
             using var client = new HttpClient();
             firmwareText.Text = "Downloading " + FirmwareStore.Esp32S3Rom.Description + "...";
             rom ??= await store.GetAsync(FirmwareStore.Esp32S3Rom, client);
-            firmwareText.Text = "Downloading " + FirmwareStore.CircuitPythonFeatherS3Tft.Description + "...";
-            firmware ??= await store.GetAsync(FirmwareStore.CircuitPythonFeatherS3Tft, client);
+            if (FeatherMode.CircuitPython == mode)
+            {
+                firmwareText.Text = "Downloading " + FirmwareStore.CircuitPythonFeatherS3Tft.Description + "...";
+                firmware ??= await store.GetAsync(FirmwareStore.CircuitPythonFeatherS3Tft, client);
+            }
             UpdateFirmwarePanel();
-            Status("The firmware is ready. Press Run.");
+            Status(FeatherMode.CircuitPython == mode ? "The firmware is ready. Press Run." : "The ROM is ready. Load a program.");
         }
         catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or IOException
             or TaskCanceledException or PlatformNotSupportedException)
@@ -463,7 +526,7 @@ public sealed class FeatherView : UserControl
         timer.Start();
         runButton.Content = "Stop";
         resetButton.IsEnabled = bootButton.IsEnabled = true;
-        Status("Running. CircuitPython takes a few seconds of emulated time to start.");
+        Status(null == program ? "Running. CircuitPython takes a few seconds of emulated time to start." : "Running.");
     }
 
     /// <summary>The board, made if there is none yet: with the compiled program, or with CircuitPython, the saved drive
@@ -471,7 +534,7 @@ public sealed class FeatherView : UserControl
     private FeatherSession? CreateBoard()
     {
         if (null != feather) return feather;
-        if (null == rom || null == firmware) return null;
+        if (null == rom || (null == program && (null == firmware || FeatherMode.Compiled == mode))) return null;
         feather = null != program
             ? new FirmwareFeather(rom, program)
             : new CircuitPythonFeather(rom, firmware,
@@ -908,15 +971,17 @@ public sealed class FeatherView : UserControl
     /// </summary>
     public bool LoadProgram(string path)
     {
-        if (null == rom || null == firmware)
+        if (null == rom)
         {
-            Status("Download the firmware first: the board needs the ESP32-S3 ROM.");
+            Status("Download the ROM first: the board needs the ESP32-S3 ROM.");
             return false;
         }
         FlashPlan plan;
         try
         {
-            plan = FlashLoader.FromFile(path, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize, firmware);
+            // A compiled-program window never borrows CircuitPython's bootloader and partition table.
+            plan = FlashLoader.FromFile(path, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize,
+                FeatherMode.Compiled == mode ? null : firmware);
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException
             or ArgumentException)
@@ -928,6 +993,8 @@ public sealed class FeatherView : UserControl
         feather = null;
         program = plan;
         programPath = path;
+        if (FeatherMode.Compiled == mode) RememberProgram(path);
+        UpdateFirmwarePanel();
         ClearConsoles();
         DrawIdle();
         editorTab.IsEnabled = driveTab.IsEnabled = false;

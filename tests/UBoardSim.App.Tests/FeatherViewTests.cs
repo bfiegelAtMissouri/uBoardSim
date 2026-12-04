@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Text;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
 
@@ -143,6 +145,43 @@ public class FeatherViewTests
             RunUntil(view, () => view.SerialOutput.Contains("CPU temperature"));
             Assert.Contains("CPU temperature", view.SerialOutput);
         });
+    }
+
+    [Fact(DisplayName = "App: the compiled-program Feather window needs only the ROM, has no CircuitPython tabs, refuses an application without its bootloader, runs one with it, and the next window loads it again")]
+    public void CompiledProgramWindow()
+    {
+        string rom = Environment.GetEnvironmentVariable(RomVariable)
+            ?? Path.Combine(FirmwareStore.DefaultFolder, FirmwareStore.Esp32S3Rom.Name);
+        Assert.SkipUnless(File.Exists(rom), $"{RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        string? hello = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_HELLO");
+        Assert.SkipUnless(null != hello && File.Exists(Path.Combine(hello, "hello_world.bin")),
+            "UBOARDSIM_ESP32S3_HELLO does not name the folder with hello_world.bin.");
+        string folder = NewFolder();
+        File.Copy(rom, Path.Combine(folder, FirmwareStore.Esp32S3Rom.Name));
+        var store = new FirmwareStore(folder, "");
+        string build = NewFolder();
+        File.Copy(Path.Combine(hello, "hello_world.bin"), Path.Combine(build, "Hello.ino.bin"));
+        var drives = new DriveStore(NewFolder());
+        Gui.RunFeather(store, window =>
+        {
+            var view = window.View;
+            Assert.True(view.FirmwareReady);
+            Assert.Contains("Arduino", window.Title);
+            var tabs = window.GetVisualDescendants().OfType<TabControl>().First();
+            Assert.Equal(["Serial", "UART0", "Sensors and pins"], tabs.Items.OfType<TabItem>().Select(tab => (string)tab.Header!));
+            Assert.False(view.LoadProgram(Path.Combine(build, "Hello.ino.bin")));
+            File.Copy(Path.Combine(hello, "hello-bootloader.bin"), Path.Combine(build, "Hello.ino.bootloader.bin"));
+            File.Copy(Path.Combine(hello, "hello-ptable.bin"), Path.Combine(build, "Hello.ino.partitions.bin"));
+            Assert.True(view.LoadProgram(Path.Combine(build, "Hello.ino.bin")));
+            RunUntil(view, () => view.UartOutput.Contains("Hello world!"), 5);
+            Assert.Contains("Hello world!", view.UartOutput);
+            Gui.Screenshot(window, "feather-compiled-window");
+        }, drives, FeatherMode.Compiled);
+        Gui.RunFeather(store, window =>
+        {
+            Assert.NotNull(window.View.Program);
+            RunUntil(window.View, () => window.View.UartOutput.Contains("Hello world!"), 5);
+        }, drives, FeatherMode.Compiled);
     }
 
     [Fact(DisplayName = "App: the Feather window runs CircuitPython, shows its console and screen, and reloads saved code")]

@@ -281,6 +281,54 @@ public class MainViewTests
         Assert.Null(canvas.Project.Wires.Single().Bends);
     });
 
+    [Fact(DisplayName = "App: saving adds a timestamped version note to the file's running list, a blank note adds none, undo keeps them, and File > Version notes lists them")]
+    public void VersionNotes() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var earlier = new DateTimeOffset(2026, 9, 1, 9, 0, 0, TimeSpan.Zero);
+        var project = Project.FromJson(window.View.Board.Project.ToJson());
+        project.Notes = [new VersionNote { Saved = earlier, Text = "Week 1: the LED" }];
+        view.Show(project, "lab.ubsim", null);
+        Assert.Single(view.VersionNotes);
+        var before = DateTimeOffset.Now;
+        var saved = Project.FromJson(view.ProjectJson("  Week 2: added the button  "));
+        Assert.Equal(["Week 1: the LED", "Week 2: added the button"], saved.Notes!.Select(note => note.Text));
+        Assert.Equal(earlier, saved.Notes![0].Saved);
+        Assert.InRange(saved.Notes![1].Saved, before.AddSeconds(-1), DateTimeOffset.Now.AddSeconds(1));
+        Assert.Equal(2, Project.FromJson(view.ProjectJson("")).Notes!.Count);
+        Drag(window, new Point(30, 0), new Point(40, 0));
+        view.Undo();
+        Assert.Equal(2, Project.FromJson(view.ProjectJson("")).Notes!.Count);
+        view.ShowVersionNotes();
+        Gui.Settle();
+        var messages = window.GetVisualDescendants().OfType<ListBox>().First(list => "MessageList" == list.Name);
+        var lines = messages.Items.OfType<string>().ToList();
+        Assert.Contains(lines, line => line.EndsWith("  Week 1: the LED", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.EndsWith("  Week 2: added the button", StringComparison.Ordinal));
+
+        // The bar Save shows: Enter saves with the note typed, Escape cancels the save.
+        var bar = window.GetVisualDescendants().OfType<Border>().First(border => "SaveNoteBar" == border.Name);
+        var box = window.GetVisualDescendants().OfType<TextBox>().First(text => "SaveNoteText" == text.Name);
+        var asked = view.AskVersionNote();
+        Gui.Settle();
+        Assert.True(bar.IsVisible);
+        Assert.Contains("Week 2: added the button", box.Watermark);
+        box.Text = "Week 3: the buzzer";
+        Gui.Screenshot(window, "version-note");
+        box.Focus();
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Gui.Settle();
+        Assert.True(asked.IsCompleted);
+        Assert.Equal("Week 3: the buzzer", asked.Result);
+        Assert.False(bar.IsVisible);
+        var cancelled = view.AskVersionNote();
+        Gui.Settle();
+        box.Focus();
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Gui.Settle();
+        Assert.Null(cancelled.Result);
+    });
+
     [Fact(DisplayName = "App: Shift and drag moves a whole wire, its ends to the holes under them and its bends with it; an arrow key moves it one hole; undo puts it back")]
     public void MoveWholeWire() => Gui.Run(window =>
     {

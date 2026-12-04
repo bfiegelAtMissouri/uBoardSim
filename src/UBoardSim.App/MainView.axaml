@@ -12,6 +12,7 @@
         <Separator />
         <MenuItem Header="_Save" InputGesture="Ctrl+S" Click="OnSave" />
         <MenuItem Header="Save _As..." Click="OnSaveAs" />
+        <MenuItem Header="_Version notes" Click="OnShowNotes" />
       </MenuItem>
       <MenuItem Header="_Edit">
         <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Click="OnUndo" />
@@ -31,6 +32,7 @@
       </MenuItem>
       <MenuItem Header="_Boards">
         <MenuItem Header="_Feather ESP32-S3 TFT (CircuitPython)..." Click="OnOpenFeather" />
+        <MenuItem Header="Feather ESP32-S3 TFT (_Arduino, PlatformIO, ESP-IDF)..." Click="OnOpenCompiledFeather" />
         <MenuItem Header="MKS _DLC32 V2.1..." Click="OnOpenDlc32" />
       </MenuItem>
       <MenuItem Header="_View">
@@ -61,6 +63,16 @@
         <TextBlock Text="Wire color" VerticalAlignment="Center" />
         <ComboBox x:Name="WireColorBox" MinWidth="100" SelectionChanged="OnWireColorChanged" />
       </StackPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Top" x:Name="SaveNoteBar" IsVisible="False" Background="#FFF8DC" BorderBrush="#DDD"
+            BorderThickness="0,0,0,1" Padding="8,6">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Cancel" Click="OnSaveNoteCancel" Margin="6,0,0,0" />
+        <Button DockPanel.Dock="Right" x:Name="SaveNoteButton" Content="Save" Click="OnSaveNoteConfirm" Margin="6,0,0,0" />
+        <TextBlock DockPanel.Dock="Left" Text="Note for this version (optional):" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBox x:Name="SaveNoteText" Watermark="What changed" KeyDown="OnSaveNoteKey" />
+      </DockPanel>
     </Border>
 
     <Border DockPanel.Dock="Bottom" BorderBrush="#DDD" BorderThickness="0,1,0,0" Padding="8,3" Background="#F4F4F4">

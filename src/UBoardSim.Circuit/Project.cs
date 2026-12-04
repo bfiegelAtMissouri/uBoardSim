@@ -47,6 +47,14 @@ public sealed class Wire
     public List<GridPoint>? Bends { get; set; }
 }
 
+/// <summary>A note saved with one version of a project file, and when that version was saved.</summary>
+public sealed class VersionNote
+{
+    public DateTimeOffset Saved { get; set; }
+
+    public required string Text { get; set; }
+}
+
 /// <summary>A design: parts and wires. Nets are computed from it (<see cref="Netlist"/>), never stored.</summary>
 public sealed class Project
 {
@@ -66,6 +74,9 @@ public sealed class Project
     /// <summary>Where the schematic view shows parts the user moved, by part id; other parts are placed
     /// automatically. Connections are never stored here: the schematic is drawn from the nets.</summary>
     public Dictionary<string, GridPoint>? SchematicPlaces { get; set; }
+
+    /// <summary>The notes saved with earlier versions of the file, oldest first.</summary>
+    public List<VersionNote>? Notes { get; set; }
 
     public string ToJson() => JsonSerializer.Serialize(this, ProjectJson.Default.Project);
 
