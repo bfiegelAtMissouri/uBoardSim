@@ -5,6 +5,7 @@ using System.Text;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Classic;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Network;
 using UBoardSim.Components;
 using UBoardSim.Components.Instruments;
 using UBoardSim.Esp32.Peripherals;
@@ -555,6 +556,79 @@ public class Esp32ClassicTests
         int cycle = text.IndexOf("cycle: 0", StringComparison.Ordinal);
         text = text[..cycle] + "cycle: 1" + text[(cycle + "cycle: 0".Length)..];
         return (Path.Combine(release, "wifi", "firmware.bin"), Encoding.UTF8.GetBytes(text));
+    }
+
+    [Fact(DisplayName = "DLC32: a computer joins FluidNC's Wi-Fi access point through its symbol table, gets an address from its DHCP server, loads its web page through a forwarded port, and opens its WebSocket")]
+    public void FluidNcWifi()
+    {
+        byte[] rom = Rom();
+        var (firmware, _) = FluidNc();
+        var board = new MksDlc32(rom, FlashLoader.FromFile(firmware, EspChip.Esp32, 4 << 20));
+        var symbols = FirmwareSymbols.Beside(firmware);
+        Assert.NotNull(symbols);
+        Assert.Empty(board.EnableWifi(symbols));
+        var station = board.Station!;
+        for (double t = 0; 15 > t && null == station.Address; t += 0.1) board.Run(0.1);
+        Assert.Equal("192.168.0.2", station.Address?.ToString());
+        Assert.Equal("192.168.0.1", station.BoardAddress?.ToString());
+
+        // Straight through the station.
+        var response = new List<byte>();
+        bool closed = false;
+        var tcp = station.Connect(80);
+        tcp.Received += bytes => response.AddRange(bytes);
+        tcp.Closed += () => closed = true;
+        tcp.Send(Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: 192.168.0.1\r\nConnection: close\r\n\r\n"));
+        for (int i = 0; 300 > i && !closed; ++i) board.Run(0.1);
+        Assert.True(closed);
+        string head = Encoding.ASCII.GetString(response.ToArray(), 0, Math.Min(200, response.Count));
+        Assert.StartsWith("HTTP/1.1 200 OK", head);
+        Assert.Contains("Content-Encoding: gzip", head);
+        int length = int.Parse(System.Text.RegularExpressions.Regex.Match(head, @"Content-Length: (\d+)").Groups[1].Value);
+        Assert.Equal(length, response.Count - (head.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4));
+
+        // Through a port on this computer, as a browser would.
+        using var forwarder = new PortForwarder(station, 80);
+        int port = forwarder.LocalPorts[80];
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        var get = client.GetByteArrayAsync($"http://127.0.0.1:{port}/");
+        for (int i = 0; 600 > i && !get.IsCompleted; ++i)
+        {
+            board.Run(0.1);
+            Thread.Sleep(1);
+        }
+        Assert.True(get.IsCompletedSuccessfully, get.Exception?.ToString());
+        // HttpClient undoes the gzip only when asked to, so the body is the same compressed page.
+        Assert.Equal(length, get.Result.Length);
+        Assert.Equal(0x1F, get.Result[0]);
+        Assert.Equal(0x8B, get.Result[1]);
+
+        // FluidNC's WebUI asks for its WebSocket's port with [ESP800] ("Sync: 80"), and FluidNC greets a new socket
+        // with its connection number.
+        var info = client.GetStringAsync($"http://127.0.0.1:{port}/command?cmd=" + Uri.EscapeDataString("[ESP800]"));
+        for (int i = 0; 600 > i && !info.IsCompleted; ++i)
+        {
+            board.Run(0.05);
+            Thread.Sleep(1);
+        }
+        Assert.Contains("webcommunication: Sync: 80", info.Result);
+        using var socket = new System.Net.WebSockets.ClientWebSocket();
+        socket.Options.AddSubProtocol("arduino");
+        var connect = socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), CancellationToken.None);
+        for (int i = 0; 600 > i && !connect.IsCompleted; ++i)
+        {
+            board.Run(0.05);
+            Thread.Sleep(1);
+        }
+        Assert.True(connect.IsCompletedSuccessfully, connect.Exception?.ToString());
+        var greeting = new byte[256];
+        var received = socket.ReceiveAsync(greeting, CancellationToken.None);
+        for (int i = 0; 600 > i && !received.IsCompleted; ++i)
+        {
+            board.Run(0.05);
+            Thread.Sleep(1);
+        }
+        Assert.StartsWith("currentID:", Encoding.ASCII.GetString(greeting, 0, received.Result.Count));
     }
 
     [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, runs the laser on LEDC, reads and writes the SD card, and homes X against the machine's switch")]

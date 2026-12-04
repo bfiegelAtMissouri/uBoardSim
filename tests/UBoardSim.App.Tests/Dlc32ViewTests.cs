@@ -36,7 +36,7 @@ public class Dlc32ViewTests
         });
     }
 
-    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, uploads its configuration, shows a cut and a travel move and their path, gives FluidNC the SD card's files, and keeps the flash for the next window")]
+    [Fact(DisplayName = "App: the DLC32 window runs FluidNC, joins its Wi-Fi access point, uploads its configuration, shows a cut and a travel move and their path, gives FluidNC the SD card's files, and keeps the flash for the next window")]
     public void RunsFluidNc()
     {
         string rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32_ROM_ELF")
@@ -65,6 +65,13 @@ public class Dlc32ViewTests
             Assert.Contains("littlefs.bin", view.Program!.Description);
             RunUntil(() => view.SerialOutput.Contains("Grbl 4.1 [FluidNC v4.1.1"), 6);
             Assert.Contains("Grbl 4.1 [FluidNC v4.1.1", view.SerialOutput);
+            // The computer joins FluidNC's access point through firmware.addrinfo, and its web server is forwarded.
+            RunUntil(() =>
+            {
+                Gui.Settle();
+                return null != view.WebAddress;
+            }, 10);
+            Assert.StartsWith("http://localhost", view.WebAddress);
             Assert.True(view.Upload("config.yaml", Encoding.UTF8.GetBytes(config)));
             RunUntil(() => !view.Board!.Uploading, 10);
             RunUntil(() => view.SerialOutput.Contains("/littlefs/config.yaml"), 2);
@@ -106,6 +113,13 @@ public class Dlc32ViewTests
             Assert.Null(view.Program);
             for (double t = 0; 8 > t && !view.SerialOutput.Contains("Board MKS-DLC32 V2.1"); t += 0.25) view.Advance(0.25);
             Assert.Contains("Board MKS-DLC32 V2.1", view.SerialOutput);
+            // The flash's program keeps its symbol table, so this window joins the access point too.
+            for (double t = 0; 10 > t && null == view.WebAddress; t += 0.25)
+            {
+                view.Advance(0.25);
+                Gui.Settle();
+            }
+            Assert.NotNull(view.WebAddress);
             view.Stop();
             byte[] fileSystem = view.FlashImage[0x3D0000..0x400000];
             string? status = null;

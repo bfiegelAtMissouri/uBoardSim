@@ -59,6 +59,24 @@ public sealed class Dlc32View : UserControl
     private FlashPlan? program;
     private string? programPath;
 
+    // The program's symbol table, which joins this computer to the board's Wi-Fi access point; and the ports it
+    // forwards there.
+    private FirmwareSymbols? symbols;
+    private Esp32.Network.PortForwarder? forwarder;
+
+    /// <summary>The board ports this computer can reach through the board's access point: FluidNC's web server, which
+    /// also takes its WebSocket (80), and its telnet server (23).</summary>
+    public static readonly ushort[] ForwardedPorts = [80, 23];
+
+    /// <summary>The file in the flash store's folder that names the symbol table of the program in flash.</summary>
+    public const string SymbolsFile = "symbols-path.txt";
+
+    private readonly Button webButton = new() { Content = "Open WebUI", IsVisible = false };
+
+    /// <summary>The address in this computer's browser of the board's web server, once the computer has joined the
+    /// board's access point; null before.</summary>
+    public string? WebAddress { get; private set; }
+
     private readonly Button runButton = new() { Content = "Run", IsEnabled = false };
     private readonly Button resetButton = new() { Content = "Reset", IsEnabled = false };
     private readonly Button loadButton = new() { Content = "Load program..." };
@@ -172,8 +190,15 @@ public sealed class Dlc32View : UserControl
         ToolTip.SetTip(uploadButton, "Send a file, such as config.yaml, to FluidNC's file system with $Xmodem/Receive");
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
-        foreach (var control in new Control[] { runButton, resetButton, loadButton, reloadButton, uploadButton, eraseFlashButton, statusText })
+        foreach (var control in new Control[] { runButton, resetButton, loadButton, reloadButton, uploadButton, eraseFlashButton, webButton, statusText })
             toolbar.Children.Add(control);
+        webButton.Click += async (_, _) =>
+        {
+            if (null != WebAddress && TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+                await launcher.LaunchUriAsync(new Uri(WebAddress));
+        };
+        ToolTip.SetTip(webButton, "Open the board's web page (FluidNC's WebUI) in this computer's browser, through the board's Wi-Fi access point");
+        DetachedFromVisualTree += (_, _) => DropForwarder();
 
         firmwarePanel.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF4, 0xD6));
         firmwarePanel.Padding = new Thickness(8);
@@ -216,6 +241,7 @@ public sealed class Dlc32View : UserControl
         Content = root;
 
         ListCard();
+        symbols = RememberedSymbols();
         rom = this.store.TryLoad(FirmwareStore.Esp32Rom);
         UpdateFirmwarePanel();
         Status(HasProgram ? "The flash holds the program from last time. Press Run, or load another program."
@@ -460,6 +486,7 @@ public sealed class Dlc32View : UserControl
         Array.Fill(flash, (byte)0xFF);
         SaveFlash();
         program = null;
+        RememberSymbols(null);
         UpdateFirmwarePanel();
         Status("Erased the flash. Load a program.");
         DrawBoard();
@@ -666,6 +693,7 @@ public sealed class Dlc32View : UserControl
         SaveFlash();
         program = plan;
         programPath = path;
+        RememberSymbols(path);
         serialText.Clear();
         serialPending.Clear();
         serialBox.Text = "";
@@ -752,6 +780,7 @@ public sealed class Dlc32View : UserControl
         if (null != board) return board;
         if (null == rom || !HasProgram) return null;
         board = new MksDlc32(rom, flash) { Machine = machine, MachineAttached = true == machineAttached.IsChecked };
+        JoinWifi(board);
         board.SerialReceived += text => serialPending.Append(text);
         board.Stepped += _ => plot.Step(machine[0].CarriageMm, machine[1].CarriageMm, board.Laser.Duty);
         for (int axis = 0; 3 > axis; ++axis) board.SetLimit(axis, true == limitButtons[axis].IsChecked);
@@ -911,5 +940,77 @@ public sealed class Dlc32View : UserControl
                 FlowDirection.LeftToRight, Typeface.Default, 11, Brushes.DimGray);
             context.DrawText(label, new Point(margin, Bounds.Height - margin - label.Height));
         }
+    }
+
+    // ---- Wi-Fi --------------------------------------------------------------------------------------------------
+
+    /// <summary>Notes the symbol table beside <paramref name="programPath"/> (FluidNC's firmware.addrinfo, or an ELF
+    /// file with the program's name) for this board and the next session; null forgets it.</summary>
+    private void RememberSymbols(string? programPath)
+    {
+        string file = System.IO.Path.Combine(flashStore.Folder, SymbolsFile);
+        string? tablePath = null == programPath ? null : FirmwareSymbols.PathBeside(programPath);
+        symbols = null == tablePath ? null : FirmwareSymbols.Beside(programPath!);
+        try
+        {
+            if (null == tablePath || null == symbols)
+            {
+                if (File.Exists(file)) File.WriteAllText(file, "");
+                return;
+            }
+            Directory.CreateDirectory(flashStore.Folder);
+            File.WriteAllText(file, tablePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private FirmwareSymbols? RememberedSymbols()
+    {
+        try
+        {
+            string file = System.IO.Path.Combine(flashStore.Folder, SymbolsFile);
+            if (!HasProgram || !File.Exists(file)) return null;
+            string path = File.ReadAllText(file).Trim();
+            return File.Exists(path) ? FirmwareSymbols.FromFile(path) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Joins this computer to the access point the program starts, and forwards the board's ports to this
+    /// computer, if the program's symbol table is at hand.</summary>
+    private void JoinWifi(MksDlc32 created)
+    {
+        DropForwarder();
+        WebAddress = null;
+        webButton.IsVisible = false;
+        if (null == symbols) return;
+        if (0 < created.EnableWifi(symbols).Count || created.Station is not { } station) return;
+        try
+        {
+            forwarder = new Esp32.Network.PortForwarder(station, ForwardedPorts);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            return;
+        }
+        station.Log += text => Dispatcher.UIThread.Post(() =>
+        {
+            if (forwarder is not { } current || !current.LocalPorts.TryGetValue(80, out int port)) return;
+            WebAddress = 80 == port ? "http://localhost/" : $"http://localhost:{port}/";
+            webButton.IsVisible = true;
+            string moved = string.Join(", ", current.LocalPorts.Where(p => p.Key != p.Value).Select(p => $"{p.Key} at {p.Value}"));
+            Status(text + $" Its web server is at {WebAddress}" + (0 == moved.Length ? "." : $" (board ports {moved}, which the WebUI may not find)."));
+        });
+    }
+
+    private void DropForwarder()
+    {
+        forwarder?.Dispose();
+        forwarder = null;
     }
 }

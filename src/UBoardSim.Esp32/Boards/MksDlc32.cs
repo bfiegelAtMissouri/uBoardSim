@@ -428,5 +428,26 @@ public sealed partial class MksDlc32
         Chip.Reset();
     }
 
-    public void Run(double seconds) => Chip.RunSeconds(seconds);
+    public void Run(double seconds)
+    {
+        Chip.RunSeconds(seconds);
+        Wifi?.Poll();
+    }
+
+    /// <summary>The computer on the board's Wi-Fi access point, once <see cref="EnableWifi"/> has joined it.</summary>
+    public Network.VirtualStation? Station { get; private set; }
+
+    public Network.WifiBridge? Wifi { get; private set; }
+
+    /// <summary>Joins a computer to the access point the program starts, using the program's symbol table (see
+    /// <see cref="Network.WifiBridge"/>). Returns the names the table lacks, empty if the bridge is in place.</summary>
+    public IReadOnlyList<string> EnableWifi(Firmware.FirmwareSymbols symbols)
+    {
+        var station = new Network.VirtualStation();
+        var bridge = new Network.WifiBridge(Chip, symbols, station);
+        if (0 < bridge.Missing.Count) return bridge.Missing;
+        Station = station;
+        Wifi = bridge;
+        return [];
+    }
 }

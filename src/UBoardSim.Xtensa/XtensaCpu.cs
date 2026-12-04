@@ -439,6 +439,12 @@ public sealed partial class XtensaCpu
             return;
         }
         uint pc = Pc;
+        if (null != hooks && 0 != (hookFilter[(pc >> 6) & (HookFilterWords - 1)] & (1UL << (int)(pc & 63))) &&
+            hooks.TryGetValue(pc, out var hook) && hook(this))
+        {
+            Tick();
+            return;
+        }
         uint word;
         if (pc - codeStart < codeSpan)
             word = BinaryPrimitives.ReadUInt32LittleEndian(codeMemory.AsSpan(codeOffset + (int)(pc - codeStart)));
@@ -466,6 +472,48 @@ public sealed partial class XtensaCpu
             }
         }
         Tick();
+    }
+
+    // ------------------------------------------------------------------------------------------------ Host hooks
+
+    const int HookFilterWords = 1024;
+    Dictionary<uint, Func<XtensaCpu, bool>>? hooks;
+    readonly ulong[] hookFilter = new ulong[HookFilterWords];
+
+    /// <summary>
+    /// Calls <paramref name="hook"/> each time the core is about to execute the instruction at
+    /// <paramref name="address"/>. A hook that returns true has taken the core somewhere else (it changed the PC), and
+    /// the instruction is not executed; one that returns false lets it execute. Null removes the hook. Hooks stay
+    /// through a reset.
+    /// </summary>
+    public void SetHook(uint address, Func<XtensaCpu, bool>? hook)
+    {
+        hooks ??= [];
+        if (null == hook) hooks.Remove(address);
+        else hooks[address] = hook;
+        Array.Clear(hookFilter);
+        foreach (uint hooked in hooks.Keys) hookFilter[(hooked >> 6) & (HookFilterWords - 1)] |= 1UL << (int)(hooked & 63);
+    }
+
+    /// <summary>
+    /// For a hook about to write a8 to a15 of the current window (to call a function with CALL8): spills the frames
+    /// those registers still hold, as an instruction using a15 would. Returns true if the core took a window overflow
+    /// exception, after which it comes back to the same instruction (and so to the hook) again.
+    /// </summary>
+    public bool SpillForCall() => WindowOverflowCheck(15);
+
+    /// <summary>
+    /// From a hook in a windowed function, calls <paramref name="target"/> as CALL8 would, with
+    /// <paramref name="arguments"/> in its a2 to a7 (a10 to a15 here), returning to <paramref name="returnAddress"/>,
+    /// where the callee's result is in a10. Call <see cref="SpillForCall"/> first.
+    /// </summary>
+    public void CallFunction(uint target, uint returnAddress, params uint[] arguments)
+    {
+        if (6 < arguments.Length) throw new ArgumentException("CALL8 passes at most 6 arguments in registers.", nameof(arguments));
+        for (int i = 0; arguments.Length > i; ++i) SetA(10 + i, arguments[i]);
+        SetA(8, (2u << 30) | (returnAddress & 0x3FFF_FFFF));
+        specialRegisters[PS] = (specialRegisters[PS] & ~PsCallInc) | (2u << PsCallIncShift);
+        Pc = target;
     }
 
     // The code region the core fetches from directly (see IXtensaBus.TryMapCode). codeSpan is the number of
