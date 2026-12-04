@@ -181,6 +181,56 @@ public sealed class OpAmp(Node plus, Node minus, Node output, double lowVolts, d
 }
 
 /// <summary>
+/// A bipolar transistor, piecewise linear: off, active, or saturated, the state the solver finds consistent with the
+/// node voltages. Its base-emitter junction is a diode of <see cref="BaseEmitterVolts"/> behind
+/// <see cref="BaseOhms"/>; active, the collector current is <see cref="Beta"/> times the base current; saturated, the
+/// collector sits <see cref="SaturationVolts"/> from the emitter behind <see cref="SaturationOhms"/>, until that
+/// current would exceed the active one. A PNP transistor (<see cref="Pnp"/>) has every voltage and current reversed.
+/// </summary>
+public sealed class Bjt(Node collector, Node baseNode, Node emitter, bool pnp, double beta, double baseEmitterVolts,
+    double baseOhms, double saturationVolts, double saturationOhms = 0.1) : Element
+{
+    public enum Region { Off, Active, Saturated }
+
+    public Node Collector { get; } = collector;
+
+    public Node Base { get; } = baseNode;
+
+    public Node Emitter { get; } = emitter;
+
+    public bool Pnp { get; } = pnp;
+
+    public double Beta { get; } = beta;
+
+    public double BaseEmitterVolts { get; } = baseEmitterVolts;
+
+    public double BaseOhms { get; } = baseOhms;
+
+    public double SaturationVolts { get; } = saturationVolts;
+
+    public double SaturationOhms { get; } = saturationOhms;
+
+    public Region State { get; internal set; }
+
+    internal override Node[] Terminals { get; } = [collector, baseNode, emitter];
+
+    private double Sign => Pnp ? -1 : 1;
+
+    /// <summary>The base current after the last solve, in amperes (into the base for an NPN, out of it for a PNP).</summary>
+    public double BaseAmps => Region.Off == State ? 0
+        : (Sign * (Base.Volts - Emitter.Volts) - BaseEmitterVolts) / BaseOhms;
+
+    /// <summary>The collector current after the last solve, in amperes (into the collector for an NPN, out of it for a
+    /// PNP).</summary>
+    public double CollectorAmps => State switch
+    {
+        Region.Active => Beta * BaseAmps,
+        Region.Saturated => (Sign * (Collector.Volts - Emitter.Volts) - SaturationVolts) / SaturationOhms,
+        _ => 0,
+    };
+}
+
+/// <summary>
 /// The circuit's nodes and elements, solved by nodal analysis. Nodes joined by elements form an island (nodes at a
 /// fixed voltage, such as the supply rails, separate islands); a change to an element solves only its islands. Diodes
 /// are piecewise linear: off, or on as a forward voltage behind a resistance, repeated until each diode's state
@@ -204,6 +254,7 @@ public sealed class ElectricalNetwork
         public readonly Diode[] Diodes = elements.OfType<Diode>().ToArray();
         public readonly Capacitor[] Capacitors = elements.OfType<Capacitor>().ToArray();
         public readonly OpAmp[] OpAmps = elements.OfType<OpAmp>().ToArray();
+        public readonly Bjt[] Bjts = elements.OfType<Bjt>().ToArray();
         public bool Settled;
         public readonly double[,] G = new double[nodes.Length, nodes.Length];
         public readonly double[] Current = new double[nodes.Length];
@@ -459,6 +510,9 @@ public sealed class ElectricalNetwork
                     case OpAmp amp:
                         StampOpAmp(island, amp);
                         break;
+                    case Bjt bjt:
+                        StampBjt(island, bjt);
+                        break;
                     case Diode diode:
                         if (diode.Conducting)
                         {
@@ -491,6 +545,27 @@ public sealed class ElectricalNetwork
                 if (region != amp.State)
                 {
                     amp.State = region;
+                    consistent = false;
+                }
+            }
+            foreach (var bjt in island.Bjts)
+            {
+                double sign = bjt.Pnp ? -1 : 1;
+                double vbe = sign * (bjt.Base.Volts - bjt.Emitter.Volts);
+                double vce = sign * (bjt.Collector.Volts - bjt.Emitter.Volts);
+                double baseAmps = (vbe - bjt.BaseEmitterVolts) / bjt.BaseOhms;
+                var region = bjt.State switch
+                {
+                    Bjt.Region.Off when vbe > bjt.BaseEmitterVolts + 1e-9 => Bjt.Region.Active,
+                    not Bjt.Region.Off when vbe < bjt.BaseEmitterVolts => Bjt.Region.Off,
+                    Bjt.Region.Active when vce < bjt.SaturationVolts => Bjt.Region.Saturated,
+                    Bjt.Region.Saturated when (vce - bjt.SaturationVolts) / bjt.SaturationOhms > bjt.Beta * baseAmps + 1e-12 =>
+                        Bjt.Region.Active,
+                    _ => bjt.State,
+                };
+                if (region != bjt.State)
+                {
+                    bjt.State = region;
                     consistent = false;
                 }
             }
@@ -534,6 +609,61 @@ public sealed class ElectricalNetwork
 
     /// <summary>A capacitor whose current is below this has finished charging.</summary>
     private const double SettledAmps = 1e-9;
+
+    /// <summary>A current gm * (Vp - Vn - offset) out of <paramref name="from"/> into <paramref name="to"/>.</summary>
+    private static void Transconductance(Island island, Node from, Node to, Node p, Node n, double gm, double offset)
+    {
+        foreach (var (row, sign) in new[] { (from, 1.0), (to, -1.0) })
+        {
+            if (null != row.FixedVolts)
+            {
+                continue;
+            }
+            int r = row.Position;
+            double g = sign * gm;
+            island.Current[r] += g * offset;
+            if (null == p.FixedVolts)
+            {
+                island.G[r, p.Position] += g;
+            }
+            else
+            {
+                island.Current[r] -= g * p.FixedVolts.Value;
+            }
+            if (null == n.FixedVolts)
+            {
+                island.G[r, n.Position] -= g;
+            }
+            else
+            {
+                island.Current[r] += g * n.FixedVolts.Value;
+            }
+        }
+    }
+
+    private static void StampBjt(Island island, Bjt bjt)
+    {
+        // For a PNP, the "high" side of each junction is the emitter.
+        var (baseHigh, baseLow) = bjt.Pnp ? (bjt.Emitter, bjt.Base) : (bjt.Base, bjt.Emitter);
+        var (collectorHigh, collectorLow) = bjt.Pnp ? (bjt.Emitter, bjt.Collector) : (bjt.Collector, bjt.Emitter);
+        if (Bjt.Region.Off == bjt.State)
+        {
+            Between(island, baseHigh, baseLow, OffSiemens, 0);
+            Between(island, collectorHigh, collectorLow, OffSiemens, 0);
+            return;
+        }
+        Between(island, baseHigh, baseLow, 1 / bjt.BaseOhms, bjt.BaseEmitterVolts);
+        if (Bjt.Region.Saturated == bjt.State)
+        {
+            Between(island, collectorHigh, collectorLow, 1 / bjt.SaturationOhms, bjt.SaturationVolts);
+        }
+        else
+        {
+            Transconductance(island, collectorHigh, collectorLow, baseHigh, baseLow, bjt.Beta / bjt.BaseOhms,
+                bjt.BaseEmitterVolts);
+            Between(island, collectorHigh, collectorLow, OffSiemens, 0);
+        }
+    }
 
     private static void StampOpAmp(Island island, OpAmp amp)
     {

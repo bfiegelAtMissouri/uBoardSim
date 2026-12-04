@@ -14,7 +14,8 @@ namespace UBoardSim.App;
 
 /// <summary>
 /// A digital multimeter on the running design: DC volts between a red and a black lead on any two part pins, or the DC
-/// current through a resistor or an LED (read without opening the circuit, as a clamp meter does). The reading is
+/// current through a resistor, an LED or diode, or a transistor's collector (read without opening the circuit, as a
+/// clamp meter does). The reading is
 /// the average over the simulation's time since the last reading, three readings a second, so a PWM output reads
 /// as its average as on a real meter; below it are the value now and the least and greatest values since the leads
 /// were placed.
@@ -152,7 +153,7 @@ public sealed class MeterView : UserControl
             if (null == meter)
             {
                 readingText.Text = "----";
-                detailText.Text = Current ? "Choose a resistor or an LED." : "Type or choose a pin for each lead.";
+                detailText.Text = Current ? "Choose a resistor, LED, diode, or transistor." : "Type or choose a pin for each lead.";
                 return;
             }
         }

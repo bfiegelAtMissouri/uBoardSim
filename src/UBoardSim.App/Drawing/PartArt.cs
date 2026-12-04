@@ -37,9 +37,10 @@ public static class PartArt
     public static bool IsChip(PartDefinition definition) =>
         definition.Category is "74LS TTL" or "CD4000 CMOS" or "Linear ICs";
 
-    /// <summary>Whether a part is a three-lead package in a row (a TO-220 or TO-92 regulator).</summary>
+    /// <summary>Whether a part is a three-lead package in a row (a regulator or a transistor: TO-220, TO-92, or
+    /// TO-18).</summary>
     public static bool IsInLine(PartDefinition definition) =>
-        "Power" == definition.Category && null != definition.Marking && 3 == definition.Pins.Count;
+        definition.Category is "Power" or "Transistors" && null != definition.Marking && 3 == definition.Pins.Count;
 
     /// <summary>Whether a part is drawn between its legs rather than in its own coordinates.</summary>
     public static bool IsTwoLead(PartDefinition definition) => definition.FlexibleLeads;
@@ -303,6 +304,14 @@ public static class PartArt
     {
         DrawLegs(context, definition);
         bool to92 = definition.Title.Contains("TO-92", StringComparison.Ordinal);
+        if (definition.Title.Contains("TO-18", StringComparison.Ordinal))
+        {
+            // A metal can seen from above, its tab by the emitter (the first lead).
+            context.DrawEllipse(Brushes.Silver, Outline, new Point(1, -1.2), 1.0, 1.0);
+            context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(-0.3, -0.5), new Point(0.1, -0.2)));
+            Label(context, definition.Marking!, new Point(0.15, -1.45), 0.3, Brushes.Black);
+            return;
+        }
         if (to92)
         {
             context.DrawRectangle(ChipBrush, null, new Rect(new Point(-0.5, -1.6), new Point(2.5, -0.3)), 0.6, 0.6);
@@ -455,6 +464,18 @@ public static class PartArt
                 context.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xE8, 0x9A, 0x30)), Outline, new Point(0, 0),
                     0.55, 0.45);
                 break;
+            case var _ when "Diodes" == definition.Category:
+            {
+                // A glass signal diode (orange) or a black rectifier or zener, the band on the cathode (K), the
+                // second leg.
+                bool glass = "1n4148" == definition.Type;
+                double half = Math.Min(1.0, Math.Max(0.5, (length - 1.0) / 2));
+                context.DrawRectangle(glass ? new SolidColorBrush(Color.FromRgb(0xE0, 0x80, 0x40), 0.85) : Brushes.Black,
+                    Outline, new Rect(-half, -0.3, 2 * half, 0.6), 0.15, 0.15);
+                context.DrawRectangle(glass ? Brushes.Black : Brushes.Silver, null,
+                    new Rect(half - 0.35, -0.3, 0.2, 0.6));
+                break;
+            }
             case "capacitor-electrolytic":
                 // A can lying along its leads, the stripe on the negative side.
                 context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x40, 0x90)), Outline,

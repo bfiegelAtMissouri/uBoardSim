@@ -127,8 +127,8 @@ public partial class MainView : UserControl
 
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
-        ["Boards", "Breadboards", "Basic parts", "Power", "Displays and input", "Linear ICs", "74LS TTL", "CD4000 CMOS",
-            "Parts"];
+        ["Boards", "Breadboards", "Basic parts", "Diodes", "Transistors", "Power", "Displays and input", "Linear ICs",
+            "74LS TTL", "CD4000 CMOS", "Parts"];
 
     /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>
     private void FillPalette(string filter)

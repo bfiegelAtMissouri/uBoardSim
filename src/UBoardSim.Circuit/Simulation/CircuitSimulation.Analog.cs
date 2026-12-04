@@ -239,4 +239,26 @@ public sealed partial class CircuitSimulation
         }
         analogUpdates.Add(Update);
     }
+
+    /// <summary>A diode or zener between A and K, or a transistor on E, B, and C (see <see cref="DiscreteSpec"/>). A
+    /// meter reads a diode's current from A to K (a zener's reverse current is negative) and a transistor's collector
+    /// current.</summary>
+    private void AddDiscrete(PartInstance part, DiscreteSpec spec)
+    {
+        Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        if (spec.IsTransistor)
+        {
+            var transistor = Network.Add(new Bjt(N("C"), N("B"), N("E"), DiscreteKind.Pnp == spec.Kind, spec.Beta,
+                spec.BaseEmitterVolts, spec.BaseOhms, spec.SaturationVolts));
+            behaviors[part.Id] = transistor;
+            currentElements[part.Id] = (() => transistor.CollectorAmps, (new PinRef(part.Id, "C"), new PinRef(part.Id, "E")));
+            return;
+        }
+        var forward = Network.Add(new Diode(N("A"), N("K"), spec.ForwardVolts, spec.OnOhms));
+        var reverse = DiscreteKind.Zener == spec.Kind
+            ? Network.Add(new Diode(N("K"), N("A"), spec.ZenerKneeVolts, spec.ZenerOhms))
+            : null;
+        currentElements[part.Id] = (() => forward.Amps - (reverse?.Amps ?? 0),
+            (new PinRef(part.Id, "A"), new PinRef(part.Id, "K")));
+    }
 }

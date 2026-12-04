@@ -225,4 +225,72 @@ public class AnalogTests
             .Build();
         Assert.Contains(simulation.Warnings, warning => warning.StartsWith("supply:", StringComparison.Ordinal));
     }
+
+    [Fact(DisplayName = "Analog: a 1N4148 conducts forward at 0.6 V plus 14 Ω and blocks in reverse")]
+    public void SignalDiode()
+    {
+        CircuitSimulation Circuit(bool forward) => new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("d1", "1n4148")
+            .Part("r1", "resistor", ("ohms", 1000))
+            .Wire("supply.+", forward ? "d1.A" : "d1.K").Wire(forward ? "d1.K" : "d1.A", "r1.1").Wire("r1.2", "supply.-")
+            .Build();
+        var on = Circuit(true);
+        Assert.Empty(on.Warnings);
+        double amps = 4.4 / 1014;
+        Assert.Equal(5 - 0.6 - 14 * amps, V(on, "d1.K"), 3);
+        var meter = on.CreateAmmeter("d1")!;
+        Assert.Equal(amps, meter.Instant, 6);
+        Assert.Equal(0, V(Circuit(false), "r1.1"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: a 1N4733A zener holds 4.76 V plus 7 Ω times its current, 5.1 V at its 49 mA test current")]
+    public void ZenerRegulates()
+    {
+        // 12 V through 147 Ω: (12 - 4.757) / 154 = 47 mA.
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("r1", "resistor", ("ohms", 147))
+            .Part("z1", "1n4733a")
+            .Wire("supply.+", "r1.1").Wire("r1.2", "z1.K").Wire("z1.A", "supply.-")
+            .Build();
+        double knee = 5.1 - 0.049 * 7, amps = (12 - knee) / 154;
+        Assert.Equal(knee + 7 * amps, V(simulation, "z1.K"), 3);
+        Assert.InRange(V(simulation, "z1.K"), 5.07, 5.1);
+        Assert.Equal(-amps, simulation.CreateAmmeter("z1")!.Instant, 5);
+    }
+
+    [Theory(DisplayName = "Analog: a 2N3904 or 2N3906 with 1 MΩ on its base runs active at beta 200; with 1 kΩ it saturates; with its base open it is off")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransistorRegions(bool pnp)
+    {
+        // An NPN's emitter on ground and collector through 1 kΩ to 5 V; a PNP's emitter on 5 V and collector through
+        // 1 kΩ to ground. The base resistor goes to the other supply.
+        CircuitSimulation Circuit(double? baseOhms)
+        {
+            var design = new Design()
+                .Part("supply", "dc-supply", ("volts", 5))
+                .Part("q1", pnp ? "2n3906" : "2n3904")
+                .Part("rc", "resistor", ("ohms", 1000))
+                .Part("rb", "resistor", ("ohms", baseOhms ?? 1000))
+                .Wire(pnp ? "supply.+" : "supply.-", "q1.E")
+                .Wire("q1.C", "rc.1").Wire("rc.2", pnp ? "supply.-" : "supply.+");
+            if (null != baseOhms) design.Wire("q1.B", "rb.1").Wire("rb.2", pnp ? "supply.-" : "supply.+");
+            return design.Build();
+        }
+        double Across(CircuitSimulation simulation) =>
+            Math.Abs(V(simulation, "rc.1") - V(simulation, "rc.2"));
+        // Active: base current (5 - 0.65) / (1 MΩ + 100 Ω), collector current 200 times it.
+        var active = Circuit(1e6);
+        Assert.Empty(active.Warnings);
+        double collector = 200 * 4.35 / (1e6 + 100);
+        Assert.Equal(collector * 1000, Across(active), 3);
+        Assert.Equal(collector, active.CreateAmmeter("q1")!.Instant, 6);
+        // Saturated: the collector at VCE(sat) (0.2 V, 0.25 V) from the emitter plus 0.1 Ω times about 4.8 mA.
+        var saturated = Circuit(1000);
+        double vce = Math.Abs(V(saturated, "q1.C") - V(saturated, "q1.E"));
+        Assert.InRange(vce, pnp ? 0.25 : 0.2, (pnp ? 0.25 : 0.2) + 0.001);
+        Assert.Equal(0, Across(Circuit(null)), 3);
+    }
 }

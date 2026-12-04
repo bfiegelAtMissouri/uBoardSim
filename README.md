@@ -286,8 +286,8 @@ recording keeps at most 2,000,000 changes.
 
 **Meter.** The Meter tab is a digital multimeter on the running design. DC volts reads the red lead's pin less the
 black lead's (type or choose any part pin; the black lead starts on the board's first GND pin). DC current reads the
-current through a resistor (from lead 1 to lead 2) or an LED (from A to K) without opening the circuit, as a clamp
-meter does. Three times a second it shows the average over the simulation's time since the last reading, so a PWM
+current through a resistor (from lead 1 to lead 2), an LED or diode (from A to K), or a transistor's collector without
+opening the circuit, as a clamp meter does. Three times a second it shows the average over the simulation's time since the last reading, so a PWM
 output reads as its average, as on a real meter, with the value now and the least and greatest values since the leads
 were placed. Resistance is not measured.
 
@@ -350,6 +350,21 @@ is ground. The linear ICs:
 
 The LM317, LM337, LM336, LM3900, LM386, MAX232, MC1488, MC1489, and the monostable chips (74LS122, 74LS123,
 74LS221, CD4538) are not in the catalog yet.
+
+**Diodes and transistors.** Diodes have two flexible leads, A and K (the band); transistors have three leads in a row,
+E, B, and C, left to right with the flat face (or a TO-18 can's tab) toward you. Each is piecewise linear, fit to its
+datasheet as below; the schematic draws them as boxes for now.
+
+| Parts | Model |
+|:--|:--|
+| 1N4148 | 0.6 V plus 14 Ω forward: 0.67 V at 5 mA (within the 0.62 to 0.72 V of the 1N4448, the same die) and 0.74 V at 10 mA (the 1N4148's maximum is 1.0 V). |
+| 1N4001, 1N4004, 1N4007 | 0.7 V plus 0.23 Ω: 0.93 V at 1 A, the datasheet's typical value. |
+| 1N5817 (Schottky) | 0.306 V plus 0.144 Ω, through the datasheet's maximum 0.32 V at 0.1 A and 0.45 V at 1 A. |
+| 1N4733A, 1N4735A, 1N4742A (zeners) | In reverse, the zener voltage at the datasheet's test current (5.1 V at 49 mA, 6.2 V at 41 mA, 12 V at 21 mA) with the maximum dynamic impedance there (7, 2, and 9 Ω) on either side of it; forward, 0.7 V plus 2.5 Ω (1.2 V at 200 mA, the series' maximum). |
+| 2N3904, 2N3906, PN2222A, 2N2222A, PN2907A, 2N2907A | Off, active, or saturated. The base-emitter junction is 0.65 V plus 100 Ω (2N3904, 2N3906) or 0.6 V plus 10 Ω (the 2222A and 2907A), within each datasheet's VBE(sat) range at its test base current. Active, the collector current is 200 times the base current, the middle of the datasheets' hFE range of 100 to 300. Saturated, the collector sits at the datasheet's maximum VCE(sat) (0.2, 0.25, 0.3, and 0.4 V) plus 0.1 Ω. Breakdown, leakage, the Early effect, and hFE's change with current are not modeled. |
+
+The meter's DC current reads a diode's current from A to K (a zener's reverse current is negative) and a transistor's
+collector current. The other diodes, transistors, and thyristors of the lab's cabinets are not in the catalog yet.
 
 **Feather ESP32-S3 TFT.** Boards > Feather ESP32-S3 TFT (CircuitPython) opens a window for the Adafruit Feather
 ESP32-S3 TFT running CircuitPython 10.3.2, whose unmodified image ships with the app (`firmware/circuitpython`). The
@@ -793,7 +808,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
 | `LogicAnalyzerTests` | A recording keeping each channel's changes in time order, ignoring repeats, and writing a VCD file; and the UART (with a framing error), SPI (modes 0 and 3, MOSI and MISO), I2C, and I2S (Philips and MSB-aligned) decoders |
 | `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported; a Mega lighting an LED from D13 (PB7), with its GND and 5 V pins joined; a Nano across the gap running from its own legs; the Nano's A6 reading a divider; a 74LS00 with an open input, its output levels, and an LED; a 74LS05 output with and without its pull-up; CD4066B and CD4016B switches; a catalog chip without power; a logic probe recording D13's changes at the board's time, with the LED's anode below half the supply; and a voltmeter and an ammeter averaging a pin toggled at 50% to half its high level and half the resistor's current |
-| `AnalogTests` | A potentiometer dividing its supply as it turns; a pushbutton's joined legs and its press; a capacitor charging through a resistor; an NE555 astable's high and low times; an LM358 amplifier and its saturation; an LM393 output; a 7805 from 12 V and from too low an input; a ULN2003A channel driving a 12 V LED; and a bench supply left floating |
+| `AnalogTests` | A potentiometer dividing its supply as it turns; a pushbutton's joined legs and its press; a capacitor charging through a resistor; an NE555 astable's high and low times; an LM358 amplifier and its saturation; an LM393 output; a 7805 from 12 V and from too low an input; a ULN2003A channel driving a 12 V LED; a bench supply left floating; a 1N4148's forward drop and its blocking; a 1N4733A zener's voltage at its test current; and a 2N3904 and a 2N3906 active at beta 200, saturated, and off |
 | `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS75 latches; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the CD4029B's binary and decade counts up and down, preset, and CARRY OUT; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
@@ -829,7 +844,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 
 | Tests | What they check |
 |:--|:--|
-| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups and search, with catalog chips placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; and the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current |
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups (diodes and transistors among them) and search, with catalog chips, diodes, and transistors placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; and the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current |
 | `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder); and, with `UBOARDSIM_DLC32_I2S_SKETCH` as for `Esp32ClassicTests`, the logic analyzer recording I2S0's pads and the beeper output with its I2S decoder reading the left word 0x80 |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 

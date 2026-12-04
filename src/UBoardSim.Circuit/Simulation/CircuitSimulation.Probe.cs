@@ -57,8 +57,9 @@ public sealed partial class CircuitSimulation
     public Multimeter CreateVoltmeter(PinRef red, PinRef black) =>
         new(() => Volts(red) - Volts(black), () => Time, changed => [Watch(red, changed), Watch(black, changed)]);
 
-    /// <summary>A meter of the current through a resistor (from its lead 1 to lead 2) or an LED (from A to K), in
-    /// amperes, as a clamp meter reads it without opening the circuit; null for another part.</summary>
+    /// <summary>A meter of the current through a resistor (from its lead 1 to lead 2), an LED or diode (from A to K),
+    /// or a transistor's collector, in amperes, as a clamp meter reads it without opening the circuit; null for
+    /// another part.</summary>
     public Multimeter? CreateAmmeter(string partId)
     {
         if (!currentElements.TryGetValue(partId, out var element)) return null;

@@ -81,6 +81,27 @@ public sealed class PartLibrary
                 }
                 : definition);
         }
+        foreach (var discrete in Analog.DiscreteCatalog.All)
+        {
+            if (discrete.IsTransistor)
+            {
+                var header = Header(discrete.Type, discrete.Title, discrete.Pins);
+                library.Add(new PartDefinition
+                {
+                    Type = header.Type, Title = header.Title, Pins = header.Pins, Category = "Transistors",
+                    Marking = discrete.Marking,
+                });
+            }
+            else
+            {
+                var leads = TwoLeads(discrete.Type, discrete.Title, "A", "K", 4);
+                library.Add(new PartDefinition
+                {
+                    Type = leads.Type, Title = leads.Title, Pins = leads.Pins, FlexibleLeads = true, Category = "Diodes",
+                    Marking = discrete.Marking,
+                });
+            }
+        }
         foreach (var chip in Chips.ChipCatalog.All)
         {
             library.Add(Dip(chip.Type, chip.Title, 3, chip.Pins,

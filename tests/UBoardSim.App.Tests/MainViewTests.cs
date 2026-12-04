@@ -320,7 +320,7 @@ public class MainViewTests
         Assert.Equal([new GridPoint(35, 6)], restored.Bends!);
     });
 
-    [Fact(DisplayName = "App: the parts list groups the catalog's 74LS and CD4000 chips and filters by search; a placed chip shows its number")]
+    [Fact(DisplayName = "App: the parts list groups the catalog's 74LS and CD4000 chips, diodes, and transistors and filters by search; a placed chip shows its number")]
     public void PartsCatalog() => Gui.Run(window =>
     {
         var view = window.View;
@@ -338,7 +338,10 @@ public class MainViewTests
         Assert.All(shown, title => Assert.Contains("flip-flop", title));
 
         var canvas = view.Board;
-        foreach (var (type, x) in new[] { ("74ls00", 10), ("cd4017", 22), ("74ls245", 36) })
+        Assert.Contains("Diodes", titles);
+        Assert.Contains("Transistors", titles);
+        Assert.Contains("2N3904 NPN transistor, TO-92", titles);
+        foreach (var (type, x) in new[] { ("74ls00", 10), ("cd4017", 22), ("74ls245", 36), ("2n3904", 50), ("2n2222a", 54), ("1n4148", 44), ("1n4733a", 58) })
         {
             canvas.BeginPlacing(type);
             var at = WindowPoint(window, new Point(x, 4));

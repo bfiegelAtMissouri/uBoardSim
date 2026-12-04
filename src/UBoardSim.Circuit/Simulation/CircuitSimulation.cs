@@ -352,6 +352,9 @@ public sealed partial class CircuitSimulation
             case var type when Analog.AnalogCatalog.IsAnalog(type):
                 AddAnalog(part, Analog.AnalogCatalog.Spec(type));
                 break;
+            case var type when Analog.DiscreteCatalog.IsDiscrete(type):
+                AddDiscrete(part, Analog.DiscreteCatalog.Spec(type));
+                break;
             case "led":
                 var led = new LedState(Network.Add(new Diode(N("A"), N("K"), ForwardVolts(part))));
                 behaviors[part.Id] = led;
