@@ -156,6 +156,21 @@ public sealed partial class CircuitSimulation
             AddLineInterface(part, spec, high, low, N);
             return;
         }
+        if (AnalogKind.NortonAmplifier == spec.Kind)
+        {
+            foreach (var unit in spec.Units) AddNortonAmplifier(part, unit, high, low, N);
+            return;
+        }
+        if (AnalogKind.PhaseLockedLoop == spec.Kind)
+        {
+            AddPhaseLockedLoop(part, high, low, N);
+            return;
+        }
+        if (AnalogKind.Monostable == spec.Kind)
+        {
+            foreach (var unit in spec.Units) AddMonostable(spec, unit, high, low, N);
+            return;
+        }
         foreach (var unit in spec.Units)
         {
             switch (spec.Kind)
@@ -487,5 +502,209 @@ public sealed partial class CircuitSimulation
                 analogUpdates.Add(Update);
             }
         }
+    }
+
+    /// <summary>The resistance that empties a monostable's timing capacitor when it is triggered.</summary>
+    private const double MonostableDischargeOhms = 1;
+
+    /// <summary>
+    /// One unit of a monostable. A trigger empties the timing capacitor, then lets it charge through the timing
+    /// resistor; the pulse ends when the RC pin reaches VCC − VCC × e^−K, so that it lasts K × R × C (the datasheets'
+    /// formulas: K = 0.45 for the 74LS122 and 74LS123, ln 2 for the 74LS221, and 1 for the CD4538B). CLR low ends the
+    /// pulse and holds Q low. The 74LS units trigger when (A low) and (B high) becomes true with CLR high (for the
+    /// 74LS122, A1 and A2 not both high and B1 and B2 both high), and the 74LS122 and 74LS123 also on CLR rising; the
+    /// CD4538B triggers on +TR rising with −TR high or −TR falling with +TR low. The retriggerable chips restart the
+    /// pulse on a trigger during it; the 74LS221 ignores one. The 74LS chips' CEXT is taken as ground; the CD4538B's
+    /// CX pins must be wired to VSS.
+    /// </summary>
+    private void AddMonostable(AnalogSpec spec, IReadOnlyDictionary<string, string> unit, double high, double low,
+        Func<string, Node> N)
+    {
+        bool cmos = "cd4538" == spec.Type;
+        double span = high - low;
+        var family = cmos
+            ? new LogicFamily(spec.Marking, low + 0.3 * span, low + 0.7 * span)
+            : ChipBinding.Ttl;
+        var inputs = new Dictionary<string, DigitalSignal>();
+        foreach (string role in new[] { "A", "A2", "B", "B2", "CLR", "+TR", "-TR" }.Where(unit.ContainsKey))
+        {
+            var node = N(unit[role]);
+            if (!cmos) Network.Add(new Driver(node)).Drive(low + ChipBinding.TtlInputVolts, ChipBinding.TtlInputOhms);
+            inputs[role] = family.Input(node);
+        }
+        var timing = N(unit["RC"]);
+        if (!cmos) Network.Add(new Conductance(N(unit["CEXT"]), N(spec.Ground), ClosedOhms));
+        if (unit.TryGetValue("RINT", out string? internalPin)) Network.Add(new Conductance(N(internalPin), timing, 10e3));
+        var discharge = Network.Add(new Driver(timing));
+        var q = Network.Add(new Driver(N(unit["Q"])));
+        var qn = Network.Add(new Driver(N(unit["QN"])));
+        double threshold = high - span * Math.Exp(-spec.PulseConstant), empty = low + 0.001 * span;
+        bool Level(string role) => !inputs.TryGetValue(role, out var signal) || signal.Level;
+        bool Armed() => !(Level("A") && Level("A2")) && Level("B") && Level("B2");
+        bool on = false, discharging = false, started = false;
+        bool wasArmed = false, wasClear = false, wasRising = false, wasFalling = false;
+        void Drive(Driver driver, bool level)
+        {
+            if (cmos) driver.Drive(level ? high : low, CmosOutputOhms);
+            else driver.Drive(level ? low + ChipBinding.TtlHighVolts : low, level ? ChipBinding.TtlHighOhms : ChipBinding.TtlLowOhms);
+        }
+        void Update()
+        {
+            bool clear = Level("CLR"), armed = Armed();
+            // The levels at power-on are where edges are counted from: power-on does not trigger.
+            bool fire = started && (cmos
+                ? clear && ((Level("+TR") && !wasRising && Level("-TR")) || (!Level("-TR") && wasFalling && !Level("+TR")))
+                : clear && armed && (!wasArmed || (!wasClear && spec.ClearTriggers)));
+            started = true;
+            wasArmed = armed;
+            wasClear = clear;
+            wasRising = Level("+TR");
+            wasFalling = Level("-TR");
+            if (!clear)
+            {
+                on = false;
+                discharging = false;
+                discharge.Release();
+            }
+            else if (fire && (spec.Retriggerable || !on))
+            {
+                on = true;
+                discharging = true;
+                discharge.Drive(low, MonostableDischargeOhms);
+            }
+            else if (discharging && timing.Volts <= empty)
+            {
+                discharging = false;
+                discharge.Release();
+            }
+            else if (on && !discharging && timing.Volts >= threshold)
+            {
+                on = false;
+            }
+            Drive(q, on);
+            Drive(qn, !on);
+        }
+        foreach (var signal in inputs.Values) signal.Changed += _ => Update();
+        timing.Changed += _ => Update();
+        analogUpdates.Add(Update);
+    }
+
+    /// <summary>The value of a resistor or capacitor whose leads are on <paramref name="a"/> and <paramref name="b"/>,
+    /// or null when there is none.</summary>
+    private double? ValueBetween(Node a, Node b, bool capacitor)
+    {
+        foreach (var other in Project.Parts)
+        {
+            (string, string, string, double)? leads = other.Type switch
+            {
+                "resistor" when !capacitor => ("1", "2", "ohms", 1000),
+                "capacitor" when capacitor => ("1", "2", "farads", 1e-7),
+                "capacitor-electrolytic" when capacitor => ("+", "-", "farads", 1e-5),
+                _ => null,
+            };
+            if (leads is not var (first, second, name, fallback)) continue;
+            var x = NodeOf(new PinRef(other.Id, first));
+            var y = NodeOf(new PinRef(other.Id, second));
+            if ((x == a && y == b) || (x == b && y == a)) return Param(other, name, fallback);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A CD4046B. The VCO's frequency is (VCOIN − VSS) / (VDD − VSS) / (R1 × C1), plus 1 / (R2 × C1) with R2 in
+    /// place, from the resistors from R1 and R2 to VSS and the capacitor between C1A and C1B, read when the design
+    /// starts. The datasheet gives the VCO only as graphs; this fits TI's application-note example (10 kHz at VCOIN =
+    /// VDD / 2 with R1 = 100 kΩ and C1 = 500 pF). VCOOUT is a square wave whose edges fall on the time steps; INH high
+    /// stops it low. Phase comparator I is SIGIN XOR COMPIN. Phase comparator II drives PC2OUT high after a rising
+    /// edge on SIGIN and low after one on COMPIN, and releases it when both have come; PP is low while PC2OUT is
+    /// driven. The inputs read as the other CD4000 inputs do; the source follower and the zener are not modeled.
+    /// </summary>
+    private void AddPhaseLockedLoop(PartInstance part, double high, double low, Func<string, Node> N)
+    {
+        double span = high - low;
+        var family = new LogicFamily("CD4046B", low + 0.3 * span, low + 0.7 * span);
+        var signal = family.Input(N("SIGIN"));
+        var comparator = family.Input(N("COMPIN"));
+        var inhibit = family.Input(N("INH"));
+        var vcoIn = N("VCOIN");
+        var ground = N("VSS");
+        double? r1 = ValueBetween(N("R1"), ground, false), r2 = ValueBetween(N("R2"), ground, false);
+        double? c1 = ValueBetween(N("C1A"), N("C1B"), true);
+        if (null == c1 || (null == r1 && null == r2))
+        {
+            Warnings.Add($"{part.Id}: the VCO needs a capacitor between C1A and C1B and a resistor from R1 (or R2) to VSS.");
+        }
+        var vcoOut = Network.Add(new Driver(N("VCOOUT")));
+        var pc1 = Network.Add(new Driver(N("PC1OUT")));
+        var pc2 = Network.Add(new Driver(N("PC2OUT")));
+        var pulses = Network.Add(new Driver(N("PP")));
+        void Drive(Driver driver, bool level) => driver.Drive(level ? high : low, CmosOutputOhms);
+        bool up = false, down = false, wasSignal = signal.Level, wasComparator = comparator.Level, vco = false;
+        double phase = 0;
+        void UpdateComparators()
+        {
+            if (signal.Level && !wasSignal) up = true;
+            if (comparator.Level && !wasComparator) down = true;
+            if (up && down) up = down = false;
+            wasSignal = signal.Level;
+            wasComparator = comparator.Level;
+            Drive(pc1, signal.Level != comparator.Level);
+            if (up) Drive(pc2, true);
+            else if (down) Drive(pc2, false);
+            else pc2.Release();
+            Drive(pulses, !(up || down));
+        }
+        signal.Changed += _ => UpdateComparators();
+        comparator.Changed += _ => UpdateComparators();
+        analogUpdates.Add(UpdateComparators);
+        void UpdateVco(double seconds)
+        {
+            if (inhibit.Level || null == c1)
+            {
+                phase = 0;
+                vco = false;
+            }
+            else
+            {
+                double fraction = Math.Clamp((vcoIn.Volts - low) / span, 0, 1);
+                double hertz = (null == r1 ? 0 : fraction / (r1.Value * c1.Value)) + (null == r2 ? 0 : 1 / (r2.Value * c1.Value));
+                phase += hertz * seconds;
+                while (0.5 <= phase)
+                {
+                    phase -= 0.5;
+                    vco = !vco;
+                }
+            }
+            Drive(vcoOut, vco);
+        }
+        inhibit.Changed += _ => UpdateVco(0);
+        analogUpdates.Add(() => UpdateVco(0));
+        clockedUpdates.Add(UpdateVco);
+    }
+
+    /// <summary>The voltage at which an LM3900's inputs sit: one diode drop, which the datasheet does not give.</summary>
+    private const double NortonInputVolts = 0.6;
+
+    /// <summary>
+    /// One amplifier of an LM3900, from the datasheet's typical values. The + input is a 0.6 V junction behind 100 Ω
+    /// (values the datasheet does not give) whose current a mirror of gain 1 draws out of the − input. The − input sits
+    /// at 0.6 V through its 1 MΩ input resistance and draws the 30 nA input bias current; the output is 2,800 times the
+    /// − input's fall below 0.6 V, behind the 8 kΩ output resistance, halfway between the supplies when the currents
+    /// balance, and limited to 0.09 V above GND (VOL) and 0.5 V below VCC (VOH 29.5 V at 30 V).
+    /// </summary>
+    private void AddNortonAmplifier(PartInstance part, IReadOnlyDictionary<string, string> unit, double high, double low,
+        Func<string, Node> N)
+    {
+        var plus = N(unit["+"]);
+        var minus = N(unit["-"]);
+        var ground = N("GND");
+        var reference = Network.AddNode($"{part.Id} {unit["-"]} bias");
+        Network.Fix(reference, low + NortonInputVolts);
+        Network.Add(new Bjt(minus, plus, ground, false, 1, NortonInputVolts, 100, 0.1));
+        Network.Add(new Conductance(minus, reference, 1e6));
+        Network.Add(new CurrentSource(minus, ground, 30e-9));
+        const double gain = 2800;
+        Network.Add(new OpAmp(reference, minus, N(unit["OUT"]), low + 0.09, high - 0.5, gain, 8000,
+            (high + low) / 2 / gain));
     }
 }

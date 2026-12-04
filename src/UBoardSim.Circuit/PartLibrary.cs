@@ -73,6 +73,8 @@ public sealed class PartLibrary
             {
                 Analog.AnalogKind.Regulator or Analog.AnalogKind.AdjustableRegulator => "Power",
                 Analog.AnalogKind.Reference => "Diodes",
+                Analog.AnalogKind.PhaseLockedLoop => "CD4000 CMOS",
+                Analog.AnalogKind.Monostable => analog.Type.StartsWith("74ls", StringComparison.Ordinal) ? "74LS TTL" : "CD4000 CMOS",
                 _ => "Linear ICs",
             };
             var definition = analog.InLine

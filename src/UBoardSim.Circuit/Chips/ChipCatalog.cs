@@ -229,6 +229,10 @@ public static class ChipCatalog
                 ["Q12", "Q6", "Q5", "Q7", "Q4", "Q3", "Q2", "VSS", "Q1", "CLK", "RST", "Q9", "Q8", "Q10", "Q11", "VDD"],
                 [.. Enumerable.Range(1, 12).Select(i => $"Q{i}")], () => new RippleCounter(12, [.. Enumerable.Range(1, 12)])),
 
+            new("cd4543", "CD4543B", "CD4543B BCD to 7-segment latch, decoder, driver for LCDs", cmos,
+                ["LD", "C", "B", "D", "A", "PH", "BI", "VSS", "a", "b", "c", "d", "e", "g", "f", "VDD"],
+                ["a", "b", "c", "d", "e", "f", "g"], () => new Decoder4543()),
+
             // CD4000 analog switches and multiplexers (closed resistance: TI's typical figure at VDD = 5 V).
             new("cd4066", "CD4066B", "CD4066B quad bilateral switch", cmos,
                 ["1A", "1B", "2B", "2A", "2CTRL", "3CTRL", "VSS", "3A", "3B", "4B", "4A", "4CTRL", "1CTRL", "VDD"],

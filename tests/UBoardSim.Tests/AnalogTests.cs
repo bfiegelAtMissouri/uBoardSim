@@ -540,4 +540,128 @@ public class AnalogTests
         Assert.Equal(7, V(low, "u1.T1OUT"), 1);
         Assert.Equal(0.4, V(low, "u1.R1OUT"), 3);
     }
+
+    [Theory(DisplayName = "Analog: monostables with 10 kΩ and 10 µF give K × R × C, and the retriggerable ones restart on a second trigger 30 ms in")]
+    [InlineData("74ls123", 0.45, true)]
+    [InlineData("74ls122", 0.45, true)]
+    [InlineData("74ls221", 0.693, false)]
+    [InlineData("cd4538", 1.0, true)]
+    public void Monostable(string type, double constant, bool retriggerable)
+    {
+        // A pushbutton to ground makes the trigger: on release for the 74LS chips (B rising, with A on ground), on the
+        // press for the CD4538B (−TR falling, with +TR on ground).
+        bool cmos = "cd4538" == type;
+        string Pin(string name) => $"u1.{name}";
+        var design = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("u1", type)
+            .Part("rt", "resistor", ("ohms", 10_000))
+            .Part("ct", "capacitor-electrolytic", ("farads", 10e-6))
+            .Part("sw1", "pushbutton")
+            .Wire("supply.-", "sw1.3")
+            .Wire("supply.+", "rt.1");
+        if (cmos)
+        {
+            design.Part("pull", "resistor", ("ohms", 10_000))
+                .Wire("supply.+", Pin("VDD"), Pin("~CD1"), "pull.1").Wire("pull.2", Pin("-TR1"), "sw1.1")
+                .Wire("supply.-", Pin("VSS"), Pin("CX1"), Pin("+TR1"), "ct.-").Wire("rt.2", Pin("RXCX1"), "ct.+");
+        }
+        else if ("74ls122" == type)
+        {
+            design.Wire("supply.+", Pin("VCC")).Wire("supply.-", Pin("GND"), Pin("A1"), "ct.-").Wire("sw1.1", Pin("B1"))
+                .Wire("rt.2", Pin("REXT/CEXT"), "ct.+");
+        }
+        else
+        {
+            design.Wire("supply.+", Pin("VCC")).Wire("supply.-", Pin("GND"), Pin("1A"), "ct.-").Wire("sw1.1", Pin("1B"))
+                .Wire("rt.2", Pin("1REXT/CEXT"), "ct.+");
+        }
+        var simulation = design.Build();
+        Assert.Empty(simulation.Warnings);
+        string q = cmos ? "u1.Q1" : "74ls122" == type ? "u1.Q" : "u1.1Q";
+        var button = simulation.Part<PushbuttonState>("sw1");
+        bool High() => V(simulation, q) > 2.5;
+        simulation.RunMilliseconds(1);
+        Assert.False(High());
+        double width = constant * 10_000 * 10e-6;
+        double Trigger()
+        {
+            button.Press();
+            button.Release();
+            return simulation.Time;
+        }
+        double start = Trigger();
+        Assert.True(High());
+        double second = 0;
+        while (High() && 1 > simulation.Time - start)
+        {
+            if (0 == second && 0.030 <= simulation.Time - start) second = Trigger();
+            simulation.RunMilliseconds(0.1);
+        }
+        double expected = retriggerable ? second - start + width : width;
+        Assert.InRange(simulation.Time - start, expected * 0.98, expected * 1.02 + 0.0002);
+    }
+
+    [Fact(DisplayName = "Analog: a CD4046B's VCO with 100 kΩ and 500 pF runs at 10 kHz at VDD / 2, and a second CD4046B locks to it through phase comparator II")]
+    public void PhaseLockedLoop()
+    {
+        // u1 runs free at VCOIN = 2.5 V (a 10 kΩ divider); u2 follows it, PC2OUT through 10 kΩ onto 1 µF at VCOIN.
+        var design = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("u1", "cd4046").Part("u2", "cd4046")
+            .Part("top", "resistor", ("ohms", 10_000)).Part("bottom", "resistor", ("ohms", 10_000))
+            .Part("r1a", "resistor", ("ohms", 100_000)).Part("c1a", "capacitor", ("farads", 500e-12))
+            .Part("r1b", "resistor", ("ohms", 100_000)).Part("c1b", "capacitor", ("farads", 500e-12))
+            .Part("r3", "resistor", ("ohms", 10_000)).Part("c2", "capacitor", ("farads", 1e-6))
+            .Wire("supply.+", "u1.VDD", "u2.VDD", "top.1")
+            .Wire("supply.-", "u1.VSS", "u2.VSS", "u1.INH", "u2.INH", "bottom.2", "r1a.2", "r1b.2", "c2.2", "u1.SIGIN")
+            .Wire("top.2", "bottom.1", "u1.VCOIN")
+            .Wire("u1.R1", "r1a.1").Wire("u1.C1A", "c1a.1").Wire("u1.C1B", "c1a.2")
+            .Wire("u2.R1", "r1b.1").Wire("u2.C1A", "c1b.1").Wire("u2.C1B", "c1b.2")
+            .Wire("u1.VCOOUT", "u1.COMPIN", "u2.SIGIN").Wire("u2.VCOOUT", "u2.COMPIN")
+            .Wire("u2.PC2OUT", "r3.1").Wire("r3.2", "c2.1", "u2.VCOIN");
+        var simulation = design.Build();
+        Assert.Empty(simulation.Warnings);
+        double Hertz(string pin, double seconds)
+        {
+            int rising = 0;
+            bool last = V(simulation, pin) > 2.5;
+            double start = simulation.Time;
+            while (seconds > simulation.Time - start)
+            {
+                simulation.RunMilliseconds(0.01);
+                bool now = V(simulation, pin) > 2.5;
+                if (now && !last) ++rising;
+                last = now;
+            }
+            return rising / seconds;
+        }
+        Assert.InRange(Hertz("u1.VCOOUT", 0.1), 9_900, 10_100);
+        simulation.RunMilliseconds(300);
+        Assert.InRange(Hertz("u2.VCOOUT", 0.1), 9_900, 10_100);
+        Assert.InRange(V(simulation, "u2.VCOIN"), 2.4, 2.6);
+    }
+
+    [Theory(DisplayName = "Analog: an LM3900 inverting amplifier biased by 2 MΩ into its + input sets its output from the difference of its input currents")]
+    [InlineData(1.0)]
+    [InlineData(1.2)]
+    public void NortonAmplifier(double inputVolts)
+    {
+        // 15 V; + input through 2 MΩ from VCC; the source through 100 kΩ and the output through 1 MΩ into the − input.
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 15))
+            .Part("source", "dc-supply", ("volts", inputVolts))
+            .Part("u1", "lm3900")
+            .Part("rb", "resistor", ("ohms", 2e6)).Part("rin", "resistor", ("ohms", 100e3)).Part("rf", "resistor", ("ohms", 1e6))
+            .Wire("supply.+", "u1.VCC", "rb.1").Wire("supply.-", "u1.GND", "source.-")
+            .Wire("rb.2", "u1.1IN+").Wire("source.+", "rin.1").Wire("rin.2", "u1.1IN-", "rf.1").Wire("rf.2", "u1.1OUT")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        // Ideally the − input sits at 0.6 V and the feedback current makes up the difference of the input currents; the
+        // open-loop gain of 2,800 moves it a few millivolts, and the output by up to 50 mV.
+        double mirrored = (15 - 0.6) / (2e6 + 100), input = (inputVolts - 0.6) / 100e3;
+        double expected = 0.6 + 1e6 * (mirrored + 30e-9 - input);
+        Assert.Equal(expected, V(simulation, "u1.1OUT"), 0.05);
+        Assert.Equal(0.6, V(simulation, "u1.1IN-"), 0.01);
+    }
 }

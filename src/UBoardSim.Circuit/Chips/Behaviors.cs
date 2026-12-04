@@ -481,3 +481,45 @@ public sealed class Counter4029 : LogicChip
         Out("~CO", !(!In("~CI") && (up ? last == count : 0 == count)));
     }
 }
+
+/// <summary>
+/// The CD4543B BCD to 7-segment latch, decoder, and driver: with LD high the latch passes the BCD code through; with
+/// LD low it holds the code it had. BI high blanks the display, as do codes 10 to 15. 6 is shown with segment a and 9
+/// with segment d. PH high complements every output (for a common-anode display, or the square wave of a liquid-crystal
+/// display's backplane).
+/// </summary>
+public sealed class Decoder4543 : LogicChip
+{
+    /// <summary>Segments a (bit 0) to g (bit 6) for BCD 0 to 9.</summary>
+    private static readonly byte[] DigitSegments =
+    [
+        0b0111111, // 0: a b c d e f
+        0b0000110, // 1: b c
+        0b1011011, // 2: a b d e g
+        0b1001111, // 3: a b c d g
+        0b1100110, // 4: b c f g
+        0b1101101, // 5: a c d f g
+        0b1111101, // 6: a c d e f g
+        0b0000111, // 7: a b c
+        0b1111111, // 8: all
+        0b1101111, // 9: a b c d f g
+    ];
+
+    private static readonly string[] SegmentPins = ["a", "b", "c", "d", "e", "f", "g"];
+
+    private int code;
+
+    protected override void Update()
+    {
+        if (In("LD"))
+        {
+            code = Number("A", "B", "C", "D");
+        }
+        int segments = In("BI") || 9 < code ? 0 : DigitSegments[code];
+        bool complement = In("PH");
+        for (int segment = 0; 7 > segment; ++segment)
+        {
+            Out(SegmentPins[segment], complement != (0 != (segments & (1 << segment))));
+        }
+    }
+}

@@ -256,6 +256,25 @@ public class ChipCatalogTests
         Assert.Equal(true, counter["Q0"]);
     }
 
+    [Fact(DisplayName = "Chips: CD4543B decodes with tails on 6 and 9, latches with LD low, blanks with BI and codes above 9, and complements with PH")]
+    public void Decoder4543()
+    {
+        var decoder = new ChipBench("cd4543", ("LD", true));
+        string[] segments = ["a", "b", "c", "d", "e", "f", "g"];
+        decoder.Set(("B", true), ("C", true)); // 6
+        Assert.Equal(0b1111101, decoder.Number(segments));
+        decoder.Set(("B", false), ("C", false), ("A", true), ("D", true)); // 9
+        Assert.Equal(0b1101111, decoder.Number(segments));
+        decoder.Set(("LD", false)).Set(("D", false)); // holds 9
+        Assert.Equal(0b1101111, decoder.Number(segments));
+        decoder.Set(("PH", true));
+        Assert.Equal(0b0010000, decoder.Number(segments));
+        decoder.Set(("PH", false), ("BI", true));
+        Assert.Equal(0, decoder.Number(segments));
+        decoder.Set(("BI", false), ("LD", true), ("B", true), ("D", true)); // 11
+        Assert.Equal(0, decoder.Number(segments));
+    }
+
     [Fact(DisplayName = "Chips: 74LS75 latches follow D while their enable is high and hold when it goes low")]
     public void Latch75()
     {

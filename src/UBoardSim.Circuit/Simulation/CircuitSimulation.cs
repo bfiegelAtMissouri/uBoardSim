@@ -99,7 +99,7 @@ public sealed partial class CircuitSimulation
         {
             update();
         }
-        dynamics = Network.HasDynamics;
+        dynamics = Network.HasDynamics || 0 < clockedUpdates.Count;
     }
 
     private string? BoardId;
@@ -152,8 +152,15 @@ public sealed partial class CircuitSimulation
                 Board.RunCycles(Math.Max(1, (long)Math.Round(step * Board.CpuFrequencyHz)));
             }
             Network.Step();
+            foreach (var update in clockedUpdates)
+            {
+                update(step);
+            }
         }
     }
+
+    /// <summary>Parts that keep time themselves (a VCO): each is called after every time step with its length.</summary>
+    private readonly List<Action<double>> clockedUpdates = [];
 
     /// <summary>The time step for capacitors.</summary>
     public double StepSeconds { get; set; } = 10e-6;

@@ -4,7 +4,7 @@
 namespace UBoardSim.Circuit.Analog;
 
 /// <summary>What an analog part is inside, which decides how the simulator builds it.</summary>
-public enum AnalogKind { Timer555, Comparator, OpAmp, DarlingtonArray, Regulator, AdjustableRegulator, Reference, AudioAmplifier, LineInterface }
+public enum AnalogKind { Timer555, Comparator, OpAmp, DarlingtonArray, Regulator, AdjustableRegulator, Reference, AudioAmplifier, LineInterface, Monostable, PhaseLockedLoop, NortonAmplifier }
 
 /// <summary>
 /// An analog IC: its pins in package order and its kind. Op-amps carry how close their output gets to each supply
@@ -33,6 +33,15 @@ public sealed record AnalogSpec(string Type, string Marking, string Title, Analo
     /// <summary>An adjustable regulator's typical ADJ pin current, out of the pin for the LM317 and into it for the
     /// LM337.</summary>
     public double AdjustAmps { get; init; }
+
+    /// <summary>A monostable's pulse width over its timing resistance times its timing capacitance.</summary>
+    public double PulseConstant { get; init; }
+
+    /// <summary>A monostable that restarts its pulse on a trigger during the pulse.</summary>
+    public bool Retriggerable { get; init; }
+
+    /// <summary>A 74LS monostable that a rising CLR triggers while A is low and B high.</summary>
+    public bool ClearTriggers { get; init; }
 
     /// <summary>A voltage reference's dynamic impedance, in ohms.</summary>
     public double ReferenceOhms { get; init; }
@@ -135,6 +144,12 @@ public static class AnalogCatalog
         QuadOpAmp("tl074", "TL074", "TL074 quad low-noise JFET-input op-amp", 1.5, 1.5),
         QuadOpAmp("tl084", "TL084", "TL084 quad JFET-input op-amp", 1.5, 1.5),
 
+        new("lm3900", "LM3900", "LM3900 quad Norton (current-differencing) amplifier", AnalogKind.NortonAmplifier,
+            ["1IN+", "2IN+", "2IN-", "2OUT", "1OUT", "1IN-", "GND", "3IN-", "3OUT", "4OUT", "4IN-", "4IN+", "3IN+", "VCC"])
+        {
+            Units = [.. Enumerable.Range(1, 4).Select(i => Unit(("+", $"{i}IN+"), ("-", $"{i}IN-"), ("OUT", $"{i}OUT")))],
+        },
+
         // Audio amplifier: the datasheet's internal resistors set the gain.
         new("lm386", "LM386", "LM386 low-voltage audio power amplifier", AnalogKind.AudioAmplifier,
             ["GAIN1", "-IN", "+IN", "GND", "VOUT", "VS", "BYPASS", "GAIN8"]) { Supply = "VS" },
@@ -164,6 +179,44 @@ public static class AnalogCatalog
                 Unit(("A", "T1IN"), ("Y", "T1OUT")), Unit(("A", "T2IN"), ("Y", "T2OUT")),
                 Unit(("RIN", "R1IN"), ("ROUT", "R1OUT")), Unit(("RIN", "R2IN"), ("ROUT", "R2OUT")),
             ],
+        },
+
+        // Monostables. A unit's roles: trigger inputs "A" and "A2" (active low), "B" and "B2" (active high), "CLR"
+        // (active low), or for the CD4538B "+TR", "-TR", and "CLR"; outputs "Q" and "QN"; the timing capacitor between
+        // "CEXT" and "RC", the timing resistor from "RC" to the supply, and the LS122's internal resistor from "RINT".
+        new("74ls123", "74LS123", "74LS123 dual retriggerable monostable", AnalogKind.Monostable,
+            ["1A", "1B", "~1CLR", "~1Q", "2Q", "2CEXT", "2REXT/CEXT", "GND", "2A", "2B", "~2CLR", "~2Q", "1Q", "1CEXT", "1REXT/CEXT", "VCC"])
+        {
+            Units = [.. new[] { 1, 2 }.Select(i => Unit(("A", $"{i}A"), ("B", $"{i}B"), ("CLR", $"~{i}CLR"), ("Q", $"{i}Q"),
+                ("QN", $"~{i}Q"), ("CEXT", $"{i}CEXT"), ("RC", $"{i}REXT/CEXT")))],
+            PulseConstant = 0.45, Retriggerable = true, ClearTriggers = true,
+        },
+        new("74ls221", "74LS221", "74LS221 dual monostable with Schmitt-trigger input", AnalogKind.Monostable,
+            ["1A", "1B", "~1CLR", "~1Q", "2Q", "2CEXT", "2REXT/CEXT", "GND", "2A", "2B", "~2CLR", "~2Q", "1Q", "1CEXT", "1REXT/CEXT", "VCC"])
+        {
+            Units = [.. new[] { 1, 2 }.Select(i => Unit(("A", $"{i}A"), ("B", $"{i}B"), ("CLR", $"~{i}CLR"), ("Q", $"{i}Q"),
+                ("QN", $"~{i}Q"), ("CEXT", $"{i}CEXT"), ("RC", $"{i}REXT/CEXT")))],
+            PulseConstant = Math.Log(2),
+        },
+        new("74ls122", "74LS122", "74LS122 retriggerable monostable", AnalogKind.Monostable,
+            ["A1", "A2", "B1", "B2", "~CLR", "~Q", "GND", "Q", "RINT", "NC1", "CEXT", "NC2", "REXT/CEXT", "VCC"])
+        {
+            Units = [Unit(("A", "A1"), ("A2", "A2"), ("B", "B1"), ("B2", "B2"), ("CLR", "~CLR"), ("Q", "Q"), ("QN", "~Q"),
+                ("CEXT", "CEXT"), ("RC", "REXT/CEXT"), ("RINT", "RINT"))],
+            PulseConstant = 0.45, Retriggerable = true, ClearTriggers = true,
+        },
+        new("cd4538", "CD4538B", "CD4538B dual precision monostable", AnalogKind.Monostable,
+            ["CX1", "RXCX1", "~CD1", "+TR1", "-TR1", "Q1", "~Q1", "VSS", "~Q2", "Q2", "-TR2", "+TR2", "~CD2", "RXCX2", "CX2", "VDD"])
+        {
+            Units = [.. new[] { 1, 2 }.Select(i => Unit(("+TR", $"+TR{i}"), ("-TR", $"-TR{i}"), ("CLR", $"~CD{i}"), ("Q", $"Q{i}"),
+                ("QN", $"~Q{i}"), ("CEXT", $"CX{i}"), ("RC", $"RXCX{i}")))],
+            Supply = "VDD", Ground = "VSS", PulseConstant = 1, Retriggerable = true,
+        },
+
+        new("cd4046", "CD4046B", "CD4046B phase-locked loop", AnalogKind.PhaseLockedLoop,
+            ["PP", "PC1OUT", "COMPIN", "VCOOUT", "INH", "C1A", "C1B", "VSS", "VCOIN", "SFOUT", "R1", "R2", "PC2OUT", "SIGIN", "ZENER", "VDD"])
+        {
+            Supply = "VDD", Ground = "VSS",
         },
 
         // Darlington arrays: input high sinks the output; clamp diodes to COM.
