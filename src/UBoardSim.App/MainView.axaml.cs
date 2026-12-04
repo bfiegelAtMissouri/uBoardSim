@@ -52,9 +52,38 @@ public partial class MainView : UserControl
     /// <summary>The design while it runs, or null.</summary>
     public SimulationRunner? Runner => runner;
 
+    private CircuitSimulation? probedSimulation;
+    private UBoardSim.Components.Instruments.ILogicProbe? simulationProbe;
+
+    /// <summary>The logic analyzer on the running design's pins (see <see cref="CircuitSimulation.CreateLogicProbe"/>).
+    /// </summary>
+    public LogicAnalyzerView Analyzer { get; }
+
+    /// <summary>The multimeter on the running design.</summary>
+    public MeterView Meter { get; }
+
+    /// <summary>Shows the meter's tab.</summary>
+    public void ShowMeter() => BottomTabs.SelectedIndex = BottomTabs.ItemCount - 1;
+
+    /// <summary>Shows the logic analyzer's tab.</summary>
+    public void ShowAnalyzer() => ViewTabs.SelectedIndex = ViewTabs.ItemCount - 1;
+
     public MainView()
     {
         InitializeComponent();
+        Analyzer = new LogicAnalyzerView(() =>
+        {
+            var simulation = runner?.Simulation;
+            if (!ReferenceEquals(probedSimulation, simulation))
+            {
+                probedSimulation = simulation;
+                simulationProbe = simulation?.CreateLogicProbe();
+            }
+            return simulationProbe;
+        });
+        ViewTabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
+        Meter = new MeterView(() => runner?.Simulation);
+        BottomTabs.Items.Add(new TabItem { Header = "Meter", Content = Meter });
         FillPalette("");
         foreach (string color in BreadboardCanvas.WireColorNames)
         {
@@ -868,12 +897,13 @@ public partial class MainView : UserControl
             };
             Field("Color", colors);
             Note("Drag the wire to add a bend there; drag a bend to move it; double-click a bend to remove it.");
+            Note("Shift and drag the wire, or press the arrow keys, to move the whole wire; each end goes to the hole under it.");
         }
         else
         {
             Heading("Breadboard");
             Note("Drag a part to move it; R turns the selected part; Delete removes it.");
-            Note("Drag from a hole or a pin to another to add a wire. Drag a wire to bend it.");
+            Note("Drag from a hole or a pin to another to add a wire. Drag a wire to bend it; Shift and drag moves the whole wire. The arrow keys move the selected wire or part one hole.");
             Note("Drag empty space (or with the right button) to pan; the wheel zooms.");
             Note("The status bar names the pin under the mouse and what it connects to; while running, its voltage.");
         }

@@ -50,6 +50,9 @@ public sealed class ClassicGpio : IEspDevice
     /// drives it.</summary>
     public Action<int, bool?>? PadChanged;
 
+    /// <summary>Called after each register write, which may have routed a pad to another signal.</summary>
+    public Action? Written;
+
     /// <summary>The strapping pins as sampled at reset (GPIO_STRAP): a normal boot from SPI flash with the ROM's
     /// messages on.</summary>
     public uint Strap = 0x13;
@@ -238,6 +241,7 @@ public sealed class ClassicGpio : IEspDevice
         {
             ioMux.Set(offset - IoMuxOffset, value);
             NoteChanges();
+            Written?.Invoke();
             return WriteEffect.None;
         }
         const ulong Low = 0xFFFF_FFFF;
@@ -268,6 +272,7 @@ public sealed class ClassicGpio : IEspDevice
         }
         Enable &= (1ul << 34) - 1;
         NoteChanges();
+        Written?.Invoke();
         return WriteEffect.None;
     }
 }

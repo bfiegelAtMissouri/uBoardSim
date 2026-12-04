@@ -23,7 +23,8 @@ namespace UBoardSim.App;
 /// beside it) or a student's own Arduino, PlatformIO, or ESP-IDF build: the shift register's outputs, the three
 /// stepper drivers' positions in steps, the limit switches and the probe (click to press them), the laser output,
 /// the serial console on the board's USB port, the microSD card's files (kept between sessions), a file upload to FluidNC (its $Xmodem/Receive command, as fluidterm
-/// sends files), and a plot of the X and Y drivers' path with the laser's power. The board runs at up to real time
+/// sends files), a plot of the X and Y drivers' path with the laser's power, and a logic analyzer on the board's
+/// signals. The board runs at up to real time
 /// on the user-interface thread.
 /// </summary>
 public sealed class Dlc32View : UserControl
@@ -90,6 +91,15 @@ public sealed class Dlc32View : UserControl
 
     private static readonly IBrush InputBackground = new SolidColorBrush(Color.FromRgb(0x3A, 0x44, 0x4F));
     private static readonly string[] OutputNames = ["Enable", "X step", "X dir", "Z step", "Z dir", "Y step", "Y dir", "Beeper"];
+
+    private MksDlc32? probedBoard;
+    private UBoardSim.Components.Instruments.ILogicProbe? boardProbe;
+
+    /// <summary>The logic analyzer on the board's signals (see <see cref="MksDlc32.CreateLogicProbe"/>).</summary>
+    public LogicAnalyzerView Analyzer { get; }
+
+    /// <summary>Shows the logic analyzer's tab.</summary>
+    public void ShowAnalyzer() => tabs.SelectedIndex = tabs.ItemCount - 1;
 
     /// <summary>Raised with a sentence for the window's status bar.</summary>
     public event Action<string>? StatusChanged;
@@ -176,6 +186,16 @@ public sealed class Dlc32View : UserControl
         tabs.Items.Add(new TabItem { Header = "Path", Content = BuildPath() });
         tabs.Items.Add(new TabItem { Header = "SD card", Content = BuildCard() });
         tabs.Items.Add(new TabItem { Header = "Machine", Content = new ScrollViewer { Content = BuildMachine() } });
+        Analyzer = new LogicAnalyzerView(() =>
+        {
+            if (!ReferenceEquals(probedBoard, board))
+            {
+                probedBoard = board;
+                boardProbe = board?.CreateLogicProbe();
+            }
+            return boardProbe;
+        });
+        tabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
 
         var boardPanel = new ScrollViewer { Content = BuildBoardPanel() };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,4,*") };

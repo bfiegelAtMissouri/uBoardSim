@@ -87,6 +87,11 @@ public sealed class ClassicI2s : IEspDevice
     /// leaves a receiver as it was.</summary>
     public Action<I2sFrame>? FrameSent;
 
+    /// <summary>Called with every frame the transmitter sends, repeats included, before <see cref="FrameSent"/>: the
+    /// frame, how many APB ticks before the end of the current <see cref="Tick"/> it ended, and its length in APB
+    /// ticks. A logic analyzer uses it to place each BCK period in time.</summary>
+    public Action<I2sFrame, double, double>? FrameTimed;
+
     /// <summary>Reads a byte of memory, for DMA.</summary>
     public Func<uint, byte>? ReadMemory { get; set; }
 
@@ -384,6 +389,7 @@ public sealed class ClassicI2s : IEspDevice
             ++FramesSent;
             Refill();
             var frame = BuildFrame();
+            FrameTimed?.Invoke(frame, (double)scaledTicks / scale, (double)period / scale);
             if (last == frame && beforeLast == frame) continue;
             (beforeLast, last) = (last, frame);
             FrameSent?.Invoke(frame);

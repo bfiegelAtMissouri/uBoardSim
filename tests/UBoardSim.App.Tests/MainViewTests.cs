@@ -281,6 +281,45 @@ public class MainViewTests
         Assert.Null(canvas.Project.Wires.Single().Bends);
     });
 
+    [Fact(DisplayName = "App: Shift and drag moves a whole wire, its ends to the holes under them and its bends with it; an arrow key moves it one hole; undo puts it back")]
+    public void MoveWholeWire() => Gui.Run(window =>
+    {
+        var canvas = window.View.Board;
+        Drag(window, new Point(30, 0), new Point(40, 0)); // a31 to a41
+        var wire = Assert.Single(canvas.Project.Wires);
+        Drag(window, new Point(34.5, 0.2), new Point(35, 6));
+        Assert.Equal([new GridPoint(35, 6)], wire.Bends!);
+        void ShiftDrag(Point fromGrid, Point toGrid)
+        {
+            var from = WindowPoint(window, fromGrid);
+            var to = WindowPoint(window, toGrid);
+            window.MouseMove(from, RawInputModifiers.Shift);
+            window.MouseDown(from, MouseButton.Left, RawInputModifiers.Shift);
+            window.MouseMove((from + to) / 2, RawInputModifiers.LeftMouseButton | RawInputModifiers.Shift);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton | RawInputModifiers.Shift);
+            window.MouseUp(to, MouseButton.Left, RawInputModifiers.Shift);
+            Gui.Settle();
+        }
+        // Grab the first segment, between holes, and move two holes right and three rows down: row a to row d.
+        ShiftDrag(new Point(32.5, 3.2), new Point(34.5, 6.2));
+        Assert.Equal("bb.d33", wire.From);
+        Assert.Equal("bb.d43", wire.To);
+        Assert.Equal([new GridPoint(37, 9)], wire.Bends!);
+        // Far off the breadboard, no hole is under the ends: the wire stays where it last was.
+        ShiftDrag(new Point(34.5, 6.2), new Point(34.5, -40));
+        Assert.Equal("bb.d33", wire.From);
+        window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        Gui.Settle();
+        Assert.Equal("bb.d34", wire.From);
+        Assert.Equal("bb.d44", wire.To);
+        Assert.Equal([new GridPoint(38, 9)], wire.Bends!);
+        window.View.Undo();
+        window.View.Undo();
+        var restored = canvas.Project.Wires.Single();
+        Assert.Equal("bb.a31", restored.From);
+        Assert.Equal([new GridPoint(35, 6)], restored.Bends!);
+    });
+
     [Fact(DisplayName = "App: the parts list groups the catalog's 74LS and CD4000 chips and filters by search; a placed chip shows its number")]
     public void PartsCatalog() => Gui.Run(window =>
     {
@@ -315,6 +354,81 @@ public class MainViewTests
         Gui.Settle();
         view.SchematicView.FitToView();
         Gui.Screenshot(window, "catalog-schematic");
+    });
+
+    [Fact(DisplayName = "App: the logic analyzer records a checked pin while the design runs and draws its changes, and the meter reads the pin's average voltage and the resistor's current")]
+    public void LogicAnalyzerRecords() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "r1", "type": "resistor", "x": 4, "y": 0, "legs": { "1": { "x": 4, "y": 0 }, "2": { "x": 8, "y": 0 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 8, "y": 1, "legs": { "A": { "x": 8, "y": 1 }, "K": { "x": 9, "y": 1 } } }
+              ],
+              "wires": [
+                { "from": "uno.D13", "to": "bb.a5", "color": "yellow" },
+                { "from": "uno.GND3", "to": "bb.tn6", "color": "black" },
+                { "from": "bb.c10", "to": "bb.tn9", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "blink.ubsim", null);
+        // D13 toggles every 4 * 250 + 4 cycles: about 63 µs at 16 MHz.
+        Assert.True(view.SetProgram(project.Part("uno"), "blink.S", """
+                sbi 0x04, 5
+            loop:
+                sbi 0x03, 5
+                ldi r16, 250
+            wait:
+                nop
+                dec r16
+                brne wait
+                rjmp loop
+            """, null));
+        var analyzer = view.Analyzer;
+        view.ShowAnalyzer();
+        analyzer.StartRecording();
+        Assert.False(analyzer.Recording);
+        view.Run();
+        // Past the board's start-up delay.
+        view.Runner!.Advance(100);
+        analyzer.Poll();
+        analyzer.Select("uno.D13");
+        analyzer.StartRecording();
+        Assert.True(analyzer.Recording);
+        view.Runner!.Advance(2);
+        analyzer.Poll();
+        analyzer.StopRecording();
+        var capture = analyzer.Capture!;
+        Assert.Equal(["uno.D13"], capture.Channels);
+        Assert.InRange(capture.EdgesOf(0).Count, 25, 35);
+        Gui.Screenshot(window, "logic-analyzer");
+
+        // The meter reads D13's average, about half its high level, and half the resistor's current.
+        var meter = view.Meter;
+        view.ShowMeter();
+        meter.Red = "uno.D13";
+        meter.Refresh();
+        Assert.Equal("uno.GND3", meter.Black);
+        view.Runner.Advance(10);
+        meter.Refresh();
+        Assert.StartsWith("2.", meter.Reading);
+        Assert.EndsWith(" V", meter.Reading);
+        meter.Current = true;
+        meter.Refresh();
+        Assert.Equal("r1", meter.Part);
+        view.Runner.Advance(10);
+        meter.Refresh();
+        Assert.StartsWith("4.", meter.Reading);
+        Assert.EndsWith(" mA", meter.Reading);
+        Gui.Screenshot(window, "meter");
+        view.Stop();
+        analyzer.Poll();
+        Assert.Same(capture, analyzer.Capture);
     });
 
     [Fact(DisplayName = "App: a 555 blinker on the breadboard, powered by a bench supply with no board, runs and blinks its LED")]

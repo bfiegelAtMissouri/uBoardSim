@@ -105,6 +105,10 @@ public sealed class ClassicUart : IEspDevice
     /// <summary>Called with each byte the program sends.</summary>
     public Action<byte>? Transmit;
 
+    /// <summary>Called with each host byte as it enters the receive FIFO, and how many APB ticks before the end of the
+    /// current <see cref="Tick"/> its stop bit ended.</summary>
+    public Action<byte, double>? Received;
+
     public ClassicUart()
     {
         ram.Set(0x20, 0x0800_001C | (1u << 27));
@@ -140,7 +144,9 @@ public sealed class ClassicUart : IEspDevice
         while (0 < incoming.Count && lineTicks >= character && ReceiveFifoSize > receive.Count)
         {
             lineTicks -= character;
-            receive.Enqueue(incoming.Dequeue());
+            byte arrived = incoming.Dequeue();
+            receive.Enqueue(arrived);
+            Received?.Invoke(arrived, lineTicks);
             moved = true;
         }
         if (ReceiveFifoSize <= receive.Count) lineTicks = Math.Min(lineTicks, character);

@@ -340,7 +340,8 @@ public sealed partial class CircuitSimulation
         switch (part.Type)
         {
             case "resistor":
-                Network.Add(new Conductance(N("1"), N("2"), Param(part, "ohms", 1000)));
+                var resistor = Network.Add(new Conductance(N("1"), N("2"), Param(part, "ohms", 1000)));
+                currentElements[part.Id] = (() => resistor.Amps, (new PinRef(part.Id, "1"), new PinRef(part.Id, "2")));
                 break;
             case "capacitor":
                 Network.Add(new Capacitor(N("1"), N("2"), Param(part, "farads", 1e-7)));
@@ -354,6 +355,7 @@ public sealed partial class CircuitSimulation
             case "led":
                 var led = new LedState(Network.Add(new Diode(N("A"), N("K"), ForwardVolts(part))));
                 behaviors[part.Id] = led;
+                currentElements[part.Id] = (() => led.Diode.Amps, (new PinRef(part.Id, "A"), new PinRef(part.Id, "K")));
                 break;
             case "potentiometer":
                 behaviors[part.Id] = new PotentiometerState(Network, N("1"), N("W"), N("3"), Param(part, "ohms", 10_000),

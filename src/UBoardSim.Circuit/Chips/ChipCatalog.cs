@@ -236,6 +236,13 @@ public static class ChipCatalog
             {
                 Switches = [("1A", "1B"), ("2A", "2B"), ("3A", "3B"), ("4A", "4B")], SwitchOhms = 470,
             },
+            // The CD4016B has the CD4066B's pins; its switches are 580 Ω typical at VDD = 5 V (TI SCHS026E).
+            new("cd4016", "CD4016B", "CD4016B quad bilateral switch", cmos,
+                ["1A", "1B", "2B", "2A", "2CTRL", "3CTRL", "VSS", "3A", "3B", "4B", "4A", "4CTRL", "1CTRL", "VDD"],
+                [], () => new QuadSwitch(["1CTRL", "2CTRL", "3CTRL", "4CTRL"]))
+            {
+                Switches = [("1A", "1B"), ("2A", "2B"), ("3A", "3B"), ("4A", "4B")], SwitchOhms = 580,
+            },
             new("cd4051", "CD4051B", "CD4051B 8-channel analog multiplexer", cmos,
                 ["CH4", "CH6", "COM", "CH7", "CH5", "INH", "VEE", "VSS", "C", "B", "A", "CH3", "CH0", "CH1", "CH2", "VDD"],
                 [], () => new AnalogMultiplexer([.. Enumerable.Range(0, 8).Select(i =>

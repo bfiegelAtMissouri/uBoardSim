@@ -6,6 +6,7 @@ using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Classic;
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Components;
+using UBoardSim.Components.Instruments;
 using UBoardSim.Esp32.Peripherals;
 using UBoardSim.Esp32.Storage;
 using ClassicEsp32 = UBoardSim.Esp32.Classic.Esp32;
@@ -19,7 +20,8 @@ namespace UBoardSim.Tests;
 /// esp32_rev300_rom.elf (espressif/esp-rom-elfs); UBOARDSIM_ESP32_HELLO names a folder holding
 /// classic-hello-bootloader.bin, classic-hello-ptable.bin, and classic-hello_world.bin (esp32sim's web/wasm/fw/public);
 /// UBOARDSIM_FLUIDNC names the folder of FluidNC's v4.1.1 posix release; and UBOARDSIM_FLUIDNC_CONFIGS names a copy of
-/// bdring/fluidnc-config-files. tools/fetch_fluidnc.sh fetches the last two.
+/// bdring/fluidnc-config-files. tools/fetch_fluidnc.sh fetches the last two. UBOARDSIM_DLC32_I2S_SKETCH names
+/// tests/Sketches/Dlc32I2s's merged image (Dlc32I2s.ino.merged.bin from the Arduino IDE's Export Compiled Binary).
 /// </summary>
 public class Esp32ClassicTests
 {
@@ -27,6 +29,7 @@ public class Esp32ClassicTests
     const string HelloVariable = "UBOARDSIM_ESP32_HELLO";
     const string FluidNcVariable = "UBOARDSIM_FLUIDNC";
     const string ConfigsVariable = "UBOARDSIM_FLUIDNC_CONFIGS";
+    const string Dlc32SketchVariable = "UBOARDSIM_DLC32_I2S_SKETCH";
 
     static byte[] Rom()
     {
@@ -385,6 +388,95 @@ public class Esp32ClassicTests
         Assert.NotEqual(0x80, Outputs(false, 0x80, swapPins: true));
     }
 
+    [Fact(DisplayName = "DLC32: the Dlc32I2s sketch built with Arduino-ESP32 latches 0x40 in Philips format, 0x80 MSB-aligned, 0x80 for Philips 0x100, and steps X 400 out and back through ESP-IDF's I2S DMA")]
+    public void Dlc32I2sSketch()
+    {
+        byte[] rom = Rom();
+        string? image = Environment.GetEnvironmentVariable(Dlc32SketchVariable);
+        Assert.SkipUnless(null != image && File.Exists(image), $"{Dlc32SketchVariable} does not name the sketch's merged image.");
+        var board = new MksDlc32(rom, File.ReadAllBytes(image));
+        var console = new StringBuilder();
+        // The outputs when each phase's line arrives: what the phase before it left latched.
+        var atPhase = new List<byte>();
+        board.SerialReceived += text =>
+        {
+            console.Append(text);
+            if (text.Contains('\n') && console.ToString().TrimEnd('\n').Split('\n')[^1].StartsWith("Phase"))
+                atPhase.Add(board.Outputs);
+        };
+        long farthest = 0;
+        board.Stepped += _ => farthest = Math.Max(farthest, board.Position[0]);
+        bool disabledAtHome = false;
+        // Up to 70 seconds, for a build with 20-second phases.
+        for (int i = 0; 7000 > i && !disabledAtHome; ++i)
+        {
+            board.Run(0.01);
+            disabledAtHome = console.ToString().Contains("Done") && 0x01 == board.Outputs;
+        }
+        Assert.Contains("Dlc32I2s: ESP-IDF", console.ToString());
+        Assert.Equal(4, atPhase.Count);
+        Assert.Equal(0x40, atPhase[1]);
+        Assert.Equal(0x80, atPhase[2]);
+        Assert.Equal(0x80, atPhase[3]);
+        Assert.Equal(400, farthest);
+        Assert.True(disabledAtHome);
+        Assert.Equal(0, board.Position[0]);
+    }
+
+    [Fact(DisplayName = "DLC32: the logic probe draws UART0's bytes at the baud rate and the SD card's SPI bytes at SPI2's clock, which the decoders read back")]
+    public void LogicProbeUartAndSpi()
+    {
+        var board = new MksDlc32(new ClassicEsp32());
+        var peripherals = board.Chip.Bus.Peripherals;
+        var probe = board.CreateLogicProbe();
+        int Channel(string name) => probe.ChannelNames.ToList().IndexOf(name);
+        var capture = probe.Start([Channel("GPIO1 TX"), Channel("GPIO14 SD SCK"), Channel("GPIO13 SD MOSI"), Channel("GPIO12 SD MISO")]);
+        foreach (char c in "Hi") peripherals.Uart[0].Write(0, c);
+        var spi = peripherals.Spi[0];
+        spi.Write(0x18, 7u << 12);              // 80 MHz / 8: 10 MHz
+        spi.Write(0x1C, 1u << 27);              // USR_MOSI
+        spi.Write(0x28, 15);
+        spi.Write(0x80, 0x5AA5);
+        spi.Write(0x00, 1u << 18);
+        probe.Stop();
+        var uart = LogicDecoders.Uart(capture, 0, peripherals.Uart[0].Baud);
+        Assert.Equal(new long?[] { 'H', 'i' }, uart.Select(item => item.Value));
+        Assert.All(uart, item => Assert.Null(item.Problem));
+        // Two characters of 10 bits back to back: the line's last change is the second stop bit, 19 bits in.
+        Assert.Equal(19 / peripherals.Uart[0].Baud, capture.EdgesOf(0)[^1].Seconds, 9);
+        var bytes = LogicDecoders.Spi(capture, 1, 2, 3);
+        Assert.Equal(new long?[] { 0xA5, 0x5A }, bytes.Where(item => "MOSI" == item.Row).Select(item => item.Value));
+        Assert.Equal(new long?[] { 0xFF, 0xFF }, bytes.Where(item => "MISO" == item.Row).Select(item => item.Value));
+        Assert.Equal(16 * 100e-9, capture.EdgesOf(1)[^1].Seconds, 12);
+    }
+
+    [Fact(DisplayName = "DLC32: the logic probe on the Dlc32I2s sketch shows I2S0's MSB-aligned frames on the pads, which the I2S decoder reads as left 0x80, and the latched beeper output")]
+    public void LogicProbeOnSketch()
+    {
+        byte[] rom = Rom();
+        string? image = Environment.GetEnvironmentVariable(Dlc32SketchVariable);
+        Assert.SkipUnless(null != image && File.Exists(image), $"{Dlc32SketchVariable} does not name the sketch's merged image.");
+        var board = new MksDlc32(rom, File.ReadAllBytes(image));
+        var console = new StringBuilder();
+        board.SerialReceived += text => console.Append(text);
+        for (int i = 0; 600 > i && !console.ToString().Contains("Phase 2"); ++i) board.Run(0.01);
+        board.Run(0.5);
+        var probe = board.CreateLogicProbe();
+        int Channel(string name) => probe.ChannelNames.ToList().IndexOf(name);
+        var capture = probe.Start([Channel("GPIO16 BCK"), Channel("GPIO17 WS"), Channel("GPIO21 DATA"), Channel("I2SO.7 Beeper")]);
+        board.Run(0.002);
+        probe.Stop();
+        Assert.True(capture.StartLevels[3]);
+        // 8000 frames per second of 64 BCK periods: 512 kHz, two edges per period.
+        int bckEdges = capture.EdgesOf(0).Count;
+        Assert.InRange(bckEdges, 2 * 64 * 15, 2 * 64 * 17);
+        var frames = LogicDecoders.I2s(capture, 0, 1, 2, philips: false);
+        var left = frames.Where(item => "Left" == item.Row && item.Text.EndsWith("(32 bits)")).ToList();
+        Assert.True(10 < left.Count);
+        Assert.All(left, item => Assert.Equal(0x80, item.Value));
+        Assert.All(frames.Where(item => "Right" == item.Row && item.Text.EndsWith("(32 bits)")), item => Assert.Equal(0, item.Value));
+    }
+
     [Fact(DisplayName = "DLC32: the machine's carriages follow the steps, close their limit switches at the switch, and lose steps at the hard stops")]
     public void MachineCarriages()
     {
@@ -506,11 +598,21 @@ public class Esp32ClassicTests
         Assert.Equal([1000L, 0L, 0L], board.Position);
         Assert.Equal(0, laserWhileStepping);
 
+        // A logic probe on the laser draws its PWM: 200 µs periods, high for about 100 µs.
+        var probe = board.CreateLogicProbe();
+        var laserCapture = probe.Start([probe.ChannelNames.ToList().IndexOf("GPIO32 Laser"), probe.ChannelNames.ToList().IndexOf("I2SO.1 X STEP")]);
         board.Type("M3 S500\nG1 X12 F600\n");
         board.Run(1);
+        probe.Stop();
         Assert.Equal(1200L, board.Position[0]);
         Assert.Equal(5000, laserHz, 6);
         Assert.InRange(laserWhileStepping, 0.499, 0.501);
+        var pulses = laserCapture.EdgesOf(0);
+        int rise = Enumerable.Range(1, pulses.Count - 3).First(i => pulses[i].Level && pulses[i + 2].Level);
+        Assert.Equal(200e-6, pulses[rise + 2].Seconds - pulses[rise].Seconds, 9);
+        // FluidNC sets a duty of 4095 / 8192 for 50%.
+        Assert.Equal(200e-6 * 4095 / 8192, pulses[rise + 1].Seconds - pulses[rise].Seconds, 9);
+        Assert.Equal(2 * 200, laserCapture.EdgesOf(1).Count);
 
         serial.Clear();
         board.Type("$SD/List\n");

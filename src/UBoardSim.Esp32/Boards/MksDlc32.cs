@@ -26,7 +26,7 @@ namespace UBoardSim.Esp32.Boards;
 /// signals to the wrong pins gets the outputs the hardware would give. The touch screen and Wi-Fi are not modeled. <see cref="Machine"/> is the machine the drivers move, whose carriages
 /// close the limit switches.
 /// </summary>
-public sealed class MksDlc32
+public sealed partial class MksDlc32
 {
     public const int BckPin = 16, WsPin = 17, DataPin = 21, LaserPin = 32, ProbePin = 22, CardSelectPin = 15;
     public const int EnableBit = 0, BeeperBit = 7;
@@ -218,6 +218,7 @@ public sealed class MksDlc32
         cardSelect = new CardSelect(this);
         Chip.ConsoleWritten += b =>
         {
+            probe?.Transmitted(b);
             if (upload is { } sender)
             {
                 sender.Receive(b);
@@ -242,8 +243,17 @@ public sealed class MksDlc32
     void Connect()
     {
         Peripherals.I2s0.FrameSent = OnI2sFrame;
+        Peripherals.I2s0.FrameTimed = OnI2sTimed;
         Peripherals.Gpio.PadChanged = PadChanged;
-        Peripherals.Spi[0].Device = cardBus.Exchange;
+        Peripherals.Gpio.Written = () => probe?.DrawLaser();
+        Peripherals.Ledc.Written = () => probe?.DrawLaser();
+        Peripherals.Uart[0].Received = (b, lag) => probe?.Received(b, lag);
+        Peripherals.Spi[0].Device = mosi =>
+        {
+            byte[] miso = cardBus.Exchange(mosi);
+            probe?.Spi(mosi, miso);
+            return miso;
+        };
         for (int axis = 0; 3 > axis; ++axis) DriveLimit(axis);
         DriveProbe();
         lastBck = Peripherals.Gpio.Level(BckPin);
@@ -281,7 +291,7 @@ public sealed class MksDlc32
                 bool ws = Level(wsSignal, wsSteady, wsInvert, period, highHalf);
                 bool data = Level(dataSignal, dataSteady, dataInvert, period, highHalf);
                 // RCLK before SRCLK: with both rising, the outputs take the bits from before the shift.
-                if (ws && !lastWs) Latch((byte)shift);
+                if (ws && !lastWs) Latch((byte)shift, I2sTime(period, half));
                 if (bck && !lastBck) shift = (shift << 1) | (data ? 1u : 0);
                 lastBck = bck;
                 lastWs = ws;
@@ -291,6 +301,7 @@ public sealed class MksDlc32
 
     void PadChanged(int pin, bool? level)
     {
+        RecordPad(pin, level);
         if (CardSelectPin == pin) cardSelect.Raise();
         // Levels the program drives as GPIO clock the shift register here; pads carrying I2S0's signals change only
         // within its frames.
@@ -302,15 +313,16 @@ public sealed class MksDlc32
         }
         else
         {
-            if (level.Value && !lastWs) Latch((byte)shift);
+            if (level.Value && !lastWs) Latch((byte)shift, Seconds);
             lastWs = level.Value;
         }
     }
 
-    void Latch(byte outputs)
+    void Latch(byte outputs, double seconds)
     {
         byte before = Outputs;
         Outputs = outputs;
+        RecordOutputs(before, outputs, seconds);
         if (0 != (before & (1 << EnableBit))) return;
         for (int axis = 0; 3 > axis; ++axis)
         {
@@ -347,6 +359,7 @@ public sealed class MksDlc32
     void DriveLimit(int axis)
     {
         Peripherals.Gpio.SetInput(LimitPins[axis], !Limit(axis));
+        probe?.Record(ChannelLimit0 + axis, Seconds, !Limit(axis));
         Chip.Bus.InterruptsDirty = true;
     }
 
@@ -364,6 +377,7 @@ public sealed class MksDlc32
     void DriveProbe()
     {
         Peripherals.Gpio.SetInput(ProbePin, !probeTouching);
+        probe?.Record(ChannelProbe, Seconds, !probeTouching);
         Chip.Bus.InterruptsDirty = true;
     }
 

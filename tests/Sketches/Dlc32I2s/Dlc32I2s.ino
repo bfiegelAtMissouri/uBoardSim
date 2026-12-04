@@ -7,13 +7,14 @@
 //
 // The 595 shifts DATA (GPIO21) in at each rising edge of BCK (GPIO16) and latches its last 8 bits at each rising
 // edge of WS (GPIO17), which comes once per frame, between the left and right slots. Each phase sends the same
-// stereo frame over and over for 3 seconds and prints what uBoardSim's model predicts:
+// stereo frame over and over for PhaseMilliseconds (3 seconds) and prints what uBoardSim's model predicts:
 //   Phase 1: Philips format, left word 0x80. The Philips one-bit delay latches bits 8..1 of the left word, so the
 //            outputs are 0x40 (Y DIR high) and the beeper (I2SO.7) is silent.
 //   Phase 2: MSB-aligned format, left word 0x80. The outputs are 0x80: the beeper sounds.
 //   Phase 3: Philips format, left word 0x100, which the delay brings to 0x80: the beeper sounds.
 //   Phase 4: MSB-aligned format, 400 X steps with DIR high, then 400 with DIR low (drivers enabled: I2SO.0 low).
-// Listen for the beeper in phases 2 and 3 only; a motor on X turns one way, then back.
+// Listen for the beeper in phases 2 and 3 only; a motor on X turns one way, then back. Then the outputs are 0x01
+// (drivers disabled) for 100 ms, and after that the driver sends zeros.
 
 #include <Arduino.h>
 #include "esp_idf_version.h"
@@ -23,6 +24,7 @@ static const uint32_t FrameRate = 8000;  // frames per second: BCK = 64 * 8000 =
 static const int FramesPerHalfStep = 4;  // 1000 steps per second
 static const uint32_t XStep = 0x02, XDir = 0x04, Beeper = 0x80;
 static const int FramesPerWrite = 64;
+static const uint32_t PhaseMilliseconds = 3000;  // 20000 gives time to read a meter on a driver socket's DIR pin
 static uint32_t frames[FramesPerWrite * 2];  // left, right pairs
 
 #if ESP_IDF_VERSION_MAJOR >= 5
@@ -36,6 +38,9 @@ static void startI2s(bool philips) {
     tx = nullptr;
   }
   i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  // Without auto_clear, the DMA ring repeats its old contents when the program stops writing, which here would
+  // replay the last steps forever.
+  channel.auto_clear = true;
   ESP_ERROR_CHECK(i2s_new_channel(&channel, &tx, nullptr));
   i2s_std_config_t config = {};
   config.clk_cfg = (i2s_std_clk_config_t)I2S_STD_CLK_DEFAULT_CONFIG(FrameRate);
@@ -74,6 +79,7 @@ static void startI2s(bool philips) {
   config.dma_buf_count = 4;
   config.dma_buf_len = FramesPerWrite;
   config.use_apll = false;
+  config.tx_desc_auto_clear = true;  // send zeros, not the old buffers, when the program stops writing
   ESP_ERROR_CHECK(i2s_driver_install(I2S_NUM_0, &config, 0, nullptr));
   i2s_pin_config_t pins = {};
   pins.mck_io_num = I2S_PIN_NO_CHANGE;
@@ -129,15 +135,15 @@ void setup() {
 
   Serial.println("Phase 1: Philips, left 0x80: expect outputs 0x40, beeper silent");
   startI2s(true);
-  hold(Beeper, 0, 3000);
+  hold(Beeper, 0, PhaseMilliseconds);
 
   Serial.println("Phase 2: MSB-aligned, left 0x80: expect outputs 0x80, beeper sounds");
   startI2s(false);
-  hold(Beeper, 0, 3000);
+  hold(Beeper, 0, PhaseMilliseconds);
 
   Serial.println("Phase 3: Philips, left 0x100: expect outputs 0x80, beeper sounds");
   startI2s(true);
-  hold(Beeper << 1, 0, 3000);
+  hold(Beeper << 1, 0, PhaseMilliseconds);
 
   Serial.println("Phase 4: MSB-aligned, 400 X steps with DIR high, then 400 with DIR low");
   startI2s(false);

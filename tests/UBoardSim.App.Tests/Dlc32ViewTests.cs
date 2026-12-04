@@ -117,4 +117,38 @@ public class Dlc32ViewTests
             Assert.False(view.HasProgram);
         }, kept);
     }
+
+    [Fact(DisplayName = "App: the DLC32 window's logic analyzer records I2S0's pads and the beeper output while the Dlc32I2s sketch runs, and its I2S decoder reads the left word")]
+    public void LogicAnalyzerOnSketch()
+    {
+        string rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32_ROM_ELF")
+            ?? Path.Combine(FirmwareStore.DefaultFolder, FirmwareStore.Esp32Rom.Name);
+        Assert.SkipUnless(File.Exists(rom), "UBOARDSIM_ESP32_ROM_ELF does not name the ROM ELF file, and the app has not downloaded it.");
+        string? image = Environment.GetEnvironmentVariable("UBOARDSIM_DLC32_I2S_SKETCH");
+        Assert.SkipUnless(null != image && File.Exists(image), "UBOARDSIM_DLC32_I2S_SKETCH does not name the sketch's merged image.");
+        string folder = NewFolder();
+        File.Copy(rom, Path.Combine(folder, FirmwareStore.Esp32Rom.Name));
+        string program = Path.Combine(folder, "Dlc32I2s.ino.merged.bin");
+        File.Copy(image, program);
+        Gui.RunDlc32(new FirmwareStore(folder, ""), window =>
+        {
+            var view = window.View;
+            Assert.True(view.LoadProgram(program));
+            for (double t = 0; 6 > t && !view.SerialOutput.Contains("Phase 2"); t += 0.25) view.Advance(0.25);
+            view.Advance(0.5);
+            var analyzer = view.Analyzer;
+            view.ShowAnalyzer();
+            analyzer.Poll();
+            foreach (string channel in new[] { "GPIO16 BCK", "GPIO17 WS", "GPIO21 DATA", "I2SO.7 Beeper" }) analyzer.Select(channel);
+            analyzer.StartRecording();
+            view.Advance(0.001);
+            analyzer.StopRecording();
+            analyzer.AddDecoder("I2S", ["GPIO16 BCK", "GPIO17 WS", "GPIO21 DATA"], philips: false);
+            var left = analyzer.Decoded.Where(item => item.Row.EndsWith("Left") && item.Text.EndsWith("(32 bits)")).ToList();
+            Assert.NotEmpty(left);
+            Assert.All(left, item => Assert.Equal(0x80, item.Value));
+            Assert.True(analyzer.Capture!.StartLevels[3]);
+            Gui.Screenshot(window, "dlc32-logic-analyzer");
+        });
+    }
 }

@@ -25,7 +25,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>How close to a pin or hole, in grid units, the mouse must be to pick it.</summary>
     public const double PickRadius = 0.45;
 
-    private enum Gesture { None, Pan, MovePart, MoveLeg, Wire, PressKey, MoveBend, NewBend }
+    private enum Gesture { None, Pan, MovePart, MoveLeg, Wire, PressKey, MoveBend, NewBend, MoveWire }
 
     private Gesture gesture;
     private Point pressScreen;
@@ -39,6 +39,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private Wire? bendWire;
     private int bendIndex;
     private (Wire? Wire, int Index, long Ticks) lastBendPress = (null, -1, 0);
+    private (string From, string To, List<GridPoint>? Bends)? wireOrigin;
     private Point mouseGrid;
     private (Keypad Keypad, char Key)? pressedKey;
     private PushbuttonState? pressedButton;
@@ -543,6 +544,36 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
     }
 
+    /// <summary>
+    /// Moves <paramref name="wire"/> by (<paramref name="dx"/>, <paramref name="dy"/>) grid steps: its bends move, and
+    /// each end goes to the pin or hole at its new place. When an end would land on no pin or hole, or both ends on
+    /// the same one, the wire stays where it is and the result is false.
+    /// </summary>
+    public bool MoveWire(Wire wire, int dx, int dy)
+    {
+        if (0 == dx && 0 == dy) return true;
+        if (PinPoint(SafeParse(wire.From)) is not { } from || PinPoint(SafeParse(wire.To)) is not { } to) return false;
+        var offset = new Vector(dx, dy);
+        if (PinAt(from + offset) is not { } newFrom || PinAt(to + offset) is not { } newTo || newFrom == newTo) return false;
+        wire.From = newFrom.ToString();
+        wire.To = newTo.ToString();
+        wire.Bends = wire.Bends?.Select(bend => new GridPoint(bend.X + dx, bend.Y + dy)).ToList();
+        return true;
+    }
+
+    /// <summary>Moves the selected wire (see <see cref="MoveWire"/>) or part one step, as the arrow keys do; false
+    /// when nothing moved.</summary>
+    public bool NudgeSelection(int dx, int dy)
+    {
+        if (null != SelectedWire) return MoveWire(SelectedWire, dx, dy);
+        if (null == SelectedPart) return false;
+        SelectedPart.X += dx;
+        SelectedPart.Y += dy;
+        if (null != SelectedPart.Legs)
+            SelectedPart.Legs = SelectedPart.Legs.ToDictionary(pair => pair.Key, pair => new GridPoint(pair.Value.X + dx, pair.Value.Y + dy));
+        return true;
+    }
+
     private void CancelGesture()
     {
         if (null != pressedKey)
@@ -560,6 +591,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         wireStart = null;
         dragPart = null;
         bendWire = null;
+        wireOrigin = null;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -616,9 +648,18 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             gesture = Gesture.MoveBend;
             return;
         }
-        if (null == PinAt(pressGrid) && WireSegmentAt(pressGrid) is { } hit)
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if ((shift || null == PinAt(pressGrid)) && WireSegmentAt(pressGrid) is { } hit)
         {
             Select(null, hit.Wire);
+            if (shift)
+            {
+                // Shift and drag moves the whole wire.
+                wireOrigin = (hit.Wire.From, hit.Wire.To, hit.Wire.Bends?.ToList());
+                bendWire = hit.Wire;
+                gesture = Gesture.MoveWire;
+                return;
+            }
             bendWire = hit.Wire;
             bendIndex = hit.Segment;
             gesture = Gesture.NewBend;
@@ -768,6 +809,15 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             case Gesture.MoveBend when null != bendWire && null != bendWire.Bends:
                 bendWire.Bends[bendIndex] = SnapGrid(mouseGrid);
                 break;
+            case Gesture.MoveWire when null != bendWire && wireOrigin is { } origin:
+                // From where the drag began; where an end would land on no hole, the wire stays where it last was.
+                var before = (bendWire.From, bendWire.To, bendWire.Bends);
+                (bendWire.From, bendWire.To, bendWire.Bends) = (origin.From, origin.To, origin.Bends?.ToList());
+                if (!MoveWire(bendWire, (int)Math.Round(mouseGrid.X - pressGrid.X), (int)Math.Round(mouseGrid.Y - pressGrid.Y)))
+                {
+                    (bendWire.From, bendWire.To, bendWire.Bends) = before;
+                }
+                break;
             case Gesture.MoveLeg when null != dragPart && null != dragLeg && null != dragPart.Legs:
                 dragPart.Legs[dragLeg] = SnapGrid(mouseGrid);
                 var first = dragPart.Legs.Values.First();
@@ -813,6 +863,8 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         e.Pointer.Capture(null);
         var finished = gesture;
         var start = wireStart;
+        var movedWire = bendWire;
+        var origin = wireOrigin;
         CancelGesture();
         switch (finished)
         {
@@ -827,6 +879,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 }
                 break;
             case Gesture.MovePart or Gesture.MoveLeg or Gesture.MoveBend when moved:
+                Changed();
+                break;
+            case Gesture.MoveWire when null != movedWire && origin is { } before && before.From != movedWire.From:
+                // A wire's ends move together, so a move changes From.
                 Changed();
                 break;
         }
@@ -882,6 +938,16 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             case Key.R when KeyModifiers.None == e.KeyModifiers:
                 RotateSelection();
                 e.Handled = true;
+                break;
+            case Key.Left or Key.Right or Key.Up or Key.Down when KeyModifiers.None == e.KeyModifiers && null == Run:
+                int dx = Key.Left == e.Key ? -1 : Key.Right == e.Key ? 1 : 0;
+                int dy = Key.Up == e.Key ? -1 : Key.Down == e.Key ? 1 : 0;
+                if (NudgeSelection(dx, dy))
+                {
+                    Changed();
+                    InvalidateVisual();
+                }
+                e.Handled = null != SelectedWire || null != SelectedPart;
                 break;
             case Key.Escape:
                 Placing = null;

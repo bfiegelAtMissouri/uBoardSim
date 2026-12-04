@@ -51,12 +51,22 @@ public sealed class ClassicLedc : IEspDevice
         return new(hz, Math.Clamp(duty, 0, 1));
     }
 
+    /// <summary>Called after each register write, when a channel's output may have changed.</summary>
+    public Action? Written;
+
     public uint Read(uint offset) => ram.Read(offset);
 
     public WriteEffect Write(uint offset, uint value)
     {
+        Apply(offset, value);
+        Written?.Invoke();
+        return WriteEffect.None;
+    }
+
+    void Apply(uint offset, uint value)
+    {
         ram.Set(offset, value);
-        if (0x140 <= offset) return WriteEffect.None;
+        if (0x140 <= offset) return;
         bool lowSpeed = 0xA0 <= offset;
         uint relative = offset - (lowSpeed ? 0xA0u : 0);
         uint channelBase = offset - relative % 0x14;
@@ -70,6 +80,5 @@ public sealed class ClassicLedc : IEspDevice
             // DUTY_START to clear before setting it again.
             ram.Set(offset, value & ~(0 == relative % 0x14 ? 1u << 4 : 1u << 31));
         }
-        return WriteEffect.None;
     }
 }

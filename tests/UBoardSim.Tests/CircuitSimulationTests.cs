@@ -300,13 +300,15 @@ public class CircuitSimulationTests
         Assert.Equal(5.0, grounded.NodeOf(new PinRef("u1", "1Y")).Volts, 2); // released, pulled up
     }
 
-    [Fact(DisplayName = "Circuit: a CD4066B switch passes a voltage through its 470 Ω while its control is high")]
-    public void AnalogSwitch()
+    [Theory(DisplayName = "Circuit: a CD4066B or CD4016B switch passes a voltage through its on resistance while its control is high")]
+    [InlineData("cd4066", 470)]
+    [InlineData("cd4016", 580)]
+    public void AnalogSwitch(string type, double ohms)
     {
         // The chip at (10, 4): 1A pin 1 (j11), 1B pin 2 (j12), VSS pin 7 (j17), 1CTRL pin 13 (a12), VDD pin 14 (a11).
         var project = Bench(
             [
-                new PartInstance { Id = "u1", Type = "cd4066", X = 10, Y = 4 },
+                new PartInstance { Id = "u1", Type = type, X = 10, Y = 4 },
                 Leads("r1", "resistor", (11, 10), (11, 14), "ohms", 1000), // 1B to the bn rail
             ],
             ("uno.5V", "bb.a11"), ("uno.GND3", "bb.j17"), ("uno.GND1", "bb.bn1"), ("bb.j11", "uno.5V"));
@@ -314,7 +316,7 @@ public class CircuitSimulationTests
         Assert.InRange(off.NodeOf(new PinRef("u1", "1B")).Volts, 0, 0.01);
         project.Wires.Add(new Wire { From = "bb.a12", To = "uno.5V" });
         var on = new CircuitSimulation(project, Library);
-        Assert.Equal(5.0 * 1000 / 1470, on.NodeOf(new PinRef("u1", "1B")).Volts, 2);
+        Assert.Equal(5.0 * 1000 / (1000 + ohms), on.NodeOf(new PinRef("u1", "1B")).Volts, 2);
     }
 
     [Fact(DisplayName = "Circuit: a chip from the catalog without power is reported and does nothing")]
@@ -324,5 +326,65 @@ public class CircuitSimulationTests
             ("uno.GND3", "bb.j17")), Library);
         Assert.Single(simulation.Warnings);
         Assert.Contains("VCC", simulation.Warnings[0]);
+    }
+
+    [Fact(DisplayName = "Circuit: a logic probe records D13 as the program toggles it, at the board's time, and the LED's anode staying below half the supply")]
+    public void LogicProbeRecordsPins()
+    {
+        var simulation = Run(LedOnD13, """
+                sbi 0x04, 5
+            loop:
+                sbi 0x03, 5
+                ldi r16, 100
+            wait:
+                dec r16
+                brne wait
+                rjmp loop
+            """);
+        var probe = simulation.CreateLogicProbe();
+        int pin = probe.ChannelNames.ToList().IndexOf("uno.D13");
+        int anode = probe.ChannelNames.ToList().IndexOf("led1.A");
+        Assert.True(0 <= pin && 0 <= anode);
+        var capture = probe.Start([pin, anode]);
+        simulation.Board!.RunCycles(16_000);
+        probe.Stop();
+        // Each half period: sbi (2), ldi (1), 99 turns of dec and brne (3) and the last (2), rjmp (2): 304 cycles.
+        var edges = capture.EdgesOf(0);
+        Assert.InRange(edges.Count, 50, 54);
+        for (int k = 1; edges.Count > k; ++k) Assert.Equal(304 / 16e6, edges[k].Seconds - edges[k - 1].Seconds, 9);
+        // The LED holds its anode near its forward voltage, below half the supply.
+        Assert.Empty(capture.EdgesOf(1));
+        Assert.False(capture.StartLevels[1]);
+        Assert.Equal(1.0 / 1000 + capture.StartSeconds, capture.EndSeconds, 6);
+    }
+
+    [Fact(DisplayName = "Circuit: a voltmeter on a pin toggled at 50% reads half its high level on average, and an ammeter on the resistor half its current")]
+    public void MetersAverage()
+    {
+        var simulation = Run(LedOnD13, """
+                sbi 0x04, 5
+            loop:
+                sbi 0x03, 5
+                ldi r16, 100
+            wait:
+                dec r16
+                brne wait
+                rjmp loop
+            """);
+        var volts = simulation.CreateVoltmeter(new("uno", "D13"), new("uno", "GND3"));
+        var amps = simulation.CreateAmmeter("r1")!;
+        Assert.Null(simulation.CreateAmmeter("uno"));
+        Assert.Equal(["r1", "led1"], simulation.CurrentParts);
+        volts.Read();
+        amps.Read();
+        // 304 cycles high, 304 low: whole periods in 16 * 608 cycles.
+        simulation.Board!.RunCycles(16 * 608);
+        var (low, high) = volts.Range;
+        Assert.Equal(0, low, 3);
+        Assert.InRange(high, 4.7, 4.9);  // 5 V less the pin's 25 Ω drop at about 9 mA
+        Assert.Equal(high / 2, volts.Read(), 2);
+        Assert.InRange(amps.Read() * 1000, 4.0, 4.8);
+        volts.Dispose();
+        amps.Dispose();
     }
 }
