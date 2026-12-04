@@ -64,30 +64,44 @@ public class Esp32ClassicTests
         Assert.InRange(lineEnds[nine] - lineEnds[ten], 0.99, 1.01);
     }
 
-    [Fact(DisplayName = "ESP32: the I2S0 FIFO sends a word every 32 BCK periods, repeats the last word, and holds TX_PUT_DATA while at the threshold or below")]
+    /// <summary>The value a frame's slot carries: <paramref name="bits"/> periods from <paramref name="start"/>, most
+    /// significant first.</summary>
+    static uint Slot(I2sFrame frame, int start, int bits)
+    {
+        uint value = 0;
+        for (int k = 0; bits > k; ++k) value = (value << 1) | (frame.DataAt(start + k) ? 1u : 0);
+        return value;
+    }
+
+    [Fact(DisplayName = "ESP32: I2S0 in FIFO mode as FluidNC sets it up sends a frame of two 16-bit slots per word, the low half first, and holds TX_PUT_DATA while at the threshold or below")]
     public void I2sFifo()
     {
         var i2s = new ClassicI2s();
         IEspDevice device = i2s;
-        var words = new List<uint>();
-        i2s.WordChanged = words.Add;
+        var frames = new List<I2sFrame>();
+        i2s.FrameSent = frames.Add;
         i2s.Write(0xAC, 5);                     // CLKM_DIV_NUM 5: 32 MHz
-        i2s.Write(0xB0, 2);                     // TX_BCK_DIV_NUM 2: BCK 16 MHz, a word every 2 us
-        i2s.Write(0x20, 2u << 6);               // TX_DATA_NUM 2
+        i2s.Write(0xB0, 2 | 16u << 12);         // TX_BCK_DIV_NUM 2 (BCK 16 MHz), TX_BITS_MOD 16: a 32-period frame every 2 us
+        i2s.Write(0x20, 2u << 6);               // TX_DATA_NUM 2, TX_FIFO_MOD 0 (16-bit, two channels)
         i2s.Write(0x14, 1u << 1);               // TX_PUT_DATA_INT_ENA
-        foreach (uint word in new uint[] { 1, 1, 2, 3 }) i2s.Write(0, word);
+        foreach (uint word in new uint[] { 0xAAAA_0001, 0xAAAA_0001, 0xBBBB_0002, 0xCCCC_0003 }) i2s.Write(0, word);
         Assert.Equal(0ul, device.InterruptSources);
         Assert.Null(device.NextDeadline);       // not started
-        i2s.Write(0x08, 1u << 4);               // TX_START
+        i2s.Write(0x08, 1u << 4 | 1u << 16);    // TX_START, TX_MSB_RIGHT
         Assert.Equal(0ul, device.InterruptSources);
-        Assert.Equal(320ul, device.NextDeadline);   // two words of 160 APB ticks until two remain
+        Assert.Equal(320ul, device.NextDeadline);   // two frames of 160 APB ticks until two words remain
         device.Tick(159);
-        Assert.Empty(words);
+        Assert.Empty(frames);
         device.Tick(1);
-        Assert.Equal([1u], words);
+        var frame = Assert.Single(frames);
+        Assert.Equal(32, frame.Length);
+        // The left slot (WS low) carries the low half, the right slot (WS high) the high half, most significant bit first.
+        Assert.Equal(0x0001u, Slot(frame, 0, 16));
+        Assert.Equal(0xAAAAu, Slot(frame, 16, 16));
+        Assert.Equal(0xFFFF_0000ul, frame.Ws);
         Assert.Equal(0ul, device.InterruptSources);
         device.Tick(160);
-        Assert.Equal([1u], words);              // the same word again: no change
+        Assert.Equal(2, frames.Count);
         Assert.Equal(2, i2s.Count);
         // Two words left: at the threshold, the interrupt holds until the handler refills the FIFO.
         Assert.Equal(1ul, device.InterruptSources);
@@ -95,11 +109,97 @@ public class Esp32ClassicTests
         Assert.Equal(1ul, device.InterruptSources);
         Assert.Equal(0ul, device.NextDeadline);
         device.Tick(320);
-        Assert.Equal([1u, 2u, 3u], words);
+        Assert.Equal([0x0001u, 0x0001u, 0x0002u, 0x0003u], frames.Select(f => Slot(f, 0, 16)));
+        // With the FIFO empty the last frame repeats; a frame like the two before it is not reported again.
         device.Tick(1600);
-        Assert.Equal(14ul, i2s.WordsSent);      // 4 words from the FIFO, then the last word 10 more times
+        Assert.Equal(14ul, i2s.FramesSent);
+        Assert.Equal(5, frames.Count);
         i2s.Write(0x08, (1u << 4) | (1u << 2)); // TX_FIFO_RESET
         Assert.Equal(0, i2s.Count);
+    }
+
+    [Fact(DisplayName = "ESP32: I2S0 Philips format delays the data one BCK period after WS, and a 32-bit stereo frame takes two words, the left first")]
+    public void I2sPhilips()
+    {
+        var i2s = new ClassicI2s();
+        var frames = new List<I2sFrame>();
+        i2s.FrameSent = frames.Add;
+        i2s.Write(0xAC, 5);
+        i2s.Write(0xB0, 2 | 32u << 12);         // 32-bit slots: a 64-period frame
+        i2s.Write(0x20, 2u << 13);              // TX_FIFO_MOD 2: 32-bit, two channels
+        foreach (uint word in new uint[] { 0x8000_0003, 0x0000_0001, 0x8000_0003, 0x0000_0001 }) i2s.Write(0, word);
+        i2s.Write(0x08, 1u << 4 | 1u << 10);    // TX_START, TX_MSB_SHIFT
+        ((IEspDevice)i2s).Tick(2 * 320);      // a 64-period frame every 4 us: 320 APB ticks
+        Assert.Equal(2, frames.Count);
+        var first = frames[0];
+        Assert.Equal(64, first.Length);
+        Assert.Equal(0xFFFF_FFFF_0000_0000ul, first.Ws);
+        Assert.False(first.DataAt(0));          // nothing before the first frame
+        Assert.True(first.DataAt(1));           // the left word's most significant bit, one period after WS fell
+        Assert.Equal(0x8000_0003u >> 1, Slot(first, 1, 31));
+        Assert.True(first.DataAt(32));          // the left word's last bit, in the right slot's first period
+        Assert.Equal(0u, Slot(first, 33, 31));
+        Assert.True(frames[1].DataAt(0));       // the right word's last bit carries into the next frame
+    }
+
+    [Fact(DisplayName = "ESP32: I2S0 DMA reads a descriptor ring into the FIFO, raises OUT_EOF when an EOF descriptor's last word is sent, and stops at the end of a chain")]
+    public void I2sDma()
+    {
+        const uint Dram = 0x3FFB_0000;
+        var memory = new byte[0x1000];
+        var i2s = new ClassicI2s
+        {
+            ReadMemory = address => memory[address - Dram],
+            WriteMemory = (address, value) => memory[address - Dram] = value,
+        };
+        IEspDevice device = i2s;
+        void Put(uint address, uint value) => BitConverter.GetBytes(value).CopyTo(memory, address - Dram);
+        void Descriptor(uint at, int length, uint buffer, uint next)
+        {
+            Put(at, (uint)length | (uint)length << 12 | 1u << 30 | 1u << 31);
+            Put(at + 4, buffer);
+            Put(at + 8, next);
+        }
+        // Two descriptors in a ring, each with 40 words (40 frames in mode 0).
+        for (int i = 0; 80 > i; ++i) Put(Dram + 0x100 + 4 * (uint)i, (uint)i);
+        Descriptor(Dram + 0x10, 160, Dram + 0x100, Dram + 0x20);
+        Descriptor(Dram + 0x20, 160, Dram + 0x1A0, Dram + 0x10);
+        i2s.Write(0xAC, 5);
+        i2s.Write(0xB0, 2 | 16u << 12);
+        i2s.Write(0x60, 1u << 8 | 1u << 6);     // OUT_EOF_MODE: EOF when the data is sent; OUT_AUTO_WRBACK
+        i2s.Write(0x20, 1u << 12);              // DSCR_EN
+        i2s.Write(0x14, 1u << 12);              // OUT_EOF_INT_ENA
+        i2s.Write(0x30, (Dram + 0x10) & 0xFFFFF | 1u << 29);
+        Assert.Equal(ClassicI2s.FifoLength, i2s.Count);
+        Assert.Equal(0u, i2s.Read(0x0C) & (1u << 12));
+        Assert.Equal(0, memory[0x13] & 0x80); // the first descriptor, used up, is back with the CPU
+        i2s.Write(0x08, 1u << 4 | 1u << 16);
+        Assert.Equal(160ul, device.NextDeadline);
+        device.Tick(39 * 160);
+        Assert.Equal(0ul, device.InterruptSources);
+        device.Tick(160);                       // the first descriptor's 40th word is sent
+        Assert.Equal(1ul, device.InterruptSources);
+        Assert.Equal(Dram + 0x10, i2s.Read(0x38));
+        Assert.Equal(Dram + 0x100, i2s.Read(0x40));
+        i2s.Write(0x18, 1u << 12);
+        device.Tick(40 * 160);                  // the second descriptor
+        Assert.Equal(Dram + 0x20, i2s.Read(0x38));
+        Assert.Equal(ClassicI2s.FifoLength, i2s.Count);   // the ring goes round
+
+        // A chain whose last descriptor points nowhere ends with OUT_TOTAL_EOF; with CHECK_OWNER, a descriptor the
+        // CPU still owns stops the engine with OUT_DSCR_ERR.
+        i2s.Write(0x60, 1u << 1);               // OUT_RST stops the ring
+        i2s.Write(0x08, 1u << 2);
+        Descriptor(Dram + 0x30, 8, Dram + 0x100, 0);
+        i2s.Write(0x30, (Dram + 0x30) & 0xFFFFF | 1u << 29);
+        Assert.Equal(2, i2s.Count);
+        Assert.NotEqual(0u, i2s.Read(0x0C) & (1u << 16));
+        i2s.Write(0x08, 1u << 2);
+        i2s.Write(0x60, 1u << 12);
+        Put(Dram + 0x30, 8 | 8 << 12);          // owner bit clear
+        i2s.Write(0x30, (Dram + 0x30) & 0xFFFFF | 1u << 29);
+        Assert.Equal(0, i2s.Count);
+        Assert.NotEqual(0u, i2s.Read(0x0C) & (1u << 14));
     }
 
     [Fact(DisplayName = "ESP32: a LEDC channel's frequency and duty come from its timer and DUTY, which DUTY_START applies and then clears")]
@@ -241,16 +341,48 @@ public class Esp32ClassicTests
         ShiftOut(0x02 | 0x04);                  // X step with DIR high
         Assert.Equal(1L, board.Position[0]);
 
-        // I2S0 drives the pads: each word it sends is latched.
-        gpio.Write(0x530 + 4 * MksDlc32.WsPin, 25);
+        // I2S0 drives the pads, as FluidNC sets it up: the latch at WS's rise between the slots takes the left slot's
+        // last 8 bits, the word's low byte.
+        foreach (var (pin, signal) in new[] { (MksDlc32.BckPin, 23u), (MksDlc32.WsPin, 25u), (MksDlc32.DataPin, 163u) })
+            gpio.Write(0x530 + 4 * (uint)pin, signal);
         var i2s = board.Chip.Bus.Peripherals.I2s0;
         i2s.Write(0xAC, 5);
-        i2s.Write(0xB0, 2);
+        i2s.Write(0xB0, 2 | 16u << 12);
         foreach (uint word in new uint[] { 0x00, 0x20, 0x00, 0x20, 0x08 | 0x10, 0x00 }) i2s.Write(0, word);
-        i2s.Write(0x08, 1u << 4);
+        i2s.Write(0x08, 1u << 4 | 1u << 16);
         ((IEspDevice)i2s).Tick(6 * 160);
         Assert.Equal([1L, -2L, 1L], board.Position);
         Assert.Equal(0, board.Outputs);
+    }
+
+    [Fact(DisplayName = "DLC32: the 74HC595 follows I2S0's format: Philips 32-bit stereo latches the left word's bits 8 to 1, MSB-aligned its bits 7 to 0, and swapped BCK and WS pins latch something else")]
+    public void ShiftRegisterI2sFormats()
+    {
+        byte Outputs(bool philips, uint left, bool swapPins = false)
+        {
+            var board = new MksDlc32(new ClassicEsp32());
+            var gpio = board.Chip.Bus.Peripherals.Gpio;
+            uint bck = swapPins ? 25u : 23u, ws = swapPins ? 23u : 25u;
+            foreach (var (pin, signal) in new[] { (MksDlc32.BckPin, bck), (MksDlc32.WsPin, ws), (MksDlc32.DataPin, 163u) })
+                gpio.Write(0x530 + 4 * (uint)pin, signal);
+            var i2s = board.Chip.Bus.Peripherals.I2s0;
+            i2s.Write(0xAC, 5);
+            i2s.Write(0xB0, 2 | 32u << 12);
+            i2s.Write(0x20, 2u << 13);
+            for (int i = 0; 8 > i; ++i)
+            {
+                i2s.Write(0, left);
+                i2s.Write(0, 0);
+            }
+            i2s.Write(0x08, 1u << 4 | (philips ? 1u << 10 : 0));
+            ((IEspDevice)i2s).Tick(8 * 320);
+            return board.Outputs;
+        }
+        Assert.Equal(0x40, Outputs(true, 0x80));
+        Assert.Equal(0x80, Outputs(false, 0x80));
+        Assert.Equal(0x80, Outputs(true, 0x100));
+        // BCK on the latch pin and WS on the shift clock: the latch copies whatever shifted in at WS's few edges.
+        Assert.NotEqual(0x80, Outputs(false, 0x80, swapPins: true));
     }
 
     [Fact(DisplayName = "DLC32: the machine's carriages follow the steps, close their limit switches at the switch, and lose steps at the hard stops")]

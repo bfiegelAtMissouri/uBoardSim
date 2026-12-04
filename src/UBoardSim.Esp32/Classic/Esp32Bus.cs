@@ -70,7 +70,7 @@ public sealed class Esp32Bus : IXtensaBus
         ConnectDma();
     }
 
-    /// <summary>Gives the SPI controllers' DMA engines the memory.</summary>
+    /// <summary>Gives the SPI controllers' and I2S0's DMA engines the memory.</summary>
     void ConnectDma()
     {
         foreach (var spi in Peripherals.Spi)
@@ -78,6 +78,8 @@ public sealed class Esp32Bus : IXtensaBus
             spi.ReadMemory = Read8;
             spi.WriteMemory = Write8;
         }
+        Peripherals.I2s0.ReadMemory = Read8;
+        Peripherals.I2s0.WriteMemory = Write8;
     }
 
     /// <summary>A chip reset: the peripherals return to their reset state (the RTC domain too unless

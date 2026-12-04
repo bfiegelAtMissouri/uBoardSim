@@ -18,16 +18,20 @@ namespace UBoardSim.Esp32.Boards;
 /// PWM output on GPIO32. The shift register's outputs are: I2SO.0 the drivers' shared enable (high disables them),
 /// I2SO.1 and I2SO.2 the X driver's STEP and DIR, I2SO.3 and I2SO.4 Z's, I2SO.5 and I2SO.6 Y's, and I2SO.7 the
 /// beeper. The microSD socket is on SPI2 (HSPI: SCK GPIO14, MOSI GPIO13, MISO GPIO12) with its chip select on
-/// GPIO15. The shift register loads from the I2S0 transmitter while the pads route I2S0's signals, one word per
-/// latch (bits 0 to 7 are I2SO.0 to I2SO.7), and from the pads' levels while the program drives them as GPIO. The
-/// touch screen and Wi-Fi are not modeled. <see cref="Machine"/> is the machine the drivers move, whose carriages
+/// GPIO15. The shift register shifts in DATA at each rising edge of GPIO16 and copies its last 8 bits to its outputs at
+/// each rising edge of GPIO17 (bit 0, the last shifted, is I2SO.0); when both rise together, the outputs take the bits
+/// from before the shift, as the 74HC595 datasheet says of tied clocks. The pads' levels come from the GPIO output
+/// registers or from whichever I2S0 signal the GPIO matrix routes to each (BCK, WS, or serial data), each I2S0 frame
+/// (<see cref="I2sFrame"/>) taken one BCK period at a time, so a program that sends the wrong format or routes the
+/// signals to the wrong pins gets the outputs the hardware would give. The touch screen and Wi-Fi are not modeled. <see cref="Machine"/> is the machine the drivers move, whose carriages
 /// close the limit switches.
 /// </summary>
 public sealed class MksDlc32
 {
     public const int BckPin = 16, WsPin = 17, DataPin = 21, LaserPin = 32, ProbePin = 22, CardSelectPin = 15;
     public const int EnableBit = 0, BeeperBit = 7;
-    const int I2sWsSignal = 25;
+    /// <summary>The GPIO matrix output signals of I2S0's BCK, WS, and serial data.</summary>
+    const int I2sBckSignal = 23, I2sWsSignal = 25, I2sDataSignal = 163;
 
     /// <summary>The axes in the order <see cref="Position"/> and <see cref="Limit"/> list them.</summary>
     public static readonly string[] AxisNames = ["X", "Y", "Z"];
@@ -237,10 +241,7 @@ public sealed class MksDlc32
 
     void Connect()
     {
-        Peripherals.I2s0.WordChanged = word =>
-        {
-            if (I2sWsSignal == (Peripherals.Gpio.OutSelect[WsPin] & 0x1FF)) Latch((byte)word);
-        };
+        Peripherals.I2s0.FrameSent = OnI2sFrame;
         Peripherals.Gpio.PadChanged = PadChanged;
         Peripherals.Spi[0].Device = cardBus.Exchange;
         for (int axis = 0; 3 > axis; ++axis) DriveLimit(axis);
@@ -249,11 +250,51 @@ public sealed class MksDlc32
         lastWs = Peripherals.Gpio.Level(WsPin);
     }
 
+    static bool IsI2sSignal(int signal) => I2sBckSignal == signal || I2sWsSignal == signal || I2sDataSignal == signal;
+
+    int SignalAt(int pin) => (int)(Peripherals.Gpio.OutSelect[pin] & 0x1FF);
+
+    bool InvertedAt(int pin) => 0 != (Peripherals.Gpio.OutSelect[pin] & (1u << 9));
+
+    /// <summary>The shift register's clocks and data during an I2S0 frame: each BCK period's low half, then its high
+    /// half, with each pad carrying its I2S0 signal or its steady GPIO level.</summary>
+    void OnI2sFrame(I2sFrame frame)
+    {
+        int bckSignal = SignalAt(BckPin), wsSignal = SignalAt(WsPin), dataSignal = SignalAt(DataPin);
+        if (!IsI2sSignal(bckSignal) && !IsI2sSignal(wsSignal) && !IsI2sSignal(dataSignal)) return;
+        var gpio = Peripherals.Gpio;
+        bool bckSteady = gpio.Level(BckPin), wsSteady = gpio.Level(WsPin), dataSteady = gpio.Level(DataPin);
+        bool bckInvert = InvertedAt(BckPin), wsInvert = InvertedAt(WsPin), dataInvert = InvertedAt(DataPin);
+        bool Level(int signal, bool steady, bool invert, int period, bool highHalf) => signal switch
+        {
+            I2sBckSignal => highHalf ^ invert,
+            I2sWsSignal => frame.WsAt(period) ^ invert,
+            I2sDataSignal => frame.DataAt(period) ^ invert,
+            _ => steady,
+        };
+        for (int period = 0; frame.Length > period; ++period)
+        {
+            for (int half = 0; 2 > half; ++half)
+            {
+                bool highHalf = 1 == half;
+                bool bck = Level(bckSignal, bckSteady, bckInvert, period, highHalf);
+                bool ws = Level(wsSignal, wsSteady, wsInvert, period, highHalf);
+                bool data = Level(dataSignal, dataSteady, dataInvert, period, highHalf);
+                // RCLK before SRCLK: with both rising, the outputs take the bits from before the shift.
+                if (ws && !lastWs) Latch((byte)shift);
+                if (bck && !lastBck) shift = (shift << 1) | (data ? 1u : 0);
+                lastBck = bck;
+                lastWs = ws;
+            }
+        }
+    }
+
     void PadChanged(int pin, bool? level)
     {
         if (CardSelectPin == pin) cardSelect.Raise();
-        // Only levels the program drives as GPIO clock the shift register; the I2S0 path delivers whole words.
-        if (null == level || BckPin != pin && WsPin != pin) return;
+        // Levels the program drives as GPIO clock the shift register here; pads carrying I2S0's signals change only
+        // within its frames.
+        if (null == level || BckPin != pin && WsPin != pin || IsI2sSignal(SignalAt(pin))) return;
         if (BckPin == pin)
         {
             if (level.Value && !lastBck) shift = (shift << 1) | (Peripherals.Gpio.Level(DataPin) ? 1u : 0);

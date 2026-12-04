@@ -1,49 +1,130 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Register layout from ESP-IDF v4.4.7 components/soc/esp32/include/soc/i2s_reg.h.
+// Register layout from ESP-IDF v4.4.7 components/soc/esp32/include/soc/i2s_reg.h; the meaning of the transmit modes
+// from the ESP32 Technical Reference Manual (chapter 22, I2S) and from how ESP-IDF's drivers (v4.4 driver/i2s.c and
+// v5.1 driver/i2s) configure them.
 
 using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Esp32.Classic;
 
 /// <summary>
-/// The classic ESP32's I2S0 transmitter in FIFO mode (0x3FF4F000), as FluidNC's I2S stepping engine drives it: the
-/// CPU writes 32-bit words to I2S_FIFO_WR_REG, and the transmitter sends one word every 32 BCK periods. BCK is the
-/// 160 MHz PLL_D2 clock divided by I2S_CLKM_DIV_NUM + DIV_B / DIV_A and then by I2S_TX_BCK_DIV_NUM. With the FIFO
-/// empty the transmitter repeats its last word, unless I2S_TX_STOP_EN is set. I2S_TX_PUT_DATA_INT (bit 1) holds
-/// while the FIFO has I2S_TX_DATA_NUM words or fewer, so an interrupt handler that refills it and clears the bit
-/// sees it again only after the FIFO drains.
+/// One I2S frame as it appears on the pins: for each BCK period k (bit k, from 0 to <see cref="Length"/> - 1), the
+/// level of the serial data (I2S0O_DATA_OUT23) and of the word select (I2S0O_WS). Both change at the falling edge of
+/// BCK that starts the period, and a receiver samples data at the rising edge in its middle.
+/// </summary>
+public readonly record struct I2sFrame(ulong Data, ulong Ws, int Length)
+{
+    public bool DataAt(int period) => 0 != ((Data >> period) & 1);
+
+    public bool WsAt(int period) => 0 != ((Ws >> period) & 1);
+}
+
+/// <summary>
+/// The classic ESP32's I2S0 transmitter (0x3FF4F000) as a standard (non-PDM) master: its 64-word transmit FIFO, fed by
+/// the CPU through I2S_FIFO_WR_REG or by its DMA engine, and the serial frames it sends.
+///
+/// Clock: BCK is the 160 MHz PLL_D2 clock divided by I2S_CLKM_DIV_NUM + DIV_B / DIV_A and then by
+/// I2S_TX_BCK_DIV_NUM. A frame has two channel slots of I2S_TX_BITS_MOD BCK periods each (16 when the field is 0).
+///
+/// Data: I2S_TX_FIFO_MOD says how FIFO words become samples. Mode 0 (16-bit, two channels): one word per frame, the
+/// left sample in the low half when I2S_TX_MSB_RIGHT is set, else in the high half. Mode 1 (16-bit, one channel):
+/// each word holds two samples, sent in turn, the low half first when I2S_TX_MSB_RIGHT is set. Mode 2 (32-bit, two
+/// channels): two words per frame, the left sample first unless I2S_TX_MSB_RIGHT is set. Mode 3 (32-bit, one
+/// channel): one word per frame. Each slot sends its sample's top I2S_TX_BITS_MOD bits, most significant first. In the
+/// one-channel modes, I2S_TX_CHAN_MOD 3 sends the sample on the right channel and I2S_CONF_SINGLE_DATA_REG on the left,
+/// 4 the reverse, and other values the sample on both. In the two-channel modes, I2S_TX_CHAN_MOD 1 holds the left
+/// channel at its last value and 2 the right; 3 and 4 send I2S_CONF_SINGLE_DATA_REG on the left or right. These are
+/// the meanings ESP-IDF's drivers rely on (for example, 16-bit stereo samples stored left, right in memory with
+/// I2S_TX_MSB_RIGHT set), which ESP-IDF notes differ from the manual's description of I2S_TX_MSB_RIGHT; they have not
+/// been checked against the hardware here.
+///
+/// Format: WS is low during the left slot and high during the right; I2S_TX_RIGHT_FIRST sends the right slot first.
+/// I2S_TX_MSB_SHIFT (the Philips standard) delays the data one BCK period after WS, so each slot's last bit goes out
+/// in the first period of the next. I2S_TX_SHORT_SYNC (PCM short frame) makes WS a one-period pulse at the start of
+/// each frame instead.
+///
+/// FIFO: with the FIFO empty, the transmitter repeats its last frame, unless I2S_TX_STOP_EN is set. I2S_TX_PUT_DATA_INT
+/// (bit 1) holds while the FIFO has I2S_TX_DATA_NUM words or fewer.
+///
+/// DMA (I2S_FIFO_CONF_REG's DSCR_EN, bit 12): setting I2S_OUT_LINK_REG's START (bit 29) reads the descriptor chain at
+/// 0x3FF00000 + its address field (lldesc_t: size, length, EOF and owner bits, buffer address, next descriptor),
+/// moving each buffer's 32-bit words into the FIFO as it has room. When a descriptor is used up, OUT_DONE (bit 11) is
+/// set; if its EOF bit is set, OUT_EOF (bit 12) is set and I2S_OUT_EOF_DES_ADDR_REG and I2S_OUT_EOF_BFR_DES_ADDR_REG
+/// hold its address and its buffer's, when its last word is sent (I2S_LC_CONF_REG's OUT_EOF_MODE, bit 8) or else
+/// when its last word enters the FIFO. A descriptor whose next address is 0 ends the chain with OUT_TOTAL_EOF (bit
+/// 16). With CHECK_OWNER (bit 12), a descriptor the CPU still owns stops the engine with OUT_DSCR_ERR (bit 14);
+/// OUT_AUTO_WRBACK (bit 6) clears each used descriptor's owner bit. Descriptors in a ring (the ESP-IDF drivers' way)
+/// are read round and round.
 /// </summary>
 public sealed class ClassicI2s : IEspDevice
 {
     public const int FifoLength = 64;
     const uint PutDataBit = 1u << 1, EmptyBit = 1u << 5;
+    const uint OutDone = 1u << 11, OutEof = 1u << 12, OutDscrErr = 1u << 14, OutTotalEof = 1u << 16;
+    const uint DramBase = 0x3FF0_0000;
 
     readonly RegRam ram = new();
     readonly Queue<uint> fifo = new();
     ulong scaledTicks;
 
-    /// <summary>The word the transmitter sends now.</summary>
-    public uint Word { get; private set; }
+    // DMA: the descriptor being read, how far into its buffer, and the EOF descriptors waiting for their last word to
+    // be sent, by the number of words pushed when it entered the FIFO.
+    bool dmaActive;
+    uint descriptor;
+    int bufferOffset;
+    ulong pushed, popped;
+    readonly Queue<(ulong Word, uint Descriptor, uint Buffer)> pendingEof = new();
 
-    /// <summary>The number of words sent since reset.</summary>
-    public ulong WordsSent { get; private set; }
+    // The serial side: the last frame's samples (for repeats and held channels), the Philips carry bit, and the
+    // second sample of a one-channel 16-bit word.
+    uint left, right;
+    bool carry;
+    uint? secondHalf;
+    I2sFrame? last, beforeLast;
 
-    /// <summary>Called when the word the transmitter sends changes.</summary>
-    public Action<uint>? WordChanged;
+    /// <summary>Called with each frame the transmitter sends, except a frame that repeats the two before it, which
+    /// leaves a receiver as it was.</summary>
+    public Action<I2sFrame>? FrameSent;
+
+    /// <summary>Reads a byte of memory, for DMA.</summary>
+    public Func<uint, byte>? ReadMemory { get; set; }
+
+    /// <summary>Writes a byte of memory, for DMA (descriptor write-back).</summary>
+    public Action<uint, byte>? WriteMemory { get; set; }
+
+    /// <summary>The number of frames sent since reset, repeats included.</summary>
+    public ulong FramesSent { get; private set; }
 
     public ClockDomain? Clock => ClockDomain.Apb;
 
     bool Started => 0 != (ram.Read(0x08) & (1u << 4));
     bool StopWhenEmpty => 0 != (ram.Read(0xA0) & (1u << 8));
     uint Threshold => (ram.Read(0x20) >> 6) & 0x3F;
+    bool DmaEnabled => 0 != (ram.Read(0x20) & (1u << 12));
+    int FifoMode => (int)((ram.Read(0x20) >> 13) & 7);
+    int ChannelMode => (int)(ram.Read(0x2C) & 7);
+    bool MsbRight => 0 != (ram.Read(0x08) & (1u << 16));
+    bool RightFirst => 0 != (ram.Read(0x08) & (1u << 8));
+    bool MsbShift => 0 != (ram.Read(0x08) & (1u << 10));
+    bool ShortSync => 0 != (ram.Read(0x08) & (1u << 12));
+
+    /// <summary>BCK periods per channel slot.</summary>
+    public int SlotBits
+    {
+        get
+        {
+            int bits = (int)((ram.Read(0xB0) >> 12) & 0x3F);
+            return 0 == bits ? 16 : Math.Min(32, bits);
+        }
+    }
 
     /// <summary>The words waiting in the FIFO.</summary>
     public int Count => fifo.Count;
 
-    /// <summary>The time one word takes, in units of 1 / (2 * DIV_A) APB ticks (an 80 MHz APB clock, half the 160
+    /// <summary>The time one frame takes, in units of 1 / (2 * DIV_A) APB ticks (an 80 MHz APB clock, half the 160
     /// MHz I2S clock), and that unit's size.</summary>
-    (ulong Period, ulong Scale) WordTime()
+    (ulong Period, ulong Scale) FrameTime()
     {
         uint clkm = ram.Read(0xAC);
         ulong n = clkm & 0xFF, b = (clkm >> 8) & 0x3F, a = (clkm >> 14) & 0x3F;
@@ -51,7 +132,7 @@ public sealed class ClassicI2s : IEspDevice
         if (2 > n) n = 2;
         ulong bck = ram.Read(0xB0) & 0x3F;
         if (2 > bck) bck = 2;
-        return (32 * bck * (n * a + b), 2 * a);
+        return (2 * (ulong)SlotBits * bck * (n * a + b), 2 * a);
     }
 
     uint Raw()
@@ -84,37 +165,228 @@ public sealed class ClassicI2s : IEspDevice
                 {
                     fifo.Clear();
                     scaledTicks = 0;
+                    secondHalf = null;
+                    pendingEof.Clear();
+                    popped = pushed;
                 }
-                break;
+                ram.Set(offset, value);
+                Refill();
+                return WriteEffect.None;
             case 0x18:
                 ram.Set(0x0C, ram.Read(0x0C) & ~value);
                 return WriteEffect.None;
+            case 0x30:
+                ram.Set(offset, value & 0xFFFFF);
+                if (0 != (value & (1u << 28))) dmaActive = false;
+                if (0 != (value & (3u << 29)))
+                {
+                    descriptor = DramBase | (value & 0xFFFFF);
+                    bufferOffset = 0;
+                    dmaActive = true;
+                    Refill();
+                }
+                return WriteEffect.None;
+            case 0x60:
+                // OUT_RST (bit 1) resets the transmit DMA.
+                if (0 != (value & (1u << 1)))
+                {
+                    dmaActive = false;
+                    pendingEof.Clear();
+                }
+                ram.Set(offset, value);
+                return WriteEffect.None;
         }
         ram.Set(offset, value);
+        if (0x20 == offset) Refill();
         return WriteEffect.None;
+    }
+
+    uint Word(uint address) => (uint)(ReadMemory!(address) | ReadMemory(address + 1) << 8 | ReadMemory(address + 2) << 16
+        | ReadMemory(address + 3) << 24);
+
+    void SetRaw(uint bits) => ram.Set(0x0C, ram.Read(0x0C) | bits);
+
+    /// <summary>Moves words from the descriptor chain into the FIFO while it has room.</summary>
+    void Refill()
+    {
+        if (!dmaActive || !DmaEnabled || null == ReadMemory) return;
+        uint lc = ram.Read(0x60);
+        for (int guard = 0; FifoLength > fifo.Count && 4096 > guard; ++guard)
+        {
+            uint control = Word(descriptor);
+            if (0 != (lc & (1u << 12)) && 0 == (control & (1u << 31)))
+            {
+                SetRaw(OutDscrErr);
+                dmaActive = false;
+                return;
+            }
+            int length = (int)((control >> 12) & 0xFFF);
+            uint buffer = Word(descriptor + 4);
+            if (bufferOffset < length)
+            {
+                fifo.Enqueue(Word(buffer + (uint)bufferOffset));
+                ++pushed;
+                bufferOffset += 4;
+                if (bufferOffset < length) continue;
+            }
+            // The descriptor is used up.
+            if (0 != (lc & (1u << 6)) && null != WriteMemory)
+                WriteMemory(descriptor + 3, (byte)((control >> 24) & 0x7F));
+            SetRaw(OutDone);
+            if (0 != (control & (1u << 30)))
+            {
+                if (0 != (lc & (1u << 8))) pendingEof.Enqueue((pushed, descriptor, buffer));
+                else Eof(descriptor, buffer);
+            }
+            uint next = Word(descriptor + 8);
+            if (0 == next)
+            {
+                SetRaw(OutTotalEof);
+                dmaActive = false;
+                return;
+            }
+            descriptor = next;
+            bufferOffset = 0;
+        }
+    }
+
+    void Eof(uint finished, uint buffer)
+    {
+        ram.Set(0x38, finished);
+        ram.Set(0x40, buffer);
+        SetRaw(OutEof);
+    }
+
+    uint Pop()
+    {
+        uint word = fifo.Dequeue();
+        ++popped;
+        while (0 < pendingEof.Count && pendingEof.Peek().Word <= popped)
+        {
+            var (_, finished, buffer) = pendingEof.Dequeue();
+            Eof(finished, buffer);
+        }
+        return word;
+    }
+
+    /// <summary>Takes the next frame's samples from the FIFO into left and right; false if the FIFO cannot supply a
+    /// whole frame.</summary>
+    bool TakeSamples()
+    {
+        int mode = FifoMode;
+        bool oneChannel = 1 == mode || 3 == mode;
+        uint sample, second = 0;
+        switch (mode)
+        {
+            case 0:
+                if (0 == fifo.Count) return false;
+                uint packed = Pop();
+                (sample, second) = MsbRight ? (packed << 16, packed & 0xFFFF_0000) : (packed & 0xFFFF_0000, packed << 16);
+                break;
+            case 1:
+                if (secondHalf is uint half)
+                {
+                    sample = half;
+                    secondHalf = null;
+                    break;
+                }
+                if (0 == fifo.Count) return false;
+                uint pair = Pop();
+                (sample, secondHalf) = MsbRight ? (pair << 16, pair & 0xFFFF_0000) : (pair & 0xFFFF_0000, pair << 16);
+                break;
+            case 2:
+                if (2 > fifo.Count) return false;
+                uint earlier = Pop(), later = Pop();
+                (sample, second) = MsbRight ? (later, earlier) : (earlier, later);
+                break;
+            default:
+                if (0 == fifo.Count) return false;
+                sample = Pop();
+                break;
+        }
+        uint single = ram.Read(0x28);
+        if (oneChannel)
+        {
+            (left, right) = ChannelMode switch
+            {
+                3 => (single, sample),
+                4 => (sample, single),
+                _ => (sample, sample),
+            };
+            return true;
+        }
+        // Two channels: sample is the left channel's data and second the right's.
+        switch (ChannelMode)
+        {
+            case 1:
+                right = second;
+                break;
+            case 2:
+                left = sample;
+                break;
+            case 3:
+                (left, right) = (single, second);
+                break;
+            case 4:
+                (left, right) = (sample, single);
+                break;
+            default:
+                (left, right) = (sample, second);
+                break;
+        }
+        return true;
+    }
+
+    /// <summary>The pins' levels for a frame of the current samples.</summary>
+    I2sFrame BuildFrame()
+    {
+        int bits = SlotBits, length = 2 * bits;
+        bool rightFirst = RightFirst, shift = MsbShift;
+        uint first = rightFirst ? right : left, second = rightFirst ? left : right;
+        // The stream before any delay: each slot's top bits, most significant first.
+        ulong stream = 0;
+        for (int k = 0; bits > k; ++k)
+        {
+            if (0 != ((first >> (31 - k)) & 1)) stream |= 1ul << k;
+            if (0 != ((second >> (31 - k)) & 1)) stream |= 1ul << (bits + k);
+        }
+        ulong data = stream;
+        if (shift)
+        {
+            data = (stream << 1) | (carry ? 1ul : 0);
+            if (64 > length) data &= (1ul << length) - 1;
+            carry = 0 != ((stream >> (length - 1)) & 1);
+        }
+        ulong ws;
+        if (ShortSync) ws = 1;
+        else
+        {
+            // WS high during the right slot.
+            ulong firstSlot = (1ul << bits) - 1, secondSlot = ((64 == length ? ulong.MaxValue : (1ul << length) - 1)) & ~firstSlot;
+            ws = rightFirst ? firstSlot : secondSlot;
+        }
+        return new I2sFrame(data, ws, length);
     }
 
     public void Tick(ulong ticks)
     {
         if (!Started) return;
-        var (period, scale) = WordTime();
+        var (period, scale) = FrameTime();
         scaledTicks += ticks * scale;
         while (period <= scaledTicks)
         {
             scaledTicks -= period;
-            if (0 == fifo.Count)
+            if (!TakeSamples() && StopWhenEmpty)
             {
-                // With the FIFO empty the last word repeats for the rest of the time.
-                ulong repeats = 1 + scaledTicks / period;
                 scaledTicks %= period;
-                if (!StopWhenEmpty) WordsSent += repeats;
                 return;
             }
-            uint next = fifo.Dequeue();
-            ++WordsSent;
-            if (next == Word) continue;
-            Word = next;
-            WordChanged?.Invoke(next);
+            ++FramesSent;
+            Refill();
+            var frame = BuildFrame();
+            if (last == frame && beforeLast == frame) continue;
+            (beforeLast, last) = (last, frame);
+            FrameSent?.Invoke(frame);
         }
     }
 
@@ -122,11 +394,17 @@ public sealed class ClassicI2s : IEspDevice
     {
         get
         {
-            if (!Started || 0 == (ram.Read(0x14) & PutDataBit)) return null;
-            if (Threshold >= fifo.Count) return 0;
-            var (period, scale) = WordTime();
-            ulong scaled = (ulong)(fifo.Count - (int)Threshold) * period - scaledTicks;
-            return (scaled + scale - 1) / scale;
+            uint enabled = ram.Read(0x14);
+            if (!Started || 0 == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof))) return null;
+            var (period, scale) = FrameTime();
+            if (PutDataBit == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof)))
+            {
+                if (Threshold >= fifo.Count) return 0;
+                int frameWords = 2 == FifoMode ? 2 : 1;
+                ulong frames = (ulong)((fifo.Count - (int)Threshold + frameWords - 1) / frameWords);
+                return (frames * period - scaledTicks + scale - 1) / scale;
+            }
+            return (period - scaledTicks % period + scale - 1) / scale;
         }
     }
 }
