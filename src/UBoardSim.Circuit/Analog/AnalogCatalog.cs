@@ -4,7 +4,7 @@
 namespace UBoardSim.Circuit.Analog;
 
 /// <summary>What an analog part is inside, which decides how the simulator builds it.</summary>
-public enum AnalogKind { Timer555, Comparator, OpAmp, DarlingtonArray, Regulator, AdjustableRegulator, Reference }
+public enum AnalogKind { Timer555, Comparator, OpAmp, DarlingtonArray, Regulator, AdjustableRegulator, Reference, AudioAmplifier, LineInterface }
 
 /// <summary>
 /// An analog IC: its pins in package order and its kind. Op-amps carry how close their output gets to each supply
@@ -134,6 +134,37 @@ public static class AnalogCatalog
         QuadOpAmp("lm324", "LM324", "LM324 quad op-amp, single supply", 0.02, 1.5),
         QuadOpAmp("tl074", "TL074", "TL074 quad low-noise JFET-input op-amp", 1.5, 1.5),
         QuadOpAmp("tl084", "TL084", "TL084 quad JFET-input op-amp", 1.5, 1.5),
+
+        // Audio amplifier: the datasheet's internal resistors set the gain.
+        new("lm386", "LM386", "LM386 low-voltage audio power amplifier", AnalogKind.AudioAmplifier,
+            ["GAIN1", "-IN", "+IN", "GND", "VOUT", "VS", "BYPASS", "GAIN8"]) { Supply = "VS" },
+
+        // EIA-232 line drivers and receivers. A driver unit's inputs are "A" (and "B": a NAND) and its output "Y"; a
+        // receiver unit's input is "RIN" and its output "ROUT".
+        new("mc1488", "MC1488", "MC1488 quad EIA-232 line driver", AnalogKind.LineInterface,
+            ["VCC-", "1A", "1Y", "2A", "2B", "2Y", "GND", "3Y", "3A", "3B", "4Y", "4A", "4B", "VCC+"])
+        {
+            Units =
+            [
+                Unit(("A", "1A"), ("Y", "1Y")), Unit(("A", "2A"), ("B", "2B"), ("Y", "2Y")),
+                Unit(("A", "3A"), ("B", "3B"), ("Y", "3Y")), Unit(("A", "4A"), ("B", "4B"), ("Y", "4Y")),
+            ],
+            Supply = "VCC+", Ground = "VCC-",
+        },
+        new("mc1489", "MC1489", "MC1489 quad EIA-232 line receiver", AnalogKind.LineInterface,
+            ["1A", "1RC", "1Y", "2A", "2RC", "2Y", "GND", "3Y", "3RC", "3A", "4Y", "4RC", "4A", "VCC"])
+        {
+            Units = [.. Enumerable.Range(1, 4).Select(i => Unit(("RIN", $"{i}A"), ("ROUT", $"{i}Y")))],
+        },
+        new("max232", "MAX232", "MAX232 dual EIA-232 driver and receiver", AnalogKind.LineInterface,
+            ["C1+", "VS+", "C1-", "C2+", "C2-", "VS-", "T2OUT", "R2IN", "R2OUT", "T2IN", "T1IN", "R1OUT", "R1IN", "T1OUT", "GND", "VCC"])
+        {
+            Units =
+            [
+                Unit(("A", "T1IN"), ("Y", "T1OUT")), Unit(("A", "T2IN"), ("Y", "T2OUT")),
+                Unit(("RIN", "R1IN"), ("ROUT", "R1OUT")), Unit(("RIN", "R2IN"), ("ROUT", "R2OUT")),
+            ],
+        },
 
         // Darlington arrays: input high sinks the output; clamp diodes to COM.
         new("uln2003", "ULN2003A", "ULN2003A 7-channel Darlington driver", AnalogKind.DarlingtonArray,

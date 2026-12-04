@@ -146,6 +146,16 @@ public sealed partial class CircuitSimulation
                 $"{spec.Supply} the higher, so the {spec.Marking} does nothing.");
             return;
         }
+        if (AnalogKind.AudioAmplifier == spec.Kind)
+        {
+            AddAudioAmplifier(part, high, low, N);
+            return;
+        }
+        if (AnalogKind.LineInterface == spec.Kind)
+        {
+            AddLineInterface(part, spec, high, low, N);
+            return;
+        }
         foreach (var unit in spec.Units)
         {
             switch (spec.Kind)
@@ -381,5 +391,101 @@ public sealed partial class CircuitSimulation
             offsetVolts: spec.RegulatorVolts));
         // The pin current comes from the input side inside the chip.
         Network.Add(negative ? new CurrentSource(adjust, input, spec.AdjustAmps) : new CurrentSource(input, adjust, spec.AdjustAmps));
+    }
+
+    /// <summary>Op-amp limits for an LM386's internal stages, which are not limited by the model.</summary>
+    private const double UnlimitedVolts = 1e3;
+
+    /// <summary>The open-loop gain of an LM386's internal stages: high enough that the gain the resistors set is met
+    /// within 0.01 %.</summary>
+    private const double InternalGain = 1e8;
+
+    /// <summary>
+    /// An LM386, from the datasheet's schematic: 50 kΩ from each input to GND, and a gain of 2 × 15 kΩ over the
+    /// resistance between the input stage's emitters (150 Ω in series with the 1.35 kΩ from GAIN1 to GAIN8 and
+    /// whatever is connected across it). Internally, GAIN1 is held at −IN and an internal node at +IN; the current
+    /// through the gain resistors flows through 30 kΩ, and a difference amplifier puts that voltage on VOUT above half
+    /// the supply. VOUT is limited to the rails. BYPASS is not modeled.
+    /// </summary>
+    private void AddAudioAmplifier(PartInstance part, double high, double low, Func<string, Node> N)
+    {
+        var plus = N("+IN");
+        var minus = N("-IN");
+        var ground = N("GND");
+        var gain1 = N("GAIN1");
+        var gain8 = N("GAIN8");
+        var output = N("VOUT");
+        Node Internal(string name) => Network.AddNode($"{part.Id} {name}");
+        var emitter = Internal("emitter");
+        var sense = Internal("sense");
+        var follower = Internal("+IN copy");
+        var reference = Internal("half supply");
+        var differencePlus = Internal("difference +");
+        var differenceMinus = Internal("difference -");
+        Network.Fix(reference, (high + low) / 2);
+        Network.Add(new Conductance(plus, ground, 50e3));
+        Network.Add(new Conductance(minus, ground, 50e3));
+        Network.Add(new OpAmp(minus, gain1, gain1, -UnlimitedVolts, UnlimitedVolts, InternalGain));
+        Network.Add(new Conductance(gain1, gain8, 1350));
+        Network.Add(new Conductance(gain8, emitter, 150));
+        Network.Add(new OpAmp(plus, emitter, sense, -UnlimitedVolts, UnlimitedVolts, InternalGain));
+        Network.Add(new Conductance(sense, emitter, 30e3));
+        Network.Add(new OpAmp(plus, follower, follower, -UnlimitedVolts, UnlimitedVolts, InternalGain));
+        Network.Add(new Conductance(sense, differencePlus, 10e3));
+        Network.Add(new Conductance(differencePlus, reference, 10e3));
+        Network.Add(new Conductance(follower, differenceMinus, 10e3));
+        Network.Add(new Conductance(differenceMinus, output, 10e3));
+        Network.Add(new OpAmp(differencePlus, differenceMinus, output, low, high, InternalGain, outputOhms: 1));
+    }
+
+    /// <summary>An EIA-232 receiver's input resistance to ground: the typical 5 kΩ of the MC1489's and MAX232's 3 to
+    /// 7 kΩ.</summary>
+    private const double ReceiverInputOhms = 5e3;
+
+    /// <summary>
+    /// The MC1488, MC1489, and MAX232, at their datasheets' typical values. A driver is an inverter (an MC1488's
+    /// two-input units are NANDs) with TTL inputs (VIL 0.8 V; VIH 1.9 V for the MC1488, 2 V for the MAX232); its
+    /// output is the typical level into 3 kΩ, behind 20 Ω: 2 V inside each supply for the MC1488 (±7 V at ±9 V), and
+    /// ±7 V for the MAX232. A receiver has 5 kΩ to GND and inverts, switching high at the typical turn-on threshold
+    /// and low at the typical turn-off threshold (MC1489 1.25 V and 1.0 V; MAX232 1.7 V and 1.2 V); its output is
+    /// the typical VOH of 4 V (MC1489) or the minimum of 3.5 V (MAX232), and 0.2 V or 0.4 V low. The MAX232's charge
+    /// pumps are not modeled: its outputs swing whether or not the capacitors are there.
+    /// </summary>
+    private void AddLineInterface(PartInstance part, AnalogSpec spec, double high, double low, Func<string, Node> N)
+    {
+        bool mc1488 = "mc1488" == spec.Type;
+        var groundNode = mc1488 ? N("GND") : N(spec.Ground);
+        if (groundNode.FixedVolts is not { } ground)
+        {
+            Warnings.Add($"{part.Id}: GND must be connected to a supply, so the {spec.Marking} does nothing.");
+            return;
+        }
+        double driverHigh = mc1488 ? high - 2 : ground + 7, driverLow = mc1488 ? low + 2 : ground - 7;
+        double inputHigh = mc1488 ? 1.9 : 2.0;
+        bool max232 = "max232" == spec.Type;
+        double turnOn = max232 ? 1.7 : 1.25, turnOff = max232 ? 1.2 : 1.0;
+        double outputHigh = max232 ? 3.5 : 4.0, outputLow = max232 ? 0.4 : 0.2;
+        foreach (var unit in spec.Units)
+        {
+            if (unit.TryGetValue("Y", out string? driverPin))
+            {
+                var family = new LogicFamily(spec.Marking, ground + 0.8, ground + inputHigh);
+                var inputs = new[] { "A", "B" }.Where(unit.ContainsKey).Select(role => family.Input(N(unit[role]))).ToList();
+                var output = Network.Add(new Driver(N(driverPin)));
+                void Update() => output.Drive(inputs.All(input => input.Level) ? driverLow : driverHigh, SinkOhms);
+                foreach (var input in inputs) input.Changed += _ => Update();
+                analogUpdates.Add(Update);
+            }
+            else
+            {
+                var inputNode = N(unit["RIN"]);
+                Network.Add(new Conductance(inputNode, groundNode, ReceiverInputOhms));
+                var input = new LogicFamily(spec.Marking, ground + turnOff, ground + turnOn).Input(inputNode);
+                var output = Network.Add(new Driver(N(unit["ROUT"])));
+                void Update() => output.Drive(ground + (input.Level ? outputLow : outputHigh), SinkOhms);
+                input.Changed += _ => Update();
+                analogUpdates.Add(Update);
+            }
+        }
     }
 }

@@ -459,4 +459,85 @@ public class AnalogTests
             .Build();
         Assert.Equal(2.490, V(simulation, "u1.+"), 4);
     }
+
+    [Theory(DisplayName = "Analog: an LM386 on 9 V sits at 4.5 V and gains 20, or 200 with GAIN1 and GAIN8 joined")]
+    [InlineData(false, 0.1, 20)]
+    [InlineData(true, 0.01, 200)]
+    public void AudioAmplifier(bool gainPinsJoined, double inputVolts, double gain)
+    {
+        var design = new Design()
+            .Part("supply", "dc-supply", ("volts", 9))
+            .Part("signal", "dc-supply", ("volts", inputVolts))
+            .Part("u1", "lm386")
+            .Wire("supply.+", "u1.VS").Wire("supply.-", "u1.GND", "u1.-IN", "signal.-").Wire("signal.+", "u1.+IN");
+        if (gainPinsJoined) design.Wire("u1.GAIN1", "u1.GAIN8");
+        var simulation = design.Build();
+        Assert.Empty(simulation.Warnings);
+        Assert.Equal(4.5 + gain * inputVolts, V(simulation, "u1.VOUT"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: an MC1488 on ±9 V drives its outputs to ±7 V, inverting (a NAND for its two-input units), and an MC1489 turns its output low above 1.25 V and high again below 1.0 V")]
+    public void LineDriverAndReceiver()
+    {
+        // The driver's ±9 V from two supplies around ground; the receiver's input from a third supply.
+        var simulation = new Design()
+            .Part("plus", "dc-supply", ("volts", 9))
+            .Part("minus", "dc-supply", ("volts", 9))
+            .Part("logic", "dc-supply", ("volts", 5))
+            .Part("u1", "mc1488")
+            .Part("u2", "mc1489")
+            .Part("level", "potentiometer", ("ohms", 10_000))
+            .Wire("plus.-", "minus.+", "logic.-", "u1.GND", "u2.GND", "u1.1A", "u1.2A", "level.1")
+            .Wire("plus.+", "u1.VCC+").Wire("minus.-", "u1.VCC-")
+            .Wire("logic.+", "u2.VCC", "u1.2B", "u1.3A", "u1.3B", "level.3").Wire("level.W", "u2.1A")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        Assert.Equal(7, V(simulation, "u1.1Y"), 3);
+        Assert.Equal(7, V(simulation, "u1.2Y"), 3);
+        Assert.Equal(-7, V(simulation, "u1.3Y"), 3);
+        var level = simulation.Part<PotentiometerState>("level");
+        // The wiper's voltage with the receiver's 5 kΩ on it, from the bottom of the track.
+        double Wiper(double position)
+        {
+            double top = 10e3 * (1 - position), bottom = 10e3 * position, load = bottom * 5e3 / (bottom + 5e3);
+            return 5 * load / (top + load);
+        }
+        double Position(double volts)
+        {
+            double lowPosition = 0, highPosition = 1;
+            for (int i = 0; 60 > i; ++i)
+            {
+                double middle = (lowPosition + highPosition) / 2;
+                if (Wiper(middle) < volts) lowPosition = middle; else highPosition = middle;
+            }
+            return lowPosition;
+        }
+        level.Position = Position(0.9);
+        Assert.Equal(4, V(simulation, "u2.1Y"), 3);
+        level.Position = Position(1.2);
+        Assert.Equal(4, V(simulation, "u2.1Y"), 3);
+        level.Position = Position(1.3);
+        Assert.Equal(0.2, V(simulation, "u2.1Y"), 3);
+        level.Position = Position(1.1);
+        Assert.Equal(0.2, V(simulation, "u2.1Y"), 3);
+        level.Position = Position(0.95);
+        Assert.Equal(4, V(simulation, "u2.1Y"), 3);
+    }
+
+    [Fact(DisplayName = "Analog: a MAX232's driver puts ±7 V on its output, and a receiver wired to it gives the input back")]
+    public void Max232Loopback()
+    {
+        CircuitSimulation Circuit(bool high) => new Design()
+            .Part("logic", "dc-supply", ("volts", 5))
+            .Part("u1", "max232")
+            .Wire("logic.+", "u1.VCC").Wire("logic.-", "u1.GND").Wire(high ? "logic.+" : "logic.-", "u1.T1IN")
+            .Wire("u1.T1OUT", "u1.R1IN")
+            .Build();
+        var high = Circuit(true);
+        Assert.Equal(-7, V(high, "u1.T1OUT"), 1);
+        Assert.Equal(3.5, V(high, "u1.R1OUT"), 3);
+        var low = Circuit(false);
+        Assert.Equal(7, V(low, "u1.T1OUT"), 1);
+        Assert.Equal(0.4, V(low, "u1.R1OUT"), 3);
+    }
 }
