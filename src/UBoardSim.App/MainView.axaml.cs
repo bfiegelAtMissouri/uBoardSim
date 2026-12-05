@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using UBoardSim.App.Drawing;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Core.Assembler;
 using UBoardSim.Core.Boards;
@@ -111,6 +112,17 @@ public partial class MainView : UserControl
                 ShowProperties();
             }
         };
+        Canvas.ControlChanged += (part, index, value) =>
+        {
+            if (ModuleCatalog.Find(part.Type) is { } module && ControlKind.Momentary != module.Controls[index].Kind)
+            {
+                SetControlParam(part, module.Controls[index].Param, value);
+                if (part == Canvas.SelectedPart)
+                {
+                    ShowProperties();
+                }
+            }
+        };
         Canvas.Status += text => StatusText.Text = text;
         Canvas.SelectionChanged += () =>
         {
@@ -128,8 +140,9 @@ public partial class MainView : UserControl
 
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
-        ["Boards", "Breadboards", "Basic parts", "Diodes", "Transistors", "Power", "Displays and input", "Linear ICs",
-            "74LS TTL", "CD4000 CMOS", "Parts"];
+        ["Boards", "Microcontrollers", "Breadboards", "Basic parts", "Diodes", "Transistors", "Power",
+            "Displays and input", "Sensors", "LEDs and sound", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
+            "CD4000 CMOS", "Parts"];
 
     /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>
     private void FillPalette(string filter)
@@ -1003,6 +1016,9 @@ public partial class MainView : UserControl
                     PropertiesPanel.Children.Add(positionText);
                     Note("While running, the slider or the mouse wheel over the part turns it.");
                     break;
+                case var _ when ModuleCatalog.Find(part.Type) is { } module:
+                    ModuleProperties(part, module, editing);
+                    break;
                 case "pushbutton":
                     Note("Legs 1 and 2 are joined inside, as are 3 and 4; pressing joins the pairs. While running, click it to press it; it stays pressed while the button is down.");
                     break;
@@ -1111,17 +1127,165 @@ public partial class MainView : UserControl
 
     /// <summary>Keeps a potentiometer's position in the project: an edit while editing, and without an undo step for
     /// each turn while the design runs.</summary>
-    private void SetPosition(PartInstance part, double position)
+    private void SetPosition(PartInstance part, double position) => SetControlParam(part, "position", position);
+
+    /// <summary>Keeps a control's setting (a position, a switch, a reading) in the project: an edit while editing, and
+    /// without an undo step for each change while the design runs.</summary>
+    private void SetControlParam(PartInstance part, string name, double value)
     {
         if (null == runner)
         {
-            SetParam(part, "position", Project.Value(position));
+            SetParam(part, name, Project.Value(value));
             return;
         }
         part.Params ??= [];
-        part.Params["position"] = Project.Value(position);
+        part.Params[name] = Project.Value(value);
         unsaved = true;
         Canvas.InvalidateVisual();
+    }
+
+    /// <summary>A module's settings (fixed while running) and controls (changed at any time), and its note.</summary>
+    private void ModuleProperties(PartInstance part, ModuleSpec module, bool editing)
+    {
+        foreach (var (name, fallback) in module.Settings)
+        {
+            switch (name)
+            {
+                case "ohms":
+                    NumberField(part, editing, "Resistance", name, (double)fallback, FormatOhms, ParseOhms,
+                        "Resistance: a number of ohms, such as 10k or 1M.");
+                    break;
+                case "threshold":
+                    NumberField(part, editing, "Comparator threshold (fraction of VCC)", name, (double)fallback,
+                        value => value.ToString("0.00", CultureInfo.InvariantCulture),
+                        text => ParseNumber(text) is { } value && 0 < value && 1 > value ? value : null,
+                        "A fraction of VCC between 0 and 1, such as 0.5.");
+                    break;
+                case "delay":
+                    NumberField(part, editing, "Delay after the last motion", name, (double)fallback,
+                        value => $"{value:0.###} s", text => ParseNumber(text.Replace("s", "")) is { } value &&
+                            0 < value ? value : null, "A time in seconds, such as 5.");
+                    break;
+                case "frequency":
+                    NumberField(part, editing, "Frequency", name, (double)fallback, PartArt.FormatHertz, ParseHertz,
+                        "A frequency such as 1, 50 Hz, or 2k (up to 1 MHz).");
+                    break;
+                case "size":
+                    NumberField(part, editing, "Text size (holes)", name, (double)fallback,
+                        value => value.ToString("0.##", CultureInfo.InvariantCulture),
+                        text => ParseNumber(text) is { } value && 0.3 <= value && 10 >= value ? value : null,
+                        "A height from 0.3 to 10 holes.");
+                    break;
+                case "text":
+                    var text = new TextBox { Text = PartArt.Text(part, name, (string)fallback), IsEnabled = editing,
+                        AcceptsReturn = true };
+                    text.LostFocus += (_, _) =>
+                    {
+                        if (text.Text != PartArt.Text(part, name, (string)fallback))
+                        {
+                            SetParam(part, name, Project.Value(text.Text ?? ""));
+                        }
+                    };
+                    Field("Text", text);
+                    break;
+                default:
+                    var (label, choices) = name switch
+                    {
+                        "color" => ("Color", new[] { "red", "yellow", "green", "blue", "white" }),
+                        "common" => ("Common pin", ["cathode", "anode"]),
+                        _ => ("Relay on when IN is", new[] { "high", "low" }),
+                    };
+                    var box = new ComboBox { ItemsSource = choices, SelectedItem = PartArt.Text(part, name, (string)fallback),
+                        IsEnabled = editing, MinWidth = 120 };
+                    box.SelectionChanged += (_, _) =>
+                    {
+                        if (box.SelectedItem is string choice)
+                        {
+                            SetParam(part, name, Project.Value(choice));
+                        }
+                    };
+                    Field(label, box);
+                    break;
+            }
+        }
+        for (int i = 0; module.Controls.Count > i; ++i)
+        {
+            int index = i;
+            var control = module.Controls[i];
+            double current = PartArt.ControlValue(part, module, index, Canvas.Run);
+            switch (control.Kind)
+            {
+                case ControlKind.Toggle:
+                    var check = new CheckBox { Content = control.Label, IsChecked = 0.5 <= current };
+                    check.IsCheckedChanged += (_, _) =>
+                    {
+                        double value = true == check.IsChecked ? 1 : 0;
+                        Canvas.Run?.Controls(part.Id)?.Set(index, value);
+                        SetControlParam(part, control.Param, value);
+                    };
+                    PropertiesPanel.Children.Add(check);
+                    break;
+                case ControlKind.Slider:
+                    // A logarithmic control's slider runs over the logarithm of its value.
+                    double ToSlider(double value) => control.Logarithmic ? Math.Log10(value) : value;
+                    double FromSlider(double position) => control.Logarithmic ? Math.Pow(10, position) : position;
+                    var slider = new Slider
+                    {
+                        Minimum = ToSlider(control.Minimum), Maximum = ToSlider(control.Maximum),
+                        Value = ToSlider(Math.Clamp(current, control.Minimum, control.Maximum)), MinWidth = 160,
+                    };
+                    var valueText = new TextBlock { Text = PartArt.ReadingText(module with { Controls = [control] }, current) };
+                    slider.PropertyChanged += (_, e) =>
+                    {
+                        if (Avalonia.Controls.Primitives.RangeBase.ValueProperty != e.Property)
+                        {
+                            return;
+                        }
+                        double value = FromSlider(slider.Value);
+                        valueText.Text = PartArt.ReadingText(module with { Controls = [control] }, value);
+                        Canvas.Run?.Controls(part.Id)?.Set(index, value);
+                        SetControlParam(part, control.Param, value);
+                    };
+                    Field(control.Label, slider);
+                    PropertiesPanel.Children.Add(valueText);
+                    break;
+                default:
+                    // Held while the mouse button is down on it; it acts only while running.
+                    var button = new Button { Content = control.Label, IsEnabled = !editing };
+                    button.AddHandler(PointerPressedEvent, (_, _) =>
+                    {
+                        Canvas.Run?.Controls(part.Id)?.Set(index, 1);
+                        Canvas.InvalidateVisual();
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    button.AddHandler(PointerReleasedEvent, (_, _) =>
+                    {
+                        Canvas.Run?.Controls(part.Id)?.Set(index, 0);
+                        Canvas.InvalidateVisual();
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    PropertiesPanel.Children.Add(button);
+                    break;
+            }
+        }
+        Note(module.Note);
+    }
+
+    /// <summary>A plain number in invariant form; null if the text is not one.</summary>
+    private static double? ParseNumber(string text) =>
+        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : null;
+
+    /// <summary>Hertz from text such as 50, 50 Hz, 2k, or 1M, above 0 and up to 1 MHz; null otherwise.</summary>
+    public static double? ParseHertz(string text)
+    {
+        text = text.Replace(" ", "").Replace("Hz", "").Replace("hz", "");
+        double multiplier = 1;
+        if (0 < text.Length && "kKM".Contains(text[^1]))
+        {
+            multiplier = 'M' == text[^1] ? 1e6 : 1e3;
+            text = text[..^1];
+        }
+        return ParseNumber(text) is { } value && 0 < value * multiplier && 1e6 >= value * multiplier
+            ? value * multiplier
+            : null;
     }
 
     private void SetParam(PartInstance part, string name, JsonElement value)

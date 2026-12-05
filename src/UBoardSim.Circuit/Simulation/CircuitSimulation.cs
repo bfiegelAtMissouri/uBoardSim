@@ -122,11 +122,22 @@ public sealed partial class CircuitSimulation
     /// <summary>Powers the microcontrollers on; each program starts after its reset time-out.</summary>
     public void PowerOn()
     {
+        double was = Time;
         foreach (var board in boards.Values)
         {
             board.PowerOn();
         }
         ownTime = 0;
+        // The design's time starts again at 0: the timers keep their distance from it.
+        var pending = new List<(Action, double)>();
+        while (timers.TryDequeue(out var action, out double at))
+        {
+            pending.Add((action, at - was));
+        }
+        foreach (var (action, after) in pending)
+        {
+            timers.Enqueue(action, Math.Max(0, after));
+        }
         Network.SolveAll();
     }
 
@@ -145,6 +156,50 @@ public sealed partial class CircuitSimulation
     /// clock.
     /// </summary>
     public void RunMilliseconds(double milliseconds)
+    {
+        double end = Time + milliseconds / 1000;
+        while (true)
+        {
+            RunTimers(Time);
+            double next = timers.TryPeek(out _, out double at) ? Math.Min(at, end) : end;
+            double before = Time;
+            if (next - before > 1e-12)
+            {
+                RunSpan((next - before) * 1000);
+            }
+            if (Time <= before)
+            {
+                // Too short a span for a clock cycle: what is due by then happens now.
+                RunTimers(next);
+                if (next >= end)
+                {
+                    return;
+                }
+            }
+            if (end - Time <= 1e-12)
+            {
+                RunTimers(Time);
+                return;
+            }
+        }
+    }
+
+    private readonly PriorityQueue<Action, double> timers = new();
+
+    /// <summary>Runs <paramref name="action"/> <paramref name="seconds"/> from now, in the design's time.</summary>
+    public void After(double seconds, Action action) => timers.Enqueue(action, Time + Math.Max(0, seconds));
+
+    /// <summary>Runs the timers due by <paramref name="time"/>, within a nanosecond.</summary>
+    private void RunTimers(double time)
+    {
+        while (timers.TryPeek(out var action, out double at) && at <= time + 1e-9)
+        {
+            timers.Dequeue();
+            action();
+        }
+    }
+
+    private void RunSpan(double milliseconds)
     {
         if (1 < boards.Count)
         {
@@ -501,6 +556,9 @@ public sealed partial class CircuitSimulation
             case var type when Chips.ChipCatalog.IsChip(type):
                 AddChip(part, Chips.ChipCatalog.Spec(type));
                 break;
+            case var type when Modules.ModuleCatalog.Find(type) is { } module:
+                AddModule(part, module);
+                break;
         }
     }
 
@@ -518,6 +576,11 @@ public sealed partial class CircuitSimulation
         {
             Warnings.Add($"{part.Id}: {spec.Supply} is not connected to a supply or {spec.Ground} is not connected to " +
                 "GND, so the chip does nothing.");
+            return;
+        }
+        if (Chips.ChipFamily.Hc == spec.Family && (2.0 > volts || 6.0 < volts))
+        {
+            Warnings.Add($"{part.Id}: a 74HC chip needs 2 to 6 V on VCC; it has {volts} V, so it does nothing.");
             return;
         }
         if (Chips.ChipFamily.Ttl == spec.Family && (4.75 > volts || 5.25 < volts))

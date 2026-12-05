@@ -121,10 +121,18 @@ public sealed class PartLibrary
                 });
             }
         }
+        foreach (var module in Modules.ModuleCatalog.All)
+        {
+            library.Add(module.Definition);
+        }
         foreach (var chip in Chips.ChipCatalog.All)
         {
-            library.Add(Dip(chip.Type, chip.Title, 3, chip.Pins,
-                Chips.ChipFamily.Ttl == chip.Family ? "74LS TTL" : "CD4000 CMOS", chip.Marking));
+            library.Add(Dip(chip.Type, chip.Title, 3, chip.Pins, chip.Family switch
+            {
+                Chips.ChipFamily.Ttl => "74LS TTL",
+                Chips.ChipFamily.Hc => "74HC CMOS",
+                _ => "CD4000 CMOS",
+            }, chip.Marking));
         }
         return library;
     }
@@ -188,7 +196,7 @@ public sealed class PartLibrary
     };
 
     /// <summary>A module with a row of header pins, left to right.</summary>
-    private static PartDefinition Header(string type, string title, IReadOnlyList<string> names) => new()
+    internal static PartDefinition Header(string type, string title, IReadOnlyList<string> names) => new()
     {
         Type = type,
         Title = title,
@@ -200,7 +208,7 @@ public sealed class PartLibrary
     /// from above (1 to n/2 left to right along the lower row, the rest right to left along the upper row). A null
     /// name is a position with no pin.
     /// </summary>
-    private static PartDefinition Dip(string type, string title, int width, IReadOnlyList<string?> names,
+    internal static PartDefinition Dip(string type, string title, int width, IReadOnlyList<string?> names,
         string category = "Displays and input", string? marking = null)
     {
         int half = names.Count / 2;

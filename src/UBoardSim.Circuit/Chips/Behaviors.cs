@@ -523,3 +523,76 @@ public sealed class Decoder4543 : LogicChip
         }
     }
 }
+
+/// <summary>
+/// The 74HC595 (and the NLSF595, with its own pin names): an 8-bit shift register that takes the serial input on the
+/// shift clock's rising edge (QA's stage first) and is cleared while its clear input is low, and an 8-bit storage
+/// register that takes the shift register on the storage clock's rising edge. The outputs QA to QH are the storage
+/// register while output enable is low, else off (high impedance; an open-drain output off); the serial output is the
+/// last shift stage, whatever output enable is.
+/// </summary>
+public sealed class ShiftLatch595(string serial, string shiftClock, string clear, string storageClock, string enable,
+    string serialOut) : LogicChip
+{
+    private static readonly string[] Outputs = ["QA", "QB", "QC", "QD", "QE", "QF", "QG", "QH"];
+    private int shift, storage;
+
+    public int Storage => storage;
+
+    protected override void Update()
+    {
+        bool shifting = Rose(shiftClock), storing = Rose(storageClock);
+        int before = shift;
+        if (!In(clear))
+        {
+            shift = 0;
+        }
+        else if (shifting)
+        {
+            shift = ((shift << 1) | (In(serial) ? 1 : 0)) & 0xFF;
+        }
+        // Both clocks rising together: the storage register takes the shift register as it was (datasheet note).
+        if (storing)
+        {
+            storage = shifting ? before : shift;
+        }
+        bool enabled = !In(enable);
+        for (int i = 0; 8 > i; ++i)
+        {
+            Out(Outputs[i], enabled ? 0 != (storage & (1 << i)) : null);
+        }
+        Out(serialOut, 0 != (shift & 0x80));
+    }
+}
+
+/// <summary>
+/// The 74HC165: while SH/~LD is low, A to H load the register at once (H the stage at QH); while it is high, a rising
+/// edge of CLK with CLK INH low (or of CLK INH with CLK low: the two are ORed) shifts toward QH, SER entering A's
+/// stage. QH is the last stage and ~QH its complement.
+/// </summary>
+public sealed class ParallelLoad165 : LogicChip
+{
+    private static readonly string[] Inputs = ["A", "B", "C", "D", "E", "F", "G", "H"];
+    private int stages;
+    private bool lastClock;
+
+    protected override void Update()
+    {
+        bool clock = In("CLK") || In("CLK INH");
+        if (!In("SH/~LD"))
+        {
+            stages = 0;
+            for (int i = 0; 8 > i; ++i)
+            {
+                stages |= In(Inputs[i]) ? 0x80 >> i : 0;
+            }
+        }
+        else if (clock && !lastClock)
+        {
+            stages = (stages >> 1) | (In("SER") ? 0x80 : 0);
+        }
+        lastClock = clock;
+        Out("QH", 0 != (stages & 1));
+        Out("~QH", 0 == (stages & 1));
+    }
+}

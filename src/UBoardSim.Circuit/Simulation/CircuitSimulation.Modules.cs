@@ -1,0 +1,640 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text.Json;
+using UBoardSim.Circuit.Chips;
+using UBoardSim.Circuit.Electrical;
+using UBoardSim.Circuit.Modules;
+using UBoardSim.Components;
+
+namespace UBoardSim.Circuit.Simulation;
+
+/// <summary>A running part's controls (<see cref="ModuleSpec.Controls"/>), by index: a switch is 0 or 1, a momentary
+/// button 1 while held, a slider its value.</summary>
+public interface IPartControls
+{
+    double Get(int control);
+
+    void Set(int control, double value);
+}
+
+public sealed partial class CircuitSimulation
+{
+    /// <summary>A switch contact's closed resistance.</summary>
+    public const double ContactOhms = 0.05;
+
+    private static double Setting(PartInstance part, ModuleSpec spec, string name)
+    {
+        if (null != part.Params && part.Params.TryGetValue(name, out var value) && JsonValueKind.Number == value.ValueKind)
+        {
+            return value.GetDouble();
+        }
+        if (spec.Controls.FirstOrDefault(control => name == control.Param) is { } control)
+        {
+            return control.Default;
+        }
+        return spec.Settings.TryGetValue(name, out object? setting) && setting is double number ? number : 0;
+    }
+
+    private static string TextSetting(PartInstance part, ModuleSpec spec, string name) =>
+        null != part.Params && part.Params.TryGetValue(name, out var value) && JsonValueKind.String == value.ValueKind
+            ? value.GetString() ?? ""
+            : spec.Settings.TryGetValue(name, out object? setting) && setting is string text ? text : "";
+
+    private void AddModule(PartInstance part, ModuleSpec spec)
+    {
+        Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        double S(string name) => Setting(part, spec, name);
+        switch (part.Type)
+        {
+            case "slide-switch":
+                behaviors[part.Id] = new SlideSwitchState(Network, N("1"), N("2"), N("3"), S("position"));
+                break;
+            case "dip-switch-8":
+                behaviors[part.Id] = new DipSwitchState(Enumerable.Range(1, 8)
+                    .Select(i => Network.Add(new Conductance(N($"{i}a"), N($"{i}b"), OpenOhms))).ToList(),
+                    Enumerable.Range(1, 8).Select(i => S($"s{i}")).ToList());
+                break;
+            case "slide-potentiometer":
+                behaviors[part.Id] = new PotentiometerControls([new PotentiometerState(Network, N("GND"), N("SIG"),
+                    N("VCC"), S("ohms"), S("position"))], null);
+                break;
+            case "analog-joystick":
+                behaviors[part.Id] = new PotentiometerControls(
+                    [
+                        new PotentiometerState(Network, N("GND"), N("HORZ"), N("VCC"), 10_000, S("horz")),
+                        new PotentiometerState(Network, N("GND"), N("VERT"), N("VCC"), 10_000, S("vert")),
+                    ],
+                    Network.Add(new Conductance(N("SEL"), N("GND"), OpenOhms)));
+                break;
+            case "photoresistor-sensor":
+                behaviors[part.Id] = new ResistiveSensor(Network, N("VCC"), N("GND"), N("AO"), N("DO"), S("lux"),
+                    S("threshold"), Photoresistor.Ohms, sensorOnTop: false, lowAbove: false);
+                break;
+            case "ntc-temperature-sensor":
+                behaviors[part.Id] = new ResistiveSensor(Network, N("VCC"), N("GND"), N("OUT"), null, S("temperature"),
+                    0, Thermistor.Ohms, sensorOnTop: false, lowAbove: false);
+                break;
+            case "gas-sensor":
+                behaviors[part.Id] = new ResistiveSensor(Network, N("VCC"), N("GND"), N("AOUT"), N("DOUT"), S("ppm"),
+                    S("threshold"), GasSensor.Ohms, sensorOnTop: true, lowAbove: true);
+                break;
+            case "pir-motion-sensor":
+                behaviors[part.Id] = new MotionSensor(this, N("VCC"), N("GND"), Network.Add(new Driver(N("OUT"))), S("delay"));
+                break;
+            case "rotary-encoder":
+                behaviors[part.Id] = new RotaryEncoder(this, Network, N("+"), N("GND"), N("CLK"), N("DT"), N("SW"));
+                break;
+            case "rgb-led":
+            {
+                bool anode = "anode" == TextSetting(part, spec, "common");
+                Diode Led(string pin, double volts) => Network.Add(anode
+                    ? new Diode(N("COM"), N(pin), volts)
+                    : new Diode(N(pin), N("COM"), volts));
+                behaviors[part.Id] = new RgbLedState(Led("R", 2.0), Led("G", 3.2), Led("B", 3.2));
+                break;
+            }
+            case "led-bar-graph":
+            {
+                double volts = ForwardVolts(TextSetting(part, spec, "color"));
+                behaviors[part.Id] = new BarGraphState(Enumerable.Range(1, 10)
+                    .Select(i => Network.Add(new Diode(N($"A{i}"), N($"C{i}"), volts))).ToList());
+                break;
+            }
+            case "buzzer":
+                Network.Add(new Conductance(N("2"), N("1"), 10_000));
+                behaviors[part.Id] = new BuzzerState(this, N("2"), N("1"));
+                break;
+            case "relay-module":
+                behaviors[part.Id] = new RelayModule(Network, N("VCC"), N("GND"), N("IN"), N("COM"), N("NO"), N("NC"),
+                    "low" == TextSetting(part, spec, "trigger"));
+                break;
+            case "relay-dpdt":
+                behaviors[part.Id] = new DpdtRelay(Network, N("COIL1"), N("COIL2"),
+                    [(N("P1"), N("NO1"), N("NC1")), (N("P2"), N("NO2"), N("NC2"))]);
+                break;
+            case "clock-generator":
+                behaviors[part.Id] = new ClockGenerator(this, Network.Add(new Driver(N("CLK"))), N("GND"), S("frequency"));
+                break;
+            case "gate-not" or "gate-and" or "gate-or" or "gate-xor" or "gate-nand" or "mux-2" or "flip-flop-d"
+                or "flip-flop-dsr":
+                AddLogicPart(part);
+                break;
+        }
+    }
+
+    /// <summary>An LED color's forward voltage, as for the LED part.</summary>
+    private static double ForwardVolts(string color) => color switch
+    {
+        "red" => 1.8,
+        "yellow" or "green" => 2.0,
+        _ => 3.0,
+    };
+
+    private void AddLogicPart(PartInstance part)
+    {
+        LogicChip chip = part.Type switch
+        {
+            "gate-not" => new Gates([("OUT", ["A"], GateKind.Not)]),
+            "gate-and" => new Gates([("OUT", ["A", "B"], GateKind.And)]),
+            "gate-or" => new Gates([("OUT", ["A", "B"], GateKind.Or)]),
+            "gate-xor" => new Gates([("OUT", ["A", "B"], GateKind.Xor)]),
+            "gate-nand" => new Gates([("OUT", ["A", "B"], GateKind.Nand)]),
+            "mux-2" => new Multiplexer2(),
+            _ => new DFlipFlop("flip-flop-dsr" == part.Type),
+        };
+        var definition = library.Definition(part.Type);
+        string[] outputs = part.Type switch
+        {
+            "flip-flop-d" or "flip-flop-dsr" => ["Q", "NOTQ"],
+            _ => ["OUT"],
+        };
+        var io = new IdealLogicIo(Network, pin => NodeOf(new PinRef(part.Id, pin)),
+            definition.Pins.Select(pin => pin.Name).Where(name => !outputs.Contains(name)).ToList(), outputs);
+        chip.Attach(io);
+        io.Changed += chip.Evaluate;
+        chip.Evaluate();
+        behaviors[part.Id] = chip;
+    }
+}
+
+/// <summary>An ideal logic part's pins: inputs at 1.5 V and 3.5 V thresholds, outputs at 0 V or 5 V behind 10 Ω.</summary>
+internal sealed class IdealLogicIo : IChipIo
+{
+    private static readonly LogicFamily Family = new("Logic", 1.5, 3.5);
+    private readonly Dictionary<string, DigitalSignal> inputs = [];
+    private readonly Dictionary<string, Driver> outputs = [];
+
+    public IReadOnlyList<string> InputPins { get; }
+
+    public event Action? Changed;
+
+    public IdealLogicIo(ElectricalNetwork network, Func<string, Node> nodeOf, IReadOnlyList<string> inputPins,
+        IReadOnlyList<string> outputPins)
+    {
+        InputPins = inputPins;
+        foreach (string pin in inputPins)
+        {
+            var signal = Family.Input(nodeOf(pin));
+            signal.Changed += _ => Changed?.Invoke();
+            inputs[pin] = signal;
+        }
+        foreach (string pin in outputPins)
+        {
+            outputs[pin] = network.Add(new Driver(nodeOf(pin)));
+        }
+    }
+
+    public bool In(string pin) => inputs[pin].Level;
+
+    public void Out(string pin, bool? level)
+    {
+        if (null == level)
+        {
+            outputs[pin].Release();
+        }
+        else
+        {
+            outputs[pin].Drive(level.Value ? 5.0 : 0, 10);
+        }
+    }
+
+    public void Switch(int index, bool closed)
+    {
+    }
+}
+
+/// <summary>A 2-to-1 multiplexer: OUT is A while SEL is low, B while it is high.</summary>
+public sealed class Multiplexer2 : LogicChip
+{
+    protected override void Update() => Out("OUT", In("SEL") ? In("B") : In("A"));
+}
+
+/// <summary>A D flip-flop clocked on CLK's rising edge, with active-high asynchronous S and R when it has them.</summary>
+public sealed class DFlipFlop(bool setReset) : LogicChip
+{
+    private bool state;
+
+    public bool Q => state;
+
+    protected override void Update()
+    {
+        bool set = setReset && In("S"), reset = setReset && In("R");
+        if (set || reset)
+        {
+            state = set;
+            Out("Q", set);
+            Out("NOTQ", reset);
+            return;
+        }
+        if (Rose("CLK"))
+        {
+            state = In("D");
+        }
+        Out("Q", state);
+        Out("NOTQ", !state);
+    }
+}
+
+/// <summary>A slide switch: the common pin 2 joined to pin 1 (position 0) or pin 3 (position 1).</summary>
+public sealed class SlideSwitchState : IPartControls
+{
+    private readonly Conductance toOne, toThree;
+    private bool onThree;
+
+    public SlideSwitchState(ElectricalNetwork network, Node one, Node common, Node three, double position)
+    {
+        toOne = network.Add(new Conductance(common, one, CircuitSimulation.OpenOhms));
+        toThree = network.Add(new Conductance(common, three, CircuitSimulation.OpenOhms));
+        Set(0, position);
+    }
+
+    public bool OnThree => onThree;
+
+    public double Get(int control) => onThree ? 1 : 0;
+
+    public void Set(int control, double value)
+    {
+        onThree = 0.5 <= value;
+        toOne.SetOhms(onThree ? CircuitSimulation.OpenOhms : CircuitSimulation.ContactOhms);
+        toThree.SetOhms(onThree ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+    }
+}
+
+/// <summary>Eight switches, each joining its a and b pins while on.</summary>
+public sealed class DipSwitchState : IPartControls
+{
+    private readonly IReadOnlyList<Conductance> contacts;
+    private readonly bool[] on = new bool[8];
+
+    public DipSwitchState(IReadOnlyList<Conductance> contacts, IReadOnlyList<double> settings)
+    {
+        this.contacts = contacts;
+        for (int i = 0; 8 > i; ++i)
+        {
+            Set(i, settings[i]);
+        }
+    }
+
+    public bool IsOn(int index) => on[index];
+
+    public double Get(int control) => on[control] ? 1 : 0;
+
+    public void Set(int control, double value)
+    {
+        on[control] = 0.5 <= value;
+        contacts[control].SetOhms(on[control] ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+    }
+}
+
+/// <summary>Potentiometers as sliders (a slide potentiometer, a joystick's two axes), and a joystick's push switch as the
+/// control after them.</summary>
+public sealed class PotentiometerControls(IReadOnlyList<PotentiometerState> pots, Conductance? press) : IPartControls
+{
+    public IReadOnlyList<PotentiometerState> Potentiometers => pots;
+
+    public bool Pressed { get; private set; }
+
+    public double Get(int control) => pots.Count > control ? pots[control].Position : Pressed ? 1 : 0;
+
+    public void Set(int control, double value)
+    {
+        if (pots.Count > control)
+        {
+            pots[control].Position = Math.Clamp(value, 0, 1);
+            return;
+        }
+        Pressed = 0.5 <= value;
+        press?.SetOhms(Pressed ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+    }
+}
+
+/// <summary>The photoresistor module's LDR: 50 kΩ at 10 lux, gamma 0.7 (R = 50 kΩ · (10 / lux)^0.7).</summary>
+public static class Photoresistor
+{
+    public static double Ohms(double lux) => 50_000 * Math.Pow(10 / Math.Max(1e-3, lux), 0.7);
+}
+
+/// <summary>A 10 kΩ NTC thermistor, beta 3950: R = 10 kΩ · e^(β (1/T − 1/298.15 K)).</summary>
+public static class Thermistor
+{
+    public static double Ohms(double celsius) => 10_000 * Math.Exp(3950 * (1 / (celsius + 273.15) - 1 / 298.15));
+}
+
+/// <summary>The MQ-2's resistance in LPG: R0 = 10 kΩ, Rs/R0 = 17.8 · ppm^−0.455.</summary>
+public static class GasSensor
+{
+    public static double Ohms(double ppm) => 10_000 * 17.8 * Math.Pow(Math.Max(1, ppm), -0.455);
+}
+
+/// <summary>
+/// A sensor whose resistance follows a reading, in a divider with a 10 kΩ resistor across the supply: the sensor
+/// from VCC to the output and the resistor to GND (<paramref name="sensorOnTop"/>), or the other way round. A
+/// comparator output, when the module has one, pulls low (else a 10 kΩ pull-up holds it at VCC) while the analog
+/// output is above (<paramref name="lowAbove"/>) or below the threshold, a fraction of VCC.
+/// </summary>
+public sealed class ResistiveSensor : IPartControls
+{
+    private readonly Node vcc, ground, analog;
+    private readonly Conductance sensor;
+    private readonly Driver? digital;
+    private readonly double threshold;
+    private readonly Func<double, double> ohms;
+    private readonly bool lowAbove;
+    private double reading;
+
+    public ResistiveSensor(ElectricalNetwork network, Node vcc, Node ground, Node analog, Node? digitalNode, double reading,
+        double threshold, Func<double, double> ohms, bool sensorOnTop, bool lowAbove)
+    {
+        this.vcc = vcc;
+        this.ground = ground;
+        this.analog = analog;
+        this.threshold = threshold;
+        this.ohms = ohms;
+        this.lowAbove = lowAbove;
+        sensor = network.Add(sensorOnTop ? new Conductance(vcc, analog, ohms(reading)) : new Conductance(analog, ground, ohms(reading)));
+        network.Add(sensorOnTop ? new Conductance(analog, ground, 10_000) : new Conductance(vcc, analog, 10_000));
+        this.reading = reading;
+        if (null != digitalNode)
+        {
+            digital = network.Add(new Driver(digitalNode));
+            analog.Changed += _ => Compare();
+            vcc.Changed += _ => Compare();
+            Compare();
+        }
+    }
+
+    public double Reading => reading;
+
+    private void Compare()
+    {
+        double supply = vcc.Volts - ground.Volts;
+        bool above = analog.Volts - ground.Volts > threshold * supply;
+        digital!.Drive(above == lowAbove ? ground.Volts : vcc.Volts, above == lowAbove ? 50 : 10_000);
+    }
+
+    public double Get(int control) => reading;
+
+    public void Set(int control, double value)
+    {
+        reading = value;
+        sensor.SetOhms(ohms(value));
+    }
+}
+
+/// <summary>The HC-SR501: OUT high (3.3 V) on motion, until <c>delay</c> seconds after the last motion, while VCC is at
+/// least 4.5 V.</summary>
+public sealed class MotionSensor : IPartControls
+{
+    private readonly CircuitSimulation simulation;
+    private readonly Node vcc, ground;
+    private readonly Driver output;
+    private readonly double delay;
+    private double lastMotion = double.NegativeInfinity;
+    private bool held;
+
+    public MotionSensor(CircuitSimulation simulation, Node vcc, Node ground, Driver output, double delay)
+    {
+        this.simulation = simulation;
+        this.vcc = vcc;
+        this.ground = ground;
+        this.output = output;
+        this.delay = delay;
+        output.Drive(ground.Volts, 1000);
+    }
+
+    public bool Out { get; private set; }
+
+    public double Get(int control) => held ? 1 : 0;
+
+    public void Set(int control, double value)
+    {
+        held = 0.5 <= value;
+        if (!held || 4.5 > vcc.Volts - ground.Volts)
+        {
+            return;
+        }
+        lastMotion = simulation.Time;
+        Out = true;
+        output.Drive(ground.Volts + 3.3, 1000);
+        double motion = lastMotion;
+        simulation.After(delay, () =>
+        {
+            if (motion == lastMotion && !held)
+            {
+                Out = false;
+                output.Drive(ground.Volts, 1000);
+            }
+            else if (motion == lastMotion)
+            {
+                Set(0, 1); // still moving: the delay starts again
+            }
+        });
+    }
+}
+
+/// <summary>The KY-040: CLK and DT pulled up to + through 10 kΩ, pulled to GND by the contacts in turn, 2 ms apart, for
+/// each detent (clockwise, CLK first); SW joins GND while pressed.</summary>
+public sealed class RotaryEncoder : IPartControls
+{
+    public const double PhaseSeconds = 0.002;
+
+    private readonly CircuitSimulation simulation;
+    private readonly Conductance clk, dt, sw;
+    private double busyUntil;
+
+    public RotaryEncoder(CircuitSimulation simulation, ElectricalNetwork network, Node plus, Node ground, Node clkNode,
+        Node dtNode, Node swNode)
+    {
+        this.simulation = simulation;
+        network.Add(new Conductance(plus, clkNode, 10_000));
+        network.Add(new Conductance(plus, dtNode, 10_000));
+        clk = network.Add(new Conductance(clkNode, ground, CircuitSimulation.OpenOhms));
+        dt = network.Add(new Conductance(dtNode, ground, CircuitSimulation.OpenOhms));
+        sw = network.Add(new Conductance(swNode, ground, CircuitSimulation.OpenOhms));
+    }
+
+    /// <summary>Detents turned: + clockwise, − counterclockwise.</summary>
+    public int Position { get; private set; }
+
+    public bool Pressed { get; private set; }
+
+    public double Get(int control) => 2 == control && Pressed ? 1 : 0;
+
+    public void Set(int control, double value)
+    {
+        if (2 == control)
+        {
+            Pressed = 0.5 <= value;
+            sw.SetOhms(Pressed ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+            return;
+        }
+        if (0.5 > value)
+        {
+            return;
+        }
+        bool clockwise = 1 == control;
+        Position += clockwise ? 1 : -1;
+        var (first, second) = clockwise ? (clk, dt) : (dt, clk);
+        double start = Math.Max(0, busyUntil - simulation.Time);
+        busyUntil = simulation.Time + start + 4 * PhaseSeconds;
+        void Contact(Conductance contact, bool closed, double at) => simulation.After(at,
+            () => contact.SetOhms(closed ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms));
+        Contact(first, true, start);
+        Contact(second, true, start + PhaseSeconds);
+        Contact(first, false, start + 2 * PhaseSeconds);
+        Contact(second, false, start + 3 * PhaseSeconds);
+    }
+}
+
+/// <summary>An RGB LED's three LEDs.</summary>
+public sealed class RgbLedState(Diode red, Diode green, Diode blue)
+{
+    public IReadOnlyList<Diode> Diodes { get; } = [red, green, blue];
+
+    /// <summary>Each LED's current, in milliamperes: red, green, blue.</summary>
+    public (double Red, double Green, double Blue) Milliamps => (red.Amps * 1000, green.Amps * 1000, blue.Amps * 1000);
+}
+
+/// <summary>An LED bar graph's ten LEDs.</summary>
+public sealed class BarGraphState(IReadOnlyList<Diode> segments)
+{
+    public IReadOnlyList<Diode> Segments { get; } = segments;
+
+    public bool IsOn(int index) => segments[index].Amps >= CircuitSimulation.LitAmps;
+}
+
+/// <summary>
+/// A piezo buzzer: its frequency is that of the voltage across it (pin 2 less pin 1) rising through 1 V, from the last
+/// two rises; it is silent when the last rise is older than two of those periods or 50 ms.
+/// </summary>
+public sealed class BuzzerState
+{
+    private readonly CircuitSimulation simulation;
+    private double lastRise = double.NegativeInfinity, period;
+    private bool high;
+
+    public BuzzerState(CircuitSimulation simulation, Node plus, Node minus)
+    {
+        this.simulation = simulation;
+        void Changed(Node _)
+        {
+            bool now = 1.0 < plus.Volts - minus.Volts;
+            if (now && !high)
+            {
+                double time = simulation.Time;
+                period = time - lastRise;
+                lastRise = time;
+            }
+            high = now;
+        }
+        plus.Changed += Changed;
+        minus.Changed += Changed;
+    }
+
+    /// <summary>The frequency it sounds at, in hertz; 0 when silent.</summary>
+    public double Frequency
+    {
+        get
+        {
+            double since = simulation.Time - lastRise;
+            return 0 < period && since <= Math.Max(2 * period, 0.05) ? 1 / period : 0;
+        }
+    }
+}
+
+/// <summary>A relay module: with VCC at 4 V or more, IN high (or low, active low) above 2.5 V energizes it, joining COM
+/// to NO; otherwise COM joins NC.</summary>
+public sealed class RelayModule
+{
+    private readonly Node vcc, ground, input;
+    private readonly Conductance toNo, toNc;
+    private readonly bool activeLow;
+
+    public RelayModule(ElectricalNetwork network, Node vcc, Node ground, Node input, Node common, Node no, Node nc,
+        bool activeLow)
+    {
+        this.vcc = vcc;
+        this.ground = ground;
+        this.input = input;
+        this.activeLow = activeLow;
+        toNo = network.Add(new Conductance(common, no, CircuitSimulation.OpenOhms));
+        toNc = network.Add(new Conductance(common, nc, CircuitSimulation.ContactOhms));
+        input.Changed += _ => Update();
+        vcc.Changed += _ => Update();
+        Update();
+    }
+
+    public bool Energized { get; private set; }
+
+    private void Update()
+    {
+        bool powered = 4.0 <= vcc.Volts - ground.Volts;
+        bool high = 2.5 < input.Volts - ground.Volts;
+        bool on = powered && high != activeLow;
+        if (on == Energized)
+        {
+            return;
+        }
+        Energized = on;
+        toNo.SetOhms(on ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+        toNc.SetOhms(on ? CircuitSimulation.OpenOhms : CircuitSimulation.ContactOhms);
+    }
+}
+
+/// <summary>The KS2E-M-DC5: a 178 Ω coil that pulls in at 3.75 V and drops out below 0.5 V, and two poles.</summary>
+public sealed class DpdtRelay
+{
+    private readonly Node coil1, coil2;
+    private readonly List<(Conductance No, Conductance Nc)> poles = [];
+
+    public DpdtRelay(ElectricalNetwork network, Node coil1, Node coil2, IReadOnlyList<(Node Pole, Node No, Node Nc)> contacts)
+    {
+        this.coil1 = coil1;
+        this.coil2 = coil2;
+        network.Add(new Conductance(coil1, coil2, 178));
+        foreach (var (pole, no, nc) in contacts)
+        {
+            poles.Add((network.Add(new Conductance(pole, no, CircuitSimulation.OpenOhms)),
+                network.Add(new Conductance(pole, nc, CircuitSimulation.ContactOhms))));
+        }
+        coil1.Changed += _ => Update();
+        coil2.Changed += _ => Update();
+    }
+
+    public bool Energized { get; private set; }
+
+    private void Update()
+    {
+        double across = Math.Abs(coil1.Volts - coil2.Volts);
+        bool on = Energized ? 0.5 <= across : 3.75 <= across;
+        if (on == Energized)
+        {
+            return;
+        }
+        Energized = on;
+        foreach (var (no, nc) in poles)
+        {
+            no.SetOhms(on ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+            nc.SetOhms(on ? CircuitSimulation.OpenOhms : CircuitSimulation.ContactOhms);
+        }
+    }
+}
+
+/// <summary>A square wave on CLK, GND to GND + 5 V behind 10 Ω, at <c>frequency</c>, starting high.</summary>
+public sealed class ClockGenerator
+{
+    public ClockGenerator(CircuitSimulation simulation, Driver output, Node ground, double frequency)
+    {
+        double half = 0.5 / Math.Max(1e-3, frequency);
+        void Level(bool high)
+        {
+            High = high;
+            output.Drive(ground.Volts + (high ? 5.0 : 0), 10);
+            simulation.After(half, () => Level(!high));
+        }
+        Level(true);
+    }
+
+    public bool High { get; private set; }
+}

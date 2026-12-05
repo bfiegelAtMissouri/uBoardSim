@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Rendering;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.App.Drawing;
@@ -43,6 +44,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private Point mouseGrid;
     private (Keypad Keypad, char Key)? pressedKey;
     private PushbuttonState? pressedButton;
+    private (IPartControls Controls, int Index)? heldControl;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -172,7 +174,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             var (a, b) = LegPoints(part, definition);
             return new Rect(a, b).Normalize().Inflate(0.8);
         }
-        return PartArt.Body(definition).TransformToAABB(PartMatrix(part));
+        return PartArt.Body(definition, part).TransformToAABB(PartMatrix(part));
     }
 
     public static Matrix PartMatrix(PartInstance part) =>
@@ -346,7 +348,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             var (a, b) = LegPoints(part, definition);
             return 0.5 > DistanceToSegment(grid, a, b);
         }
-        return PartMatrix(part).TryInvert(out var inverse) && PartArt.Body(definition).Contains(grid.Transform(inverse));
+        return PartMatrix(part).TryInvert(out var inverse) && PartArt.Body(definition, part).Contains(grid.Transform(inverse));
     }
 
     /// <summary>The pin of <paramref name="part"/> nearest <paramref name="grid"/>, within the pick radius.</summary>
@@ -468,6 +470,20 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "pushbutton" => "sw",
             "st7789-240x320" => "screen",
             "kyx-3102as" => "digit",
+            "slide-switch" or "dip-switch-8" => "sw",
+            "slide-potentiometer" => "pot",
+            "analog-joystick" => "joystick",
+            "rotary-encoder" => "encoder",
+            "rgb-led" => "rgb",
+            "led-bar-graph" => "bar",
+            "buzzer" => "bz",
+            "relay-module" or "relay-dpdt" => "relay",
+            "clock-generator" => "clk",
+            "text" => "text",
+            "photoresistor-sensor" or "ntc-temperature-sensor" or "gas-sensor" or "pir-motion-sensor" => "sensor",
+            _ when type.StartsWith("gate-", StringComparison.Ordinal) => "gate",
+            "mux-2" => "mux",
+            "flip-flop-d" or "flip-flop-dsr" => "ff",
             _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
             _ => "u",
         };
@@ -493,9 +509,25 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 ["ohms"] = Project.Value(10_000), ["position"] = Project.Value(0.5),
             },
+            _ when ModuleCatalog.Find(type) is { } module => ModuleParams(module),
             _ => null,
         };
         return part;
+    }
+
+    /// <summary>A module's settings and its stored controls at their defaults; null when it has none.</summary>
+    private static Dictionary<string, JsonElement>? ModuleParams(ModuleSpec module)
+    {
+        var values = new Dictionary<string, JsonElement>();
+        foreach (var (name, value) in module.Settings)
+        {
+            values[name] = value is string text ? Project.Value(text) : Project.Value((double)value);
+        }
+        foreach (var control in module.Controls.Where(control => ControlKind.Momentary != control.Kind))
+        {
+            values[control.Param] = Project.Value(control.Default);
+        }
+        return 0 == values.Count ? null : values;
     }
 
     /// <summary>Raised when the wheel turns a potentiometer while the design runs, with its new position.</summary>
@@ -585,6 +617,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             pressedButton.Release();
             pressedButton = null;
+            InvalidateVisual();
+        }
+        if (null != heldControl)
+        {
+            heldControl.Value.Controls.Set(heldControl.Value.Index, 0);
+            heldControl = null;
             InvalidateVisual();
         }
         gesture = Gesture.None;
@@ -765,6 +803,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 InvalidateVisual();
                 return;
             }
+            if (Run?.Controls(part.Id) is { } controls && ModuleCatalog.Find(part.Type) is { } module &&
+                PressModule(part, module, controls, local))
+            {
+                InvalidateVisual();
+                return;
+            }
             if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
             {
                 if (null != Run && Run.Simulation.Boards.TryGetValue(part.Id, out var clicked))
@@ -778,6 +822,79 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         gesture = Gesture.Pan;
     }
+
+    /// <summary>A click on a running module: a switch flips, a button or a sensor's trigger is held while the mouse
+    /// button is down, and an encoder turns a detent (left half counterclockwise, right half clockwise) or, at its
+    /// center, is pressed. Returns false when the click is not on a control.</summary>
+    private bool PressModule(PartInstance part, ModuleSpec module, IPartControls controls, Point local)
+    {
+        void Toggle(int index)
+        {
+            double value = 0.5 <= controls.Get(index) ? 0 : 1;
+            controls.Set(index, value);
+            ControlChanged?.Invoke(part, index, value);
+        }
+        void Hold(int index)
+        {
+            controls.Set(index, 1);
+            heldControl = (controls, index);
+            gesture = Gesture.PressKey;
+        }
+        switch (part.Type)
+        {
+            case "slide-switch":
+                Toggle(0);
+                return true;
+            case "dip-switch-8":
+                Toggle(Math.Clamp((int)Math.Round(local.X), 0, 7));
+                return true;
+            case "pir-motion-sensor":
+                Hold(0);
+                return true;
+            case "analog-joystick":
+                Hold(2);
+                return true;
+            case "rotary-encoder":
+                var center = new Point(2, -3.2);
+                if (0.7 > Distance(local, center))
+                {
+                    Hold(2);
+                }
+                else
+                {
+                    controls.Set(local.X < center.X ? 0 : 1, 1);
+                }
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The wheel over a running module with a slider moves its first slider: 5 % of its range a notch, or by
+    /// a quarter on a logarithmic one.</summary>
+    private bool TurnModule(PartInstance part, int notches)
+    {
+        if (Run?.Controls(part.Id) is not { } controls || ModuleCatalog.Find(part.Type) is not { } module)
+        {
+            return false;
+        }
+        int index = module.Controls.ToList().FindIndex(control => ControlKind.Slider == control.Kind);
+        if (0 > index)
+        {
+            return false;
+        }
+        var control = module.Controls[index];
+        double value = control.Logarithmic
+            ? controls.Get(index) * Math.Pow(1.25, notches)
+            : controls.Get(index) + 0.05 * (control.Maximum - control.Minimum) * notches;
+        value = Math.Clamp(value, control.Minimum, control.Maximum);
+        controls.Set(index, value);
+        ControlChanged?.Invoke(part, index, value);
+        return true;
+    }
+
+    /// <summary>Raised when a click or the wheel changes a running module's switch or slider, with the control's
+    /// index and new value, so the project keeps it.</summary>
+    public event Action<PartInstance, int, double>? ControlChanged;
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -910,6 +1027,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 {
                     pot.Position += 0.05 * Math.Sign(e.Delta.Y);
                     PotentiometerTurned?.Invoke(part, pot.Position);
+                    InvalidateVisual();
+                    return;
+                }
+                if (TurnModule(part, Math.Sign(e.Delta.Y)))
+                {
                     InvalidateVisual();
                     return;
                 }

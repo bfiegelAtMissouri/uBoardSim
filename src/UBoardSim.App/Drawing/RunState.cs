@@ -30,6 +30,12 @@ public sealed class RunState(CircuitSimulation simulation)
 
     public SevenSegmentState? Digit(string id) => Behavior<SevenSegmentState>(id);
 
+    /// <summary>A module's controls (switches, sliders, buttons), when it has them.</summary>
+    public IPartControls? Controls(string id) => Behavior<IPartControls>(id);
+
+    /// <summary>A part's behavior as <typeparamref name="T"/>, or null when it is not one.</summary>
+    public T? Part<T>(string id) where T : class => Behavior<T>(id);
+
     /// <summary>The screen's picture as the panel shows it, updated by <see cref="Refresh"/>.</summary>
     public WriteableBitmap? ScreenImage(string id)
     {

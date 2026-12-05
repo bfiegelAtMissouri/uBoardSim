@@ -184,6 +184,94 @@ public class MainViewTests
         Gui.Screenshot(window, "atmega328p-chip");
     });
 
+    [Fact(DisplayName = "App: modules draw, run, and respond to clicks; every part in the library is in the parts list")]
+    public void ModulesRun() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var palette = window.GetVisualDescendants().OfType<ListBox>().First(list => "Palette" == list.Name);
+        var listed = palette.Items.OfType<ListBoxItem>().Select(item => item.Tag as string).OfType<string>().ToHashSet();
+        Assert.All(view.Board.Library.Definitions, definition => Assert.Contains(definition.Type, listed));
+
+        // Modules off the breadboard, wired straight to the Uno: a slide switch lighting an RGB LED's red, D13
+        // lighting a bar graph segment, a PIR sensor driving a relay module, and a text label.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "text1", "type": "text", "x": 0, "y": -28, "params": { "text": "Modules", "size": 2 } },
+                { "id": "sw1", "type": "slide-switch", "x": 2, "y": 8, "params": { "position": 0 } },
+                { "id": "r1", "type": "resistor", "x": 6, "y": 8, "legs": { "1": { "x": 6, "y": 8 }, "2": { "x": 10, "y": 8 } }, "params": { "ohms": 330 } },
+                { "id": "rgb1", "type": "rgb-led", "x": 10, "y": 4 },
+                { "id": "r2", "type": "resistor", "x": 16, "y": 8, "legs": { "1": { "x": 16, "y": 8 }, "2": { "x": 20, "y": 8 } }, "params": { "ohms": 330 } },
+                { "id": "bar1", "type": "led-bar-graph", "x": 16, "y": -4 },
+                { "id": "pir1", "type": "pir-motion-sensor", "x": 30, "y": 8, "params": { "delay": 5 } },
+                { "id": "k1", "type": "relay-module", "x": 36, "y": 8 },
+                { "id": "dip1", "type": "dip-switch-8", "x": 2, "y": -12, "params": { "s2": 1 } },
+                { "id": "joy1", "type": "analog-joystick", "x": 2, "y": -16 },
+                { "id": "enc1", "type": "rotary-encoder", "x": 12, "y": -16 },
+                { "id": "ldr1", "type": "photoresistor-sensor", "x": 20, "y": -16 },
+                { "id": "and1", "type": "gate-and", "x": 28, "y": -16 },
+                { "id": "bz1", "type": "buzzer", "x": 34, "y": -16 },
+                { "id": "pot1", "type": "slide-potentiometer", "x": 42, "y": -16 }
+              ],
+              "wires": [
+                { "from": "sw1.1", "to": "uno.5V", "color": "red" },
+                { "from": "sw1.3", "to": "uno.GND1", "color": "black" },
+                { "from": "sw1.2", "to": "r1.1", "color": "yellow" },
+                { "from": "r1.2", "to": "rgb1.R", "color": "yellow" },
+                { "from": "rgb1.COM", "to": "uno.GND1", "color": "black" },
+                { "from": "uno.D13", "to": "r2.1", "color": "green" },
+                { "from": "r2.2", "to": "bar1.A1", "color": "green" },
+                { "from": "bar1.C1", "to": "uno.GND2", "color": "black" },
+                { "from": "pir1.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "pir1.GND", "to": "uno.GND2", "color": "black" },
+                { "from": "pir1.OUT", "to": "k1.IN", "color": "orange" },
+                { "from": "k1.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "k1.GND", "to": "uno.GND2", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "modules.ubsim", null);
+        foreach (var part in project.Parts)
+        {
+            view.Board.Select(part); // each part's properties build
+            Gui.Settle();
+        }
+        Assert.True(view.SetProgram(project.Part("uno"), "d13.S", """
+            sbi 0x04, 5
+            sbi 0x05, 5
+            loop: rjmp loop
+            """, null));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        view.Runner!.Advance(100); // past the start-up delay (65 ms with the Uno's fuses)
+        var run = view.Board.Run!;
+        Assert.InRange(run.Part<UBoardSim.Circuit.Simulation.RgbLedState>("rgb1")!.Milliamps.Red, 5, 12);
+        Assert.True(run.Part<UBoardSim.Circuit.Simulation.BarGraphState>("bar1")!.IsOn(0));
+        Assert.False(run.Part<UBoardSim.Circuit.Simulation.RelayModule>("k1")!.Energized);
+
+        // A click on the PIR sensor is motion; a click on the slide switch moves its lever, and the project keeps it.
+        var pir = WindowPoint(window, new Point(31, 5));
+        window.MouseDown(pir, MouseButton.Left);
+        window.MouseUp(pir, MouseButton.Left);
+        view.Runner.Advance(20);
+        Assert.True(run.Part<UBoardSim.Circuit.Simulation.RelayModule>("k1")!.Energized);
+        var lever = WindowPoint(window, new Point(3, 6.8));
+        window.MouseDown(lever, MouseButton.Left);
+        window.MouseUp(lever, MouseButton.Left);
+        view.Runner.Advance(20);
+        Assert.Equal(0, run.Part<UBoardSim.Circuit.Simulation.RgbLedState>("rgb1")!.Milliamps.Red, 3);
+        Assert.Equal(1, PartArt.Parameter(project.Part("sw1"), "position", 0));
+        window.MouseDown(lever, MouseButton.Left);
+        window.MouseUp(lever, MouseButton.Left);
+        view.Runner.Advance(20);
+        view.Board.Select(project.Part("pir1"));
+        Gui.Settle();
+        Gui.Screenshot(window, "modules");
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
     public void TicTacToeRuns()
     {

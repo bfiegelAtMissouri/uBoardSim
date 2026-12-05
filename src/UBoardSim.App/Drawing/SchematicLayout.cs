@@ -46,7 +46,8 @@ public sealed class SchematicLayout
         this.project = project;
         this.netlist = netlist;
         NameNets(library);
-        Symbols = project.Parts.Where(part => !IsBreadboard(part))
+        // A text label connects to nothing, so it has no symbol.
+        Symbols = project.Parts.Where(part => !IsBreadboard(part) && "text" != part.Type)
             .Select(part => Symbol(part, library.Definition(part.Type))).ToList();
         Places = Arrange(project.SchematicPlaces ?? []);
     }
@@ -146,7 +147,9 @@ public sealed class SchematicLayout
             kind = "board";
             width = 12;
         }
-        else if (part.Type is "keypad-4x4" or "st7789-240x320")
+        else if (part.Type is "keypad-4x4" or "st7789-240x320" || (0 < definition.Pins.Count &&
+            UBoardSim.Circuit.Modules.ModuleCatalog.IsModule(part.Type) &&
+            definition.Pins.All(pin => pin.Y == definition.Pins[0].Y)))
         {
             left = definition.Pins.Select(pin => pin.Name).ToList();
             right = [];

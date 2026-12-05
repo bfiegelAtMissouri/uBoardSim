@@ -16,6 +16,8 @@ namespace UBoardSim.Circuit.Simulation;
 /// (the typical switching point; the datasheet guarantees high only from 2.0 V) and keeps its level between.</item>
 /// <item>74LS outputs: high is 3.4 V behind 120 Ω, low is 0 V behind 30 Ω; an open-collector output that is off is
 /// released.</item>
+/// <item>74HC inputs, as CD4000 ones, read low at 30 % of the supply or less and high at 70 % or more; outputs are VCC or
+/// 0 V behind <see cref="HcOutputOhms"/>.</item>
 /// <item>CD4000 inputs read low at 30 % of VDD or less and high at 70 % or more; outputs are VDD or 0 V behind
 /// 800 Ω.</item>
 /// </list>
@@ -29,6 +31,10 @@ public sealed class ChipBinding : IChipIo
     public const double TtlLowOhms = 30;
 
     public static readonly LogicFamily Ttl = new("74LS", 0.8, 1.4);
+
+    /// <summary>A 74HC output's resistance at VCC = 4.5 V (VOH 4.18 V at 4 mA: about 80 Ω; the simulator uses 50 Ω, between
+    /// that and the typical value).</summary>
+    public const double HcOutputOhms = 50;
 
     private readonly ChipSpec spec;
     private readonly double supplyVolts;
@@ -46,7 +52,7 @@ public sealed class ChipBinding : IChipIo
         this.supplyVolts = supplyVolts;
         var family = ChipFamily.Ttl == spec.Family
             ? Ttl
-            : new LogicFamily("CD4000", 0.3 * supplyVolts, 0.7 * supplyVolts);
+            : new LogicFamily(ChipFamily.Hc == spec.Family ? "74HC" : "CD4000", 0.3 * supplyVolts, 0.7 * supplyVolts);
         InputPins = spec.Inputs;
         foreach (string pin in spec.Inputs)
         {
@@ -78,7 +84,7 @@ public sealed class ChipBinding : IChipIo
     public void Out(string pin, bool? level)
     {
         var driver = outputs[pin];
-        if (null == level || (true == level && spec.OpenCollector))
+        if (null == level || (true == level && spec.IsOpenDrain(pin)))
         {
             driver.Release();
         }
@@ -88,7 +94,8 @@ public sealed class ChipBinding : IChipIo
         }
         else
         {
-            driver.Drive(level.Value ? supplyVolts : 0, CircuitSimulation.CmosOutputOhms);
+            driver.Drive(level.Value ? supplyVolts : 0,
+                ChipFamily.Hc == spec.Family ? HcOutputOhms : CircuitSimulation.CmosOutputOhms);
         }
     }
 

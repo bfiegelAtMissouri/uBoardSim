@@ -325,25 +325,30 @@ its TWI answers, through the wires and the pull-up resistors on SDA (PC4) and SC
 bytes, and holds SCL low while its program handles each one. The Serial Monitor, the screen, and the toolbar's Reset
 belong to the first board (or the first chip, with no board).
 
-**Parts catalog.** The parts list groups the parts (boards, breadboards, basic parts, displays and input, 74LS TTL,
+**Parts catalog.** The parts list groups the parts (boards, microcontrollers, breadboards, basic parts, diodes,
+transistors, power, displays and input, sensors, LEDs and sound, relays, logic, linear ICs, 74LS TTL, 74HC CMOS,
 CD4000 CMOS) and has a search box. The logic chips are those of the lab's 74LS and CD4000 drawers that have no analog
-timing, with each pin named as in its datasheet (~ marks an active-low pin, as ~1CLR):
+timing, and the shift registers of Wokwi's parts list, with each pin named as in its datasheet (~ marks an
+active-low pin, as ~1CLR):
 
 - 74LS: 00, 02, 04, 05 (open collector), 08, 10, 11, 14, 20, 30, 32, 47 (open collector), 73, 74, 75, 85, 86, 90, 112,
   125, 138, 139, 151, 157, 173, 174, 175, 240, 244, 245, 257, 273.
 - CD4000: 4001, 4011, 4013, 4015, 4016, 4017, 4020, 4023, 4027, 4029, 4040, 4046, 4049, 4051, 4053, 4066, 4069, 4070, 4071, 4081,
   4093, 4511, 4543, 40106.
+- 74HC: 595 (shift register with output latches), 165 (parallel-load shift register), and the NLSF595 (a 595 with
+  open-drain outputs, pins named as in onsemi's datasheet).
 
 The monostables (74LS122, 74LS123, 74LS221, CD4538B) are listed with them but are timed by their external resistor
 and capacitor; they are described with the analog parts below.
 
 A chip works only with its supply pin (VCC or VDD) on a supply and its ground pin (GND or VSS) on GND; a 74LS chip
-also needs 4.75 to 5.25 V. Outputs change as soon as an input does (propagation delays are not modeled). The pins'
+also needs 4.75 to 5.25 V, and a 74HC chip 2 to 6 V. Outputs change as soon as an input does (propagation delays are not modeled). The pins'
 electrical models:
 
 | Family | Inputs | Outputs |
 |:--|:--|:--|
 | 74LS | Each input sources current, as 1.5 V behind 6 kΩ (about 0.25 mA into a grounded input; an open input sits near 1.5 V and reads high). Low at 0.8 V or less, high at 1.4 V or more (the typical switching point; the datasheet guarantees high only from 2.0 V); between, the input keeps its level. | High: 3.4 V behind 120 Ω. Low: 0 V behind 30 Ω. An open-collector output that is off is released. |
+| 74HC | Low at 30 % of VCC or less, high at 70 % or more; between, the input keeps its level. An open input keeps its last level. | VCC or 0 V behind 50 Ω. An open-drain output that is off is released. |
 | CD4000 | Low at 30 % of VDD or less, high at 70 % or more; between, the input keeps its level. An open input keeps its last level. | VDD or 0 V behind 800 Ω. The CD4066B, CD4051B, and CD4053B switches are 470 Ω when closed, and the CD4016B's 580 Ω (TI's typical values at VDD = 5 V). |
 
 Schmitt-trigger inputs (74LS14, CD4093B, CD40106B) use the same thresholds as the others. The CD4051B's and
@@ -357,6 +362,31 @@ wiper W) splits its resistance at the wiper's position, set in its settings; whi
 slider or the mouse wheel over the part turns it, and the project keeps the position. A pushbutton (a 6 mm tactile
 switch that straddles the breadboard's center gap) has legs 1 and 2 joined inside, as are 3 and 4; while the design
 runs, clicking it presses it until the mouse button is released, joining the pairs.
+
+**Modules.** The switches, sensors, LEDs, relays, and logic parts of Wokwi's parts list sit on a row of header pins
+(the DIP switch and the bar graph straddle the gap). Their settings show their pins' use; their controls (switches,
+sliders, and buttons) change them while the design runs, and the project keeps a switch's or a slider's value. While
+running, clicking a slide switch moves its lever, clicking one of the DIP switches flips it, clicking a PIR sensor or a
+joystick holds motion or the stick's press until the mouse button is released, and clicking the left or right half of
+a rotary encoder turns it one detent (its center presses it); the mouse wheel moves a sensor's or a slide
+potentiometer's first slider.
+
+| Part | Model |
+|:--|:--|
+| Slide switch, DIP switch | Contacts of 0.05 Ω closed and open otherwise. |
+| Slide potentiometer, analog joystick | 10 kΩ tracks from VCC to GND, the slider or the axis at its position (the joystick's axes rest at 0.5). Pressing the stick joins SEL to GND, which needs a pull-up. |
+| Photoresistor module | A 10 kΩ resistor from VCC to AO and the LDR from AO to GND, 50 kΩ at 10 lux with gamma 0.7. DO, pulled up through 10 kΩ, is low while AO is below the threshold. |
+| NTC temperature module | A 10 kΩ resistor from VCC to OUT and a 10 kΩ thermistor (beta 3950) from OUT to GND. |
+| Gas sensor (MQ-2) | The sensor from VCC to AOUT and a 10 kΩ load to GND, with Rs = 10 kΩ × 17.8 × ppm^−0.455 (a fit to the datasheet's LPG curve). DOUT is low while AOUT is above the threshold. The heater is not modeled. |
+| PIR sensor (HC-SR501) | With 4.5 V or more on VCC, OUT is 3.3 V from motion until the delay after the last motion. |
+| Rotary encoder (KY-040) | CLK and DT pulled up through 10 kΩ; a detent pulls them low and releases them in turn, 2 ms apart, CLK first clockwise. SW joins GND while pressed. |
+| RGB LED, LED bar graph | LEDs of 2.0 V (red) and 3.2 V (green and blue), common cathode or anode; the bar graph's segments are the LED part's colors and voltages. |
+| Buzzer | 10 kΩ across its pins; the canvas shows the frequency of the voltage across it while it sounds. |
+| Relay module | With 4 V or more on VCC, IN above 2.5 V (or below it, active low) joins COM to NO; otherwise COM joins NC. |
+| DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
+| Clock generator | 0 V and 5 V behind 10 Ω, starting high, at the frequency set. |
+| Logic gates, multiplexer, D flip-flops | Ideal parts with no supply pins: an input reads low at 1.5 V or less and high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V behind 10 Ω. |
+| Text label | Text on the breadboard that connects to nothing. |
 
 **Analog parts.** Capacitors (ceramic and electrolytic, with their capacitance set in the part's settings) charge
 and discharge: while any capacitor can, the design runs in time steps of 10 µs, and each capacitor is stepped by the
@@ -898,6 +928,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; each test runs with the parts wired in code and again from the build's project file (`tests/Projects/tic-tac-toe.ubsim`) through `CircuitSimulation`; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
+| `ModuleTests` | Each module on a bench supply: the slide and DIP switches, the slide potentiometer and the joystick, the photoresistor, NTC, and gas sensor dividers and comparator outputs, the PIR sensor's delay and supply limit, the rotary encoder's phases, the RGB LED's currents, a bar graph segment, the clock generator sounding the buzzer at its frequency, the relay module (active high and low) and the DPDT relay, the logic parts' truth tables, the 74HC595 and NLSF595 shifting and latching, the 74HC165 loading and shifting, and a 74HC chip on 9 V reported |
 | `MicrocontrollerChipTests` | The ATmega328P's 28 pins with the datasheet's names; the chip without VCC doing nothing; at 8 MHz, its program toggling PB5 at 4 kHz beside an Uno; RESET wired to GND holding it in reset; and as an I2C slave at 0x42, wired to an Uno's A4 and A5 with 4.7 kΩ pull-up resistors, receiving a byte and answering a read with a repeated START (each side's TWI statuses) |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |
@@ -951,7 +982,9 @@ dotnet test --project tests/UBoardSim.App.Tests
 
 | Tests | What they check |
 |:--|:--|
-| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; a bare ATmega328P powered by the Uno, refused a run until it has a program, then lighting its LED at 8 MHz; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups (diodes and transistors among them) and search, with catalog chips, diodes, and transistors placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; and version notes added on save, kept through undo, listed, and the note bar's Enter and Escape |
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; a bare ATmega328P powered by the Uno, refused a run until it has a program, then lighting its LED at 8 MHz; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups (diodes and transistors among them) and search, with catalog chips, diodes, and transistors placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; modules wired to an Uno, with every part in the library in the
+parts list, each module's settings shown, a click on a PIR sensor energizing a relay module and a click on a slide
+switch turning off an RGB LED; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; and version notes added on save, kept through undo, listed, and the note bar's Enter and Escape |
 | `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder and its web server forwarded once the computer joins its access point, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder); and, with `UBOARDSIM_DLC32_I2S_SKETCH` as for `Esp32ClassicTests`, the logic analyzer recording I2S0's pads and the beeper output with its I2S decoder reading the left word 0x80 |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 

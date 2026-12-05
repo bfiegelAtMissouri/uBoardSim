@@ -10,6 +10,9 @@ public enum ChipFamily
 
     /// <summary>CD4000B-series CMOS, supplied by VDD and VSS.</summary>
     Cmos,
+
+    /// <summary>74HC high-speed CMOS, and parts built like it, at VCC = 2 to 6 V.</summary>
+    Hc,
 }
 
 /// <summary>
@@ -22,6 +25,12 @@ public sealed record ChipSpec(string Type, string Marking, string Title, ChipFam
 {
     public bool OpenCollector { get; init; }
 
+    /// <summary>The outputs that are open-drain when only some are (the NLSF595's QA to QH); null for all or none, by
+    /// <see cref="OpenCollector"/>.</summary>
+    public IReadOnlyList<string>? OpenDrainPins { get; init; }
+
+    public bool IsOpenDrain(string pin) => OpenDrainPins?.Contains(pin) ?? OpenCollector;
+
     public IReadOnlyList<(string A, string B)> Switches { get; init; } = [];
 
     /// <summary>A closed switch's resistance.</summary>
@@ -31,9 +40,9 @@ public sealed record ChipSpec(string Type, string Marking, string Title, ChipFam
     /// direction).</summary>
     public bool Bidirectional { get; init; }
 
-    public string Supply => ChipFamily.Ttl == Family ? "VCC" : "VDD";
+    public string Supply => ChipFamily.Cmos == Family ? "VDD" : "VCC";
 
-    public string Ground => ChipFamily.Ttl == Family ? "GND" : "VSS";
+    public string Ground => ChipFamily.Cmos == Family ? "VSS" : "GND";
 
     /// <summary>The pins the chip reads: all but the supplies, unconnected pins, analog switch terminals, and (unless
     /// <see cref="Bidirectional"/>) outputs.</summary>
@@ -267,6 +276,23 @@ public static class ChipCatalog
                 SwitchOhms = 470,
             },
         };
+        var hc = ChipFamily.Hc;
+        string[] qOutputs = ["QA", "QB", "QC", "QD", "QE", "QF", "QG", "QH"];
+        chips.AddRange(
+        [
+            new("74hc595", "74HC595", "74HC595 8-bit shift register with output latches", hc,
+                ["QB", "QC", "QD", "QE", "QF", "QG", "QH", "GND", "QH'", "~SRCLR", "SRCLK", "RCLK", "~OE", "SER", "QA", "VCC"],
+                [.. qOutputs, "QH'"], () => new ShiftLatch595("SER", "SRCLK", "~SRCLR", "RCLK", "~OE", "QH'")),
+            new("74hc165", "74HC165", "74HC165 8-bit parallel-load shift register", hc,
+                ["SH/~LD", "CLK", "E", "F", "G", "H", "~QH", "GND", "QH", "SER", "A", "B", "C", "D", "CLK INH", "VCC"],
+                ["QH", "~QH"], () => new ParallelLoad165()),
+            new("nlsf595", "NLSF595", "NLSF595 tri-color LED driver (open-drain 595)", hc,
+                ["QB", "QC", "QD", "QE", "QF", "QG", "QH", "GND", "SQH", "SCLR", "SCK", "RCK", "OE", "SI", "QA", "VCC"],
+                [.. qOutputs, "SQH"], () => new ShiftLatch595("SI", "SCK", "SCLR", "RCK", "OE", "SQH"))
+            {
+                OpenDrainPins = qOutputs,
+            },
+        ]);
         return chips;
     }
 

@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Modules;
+using UBoardSim.Circuit.Simulation;
+
+namespace UBoardSim.App.Drawing;
+
+/// <summary>The modules of <see cref="ModuleCatalog"/>: a board or package above a row of header pins (or a DIP), with
+/// what the module shows (a lever, a knob, a lit LED) drawn from its settings or, while running, its state.</summary>
+public static partial class PartArt
+{
+    private static readonly IBrush ModuleBlue = new SolidColorBrush(Color.FromRgb(0x1E, 0x4F, 0xA8));
+    private static readonly IBrush ModuleGreen = new SolidColorBrush(Color.FromRgb(0x2A, 0x7A, 0x3A));
+    private static readonly IBrush ModuleBlack = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24));
+    private static readonly IBrush LogicWhite = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF0));
+
+    /// <summary>A module's outline in its own coordinates, or null for a part that is not a module.</summary>
+    private static Rect? ModuleBody(PartDefinition definition, PartInstance? part)
+    {
+        if (!ModuleCatalog.IsModule(definition.Type))
+        {
+            return null;
+        }
+        if ("text" == definition.Type)
+        {
+            var text = TextLabel(part);
+            return new Rect(-0.2, -0.2, text.Width + 0.4, text.Height + 0.4);
+        }
+        int count = definition.Pins.Count;
+        return definition.Type switch
+        {
+            "slide-switch" => new Rect(new Point(-0.8, -2.4), new Point(2.8, 0.4)),
+            "dip-switch-8" => new Rect(new Point(-0.45, 0.45), new Point(7.45, 2.55)),
+            "led-bar-graph" => new Rect(new Point(-0.45, 0.45), new Point(9.45, 2.55)),
+            "slide-potentiometer" => new Rect(new Point(-3.5, -3.2), new Point(5.5, 0.4)),
+            "analog-joystick" => new Rect(new Point(-0.8, -6.4), new Point(4.8, 0.4)),
+            "pir-motion-sensor" => new Rect(new Point(-1.6, -5.2), new Point(3.6, 0.4)),
+            "rotary-encoder" => new Rect(new Point(-0.6, -5.6), new Point(4.6, 0.4)),
+            "rgb-led" => new Rect(new Point(-0.4, -3.0), new Point(3.4, 0.4)),
+            "buzzer" => new Rect(new Point(-1.2, -3.2), new Point(2.2, 0.4)),
+            "relay-module" => new Rect(new Point(-0.6, -6.4), new Point(5.6, 0.4)),
+            "relay-dpdt" => new Rect(new Point(-0.6, -3.2), new Point(7.6, 0.4)),
+            "clock-generator" => new Rect(new Point(-0.6, -2.8), new Point(3.6, 0.4)),
+            _ when "Logic" == definition.Category => new Rect(new Point(-0.6, -3.0), new Point(count - 0.4, 0.4)),
+            _ => new Rect(new Point(-0.6, -4.8), new Point(Math.Max(3, count) - 0.4, 0.4)),
+        };
+    }
+
+    private static FormattedText TextLabel(PartInstance? part) => new(
+        null == part ? "Text" : Text(part, "text", "Text"), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+        Sans, null == part ? 1 : Math.Clamp(Parameter(part, "size", 1), 0.3, 10), Brushes.Black);
+
+    /// <summary>A control's value: from the running part, else the part's setting, else its default (a momentary
+    /// control is released while not running).</summary>
+    public static double ControlValue(PartInstance part, ModuleSpec spec, int index, RunState? run)
+    {
+        if (run?.Controls(part.Id) is { } controls)
+        {
+            return controls.Get(index);
+        }
+        var control = spec.Controls[index];
+        return ControlKind.Momentary == control.Kind ? 0 : Parameter(part, control.Param, control.Default);
+    }
+
+    private static void DrawModule(DrawingContext context, PartInstance part, ModuleSpec spec, RunState? run)
+    {
+        var definition = spec.Definition;
+        var body = Body(definition, part);
+        double Value(int index) => ControlValue(part, spec, index, run);
+        switch (definition.Type)
+        {
+            case "text":
+                context.DrawText(TextLabel(part), new Point(0, 0));
+                return;
+            case "slide-switch":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlack, Outline, new Rect(new Point(-0.8, -2.2), new Point(2.8, -0.4)), 0.1,
+                    0.1);
+                context.DrawRectangle(Brushes.DimGray, null, new Rect(new Point(-0.2, -1.6), new Point(2.2, -1.0)));
+                double lever = 0.5 <= Value(0) ? 1.4 : 0;
+                context.DrawRectangle(Brushes.Silver, Outline, new Rect(lever - 0.1, -1.9, 0.8, 1.2), 0.1, 0.1);
+                return;
+            }
+            case "dip-switch-8":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xC0, 0x20, 0x20)), null, body, 0.1, 0.1);
+                Label(context, "ON", new Point(-0.35, 0.5), 0.35, Brushes.White);
+                for (int i = 0; 8 > i; ++i)
+                {
+                    context.DrawRectangle(Brushes.Black, null, new Rect(i - 0.25, 0.9, 0.5, 1.4));
+                    bool on = 0.5 <= Value(i);
+                    // The switch's knob sits by the ON edge (the upper row) while on.
+                    context.DrawRectangle(Brushes.White, null, new Rect(i - 0.2, on ? 0.95 : 1.65, 0.4, 0.6));
+                    Label(context, (i + 1).ToString(CultureInfo.InvariantCulture), new Point(i - 0.12, 2.0), 0.3,
+                        Brushes.White);
+                }
+                return;
+            }
+            case "led-bar-graph":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlack, null, body, 0.1, 0.1);
+                var bars = run?.Part<BarGraphState>(part.Id);
+                var color = LedColor(part);
+                for (int i = 0; 10 > i; ++i)
+                {
+                    bool on = null != bars && bars.IsOn(i);
+                    var dim = Color.FromRgb((byte)(color.R / 4 + 30), (byte)(color.G / 4 + 30), (byte)(color.B / 4 + 30));
+                    context.DrawRectangle(new SolidColorBrush(on ? color : dim), null, new Rect(i - 0.3, 0.8, 0.6, 1.4));
+                }
+                return;
+            }
+            case "slide-potentiometer":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlack, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                context.DrawRectangle(Brushes.DimGray, null, new Rect(new Point(-2.8, -1.8), new Point(4.8, -1.4)));
+                double x = -2.8 + 7.6 * Value(0);
+                context.DrawRectangle(Brushes.WhiteSmoke, Outline, new Rect(x - 0.4, -2.6, 0.8, 2.0), 0.1, 0.1);
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "analog-joystick":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlack, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+                var center = new Point(2, -3.6);
+                context.DrawEllipse(Brushes.DimGray, null, center, 2.2, 2.2);
+                double horz = Value(0), vert = Value(1);
+                bool pressed = 0.5 <= Value(2);
+                var stick = new Point(center.X + 1.4 * (horz - 0.5) * 2, center.Y - 1.4 * (vert - 0.5) * 2);
+                context.DrawEllipse(pressed ? Brushes.Gray : Brushes.Silver, Outline, stick, 1.1, 1.1);
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "photoresistor-sensor" or "ntc-temperature-sensor" or "gas-sensor":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                var center = new Point(body.Center.X, -3.1);
+                switch (definition.Type)
+                {
+                    case "photoresistor-sensor":
+                        context.DrawEllipse(Brushes.Wheat, Outline, center, 1.1, 1.1);
+                        context.DrawLine(new Pen(Brushes.IndianRed, 0.15), center + new Vector(-0.7, -0.3),
+                            center + new Vector(0.7, 0.3));
+                        break;
+                    case "ntc-temperature-sensor":
+                        context.DrawEllipse(Brushes.Black, null, center, 0.6, 0.6);
+                        break;
+                    default:
+                        context.DrawEllipse(Brushes.Silver, Outline, center, 1.4, 1.4);
+                        context.DrawEllipse(Brushes.Gray, null, center, 0.9, 0.9);
+                        break;
+                }
+                Label(context, ReadingText(spec, Value(0)), new Point(body.X + 0.2, -4.75), 0.5, Brushes.White);
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "pir-motion-sensor":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleGreen, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                bool active = run?.Part<MotionSensor>(part.Id)?.Out ?? false;
+                context.DrawEllipse(active ? Brushes.LightYellow : Brushes.WhiteSmoke, Outline, new Point(1, -2.8),
+                    2.0, 2.0);
+                if (active)
+                {
+                    context.DrawEllipse(Brushes.Orange, null, new Point(1, -2.8), 0.4, 0.4);
+                }
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "rotary-encoder":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                var center = new Point(2, -3.2);
+                var encoder = run?.Part<RotaryEncoder>(part.Id);
+                bool pressed = encoder?.Pressed ?? false;
+                context.DrawEllipse(pressed ? Brushes.DimGray : Brushes.Black, Outline, center, 1.8, 1.8);
+                // The knob's mark turns 18° a detent (20 detents a turn).
+                double angle = (encoder?.Position ?? 0) * Math.PI / 10 - Math.PI / 2;
+                context.DrawLine(new Pen(Brushes.White, 0.2, lineCap: PenLineCap.Round), center,
+                    center + new Vector(1.4 * Math.Cos(angle), 1.4 * Math.Sin(angle)));
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "rgb-led":
+            {
+                DrawLegs(context, definition);
+                var led = run?.Part<RgbLedState>(part.Id);
+                var center = new Point(1.5, -1.6);
+                if (null != led)
+                {
+                    // Each color's brightness rises with its current, full at 10 mA.
+                    var (red, green, blue) = led.Milliamps;
+                    byte Level(double milliamps) => (byte)Math.Clamp(255 * milliamps / 10, 0, 255);
+                    var mixed = Color.FromRgb(Level(red), Level(green), Level(blue));
+                    if (0 < mixed.R + mixed.G + mixed.B)
+                    {
+                        context.DrawEllipse(new SolidColorBrush(mixed, 0.4), null, center, 2.0, 2.0);
+                        context.DrawEllipse(new SolidColorBrush(mixed), Outline, center, 1.2, 1.2);
+                        return;
+                    }
+                }
+                context.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8), 0.9), Outline, center, 1.2, 1.2);
+                return;
+            }
+            case "buzzer":
+            {
+                DrawLegs(context, definition);
+                context.DrawEllipse(ModuleBlack, Outline, new Point(0.5, -1.4), 1.6, 1.6);
+                context.DrawEllipse(Brushes.DimGray, null, new Point(0.5, -1.4), 0.3, 0.3);
+                Label(context, "+", new Point(1.1, -0.85), 0.5, Brushes.White);
+                double frequency = run?.Part<BuzzerState>(part.Id)?.Frequency ?? 0;
+                if (0 < frequency)
+                {
+                    Label(context, $"{frequency:0} Hz", new Point(-1.2, -4.4), 0.7, Brushes.DarkOrange);
+                }
+                return;
+            }
+            case "relay-module":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                bool energized = run?.Part<RelayModule>(part.Id)?.Energized ?? false;
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x30, 0x60, 0xD0)), Outline,
+                    new Rect(new Point(0.2, -5.8), new Point(4.8, -2.0)), 0.1, 0.1);
+                Label(context, "RELAY", new Point(1.0, -4.3), 0.6, Brushes.White);
+                Led(context, new Point(-0.1, -1.4), energized ? Colors.Red : Color.FromRgb(0x60, 0x20, 0x20), energized);
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "relay-dpdt":
+            {
+                DrawLegs(context, definition);
+                bool energized = run?.Part<DpdtRelay>(part.Id)?.Energized ?? false;
+                context.DrawRectangle(ModuleBlack, Outline, body.Deflate(new Thickness(0, 0, 0, 0.6)), 0.1, 0.1);
+                Label(context, energized ? "KS2E-M  ON" : "KS2E-M", new Point(0, -2.6), 0.55, Brushes.White);
+                PinNames(context, definition, Brushes.White);
+                return;
+            }
+            case "clock-generator":
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(LogicWhite, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                Label(context, FormatHertz(Parameter(part, "frequency", 1)), new Point(-0.4, -2.6), 0.55, Brushes.Black);
+                PinNames(context, definition, Brushes.Black);
+                return;
+            }
+            case var _ when "Logic" == definition.Category:
+            {
+                DrawLegs(context, definition);
+                context.DrawRectangle(LogicWhite, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+                string name = definition.Type switch
+                {
+                    "mux-2" => "MUX",
+                    "flip-flop-d" or "flip-flop-dsr" => "D FF",
+                    _ => definition.Type["gate-".Length..].ToUpperInvariant(),
+                };
+                Label(context, name, new Point(body.X + 0.2, -2.9), 0.8, Brushes.Black);
+                PinNames(context, definition, Brushes.Black);
+                return;
+            }
+        }
+        context.DrawRectangle(ModuleBlue, Outline, body, 0.2, 0.2);
+        DrawLegs(context, definition);
+        PinNames(context, definition, Brushes.White);
+    }
+
+    /// <summary>The pin names printed above a module's header pins.</summary>
+    private static void PinNames(DrawingContext context, PartDefinition definition, IBrush brush)
+    {
+        foreach (var pin in definition.Pins)
+        {
+            var formatted = new FormattedText(pin.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans,
+                0.32, brush);
+            context.DrawText(formatted, new Point(pin.X - formatted.Width / 2, pin.Y - 0.85));
+        }
+    }
+
+    /// <summary>A slider control's value with its unit, as the part and the properties show it.</summary>
+    public static string ReadingText(ModuleSpec spec, double value)
+    {
+        var control = spec.Controls.First(control => ControlKind.Slider == control.Kind);
+        string number = value.ToString("F" + control.Decimals.ToString(CultureInfo.InvariantCulture),
+            CultureInfo.InvariantCulture);
+        return 0 == control.Unit.Length ? number : $"{number} {control.Unit}";
+    }
+
+    /// <summary>A frequency as it is written: 1 Hz, 2.5 kHz, 1 MHz.</summary>
+    public static string FormatHertz(double hertz) => hertz switch
+    {
+        >= 1e6 => $"{hertz / 1e6:0.###} MHz",
+        >= 1e3 => $"{hertz / 1e3:0.###} kHz",
+        _ => $"{hertz:0.###} Hz",
+    };
+}

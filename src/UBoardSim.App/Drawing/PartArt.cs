@@ -13,7 +13,7 @@ namespace UBoardSim.App.Drawing;
 /// canvas turns and moves them to the part's place. Two-lead parts (resistors, LEDs, capacitors) are drawn between
 /// their legs instead.
 /// </summary>
-public static class PartArt
+public static partial class PartArt
 {
     private static readonly Typeface Sans = new("Inter");
     private static readonly IBrush HoleBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A));
@@ -35,7 +35,7 @@ public static class PartArt
 
     /// <summary>Whether a part is a chip in a DIP package: a logic chip, a linear IC, or a microcontroller.</summary>
     public static bool IsChip(PartDefinition definition) =>
-        definition.Category is "74LS TTL" or "CD4000 CMOS" or "Linear ICs" or "Microcontrollers";
+        definition.Category is "74LS TTL" or "74HC CMOS" or "CD4000 CMOS" or "Linear ICs" or "Microcontrollers";
 
     /// <summary>Whether a part is a three-lead package in a row (a regulator or a transistor: TO-220, TO-92, or
     /// TO-18).</summary>
@@ -46,9 +46,14 @@ public static class PartArt
     /// <summary>Whether a part is drawn between its legs rather than in its own coordinates.</summary>
     public static bool IsTwoLead(PartDefinition definition) => definition.FlexibleLeads;
 
-    /// <summary>The outline used to pick a part, in its own coordinates.</summary>
-    public static Rect Body(PartDefinition definition)
+    /// <summary>The outline used to pick a part, in its own coordinates. A text label's outline depends on its text,
+    /// so it needs <paramref name="part"/>.</summary>
+    public static Rect Body(PartDefinition definition, PartInstance? part = null)
     {
+        if (ModuleBody(definition, part) is { } module)
+        {
+            return module;
+        }
         switch (definition.Type)
         {
             case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
@@ -89,6 +94,11 @@ public static class PartArt
     /// <summary>Draws a part in its own coordinates.</summary>
     public static void Draw(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
     {
+        if (UBoardSim.Circuit.Modules.ModuleCatalog.Find(definition.Type) is { } module)
+        {
+            DrawModule(context, part, module, run);
+            return;
+        }
         switch (definition.Type)
         {
             case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
