@@ -239,7 +239,7 @@ public class SleepModeTests
         """, (AdcVector, "nop")));
         uno.RunCycles(20_000);
         Assert.True(uno.Cpu.Sleeping);
-        Assert.True(uno.Adc.Converting);
+        Assert.True(uno.Adc!.Converting);
         Assert.Equal(0, uno.Cpu.Data[20]);
     }
 

@@ -227,7 +227,7 @@ public class CircuitSimulationTests
             }
             """), Library);
         Assert.Equal(2.5, simulation.NodeOf(new PinRef("nano", "A6")).Volts, 3);
-        Assert.Equal(2.5, simulation.Board!.Adc.ChannelValues[6], 3);
+        Assert.Equal(2.5, simulation.Board!.Adc!.ChannelValues[6], 3);
     }
 
     /// <summary>A project: an Uno below an 830-point breadboard with <paramref name="parts"/> and <paramref name="wires"/>.</summary>

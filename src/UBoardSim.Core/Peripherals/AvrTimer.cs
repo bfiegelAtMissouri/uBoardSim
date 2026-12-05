@@ -631,8 +631,12 @@ public sealed class AvrTimer
                 return false;
             };
         }
-        cpu.WriteHooks[config.TIFR] = (value, oldValue, _, _) =>
+        // TIMSK and TIFR shared with another timer (the ATtiny2313A/4313's): its hooks run first.
+        var sharedFlagHook = config.SharedInterruptRegisters ? cpu.WriteHooks[config.TIFR] : null;
+        var sharedMaskHook = config.SharedInterruptRegisters ? cpu.WriteHooks[config.TIMSK] : null;
+        cpu.WriteHooks[config.TIFR] = (value, oldValue, address, mask) =>
         {
+            sharedFlagHook?.Invoke(value, oldValue, address, mask);
             // Writing 1 to a flag clears it; writing 0 leaves it.
             cpu.Data[config.TIFR] = (byte)(oldValue & ~value);
             cpu.ClearInterruptByFlag(ovf, value);
@@ -653,8 +657,9 @@ public sealed class AvrTimer
             AttachAsynchronousRegisters();
             cpu.SleepChanged += SleepChanged;
         }
-        cpu.WriteHooks[config.TIMSK] = (value, _, _, _) =>
+        cpu.WriteHooks[config.TIMSK] = (value, oldValue, address, mask) =>
         {
+            sharedMaskHook?.Invoke(value, oldValue, address, mask);
             cpu.UpdateInterruptEnable(ovf, value);
             cpu.UpdateInterruptEnable(ocfA, value);
             cpu.UpdateInterruptEnable(ocfB, value);

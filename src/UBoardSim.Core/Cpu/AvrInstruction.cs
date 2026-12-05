@@ -823,7 +823,7 @@ public static class AvrInstruction
             byte control = data[sleepControl.Address];
             if (0 != (control & sleepControl.EnableMask))
             {
-                cpu.SleepMode = (control >> sleepControl.ModeShift) & sleepControl.ModeMask;
+                cpu.SleepMode = sleepControl.Mode(control);
                 cpu.Sleeping = true;
             }
         }

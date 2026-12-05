@@ -308,7 +308,7 @@ public class ArduinoMega2560Tests
     public void AdcInputs()
     {
         var mega = new ArduinoMega2560();
-        mega.Adc.ArefCapacitor = null; // an ideal reference: these conversions change it from one to the next
+        mega.Adc!.ArefCapacitor = null; // an ideal reference: these conversions change it from one to the next
         for (int channel = 0; 16 > channel; ++channel)
         {
             mega.SetAnalogVoltage(channel, 0.1 * channel);
@@ -600,7 +600,7 @@ public class ArduinoMega2560Tests
     {
         var mega = new ArduinoMega2560();
         var issues = new List<AdcSettlingIssue>();
-        mega.Adc.UnsettledConversion += issues.Add;
+        mega.Adc!.UnsettledConversion += issues.Add;
         Convert(mega, 0x40, 0x00); // AVCC (changed from AREF), ADC0
         Assert.Equal([AdcSettlingIssue.FirstAfterReferenceChange], issues);
         issues.Clear();
@@ -670,7 +670,7 @@ public class ArduinoMega2560Tests
     {
         var mega = new ArduinoMega2560();
         var issues = new List<AdcSettlingIssue>();
-        mega.Adc.UnsettledConversion += issues.Add;
+        mega.Adc!.UnsettledConversion += issues.Add;
         var starts = new List<long>();
         var convert = mega.Adc.OnAdcRead;
         mega.Adc.OnAdcRead = input =>
@@ -695,7 +695,7 @@ public class ArduinoMega2560Tests
     {
         var mega = new ArduinoMega2560();
         var issues = new List<AdcSettlingIssue>();
-        mega.Adc.UnsettledConversion += issues.Add;
+        mega.Adc!.UnsettledConversion += issues.Add;
         var cpu = mega.Cpu;
         cpu.WriteData(ADMUX, 0xC9);
         mega.RunCycles(130 * 16);

@@ -89,7 +89,7 @@ public class ArefCapacitorTests
     public void IdealReference()
     {
         var uno = new ArduinoUno();
-        uno.Adc.ArefCapacitor = null;
+        uno.Adc!.ArefCapacitor = null;
         uno.Cpu.WriteData(ADMUX, 0x4E);
         uno.Cpu.WriteData(ADCSRA, AdcOn);
         Convert(uno);
@@ -104,7 +104,7 @@ public class ArefCapacitorTests
         uno.Cpu.WriteData(ADMUX, 0xCE); // 1.1 V
         uno.Cpu.WriteData(ADCSRA, AdcOn);
         uno.RunMilliseconds(30);
-        uno.Adc.Aref = 2.2;
+        uno.Adc!.Aref = 2.2;
         uno.Cpu.WriteData(ADMUX, 0x0E); // AREF
         Convert(uno);
         Assert.Equal(512, Convert(uno));

@@ -97,7 +97,7 @@ public sealed class ArduinoMega2560 : AvrBoard
     public ArduinoMega2560(IEepromBackend? eepromBackend = null, AvrFuses? fuses = null)
         : base(AvrChipConfigs.Atmega2560, FrequencyHz, HeaderPins, true, eepromBackend, fuses)
     {
-        Adc.ArefCapacitor = ArefCapacitor;
+        Adc!.ArefCapacitor = ArefCapacitor;
         PortA = Port('A');
         PortB = Port('B');
         PortC = Port('C');

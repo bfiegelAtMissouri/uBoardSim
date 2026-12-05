@@ -14,11 +14,10 @@ public sealed record AvrPowerManagementConfig
     /// <summary>The register with the sleep enable and sleep mode bits: SMCR, or MCUCR on the ATtiny25/45/85.</summary>
     public required int SMCR { get; init; }
 
-    /// <summary>The sleep enable bit (SE), and the position and mask of the sleep mode bits (SM2:0 or SM1:0) in
-    /// <see cref="SMCR"/>.</summary>
+    /// <summary>The sleep enable bit (SE), and the sleep mode bits (SM2:0 or SM1:0, SM0 lowest) in
+    /// <see cref="SMCR"/>: SM1 (bit 6) and SM0 (bit 4) are apart on the ATtiny2313A/4313.</summary>
     public byte SleepEnableMask { get; init; } = 0x01;
-    public int SleepModeShift { get; init; } = 1;
-    public int SleepModeMask { get; init; } = 0x07;
+    public byte SleepModeBits { get; init; } = 0x0E;
 
     /// <summary>
     /// For a part whose sleep mode bits are not the ATmega328P's SM2:0, the mode that each value selects, in the
@@ -108,8 +107,7 @@ public sealed class AvrPowerManagement
         this.config = config;
         this.adc = adc;
         this.freqHz = freqHz;
-        cpu.SleepControl = new SleepControlBits(config.SMCR, config.SleepEnableMask, config.SleepModeShift,
-            config.SleepModeMask);
+        cpu.SleepControl = new SleepControlBits(config.SMCR, config.SleepEnableMask, config.SleepModeBits);
         foreach (int register in config.PowerReductionRegisters)
         {
             cpu.WriteHooks[register] = (value, _, _, _) =>

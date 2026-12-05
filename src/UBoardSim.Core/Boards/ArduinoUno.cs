@@ -69,7 +69,7 @@ public sealed class ArduinoUno : AvrBoard
         PortB = Port('B');
         PortC = Port('C');
         PortD = Port('D');
-        Adc.ArefCapacitor = ArefCapacitor;
+        Adc!.ArefCapacitor = ArefCapacitor;
         Timer0 = Timers[0];
         Timer1 = Timers[1];
         Timer2 = Timers[2];

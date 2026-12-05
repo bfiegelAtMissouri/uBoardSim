@@ -40,7 +40,8 @@ public sealed record AvrChipConfig
     /// <summary>The SPI and the TWI, or null for a part without them (the ATtiny25/45/85, whose USI is not simulated).</summary>
     public AvrSpiConfig? Spi { get; init; }
     public AvrTwiConfig? Twi { get; init; }
-    public required AvrAdcConfig Adc { get; init; }
+    /// <summary>The ADC, or null for a part without one (the ATtiny2313A/4313).</summary>
+    public AvrAdcConfig? Adc { get; init; }
     public required AvrAnalogComparatorConfig Comparator { get; init; }
     public required AvrEepromConfig Eeprom { get; init; }
     public required AvrWatchdogConfig Watchdog { get; init; }
@@ -202,6 +203,42 @@ public static class AvrChipConfigs
         McuControl = AvrMcuControlConfigs.Attiny85,
         Clock = AttinyX5Configs.Clock,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
+        ResetDelayMilliseconds = 64,
+        PowerOnRisingVolts = 1.4,
+        PowerOnFallingVolts = 1.3,
+    };
+
+    /// <summary>The ATtiny4313: 4 KB of flash, 256 bytes of SRAM, 256 bytes of EEPROM, ports A (PA0 to PA2), B (PB0 to
+    /// PB7), and D (PD0 to PD6).</summary>
+    public static readonly AvrChipConfig Attiny4313 = AttinyX313("ATtiny4313", 4 * 1024, 256, [0x1E, 0x92, 0x0D]);
+
+    /// <summary>The ATtiny2313A: 2 KB of flash, 128 bytes of SRAM, 128 bytes of EEPROM.</summary>
+    public static readonly AvrChipConfig Attiny2313 = AttinyX313("ATtiny2313A", 2 * 1024, 128, [0x1E, 0x91, 0x0A]);
+
+    /// <summary>
+    /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The reset time-out is
+    /// 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on reset
+    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Not simulated: the
+    /// USI, self-programming (SPM), and BODS.
+    /// </summary>
+    private static AvrChipConfig AttinyX313(string name, int flashBytes, int sramAndEepromBytes,
+        IReadOnlyList<byte> signature) => new()
+    {
+        Name = name,
+        FlashBytes = flashBytes,
+        SramBytes = sramAndEepromBytes,
+        RegisterSpace = 0x60,
+        Ports = [AttinyX313Configs.PortA, AttinyX313Configs.PortB, AttinyX313Configs.PortD],
+        PortLetters = "ABD",
+        Timers = [AttinyX313Configs.Timer0, AttinyX313Configs.Timer1],
+        Usarts = [AttinyX313Configs.Usart],
+        Comparator = AttinyX313Configs.Comparator,
+        Eeprom = AttinyX313Configs.Eeprom(sramAndEepromBytes),
+        Watchdog = AttinyX313Configs.Watchdog,
+        PowerManagement = AttinyX313Configs.PowerManagement,
+        McuControl = AttinyX313Configs.McuControl,
+        Clock = AttinyX5Configs.Clock,
+        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,

@@ -61,7 +61,8 @@ public abstract class AvrBoard : IBoard
     public AvrSpi? Spi { get; }
     public AvrTwi? Twi { get; }
 
-    public AvrAdc Adc { get; }
+    /// <summary>The ADC, or null on a chip without one (the ATtiny2313A/4313).</summary>
+    public AvrAdc? Adc { get; }
     public AvrAnalogComparator Comparator { get; }
     public AvrPowerManagement PowerManagement { get; }
     public AvrMcuControl McuControl { get; }
@@ -179,7 +180,7 @@ public abstract class AvrBoard : IBoard
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
         Spi = null == chip.Spi ? null : new AvrSpi(Cpu, chip.Spi, frequencyHz);
         Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
-        Adc = new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts };
+        Adc = null == chip.Adc ? null : new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts };
         Twi = null == chip.Twi ? null : new AvrTwi(Cpu, chip.Twi, frequencyHz);
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc,
             chip.ComparatorCaptureTimer is { } captureTimer ? Timers[captureTimer] : null);
@@ -243,7 +244,7 @@ public abstract class AvrBoard : IBoard
     /// </summary>
     private void ConnectDrivenAnalogInputs()
     {
-        Adc.DrivenChannelVolts = channel => channelPins.Length > channel && channelPins[channel] is { } pin
+        Adc?.DrivenChannelVolts = channel => channelPins.Length > channel && channelPins[channel] is { } pin
             ? DrivenVolts(pin.Port, pin.Bit)
             : null;
         var ain0Port = Cpu.GpioByPort.GetValueOrDefault(Chip.Comparator.Ain0Port);
@@ -510,7 +511,7 @@ public abstract class AvrBoard : IBoard
         {
             Cpu.Data[config.UCSRC] = UCSRC_RESET;
         }
-        Adc.Reset();
+        Adc?.Reset();
         Comparator.Reset();
         if (null != Twi)
         {
@@ -648,7 +649,7 @@ public abstract class AvrBoard : IBoard
             int adcChannel = Array.FindIndex(channelPins, pin => name == pin?.Name);
             if (0 <= adcChannel)
             {
-                Adc.ChannelValues[adcChannel] = volts;
+                Adc!.ChannelValues[adcChannel] = volts;
             }
             Comparator.SetInputVoltages(ain0PinName == name ? volts : Comparator.Ain0Volts,
                 ain1PinName == name ? volts : Comparator.Ain1Volts);
@@ -686,7 +687,7 @@ public abstract class AvrBoard : IBoard
             SetAnalogVoltage(pin.Name, volts); // a comparator input too
             return;
         }
-        Adc.ChannelValues[channel] = volts;
+        Adc!.ChannelValues[channel] = volts;
         Comparator.Update();
     }
 

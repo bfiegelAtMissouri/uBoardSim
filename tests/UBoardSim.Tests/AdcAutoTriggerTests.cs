@@ -98,7 +98,7 @@ public class AdcAutoTriggerTests
         uno.RunCycles(200);
         Assert.Equal(ADIF, uno.Cpu.Data[ADCSRA] & ADIF);
         uno.Cpu.WriteData(ADCSRA, ADEN | ADATE | 0x02);
-        Assert.False(uno.Adc.Converting);
+        Assert.False(uno.Adc!.Converting);
         uno.RunCycles(200);
         Assert.False(uno.Adc.Converting);
         Assert.Equal(0, uno.Cpu.Data[ADCSRA] & ADSC);
@@ -225,7 +225,7 @@ public class AdcAutoTriggerTests
         uno.Cpu.WriteData(ADCSRA, ADEN | ADSC | 0x07);
         uno.RunCycles(1000);
         uno.Cpu.WriteData(ADCSRA, 0x07);
-        Assert.False(uno.Adc.Converting);
+        Assert.False(uno.Adc!.Converting);
         Assert.Equal(0, uno.Cpu.Data[ADCSRA] & ADSC);
         uno.RunCycles(4000);
         Assert.Empty(ends);
@@ -243,7 +243,7 @@ public class AdcAutoTriggerTests
         uno.Cpu.WriteData(TCCR0B, 0x01);
         uno.RunCycles(200);
         Assert.Equal(0x02, uno.Cpu.Data[TIFR0] & 0x02);
-        Assert.False(uno.Adc.Converting);
+        Assert.False(uno.Adc!.Converting);
         Assert.Equal(0, uno.Cpu.Data[ADCSRA] & ADSC);
         uno.RunCycles(100); // the overflow at 256
         Assert.True(uno.Adc.Converting);
@@ -259,7 +259,7 @@ public class AdcAutoTriggerTests
         uno.Cpu.WriteData(ADCSRA, ADSC | ADATE | 0x01);
         uno.RunCycles(500);
         Assert.Single(ends);
-        Assert.False(uno.Adc.Converting);
+        Assert.False(uno.Adc!.Converting);
         Assert.Equal(0, Result(uno));
     }
 }

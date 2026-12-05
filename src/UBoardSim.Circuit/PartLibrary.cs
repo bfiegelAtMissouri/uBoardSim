@@ -78,6 +78,16 @@ public sealed class PartLibrary
                 ["VCC", "PB0", "PB1", "RESET", "PB2", "PA7", "PA6", "PA5", "PA4", "PA3", "PA2", "PA1", "PA0", "GND"],
                 "Microcontrollers", name.ToUpperInvariant()));
         }
+        // The ATtiny4313 and ATtiny2313A in their 20-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1 is
+        // RESET (PA2).
+        foreach (var (type, name, marking) in new[] { ("attiny4313", "ATtiny4313", "ATTINY4313"),
+                     ("attiny2313", "ATtiny2313A", "ATTINY2313A") })
+        {
+            library.Add(Dip(type, $"{name} microcontroller", 3,
+                ["RESET", "PD0", "PD1", "PA1", "PA0", "PD2", "PD3", "PD4", "PD5", "GND", "PD6", "PB0", "PB1", "PB2",
+                    "PB3", "PB4", "PB5", "PB6", "PB7", "VCC"],
+                "Microcontrollers", marking));
+        }
         library.Add(Categorized(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
             "Displays and input"));
         // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom

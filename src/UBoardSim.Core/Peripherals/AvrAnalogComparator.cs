@@ -86,7 +86,7 @@ public sealed class AvrAnalogComparator
 
     private readonly AvrCpu cpu;
     private readonly AvrAnalogComparatorConfig config;
-    private readonly AvrAdc adc;
+    private readonly AvrAdc? adc;
     private readonly AvrTimer? captureTimer;
     private readonly AvrInterruptConfig comparatorInterrupt;
 
@@ -105,9 +105,10 @@ public sealed class AvrAnalogComparator
     /// <inheritdoc cref="DrivenAin0Volts"/>
     public Func<double?>? DrivenAin1Volts { get; set; }
 
-    /// <param name="adc">The ADC, whose multiplexer and input voltages the negative input can use.</param>
+    /// <param name="adc">The ADC, whose multiplexer and input voltages the negative input can use, or null for a part
+    /// without one (the ATtiny2313A/4313), whose negative input is always AIN1.</param>
     /// <param name="captureTimer">The timer whose input capture unit ACIC connects the output to, or null.</param>
-    public AvrAnalogComparator(AvrCpu cpu, AvrAnalogComparatorConfig config, AvrAdc adc, AvrTimer? captureTimer)
+    public AvrAnalogComparator(AvrCpu cpu, AvrAnalogComparatorConfig config, AvrAdc? adc, AvrTimer? captureTimer)
     {
         this.cpu = cpu;
         this.config = config;
@@ -142,9 +143,12 @@ public sealed class AvrAnalogComparator
                 return true;
             };
         }
-        cpu.AddWriteListener(config.ADCSRA, Update);
-        cpu.AddWriteListener(config.ADCSRB, Update);
-        cpu.AddWriteListener(config.ADMUX, Update);
+        if (null != adc)
+        {
+            cpu.AddWriteListener(config.ADCSRA, Update);
+            cpu.AddWriteListener(config.ADCSRB, Update);
+            cpu.AddWriteListener(config.ADMUX, Update);
+        }
         cpu.DomainResumed += (domain, _) =>
         {
             if (ClockDomain.Io == domain || ClockDomain.Adc == domain)
@@ -189,7 +193,7 @@ public sealed class AvrAnalogComparator
         get
         {
             // The ADC multiplexer needs the ADC's clock: not with PRR.PRADC set.
-            bool multiplexed = 0 != (cpu.Data[config.ADCSRB] & ACME) && 0 == (cpu.Data[config.ADCSRA] & ADEN)
+            bool multiplexed = null != adc && 0 != (cpu.Data[config.ADCSRB] & ACME) && 0 == (cpu.Data[config.ADCSRA] & ADEN)
                 && !cpu.IsFrozen(ClockDomain.Adc);
             if (!multiplexed)
             {
@@ -200,7 +204,7 @@ public sealed class AvrAnalogComparator
             {
                 channel += 8;
             }
-            return adc.ChannelVoltage(channel);
+            return adc!.ChannelVoltage(channel);
         }
     }
 

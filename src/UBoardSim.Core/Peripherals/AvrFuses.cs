@@ -37,18 +37,23 @@ public sealed record AvrFuses
     /// boot loader section (the ATtiny25/45/85).</summary>
     public IReadOnlyList<int> BootSizes { get; init; } = [256, 512, 1024, 2048];
 
-    /// <summary>True when BODLEVEL2:0 are bits 2:0 of the high fuse (the ATtiny25/45/85) rather than of the extended
-    /// fuse.</summary>
+    /// <summary>True when BODLEVEL2:0 are in the high fuse (the ATtiny chips) rather than in the extended fuse.</summary>
     public bool BodLevelInHighFuse { get; init; }
+
+    /// <summary>The position of BODLEVEL0: bit 0, or bit 1 in the ATtiny2313A/4313's high fuse.</summary>
+    public int BodLevelShift { get; init; }
 
     /// <summary>
     /// An ATtiny with <paramref name="flashBytes"/> of flash and the signature bytes <paramref name="signature"/>, with
-    /// low fuse 0xE2 (the 8 MHz internal oscillator, CKDIV8 unprogrammed) and the factory high and extended fuses
-    /// (0xDF and 0xFF: the brown-out detector disabled). BODLEVEL2:0 are in the high fuse.
+    /// low fuse <paramref name="low"/> (0xE2, or 0xE4 on the ATtiny2313A/4313: the 8 MHz internal oscillator, CKDIV8
+    /// unprogrammed) and the factory high and extended fuses (0xDF and 0xFF: the brown-out detector disabled).
+    /// BODLEVEL2:0 are in the high fuse, from bit <paramref name="bodLevelShift"/>.
     /// </summary>
-    public static AvrFuses Attiny(int flashBytes, IReadOnlyList<byte> signature) => new()
+    public static AvrFuses Attiny(int flashBytes, IReadOnlyList<byte> signature, byte low = 0xE2,
+        int bodLevelShift = 0) => new()
     {
-        Low = 0xE2,
+        Low = low,
+        BodLevelShift = bodLevelShift,
         High = 0xDF,
         Extended = 0xFF,
         Signature = signature,
@@ -84,7 +89,7 @@ public sealed record AvrFuses
     /// The brown-out trigger level VBOT that BODLEVEL2:0 selects (typical values), or null when the BOD is disabled
     /// (111) or the setting is reserved.
     /// </summary>
-    public double? BrownOutVolts => ((BodLevelInHighFuse ? High : Extended) & 0x07) switch
+    public double? BrownOutVolts => (((BodLevelInHighFuse ? High : Extended) >> BodLevelShift) & 0x07) switch
     {
         0b110 => 1.8,
         0b101 => 2.7,

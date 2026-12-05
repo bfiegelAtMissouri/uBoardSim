@@ -49,8 +49,27 @@ public sealed class AvrInterruptConfig
 }
 
 /// <summary>The register that holds the sleep enable bit and the sleep mode bits: its address, the sleep enable bit's
-/// mask, and the position and mask of the sleep mode bits.</summary>
-public readonly record struct SleepControlBits(int Address, byte EnableMask, int ModeShift, int ModeMask);
+/// mask, and the mask of the sleep mode bits, lowest first (SM0, SM1, SM2), which need not be next to each other.</summary>
+public readonly record struct SleepControlBits(int Address, byte EnableMask, byte ModeBits)
+{
+    /// <summary>The sleep mode that <paramref name="control"/> selects: its mode bits gathered, SM0 lowest.</summary>
+    public int Mode(byte control)
+    {
+        int mode = 0, weight = 1;
+        for (int bit = 0; 8 > bit; ++bit)
+        {
+            if (0 != (ModeBits & (1 << bit)))
+            {
+                if (0 != (control & (1 << bit)))
+                {
+                    mode |= weight;
+                }
+                weight <<= 1;
+            }
+        }
+        return mode;
+    }
+}
 
 /// <summary>
 /// The AVR CPU state: program memory, data space (registers, I/O registers, and SRAM), the program counter, the
@@ -494,9 +513,9 @@ public sealed class AvrCpu
 
     /// <summary>
     /// Where the SLEEP instruction finds the sleep enable bit and the sleep mode: SMCR's SE (bit 0) and SM2:0 (bits 3:1)
-    /// on the ATmega328P and ATmega2560; MCUCR's SE (bit 5) and SM1:0 (bits 4:3) on the ATtiny25/45/85.
+    /// on the ATmega328P and ATmega2560; MCUCR's SE and SM1:0 on the ATtiny chips.
     /// </summary>
-    public SleepControlBits SleepControl { get; set; } = new(0x53, 0x01, 1, 0x07);
+    public SleepControlBits SleepControl { get; set; } = new(0x53, 0x01, 0x0E);
 
     /// <summary>True while MCUCR.PUD disables the pull-ups of every port.</summary>
     public bool PullUpsDisabled { get; set; }

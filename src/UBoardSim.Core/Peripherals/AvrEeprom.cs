@@ -47,6 +47,7 @@ public sealed record AvrEepromConfig
     public required int EECR { get; init; }
     public required int EEDR { get; init; }
     public required int EEARL { get; init; }
+    /// <summary>EEARH, or 0 for a part whose EEPROM addresses fit in EEARL (the ATtiny2313A/4313).</summary>
     public required int EEARH { get; init; }
 
     /// <summary>The EEPROM size in bytes; EEAR is masked to it.</summary>
@@ -126,7 +127,8 @@ public sealed class AvrEeprom
 
         cpu.WriteHooks[config.EECR] = (eecr, oldValue, _, _) =>
         {
-            int address = ((cpu.Data[config.EEARH] << 8) | cpu.Data[config.EEARL]) & (config.Size - 1);
+            int high = 0 == config.EEARH ? 0 : cpu.Data[config.EEARH];
+            int address = ((high << 8) | cpu.Data[config.EEARL]) & (config.Size - 1);
             bool writing = WriteInProgress;
 
             // While a write is in progress (EEPE set), writes to EEPM are ignored.

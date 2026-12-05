@@ -175,8 +175,7 @@ public static class AttinyX5Configs
     {
         SMCR = MCUCR,
         SleepEnableMask = 0x20,
-        SleepModeShift = 3,
-        SleepModeMask = 0x03,
+        SleepModeBits = 0x18,
         SleepModes = [AvrPowerManagement.Idle, AvrPowerManagement.AdcNoiseReduction, AvrPowerManagement.PowerDown, -1],
         PowerReductionRegisters = [PRR],
         PowerReductionBits = [(PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 0, ClockDomain.Adc)],

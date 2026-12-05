@@ -114,7 +114,8 @@ public sealed class AvrMcuControl
         var sharedHook = cpu.WriteHooks[mcucr];
         cpu.WriteHooks[mcucr] = (value, oldValue, address, mask) =>
         {
-            byte stored = (byte)((value & (PUD | config.SharedBits)) | (oldValue & (hasIvsel ? IVSEL | JTD : JTD)));
+            byte kept = (byte)((hasIvsel ? IVSEL : 0) | (hasJtd ? JTD : 0));
+            byte stored = (byte)((value & (PUD | config.SharedBits)) | (oldValue & kept));
 
             if (hasJtd)
             {

@@ -8,7 +8,8 @@ namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
 /// The microcontrollers a design can hold: the Arduino boards, which supply 5 V and 3.3 V from their pins, and the
-/// bare chips (the ATmega328P, the ATtiny25, ATtiny45, and ATtiny85, and the ATtiny24, ATtiny44, and ATtiny84), which run from the supply wired to their VCC.
+/// bare chips (the ATmega328P, the ATtiny25, ATtiny45, and ATtiny85, the ATtiny24, ATtiny44, and ATtiny84, and the
+/// ATtiny2313A and ATtiny4313), which run from the supply wired to their VCC.
 /// For each: the simulated board for a part, the part's pin for each of the board's pins (a chip's pins have the
 /// datasheet's names, PD0 for the Arduino core's D0), its SPI pins, and for a chip the clocks it offers.
 /// </summary>
@@ -32,6 +33,9 @@ public static class BoardKinds
     /// <summary>The part types of the bare ATtiny84, ATtiny44, and ATtiny24.</summary>
     public const string Attiny84 = "attiny84", Attiny44 = "attiny44", Attiny24 = "attiny24";
 
+    /// <summary>The part types of the bare ATtiny4313 and ATtiny2313A.</summary>
+    public const string Attiny4313 = "attiny4313", Attiny2313 = "attiny2313";
+
     /// <summary>The bare chip's clock-frequency setting, in hertz.</summary>
     public const string ClockParam = "clock";
 
@@ -52,7 +56,16 @@ public static class BoardKinds
         [Attiny84] = TinyX4(AvrChipConfigs.Attiny84),
         [Attiny44] = TinyX4(AvrChipConfigs.Attiny44),
         [Attiny24] = TinyX4(AvrChipConfigs.Attiny24),
+        // The USI's three-wire pins, DI (PB5), DO (PB6), and USCK (PB7); the USI is not simulated.
+        [Attiny4313] = TinyX313(AvrChipConfigs.Attiny4313),
+        [Attiny2313] = TinyX313(AvrChipConfigs.Attiny2313),
     };
+
+    private static Kind TinyX313(AvrChipConfig chip) =>
+        new(part => new AttinyX313Chip(chip, ClockHz(part)), "D14", "D15", "D16", false)
+        {
+            Clocks = AttinyX313Chip.Clocks, PartPin = AttinyX313Chip.PortPinName,
+        };
 
     private static Kind TinyX4(AvrChipConfig chip) =>
         new(part => new AttinyX4Chip(chip, ClockHz(part)), "D5", "D6", "D4", false)

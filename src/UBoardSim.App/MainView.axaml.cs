@@ -1007,6 +1007,12 @@ public partial class MainView : UserControl
                                 "has the chip's internal pull-up; held low, it holds the chip in reset. The crystal on " +
                                 "XTAL1 and XTAL2 is not simulated, only the frequency. SDA is PC4 and SCL is PC5: an " +
                                 "I2C bus needs pull-up resistors."
+                            : part.Type is BoardKinds.Attiny4313 or BoardKinds.Attiny2313
+                            ? "Wire VCC (pin 20) to 1.8 to 5.5 V and GND (pin 10) to GND. RESET (pin 1) has the " +
+                                "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
+                                "0 to 16 follow the DIP's pins 2 to 19, skipping GND: PD0, PD1, PA1, PA0, PD2 to PD6, " +
+                                "and PB0 to PB7. RXD is PD0 and TXD is PD1. There is no ADC. The USI (the I2C and SPI " +
+                                "pins) is not simulated."
                             : part.Type is BoardKinds.Attiny84 or BoardKinds.Attiny44 or BoardKinds.Attiny24
                             ? "Wire VCC (pin 1) to 1.8 to 5.5 V and GND (pin 14) to GND. RESET (pin 4) has the " +
                                 "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
