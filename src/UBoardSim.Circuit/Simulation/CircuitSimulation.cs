@@ -410,16 +410,20 @@ public sealed partial class CircuitSimulation
         }
         // SDA and SCL are wires: the TWI reads a slave elsewhere on them, and a board's own pull-up resistors (the
         // Mega's 10 kΩ) are resistors in the network.
-        uno.I2cBus.WiredToCircuit = true;
-        bool boardPullUps = uno.I2cBus.PullUpResistors;
-        uno.I2cBus.PullUpResistors = false;
+        bool boardPullUps = false;
+        if (null != uno.I2cBus)
+        {
+            uno.I2cBus.WiredToCircuit = true;
+            boardPullUps = uno.I2cBus.PullUpResistors;
+            uno.I2cBus.PullUpResistors = false;
+        }
         var family = new LogicFamily("AVR", 0.3 * supply, 0.6 * supply);
         foreach (string name in uno.PinNames)
         {
             var pin = (AvrDigitalPin)uno.Pin(name);
             var partPin = new PinRef(part.Id, BoardKinds.PartPin(part.Type, name));
             var node = NodeOf(partPin);
-            bool i2cLine = (pin.Port, pin.Bit) == uno.Twi.Sda || (pin.Port, pin.Bit) == uno.Twi.Scl;
+            bool i2cLine = null != uno.Twi && ((pin.Port, pin.Bit) == uno.Twi.Sda || (pin.Port, pin.Bit) == uno.Twi.Scl);
             if (boardPullUps && i2cLine)
             {
                 Network.Add(new Driver(node)).Drive(supply, 10_000);
@@ -454,20 +458,19 @@ public sealed partial class CircuitSimulation
             Update();
             var level = family.Input(node);
             level.Changed += signal => pin.Apply(signal.Level);
-            node.Changed += changed =>
+            // An ADC input or an analog comparator input reads the net's voltage.
+            if (uno.AnalogInputOf(name) is { } analogInput)
             {
-                if (name.StartsWith('A'))
-                {
-                    uno.SetAnalogVoltage(name, changed.Volts);
-                }
-            };
+                node.Changed += changed => uno.SetAnalogVoltage(analogInput, changed.Volts);
+                analogUpdates.Add(() => uno.SetAnalogVoltage(analogInput, node.Volts)); // a net that never changes
+            }
         }
-        // Analog-only inputs (the Nano's A6 and A7): the ADC reads their nets.
-        foreach (var definition in library.Definition(part.Type).Pins.Where(pin =>
-            pin.Name.StartsWith('A') && char.IsDigit(pin.Name[^1]) && !uno.PinNames.Contains(pin.Name)))
+        // Analog-only inputs (the Nano's A6 and A7, the ATtiny85's ADC0 on RESET): the ADC reads their nets.
+        foreach (string name in uno.AnalogOnlyInputs)
         {
-            string name = definition.Name;
-            NodeOf(new PinRef(part.Id, name)).Changed += changed => uno.SetAnalogVoltage(name, changed.Volts);
+            var node = NodeOf(new PinRef(part.Id, BoardKinds.PartPin(part.Type, name)));
+            node.Changed += changed => uno.SetAnalogVoltage(name, changed.Volts);
+            analogUpdates.Add(() => uno.SetAnalogVoltage(name, node.Volts));
         }
         var reset = NodeOf(new PinRef(part.Id, "RESET"));
         if (chip)

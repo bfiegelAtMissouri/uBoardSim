@@ -57,13 +57,20 @@ public abstract class AvrBoard : IBoard
     /// <summary>The USARTs, USART0 first.</summary>
     public IReadOnlyList<AvrUsart> Usarts { get; }
 
-    public AvrSpi Spi { get; }
+    /// <summary>The SPI and the TWI, or null on a chip without them (the ATtiny25/45/85).</summary>
+    public AvrSpi? Spi { get; }
+    public AvrTwi? Twi { get; }
+
     public AvrAdc Adc { get; }
-    public AvrTwi Twi { get; }
     public AvrAnalogComparator Comparator { get; }
     public AvrPowerManagement PowerManagement { get; }
     public AvrMcuControl McuControl { get; }
-    public AvrSelfProgramming SelfProgramming { get; }
+
+    /// <summary>Self-programming (SPM), or null where it is not simulated (the ATtiny25/45/85).</summary>
+    public AvrSelfProgramming? SelfProgramming { get; }
+
+    /// <summary>The ATtiny25/45/85's Timer/Counter1, or null on other chips.</summary>
+    public AvrTinyTimer1? TinyTimer1 { get; }
 
     /// <summary>The external memory interface (the ATmega2560's), or null for a chip without one. Its
     /// <see cref="AvrExternalMemory.Memory"/> is the memory on the bus.</summary>
@@ -76,11 +83,11 @@ public abstract class AvrBoard : IBoard
     public AvrClock Clock { get; }
     public AvrWatchdog Watchdog { get; }
 
-    /// <summary>The SPI peripheral as a bus for SPI devices.</summary>
-    public AvrSpiBus SpiBus { get; }
+    /// <summary>The SPI peripheral as a bus for SPI devices, or null on a chip without one.</summary>
+    public AvrSpiBus? SpiBus { get; }
 
-    /// <summary>The TWI peripheral as a bus for I2C devices.</summary>
-    public AvrI2cBus I2cBus { get; }
+    /// <summary>The TWI peripheral as a bus for I2C devices, or null on a chip without one.</summary>
+    public AvrI2cBus? I2cBus { get; }
 
     public abstract string Name { get; }
 
@@ -91,9 +98,31 @@ public abstract class AvrBoard : IBoard
 
     public DigitalSignal ResetLine { get; } = new(true);
 
-    ISpiBus IBoard.Spi => SpiBus;
+    ISpiBus IBoard.Spi => (ISpiBus?)SpiBus ?? UnconnectedBus.Instance;
 
-    II2cBus IBoard.I2c => I2cBus;
+    II2cBus IBoard.I2c => (II2cBus?)I2cBus ?? UnconnectedBus.Instance;
+
+    /// <summary>The bus of a chip without the peripheral: a device added to it never takes part in a transfer.</summary>
+    private sealed class UnconnectedBus : ISpiBus, II2cBus
+    {
+        public static readonly UnconnectedBus Instance = new();
+
+        public void AddDevice(ISpiDevice device)
+        {
+        }
+
+        public void RemoveDevice(ISpiDevice device)
+        {
+        }
+
+        public void AddDevice(II2cDevice device)
+        {
+        }
+
+        public void RemoveDevice(II2cDevice device)
+        {
+        }
+    }
 
     /// <summary>The number of header pins.</summary>
     public int HeaderPinCount => pins.Length;
@@ -101,9 +130,13 @@ public abstract class AvrBoard : IBoard
     /// <summary>The Arduino pin number of A0; the analog pins follow it.</summary>
     public int AnalogPinBase { get; }
 
-    /// <summary>The number of analog inputs, A0 and up: the header pins that are also digital pins, then the
-    /// analog-only inputs (A6 and A7 on a Nano or a Fio).</summary>
+    /// <summary>The number of analog inputs, A0 and up, one for each ADC input: on a board, the header pins that are
+    /// also digital pins, then the analog-only inputs (A6 and A7 on a Nano or a Fio).</summary>
     public int AnalogPinCount { get; }
+
+    /// <summary>The analog inputs that are not header pins: A6 and A7 on a Nano, A0 (ADC0, on the RESET pin) on an
+    /// ATtiny85.</summary>
+    public IReadOnlyList<string> AnalogOnlyInputs { get; }
 
     /// <summary>The number of analog pins that are also digital pins (A0 to A5 on a Nano).</summary>
     public int DigitalAnalogPinCount { get; }
@@ -111,6 +144,8 @@ public abstract class AvrBoard : IBoard
     private readonly AvrHeaderPin[] headerPins;
     private readonly AvrDigitalPin[] pins;
     private readonly Dictionary<string, AvrDigitalPin> pinsByName;
+    // The header pin of each ADC input, or null for an analog-only input.
+    private readonly AvrDigitalPin?[] channelPins;
     // The header pins of AIN0 and AIN1, or null for one that is not on a header (AIN0, PE2, on the Mega).
     private readonly string? ain0PinName;
     private readonly string? ain1PinName;
@@ -124,15 +159,17 @@ public abstract class AvrBoard : IBoard
     /// <param name="logicVolts">The supply voltage, which is also the logic level, AVCC, and AREF.</param>
     /// <param name="analogOnlyInputs">The analog inputs after the analog header pins that are not digital pins (the
     /// ATmega328P's ADC6 and ADC7 on a Nano or a Fio).</param>
+    /// <param name="analogChannelPins">For a chip whose analog inputs are not header pins named A0 and up: the header
+    /// pin of each ADC input, from ADC0, or null for one that is not a header pin. Analog input An is then ADCn.</param>
     protected AvrBoard(AvrChipConfig chip, long frequencyHz, IReadOnlyList<AvrHeaderPin> headerPins,
         bool i2cPullUpResistors, IEepromBackend? eepromBackend, AvrFuses? fuses, double logicVolts = 5.0,
-        int analogOnlyInputs = 0)
+        int analogOnlyInputs = 0, IReadOnlyList<string?>? analogChannelPins = null)
     {
         LogicVolts = logicVolts;
         supplyVolts = logicVolts;
         Chip = chip;
         CpuFrequencyHz = frequencyHz;
-        ResetTimeout = 14 + 65 * frequencyHz / 1000;
+        ResetTimeout = 14 + (long)Math.Round(chip.ResetDelayMilliseconds * frequencyHz / 1000);
         Fuses = fuses ?? chip.DefaultFuses;
         // The flash starts erased: every word 0xFFFF, as on a chip that holds only what has been programmed.
         var flash = new ushort[chip.FlashBytes / 2];
@@ -140,17 +177,26 @@ public abstract class AvrBoard : IBoard
         Cpu = new AvrCpu(flash, chip.SramBytes, chip.RegisterSpace);
         Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
-        Spi = new AvrSpi(Cpu, chip.Spi, frequencyHz);
+        Spi = null == chip.Spi ? null : new AvrSpi(Cpu, chip.Spi, frequencyHz);
         Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
         Adc = new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts };
-        Twi = new AvrTwi(Cpu, chip.Twi, frequencyHz);
-        Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc, Timers[chip.ComparatorCaptureTimer]);
+        Twi = null == chip.Twi ? null : new AvrTwi(Cpu, chip.Twi, frequencyHz);
+        Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc,
+            chip.ComparatorCaptureTimer is { } captureTimer ? Timers[captureTimer] : null);
         McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl, Fuses.JtagEnabled);
-        SelfProgramming = new AvrSelfProgramming(Cpu, Fuses, frequencyHz, chip.SelfProgramming);
+        SelfProgramming = null == chip.SelfProgramming
+            ? null
+            : new AvrSelfProgramming(Cpu, Fuses, frequencyHz, chip.SelfProgramming);
         PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
-        Clock = new AvrClock(Cpu, frequencyHz);
+        Clock = new AvrClock(Cpu, frequencyHz, chip.Clock);
+        if (null != chip.TinyTimer1)
+        {
+            var tinyTimer1 = new AvrTinyTimer1(Cpu, chip.TinyTimer1, () => Clock.Frequency);
+            Clock.FrequencyChanging += tinyTimer1.CpuFrequencyChanging;
+            TinyTimer1 = tinyTimer1;
+        }
         Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = WatchdogSystemReset };
         if (null != chip.ExternalMemory)
         {
@@ -162,8 +208,8 @@ public abstract class AvrBoard : IBoard
             timer.Clock = Clock;
             PowerManagement.AsynchronousTimer = timer;
         }
-        SpiBus = new AvrSpiBus(Spi);
-        I2cBus = new AvrI2cBus(Cpu, Twi, frequencyHz, i2cPullUpResistors);
+        SpiBus = null == Spi ? null : new AvrSpiBus(Spi);
+        I2cBus = null == Twi ? null : new AvrI2cBus(Cpu, Twi, frequencyHz, i2cPullUpResistors);
 
         this.headerPins = headerPins.ToArray();
         pins = this.headerPins.Select(pin => new AvrDigitalPin(pin.Name, Port(pin.Port), pin.Bit)).ToArray();
@@ -171,7 +217,12 @@ public abstract class AvrBoard : IBoard
         pinsByName = pins.ToDictionary(pin => pin.Name);
         AnalogPinBase = Array.FindIndex(this.headerPins, pin => "A0" == pin.Name);
         DigitalAnalogPinCount = 0 > AnalogPinBase ? 0 : this.headerPins.Length - AnalogPinBase;
-        AnalogPinCount = DigitalAnalogPinCount + analogOnlyInputs;
+        analogChannelPins ??= Enumerable.Range(0, DigitalAnalogPinCount).Select(channel => (string?)$"A{channel}")
+            .Concat(Enumerable.Repeat((string?)null, analogOnlyInputs)).ToArray();
+        channelPins = analogChannelPins.Select(name => null == name ? null : pinsByName[name]).ToArray();
+        AnalogPinCount = channelPins.Length;
+        AnalogOnlyInputs = Enumerable.Range(0, AnalogPinCount).Where(channel => null == channelPins[channel])
+            .Select(channel => $"A{channel}").ToArray();
         ain0PinName = HeaderPinAt(chip.Comparator.Ain0Port, chip.Comparator.Ain0Pin);
         ain1PinName = HeaderPinAt(chip.Comparator.Ain1Port, chip.Comparator.Ain1Pin);
         ConnectDrivenAnalogInputs();
@@ -192,14 +243,14 @@ public abstract class AvrBoard : IBoard
     /// </summary>
     private void ConnectDrivenAnalogInputs()
     {
-        Adc.DrivenChannelVolts = channel => DigitalAnalogPinCount > channel
-            ? DrivenVolts(pins[AnalogPinBase + channel].Port, pins[AnalogPinBase + channel].Bit)
+        Adc.DrivenChannelVolts = channel => channelPins.Length > channel && channelPins[channel] is { } pin
+            ? DrivenVolts(pin.Port, pin.Bit)
             : null;
         var ain0Port = Cpu.GpioByPort.GetValueOrDefault(Chip.Comparator.Ain0Port);
         var ain1Port = Cpu.GpioByPort.GetValueOrDefault(Chip.Comparator.Ain1Port);
         Comparator.DrivenAin0Volts = () => null == ain0Port ? null : DrivenVolts(ain0Port, Chip.Comparator.Ain0Pin);
         Comparator.DrivenAin1Volts = () => null == ain1Port ? null : DrivenVolts(ain1Port, Chip.Comparator.Ain1Pin);
-        var analogPorts = pins.Skip(Math.Max(0, AnalogPinBase)).Take(DigitalAnalogPinCount).Select(pin => pin.Port)
+        var analogPorts = channelPins.OfType<AvrDigitalPin>().Select(pin => pin.Port)
             .Append(ain0Port).Append(ain1Port).OfType<AvrIoPort>().Distinct();
         foreach (var port in analogPorts)
         {
@@ -437,7 +488,7 @@ public abstract class AvrBoard : IBoard
         Cpu.SP = Cpu.Data.Length - 1;
         Cpu.PC = Fuses.BootReset ? Fuses.BootStartWord : 0; // BOOTRST: reset to the boot loader section
         McuControl.Reset();
-        SelfProgramming.Reset();
+        SelfProgramming?.Reset();
         PowerManagement.Reset();
         foreach (var port in Ports)
         {
@@ -449,7 +500,8 @@ public abstract class AvrBoard : IBoard
         {
             timer.Reset();
         }
-        Spi.Reset();
+        TinyTimer1?.Reset();
+        Spi?.Reset();
         foreach (var usart in Usarts)
         {
             usart.Reset();
@@ -460,8 +512,11 @@ public abstract class AvrBoard : IBoard
         }
         Adc.Reset();
         Comparator.Reset();
-        Twi.Reset();
-        Cpu.Data[Chip.Twi.TWAR] = TWAR_RESET;
+        if (null != Twi)
+        {
+            Twi.Reset();
+            Cpu.Data[Chip.Twi!.TWAR] = TWAR_RESET;
+        }
         Eeprom.Reset();
         Clock.Reset();
         Watchdog.Reset();
@@ -538,9 +593,27 @@ public abstract class AvrBoard : IBoard
             nameof(name));
 
     /// <summary>"; A6 and A7 are analog inputs only": the analog-only inputs, for messages.</summary>
-    private string AnalogOnlyText => AnalogPinCount == DigitalAnalogPinCount ? ""
-        : AnalogPinCount == DigitalAnalogPinCount + 1 ? $"; A{DigitalAnalogPinCount} is an analog input only"
-        : $"; A{DigitalAnalogPinCount} to A{AnalogPinCount - 1} are analog inputs only";
+    private string AnalogOnlyText => AnalogOnlyInputs.Count switch
+    {
+        0 => "",
+        1 => $"; {AnalogOnlyInputs[0]} is an analog input only",
+        _ => $"; {AnalogOnlyInputs[0]} to {AnalogOnlyInputs[^1]} are analog inputs only",
+    };
+
+    /// <summary>
+    /// The analog input that header pin <paramref name="name"/> is, as <see cref="SetAnalogVoltage(string, double)"/>
+    /// takes it: A1 for an ATtiny85's D2 (ADC1), the pin's own name for an analog pin or a comparator input (AIN0 or
+    /// AIN1), or null for a pin that is neither.
+    /// </summary>
+    public string? AnalogInputOf(string name)
+    {
+        if (ain0PinName == name || ain1PinName == name)
+        {
+            return name;
+        }
+        int channel = Array.FindIndex(channelPins, pin => name == pin?.Name);
+        return 0 <= channel ? $"A{channel}" : null;
+    }
 
     /// <summary>Arduino pin <paramref name="pin"/> by number (A0 is <see cref="AnalogPinBase"/>).</summary>
     public IDigitalPin Pin(int pin) => pins[PinIndex(pin)];

@@ -14,6 +14,8 @@ public sealed record AvrAnalogComparatorConfig
     public required int ADCSRA { get; init; }
     public required int ADCSRB { get; init; }
     public required int ADMUX { get; init; }
+    /// <summary>The register with AIN1D and AIN0D (bits 1 and 0); 0 when the ADC's DIDR0 holds them (the
+    /// ATtiny25/45/85), whose hook then disables the pins' inputs.</summary>
     public required int DIDR1 { get; init; }
 
     /// <summary>The analog comparator interrupt vector (word address).</summary>
@@ -30,6 +32,10 @@ public sealed record AvrAnalogComparatorConfig
 
     /// <summary>ADCSRB MUX5 selects ADC8 to ADC15 as the multiplexed negative input (the ATmega2560).</summary>
     public bool HasMux5 { get; init; }
+
+    /// <summary>The ADMUX bits that select the multiplexed negative input: MUX2:0 (0x07), or MUX1:0 (0x03) on the
+    /// ATtiny25/45/85.</summary>
+    public byte NegativeMuxMask { get; init; } = 0x07;
 }
 
 /// <summary>The ATmega328P's analog comparator.</summary>
@@ -75,7 +81,6 @@ public sealed class AvrAnalogComparator
 
     private const byte ADEN = 0x80; // ADCSRA: ADC Enable
     private const byte ACME = 0x40; // ADCSRB: Analog Comparator Multiplexer Enable
-    private const byte MUX_MASK = 0x07; // ADMUX MUX2:0, the ADC input for the negative input
     private const byte MUX5 = 0x08; // ADCSRB: with MUX2:0, selects ADC8 to ADC15 on parts that have it
     private const byte AIN0D = 0x01, AIN1D = 0x02; // DIDR1
 
@@ -117,7 +122,9 @@ public sealed class AvrAnalogComparator
         cpu.WriteHooks[config.ACSR] = (value, oldValue, _, _) =>
         {
             // ACO is read only; ACI is cleared by writing 1 to it.
-            byte stored = (byte)((value & ~(ACO | ACI)) | (oldValue & ACO) | (oldValue & ACI & ~value));
+            // ACIC exists only with an input capture unit to connect to (bit 2 is reserved on the ATtiny25/45/85).
+            byte writable = (byte)~(ACO | ACI | (null == captureTimer ? ACIC : 0));
+            byte stored = (byte)((value & writable) | (oldValue & ACO) | (oldValue & ACI & ~value));
             cpu.Data[config.ACSR] = stored;
             cpu.ClearInterruptByFlag(comparatorInterrupt, value);
             cpu.UpdateInterruptEnable(comparatorInterrupt, stored);
@@ -125,13 +132,16 @@ public sealed class AvrAnalogComparator
             Update();
             return true;
         };
-        cpu.WriteHooks[config.DIDR1] = (value, _, _, _) =>
+        if (0 != config.DIDR1)
         {
-            cpu.Data[config.DIDR1] = value;
-            Port(config.Ain0Port)?.SetDigitalInputDisabled(config.Ain0Pin, 0 != (value & AIN0D));
-            Port(config.Ain1Port)?.SetDigitalInputDisabled(config.Ain1Pin, 0 != (value & AIN1D));
-            return true;
-        };
+            cpu.WriteHooks[config.DIDR1] = (value, _, _, _) =>
+            {
+                cpu.Data[config.DIDR1] = value;
+                Port(config.Ain0Port)?.SetDigitalInputDisabled(config.Ain0Pin, 0 != (value & AIN0D));
+                Port(config.Ain1Port)?.SetDigitalInputDisabled(config.Ain1Pin, 0 != (value & AIN1D));
+                return true;
+            };
+        }
         cpu.AddWriteListener(config.ADCSRA, Update);
         cpu.AddWriteListener(config.ADCSRB, Update);
         cpu.AddWriteListener(config.ADMUX, Update);
@@ -173,7 +183,7 @@ public sealed class AvrAnalogComparator
         ? config.BandgapVolts
         : DrivenAin0Volts?.Invoke() ?? Ain0Volts;
 
-    /// <summary>The negative input: the ADC input selected by MUX2:0 when ACME is set and ADEN is clear, otherwise AIN1.</summary>
+    /// <summary>The negative input: the ADC input selected by MUX2:0 (MUX1:0) when ACME is set and ADEN is clear, otherwise AIN1.</summary>
     public double NegativeVolts
     {
         get
@@ -185,7 +195,7 @@ public sealed class AvrAnalogComparator
             {
                 return DrivenAin1Volts?.Invoke() ?? Ain1Volts;
             }
-            int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+            int channel = cpu.Data[config.ADMUX] & config.NegativeMuxMask;
             if (config.HasMux5 && 0 != (cpu.Data[config.ADCSRB] & MUX5))
             {
                 channel += 8;

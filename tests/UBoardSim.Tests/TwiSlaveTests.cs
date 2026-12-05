@@ -19,7 +19,7 @@ public class TwiSlaveTests
     private static ArduinoUno NewUno()
     {
         var uno = new ArduinoUno();
-        uno.I2cBus.PullUpResistors = true;
+        uno.I2cBus!.PullUpResistors = true;
         return uno;
     }
 

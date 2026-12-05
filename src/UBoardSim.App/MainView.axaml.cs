@@ -686,8 +686,9 @@ public partial class MainView : UserControl
     private readonly Dictionary<string, string> programNames = [];
 
     /// <summary>A clock frequency as the chip's Clock list shows it.</summary>
-    private static string ClockChoice(long hertz) => hertz switch
+    private static string ClockChoice(string type, long hertz) => hertz switch
     {
+        16_000_000 when BoardKinds.Atmega328p != type => "16 MHz PLL",
         16_000_000 => "16 MHz crystal",
         8_000_000 => "8 MHz internal oscillator",
         1_000_000 => "1 MHz internal (as shipped: CKDIV8)",
@@ -982,28 +983,34 @@ public partial class MainView : UserControl
                         "A voltage from 0 to 30 V.");
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
-                case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano" or BoardKinds.Atmega328p:
-                    if (BoardKinds.Atmega328p == part.Type)
+                case var type when BoardKinds.IsBoard(type):
+                    if (0 < BoardKinds.Clocks(part.Type).Count)
                     {
+                        var choices = BoardKinds.Clocks(part.Type);
                         long clock = BoardKinds.ClockHz(part);
                         var clocks = new ComboBox
                         {
-                            ItemsSource = Atmega328pChip.Clocks.Select(ClockChoice).ToArray(),
-                            SelectedItem = ClockChoice(clock), IsEnabled = editing, MinWidth = 200,
+                            ItemsSource = choices.Select(hertz => ClockChoice(part.Type, hertz)).ToArray(),
+                            SelectedItem = ClockChoice(part.Type, clock), IsEnabled = editing, MinWidth = 200,
                         };
                         clocks.SelectionChanged += (_, _) =>
                         {
                             int index = clocks.SelectedIndex;
                             if (0 <= index)
                             {
-                                SetParam(part, BoardKinds.ClockParam, Project.Value(Atmega328pChip.Clocks[index]));
+                                SetParam(part, BoardKinds.ClockParam, Project.Value(choices[index]));
                             }
                         };
                         Field("Clock", clocks);
-                        Note("Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) " +
-                            "has the chip's internal pull-up; held low, it holds the chip in reset. The crystal on " +
-                            "XTAL1 and XTAL2 is not simulated, only the frequency. SDA is PC4 and SCL is PC5: an I2C " +
-                            "bus needs pull-up resistors.");
+                        Note(BoardKinds.Atmega328p == part.Type
+                            ? "Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) " +
+                                "has the chip's internal pull-up; held low, it holds the chip in reset. The crystal on " +
+                                "XTAL1 and XTAL2 is not simulated, only the frequency. SDA is PC4 and SCL is PC5: an " +
+                                "I2C bus needs pull-up resistors."
+                            : "Wire VCC (pin 8) to 1.8 to 5.5 V and GND (pin 4) to GND. RESET (pin 1) has the " +
+                                "chip's internal pull-up; held low, it holds the chip in reset, and the ADC reads it " +
+                                "as A0. The program's pins 0 to 4 are PB0 to PB4. The USI (the I2C and SPI pins) is " +
+                                "not simulated.");
                     }
                     Field("Program", new TextBlock
                     {

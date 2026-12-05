@@ -69,6 +69,12 @@ public sealed record AvrTimerConfig
     public int ExternalClockPort { get; init; }
     public int ExternalClockPin { get; init; }
 
+    /// <summary>
+    /// True when TIMSK and TIFR also hold another timer's bits (the ATtiny25/45/85's Timer/Counter0 and
+    /// Timer/Counter1): stopping this timer's clock (PRR) then leaves them readable and writable.
+    /// </summary>
+    public bool SharedInterruptRegisters { get; init; }
+
     /// <summary>ASSR, for a timer that can be clocked asynchronously from TOSC1 (Timer/Counter2); 0 for none.</summary>
     public int ASSR { get; init; }
 
@@ -476,7 +482,11 @@ public sealed class AvrTimer
         }
 
         cpu.SetRegisterDomain(config.Domain, config.TCCRA, config.TCCRB, config.TCCRC, config.TCNT, config.TCNT + 1,
-            config.OCRA, config.OCRA + 1, config.OCRB, config.OCRB + 1, config.TIFR, config.TIMSK);
+            config.OCRA, config.OCRA + 1, config.OCRB, config.OCRB + 1);
+        if (!config.SharedInterruptRegisters)
+        {
+            cpu.SetRegisterDomain(config.Domain, config.TIFR, config.TIMSK);
+        }
         if (16 == config.Bits)
         {
             cpu.SetRegisterDomain(config.Domain, config.ICR, config.ICR + 1);

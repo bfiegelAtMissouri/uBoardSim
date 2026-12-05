@@ -184,6 +184,46 @@ public class MainViewTests
         Gui.Screenshot(window, "atmega328p-chip");
     });
 
+    [Fact(DisplayName = "App: a bare ATtiny85 on the breadboard, powered by the Uno, runs its program at 8 MHz and lights its LED")]
+    public void TinyChipRuns() => Gui.Run(window =>
+    {
+        var view = window.View;
+        // The chip across the gap with pin 1 (RESET) at f11: GND (pin 4) f14, PB0 (pin 5) e14, VCC (pin 8) e11.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "chip", "type": "attiny85", "x": 10, "y": 4 },
+                { "id": "r1", "type": "resistor", "x": 13, "y": 0, "legs": { "1": { "x": 13, "y": 0 }, "2": { "x": 19, "y": 0 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 19, "y": 1, "legs": { "A": { "x": 19, "y": 1 }, "K": { "x": 20, "y": 1 } } }
+              ],
+              "wires": [
+                { "from": "bb.a11", "to": "uno.5V", "color": "red" },
+                { "from": "bb.j14", "to": "uno.GND1", "color": "black" },
+                { "from": "bb.c21", "to": "uno.GND3", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "tiny.ubsim", null);
+        Assert.True(view.SetProgram(project.Part("uno"), "idle.S", "loop: rjmp loop", null));
+        Assert.True(view.SetProgram(project.Part("chip"), "led.S", """
+            sbi 0x17, 0
+            sbi 0x18, 0
+            loop: rjmp loop
+            """, null));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        view.Runner!.Advance(100);
+        Assert.Equal(8_000_000, view.Runner.Simulation.Boards["chip"].CpuFrequencyHz);
+        Assert.True(window.View.Board.Run!.Led("led1")!.IsOn);
+        view.Stop();
+        view.Board.Select(project.Part("chip"));
+        Gui.Settle();
+        Gui.Screenshot(window, "attiny85-chip");
+    });
+
     [Fact(DisplayName = "App: modules draw, run, and respond to clicks; every part in the library is in the parts list")]
     public void ModulesRun() => Gui.Run(window =>
     {

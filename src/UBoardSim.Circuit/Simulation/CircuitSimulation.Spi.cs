@@ -40,7 +40,7 @@ public sealed partial class CircuitSimulation
             var (mosi, sck) = BoardKinds.SpiPins(type);
             bool Joined(string partPin, string boardPin) => Netlist.Connected(new PinRef(part.Id, partPin),
                 new PinRef(id, BoardKinds.PartPin(type, boardPin)));
-            if (Joined(mosiPin, mosi) && Joined(sckPin, sck))
+            if (null != board.SpiBus && Joined(mosiPin, mosi) && Joined(sckPin, sck))
             {
                 bus.Boards.Add((board.SpiBus, null != misoPin && Joined(misoPin, BoardKinds.MisoPin(type))));
             }

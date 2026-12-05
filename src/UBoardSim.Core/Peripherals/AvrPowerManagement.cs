@@ -11,7 +11,18 @@ namespace UBoardSim.Core.Peripherals;
 /// start-up times.</summary>
 public sealed record AvrPowerManagementConfig
 {
+    /// <summary>The register with the sleep enable and sleep mode bits: SMCR, or MCUCR on the ATtiny25/45/85.</summary>
     public required int SMCR { get; init; }
+
+    /// <summary>The sleep enable bit (SE), and the position and mask of the sleep mode bits (SM2:0 or SM1:0) in
+    /// <see cref="SMCR"/>.</summary>
+    public byte SleepEnableMask { get; init; } = 0x01;
+    public int SleepModeShift { get; init; } = 1;
+    public int SleepModeMask { get; init; } = 0x07;
+
+    /// <summary>The sleep mode values that the datasheet lists as reserved, other than 4 and 5 (SM1:0 = 11 on the
+    /// ATtiny25/45/85): a SLEEP with one of them stops no clocks, as with the ATmega328P's reserved values.</summary>
+    public IReadOnlyList<int> ReservedSleepModes { get; init; } = [];
 
     /// <summary>The power reduction registers: PRR on the ATmega328P, PRR0 and PRR1 on the ATmega2560.</summary>
     public required IReadOnlyList<int> PowerReductionRegisters { get; init; }
@@ -93,6 +104,8 @@ public sealed class AvrPowerManagement
         this.config = config;
         this.adc = adc;
         this.freqHz = freqHz;
+        cpu.SleepControl = new SleepControlBits(config.SMCR, config.SleepEnableMask, config.SleepModeShift,
+            config.SleepModeMask);
         foreach (int register in config.PowerReductionRegisters)
         {
             cpu.WriteHooks[register] = (value, _, _, _) =>
@@ -171,7 +184,7 @@ public sealed class AvrPowerManagement
     {
         get
         {
-            int mode = cpu.SleepMode;
+            int mode = CurrentMode;
             int mask = SleepMask(mode);
             if (true == asynchronousTimer?.Asynchronous && (AdcNoiseReduction == mode || PowerSave == mode
                 || ExtendedStandby == mode))
@@ -189,9 +202,12 @@ public sealed class AvrPowerManagement
         cpu.SetFrozenDomains(prr | (cpu.Sleeping ? CurrentSleepMask : 0));
     }
 
+    /// <summary>The current sleep mode, or -1 for a reserved one.</summary>
+    private int CurrentMode => config.ReservedSleepModes.Contains(cpu.SleepMode) ? -1 : cpu.SleepMode;
+
     private void EnterSleep()
     {
-        int mode = cpu.SleepMode;
+        int mode = CurrentMode;
         bool bodOffAllowed = PowerDown == mode || PowerSave == mode || Standby == mode || ExtendedStandby == mode;
         BodDisabledInSleep = bodOffAllowed && (mcuControl?.BodsActive ?? false);
         long startup = mode switch

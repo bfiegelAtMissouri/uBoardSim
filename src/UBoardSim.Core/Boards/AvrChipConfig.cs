@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A) and ATmega640/1280/1281/
 // 2560/2561 datasheet (Atmel document 2549Q): memory sizes, "System and Reset Characteristics", and the register
-// summaries.
+// summaries; ATtiny25/45/85 datasheet (Atmel document 2586Q), the same sections.
 
 using UBoardSim.Core.Peripherals;
 
@@ -28,21 +28,29 @@ public sealed record AvrChipConfig
     public required IReadOnlyList<AvrTimerConfig> Timers { get; init; }
 
     /// <summary>The index in <see cref="Timers"/> of the timer whose input capture unit the analog comparator feeds
-    /// (Timer/Counter1).</summary>
-    public int ComparatorCaptureTimer { get; init; } = 1;
+    /// (Timer/Counter1), or null for none.</summary>
+    public int? ComparatorCaptureTimer { get; init; } = 1;
 
-    /// <summary>The USARTs, USART0 first.</summary>
+    /// <summary>The ATtiny25/45/85's Timer/Counter1, which is not like the other timers; null for other parts.</summary>
+    public AvrTinyTimer1Config? TinyTimer1 { get; init; }
+
+    /// <summary>The USARTs, USART0 first; none on the ATtiny25/45/85.</summary>
     public required IReadOnlyList<AvrUsartConfig> Usarts { get; init; }
 
-    public required AvrSpiConfig Spi { get; init; }
-    public required AvrTwiConfig Twi { get; init; }
+    /// <summary>The SPI and the TWI, or null for a part without them (the ATtiny25/45/85, whose USI is not simulated).</summary>
+    public AvrSpiConfig? Spi { get; init; }
+    public AvrTwiConfig? Twi { get; init; }
     public required AvrAdcConfig Adc { get; init; }
     public required AvrAnalogComparatorConfig Comparator { get; init; }
     public required AvrEepromConfig Eeprom { get; init; }
     public required AvrWatchdogConfig Watchdog { get; init; }
     public required AvrPowerManagementConfig PowerManagement { get; init; }
     public required AvrMcuControlConfig McuControl { get; init; }
-    public required AvrSelfProgrammingConfig SelfProgramming { get; init; }
+    /// <summary>Self-programming (SPM), or null where it is not simulated (the ATtiny25/45/85).</summary>
+    public AvrSelfProgrammingConfig? SelfProgramming { get; init; }
+
+    /// <summary>CLKPR, the clock prescaler register.</summary>
+    public AvrClockConfig Clock { get; init; } = AvrClockConfigs.Clock;
 
     /// <summary>The external memory interface, or null for a chip without one.</summary>
     public AvrExternalMemoryConfig? ExternalMemory { get; init; }
@@ -52,6 +60,10 @@ public sealed record AvrChipConfig
 
     /// <summary>The MCUSR address (the reset flags).</summary>
     public int MCUSR { get; init; } = 0x54;
+
+    /// <summary>The delay of the reset time-out besides its 14 CK, in milliseconds: 65 with an Arduino board's fuses
+    /// (a crystal or resonator, SUT1:0 = 11), 64 with the internal RC oscillator's default start-up time.</summary>
+    public double ResetDelayMilliseconds { get; init; } = 65;
 
     /// <summary>The typical power-on reset thresholds VPOT, rising and falling, in volts.</summary>
     public required double PowerOnRisingVolts { get; init; }
@@ -111,6 +123,46 @@ public static class AvrChipConfigs
         SelfProgramming = Atmega2560Configs.SelfProgramming,
         ExternalMemory = Atmega2560Configs.ExternalMemory,
         DefaultFuses = AvrFuses.Atmega2560,
+        PowerOnRisingVolts = 1.4,
+        PowerOnFallingVolts = 1.3,
+    };
+
+    /// <summary>The ATtiny85: 8 KB of flash, 512 bytes of SRAM, 512 bytes of EEPROM, port B (PB0 to PB5).</summary>
+    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, 512);
+
+    /// <summary>The ATtiny45: 4 KB of flash, 256 bytes of SRAM, 256 bytes of EEPROM.</summary>
+    public static readonly AvrChipConfig Attiny45 = AttinyX5("ATtiny45", 4 * 1024, 256, 256);
+
+    /// <summary>The ATtiny25: 2 KB of flash, 128 bytes of SRAM, 128 bytes of EEPROM.</summary>
+    public static readonly AvrChipConfig Attiny25 = AttinyX5("ATtiny25", 2 * 1024, 128, 128);
+
+    /// <summary>
+    /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The reset
+    /// time-out is 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on
+    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). Not simulated: the USI, and
+    /// self-programming (SPM).
+    /// </summary>
+    private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramBytes, int eepromBytes) => new()
+    {
+        Name = name,
+        FlashBytes = flashBytes,
+        SramBytes = sramBytes,
+        RegisterSpace = 0x60,
+        Ports = [AttinyX5Configs.PortB],
+        PortLetters = "B",
+        Timers = [AttinyX5Configs.Timer0],
+        ComparatorCaptureTimer = null,
+        TinyTimer1 = AvrTinyTimer1Configs.Attiny85,
+        Usarts = [],
+        Adc = AttinyX5Configs.Adc,
+        Comparator = AttinyX5Configs.Comparator,
+        Eeprom = AttinyX5Configs.Eeprom(eepromBytes),
+        Watchdog = AttinyX5Configs.Watchdog,
+        PowerManagement = AttinyX5Configs.PowerManagement,
+        McuControl = AvrMcuControlConfigs.Attiny85,
+        Clock = AttinyX5Configs.Clock,
+        DefaultFuses = AvrFuses.Attiny(flashBytes),
+        ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,
     };

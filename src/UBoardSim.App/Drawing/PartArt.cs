@@ -316,7 +316,9 @@ public static partial class PartArt
         var body = DipBody(definition);
         context.DrawRectangle(ChipBrush, null, body, 0.1, 0.1);
         context.DrawEllipse(Brushes.DimGray, null, new Point(body.X, body.Center.Y), 0.35, 0.35);
-        Label(context, label, new Point(body.X + 0.7, body.Center.Y - 0.4), 0.7, Brushes.White);
+        // A long marking on a short body (an 8-pin DIP's) gets smaller type, about 0.6 em a character.
+        double size = Math.Min(0.7, (body.Width - 0.9) / (0.6 * Math.Max(1, label.Length)));
+        Label(context, label, new Point(body.X + 0.7, body.Center.Y - size / 2 - 0.05), size, Brushes.White);
     }
 
     /// <summary>A TO-220 regulator (body and metal tab above its legs) or a TO-92 one (a smaller black half-round).</summary>

@@ -3,7 +3,8 @@
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), sections "Memory
 // Programming" (fuse bytes, lock bits, signature bytes, and the boot size configuration) and "Electrical
 // Characteristics" (BODLEVEL fuse coding); ATmega640/1280/1281/2560/2561 datasheet (Atmel document 2549Q), sections
-// "Boot Loader Support" (boot size configuration) and "Memory Programming" (fuse bytes and signature bytes).
+// "Boot Loader Support" (boot size configuration) and "Memory Programming" (fuse bytes and signature bytes); ATtiny25/
+// 45/85 datasheet (Atmel document 2586Q), section "Memory Programming" (fuse bytes and signature bytes).
 
 namespace UBoardSim.Core.Peripherals;
 
@@ -32,8 +33,34 @@ public sealed record AvrFuses
     /// <summary>The flash size in words: 0x4000 (32 KB) on the ATmega328P.</summary>
     public int FlashWords { get; init; } = 0x4000;
 
-    /// <summary>The boot loader section size in words for BOOTSZ1:0 = 11, 10, 01, and 00.</summary>
+    /// <summary>The boot loader section size in words for BOOTSZ1:0 = 11, 10, 01, and 00; empty for a part without a
+    /// boot loader section (the ATtiny25/45/85).</summary>
     public IReadOnlyList<int> BootSizes { get; init; } = [256, 512, 1024, 2048];
+
+    /// <summary>True when BODLEVEL2:0 are bits 2:0 of the high fuse (the ATtiny25/45/85) rather than of the extended
+    /// fuse.</summary>
+    public bool BodLevelInHighFuse { get; init; }
+
+    /// <summary>
+    /// An ATtiny25, ATtiny45, or ATtiny85 (<paramref name="flashBytes"/> 2048, 4096, or 8192) with low fuse 0xE2 (the
+    /// 8 MHz internal oscillator, CKDIV8 unprogrammed) and the factory high and extended fuses (0xDF and 0xFF: the
+    /// brown-out detector disabled). The signatures are 0x1E 0x91 0x08, 0x1E 0x92 0x06, and 0x1E 0x93 0x0B.
+    /// </summary>
+    public static AvrFuses Attiny(int flashBytes) => new()
+    {
+        Low = 0xE2,
+        High = 0xDF,
+        Extended = 0xFF,
+        Signature = flashBytes switch
+        {
+            2048 => [0x1E, 0x91, 0x08],
+            4096 => [0x1E, 0x92, 0x06],
+            _ => [0x1E, 0x93, 0x0B],
+        },
+        FlashWords = flashBytes / 2,
+        BootSizes = [],
+        BodLevelInHighFuse = true,
+    };
 
     /// <summary>An ATmega328P's fuses as programmed at the factory (low 0x62: the 8 MHz internal oscillator divided by
     /// 8).</summary>
@@ -62,7 +89,7 @@ public sealed record AvrFuses
     /// The brown-out trigger level VBOT that BODLEVEL2:0 selects (typical values), or null when the BOD is disabled
     /// (111) or the setting is reserved.
     /// </summary>
-    public double? BrownOutVolts => (Extended & 0x07) switch
+    public double? BrownOutVolts => ((BodLevelInHighFuse ? High : Extended) & 0x07) switch
     {
         0b110 => 1.8,
         0b101 => 2.7,
@@ -72,7 +99,7 @@ public sealed record AvrFuses
 
     /// <summary>The boot loader section size in words that BOOTSZ1:0 selects: on the ATmega328P 256 (11), 512, 1024, or
     /// 2048 (00).</summary>
-    public int BootSizeWords => BootSizes[3 - ((High >> 1) & 0x03)];
+    public int BootSizeWords => 0 == BootSizes.Count ? 0 : BootSizes[3 - ((High >> 1) & 0x03)];
 
     /// <summary>The word address where the boot loader section starts, at the end of the flash: on the ATmega328P
     /// 0x3F00 to 0x3800.</summary>
@@ -83,7 +110,7 @@ public sealed record AvrFuses
     public bool JtagEnabled => 0 == (High & 0x40);
 
     /// <summary>True when BOOTRST is programmed: reset starts the program at the boot loader section.</summary>
-    public bool BootReset => 0 == (High & 0x01);
+    public bool BootReset => 0 != BootSizes.Count && 0 == (High & 0x01);
 
     /// <summary>The boot lock bits BLB02:01, the protection of the application section (3 = none).</summary>
     public int ApplicationLockMode => (Lock >> 2) & 0x03;

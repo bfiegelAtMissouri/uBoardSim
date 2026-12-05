@@ -8,16 +8,26 @@ namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
 /// The microcontrollers a design can hold: the Arduino boards, which supply 5 V and 3.3 V from their pins, and the
-/// bare ATmega328P chip, which runs from the supply wired to its VCC. For each: the simulated board for a part, the
-/// part's pin for each of the board's pins (the chip's pins have the datasheet's names, PD0 for the Arduino core's
-/// D0), and its SPI pins.
+/// bare chips (the ATmega328P and the ATtiny25, ATtiny45, and ATtiny85), which run from the supply wired to their VCC.
+/// For each: the simulated board for a part, the part's pin for each of the board's pins (a chip's pins have the
+/// datasheet's names, PD0 for the Arduino core's D0), its SPI pins, and for a chip the clocks it offers.
 /// </summary>
 public static class BoardKinds
 {
-    private sealed record Kind(Func<PartInstance, AvrBoard> Create, string Mosi, string Miso, string Sck, bool Supplies);
+    private sealed record Kind(Func<PartInstance, AvrBoard> Create, string Mosi, string Miso, string Sck, bool Supplies)
+    {
+        /// <summary>A chip's clocks, the first the default; empty for a board, whose clock is fixed.</summary>
+        public IReadOnlyList<long> Clocks { get; init; } = [];
+
+        /// <summary>The part's pin for a pin of the simulator's board.</summary>
+        public Func<string, string> PartPin { get; init; } = pin => pin;
+    }
 
     /// <summary>The part type of the bare ATmega328P.</summary>
     public const string Atmega328p = "atmega328p";
+
+    /// <summary>The part types of the bare ATtiny85, ATtiny45, and ATtiny25.</summary>
+    public const string Attiny85 = "attiny85", Attiny45 = "attiny45", Attiny25 = "attiny25";
 
     /// <summary>The bare chip's clock-frequency setting, in hertz.</summary>
     public const string ClockParam = "clock";
@@ -27,8 +37,21 @@ public static class BoardKinds
         ["arduino-uno-r3"] = new(_ => new ArduinoUno(), "D11", "D12", "D13", true),
         ["arduino-mega-2560"] = new(_ => new ArduinoMega2560(), "D51", "D50", "D52", true),
         ["arduino-nano"] = new(_ => new ArduinoNano(), "D11", "D12", "D13", true),
-        [Atmega328p] = new(part => new Atmega328pChip(ClockHz(part)), "D11", "D12", "D13", false),
+        [Atmega328p] = new(part => new Atmega328pChip(ClockHz(part)), "D11", "D12", "D13", false)
+        {
+            Clocks = [16_000_000, 8_000_000, 1_000_000], PartPin = Atmega328pChip.PortPinName,
+        },
+        // The USI's three-wire pins, DO (PB1), DI (PB0), and USCK (PB2); the USI is not simulated.
+        [Attiny85] = Tiny(AvrChipConfigs.Attiny85),
+        [Attiny45] = Tiny(AvrChipConfigs.Attiny45),
+        [Attiny25] = Tiny(AvrChipConfigs.Attiny25),
     };
+
+    private static Kind Tiny(AvrChipConfig chip) =>
+        new(part => new AttinyX5Chip(chip, ClockHz(part)), "D1", "D0", "D2", false)
+        {
+            Clocks = AttinyX5Chip.Clocks, PartPin = AttinyX5Chip.PortPinName,
+        };
 
     public static IEnumerable<string> Types => Kinds.Keys;
 
@@ -37,6 +60,9 @@ public static class BoardKinds
 
     /// <summary>Whether the part supplies power from its pins (a board) rather than taking it (a chip).</summary>
     public static bool SuppliesPower(string type) => Kinds[type].Supplies;
+
+    /// <summary>The clocks a bare chip offers, the first its default; empty for a board.</summary>
+    public static IReadOnlyList<long> Clocks(string type) => Kinds[type].Clocks;
 
     public static AvrBoard Create(string type) => Kinds[type].Create(new PartInstance { Id = "", Type = type });
 
@@ -50,14 +76,15 @@ public static class BoardKinds
 
     /// <summary>The part's pin for the board's pin <paramref name="boardPin"/> (an Arduino pin name).</summary>
     public static string PartPin(string type, string boardPin) =>
-        Atmega328p == type ? Atmega328pChip.PortPinName(boardPin) : boardPin;
+        Kinds.TryGetValue(type, out var kind) ? kind.PartPin(boardPin) : boardPin;
 
-    /// <summary>The bare chip's clock frequency: its setting, or 16 MHz.</summary>
+    /// <summary>The bare chip's clock frequency: its setting, or the chip's default (16 MHz for the ATmega328P, 8 MHz
+    /// for an ATtiny).</summary>
     public static long ClockHz(PartInstance part) =>
         null != part.Params && part.Params.TryGetValue(ClockParam, out var value) &&
         System.Text.Json.JsonValueKind.Number == value.ValueKind && 0 < value.GetDouble()
             ? (long)value.GetDouble()
-            : 16_000_000;
+            : Kinds.TryGetValue(part.Type, out var kind) && 0 < kind.Clocks.Count ? kind.Clocks[0] : 16_000_000;
 
     /// <summary>A frequency as the properties list shows it: "16 MHz".</summary>
     public static string ClockText(long hertz) =>

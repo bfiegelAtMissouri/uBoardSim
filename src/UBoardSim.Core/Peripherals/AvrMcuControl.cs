@@ -3,16 +3,30 @@
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), the MCUCR register
 // descriptions in sections "Interrupts" (IVSEL, IVCE), "I/O-Ports" (PUD), and "Power Management and Sleep Modes"
 // (BODS, BODSE); ATmega640/1280/1281/2560/2561 datasheet (Atmel document 2549Q), the MCUCR register descriptions
-// (JTD, PUD, IVSEL, IVCE).
+// (JTD, PUD, IVSEL, IVCE); ATtiny25/45/85 datasheet (Atmel document 2586Q), the MCUCR register description (BODS, PUD,
+// SE, SM1:0, BODSE, ISC01:00).
 
 using UBoardSim.Core.Cpu;
 
 namespace UBoardSim.Core.Peripherals;
 
-/// <summary>The MCUCR address and the bits that the part has besides PUD, IVSEL, and IVCE.</summary>
+/// <summary>The MCUCR address and the bits that the part has besides PUD.</summary>
 public sealed record AvrMcuControlConfig
 {
     public required int MCUCR { get; init; }
+
+    /// <summary>The PUD, BODS, and BODSE bits: 0x10, 0x40, and 0x20 on the ATmega328P; 0x40, 0x80, and 0x04 on the
+    /// ATtiny25/45/85.</summary>
+    public byte PudMask { get; init; } = 0x10;
+    public byte BodsMask { get; init; } = 0x40;
+    public byte BodseMask { get; init; } = 0x20;
+
+    /// <summary>IVSEL and IVCE, the interrupt vector select (not on parts without a boot loader section).</summary>
+    public bool HasIvsel { get; init; } = true;
+
+    /// <summary>The bits of other functions that MCUCR holds, stored as written: SE, SM1:0, and ISC01:00 on the
+    /// ATtiny25/45/85, whose sleep mode control and external interrupt sense control read them.</summary>
+    public byte SharedBits { get; init; }
 
     /// <summary>BODS and BODSE, the brown-out detector sleep disable (the ATmega328P).</summary>
     public bool HasBods { get; init; }
@@ -36,6 +50,13 @@ public static class AvrMcuControlConfigs
     {
         MCUCR = 0x55, HasJtd = true, JtagPort = 0x31, JtagPins = [4, 5, 6, 7],
     };
+
+    /// <summary>The ATtiny25/45/85: BODS (bit 7), PUD (6), SE (5), SM1:0 (4:3), BODSE (2), and ISC01:00 (1:0).</summary>
+    public static readonly AvrMcuControlConfig Attiny85 = new()
+    {
+        MCUCR = 0x55, HasBods = true, PudMask = 0x40, BodsMask = 0x80, BodseMask = 0x04, HasIvsel = false,
+        SharedBits = 0x3B,
+    };
 }
 
 /// <summary>
@@ -51,7 +72,8 @@ public static class AvrMcuControlConfigs
 /// </summary>
 public sealed class AvrMcuControl
 {
-    private const byte JTD = 0x80, BODS = 0x40, BODSE = 0x20, PUD = 0x10, IVSEL = 0x02, IVCE = 0x01;
+    private const byte JTD = 0x80, IVSEL = 0x02, IVCE = 0x01;
+    private readonly byte PUD, BODS, BODSE;
 
     /// <summary>The cycles in which BODS and IVSEL can be set after BODSE and IVCE, and the cycles BODS stays set.</summary>
     private const int TimedWindowCycles = 4, BodsActiveCycles = 3;
@@ -81,11 +103,17 @@ public sealed class AvrMcuControl
         this.config = config;
         this.jtagFuseProgrammed = jtagFuseProgrammed;
         mcucr = config.MCUCR;
+        PUD = config.PudMask;
+        BODS = config.BodsMask;
+        BODSE = config.BodseMask;
         bool hasBods = config.HasBods;
         bool hasJtd = config.HasJtd;
-        cpu.WriteHooks[mcucr] = (value, oldValue, _, _) =>
+        bool hasIvsel = config.HasIvsel;
+        // A hook already on MCUCR (the external interrupt sense control's, on the ATtiny25/45/85) sees the stored value.
+        var sharedHook = cpu.WriteHooks[mcucr];
+        cpu.WriteHooks[mcucr] = (value, oldValue, address, mask) =>
         {
-            byte stored = (byte)((value & PUD) | (oldValue & (IVSEL | JTD)));
+            byte stored = (byte)((value & (PUD | config.SharedBits)) | (oldValue & (hasIvsel ? IVSEL | JTD : JTD)));
 
             if (hasJtd)
             {
@@ -120,14 +148,14 @@ public sealed class AvrMcuControl
                 stored |= BODS;
             }
 
-            if (0 != (value & IVCE))
+            if (hasIvsel && 0 != (value & IVCE))
             {
                 ivceUntil = cpu.Cycles + TimedWindowCycles;
                 cpu.InterruptsBlockedUntil = ivceUntil;
                 stored |= IVCE;
                 cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~IVCE), TimedWindowCycles);
             }
-            else if (cpu.Cycles < ivceUntil)
+            else if (hasIvsel && cpu.Cycles < ivceUntil)
             {
                 ivceUntil = long.MinValue;
                 stored = (byte)((stored & ~IVSEL) | (value & IVSEL));
@@ -150,6 +178,7 @@ public sealed class AvrMcuControl
                     port.RefreshPullUps();
                 }
             }
+            sharedHook?.Invoke(stored, oldValue, address, mask);
             return true;
         };
     }

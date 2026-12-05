@@ -271,8 +271,11 @@ public sealed class AvrIoPort
         {
             int pcifr = pinChange.PCIFR;
             int pcmsk = pinChange.PCMSK;
-            cpu.WriteHooks[pcifr] = (value, _, _, _) =>
+            // GIFR holds both INTF0 and PCIF on the ATtiny25/45/85: the external interrupt's hook runs too.
+            var sharedFlagHook = cpu.WriteHooks[pcifr];
+            cpu.WriteHooks[pcifr] = (value, oldValue, address, mask) =>
             {
+                sharedFlagHook?.Invoke(value, oldValue, address, mask);
                 foreach (var gpio in cpu.GpioPorts)
                 {
                     if (null != gpio.pcint)

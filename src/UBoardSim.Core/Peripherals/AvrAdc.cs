@@ -84,6 +84,19 @@ public sealed record AvrAdcConfig
     /// changes, in seconds: 125 µs on the ATmega2560 (0 for parts without differential inputs).
     /// </summary>
     public double DifferentialSettlingSeconds { get; init; }
+
+    /// <summary>REFS2, the third reference select bit, in ADMUX (0x10 on the ATtiny25/45/85; 0 for none).</summary>
+    public byte Refs2Mask { get; init; }
+
+    /// <summary>
+    /// ADCSRB BIN and IPR (the ATtiny25/45/85): a differential conversion is unipolar (0 to 1023, a negative difference
+    /// reading 0) unless BIN selects bipolar mode, and IPR reverses the inputs. Without them a differential conversion
+    /// is bipolar.
+    /// </summary>
+    public bool HasBipolarSelect { get; init; }
+
+    /// <summary>The temperature sensor's typical output at +25 °C, in volts.</summary>
+    public double TemperatureSensorVolts { get; init; } = AvrAdc.TemperatureSensorVoltageAt25C;
 }
 
 /// <summary>Why a conversion's result may be inaccurate, as the datasheet warns.</summary>
@@ -179,12 +192,12 @@ public sealed class AvrAdc
     // ADMUX bits
     private const byte MUX_MASK = 0x1F;
     private const byte ADLAR = 0x20; // ADC Left Adjust Result
-    private const byte REFS2 = 0x08; // on parts with more than four references
     private const byte REFS_MASK = 0x03;
     private const int REFS_SHIFT = 6;
 
     // ADCSRB bits
     private const byte MUX5 = 0x08; // on parts with more than 32 inputs
+    private const byte BIN = 0x80, IPR = 0x20; // bipolar input mode and input polarity reversal, on parts with them
     private const byte ADTS_MASK = 0x07; // ADC Auto Trigger Source
 
     /// <summary>
@@ -305,16 +318,23 @@ public sealed class AvrAdc
                 AdcSingleEndedInput single => ChannelVoltage(single.Channel),
                 AdcDifferentialInput differential => differential.Gain *
                     (ChannelVoltage(differential.PositiveChannel) - ChannelVoltage(differential.NegativeChannel)),
-                AdcTemperatureInput => TemperatureSensorVoltageAt25C,
+                AdcTemperatureInput => config.TemperatureSensorVolts,
                 _ => 0,
             };
-            // A single-ended result is 1024 VIN / VREF, from 0 to 1023; a differential result is
-            // 512 GAIN (VPOS - VNEG) / VREF in two's complement, from -512 (0x200) to 511 (0x1FF). The small
+            byte adcsrb = cpu.Data[config.ADCSRB];
+            bool bipolar = !config.HasBipolarSelect || 0 != (adcsrb & BIN);
+            if (config.HasBipolarSelect && input is AdcDifferentialInput && 0 != (adcsrb & IPR))
+            {
+                voltage = -voltage;
+            }
+            // A single-ended or unipolar differential result is 1024 VIN / VREF, from 0 to 1023; a bipolar
+            // differential result is 512 GAIN (VPOS - VNEG) / VREF in two's complement, from -512 (0x200) to 511
+            // (0x1FF). The small
             // addition keeps a result that is a whole number (such as 1.0 V / 2.56 V * 512 = 200) from rounding down
             // because 2.56 has no exact binary representation.
             const double RoundingAllowance = 1e-9;
             double reference = ConversionReference(cpu.Cycles + SampleCycles);
-            int result = input is AdcDifferentialInput
+            int result = input is AdcDifferentialInput && bipolar
                 ? (int)Math.Min(Math.Max(Math.Floor(voltage / reference * 512 + RoundingAllowance), -512), 511)
                     & 0x3FF
                 : (int)Math.Min(Math.Max(Math.Floor(voltage / reference * 1024 + RoundingAllowance), 0), 1023);
@@ -581,7 +601,7 @@ public sealed class AvrAdc
         get
         {
             int refs = (cpu.Data[config.ADMUX] >> REFS_SHIFT) & REFS_MASK;
-            if (4 < config.AdcReferences.Count && 0 != (cpu.Data[config.ADMUX] & REFS2))
+            if (0 != (cpu.Data[config.ADMUX] & config.Refs2Mask))
             {
                 refs |= 0x4;
             }

@@ -295,7 +295,7 @@ public class SpiSlaveTests
         master.Transfer([0xA5]);
         uno.RunMilliseconds(0.1);
         Assert.Equal(works, 1 == uno.Cpu.Data[22] && 0xA5 == uno.Cpu.Data[20]);
-        Assert.Equal(works, 0 == uno.Spi.MissedClockEdges);
+        Assert.Equal(works, 0 == uno.Spi!.MissedClockEdges);
     }
 
     [Fact(DisplayName = "SPI slave: a glitch on SCK counts as one rising edge, and the next rising edge after its missed fall is ignored")]
@@ -310,7 +310,7 @@ public class SpiSlaveTests
         uno.RunCycles(20);
         sck.Apply(true);
         sck.Apply(false); // in the same cycle: the fall is missed, so the SPI still sees SCK high
-        Assert.Equal(1, uno.Spi.MissedClockEdges);
+        Assert.Equal(1, uno.Spi!.MissedClockEdges);
         for (int pulse = 0; 7 > pulse; ++pulse)
         {
             uno.RunCycles(20);

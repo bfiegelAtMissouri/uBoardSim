@@ -522,7 +522,7 @@ public class ArduinoMega2560Tests
     public void I2cPullUpResistors()
     {
         var mega = new ArduinoMega2560();
-        Assert.True(mega.I2cBus.PullUpResistors);
+        Assert.True(mega.I2cBus!.PullUpResistors);
         mega.Cpu.WriteData(0xBC, 0x04); // TWCR: TWEN
         Assert.Equal(0, mega.Cpu.Data[Atmega2560Configs.PortD.PORT]);
         Assert.True(mega.PortD.PinLevel(0));

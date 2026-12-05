@@ -224,7 +224,7 @@ public class SelfProgrammingTests
         uno.Cpu.ProgramMemory[0x100] = 0x1111;
         Run(uno);
         Assert.Equal(0x1111, uno.Cpu.ProgramMemory[0x100]);
-        Assert.False(uno.SelfProgramming.Busy);
+        Assert.False(uno.SelfProgramming!.Busy);
     }
 
     /// <summary>
@@ -339,7 +339,7 @@ public class SelfProgrammingTests
         uno.Cpu.ProgramMemory[0x3F80] = 0x1111;
         uno.Cpu.ProgramMemory[0x100] = 0x2222;
         Run(uno);
-        Assert.Equal(0xEF, uno.SelfProgramming.LockBits);
+        Assert.Equal(0xEF, uno.SelfProgramming!.LockBits);
         Assert.Equal(0xEF, uno.Cpu.Data[23]);
         Assert.Equal(0x1111, uno.Cpu.ProgramMemory[0x3F80]);
         Assert.Equal(0xFFFF, uno.Cpu.ProgramMemory[0x100]);

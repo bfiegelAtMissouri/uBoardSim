@@ -55,7 +55,7 @@ public class NanoAndFioTests
         Assert.Equal(0xFD, nano.Fuses.Extended);
         Assert.Equal(1024, nano.Fuses.BootSizeWords);
         Assert.Equal(0x3C00, nano.Fuses.BootStartWord);
-        Assert.False(nano.I2cBus.PullUpResistors);
+        Assert.False(nano.I2cBus!.PullUpResistors);
         Assert.Equal(16_000_000, nano.CpuFrequencyHz);
     }
 
@@ -85,7 +85,7 @@ public class NanoAndFioTests
         Assert.Equal(3.3, board.LogicVolts);
         Assert.Equal(3.3, fio.SupplyVolts);
         Assert.Equal(8_000_000, fio.CpuFrequencyHz);
-        Assert.False(fio.I2cBus.PullUpResistors);
+        Assert.False(fio.I2cBus!.PullUpResistors);
         board.SetAnalogVoltage("A7", 1.65);
         Assert.Equal(512, Convert(fio, 0x47)); // AVCC (3.3 V), ADC7
         fio.RunCycles(8_000_000);

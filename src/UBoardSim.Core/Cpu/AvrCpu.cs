@@ -48,6 +48,10 @@ public sealed class AvrInterruptConfig
     public bool InverseFlag { get; init; }
 }
 
+/// <summary>The register that holds the sleep enable bit and the sleep mode bits: its address, the sleep enable bit's
+/// mask, and the position and mask of the sleep mode bits.</summary>
+public readonly record struct SleepControlBits(int Address, byte EnableMask, int ModeShift, int ModeMask);
+
 /// <summary>
 /// The AVR CPU state: program memory, data space (registers, I/O registers, and SRAM), the program counter, the
 /// cycle counter, pending interrupts, and scheduled clock events. <see cref="AvrInstruction.Execute"/> runs one
@@ -487,6 +491,12 @@ public sealed class AvrCpu
 
     /// <summary>Called by the SPM instruction with its own word address; without it, SPM does nothing.</summary>
     public Action<int>? SpmHook { get; set; }
+
+    /// <summary>
+    /// Where the SLEEP instruction finds the sleep enable bit and the sleep mode: SMCR's SE (bit 0) and SM2:0 (bits 3:1)
+    /// on the ATmega328P and ATmega2560; MCUCR's SE (bit 5) and SM1:0 (bits 4:3) on the ATtiny25/45/85.
+    /// </summary>
+    public SleepControlBits SleepControl { get; set; } = new(0x53, 0x01, 1, 0x07);
 
     /// <summary>True while MCUCR.PUD disables the pull-ups of every port.</summary>
     public bool PullUpsDisabled { get; set; }

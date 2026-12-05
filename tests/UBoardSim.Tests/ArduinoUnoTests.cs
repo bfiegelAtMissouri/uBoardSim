@@ -378,7 +378,7 @@ public class ArduinoUnoTests
         Assert.True(uno.PortC.PinLevel(4));
         Assert.True(uno.PortC.PinLevel(5));
         uno.Cpu.WriteData(0x28, 0);
-        uno.I2cBus.PullUpResistors = true; // a module with pull-up resistors
+        uno.I2cBus!.PullUpResistors = true; // a module with pull-up resistors
         Assert.True(uno.PortC.PinLevel(4));
         Assert.True(uno.PortC.PinLevel(5));
     }

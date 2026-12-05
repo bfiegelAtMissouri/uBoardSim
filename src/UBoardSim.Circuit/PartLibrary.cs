@@ -62,6 +62,14 @@ public sealed class PartLibrary
             Type = atmega.Type, Title = atmega.Title, Pins = atmega.Pins, Category = atmega.Category,
             Marking = atmega.Marking, InternalConnections = [["GND", "GND2"]],
         });
+        // The ATtiny25, ATtiny45, and ATtiny85 in their 8-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1
+        // is RESET (PB5, ADC0).
+        foreach (var (type, name) in new[] { ("attiny85", "ATtiny85"), ("attiny45", "ATtiny45"), ("attiny25", "ATtiny25") })
+        {
+            library.Add(Dip(type, $"{name} microcontroller", 3,
+                ["RESET", "PB3", "PB4", "GND", "PB0", "PB1", "PB2", "VCC"], "Microcontrollers",
+                name.ToUpperInvariant()));
+        }
         library.Add(Categorized(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
             "Displays and input"));
         // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom
