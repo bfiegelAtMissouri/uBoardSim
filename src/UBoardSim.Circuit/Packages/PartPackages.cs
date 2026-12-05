@@ -105,6 +105,13 @@ public static class PartPackages
                 problems.Add($"Pin {pin.Name}: {pin.Net} is not a pin of the design (name one as part.pin, such as u1.PC4 or bb.j17).");
             }
         }
+        foreach (string id in info.Panel ?? [])
+        {
+            if (null == design.TryPart(id))
+            {
+                problems.Add($"The front panel shows {id}, which is not a part of the design.");
+            }
+        }
         return problems;
     }
 

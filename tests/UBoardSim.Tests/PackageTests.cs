@@ -144,7 +144,7 @@ public class PackageTests
         Assert.Contains(empty.Warnings, warning => warning.Contains("no firmware for chip", StringComparison.Ordinal));
     }
 
-    [Fact(DisplayName = "Packages: a part's title, pins, and files are checked, and survive a save as JSON")]
+    [Fact(DisplayName = "Packages: a part's title, pins, front panel, and files are checked, and survive a save as JSON")]
     public void ProblemsAndJson()
     {
         var library = PartLibrary.Builtin();
@@ -155,6 +155,8 @@ public class PackageTests
         Assert.Contains("Two pins are named OUT.", problems);
         Assert.Contains(problems, problem => problem.StartsWith("Pin OUT: bb.z99", StringComparison.Ordinal));
         design.Package.Pins.RemoveAt(3);
+        design.Package.Panel = ["r1", "led9"];
+        Assert.Equal(["The front panel shows led9, which is not a part of the design."], PartPackages.Problems(design, library));
 
         var copy = Project.FromJson(design.ToJson());
         Assert.Equal("Divider", copy.Package!.Title);

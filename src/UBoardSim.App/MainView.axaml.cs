@@ -203,6 +203,7 @@ public partial class MainView : UserControl
         programs.Clear();
         programNames.Clear();
         UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
+        PartArt.Remember(project);
         foreach (var (id, hex) in project.Firmware ?? [])
         {
             if (null != project.TryPart(id))

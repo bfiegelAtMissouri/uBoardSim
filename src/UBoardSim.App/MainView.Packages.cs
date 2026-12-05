@@ -37,6 +37,7 @@ public partial class MainView
         {
             Canvas.Library.Add(PartPackages.Definition(design));
             PartPackages.Register(Canvas.Library, design);
+            Drawing.PartArt.RememberPart(design);
         }
         Canvas.PackageSource = type => myParts.FirstOrDefault(design => type == design.Package!.Type);
     }
@@ -135,6 +136,7 @@ public partial class MainView
         myParts.Add(design);
         Canvas.Library.Add(PartPackages.Definition(design));
         PartPackages.Register(Canvas.Library, design);
+        Drawing.PartArt.RememberPart(design);
         FillPalette(PaletteFilter.Text ?? "");
     }
 
@@ -242,6 +244,32 @@ public partial class MainView
             Name = $"P{info.Pins.Count + 1}", Net = "",
         }), true);
         PropertiesPanel.Children.Add(add);
+
+        PropertiesPanel.Children.Add(new TextBlock { Text = "Front panel", FontWeight = FontWeight.SemiBold });
+        Note("The parts checked here show on the placed part, as they are arranged here, and work while the design " +
+            "runs: keys and buttons take clicks, screens and LEDs show. The rest stay inside.");
+        foreach (var inner in Canvas.Project.Parts.Where(inner => !inner.Type.StartsWith("breadboard", StringComparison.Ordinal)))
+        {
+            var check = new CheckBox
+            {
+                Content = $"{inner.Id} ({Canvas.Library.Definition(inner.Type).Title})",
+                IsChecked = info.Panel?.Contains(inner.Id) ?? false, IsEnabled = editing,
+            };
+            check.IsCheckedChanged += (_, _) => ChangePart(() =>
+            {
+                info.Panel ??= [];
+                info.Panel.Remove(inner.Id);
+                if (true == check.IsChecked)
+                {
+                    info.Panel.Add(inner.Id);
+                }
+                if (0 == info.Panel.Count)
+                {
+                    info.Panel = null;
+                }
+            });
+            PropertiesPanel.Children.Add(check);
+        }
 
         FileList(info, editing, true);
         foreach (string problem in PartPackages.Problems(Canvas.Project, Canvas.Library))
@@ -450,7 +478,9 @@ public partial class MainView
         packages.RemoveAll(other => other.Package?.Type == design.Package!.Type);
         packages.Add(Project.FromJson(design.ToJson()));
         PartPackages.Register(Canvas.Library, Canvas.Project);
+        Drawing.PartArt.Remember(Canvas.Project);
         OnEdited();
+        Canvas.InvalidateVisual();
         ShowProperties();
     }
 }

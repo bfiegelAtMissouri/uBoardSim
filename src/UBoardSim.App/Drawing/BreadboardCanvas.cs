@@ -786,51 +786,84 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 continue;
             }
-            var local = grid.Transform(inverse);
-            if ("keypad-4x4" == part.Type && Run?.Keypad(part.Id) is { } keypad)
+            if (PressPart(part, grid.Transform(inverse)))
             {
-                for (int row = 0; 4 > row; ++row)
-                {
-                    for (int column = 0; 4 > column; ++column)
-                    {
-                        if (PartArt.KeypadKey(row, column).Contains(local))
-                        {
-                            char key = keypad.Layout[row, column];
-                            keypad.Press(key);
-                            pressedKey = (keypad, key);
-                            gesture = Gesture.PressKey;
-                            InvalidateVisual();
-                            return;
-                        }
-                    }
-                }
-            }
-            if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
-            {
-                button.Press();
-                pressedButton = button;
-                gesture = Gesture.PressKey;
-                InvalidateVisual();
-                return;
-            }
-            if (Run?.Controls(part.Id) is { } controls && ModuleCatalog.Find(part.Type) is { } module &&
-                PressModule(part, module, controls, local))
-            {
-                InvalidateVisual();
-                return;
-            }
-            if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
-            {
-                if (null != Run && Run.Simulation.Boards.TryGetValue(part.Id, out var clicked))
-                {
-                    clicked.PressReset();
-                }
-                Status?.Invoke("Reset.");
                 return;
             }
             break;
         }
         gesture = Gesture.Pan;
+    }
+
+    /// <summary>The part of a packaged part's front panel under <paramref name="local"/> (in the packaged part's
+    /// coordinates), as the running design knows it, and the point in that part's own coordinates.</summary>
+    private (PartInstance Part, Point Local)? PanelPartAt(PartInstance package, Point local)
+    {
+        if (PartArt.PanelOf(Library.Definition(package.Type)) is not { } panel)
+        {
+            return null;
+        }
+        var inDesign = local - panel.Offset;
+        foreach (var inner in panel.Parts.AsEnumerable().Reverse())
+        {
+            if (PartArt.DesignBounds(inner).Contains(inDesign) && PartArt.PlacedMatrix(inner).TryInvert(out var inverse))
+            {
+                return (PartArt.PanelPart(package, inner), inDesign.Transform(inverse));
+            }
+        }
+        return null;
+    }
+
+    /// <summary>A click on a running part at <paramref name="local"/>, its own coordinates; false when the click is
+    /// not on something that responds.</summary>
+    private bool PressPart(PartInstance part, Point local)
+    {
+        if (PanelPartAt(part, local) is { } inside)
+        {
+            return PressPart(inside.Part, inside.Local);
+        }
+        if ("keypad-4x4" == part.Type && Run?.Keypad(part.Id) is { } keypad)
+        {
+            for (int row = 0; 4 > row; ++row)
+            {
+                for (int column = 0; 4 > column; ++column)
+                {
+                    if (PartArt.KeypadKey(row, column).Contains(local))
+                    {
+                        char key = keypad.Layout[row, column];
+                        keypad.Press(key);
+                        pressedKey = (keypad, key);
+                        gesture = Gesture.PressKey;
+                        InvalidateVisual();
+                        return true;
+                    }
+                }
+            }
+        }
+        if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
+        {
+            button.Press();
+            pressedButton = button;
+            gesture = Gesture.PressKey;
+            InvalidateVisual();
+            return true;
+        }
+        if (Run?.Controls(part.Id) is { } controls && ModuleCatalog.Find(part.Type) is { } module &&
+            PressModule(part, module, controls, local))
+        {
+            InvalidateVisual();
+            return true;
+        }
+        if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
+        {
+            if (null != Run && Run.Simulation.Boards.TryGetValue(part.Id, out var clicked))
+            {
+                clicked.PressReset();
+            }
+            Status?.Invoke("Reset.");
+            return true;
+        }
+        return false;
     }
 
     /// <summary>A click on a running module: a switch flips, a button or a sensor's trigger is held while the mouse
@@ -1029,18 +1062,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             var grid = ToGrid(e.GetPosition(this));
             foreach (var part in TopDown)
             {
-                if (!HitsBody(part, grid))
+                if (!HitsBody(part, grid) || !PartMatrix(part).TryInvert(out var inverse))
                 {
                     continue;
                 }
-                if ("potentiometer" == part.Type && Run.Potentiometer(part.Id) is { } pot)
-                {
-                    pot.Position += 0.05 * Math.Sign(e.Delta.Y);
-                    PotentiometerTurned?.Invoke(part, pot.Position);
-                    InvalidateVisual();
-                    return;
-                }
-                if (TurnModule(part, Math.Sign(e.Delta.Y)))
+                if (TurnPart(part, grid.Transform(inverse), Math.Sign(e.Delta.Y)))
                 {
                     InvalidateVisual();
                     return;
@@ -1049,6 +1075,23 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             }
         }
         ZoomAt(e.GetPosition(this), Math.Pow(1.15, e.Delta.Y));
+    }
+
+    /// <summary>The wheel over a running part: a potentiometer turns, a module's slider moves, and a front panel
+    /// passes it to its part. False when the part has nothing to turn.</summary>
+    private bool TurnPart(PartInstance part, Point local, int notches)
+    {
+        if (PanelPartAt(part, local) is { } inside)
+        {
+            return TurnPart(inside.Part, inside.Local, notches);
+        }
+        if ("potentiometer" == part.Type && Run?.Potentiometer(part.Id) is { } pot)
+        {
+            pot.Position += 0.05 * notches;
+            PotentiometerTurned?.Invoke(part, pot.Position);
+            return true;
+        }
+        return TurnModule(part, notches);
     }
 
     /// <summary>Zooms by <paramref name="factor"/>, keeping the point under <paramref name="screen"/> in place.</summary>

@@ -352,6 +352,64 @@ public class MainViewTests
         Assert.False(view.ImportPart("plain.ubsim", new Project().ToJson()));
     });
 
+    [Fact(DisplayName = "App: a packaged part's front panel shows its button and LED; clicking the button lights the LED")]
+    public void FrontPanel() => Gui.Run(window =>
+    {
+        var view = window.View;
+        // A pushbutton that lights an LED through a resistor, from the part's VCC to GND; the button and the LED are on
+        // the front panel.
+        Assert.True(view.ImportPart("button lamp.ubpart", """
+            {
+              "format": 1,
+              "parts": [
+                { "id": "sw", "type": "pushbutton", "x": 0, "y": 0 },
+                { "id": "led", "type": "led", "x": 5, "y": 0, "legs": { "A": { "x": 5, "y": 0 }, "K": { "x": 6, "y": 0 } }, "params": { "color": "green" } },
+                { "id": "r", "type": "resistor", "x": 8, "y": 6, "legs": { "1": { "x": 8, "y": 6 }, "2": { "x": 12, "y": 6 } }, "params": { "ohms": 330 } }
+              ],
+              "wires": [
+                { "from": "sw.3", "to": "r.1" },
+                { "from": "r.2", "to": "led.A" }
+              ],
+              "package": {
+                "type": "part-button-lamp-00000a",
+                "title": "Button lamp",
+                "pins": [ { "name": "VCC", "net": "sw.1" }, { "name": "GND", "net": "led.K" } ],
+                "panel": [ "sw", "led" ]
+              }
+            }
+            """));
+        var canvas = view.Board;
+        canvas.BeginPlacing("part-button-lamp-00000a");
+        var at = WindowPoint(window, new Point(45, 25));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Gui.Settle();
+        var placed = Assert.Single(canvas.Project.Parts, part => part.Type.StartsWith("part-", StringComparison.Ordinal));
+        canvas.Project.Wires.Add(new Wire { From = "uno.5V", To = $"{placed.Id}.VCC", Color = "red" });
+        canvas.Project.Wires.Add(new Wire { From = "uno.GND1", To = $"{placed.Id}.GND", Color = "black" });
+        canvas.SetProject(canvas.Project);
+        Assert.True(view.SetProgram(canvas.Project.Part("uno"), "idle.S", "loop: rjmp loop", null));
+        view.Run();
+        view.Runner!.Advance(10);
+        var run = canvas.Run!;
+        Assert.False(run.Led($"{placed.Id}/led")!.IsOn);
+
+        var panel = PartArt.PanelOf(canvas.Library.Definition(placed.Type))!;
+        var button = WindowPoint(window, new Point(placed.X + 1 + panel.Offset.X, placed.Y + 1.5 + panel.Offset.Y));
+        window.MouseMove(button);
+        window.MouseDown(button, MouseButton.Left);
+        view.Runner.Advance(10);
+        Assert.True(run.Led($"{placed.Id}/led")!.IsOn);
+        canvas.Select(placed);
+        Gui.Settle();
+        Gui.Screenshot(window, "front-panel");
+        window.MouseUp(button, MouseButton.Left);
+        view.Runner.Advance(10);
+        Assert.False(run.Led($"{placed.Id}/led")!.IsOn);
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
     public void TicTacToeRuns()
     {

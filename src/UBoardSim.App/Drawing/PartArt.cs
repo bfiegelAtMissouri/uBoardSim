@@ -105,7 +105,7 @@ public static partial class PartArt
         }
         if (UBoardSim.Circuit.Packages.PartPackages.IsPackage(definition))
         {
-            DrawPackage(context, definition);
+            DrawPackage(context, part, definition, run);
             return;
         }
         switch (definition.Type)

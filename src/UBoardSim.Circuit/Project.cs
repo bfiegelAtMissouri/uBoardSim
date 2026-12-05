@@ -88,6 +88,10 @@ public sealed class PackageInfo
 
     public List<PackagePin> Pins { get; set; } = [];
 
+    /// <summary>The ids of the design's parts shown on the placed part's front panel (a keypad, a screen, buttons,
+    /// LEDs), live while the design runs; the rest stay inside.</summary>
+    public List<string>? Panel { get; set; }
+
     public List<PackageFile>? Files { get; set; }
 }
 
