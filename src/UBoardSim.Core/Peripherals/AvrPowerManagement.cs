@@ -20,9 +20,13 @@ public sealed record AvrPowerManagementConfig
     public int SleepModeShift { get; init; } = 1;
     public int SleepModeMask { get; init; } = 0x07;
 
-    /// <summary>The sleep mode values that the datasheet lists as reserved, other than 4 and 5 (SM1:0 = 11 on the
-    /// ATtiny25/45/85): a SLEEP with one of them stops no clocks, as with the ATmega328P's reserved values.</summary>
-    public IReadOnlyList<int> ReservedSleepModes { get; init; } = [];
+    /// <summary>
+    /// For a part whose sleep mode bits are not the ATmega328P's SM2:0, the mode that each value selects, in the
+    /// ATmega328P's numbering (<see cref="AvrPowerManagement.Idle"/> and the others), or -1 for a reserved value, which
+    /// stops no clocks: SM1:0 = 11 is reserved on the ATtiny25/45/85 and standby on the ATtiny24/44/84. Null for the
+    /// ATmega328P's numbering.
+    /// </summary>
+    public IReadOnlyList<int>? SleepModes { get; init; }
 
     /// <summary>The power reduction registers: PRR on the ATmega328P, PRR0 and PRR1 on the ATmega2560.</summary>
     public required IReadOnlyList<int> PowerReductionRegisters { get; init; }
@@ -203,7 +207,8 @@ public sealed class AvrPowerManagement
     }
 
     /// <summary>The current sleep mode, or -1 for a reserved one.</summary>
-    private int CurrentMode => config.ReservedSleepModes.Contains(cpu.SleepMode) ? -1 : cpu.SleepMode;
+    private int CurrentMode => null == config.SleepModes ? cpu.SleepMode
+        : cpu.SleepMode < config.SleepModes.Count ? config.SleepModes[cpu.SleepMode] : -1;
 
     private void EnterSleep()
     {

@@ -128,13 +128,13 @@ public static class AvrChipConfigs
     };
 
     /// <summary>The ATtiny85: 8 KB of flash, 512 bytes of SRAM, 512 bytes of EEPROM, port B (PB0 to PB5).</summary>
-    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, 512);
+    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, [0x1E, 0x93, 0x0B]);
 
     /// <summary>The ATtiny45: 4 KB of flash, 256 bytes of SRAM, 256 bytes of EEPROM.</summary>
-    public static readonly AvrChipConfig Attiny45 = AttinyX5("ATtiny45", 4 * 1024, 256, 256);
+    public static readonly AvrChipConfig Attiny45 = AttinyX5("ATtiny45", 4 * 1024, 256, [0x1E, 0x92, 0x06]);
 
     /// <summary>The ATtiny25: 2 KB of flash, 128 bytes of SRAM, 128 bytes of EEPROM.</summary>
-    public static readonly AvrChipConfig Attiny25 = AttinyX5("ATtiny25", 2 * 1024, 128, 128);
+    public static readonly AvrChipConfig Attiny25 = AttinyX5("ATtiny25", 2 * 1024, 128, [0x1E, 0x91, 0x08]);
 
     /// <summary>
     /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The reset
@@ -142,11 +142,11 @@ public static class AvrChipConfigs
     /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). Not simulated: the USI, and
     /// self-programming (SPM).
     /// </summary>
-    private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramBytes, int eepromBytes) => new()
+    private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
     {
         Name = name,
         FlashBytes = flashBytes,
-        SramBytes = sramBytes,
+        SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
         Ports = [AttinyX5Configs.PortB],
         PortLetters = "B",
@@ -156,12 +156,52 @@ public static class AvrChipConfigs
         Usarts = [],
         Adc = AttinyX5Configs.Adc,
         Comparator = AttinyX5Configs.Comparator,
-        Eeprom = AttinyX5Configs.Eeprom(eepromBytes),
+        Eeprom = AttinyX5Configs.Eeprom(sramAndEepromBytes),
         Watchdog = AttinyX5Configs.Watchdog,
         PowerManagement = AttinyX5Configs.PowerManagement,
         McuControl = AvrMcuControlConfigs.Attiny85,
         Clock = AttinyX5Configs.Clock,
-        DefaultFuses = AvrFuses.Attiny(flashBytes),
+        DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
+        ResetDelayMilliseconds = 64,
+        PowerOnRisingVolts = 1.4,
+        PowerOnFallingVolts = 1.3,
+    };
+
+    /// <summary>The ATtiny84: 8 KB of flash, 512 bytes of SRAM, 512 bytes of EEPROM, ports A (PA0 to PA7) and B (PB0
+    /// to PB3).</summary>
+    public static readonly AvrChipConfig Attiny84 = AttinyX4("ATtiny84", 8 * 1024, 512, [0x1E, 0x93, 0x0C]);
+
+    /// <summary>The ATtiny44: 4 KB of flash, 256 bytes of SRAM, 256 bytes of EEPROM.</summary>
+    public static readonly AvrChipConfig Attiny44 = AttinyX4("ATtiny44", 4 * 1024, 256, [0x1E, 0x92, 0x07]);
+
+    /// <summary>The ATtiny24: 2 KB of flash, 128 bytes of SRAM, 128 bytes of EEPROM.</summary>
+    public static readonly AvrChipConfig Attiny24 = AttinyX4("ATtiny24", 2 * 1024, 128, [0x1E, 0x91, 0x0B]);
+
+    /// <summary>
+    /// An ATtiny24, ATtiny44, or ATtiny84 (or an A version, with the same registers), which differ only in their memory
+    /// sizes. SRAM starts at 0x60. The reset time-out is 14 CK + 64 ms, with the internal RC oscillator's default
+    /// start-up time (SUT1:0 = 10). The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
+    /// (1.4 V rising, 1.3 V falling). Not simulated: the USI, and self-programming (SPM).
+    /// </summary>
+    private static AvrChipConfig AttinyX4(string name, int flashBytes, int sramAndEepromBytes,
+        IReadOnlyList<byte> signature) => new()
+    {
+        Name = name,
+        FlashBytes = flashBytes,
+        SramBytes = sramAndEepromBytes,
+        RegisterSpace = 0x60,
+        Ports = [AttinyX4Configs.PortA, AttinyX4Configs.PortB],
+        PortLetters = "AB",
+        Timers = [AttinyX4Configs.Timer0, AttinyX4Configs.Timer1],
+        Usarts = [],
+        Adc = AttinyX4Configs.Adc,
+        Comparator = AttinyX4Configs.Comparator,
+        Eeprom = AttinyX4Configs.Eeprom(sramAndEepromBytes),
+        Watchdog = AttinyX4Configs.Watchdog,
+        PowerManagement = AttinyX4Configs.PowerManagement,
+        McuControl = AvrMcuControlConfigs.Attiny85,
+        Clock = AttinyX5Configs.Clock,
+        DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,

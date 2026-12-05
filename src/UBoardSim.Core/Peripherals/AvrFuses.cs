@@ -42,21 +42,16 @@ public sealed record AvrFuses
     public bool BodLevelInHighFuse { get; init; }
 
     /// <summary>
-    /// An ATtiny25, ATtiny45, or ATtiny85 (<paramref name="flashBytes"/> 2048, 4096, or 8192) with low fuse 0xE2 (the
-    /// 8 MHz internal oscillator, CKDIV8 unprogrammed) and the factory high and extended fuses (0xDF and 0xFF: the
-    /// brown-out detector disabled). The signatures are 0x1E 0x91 0x08, 0x1E 0x92 0x06, and 0x1E 0x93 0x0B.
+    /// An ATtiny with <paramref name="flashBytes"/> of flash and the signature bytes <paramref name="signature"/>, with
+    /// low fuse 0xE2 (the 8 MHz internal oscillator, CKDIV8 unprogrammed) and the factory high and extended fuses
+    /// (0xDF and 0xFF: the brown-out detector disabled). BODLEVEL2:0 are in the high fuse.
     /// </summary>
-    public static AvrFuses Attiny(int flashBytes) => new()
+    public static AvrFuses Attiny(int flashBytes, IReadOnlyList<byte> signature) => new()
     {
         Low = 0xE2,
         High = 0xDF,
         Extended = 0xFF,
-        Signature = flashBytes switch
-        {
-            2048 => [0x1E, 0x91, 0x08],
-            4096 => [0x1E, 0x92, 0x06],
-            _ => [0x1E, 0x93, 0x0B],
-        },
+        Signature = signature,
         FlashWords = flashBytes / 2,
         BootSizes = [],
         BodLevelInHighFuse = true,

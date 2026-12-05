@@ -51,7 +51,8 @@ public static class AvrMcuControlConfigs
         MCUCR = 0x55, HasJtd = true, JtagPort = 0x31, JtagPins = [4, 5, 6, 7],
     };
 
-    /// <summary>The ATtiny25/45/85: BODS (bit 7), PUD (6), SE (5), SM1:0 (4:3), BODSE (2), and ISC01:00 (1:0).</summary>
+    /// <summary>The ATtiny25/45/85 and ATtiny24/44/84: BODS (bit 7), PUD (6), SE (5), SM1:0 (4:3), BODSE (2), and
+    /// ISC01:00 (1:0).</summary>
     public static readonly AvrMcuControlConfig Attiny85 = new()
     {
         MCUCR = 0x55, HasBods = true, PudMask = 0x40, BodsMask = 0x80, BodseMask = 0x04, HasIvsel = false,

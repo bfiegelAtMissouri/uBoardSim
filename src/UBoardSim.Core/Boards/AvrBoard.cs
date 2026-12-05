@@ -602,8 +602,8 @@ public abstract class AvrBoard : IBoard
 
     /// <summary>
     /// The analog input that header pin <paramref name="name"/> is, as <see cref="SetAnalogVoltage(string, double)"/>
-    /// takes it: A1 for an ATtiny85's D2 (ADC1), the pin's own name for an analog pin or a comparator input (AIN0 or
-    /// AIN1), or null for a pin that is neither.
+    /// takes it: the pin's own name for a comparator input (AIN0 or AIN1, which may be an ADC input too), A1 for an
+    /// ATtiny85's D2 (ADC1), the pin's own name for an analog pin, or null for a pin that is neither.
     /// </summary>
     public string? AnalogInputOf(string name)
     {
@@ -626,7 +626,9 @@ public abstract class AvrBoard : IBoard
     private int PinIndex(int pin) => 0 <= pin && HeaderPinCount > pin
         ? pin
         : throw new ArgumentOutOfRangeException(nameof(pin), pin,
-            $"An {Name} pin is 0 to {HeaderPinCount - 1} (A0 to A{DigitalAnalogPinCount - 1} are {AnalogPinBase} to {HeaderPinCount - 1}).");
+            0 > AnalogPinBase
+                ? $"An {Name} pin is 0 to {HeaderPinCount - 1}."
+                : $"An {Name} pin is 0 to {HeaderPinCount - 1} (A0 to A{DigitalAnalogPinCount - 1} are {AnalogPinBase} to {HeaderPinCount - 1}).");
 
     /// <summary>Starts recording the levels of the pins named <paramref name="names"/> (all pins when none are named),
     /// for a timing view or a VCD file.</summary>
@@ -640,14 +642,16 @@ public abstract class AvrBoard : IBoard
     /// </summary>
     public void SetAnalogVoltage(string name, double volts)
     {
-        if (ain0PinName == name)
+        if (ain0PinName == name || ain1PinName == name)
         {
-            Comparator.SetInputVoltages(volts, Comparator.Ain1Volts);
-            return;
-        }
-        if (ain1PinName == name)
-        {
-            Comparator.SetInputVoltages(Comparator.Ain0Volts, volts);
+            // A comparator input that is also an ADC input (the ATtiny24/44/84's PA1 and PA2) is both.
+            int adcChannel = Array.FindIndex(channelPins, pin => name == pin?.Name);
+            if (0 <= adcChannel)
+            {
+                Adc.ChannelValues[adcChannel] = volts;
+            }
+            Comparator.SetInputVoltages(ain0PinName == name ? volts : Comparator.Ain0Volts,
+                ain1PinName == name ? volts : Comparator.Ain1Volts);
             return;
         }
         if (2 > name.Length || 'A' != name[0] || !int.TryParse(name.AsSpan(1), out int channel)
@@ -676,6 +680,11 @@ public abstract class AvrBoard : IBoard
         {
             throw new ArgumentOutOfRangeException(nameof(channel), channel,
                 $"An {Name} analog input is 0 to {AnalogPinCount - 1}.");
+        }
+        if (channelPins[channel] is { } pin && (ain0PinName == pin.Name || ain1PinName == pin.Name))
+        {
+            SetAnalogVoltage(pin.Name, volts); // a comparator input too
+            return;
         }
         Adc.ChannelValues[channel] = volts;
         Comparator.Update();

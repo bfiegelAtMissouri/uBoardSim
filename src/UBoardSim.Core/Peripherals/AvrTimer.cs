@@ -481,15 +481,17 @@ public sealed class AvrTimer
             };
         }
 
-        cpu.SetRegisterDomain(config.Domain, config.TCCRA, config.TCCRB, config.TCCRC, config.TCNT, config.TCNT + 1,
-            config.OCRA, config.OCRA + 1, config.OCRB, config.OCRB + 1);
+        cpu.SetRegisterDomain(config.Domain, config.TCCRA, config.TCCRB, config.TCCRC, config.TCNT, config.OCRA,
+            config.OCRB);
         if (!config.SharedInterruptRegisters)
         {
             cpu.SetRegisterDomain(config.Domain, config.TIFR, config.TIMSK);
         }
         if (16 == config.Bits)
         {
-            cpu.SetRegisterDomain(config.Domain, config.ICR, config.ICR + 1);
+            // The high bytes; an 8-bit timer's next addresses are other registers (SPL after the ATtiny24/44/84's OCR0B).
+            cpu.SetRegisterDomain(config.Domain, config.TCNT + 1, config.OCRA + 1, config.OCRB + 1, config.ICR,
+                config.ICR + 1);
         }
         cpu.DomainResumed += (domain, stoppedCycles) =>
         {

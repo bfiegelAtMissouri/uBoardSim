@@ -89,11 +89,21 @@ public sealed record AvrAdcConfig
     public byte Refs2Mask { get; init; }
 
     /// <summary>
-    /// ADCSRB BIN and IPR (the ATtiny25/45/85): a differential conversion is unipolar (0 to 1023, a negative difference
-    /// reading 0) unless BIN selects bipolar mode, and IPR reverses the inputs. Without them a differential conversion
-    /// is bipolar.
+    /// ADCSRB BIN (the ATtiny25/45/85 and ATtiny24/44/84): a differential conversion is unipolar (0 to 1023, a negative
+    /// difference reading 0) unless BIN selects bipolar mode. Without it a differential conversion is bipolar.
     /// </summary>
     public bool HasBipolarSelect { get; init; }
+
+    /// <summary>IPR, ADCSRB's input polarity reversal bit (0x20 on the ATtiny25/45/85; 0 for none).</summary>
+    public byte IprMask { get; init; }
+
+    /// <summary>The ADMUX bits that select the input: MUX4:0 (0x1F), or MUX5:0 (0x3F) on the ATtiny24/44/84.</summary>
+    public byte AdmuxMuxMask { get; init; } = 0x1F;
+
+    /// <summary>The register with ADLAR, and its mask: ADMUX bit 5, or ADCSRB bit 4 on the ATtiny24/44/84 (whose
+    /// ADMUX has MUX5 there).</summary>
+    public int AdlarRegister { get; init; }
+    public byte AdlarMask { get; init; } = 0x20;
 
     /// <summary>The temperature sensor's typical output at +25 °C, in volts.</summary>
     public double TemperatureSensorVolts { get; init; } = AvrAdc.TemperatureSensorVoltageAt25C;
@@ -190,14 +200,12 @@ public sealed class AvrAdc
     private const byte ADPS_MASK = 0x07; // ADC Prescaler Select
 
     // ADMUX bits
-    private const byte MUX_MASK = 0x1F;
-    private const byte ADLAR = 0x20; // ADC Left Adjust Result
     private const byte REFS_MASK = 0x03;
     private const int REFS_SHIFT = 6;
 
     // ADCSRB bits
     private const byte MUX5 = 0x08; // on parts with more than 32 inputs
-    private const byte BIN = 0x80, IPR = 0x20; // bipolar input mode and input polarity reversal, on parts with them
+    private const byte BIN = 0x80; // bipolar input mode, on parts with it
     private const byte ADTS_MASK = 0x07; // ADC Auto Trigger Source
 
     /// <summary>
@@ -323,7 +331,7 @@ public sealed class AvrAdc
             };
             byte adcsrb = cpu.Data[config.ADCSRB];
             bool bipolar = !config.HasBipolarSelect || 0 != (adcsrb & BIN);
-            if (config.HasBipolarSelect && input is AdcDifferentialInput && 0 != (adcsrb & IPR))
+            if (input is AdcDifferentialInput && 0 != (adcsrb & config.IprMask))
             {
                 voltage = -voltage;
             }
@@ -433,7 +441,7 @@ public sealed class AvrAdc
     {
         get
         {
-            int channel = cpu.Data[config.ADMUX] & MUX_MASK;
+            int channel = cpu.Data[config.ADMUX] & config.AdmuxMuxMask;
             if (0 != (cpu.Data[config.ADCSRB] & MUX5))
             {
                 channel |= 0x20;
@@ -543,7 +551,7 @@ public sealed class AvrAdc
     public void CompleteAdcRead(int value)
     {
         converting = false;
-        if (0 != (cpu.Data[config.ADMUX] & ADLAR))
+        if (0 != (cpu.Data[0 == config.AdlarRegister ? config.ADMUX : config.AdlarRegister] & config.AdlarMask))
         {
             cpu.Data[config.ADCL] = (byte)((value << 6) & 0xFF);
             cpu.Data[config.ADCH] = (byte)(value >> 2);

@@ -70,6 +70,14 @@ public sealed class PartLibrary
                 ["RESET", "PB3", "PB4", "GND", "PB0", "PB1", "PB2", "VCC"], "Microcontrollers",
                 name.ToUpperInvariant()));
         }
+        // The ATtiny24, ATtiny44, and ATtiny84 in their 14-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 4
+        // is RESET (PB3).
+        foreach (var (type, name) in new[] { ("attiny84", "ATtiny84"), ("attiny44", "ATtiny44"), ("attiny24", "ATtiny24") })
+        {
+            library.Add(Dip(type, $"{name} microcontroller", 3,
+                ["VCC", "PB0", "PB1", "RESET", "PB2", "PA7", "PA6", "PA5", "PA4", "PA3", "PA2", "PA1", "PA0", "GND"],
+                "Microcontrollers", name.ToUpperInvariant()));
+        }
         library.Add(Categorized(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
             "Displays and input"));
         // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom

@@ -116,6 +116,7 @@ public static class AttinyX5Configs
             AdcReference.Avcc, AdcReference.Reserved, AdcReference.Internal2V56, AdcReference.Internal2V56,
         ],
         HasBipolarSelect = true,
+        IprMask = 0x20,
         // Typically 300 LSB at +25 °C with the 1.1 V reference (datasheet "Temperature Measurement").
         TemperatureSensorVolts = 300 * 1.1 / 1024,
         // ADTS2:0 (datasheet "ADC Auto Trigger Source Selections"); 111 is not simulated.
@@ -176,7 +177,7 @@ public static class AttinyX5Configs
         SleepEnableMask = 0x20,
         SleepModeShift = 3,
         SleepModeMask = 0x03,
-        ReservedSleepModes = [3],
+        SleepModes = [AvrPowerManagement.Idle, AvrPowerManagement.AdcNoiseReduction, AvrPowerManagement.PowerDown, -1],
         PowerReductionRegisters = [PRR],
         PowerReductionBits = [(PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 0, ClockDomain.Adc)],
         PowerDownStartupCycles = 6,
