@@ -45,6 +45,7 @@ public sealed class Esp32S3Peripherals
     public readonly Sha Sha = new();
     public readonly I2cMaster I2cMaster = new();
     public readonly Wdev Wdev = new();
+    public readonly WifiMac WifiMac = new();
     public readonly FrontEnd FrontEnd = new();
     public readonly Rmt Rmt = new();
     public readonly GpSpi[] GpSpi = [new(), new()];
@@ -116,6 +117,8 @@ public sealed class Esp32S3Peripherals
             new(0x3B, "SHA", Sha, [SourceSha]),
             new(0x0E, "I2C_MST", I2cMaster, []),
             new(0x35, "WDEV", Wdev, []),
+            new(0x33, "WIFI_MAC", WifiMac.Page(0), []),
+            new(0x34, "WIFI_MAC", WifiMac.Page(1), []),
             new(0x06, "FE", FrontEnd, [], 0x174, 0x177),
             new(0x16, "RMT", Rmt, [SourceRmt]),
             new(0x24, "SPI2", GpSpi[0], [SourceSpi2]),

@@ -67,6 +67,26 @@ public abstract class FeatherSession
     {
         Board.RunSeconds(seconds);
         Seconds += seconds;
+        Wifi?.Poll();
+    }
+
+    /// <summary>The access point the program joins as a Wi-Fi station, once <see cref="EnableWifi"/> has put it
+    /// up.</summary>
+    public Network.VirtualAccessPoint? AccessPoint { get; private set; }
+
+    public Network.WifiBridge? Wifi { get; private set; }
+
+    /// <summary>Puts up <paramref name="accessPoint"/> (by default one that takes any network name and password) for
+    /// the program to join, using the program's symbol table (see <see cref="Network.WifiBridge"/>). Returns the names
+    /// the table lacks, empty if the bridge is in place.</summary>
+    public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.VirtualAccessPoint? accessPoint = null)
+    {
+        accessPoint ??= new Network.VirtualAccessPoint();
+        var bridge = new Network.WifiBridge(Board.Chip, symbols, accessPoint);
+        if (0 < bridge.Missing.Count) return bridge.Missing;
+        AccessPoint = accessPoint;
+        Wifi = bridge;
+        return [];
     }
 
     /// <summary>Types text at the serial console (a Ctrl-C is "\x03"): to the program's USB serial device, and to the

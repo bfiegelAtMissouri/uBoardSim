@@ -44,9 +44,18 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// <param name="drive">A CIRCUITPY drive saved with <see cref="DriveImage"/>; ignored unless it is the partition's
     /// size.</param>
     public CircuitPythonFeather(byte[] romElf, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files = null,
-        byte[]? drive = null) : base(romElf, board => Prepare(board, firmware, files, drive), false)
-    {
-    }
+        byte[]? drive = null) : base(romElf, board => Prepare(board, firmware, files, drive), false) =>
+        KnownRelease = string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(firmware)),
+            Firmware.FirmwareStore.CircuitPythonFeatherS3Tft.Sha256, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the firmware is <see cref="Firmware.FirmwareStore.CircuitPythonFeatherS3Tft"/>, whose symbol
+    /// table the simulator keeps, so that it can have Wi-Fi.</summary>
+    public bool KnownRelease { get; }
+
+    /// <summary>Puts up an access point for CircuitPython to join (see <see cref="FeatherSession.EnableWifi"/>).
+    /// Returns false, doing nothing, unless the firmware is <see cref="KnownRelease"/>.</summary>
+    public bool EnableWifi(Network.VirtualAccessPoint? accessPoint = null) =>
+        KnownRelease && 0 == EnableWifi(Firmware.FirmwareSymbols.CircuitPythonFeatherS3Tft(), accessPoint).Count;
 
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {

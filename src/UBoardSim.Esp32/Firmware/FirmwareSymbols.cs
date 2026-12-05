@@ -61,6 +61,18 @@ public sealed class FirmwareSymbols
         return symbols;
     }
 
+    /// <summary>The symbols of <see cref="FirmwareStore.CircuitPythonFeatherS3Tft"/>, which the release does not
+    /// publish: taken from a build of the same source and checked, function by function, against the release's
+    /// image.</summary>
+    public static FirmwareSymbols CircuitPythonFeatherS3Tft()
+    {
+        using var stream = typeof(FirmwareSymbols).Assembly.GetManifestResourceStream(
+            "CircuitPython-10.3.2-feather_esp32s3_tft.addrinfo")!;
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        return FromAddrInfo(memory.ToArray());
+    }
+
     /// <summary>The symbol table beside a program file: firmware.addrinfo, or an ELF file with the program's name.
     /// Null if there is none or it cannot be read.</summary>
     public static FirmwareSymbols? Beside(string programPath)

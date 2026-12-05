@@ -279,3 +279,37 @@ public sealed class InterruptMatrix : IEspDevice
         return WriteEffect.InterruptMap;
     }
 }
+
+/// <summary>
+/// The Wi-Fi MAC (0x60033000 to 0x60034FFF), only as far as starting the Wi-Fi driver needs it, with no radio: its
+/// registers are memory, and the hardware reads as ready (0xD14 bit 0).
+/// </summary>
+public sealed class WifiMac
+{
+    readonly RegRam[] ram = [new(), new()];
+
+    public IEspDevice Page(int page) => new PageView(this, (uint)page << 12);
+
+    uint Get(uint offset) => ram[offset >> 12].Read(offset);
+
+    void Set(uint offset, uint value) => ram[offset >> 12].Set(offset, value);
+
+    public uint Read(uint offset) => offset switch
+    {
+        0xD14 => Get(offset) | 1,
+        _ => Get(offset),
+    };
+
+    public void Write(uint offset, uint value) => Set(offset, value);
+
+    sealed class PageView(WifiMac mac, uint start) : IEspDevice
+    {
+        public uint Read(uint offset) => mac.Read(start + (offset & 0xFFF));
+
+        public WriteEffect Write(uint offset, uint value)
+        {
+            mac.Write(start + (offset & 0xFFF), value);
+            return WriteEffect.None;
+        }
+    }
+}

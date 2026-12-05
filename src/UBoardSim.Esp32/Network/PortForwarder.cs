@@ -9,14 +9,15 @@ namespace UBoardSim.Esp32.Network;
 
 /// <summary>
 /// Makes the board's TCP ports reachable from this computer: each forwarded port listens on the loopback address, and
-/// each connection a program (a web browser) makes there becomes a <see cref="VirtualTcp"/> connection through the
-/// <see cref="VirtualStation"/> to the same port on the board. A port that cannot be had on this computer (in use, or
+/// each connection a program (a web browser) makes there becomes a <see cref="VirtualTcp"/> connection to the same
+/// port on the board, from a <see cref="VirtualStation"/> on the board's access point or from the
+/// <see cref="VirtualAccessPoint"/> the board joined. A port that cannot be had on this computer (in use, or
 /// refused) is offered at 8000 more than its number instead. Bytes move on background threads; the connections'
 /// frames move on the board's thread.
 /// </summary>
 public sealed class PortForwarder : IDisposable
 {
-    private readonly VirtualStation station;
+    private readonly Func<ushort, VirtualTcp> connect;
     private readonly List<TcpListener> listeners = [];
     private readonly CancellationTokenSource stopping = new();
     private readonly ConcurrentDictionary<VirtualTcp, Socket> open = new();
@@ -27,9 +28,19 @@ public sealed class PortForwarder : IDisposable
     /// <summary>The board ports that could not be offered at all.</summary>
     public IReadOnlyList<ushort> Failed { get; }
 
-    public PortForwarder(VirtualStation station, params ushort[] boardPorts)
+    public PortForwarder(VirtualStation station, params ushort[] boardPorts) : this(station.Connect, boardPorts)
     {
-        this.station = station;
+    }
+
+    public PortForwarder(VirtualAccessPoint accessPoint, params ushort[] boardPorts)
+        : this(accessPoint.ConnectToBoard, boardPorts)
+    {
+    }
+
+    /// <param name="connect">Opens a connection to the board's port.</param>
+    public PortForwarder(Func<ushort, VirtualTcp> connect, params ushort[] boardPorts)
+    {
+        this.connect = connect;
         var local = new Dictionary<ushort, int>();
         var failed = new List<ushort>();
         foreach (ushort port in boardPorts)
@@ -75,7 +86,7 @@ public sealed class PortForwarder : IDisposable
                 return;
             }
             socket.NoDelay = true;
-            var connection = station.Connect(boardPort);
+            var connection = connect(boardPort);
             open[connection] = socket;
             var toSocket = new BlockingCollection<byte[]>();
             connection.Received += bytes => toSocket.Add(bytes);

@@ -15,4 +15,8 @@
     <ProjectReference Include="..\UBoardSim.Components\UBoardSim.Components.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Firmware\*.addrinfo" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

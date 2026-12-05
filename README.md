@@ -412,6 +412,19 @@ console (Ctrl-C enters the REPL and Ctrl-D leaves it), and the Sensors and pins 
 the voltages on A0 to A5, the CPU temperature, and the battery's voltage and charge. While the board runs, the
 toolbar shows the emulated time and its speed as a percentage of real time.
 
+Wi-Fi: CircuitPython joins an access point that takes any network name and password, whether `wifi.radio.connect`
+asks for it or settings.toml does (`CIRCUITPY_WIFI_SSID` and `CIRCUITPY_WIFI_PASSWORD`). The access point is a router
+at 192.168.50.1 that leases the board 192.168.50.2 by DHCP and reaches the internet through this computer, as a home
+router does: it answers name lookups with this computer's, and it passes the board's TCP connections, UDP datagrams
+(NTP, for one), and pings on through this computer's own connections. The router's address stands for this computer,
+so a server running on this computer is reachable from the board at 192.168.50.1. The board's port 80 is forwarded to
+this computer: with `CIRCUITPY_WEB_API_PASSWORD` in settings.toml, Open web workflow opens CircuitPython's web
+workflow (its file browser and serial console) in this computer's browser at `http://localhost/`, or at port 8080 if
+this computer will not give port 80. The radio is not simulated: Espressif's Wi-Fi driver runs as it would up to
+joining, and the bridge stands in for the rest (see `WifiBridge` under the ESP32-S3 chip). It needs the CircuitPython
+10.3.2 image the app ships, whose symbol table the app keeps; scanning (`wifi.radio.start_scanning_networks`), access
+point mode, and Wi-Fi for compiled programs are not simulated yet.
+
 Load program runs a program compiled for the Feather ESP32-S3 TFT instead of CircuitPython: an Arduino sketch, a
 PlatformIO project, or an ESP-IDF application. It takes the files the build makes: Arduino's `sketch.ino.merged.bin`
 (written whole), `sketch.ino.bin`, or `sketch.ino.elf`; PlatformIO's `firmware.bin` or `firmware.elf`; or ESP-IDF's
@@ -489,8 +502,7 @@ asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept 
 - Storage: the flash and the card are kept as `flash.sparse` and `sdcard.sparse` in a `uBoardSim/dlc32` folder in the
   user's local application data. They hold only the parts that are not erased (flash) or zeros (card), so they take
   little space.
-- Not modeled: the touch screen and Wi-Fi (FluidNC's web interface); FluidNC starts its access point and web server
-  without a radio.
+- Not modeled: the touch screen.
 - FluidNC's official `MKS_DLC32_v21_laser.yaml` gives the Z limit input (GPIO34) without `:low`, so with the board's
   pull-up and no switch pressed, FluidNC reports that input as active at startup and enters an alarm; the X and Y
   inputs are active low.
@@ -544,7 +556,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
-| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge to a program's access point with the computer it joins and the ports it forwards (`Network/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
+| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
 | `firmware/circuitpython/` | The unmodified CircuitPython 10.3.2 image for the Feather ESP32-S3 TFT, which the app ships and runs |
 | `tests/CircuitPythonLibraries/` | Unmodified Adafruit CircuitPython libraries for the sensor tests |
 | `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
@@ -643,7 +655,8 @@ repository.
   RTC registers at the addresses ESP-IDF's RISCV_REG_CONV gives (SENS at 0xC800, for example); its peripheral
   interrupt is a level that latches only outside a handler; its core timer counts but raises no interrupt; and its
   instruction times (4 cycles, 10 for loads and stores, 7 for taken branches and jumps) are fitted to two
-  measurements, so they are approximate. Not modeled: Wi-Fi and Bluetooth; UHCI's FIFO timeouts (HUNG_CONF), beyond
+  measurements, so they are approximate. Not modeled: the Wi-Fi radio (the MAC answers only what
+  ESP-IDF waits for during start-up; see Wi-Fi below) and Bluetooth; UHCI's FIFO timeouts (HUNG_CONF), beyond
   the RX_HUNG an incomplete packet raises; and the STATE0 values the chip showed for packet headers giving lengths
   near 3000 bytes. Blocks not listed are register memory.
   `Esp32S3.ScheduleIn` runs an action at a time in emulated time, as a part driving a waveform on a pin does.
@@ -678,6 +691,21 @@ repository.
   program), `AppImage` reads program images and makes one from an ELF file as esptool's elf2image does, and
   `FirmwareFeather` runs the plan on the Feather with the STEMMA QT sensors and the USB port, as `CircuitPythonFeather`
   runs CircuitPython (both are `FeatherSession`s).
+- Wi-Fi: `WifiBridge` puts a program on a simulated network at the edge of Espressif's Wi-Fi driver, by hooking the
+  driver's functions through the program's symbol table (`FirmwareHooks`), on the ESP32-S3 and the classic ESP32. The
+  frames the program's network stack hands the driver go to a `NetworkHost`, and the host's frames go in as the driver
+  would deliver them, into memory from the program's own `malloc`. As a station (`FeatherSession.EnableWifi`), the
+  program joins a `VirtualAccessPoint`: `esp_wifi_connect`, `esp_wifi_disconnect`, and `esp_wifi_stop` post the
+  events the driver would (`WIFI_EVENT_STA_CONNECTED` and `WIFI_EVENT_STA_DISCONNECTED`, with reason 202 for a
+  password the access point refuses and 201 for a network name it does not have), and `esp_wifi_sta_get_ap_info`
+  describes the access point (channel 6, RSSI -45 dBm, WPA2-PSK with a password). The access point's DHCP server, name
+  service (its `Names`, then this computer's), and address translation to this computer's sockets are described under
+  the Feather window; `ConnectToBoard` and `PortForwarder` open connections to the board. CircuitPython publishes no
+  symbol table, so the app keeps one (`Firmware/CircuitPython-10.3.2-feather_esp32s3_tft.addrinfo`) for the image it
+  ships, taken from a build of the same source whose code lies at the same addresses as the release's: each function
+  in the table begins with the same bytes in both images (compared up to 24 bytes; `tools/gen_circuitpython_symbols.py`
+  writes the table from such a build). `CircuitPythonFeather.EnableWifi`
+  uses it only for that image, which it recognizes by its SHA-256.
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12, FAT16, or FAT32 file system in
   memory, with long file names, at the start of a disk or in the first partition of its master boot record. It formats
   FAT12 and FAT16 with the layout FatFs gives CircuitPython's drive, and FAT32 (`FormatFat32`) with 32 reserved
@@ -868,6 +896,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB; and a drive image carried to a new board, with code.py importing a library from lib, after a file larger than the drive was refused without changing it |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus |
+| `CircuitPythonWifiTests` | CircuitPython refused a wrong password, then joining the access point, leasing 192.168.50.2, describing the network, looking up a name the router answers, pinging the router, and exchanging a UDP datagram and a TCP connection with servers on this computer through the router's address; and, with settings.toml, joining at startup and its web workflow answering `/cp/version.json` over a connection from the access point |
 | `CircuitPythonSdCardTests` | CircuitPython's `sdcardio` reading and writing files on a microSD card in SPI mode with CS on D10 |
 | `FirmwareStoreTests` | The firmware store taking a file from a .tar.gz download, checking its digest, caching it, and reading it again without the network; and refusing a download whose digest does not match |
 | `Esp32S3BlockTests`, `Esp32S3MoreBlockTests` | eFuse programming and reading; HMAC with an HMAC_UP key and a refused key; a digital signature from parameters encrypted as configure_ds.py does, and a corrupted digest flagged; SHA DMA mode across calls and SHA-512/256 against FIPS 180-4; TWAI bit timing, a retry without acknowledgment, and the acceptance filter; the SD host enumerating a card and reading and writing blocks through DMA descriptors; an SD card in SPI mode; a ULP-FSM program (stage loop, stores, loads, branches, an RTC GPIO, WAKE, HALT, and the timer); an RV32IMC ULP-RISC-V program built with llvm-mc; an RTC I2C read; an LCD i80 transaction; the digital ADC's DMA stream; and a sigma-delta channel |

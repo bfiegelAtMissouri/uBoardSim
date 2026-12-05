@@ -94,6 +94,9 @@ public sealed class FeatherView : UserControl
     private readonly Button loadButton = new() { Content = "Load program..." };
     private readonly Button reloadButton = new() { Content = "Reload", IsEnabled = false };
     private readonly Button pythonButton = new() { Content = "CircuitPython", IsEnabled = false };
+    private readonly Button webButton = new() { Content = "Open web workflow", IsVisible = false };
+    private Esp32.Network.PortForwarder? forwarder;
+    private Esp32.Network.VirtualAccessPoint? accessPoint;
     private readonly TabControl tabs = new() { Padding = new Thickness(4) };
     private readonly TabItem driveTab = new() { Header = "CIRCUITPY" };
     private readonly TabItem serialTab = new() { Header = "Serial" };
@@ -123,6 +126,10 @@ public sealed class FeatherView : UserControl
     public event Action<string>? StatusChanged;
 
     public FeatherSession? Feather => feather;
+
+    /// <summary>The address of CircuitPython's web workflow on this computer, once the board has joined the access
+    /// point; null before.</summary>
+    public string? WebAddress { get; private set; }
 
     /// <summary>The compiled program the board runs (see <see cref="LoadProgram"/>); null while it runs
     /// CircuitPython.</summary>
@@ -197,7 +204,15 @@ public sealed class FeatherView : UserControl
         ToolTip.SetTip(pythonButton, "Run CircuitPython again, with the CIRCUITPY drive");
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 4) };
-        foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, statusText })
+        webButton.Click += async (_, _) =>
+        {
+            if (null != WebAddress && TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+                await launcher.LaunchUriAsync(new Uri(WebAddress));
+        };
+        ToolTip.SetTip(webButton, "Open CircuitPython's web workflow (its file browser and serial console) in this computer's browser. It needs CIRCUITPY_WEB_API_PASSWORD in settings.toml.");
+        DetachedFromVisualTree += (_, _) => DropWifi();
+
+        foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, webButton, statusText })
         {
             if (compiled && pythonButton == control) continue;
             toolbar.Children.Add(control);
@@ -541,6 +556,7 @@ public sealed class FeatherView : UserControl
                 new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive);
         feather.SerialReceived += AppendSerial;
         feather.UartReceived += AppendUart;
+        if (feather is CircuitPythonFeather python) JoinWifi(python);
         Apply();
         return feather;
     }
@@ -950,6 +966,7 @@ public sealed class FeatherView : UserControl
         runButton.Content = "Run";
         resetButton.IsEnabled = bootButton.IsEnabled = false;
         feather = null;
+        DropWifi();
         savedDrive = null;
         drives.Delete();
         codeBox.Text = CircuitPythonFeather.StarterCode;
@@ -991,6 +1008,7 @@ public sealed class FeatherView : UserControl
         }
         Stop();
         feather = null;
+        DropWifi();
         program = plan;
         programPath = path;
         if (FeatherMode.Compiled == mode) RememberProgram(path);
@@ -1017,6 +1035,7 @@ public sealed class FeatherView : UserControl
         if (null == program) return;
         Stop();
         feather = null;
+        DropWifi();
         program = null;
         programPath = null;
         ClearConsoles();
@@ -1170,5 +1189,45 @@ public sealed class FeatherView : UserControl
     {
         statusText.Text = text;
         StatusChanged?.Invoke(text);
+    }
+
+    /// <summary>Puts up the access point CircuitPython joins (any network name and password), through which it reaches
+    /// this computer and the internet, and forwards its web workflow's port to this computer.</summary>
+    private void JoinWifi(CircuitPythonFeather python)
+    {
+        DropWifi();
+        var created = new Esp32.Network.VirtualAccessPoint();
+        if (!python.EnableWifi(created)) return;
+        accessPoint = created;
+        try
+        {
+            forwarder = new Esp32.Network.PortForwarder(accessPoint, 80);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            forwarder = null;
+        }
+        var current = forwarder;
+        created.Log += text => Dispatcher.UIThread.Post(() =>
+        {
+            if (created != accessPoint) return;
+            if (null != current && null != created.BoardAddress && current.LocalPorts.TryGetValue(80, out int port))
+            {
+                WebAddress = 80 == port ? "http://localhost/" : $"http://localhost:{port}/";
+                webButton.IsVisible = true;
+                text += $" Its web workflow, if settings.toml turns it on, is at {WebAddress}";
+            }
+            Status(text);
+        });
+    }
+
+    private void DropWifi()
+    {
+        forwarder?.Dispose();
+        forwarder = null;
+        accessPoint?.Dispose();
+        accessPoint = null;
+        WebAddress = null;
+        webButton.IsVisible = false;
     }
 }
