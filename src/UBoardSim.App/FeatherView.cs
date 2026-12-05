@@ -94,7 +94,9 @@ public sealed class FeatherView : UserControl
     private readonly Button loadButton = new() { Content = "Load program..." };
     private readonly Button reloadButton = new() { Content = "Reload", IsEnabled = false };
     private readonly Button pythonButton = new() { Content = "CircuitPython", IsEnabled = false };
-    private readonly Button webButton = new() { Content = "Open web workflow", IsVisible = false };
+    private readonly Button webButton = new() { Content = "Open in browser", IsVisible = false };
+    private readonly TextBox portsBox = new() { Text = "80", Width = 90, VerticalAlignment = VerticalAlignment.Center };
+    private ushort[] forwardedPorts = [80];
     private Esp32.Network.PortForwarder? forwarder;
     private Esp32.Network.VirtualAccessPoint? accessPoint;
     private readonly TabControl tabs = new() { Padding = new Thickness(4) };
@@ -127,9 +129,17 @@ public sealed class FeatherView : UserControl
 
     public FeatherSession? Feather => feather;
 
-    /// <summary>The address of CircuitPython's web workflow on this computer, once the board has joined the access
-    /// point; null before.</summary>
+    /// <summary>The address of the board's port 80 (CircuitPython's web workflow, or a program's own web server) on
+    /// this computer, once the board is on the network; null before.</summary>
     public string? WebAddress { get; private set; }
+
+    /// <summary>The board's ports forwarded to this computer, as the Ports box lists them.</summary>
+    public IReadOnlyList<ushort> ForwardedPorts => forwardedPorts;
+
+    /// <summary>Where each forwarded port of the board is on this computer (the same port, or 8000 more if this
+    /// computer will not give it); empty without Wi-Fi.</summary>
+    public IReadOnlyDictionary<ushort, int> LocalPorts =>
+        forwarder?.LocalPorts ?? (IReadOnlyDictionary<ushort, int>)new Dictionary<ushort, int>();
 
     /// <summary>The compiled program the board runs (see <see cref="LoadProgram"/>); null while it runs
     /// CircuitPython.</summary>
@@ -209,10 +219,17 @@ public sealed class FeatherView : UserControl
             if (null != WebAddress && TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
                 await launcher.LaunchUriAsync(new Uri(WebAddress));
         };
-        ToolTip.SetTip(webButton, "Open CircuitPython's web workflow (its file browser and serial console) in this computer's browser. It needs CIRCUITPY_WEB_API_PASSWORD in settings.toml.");
+        ToolTip.SetTip(webButton, "Open the board's port 80 in this computer's browser: CircuitPython's web workflow (with CIRCUITPY_WEB_API_PASSWORD in settings.toml) or a program's own web server");
         DetachedFromVisualTree += (_, _) => DropWifi();
+        portsBox.LostFocus += (_, _) => ApplyPorts();
+        portsBox.KeyDown += (_, e) =>
+        {
+            if (Avalonia.Input.Key.Enter == e.Key) ApplyPorts();
+        };
+        ToolTip.SetTip(portsBox, "The board's TCP ports to forward to this computer, separated by commas, so a server on the board can be reached at localhost (a port this computer will not give is 8000 more)");
+        var portsLabel = new TextBlock { Text = "Ports", VerticalAlignment = VerticalAlignment.Center };
 
-        foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, webButton, statusText })
+        foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, portsLabel, portsBox, webButton, statusText })
         {
             if (compiled && pythonButton == control) continue;
             toolbar.Children.Add(control);
@@ -556,7 +573,7 @@ public sealed class FeatherView : UserControl
                 new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive);
         feather.SerialReceived += AppendSerial;
         feather.UartReceived += AppendUart;
-        if (feather is CircuitPythonFeather python) JoinWifi(python);
+        JoinWifi(feather);
         Apply();
         return feather;
     }
@@ -1191,34 +1208,82 @@ public sealed class FeatherView : UserControl
         StatusChanged?.Invoke(text);
     }
 
-    /// <summary>Puts up the access point CircuitPython joins (any network name and password), through which it reaches
-    /// this computer and the internet, and forwards its web workflow's port to this computer.</summary>
-    private void JoinWifi(CircuitPythonFeather python)
+    /// <summary>Puts up the access point the board joins (any network name and password), through which it reaches
+    /// this computer and the internet, and a computer to join the board's own access point if it starts one; and
+    /// forwards the board's ports to this computer. CircuitPython needs the image the app ships; a compiled program
+    /// needs its symbol table beside it (sketch.ino.elf, firmware.elf, or ESP-IDF's application .elf).</summary>
+    private void JoinWifi(FeatherSession session)
     {
         DropWifi();
         var created = new Esp32.Network.VirtualAccessPoint();
-        if (!python.EnableWifi(created)) return;
+        if (session is CircuitPythonFeather python)
+        {
+            if (!python.EnableWifi(created)) return;
+        }
+        else
+        {
+            if (null == programPath || FirmwareSymbols.Beside(programPath) is not { } symbols) return;
+            if (0 < session.EnableWifi(symbols, created).Count) return;
+        }
         accessPoint = created;
+        Forward(session);
+        void Joined(string text) => Dispatcher.UIThread.Post(() =>
+        {
+            if (created != accessPoint) return;
+            Status(text + ForwardingNote());
+        });
+        created.Log += Joined;
+        session.Station!.Log += Joined;
+    }
+
+    /// <summary>Forwards <see cref="ForwardedPorts"/> to the board, replacing any forwarding before.</summary>
+    private void Forward(FeatherSession session)
+    {
+        forwarder?.Dispose();
+        forwarder = null;
         try
         {
-            forwarder = new Esp32.Network.PortForwarder(accessPoint, 80);
+            forwarder = new Esp32.Network.PortForwarder(session.ConnectToBoard, forwardedPorts);
         }
         catch (PlatformNotSupportedException)
         {
             forwarder = null;
         }
-        var current = forwarder;
-        created.Log += text => Dispatcher.UIThread.Post(() =>
+        WebAddress = null;
+        if (null != forwarder && forwarder.LocalPorts.TryGetValue(80, out int port))
+            WebAddress = 80 == port ? "http://localhost/" : $"http://localhost:{port}/";
+        webButton.IsVisible = null != WebAddress;
+    }
+
+    /// <summary>Where the forwarded ports are, for the status line.</summary>
+    private string ForwardingNote()
+    {
+        if (forwarder is not { } current || 0 == current.LocalPorts.Count) return "";
+        var places = current.LocalPorts.OrderBy(p => p.Key).Select(p => p.Key == p.Value ? $"{p.Key}" : $"{p.Key} at {p.Value}");
+        return $" Board ports on this computer (localhost): {string.Join(", ", places)}.";
+    }
+
+    /// <summary>Reads the Ports box and forwards those ports.</summary>
+    private void ApplyPorts()
+    {
+        var ports = new List<ushort>();
+        foreach (string part in (portsBox.Text ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries))
         {
-            if (created != accessPoint) return;
-            if (null != current && null != created.BoardAddress && current.LocalPorts.TryGetValue(80, out int port))
+            if (!ushort.TryParse(part, out ushort port) || 0 == port)
             {
-                WebAddress = 80 == port ? "http://localhost/" : $"http://localhost:{port}/";
-                webButton.IsVisible = true;
-                text += $" Its web workflow, if settings.toml turns it on, is at {WebAddress}";
+                Status($"\"{part}\" is not a port: give numbers from 1 to 65535, separated by commas.");
+                return;
             }
-            Status(text);
-        });
+            if (!ports.Contains(port)) ports.Add(port);
+        }
+        if (ports.SequenceEqual(forwardedPorts)) return;
+        forwardedPorts = [.. ports];
+        portsBox.Text = string.Join(", ", forwardedPorts);
+        if (null != accessPoint && feather is { } session)
+        {
+            Forward(session);
+            Status(0 == forwardedPorts.Length ? "No board ports are forwarded." : ForwardingNote().TrimStart());
+        }
     }
 
     private void DropWifi()

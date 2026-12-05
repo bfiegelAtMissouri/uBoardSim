@@ -30,7 +30,9 @@ public sealed class FirmwareSymbols
         if (4 <= bytes.Length && 0x7F == bytes[0] && 'E' == bytes[1] && 'L' == bytes[2] && 'F' == bytes[3])
         {
             var symbols = new FirmwareSymbols();
-            foreach (var (name, address) in ElfImage.Parse(bytes).Symbols) symbols.addresses.TryAdd(name, address);
+            var elf = ElfImage.Parse(bytes);
+            foreach (var (name, address) in elf.Symbols) symbols.addresses.TryAdd(name, address);
+            symbols.sized.AddRange(elf.Functions);
             return symbols;
         }
         return FromAddrInfo(bytes);
@@ -89,11 +91,28 @@ public sealed class FirmwareSymbols
     }
 
     /// <summary>The path of the symbol table beside a program file (firmware.addrinfo for firmware.bin, sketch.ino.elf
-    /// for sketch.ino.bin or sketch.ino.merged.bin), or null if there is none.</summary>
+    /// for sketch.ino.bin or sketch.ino.merged.bin, and for ESP-IDF's flasher_args.json, the .elf of the application
+    /// it names), or null if there is none.</summary>
     public static string? PathBeside(string programPath)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(programPath)) ?? ".";
         string stem = Path.GetFileNameWithoutExtension(programPath);
+        if (string.Equals("flasher_args.json", Path.GetFileName(programPath), StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var arguments = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(programPath));
+                string? application = arguments.RootElement.GetProperty("app").GetProperty("file").GetString();
+                if (null == application) return null;
+                stem = Path.GetFileNameWithoutExtension(application);
+                folder = Path.GetDirectoryName(Path.Combine(folder, application)) ?? folder;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
         if (stem.EndsWith(".merged", StringComparison.OrdinalIgnoreCase)) stem = stem[..^".merged".Length];
         foreach (string candidate in new[] { Path.Combine(folder, stem + ".addrinfo"), Path.Combine(folder, stem + ".elf") })
             if (File.Exists(candidate)) return candidate;

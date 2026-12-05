@@ -74,20 +74,31 @@ public abstract class FeatherSession
     /// up.</summary>
     public Network.VirtualAccessPoint? AccessPoint { get; private set; }
 
+    /// <summary>The computer that joins the program's own access point, if it starts one.</summary>
+    public Network.VirtualStation? Station { get; private set; }
+
     public Network.WifiBridge? Wifi { get; private set; }
 
     /// <summary>Puts up <paramref name="accessPoint"/> (by default one that takes any network name and password) for
-    /// the program to join, using the program's symbol table (see <see cref="Network.WifiBridge"/>). Returns the names
-    /// the table lacks, empty if the bridge is in place.</summary>
+    /// the program to join, and a computer to join the program's own access point if it starts one, using the
+    /// program's symbol table (see <see cref="Network.WifiBridge"/>). Returns the names the table lacks, empty if the
+    /// bridge is in place.</summary>
     public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.VirtualAccessPoint? accessPoint = null)
     {
         accessPoint ??= new Network.VirtualAccessPoint();
-        var bridge = new Network.WifiBridge(Board.Chip, symbols, accessPoint);
+        var station = new Network.VirtualStation();
+        var bridge = new Network.WifiBridge(Board.Chip, symbols, accessPoint, station);
         if (0 < bridge.Missing.Count) return bridge.Missing;
         AccessPoint = accessPoint;
+        Station = station;
         Wifi = bridge;
         return [];
     }
+
+    /// <summary>Opens a TCP connection to the board's <paramref name="port"/>: from the access point the board joined,
+    /// if it has, else from the computer on the board's own access point.</summary>
+    public Network.VirtualTcp ConnectToBoard(ushort port) =>
+        Network.WifiBridge.ConnectToBoard(Wifi!, AccessPoint!, Station!, port);
 
     /// <summary>Types text at the serial console (a Ctrl-C is "\x03"): to the program's USB serial device, and to the
     /// USB Serial/JTAG port, whichever the program reads.</summary>

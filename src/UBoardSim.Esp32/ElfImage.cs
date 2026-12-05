@@ -25,6 +25,9 @@ public sealed class ElfImage
     public uint Entry { get; private set; }
     public Dictionary<string, uint> Symbols { get; } = [];
 
+    /// <summary>The address and size of each function symbol (STT_FUNC) with a size.</summary>
+    public List<(uint Address, uint Size)> Functions { get; } = [];
+
     public static ElfImage Parse(byte[] file)
     {
         if (52 > file.Length || 0x7F != file[0] || 'E' != file[1] || 'L' != file[2] || 'F' != file[3])
@@ -69,6 +72,9 @@ public sealed class ElfImage
                     int symbol = (int)(offset + e);
                     string name = Name(strings, U32(symbol));
                     if (0 != name.Length) elf.Symbols.TryAdd(name, U32(symbol + 4));
+                    // st_info's low nibble is the symbol's type; 2 is STT_FUNC.
+                    uint symbolSize = U32(symbol + 8);
+                    if (2 == (file[symbol + 12] & 15) && 0 != symbolSize) elf.Functions.Add((U32(symbol + 4), symbolSize));
                 }
                 continue;
             }

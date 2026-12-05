@@ -45,6 +45,18 @@ public sealed class VirtualStation : NetworkHost
         }
     }
 
+    /// <summary>The board reset: its access point, if it starts one again, leases anew.</summary>
+    private protected override void ResetHost()
+    {
+        address = 0;
+        offered = 0;
+        server = 0;
+        router = 0;
+        requested = false;
+        transaction = 0;
+        dhcpSentAt = double.NegativeInfinity;
+    }
+
     private protected override void ReceiveUdp(ReadOnlySpan<byte> sourceMac, uint source, ushort sourcePort,
         uint destination, ushort destinationPort, ReadOnlySpan<byte> data, double now)
     {

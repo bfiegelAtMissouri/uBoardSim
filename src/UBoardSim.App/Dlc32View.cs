@@ -197,7 +197,7 @@ public sealed class Dlc32View : UserControl
             if (null != WebAddress && TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
                 await launcher.LaunchUriAsync(new Uri(WebAddress));
         };
-        ToolTip.SetTip(webButton, "Open the board's web page (FluidNC's WebUI) in this computer's browser, through the board's Wi-Fi access point");
+        ToolTip.SetTip(webButton, "Open the board's web page (FluidNC's WebUI) in this computer's browser, through the board's Wi-Fi");
         DetachedFromVisualTree += (_, _) => DropForwarder();
 
         firmwarePanel.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF4, 0xD6));
@@ -989,16 +989,17 @@ public sealed class Dlc32View : UserControl
         WebAddress = null;
         webButton.IsVisible = false;
         if (null == symbols) return;
-        if (0 < created.EnableWifi(symbols).Count || created.Station is not { } station) return;
+        if (0 < created.EnableWifi(symbols).Count || created.Station is not { } station ||
+            created.AccessPoint is not { } accessPoint) return;
         try
         {
-            forwarder = new Esp32.Network.PortForwarder(station, ForwardedPorts);
+            forwarder = new Esp32.Network.PortForwarder(created.ConnectToBoard, ForwardedPorts);
         }
         catch (PlatformNotSupportedException)
         {
             return;
         }
-        station.Log += text => Dispatcher.UIThread.Post(() =>
+        void Joined(string text) => Dispatcher.UIThread.Post(() =>
         {
             if (forwarder is not { } current || !current.LocalPorts.TryGetValue(80, out int port)) return;
             WebAddress = 80 == port ? "http://localhost/" : $"http://localhost:{port}/";
@@ -1006,6 +1007,10 @@ public sealed class Dlc32View : UserControl
             string moved = string.Join(", ", current.LocalPorts.Where(p => p.Key != p.Value).Select(p => $"{p.Key} at {p.Value}"));
             Status(text + $" Its web server is at {WebAddress}" + (0 == moved.Length ? "." : $" (board ports {moved}, which the WebUI may not find)."));
         });
+        // FluidNC either starts its own access point, which this computer joins, or joins the simulated one as a
+        // station ($WiFi/Mode=STA, with $Sta/SSID and $Sta/Password).
+        station.Log += Joined;
+        accessPoint.Log += Joined;
     }
 
     private void DropForwarder()

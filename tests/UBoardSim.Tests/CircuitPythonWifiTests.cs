@@ -145,4 +145,46 @@ public class CircuitPythonWifiTests
         Assert.Contains("\"ip\": \"192.168.50.2\"", body);
         Assert.Equal("ClassroomNet", feather.Wifi!.RequestedSsid);
     }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython scans and finds the access point, starts its own access point, which a computer joins by DHCP, and serves TCP to that computer")]
+    public void ScansAndServesItsOwnAccessPoint()
+    {
+        var feather = Feather("""
+            import wifi, socketpool, time
+            time.sleep(2)  # until the computer opens the serial port
+            for network in wifi.radio.start_scanning_networks():
+                print("found", network.ssid, network.channel, network.rssi)
+            wifi.radio.stop_scanning_networks()
+            wifi.radio.start_ap("FeatherNet", "password123")
+            print("access point", wifi.radio.ipv4_address_ap)
+            pool = socketpool.SocketPool(wifi.radio)
+            s = pool.socket(pool.AF_INET, pool.SOCK_STREAM)
+            s.bind(("0.0.0.0", 5000))
+            s.listen(1)
+            print("listening")
+            c, sender = s.accept()
+            print("from", sender)
+            c.send(b"hello from the feather")
+            c.close()
+            print("done")
+            """);
+        var serial = new StringBuilder();
+        feather.SerialReceived += text => serial.Append(text);
+        Assert.True(feather.EnableWifi(new VirtualAccessPoint { Ssid = "ClassroomNet" }));
+        var station = feather.Station!;
+        Assert.True(RunUntil(feather, () => null != station.Address && serial.ToString().Contains("listening"), 40),
+            "No address: " + serial);
+        Assert.Contains("found ClassroomNet 6 -45", serial.ToString());
+        Assert.Contains("access point 192.168.4.1", serial.ToString());
+        Assert.Equal("192.168.4.2", station.Address!.ToString());
+        Assert.True(feather.Wifi!.AccessPointUp);
+
+        var reply = new StringBuilder();
+        var connection = feather.ConnectToBoard(5000);
+        connection.Received += bytes => reply.Append(Encoding.ASCII.GetString(bytes));
+        Assert.True(RunUntil(feather, () => serial.ToString().Contains("done"), 30), "No end: " + serial);
+        Assert.Contains("from ('192.168.4.2',", serial.ToString());
+        RunUntil(feather, () => 0 < reply.Length, 5);
+        Assert.Equal("hello from the feather", reply.ToString());
+    }
 }

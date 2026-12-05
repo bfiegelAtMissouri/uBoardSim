@@ -437,17 +437,27 @@ public sealed partial class MksDlc32
     /// <summary>The computer on the board's Wi-Fi access point, once <see cref="EnableWifi"/> has joined it.</summary>
     public Network.VirtualStation? Station { get; private set; }
 
+    /// <summary>The access point the board joins as a station, once <see cref="EnableWifi"/> has put it up.</summary>
+    public Network.VirtualAccessPoint? AccessPoint { get; private set; }
+
     public Network.WifiBridge? Wifi { get; private set; }
 
-    /// <summary>Joins a computer to the access point the program starts, using the program's symbol table (see
+    /// <summary>Joins a computer to the access point the program starts, and puts up an access point for the program
+    /// to join (by default one that takes any network name and password), using the program's symbol table (see
     /// <see cref="Network.WifiBridge"/>). Returns the names the table lacks, empty if the bridge is in place.</summary>
-    public IReadOnlyList<string> EnableWifi(Firmware.FirmwareSymbols symbols)
+    public IReadOnlyList<string> EnableWifi(Firmware.FirmwareSymbols symbols, Network.VirtualAccessPoint? accessPoint = null)
     {
         var station = new Network.VirtualStation();
-        var bridge = new Network.WifiBridge(Chip, symbols, station);
+        accessPoint ??= new Network.VirtualAccessPoint();
+        var bridge = new Network.WifiBridge(Chip, symbols, station, accessPoint);
         if (0 < bridge.Missing.Count) return bridge.Missing;
         Station = station;
+        AccessPoint = accessPoint;
         Wifi = bridge;
         return [];
     }
+
+    /// <summary>Opens a TCP connection to the board's <paramref name="port"/>: from the access point the board joined,
+    /// if it has, else from the computer on the board's own access point.</summary>
+    public Network.VirtualTcp ConnectToBoard(ushort port) => Network.WifiBridge.ConnectToBoard(Wifi!, AccessPoint!, Station!, port);
 }

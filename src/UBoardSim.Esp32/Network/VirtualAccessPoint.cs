@@ -17,12 +17,16 @@ namespace UBoardSim.Esp32.Network;
 /// internet through this computer's own connections, as a home router does with address translation. The router's own
 /// address stands for this computer itself, so a server running here is reachable from the board at 192.168.50.1.
 /// <see cref="ConnectToBoard"/> opens connections the other way, as <see cref="PortForwarder"/> does for a web
-/// browser. Without <see cref="Ssid"/> the access point takes any network name the program asks for; without
-/// <see cref="Password"/>, any password.
+/// browser. Without <see cref="Ssid"/> the access point takes any network name the program asks for but an empty
+/// one; without <see cref="Password"/>, any password.
 /// </summary>
 public sealed class VirtualAccessPoint : NetworkHost, IDisposable
 {
     public const byte Channel = 6;
+
+    /// <summary>The network name a scan finds when neither the access point nor the program names one.</summary>
+    public const string DefaultSsid = "uBoardSim";
+
     public const sbyte Rssi = -45;
     private const uint Mask = 0xFFFF_FF00;
     private const int MaximumQueued = 64 * 1024;
@@ -61,7 +65,7 @@ public sealed class VirtualAccessPoint : NetworkHost, IDisposable
 
     public Refusal Refuses(string ssid, string password)
     {
-        if (null != Ssid && Ssid != ssid) return Refusal.UnknownNetwork;
+        if (0 == ssid.Length || (null != Ssid && Ssid != ssid)) return Refusal.UnknownNetwork;
         if (null != Password && Password != password) return Refusal.WrongPassword;
         return Refusal.None;
     }

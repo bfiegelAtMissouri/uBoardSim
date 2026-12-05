@@ -631,6 +631,45 @@ public class Esp32ClassicTests
         Assert.StartsWith("currentID:", Encoding.ASCII.GetString(greeting, 0, received.Result.Count));
     }
 
+    [Fact(DisplayName = "DLC32: FluidNC, set to Wi-Fi station mode, joins the simulated access point by DHCP and serves its web page through it")]
+    public void FluidNcStation()
+    {
+        byte[] rom = Rom();
+        var (firmware, _) = FluidNc();
+        var board = new MksDlc32(rom, FlashLoader.FromFile(firmware, EspChip.Esp32, 4 << 20));
+        var symbols = FirmwareSymbols.Beside(firmware);
+        Assert.NotNull(symbols);
+        var accessPoint = new VirtualAccessPoint { Ssid = "ClassroomNet", Password = "secret123" };
+        var log = new StringBuilder();
+        accessPoint.Log += text => log.AppendLine(text);
+        Assert.Empty(board.EnableWifi(symbols, accessPoint));
+        var serial = new StringBuilder();
+        board.SerialReceived += text => serial.Append(text);
+        for (double t = 0; 15 > t && !serial.ToString().Contains("Grbl"); t += 0.1) board.Run(0.1);
+        Assert.Contains("Grbl", serial.ToString());
+        board.Type("$Sta/SSID=ClassroomNet\n$Sta/Password=secret123\n$WiFi/Mode=STA\n");
+        for (int i = 0; 20 > i; ++i) board.Run(0.1);
+        board.Type("$Bye\n");
+        for (double t = 0; 30 > t && null == accessPoint.BoardAddress; t += 0.1) board.Run(0.1);
+        Assert.True(null != accessPoint.BoardAddress, "No address. " + log + serial);
+        Assert.Equal("192.168.50.2", accessPoint.BoardAddress.ToString());
+        Assert.Equal("ClassroomNet", board.Wifi!.RequestedSsid);
+
+        // FluidNC starts its web server a moment after it has its address.
+        var response = new List<byte>();
+        for (int attempt = 0; 5 > attempt && 0 == response.Count; ++attempt)
+        {
+            bool closed = false;
+            var tcp = board.ConnectToBoard(80);
+            tcp.Received += bytes => response.AddRange(bytes);
+            tcp.Closed += () => closed = true;
+            tcp.Send(Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: 192.168.50.2\r\nConnection: close\r\n\r\n"));
+            for (int i = 0; 300 > i && !closed; ++i) board.Run(0.1);
+            if (0 == response.Count) board.Run(2);
+        }
+        Assert.StartsWith("HTTP/1.1 200 OK", Encoding.ASCII.GetString(response.ToArray(), 0, Math.Min(100, response.Count)));
+    }
+
     [Fact(DisplayName = "DLC32: FluidNC boots, takes the DLC32 configuration over XMODEM, steps the X driver through I2S, runs the laser on LEDC, reads and writes the SD card, and homes X against the machine's switch")]
     public void FluidNcRunsTheBoard()
     {
