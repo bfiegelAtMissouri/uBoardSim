@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using System.Text;
+
+namespace UBoardSim.Circuit.Packages;
+
+/// <summary>
+/// Packaged parts: a design saved with <see cref="Project.Package"/> set, placed in other designs as one part whose
+/// header pins are the design's chosen pins. A design that places one keeps a copy of its design in
+/// <see cref="Project.Packages"/>. To run, <see cref="Flatten"/> copies each packaged part's parts and wires into the
+/// design under ids that start with the part's id and a slash (pkg1/u1), wires each header pin to the pin it stands for
+/// inside, and adds the firmware the package carries.
+/// </summary>
+public static class PartPackages
+{
+    /// <summary>The parts list's group for packaged parts.</summary>
+    public const string Category = "My parts";
+
+    /// <summary>How far apart, in grid units, the flattened designs are placed, so no pin of one lands on another's
+    /// hole.</summary>
+    private const int Spacing = 1000;
+
+    public static bool IsPackage(PartDefinition definition) => Category == definition.Category;
+
+    /// <summary>The part a packaged design is placed as: its pins in a row of header pins, 0.1 in apart.</summary>
+    public static PartDefinition Definition(Project design)
+    {
+        var info = design.Package ?? throw new ArgumentException("The design is not a packaged part.", nameof(design));
+        return new PartDefinition
+        {
+            Type = info.Type, Title = info.Title, Category = Category,
+            Pins = info.Pins.Select((pin, i) => new PinDefinition(pin.Name, i, 0, PinContact.Leg)).ToList(),
+        };
+    }
+
+    /// <summary>Adds the packaged parts a design places (and those they place) to <paramref name="library"/>.</summary>
+    public static void Register(PartLibrary library, Project project)
+    {
+        foreach (var design in project.Packages ?? [])
+        {
+            if (null != design.Package)
+            {
+                library.Add(Definition(design));
+                Register(library, design);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A part type for a new packaged part: its title in lowercase letters and digits joined by hyphens, after "part-",
+    /// with a random suffix so that two people's parts of the same title differ.
+    /// </summary>
+    public static string NewType(string title)
+    {
+        var slug = new StringBuilder();
+        foreach (char c in title.ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                slug.Append(c);
+            }
+            else if (0 < slug.Length && '-' != slug[^1])
+            {
+                slug.Append('-');
+            }
+        }
+        string suffix = Random.Shared.Next(0x100000, 0x1000000).ToString("x6", CultureInfo.InvariantCulture);
+        return $"part-{slug.ToString().Trim('-')}-{suffix}";
+    }
+
+    /// <summary>Problems that keep a design from being packaged: no title, no pins, a pin without a name or with
+    /// another's name, or a pin standing for a pin the design does not have.</summary>
+    public static List<string> Problems(Project design, PartLibrary library)
+    {
+        var problems = new List<string>();
+        var info = design.Package;
+        if (null == info)
+        {
+            problems.Add("The design is not a packaged part.");
+            return problems;
+        }
+        if (string.IsNullOrWhiteSpace(info.Title))
+        {
+            problems.Add("The part needs a title.");
+        }
+        if (0 == info.Pins.Count)
+        {
+            problems.Add("The part needs at least one pin.");
+        }
+        var names = new HashSet<string>();
+        foreach (var pin in info.Pins)
+        {
+            if (string.IsNullOrWhiteSpace(pin.Name) || pin.Name.Contains('.'))
+            {
+                problems.Add($"Pin \"{pin.Name}\": a pin needs a name without dots.");
+            }
+            else if (!names.Add(pin.Name))
+            {
+                problems.Add($"Two pins are named {pin.Name}.");
+            }
+            if (!HasPin(design, library, pin.Net))
+            {
+                problems.Add($"Pin {pin.Name}: {pin.Net} is not a pin of the design (name one as part.pin, such as u1.PC4 or bb.j17).");
+            }
+        }
+        return problems;
+    }
+
+    private static bool HasPin(Project design, PartLibrary library, string net)
+    {
+        int dot = net.IndexOf('.');
+        if (0 >= dot || net.Length - 1 == dot || design.TryPart(net[..dot]) is not { } part)
+        {
+            return false;
+        }
+        Register(library, design);
+        try
+        {
+            return library.Definition(part.Type).Pins.Any(pin => pin.Name == net[(dot + 1)..]);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The design with each packaged part's insides copied in, and the programs to run: <paramref name="programs"/>,
+    /// then the design's own <see cref="Project.Firmware"/>, then each package's firmware under its new ids. The
+    /// packaged parts themselves stay, as their header pins. <paramref name="warnings"/> gets a line for each
+    /// microcontroller inside a package that has no firmware.
+    /// </summary>
+    public static Project Flatten(Project project, IReadOnlyDictionary<string, string>? programs,
+        out Dictionary<string, string> allPrograms, List<string> warnings)
+    {
+        allPrograms = new Dictionary<string, string>(programs ?? new Dictionary<string, string>());
+        foreach (var (id, hex) in project.Firmware ?? [])
+        {
+            allPrograms.TryAdd(id, hex);
+        }
+        var designs = (project.Packages ?? []).Where(design => null != design.Package)
+            .ToDictionary(design => design.Package!.Type);
+        if (0 == designs.Count || !project.Parts.Any(part => designs.ContainsKey(part.Type)))
+        {
+            return project;
+        }
+        var flat = Project.FromJson(project.ToJson());
+        flat.Packages = null;
+        flat.Firmware = null;
+        int cursor = Right(flat.Parts) + Spacing;
+        foreach (var outer in flat.Parts.Where(part => designs.ContainsKey(part.Type)).ToList())
+        {
+            var design = designs[outer.Type];
+            var inner = Flatten(design, null, out var innerPrograms, warnings);
+            if (ReferenceEquals(inner, design))
+            {
+                inner = Project.FromJson(design.ToJson());
+            }
+            string prefix = outer.Id + "/";
+            int dx = cursor - Left(inner.Parts);
+            foreach (var part in inner.Parts)
+            {
+                flat.Parts.Add(new PartInstance
+                {
+                    Id = prefix + part.Id, Type = part.Type, X = part.X + dx, Y = part.Y, Rotation = part.Rotation,
+                    Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y)),
+                    Params = part.Params,
+                });
+                if (Simulation.BoardKinds.IsBoard(part.Type) && !innerPrograms.ContainsKey(part.Id))
+                {
+                    warnings.Add($"{outer.Id}: the packaged part has no firmware for {part.Id}, so it does nothing.");
+                }
+            }
+            foreach (var wire in inner.Wires)
+            {
+                flat.Wires.Add(new Wire { From = prefix + wire.From, To = prefix + wire.To, Color = wire.Color });
+            }
+            foreach (var pin in design.Package!.Pins)
+            {
+                flat.Wires.Add(new Wire { From = $"{outer.Id}.{pin.Name}", To = prefix + pin.Net });
+            }
+            foreach (var (id, hex) in innerPrograms)
+            {
+                allPrograms[prefix + id] = hex;
+            }
+            cursor = Right(flat.Parts) + Spacing;
+        }
+        return flat;
+    }
+
+    private static int Right(IEnumerable<PartInstance> parts) =>
+        parts.SelectMany(Xs).DefaultIfEmpty(0).Max();
+
+    private static int Left(IEnumerable<PartInstance> parts) =>
+        parts.SelectMany(Xs).DefaultIfEmpty(0).Min();
+
+    /// <summary>A part's origin and its legs' x, with room for its body (a board is about 40 units wide).</summary>
+    private static IEnumerable<int> Xs(PartInstance part)
+    {
+        yield return part.X - 100;
+        yield return part.X + 100;
+        foreach (var leg in part.Legs?.Values ?? Enumerable.Empty<GridPoint>())
+        {
+            yield return leg.X;
+        }
+    }
+}

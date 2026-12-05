@@ -272,6 +272,86 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: a design made a part goes to My parts; placed in a new design, it runs, and its design opens in a window")]
+    public void PackagedPart() => Gui.Run(window =>
+    {
+        var view = window.View;
+        // A divider of two 10 kΩ resistors: IN at a1, OUT at a10, GND at a20.
+        var design = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "r1", "type": "resistor", "x": 0, "y": 2, "legs": { "1": { "x": 0, "y": 2 }, "2": { "x": 9, "y": 2 } }, "params": { "ohms": 10000 } },
+                { "id": "r2", "type": "resistor", "x": 9, "y": 3, "legs": { "1": { "x": 9, "y": 3 }, "2": { "x": 19, "y": 3 } }, "params": { "ohms": 10000 } }
+              ],
+              "wires": []
+            }
+            """);
+        view.Show(design, "half divider.ubsim", null);
+        Assert.False(view.AddToMyParts()); // not a part yet
+        view.MakePart();
+        var info = view.Board.Project.Package!;
+        Assert.Equal("half divider", info.Title);
+        Assert.StartsWith("part-half-divider-", info.Type, StringComparison.Ordinal);
+        Assert.False(view.AddToMyParts()); // no pins yet
+        info.Pins.Add(new PackagePin { Name = "IN", Net = "bb.a1" });
+        info.Pins.Add(new PackagePin { Name = "OUT", Net = "bb.a10" });
+        info.Pins.Add(new PackagePin { Name = "GND", Net = "bb.a20" });
+        info.Description = "Halves the voltage on IN.";
+        view.AttachFile(info, "how-it-works.txt", "Two equal resistors in series."u8.ToArray());
+        Gui.Settle();
+        Gui.Screenshot(window, "part-editor");
+        Assert.True(view.AddToMyParts());
+        Assert.True(File.Exists(Path.Combine(PartStore.Folder, info.Type + ".ubpart")));
+        var palette = window.GetVisualDescendants().OfType<ListBox>().First(list => "Palette" == list.Name);
+        var titles = palette.Items.OfType<ListBoxItem>().Select(item => item.Content as string).ToList();
+        Assert.True(titles.IndexOf("My parts") < titles.IndexOf("half divider"));
+
+        // A new design places it beside the Uno and wires 5 V, GND, and IN.
+        view.NewProject();
+        var canvas = view.Board;
+        canvas.BeginPlacing(info.Type);
+        var at = WindowPoint(window, new Point(45, 25));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Gui.Settle();
+        var placed = Assert.Single(canvas.Project.Parts, part => info.Type == part.Type);
+        Assert.Equal("part1", placed.Id);
+        Assert.Equal(info.Type, Assert.Single(canvas.Project.Packages!).Package!.Type);
+        canvas.Project.Wires.Add(new Wire { From = "uno.5V", To = "part1.IN", Color = "red" });
+        canvas.Project.Wires.Add(new Wire { From = "uno.GND1", To = "part1.GND", Color = "black" });
+        canvas.SetProject(canvas.Project);
+        Assert.True(view.SetProgram(canvas.Project.Part("uno"), "idle.S", "loop: rjmp loop", null));
+        view.Run();
+        view.Runner!.Advance(10);
+        Assert.Equal(2.5, canvas.Run!.Volts(new PinRef("part1", "OUT")), 2);
+        view.Stop();
+        Assert.Contains("\"packages\"", view.ProjectJson(""), StringComparison.Ordinal);
+
+        canvas.Select(placed);
+        Gui.Settle();
+        Gui.Screenshot(window, "part-placed");
+        var inside = view.OpenPartDesign(canvas.Project.Packages![0]);
+        try
+        {
+            Gui.Settle();
+            Assert.Equal(["bb", "r1", "r2"], inside.View.Board.Project.Parts.Select(part => part.Id));
+            Assert.Equal("half divider.ubpart - uBoardSim", inside.Title);
+        }
+        finally
+        {
+            inside.Close();
+            Gui.Settle();
+        }
+
+        // The part file imports into My parts, replacing the earlier copy.
+        Assert.True(view.ImportPart("half divider.ubpart", view.MyParts[0].ToJson()));
+        Assert.Single(view.MyParts);
+        Assert.False(view.ImportPart("plain.ubsim", new Project().ToJson()));
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
     public void TicTacToeRuns()
     {

@@ -86,6 +86,7 @@ public partial class MainView : UserControl
         ViewTabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
         Meter = new MeterView(() => runner?.Simulation);
         BottomTabs.Items.Add(new TabItem { Header = "Meter", Content = Meter });
+        LoadMyParts();
         FillPalette("");
         foreach (string color in BreadboardCanvas.WireColorNames)
         {
@@ -140,7 +141,7 @@ public partial class MainView : UserControl
 
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
-        ["Boards", "Microcontrollers", "Breadboards", "Basic parts", "Diodes", "Transistors", "Power",
+        ["Boards", "Microcontrollers", UBoardSim.Circuit.Packages.PartPackages.Category, "Breadboards", "Basic parts", "Diodes", "Transistors", "Power",
             "Displays and input", "Sensors", "LEDs and sound", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
             "CD4000 CMOS", "Parts"];
 
@@ -200,6 +201,17 @@ public partial class MainView : UserControl
         projectName = name;
         versionNotes = project.Notes ?? [];
         programs.Clear();
+        programNames.Clear();
+        UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
+        foreach (var (id, hex) in project.Firmware ?? [])
+        {
+            if (null != project.TryPart(id))
+            {
+                programs[id] = hex;
+                programNames[id] = "Firmware in the file";
+            }
+        }
+        FillPalette(PaletteFilter.Text ?? "");
         history.Reset(project);
         Canvas.Select(null);
         Canvas.SetProject(project);
@@ -230,6 +242,11 @@ public partial class MainView : UserControl
 
     private static readonly FilePickerFileType ProjectFiles = new("uBoardSim project") { Patterns = ["*.ubsim"] };
 
+    private static readonly FilePickerFileType DesignFiles = new("uBoardSim project or part")
+    {
+        Patterns = ["*.ubsim", "*.ubpart"],
+    };
+
     private async void OnOpen(object? sender, RoutedEventArgs e)
     {
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
@@ -239,7 +256,7 @@ public partial class MainView : UserControl
         }
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open a project", FileTypeFilter = [ProjectFiles, FilePickerFileTypes.All],
+            Title = "Open a project or a part", FileTypeFilter = [DesignFiles, PartFiles, FilePickerFileTypes.All],
         });
         if (0 == files.Count)
         {
@@ -294,10 +311,14 @@ public partial class MainView : UserControl
             {
                 return;
             }
+            // A packaged part is saved as a .ubpart file.
+            string extension = null == Canvas.Project.Package ? "ubsim" : "ubpart";
             var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Save the project", DefaultExtension = "ubsim", FileTypeChoices = [ProjectFiles],
-                SuggestedFileName = projectName.EndsWith(".ubsim", StringComparison.Ordinal) ? projectName : $"{projectName}.ubsim",
+                Title = null == Canvas.Project.Package ? "Save the project" : "Save the part",
+                DefaultExtension = extension,
+                FileTypeChoices = [null == Canvas.Project.Package ? ProjectFiles : PartFiles],
+                SuggestedFileName = $"{Path.GetFileNameWithoutExtension(projectName)}.{extension}",
             });
             if (null == file)
             {
@@ -349,6 +370,7 @@ public partial class MainView : UserControl
         }
         var project = Canvas.Project;
         project.Notes = 0 < versionNotes.Count ? versionNotes : null;
+        KeepPartsAndFirmware(project);
         return project.ToJson();
     }
 
@@ -1019,6 +1041,9 @@ public partial class MainView : UserControl
                 case var _ when ModuleCatalog.Find(part.Type) is { } module:
                     ModuleProperties(part, module, editing);
                     break;
+                case var _ when UBoardSim.Circuit.Packages.PartPackages.IsPackage(definition):
+                    PlacedPartProperties(part, editing);
+                    break;
                 case "pushbutton":
                     Note("Legs 1 and 2 are joined inside, as are 3 and 4; pressing joins the pairs. While running, click it to press it; it stays pressed while the button is down.");
                     break;
@@ -1047,6 +1072,10 @@ public partial class MainView : UserControl
             Field("Color", colors);
             Note("Drag the wire to add a bend there; drag a bend to move it; double-click a bend to remove it.");
             Note("Shift and drag the wire, or press the arrow keys, to move the whole wire; each end goes to the hole under it.");
+        }
+        else if (null != Canvas.Project.Package)
+        {
+            PartEditor(editing);
         }
         else
         {

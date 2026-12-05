@@ -440,6 +440,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         return false;
     }
 
+    /// <summary>The design of a packaged part type, from the user's parts, for a placed part to carry.</summary>
+    public Func<string, Project?>? PackageSource { get; set; }
+
     /// <summary>Starts placing a new part of <paramref name="type"/>: it follows the mouse until a click drops it.</summary>
     public void BeginPlacing(string type)
     {
@@ -484,6 +487,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             _ when type.StartsWith("gate-", StringComparison.Ordinal) => "gate",
             "mux-2" => "mux",
             "flip-flop-d" or "flip-flop-dsr" => "ff",
+            _ when type.StartsWith("part-", StringComparison.Ordinal) => "part",
             _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
             _ => "u",
         };
@@ -658,6 +662,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             var part = NewPart(Placing, Snap(pressGrid));
             Project.Parts.Add(part);
             Placing = null;
+            // A packaged part brings a copy of its design, so the file opens anywhere.
+            if (PackageSource?.Invoke(part.Type) is { } design &&
+                !(Project.Packages ?? []).Any(other => other.Package?.Type == part.Type))
+            {
+                (Project.Packages ??= []).Add(Project.FromJson(design.ToJson()));
+            }
             Select(part);
             Changed();
             return;

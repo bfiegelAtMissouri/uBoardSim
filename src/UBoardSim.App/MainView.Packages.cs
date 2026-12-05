@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Packages;
+using UBoardSim.Circuit.Simulation;
+
+namespace UBoardSim.App;
+
+/// <summary>
+/// Packaged parts in the app: making the open design a part (its title, pins, and the files that come with it),
+/// adding it to My parts, importing a part file, and a placed part's properties, from which its design opens in a
+/// window of its own to study or change.
+/// </summary>
+public partial class MainView
+{
+    private static readonly FilePickerFileType PartFiles = new("uBoardSim part") { Patterns = ["*.ubpart"] };
+
+    /// <summary>The user's packaged parts (<see cref="PartStore"/>).</summary>
+    private List<Project> myParts = [];
+
+    /// <summary>The user's packaged parts, as they are in My parts.</summary>
+    public IReadOnlyList<Project> MyParts => myParts;
+
+    private void LoadMyParts()
+    {
+        myParts = PartStore.Load();
+        foreach (var design in myParts)
+        {
+            Canvas.Library.Add(PartPackages.Definition(design));
+            PartPackages.Register(Canvas.Library, design);
+        }
+        Canvas.PackageSource = type => myParts.FirstOrDefault(design => type == design.Package!.Type);
+    }
+
+    /// <summary>
+    /// Before a save: a packaged part keeps its microcontrollers' programs in the file, so it runs wherever it is
+    /// placed, and any design keeps only the packaged parts it places.
+    /// </summary>
+    private void KeepPartsAndFirmware(Project project)
+    {
+        if (null != project.Package)
+        {
+            var firmware = programs.Where(pair => project.TryPart(pair.Key) is { } part && BoardKinds.IsBoard(part.Type))
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+            project.Firmware = 0 < firmware.Count ? firmware : null;
+        }
+        if (null != project.Packages)
+        {
+            project.Packages.RemoveAll(design => !project.Parts.Any(part => part.Type == design.Package?.Type));
+            if (0 == project.Packages.Count)
+            {
+                project.Packages = null;
+            }
+        }
+    }
+
+    // ---- Making a part ------------------------------------------------------------------------------------------
+
+    private void OnMakePart(object? sender, RoutedEventArgs e) => MakePart();
+
+    /// <summary>Makes the open design a packaged part, titled after the file, with no pins yet.</summary>
+    public void MakePart()
+    {
+        if (null != runner || null != Canvas.Project.Package)
+        {
+            return;
+        }
+        string title = Path.GetFileNameWithoutExtension(projectName);
+        Canvas.Project.Package = new PackageInfo { Type = PartPackages.NewType(title), Title = title };
+        OnEdited();
+        Canvas.Select(null);
+        StatusText.Text = "The design is a part: give it pins in the properties, then File > Add this part to My parts.";
+    }
+
+    private void OnAddToMyParts(object? sender, RoutedEventArgs e) => AddToMyParts();
+
+    /// <summary>Adds the open design, a packaged part, to My parts (replacing an earlier copy of the same part), with
+    /// its programs. Returns false, with the problems in Messages, when it can't be a part yet.</summary>
+    public bool AddToMyParts()
+    {
+        var project = Canvas.Project;
+        if (null == project.Package)
+        {
+            Message("Make the design a part first (File > Make this design a part).");
+            BottomTabs.SelectedIndex = 1;
+            return false;
+        }
+        var design = Project.FromJson(project.ToJson());
+        KeepPartsAndFirmware(design);
+        var problems = PartPackages.Problems(design, Canvas.Library);
+        if (design.Parts.Any(part => part.Type == design.Package!.Type))
+        {
+            problems.Add("The part places itself.");
+        }
+        if (0 < problems.Count)
+        {
+            foreach (string problem in problems)
+            {
+                Message($"{design.Package!.Title}: {problem}");
+            }
+            BottomTabs.SelectedIndex = 1;
+            StatusText.Text = "The part can't be added yet; see Messages.";
+            return false;
+        }
+        foreach (var board in design.Parts.Where(part => BoardKinds.IsBoard(part.Type) && !programs.ContainsKey(part.Id)))
+        {
+            Message($"{design.Package!.Title}: {board.Id} has no program, so it will do nothing in the part.");
+        }
+        Keep(design);
+        StatusText.Text = $"{design.Package!.Title} is in My parts.";
+        return true;
+    }
+
+    /// <summary>Puts a packaged part in My parts and the parts list.</summary>
+    private void Keep(Project design)
+    {
+        try
+        {
+            PartStore.Save(design);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Message($"Could not keep {design.Package!.Title} in My parts: {exception.Message}");
+        }
+        myParts.RemoveAll(other => other.Package!.Type == design.Package!.Type);
+        myParts.Add(design);
+        Canvas.Library.Add(PartPackages.Definition(design));
+        PartPackages.Register(Canvas.Library, design);
+        FillPalette(PaletteFilter.Text ?? "");
+    }
+
+    private async void OnImportPart(object? sender, RoutedEventArgs e)
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (null == storage)
+        {
+            return;
+        }
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import a part", FileTypeFilter = [PartFiles, FilePickerFileTypes.All], AllowMultiple = true,
+        });
+        foreach (var file in files)
+        {
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream);
+            ImportPart(file.Name, await reader.ReadToEndAsync());
+        }
+    }
+
+    /// <summary>Adds a part file's part to My parts. Returns false, with the reason in Messages, when the file is not
+    /// a part.</summary>
+    public bool ImportPart(string name, string json)
+    {
+        Project design;
+        try
+        {
+            design = Project.FromJson(json);
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or NotSupportedException)
+        {
+            Message($"Could not import {name}: {exception.Message}");
+            return false;
+        }
+        if (null == design.Package)
+        {
+            Message($"{name} is a project, not a part: open it, then use File > Make this design a part.");
+            return false;
+        }
+        var problems = PartPackages.Problems(design, Canvas.Library);
+        foreach (string problem in problems)
+        {
+            Message($"{name}: {problem}");
+        }
+        if (0 < problems.Count)
+        {
+            BottomTabs.SelectedIndex = 1;
+            return false;
+        }
+        Keep(design);
+        StatusText.Text = $"Imported {design.Package.Title} into My parts.";
+        return true;
+    }
+
+    /// <summary>Opens a packaged part's design (a copy) in a window of its own, with its firmware loaded.</summary>
+    public MainWindow OpenPartDesign(Project design)
+    {
+        var window = new MainWindow();
+        window.View.Show(Project.FromJson(design.ToJson()), $"{design.Package!.Title}.ubpart", null);
+        window.Show();
+        return window;
+    }
+
+    // ---- The part's properties ----------------------------------------------------------------------------------
+
+    /// <summary>The open design's part settings: title, author, version, description, pins, and files.</summary>
+    private void PartEditor(bool editing)
+    {
+        var info = Canvas.Project.Package!;
+        Heading("This design is a part");
+        TextSetting("Title", info.Title, editing, false, text => info.Title = text);
+        TextSetting("Author", info.Author ?? "", editing, false, text => info.Author = 0 == text.Length ? null : text);
+        TextSetting("Version", info.Version.ToString(CultureInfo.InvariantCulture), editing, false, text =>
+        {
+            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int version) && 0 < version)
+            {
+                info.Version = version;
+            }
+        });
+        TextSetting("Description", info.Description ?? "", editing, true,
+            text => info.Description = 0 == text.Length ? null : text);
+
+        PropertiesPanel.Children.Add(new TextBlock { Text = "Pins, in order along the header", FontWeight = FontWeight.SemiBold });
+        Note("Each pin stands for a pin of the design, written as part.pin, as the status bar names it under the mouse " +
+            "(u1.PC4, bb.j17).");
+        for (int i = 0; info.Pins.Count > i; ++i)
+        {
+            var pin = info.Pins[i];
+            var name = new TextBox { Text = pin.Name, Watermark = "Name", IsEnabled = editing, Width = 70 };
+            var net = new TextBox { Text = pin.Net, Watermark = "part.pin", IsEnabled = editing, Width = 100 };
+            var remove = new Button { Content = "×", IsEnabled = editing };
+            name.LostFocus += (_, _) => ChangePart(() => pin.Name = (name.Text ?? "").Trim());
+            net.LostFocus += (_, _) => ChangePart(() => pin.Net = (net.Text ?? "").Trim());
+            remove.Click += (_, _) => ChangePart(() => info.Pins.Remove(pin), true);
+            PropertiesPanel.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4, Children = { name, net, remove },
+            });
+        }
+        var add = new Button { Content = "Add a pin", IsEnabled = editing };
+        add.Click += (_, _) => ChangePart(() => info.Pins.Add(new PackagePin
+        {
+            Name = $"P{info.Pins.Count + 1}", Net = "",
+        }), true);
+        PropertiesPanel.Children.Add(add);
+
+        FileList(info, editing, true);
+        foreach (string problem in PartPackages.Problems(Canvas.Project, Canvas.Library))
+        {
+            Note(problem);
+        }
+        Note("File > Add this part to My parts puts it in the parts list, with its microcontrollers' programs. Save As " +
+            "keeps it as a .ubpart file to share.");
+    }
+
+    /// <summary>A text box for one of the part's settings, applied when it loses focus (or on Enter, on one line).</summary>
+    private void TextSetting(string label, string text, bool editing, bool multiline, Action<string> apply)
+    {
+        var box = new TextBox
+        {
+            Text = text, IsEnabled = editing, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+        };
+        void Apply()
+        {
+            if ((box.Text ?? "") != text)
+            {
+                text = (box.Text ?? "").Trim();
+                ChangePart(() => apply(text));
+            }
+        }
+        box.LostFocus += (_, _) => Apply();
+        box.KeyDown += (_, e) =>
+        {
+            if (Key.Enter == e.Key && !multiline)
+            {
+                Apply();
+            }
+        };
+        Field(label, box);
+    }
+
+    /// <summary>Changes the part's settings as an edit; <paramref name="refresh"/> rebuilds the properties.</summary>
+    private void ChangePart(Action change, bool refresh = false)
+    {
+        change();
+        OnEdited();
+        if (refresh)
+        {
+            ShowProperties();
+        }
+    }
+
+    /// <summary>The files that come with a part: each can be saved; with <paramref name="own"/>, attached and
+    /// removed.</summary>
+    private void FileList(PackageInfo info, bool editing, bool own)
+    {
+        PropertiesPanel.Children.Add(new TextBlock { Text = "Files", FontWeight = FontWeight.SemiBold });
+        if (own)
+        {
+            Note("Files that come with the part for others to learn from and build on: its source, a sketch, notes.");
+        }
+        foreach (var file in info.Files ?? [])
+        {
+            var save = new Button { Content = "Save a copy..." };
+            save.Click += async (_, _) => await SaveAttachedFile(file);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{file.Name} ({SizeText(file)})", VerticalAlignment = VerticalAlignment.Center, MaxWidth = 140,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            row.Children.Add(save);
+            if (own)
+            {
+                var remove = new Button { Content = "×", IsEnabled = editing };
+                remove.Click += (_, _) => ChangePart(() =>
+                {
+                    info.Files!.Remove(file);
+                    if (0 == info.Files.Count)
+                    {
+                        info.Files = null;
+                    }
+                }, true);
+                row.Children.Add(remove);
+            }
+            PropertiesPanel.Children.Add(row);
+        }
+        if (null == info.Files && !own)
+        {
+            Note("No files come with it.");
+        }
+        if (own)
+        {
+            var attach = new Button { Content = "Attach files...", IsEnabled = editing };
+            attach.Click += async (_, _) => await AttachFiles(info);
+            PropertiesPanel.Children.Add(attach);
+        }
+    }
+
+    private static string SizeText(PackageFile file)
+    {
+        long bytes = file.Content.Length / 4 * 3;
+        return bytes switch
+        {
+            >= 1 << 20 => $"{bytes / (double)(1 << 20):0.#} MB",
+            >= 1 << 10 => $"{bytes / 1024.0:0.#} kB",
+            _ => $"{bytes} bytes",
+        };
+    }
+
+    private async Task AttachFiles(PackageInfo info)
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (null == storage)
+        {
+            return;
+        }
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Attach files to the part", AllowMultiple = true,
+        });
+        foreach (var file in files)
+        {
+            await using var stream = await file.OpenReadAsync();
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            AttachFile(info, file.Name, memory.ToArray());
+        }
+    }
+
+    /// <summary>Attaches a file to the part, replacing one of the same name.</summary>
+    public void AttachFile(PackageInfo info, string name, byte[] content) => ChangePart(() =>
+    {
+        info.Files ??= [];
+        info.Files.RemoveAll(file => name == file.Name);
+        info.Files.Add(new PackageFile { Name = name, Content = Convert.ToBase64String(content) });
+    }, true);
+
+    private async Task SaveAttachedFile(PackageFile file)
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (null == storage)
+        {
+            return;
+        }
+        var target = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Save a copy of {file.Name}", SuggestedFileName = file.Name,
+        });
+        if (null == target)
+        {
+            return;
+        }
+        try
+        {
+            await using var stream = await target.OpenWriteAsync();
+            stream.SetLength(0);
+            byte[] content = Convert.FromBase64String(file.Content);
+            await stream.WriteAsync(content);
+            StatusText.Text = $"Saved {target.Name}.";
+        }
+        catch (Exception exception) when (exception is IOException or FormatException)
+        {
+            Message($"Could not save {file.Name}: {exception.Message}");
+        }
+    }
+
+    /// <summary>A placed packaged part: what it is, its pins, its files, its design, and an update when My parts has
+    /// a newer version.</summary>
+    private void PlacedPartProperties(PartInstance part, bool editing)
+    {
+        var design = Canvas.Project.Packages?.FirstOrDefault(other => part.Type == other.Package?.Type);
+        if (null == design)
+        {
+            Note("The design of this part is missing from the file.");
+            return;
+        }
+        var info = design.Package!;
+        Field("Version", new TextBlock { Text = info.Version.ToString(CultureInfo.InvariantCulture) });
+        if (null != info.Author)
+        {
+            Field("Author", new TextBlock { Text = info.Author, TextWrapping = TextWrapping.Wrap });
+        }
+        if (null != info.Description)
+        {
+            Field("Description", new TextBlock { Text = info.Description, TextWrapping = TextWrapping.Wrap });
+        }
+        Field("Pins", new TextBlock
+        {
+            Text = string.Join("\n", info.Pins.Select(pin => $"{pin.Name}: {pin.Net}")), TextWrapping = TextWrapping.Wrap,
+        });
+        var open = new Button { Content = "Open its design" };
+        open.Click += (_, _) => OpenPartDesign(design);
+        PropertiesPanel.Children.Add(open);
+        Note("Its design opens in a window of its own, to study or change; Add this part to My parts there keeps " +
+            "the change for new placements.");
+        if (myParts.FirstOrDefault(other => part.Type == other.Package!.Type) is { } stored &&
+            stored.Package!.Version != info.Version)
+        {
+            var update = new Button { Content = $"Use version {stored.Package.Version} from My parts", IsEnabled = editing };
+            update.Click += (_, _) => UsePartVersion(stored);
+            PropertiesPanel.Children.Add(update);
+        }
+        FileList(info, editing, false);
+    }
+
+    /// <summary>Replaces the design that a part type's placed parts run with <paramref name="design"/>.</summary>
+    public void UsePartVersion(Project design)
+    {
+        var packages = Canvas.Project.Packages ??= [];
+        packages.RemoveAll(other => other.Package?.Type == design.Package!.Type);
+        packages.Add(Project.FromJson(design.ToJson()));
+        PartPackages.Register(Canvas.Library, Canvas.Project);
+        OnEdited();
+        ShowProperties();
+    }
+}

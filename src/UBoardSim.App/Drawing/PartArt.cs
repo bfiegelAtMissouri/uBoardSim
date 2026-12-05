@@ -54,6 +54,10 @@ public static partial class PartArt
         {
             return module;
         }
+        if (UBoardSim.Circuit.Packages.PartPackages.IsPackage(definition))
+        {
+            return PackageBody(definition);
+        }
         switch (definition.Type)
         {
             case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
@@ -97,6 +101,11 @@ public static partial class PartArt
         if (UBoardSim.Circuit.Modules.ModuleCatalog.Find(definition.Type) is { } module)
         {
             DrawModule(context, part, module, run);
+            return;
+        }
+        if (UBoardSim.Circuit.Packages.PartPackages.IsPackage(definition))
+        {
+            DrawPackage(context, definition);
             return;
         }
         switch (definition.Type)

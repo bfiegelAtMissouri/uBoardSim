@@ -276,6 +276,24 @@ public static partial class PartArt
         PinNames(context, definition, Brushes.White);
     }
 
+    private static readonly IBrush PackagePurple = new SolidColorBrush(Color.FromRgb(0x5B, 0x3A, 0x8E));
+
+    /// <summary>A packaged part's board: as wide as its header, at least four holes tall.</summary>
+    private static Rect PackageBody(PartDefinition definition) =>
+        new(new Point(-0.6, -4.4), new Point(Math.Max(4, definition.Pins.Count) - 0.4, 0.4));
+
+    /// <summary>A packaged part: a purple board with its title and pin names above its header.</summary>
+    private static void DrawPackage(DrawingContext context, PartDefinition definition)
+    {
+        DrawLegs(context, definition);
+        var body = PackageBody(definition);
+        context.DrawRectangle(PackagePurple, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+        var title = new FormattedText(definition.Title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Sans,
+            0.7, Brushes.White) { MaxTextWidth = body.Width - 0.4, MaxTextHeight = 2.4 };
+        context.DrawText(title, new Point(body.X + 0.2, body.Y + 0.3));
+        PinNames(context, definition, Brushes.White);
+    }
+
     /// <summary>The pin names printed above a module's header pins.</summary>
     private static void PinNames(DrawingContext context, PartDefinition definition, IBrush brush)
     {

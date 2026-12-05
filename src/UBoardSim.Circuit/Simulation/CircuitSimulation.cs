@@ -79,7 +79,10 @@ public sealed partial class CircuitSimulation
     {
         this.library = library;
         this.programDirectory = programDirectory;
-        this.programs = programs;
+        // Packaged parts run as the parts inside them.
+        Packages.PartPackages.Register(library, project);
+        project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);
+        this.programs = allPrograms;
         Project = project;
         Netlist = Netlist.Build(project, library);
         nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();

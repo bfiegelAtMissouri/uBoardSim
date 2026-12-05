@@ -148,7 +148,8 @@ public sealed class SchematicLayout
             width = 12;
         }
         else if (part.Type is "keypad-4x4" or "st7789-240x320" || (0 < definition.Pins.Count &&
-            UBoardSim.Circuit.Modules.ModuleCatalog.IsModule(part.Type) &&
+            (UBoardSim.Circuit.Modules.ModuleCatalog.IsModule(part.Type) ||
+                UBoardSim.Circuit.Packages.PartPackages.IsPackage(definition)) &&
             definition.Pins.All(pin => pin.Y == definition.Pins[0].Y)))
         {
             left = definition.Pins.Select(pin => pin.Name).ToList();

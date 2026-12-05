@@ -55,6 +55,42 @@ public sealed class VersionNote
     public required string Text { get; set; }
 }
 
+/// <summary>A packaged part's pin: its name, and the pin inside the design it stands for ("u1.PC4", "bb.j17").</summary>
+public sealed class PackagePin
+{
+    public required string Name { get; set; }
+
+    public required string Net { get; set; }
+}
+
+/// <summary>A file that comes with a packaged part (a sketch, a schematic, notes), for others to learn from; its
+/// content is Base64.</summary>
+public sealed class PackageFile
+{
+    public required string Name { get; set; }
+
+    public required string Content { get; set; }
+}
+
+/// <summary>What makes a design a packaged part: the part type it is placed as, its title and description, who made
+/// it, its version, the pins it shows, in order along its header, and the files that come with it.</summary>
+public sealed class PackageInfo
+{
+    public required string Type { get; set; }
+
+    public required string Title { get; set; }
+
+    public string? Description { get; set; }
+
+    public string? Author { get; set; }
+
+    public int Version { get; set; } = 1;
+
+    public List<PackagePin> Pins { get; set; } = [];
+
+    public List<PackageFile>? Files { get; set; }
+}
+
 /// <summary>A design: parts and wires. Nets are computed from it (<see cref="Netlist"/>), never stored.</summary>
 public sealed class Project
 {
@@ -77,6 +113,17 @@ public sealed class Project
 
     /// <summary>The notes saved with earlier versions of the file, oldest first.</summary>
     public List<VersionNote>? Notes { get; set; }
+
+    /// <summary>Present when this design is a packaged part (a .ubpart file): its name, its pins, and the files that
+    /// come with it.</summary>
+    public PackageInfo? Package { get; set; }
+
+    /// <summary>Programs kept in the file, as Intel HEX by part id: a packaged part carries its microcontrollers'
+    /// firmware, so it runs wherever it is placed.</summary>
+    public Dictionary<string, string>? Firmware { get; set; }
+
+    /// <summary>The designs of the packaged parts this design places, each a copy, so the file opens anywhere.</summary>
+    public List<Project>? Packages { get; set; }
 
     public string ToJson() => JsonSerializer.Serialize(this, ProjectJson.Default.Project);
 

@@ -22,9 +22,11 @@ public static class Gui
         .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 
     /// <summary>Runs <paramref name="test"/> with a shown window holding the main view, laid out at 1400 x 900, and
-    /// closes the window afterward (the mouse is shared by all windows).</summary>
+    /// closes the window afterward (the mouse is shared by all windows). My parts starts empty, in a new temporary
+    /// folder, so a test never touches the parts the app keeps.</summary>
     public static void Run(Action<MainWindow> test) => Session.Value.Dispatch(() =>
     {
+        PartStore.Folder = Path.Combine(Path.GetTempPath(), "uboardsim-parts-" + Guid.NewGuid().ToString("N"));
         var window = new MainWindow { Width = 1400, Height = 900 };
         window.Show();
         Settle();

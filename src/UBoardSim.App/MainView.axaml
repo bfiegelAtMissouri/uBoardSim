@@ -13,6 +13,10 @@
         <MenuItem Header="_Save" InputGesture="Ctrl+S" Click="OnSave" />
         <MenuItem Header="Save _As..." Click="OnSaveAs" />
         <MenuItem Header="_Version notes" Click="OnShowNotes" />
+        <Separator />
+        <MenuItem Header="_Make this design a part" Click="OnMakePart" />
+        <MenuItem Header="Add this part to My _parts" Click="OnAddToMyParts" />
+        <MenuItem Header="_Import a part file..." Click="OnImportPart" />
       </MenuItem>
       <MenuItem Header="_Edit">
         <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Click="OnUndo" />
