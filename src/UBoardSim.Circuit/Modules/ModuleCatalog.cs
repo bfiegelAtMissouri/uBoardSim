@@ -69,6 +69,15 @@ public static class ModuleCatalog
     private const string Switching = "Relays";
     private const string Logic = "Logic";
     private const string Timing = "Timing and memory";
+    private const string Motors = "Motors";
+
+    /// <summary>The infrared remote's buttons and the NEC command each sends (address 0x00).</summary>
+    public static readonly IReadOnlyList<(string Label, byte Command)> RemoteButtons =
+    [
+        ("POWER", 162), ("MENU", 226), ("TEST", 34), ("+", 2), ("BACK", 194), ("PREV", 224), ("PLAY", 168),
+        ("NEXT", 144), ("0", 104), ("-", 152), ("C", 176), ("1", 48), ("2", 24), ("3", 122), ("4", 16), ("5", 56),
+        ("6", 90), ("7", 66), ("8", 74), ("9", 82),
+    ];
 
     /// <summary>The pull-ups an I2C module has on its SDA and SCL lines, to its supply.</summary>
     public const double I2cPullUpOhms = 10_000;
@@ -266,6 +275,102 @@ public static class ModuleCatalog
             new(Row("ds1307", "DS1307 real-time clock", Timing, "GND", "5V", "SDA", "SCL", "SQW"), [],
                 "I2C address 0x68. The clock starts at the computer's time when the design runs, and keeps the time " +
                 "that a program sets. SQW is not modeled." + I2cNote),
+            new(Row("max7219-matrix", "LED matrix 8x8 with MAX7219", Inputs, "VCC", "GND", "DIN", "CS", "CLK"), [],
+                "One or more 8x8 red LED matrices, each with a MAX7219, chained (as set). Words of 16 bits shift in at " +
+                "DIN on CLK's rising edge and latch when CS rises; matrix 0 is the one at DIN, at the left. Digit " +
+                "register n lights row n - 1, bit 7 at the left (LedControl's setRow). " + SpiNote)
+            {
+                Settings = new Dictionary<string, object> { ["chain"] = 1.0 },
+            },
+            new(Row("nokia5110", "Nokia 5110 LCD 84x48 (PCD8544)", Inputs,
+                    "RST", "CE", "DC", "DIN", "CLK", "VCC", "BL", "GND"), [],
+                "A monochrome LCD for Adafruit_PCD8544 or U8g2: commands and display data by DC, with CE low. The " +
+                "backlight lights with BL at 2 V or more. " + SpiNote),
+            new(Row("ili9341", "TFT 2.8 in 240x320 (ILI9341)", Inputs,
+                    "VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "LED", "MISO"), [],
+                "A color TFT for Adafruit_ILI9341: the ST7789 model's commands (CASET, PASET, RAMWR, MADCTL, COLMOD), " +
+                "upright at rotation 0. Reads are not modeled. " + SpiNote),
+            new(Row("ili9341-cap-touch", "TFT 2.8 in 240x320 with capacitive touch (ILI9341, FT6206)", Inputs,
+                    "VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "LED", "MISO", "SCL", "SDA"), [],
+                "The ILI9341 TFT with an FT6206 touch controller on I2C (address 0x38) for Adafruit_FT6206. While " +
+                "running, hold the mouse button on the screen to touch it. " + SpiNote + I2cNote),
+            new(Row("microsd", "microSD card module", Timing, "CD", "DO", "GND", "SCK", "VCC", "DI", "CS"), [],
+                "A 16 MB card, blank and formatted FAT16 at each run, for the SD library in SPI mode: DI is MOSI and DO " +
+                "MISO. CD (card detect) is joined to GND, as with a card in the socket. " + SpiNote),
+            new(Row("rfid-rc522", "RFID reader (MFRC522)", Inputs,
+                    "SDA", "SCK", "MOSI", "MISO", "IRQ", "GND", "RST", "3.3V"),
+                [new ControlSpec("card", "Card held at the reader", ControlKind.Toggle, 0)],
+                "An MFRC522 for the MFRC522 library: SDA is its SPI chip select (NSS). A card (MIFARE Classic 1K, UID " +
+                "as set) answers REQA, anticollision, SELECT, and HLTA, so the library reads its UID; MIFARE " +
+                "authentication and the card's memory are not modeled. While running, click the reader to hold the " +
+                "card at it or take it away. " + SpiNote)
+            {
+                Settings = new Dictionary<string, object> { ["uid"] = "DE AD BE EF" },
+            },
+            new(Row("hc-sr04", "Ultrasonic distance sensor (HC-SR04)", Sensors, "VCC", "TRIG", "ECHO", "GND"),
+                [new ControlSpec("distance", "Distance to the target", ControlKind.Slider, 100)
+                    { Minimum = 2, Maximum = 450, Unit = "cm", Decimals = 0 }],
+                "With 4.5 V or more on VCC, a pulse of 10 µs or more on TRIG starts a measurement: about 0.5 ms after " +
+                "it ends, ECHO goes high for 58.3 µs a centimeter of distance (sound at 343 m/s there and back), or " +
+                "for 38 ms past 400 cm (no echo), as pulseIn measures."),
+            new(Row("dht22", "Temperature and humidity sensor (DHT22)", Sensors, "VCC", "SDA", "NC", "GND"),
+                [
+                    new ControlSpec("temperature", "Temperature", ControlKind.Slider, 22)
+                        { Minimum = -40, Maximum = 80, Unit = "°C", Decimals = 1 },
+                    new ControlSpec("humidity", "Relative humidity", ControlKind.Slider, 45)
+                        { Minimum = 0, Maximum = 100, Unit = "%", Decimals = 1 },
+                ],
+                "The DHT library's one-wire protocol on SDA, which the module pulls up to VCC through 10 kΩ: after the " +
+                "host's start signal (low for 0.8 ms or more), the sensor sends 40 bits of humidity and temperature, " +
+                "in tenths, and a checksum."),
+            new(Row("ds18b20", "Temperature sensor, 1-Wire (DS18B20)", Sensors, "GND", "DQ", "VDD"),
+                [new ControlSpec("temperature", "Temperature", ControlKind.Slider, 22)
+                    { Minimum = -55, Maximum = 125, Unit = "°C", Decimals = 2 }],
+                "A 1-Wire sensor for the OneWire and DallasTemperature libraries, powered from VDD; DQ needs a 4.7 kΩ " +
+                "pull-up to VDD. It answers reset, Read ROM, Match ROM, Skip ROM, and Search ROM, so several share " +
+                "a line, and converts at once. Its serial number comes from its name in the design."),
+            new(Row("neopixel", "RGB LED, addressable (WS2812)", Outputs, "VDD", "DOUT", "VSS", "DIN"), [],
+                NeoPixelNote),
+            new(Row("led-ring", "RGB LED ring, addressable (WS2812)", Outputs, "GND", "VCC", "DIN", "DOUT"), [],
+                "Addressable LEDs in a ring, LED 0 at the top and the rest clockwise. " + NeoPixelNote)
+            {
+                Settings = new Dictionary<string, object> { ["pixels"] = 16.0 },
+            },
+            new(Row("neopixel-matrix", "RGB LED matrix, addressable (WS2812)", Outputs, "GND", "VCC", "DIN", "DOUT"), [],
+                "Addressable LEDs in rows, LED 0 at the top left and each row left to right. " + NeoPixelNote)
+            {
+                Settings = new Dictionary<string, object> { ["rows"] = 8.0, ["columns"] = 8.0 },
+            },
+            new(Row("tm1637-7segment", "4-digit 7-segment display (TM1637)", Inputs, "CLK", "DIO", "VCC", "GND"), [],
+                "A display for the TM1637Display library, on CLK and DIO (pulled up to VCC through 10 kΩ on the " +
+                "module). Bits 0 to 6 of a digit's byte light segments A to G; bit 7 of the second digit lights the " +
+                "colon. It needs 2.5 V or more on VCC."),
+            new(Row("hx711", "Load cell amplifier with load cell (HX711)", Sensors, "VCC", "DT", "SCK", "GND"),
+                [new ControlSpec("load", "Load", ControlKind.Slider, 0)
+                    { Minimum = 0, Maximum = 50, Unit = "kg", Decimals = 3 }],
+                "For the HX711 library: a reading is the load at 100 counts a gram (gain 128; gain 64 halves it), " +
+                "with no offset, so a program's calibration factor of 100 reads grams."),
+            new(Row("ir-receiver", "Infrared receiver (38 kHz)", Inputs, "GND", "VCC", "DAT"), [],
+                "DAT is high at rest and low during a burst; the infrared remote's buttons send NEC frames (address " +
+                "0x00) to every receiver in the design, as IRremote decodes them."),
+            new(new PartDefinition { Type = "ir-remote", Title = "Infrared remote", Category = Inputs, Pins = [] },
+                RemoteButtons.Select(button => new ControlSpec("", button.Label, ControlKind.Momentary, 0)).ToList(),
+                "Each button sends its command (NEC, address 0x00) to the design's infrared receivers once per press; " +
+                "holding it sends no repeat codes. While running, click a button."),
+            new(Row("servo", "Servo motor (SG90)", Motors, "GND", "V+", "PWM"), [],
+                "The width of each pulse on PWM sets the horn: 544 µs for 0° to 2400 µs for 180°, as the Servo " +
+                "library writes. It needs 4 V or more on V+, and moves at once."),
+            new(DipPart("a4988", "Stepper motor driver (A4988)", Motors, 5,
+                    ["EN", "MS1", "MS2", "MS3", "RST", "SLP", "STEP", "DIR", "GND", "VDD", "1B", "1A", "2A", "2B",
+                        "GND2", "VMOT"]),
+                [],
+                "On while EN is low and RST and SLP are high, with 3 V or more on VDD and 8 V or more on VMOT (from " +
+                "GND). Each rising edge of STEP moves a microstep (MS1 to MS3: full, 1/2, 1/4, 1/8, 1/16), forward " +
+                "with DIR high. Connect 1A, 1B, 2A, 2B to the stepper motor's A+, A-, B+, B-. GND and GND2 are " +
+                "joined."),
+            new(Row("stepper-motor", "Stepper motor, bipolar (200 steps)", Motors, "A-", "A+", "B+", "B-"), [],
+                "Two 20 Ω coils; the shaft follows their field, 1.8° a full step. With an A4988, it turns one way " +
+                "with DIR high and the other with DIR low."),
             new(Row("gate-not", "NOT gate", Logic, "A", "OUT"), [], LogicNote),
             new(Row("gate-and", "AND gate", Logic, "A", "B", "OUT"), [], LogicNote),
             new(Row("gate-or", "OR gate", Logic, "A", "B", "OUT"), [], LogicNote),
@@ -292,6 +397,14 @@ public static class ModuleCatalog
 
     private const string LcdI2cNote = "An HD44780 character LCD behind a PCF8574 I2C backpack (address 0x27, or as " +
         "set) for the LiquidCrystal_I2C library: P0 RS, P1 RW, P2 E, P3 the backlight, P4 to P7 D4 to D7." + I2cNote;
+
+    private const string SpiNote = "Wired to a microcontroller's SPI pins (MOSI, SCK, and MISO), it takes each byte " +
+        "the SPI sends; on other pins, it takes the bits a program clocks out itself (SPI mode 0).";
+
+    private const string NeoPixelNote = "WS2812 LEDs for Adafruit_NeoPixel or FastLED: each takes 24 bits (green, " +
+        "red, blue) from DIN at 800 kHz (a high pulse over 0.6 µs is a 1) and passes the rest to DOUT, so parts " +
+        "chain; a low of 50 µs shows the colors. The pulse timing needs a design with one microcontroller. It needs " +
+        "3.5 V or more.";
 
     private const string LogicNote = "An ideal logic part with no supply pins: an input reads low at 1.5 V or less and " +
         "high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V.";

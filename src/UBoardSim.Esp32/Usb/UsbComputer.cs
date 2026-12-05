@@ -5,7 +5,7 @@
 
 using System.Buffers.Binary;
 using System.Text;
-using UBoardSim.Esp32.Storage;
+using UBoardSim.Components.Storage;
 
 namespace UBoardSim.Esp32.Usb;
 

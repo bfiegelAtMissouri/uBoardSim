@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Text;
-using UBoardSim.Esp32.Storage;
+using UBoardSim.Components.Storage;
 
 namespace UBoardSim.Esp32.Boards;
 

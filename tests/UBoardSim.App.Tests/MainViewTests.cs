@@ -526,6 +526,269 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: an Uno fills a block on an ILI9341 and lights a MAX7219 matrix over SPI; the touch screen and the RFID reader take clicks")]
+    public void SpiDisplays() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 40 },
+                { "id": "tft", "type": "ili9341-cap-touch", "x": 4, "y": 34 },
+                { "id": "matrix", "type": "max7219-matrix", "x": 30, "y": 34, "params": { "chain": 2 } },
+                { "id": "rfid", "type": "rfid-rc522", "x": 36, "y": 64 }
+              ],
+              "wires": [
+                { "from": "tft.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "tft.GND", "to": "uno.GND1", "color": "black" },
+                { "from": "tft.CS", "to": "uno.D10", "color": "orange" },
+                { "from": "tft.RST", "to": "uno.5V", "color": "red" },
+                { "from": "tft.DC", "to": "uno.D8", "color": "white" },
+                { "from": "tft.MOSI", "to": "uno.D11", "color": "blue" },
+                { "from": "tft.SCK", "to": "uno.D13", "color": "yellow" },
+                { "from": "tft.LED", "to": "uno.5V", "color": "red" },
+                { "from": "tft.SDA", "to": "uno.A4", "color": "green" },
+                { "from": "tft.SCL", "to": "uno.A5", "color": "green" },
+                { "from": "matrix.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "matrix.GND", "to": "uno.GND2", "color": "black" },
+                { "from": "matrix.DIN", "to": "uno.D11", "color": "blue" },
+                { "from": "matrix.CLK", "to": "uno.D13", "color": "yellow" },
+                { "from": "matrix.CS", "to": "uno.D9", "color": "orange" }
+              ]
+            }
+            """);
+        view.Show(project, "spi displays.ubsim", null);
+        // SPI as master at f/4; D8 (DC), D9 (matrix CS), D10 (TFT CS) outputs. The TFT: reset, wake, MADCTL 0x48,
+        // 16-bit color, display on, a 60 x 80 window at (90, 120), and 4800 red pixels. The matrix: wake, scan all
+        // rows, and a diagonal on matrix 0 and a box edge on matrix 1.
+        string program = """
+                  ldi r16, 0x2F
+                  out 0x04, r16
+                  sbi 0x05, 1
+                  sbi 0x05, 2
+                  ldi r16, 0x50
+                  out 0x2C, r16
+                  cbi 0x05, 2
+                  ldi r16, 0x01
+                  rcall cmd
+                  ldi r16, 0x11
+                  rcall cmd
+                  ldi r16, 0x36
+                  rcall cmd
+                  ldi r16, 0x48
+                  rcall dat
+                  ldi r16, 0x3A
+                  rcall cmd
+                  ldi r16, 0x55
+                  rcall dat
+                  ldi r16, 0x29
+                  rcall cmd
+                  ldi r16, 0x2A
+                  rcall cmd
+                  ldi r16, 0
+                  rcall dat
+                  ldi r16, 90
+                  rcall dat
+                  ldi r16, 0
+                  rcall dat
+                  ldi r16, 149
+                  rcall dat
+                  ldi r16, 0x2B
+                  rcall cmd
+                  ldi r16, 0
+                  rcall dat
+                  ldi r16, 120
+                  rcall dat
+                  ldi r16, 0
+                  rcall dat
+                  ldi r16, 199
+                  rcall dat
+                  ldi r16, 0x2C
+                  rcall cmd
+                  ldi r24, lo8(4800)
+                  ldi r25, hi8(4800)
+            fill: ldi r16, 0xF8
+                  rcall dat
+                  ldi r16, 0x00
+                  rcall dat
+                  sbiw r24, 1
+                  brne fill
+                  sbi 0x05, 2
+                  ldi r20, 0x0C
+                  ldi r21, 1
+                  rcall both
+                  ldi r20, 0x0B
+                  ldi r21, 7
+                  rcall both
+                  ldi r20, 1
+                  ldi r21, 0x80
+            rows: rcall both
+                  lsr r21
+                  inc r20
+                  cpi r20, 9
+                  brne rows
+            done: rjmp done
+            both: cbi 0x05, 1
+                  mov r16, r20
+                  rcall spi
+                  mov r16, r21
+                  ori r16, 0x81
+                  rcall spi
+                  mov r16, r20
+                  rcall spi
+                  mov r16, r21
+                  rcall spi
+                  sbi 0x05, 1
+                  ret
+            cmd:  cbi 0x05, 0
+                  rjmp spi
+            dat:  sbi 0x05, 0
+            spi:  out 0x2E, r16
+            busy: in r17, 0x2D
+                  sbrs r17, 7
+                  rjmp busy
+                  ret
+            """;
+        Assert.True(view.SetProgram(project.Part("uno"), "spi.S", program, null));
+        view.Run();
+        view.Runner!.Advance(200);
+        var run = view.Board.Run!;
+        var screen = run.Part<UBoardSim.Components.St7789Display>("tft")!;
+        Assert.Equal(0xFF0000, screen.GetPixel(100, 150));
+        Assert.Equal(0, screen.GetPixel(20, 20));
+        var chain = run.Part<UBoardSim.Components.Max7219Chain>("matrix")!;
+        Assert.True(chain.Lit(0, 3, 3)); // matrix 0: the diagonal
+        Assert.False(chain.Lit(0, 3, 4));
+        Assert.True(chain.Lit(1, 3, 0)); // matrix 1: the diagonal and the left and right columns
+        Assert.True(chain.Lit(1, 3, 7));
+
+        // Holding the mouse on the TFT touches it; the RFID reader's click holds the card at it.
+        Gui.Settle();
+        var touch = run.Simulation.TouchScreen("tft")!;
+        var glass = PartArt.TftGlass;
+        var at = WindowPoint(window, new Point(4 + glass.X + glass.Width / 4, 34 + glass.Y + glass.Height / 4));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        Assert.NotNull(touch.Touch);
+        Assert.InRange(touch.Touch!.Value.X, 175, 185); // 239 - 60
+        Assert.InRange(touch.Touch!.Value.Y, 235, 245); // 319 - 80
+        var rfid = WindowPoint(window, new Point(40, 50));
+        window.MouseUp(at, MouseButton.Left);
+        Assert.Null(touch.Touch);
+        window.MouseDown(rfid, MouseButton.Left);
+        window.MouseUp(rfid, MouseButton.Left);
+        Assert.True(run.Part<UBoardSim.Circuit.Simulation.RfidControls>("rfid")!.Reader.CardPresent);
+        view.Runner.Advance(20);
+        Gui.Settle();
+        Gui.Screenshot(window, "spi-displays");
+        view.Stop();
+    });
+
+    [Fact(DisplayName = "App: an Uno drives a servo and a NeoPixel; the timed parts draw, and the infrared remote's buttons take clicks")]
+    public void TimedParts() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 40 },
+                { "id": "servo1", "type": "servo", "x": 2, "y": 34 },
+                { "id": "pixel1", "type": "neopixel", "x": 16, "y": 34 },
+                { "id": "ring1", "type": "led-ring", "x": 24, "y": 34, "params": { "pixels": 12 } },
+                { "id": "display1", "type": "tm1637-7segment", "x": 44, "y": 34 },
+                { "id": "us1", "type": "hc-sr04", "x": 8, "y": 22 },
+                { "id": "dht1", "type": "dht22", "x": 24, "y": 22 },
+                { "id": "t1", "type": "ds18b20", "x": 30, "y": 22 },
+                { "id": "ir1", "type": "ir-receiver", "x": 36, "y": 22 },
+                { "id": "remote1", "type": "ir-remote", "x": 60, "y": 20 },
+                { "id": "driver1", "type": "a4988", "x": 40, "y": 8 },
+                { "id": "motor1", "type": "stepper-motor", "x": 54, "y": 60 },
+                { "id": "hx1", "type": "hx711", "x": 2, "y": 10 },
+                { "id": "matrix1", "type": "neopixel-matrix", "x": 12, "y": 10, "params": { "rows": 4, "columns": 4 } }
+              ],
+              "wires": [
+                { "from": "servo1.V+", "to": "uno.5V", "color": "red" },
+                { "from": "servo1.GND", "to": "uno.GND1", "color": "black" },
+                { "from": "servo1.PWM", "to": "uno.D9", "color": "orange" },
+                { "from": "pixel1.VDD", "to": "uno.5V", "color": "red" },
+                { "from": "pixel1.VSS", "to": "uno.GND2", "color": "black" },
+                { "from": "pixel1.DIN", "to": "uno.D2", "color": "green" },
+                { "from": "ir1.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "ir1.GND", "to": "uno.GND2", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "timed parts.ubsim", null);
+        foreach (var part in project.Parts)
+        {
+            view.Board.Select(part);
+            Gui.Settle();
+        }
+        view.Board.Select(null);
+        // A NeoPixel color (green 0x00, red 0x40, blue 0xC0), then servo pulses of 2 ms (141°) every 10 ms.
+        string program = """
+                  sbi 0x0A, 2
+                  sbi 0x04, 1
+                  ldi r20, 0x00
+                  ldi r21, 0x40
+                  ldi r22, 0xC0
+                  ldi r18, 24
+            bit:  sbi 0x0B, 2
+                  sbrs r20, 7
+                  rjmp zero
+                  nop
+                  nop
+                  nop
+                  nop
+                  nop
+                  nop
+                  nop
+                  nop
+                  nop
+            zero: cbi 0x0B, 2
+                  lsl r22
+                  rol r21
+                  rol r20
+                  dec r18
+                  brne bit
+            loop: sbi 0x05, 1
+                  ldi r24, lo8(8000)
+                  ldi r25, hi8(8000)
+            high: sbiw r24, 1
+                  brne high
+                  cbi 0x05, 1
+                  ldi r24, lo8(32000)
+                  ldi r25, hi8(32000)
+            low:  sbiw r24, 1
+                  brne low
+                  rjmp loop
+            """;
+        Assert.True(view.SetProgram(project.Part("uno"), "timed.S", program, null));
+        view.Run();
+        view.Runner!.Advance(150);
+        var run = view.Board.Run!;
+        Assert.Equal(0x4000C0, run.Part<UBoardSim.Circuit.Simulation.NeoPixelChain>("pixel1")!.Color(0));
+        Assert.InRange(run.Part<UBoardSim.Circuit.Simulation.ServoMotor>("servo1")!.Angle, 139, 143);
+
+        // A click on the remote's PLAY button sends a frame to the receiver. (The runner may run on while the window
+        // handles the click, past the frame's end, so the test counts frames rather than watching DAT.)
+        Gui.Settle();
+        int play = UBoardSim.Circuit.Modules.ModuleCatalog.RemoteButtons.ToList().FindIndex(button => "PLAY" == button.Label);
+        var key = PartArt.RemoteButton(play);
+        var at = WindowPoint(window, new Point(60 + key.Center.X, 20 + key.Center.Y));
+        var receiver = run.Part<UBoardSim.Circuit.Simulation.InfraredReceiver>("ir1")!;
+        Assert.Equal(0, receiver.FramesSent);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Assert.Equal(1, receiver.FramesSent);
+        view.Runner.Advance(2);
+        Gui.Settle();
+        Gui.Screenshot(window, "timed-parts");
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
     public void TicTacToeRuns()
     {

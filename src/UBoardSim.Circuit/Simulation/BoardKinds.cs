@@ -14,7 +14,7 @@ namespace UBoardSim.Circuit.Simulation;
 /// </summary>
 public static class BoardKinds
 {
-    private sealed record Kind(Func<PartInstance, AvrBoard> Create, string Mosi, string Sck, bool Supplies);
+    private sealed record Kind(Func<PartInstance, AvrBoard> Create, string Mosi, string Miso, string Sck, bool Supplies);
 
     /// <summary>The part type of the bare ATmega328P.</summary>
     public const string Atmega328p = "atmega328p";
@@ -24,10 +24,10 @@ public static class BoardKinds
 
     private static readonly Dictionary<string, Kind> Kinds = new()
     {
-        ["arduino-uno-r3"] = new(_ => new ArduinoUno(), "D11", "D13", true),
-        ["arduino-mega-2560"] = new(_ => new ArduinoMega2560(), "D51", "D52", true),
-        ["arduino-nano"] = new(_ => new ArduinoNano(), "D11", "D13", true),
-        [Atmega328p] = new(part => new Atmega328pChip(ClockHz(part)), "D11", "D13", false),
+        ["arduino-uno-r3"] = new(_ => new ArduinoUno(), "D11", "D12", "D13", true),
+        ["arduino-mega-2560"] = new(_ => new ArduinoMega2560(), "D51", "D50", "D52", true),
+        ["arduino-nano"] = new(_ => new ArduinoNano(), "D11", "D12", "D13", true),
+        [Atmega328p] = new(part => new Atmega328pChip(ClockHz(part)), "D11", "D12", "D13", false),
     };
 
     public static IEnumerable<string> Types => Kinds.Keys;
@@ -44,6 +44,9 @@ public static class BoardKinds
 
     /// <summary>The board pins of the SPI's MOSI and SCK lines.</summary>
     public static (string Mosi, string Sck) SpiPins(string type) => (Kinds[type].Mosi, Kinds[type].Sck);
+
+    /// <summary>The board pin of the SPI's MISO line.</summary>
+    public static string MisoPin(string type) => Kinds[type].Miso;
 
     /// <summary>The part's pin for the board's pin <paramref name="boardPin"/> (an Arduino pin name).</summary>
     public static string PartPin(string type, string boardPin) =>

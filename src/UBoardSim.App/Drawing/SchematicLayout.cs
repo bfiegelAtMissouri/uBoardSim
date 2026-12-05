@@ -46,8 +46,8 @@ public sealed class SchematicLayout
         this.project = project;
         this.netlist = netlist;
         NameNets(library);
-        // A text label connects to nothing, so it has no symbol.
-        Symbols = project.Parts.Where(part => !IsBreadboard(part) && "text" != part.Type)
+        // A text label and an infrared remote connect to nothing, so they have no symbol.
+        Symbols = project.Parts.Where(part => !IsBreadboard(part) && part.Type is not ("text" or "ir-remote"))
             .Select(part => Symbol(part, library.Definition(part.Type))).ToList();
         Places = Arrange(project.SchematicPlaces ?? []);
     }

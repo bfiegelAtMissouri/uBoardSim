@@ -3,7 +3,7 @@
 
 using System.Text;
 using UBoardSim.Esp32.Boards;
-using UBoardSim.Esp32.Storage;
+using UBoardSim.Components.Storage;
 
 namespace UBoardSim.Tests;
 

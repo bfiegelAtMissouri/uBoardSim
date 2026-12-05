@@ -16,7 +16,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
-using UBoardSim.Esp32.Storage;
+using UBoardSim.Components.Storage;
 
 namespace UBoardSim.App;
 

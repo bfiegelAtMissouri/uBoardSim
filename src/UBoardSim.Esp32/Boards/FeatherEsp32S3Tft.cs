@@ -3,7 +3,7 @@
 
 using UBoardSim.Components;
 using UBoardSim.Esp32.Peripherals;
-using UBoardSim.Esp32.Storage;
+using UBoardSim.Components.Storage;
 using UBoardSim.Esp32.Usb;
 
 namespace UBoardSim.Esp32.Boards;

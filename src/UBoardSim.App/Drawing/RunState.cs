@@ -105,6 +105,21 @@ public sealed class RunState(CircuitSimulation simulation)
             oled.Changed += () => screen.Stale = true;
             return screen;
         }
+        if (Behavior<GlcdState>(id) is { } glcd)
+        {
+            // The backlight follows the run, so the picture is painted at every refresh.
+            return new Screen(Pcd8544.Width, Pcd8544.Height, pixels =>
+            {
+                int background = glcd.Backlight ? unchecked((int)0xFFA8D8C0) : unchecked((int)0xFF8A9A80);
+                for (int y = 0; Pcd8544.Height > y; ++y)
+                {
+                    for (int x = 0; Pcd8544.Width > x; ++x)
+                    {
+                        pixels[y * Pcd8544.Width + x] = glcd.Lcd.Pixel(x, y) ? unchecked((int)0xFF202818) : background;
+                    }
+                }
+            }, true);
+        }
         if (Behavior<CharacterLcdState>(id) is { } lcd)
         {
             // Each character is 5 x 8 dots with a dot's gap after it; the backlight and the blink follow the run, so

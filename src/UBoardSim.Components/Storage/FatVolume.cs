@@ -4,7 +4,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace UBoardSim.Esp32.Storage;
+namespace UBoardSim.Components.Storage;
 
 /// <summary>An entry of a FAT directory listing.</summary>
 public sealed record FatEntry(string Name, bool IsDirectory, int Size);

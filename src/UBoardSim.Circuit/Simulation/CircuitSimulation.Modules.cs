@@ -6,6 +6,7 @@ using UBoardSim.Circuit.Chips;
 using UBoardSim.Circuit.Electrical;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Components;
+using UBoardSim.Components.Storage;
 
 namespace UBoardSim.Circuit.Simulation;
 
@@ -25,6 +26,37 @@ public sealed partial class CircuitSimulation
 
     /// <summary>The I2C devices on the circuit's wires.</summary>
     private readonly List<WireI2cSlave> wireDevices = [];
+
+    /// <summary>The infrared receivers, which every infrared remote sends to.</summary>
+    private readonly List<InfraredReceiver> infraredReceivers = [];
+
+    /// <summary>A 48-bit serial number from a part's id (FNV-1a), the same at every run.</summary>
+    private static long StableSerial(string id)
+    {
+        ulong hash = 14695981039346656037;
+        foreach (char c in id)
+        {
+            hash = (hash ^ c) * 1099511628211;
+        }
+        return (long)(hash & 0xFFFF_FFFF_FFFF);
+    }
+
+    /// <summary>The touch controllers of the touch screens, by part id.</summary>
+    private readonly Dictionary<string, Ft6206> touchScreens = [];
+
+    /// <summary>The touch controller of a touch screen part, or null.</summary>
+    public Ft6206? TouchScreen(string id) => touchScreens.GetValueOrDefault(id);
+
+    /// <summary>A UID written as hexadecimal bytes ("DE AD BE EF"); four bytes, or the default card's.</summary>
+    private static byte[] ParseUid(string text)
+    {
+        var bytes = text.Split([' ', ':', '-'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => byte.TryParse(part, System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out byte value) ? (byte?)value : null).ToList();
+        return 4 == bytes.Count && bytes.All(value => null != value)
+            ? bytes.Select(value => value!.Value).ToArray()
+            : [0xDE, 0xAD, 0xBE, 0xEF];
+    }
 
     private static double Setting(PartInstance part, ModuleSpec spec, string name)
     {
@@ -205,6 +237,111 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new SensorControls(spec, part, values => sensor.Distance = values[0], sensor);
                 break;
             }
+            case "max7219-matrix":
+            {
+                var chain = new Max7219Chain(Math.Clamp((int)S("chain"), 1, 8), InputPin(part, "CS"));
+                PartSpi(part, "DIN", "CLK", "CS", null).AddDevice(chain);
+                behaviors[part.Id] = chain;
+                break;
+            }
+            case "nokia5110":
+            {
+                var lcd = new Pcd8544(InputPin(part, "CE"), InputPin(part, "DC"), InputSignal(part, "RST"));
+                PartSpi(part, "DIN", "CLK", "CE", null).AddDevice(lcd);
+                var backlight = N("BL");
+                behaviors[part.Id] = new GlcdState(lcd, () => 2.0 <= backlight.Volts - N("GND").Volts);
+                break;
+            }
+            case "ili9341" or "ili9341-cap-touch":
+            {
+                var spi = PartSpi(part, "MOSI", "SCK", "CS", "MISO");
+                behaviors[part.Id] = new St7789Display(spi, InputPin(part, "CS"), InputPin(part, "DC"),
+                    InputSignal(part, "RST"))
+                {
+                    MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true,
+                };
+                if ("ili9341-cap-touch" == part.Type)
+                {
+                    var touch = new Ft6206();
+                    AddI2cModule(part, touch, "VCC", "GND");
+                    touchScreens[part.Id] = touch;
+                }
+                break;
+            }
+            case "microsd":
+            {
+                var image = new byte[16 << 20];
+                new FatVolume(image, 0, image.Length).Format("SDCARD", 0x00);
+                // The socket's card-detect switch, closed with a card in.
+                Network.Add(new Conductance(N("CD"), N("GND"), ContactOhms));
+                var card = new SdCard(image, PartSpi(part, "DI", "SCK", "CS", "DO"), InputPin(part, "CS"));
+                behaviors[part.Id] = card;
+                break;
+            }
+            case "rfid-rc522":
+            {
+                var reader = new Mfrc522(InputPin(part, "SDA"), InputSignal(part, "RST"))
+                {
+                    Uid = ParseUid(TextSetting(part, spec, "uid")),
+                };
+                PartSpi(part, "MOSI", "SCK", "SDA", "MISO").AddDevice(reader);
+                behaviors[part.Id] = new RfidControls(reader, S("card"));
+                break;
+            }
+            case "hc-sr04":
+                behaviors[part.Id] = new UltrasonicSensor(this, N("VCC"), N("GND"), N("TRIG"),
+                    Network.Add(new Driver(N("ECHO"))), S("distance"));
+                break;
+            case "dht22":
+                Network.Add(new Conductance(N("VCC"), N("SDA"), 10_000));
+                behaviors[part.Id] = new Dht22Sensor(this, N("VCC"), N("GND"), N("SDA"), S("temperature"),
+                    S("humidity"));
+                break;
+            case "ds18b20":
+                behaviors[part.Id] = new OneWireThermometer(this, N("VDD"), N("GND"), N("DQ"), S("temperature"),
+                    StableSerial(part.Id));
+                break;
+            case "neopixel":
+                behaviors[part.Id] = new NeoPixelChain(this, 1, N("VDD"), N("VSS"), N("DIN"), N("DOUT"));
+                break;
+            case "led-ring":
+                behaviors[part.Id] = new NeoPixelChain(this, Math.Clamp((int)S("pixels"), 1, 256), N("VCC"), N("GND"),
+                    N("DIN"), N("DOUT"));
+                break;
+            case "neopixel-matrix":
+                behaviors[part.Id] = new NeoPixelChain(this,
+                    Math.Clamp((int)S("rows"), 1, 32) * Math.Clamp((int)S("columns"), 1, 32), N("VCC"), N("GND"),
+                    N("DIN"), N("DOUT"));
+                break;
+            case "tm1637-7segment":
+                Network.Add(new Conductance(N("VCC"), N("CLK"), 10_000));
+                Network.Add(new Conductance(N("VCC"), N("DIO"), 10_000));
+                behaviors[part.Id] = new Tm1637Display(this, N("CLK"), N("DIO"));
+                break;
+            case "hx711":
+                behaviors[part.Id] = new LoadCellAmplifier(this, N("VCC"), N("GND"), N("SCK"), N("DT"), S("load"));
+                break;
+            case "ir-receiver":
+            {
+                var receiver = new InfraredReceiver(this, N("VCC"), N("GND"), N("DAT"));
+                infraredReceivers.Add(receiver);
+                behaviors[part.Id] = receiver;
+                break;
+            }
+            case "ir-remote":
+                behaviors[part.Id] = new InfraredRemote(infraredReceivers,
+                    ModuleCatalog.RemoteButtons.Select(button => button.Command).ToList());
+                break;
+            case "servo":
+                behaviors[part.Id] = new ServoMotor(this, N("V+"), N("GND"), N("PWM"));
+                break;
+            case "a4988":
+                Network.Add(new Conductance(N("GND"), N("GND2"), ContactOhms));
+                behaviors[part.Id] = new StepperDriver(this, N);
+                break;
+            case "stepper-motor":
+                behaviors[part.Id] = new StepperMotor(this, N("A+"), N("A-"), N("B+"), N("B-"));
+                break;
             case "ds1307":
                 behaviors[part.Id] = new Ds1307(() => Time);
                 AddI2cModule(part, (II2cDevice)behaviors[part.Id], "5V", "GND");
@@ -816,4 +953,28 @@ public sealed class ParallelLcd : CharacterLcdState
             lcd.Write(rsSignal.Level, rwSignal.Level, value);
         };
     }
+}
+
+/// <summary>A graphic LCD's controller and whether its backlight is lit.</summary>
+public sealed class GlcdState(Pcd8544 lcd, Func<bool> backlight)
+{
+    public Pcd8544 Lcd { get; } = lcd;
+
+    public bool Backlight => backlight();
+}
+
+/// <summary>An RFID reader's control: whether the card is held at it.</summary>
+public sealed class RfidControls : IPartControls
+{
+    public RfidControls(Mfrc522 reader, double cardPresent)
+    {
+        Reader = reader;
+        Set(0, cardPresent);
+    }
+
+    public Mfrc522 Reader { get; }
+
+    public double Get(int control) => Reader.CardPresent ? 1 : 0;
+
+    public void Set(int control, double value) => Reader.CardPresent = 0.5 <= value;
 }

@@ -9,7 +9,7 @@ using UBoardSim.Esp32.Network;
 using UBoardSim.Components;
 using UBoardSim.Components.Instruments;
 using UBoardSim.Esp32.Peripherals;
-using UBoardSim.Esp32.Storage;
+using UBoardSim.Components.Storage;
 using ClassicEsp32 = UBoardSim.Esp32.Classic.Esp32;
 
 namespace UBoardSim.Tests;

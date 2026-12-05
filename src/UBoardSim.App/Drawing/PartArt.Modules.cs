@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components;
 
 namespace UBoardSim.App.Drawing;
 
@@ -52,6 +53,12 @@ public static partial class PartArt
             "lcd2004" or "lcd2004-i2c" => LcdBoard(true),
             "ssd1306" => new Rect(new Point(-3.3, -10.2), new Point(6.3, 0.4)),
             "sh1107" => new Rect(new Point(-5.9, -15.4), new Point(9.0, 0.4)),
+            "max7219-matrix" => new Rect(new Point(-0.6, -13.0),
+                new Point(Math.Max(4.6, MatrixPitch * Chain(part) - 0.6), 0.4)),
+            "nokia5110" => new Rect(new Point(-4.5, -17.0), new Point(11.5, 0.4)),
+            "ili9341" or "ili9341-cap-touch" => new Rect(new Point(-5.5, -33.5), new Point(14.2, 0.4)),
+            "rfid-rc522" => new Rect(new Point(-4.4, -23.0), new Point(11.4, 0.4)),
+            _ when TimedBody(definition, part) is { } timed => timed,
             _ => new Rect(new Point(-0.6, -4.8), new Point(Math.Max(3, count) - 0.4, 0.4)),
         };
     }
@@ -87,6 +94,20 @@ public static partial class PartArt
                 return;
             case "ssd1306" or "sh1107":
                 DrawOled(context, part, definition, run);
+                return;
+            case "max7219-matrix":
+                DrawMatrix(context, part, definition, run);
+                return;
+            case "nokia5110":
+                DrawNokia(context, part, definition, run);
+                return;
+            case "ili9341" or "ili9341-cap-touch":
+                DrawTft(context, part, definition, run);
+                return;
+            case "rfid-rc522":
+                DrawRfid(context, part, spec, definition, run);
+                return;
+            case var _ when DrawTimed(context, part, definition, run):
                 return;
             case "slide-switch":
             {
@@ -297,8 +318,106 @@ public static partial class PartArt
     private static readonly Dictionary<string, string> ChipNames = new()
     {
         ["mpu6050"] = "MPU-6050", ["bmp180"] = "BMP180", ["bme280"] = "BME280", ["lsm6dsox"] = "LSM6DSOX",
-        ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC",
+        ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC", ["microsd"] = "microSD",
+        ["hx711"] = "HX711",
     };
+
+    /// <summary>How far apart the matrices of a MAX7219 chain are: 32 mm.</summary>
+    private const double MatrixPitch = 12.6;
+
+    private static int Chain(PartInstance? part) => null == part ? 1 : Math.Clamp((int)Parameter(part, "chain", 1), 1, 8);
+
+    /// <summary>A chain of 8x8 LED matrices: matrix 0, at the pins, on the left.</summary>
+    private static void DrawMatrix(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        var body = ModuleBody(definition, part)!.Value;
+        context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
+        DrawLegs(context, definition);
+        var chain = run?.Part<Max7219Chain>(part.Id);
+        var dark = new SolidColorBrush(Color.FromRgb(0x50, 0x18, 0x18));
+        for (int matrix = 0; Chain(part) > matrix; ++matrix)
+        {
+            double left = MatrixPitch * matrix - 0.2;
+            context.DrawRectangle(Brushes.Black, null, new Rect(left, -12.6, MatrixPitch - 0.4, MatrixPitch - 0.6));
+            for (int row = 0; 8 > row; ++row)
+            {
+                for (int column = 0; 8 > column; ++column)
+                {
+                    bool lit = null != chain && chain.Lit(matrix, row, column);
+                    context.DrawEllipse(lit ? Brushes.Red : dark, null,
+                        new Point(left + 0.9 + 1.5 * column, -11.7 + 1.5 * row), 0.6, 0.6);
+                }
+            }
+        }
+        PinNames(context, definition, Brushes.White);
+    }
+
+    /// <summary>A Nokia 5110 module: its board, the metal frame, and the glass, lit by the backlight.</summary>
+    private static void DrawNokia(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        var body = ModuleBody(definition, part)!.Value;
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xB0, 0x20, 0x20)), Outline,
+            body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+        DrawLegs(context, definition);
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(new Point(-3.6, -15.6), new Point(10.6, -3.4)), 0.2, 0.2);
+        var glass = new Rect(new Point(-2.5, -13.6), new Point(9.5, -5.0));
+        if (run?.ScreenImage(part.Id) is { } image)
+        {
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.None }))
+            {
+                context.DrawImage(image, new Rect(image.Size), glass);
+            }
+        }
+        else
+        {
+            context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x8A, 0x9A, 0x80)), null, glass);
+        }
+        PinNames(context, definition, Brushes.White);
+    }
+
+    /// <summary>Where an ILI9341 module's 240x320 glass is, upright, above its pins.</summary>
+    public static Rect TftGlass => new(new Point(-4.15, -30.5), new Point(12.85, -7.8));
+
+    private static void DrawTft(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        var body = ModuleBody(definition, part)!.Value;
+        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xB0, 0x20, 0x20)), Outline,
+            body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+        DrawLegs(context, definition);
+        context.DrawRectangle(Brushes.White, null, TftGlass.Inflate(0.6), 0.2, 0.2);
+        if (run?.ScreenImage(part.Id) is { } image)
+        {
+            context.DrawImage(image, new Rect(image.Size), TftGlass);
+        }
+        else
+        {
+            context.DrawRectangle(Brushes.Black, null, TftGlass);
+        }
+        PinNames(context, definition, Brushes.White);
+    }
+
+    /// <summary>An RC522 board: its antenna coil, and the card when it is held there.</summary>
+    private static void DrawRfid(DrawingContext context, PartInstance part, ModuleSpec spec, PartDefinition definition,
+        RunState? run)
+    {
+        var body = ModuleBody(definition, part)!.Value;
+        context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+        DrawLegs(context, definition);
+        var coil = new Pen(new SolidColorBrush(Color.FromRgb(0xD8, 0xB0, 0x40)), 0.25);
+        for (int turn = 0; 4 > turn; ++turn)
+        {
+            context.DrawRectangle(null, coil, new Rect(new Point(-3.4 + 0.5 * turn, -21.8 + 0.5 * turn),
+                new Point(10.4 - 0.5 * turn, -9.0 - 0.5 * turn)), 0.8, 0.8);
+        }
+        context.DrawRectangle(Brushes.Black, null, new Rect(2.0, -6.8, 3.0, 3.0), 0.1, 0.1);
+        if (0.5 <= ControlValue(part, spec, 0, run))
+        {
+            context.DrawRectangle(new SolidColorBrush(Colors.White, 0.92), Outline,
+                new Rect(new Point(-2.6, -20.6), new Point(8.6, -11.6)), 0.6, 0.6);
+            Label(context, Text(part, "uid", "DE AD BE EF"), new Point(-1.6, -16.6), 0.8, Brushes.Black);
+        }
+        PinNames(context, definition, Brushes.White);
+    }
 
     /// <summary>A character LCD module's board: 80 x 36 mm for 16x2, 98 x 60 mm for 20x4.</summary>
     private static Rect LcdBoard(bool large) => large

@@ -14,7 +14,10 @@ namespace UBoardSim.Components;
 /// <remarks>
 /// Frame memory is <see cref="Width"/> columns by <see cref="Height"/> rows. <see cref="GetPixel"/> gives the image
 /// as the viewer sees the module upright, which this model takes to be memory turned 180 degrees: the orientation in
-/// which Adafruit_ST7789 rotation 0 (MADCTL MX and MY set) draws its (0, 0) pixel at the top left.
+/// which Adafruit_ST7789 rotation 0 (MADCTL MX and MY set) draws its (0, 0) pixel at the top left. The ILI9341
+/// accepts the same commands (its PASET is RASET); an ILI9341 module, with <see cref="MirrorRows"/> false and
+/// <see cref="PanelNeedsInversion"/> false, shows memory mirrored left to right, the orientation in which
+/// Adafruit_ILI9341 rotation 0 (MADCTL MX set) draws its (0, 0) pixel at the top left.
 /// </remarks>
 public sealed class St7789Display : ISpiDevice
 {
@@ -59,6 +62,18 @@ public sealed class St7789Display : ISpiDevice
     /// with INVOFF.
     /// </summary>
     public bool PanelNeedsInversion { get; init; } = true;
+
+    /// <summary>True for a module that shows the frame memory's last column at the left (the ST7789 modules, and the
+    /// ILI9341 modules whose Adafruit_ILI9341 rotation 0 sets MADCTL MX).</summary>
+    public bool MirrorColumns { get; init; } = true;
+
+    /// <summary>True for a module that shows the frame memory's last row at the top (the ST7789 modules); false for
+    /// the ILI9341 modules.</summary>
+    public bool MirrorRows { get; init; } = true;
+
+    /// <summary>True for a panel whose subpixels are in BGR order, as the ILI9341 modules' are: MADCTL's BGR bit set
+    /// shows colors as written. False (the ST7789 modules) when the bit clear does.</summary>
+    public bool PanelIsBgr { get; init; }
 
     /// <summary>The MADCTL value: memory access order and the RGB or BGR order.</summary>
     public byte MemoryAccessControl { get; private set; }
@@ -117,7 +132,7 @@ public sealed class St7789Display : ISpiDevice
         {
             return 0;
         }
-        int color = frame[(Height - 1 - y) * Width + (Width - 1 - x)];
+        int color = frame[(MirrorRows ? Height - 1 - y : y) * Width + (MirrorColumns ? Width - 1 - x : x)];
         return Inverted == PanelNeedsInversion ? color : color ^ 0xFFFFFF;
     }
 
@@ -266,7 +281,7 @@ public sealed class St7789Display : ISpiDevice
             green |= green >> 6;
             blue |= blue >> 6;
         }
-        if (0 != (MemoryAccessControl & BGR))
+        if ((0 != (MemoryAccessControl & BGR)) != PanelIsBgr)
         {
             (red, blue) = (blue, red);
         }

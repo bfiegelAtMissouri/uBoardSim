@@ -190,7 +190,16 @@ public sealed partial class CircuitSimulation
     private readonly PriorityQueue<Action, double> timers = new();
 
     /// <summary>Runs <paramref name="action"/> <paramref name="seconds"/> from now, in the design's time.</summary>
-    public void After(double seconds, Action action) => timers.Enqueue(action, Time + Math.Max(0, seconds));
+    public void After(double seconds, Action action)
+    {
+        timers.Enqueue(action, Time + Math.Max(0, seconds));
+        // A microcontroller running alone runs a whole span at once: its clock stops it when the timer is due.
+        if (1 == boards.Count && null != Board)
+        {
+            Board.Cpu.AddClockEvent(() => RunTimers(Time),
+                Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * Board.CpuFrequencyHz)));
+        }
+    }
 
     /// <summary>Runs the timers due by <paramref name="time"/>, within a nanosecond.</summary>
     private void RunTimers(double time)
@@ -266,6 +275,8 @@ public sealed partial class CircuitSimulation
                     update(step);
                 }
             }
+            // Timers set during the turn run when it ends.
+            RunTimers(ownTime);
         }
     }
 

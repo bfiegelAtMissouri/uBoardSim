@@ -10,6 +10,7 @@ using Avalonia.Rendering;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components;
 
 namespace UBoardSim.App.Drawing;
 
@@ -45,6 +46,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private (Keypad Keypad, char Key)? pressedKey;
     private PushbuttonState? pressedButton;
     private (IPartControls Controls, int Index)? heldControl;
+    private Ft6206? heldTouch;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -491,6 +493,18 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "ssd1306" or "sh1107" => "oled",
             "ds1307" => "rtc",
             "mpu6050" or "bmp180" or "bme280" or "lsm6dsox" or "vl53l1x" => "sensor",
+            "max7219-matrix" => "matrix",
+            "nokia5110" or "ili9341" or "ili9341-cap-touch" => "screen",
+            "microsd" => "sd",
+            "rfid-rc522" => "rfid",
+            "hc-sr04" or "dht22" or "ds18b20" or "hx711" => "sensor",
+            "neopixel" or "led-ring" or "neopixel-matrix" => "pixels",
+            "tm1637-7segment" => "display",
+            "ir-receiver" => "ir",
+            "ir-remote" => "remote",
+            "servo" => "servo",
+            "a4988" => "driver",
+            "stepper-motor" => "motor",
             _ when type.StartsWith("part-", StringComparison.Ordinal) => "part",
             _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
             _ => "u",
@@ -632,6 +646,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             heldControl.Value.Controls.Set(heldControl.Value.Index, 0);
             heldControl = null;
             InvalidateVisual();
+        }
+        if (null != heldTouch)
+        {
+            heldTouch.Touch = null;
+            heldTouch = null;
         }
         gesture = Gesture.None;
         wireStart = null;
@@ -844,6 +863,17 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 }
             }
         }
+        if (Run?.Simulation.TouchScreen(part.Id) is { } touch && PartArt.TftGlass.Contains(local))
+        {
+            // The touch controller's coordinates run from the glass's opposite corner (see Ft6206).
+            var glass = PartArt.TftGlass;
+            int x = Math.Clamp((int)((local.X - glass.X) / glass.Width * 240), 0, 239);
+            int y = Math.Clamp((int)((local.Y - glass.Y) / glass.Height * 320), 0, 319);
+            touch.Touch = (239 - x, 319 - y);
+            heldTouch = touch;
+            gesture = Gesture.PressKey;
+            return true;
+        }
         if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
         {
             button.Press();
@@ -889,7 +919,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         switch (part.Type)
         {
-            case "slide-switch":
+            case "slide-switch" or "rfid-rc522":
                 Toggle(0);
                 return true;
             case "dip-switch-8":
@@ -898,6 +928,16 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             case "pir-motion-sensor":
                 Hold(0);
                 return true;
+            case "ir-remote":
+                for (int i = 0; ModuleCatalog.RemoteButtons.Count > i; ++i)
+                {
+                    if (PartArt.RemoteButton(i).Contains(local))
+                    {
+                        Hold(i);
+                        return true;
+                    }
+                }
+                return false;
             case "analog-joystick":
                 Hold(2);
                 return true;

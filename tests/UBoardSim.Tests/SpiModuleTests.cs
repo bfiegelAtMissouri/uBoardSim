@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Simulation;
+using UBoardSim.Components;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The SPI modules, driven by an Uno: through its SPI peripheral (D11 MOSI, D12 MISO, D13 SCK, with D10 as chip
+/// select and D8 as data/command), or by a program that clocks the bits out itself on D2 (data), D3 (clock), and D4
+/// (chip select).
+/// </summary>
+public class SpiModuleTests
+{
+    private static readonly PartLibrary Library = PartLibrary.Builtin();
+
+    /// <summary>An Uno program, as assembly: SPI transfers through the peripheral, the chip select and D/C pins, and
+    /// bytes clocked out on D2 to D4. Each byte read through the peripheral is logged from 0x0200.</summary>
+    private sealed class Program
+    {
+        private readonly StringBuilder steps = new();
+
+        /// <summary>D10 (chip select): low selects.</summary>
+        public Program Select(bool low)
+        {
+            steps.AppendLine(low ? "cbi 0x05, 2" : "sbi 0x05, 2");
+            return this;
+        }
+
+        /// <summary>D8 (data/command): high for data.</summary>
+        public Program Data(bool high)
+        {
+            steps.AppendLine(high ? "sbi 0x05, 0" : "cbi 0x05, 0");
+            return this;
+        }
+
+        /// <summary>Bytes through the SPI peripheral; each answer is logged.</summary>
+        public Program Send(params int[] values)
+        {
+            foreach (int value in values)
+            {
+                steps.AppendLine($"ldi r16, {value & 0xFF}").AppendLine("call spi");
+            }
+            return this;
+        }
+
+        /// <summary>Bytes clocked out on D2 (data) and D3 (clock), most significant bit first, with D4 low around
+        /// them.</summary>
+        public Program BitBang(params int[] values)
+        {
+            steps.AppendLine("cbi 0x0B, 4");
+            foreach (int value in values)
+            {
+                steps.AppendLine($"ldi r16, {value & 0xFF}").AppendLine("call bang");
+            }
+            steps.AppendLine("sbi 0x0B, 4");
+            return this;
+        }
+
+        public override string ToString() => $"""
+                  ldi r28, 0x00
+                  ldi r29, 0x02
+                  ldi r16, 0x2D       ; DDRB: PB0 (D8), PB2 (D10), PB3 (MOSI), PB5 (SCK) outputs
+                  out 0x04, r16
+                  sbi 0x05, 2         ; D10 high: nothing selected
+                  ldi r16, 0x1C       ; DDRD: PD2 to PD4 outputs
+                  out 0x0A, r16
+                  sbi 0x0B, 4         ; D4 high
+                  ldi r16, 0x50       ; SPCR: SPI on, master, mode 0, f/4
+                  out 0x2C, r16
+            {steps}
+            done: rjmp done
+            spi:  out 0x2E, r16       ; SPDR
+            busy: in r17, 0x2D        ; SPSR
+                  sbrs r17, 7
+                  rjmp busy
+                  in r17, 0x2E
+                  st Y+, r17
+                  ret
+            bang: ldi r18, 8
+            bit:  cbi 0x0B, 2
+                  sbrc r16, 7
+                  sbi 0x0B, 2
+                  sbi 0x0B, 3         ; clock rises: the bit is taken
+                  cbi 0x0B, 3
+                  lsl r16
+                  dec r18
+                  brne bit
+                  ret
+            """;
+    }
+
+    /// <summary>An Uno and a part "m" with its pins wired as given (part pin, Uno pin).</summary>
+    private static CircuitSimulation Bench(string type, Dictionary<string, object>? settings,
+        params (string PartPin, string BoardPin)[] wires)
+    {
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        project.Parts.Add(new PartInstance
+        {
+            Id = "m", Type = type, X = 100, Y = 0,
+            Params = settings?.ToDictionary(setting => setting.Key, setting => setting.Value is string text
+                ? Project.Value(text)
+                : Project.Value(Convert.ToDouble(setting.Value))),
+        });
+        project.Wires.AddRange(wires.Select(wire => new Wire { From = $"m.{wire.PartPin}", To = $"uno.{wire.BoardPin}" }));
+        var simulation = new CircuitSimulation(project, Library);
+        Assert.Empty(simulation.Warnings);
+        return simulation;
+    }
+
+    private static byte[] Run(CircuitSimulation simulation, Program program, double milliseconds = 10)
+    {
+        var assembled = TestAssembler.Assemble(program.ToString());
+        Assert.Empty(assembled.Errors);
+        var uno = simulation.Board!;
+        uno.LoadProgram(assembled.Bytes);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(65 + milliseconds);
+        return uno.Cpu.Data[0x200..0x240].ToArray();
+    }
+
+    /// <summary>A MAX7219 word: register, then data.</summary>
+    private static int[] Word(int register, int data) => [register, data];
+
+    [Fact(DisplayName = "SPI modules: a chain of two MAX7219 matrices takes words through the SPI peripheral; matrix 0 gets the last word")]
+    public void Max7219Hardware()
+    {
+        var simulation = Bench("max7219-matrix", new() { ["chain"] = 2 },
+            ("VCC", "5V"), ("GND", "GND1"), ("DIN", "D11"), ("CLK", "D13"), ("CS", "D10"));
+        var program = new Program();
+        foreach (var (register, data) in new[] { (0x0C, 1), (0x0B, 7), (0x01, 0x81), (0x08, 0x0F) })
+        {
+            // The same register for both matrices, then a different row 1 for each.
+            program.Select(true).Send([.. Word(register, data), .. Word(register, data)]).Select(false);
+        }
+        program.Select(true).Send([.. Word(0x02, 0xF0), .. Word(0x02, 0x01)]).Select(false);
+        Run(simulation, program);
+        var chain = simulation.Part<Max7219Chain>("m");
+        Assert.Equal(2, chain.Count);
+        Assert.True(chain.Lit(0, 0, 0));
+        Assert.True(chain.Lit(0, 0, 7));
+        Assert.False(chain.Lit(0, 0, 1));
+        Assert.True(chain.Lit(0, 7, 4));
+        Assert.False(chain.Lit(0, 7, 3));
+        // Row 1: matrix 1 got the first word (0xF0), matrix 0 the last (0x01).
+        Assert.True(chain.Lit(1, 1, 0));
+        Assert.False(chain.Lit(1, 1, 7));
+        Assert.True(chain.Lit(0, 1, 7));
+        Assert.False(chain.Lit(0, 1, 0));
+    }
+
+    [Fact(DisplayName = "SPI modules: a MAX7219 matrix takes the bits a program clocks out itself, as LedControl's shiftOut does")]
+    public void Max7219BitBang()
+    {
+        var simulation = Bench("max7219-matrix", null,
+            ("VCC", "5V"), ("GND", "GND1"), ("DIN", "D2"), ("CLK", "D3"), ("CS", "D4"));
+        var program = new Program().BitBang(Word(0x0C, 1)).BitBang(Word(0x0B, 7)).BitBang(Word(0x03, 0x18))
+            .BitBang(Word(0x0F, 0));
+        Run(simulation, program);
+        var chain = simulation.Part<Max7219Chain>("m");
+        Assert.True(chain.Lit(0, 2, 3));
+        Assert.True(chain.Lit(0, 2, 4));
+        Assert.False(chain.Lit(0, 2, 2));
+        Assert.False(chain.Lit(0, 0, 3));
+    }
+
+    [Fact(DisplayName = "SPI modules: the Nokia 5110 takes commands and data by DC, in horizontal and vertical addressing")]
+    public void Pcd8544Draws()
+    {
+        var simulation = Bench("nokia5110", null, ("VCC", "3V3"), ("GND", "GND1"), ("DIN", "D11"), ("CLK", "D13"),
+            ("CE", "D10"), ("DC", "D8"), ("RST", "5V"), ("BL", "5V"));
+        var program = new Program().Select(true)
+            .Data(false).Send(0x21, 0xBF, 0x04, 0x14, 0x20, 0x0C, 0x80 | 10, 0x40 | 2)
+            .Data(true).Send(0xFF, 0x81)
+            .Data(false).Send(0x22, 0x80 | 20, 0x40 | 0)
+            .Data(true).Send(0x01, 0x01)
+            .Select(false);
+        Run(simulation, program);
+        var glcd = simulation.Part<GlcdState>("m");
+        Assert.True(glcd.Backlight);
+        var lcd = glcd.Lcd;
+        for (int row = 16; 24 > row; ++row)
+        {
+            Assert.True(lcd.Pixel(10, row));
+        }
+        Assert.True(lcd.Pixel(11, 16));
+        Assert.True(lcd.Pixel(11, 23));
+        Assert.False(lcd.Pixel(11, 17));
+        // Vertical addressing: the second byte went down a bank, not across.
+        Assert.True(lcd.Pixel(20, 0));
+        Assert.True(lcd.Pixel(20, 8));
+        Assert.False(lcd.Pixel(21, 0));
+    }
+
+    [Fact(DisplayName = "SPI modules: the ILI9341 draws a red pixel at the top left at rotation 0; its touch controller answers on I2C")]
+    public void Ili9341Draws()
+    {
+        var simulation = Bench("ili9341-cap-touch", null, ("VCC", "5V"), ("GND", "GND1"), ("MOSI", "D11"),
+            ("SCK", "D13"), ("MISO", "D12"), ("CS", "D10"), ("DC", "D8"), ("RST", "5V"), ("LED", "5V"),
+            ("SDA", "A4"), ("SCL", "A5"));
+        void Command(Program program, int command, params int[] parameters) =>
+            program.Data(false).Send(command).Data(true).Send(parameters);
+        var program = new Program().Select(true);
+        Command(program, 0x01);
+        Command(program, 0x11);
+        Command(program, 0x36, 0x48); // MADCTL: MX and BGR, Adafruit_ILI9341 rotation 0
+        Command(program, 0x3A, 0x55);
+        Command(program, 0x29);
+        Command(program, 0x2A, 0, 0, 0, 1);
+        Command(program, 0x2B, 0, 0, 0, 0);
+        Command(program, 0x2C, 0xF8, 0x00, 0x00, 0x1F); // red, then blue
+        program.Select(false);
+        Run(simulation, program);
+        var screen = simulation.Part<St7789Display>("m");
+        Assert.Equal(0xFF0000, screen.GetPixel(0, 0));
+        Assert.Equal(0x0000FF, screen.GetPixel(1, 0));
+        Assert.NotNull(simulation.TouchScreen("m"));
+    }
+
+    [Fact(DisplayName = "SPI modules: the microSD card answers CMD0 with R1 idle (0x01) on MISO")]
+    public void SdCardAnswers()
+    {
+        var simulation = Bench("microsd", null, ("VCC", "5V"), ("GND", "GND1"), ("DI", "D11"), ("SCK", "D13"),
+            ("DO", "D12"), ("CS", "D10"));
+        var program = new Program().Send(0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
+            .Select(true).Send(0x40, 0, 0, 0, 0, 0x95, 0xFF, 0xFF, 0xFF).Select(false);
+        byte[] read = Run(simulation, program);
+        Assert.Contains((byte)0x01, read[16..19]);
+    }
+
+    [Fact(DisplayName = "SPI modules: the MFRC522 names its version over SPI; its MISO is lost when not wired")]
+    public void Mfrc522Version()
+    {
+        var wired = Bench("rfid-rc522", null, ("3.3V", "3V3"), ("GND", "GND1"), ("MOSI", "D11"), ("SCK", "D13"),
+            ("MISO", "D12"), ("SDA", "D10"), ("RST", "5V"));
+        var program = new Program().Select(true).Send(0x80 | 0x37 << 1, 0x00).Select(false);
+        Assert.Equal(0x92, Run(wired, program)[1]);
+        var unwired = Bench("rfid-rc522", null, ("3.3V", "3V3"), ("GND", "GND1"), ("MOSI", "D11"), ("SCK", "D13"),
+            ("SDA", "D10"), ("RST", "5V"));
+        Assert.Equal(0xFF, Run(unwired, program)[1]);
+    }
+
+    /// <summary>A pin a test sets.</summary>
+    private sealed class TestPin(bool high) : IDigitalPin
+    {
+        private bool level = high;
+
+        public string Name => "test";
+
+        public PinDrive Drive => level ? PinDrive.High : PinDrive.Low;
+
+        public event Action<IDigitalPin>? DriveChanged;
+
+        public void Apply(bool high)
+        {
+            level = high;
+            DriveChanged?.Invoke(this);
+        }
+    }
+
+    [Fact(DisplayName = "MFRC522: CRC_A, and the MFRC522 library's REQA, anticollision, and SELECT read the card's UID; no card times out")]
+    public void Mfrc522ReadsUid()
+    {
+        // ISO/IEC 14443-3 annex B: 0x00 0x00 gives 0xA0 0x1E; 0x12 0x34 gives 0x26 0xCF.
+        Assert.Equal(0x1EA0, Mfrc522.CrcA([0x00, 0x00]));
+        Assert.Equal(0xCF26, Mfrc522.CrcA([0x12, 0x34]));
+
+        var select = new TestPin(true);
+        var reader = new Mfrc522(select) { Uid = [0x01, 0x02, 0x03, 0x04] };
+        void Write(int register, params byte[] values)
+        {
+            select.Apply(false);
+            reader.Transfer((byte)(register << 1));
+            foreach (byte value in values)
+            {
+                reader.Transfer(value);
+            }
+            select.Apply(true);
+        }
+        byte Read(int register)
+        {
+            select.Apply(false);
+            reader.Transfer((byte)(0x80 | register << 1));
+            byte value = reader.Transfer(0)!.Value;
+            select.Apply(true);
+            return value;
+        }
+        byte[] Transceive(int lastBits, params byte[] frame)
+        {
+            Write(0x01, 0x00);
+            Write(0x04, 0x7F);
+            Write(0x0A, 0x80);
+            Write(0x09, frame);
+            Write(0x0D, (byte)lastBits);
+            Write(0x01, 0x0C);
+            Write(0x0D, (byte)(0x80 | lastBits));
+            if (0 == (Read(0x04) & 0x30))
+            {
+                Assert.Equal(0x01, Read(0x04) & 0x01); // the timer: no answer
+                return [];
+            }
+            return Enumerable.Range(0, Read(0x0A)).Select(_ => Read(0x09)).ToArray();
+        }
+        Assert.Equal(0x92, Read(0x37));
+        Assert.Empty(Transceive(7, 0x26)); // no card
+        reader.CardPresent = true;
+        Assert.Equal([0x04, 0x00], Transceive(7, 0x26));
+        Assert.Equal([0x01, 0x02, 0x03, 0x04, 0x04], Transceive(0, 0x93, 0x20));
+        byte[] selectFrame = [0x93, 0x70, 0x01, 0x02, 0x03, 0x04, 0x04];
+        ushort crc = Mfrc522.CrcA(selectFrame);
+        // The library's CalcCRC: the FIFO's bytes in, CRCResultReg out.
+        Write(0x01, 0x00);
+        Write(0x05, 0x04);
+        Write(0x0A, 0x80);
+        Write(0x09, selectFrame);
+        Write(0x01, 0x03);
+        Assert.Equal(0x04, Read(0x05) & 0x04);
+        Assert.Equal((byte)crc, Read(0x22));
+        Assert.Equal((byte)(crc >> 8), Read(0x21));
+        byte[] sak = Transceive(0, [.. selectFrame, (byte)crc, (byte)(crc >> 8)]);
+        Assert.Equal(0x08, sak[0]);
+        ushort sakCrc = Mfrc522.CrcA([0x08]);
+        Assert.Equal([(byte)sakCrc, (byte)(sakCrc >> 8)], sak[1..]);
+        // HLTA: the card stops answering REQA.
+        Assert.Empty(Transceive(0, 0x50, 0x00));
+        Assert.Empty(Transceive(7, 0x26));
+        Assert.Equal([0x04, 0x00], Transceive(7, 0x52));
+    }
+}

@@ -142,7 +142,7 @@ public partial class MainView : UserControl
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
         ["Boards", "Microcontrollers", UBoardSim.Circuit.Packages.PartPackages.Category, "Breadboards", "Basic parts", "Diodes", "Transistors", "Power",
-            "Displays and input", "Sensors", "Timing and memory", "LEDs and sound", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
+            "Displays and input", "Sensors", "Timing and memory", "LEDs and sound", "Motors", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
             "CD4000 CMOS", "Parts"];
 
     /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>
@@ -1209,6 +1209,41 @@ public partial class MainView : UserControl
                             : null,
                         "A 7-bit address in hexadecimal, 0x08 to 0x77, such as 0x27.");
                     break;
+                case "pixels" or "rows" or "columns":
+                {
+                    int most = "pixels" == name ? 256 : 32;
+                    NumberField(part, editing, name switch
+                        {
+                            "pixels" => "LEDs in the ring",
+                            "rows" => "Rows of LEDs",
+                            _ => "Columns of LEDs",
+                        }, name, (double)fallback,
+                        value => value.ToString("0", CultureInfo.InvariantCulture),
+                        text => int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                            out int count) && 1 <= count && most >= count ? count : null,
+                        $"A whole number from 1 to {most}.");
+                    break;
+                }
+                case "chain":
+                    NumberField(part, editing, "Matrices in the chain", name, (double)fallback,
+                        value => value.ToString("0", CultureInfo.InvariantCulture),
+                        text => int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                            out int count) && 1 <= count && 8 >= count ? count : null,
+                        "A whole number from 1 to 8.");
+                    break;
+                case "uid":
+                {
+                    var uid = new TextBox { Text = PartArt.Text(part, name, (string)fallback), IsEnabled = editing };
+                    uid.LostFocus += (_, _) =>
+                    {
+                        if (uid.Text != PartArt.Text(part, name, (string)fallback))
+                        {
+                            SetParam(part, name, Project.Value((uid.Text ?? "").Trim().ToUpperInvariant()));
+                        }
+                    };
+                    Field("Card UID (4 bytes in hexadecimal)", uid);
+                    break;
+                }
                 case "size":
                     NumberField(part, editing, "Text size (holes)", name, (double)fallback,
                         value => value.ToString("0.##", CultureInfo.InvariantCulture),
