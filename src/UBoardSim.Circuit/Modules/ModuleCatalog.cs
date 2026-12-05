@@ -68,6 +68,21 @@ public static class ModuleCatalog
     private const string Outputs = "LEDs and sound";
     private const string Switching = "Relays";
     private const string Logic = "Logic";
+    private const string Timing = "Timing and memory";
+
+    /// <summary>The pull-ups an I2C module has on its SDA and SCL lines, to its supply.</summary>
+    public const double I2cPullUpOhms = 10_000;
+
+    private const string I2cNote = " It has 10 kΩ pull-ups from SDA and SCL to its supply, as most such modules do.";
+
+    private static ControlSpec Axis(string param, string label, double defaultValue, double range, string unit,
+        int decimals) => new(param, label, ControlKind.Slider, defaultValue)
+        {
+            Minimum = -range, Maximum = range, Unit = unit, Decimals = decimals,
+        };
+
+    private static ControlSpec Temperature(double defaultValue = 22) => new("temperature", "Temperature",
+        ControlKind.Slider, defaultValue) { Minimum = -40, Maximum = 85, Unit = "°C", Decimals = 1 };
 
     private static List<ModuleSpec> Build()
     {
@@ -178,6 +193,79 @@ public static class ModuleCatalog
             {
                 Settings = new Dictionary<string, object> { ["text"] = "Text", ["size"] = 1.0 },
             },
+            new(Row("lcd1602", "LCD 16x2 (HD44780)", Inputs, LcdPins), [], LcdNote),
+            new(Row("lcd2004", "LCD 20x4 (HD44780)", Inputs, LcdPins), [], LcdNote),
+            new(Row("lcd1602-i2c", "LCD 16x2 with I2C backpack", Inputs, "GND", "VCC", "SDA", "SCL"), [],
+                LcdI2cNote)
+            {
+                Settings = new Dictionary<string, object> { ["address"] = 0x27 * 1.0 },
+            },
+            new(Row("lcd2004-i2c", "LCD 20x4 with I2C backpack", Inputs, "GND", "VCC", "SDA", "SCL"), [],
+                LcdI2cNote)
+            {
+                Settings = new Dictionary<string, object> { ["address"] = 0x27 * 1.0 },
+            },
+            new(Row("ssd1306", "OLED 128x64, I2C (SSD1306)", Inputs, "GND", "VCC", "SCL", "SDA"), [],
+                "A monochrome OLED at address 0x3C (or as set), for Adafruit_SSD1306 or U8g2. Display data and the " +
+                "addressing modes are modeled; scrolling is not." + I2cNote)
+            {
+                Settings = new Dictionary<string, object> { ["address"] = 0x3C * 1.0 },
+            },
+            new(Row("sh1107", "OLED 128x128, I2C (SH1107)", Inputs, "GND", "VCC", "SDA", "SCL"), [],
+                "A monochrome OLED at address 0x3C (or as set), as the Grove 1.12 in OLED. It shows upright without " +
+                "segment remap or COM reversal." + I2cNote)
+            {
+                Settings = new Dictionary<string, object> { ["address"] = 0x3C * 1.0 },
+            },
+            new(Row("mpu6050", "MPU-6050 accelerometer and gyroscope (GY-521)", Sensors,
+                    "VCC", "GND", "SCL", "SDA", "XDA", "XCL", "AD0", "INT"),
+                [
+                    Axis("ax", "Acceleration X", 0, 16, "g", 2),
+                    Axis("ay", "Acceleration Y", 0, 16, "g", 2),
+                    Axis("az", "Acceleration Z", 1, 16, "g", 2),
+                    Axis("gx", "Rotation X", 0, 2000, "°/s", 0),
+                    Axis("gy", "Rotation Y", 0, 2000, "°/s", 0),
+                    Axis("gz", "Rotation Z", 0, 2000, "°/s", 0),
+                    Temperature(25),
+                ],
+                "I2C address 0x68, or 0x69 with AD0 high (the module pulls AD0 low). It sleeps after power-up until " +
+                "PWR_MGMT_1 wakes it. XDA, XCL, and INT are not modeled." + I2cNote),
+            new(Row("bmp180", "BMP180 pressure sensor (GY-68)", Sensors, "VIN", "GND", "SCL", "SDA"),
+                [
+                    Temperature(),
+                    new ControlSpec("pressure", "Pressure", ControlKind.Slider, 1013.25)
+                        { Minimum = 300, Maximum = 1100, Unit = "hPa", Decimals = 1 },
+                ],
+                "I2C address 0x77. It reads the temperature to 0.1 °C and the pressure to 1 Pa, with the datasheet's " +
+                "example calibration." + I2cNote),
+            new(Row("bme280", "BME280 temperature, humidity, and pressure sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+                [
+                    Temperature(),
+                    new ControlSpec("pressure", "Pressure", ControlKind.Slider, 1013.25)
+                        { Minimum = 300, Maximum = 1100, Unit = "hPa", Decimals = 1 },
+                    new ControlSpec("humidity", "Relative humidity", ControlKind.Slider, 45)
+                        { Minimum = 0, Maximum = 100, Unit = "%", Decimals = 0 },
+                ],
+                "I2C address 0x77 (as Adafruit's breakout), the sensor of the Feather projects." + I2cNote),
+            new(Row("lsm6dsox", "LSM6DSOX accelerometer and gyroscope", Sensors, "VIN", "GND", "SCL", "SDA"),
+                [
+                    Axis("ax", "Acceleration X", 0, 157, "m/s²", 2),
+                    Axis("ay", "Acceleration Y", 0, 157, "m/s²", 2),
+                    Axis("az", "Acceleration Z", 9.81, 157, "m/s²", 2),
+                    Axis("gx", "Rotation X", 0, 2000, "°/s", 0),
+                    Axis("gy", "Rotation Y", 0, 2000, "°/s", 0),
+                    Axis("gz", "Rotation Z", 0, 2000, "°/s", 0),
+                    Temperature(25),
+                ],
+                "I2C address 0x6A (as Adafruit's breakout)." + I2cNote),
+            new(Row("vl53l1x", "VL53L1X time-of-flight distance sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+                [new ControlSpec("distance", "Distance to the target", ControlKind.Slider, 500)
+                    { Minimum = 0, Maximum = 4000, Unit = "mm", Decimals = 0 }],
+                "I2C address 0x29. Past 1300 mm in short distance mode, or 4000 mm in long, it reports no target." +
+                I2cNote),
+            new(Row("ds1307", "DS1307 real-time clock", Timing, "GND", "5V", "SDA", "SCL", "SQW"), [],
+                "I2C address 0x68. The clock starts at the computer's time when the design runs, and keeps the time " +
+                "that a program sets. SQW is not modeled." + I2cNote),
             new(Row("gate-not", "NOT gate", Logic, "A", "OUT"), [], LogicNote),
             new(Row("gate-and", "AND gate", Logic, "A", "B", "OUT"), [], LogicNote),
             new(Row("gate-or", "OR gate", Logic, "A", "B", "OUT"), [], LogicNote),
@@ -193,6 +281,17 @@ public static class ModuleCatalog
         };
         return specs;
     }
+
+    private static readonly string[] LcdPins =
+        ["VSS", "VDD", "V0", "RS", "RW", "E", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "A", "K"];
+
+    private const string LcdNote = "An HD44780 character LCD, for the LiquidCrystal library, on an 8-bit or 4-bit bus " +
+        "(D4 to D7): it takes RS and the data lines on E's falling edge. It needs 2.7 V or more from VSS to VDD. " +
+        "RW must be low (reads are not modeled), and V0 (contrast) is not. The backlight lights with A at least " +
+        "2.5 V above K.";
+
+    private const string LcdI2cNote = "An HD44780 character LCD behind a PCF8574 I2C backpack (address 0x27, or as " +
+        "set) for the LiquidCrystal_I2C library: P0 RS, P1 RW, P2 E, P3 the backlight, P4 to P7 D4 to D7." + I2cNote;
 
     private const string LogicNote = "An ideal logic part with no supply pins: an input reads low at 1.5 V or less and " +
         "high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V.";

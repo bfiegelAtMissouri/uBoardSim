@@ -410,6 +410,122 @@ public class MainViewTests
         view.Stop();
     });
 
+    /// <summary>An Uno program that sends each array of bytes as one I2C write (START, the bytes, STOP) at 100 kHz,
+    /// then loops.</summary>
+    private static string I2cWrites(params int[][] transfers)
+    {
+        var steps = new System.Text.StringBuilder();
+        foreach (int[] transfer in transfers)
+        {
+            steps.AppendLine("ldi r16, 0xA4").AppendLine("call go");
+            foreach (int value in transfer)
+            {
+                steps.AppendLine($"ldi r16, {value & 0xFF}").AppendLine("sts 0xBB, r16").AppendLine("ldi r16, 0x84")
+                    .AppendLine("call go");
+            }
+            steps.AppendLine("call stop");
+        }
+        return $"""
+                  ldi r16, 72
+                  sts 0xB8, r16
+            {steps}
+            done: rjmp done
+            go:   sts 0xBC, r16
+            wait: lds r16, 0xBC
+                  sbrs r16, 7
+                  rjmp wait
+                  ret
+            stop: ldi r16, 0x94
+                  sts 0xBC, r16
+            held: lds r16, 0xBC
+                  sbrc r16, 4
+                  rjmp held
+                  ret
+            """;
+    }
+
+    [Fact(DisplayName = "App: an Uno writes text to an I2C LCD and a pattern to an SSD1306 OLED, and both show it")]
+    public void I2cDisplays() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 30 },
+                { "id": "lcd1", "type": "lcd1602-i2c", "x": 2, "y": 22 },
+                { "id": "oled1", "type": "ssd1306", "x": 40, "y": 22 },
+                { "id": "sensor1", "type": "mpu6050", "x": 40, "y": 8 }
+              ],
+              "wires": [
+                { "from": "lcd1.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "lcd1.GND", "to": "uno.GND1", "color": "black" },
+                { "from": "lcd1.SDA", "to": "uno.A4", "color": "blue" },
+                { "from": "lcd1.SCL", "to": "uno.A5", "color": "yellow" },
+                { "from": "oled1.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "oled1.GND", "to": "uno.GND2", "color": "black" },
+                { "from": "oled1.SDA", "to": "uno.A4", "color": "blue" },
+                { "from": "oled1.SCL", "to": "uno.A5", "color": "yellow" }
+              ]
+            }
+            """);
+        view.Show(project, "i2c displays.ubsim", null);
+        // LiquidCrystal_I2C's bytes: each 4-bit half on P4 to P7 with the backlight (P3) and RS (P0), E (P2) high then low.
+        var lcd = new List<int> { 0x27 << 1 };
+        void Half(int half, bool rs) => lcd.AddRange([half << 4 | 0x0C | (rs ? 1 : 0), half << 4 | 0x08 | (rs ? 1 : 0)]);
+        void Byte(int value, bool rs)
+        {
+            Half(value >> 4, rs);
+            Half(value & 0x0F, rs);
+        }
+        foreach (int half in new[] { 3, 3, 3, 2 })
+        {
+            Half(half, false);
+        }
+        foreach (int command in new[] { 0x28, 0x0C, 0x01, 0x06 })
+        {
+            Byte(command, false);
+        }
+        foreach (char c in "Hello, I2C!")
+        {
+            Byte(c, true);
+        }
+        Byte(0xC0, false);
+        foreach (char c in "uBoardSim")
+        {
+            Byte(c, true);
+        }
+        // The OLED: set up horizontal addressing over the whole glass, then a frame around it and a filled block.
+        int[] oledSetup = [0x3C << 1, 0x00, 0xAE, 0x20, 0x00, 0x21, 0, 127, 0x22, 0, 7, 0xA1, 0xC8, 0x8D, 0x14, 0xAF];
+        var frame = new List<int> { 0x3C << 1, 0x40 };
+        for (int page = 0; 8 > page; ++page)
+        {
+            for (int column = 0; 128 > column; ++column)
+            {
+                int value = 0 == column || 127 == column ? 0xFF : 0;
+                value |= 0 == page ? 0x01 : 0;
+                value |= 7 == page ? 0x80 : 0;
+                value |= page is 3 or 4 && column is >= 40 and < 88 ? 0xFF : 0;
+                frame.Add(value);
+            }
+        }
+        Assert.True(view.SetProgram(project.Part("uno"), "displays.S", I2cWrites([.. lcd], oledSetup, [.. frame]), null));
+        view.Run();
+        view.Runner!.Advance(300);
+        var run = view.Board.Run!;
+        var text = run.Part<UBoardSim.Circuit.Simulation.CharacterLcdState>("lcd1")!;
+        Assert.Equal("Hello, I2C!", new string(Enumerable.Range(0, 11).Select(i => (char)text.Lcd.CharacterAt(0, i)).ToArray()));
+        Assert.Equal((byte)'u', text.Lcd.CharacterAt(1, 0));
+        var oled = run.Part<UBoardSim.Components.Ssd1306>("oled1")!;
+        Assert.True(oled.Pixel(0, 30));
+        Assert.True(oled.Pixel(60, 30));
+        Assert.False(oled.Pixel(20, 30));
+        view.Board.Select(project.Part("sensor1"));
+        Gui.Settle();
+        Gui.Screenshot(window, "i2c-displays");
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
     public void TicTacToeRuns()
     {

@@ -14,7 +14,31 @@ namespace UBoardSim.App.Drawing;
 /// <summary>What the canvas draws from a running design: LEDs, digits, keys, screens, and net voltages.</summary>
 public sealed class RunState(CircuitSimulation simulation)
 {
-    private readonly Dictionary<string, (WriteableBitmap Image, int[] Pixels, bool Stale)> screens = [];
+    /// <summary>A screen's picture: its pixels (BGRA), how to paint them, and whether they need painting again.</summary>
+    private sealed class Screen(int width, int height, Action<int[]> paint, bool everyRefresh)
+    {
+        public WriteableBitmap Image { get; } = new(new PixelSize(width, height), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Opaque);
+
+        public int[] Pixels { get; } = new int[width * height];
+
+        public bool Stale { get; set; } = true;
+
+        public bool EveryRefresh { get; } = everyRefresh;
+
+        public void Update()
+        {
+            paint(Pixels);
+            using var buffer = Image.Lock();
+            for (int y = 0; height > y; ++y)
+            {
+                Marshal.Copy(Pixels, y * width, buffer.Address + y * buffer.RowBytes, width);
+            }
+            Stale = false;
+        }
+    }
+
+    private readonly Dictionary<string, Screen?> screens = [];
 
     public CircuitSimulation Simulation { get; } = simulation;
 
@@ -36,51 +60,103 @@ public sealed class RunState(CircuitSimulation simulation)
     /// <summary>A part's behavior as <typeparamref name="T"/>, or null when it is not one.</summary>
     public T? Part<T>(string id) where T : class => Behavior<T>(id);
 
-    /// <summary>The screen's picture as the panel shows it, updated by <see cref="Refresh"/>.</summary>
+    /// <summary>The picture of a screen (a TFT, an OLED, or a character LCD) as the glass shows it, updated by
+    /// <see cref="Refresh"/>; null for a part that is not one.</summary>
     public WriteableBitmap? ScreenImage(string id)
     {
-        var screen = Behavior<St7789Display>(id);
-        if (null == screen)
+        if (!screens.TryGetValue(id, out var screen))
         {
-            return null;
+            screen = NewScreen(id);
+            screens[id] = screen;
+            screen?.Update();
         }
-        if (!screens.ContainsKey(id))
-        {
-            var image = new WriteableBitmap(new PixelSize(screen.Width, screen.Height), new Vector(96, 96),
-                PixelFormat.Bgra8888, AlphaFormat.Opaque);
-            screens[id] = (image, new int[screen.Width * screen.Height], true);
-            screen.Changed += _ => screens[id] = screens[id] with { Stale = true };
-            Copy(screen, screens[id].Image, screens[id].Pixels);
-        }
-        return screens[id].Image;
+        return screen?.Image;
     }
 
-    /// <summary>Copies the pictures of screens that changed since the last call.</summary>
+    private Screen? NewScreen(string id)
+    {
+        if (Behavior<St7789Display>(id) is { } tft)
+        {
+            var screen = new Screen(tft.Width, tft.Height, pixels =>
+            {
+                for (int y = 0; tft.Height > y; ++y)
+                {
+                    for (int x = 0; tft.Width > x; ++x)
+                    {
+                        pixels[y * tft.Width + x] = unchecked((int)0xFF000000) | tft.GetPixel(x, y);
+                    }
+                }
+            }, false);
+            tft.Changed += _ => screen.Stale = true;
+            return screen;
+        }
+        if (Behavior<MonochromeOled>(id) is { } oled)
+        {
+            var screen = new Screen(oled.Width, oled.Height, pixels =>
+            {
+                for (int y = 0; oled.Height > y; ++y)
+                {
+                    for (int x = 0; oled.Width > x; ++x)
+                    {
+                        pixels[y * oled.Width + x] = oled.Pixel(x, y) ? OledLit : OledDark;
+                    }
+                }
+            }, false);
+            oled.Changed += () => screen.Stale = true;
+            return screen;
+        }
+        if (Behavior<CharacterLcdState>(id) is { } lcd)
+        {
+            // Each character is 5 x 8 dots with a dot's gap after it; the backlight and the blink follow the run, so
+            // the picture is painted at every refresh.
+            return new Screen(lcd.Lcd.Columns * 6 - 1, lcd.Lcd.Rows * 9 - 1, pixels => PaintLcd(lcd, pixels), true);
+        }
+        return null;
+    }
+
+    private const int OledLit = unchecked((int)0xFFE8F4FF), OledDark = unchecked((int)0xFF080810);
+
+    private void PaintLcd(CharacterLcdState state, int[] pixels)
+    {
+        var lcd = state.Lcd;
+        bool backlight = state.Backlight;
+        int background = backlight ? unchecked((int)0xFF8EC63C) : unchecked((int)0xFF55702E);
+        int dotOff = backlight ? unchecked((int)0xFF84BA38) : unchecked((int)0xFF506A2C);
+        int dotOn = unchecked((int)0xFF1E2E10);
+        int width = lcd.Columns * 6 - 1;
+        Array.Fill(pixels, background);
+        // The cursor blinks about twice a second (the controller's rate depends on its oscillator).
+        bool blinkPhase = 0 == (int)(Simulation.Time * 2.5) % 2;
+        var cursor = lcd.CursorPlace;
+        Span<byte> glyph = stackalloc byte[8];
+        for (int row = 0; lcd.Rows > row; ++row)
+        {
+            for (int column = 0; lcd.Columns > column; ++column)
+            {
+                lcd.Glyph(lcd.CharacterAt(row, column), glyph);
+                bool here = cursor == (row, column);
+                for (int dotRow = 0; 8 > dotRow; ++dotRow)
+                {
+                    for (int dot = 0; 5 > dot; ++dot)
+                    {
+                        bool on = lcd.DisplayOn && (0 != (glyph[dotRow] >> dot & 1) ||
+                            (here && lcd.CursorOn && 7 == dotRow) || (here && lcd.BlinkOn && blinkPhase));
+                        pixels[(row * 9 + dotRow) * width + column * 6 + dot] = on ? dotOn : dotOff;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Paints the pictures of screens that changed since the last call.</summary>
     public void Refresh()
     {
-        foreach (var (id, entry) in screens.ToList())
+        foreach (var screen in screens.Values)
         {
-            if (entry.Stale && Behavior<St7789Display>(id) is { } screen)
+            if (null != screen && (screen.Stale || screen.EveryRefresh))
             {
-                Copy(screen, entry.Image, entry.Pixels);
-                screens[id] = entry with { Stale = false };
+                screen.Update();
             }
-        }
-    }
-
-    private static void Copy(St7789Display screen, WriteableBitmap image, int[] pixels)
-    {
-        for (int y = 0; screen.Height > y; ++y)
-        {
-            for (int x = 0; screen.Width > x; ++x)
-            {
-                pixels[y * screen.Width + x] = unchecked((int)0xFF000000) | screen.GetPixel(x, y);
-            }
-        }
-        using var buffer = image.Lock();
-        for (int y = 0; screen.Height > y; ++y)
-        {
-            Marshal.Copy(pixels, y * screen.Width, buffer.Address + y * buffer.RowBytes, screen.Width);
         }
     }
 

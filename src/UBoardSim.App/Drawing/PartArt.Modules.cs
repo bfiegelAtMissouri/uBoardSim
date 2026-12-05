@@ -4,6 +4,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
@@ -47,6 +48,10 @@ public static partial class PartArt
             "relay-dpdt" => new Rect(new Point(-0.6, -3.2), new Point(7.6, 0.4)),
             "clock-generator" => new Rect(new Point(-0.6, -2.8), new Point(3.6, 0.4)),
             _ when "Logic" == definition.Category => new Rect(new Point(-0.6, -3.0), new Point(count - 0.4, 0.4)),
+            "lcd1602" or "lcd1602-i2c" => LcdBoard(false),
+            "lcd2004" or "lcd2004-i2c" => LcdBoard(true),
+            "ssd1306" => new Rect(new Point(-3.3, -10.2), new Point(6.3, 0.4)),
+            "sh1107" => new Rect(new Point(-5.9, -15.4), new Point(9.0, 0.4)),
             _ => new Rect(new Point(-0.6, -4.8), new Point(Math.Max(3, count) - 0.4, 0.4)),
         };
     }
@@ -76,6 +81,12 @@ public static partial class PartArt
         {
             case "text":
                 context.DrawText(TextLabel(part), new Point(0, 0));
+                return;
+            case "lcd1602" or "lcd2004" or "lcd1602-i2c" or "lcd2004-i2c":
+                DrawLcd(context, part, definition, run);
+                return;
+            case "ssd1306" or "sh1107":
+                DrawOled(context, part, definition, run);
                 return;
             case "slide-switch":
             {
@@ -271,8 +282,85 @@ public static partial class PartArt
                 return;
             }
         }
-        context.DrawRectangle(ModuleBlue, Outline, body, 0.2, 0.2);
+        context.DrawRectangle(definition.Type is "ds1307" ? ModuleBlue : ModuleGreen, Outline,
+            body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.2, 0.2);
         DrawLegs(context, definition);
+        if (ChipNames.TryGetValue(definition.Type, out string? chip))
+        {
+            // The sensor's package, with its name beside it.
+            context.DrawRectangle(Brushes.Black, null, new Rect(body.Center.X - 0.6, -3.6, 1.2, 1.2), 0.1, 0.1);
+            Label(context, chip, new Point(body.X + 0.2, -4.6), 0.5, Brushes.White);
+        }
+        PinNames(context, definition, Brushes.White);
+    }
+
+    private static readonly Dictionary<string, string> ChipNames = new()
+    {
+        ["mpu6050"] = "MPU-6050", ["bmp180"] = "BMP180", ["bme280"] = "BME280", ["lsm6dsox"] = "LSM6DSOX",
+        ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC",
+    };
+
+    /// <summary>A character LCD module's board: 80 x 36 mm for 16x2, 98 x 60 mm for 20x4.</summary>
+    private static Rect LcdBoard(bool large) => large
+        ? new Rect(new Point(-1.5, -23.6), new Point(37.1, 0.4))
+        : new Rect(new Point(-1.5, -14.2), new Point(30.0, 0.4));
+
+    /// <summary>A character LCD: its board, the bezel, and the glass with its characters, lit by the backlight.</summary>
+    private static void DrawLcd(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        bool large = definition.Type.StartsWith("lcd2004", StringComparison.Ordinal);
+        var board = LcdBoard(large);
+        context.DrawRectangle(ModuleGreen, Outline, board.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+        DrawLegs(context, definition);
+        var bezel = large
+            ? new Rect(new Point(0.8, -21.0), new Point(34.8, -3.4))
+            : new Rect(new Point(0.8, -12.4), new Point(27.7, -2.2));
+        context.DrawRectangle(Brushes.Black, null, bezel, 0.2, 0.2);
+        var glass = bezel.Deflate(0.8);
+        int columns = large ? 20 : 16, rows = large ? 4 : 2;
+        // The characters' dots at their own aspect: the picture fills the glass's width.
+        double dot = (glass.Width - 0.8) / (columns * 6 - 1);
+        var characters = new Rect(glass.X + 0.4, glass.Center.Y - dot * (rows * 9 - 1) / 2, dot * (columns * 6 - 1),
+            dot * (rows * 9 - 1));
+        if (run?.ScreenImage(part.Id) is { } image)
+        {
+            context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x8E, 0xC6, 0x3C)), null, glass);
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.None }))
+            {
+                context.DrawImage(image, new Rect(image.Size), characters);
+            }
+        }
+        else
+        {
+            context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x55, 0x70, 0x2E)), null, glass);
+        }
+        if (definition.Type.EndsWith("-i2c", StringComparison.Ordinal))
+        {
+            Label(context, "I2C", new Point(-1.2, -1.6), 0.5, Brushes.White);
+        }
+        PinNames(context, definition, Brushes.White);
+    }
+
+    /// <summary>An I2C OLED module: its board and the glass, black until the controller lights its pixels.</summary>
+    private static void DrawOled(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        bool square = "sh1107" == definition.Type;
+        var board = ModuleBody(definition, part)!.Value;
+        context.DrawRectangle(square ? ModuleBlack : ModuleBlue, Outline, board.Deflate(new Thickness(0, 0, 0, 0.4)),
+            0.3, 0.3);
+        DrawLegs(context, definition);
+        var glass = square
+            ? new Rect(new Point(-4.0, -13.4), new Point(7.0, -2.4))
+            : new Rect(new Point(-2.8, -7.6), new Point(5.8, -3.3));
+        context.DrawRectangle(Brushes.Black, Outline, glass.Inflate(0.3));
+        if (run?.ScreenImage(part.Id) is { } image)
+        {
+            // Smoothed, so a line one pixel wide still shows when the glass is drawn smaller than its pixels.
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+            {
+                context.DrawImage(image, new Rect(image.Size), glass);
+            }
+        }
         PinNames(context, definition, Brushes.White);
     }
 

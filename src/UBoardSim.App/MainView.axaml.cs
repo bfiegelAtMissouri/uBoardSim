@@ -142,7 +142,7 @@ public partial class MainView : UserControl
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
         ["Boards", "Microcontrollers", UBoardSim.Circuit.Packages.PartPackages.Category, "Breadboards", "Basic parts", "Diodes", "Transistors", "Power",
-            "Displays and input", "Sensors", "LEDs and sound", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
+            "Displays and input", "Sensors", "Timing and memory", "LEDs and sound", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
             "CD4000 CMOS", "Parts"];
 
     /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>
@@ -1199,6 +1199,15 @@ public partial class MainView : UserControl
                 case "frequency":
                     NumberField(part, editing, "Frequency", name, (double)fallback, PartArt.FormatHertz, ParseHertz,
                         "A frequency such as 1, 50 Hz, or 2k (up to 1 MHz).");
+                    break;
+                case "address":
+                    NumberField(part, editing, "I2C address", name, (double)fallback,
+                        value => $"0x{(int)value:X2}",
+                        text => int.TryParse(text.Trim().Replace("0x", "").Replace("0X", ""), NumberStyles.HexNumber,
+                            CultureInfo.InvariantCulture, out int address) && 0x08 <= address && 0x77 >= address
+                            ? address
+                            : null,
+                        "A 7-bit address in hexadecimal, 0x08 to 0x77, such as 0x27.");
                     break;
                 case "size":
                     NumberField(part, editing, "Text size (holes)", name, (double)fallback,

@@ -11,6 +11,11 @@ avr8js (AVR 8-bit simulator library), https://github.com/wokwi/avr8js
     Copyright (c) 2019-2025 Uri Shaked
     The uBoardSim simulator core (src/UBoardSim.Core) is a C# port of avr8js.
 
+wokwi-elements (Wokwi's part drawings and data), https://github.com/wokwi/wokwi-elements
+    Copyright (c) 2020 Uri Shaked
+    The HD44780 character generator ROM (A00) in src/UBoardSim.Components/Parts/Hd44780.cs comes from its
+    src/lcd1602-font-a00.ts.
+
 Avrian-Jump assembler, https://github.com/tadpol/Avrian-Jump
     Copyright (c) 2012 Michael Conrad Tadpol Tilstra
     Copyright (C) 2020, Uri Shaked

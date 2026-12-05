@@ -23,6 +23,9 @@ public sealed partial class CircuitSimulation
     /// <summary>A switch contact's closed resistance.</summary>
     public const double ContactOhms = 0.05;
 
+    /// <summary>The I2C devices on the circuit's wires.</summary>
+    private readonly List<WireI2cSlave> wireDevices = [];
+
     private static double Setting(PartInstance part, ModuleSpec spec, string name)
     {
         if (null != part.Params && part.Params.TryGetValue(name, out var value) && JsonValueKind.Number == value.ValueKind)
@@ -120,7 +123,111 @@ public sealed partial class CircuitSimulation
                 or "flip-flop-dsr":
                 AddLogicPart(part);
                 break;
+            case "lcd1602" or "lcd2004":
+            {
+                var lcd = "lcd1602" == part.Type ? new Hd44780(16, 2) : new Hd44780(20, 4);
+                behaviors[part.Id] = new ParallelLcd(Network, lcd, N("VDD"), N("VSS"), N("RS"), N("RW"), N("E"),
+                    Enumerable.Range(0, 8).Select(i => N($"D{i}")).ToList(), N("A"), N("K"));
+                break;
+            }
+            case "lcd1602-i2c" or "lcd2004-i2c":
+            {
+                var lcd = "lcd1602-i2c" == part.Type ? new Hd44780(16, 2) : new Hd44780(20, 4);
+                var backpack = new LcdBackpack(lcd, (byte)S("address"));
+                var power = AddI2cModule(part, backpack, "VCC", "GND");
+                behaviors[part.Id] = new CharacterLcdState(lcd, () => power() && backpack.Backlight);
+                break;
+            }
+            case "ssd1306":
+                behaviors[part.Id] = new Ssd1306((byte)S("address"));
+                AddI2cModule(part, (II2cDevice)behaviors[part.Id], "VCC", "GND");
+                break;
+            case "sh1107":
+                behaviors[part.Id] = new Sh1107((byte)S("address"));
+                AddI2cModule(part, (II2cDevice)behaviors[part.Id], "VCC", "GND");
+                break;
+            case "mpu6050":
+            {
+                var mpu = new Mpu6050();
+                AddI2cModule(part, mpu, "VCC", "GND");
+                // The module pulls AD0 low.
+                Network.Add(new Conductance(N("AD0"), N("GND"), 4_700));
+                var ad0 = LogicFamily.Avr.Input(N("AD0"));
+                mpu.Ad0High = ad0.Level;
+                ad0.Changed += signal => mpu.Ad0High = signal.Level;
+                behaviors[part.Id] = new SensorControls(spec, part, values =>
+                {
+                    mpu.Acceleration = (values[0], values[1], values[2]);
+                    mpu.AngularRate = (values[3], values[4], values[5]);
+                    mpu.Temperature = values[6];
+                }, mpu);
+                break;
+            }
+            case "bmp180":
+            {
+                var sensor = new Bmp180();
+                AddI2cModule(part, sensor, "VIN", "GND");
+                behaviors[part.Id] = new SensorControls(spec, part, values =>
+                {
+                    sensor.Temperature = values[0];
+                    sensor.Pressure = values[1];
+                }, sensor);
+                break;
+            }
+            case "bme280":
+            {
+                var sensor = new Bme280();
+                AddI2cModule(part, sensor, "VIN", "GND");
+                behaviors[part.Id] = new SensorControls(spec, part, values =>
+                {
+                    sensor.Temperature = values[0];
+                    sensor.Pressure = values[1];
+                    sensor.Humidity = values[2];
+                }, sensor);
+                break;
+            }
+            case "lsm6dsox":
+            {
+                var sensor = new Lsm6dsox();
+                AddI2cModule(part, sensor, "VIN", "GND");
+                behaviors[part.Id] = new SensorControls(spec, part, values =>
+                {
+                    sensor.Acceleration = (values[0], values[1], values[2]);
+                    sensor.AngularRate = (values[3], values[4], values[5]);
+                    sensor.Temperature = values[6];
+                }, sensor);
+                break;
+            }
+            case "vl53l1x":
+            {
+                var sensor = new Vl53l1x();
+                AddI2cModule(part, sensor, "VIN", "GND");
+                behaviors[part.Id] = new SensorControls(spec, part, values => sensor.Distance = values[0], sensor);
+                break;
+            }
+            case "ds1307":
+                behaviors[part.Id] = new Ds1307(() => Time);
+                AddI2cModule(part, (II2cDevice)behaviors[part.Id], "5V", "GND");
+                break;
         }
+    }
+
+    /// <summary>
+    /// Puts an I2C device on a module's SDA and SCL pins, with the module's 10 kΩ pull-ups to its supply pin and a
+    /// 1 kΩ load across its supply (5 mA at 5 V), so that a module whose supply pin is left open is not powered through
+    /// its pull-ups. Returns whether the module is powered: 1.8 V or more from <paramref name="groundPin"/> to
+    /// <paramref name="supplyPin"/>.
+    /// </summary>
+    private Func<bool> AddI2cModule(PartInstance part, II2cDevice device, string supplyPin, string groundPin)
+    {
+        Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
+        Node supply = N(supplyPin), ground = N(groundPin), sda = N("SDA"), scl = N("SCL");
+        Network.Add(new Conductance(supply, sda, ModuleCatalog.I2cPullUpOhms));
+        Network.Add(new Conductance(supply, scl, ModuleCatalog.I2cPullUpOhms));
+        Network.Add(new Conductance(supply, ground, 1_000));
+        bool Powered() => 1.8 <= supply.Volts - ground.Volts;
+        wireDevices.Add(new WireI2cSlave(Network, sda, scl, device, Powered));
+        return Powered;
     }
 
     /// <summary>An LED color's forward voltage, as for the LED part.</summary>
@@ -637,4 +744,76 @@ public sealed class ClockGenerator
     }
 
     public bool High { get; private set; }
+}
+
+/// <summary>A sensor module's readings as controls, by index in its <see cref="ModuleSpec.Controls"/>; each change goes
+/// to the sensor model.</summary>
+public sealed class SensorControls : IPartControls
+{
+    private readonly double[] values;
+    private readonly Action<double[]> apply;
+
+    public SensorControls(ModuleSpec spec, PartInstance part, Action<double[]> apply, object sensor)
+    {
+        Sensor = sensor;
+        this.apply = apply;
+        values = spec.Controls.Select(control => null != part.Params &&
+            part.Params.TryGetValue(control.Param, out var value) && JsonValueKind.Number == value.ValueKind
+                ? value.GetDouble()
+                : control.Default).ToArray();
+        apply(values);
+    }
+
+    /// <summary>The sensor model.</summary>
+    public object Sensor { get; }
+
+    public double Get(int control) => values[control];
+
+    public void Set(int control, double value)
+    {
+        values[control] = value;
+        apply(values);
+    }
+}
+
+/// <summary>A character LCD's controller and whether its backlight is lit.</summary>
+public class CharacterLcdState(Hd44780 lcd, Func<bool> backlight)
+{
+    public Hd44780 Lcd { get; } = lcd;
+
+    public bool Backlight => backlight();
+}
+
+/// <summary>
+/// An HD44780 LCD on its parallel pins: on each falling edge of E, while VDD is 2.7 V or more above VSS, the controller
+/// takes RS, RW, and D7 to D0 (TTL-compatible thresholds: low at 0.6 V or less, high at 2.2 V or more; an open data pin
+/// reads low). A backlight of 100 Ω runs from A to K, lit with A 2.5 V or more above K.
+/// </summary>
+public sealed class ParallelLcd : CharacterLcdState
+{
+    private static readonly LogicFamily LcdInputs = new("HD44780", 0.6, 2.2);
+
+    public ParallelLcd(ElectricalNetwork network, Hd44780 lcd, Node vdd, Node vss, Node rs, Node rw, Node enable,
+        IReadOnlyList<Node> data, Node anode, Node cathode)
+        : base(lcd, () => 2.5 <= anode.Volts - cathode.Volts)
+    {
+        network.Add(new Conductance(anode, cathode, 100));
+        var rsSignal = LcdInputs.Input(rs);
+        var rwSignal = LcdInputs.Input(rw);
+        var dataSignals = data.Select(LcdInputs.Input).ToList();
+        var enableSignal = LcdInputs.Input(enable);
+        enableSignal.Changed += signal =>
+        {
+            if (signal.Level || 2.7 > vdd.Volts - vss.Volts)
+            {
+                return;
+            }
+            int value = 0;
+            for (int i = 0; 8 > i; ++i)
+            {
+                value |= (dataSignals[i].Level ? 1 : 0) << i;
+            }
+            lcd.Write(rsSignal.Level, rwSignal.Level, value);
+        };
+    }
 }
