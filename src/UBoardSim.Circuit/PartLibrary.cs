@@ -51,6 +51,17 @@ public sealed class PartLibrary
         library.Add(Categorized(ArduinoUno(), "Boards"));
         library.Add(Categorized(ArduinoMega2560(), "Boards"));
         library.Add(Categorized(ArduinoNano(), "Boards"));
+        // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
+        // are joined inside.
+        var atmega = Dip("atmega328p", "ATmega328P microcontroller", 3,
+            ["RESET", "PD0", "PD1", "PD2", "PD3", "PD4", "VCC", "GND", "XTAL1", "XTAL2", "PD5", "PD6", "PD7", "PB0",
+                "PB1", "PB2", "PB3", "PB4", "PB5", "AVCC", "AREF", "GND2", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5"],
+            "Microcontrollers", "ATMEGA328P-PU");
+        library.Add(new PartDefinition
+        {
+            Type = atmega.Type, Title = atmega.Title, Pins = atmega.Pins, Category = atmega.Category,
+            Marking = atmega.Marking, InternalConnections = [["GND", "GND2"]],
+        });
         library.Add(Categorized(Header("keypad-4x4", "4x4 keypad", ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
             "Displays and input"));
         // The screen's header in the order it sits along the breadboard, as the schematic lists it top to bottom

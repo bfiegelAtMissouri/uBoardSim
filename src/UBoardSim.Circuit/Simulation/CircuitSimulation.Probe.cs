@@ -41,8 +41,9 @@ public sealed partial class CircuitSimulation
     private Action Watch(PinRef pin, Action changed)
     {
         var node = NodeOf(pin);
-        if (directPins.TryGetValue(node, out var boardPin))
+        if (directPins.TryGetValue(node, out var direct))
         {
+            var boardPin = direct.Pin;
             Action<IDigitalPin> handler = _ => changed();
             boardPin.DriveChanged += handler;
             return () => boardPin.DriveChanged -= handler;

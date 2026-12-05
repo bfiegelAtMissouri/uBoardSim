@@ -17,6 +17,7 @@ using UBoardSim.App.Drawing;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Core.Assembler;
+using UBoardSim.Core.Boards;
 using UBoardSim.Core.Loading;
 
 namespace UBoardSim.App;
@@ -525,8 +526,12 @@ public partial class MainView : UserControl
 
     // ---- Programs -------------------------------------------------------------------------------------------
 
-    private PartInstance? BoardPart => Canvas.Project.Parts.FirstOrDefault(part =>
-        part.Type.StartsWith("arduino", StringComparison.Ordinal));
+    /// <summary>The microcontroller a program goes to: the selected one, else the first board, else the first
+    /// chip.</summary>
+    private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && BoardKinds.IsBoard(selected.Type)
+        ? selected
+        : Canvas.Project.Parts.Where(part => BoardKinds.IsBoard(part.Type))
+            .OrderBy(part => BoardKinds.SuppliesPower(part.Type) ? 0 : 1).FirstOrDefault();
 
     private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX or assembly)")
     {
@@ -539,7 +544,7 @@ public partial class MainView : UserControl
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (null == board)
         {
-            Message("Place a board first: the program runs on the board.");
+            Message("Place a board or a microcontroller chip first: the program runs on it.");
             return;
         }
         if (null == storage)
@@ -548,7 +553,7 @@ public partial class MainView : UserControl
         }
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Load a program for the board", FileTypeFilter = [ProgramFiles, FilePickerFileTypes.All],
+            Title = $"Load a program for {board.Id}", FileTypeFilter = [ProgramFiles, FilePickerFileTypes.All],
         });
         if (0 == files.Count)
         {
@@ -644,6 +649,15 @@ public partial class MainView : UserControl
 
     private readonly Dictionary<string, string> programNames = [];
 
+    /// <summary>A clock frequency as the chip's Clock list shows it.</summary>
+    private static string ClockChoice(long hertz) => hertz switch
+    {
+        16_000_000 => "16 MHz crystal",
+        8_000_000 => "8 MHz internal oscillator",
+        1_000_000 => "1 MHz internal (as shipped: CKDIV8)",
+        _ => BoardKinds.ClockText(hertz),
+    };
+
     private void UpdateProgramText()
     {
         var board = BoardPart;
@@ -664,12 +678,14 @@ public partial class MainView : UserControl
     public void Run()
     {
         Stop();
-        var board = BoardPart;
-        if (null != board && !programs.ContainsKey(board.Id))
+        foreach (var board in Canvas.Project.Parts.Where(part => BoardKinds.IsBoard(part.Type)))
         {
-            Message("Load a program for the board first (Program > Load HEX or assembly).");
-            BottomTabs.SelectedIndex = 1;
-            return;
+            if (!programs.ContainsKey(board.Id))
+            {
+                Message($"Load a program for {board.Id} first (select it, then Program > Load HEX or assembly).");
+                BottomTabs.SelectedIndex = 1;
+                return;
+            }
         }
         CircuitSimulation simulation;
         try
@@ -857,6 +873,7 @@ public partial class MainView : UserControl
 
     private void ShowProperties()
     {
+        UpdateProgramText(); // the toolbar names the program of the microcontroller a load goes to
         PropertiesPanel.Children.Clear();
         bool editing = null == runner;
         if (Canvas.SelectedPart is { } part)
@@ -929,8 +946,34 @@ public partial class MainView : UserControl
                         "A voltage from 0 to 30 V.");
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
-                case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
-                    Field("Program", new TextBlock { Text = ProgramText.Text, TextWrapping = TextWrapping.Wrap });
+                case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano" or BoardKinds.Atmega328p:
+                    if (BoardKinds.Atmega328p == part.Type)
+                    {
+                        long clock = BoardKinds.ClockHz(part);
+                        var clocks = new ComboBox
+                        {
+                            ItemsSource = Atmega328pChip.Clocks.Select(ClockChoice).ToArray(),
+                            SelectedItem = ClockChoice(clock), IsEnabled = editing, MinWidth = 200,
+                        };
+                        clocks.SelectionChanged += (_, _) =>
+                        {
+                            int index = clocks.SelectedIndex;
+                            if (0 <= index)
+                            {
+                                SetParam(part, BoardKinds.ClockParam, Project.Value(Atmega328pChip.Clocks[index]));
+                            }
+                        };
+                        Field("Clock", clocks);
+                        Note("Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) " +
+                            "has the chip's internal pull-up; held low, it holds the chip in reset. The crystal on " +
+                            "XTAL1 and XTAL2 is not simulated, only the frequency. SDA is PC4 and SCL is PC5: an I2C " +
+                            "bus needs pull-up resistors.");
+                    }
+                    Field("Program", new TextBlock
+                    {
+                        Text = programNames.TryGetValue(part.Id, out string? programName) ? programName : "No program",
+                        TextWrapping = TextWrapping.Wrap,
+                    });
                     var load = new Button { Content = "Load program..." };
                     load.Click += OnLoadProgram;
                     PropertiesPanel.Children.Add(load);

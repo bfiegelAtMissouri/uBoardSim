@@ -33,9 +33,9 @@ public static class PartArt
     /// <summary>The keypad's printed key faces, row by row.</summary>
     public static readonly string[] KeypadFaces = ["123A", "456B", "789C", "*0#D"];
 
-    /// <summary>Whether a part is a logic chip in a DIP package.</summary>
+    /// <summary>Whether a part is a chip in a DIP package: a logic chip, a linear IC, or a microcontroller.</summary>
     public static bool IsChip(PartDefinition definition) =>
-        definition.Category is "74LS TTL" or "CD4000 CMOS" or "Linear ICs";
+        definition.Category is "74LS TTL" or "CD4000 CMOS" or "Linear ICs" or "Microcontrollers";
 
     /// <summary>Whether a part is a three-lead package in a row (a regulator or a transistor: TO-220, TO-92, or
     /// TO-18).</summary>

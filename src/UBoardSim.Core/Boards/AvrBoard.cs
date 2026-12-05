@@ -332,6 +332,10 @@ public abstract class AvrBoard : IBoard
     /// counting at the release, and the RESET line is high.</summary>
     private void StartResetTimeout() => Cpu.AddClockEvent(() =>
     {
+        if (resetPinLow)
+        {
+            return; // the RESET pin still holds the chip in reset
+        }
         HeldInReset = false;
         Watchdog.ReleaseReset();
         ResetLine.Drive(true);
@@ -390,6 +394,34 @@ public abstract class AvrBoard : IBoard
             StartResetTimeout();
         }
     }
+
+    /// <summary>
+    /// The RESET pin held low (true) or released (false) from outside, as a circuit's wire does: held low, the chip
+    /// stays in reset with the RESET line low; released, it sets EXTRF in MCUSR and leaves reset after
+    /// <see cref="ResetTimeout"/> cycles.
+    /// </summary>
+    public void HoldResetPin(bool low)
+    {
+        if (low == resetPinLow)
+        {
+            return;
+        }
+        resetPinLow = low;
+        if (low)
+        {
+            ResetLine.Drive(false);
+            HoldInReset();
+            Cpu.Data[Chip.MCUSR] |= EXTRF;
+            return;
+        }
+        ResetLine.Drive(true);
+        if (powered && !brownOut)
+        {
+            StartResetTimeout();
+        }
+    }
+
+    private bool resetPinLow;
 
     /// <summary>
     /// Puts the CPU and every peripheral in its reset state: PC = 0, SP at the end of SRAM, SREG and the I/O

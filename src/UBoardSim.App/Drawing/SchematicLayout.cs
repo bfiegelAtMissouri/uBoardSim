@@ -73,7 +73,8 @@ public sealed class SchematicLayout
             {
                 continue;
             }
-            var boardPins = pins.Where(pin => project.TryPart(pin.Part) is { } part && BoardKinds.IsBoard(part.Type))
+            var boardPins = pins.Where(pin => project.TryPart(pin.Part) is { } part && BoardKinds.IsBoard(part.Type) &&
+                    BoardKinds.SuppliesPower(part.Type))
                 .Select(pin => pin.Pin).ToList();
             string? name =
                 boardPins.Any(pin => pin.StartsWith("GND", StringComparison.Ordinal)) ? "GND"
@@ -131,7 +132,7 @@ public sealed class SchematicLayout
         List<string> left, right;
         string kind;
         double width;
-        if (BoardKinds.IsBoard(part.Type))
+        if (BoardKinds.IsBoard(part.Type) && BoardKinds.SuppliesPower(part.Type))
         {
             // A board shows only the pins something connects to: power and analog on the left, digital on the right.
             // Pins joined on the board (its GND pins; A4 and SDA) show once, under the name of the net.

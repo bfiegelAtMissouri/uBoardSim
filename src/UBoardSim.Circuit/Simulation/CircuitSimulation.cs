@@ -8,9 +8,12 @@ using UBoardSim.Core.Boards;
 namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
-/// A project running: its microcontroller board, its parts, and the electrical network of its nets. Every net is a
-/// node of the network; board pins, chip outputs, resistors, LEDs, and switches are its elements, and each pin or chip
-/// input reads its node's voltage through its logic family's thresholds. One microcontroller board per project.
+/// A project running: its microcontrollers (Arduino boards and bare ATmega328P chips), its parts, and the electrical
+/// network of its nets. Every net is a node of the network; microcontroller pins, chip outputs, resistors, LEDs, and
+/// switches are its elements, and each pin or chip input reads its node's voltage through its logic family's
+/// thresholds. With more than one microcontroller, they run in turns of <see cref="TurnSeconds"/> of the design's time,
+/// each for the cycles of its own clock; a pin's change reaches the others through the network at once, so their
+/// TWIs, SPIs, and USARTs can talk over the wires.
 /// </summary>
 public sealed partial class CircuitSimulation
 {
@@ -44,7 +47,17 @@ public sealed partial class CircuitSimulation
 
     public ElectricalNetwork Network { get; } = new();
 
+    /// <summary>The first microcontroller: the first Arduino board, else the first chip. The Serial Monitor, the
+    /// screen, and the reset button use it.</summary>
     public AvrBoard? Board { get; private set; }
+
+    /// <summary>Every microcontroller that runs, by part id, in the project's order.</summary>
+    public IReadOnlyDictionary<string, AvrBoard> Boards => boards;
+
+    private readonly Dictionary<string, AvrBoard> boards = [];
+
+    /// <summary>How long each microcontroller runs before the next, with more than one.</summary>
+    public const double TurnSeconds = 1e-6;
 
     /// <summary>The Serial Monitor on the board's USB serial connection.</summary>
     public SerialTerminal? Terminal { get; private set; }
@@ -73,7 +86,9 @@ public sealed partial class CircuitSimulation
         Network.Clock = () => Time;
         FixSupplies();
         FixBenchSupplies();
-        foreach (var part in project.Parts)
+        // The Arduino boards first, so the first of them is Board.
+        foreach (var part in project.Parts.Where(part => BoardKinds.IsBoard(part.Type))
+                     .OrderBy(part => BoardKinds.SuppliesPower(part.Type) ? 0 : 1))
         {
             AddBoard(part);
         }
@@ -81,7 +96,7 @@ public sealed partial class CircuitSimulation
         {
             AddPart(part);
         }
-        if (null != Board)
+        if (null != Board && BoardKinds.SuppliesPower(Project.Part(BoardId!).Type))
         {
             IBoard board = Board;
             var usbSerial = new NetPin("D0", Network.Add(new Driver(NodeOf(new PinRef(BoardId!, "D0")))),
@@ -104,10 +119,14 @@ public sealed partial class CircuitSimulation
 
     private string? BoardId;
 
-    /// <summary>Powers the board on; the program starts after the reset time-out.</summary>
+    /// <summary>Powers the microcontrollers on; each program starts after its reset time-out.</summary>
     public void PowerOn()
     {
-        Board?.PowerOn();
+        foreach (var board in boards.Values)
+        {
+            board.PowerOn();
+        }
+        ownTime = 0;
         Network.SolveAll();
     }
 
@@ -127,6 +146,11 @@ public sealed partial class CircuitSimulation
     /// </summary>
     public void RunMilliseconds(double milliseconds)
     {
+        if (1 < boards.Count)
+        {
+            RunInTurns(milliseconds);
+            return;
+        }
         if (!dynamics)
         {
             if (null == Board)
@@ -159,19 +183,47 @@ public sealed partial class CircuitSimulation
         }
     }
 
+    /// <summary>Runs several microcontrollers in turns (see the class summary), stepping the capacitors after each turn
+    /// when there are any.</summary>
+    private void RunInTurns(double milliseconds)
+    {
+        double end = ownTime + milliseconds / 1000;
+        while (end - ownTime > 1e-12)
+        {
+            double step = Math.Min(dynamics ? Math.Min(StepSeconds, TurnSeconds) : TurnSeconds, end - ownTime);
+            ownTime += step;
+            foreach (var board in boards.Values)
+            {
+                long behind = (long)Math.Round(ownTime * board.CpuFrequencyHz) - board.Cpu.Cycles;
+                if (0 < behind)
+                {
+                    board.RunCycles(behind);
+                }
+            }
+            if (dynamics)
+            {
+                Network.Step();
+                foreach (var update in clockedUpdates)
+                {
+                    update(step);
+                }
+            }
+        }
+    }
+
     /// <summary>Parts that keep time themselves (a VCO): each is called after every time step with its length.</summary>
     private readonly List<Action<double>> clockedUpdates = [];
 
     /// <summary>The time step for capacitors.</summary>
     public double StepSeconds { get; set; } = 10e-6;
 
-    /// <summary>The design's time: the board's, or the design's own without a board.</summary>
-    public double Time => Board?.TimeSeconds ?? ownTime;
+    /// <summary>The design's time: the board's with one microcontroller, else the design's own.</summary>
+    public double Time => 1 == boards.Count ? Board!.TimeSeconds : ownTime;
 
     private double ownTime;
     private bool dynamics;
 
-    private readonly Dictionary<Node, AvrDigitalPin> directPins = [];
+    private readonly Dictionary<Node, (AvrDigitalPin Pin, AvrBoard Board)> directPins = [];
 
     /// <summary>Parts whose pins read a board pin's level straight from the board, not through the network.</summary>
     private static readonly Dictionary<string, string[]> DigitalReaders = new()
@@ -214,10 +266,10 @@ public sealed partial class CircuitSimulation
     public double Volts(PinRef pin)
     {
         var node = NodeOf(pin);
-        return directPins.TryGetValue(node, out var boardPin)
-            ? boardPin.Drive switch
+        return directPins.TryGetValue(node, out var direct)
+            ? direct.Pin.Drive switch
             {
-                PinDrive.High or PinDrive.InputPullUp => Board!.SupplyVolts,
+                PinDrive.High or PinDrive.InputPullUp => direct.Board.SupplyVolts,
                 _ => 0,
             }
             : node.Volts;
@@ -226,7 +278,7 @@ public sealed partial class CircuitSimulation
     /// <summary>The supply nets: a board's 5V, 3V3, and GND pins fix their nets' voltages.</summary>
     private void FixSupplies()
     {
-        foreach (var part in Project.Parts.Where(part => BoardKinds.IsBoard(part.Type)))
+        foreach (var part in Project.Parts.Where(part => BoardKinds.IsBoard(part.Type) && BoardKinds.SuppliesPower(part.Type)))
         {
             foreach (var definition in library.Definition(part.Type).Pins)
             {
@@ -252,17 +304,29 @@ public sealed partial class CircuitSimulation
 
     private void AddBoard(PartInstance part)
     {
-        if (!BoardKinds.IsBoard(part.Type))
+        bool chip = !BoardKinds.SuppliesPower(part.Type);
+        double supply = 5.0;
+        if (chip)
         {
-            return;
+            // A bare chip runs from its VCC net (1.8 to 5.5 V), with GND at 0 V.
+            var vcc = NodeOf(new PinRef(part.Id, "VCC"));
+            var ground = NodeOf(new PinRef(part.Id, "GND"));
+            if (vcc.FixedVolts is not { } volts || 1.8 > volts || 5.5 < volts || 0 != ground.FixedVolts)
+            {
+                Warnings.Add($"{part.Id}: VCC is not connected to a 1.8 to 5.5 V supply or GND is not connected to " +
+                    "GND, so the chip does nothing.");
+                return;
+            }
+            supply = volts;
         }
-        if (null != Board)
+        var uno = BoardKinds.Create(part);
+        if (chip)
         {
-            throw new NotSupportedException("A project runs one microcontroller board for now.");
+            uno.SupplyVolts = supply;
         }
-        var uno = BoardKinds.Create(part.Type);
-        Board = uno;
-        BoardId = part.Id;
+        Board ??= uno;
+        BoardId ??= part.Id;
+        boards[part.Id] = uno;
         behaviors[part.Id] = uno;
         if (null != programs && programs.TryGetValue(part.Id, out string? hex))
         {
@@ -275,15 +339,27 @@ public sealed partial class CircuitSimulation
                 : Path.Combine(programDirectory, part.Program);
             uno.LoadHex(File.ReadAllText(path));
         }
+        // SDA and SCL are wires: the TWI reads a slave elsewhere on them, and a board's own pull-up resistors (the
+        // Mega's 10 kΩ) are resistors in the network.
+        uno.I2cBus.WiredToCircuit = true;
+        bool boardPullUps = uno.I2cBus.PullUpResistors;
+        uno.I2cBus.PullUpResistors = false;
+        var family = new LogicFamily("AVR", 0.3 * supply, 0.6 * supply);
         foreach (string name in uno.PinNames)
         {
             var pin = (AvrDigitalPin)uno.Pin(name);
-            var node = NodeOf(new PinRef(part.Id, name));
-            if (OnlyReadDigitally(new PinRef(part.Id, name)))
+            var partPin = new PinRef(part.Id, BoardKinds.PartPin(part.Type, name));
+            var node = NodeOf(partPin);
+            bool i2cLine = (pin.Port, pin.Bit) == uno.Twi.Sda || (pin.Port, pin.Bit) == uno.Twi.Scl;
+            if (boardPullUps && i2cLine)
+            {
+                Network.Add(new Driver(node)).Drive(supply, 10_000);
+            }
+            else if (OnlyReadDigitally(partPin))
             {
                 // Nothing on the net draws current or reads a voltage: skip the network, whose solving would cost
                 // time on every edge of a fast signal such as SPI's clock. Its voltage comes from the pin's drive.
-                directPins[node] = pin;
+                directPins[node] = (pin, uno);
                 continue;
             }
             var driver = Network.Add(new Driver(node));
@@ -307,7 +383,7 @@ public sealed partial class CircuitSimulation
             }
             pin.DriveChanged += _ => Update();
             Update();
-            var level = LogicFamily.Avr.Input(node);
+            var level = family.Input(node);
             level.Changed += signal => pin.Apply(signal.Level);
             node.Changed += changed =>
             {
@@ -324,8 +400,21 @@ public sealed partial class CircuitSimulation
             string name = definition.Name;
             NodeOf(new PinRef(part.Id, name)).Changed += changed => uno.SetAnalogVoltage(name, changed.Volts);
         }
-        // RESET: the board's 10 kΩ pull-up, and the reset button (or a programmer) pulling the line low.
         var reset = NodeOf(new PinRef(part.Id, "RESET"));
+        if (chip)
+        {
+            // RESET: the chip's internal pull-up (30 to 60 kΩ), and the line held low from outside holding the chip
+            // in reset.
+            Network.Add(new Driver(reset)).Drive(supply, 45_000);
+            var resetLevel = family.Input(reset);
+            resetLevel.Changed += line => uno.HoldResetPin(!line.Level);
+            if (!resetLevel.Level)
+            {
+                uno.HoldResetPin(true);
+            }
+            return;
+        }
+        // RESET: the board's 10 kΩ pull-up, and the reset button (or a programmer) pulling the line low.
         Network.Add(new Driver(reset)).Drive(5.0, 10_000);
         var button = Network.Add(new Driver(reset));
         uno.ResetLine.Changed += line =>
@@ -480,10 +569,11 @@ public sealed partial class CircuitSimulation
             Warnings.Add($"{part.Id}: the screen needs a board.");
             return;
         }
+        string boardType = Project.Part(BoardId).Type;
         bool Joined(string screenPin, string boardPin) =>
-            Netlist.Connected(new PinRef(part.Id, screenPin), new PinRef(BoardId, boardPin));
+            Netlist.Connected(new PinRef(part.Id, screenPin), new PinRef(BoardId, BoardKinds.PartPin(boardType, boardPin)));
         string? BoardPinOn(string screenPin) => Board.PinNames.FirstOrDefault(name => Joined(screenPin, name));
-        var (mosi, sck) = BoardKinds.SpiPins(Project.Part(BoardId).Type);
+        var (mosi, sck) = BoardKinds.SpiPins(boardType);
         if (!Joined("SDA", mosi) || !Joined("SCL", sck))
         {
             Warnings.Add($"{part.Id}: SDA and SCL must go to {mosi} (MOSI) and {sck} (SCK), the board's SPI pins.");

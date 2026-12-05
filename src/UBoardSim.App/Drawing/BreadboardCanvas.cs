@@ -767,7 +767,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             }
             if (PartArt.Boards.TryGetValue(part.Type, out var look) && look.ResetButton.Contains(local))
             {
-                Run?.Simulation.Board?.PressReset();
+                if (null != Run && Run.Simulation.Boards.TryGetValue(part.Id, out var clicked))
+                {
+                    clicked.PressReset();
+                }
                 Status?.Invoke("Reset.");
                 return;
             }

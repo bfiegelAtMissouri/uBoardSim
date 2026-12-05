@@ -142,6 +142,48 @@ public class MainViewTests
         Assert.Null(window.View.Board.Run);
     });
 
+    [Fact(DisplayName = "App: a bare ATmega328P on the breadboard, powered by the Uno, runs its own program beside the Uno's and lights its LED; its properties offer the clock")]
+    public void ChipRuns() => Gui.Run(window =>
+    {
+        var view = window.View;
+        // The chip across the gap with pin 1 at f11: VCC (pin 7) f17, GND (pin 8) f18, PB5 (pin 19) e20.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "chip", "type": "atmega328p", "x": 10, "y": 4, "params": { "clock": 8000000 } },
+                { "id": "r1", "type": "resistor", "x": 19, "y": 0, "legs": { "1": { "x": 19, "y": 0 }, "2": { "x": 25, "y": 0 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 25, "y": 1, "legs": { "A": { "x": 25, "y": 1 }, "K": { "x": 26, "y": 1 } } }
+              ],
+              "wires": [
+                { "from": "bb.j17", "to": "uno.5V", "color": "red" },
+                { "from": "bb.j18", "to": "uno.GND1", "color": "black" },
+                { "from": "bb.c27", "to": "uno.GND3", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "chip.ubsim", null);
+        Assert.True(view.SetProgram(project.Part("uno"), "idle.S", "loop: rjmp loop", null));
+        view.Run();
+        Assert.Null(view.Runner); // the chip has no program yet
+        Assert.True(view.SetProgram(project.Part("chip"), "led.S", """
+            sbi 0x04, 5
+            sbi 0x05, 5
+            loop: rjmp loop
+            """, null));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        view.Runner!.Advance(100);
+        Assert.Equal(8_000_000, view.Runner.Simulation.Boards["chip"].CpuFrequencyHz);
+        Assert.True(window.View.Board.Run!.Led("led1")!.IsOn);
+        view.Stop();
+        view.Board.Select(project.Part("chip"));
+        Gui.Settle();
+        Gui.Screenshot(window, "atmega328p-chip");
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe sketch runs in the example; clicking keys plays a move")]
     public void TicTacToeRuns()
     {

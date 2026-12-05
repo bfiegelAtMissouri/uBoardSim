@@ -161,7 +161,10 @@ What is simplified or left out:
   period and counts its high period from when the line rises, so a device stretching the clock or another master
   with a longer low period delays it; a master that pulls SCL low first ends the high period, and the TWI's low
   period starts at that fall (clock synchronization). With nothing pulling SCL up, the line never rises and the
-  transfer waits, as on the chip. The TWI checks arbitration in the address and data bytes it sends.
+  transfer waits, as on the chip. The TWI checks arbitration in the address and data bytes it sends. In a design
+  (`AvrI2cBus.WiredToCircuit`), SDA and SCL are wires: the pull-up resistors are parts of the circuit (the Mega's
+  are 10 kΩ resistors to its 5 V), and a master reads an address's or byte's acknowledge bit, and each data bit it
+  reads, from SDA while SCL is high, so another microcontroller's TWI on the wires answers it.
 - Lock bits: the read-while-write section can be read while RWWSB is set (the datasheet leaves the result
   undefined). A forbidden LPM read returns 0x01, measured on an ATmega2560 only.
 - Timer2's asynchronous mode: the synchronization of its interrupt flags ("3 processor cycles plus one timer
@@ -302,10 +305,25 @@ opens the example, `?project=URL` opens a project file, `?hex=URL` loads the boa
 assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
 
-**Boards.** A design holds one board: the Uno R3, the Mega 2560 R3, or the Nano. The Mega's headers are in the
-Uno's places, with the communication header, A8 to A15, and the double header (D22 to D53) added; its SPI is on D50
-to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and A7 are analog inputs
-only. The Fio is simulated but not yet in the parts list.
+**Boards.** The boards are the Uno R3, the Mega 2560 R3, and the Nano. The Mega's headers are in the Uno's places,
+with the communication header, A8 to A15, and the double header (D22 to D53) added; its SPI is on D50 to D53. The
+Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap; A6 and A7 are analog inputs only. The Fio
+is simulated but not yet in the parts list.
+
+**Microcontroller chips.** The ATmega328P (under Microcontrollers in the parts list) is the Uno's chip on its own,
+in the 28-pin DIP, for a circuit built around it: it sits across the breadboard's center gap, and its pins have the
+datasheet's names (PD0 to PD7, PB0 to PB5, PC0 to PC5, RESET, VCC, AVCC, AREF, the two GND pins, XTAL1, and XTAL2).
+It runs from the supply wired to VCC (1.8 to 5.5 V, with GND at 0 V), not from a board; without it, the chip does
+nothing and the Messages say so. Its Clock property is the frequency it runs at: a 16 MHz crystal (the fuses that
+Arduino's boot loader sets), the internal 8 MHz oscillator, or the 1 MHz a new chip runs at (CKDIV8 programmed). The
+crystal is not simulated, only the frequency, so nothing need be wired to XTAL1 and XTAL2. RESET has the chip's
+internal pull-up; held low, it holds the chip in reset, and the program starts 65 ms after it is released. Each chip
+and board gets its own program: select it, then Program > Load (Run asks for any without one). A design can hold
+several microcontrollers, boards and chips; they run in turns of 1 µs of the design's time, each for the cycles of
+its own clock, and a pin's change reaches the others through the circuit at once. So one can be another's I2C slave:
+its TWI answers, through the wires and the pull-up resistors on SDA (PC4) and SCL (PC5), the master's address and
+bytes, and holds SCL low while its program handles each one. The Serial Monitor, the screen, and the toolbar's Reset
+belong to the first board (or the first chip, with no board).
 
 **Parts catalog.** The parts list groups the parts (boards, breadboards, basic parts, displays and input, 74LS TTL,
 CD4000 CMOS) and has a search box. The logic chips are those of the lab's 74LS and CD4000 drawers that have no analog
@@ -515,8 +533,8 @@ asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept 
   pull-up and no switch pressed, FluidNC reports that input as active at startup and enters an alarm; the X and Y
   inputs are active low.
 
-**Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board runs only
-once the board has a program.
+**Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board or a
+microcontroller chip runs only once each has a program.
 
 ## Measured on real boards
 
@@ -545,7 +563,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the analog comparator (`AvrAnalogComparator`), the TWI (`AvrTwi`), sleep and PRR (`AvrPowerManagement`), MCUCR
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
-| `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
+| `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, the bare ATmega328P (`Atmega328pChip`), and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal`, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, `StaticRam`, `Vl53l1x`, `Lsm6dsox`, `Bme280`, and `Max17048` |
 | `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
@@ -880,6 +898,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; each test runs with the parts wired in code and again from the build's project file (`tests/Projects/tic-tac-toe.ubsim`) through `CircuitSimulation`; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
+| `MicrocontrollerChipTests` | The ATmega328P's 28 pins with the datasheet's names; the chip without VCC doing nothing; at 8 MHz, its program toggling PB5 at 4 kHz beside an Uno; RESET wired to GND holding it in reset; and as an I2C slave at 0x42, wired to an Uno's A4 and A5 with 4.7 kΩ pull-up resistors, receiving a byte and answering a read with a repeated START (each side's TWI statuses) |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |
 | `InputCaptureTests` | Timer1 input capture: each edge, ICF1 and the interrupt, the noise canceler, no capture when ICR1 is TOP, a capture by the program writing PORTB0, the 16-bit read of ICR1, and the analog comparator as the source |
@@ -932,7 +951,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 
 | Tests | What they check |
 |:--|:--|
-| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups (diodes and transistors among them) and search, with catalog chips, diodes, and transistors placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; and version notes added on save, kept through undo, listed, and the note bar's Enter and Escape |
+| `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; a bare ATmega328P powered by the Uno, refused a run until it has a program, then lighting its LED at 8 MHz; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups (diodes and transistors among them) and search, with catalog chips, diodes, and transistors placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; and version notes added on save, kept through undo, listed, and the note bar's Enter and Escape |
 | `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder and its web server forwarded once the computer joins its access point, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder); and, with `UBOARDSIM_DLC32_I2S_SKETCH` as for `Esp32ClassicTests`, the logic analyzer recording I2S0's pads and the beeper output with its I2S decoder reading the left word 0x80 |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 

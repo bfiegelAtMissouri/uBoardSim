@@ -263,6 +263,9 @@ public sealed partial class AvrTwi
     {
         SdaPort?.PeripheralOverridePin(config.SdaPin, enabled ? false : null, null);
         SclPort?.PeripheralOverridePin(config.SclPin, enabled ? false : null, null);
+        // The bus monitor starts from the lines as they are, whatever changed while it was off (a reset of the port).
+        lastSda = SdaPort?.PinLevel(config.SdaPin) ?? true;
+        lastScl = SclPort?.PinLevel(config.SclPin) ?? true;
     }
 
     /// <summary>Drives SDA low (<paramref name="low"/> true) or releases it, while the TWI is enabled.</summary>
@@ -283,10 +286,10 @@ public sealed partial class AvrTwi
     public bool SdaLevel => SdaPort?.PinLevel(config.SdaPin) ?? true;
 
     /// <summary>The SDA port and pin, for the bus to apply the level a device drives.</summary>
-    internal (AvrIoPort? Port, int Pin) Sda => (SdaPort, config.SdaPin);
+    public (AvrIoPort? Port, int Pin) Sda => (SdaPort, config.SdaPin);
 
     /// <summary>The SCL port and pin.</summary>
-    internal (AvrIoPort? Port, int Pin) Scl => (SclPort, config.SclPin);
+    public (AvrIoPort? Port, int Pin) Scl => (SclPort, config.SclPin);
 
     public double SclFrequency => freqHz / (16.0 + 2 * cpu.Data[config.TWBR] * Prescaler);
 

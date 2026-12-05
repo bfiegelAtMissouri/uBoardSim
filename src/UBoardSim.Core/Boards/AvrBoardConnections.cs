@@ -89,6 +89,10 @@ public sealed class AvrSpiBus : ISpiBus
 /// the acknowledge bit of each byte (<see cref="II2cDevice.ClockStretchSeconds"/>) or before each bit
 /// (<see cref="II2cDevice.BitClockStretchSeconds"/>), which delays the TWI the same way. When another master wins the
 /// arbitration (see AvrTwi.Slave.cs), the bus clocks out the rest of the byte without driving SDA.
+/// <para>With <see cref="WiredToCircuit"/>, the lines are wires of a circuit, which apply their levels to the pins: the
+/// bus then leaves the pins' levels to the circuit, and an address or byte that no device here answers goes to the
+/// wire. The TWI takes the acknowledge bit from SDA while SCL is high, and in a read, each data bit, so a slave
+/// elsewhere on the wires (another microcontroller's TWI) answers.</para>
 /// </summary>
 public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 {
@@ -165,7 +169,10 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         {
             busHoldsSclLow = true;
         }
-        port?.SetPin(pin, false);
+        if (!WiredToCircuit)
+        {
+            port?.SetPin(pin, false);
+        }
     }
 
     /// <summary>Stops the bus side (a device) from pulling a line low: the pull-ups, if any, hold it high.</summary>
@@ -178,6 +185,10 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         else
         {
             busHoldsSclLow = false;
+        }
+        if (WiredToCircuit)
+        {
+            return; // the circuit applies the line's level
         }
         if (PullUpResistors)
         {
@@ -192,6 +203,23 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     public void AddDevice(II2cDevice device) => devices.Add(device);
 
     public void RemoveDevice(II2cDevice device) => devices.Remove(device);
+
+    /// <summary>True when SDA and SCL are wires of a circuit, which sets the pins' levels (see the class
+    /// summary).</summary>
+    public bool WiredToCircuit { get; set; }
+
+    /// <summary>The level of SDA as the TWI reads it.</summary>
+    private bool SdaHigh
+    {
+        get
+        {
+            var (port, pin) = twi.Sda;
+            return port?.PinLevel(pin) ?? true;
+        }
+    }
+
+    /// <summary>Whether the transfer goes to a slave on the wire: a circuit, and no device here addressed.</summary>
+    private bool ToWire => WiredToCircuit && null == current;
 
     /// <summary>CPU cycles per SCL period.</summary>
     private long BitCycles => Math.Max(4, (long)Math.Round(freqHz / twi.SclFrequency));
@@ -503,13 +531,100 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
         {
             current = null;
         }
-        SendByte((byte)((address << 1) | (write ? 0 : 1)), ack, current, () => twi.CompleteConnect(ack));
+        byte value = (byte)((address << 1) | (write ? 0 : 1));
+        if (ToWire)
+        {
+            SendByteToWire(value, twi.CompleteConnect);
+            return;
+        }
+        SendByte(value, ack, current, () => twi.CompleteConnect(ack));
     }
 
     void ITwiEventHandler.WriteByte(byte value)
     {
+        if (ToWire)
+        {
+            SendByteToWire(value, twi.CompleteWrite);
+            return;
+        }
         bool ack = null != current && current.Write(value);
         SendByte(value, ack, current, () => twi.CompleteWrite(ack), BitStretchCycles(current));
+    }
+
+    /// <summary>Puts a byte on SDA for a slave on the wire, and reads its acknowledge bit from SDA while SCL is
+    /// high.</summary>
+    private void SendByteToWire(byte value, Action<bool> complete)
+    {
+        bool acknowledged = false;
+        var steps = new List<ClockCycle>();
+        for (int bit = 0; 8 > bit; ++bit)
+        {
+            bool one = 0 != (value & (0x80 >> bit));
+            steps.Add(new ClockCycle
+            {
+                DataOffset = Quarter,
+                Data = () =>
+                {
+                    if (!twi.ArbitrationLost)
+                    {
+                        twi.DriveSda(!one);
+                    }
+                },
+                High = () => twi.CheckArbitration(one),
+            });
+        }
+        steps.Add(new ClockCycle
+        {
+            DataOffset = Quarter,
+            Data = () =>
+            {
+                if (!twi.ArbitrationLost)
+                {
+                    twi.DriveSda(false); // the TWI releases SDA for the acknowledge bit
+                }
+            },
+            High = () => acknowledged = !SdaHigh,
+        });
+        RunClock(steps, Quarter, () =>
+        {
+            if (twi.ArbitrationLost)
+            {
+                twi.CompleteLostArbitration();
+            }
+            else
+            {
+                complete(acknowledged);
+            }
+        });
+    }
+
+    /// <summary>Reads a byte from a slave on the wire, each bit from SDA while SCL is high, then sends the TWI's ACK
+    /// or NACK.</summary>
+    private void ReadByteFromWire(bool ack)
+    {
+        int value = 0;
+        var steps = new List<ClockCycle>();
+        for (int bit = 0; 8 > bit; ++bit)
+        {
+            int mask = 0x80 >> bit;
+            steps.Add(new ClockCycle
+            {
+                AtLowStart = 0 == bit ? () => twi.DriveSda(false) : null, // the slave drives the data bits
+                High = () =>
+                {
+                    if (SdaHigh)
+                    {
+                        value |= mask;
+                    }
+                },
+            });
+        }
+        steps.Add(new ClockCycle
+        {
+            DataOffset = Quarter,
+            Data = () => twi.DriveSda(ack), // ACK: the TWI pulls SDA low; NACK: it leaves SDA high
+        });
+        RunClock(steps, Quarter, () => twi.CompleteRead((byte)value));
     }
 
     /// <summary>A device that stretches each bit holds SCL low from the start of the low period until
@@ -519,6 +634,11 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 
     void ITwiEventHandler.ReadByte(bool ack)
     {
+        if (ToWire)
+        {
+            ReadByteFromWire(ack);
+            return;
+        }
         var device = current;
         byte value = device?.Read(ack) ?? 0xFF;
         long stretch = BitStretchCycles(device);
