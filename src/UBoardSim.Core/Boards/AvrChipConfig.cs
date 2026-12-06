@@ -66,6 +66,10 @@ public sealed record AvrChipConfig
     /// (a crystal or resonator, SUT1:0 = 11), 64 with the internal RC oscillator's default start-up time.</summary>
     public double ResetDelayMilliseconds { get; init; } = 65;
 
+    /// <summary>True for one-word interrupt vectors with the ATmega328P's two-word vector addresses (the ATmega48PA and
+    /// ATmega88PA); see <see cref="Cpu.AvrCpu.HalveVectorAddresses"/>.</summary>
+    public bool HalveVectorAddresses { get; init; }
+
     /// <summary>The typical power-on reset thresholds VPOT, rising and falling, in volts.</summary>
     public required double PowerOnRisingVolts { get; init; }
     public required double PowerOnFallingVolts { get; init; }
@@ -98,6 +102,42 @@ public static class AvrChipConfigs
         PowerOnRisingVolts = 1.5,
         PowerOnFallingVolts = 1.0,
     };
+
+    /// <summary>The ATmega168PA: 16 KB of flash, 1 KB of SRAM, 512 bytes of EEPROM, and the ATmega328P's peripherals;
+    /// 64-word pages and a 1024-word no-read-while-write section.</summary>
+    public static readonly AvrChipConfig Atmega168 = AtmegaX8("ATmega168PA", 16 * 1024, 1024, 512, 64);
+
+    /// <summary>The ATmega88PA: 8 KB of flash, 1 KB of SRAM, 512 bytes of EEPROM, one-word interrupt vectors, 32-word
+    /// pages.</summary>
+    public static readonly AvrChipConfig Atmega88 = AtmegaX8("ATmega88PA", 8 * 1024, 1024, 512, 32);
+
+    /// <summary>The ATmega48PA: 4 KB of flash, 512 bytes of SRAM, 256 bytes of EEPROM, one-word interrupt vectors, and
+    /// no boot loader section (so no IVSEL). Its self-programming (SPM from anywhere, with SELFPRGEN) is not
+    /// simulated.</summary>
+    public static readonly AvrChipConfig Atmega48 = AtmegaX8("ATmega48PA", 4 * 1024, 512, 256, 32);
+
+    /// <summary>
+    /// An ATmega48PA, ATmega88PA, or ATmega168PA: the ATmega328P with less memory, BODLEVEL in the high fuse, BOOTSZ and
+    /// BOOTRST in the extended fuse, and on the ATmega48PA and ATmega88PA one-word interrupt vectors.
+    /// </summary>
+    private static AvrChipConfig AtmegaX8(string name, int flashBytes, int sramBytes, int eepromBytes, int pageWords)
+    {
+        bool tiny = 4096 == flashBytes;
+        return Atmega328P with
+        {
+            Name = name,
+            FlashBytes = flashBytes,
+            SramBytes = sramBytes,
+            Eeprom = AvrEepromConfigs.Eeprom with { Size = eepromBytes },
+            HalveVectorAddresses = 16 * 1024 > flashBytes,
+            McuControl = tiny ? AvrMcuControlConfigs.Atmega328 with { HasIvsel = false } : AvrMcuControlConfigs.Atmega328,
+            SelfProgramming = tiny ? null : AvrSelfProgrammingConfigs.SelfProgramming with
+            {
+                PageWords = pageWords, NrwwStartWord = flashBytes / 2 - 1024,
+            },
+            DefaultFuses = AvrFuses.AtmegaX8(flashBytes),
+        };
+    }
 
     /// <summary>
     /// The ATmega2560: 256 KB of flash, 8 KB of SRAM from 0x200, 4 KB of EEPROM, ports A to L. The power-on reset

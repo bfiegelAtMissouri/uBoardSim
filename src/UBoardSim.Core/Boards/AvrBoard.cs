@@ -175,7 +175,10 @@ public abstract class AvrBoard : IBoard
         // The flash starts erased: every word 0xFFFF, as on a chip that holds only what has been programmed.
         var flash = new ushort[chip.FlashBytes / 2];
         Array.Fill(flash, (ushort)0xFFFF);
-        Cpu = new AvrCpu(flash, chip.SramBytes, chip.RegisterSpace);
+        Cpu = new AvrCpu(flash, chip.SramBytes, chip.RegisterSpace)
+        {
+            HalveVectorAddresses = chip.HalveVectorAddresses,
+        };
         Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
         Spi = null == chip.Spi ? null : new AvrSpi(Cpu, chip.Spi, frequencyHz);

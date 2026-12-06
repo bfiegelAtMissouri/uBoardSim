@@ -43,6 +43,34 @@ public sealed record AvrFuses
     /// <summary>The position of BODLEVEL0: bit 0, or bit 1 in the ATtiny2313A/4313's high fuse.</summary>
     public int BodLevelShift { get; init; }
 
+    /// <summary>True when BOOTSZ1:0 and BOOTRST are extended fuse bits 2:0 (the ATmega88PA and ATmega168PA) rather
+    /// than high fuse bits 2:0.</summary>
+    public bool BootFusesInExtended { get; init; }
+
+    /// <summary>
+    /// The ATmega48PA, ATmega88PA, or ATmega168PA (<paramref name="flashBytes"/> 4096, 8192, or 16384), with the fuses
+    /// of the ATmega328P chip's defaults moved to where these parts keep them: low 0xFF, high 0xDD (BODLEVEL2:0 = 101,
+    /// 2.7 V), and extended 0xF9 (BOOTRST unprogrammed, BOOTSZ1:0 = 00) or 0xFF on the ATmega48PA, which has no boot
+    /// loader section. The boot loader section is 128 to 1024 words. The signatures are 0x1E 0x92 0x0A, 0x1E 0x93
+    /// 0x0F, and 0x1E 0x94 0x0B.
+    /// </summary>
+    public static AvrFuses AtmegaX8(int flashBytes) => new()
+    {
+        Low = 0xFF,
+        High = 0xDD,
+        Extended = 4096 == flashBytes ? (byte)0xFF : (byte)0xF9,
+        Signature = flashBytes switch
+        {
+            4096 => [0x1E, 0x92, 0x0A],
+            8192 => [0x1E, 0x93, 0x0F],
+            _ => [0x1E, 0x94, 0x0B],
+        },
+        FlashWords = flashBytes / 2,
+        BootSizes = 4096 == flashBytes ? [] : [128, 256, 512, 1024],
+        BodLevelInHighFuse = true,
+        BootFusesInExtended = true,
+    };
+
     /// <summary>
     /// An ATtiny with <paramref name="flashBytes"/> of flash and the signature bytes <paramref name="signature"/>, with
     /// low fuse <paramref name="low"/> (0xE2, or 0xE4 on the ATtiny2313A/4313: the 8 MHz internal oscillator, CKDIV8
@@ -99,7 +127,10 @@ public sealed record AvrFuses
 
     /// <summary>The boot loader section size in words that BOOTSZ1:0 selects: on the ATmega328P 256 (11), 512, 1024, or
     /// 2048 (00).</summary>
-    public int BootSizeWords => 0 == BootSizes.Count ? 0 : BootSizes[3 - ((High >> 1) & 0x03)];
+    public int BootSizeWords => 0 == BootSizes.Count ? 0 : BootSizes[3 - ((BootFuses >> 1) & 0x03)];
+
+    /// <summary>The fuse byte with BOOTSZ1:0 and BOOTRST.</summary>
+    private byte BootFuses => BootFusesInExtended ? Extended : High;
 
     /// <summary>The word address where the boot loader section starts, at the end of the flash: on the ATmega328P
     /// 0x3F00 to 0x3800.</summary>
@@ -110,7 +141,7 @@ public sealed record AvrFuses
     public bool JtagEnabled => 0 == (High & 0x40);
 
     /// <summary>True when BOOTRST is programmed: reset starts the program at the boot loader section.</summary>
-    public bool BootReset => 0 != BootSizes.Count && 0 == (High & 0x01);
+    public bool BootReset => 0 != BootSizes.Count && 0 == (BootFuses & 0x01);
 
     /// <summary>The boot lock bits BLB02:01, the protection of the application section (3 = none).</summary>
     public int ApplicationLockMode => (Lock >> 2) & 0x03;

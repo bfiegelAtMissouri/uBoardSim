@@ -523,6 +523,13 @@ public sealed class AvrCpu
     /// <summary>The word address of the interrupt vector table: 0, or the boot loader section's start with IVSEL set.</summary>
     public int InterruptVectorBase { get; set; }
 
+    /// <summary>
+    /// True for a part whose interrupt vectors are one word each (an RJMP) while its interrupt configurations give the
+    /// word addresses of two-word vectors (the ATmega48PA and ATmega88PA, whose peripherals are the ATmega328P's): an
+    /// interrupt then jumps to half the configured address.
+    /// </summary>
+    public bool HalveVectorAddresses { get; set; }
+
     /// <summary>Until this cycle, no interrupt is taken (the IVCE timed sequence), whatever SREG's I bit is.</summary>
     public long InterruptsBlockedUntil { get; set; } = long.MinValue;
 

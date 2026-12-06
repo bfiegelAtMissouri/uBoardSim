@@ -53,15 +53,21 @@ public sealed class PartLibrary
         library.Add(Categorized(ArduinoNano(), "Boards"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
         // are joined inside.
-        var atmega = Dip("atmega328p", "ATmega328P microcontroller", 3,
-            ["RESET", "PD0", "PD1", "PD2", "PD3", "PD4", "VCC", "GND", "XTAL1", "XTAL2", "PD5", "PD6", "PD7", "PB0",
-                "PB1", "PB2", "PB3", "PB4", "PB5", "AVCC", "AREF", "GND2", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5"],
-            "Microcontrollers", "ATMEGA328P-PU");
-        library.Add(new PartDefinition
+        // The ATmega168PA, ATmega88PA, and ATmega48PA have the same pins.
+        foreach (var (type, name, marking) in new[] { ("atmega328p", "ATmega328P", "ATMEGA328P-PU"),
+                     ("atmega168", "ATmega168PA", "ATMEGA168PA"), ("atmega88", "ATmega88PA", "ATMEGA88PA"),
+                     ("atmega48", "ATmega48PA", "ATMEGA48PA") })
         {
-            Type = atmega.Type, Title = atmega.Title, Pins = atmega.Pins, Category = atmega.Category,
-            Marking = atmega.Marking, InternalConnections = [["GND", "GND2"]],
-        });
+            var atmega = Dip(type, $"{name} microcontroller", 3,
+                ["RESET", "PD0", "PD1", "PD2", "PD3", "PD4", "VCC", "GND", "XTAL1", "XTAL2", "PD5", "PD6", "PD7", "PB0",
+                    "PB1", "PB2", "PB3", "PB4", "PB5", "AVCC", "AREF", "GND2", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5"],
+                "Microcontrollers", marking);
+            library.Add(new PartDefinition
+            {
+                Type = atmega.Type, Title = atmega.Title, Pins = atmega.Pins, Category = atmega.Category,
+                Marking = atmega.Marking, InternalConnections = [["GND", "GND2"]],
+            });
+        }
         // The ATtiny25, ATtiny45, and ATtiny85 in their 8-pin DIP, pin 1 first (datasheet "Pin Configurations"): pin 1
         // is RESET (PB5, ADC0).
         foreach (var (type, name) in new[] { ("attiny85", "ATtiny85"), ("attiny45", "ATtiny45"), ("attiny25", "ATtiny25") })

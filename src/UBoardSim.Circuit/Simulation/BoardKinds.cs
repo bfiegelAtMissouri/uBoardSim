@@ -8,7 +8,7 @@ namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
 /// The microcontrollers a design can hold: the Arduino boards, which supply 5 V and 3.3 V from their pins, and the
-/// bare chips (the ATmega328P, the ATtiny25, ATtiny45, and ATtiny85, the ATtiny24, ATtiny44, and ATtiny84, and the
+/// bare chips (the ATmega328P, 168PA, 88PA, and 48PA, the ATtiny25, ATtiny45, and ATtiny85, the ATtiny24, ATtiny44, and ATtiny84, and the
 /// ATtiny2313A and ATtiny4313), which run from the supply wired to their VCC.
 /// For each: the simulated board for a part, the part's pin for each of the board's pins (a chip's pins have the
 /// datasheet's names, PD0 for the Arduino core's D0), its SPI pins, and for a chip the clocks it offers.
@@ -27,6 +27,9 @@ public static class BoardKinds
     /// <summary>The part type of the bare ATmega328P.</summary>
     public const string Atmega328p = "atmega328p";
 
+    /// <summary>The part types of the bare ATmega168PA, ATmega88PA, and ATmega48PA, the ATmega328P with less memory.</summary>
+    public const string Atmega168 = "atmega168", Atmega88 = "atmega88", Atmega48 = "atmega48";
+
     /// <summary>The part types of the bare ATtiny85, ATtiny45, and ATtiny25.</summary>
     public const string Attiny85 = "attiny85", Attiny45 = "attiny45", Attiny25 = "attiny25";
 
@@ -44,10 +47,10 @@ public static class BoardKinds
         ["arduino-uno-r3"] = new(_ => new ArduinoUno(), "D11", "D12", "D13", true),
         ["arduino-mega-2560"] = new(_ => new ArduinoMega2560(), "D51", "D50", "D52", true),
         ["arduino-nano"] = new(_ => new ArduinoNano(), "D11", "D12", "D13", true),
-        [Atmega328p] = new(part => new Atmega328pChip(ClockHz(part)), "D11", "D12", "D13", false)
-        {
-            Clocks = [16_000_000, 8_000_000, 1_000_000], PartPin = Atmega328pChip.PortPinName,
-        },
+        [Atmega328p] = Mega(AvrChipConfigs.Atmega328P),
+        [Atmega168] = Mega(AvrChipConfigs.Atmega168),
+        [Atmega88] = Mega(AvrChipConfigs.Atmega88),
+        [Atmega48] = Mega(AvrChipConfigs.Atmega48),
         // The USI's three-wire pins, DO (PB1), DI (PB0), and USCK (PB2); the USI is not simulated.
         [Attiny85] = Tiny(AvrChipConfigs.Attiny85),
         [Attiny45] = Tiny(AvrChipConfigs.Attiny45),
@@ -72,6 +75,15 @@ public static class BoardKinds
         {
             Clocks = AttinyX4Chip.Clocks, PartPin = AttinyX4Chip.PortPinName,
         };
+
+    private static Kind Mega(AvrChipConfig chip) =>
+        new(part => new Atmega328pChip(ClockHz(part), chip), "D11", "D12", "D13", false)
+        {
+            Clocks = Atmega328pChip.Clocks, PartPin = Atmega328pChip.PortPinName,
+        };
+
+    /// <summary>Whether <paramref name="type"/> is the ATmega328P or one of its smaller versions.</summary>
+    public static bool IsAtmegaX8(string type) => type is Atmega328p or Atmega168 or Atmega88 or Atmega48;
 
     private static Kind Tiny(AvrChipConfig chip) =>
         new(part => new AttinyX5Chip(chip, ClockHz(part)), "D1", "D0", "D2", false)

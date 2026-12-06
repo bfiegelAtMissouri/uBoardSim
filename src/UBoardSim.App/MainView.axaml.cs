@@ -688,7 +688,7 @@ public partial class MainView : UserControl
     /// <summary>A clock frequency as the chip's Clock list shows it.</summary>
     private static string ClockChoice(string type, long hertz) => hertz switch
     {
-        16_000_000 when BoardKinds.Atmega328p != type => "16 MHz PLL",
+        16_000_000 when !BoardKinds.IsAtmegaX8(type) => "16 MHz PLL",
         16_000_000 => "16 MHz crystal",
         8_000_000 => "8 MHz internal oscillator",
         1_000_000 => "1 MHz internal (as shipped: CKDIV8)",
@@ -1002,7 +1002,7 @@ public partial class MainView : UserControl
                             }
                         };
                         Field("Clock", clocks);
-                        Note(BoardKinds.Atmega328p == part.Type
+                        Note(BoardKinds.IsAtmegaX8(part.Type)
                             ? "Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) " +
                                 "has the chip's internal pull-up; held low, it holds the chip in reset. The crystal on " +
                                 "XTAL1 and XTAL2 is not simulated, only the frequency. SDA is PC4 and SCL is PC5: an " +

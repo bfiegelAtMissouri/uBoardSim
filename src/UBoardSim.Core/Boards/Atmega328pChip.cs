@@ -11,7 +11,8 @@ namespace UBoardSim.Core.Boards;
 /// Arduino core's names inside the simulator (D0 to D7 are PD0 to PD7, D8 to D13 are PB0 to PB5, and A0 to A5 are PC0
 /// to PC5; <see cref="PortPinName"/> gives the chip's own names). XTAL1 and XTAL2 (PB6 and PB7) are the oscillator's,
 /// not GPIO: the crystal or the internal RC oscillator is not simulated, only the frequency. The chip has no pull-up
-/// resistors on SDA and SCL, and no USB serial chip.
+/// resistors on SDA and SCL, and no USB serial chip. The ATmega168PA, ATmega88PA, and ATmega48PA, the same chip with
+/// less memory, are this class with their configurations.
 /// </summary>
 public sealed class Atmega328pChip : AvrBoard
 {
@@ -19,11 +20,13 @@ public sealed class Atmega328pChip : AvrBoard
     /// oscillator, and the same divided by 8, as the chip comes from the factory (CKDIV8 programmed).</summary>
     public static readonly IReadOnlyList<long> Clocks = [16_000_000, 8_000_000, 1_000_000];
 
-    public override string Name => "ATmega328P";
+    public override string Name => Chip.Name;
 
     /// <param name="frequencyHz">The clock frequency: one of <see cref="Clocks"/>, or another.</param>
-    public Atmega328pChip(long frequencyHz = 16_000_000)
-        : base(AvrChipConfigs.Atmega328P, frequencyHz, ArduinoUno.HeaderPins, false, null, null)
+    /// <param name="chip"><see cref="AvrChipConfigs.Atmega328P"/> (null), <see cref="AvrChipConfigs.Atmega168"/>,
+    /// <see cref="AvrChipConfigs.Atmega88"/>, or <see cref="AvrChipConfigs.Atmega48"/>.</param>
+    public Atmega328pChip(long frequencyHz = 16_000_000, AvrChipConfig? chip = null)
+        : base(chip ?? AvrChipConfigs.Atmega328P, frequencyHz, ArduinoUno.HeaderPins, false, null, null)
     {
     }
 
