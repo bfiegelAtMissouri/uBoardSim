@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Arm Cortex-M0+ processor core (ARMv6-M: Thumb instructions, the NVIC, SysTick, and the exception model) of the
+       RP2040. The chip around it (memory map, boot ROM, peripherals) is a separate layer. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Arm</RootNamespace>
+  </PropertyGroup>
+
+</Project>

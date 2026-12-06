@@ -180,15 +180,16 @@ public sealed class Extmem : IEspDevice
     public WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
 }
 
-/// <summary>The WDEV (radio) block: only its random number register is modeled (xorshift64).</summary>
-public sealed class Wdev : IEspDevice
+/// <summary>The WDEV (radio) block: only its random number register is modeled (xorshift64), at 0x7C on the
+/// ESP32-S3 and 0x110 on the ESP32-S2.</summary>
+public sealed class Wdev(uint randomOffset = 0x7C) : IEspDevice
 {
     readonly RegRam ram = new();
     ulong state = 0x9E37_79B9_7F4A_7C15;
 
     public uint Read(uint offset)
     {
-        if (0x7C != offset) return ram.Read(offset);
+        if (randomOffset != offset) return ram.Read(offset);
         ulong x = state;
         x ^= x << 13;
         x ^= x >> 7;
@@ -202,8 +203,10 @@ public sealed class Wdev : IEspDevice
 
 /// <summary>I2C_MST, the master of the analog "regi2c" bus (PLL and ADC trim registers). Bits 23 to 16 of the control
 /// word carry data, bit 24 selects a write, and bit 25 is busy. The analog handshakes at 0x40 to 0x5C read as done.
+/// <paramref name="doneBits"/> gives, by the control word's low 16 bits (register in bits 8 to 15, block in bits 0 to 7),
+/// status bits of analog registers that always read 1, such as calibration done flags.
 /// </summary>
-public sealed class I2cMaster : IEspDevice
+public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) : IEspDevice
 {
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> analog = [];
@@ -214,7 +217,7 @@ public sealed class I2cMaster : IEspDevice
         {
             uint control = ram.Read(0);
             if (0 != (control & (1u << 24))) return control & ~(1u << 25);
-            byte data = analog.GetValueOrDefault(control & 0xFFFF);
+            byte data = (byte)(analog.GetValueOrDefault(control & 0xFFFF) | (doneBits?.GetValueOrDefault(control & 0xFFFF) ?? 0));
             return (control & ~(0xFFu << 16) & ~(1u << 25)) | ((uint)data << 16);
         }
         if (0x40 <= offset && 0x5C >= offset) return (ram.Read(offset) & 0x3FFF_FFFF) | (7u << 24);
@@ -243,36 +246,31 @@ public sealed class FrontEnd : IEspDevice
     }
 }
 
-/// <summary>The interrupt matrix: for each core, the CPU interrupt number each of the 99 sources is routed to, and the
-/// status registers of the live sources.</summary>
-public sealed class InterruptMatrix : IEspDevice
+/// <summary>The interrupt matrix: for each core, the CPU interrupt number each source is routed to, and the status
+/// registers of the live sources. The defaults are the ESP32-S3's: 99 sources, two cores (core 1's map at 0x800), and
+/// the status registers at 0x18C.</summary>
+public sealed class InterruptMatrix(int sources = 99, int cores = 2, uint statusOffset = 0x18C, uint uninitializedRoute = 6,
+    uint dateOffset = 0x7FC, uint date = 0x0200_7210) : IEspDevice
 {
-    public const int Sources = 99;
-    public readonly uint[][] Map = [Enumerable.Repeat(6u, Sources).ToArray(), Enumerable.Repeat(6u, Sources).ToArray()];
+    public readonly int Sources = sources;
+    public readonly uint[][] Map = Enumerable.Range(0, cores).Select(_ => Enumerable.Repeat(uninitializedRoute, sources).ToArray()).ToArray();
     readonly RegRam ram = new();
     public uint[] Status = new uint[4];
 
     public uint Read(uint offset)
     {
-        int core = 0x800 <= offset ? 1 : 0;
-        uint o = 0x800 <= offset ? offset - 0x800 : offset;
+        int core = 0x800 <= offset && 1 < Map.Length ? 1 : 0;
+        uint o = offset - 0x800 * (uint)core;
         int index = (int)(o >> 2);
         if (Sources > index) return Map[core][index];
-        return o switch
-        {
-            0x18C => Status[0],
-            0x190 => Status[1],
-            0x194 => Status[2],
-            0x198 => Status[3],
-            0x7FC => 0x0200_7210,
-            _ => ram.Read(offset),
-        };
+        if (statusOffset <= o && statusOffset + 16 > o) return Status[(o - statusOffset) >> 2];
+        return dateOffset == o ? date : ram.Read(offset);
     }
 
     public WriteEffect Write(uint offset, uint value)
     {
-        int core = 0x800 <= offset ? 1 : 0;
-        uint o = 0x800 <= offset ? offset - 0x800 : offset;
+        int core = 0x800 <= offset && 1 < Map.Length ? 1 : 0;
+        uint o = offset - 0x800 * (uint)core;
         int index = (int)(o >> 2);
         if (Sources > index) Map[core][index] = value & 0x1F;
         else ram.Set(offset, value);

@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Esp32;
+using UBoardSim.Esp32.Peripherals;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The ESP32-S2 chip: its memory map and cache MMU, its CPU clock selection, the ESP32-S3 peripheral models reached at
+/// the S2's register offsets, its system timer, and ESP-IDF's hello_world booting from the mask ROM. The boot test
+/// needs Espressif's ROM ELF file and the firmware, which are not in this repository: set UBOARDSIM_ESP32S2_ROM_ELF to
+/// esp32s2_rev0_rom.elf (espressif/esp-rom-elfs) and UBOARDSIM_ESP32S2_HELLO to a folder that holds bootloader.bin,
+/// partition-table.bin, and hello_world.bin, built from ESP-IDF's examples/get-started/hello_world for the esp32s2
+/// target. Without them it is skipped.
+/// </summary>
+public class Esp32S2Tests
+{
+    const string RomVariable = "UBOARDSIM_ESP32S2_ROM_ELF";
+    const string HelloVariable = "UBOARDSIM_ESP32S2_HELLO";
+
+    [Fact(DisplayName = "ESP32-S2: hello_world boots from the mask ROM, counts down in seconds, and restarts")]
+    public void HelloWorldBootsAndRestarts()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? folder = Environment.GetEnvironmentVariable(HelloVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != folder && File.Exists(Path.Combine(folder, "hello_world.bin")),
+            $"{HelloVariable} does not name the folder with hello_world.bin.");
+        var chip = new Esp32S2();
+        chip.LoadRom(File.ReadAllBytes(rom));
+        chip.LoadFlash(Esp32S2.BootloaderOffset, File.ReadAllBytes(Path.Combine(folder, "bootloader.bin")));
+        chip.LoadFlash(Esp32S2.PartitionTableOffset, File.ReadAllBytes(Path.Combine(folder, "partition-table.bin")));
+        chip.LoadFlash(Esp32S2.ApplicationOffset, File.ReadAllBytes(Path.Combine(folder, "hello_world.bin")));
+        // The time (in reference ticks) at which each countdown line ends.
+        var lineEnds = new List<ulong>();
+        chip.ConsoleWritten += b =>
+        {
+            if ('\n' == b && chip.Console.ToString().TrimEnd().EndsWith("seconds...")) lineEnds.Add(chip.Cycles);
+        };
+        chip.RunSeconds(11.5);
+        string console = chip.Console.ToString();
+        Assert.StartsWith("ESP-ROM:esp32s2-rc4-20191025", console);
+        Assert.Contains("rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)", console);
+        Assert.Contains("cpu_start: cpu freq: 160000000 Hz", console);
+        Assert.Contains("This is esp32s2 chip with 1 CPU core(s)", console);
+        Assert.DoesNotContain("calibration fail", console);
+        Assert.Contains("Restarting now.", console);
+        Assert.Contains("rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)", console);
+        Assert.Equal(1, chip.Resets);
+        Assert.Equal(2, console.Split("Hello world!").Length - 1);
+        // The countdown waits one second between lines, timed by the CPU's own cycle counter at 160 MHz.
+        Assert.True(10 <= lineEnds.Count, $"{lineEnds.Count} countdown lines");
+        for (int i = 1; 10 > i; ++i)
+        {
+            double seconds = (double)(lineEnds[i] - lineEnds[i - 1]) / Esp32S2Peripherals.ReferenceHz;
+            Assert.InRange(seconds, 0.99, 1.01);
+        }
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the cache MMU maps flash pages into the instruction and data buses above the internal memories")]
+    public void MmuMapsFlash()
+    {
+        var chip = new Esp32S2(flashSize: 1 << 20);
+        var page = new byte[0x10000];
+        page[0x1234] = 0x5A;
+        page[0x1235] = 0xA5;
+        chip.LoadFlash(0x30000, page);
+        Assert.Throws<UBoardSim.Xtensa.XtensaBusException>(() => chip.Bus.Read8(0x40081234));
+        // IRAM0 page 8 (0x40080000) and DROM0 page 0 (0x3F000000, the third region's first entry) map flash page 3.
+        chip.Bus.Write32(Esp32S2Bus.MmuTable + 8 * 4, Esp32S2Bus.MmuFlash | 3);
+        chip.Bus.Write32(Esp32S2Bus.MmuTable + 128 * 4, Esp32S2Bus.MmuFlash | 3);
+        Assert.Equal(0xA55Au, chip.Bus.Read16(0x40081234));
+        Assert.Equal(0x5A, chip.Bus.Read8(0x3F001234));
+        Assert.Throws<UBoardSim.Xtensa.XtensaBusException>(() => chip.Bus.Write8(0x3F001234, 0));
+        // Below 0x40080000 the instruction bus reaches the internal SRAM, which the data bus sees at 0x3FFB0000.
+        chip.Bus.Write32(0x3FFB0010, 0x1234_5678);
+        Assert.Equal(0x1234_5678u, chip.Bus.Read32(0x40020010));
+        // Peripherals take only 32-bit accesses.
+        Assert.Throws<UBoardSim.Xtensa.XtensaBusException>(() => chip.Bus.Read8(0x3F400000));
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the CPU clock follows SOC_CLK_SEL and CPUPERIOD_SEL, and time counts in CPU cycles at that clock")]
+    public void CpuClockSelection()
+    {
+        var chip = new Esp32S2();
+        var peripherals = chip.Bus.Peripherals;
+        // SYSCLK_CONF: the crystal, PRE_DIV_CNT 0.
+        chip.Bus.Write32(0x3F4C_008C, 0);
+        Assert.Equal(40_000_000ul, peripherals.CpuHz);
+        Assert.Equal(40_000_000ul, peripherals.ApbHz);
+        // The PLL (SOC_CLK_SEL 1) with CPUPERIOD_SEL 1.
+        chip.Bus.Write32(0x3F4C_008C, 1u << 10);
+        chip.Bus.Write32(0x3F4C_0018, 1);
+        Assert.Equal(160_000_000ul, peripherals.CpuHz);
+        Assert.Equal(80_000_000ul, peripherals.ApbHz);
+        // A turn of 64 instructions at 160 MHz takes 96 ticks of the 240 MHz reference clock.
+        chip.Core.Pc = 0x4002_0000;
+        for (uint i = 0; 64 > i; ++i) chip.Bus.Write32(0x4002_0000 + 3 * i, 0x0020F0);
+        Assert.Equal(96ul, chip.RunRound());
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the system timer counts 80 a microsecond on the PLL and fires an alarm set behind the counter")]
+    public void SystimerCountsAndAlarms()
+    {
+        var systimer = new Esp32S2Systimer();
+        IEspDevice device = systimer;
+        device.Tick(80);                               // 1 us of the 80 MHz APB clock, PLL_STEP 1
+        systimer.Write(0x38, 1u << 31);                // UPDATE latches the counter
+        Assert.Equal(80u, systimer.Read(0x40));
+        systimer.OnPll = () => false;                  // on the crystal, XTAL_STEP (80 at reset) a clock
+        device.Tick(1);
+        systimer.Write(0x38, 1u << 31);
+        Assert.Equal(160u, systimer.Read(0x40));
+        systimer.Write(0x44, 1);                       // interrupt enable
+        systimer.Write(0x18, 100);                     // target 0 at 100, behind the counter
+        systimer.Write(0x2C, 1u << 31);                // WORK_EN
+        Assert.Equal(0ul, device.InterruptSources);
+        device.Tick(1);
+        Assert.Equal(1ul, device.InterruptSources);
+        systimer.Write(0x4C, 1);
+        Assert.Equal(0ul, device.InterruptSources);
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the UART and timer group registers sit at the S2's offsets on both peripheral buses, and a timer interrupt reaches its CPU line")]
+    public void PeripheralsAtS2Offsets()
+    {
+        var chip = new Esp32S2();
+        var peripherals = chip.Bus.Peripherals;
+        // UART0's FIFO on PeriBus1 and PeriBus2.
+        chip.Bus.Write32(0x3F40_0000, 'O');
+        chip.Bus.Write32(0x6000_0000, 'K');
+        Assert.Equal("OK"u8.ToArray(), peripherals.Uart[0].Transmitted.ToArray());
+        // IDLE_CONF is at 0x44 on the S2 (0x48 on the S3).
+        chip.Bus.Write32(0x3F40_0044, 0x1234);
+        Assert.Equal(0x1234u, peripherals.Uart[0].Read(0x48));
+        // Timer group 0, timer 0: enabled, counting up, divider 2, alarm on; alarm at 10. INT_ENA_TIMERS is at 0x98.
+        chip.Bus.Write32(0x3F41_F000, (1u << 31) | (1u << 30) | (2u << 13) | (1u << 10));
+        chip.Bus.Write32(0x3F41_F010, 10);
+        chip.Bus.Write32(0x3F41_F098, 1);
+        // Interrupt matrix: source 15 (TG0_T0_LEVEL) to CPU interrupt 9.
+        chip.Bus.Write32(0x3F4C_2000 + 15 * 4, 9);
+        Assert.Equal(0u, peripherals.CpuLines() & (1u << 9));
+        // On the PLL the APB clock is 80 MHz: 3 reference ticks an APB tick. 19 ticks count 9; the 20th reaches 10.
+        chip.Bus.Write32(0x3F4C_008C, 1u << 10);
+        peripherals.Tick(19 * 3);
+        Assert.Equal(0u, peripherals.CpuLines() & (1u << 9));
+        peripherals.Tick(3);
+        Assert.Equal(1u << 9, peripherals.CpuLines() & (1u << 9));
+        Assert.Equal(1u, chip.Bus.Read32(0x3F41_F0A0) & 1);    // INT_ST_TIMERS
+        Assert.Equal(1u << 15, chip.Bus.Read32(0x3F4C_217C) & (1u << 15));   // INTR_STATUS_0
+    }
+}

@@ -9,10 +9,15 @@ namespace UBoardSim.Esp32.Peripherals;
 /// A UART: transmitted bytes go to the host at once (the transmitter reads as idle: its FIFO count is 0 and
 /// TXFIFO_EMPTY and TX_DONE stay raised), and host bytes enter the 128-byte receive FIFO. RXFIFO_FULL is a level that
 /// follows the FIFO count against the threshold, and RXFIFO_TOUT is raised while the FIFO holds bytes (with no idle
-/// delay). The register map is the ESP32-S3's.
+/// delay). The register map is the ESP32-S3's; the ESP32-S2 reaches it through an offset map, and its autobaud enable
+/// is elsewhere (<see cref="AutobaudControl"/>).
 /// </summary>
 public sealed class Uart : IEspDevice
 {
+    /// <summary>The register and bit that enable baud rate detection: the ESP32-S3's CONF0 AUTOBAUD_EN (bit 27) by
+    /// default; the ESP32-S2's is AUTOBAUD_EN (bit 0) of its AUTOBAUD register.</summary>
+    public (uint Offset, uint Mask) AutobaudControl { get; init; } = (0x20, 1u << 27);
+
     const int ReceiveFifoSize = 128;
     const uint RxFifoFull = 1u << 0;
     const uint TxFifoEmpty = 1u << 1;
@@ -23,7 +28,6 @@ public sealed class Uart : IEspDevice
     const uint AlwaysRaised = TxFifoEmpty | TxDone;
     const uint ThresholdMask = 0x3FF;
     const uint RxFifoReset = 1u << 17;
-    const uint AutobaudEnable = 1u << 27;
     const uint AutobaudRegisters = 0x28;
 
     readonly RegRam ram = new();
@@ -83,7 +87,7 @@ public sealed class Uart : IEspDevice
         Received?.Invoke(false);
     }
 
-    bool AutobaudOn => 0 != (ram.Read(0x20) & AutobaudEnable);
+    bool AutobaudOn => 0 != (ram.Read(AutobaudControl.Offset) & AutobaudControl.Mask);
 
     int Threshold => Math.Max(1, (int)(ram.Read(0x24) & ThresholdMask));
 
@@ -148,6 +152,7 @@ public sealed class Uart : IEspDevice
 
     public WriteEffect Write(uint offset, uint value)
     {
+        if (AutobaudControl.Offset == offset && 0 != (value & AutobaudControl.Mask) && !AutobaudOn) edges = 0;
         switch (offset)
         {
             case 0x0:
@@ -160,7 +165,6 @@ public sealed class Uart : IEspDevice
                 break;
             case 0x20:
                 if (0 != (value & RxFifoReset)) receive.Clear();
-                if (0 != (value & AutobaudEnable) && 0 == (ram.Read(0x20) & AutobaudEnable)) edges = 0;
                 ram.Set(offset, value);
                 break;
             case 0x24:
