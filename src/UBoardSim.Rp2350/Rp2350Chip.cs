@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: RP2350 Datasheet, sections 5.2 (boot sequence), 3.2 (interrupts), and 10.2 (IDAU).
+
+using System.Text;
+using UBoardSim.Arm;
+using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
+using QspiFlash = UBoardSim.Rp2040.Peripherals.QspiFlash;
+using Uart = UBoardSim.Rp2040.Peripherals.Uart;
+using UBoardSim.Rp2350.Peripherals;
+using Timer = UBoardSim.Rp2350.Peripherals.Timer;
+
+namespace UBoardSim.Rp2350;
+
+/// <summary>
+/// An RP2350 with its Arm cores: two Cortex-M33s on an <see cref="Rp2350Bus"/>, booting from the boot ROM the way the
+/// chip does (core 0 runs the boot path, which finds the IMAGE_DEF in flash and enters the program; core 1 waits in
+/// the ROM for core 0 to start it through the FIFO). Each core has the GPIO, double-precision, and redundancy
+/// coprocessors. The cores take turns of 64 cycles of clk_sys, whose frequency follows the clock registers. Time is
+/// kept in picoseconds; the tick generators divide clk_ref into the timers', the watchdog's, and SysTick's ticks.
+/// While both cores sleep, time skips to the next timer alarm (at most 1 ms at a time). The RISC-V cores are not
+/// modeled.
+/// </summary>
+public sealed class Rp2350Chip
+{
+    public const int Quantum = 64;
+    const ulong PicosecondsPerSecond = 1_000_000_000_000;
+    const ulong IdleLimitPicoseconds = 1_000_000_000;
+
+    public const uint FlashBase = 0x1000_0000;
+    public const uint Uf2FamilyRp2350ArmSecure = 0xE48B_FF59, Uf2FamilyAbsolute = 0xE48B_FF57,
+        Uf2FamilyData = 0xE48B_FF58;
+
+    // NVIC interrupt numbers.
+    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqIoBank0 = 21, IrqSioFifo = 25, IrqSioBell = 26,
+        IrqSioMtimecmp = 29, IrqUart0 = 33, IrqUart1 = 34;
+
+    // RESETS bits.
+    const int ResetTimer0 = 23, ResetTimer1 = 24;
+
+    public Rp2350Bus Bus { get; private set; } = null!;
+    public CortexM33[] Cores { get; private set; } = null!;
+    public QspiFlash Flash { get; }
+    public Otp Otp { get; } = new();
+    public Gpio Gpio { get; private set; } = null!;
+    public QspiPins QspiPins { get; } = new();
+    public Xosc Xosc { get; private set; } = null!;
+    public Rosc Rosc { get; private set; } = null!;
+    public Pll PllSys { get; private set; } = null!;
+    public Pll PllUsb { get; private set; } = null!;
+    public Clocks Clocks { get; private set; } = null!;
+    public Resets Resets { get; private set; } = null!;
+    public Ticks Ticks { get; private set; } = null!;
+    public Powman Powman { get; } = new();
+    public Watchdog Watchdog { get; } = new();
+    public Timer[] Timers { get; private set; } = null!;
+    public Uart[] Uart { get; private set; } = null!;
+    public Qmi Qmi { get; private set; } = null!;
+    public RedundancyCoprocessor[] Redundancy { get; private set; } = null!;
+    readonly byte[] rom = new byte[Rp2350Bus.RomSize];
+    readonly bool qfn60;
+    byte[]? sram;
+
+    /// <summary>Time since power-on, in picoseconds.</summary>
+    public ulong TimePicoseconds { get; private set; }
+
+    UInt128 cpuRemainder, referenceRemainder;
+
+    /// <summary>Everything UART0 has sent, as text.</summary>
+    public StringBuilder Console { get; } = new();
+
+    /// <summary>Called with each byte UART0 sends.</summary>
+    public event Action<byte>? ConsoleWritten;
+
+    /// <summary>The number of chip resets since the chip was made.</summary>
+    public int ResetCount { get; private set; }
+
+    bool resetRequested;
+    uint resetReason = 1u << 16;
+
+    /// <param name="flashSize">The flash size: 4 MB, as the Raspberry Pi Pico 2 carries.</param>
+    /// <param name="qfn60">The package: the QFN60 RP2350A (30 GPIOs) or the QFN80 RP2350B (48).</param>
+    public Rp2350Chip(int flashSize = 4 << 20, bool qfn60 = true)
+    {
+        Flash = new QspiFlash(flashSize);
+        this.qfn60 = qfn60;
+        Watchdog.ResetRequested = _ =>
+        {
+            resetReason = 1u << 28;
+            resetRequested = true;
+        };
+        Build();
+    }
+
+    /// <summary>The IDAU: ROM below 0x7E00 is exempt for data (its code attributes are not modeled), the secure
+    /// gateway region 0x7E00 to 0x7FFF is non-secure callable (region 2); everything else is attributed by the SAU.
+    /// </summary>
+    static IdauAttribution Idau(uint address)
+    {
+        if (0x7E00 <= address && 0x8000 > address) return new IdauAttribution(false, false, true, 2, true);
+        if (0x8000 > address) return new IdauAttribution(true, false, false, 0, false);
+        return new IdauAttribution(false, true, false, 0, false);
+    }
+
+    void Build()
+    {
+        Gpio = new Gpio(qfn60 ? 30 : 48);
+        var sio = new Sio(Gpio, QspiPins);
+        Qmi = new Qmi(Flash);
+        Bus = new Rp2350Bus(Qmi, Otp, sio);
+        rom.CopyTo(Bus.Rom, 0);
+        sram?.CopyTo(Bus.Sram, 0);
+        Xosc = new Xosc();
+        Rosc = new Rosc();
+        PllSys = new Pll();
+        PllUsb = new Pll();
+        Clocks = new Clocks(Xosc, Rosc, PllSys, PllUsb);
+        Resets = new Resets();
+        Ticks = new Ticks();
+        Timers = [new Timer(), new Timer()];
+        Uart = [new Uart(), new Uart()];
+        Uart[0].Transmit = b =>
+        {
+            Console.Append((char)b);
+            ConsoleWritten?.Invoke(b);
+        };
+        Bus.Map(0x4000_0000, new Sysinfo(qfn60));
+        Bus.Map(0x4000_8000, new RegisterBlock(RegisterTables.Syscfg));
+        Bus.Map(0x4001_0000, Clocks);
+        Bus.Map(0x4001_8000, new Psm());
+        Bus.Map(0x4002_0000, Resets);
+        Bus.Map(0x4002_8000, Gpio.IoBank0);
+        Bus.Map(0x4003_0000, new RegisterBlock(RegisterTables.IoQspi));
+        Bus.Map(0x4003_8000, Gpio.PadsBank0);
+        Bus.Map(0x4004_0000, new RegisterBlock(RegisterTables.PadsQspi));
+        Bus.Map(0x4004_8000, Xosc);
+        Bus.Map(0x4005_0000, PllSys);
+        Bus.Map(0x4005_8000, PllUsb);
+        Bus.Map(0x4006_0000, new Accessctrl());
+        Bus.Map(0x4006_8000, new RegisterBlock(RegisterTables.Busctrl));
+        Bus.Map(0x4007_0000, Uart[0]);
+        Bus.Map(0x4007_8000, Uart[1]);
+        Bus.Map(0x4008_0000, new RegisterBlock(RegisterTables.Spi));
+        Bus.Map(0x4008_8000, new RegisterBlock(RegisterTables.Spi));
+        Bus.Map(0x4009_0000, new RegisterBlock(RegisterTables.I2c));
+        Bus.Map(0x4009_8000, new RegisterBlock(RegisterTables.I2c));
+        Bus.Map(0x400A_0000, new RegisterBlock(RegisterTables.Adc));
+        Bus.Map(0x400A_8000, new RegisterBlock(RegisterTables.Pwm));
+        Bus.Map(0x400B_0000, Timers[0]);
+        Bus.Map(0x400B_8000, Timers[1]);
+        Bus.Map(0x400C_0000, new RegisterBlock(RegisterTables.HstxCtrl));
+        Bus.Map(0x400C_8000, new RegisterBlock(RegisterTables.Xip));
+        Bus.Map(0x400D_0000, Qmi);
+        Bus.Map(0x400D_8000, Watchdog);
+        Bus.Map(0x400E_0000, new BootRamRegisters());
+        Bus.Map(0x400E_8000, Rosc);
+        Bus.Map(0x400F_0000, new Trng());
+        Bus.Map(0x400F_8000, new Sha256());
+        Bus.Map(0x4010_0000, Powman);
+        Bus.Map(0x4010_8000, Ticks);
+        Bus.Map(0x4012_0000, Otp);
+        Bus.Map(0x4015_8000, new RegisterBlock(RegisterTables.GlitchDetector));
+        Bus.Map(0x4016_0000, new RegisterBlock(RegisterTables.Tbman));
+        Bus.Map(0x5000_0000, new RegisterBlock(RegisterTables.Dma));
+        Bus.Map(0x5011_0000, new RegisterBlock(RegisterTables.Usb));
+        Bus.Map(0x5020_0000, new RegisterBlock(RegisterTables.Pio));
+        Bus.Map(0x5030_0000, new RegisterBlock(RegisterTables.Pio));
+        Bus.Map(0x5040_0000, new RegisterBlock(RegisterTables.Pio));
+        var cores = new CortexM33[2];
+        Redundancy = [new RedundancyCoprocessor(0), new RedundancyCoprocessor(1)];
+        Redundancy[0].Peer = Redundancy[1];
+        Redundancy[1].Peer = Redundancy[0];
+        for (int c = 0; 2 > c; ++c)
+        {
+            var core = new CortexM33(new CoreBus(Bus, c), 52) { Idau = Idau };
+            core.SystemResetRequested = () =>
+            {
+                resetReason = 0;
+                resetRequested = true;
+            };
+            core.Coprocessors[0] = new GpioCoprocessor(Gpio);
+            var dcp = new DoubleCoprocessor();
+            core.Coprocessors[4] = dcp;
+            core.Coprocessors[5] = dcp;
+            core.Coprocessors[7] = Redundancy[c];
+            cores[c] = core;
+        }
+        cores[0].SentEvent = () => cores[1].SignalEvent();
+        cores[1].SentEvent = () => cores[0].SignalEvent();
+        Cores = cores;
+        Gpio.Update();
+    }
+
+    /// <summary>Loads the 32 KB boot ROM image and resets the chip.</summary>
+    public void LoadRom(byte[] image)
+    {
+        Array.Clear(rom);
+        image.AsSpan(0, Math.Min(image.Length, rom.Length)).CopyTo(rom);
+        Reset();
+    }
+
+    /// <summary>Writes <paramref name="data"/> into the flash at <paramref name="offset"/>.</summary>
+    public void LoadFlash(uint offset, byte[] data)
+    {
+        if (Flash.Data.Length < offset + data.Length) throw new ArgumentException("The image does not fit in the flash");
+        data.CopyTo(Flash.Data, offset);
+    }
+
+    /// <summary>Writes the RP2350 Arm blocks of a UF2 file (and its data and absolute blocks that fall in the flash)
+    /// into the flash. Returns the number of blocks written.</summary>
+    public int LoadUf2(byte[] file)
+    {
+        int written = 0;
+        for (int block = 0; file.Length >= block + 512; block += 512)
+        {
+            uint Word(int at) => BitConverter.ToUInt32(file, block + at);
+            if (0x0A32_4655 != Word(0) || 0x9E5D_5157 != Word(4) || 0x0AB1_6F30 != Word(508)) continue;
+            uint flags = Word(8), target = Word(12), size = Word(16);
+            if (0 != (flags & 1)) continue;
+            if (0 != (flags & 0x2000) && Uf2FamilyRp2350ArmSecure != Word(28) && Uf2FamilyAbsolute != Word(28)
+                && Uf2FamilyData != Word(28)) continue;
+            if (FlashBase > target || 476 < size || FlashBase + (uint)Flash.Data.Length < target + size) continue;
+            LoadFlash(target - FlashBase, file.AsSpan(block + 32, (int)size).ToArray());
+            ++written;
+        }
+        return written;
+    }
+
+    /// <summary>Resets the chip: the cores and peripherals start again from the boot ROM; SRAM, the flash, the OTP,
+    /// and the watchdog's and power manager's scratch registers keep their contents, and time goes on.</summary>
+    public void Reset()
+    {
+        sram = Bus?.Sram;
+        Watchdog.ChipReset();
+        Powman.ChipReset(resetReason);
+        Otp.ChipReset();
+        resetReason = 1u << 16;
+        Build();
+        foreach (var core in Cores) core.Reset();
+        ++ResetCount;
+    }
+
+    readonly uint[] lines = new uint[2];
+
+    void InterruptLines(int core)
+    {
+        ulong bits = Timers[0].InterruptLines | (ulong)Timers[1].InterruptLines << IrqTimer1;
+        if (Gpio.Interrupt(core)) bits |= 1UL << IrqIoBank0;
+        if (Bus.Sio.FifoInterrupt(core)) bits |= 1UL << IrqSioFifo;
+        if (Bus.Sio.DoorbellInterrupt(core)) bits |= 1UL << IrqSioBell;
+        if (Bus.Sio.TimerInterrupt) bits |= 1UL << IrqSioMtimecmp;
+        if (Uart[0].Interrupt) bits |= 1UL << IrqUart0;
+        if (Uart[1].Interrupt) bits |= 1UL << IrqUart1;
+        lines[0] = (uint)bits;
+        lines[1] = (uint)(bits >> 32);
+    }
+
+    void UpdateInterruptLines()
+    {
+        Bus.InterruptsDirty = false;
+        for (int c = 0; 2 > c; ++c)
+        {
+            InterruptLines(c);
+            Cores[c].SetInterruptLines(lines);
+        }
+    }
+
+    bool fifoEventsConnected;
+
+    /// <summary>Runs each core for one turn (or, with both asleep, skips ahead) and advances time. Returns the
+    /// picoseconds that passed.</summary>
+    public ulong RunRound()
+    {
+        if (!fifoEventsConnected || Bus.Sio.FifoWritten is null)
+        {
+            Bus.Sio.FifoWritten = core => Cores[core].SignalEvent();
+            fifoEventsConnected = true;
+        }
+        ulong sysHz = Math.Max(1, Clocks.SystemHz);
+        UpdateInterruptLines();
+        bool allAsleep = true;
+        foreach (var core in Cores)
+            if ((!core.Sleeping && !core.LockedUp) || core.InterruptPending) allAsleep = false;
+        ulong elapsed;
+        if (allAsleep)
+        {
+            elapsed = IdleLimitPicoseconds;
+            if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, IdleLimitPicoseconds);
+            ulong cycles = (ulong)((UInt128)elapsed * sysHz / PicosecondsPerSecond);
+            foreach (var core in Cores) core.SkipSleep((int)Math.Min(int.MaxValue, Math.Max(1, cycles)));
+        }
+        else
+        {
+            for (int c = 0; 2 > c; ++c)
+            {
+                var core = Cores[c];
+                if (core.LockedUp) continue;
+                for (int used = 0; Quantum > used;)
+                {
+                    if (Bus.InterruptsDirty) UpdateInterruptLines();
+                    int skipped = core.SkipSleep(Quantum - used);
+                    used += 0 < skipped ? skipped : core.Step();
+                    if (core.LockedUp) break;
+                }
+            }
+            UInt128 total = (UInt128)Quantum * PicosecondsPerSecond + cpuRemainder;
+            elapsed = (ulong)(total / sysHz);
+            cpuRemainder = total % sysHz;
+        }
+        Advance(elapsed, sysHz);
+        if (resetRequested)
+        {
+            resetRequested = false;
+            Reset();
+        }
+        return elapsed;
+    }
+
+    /// <summary>Picoseconds until a timer's next alarm, or null.</summary>
+    ulong? TimerDeadlinePicoseconds()
+    {
+        ulong refHz = Clocks.ReferenceHz;
+        if (0 == refHz) return null;
+        ulong? best = null;
+        for (int t = 0; 2 > t; ++t)
+        {
+            if (Timers[t].TicksToNextAlarm is not ulong ticks) continue;
+            int generator = 0 == t ? Peripherals.Ticks.Timer0 : Peripherals.Ticks.Timer1;
+            if (Ticks.CyclesToNextTick(generator) is not ulong first) continue;
+            ulong cycles = first + (ticks - 1) * (Ticks.Read((uint)(12 * generator + 4)) & 0x1FF);
+            UInt128 picoseconds = (UInt128)cycles * PicosecondsPerSecond / refHz + 1;
+            ulong value = picoseconds > ulong.MaxValue ? ulong.MaxValue : (ulong)picoseconds;
+            best = null == best ? value : Math.Min(best.Value, value);
+        }
+        return best;
+    }
+
+    void Advance(ulong picoseconds, ulong sysHz)
+    {
+        TimePicoseconds += picoseconds;
+        UInt128 total = (UInt128)picoseconds * Clocks.ReferenceHz + referenceRemainder;
+        ulong referenceCycles = (ulong)(total / PicosecondsPerSecond);
+        referenceRemainder = total % PicosecondsPerSecond;
+        ulong systemCycles = (ulong)((UInt128)picoseconds * sysHz / PicosecondsPerSecond);
+        uint inReset = Resets.InReset;
+        for (int t = 0; 2 > t; ++t)
+        {
+            ulong ticks = Ticks.Count(0 == t ? Peripherals.Ticks.Timer0 : Peripherals.Ticks.Timer1, referenceCycles);
+            if (0 != (inReset & (1u << (0 == t ? ResetTimer0 : ResetTimer1)))) continue;
+            Timers[t].Count(Timers[t].CountsSystemClock ? systemCycles : ticks);
+        }
+        Watchdog.Count(Ticks.Count(Peripherals.Ticks.Watchdog, referenceCycles));
+        ulong riscvTicks = Ticks.Count(Peripherals.Ticks.RiscV, referenceCycles);
+        Bus.Sio.CountTimer(Bus.Sio.TimerFullSpeed ? systemCycles : riscvTicks);
+        for (int c = 0; 2 > c; ++c)
+        {
+            ulong sysTickTicks = Ticks.Count(0 == c ? Peripherals.Ticks.Proc0 : Peripherals.Ticks.Proc1, referenceCycles);
+            if (0 != sysTickTicks) Cores[c].CountSysTickReference((uint)Math.Min(uint.MaxValue, sysTickTicks));
+        }
+    }
+
+    /// <summary>Runs for at least <paramref name="seconds"/> of emulated time.</summary>
+    public void RunSeconds(double seconds)
+    {
+        ulong stop = TimePicoseconds + (ulong)(seconds * PicosecondsPerSecond);
+        while (TimePicoseconds < stop) RunRound();
+    }
+}

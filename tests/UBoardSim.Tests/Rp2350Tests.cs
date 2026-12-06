@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Arm;
+using UBoardSim.Rp2350;
+using UBoardSim.Rp2350.Peripherals;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The RP2350 chip with its Arm cores: its address map, OTP, power manager, SHA-256 accelerator, GPIO and redundancy
+/// coprocessors, timers, and programs from pico-examples booting through the boot ROM. The program tests need the
+/// boot ROM and the programs, which are not in this repository: set UBOARDSIM_RP2350_ROM to the 32 KB boot ROM image
+/// (bootrom-combined.bin from the A4 release of raspberrypi/pico-bootrom-rp2350) and UBOARDSIM_RP2350_PROGRAMS to a
+/// folder of UF2 files built from raspberrypi/pico-examples for the pico2 board (hello_serial, hello_multicore,
+/// hello_timer, hello_gpio_irq, hello_watchdog, and blink). Without them those tests are skipped.
+/// </summary>
+public class Rp2350Tests
+{
+    const string RomVariable = "UBOARDSIM_RP2350_ROM";
+    const string ProgramsVariable = "UBOARDSIM_RP2350_PROGRAMS";
+    const ulong Millisecond = 1_000_000_000;
+
+    static Rp2350Chip Boot(string program)
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? folder = Environment.GetEnvironmentVariable(ProgramsVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the boot ROM image.");
+        string path = Path.Combine(folder ?? "", program + ".uf2");
+        Assert.SkipUnless(File.Exists(path), $"{ProgramsVariable} does not name a folder with {program}.uf2.");
+        var chip = new Rp2350Chip();
+        Assert.True(0 < chip.LoadUf2(File.ReadAllBytes(path)));
+        chip.LoadRom(File.ReadAllBytes(rom));
+        return chip;
+    }
+
+    /// <summary>Runs until <paramref name="text"/> has appeared on UART0, or <paramref name="limitSeconds"/> pass;
+    /// returns the time it appeared, in milliseconds.</summary>
+    static double RunUntil(Rp2350Chip chip, string text, double limitSeconds)
+    {
+        ulong stop = chip.TimePicoseconds + (ulong)(limitSeconds * 1e12);
+        while (chip.TimePicoseconds < stop)
+        {
+            chip.RunRound();
+            if (chip.Console.ToString().Contains(text)) return (double)chip.TimePicoseconds / Millisecond;
+        }
+        Assert.Fail($"\"{text}\" did not appear in {limitSeconds} s; UART0: {chip.Console}");
+        return 0;
+    }
+
+    [Fact(DisplayName = "RP2350: hello_serial boots through the ROM's checks and flash scan at 150 MHz and prints once a second")]
+    public void HelloSerial()
+    {
+        var chip = Boot("hello_serial");
+        var lineTimes = new List<ulong>();
+        chip.ConsoleWritten += b =>
+        {
+            if ('\n' == b) lineTimes.Add(chip.TimePicoseconds);
+        };
+        chip.RunSeconds(3.5);
+        Assert.Equal(string.Concat(Enumerable.Repeat("Hello, world!\r\n", 4)), chip.Console.ToString());
+        Assert.Equal(150_000_000ul, chip.Clocks.SystemHz);
+        Assert.Equal(12_000_000ul, chip.Clocks.ReferenceHz);
+        for (int i = 1; lineTimes.Count > i; ++i)
+            Assert.InRange((double)(lineTimes[i] - lineTimes[i - 1]) / Millisecond, 999.9, 1000.1);
+        // The boot ROM's redundancy checks all passed, and core 1 waits in the ROM for core 0 to launch it.
+        Assert.Empty(chip.Redundancy[0].Failures);
+        Assert.True(chip.Cores[1].Sleeping);
+        Assert.True(Rp2350Bus.RomSize > chip.Cores[1].Pc);
+    }
+
+    [Fact(DisplayName = "RP2350: hello_multicore launches core 1 and the cores exchange a word through the FIFOs")]
+    public void HelloMulticore()
+    {
+        var chip = Boot("hello_multicore");
+        RunUntil(chip, "Its all gone well on core 1!", 1);
+        RunUntil(chip, "It's all gone well on core 0!", 1);
+        Assert.StartsWith("Hello, multicore!\r\n", chip.Console.ToString());
+        Assert.True(Rp2350Chip.FlashBase <= chip.Cores[1].Pc);
+    }
+
+    [Fact(DisplayName = "RP2350: hello_timer's alarm fires after 2 s and its repeating timer every 500 ms")]
+    public void HelloTimer()
+    {
+        var chip = Boot("hello_timer");
+        double start = RunUntil(chip, "Hello Timer!", 1);
+        double fired = RunUntil(chip, " fired!", 3);
+        Assert.InRange(fired - start, 1999.0, 2001.0);
+        double first = RunUntil(chip, "Repeat at ", 1);
+        chip.RunSeconds(0.6);
+        var repeats = chip.Console.ToString().Split('\n').Where(line => line.StartsWith("Repeat at ")).ToList();
+        Assert.Equal(2, repeats.Count);
+        long[] times = repeats.Select(line => long.Parse(line["Repeat at ".Length..].Trim())).ToArray();
+        Assert.InRange(times[1] - times[0], 499_900, 500_100);
+        Assert.InRange(first - fired, 499.0, 501.0);
+    }
+
+    [Fact(DisplayName = "RP2350: blink toggles the Pico 2's LED (GPIO 25) every 250 ms through the GPIO coprocessor")]
+    public void Blink()
+    {
+        var chip = Boot("blink");
+        var changes = new List<(bool Level, ulong Time)>();
+        chip.Gpio.PinChanged = (pin, level) =>
+        {
+            if (25 == pin) changes.Add((level, chip.TimePicoseconds));
+        };
+        chip.RunSeconds(1.1);
+        Assert.InRange(changes.Count, 4, 5);
+        for (int i = 1; changes.Count > i; ++i)
+        {
+            Assert.NotEqual(changes[i - 1].Level, changes[i].Level);
+            Assert.InRange((double)(changes[i].Time - changes[i - 1].Time) / Millisecond, 249.9, 250.1);
+        }
+    }
+
+    [Fact(DisplayName = "RP2350: hello_gpio_irq reports a rising and a falling edge driven on GPIO 2")]
+    public void HelloGpioIrq()
+    {
+        var chip = Boot("hello_gpio_irq");
+        RunUntil(chip, "Hello GPIO IRQ", 1);
+        chip.RunSeconds(0.01);
+        chip.Gpio.Drive(2, true);
+        RunUntil(chip, "GPIO 2 EDGE_RISE", 0.01);
+        chip.Gpio.Drive(2, false);
+        RunUntil(chip, "GPIO 2 EDGE_FALL", 0.01);
+    }
+
+    [Fact(DisplayName = "RP2350: hello_watchdog lets the watchdog reset the chip and sees the reboot reason")]
+    public void HelloWatchdog()
+    {
+        var chip = Boot("hello_watchdog");
+        RunUntil(chip, "Clean boot", 1);
+        RunUntil(chip, "Rebooted by Watchdog!", 3);
+        Assert.Equal(2, chip.ResetCount);
+    }
+
+    [Fact(DisplayName = "RP2350: the SHA-256 accelerator hashes a padded block written byte-swapped through WDATA")]
+    public void Sha256Block()
+    {
+        var sha = new Sha256();
+        sha.Write(0x00, 0x1201);
+        // "abc" with its padding, as little-endian words (BSWAP is on at reset).
+        sha.Write(0x04, 0x8063_6261);
+        for (int i = 1; 15 > i; ++i) sha.Write(0x04, 0);
+        sha.Write(0x04, 0x1800_0000);
+        uint[] expected = [0xBA7816BF, 0x8F01CFEA, 0x414140DE, 0x5DAE2223, 0xB00361A3, 0x96177A9C, 0xB410FF61, 0xF20015AD];
+        for (uint i = 0; 8 > i; ++i) Assert.Equal(expected[i], sha.Read(0x08 + 4 * i));
+        Assert.Equal(6u, sha.Read(0x00) & 6);
+    }
+
+    [Fact(DisplayName = "RP2350: OTP rows read through the ECC and raw windows, and CRITICAL takes the 3-of-8 vote of CRIT1")]
+    public void OtpReads()
+    {
+        var chip = new Rp2350Chip();
+        chip.Otp.Program(0x400, 0x12_3456);
+        chip.Otp.Program(0x401, 0x00_ABCD);
+        for (int copy = 0; 3 > copy; ++copy) chip.Otp.Program(0x40 + copy, 1);
+        var bus = new CoreBus(chip.Bus, 0);
+        Assert.Equal(0xABCD_3456u, bus.Read32(0x4013_0000 + 0x400 * 2));
+        Assert.Equal(0x0012_3456u, bus.Read32(0x4013_4000 + 0x400 * 4));
+        Assert.Equal(0x0012_3456u, bus.Read32(0x4013_C000 + 0x400 * 4));
+        // SECURE_BOOT_ENABLE: set in 3 of the 8 copies.
+        Assert.Equal(1u, bus.Read32(0x4012_0148));
+        chip.Otp.Program(0x42, 0);
+        Assert.Equal(0u, bus.Read32(0x4012_0148));
+    }
+
+    [Fact(DisplayName = "RP2350: POWMAN writes need the 0x5AFE password, atomic set and clear included, except to the scratch registers")]
+    public void PowmanPassword()
+    {
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        const uint Pwrup0 = 0x4010_008C;
+        bus.Write32(Pwrup0, 0x0123);
+        Assert.Equal(0x3Fu, bus.Read32(Pwrup0));
+        Assert.Equal(1u, bus.Read32(0x4010_0000));
+        bus.Write32(Pwrup0, 0x5AFE_0123);
+        Assert.Equal(0x0123u, bus.Read32(Pwrup0));
+        bus.Write32(Pwrup0 + 0x3000, 0x5AFE_0003);
+        Assert.Equal(0x0120u, bus.Read32(Pwrup0));
+        bus.Write32(Pwrup0 + 0x2000, 0x5AFE_0001);
+        Assert.Equal(0x0121u, bus.Read32(Pwrup0));
+        // BADPASSWD clears when written with the password.
+        bus.Write32(0x4010_0000, 0x5AFE_0001);
+        Assert.Equal(0u, bus.Read32(0x4010_0000));
+        const uint Scratch0 = 0x4010_00B0;
+        bus.Write32(Scratch0, 0x1234_5678);
+        Assert.Equal(0x1234_5678u, bus.Read32(Scratch0));
+        Assert.Equal(0u, bus.Read32(0x4010_0000));
+    }
+
+    [Fact(DisplayName = "RP2350: ROM writes are ignored, the boot RAM has atomic aliases, and XIP reads go through ATRANS")]
+    public void AddressMap()
+    {
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        bus.Write32(0x0000_0010, 0x1234_5678);
+        Assert.Equal(0u, bus.Read32(0x0000_0010));
+        bus.Write32(0x400E_0100, 0xF0);
+        bus.Write32(0x400E_2100, 0x0F);
+        Assert.Equal(0xFFu, bus.Read32(0x400E_0100));
+        bus.Write32(0x400E_3100, 0x11);
+        Assert.Equal(0xEEu, bus.Read32(0x400E_0100));
+        chip.LoadFlash(0x1000, [1, 2, 3, 4]);
+        Assert.Equal(0x0403_0201u, bus.Read32(0x1000_1000));
+        Assert.Equal(0x0403_0201u, bus.Read32(0x1C00_1000));
+        // ATRANS1 maps the second 4 MB window onto flash offset 0 (BASE 0, SIZE 0x400 pages).
+        bus.Write32(0x400D_0038, 0x0400_0000);
+        Assert.Equal(0x0403_0201u, bus.Read32(0x1040_1000));
+        Assert.Throws<ArmBusException>(() => bus.Read32(0x3000_0000));
+    }
+
+    [Fact(DisplayName = "RP2350: the GPIO coprocessor drives pins through SIO's output and output enable, and reads inputs")]
+    public void GpioCoprocessorPins()
+    {
+        var gpio = new Gpio();
+        var unit = new GpioCoprocessor(gpio);
+        gpio.Control[5] = Gpio.FunctionSio;
+        gpio.Pad[5] = 0x40;
+        unit.Write(0, 0, 4, 0, 1u << 5);        // gpioc_lo_oe_put
+        unit.Write(6, 0, 0, 0, 5);              // gpioc_bit_out_set
+        Assert.True(gpio.Level(5));
+        Assert.Equal(1u << 5, unit.Read(0, 0, 8, 0) & (1u << 5));
+        unit.Write64(4, 0, 5, 0);               // gpioc_bit_out_put(5, false)
+        Assert.False(gpio.Level(5));
+        unit.Write64(10, 0, 1u << 5, 0);        // gpioc_index_out_set(0, mask)
+        Assert.True(gpio.Level(5));
+        unit.Write(1, 0, 0, 0, 1u << 5);        // gpioc_lo_out_xor
+        Assert.False(gpio.Level(5));
+        Assert.Throws<ArmCoprocessorException>(() => unit.Operate(0, 0, 0, 0, 0));
+    }
+
+    [Fact(DisplayName = "RP2350: the redundancy coprocessor checks canaries, booleans, and the step count once salted")]
+    public void RedundancyChecks()
+    {
+        var rcp = new RedundancyCoprocessor(0);
+        Assert.Equal(RedundancyCoprocessor.False, rcp.Read(1, 0, 0, 0));
+        Assert.Throws<ArmCoprocessorException>(() => rcp.Read(0, 1, 2, 1));
+        rcp.Write64(8, 0, 0x1234_5678, 0x9ABC_DEF0);
+        Assert.Equal(RedundancyCoprocessor.True, rcp.Read(1, 0, 0, 0));
+        uint canary = rcp.Read(0, 1, 2, 1);
+        rcp.Write(0, 1, 2, 1, canary);
+        Assert.Throws<ArmCoprocessorException>(() => rcp.Write(0, 1, 3, 1, canary));
+        rcp.Write(2, 0, 0, 0, RedundancyCoprocessor.True);
+        Assert.Throws<ArmCoprocessorException>(() => rcp.Write(2, 0, 0, 0, RedundancyCoprocessor.False));
+        rcp.Write(4, 0, 5, 0, 0);
+        rcp.Write(5, 0, 5, 1, 0);
+        rcp.Write(5, 0, 6, 1, 0);
+        Assert.Throws<ArmCoprocessorException>(() => rcp.Write(5, 0, 6, 1, 0));
+        rcp.Write64(7, 0, 42, 42);
+        Assert.Throws<ArmCoprocessorException>(() => rcp.Write64(7, 0, 42, 43));
+        Assert.Equal(5, rcp.Failures.Count);
+    }
+
+    [Fact(DisplayName = "RP2350: TIMER0 counts the tick generator's 1 µs ticks from the 12 MHz clk_ref and fires an alarm")]
+    public void TimerTicks()
+    {
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        bus.Write32(0x4004_8000, 0x00FA_BAA0);  // XOSC on
+        bus.Write32(0x4001_0030, 2);            // clk_ref from XOSC
+        bus.Write32(0x4010_801C, 12);           // TIMER0 tick: 12 cycles
+        bus.Write32(0x4010_8018, 1);
+        bus.Write32(0x4002_3000, 1u << 23);     // TIMER0 out of reset
+        bus.Write32(0x400B_0040, 1);            // INTE alarm 0
+        bus.Write32(0x400B_0010, 1000);         // ALARM0
+        foreach (var core in chip.Cores) core.Reset();
+        while (0 == (bus.Read32(0x400B_003C) & 1) && 2 * Millisecond > chip.TimePicoseconds) chip.RunRound();
+        Assert.InRange((double)chip.TimePicoseconds / Millisecond, 0.999, 1.01);
+        Assert.Equal(1u, chip.Timers[0].InterruptLines);
+    }
+}

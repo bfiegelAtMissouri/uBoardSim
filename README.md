@@ -216,8 +216,8 @@ runs the MKS DLC32 V2.1 laser and CNC controller's stepper drivers and laser out
 from its mask ROM and restarts as the program asks (see [The ESP32-S2 chip](#the-esp32-s2-chip)); it has no board yet.
 The RP2040 (two Arm Cortex-M0+ cores) boots pico-sdk programs through its boot ROM and second-stage bootloader (see
 [The RP2040 chip](#the-rp2040-chip) and [The Cortex-M0+ core](#the-cortex-m0-core)); it has no board yet. The
-Cortex-M33 core for the RP2350 runs its test programs (see [The Cortex-M33 core](#the-cortex-m33-core)); the RP2350
-chip around it is not built yet.
+RP2350 (two Arm Cortex-M33 cores) boots pico-sdk programs through its boot ROM (see
+[The RP2350 chip](#the-rp2350-chip) and [The Cortex-M33 core](#the-cortex-m33-core)); it has no board yet.
 
 Boards for future development:
 
@@ -734,6 +734,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
 | `src/UBoardSim.Rp2040/` | The RP2040 chip (`Rp2040Chip`: the two cores, ROM and UF2 loading, and the run loop), its address map (`Rp2040Bus`), and the peripheral models (`Peripherals/`) |
+| `src/UBoardSim.Rp2350/` | The RP2350 chip (`Rp2350Chip`: the two Arm cores, ROM and UF2 loading, and the run loop), its address map (`Rp2350Bus`), its coprocessors (`Coprocessors.cs`), and the peripheral models (`Peripherals/`, with `RegisterTables.cs` generated from pico-sdk's register definitions). It uses the RP2040's UART and flash models. |
 | `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`), the Cortex-M33 core (`CortexM33`, with the 16-bit, 32-bit, and floating-point instructions in `CortexM33.Thumb16.cs`, `CortexM33.Thumb32.cs`, and `CortexM33.Fpu.cs`), the bus the chip provides (`IArmBus`), and the coprocessors it attaches to a Cortex-M33 (`IArmCoprocessor`). No dependencies. |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
 | `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the ESP32-S2 chip, memory map, and peripheral table (`Esp32S2`, `Esp32S2Bus`, `Esp32S2Peripherals`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
@@ -743,6 +744,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
 | `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
 | `tests/ArmPrograms/` | Cortex-M0+ and Cortex-M33 test programs: C programs (`core_test.c` for both cores, `float_test.c` for the Cortex-M33) with their start-up code (`start.S`) and run-time helpers (`aeabi.c`), assembly programs of checks (`system_test.S` for the Cortex-M0+, `system_test_m33.S` for the Cortex-M33), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
+| `tools/generate_rp2350_registers.py` | Generates `src/UBoardSim.Rp2350/Peripherals/RegisterTables.cs` from pico-sdk's RP2350 register headers |
 | `tools/build_arm_programs.sh` | Builds `tests/ArmPrograms` with clang and ld.lld, and the C programs for the build computer to make their expected output |
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
 | `tools/build_xtensa_programs.sh` | Builds `tests/XtensaPrograms` with xtensa-esp32s3-elf-gcc, and the C program for the build computer to make its expected output |
@@ -1049,6 +1051,46 @@ file's RP2040 blocks into the flash.
 - Reset: a watchdog reset or the cores' SYSRESETREQ restarts the cores and peripherals from the boot ROM; SRAM, the
   flash, and the watchdog's scratch registers and REASON keep their contents.
 
+## The RP2350 chip
+
+`Rp2350Chip` in `UBoardSim.Rp2350` is the RP2350 with its Arm cores. It holds two `CortexM33` cores and boots from the
+32 KB boot ROM (not in this repository: `bootrom-combined.bin` from the A4 release of raspberrypi/pico-bootrom-rp2350).
+Core 0 runs the ROM's boot path: its self-checks through the redundancy coprocessor, the SAU and MPU checks, the
+random seeds from the TRNG through SHA-256, the OTP flags, and the flash scan, which finds the program's IMAGE_DEF
+block and enters it. Core 1 waits in the ROM until core 0 launches it through the FIFO. `LoadUf2` writes a UF2
+file's RP2350 Arm blocks into the flash. The RISC-V cores are not modeled.
+
+- Memory: the ROM (writes are ignored, as the boot ROM expects), 4 MB of flash (as on the Raspberry Pi Pico 2) read
+  through the QMI's XIP windows with their address translation, the XIP cache as SRAM at 0x13FFC000, the 520 KB of
+  SRAM, the 1 KB boot RAM with its atomic aliases and boot locks, and the USB RAM. XIP reads go straight to the flash,
+  so cache and flash timing are not modeled.
+- OTP: 4096 rows, blank unless a test programs them, read through the ECC and raw windows; the critical flags take
+  the boot ROM's 3-of-8 vote. Programming through the SBPI interface is not modeled, so the ROM's OTP write API does
+  not work.
+- Security: the IDAU (the ROM exempt except its secure gateway region, which is non-secure callable) and the
+  core's SAU and MPU registers, which TT reports; accesses are not checked, and ACCESSCTRL's permissions are kept but
+  not enforced.
+- Coprocessors: the GPIO coprocessor (the SIO output, output enable, and input registers, which pico-sdk uses for
+  `gpio_put`), the redundancy coprocessor (salts, canaries, boolean and integer checks, and the step counter; a failed
+  check is a fault), and the double-precision coprocessor, of which only the start-up RCMP is modeled: pico-sdk's
+  double-precision arithmetic does not run.
+- Timing: each core takes the Cortex-M33's estimated cycle counts (see the core) at clk_sys, in turns of 64 cycles.
+  Time is kept in picoseconds, and clk_sys and clk_ref follow the clock registers: the ring oscillator (taken as a
+  nominal 96 MHz before its divider), the 12 MHz crystal, and the two PLLs. The tick generators divide clk_ref into
+  the timers', the watchdog's, SysTick's, and the RISC-V platform timer's ticks. While both cores sleep, time skips to
+  the next timer alarm.
+- Peripherals: the clock generators with the frequency counter, the oscillators and PLLs, the reset controller and
+  power-on state machine (blocks come out of reset at once), the power manager (password-protected writes, power
+  state requests that take effect at once, and the scratch and boot registers, which a reset keeps), the watchdog,
+  the two timers, both UARTs (each byte goes out at once), the QMI's direct mode with the flash's commands, the TRNG
+  (seeded, so runs repeat), the SHA-256 accelerator, SYSINFO (an RP2350A in the QFN60 package), the GPIO pins (SIO
+  and coprocessor outputs, function select, overrides, pads with their isolation latch, outside drive, and edge and
+  level interrupts to each core), and SIO (CPUID, the GPIO registers, the 4-deep inter-core FIFOs, the spinlocks, the
+  doorbells, and MTIME). The other registers come from pico-sdk's register definitions with their reset values: the
+  interpolators, DMA, PIO, USB, SPI, I2C, ADC, PWM, HSTX, and the glitch detector hold what is written.
+- Reset: a watchdog reset or the cores' SYSRESETREQ restarts the cores and peripherals from the boot ROM; SRAM, the
+  flash, the OTP, and the watchdog's and power manager's scratch registers keep their contents.
+
 ## The Cortex-M0+ core
 
 `UBoardSim.Arm` is an Arm Cortex-M0+ core (ARMv6-M), the core of the RP2040. It has no dependencies; the chip around it
@@ -1192,6 +1234,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, version notes with their times, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `Rp2040Tests` | The RP2040's striped SRAM and its bank-by-bank alias, the atomic register aliases, 8-bit peripheral writes reaching every lane, and each core's CPUID; the flash's JEDEC ID, read, write enable, program, erase, and status through the SSI with the chip select forced; SIO's signed divider, spinlocks, and FIFOs with their flags and interrupt; a watchdog reset keeping SRAM, SCRATCH4, and REASON; and, with `UBOARDSIM_RP2040_ROM` naming the boot ROM image and `UBOARDSIM_RP2040_PROGRAMS` a folder of pico-examples UF2 files, hello_serial booting through the ROM and boot2 at 125 MHz and printing a line a second, hello_multicore and multicore_fifo_irqs passing words between the cores, hello_timer's alarm at 2 s and its repeating timers (500 ms from each callback's end, then exactly 500 ms apart), hello_divider's results, hello_48MHz's frequency counts, hello_gpio_irq's edges on a pin driven from outside, and blink's 250 ms LED toggles |
+| `Rp2350Tests` | With the boot ROM and pico-examples programs (UBOARDSIM_RP2350_ROM and UBOARDSIM_RP2350_PROGRAMS; skipped without them): hello_serial booting through the ROM's checks to 150 MHz and printing once a second with core 1 waiting in the ROM, hello_multicore, hello_timer's alarm after 2 s and repeating timer every 500 ms, blink toggling GPIO 25 every 250 ms through the GPIO coprocessor, hello_gpio_irq's rising and falling edges, and hello_watchdog's reset. Without them: the SHA-256 accelerator's hash of "abc", OTP reads through the ECC and raw windows and the critical-flag vote, the power manager's password, ROM writes ignored, the boot RAM's atomic aliases, XIP address translation, the GPIO coprocessor, the redundancy coprocessor's checks, and TIMER0 counting 1 µs ticks to an alarm |
 | `CortexM0PlusTests` | `tests/ArmPrograms/core_test.bin` (integer and 64-bit arithmetic, recursion, loops, switch tables, SysTick interrupts while sleeping in WFI, SVC, and PendSV, with the program on the process stack and the handlers on the main stack) printing what the same C program prints on the build computer; `system_test.bin` logging the expected flags, shifts by a register past 31, byte reversals and extensions, sign-extending loads, an IRQ preempting a lower-priority one with EXC_RETURN 0xFFFFFFF1, PRIMASK holding an IRQ off with ICSR showing it pending, HardFaults from UDF and from a BX to an even address with the stacked PC, SVC, WFE returning after SEV, and SysTick's COUNTFLAG clearing when read; and WFI sleeping until an enabled interrupt line rises, the stacked return address, and lockup on a fault in the HardFault handler |
 | `CortexM33Tests` | `tests/ArmPrograms/core_test_m33.bin` (the Cortex-M0+'s C program built for the Cortex-M33) and `float_test_m33.bin` (single-precision arithmetic, fused operations, square roots, conversions, rounding, and comparisons, with NaNs, infinities, and subnormals) printing what the same C programs print on the build computer; `system_test_m33.bin` logging the expected CPUID, division by zero and unaligned accesses with and without CCR's traps, UsageFaults from UDF, a BX to an even address, and coprocessor instructions without CPACR access, escalation to HardFault with UsageFault disabled, BASEPRI and BASEPRI_MAX, FAULTMASK, preemption by group priority under two PRIGROUP settings, an IT block interrupted and resumed with its conditions, the 26-word floating-point frame with EXC_RETURN 0xFFFFFFE9 and the thread's S0 and FPSCR restored, the 8-word frame with and without the alignment padding, STREX after LDREX, CLREX, and an exception, PendSV tail-chaining from SVC, and STIR; WFI sleeping until an interrupt line rises and lockup on a fault in the HardFault handler; and MCR, MRC, MCRR, MRRC, and CDP reaching a coprocessor once CPACR grants access |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |

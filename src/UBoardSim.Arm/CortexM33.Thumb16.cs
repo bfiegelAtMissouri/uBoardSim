@@ -422,7 +422,8 @@ public sealed partial class CortexM33
             }
             case 0xBE:
                 r[15] = address;
-                // BKPT with no debugger attached.
+                // BKPT with no debugger attached: a HardFault (HFSR.DEBUGEVT).
+                hfsr |= 1u << 31;
                 return Fault(ExceptionHardFault, 0);
             case 0xBF:
                 if (0 != (op & 0xF))

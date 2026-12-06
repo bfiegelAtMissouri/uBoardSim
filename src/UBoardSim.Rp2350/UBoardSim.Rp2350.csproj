@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The RP2350 chip around two Cortex-M33 cores: memory map, boot ROM, OTP, QSPI flash through the QMI and XIP,
+       the coprocessors, and the peripherals at the register level. It reuses the RP2040's peripherals where the two
+       chips share them. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Rp2350</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Arm\UBoardSim.Arm.csproj" />
+    <ProjectReference Include="..\UBoardSim.Rp2040\UBoardSim.Rp2040.csproj" />
+  </ItemGroup>
+
+</Project>

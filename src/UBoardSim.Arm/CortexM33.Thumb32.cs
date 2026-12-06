@@ -392,8 +392,8 @@ public sealed partial class CortexM33
         {
             if (0xF000 == (second & 0xF000))
             {
-                // TT, TTT, TTA, TTAT: no regions are configured to check.
-                r[rt2] = 0;
+                // TT, TTT (unprivileged), TTA, TTAT (non-secure: no non-secure MPU is modeled).
+                r[rt2] = TestTarget(r[rn], 0 != (second & 0x40) || !Privileged, 0 != (second & 0x80));
                 return 1;
             }
             // STREX.

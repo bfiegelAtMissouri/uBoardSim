@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: RP2350 Datasheet, section 9 (GPIO: IO_BANK0, IO_QSPI, and the pad controls); pico-sdk
+// src/rp2350/hardware_regs (io_bank0.h, pads_bank0.h).
+
+using UBoardSim.Rp2040.Peripherals;
+
+namespace UBoardSim.Rp2350.Peripherals;
+
+/// <summary>
+/// The user GPIOs (30 on the QFN60 RP2350A, 48 on the QFN80 RP2350B): the SIO output and output-enable registers
+/// (written by SIO or by the GPIO coprocessor), each pin's function select and overrides (IO_BANK0 GPIOn_CTRL), the
+/// pad controls (PADS_BANK0) with their input enable and isolation latch, levels driven from outside
+/// (<see cref="Drive"/>), and the edge and level interrupts to each core. A pin's level is its output when its output
+/// is enabled, else what drives it from outside, else its pull (low when it has none). While a pad's ISO bit is set
+/// its output and output enable stay as they were when ISO was set (both 0 after reset). Of the peripheral functions
+/// only the UART TX pins drive: high, as an idle line, since characters are not shifted out bit by bit.
+/// </summary>
+public sealed class Gpio
+{
+    public const int MaxPins = 48;
+    public const uint FunctionUart = 2, FunctionSio = 5, FunctionUartAux = 11;
+    static readonly int[] UartTxPins = [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44];
+    static readonly int[] UartAuxTxPins = [2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 42, 46];
+
+    public int Pins { get; }
+    public ulong SioOut, SioOutputEnable;
+    public readonly uint[] Control = Enumerable.Repeat(0x1Fu, MaxPins).ToArray();
+    public readonly uint[] Pad = Enumerable.Repeat(0x116u, MaxPins).ToArray();
+    readonly bool?[] external = new bool?[MaxPins];
+    readonly (bool Output, bool Enable)[] isolated = new (bool, bool)[MaxPins];
+    ulong levels;
+    readonly uint[] edges = new uint[6];
+    public readonly uint[][] InterruptEnable = [new uint[6], new uint[6]];
+    public readonly uint[][] InterruptForce = [new uint[6], new uint[6]];
+
+    public Gpio(int pins = 30) => Pins = pins;
+
+    /// <summary>Called when a pin's level changes, with the pin and its new level.</summary>
+    public Action<int, bool>? PinChanged { get; set; }
+
+    public void Reset()
+    {
+        SioOut = SioOutputEnable = 0;
+        Array.Fill(Control, 0x1Fu);
+        Array.Fill(Pad, 0x116u);
+        Array.Clear(isolated);
+        Array.Clear(edges);
+        foreach (var registers in InterruptEnable) Array.Clear(registers);
+        foreach (var registers in InterruptForce) Array.Clear(registers);
+        Update();
+    }
+
+    /// <summary>Drives pin <paramref name="pin"/> from outside: high, low, or (null) not at all.</summary>
+    public void Drive(int pin, bool? level)
+    {
+        external[pin] = level;
+        Update();
+    }
+
+    (bool Output, bool Enable) PeripheralOutput(int pin)
+    {
+        uint function = Control[pin] & 0x1F;
+        ulong bit = 1UL << pin;
+        if (FunctionSio == function) return (0 != (SioOut & bit), 0 != (SioOutputEnable & bit));
+        if (FunctionUart == function && UartTxPins.Contains(pin)) return (true, true);
+        if (FunctionUartAux == function && UartAuxTxPins.Contains(pin)) return (true, true);
+        return (false, false);
+    }
+
+    /// <summary>The output and output enable after the CTRL overrides, the pad's output disable, and isolation.
+    /// </summary>
+    public (bool Output, bool Enable) PadOutput(int pin)
+    {
+        if (0 != (Pad[pin] & 0x100)) return isolated[pin];
+        return Unisolated(pin);
+    }
+
+    (bool Output, bool Enable) Unisolated(int pin)
+    {
+        var (output, enable) = PeripheralOutput(pin);
+        uint control = Control[pin];
+        output = ((control >> 12) & 3) switch { 0 => output, 1 => !output, 2 => false, _ => true };
+        enable = ((control >> 14) & 3) switch { 0 => enable, 1 => !enable, 2 => false, _ => true };
+        if (0 != (Pad[pin] & 0x80)) enable = false;
+        return (output, enable);
+    }
+
+    /// <summary>Writes a pad register, latching the output when ISO is set.</summary>
+    public void WritePad(int pin, uint value)
+    {
+        if (0 == (Pad[pin] & 0x100) && 0 != (value & 0x100)) isolated[pin] = Unisolated(pin);
+        Pad[pin] = value & 0x1FF;
+        Update();
+    }
+
+    public bool Level(int pin)
+    {
+        var (output, enable) = PadOutput(pin);
+        if (enable) return output;
+        if (external[pin] is bool driven) return driven;
+        return 0 != (Pad[pin] & 8);
+    }
+
+    /// <summary>The input to the peripherals and SIO, after INOVER, while the pad's input is enabled.</summary>
+    public bool Input(int pin)
+    {
+        bool level = 0 != (Pad[pin] & 0x40) && Level(pin);
+        return ((Control[pin] >> 16) & 3) switch { 0 => level, 1 => !level, 2 => false, _ => true };
+    }
+
+    public ulong InputBits
+    {
+        get
+        {
+            ulong bits = 0;
+            for (int pin = 0; Pins > pin; ++pin)
+                if (Input(pin)) bits |= 1UL << pin;
+            return bits;
+        }
+    }
+
+    /// <summary>Recomputes the levels, latches edges, and reports changes.</summary>
+    public void Update()
+    {
+        ulong now = 0;
+        for (int pin = 0; Pins > pin; ++pin)
+            if (Level(pin)) now |= 1UL << pin;
+        ulong changed = now ^ levels;
+        if (0 == changed) return;
+        ulong falling = changed & levels;
+        levels = now;
+        for (int pin = 0; Pins > pin; ++pin)
+        {
+            ulong bit = 1UL << pin;
+            if (0 == (changed & bit)) continue;
+            int shift = 4 * (pin % 8);
+            edges[pin / 8] |= (0 != (falling & bit) ? 4u : 8u) << shift;
+            PinChanged?.Invoke(pin, 0 != (now & bit));
+        }
+    }
+
+    /// <summary>INTRn: the level bits as they are now and the latched edges.</summary>
+    public uint RawInterrupts(int register)
+    {
+        uint value = edges[register];
+        for (int i = 0; 8 > i; ++i)
+        {
+            int pin = register * 8 + i;
+            if (Pins <= pin) break;
+            value |= (Input(pin) ? 2u : 1u) << (4 * i);
+        }
+        return value;
+    }
+
+    public void ClearEdges(int register, uint value) => edges[register] &= ~(value & 0xCCCC_CCCC);
+
+    uint Status(int core, int register) => (RawInterrupts(register) & InterruptEnable[core][register])
+        | InterruptForce[core][register];
+
+    /// <summary>Whether IO_IRQ_BANK0 is asserted to core <paramref name="core"/>.</summary>
+    public bool Interrupt(int core)
+    {
+        for (int r = 0; 6 > r; ++r)
+            if (0 != Status(core, r)) return true;
+        return false;
+    }
+
+    /// <summary>The IO_BANK0 registers: each pin's STATUS and CTRL at 8n and 8n + 4, the interrupt summaries, and
+    /// INTR, INTE, INTF, and INTS for each core (the dormant-wake set is kept but never wakes).</summary>
+    public IRpDevice IoBank0 => ioBank0 ??= new IoBank0Device(this);
+    IRpDevice? ioBank0;
+
+    /// <summary>The PADS_BANK0 registers: VOLTAGE_SELECT, each pin's pad, and SWCLK and SWD.</summary>
+    public IRpDevice PadsBank0 => padsBank0 ??= new PadsBank0Device(this);
+    IRpDevice? padsBank0;
+
+    sealed class IoBank0Device(Gpio gpio) : IRpDevice
+    {
+        readonly uint[] dormantWake = new uint[18];
+
+        public uint Read(uint offset)
+        {
+            if (8 * (uint)MaxPins > offset)
+            {
+                int pin = (int)(offset / 8);
+                if (gpio.Pins <= pin) return 0;
+                if (4 == (offset & 7)) return gpio.Control[pin];
+                var (output, enable) = gpio.PadOutput(pin);
+                bool interrupt = 0 != ((gpio.Status(0, pin / 8) | gpio.Status(1, pin / 8)) & (0xFu << (4 * (pin % 8))));
+                return (output ? 1u << 9 : 0) | (enable ? 1u << 13 : 0) | (gpio.Level(pin) ? 1u << 17 : 0)
+                    | (interrupt ? 1u << 26 : 0);
+            }
+            switch (offset)
+            {
+                case >= 0x200 and <= 0x21C:
+                {
+                    // IRQSUMMARY_PROCn_SECUREm: a bit per pin with an interrupt to that core.
+                    int core = (int)((offset - 0x200) / 16), half = (int)((offset >> 2) & 1);
+                    if (0 != ((offset >> 3) & 1)) return 0;
+                    uint summary = 0;
+                    for (int i = 0; 32 > i; ++i)
+                    {
+                        int pin = half * 32 + i;
+                        if (gpio.Pins <= pin) break;
+                        if (0 != (gpio.Status(core, pin / 8) & (0xFu << (4 * (pin % 8))))) summary |= 1u << i;
+                    }
+                    return summary;
+                }
+                case >= 0x230 and <= 0x244: return gpio.RawInterrupts((int)(offset - 0x230) / 4);
+                case >= 0x248 and <= 0x2D4:
+                {
+                    int core = (int)((offset - 0x248) / 0x48), kind = (int)((offset - 0x248) % 0x48 / 0x18);
+                    int register = (int)((offset - 0x248) % 0x18 / 4);
+                    return kind switch
+                    {
+                        0 => gpio.InterruptEnable[core][register],
+                        1 => gpio.InterruptForce[core][register],
+                        _ => gpio.Status(core, register),
+                    };
+                }
+                case >= 0x2D8 and <= 0x31C: return dormantWake[(offset - 0x2D8) / 4];
+                default: return 0;
+            }
+        }
+
+        public void Write(uint offset, uint value)
+        {
+            if (8 * (uint)MaxPins > offset)
+            {
+                int pin = (int)(offset / 8);
+                if (4 == (offset & 7) && gpio.Pins > pin)
+                {
+                    gpio.Control[pin] = value & 0x3003_F01F;
+                    gpio.Update();
+                }
+                return;
+            }
+            switch (offset)
+            {
+                case >= 0x230 and <= 0x244: gpio.ClearEdges((int)(offset - 0x230) / 4, value); break;
+                case >= 0x248 and <= 0x2D4:
+                {
+                    int core = (int)((offset - 0x248) / 0x48), kind = (int)((offset - 0x248) % 0x48 / 0x18);
+                    int register = (int)((offset - 0x248) % 0x18 / 4);
+                    if (0 == kind) gpio.InterruptEnable[core][register] = value;
+                    else if (1 == kind) gpio.InterruptForce[core][register] = value;
+                    break;
+                }
+                case >= 0x2D8 and <= 0x31C: dormantWake[(offset - 0x2D8) / 4] = value; break;
+            }
+        }
+    }
+
+    sealed class PadsBank0Device(Gpio gpio) : IRpDevice
+    {
+        uint voltageSelect;
+        readonly uint[] debug = [0x5A, 0xDA];
+
+        public uint Read(uint offset)
+        {
+            if (0 == offset) return voltageSelect;
+            int pin = (int)(offset / 4) - 1;
+            if (MaxPins > pin) return gpio.Pins > pin ? gpio.Pad[pin] : 0;
+            return 2 > pin - MaxPins ? debug[pin - MaxPins] : 0;
+        }
+
+        public void Write(uint offset, uint value)
+        {
+            if (0 == offset)
+            {
+                voltageSelect = value & 1;
+                return;
+            }
+            int pin = (int)(offset / 4) - 1;
+            if (MaxPins > pin)
+            {
+                if (gpio.Pins > pin) gpio.WritePad(pin, value);
+            }
+            else if (2 > pin - MaxPins) debug[pin - MaxPins] = value & 0x1FF;
+        }
+    }
+}
+
+/// <summary>
+/// The QSPI pins seen as GPIOs (SIO GPIO_HI_IN bits 24 to 31): QSPI CSn reads high (the flash's pull-up) unless the
+/// BOOTSEL button is held, which pulls it low; the data lines read low, which the boot ROM takes as USB rather than
+/// UART boot.
+/// </summary>
+public sealed class QspiPins
+{
+    /// <summary>Whether the BOOTSEL button is held.</summary>
+    public bool BootselPressed { get; set; }
+
+    /// <summary>GPIO_HI_IN bits 24 to 31: USB DP and DM, SCK, CSn, SD0 to SD3.</summary>
+    public uint InputBits => BootselPressed ? 0 : 1u << 27;
+}

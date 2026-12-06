@@ -176,6 +176,87 @@ public sealed partial class CortexM33
         }
     }
 
+    const uint MpuRegions = 8, SauRegions = 8;
+    uint mpuControl, mpuRegionNumber, sauControl, sauRegionNumber;
+    readonly uint[] mpuBase = new uint[MpuRegions], mpuLimit = new uint[MpuRegions];
+    readonly uint[] sauBase = new uint[SauRegions], sauLimit = new uint[SauRegions];
+
+    /// <summary>The region an MPU alias register (RBAR_A1 to RLAR_A3) reaches: RNR with its low two bits replaced.
+    /// </summary>
+    uint MpuAlias(uint offset) => ((mpuRegionNumber & ~3u) | ((offset - 0xD9C) / 8)) & (MpuRegions - 1);
+
+    /// <summary>The chip's Implementation Defined Attribution Unit: the security attribution it gives an address.
+    /// Without one, every address is secure, with no region number.</summary>
+    public Func<uint, IdauAttribution>? Idau { get; set; }
+
+    /// <summary>The result of the TT instruction for <paramref name="address"/>, from the MPU's regions and the
+    /// security attribution of the SAU and the IDAU. The MPU and SAU are consulted here only: accesses are not checked.
+    /// </summary>
+    uint TestTarget(uint address, bool unprivileged, bool alternate)
+    {
+        uint result = 0;
+        bool readable = true, writable = true;
+        if (!alternate && 0 != (mpuControl & 1))
+        {
+            int match = -1, count = 0;
+            for (int i = 0; MpuRegions > i; ++i)
+                if (0 != (mpuLimit[i] & 1) && (mpuBase[i] & ~0x1Fu) <= address && (mpuLimit[i] | 0x1F) >= address)
+                {
+                    match = i;
+                    ++count;
+                }
+            if (1 == count)
+            {
+                result |= 1u << 16 | (uint)match;
+                uint permission = (mpuBase[match] >> 1) & 3;
+                readable = !unprivileged || 0 != (permission & 1);
+                writable = readable && 0 == (permission & 2);
+            }
+            else readable = writable = 0 == count && !unprivileged && 0 != (mpuControl & 4);
+        }
+        if (readable) result |= 1u << 18;
+        if (writable) result |= 1u << 19;
+
+        // Security attribution (Armv8-M SecurityCheck): the IDAU can exempt an address; otherwise the SAU's answer is
+        // made at least as secure as the IDAU's.
+        bool nonSecure = false, nonSecureCallable = false;
+        var idau = Idau?.Invoke(address) ?? new IdauAttribution(false, false, false, 0, false);
+        if (0xE000_0000 == (address & 0xF000_0000) || idau.Exempt) nonSecure = false;
+        else
+        {
+            if (0 == (sauControl & 1)) nonSecure = 0 != (sauControl & 2);
+            else
+            {
+                int match = -1, count = 0;
+                for (int i = 0; SauRegions > i; ++i)
+                    if (0 != (sauLimit[i] & 1) && sauBase[i] <= address && (sauLimit[i] | 0x1F) >= address)
+                    {
+                        match = i;
+                        ++count;
+                    }
+                if (1 == count)
+                {
+                    result |= 1u << 17 | (uint)match << 8;
+                    nonSecureCallable = 0 != (sauLimit[match] & 2);
+                    nonSecure = !nonSecureCallable;
+                }
+            }
+            if (!idau.NonSecure && (nonSecure || (nonSecureCallable && !idau.NonSecureCallable)))
+            {
+                nonSecure = false;
+                nonSecureCallable = idau.NonSecureCallable;
+            }
+        }
+        if (idau.RegionValid && !idau.Exempt) result |= 1u << 23 | (uint)idau.Region << 24;
+        if (!nonSecure) result |= 1u << 22;
+        else
+        {
+            if (readable) result |= 1u << 20;
+            if (writable) result |= 1u << 21;
+        }
+        return result;
+    }
+
     bool HandlerMode => 0 != Ipsr;
 
     bool Privileged => HandlerMode || 0 == (Control & 1);
@@ -197,6 +278,11 @@ public sealed partial class CortexM33
         fpscr = 0;
         priorityGroup = 0;
         scr = shcsr = cfsr = hfsr = mmfar = bfar = cpacr = nsacr = 0;
+        mpuControl = mpuRegionNumber = sauControl = sauRegionNumber = 0;
+        Array.Clear(mpuBase);
+        Array.Clear(mpuLimit);
+        Array.Clear(sauBase);
+        Array.Clear(sauLimit);
         ccr = 0x0000_0201;
         fpccr = 0xC000_0004;
         fpcar = fpdscr = 0;
@@ -725,6 +811,18 @@ public sealed partial class CortexM33
             case 0xD2C: return hfsr;
             case 0xD34: return mmfar;
             case 0xD38: return bfar;
+            case 0xD90: return MpuRegions << 8;
+            case 0xD94: return mpuControl;
+            case 0xD98: return mpuRegionNumber;
+            case 0xD9C: return mpuBase[mpuRegionNumber];
+            case 0xDA0: return mpuLimit[mpuRegionNumber];
+            case 0xDA4 or 0xDAC or 0xDB4: return mpuBase[MpuAlias(offset)];
+            case 0xDA8 or 0xDB0 or 0xDB8: return mpuLimit[MpuAlias(offset)];
+            case 0xDD0: return sauControl;
+            case 0xDD4: return SauRegions;
+            case 0xDD8: return sauRegionNumber;
+            case 0xDDC: return sauBase[sauRegionNumber];
+            case 0xDE0: return sauLimit[sauRegionNumber];
             case 0xD88: return cpacr;
             case 0xD8C: return nsacr;
             case 0xF34: return fpccr;
@@ -797,6 +895,17 @@ public sealed partial class CortexM33
             case 0xD2C: hfsr &= ~value; break;
             case 0xD34: mmfar = value; break;
             case 0xD38: bfar = value; break;
+            case 0xD94: mpuControl = value & 7; break;
+            case 0xD98: mpuRegionNumber = value & (MpuRegions - 1); break;
+            case 0xD9C: mpuBase[mpuRegionNumber] = value; break;
+            // RLAR bit 4 (PXN) is Armv8.1-M; it is RES0 here.
+            case 0xDA0: mpuLimit[mpuRegionNumber] = value & ~0x10u; break;
+            case 0xDA4 or 0xDAC or 0xDB4: mpuBase[MpuAlias(offset)] = value; break;
+            case 0xDA8 or 0xDB0 or 0xDB8: mpuLimit[MpuAlias(offset)] = value & ~0x10u; break;
+            case 0xDD0: sauControl = value & 3; break;
+            case 0xDD8: sauRegionNumber = value & (SauRegions - 1); break;
+            case 0xDDC: sauBase[sauRegionNumber] = value & ~0x1Fu; break;
+            case 0xDE0: sauLimit[sauRegionNumber] = value & ~0x1Cu; break;
             case 0xD88: cpacr = value & CpacrWritable; break;
             case 0xD8C: nsacr = value; break;
             case 0xF00:
@@ -809,3 +918,8 @@ public sealed partial class CortexM33
         }
     }
 }
+
+/// <summary>An IDAU's attribution of an address: exempt from security checks, non-secure, or secure (and then
+/// possibly non-secure callable), with the IDAU's region number when it has one.</summary>
+public readonly record struct IdauAttribution(bool Exempt, bool NonSecure, bool NonSecureCallable, int Region,
+    bool RegionValid);
