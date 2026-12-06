@@ -215,9 +215,10 @@ runs the MKS DLC32 V2.1 laser and CNC controller's stepper drivers and laser out
 [The classic ESP32 chip](#the-classic-esp32-chip)). The ESP32-S2 (one Xtensa LX7 core) boots ESP-IDF's hello_world
 from its mask ROM and restarts as the program asks (see [The ESP32-S2 chip](#the-esp32-s2-chip)); it has no board yet.
 The RP2040 (two Arm Cortex-M0+ cores) boots pico-sdk programs through its boot ROM and second-stage bootloader (see
-[The RP2040 chip](#the-rp2040-chip) and [The Cortex-M0+ core](#the-cortex-m0-core)); it has no board yet. The
-RP2350 (two Arm Cortex-M33 cores) boots pico-sdk programs through its boot ROM (see
-[The RP2350 chip](#the-rp2350-chip) and [The Cortex-M33 core](#the-cortex-m33-core)); it has no board yet.
+[The RP2040 chip](#the-rp2040-chip) and [The Cortex-M0+ core](#the-cortex-m0-core)). The RP2350 (two Arm
+Cortex-M33 cores) boots pico-sdk programs through its boot ROM (see [The RP2350 chip](#the-rp2350-chip) and
+[The Cortex-M33 core](#the-cortex-m33-core)). The app runs both on the Raspberry Pi Pico and Pico 2 boards, with their
+LED, GPIO pins, and serial console.
 
 Boards for future development:
 
@@ -684,6 +685,29 @@ asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept 
 - FluidNC's official `MKS_DLC32_v21_laser.yaml` gives the Z limit input (GPIO34) without `:low`, so with the board's
   pull-up and no switch pressed, FluidNC reports that input as active at startup and enters an alarm; the X and Y
   inputs are active low.
+
+**Raspberry Pi Pico and Pico 2.** Boards > Raspberry Pi Pico and Pico 2 opens a window for either board, chosen at
+the top left: the Pico (an RP2040 with 2 MB of flash) or the Pico 2 (an RP2350A with 4 MB of flash, running its Arm
+cores). Load UF2 writes a UF2 file into the flash, as copying it to the board's drive in BOOTSEL mode does, and starts
+the board again from power-on; a file with no blocks for the chosen chip (built for the other board) is refused. Run and Pause
+start and stop the board, Reset restarts the chip with the program still in flash, and BOOTSEL holds the button down
+while it is pressed (pico-sdk programs can read it; held through a reset, it starts the boot ROM's USB mode, which is
+not modeled).
+
+- Boot ROM: neither ROM ships with the app. The Pico 2's (`bootrom-combined.bin` from the A4 release of
+  raspberrypi/pico-bootrom-rp2350) is downloaded on first use, checked against its SHA-256 digest, and kept in the
+  firmware cache folder. The Pico's 16 KB ROM has no published file to download: Choose ROM file takes one built from
+  raspberrypi/pico-bootrom-rp2040 or read from a board, and keeps it in the same folder. A chosen file must be the
+  chip's ROM size and start with the ROM's "Mu" marker and the chip's number.
+- Pins: the board's 40 header pins in their places, with each GPIO's level and whether the chip drives it (out) or
+  reads it (in). A click on a GPIO drives it high from outside, the next low, and the next not at all; a pin the chip
+  drives keeps the chip's level. Outside drives last through resets.
+- LED: the green LED on GP25.
+- Serial console: what UART0 sends (GP0 and GP1, where pico-sdk's stdio goes by default). Text typed in the box goes
+  to UART0's receiver with a carriage return, a byte at a time as the program empties the receive FIFO. pico-sdk's
+  USB stdio is not modeled, so programs built with `pico_enable_stdio_usb` print nothing here.
+- Speed: the status line shows the emulated time and its speed as a percentage of real time. Busy loops run well
+  below real time; while both cores sleep, time skips ahead to the next timer alarm.
 
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board or a
 microcontroller chip runs only once each has a program.
@@ -1287,6 +1311,7 @@ pattern to an SSD1306 OLED, both shown; an Uno filling a block on an ILI9341 and
 the touch screen touched and the RFID reader's card held by clicks; an Uno driving a servo and a NeoPixel among the
 timed parts, and a click on the infrared remote sending a frame; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; and version notes added on save, kept through undo, listed, and the note bar's Enter and Escape |
 | `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder and its web server forwarded once the computer joins its access point, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder); and, with `UBOARDSIM_DLC32_I2S_SKETCH` as for `Esp32ClassicTests`, the logic analyzer recording I2S0's pads and the beeper output with its I2S decoder reading the left word 0x80 |
+| `PicoViewTests` | The Pico window refusing a file that is not a boot ROM or a UF2 file, and not running without them; with the boot ROMs and pico-examples programs as for `Rp2040Tests` and `Rp2350Tests`, hello_serial printing in each board's serial console, an RP2040 UF2 file refused by the Pico 2, blink toggling the LED, a GPIO driven high and low from outside and kept through a reset, and the ROM kept for the next window |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.

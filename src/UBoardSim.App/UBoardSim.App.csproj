@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.Circuit\UBoardSim.Circuit.csproj" />
     <ProjectReference Include="..\UBoardSim.Esp32\UBoardSim.Esp32.csproj" />
+    <ProjectReference Include="..\UBoardSim.Rp2350\UBoardSim.Rp2350.csproj" />
   </ItemGroup>
 
   <ItemGroup>

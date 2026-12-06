@@ -38,6 +38,7 @@
         <MenuItem Header="_Feather ESP32-S3 TFT (CircuitPython)..." Click="OnOpenFeather" />
         <MenuItem Header="Feather ESP32-S3 TFT (_Arduino, PlatformIO, ESP-IDF)..." Click="OnOpenCompiledFeather" />
         <MenuItem Header="MKS _DLC32 V2.1..." Click="OnOpenDlc32" />
+        <MenuItem Header="Raspberry Pi _Pico and Pico 2..." Click="OnOpenPico" />
       </MenuItem>
       <MenuItem Header="_View">
         <MenuItem Header="_Fit to window" InputGesture="Ctrl+0" Click="OnFit" />

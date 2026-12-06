@@ -91,6 +91,26 @@ public static class Gui
             }
         }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
+    /// <summary>Runs <paramref name="test"/> with a shown Pico window whose boot ROMs come from
+    /// <paramref name="store"/>, and closes the window afterward.</summary>
+    public static void RunPico(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<PicoWindow> test) =>
+        Session.Value.Dispatch(() =>
+        {
+            var window = new PicoWindow(store) { Width = 1100, Height = 760 };
+            window.Show();
+            Settle();
+            try
+            {
+                test(window);
+            }
+            finally
+            {
+                window.View.Stop();
+                window.Close();
+                Settle();
+            }
+        }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+
     /// <summary>Runs queued work (layout, posted calls) and renders a frame.</summary>
     public static void Settle()
     {
