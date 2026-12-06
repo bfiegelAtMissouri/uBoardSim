@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: RP2350 Datasheet, chapter 13 (OTP); pico-sdk src/rp2350/hardware_regs (otp.h, otp_data.h).
 
+using System.Numerics;
 using UBoardSim.Rp2040.Peripherals;
 
 namespace UBoardSim.Rp2350.Peripherals;
@@ -12,8 +13,13 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// Software reads a row's 16 data bits through OTP_DATA (two rows a word, with error correction taken as always
 /// succeeding) or all 24 bits through OTP_DATA_RAW (one row a word); the guarded windows read the same. The control
 /// registers report the critical flags from rows CRIT0 and CRIT1 (each bit set if set in at least three of the eight
-/// copies, the majority the boot ROM also uses). Programming through the SBPI interface is not modeled: software
-/// writes do not change the rows.
+/// copies). Rows with error correction hold 16 data bits, 6 bits of a Hamming code that corrects one wrong bit and
+/// detects two, and 2 bit-repair bits (BRP) that, both set, mean the rest of the row is stored inverted; a read
+/// through OTP_DATA corrects one wrong bit, and a row with two wrong bits reads its stored data bits uncorrected
+/// through OTP_DATA and faults through OTP_DATA_GUARDED. Programming goes through the SBPI bridge as the boot ROM
+/// drives it: register writes and reads to the data access port (DAP) and the programming controller (PMC), and the
+/// PMC's START, which ORs DR0, DR1, and ECC into the row CQ0 and CQ1 address, at once (the status never reads busy).
+/// The programming voltages and timings written to the DAP and PMC registers are kept but have no effect.
 /// </summary>
 public sealed class Otp : IRpDevice
 {
@@ -21,7 +27,14 @@ public sealed class Otp : IRpDevice
     const int Crit0Row = 0x38, Crit1Row = 0x40;
     readonly uint[] rows = new uint[Rows];
     readonly RegisterBlock registers = new(RegisterTables.Otp);
-    uint archselStatus;
+    readonly byte[] dapRegisters = new byte[64], pmcRegisters = new byte[64];
+    uint archselStatus, sbpiStatus, sbpiReadData;
+    const int TargetDap = 0x02, TargetPmc = 0x3A;
+    static readonly uint[] EccParity =
+    [
+        0b0000001010110101011011, 0b0000000011011001101101, 0b0000001100011110001110, 0b0000000000011111110000,
+        0b0000001111100000000000, 0b0111111111111111111111,
+    ];
 
     /// <summary>Sets a row's 24 bits (as the factory or a programmer would).</summary>
     public void Program(int row, uint value) => rows[row] = value & 0xFF_FFFF;
@@ -51,19 +64,95 @@ public sealed class Otp : IRpDevice
 
     public uint Read(uint offset) => offset switch
     {
+        0x114 => sbpiReadData,
+        0x124 => sbpiStatus,
         0x148 => (Critical(Crit0Row) & 3) << 16 | (Critical(Crit1Row) & 0x7F),
         0x15C => archselStatus,
         _ => registers.Read(offset),
     };
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    public void Write(uint offset, uint value)
+    {
+        switch (offset)
+        {
+            case 0x100:
+                if (0 != (value & (1u << 30))) ExecuteSbpi(value);
+                break;
+            case 0x124: sbpiStatus &= ~value; break;
+            default: registers.Write(offset, value); break;
+        }
+    }
 
-    /// <summary>A read of OTP_DATA (two rows' 16 data bits a word) at <paramref name="offset"/> from its base.
+    /// <summary>One SBPI instruction: a register write (command 11nnnnnn) or read (10nnnnnn) of the DAP or PMC, or
+    /// the PMC's START (1) and STOP (2).</summary>
+    void ExecuteSbpi(uint instruction)
+    {
+        int target = (int)((instruction >> 16) & 0xFF), command = (int)((instruction >> 8) & 0xFF);
+        byte data = (byte)instruction;
+        byte[]? file = TargetDap == target ? dapRegisters : TargetPmc == target ? pmcRegisters : null;
+        if (null == file)
+        {
+            sbpiStatus |= 0x100;
+            return;
+        }
+        if (0xC0 == (command & 0xC0)) file[command & 0x3F] = data;
+        else if (0x80 == (command & 0xC0))
+        {
+            // The PMC's CTRL_STATUS reads its status: never busy.
+            sbpiReadData = TargetPmc == target && 0x3F == (command & 0x3F) ? 0u : file[command & 0x3F];
+            sbpiStatus |= 1;
+        }
+        else if (TargetPmc == target && 1 == command)
+        {
+            int row = (dapRegisters[0x3C] | dapRegisters[0x3D] << 8) & (Rows - 1);
+            rows[row] |= (uint)(dapRegisters[0x00] | dapRegisters[0x01] << 8 | dapRegisters[0x20] << 16);
+        }
+        sbpiStatus |= 0x10;
+    }
+
+    /// <summary>The 22-bit code (16 data bits and 6 parity bits) the boot ROM writes for <paramref name="data"/>.
     /// </summary>
-    public uint ReadData(uint offset)
+    public static uint EccEncode(ushort data)
+    {
+        uint code = data;
+        for (int i = 0; EccParity.Length > i; ++i) code |= (uint)(BitOperations.PopCount(code & EccParity[i]) & 1) << (16 + i);
+        return code;
+    }
+
+    /// <summary>A row's 16 data bits after error correction, or null when two bits are wrong.</summary>
+    static ushort? EccDecode(uint raw)
+    {
+        uint code = raw & 0x3F_FFFF;
+        if (0xC0_0000 == (raw & 0xC0_0000)) code = ~code & 0x3F_FFFF;
+        uint syndrome = 0;
+        for (int i = 0; 5 > i; ++i)
+            syndrome |= (uint)((BitOperations.PopCount(code & EccParity[i]) & 1) ^ ((code >> (16 + i)) & 1)) << i;
+        bool overall = 0 != (BitOperations.PopCount(code) & 1);
+        if (0 == syndrome && !overall) return (ushort)code;
+        if (!overall) return null;
+        // One wrong bit: a data bit whose parity membership matches the syndrome, else a parity bit.
+        for (int bit = 0; 16 > bit; ++bit)
+        {
+            uint column = 0;
+            for (int i = 0; 5 > i; ++i) column |= ((EccParity[i] >> bit) & 1) << i;
+            if (column == syndrome) return (ushort)(code ^ (1u << bit));
+        }
+        return (ushort)code;
+    }
+
+    /// <summary>A read of OTP_DATA (two rows' 16 corrected data bits a word) at <paramref name="offset"/> from its
+    /// base; through the guarded window (<paramref name="guarded"/>) a row with two wrong bits faults.</summary>
+    public uint ReadData(uint offset, bool guarded = false)
     {
         int row = (int)(offset / 2) & (Rows - 1);
-        return (rows[row] & 0xFFFF) | (rows[(row + 1) & (Rows - 1)] & 0xFFFF) << 16;
+        return Data(row, guarded) | Data((row + 1) & (Rows - 1), guarded) << 16;
+    }
+
+    uint Data(int row, bool guarded)
+    {
+        if (EccDecode(rows[row]) is ushort corrected) return corrected;
+        if (guarded) throw new UBoardSim.Arm.ArmBusException(0x4013_8000 + (uint)row * 2);
+        return rows[row] & 0xFFFF;
     }
 
     /// <summary>A read of OTP_DATA_RAW (one row's 24 bits a word) at <paramref name="offset"/> from its base.</summary>

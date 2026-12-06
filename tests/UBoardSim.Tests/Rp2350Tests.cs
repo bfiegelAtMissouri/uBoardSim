@@ -13,7 +13,7 @@ namespace UBoardSim.Tests;
 /// boot ROM and the programs, which are not in this repository: set UBOARDSIM_RP2350_ROM to the 32 KB boot ROM image
 /// (bootrom-combined.bin from the A4 release of raspberrypi/pico-bootrom-rp2350) and UBOARDSIM_RP2350_PROGRAMS to a
 /// folder of UF2 files built from raspberrypi/pico-examples for the pico2 board (hello_serial, hello_multicore,
-/// hello_timer, hello_gpio_irq, hello_watchdog, hello_dcp, and blink). Without them those tests are skipped.
+/// hello_timer, hello_gpio_irq, hello_watchdog, hello_dcp, hello_otp, and blink). Without them those tests are skipped.
 /// </summary>
 public class Rp2350Tests
 {
@@ -191,21 +191,49 @@ public class Rp2350Tests
         Assert.Equal(6u, sha.Read(0x00) & 6);
     }
 
-    [Fact(DisplayName = "RP2350: OTP rows read through the ECC and raw windows, and CRITICAL takes the 3-of-8 vote of CRIT1")]
+    [Fact(DisplayName = "RP2350: OTP rows read through the ECC and raw windows, ECC corrects one wrong bit, and CRITICAL takes the 3-of-8 vote of CRIT1")]
     public void OtpReads()
     {
         var chip = new Rp2350Chip();
-        chip.Otp.Program(0x400, 0x12_3456);
-        chip.Otp.Program(0x401, 0x00_ABCD);
+        uint code = Otp.EccEncode(0x3456);
+        chip.Otp.Program(0x400, code);
+        chip.Otp.Program(0x401, Otp.EccEncode(0xABCD) ^ (1u << 3));                // one wrong data bit
+        chip.Otp.Program(0x402, Otp.EccEncode(0x1111) ^ (1u << 18));               // one wrong parity bit
+        chip.Otp.Program(0x403, Otp.EccEncode(0x2222) ^ 0x3);                      // two wrong bits
+        chip.Otp.Program(0x404, ~Otp.EccEncode(0x5555) & 0x3F_FFFF | 0xC0_0000);  // stored inverted (BRP)
         for (int copy = 0; 3 > copy; ++copy) chip.Otp.Program(0x40 + copy, 1);
         var bus = new CoreBus(chip.Bus, 0);
         Assert.Equal(0xABCD_3456u, bus.Read32(0x4013_0000 + 0x400 * 2));
-        Assert.Equal(0x0012_3456u, bus.Read32(0x4013_4000 + 0x400 * 4));
-        Assert.Equal(0x0012_3456u, bus.Read32(0x4013_C000 + 0x400 * 4));
+        Assert.Equal(code, bus.Read32(0x4013_4000 + 0x400 * 4));
+        Assert.Equal(code, bus.Read32(0x4013_C000 + 0x400 * 4));
+        Assert.Equal(0x1111u, bus.Read16(0x4013_0000 + 0x402 * 2));
+        Assert.Equal(0x2221u, bus.Read16(0x4013_0000 + 0x403 * 2));
+        Assert.Throws<ArmBusException>(() => bus.Read32(0x4013_8000 + 0x402 * 2));
+        Assert.Equal(0x5555u, bus.Read16(0x4013_0000 + 0x404 * 2));
         // SECURE_BOOT_ENABLE: set in 3 of the 8 copies.
         Assert.Equal(1u, bus.Read32(0x4012_0148));
         chip.Otp.Program(0x42, 0);
         Assert.Equal(0u, bus.Read32(0x4012_0148));
+    }
+
+    [Fact(DisplayName = "RP2350: hello_otp programs ECC and raw rows through the boot ROM, sees ECC correct one bit, is refused clearing bits, and locks a page")]
+    public void HelloOtp()
+    {
+        var chip = Boot("hello_otp");
+        RunUntil(chip, "Locked read failed as expected", 2);
+        chip.RunSeconds(0.05);
+        string output = chip.Console.ToString();
+        Assert.Contains("ECC Write succeeded\r\n", output);
+        Assert.Contains("ECC Data read is \"Hello from OTP\"\r\n", output);
+        Assert.Contains("Raw overwrite of ECC data succeeded\r\n", output);
+        // Two bits flipped in the first row stay wrong; one bit flipped in another row is corrected.
+        Assert.Contains("ECC Data read is now \"xello from OTP\"\r\n", output);
+        Assert.Contains("Overwrite of ECC data failed as expected\r\n", output);
+        Assert.Contains("Raw Data read is \"Hello from OTP\"\r\n", output);
+        Assert.Contains("Raw Data read is now \"~o~~o~~~oo~o~~\"\r\n", output);
+        Assert.Contains("OTP Software Lock Done\r\n", output);
+        Assert.DoesNotContain("ERROR", output);
+        Assert.Equal(Otp.EccEncode(0x6C6C), chip.Otp.Row(0x401));
     }
 
     [Fact(DisplayName = "RP2350: POWMAN writes need the 0x5AFE password, atomic set and clear included, except to the scratch registers")]

@@ -115,7 +115,7 @@ public sealed class Rp2350Bus
     uint ReadOtp(uint address)
     {
         uint offset = address & 0x3FFF;
-        return 0 == (address & 0x4000) ? Otp.ReadData(offset) : Otp.ReadRaw(offset);
+        return 0 == (address & 0x4000) ? Otp.ReadData(offset, 0 != (address & 0x8000)) : Otp.ReadRaw(offset);
     }
 
     /// <summary>The boot RAM's atomic aliases (0x400E1000 to 0x400E3FFF over its 1 KB).</summary>
