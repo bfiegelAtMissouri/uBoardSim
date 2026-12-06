@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The RP2040 chip around two Cortex-M0+ cores: memory map, boot ROM, QSPI flash through the SSI and XIP, and the
+       peripherals at the register level. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Rp2040</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Arm\UBoardSim.Arm.csproj" />
+  </ItemGroup>
+
+</Project>

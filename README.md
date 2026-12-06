@@ -214,8 +214,8 @@ is saved over USB. The classic ESP32 (two Xtensa LX6 cores) boots ESP-IDF's hell
 runs the MKS DLC32 V2.1 laser and CNC controller's stepper drivers and laser output (see
 [The classic ESP32 chip](#the-classic-esp32-chip)). The ESP32-S2 (one Xtensa LX7 core) boots ESP-IDF's hello_world
 from its mask ROM and restarts as the program asks (see [The ESP32-S2 chip](#the-esp32-s2-chip)); it has no board yet.
-The Arm Cortex-M0+ processor core, for the RP2040, is written and tested on its own (see
-[The Cortex-M0+ core](#the-cortex-m0-core)); the RP2040 chip around it is not written yet.
+The RP2040 (two Arm Cortex-M0+ cores) boots pico-sdk programs through its boot ROM and second-stage bootloader (see
+[The RP2040 chip](#the-rp2040-chip) and [The Cortex-M0+ core](#the-cortex-m0-core)); it has no board yet.
 
 Boards for future development:
 
@@ -731,6 +731,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
+| `src/UBoardSim.Rp2040/` | The RP2040 chip (`Rp2040Chip`: the two cores, ROM and UF2 loading, and the run loop), its address map (`Rp2040Bus`), and the peripheral models (`Peripherals/`) |
 | `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`) and the bus the chip provides (`IArmBus`). No dependencies. |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
 | `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the ESP32-S2 chip, memory map, and peripheral table (`Esp32S2`, `Esp32S2Bus`, `Esp32S2Peripherals`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
@@ -1020,6 +1021,32 @@ The decoder accepts exactly the encodings that the GNU disassembler for this con
 `XtensaDisassembler` gives the same text. This was compared over every 24-bit and 16-bit encoding when the decoder was
 written; the test suite keeps a sample of them (see `XtensaTests`).
 
+## The RP2040 chip
+
+`Rp2040Chip` in `UBoardSim.Rp2040` is the RP2040. It holds two `CortexM0Plus` cores and boots from the 16 KB boot ROM
+(not in this repository: build it from raspberrypi/pico-bootrom-rp2040, or read it from a board). Core 0 reads the
+second-stage bootloader from flash through the SSI, checks its CRC, and runs it; boot2 sets the flash up for quad
+reads and starts the program. Core 1 waits in the ROM until core 0 launches it through the FIFO. `LoadUf2` writes a UF2
+file's RP2040 blocks into the flash.
+
+- Memory: the ROM, 2 MB of flash (a Winbond W25Q16JV, as on the Raspberry Pi Pico) read through the XIP window at
+  0x10000000 and its aliases, the XIP cache as SRAM at 0x15000000, the 264 KB of SRAM striped at 0x20000000 and bank
+  by bank at 0x21000000, and the USB RAM. XIP reads go straight to the flash, so cache and flash timing are not
+  modeled.
+- Timing: each core takes the Cortex-M0+'s cycle counts (see the core) at clk_sys, in turns of 64
+  cycles. Time is kept in picoseconds, and clk_sys and clk_ref follow the clock registers: the ring oscillator (taken
+  as its nominal 6.5 MHz), the 12 MHz crystal, and the two PLLs. While both cores sleep, time skips to the next timer
+  alarm.
+- Peripherals: the clock generators with the frequency counter, the crystal and ring oscillators, the PLLs, the
+  reset controller and power-on state machine (blocks come out of reset at once), the watchdog with its tick
+  generator, scratch registers, and reset, the microsecond timer with its four alarms, both UARTs (each byte goes out
+  at once; character timing is not modeled), the SSI with the flash's commands, the GPIO pins (SIO outputs, function
+  select, overrides, pad pulls, outside drive, and edge and level interrupts to each core), and SIO (CPUID, the GPIO
+  registers, the inter-core FIFOs, the spinlocks, and the dividers, whose results are ready at once). The interpolators,
+  DMA, PIO, USB, SPI, I2C, ADC, PWM, and RTC are register memory.
+- Reset: a watchdog reset or the cores' SYSRESETREQ restarts the cores and peripherals from the boot ROM; SRAM, the
+  flash, and the watchdog's scratch registers and REASON keep their contents.
+
 ## The Cortex-M0+ core
 
 `UBoardSim.Arm` is an Arm Cortex-M0+ core (ARMv6-M), the core of the RP2040. It has no dependencies; the chip around it
@@ -1130,6 +1157,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS75 latches; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the CD4543B's digits, latch, blanking, and phase; the CD4029B's binary and decade counts up and down, preset, and CARRY OUT; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, version notes with their times, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
+| `Rp2040Tests` | The RP2040's striped SRAM and its bank-by-bank alias, the atomic register aliases, 8-bit peripheral writes reaching every lane, and each core's CPUID; the flash's JEDEC ID, read, write enable, program, erase, and status through the SSI with the chip select forced; SIO's signed divider, spinlocks, and FIFOs with their flags and interrupt; a watchdog reset keeping SRAM, SCRATCH4, and REASON; and, with `UBOARDSIM_RP2040_ROM` naming the boot ROM image and `UBOARDSIM_RP2040_PROGRAMS` a folder of pico-examples UF2 files, hello_serial booting through the ROM and boot2 at 125 MHz and printing a line a second, hello_multicore and multicore_fifo_irqs passing words between the cores, hello_timer's alarm at 2 s and its repeating timers (500 ms from each callback's end, then exactly 500 ms apart), hello_divider's results, hello_48MHz's frequency counts, hello_gpio_irq's edges on a pin driven from outside, and blink's 250 ms LED toggles |
 | `CortexM0PlusTests` | `tests/ArmPrograms/core_test.bin` (integer and 64-bit arithmetic, recursion, loops, switch tables, SysTick interrupts while sleeping in WFI, SVC, and PendSV, with the program on the process stack and the handlers on the main stack) printing what the same C program prints on the build computer; `system_test.bin` logging the expected flags, shifts by a register past 31, byte reversals and extensions, sign-extending loads, an IRQ preempting a lower-priority one with EXC_RETURN 0xFFFFFFF1, PRIMASK holding an IRQ off with ICSR showing it pending, HardFaults from UDF and from a BX to an even address with the stacked PC, SVC, WFE returning after SEV, and SysTick's COUNTFLAG clearing when read; and WFI sleeping until an enabled interrupt line rises, the stacked return address, and lockup on a fault in the HardFault handler |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `FirmwareLoadingTests` | An ELF file made into an application image whose flash segments line up with their addresses, with its checksum and digest; the plans for Arduino's merged image, sketch.ino.bin, and sketch.ino.elf, PlatformIO's firmware.bin, ESP-IDF's build folder and flasher_args.json, and an application with the board's bootloader and partition table; files refused for another chip, as a bootloader, as not a program, with a partition past the flash, and too large for their partition; and, with `UBOARDSIM_ESP32S3_HELLO` (and `UBOARDSIM_ESP32S3_ROM_ELF` for booting), ESP-IDF's hello_world image made again from its ELF byte for byte, and booting on the Feather from separate files, a merged image, and its ELF |

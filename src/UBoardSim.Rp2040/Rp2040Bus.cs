@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: RP2040 Datasheet, section 2.2 (address map) and 2.1.2 (atomic register access).
+
+using UBoardSim.Arm;
+using UBoardSim.Rp2040.Peripherals;
+
+namespace UBoardSim.Rp2040;
+
+/// <summary>
+/// The RP2040's address map, shared by both cores: the 16 KB boot ROM at 0, the flash through the XIP window at
+/// 0x10000000 (and its aliases to 0x13FFFFFF), XIP_CTRL, the 16 KB XIP cache as SRAM at 0x15000000, the SSI at
+/// 0x18000000, the 264 KB of SRAM (striped at 0x20000000, its four 64 KB banks one after another at 0x21000000), the
+/// APB and AHB peripherals at 0x40000000 and 0x50000000 with their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000
+/// clear), and SIO at 0xD0000000, which <see cref="CoreBus"/> gives each core its own view of. An 8 or 16-bit write
+/// to a peripheral writes the byte or halfword to every lane of the word, as the hardware does. Writes to the ROM and
+/// the XIP window are ignored; an address with nothing behind it faults.
+/// </summary>
+public sealed class Rp2040Bus
+{
+    public const uint RomSize = 0x4000, SramSize = 264 * 1024;
+    public readonly byte[] Rom = new byte[RomSize];
+    /// <summary>SRAM0 to SRAM3 (64 KB each) one after another, then SRAM4 and SRAM5 (4 KB each).</summary>
+    public readonly byte[] Sram = new byte[SramSize];
+    public readonly byte[] XipSram = new byte[0x4000];
+    public readonly byte[] UsbRam = new byte[0x1000];
+    public QspiFlash Flash { get; }
+    public Sio Sio { get; }
+    readonly Dictionary<uint, IRpDevice> devices = [];
+    readonly RegisterMemory xipControl = new((0x00, 3));
+
+    /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
+    public bool InterruptsDirty { get; set; } = true;
+
+    public Rp2040Bus(QspiFlash flash, Sio sio)
+    {
+        Flash = flash;
+        Sio = sio;
+    }
+
+    /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
+    public void Map(uint baseAddress, IRpDevice device) => devices[baseAddress] = device;
+
+    /// <summary>The offset in <see cref="Sram"/> of an SRAM address, or -1.</summary>
+    static int SramOffset(uint address)
+    {
+        if (0x2000_0000 <= address && 0x2004_0000 > address)
+        {
+            // Striped: consecutive words rotate through the four banks.
+            uint offset = address - 0x2000_0000;
+            uint bank = (offset >> 2) & 3, word = offset >> 4;
+            return (int)(bank * 0x10000 + word * 4 + (offset & 3));
+        }
+        if (0x2004_0000 <= address && 0x2004_2000 > address) return (int)(address - 0x2000_0000);
+        if (0x2100_0000 <= address && 0x2104_2000 > address) return (int)(address - 0x2100_0000);
+        return -1;
+    }
+
+    /// <summary>The memory array and offset behind <paramref name="address"/>, or null for a device or nothing.
+    /// </summary>
+    byte[]? Memory(uint address, out int offset, out bool writable)
+    {
+        writable = true;
+        offset = SramOffset(address);
+        if (0 <= offset) return Sram;
+        if (RomSize > address)
+        {
+            offset = (int)address;
+            writable = false;
+            return Rom;
+        }
+        if (0x1000_0000 <= address && 0x1400_0000 > address)
+        {
+            offset = (int)((address & 0xFF_FFFF) % (uint)Flash.Data.Length);
+            writable = false;
+            return Flash.Data;
+        }
+        if (0x1500_0000 <= address && 0x1500_4000 > address)
+        {
+            offset = (int)(address - 0x1500_0000);
+            return XipSram;
+        }
+        if (0x5010_0000 <= address && 0x5010_1000 > address)
+        {
+            offset = (int)(address - 0x5010_0000);
+            return UsbRam;
+        }
+        return null;
+    }
+
+    IRpDevice? Device(uint address, out uint offset, out int alias)
+    {
+        offset = address & 0xFFF;
+        alias = (int)((address >> 12) & 3);
+        if (0x1400_0000 == (address & 0xFFFF_C000))
+        {
+            alias = 0;
+            return xipControl;
+        }
+        return devices.GetValueOrDefault(address & 0xFFFF_C000);
+    }
+
+    public uint Read32(int core, uint address)
+    {
+        if (0xD000_0000 == (address & 0xFFFF_F000))
+        {
+            InterruptsDirty = true;
+            return Sio.Read(core, address & 0xFFF);
+        }
+        var memory = Memory(address, out int offset, out _);
+        if (null != memory)
+        {
+            if (memory.Length < offset + 4) throw new ArmBusException(address);
+            return BitConverter.ToUInt32(memory, offset);
+        }
+        if (Device(address, out uint deviceOffset, out _) is { } device)
+        {
+            InterruptsDirty = true;
+            return device.Read(deviceOffset);
+        }
+        if (0xE000_0000 <= address) return 0;
+        throw new ArmBusException(address);
+    }
+
+    public void Write32(int core, uint address, uint value)
+    {
+        if (0xD000_0000 == (address & 0xFFFF_F000))
+        {
+            InterruptsDirty = true;
+            Sio.Write(core, address & 0xFFF, value);
+            return;
+        }
+        var memory = Memory(address, out int offset, out bool writable);
+        if (null != memory)
+        {
+            if (RomSize > address) throw new ArmBusException(address, true);
+            if (!writable) return;
+            if (memory.Length < offset + 4) throw new ArmBusException(address, true);
+            BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
+            return;
+        }
+        if (Device(address, out uint deviceOffset, out int alias) is { } device)
+        {
+            InterruptsDirty = true;
+            switch (alias)
+            {
+                case 0: device.Write(deviceOffset, value); break;
+                case 1: device.Write(deviceOffset, device.Read(deviceOffset) ^ value); break;
+                case 2: device.Write(deviceOffset, device.Read(deviceOffset) | value); break;
+                default: device.Write(deviceOffset, device.Read(deviceOffset) & ~value); break;
+            }
+            return;
+        }
+        if (0xE000_0000 <= address) return;
+        throw new ArmBusException(address, true);
+    }
+
+    public byte Read8(int core, uint address)
+    {
+        var memory = Memory(address, out int offset, out _);
+        if (null != memory) return memory[offset];
+        return (byte)(Read32(core, address & ~3u) >> (int)(8 * (address & 3)));
+    }
+
+    public ushort Read16(int core, uint address)
+    {
+        var memory = Memory(address, out int offset, out _);
+        if (null != memory) return BitConverter.ToUInt16(memory, offset);
+        return (ushort)(Read32(core, address & ~3u) >> (int)(8 * (address & 2)));
+    }
+
+    public void Write8(int core, uint address, byte value)
+    {
+        var memory = Memory(address, out int offset, out bool writable);
+        if (null != memory)
+        {
+            if (RomSize > address) throw new ArmBusException(address, true);
+            if (writable) memory[offset] = value;
+            return;
+        }
+        Write32(core, address & ~3u, value * 0x0101_0101u);
+    }
+
+    public void Write16(int core, uint address, ushort value)
+    {
+        var memory = Memory(address, out int offset, out bool writable);
+        if (null != memory)
+        {
+            if (RomSize > address) throw new ArmBusException(address, true);
+            if (writable) BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
+            return;
+        }
+        Write32(core, address & ~3u, value * 0x0001_0001u);
+    }
+}
+
+/// <summary>One core's view of the bus: the same memory and peripherals, its own SIO.</summary>
+public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
+{
+    public byte Read8(uint address) => bus.Read8(core, address);
+    public ushort Read16(uint address) => bus.Read16(core, address);
+    public uint Read32(uint address) => bus.Read32(core, address);
+    public void Write8(uint address, byte value) => bus.Write8(core, address, value);
+    public void Write16(uint address, ushort value) => bus.Write16(core, address, value);
+    public void Write32(uint address, uint value) => bus.Write32(core, address, value);
+}

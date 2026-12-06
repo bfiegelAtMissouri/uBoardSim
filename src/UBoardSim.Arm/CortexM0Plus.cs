@@ -58,8 +58,8 @@ public sealed partial class CortexM0Plus
 
     public uint Vtor { get; set; }
 
-    readonly bool[] pending = new bool[Exceptions];
-    readonly bool[] active = new bool[Exceptions];
+    readonly ExceptionSet pending = new();
+    readonly ExceptionSet active = new();
     uint interruptEnable;
     /// <summary>The level of each external interrupt line; an asserted line keeps its interrupt pending.</summary>
     uint interruptLines;
@@ -123,8 +123,8 @@ public sealed partial class CortexM0Plus
     /// the chip set it), thread mode, privileged, on MSP.</summary>
     public void Reset(uint vectorTable = 0)
     {
-        Array.Clear(pending);
-        Array.Clear(active);
+        pending.Bits = 0;
+        active.Bits = 0;
         Array.Clear(priority);
         interruptEnable = 0;
         shpr2 = shpr3 = scr = 0;
@@ -194,6 +194,9 @@ public sealed partial class CortexM0Plus
 
     bool Enabled(int exception) => ExternalBase > exception || 0 != (interruptEnable & (1u << (exception - ExternalBase)));
 
+    /// <summary>The exceptions that can be taken when pending: the system exceptions and the enabled interrupts.</summary>
+    ulong EnabledMask => 0xFFFFul | (ulong)interruptEnable << ExternalBase;
+
     /// <summary>The pending exception that would preempt now, or 0.</summary>
     int PreemptingException()
     {
@@ -233,6 +236,7 @@ public sealed partial class CortexM0Plus
     {
         get
         {
+            if (0 == (pending.Bits & EnabledMask)) return false;
             int e = PendingException();
             if (0 == e) return false;
             int floor = 256;
@@ -252,7 +256,7 @@ public sealed partial class CortexM0Plus
             if (InterruptPending || (sleepingForEvent && eventRegister)) WakeFromEvent();
             else return Tick(1);
         }
-        int exception = PreemptingException();
+        int exception = 0 != (pending.Bits & EnabledMask) ? PreemptingException() : 0;
         if (0 != exception) return Tick(EnterException(exception, r[15]));
         uint pc = r[15];
         try
@@ -566,6 +570,22 @@ public sealed partial class CortexM0Plus
                 priority[ExceptionSysTick] = (byte)(shpr3 >> 24);
                 break;
             case >= 0xD94 and <= 0xDA0: mpu[(offset - 0xD94) / 4] = value; break;
+        }
+    }
+}
+
+/// <summary>A set of exception numbers (0 to 63) as bits, indexed like an array of flags.</summary>
+sealed class ExceptionSet
+{
+    public ulong Bits;
+
+    public bool this[int exception]
+    {
+        get => 0 != (Bits & (1ul << exception));
+        set
+        {
+            if (value) Bits |= 1ul << exception;
+            else Bits &= ~(1ul << exception);
         }
     }
 }
