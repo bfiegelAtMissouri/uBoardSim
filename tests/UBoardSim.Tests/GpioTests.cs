@@ -458,4 +458,23 @@ public class GpioTests
         port.SetPin(PD2, true);
         Assert.Equal(-1, cpu.NextInterrupt);
     }
+
+    [Fact(DisplayName = "GPIO (datasheet): a low level request ends when ISC01:00 changes to an edge or INT0 is disabled, though the pin stays low")]
+    public void Int0LowLevelEndsWithItsSenseControl()
+    {
+        var cpu = NewCpu();
+        var port = new AvrIoPort(cpu, AvrPortConfigs.PortD);
+        port.SetPin(PD2, false);
+        cpu.WriteData(EICRA, 0); // low level
+        cpu.WriteData(EIMSK, 1 << INT0);
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        cpu.WriteData(EICRA, 1 << ISC01); // falling edge: the low pin is no edge
+        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(0, cpu.Data[EIFR]);
+
+        cpu.WriteData(EICRA, 0);
+        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        cpu.WriteData(EIMSK, 0);
+        Assert.Equal(-1, cpu.NextInterrupt);
+    }
 }

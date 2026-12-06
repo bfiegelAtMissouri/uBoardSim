@@ -1017,7 +1017,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 |:--|:--|
 | `InstructionTests` | Each instruction's result, SREG flags, program counter, and cycle count (the avr8js instruction tests) |
 | `ManualFlagTests` | The SREG results where uBoardSim follows the instruction set manual instead of avr8js |
-| `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), and a pin change listener that changes another pin |
+| `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), a pin change listener that changes another pin, and a low level INT0 request ending when its sense control or enable changes |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |

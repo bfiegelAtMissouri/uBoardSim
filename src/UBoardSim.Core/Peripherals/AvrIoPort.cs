@@ -647,33 +647,34 @@ public sealed class AvrIoPort
         };
     }
 
+    /// <summary>
+    /// After a write to EICRx or EIMSK: requests each low level interrupt that is enabled while its pin is low, and
+    /// withdraws a low level request that no longer holds (the pin high, INTn disabled, or the sense control changed to
+    /// an edge), which would otherwise stay pending.
+    /// </summary>
     private void CheckExternalInterrupts()
     {
         var externalInterrupts = PortConfig.ExternalInterrupts;
         for (int pin = 0; pin < 8 && pin < externalInterrupts.Count; ++pin)
         {
-            var external = externalInterrupts[pin];
-            if (null == external)
+            var externalConfig = externalInterrupts[pin];
+            var external = pin < externalInts.Length ? externalInts[pin] : null;
+            if (null == externalConfig || null == external)
             {
                 continue;
             }
-            bool pinHigh = 0 != (lastPin & (1 << pin));
-            if (0 == (cpu.Data[external.EIMSK] & (1 << external.Index)) || pinHigh)
+            bool pinLow = 0 == (lastPin & (1 << pin));
+            bool enabled = 0 != (cpu.Data[externalConfig.EIMSK] & (1 << externalConfig.Index));
+            var configuration = (InterruptMode)((cpu.Data[externalConfig.EICR] >> externalConfig.IscOffset) & 0x3);
+            if (InterruptMode.LowLevel == configuration && enabled && pinLow)
             {
-                continue;
+                external.Constant = true;
+                cpu.QueueInterrupt(external);
             }
-            var configuration = (InterruptMode)((cpu.Data[external.EICR] >> external.IscOffset) & 0x3);
-            if (InterruptMode.LowLevel == configuration)
+            else if (external.Constant)
             {
-                cpu.QueueInterrupt(new AvrInterruptConfig
-                {
-                    Address = external.Interrupt,
-                    FlagRegister = (ushort)external.EIFR,
-                    FlagMask = (byte)(1 << external.Index),
-                    EnableRegister = (ushort)external.EIMSK,
-                    EnableMask = (byte)(1 << external.Index),
-                    Constant = true,
-                });
+                external.Constant = false;
+                cpu.ClearInterrupt(external, false);
             }
         }
     }
