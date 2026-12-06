@@ -1,27 +1,43 @@
 #!/bin/sh
-# Builds the Cortex-M0+ test programs in tests/ArmPrograms: each C file other than aeabi.c is compiled for the
-# Cortex-M0+ with start.S, aeabi.c, and link.ld into <name>.bin (a RAM image loaded at 0x20000000), and for the build
-# computer, whose output is saved as <name>.expected. Each assembly file other than start.S is a program of its own
-# with its own vectors; its <name>.expected is written by hand. The test suite runs <name>.bin on the emulated core and
-# compares its output.
+# Builds the Cortex-M test programs in tests/ArmPrograms. The C programs are compiled with start.S, aeabi.c, and
+# link.ld into RAM images loaded at 0x20000000: core_test for the Cortex-M0+ (core_test.bin) and the Cortex-M33
+# (core_test_m33.bin), float_test for the Cortex-M33 (float_test_m33.bin). Each C program is also compiled for the
+# build computer, whose output is saved as <name>.expected. Each assembly file other than start.S is a program of its
+# own with its own vectors, for the core its name ends with (system_test.S for the Cortex-M0+, system_test_m33.S for
+# the Cortex-M33); its <name>.expected is written by hand. The test suite runs the images on the emulated cores and
+# compares their output.
 #
 # Usage: sh tools/build_arm_programs.sh   (from the repository folder; needs clang with the ARM target, ld.lld, and
 # llvm-objcopy)
 set -e
 cd "$(dirname "$0")/../tests/ArmPrograms"
-FLAGS="-O2"
-TARGET="--target=thumbv6m-none-eabi -mcpu=cortex-m0plus -ffreestanding -fno-builtin -nostdlib"
-for source in *.c; do
-    name="${source%.c}"
-    [ aeabi = "$name" ] && continue
-    clang $TARGET $FLAGS -fuse-ld=lld -Wl,-T,link.ld -o "/tmp/$name.elf" start.S aeabi.c "$source"
-    llvm-objcopy -O binary "/tmp/$name.elf" "$name.bin"
-    clang $FLAGS -o "/tmp/$name.host" "$source"
-    "/tmp/$name.host" > "$name.expected"
-done
-for source in *.S; do
+FLAGS="-O2 -ffp-contract=off -fno-math-errno"
+M0PLUS="--target=thumbv6m-none-eabi -mcpu=cortex-m0plus"
+M33="--target=thumbv8m.main-none-eabihf -mcpu=cortex-m33 -mfloat-abi=hard -mfpu=fpv5-sp-d16"
+COMMON="-ffreestanding -fno-builtin -nostdlib -fuse-ld=lld -Wl,-T,link.ld"
+
+build() # build <core flags> <source> <image>
+{
+    clang $1 $COMMON $FLAGS -o "/tmp/$3.elf" start.S aeabi.c "$2"
+    llvm-objcopy -O binary "/tmp/$3.elf" "$3.bin"
+}
+
+expect() # expect <source> <name>
+{
+    clang $FLAGS -o "/tmp/$2.host" "$1" -lm
+    "/tmp/$2.host" > "$2.expected"
+}
+
+build "$M0PLUS" core_test.c core_test
+build "$M33" core_test.c core_test_m33
+build "$M33" float_test.c float_test_m33
+expect core_test.c core_test
+expect float_test.c float_test_m33
+for source in system_test.S system_test_m33.S; do
+    [ -f "$source" ] || continue
     name="${source%.S}"
-    [ start = "$name" ] && continue
-    clang $TARGET -fuse-ld=lld -Wl,-T,link.ld -o "/tmp/$name.elf" "$source"
+    case "$name" in *_m33) target="$M33" ;; *) target="$M0PLUS" ;; esac
+    clang $target -ffreestanding -nostdlib -fuse-ld=lld -Wl,-T,link.ld -o "/tmp/$name.elf" "$source"
     llvm-objcopy -O binary "/tmp/$name.elf" "$name.bin"
 done
+cp core_test.expected core_test_m33.expected

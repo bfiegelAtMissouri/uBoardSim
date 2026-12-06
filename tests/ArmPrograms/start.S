@@ -30,7 +30,16 @@ reset_handler:
     str r2, [r0]
     adds r0, #4
     b 1b
-2:  ldr r0, =_process_stack_top
+2:
+#ifdef __ARM_FP
+    /* Full access to the floating-point unit (CPACR CP10 and CP11). */
+    ldr r0, =0xE000ED88
+    ldr r1, [r0]
+    ldr r2, =0x00F00000
+    orrs r1, r2
+    str r1, [r0]
+#endif
+    ldr r0, =_process_stack_top
     msr psp, r0
     movs r0, #2
     msr control, r0

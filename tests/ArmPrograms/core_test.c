@@ -1,13 +1,13 @@
 /*
  * A test of the Cortex-M0+ core: integer and 64-bit arithmetic (through the run-time helpers in aeabi.c on the ARM
- * build), recursion, loops, switch tables, and (on the ARM build) the SysTick interrupt, SVC, and PendSV, with a
+ * build), recursion, loops, switch tables, and (on the ARM builds) the SysTick interrupt, SVC, and PendSV, with a
  * handler running on the main stack while the program runs on the process stack (start.S switches to it). The same
  * file is compiled for the build computer; both builds must print the same text. The noinline attribute keeps the
  * recursive functions as calls of their own.
  */
 #include <stdint.h>
 
-#ifdef __ARM_ARCH_6M__
+#ifdef __arm__
 #define OUTPUT (*(volatile uint32_t *)0x40000000)
 static void put_char(char c) { OUTPUT = (uint8_t)c; }
 #else
@@ -194,7 +194,7 @@ static uint32_t test_loops(void)
     return hash;
 }
 
-#ifdef __ARM_ARCH_6M__
+#ifdef __arm__
 #define SYST_CSR (*(volatile uint32_t *)0xE000E010)
 #define SYST_RVR (*(volatile uint32_t *)0xE000E014)
 #define SYST_CVR (*(volatile uint32_t *)0xE000E018)
