@@ -179,9 +179,8 @@ public sealed class Rp2350Chip
                 resetRequested = true;
             };
             core.Coprocessors[0] = new GpioCoprocessor(Gpio);
-            var dcp = new DoubleCoprocessor();
-            core.Coprocessors[4] = dcp;
-            core.Coprocessors[5] = dcp;
+            core.Coprocessors[4] = new DoubleCoprocessor();
+            core.Coprocessors[5] = new DoubleCoprocessor();
             core.Coprocessors[7] = Redundancy[c];
             cores[c] = core;
         }

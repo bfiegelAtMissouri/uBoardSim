@@ -48,6 +48,15 @@ public class CortexM33Tests
         Assert.Equal(Expected("float_test_m33"), bus.Output.ToString());
     }
 
+    [Fact(DisplayName = "Cortex-M33 with the RP2350's double-precision coprocessor: pico-sdk's canned sequences give the build computer's results")]
+    public void DoubleCoprocessorProgram()
+    {
+        var (core, bus) = Load("dcp_test_m33");
+        core.Coprocessors[4] = new UBoardSim.Rp2350.DoubleCoprocessor();
+        Run(core, bus, 200_000_000);
+        Assert.Equal(Expected("dcp_test_m33"), bus.Output.ToString());
+    }
+
     [Fact(DisplayName = "Cortex-M33: faults and escalation, BASEPRI, FAULTMASK, priority grouping, IT blocks, FP frames, exclusives, and tail-chaining log the expected words")]
     public void SystemTestProgram()
     {
@@ -105,7 +114,7 @@ public class CortexM33Tests
         public void Write(int opc1, int crn, int crm, int opc2, uint value) =>
             Calls.Add($"MCR {opc1} c{crn} c{crm} {opc2} {value:X8}");
 
-        public uint Read(int opc1, int crn, int crm, int opc2)
+        public uint Read(int opc1, int crn, int crm, int opc2, bool alternate)
         {
             Calls.Add($"MRC {opc1} c{crn} c{crm} {opc2}");
             return 0x1234_5678;
@@ -113,7 +122,7 @@ public class CortexM33Tests
 
         public void Write64(int opc1, int crm, uint low, uint high) => Calls.Add($"MCRR {opc1} c{crm} {low:X8} {high:X8}");
 
-        public (uint Low, uint High) Read64(int opc1, int crm)
+        public (uint Low, uint High) Read64(int opc1, int crm, bool alternate)
         {
             Calls.Add($"MRRC {opc1} c{crm}");
             return (0xAAAA_0001, 0xBBBB_0002);

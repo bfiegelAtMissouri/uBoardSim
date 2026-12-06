@@ -51,7 +51,7 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
         gpio.Update();
     }
 
-    public uint Read(int opc1, int crn, int crm, int opc2) => crm switch
+    public uint Read(int opc1, int crn, int crm, int opc2, bool alternate) => crm switch
     {
         0 => (uint)gpio.SioOut,
         1 => (uint)(gpio.SioOut >> 32),
@@ -87,7 +87,7 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
         gpio.Update();
     }
 
-    public (uint Low, uint High) Read64(int opc1, int crm) => crm switch
+    public (uint Low, uint High) Read64(int opc1, int crm, bool alternate) => crm switch
     {
         0 => ((uint)gpio.SioOut, (uint)(gpio.SioOut >> 32)),
         4 => ((uint)gpio.SioOutputEnable, (uint)(gpio.SioOutputEnable >> 32)),
@@ -180,7 +180,7 @@ public sealed class RedundancyCoprocessor(int core) : IArmCoprocessor
         }
     }
 
-    public uint Read(int opc1, int crn, int crm, int opc2)
+    public uint Read(int opc1, int crn, int crm, int opc2, bool alternate)
     {
         switch (opc1)
         {
@@ -242,7 +242,7 @@ public sealed class RedundancyCoprocessor(int core) : IArmCoprocessor
         }
     }
 
-    public (uint Low, uint High) Read64(int opc1, int crm)
+    public (uint Low, uint High) Read64(int opc1, int crm, bool alternate)
     {
         Fail($"MRRC opc1 {opc1}");
         return (0, 0);
@@ -250,34 +250,4 @@ public sealed class RedundancyCoprocessor(int core) : IArmCoprocessor
 
     /// <summary>CDP: the panic instruction, which stops the core.</summary>
     public void Operate(int opc1, int crd, int crn, int crm, int opc2) => Fail("panic");
-}
-
-/// <summary>
-/// The double-precision coprocessor (coprocessors 4 and 5) as far as it is modeled: RCMP (MRC opc1 0, CRm 0, opc2 1),
-/// which pico-sdk reads at start-up to clear the engaged flag, returns 0. Its arithmetic is not modeled: any other
-/// instruction faults, so double-precision arithmetic in pico-sdk programs does not run.
-/// </summary>
-public sealed class DoubleCoprocessor : IArmCoprocessor
-{
-    public void Write(int opc1, int crn, int crm, int opc2, uint value) => NotModeled("MCR");
-
-    public uint Read(int opc1, int crn, int crm, int opc2)
-    {
-        if (0 == opc1 && 0 == crm && 1 == opc2) return 0;
-        NotModeled("MRC");
-        return 0;
-    }
-
-    public void Write64(int opc1, int crm, uint low, uint high) => NotModeled("MCRR");
-
-    public (uint Low, uint High) Read64(int opc1, int crm)
-    {
-        NotModeled("MRRC");
-        return (0, 0);
-    }
-
-    public void Operate(int opc1, int crd, int crn, int crm, int opc2) => NotModeled("CDP");
-
-    static void NotModeled(string instruction) =>
-        throw new ArmCoprocessorException($"double-precision coprocessor {instruction}: not modeled");
 }

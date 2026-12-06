@@ -13,14 +13,14 @@ public interface IArmCoprocessor
     /// <summary>MCR: a write of <paramref name="value"/> to the coprocessor.</summary>
     void Write(int opc1, int crn, int crm, int opc2, uint value);
 
-    /// <summary>MRC: a read from the coprocessor.</summary>
-    uint Read(int opc1, int crn, int crm, int opc2);
+    /// <summary>MRC (or MRC2 when <paramref name="alternate"/> is set): a read from the coprocessor.</summary>
+    uint Read(int opc1, int crn, int crm, int opc2, bool alternate);
 
     /// <summary>MCRR: a write of two registers.</summary>
     void Write64(int opc1, int crm, uint low, uint high);
 
-    /// <summary>MRRC: a read of two registers.</summary>
-    (uint Low, uint High) Read64(int opc1, int crm);
+    /// <summary>MRRC (or MRRC2 when <paramref name="alternate"/> is set): a read of two registers.</summary>
+    (uint Low, uint High) Read64(int opc1, int crm, bool alternate);
 
     /// <summary>CDP: an operation inside the coprocessor.</summary>
     void Operate(int opc1, int crd, int crn, int crm, int opc2);

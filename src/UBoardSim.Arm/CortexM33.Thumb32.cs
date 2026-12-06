@@ -898,7 +898,7 @@ public sealed partial class CortexM33
             if (0 == (op1 & 1)) unit.Write64(opc1, crm, r[rt], r[rt2]);
             else
             {
-                var (low, high) = unit.Read64(opc1, crm);
+                var (low, high) = unit.Read64(opc1, crm, 0 != (first & 0x1000));
                 r[rt] = low;
                 r[rt2] = high;
             }
@@ -917,7 +917,7 @@ public sealed partial class CortexM33
                 unit.Write(opc1, crn, crm, opc2, r[rt]);
                 return 1;
             }
-            uint value = unit.Read(opc1, crn, crm, opc2);
+            uint value = unit.Read(opc1, crn, crm, opc2, 0 != (first & 0x1000));
             if (15 == rt) SetApsr(value & 0xF000_0000 | Apsr & 0x0FFF_FFFF, false);
             else r[rt] = value;
             return 1;

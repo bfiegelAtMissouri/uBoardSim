@@ -13,7 +13,7 @@ namespace UBoardSim.Tests;
 /// boot ROM and the programs, which are not in this repository: set UBOARDSIM_RP2350_ROM to the 32 KB boot ROM image
 /// (bootrom-combined.bin from the A4 release of raspberrypi/pico-bootrom-rp2350) and UBOARDSIM_RP2350_PROGRAMS to a
 /// folder of UF2 files built from raspberrypi/pico-examples for the pico2 board (hello_serial, hello_multicore,
-/// hello_timer, hello_gpio_irq, hello_watchdog, and blink). Without them those tests are skipped.
+/// hello_timer, hello_gpio_irq, hello_watchdog, hello_dcp, and blink). Without them those tests are skipped.
 /// </summary>
 public class Rp2350Tests
 {
@@ -134,6 +134,49 @@ public class Rp2350Tests
         Assert.Equal(2, chip.ResetCount);
     }
 
+    [Fact(DisplayName = "RP2350: hello_dcp's dot products, IIR filter, and FFT butterflies come out right through the double-precision coprocessor")]
+    public void HelloDcp()
+    {
+        var chip = Boot("hello_dcp");
+        RunUntil(chip, "Radix-4 butterfly", 1);
+        chip.RunSeconds(0.01);
+        string output = chip.Console.ToString();
+        Assert.Contains("(1,2,3).(4,5,6)=32\r\n", output);
+        Assert.Contains("(1+pow(2,-20),2,3).(1-pow(2,-20),5,6)=28.999999999999091\r\n", output);
+        Assert.Contains("y[ 1]=0.594416\r\n", output);
+        Assert.Contains("Radix-2 DIF butterfly of (2+3j,5+7j) with twiddle factor (1.5+2.5j)=(7+10j,5.5-13.5j)", output);
+        Assert.Contains("Radix-4 butterfly of (2+3j,5+7j,11+17j,41+43j)=(59+70j,-33-30j,-45+22j,27-50j)", output);
+    }
+
+    [Fact(DisplayName = "RP2350: the double-precision coprocessor's engaged flag and state survive a save and restore in mid-sequence")]
+    public void DoubleCoprocessorSaveRestore()
+    {
+        var dcp = new DoubleCoprocessor();
+        static (uint, uint) Split(double value) => ((uint)BitConverter.DoubleToUInt64Bits(value), (uint)(BitConverter.DoubleToUInt64Bits(value) >> 32));
+        static double Join((uint Low, uint High) words) => BitConverter.UInt64BitsToDouble((ulong)words.High << 32 | words.Low);
+        var (a0, a1) = Split(1.5);
+        var (b0, b1) = Split(2.25);
+        dcp.Write64(1, 0, a0, a1);                                  // WXUP
+        Assert.True(dcp.Engaged);
+        Assert.Equal(1u << 31, dcp.Read(0, 0, 0, 1, true) & (1u << 31));    // PCMP sees the engaged flag
+        // An interrupting handler saves the state (PXMD, PYMD, REFD), uses the coprocessor, and restores it.
+        var savedX = dcp.Read64(0, 8, true);
+        var savedY = dcp.Read64(0, 9, true);
+        var savedStatus = dcp.Read64(0, 10, false);
+        Assert.False(dcp.Engaged);
+        var (c0, c1) = Split(10.0);
+        dcp.Write64(1, 0, c0, c1);
+        dcp.Write64(1, 1, c0, c1);
+        Assert.Equal(20.0, Join(dcp.Read64(1, 0, false)));         // RDDA
+        dcp.Write64(0, 0, savedX.Low, savedX.High);                 // WXMD
+        dcp.Write64(0, 1, savedY.Low, savedY.High);                 // WYMD
+        dcp.Write64(0, 2, savedStatus.Low, savedStatus.High);       // WEFD
+        // The interrupted sequence goes on: WYUP, then the product.
+        dcp.Write64(1, 1, b0, b1);
+        Assert.Equal(1.5 * 2.25, Join(dcp.Read64(5, 0, false)));    // RDDM
+        Assert.False(dcp.Engaged);
+    }
+
     [Fact(DisplayName = "RP2350: the SHA-256 accelerator hashes a padded block written byte-swapped through WDATA")]
     public void Sha256Block()
     {
@@ -220,7 +263,7 @@ public class Rp2350Tests
         unit.Write(0, 0, 4, 0, 1u << 5);        // gpioc_lo_oe_put
         unit.Write(6, 0, 0, 0, 5);              // gpioc_bit_out_set
         Assert.True(gpio.Level(5));
-        Assert.Equal(1u << 5, unit.Read(0, 0, 8, 0) & (1u << 5));
+        Assert.Equal(1u << 5, unit.Read(0, 0, 8, 0, false) & (1u << 5));
         unit.Write64(4, 0, 5, 0);               // gpioc_bit_out_put(5, false)
         Assert.False(gpio.Level(5));
         unit.Write64(10, 0, 1u << 5, 0);        // gpioc_index_out_set(0, mask)
@@ -234,11 +277,11 @@ public class Rp2350Tests
     public void RedundancyChecks()
     {
         var rcp = new RedundancyCoprocessor(0);
-        Assert.Equal(RedundancyCoprocessor.False, rcp.Read(1, 0, 0, 0));
-        Assert.Throws<ArmCoprocessorException>(() => rcp.Read(0, 1, 2, 1));
+        Assert.Equal(RedundancyCoprocessor.False, rcp.Read(1, 0, 0, 0, false));
+        Assert.Throws<ArmCoprocessorException>(() => rcp.Read(0, 1, 2, 1, false));
         rcp.Write64(8, 0, 0x1234_5678, 0x9ABC_DEF0);
-        Assert.Equal(RedundancyCoprocessor.True, rcp.Read(1, 0, 0, 0));
-        uint canary = rcp.Read(0, 1, 2, 1);
+        Assert.Equal(RedundancyCoprocessor.True, rcp.Read(1, 0, 0, 0, false));
+        uint canary = rcp.Read(0, 1, 2, 1, false);
         rcp.Write(0, 1, 2, 1, canary);
         Assert.Throws<ArmCoprocessorException>(() => rcp.Write(0, 1, 3, 1, canary));
         rcp.Write(2, 0, 0, 0, RedundancyCoprocessor.True);
