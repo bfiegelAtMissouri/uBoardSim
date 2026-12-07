@@ -168,6 +168,7 @@ public class AttinyX4Tests
         capture.Cpu.WriteData(TCCR1B, 0x41); // ICES1, no prescaling
         capture.RunCycles(300);
         capture.SetPin(7, true);
+        capture.RunCycles(4); // ICP1's synchronizer: the edge reaches the capture unit 3 cycles later
         Assert.Equal(0x20, capture.Cpu.Data[TIFR1] & 0x20);
         int first = capture.Cpu.ReadData(ICR1) | (capture.Cpu.ReadData(ICR1 + 1) << 8);
         Assert.InRange(first, 290, 310);

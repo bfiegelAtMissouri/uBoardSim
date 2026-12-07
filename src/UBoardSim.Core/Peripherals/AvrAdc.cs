@@ -374,6 +374,20 @@ public sealed class AvrAdc
         cpu.SetRegisterDomain(ClockDomain.Adc, config.ADMUX, config.ADCSRA, config.ADCSRB, config.ADCL, config.ADCH,
             config.DIDR0);
         cpu.AddWriteListener(config.ADMUX, SelectionChanged);
+        cpu.AddWriteListener(0 == config.AdlarRegister ? config.ADMUX : config.AdlarRegister, PresentResult);
+        cpu.ReadHooks[config.ADCL] = _ =>
+        {
+            dataLocked = true;
+            return cpu.Data[config.ADCL];
+        };
+        cpu.ReadHooks[config.ADCH] = _ =>
+        {
+            dataLocked = false;
+            return cpu.Data[config.ADCH];
+        };
+        // ADCL and ADCH are read only.
+        cpu.WriteHooks[config.ADCL] = (_, _, _, _) => true;
+        cpu.WriteHooks[config.ADCH] = (_, _, _, _) => true;
         cpu.AddWriteListener(config.ADCSRB, SelectionChanged);
 
         cpu.WriteHooks[config.DIDR0] = (value, _, _, _) =>
@@ -551,15 +565,10 @@ public sealed class AvrAdc
     public void CompleteAdcRead(int value)
     {
         converting = false;
-        if (0 != (cpu.Data[0 == config.AdlarRegister ? config.ADMUX : config.AdlarRegister] & config.AdlarMask))
+        if (!dataLocked)
         {
-            cpu.Data[config.ADCL] = (byte)((value << 6) & 0xFF);
-            cpu.Data[config.ADCH] = (byte)(value >> 2);
-        }
-        else
-        {
-            cpu.Data[config.ADCL] = (byte)(value & 0xFF);
-            cpu.Data[config.ADCH] = (byte)((value >> 8) & 0x03);
+            result = value & 0x3FF;
+            PresentResult();
         }
         cpu.SetInterruptFlag(adcInterrupt);
         if (FreeRunning && 0 != (cpu.Data[config.ADCSRA] & ADEN))
@@ -576,12 +585,41 @@ public sealed class AvrAdc
     /// <summary>True while a conversion is in progress.</summary>
     public bool Converting => converting;
 
+    /// <summary>The 10-bit result in ADCH:ADCL.</summary>
+    private int result;
+
+    /// <summary>
+    /// True from a read of ADCL until ADCH is read: the ADC does not update ADCH:ADCL meanwhile, so a conversion that
+    /// ends then is lost (datasheet "The ADC Data Register").
+    /// </summary>
+    private bool dataLocked;
+
+    private bool LeftAdjusted =>
+        0 != (cpu.Data[0 == config.AdlarRegister ? config.ADMUX : config.AdlarRegister] & config.AdlarMask);
+
+    /// <summary>Puts the result in ADCH:ADCL as ADLAR presents it now; a change of ADLAR takes effect at once.</summary>
+    private void PresentResult()
+    {
+        if (LeftAdjusted)
+        {
+            cpu.Data[config.ADCL] = (byte)((result << 6) & 0xFF);
+            cpu.Data[config.ADCH] = (byte)(result >> 2);
+        }
+        else
+        {
+            cpu.Data[config.ADCL] = (byte)(result & 0xFF);
+            cpu.Data[config.ADCH] = (byte)(result >> 8);
+        }
+    }
+
     /// <summary>Ends any conversion; the next one is a first conversion (25 ADC clocks).</summary>
     public void Reset()
     {
         converting = false;
         firstConversion = true;
         ++conversionGeneration;
+        result = 0;
+        dataLocked = false;
         lastConversionReference = AdcReference.Aref;
         selectedReference = AdcReference.Aref;
         arefReference = AdcReference.Aref; // REFS = 00: the AREF pin's own voltage

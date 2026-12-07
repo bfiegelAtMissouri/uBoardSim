@@ -222,6 +222,60 @@ public class AdcTests
         Assert.Equal(0b0000_0000, cpu.Data[ADCL]);
     }
 
+    [Fact(DisplayName = "ADC (datasheet): reading ADCL locks ADCH:ADCL until ADCH is read, so a conversion that ends between the reads is lost")]
+    public void DataRegisterLock()
+    {
+        var cpu = new AvrCpu(new ushort[1024]);
+        var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
+        adc.ChannelValues[1] = 2.56; // 524
+        cpu.WriteData(ADMUX, REFS0 | 1);
+        Convert(cpu, adc);
+        Assert.Equal(524 & 0xFF, cpu.ReadData(ADCL));
+        adc.ChannelValues[1] = 1.0; // 204
+        Convert(cpu, adc);
+        Assert.Equal(ADIF, cpu.Data[ADCSRA] & ADIF); // the conversion ends and sets ADIF
+        Assert.Equal(524 >> 8, cpu.ReadData(ADCH)); // but the registers keep the first result
+        Assert.Equal(524 & 0xFF, cpu.ReadData(ADCL));
+        Assert.Equal(524 >> 8, cpu.ReadData(ADCH));
+
+        // With ADCH read, the next conversion updates both.
+        Convert(cpu, adc);
+        Assert.Equal(204, cpu.ReadData(ADCL));
+        Assert.Equal(0, cpu.ReadData(ADCH));
+    }
+
+    [Fact(DisplayName = "ADC (datasheet): reading ADCH alone does not lock the registers")]
+    public void AdchAloneDoesNotLock()
+    {
+        var cpu = new AvrCpu(new ushort[1024]);
+        var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
+        adc.ChannelValues[1] = 2.56; // 524
+        cpu.WriteData(ADMUX, REFS0 | ADLAR | 1);
+        Convert(cpu, adc);
+        Assert.Equal(524 >> 2, cpu.ReadData(ADCH));
+        adc.ChannelValues[1] = 1.0; // 204
+        Convert(cpu, adc);
+        Assert.Equal(204 >> 2, cpu.ReadData(ADCH));
+    }
+
+    [Fact(DisplayName = "ADC (datasheet): changing ADLAR changes ADCH:ADCL at once, and ADCH and ADCL are read only")]
+    public void AdlarChangeAndReadOnly()
+    {
+        var cpu = new AvrCpu(new ushort[1024]);
+        var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
+        adc.ChannelValues[1] = 2.56; // 524 = 0b10_0000_1100
+        cpu.WriteData(ADMUX, REFS0 | 1);
+        Convert(cpu, adc);
+        Assert.Equal(0b10, cpu.Data[ADCH]);
+        cpu.WriteData(ADMUX, REFS0 | ADLAR | 1);
+        Assert.Equal(0b1000_0011, cpu.Data[ADCH]);
+        Assert.Equal(0b0000_0000, cpu.Data[ADCL]);
+        cpu.WriteData(ADCH, 0x55);
+        cpu.WriteData(ADCL, 0x55);
+        Assert.Equal(0b1000_0011, cpu.Data[ADCH]);
+        Assert.Equal(0b0000_0000, cpu.Data[ADCL]);
+    }
+
     [Fact(DisplayName = "ADC (datasheet): the temperature sensor reads its typical +25 °C output, 314 mV, against 1.1 V")]
     public void TemperatureSensor()
     {

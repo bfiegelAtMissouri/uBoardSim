@@ -506,13 +506,19 @@ public class SleepModeTests
         t0.Apply(false);
         uno.Cpu.WriteData(TCCR0B, 0x07); // external clock on T0, rising edge
         uno.RunCycles(2); // the timer takes the new clock select at its next clock event
+        // Each level lasts a few cycles, for T0's synchronizer to sample it.
         t0.Apply(true);
+        uno.RunCycles(4);
         t0.Apply(false);
+        uno.RunCycles(4);
         Assert.Equal(1, uno.Cpu.ReadData(TCNT0));
         uno.Cpu.WriteData(PRR, 0x20); // PRTIM0
         t0.Apply(true);
+        uno.RunCycles(4);
         t0.Apply(false);
+        uno.RunCycles(4);
         uno.Cpu.WriteData(PRR, 0);
+        uno.RunCycles(4);
         Assert.Equal(1, uno.Cpu.ReadData(TCNT0));
     }
 
@@ -528,6 +534,7 @@ public class SleepModeTests
         icp1.Apply(true);
         Assert.Equal(0, uno.Cpu.Data[0x36] & 0x20);
         uno.Cpu.WriteData(PRR, 0);
+        uno.RunCycles(4); // ICP1's synchronizer samples the new level when its clock runs again
         Assert.Equal(0x20, uno.Cpu.Data[0x36] & 0x20); // the edge detector sees the new level
     }
 

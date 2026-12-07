@@ -1432,14 +1432,18 @@ public class TimerTests
         cpu.Cycles = 1;
         cpu.Tick();
 
+        // T0's synchronizer and edge detector: an edge reaches the counter 3 cycles after the pin changes (the
+        // datasheet gives 2.5 to 3.5).
         port.SetPin(T0, true); // Rising edge
-        cpu.Cycles = 2;
-        cpu.Tick();
+        StepTo(cpu, 3);
+        Assert.Equal(0, cpu.ReadData(TCNT0));
+        StepTo(cpu, 4);
         Assert.Equal(0, cpu.ReadData(TCNT0));
 
         port.SetPin(T0, false); // Falling edge
-        cpu.Cycles = 3;
-        cpu.Tick();
+        StepTo(cpu, 6);
+        Assert.Equal(0, cpu.ReadData(TCNT0));
+        StepTo(cpu, 7);
         Assert.Equal(1, cpu.ReadData(TCNT0));
     }
 
@@ -1453,14 +1457,28 @@ public class TimerTests
         cpu.Cycles = 1;
         cpu.Tick();
 
+        // T0's synchronizer and edge detector: an edge reaches the counter 3 cycles after the pin changes (the
+        // datasheet gives 2.5 to 3.5).
         port.SetPin(T0, true); // Rising edge
-        cpu.Cycles = 2;
-        cpu.Tick();
+        StepTo(cpu, 3);
+        Assert.Equal(0, cpu.ReadData(TCNT0));
+        StepTo(cpu, 4);
         Assert.Equal(1, cpu.ReadData(TCNT0));
 
         port.SetPin(T0, false); // Falling edge
-        cpu.Cycles = 3;
-        cpu.Tick();
+        StepTo(cpu, 6);
         Assert.Equal(1, cpu.ReadData(TCNT0));
+        StepTo(cpu, 7);
+        Assert.Equal(1, cpu.ReadData(TCNT0));
+    }
+
+    /// <summary>Advances one cycle at a time, running the clock events due at each.</summary>
+    private static void StepTo(AvrCpu cpu, long cycle)
+    {
+        while (cycle > cpu.Cycles)
+        {
+            ++cpu.Cycles;
+            cpu.Tick();
+        }
     }
 }

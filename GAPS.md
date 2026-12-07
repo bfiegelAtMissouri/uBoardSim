@@ -34,16 +34,19 @@ the part sources, and from the planned part batches checked against the catalog.
 
 An STK500 and an ATmega48-20PU, the original ATmega48. It differs from the ATmega48PA in its signature (0x1E 0x92 0x05
 rather than 0x1E 0x92 0x0A), in having no BODS or BODSE in MCUCR, and in a stronger low-frequency crystal driver (Atmel
-application note AVR512).
+application note AVR512). The STK500 connects by RS-232 only, so it needs a USB-to-RS-232 adapter (or a USB
+programmer in its place).
 
 - **V1. ATmega48.** The original ATmega48 as a chip option, with its signature and without BOD disable.
-- **V2. Prescaler timing.** The datasheet says the first count after a timer selects clk/N comes 1 to N+1 cycles
+- **V2. Timer timing.** The datasheet says the first count after a timer selects clk/N comes 1 to N+1 cycles
   later; the simulator gives 1 to N (a clock select takes effect one cycle after the write, and the timer counts at the
   free-running prescaler's next tick). It does not say whether TSM halts a timer at clk/1, which does not come from the
   prescaler (the simulator keeps it counting), or in which cycle a PSRSYNC reset restarts the prescaler (the simulator
   restarts it in the cycle of the write). The datasheet says a TCNT write blocks the compare matches of the next timer
   clock; it does not say whether that blocks the clear of CTC mode, which is a compare match with OCRnA (the simulator
-  blocks it, so the counter goes on to MAX). The ATmega48 on the STK500 can measure all four.
+  blocks it, so the counter goes on to MAX). The T0, T1, and ICP1 synchronizers delay an edge 2.5 to 3.5 cycles by
+  the datasheet, depending on where in the system clock cycle it falls; the simulator, which places pin changes on
+  whole cycles, uses 3. The ATmega48 on the STK500 can measure all five.
 
 ## Every AVR chip
 
@@ -78,8 +81,6 @@ application note AVR512).
 
 ### Timing details shared by several peripherals
 
-- **G16. External clock synchronization on T0 and T1.** The 2.5 to 3.5 cycle delay and the f/2.5 limit.
-- **G17. ADC data register lock.** Reading ADCL must lock ADCL and ADCH until ADCH is read.
 - **G18. Analog comparator delay.** ACO changes at once; the 1 to 2 cycle synchronization delay is not modeled.
 
 ## ATmega328P family and ATmega2560
@@ -179,7 +180,7 @@ appearance.
 
 ## Order of work
 
-1. Shared timing details: G16, G17, G18, T85-3, T85-4, M1, M2, M3.
+1. Shared timing details: G18, T85-3, T85-4, M1, M2, M3.
 2. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
 3. Self-programming: G11.
 4. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.

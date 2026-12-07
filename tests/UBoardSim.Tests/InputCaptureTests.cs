@@ -26,6 +26,10 @@ public class InputCaptureTests
         return (cpu, portB, timer1);
     }
 
+    /// <summary>The cycles from a change of ICP1 to its edge reaching the capture unit: the pin's synchronizer and edge
+    /// detector (the datasheet gives 2.5 to 3.5 system clock cycles for the identical T1 pin logic).</summary>
+    private const int Sync = 3;
+
     private static void Advance(AvrCpu cpu, long cycles)
     {
         for (long cycle = 0; cycles > cycle; ++cycle)
@@ -51,8 +55,11 @@ public class InputCaptureTests
         int count = ReadTcnt1(cpu);
         Assert.InRange(count, 98, 100);
         portB.SetPin(0, true);
+        Advance(cpu, Sync - 1);
+        Assert.Equal(0, cpu.Data[TIFR1] & ICF1);
+        Advance(cpu, 1);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count, ReadIcr1(cpu));
+        Assert.Equal(count + Sync, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: ICES1 selects the edge; with it clear, only a falling edge captures")]
@@ -63,12 +70,13 @@ public class InputCaptureTests
         cpu.WriteData(TCCR1B, CS10);
         Advance(cpu, 50);
         portB.SetPin(0, true);
-        Assert.Equal(0, cpu.Data[TIFR1] & ICF1);
         Advance(cpu, 30);
+        Assert.Equal(0, cpu.Data[TIFR1] & ICF1);
         int count = ReadTcnt1(cpu);
         portB.SetPin(0, false);
+        Advance(cpu, Sync);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count, ReadIcr1(cpu));
+        Assert.Equal(count + Sync, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: ICF1 is cleared by writing 1 to it, and the capture interrupt is requested when ICIE1 is set")]
@@ -79,6 +87,7 @@ public class InputCaptureTests
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         cpu.WriteData(TIMSK1, ICIE1);
         portB.SetPin(0, true);
+        Advance(cpu, Sync);
         Assert.Equal(CaptureVector, cpu.NextInterrupt);
         cpu.WriteData(TIFR1, 0);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
@@ -94,6 +103,7 @@ public class InputCaptureTests
         portB.SetPin(0, false);
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         portB.SetPin(0, true);
+        Advance(cpu, Sync);
         cpu.WriteData(TIFR1, 0x01); // TOV1 only
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
     }
@@ -113,11 +123,11 @@ public class InputCaptureTests
 
         int count = ReadTcnt1(cpu);
         portB.SetPin(0, true);
-        Advance(cpu, 3);
+        Advance(cpu, Sync + 3);
         Assert.Equal(0, cpu.Data[TIFR1] & ICF1);
         Advance(cpu, 1);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count + 4, ReadIcr1(cpu));
+        Assert.Equal(count + Sync + 4, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: disabled in a mode that uses ICR1 as TOP")]
@@ -130,6 +140,7 @@ public class InputCaptureTests
         cpu.WriteData(TCCR1B, WGM13 | WGM12 | ICES1 | CS10); // mode 12: CTC with TOP = ICR1
         Advance(cpu, 10);
         portB.SetPin(0, true);
+        Advance(cpu, Sync);
         Assert.Equal(0, cpu.Data[TIFR1] & ICF1);
         Assert.Equal(256, ReadIcr1(cpu));
     }
@@ -143,8 +154,9 @@ public class InputCaptureTests
         Advance(cpu, 42);
         int count = ReadTcnt1(cpu);
         cpu.WriteData(PORTB, 0x01);
+        Advance(cpu, Sync);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count, ReadIcr1(cpu));
+        Assert.Equal(count + Sync, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: reading ICR1L latches ICR1H, so a capture between the two reads does not mix the values")]
@@ -153,15 +165,17 @@ public class InputCaptureTests
         var (cpu, portB, _) = Create();
         portB.SetPin(0, false);
         cpu.WriteData(TCCR1B, ICES1 | CS10);
-        Advance(cpu, 0x0100);
-        Assert.Equal(0x00FF, ReadTcnt1(cpu));
-        portB.SetPin(0, true); // captures 0x00FF
+        Advance(cpu, 0x0100 - Sync);
+        Assert.Equal(0x00FF - Sync, ReadTcnt1(cpu));
+        portB.SetPin(0, true);
+        Advance(cpu, Sync); // captures 0x00FF
         Assert.Equal(0xFF, cpu.ReadData(ICR1));
         portB.SetPin(0, false);
-        Advance(cpu, 1);
-        portB.SetPin(0, true); // captures 0x0100
+        Advance(cpu, Sync);
+        portB.SetPin(0, true);
+        Advance(cpu, Sync); // captures 0x0105
         Assert.Equal(0x00, cpu.ReadData(ICR1H)); // the high byte of 0x00FF
-        Assert.Equal(0x0100, ReadIcr1(cpu));
+        Assert.Equal(0x0105, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: with the analog comparator as the source, an edge of its output captures, and the pin is ignored")]
@@ -215,9 +229,13 @@ public class InputCaptureTests
         portB.SetPin(0, false);
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         portB.SetPin(0, true);
+        Advance(cpu, Sync);
         portB.SetPin(0, false);
+        Advance(cpu, Sync);
         portB.SetPin(0, true); // ICF1 is still set
-        Assert.Equal([CaptureVector], raised);
+        Advance(cpu, Sync);
+        // OCR1A and OCR1B are 0, so their flags are raised too as TCNT1 leaves 0.
+        Assert.Equal([CaptureVector], raised.Where(address => CaptureVector == address));
     }
 
     [Fact(DisplayName = "Input capture: turning the noise canceler on with the input unchanged does not capture")]
@@ -227,6 +245,7 @@ public class InputCaptureTests
         portB.SetPin(0, false);
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         portB.SetPin(0, true);
+        Advance(cpu, Sync);
         cpu.WriteData(TIFR1, ICF1);
         cpu.WriteData(TCCR1B, ICNC1 | ICES1 | CS10);
         Advance(cpu, 10);
@@ -244,7 +263,8 @@ public class InputCaptureTests
         int count = ReadTcnt1(cpu);
         cpu.Cycles += 100; // no Tick: the counter has not been brought up to date
         portB.SetPin(0, true);
-        Assert.Equal(count + 100, ReadIcr1(cpu));
+        Advance(cpu, Sync);
+        Assert.Equal(count + 100 + Sync, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: setting ICIE1 with ICF1 already set requests the interrupt")]
@@ -254,6 +274,7 @@ public class InputCaptureTests
         portB.SetPin(0, false);
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         portB.SetPin(0, true);
+        Advance(cpu, Sync);
         Assert.Equal(-1, cpu.NextInterrupt);
         cpu.WriteData(TIMSK1, ICIE1);
         Assert.Equal(CaptureVector, cpu.NextInterrupt);
@@ -268,11 +289,11 @@ public class InputCaptureTests
         Advance(cpu, 10);
         int count = ReadTcnt1(cpu);
         portB.SetPin(0, true);
-        Advance(cpu, 2);
+        Advance(cpu, Sync + 2);
         timer1.ComparatorOutputChanged(true); // not the source
         Advance(cpu, 2);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count + 4, ReadIcr1(cpu));
+        Assert.Equal(count + Sync + 4, ReadIcr1(cpu));
 
         // And the other way round: the comparator is the source, and ICP1 changes.
         cpu.WriteData(TIFR1, ICF1);

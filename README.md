@@ -91,7 +91,9 @@ Ported from avr8js, with its tests:
 - Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
   compare pins, external clock input, and the overflow and compare match interrupts. A compare match sets its flag
   and changes its pin at the timer clock after TCNT equals OCR, so fast PWM is high for OCR + 1 counts, and a TCNT
-  write blocks the compare matches of the next timer clock. Timer1's input capture unit
+  write blocks the compare matches of the next timer clock. The T0, T1, and ICP1 pins pass through a synchronizer
+  and edge detector: an edge takes effect 3 cycles after the pin changes, and a pulse shorter than a cycle is not
+  seen. Timer1's input capture unit
   captures on ICP1 (D8) or the analog comparator, with edge select and the noise canceler.
 - The timer prescalers: Timer0 and Timer1 share a prescaler and Timer2 has its own. Each runs freely from reset, so a
   timer that selects clk/N counts at the prescaler's ticks, 1 to N cycles after the clock select. GTCCR PSRSYNC and
@@ -110,7 +112,8 @@ Ported from avr8js, with its tests:
   applied to it shift the bits, and UCPOL selects the edges. In master SPI mode (MSPIM), XCK, TxD, and RxD are SCK,
   MOSI, and MISO, with the four data modes, either bit order, and a double-buffered UDR.
 - ADC: single conversions on the analog inputs, the temperature sensor, and the 1.1 V bandgap, the voltage
-  references, the prescaler, left adjust, and the conversion complete interrupt; auto triggering from each of the
+  references, the prescaler, left adjust (a change of ADLAR rearranges the result at once), and the conversion complete
+  interrupt; reading ADCL locks ADCH and ADCL until ADCH is read, so a conversion that ends in between is lost; auto triggering from each of the
   seven trigger sources, free running mode, and the conversion times of the first, normal, and auto-triggered
   conversions. An analog input pin that the program makes an output converts, and compares on the analog comparator,
   as its output level (0 V, or the supply voltage when high); as an input, it reads the voltage applied to it.
@@ -1306,10 +1309,11 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), a pin change listener that changes another pin, and a low level INT0 request ending when its sense control or enable changes |
 | `PrescalerTests` | The free-running prescalers shared by Timer/Counter0 and Timer/Counter1 and Timer/Counter2's own: the first count at the prescaler's tick, PSRSYNC, TSM holding and releasing the timers, PSRASY in asynchronous mode, the prescaler's phase across PRR and power-down, and GTCCR on the ATtiny85 (TSM and PSR0 beside Timer/Counter1's bits) and the ATtiny2313A/4313 (no TSM) |
 | `CompareMatchTests` | The compare match at the timer clock after TCNT0 equals OCR0A, a TCNT0 write blocking it (running, stopped, and the CTC clear) while an OCR0A write does not, and the fast PWM duty for OCR0A of 0, 0x7F, and 0xFF |
+| `TimerInputSyncTests` | T0's synchronizer: the 3-cycle edge delay, a pulse within one cycle not counted, an external clock at half the system clock counted, and the edge detector following T0 while the timer uses its prescaled clock |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |
-| `AdcTests` | Conversions from a program, reading 0 with the ADC disabled, ADIF and ADSC writes, conversion clocks, left adjust, the temperature sensor, and the bandgap against AREF (the avr8js ADC tests, and tests of the differences below) |
+| `AdcTests` | Conversions from a program, reading 0 with the ADC disabled, ADIF and ADSC writes, conversion clocks, left adjust, the ADCL lock and ADLAR changes, the temperature sensor, and the bandgap against AREF (the avr8js ADC tests, and tests of the differences below) |
 | `TwiTests` | The SCL frequency, the interrupt, master transmit and receive programs, and the datasheet rules for TWINT, TWSR, TWWC, and STOP (the avr8js TWI tests, and tests of the differences below) |
 | `EepromTests` | Reading, writing, erasing, the master write enable sequence, writes during a write, the ready interrupt, and the datasheet programming times and locks (the avr8js EEPROM tests, and tests of the differences below) |
 | `WatchdogTests` | The prescaler, the timed sequence, reset and interrupt on timeout, WDR, and the datasheet rules for WDRF, WDIF, and MCUSR (the avr8js watchdog tests, and tests of the differences below) |
