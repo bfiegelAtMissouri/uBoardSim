@@ -630,7 +630,7 @@ public partial class MainView : UserControl
             !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
         if (assembly)
         {
-            var result = AvrAssembler.Assemble(text, "arduino-mega-2560" == board.Type ? 256 * 1024 : AvrAssembler.FlashBytes);
+            var result = AvrAssembler.Assemble(text, BoardKinds.Chip(board.Type));
             foreach (var warning in result.Warnings)
             {
                 Message($"{name}: {warning}");
@@ -742,6 +742,16 @@ public partial class MainView : UserControl
         if (null != simulation.Terminal)
         {
             simulation.Terminal.ByteReceived += value => serialPending.Append((char)value);
+        }
+        foreach (var (id, avr) in simulation.Boards)
+        {
+            string chipName = BoardKinds.Chip(Canvas.Project.Parts.First(part => id == part.Id).Type).Name;
+            avr.Cpu.UnsupportedInstruction += stop =>
+            {
+                Message($"{id} stopped: the {chipName} does not have the {stop.Mnemonic} instruction " +
+                    $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
+                BottomTabs.SelectedIndex = 1;
+            };
         }
         runner = new SimulationRunner(simulation);
         runner.Ticked += () =>

@@ -22,6 +22,9 @@ public static class BoardKinds
 
         /// <summary>The part's pin for a pin of the simulator's board.</summary>
         public Func<string, string> PartPin { get; init; } = pin => pin;
+
+        /// <summary>The microcontroller: the ATmega328P unless another is named.</summary>
+        public AvrChipConfig Chip { get; init; } = AvrChipConfigs.Atmega328P;
     }
 
     /// <summary>The part type of the bare ATmega328P.</summary>
@@ -45,7 +48,10 @@ public static class BoardKinds
     private static readonly Dictionary<string, Kind> Kinds = new()
     {
         ["arduino-uno-r3"] = new(_ => new ArduinoUno(), "D11", "D12", "D13", true),
-        ["arduino-mega-2560"] = new(_ => new ArduinoMega2560(), "D51", "D50", "D52", true),
+        ["arduino-mega-2560"] = new(_ => new ArduinoMega2560(), "D51", "D50", "D52", true)
+        {
+            Chip = AvrChipConfigs.Atmega2560,
+        },
         ["arduino-nano"] = new(_ => new ArduinoNano(), "D11", "D12", "D13", true),
         [Atmega328p] = Mega(AvrChipConfigs.Atmega328P),
         [Atmega168] = Mega(AvrChipConfigs.Atmega168),
@@ -67,19 +73,19 @@ public static class BoardKinds
     private static Kind TinyX313(AvrChipConfig chip) =>
         new(part => new AttinyX313Chip(chip, ClockHz(part)), "D14", "D15", "D16", false)
         {
-            Clocks = AttinyX313Chip.Clocks, PartPin = AttinyX313Chip.PortPinName,
+            Clocks = AttinyX313Chip.Clocks, PartPin = AttinyX313Chip.PortPinName, Chip = chip,
         };
 
     private static Kind TinyX4(AvrChipConfig chip) =>
         new(part => new AttinyX4Chip(chip, ClockHz(part)), "D5", "D6", "D4", false)
         {
-            Clocks = AttinyX4Chip.Clocks, PartPin = AttinyX4Chip.PortPinName,
+            Clocks = AttinyX4Chip.Clocks, PartPin = AttinyX4Chip.PortPinName, Chip = chip,
         };
 
     private static Kind Mega(AvrChipConfig chip) =>
         new(part => new Atmega328pChip(ClockHz(part), chip), "D11", "D12", "D13", false)
         {
-            Clocks = Atmega328pChip.Clocks, PartPin = Atmega328pChip.PortPinName,
+            Clocks = Atmega328pChip.Clocks, PartPin = Atmega328pChip.PortPinName, Chip = chip,
         };
 
     /// <summary>Whether <paramref name="type"/> is the ATmega328P or one of its smaller versions.</summary>
@@ -88,7 +94,7 @@ public static class BoardKinds
     private static Kind Tiny(AvrChipConfig chip) =>
         new(part => new AttinyX5Chip(chip, ClockHz(part)), "D1", "D0", "D2", false)
         {
-            Clocks = AttinyX5Chip.Clocks, PartPin = AttinyX5Chip.PortPinName,
+            Clocks = AttinyX5Chip.Clocks, PartPin = AttinyX5Chip.PortPinName, Chip = chip,
         };
 
     public static IEnumerable<string> Types => Kinds.Keys;
@@ -101,6 +107,9 @@ public static class BoardKinds
 
     /// <summary>The clocks a bare chip offers, the first its default; empty for a board.</summary>
     public static IReadOnlyList<long> Clocks(string type) => Kinds[type].Clocks;
+
+    /// <summary>The microcontroller of a board or bare chip, for assembling its programs.</summary>
+    public static AvrChipConfig Chip(string type) => Kinds[type].Chip;
 
     public static AvrBoard Create(string type) => Kinds[type].Create(new PartInstance { Id = "", Type = type });
 

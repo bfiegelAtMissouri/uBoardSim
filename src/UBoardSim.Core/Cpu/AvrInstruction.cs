@@ -98,6 +98,11 @@ public static class AvrInstruction
     /// <summary>Executes the instruction at PC, then advances PC and the cycle counter.</summary>
     public static void Execute(AvrCpu cpu)
     {
+        if (null != cpu.Unsupported)
+        {
+            ++cpu.Cycles; // stopped at an instruction the chip does not have
+            return;
+        }
         byte[] data = cpu.Data;
         int opcode = cpu.ProgramWord(cpu.PC);
 
@@ -236,6 +241,10 @@ public static class AvrInstruction
         else if (0x940E == (opcode & 0xFE0E))
         {
             /* CALL, 1001 010k kkkk 111k kkkk kkkk kkkk kkkk */
+            if (Missing(cpu, AvrInstructionGroups.LongJump, opcode, "CALL"))
+            {
+                return;
+            }
             int k = cpu.ProgramWord(cpu.PC + 1) | ((opcode & 1) << 16) | ((opcode & 0x1F0) << 13);
             PushReturnAddress(cpu, cpu.PC + 2, cpu.Pc22Bits);
             cpu.PC = k - 1;
@@ -328,6 +337,10 @@ public static class AvrInstruction
         else if (0x9519 == opcode)
         {
             /* EICALL, 1001 0101 0001 1001 */
+            if (Missing(cpu, AvrInstructionGroups.ExtendedProgramMemory, opcode, "EICALL"))
+            {
+                return;
+            }
             int eind = data[Eind];
             PushReturnAddress(cpu, cpu.PC + 1, true);
             cpu.PC = ((eind << 16) | cpu.PeekWord(ZL)) - 1;
@@ -336,6 +349,10 @@ public static class AvrInstruction
         else if (0x9419 == opcode)
         {
             /* EIJMP, 1001 0100 0001 1001 */
+            if (Missing(cpu, AvrInstructionGroups.ExtendedProgramMemory, opcode, "EIJMP"))
+            {
+                return;
+            }
             int eind = data[Eind];
             cpu.PC = ((eind << 16) | cpu.PeekWord(ZL)) - 1;
             ++cpu.Cycles;
@@ -343,6 +360,10 @@ public static class AvrInstruction
         else if (0x95D8 == opcode)
         {
             /* ELPM, 1001 0101 1101 1000 */
+            if (Missing(cpu, AvrInstructionGroups.ExtendedProgramMemory, opcode, "ELPM"))
+            {
+                return;
+            }
             int rampz = data[Rampz];
             data[0] = cpu.LpmByte((rampz << 16) | cpu.PeekWord(ZL));
             cpu.Cycles += 2;
@@ -350,6 +371,10 @@ public static class AvrInstruction
         else if (0x9006 == (opcode & 0xFE0F))
         {
             /* ELPM(REG), 1001 000d dddd 0110 */
+            if (Missing(cpu, AvrInstructionGroups.ExtendedProgramMemory, opcode, "ELPM"))
+            {
+                return;
+            }
             int rampz = data[Rampz];
             data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | cpu.PeekWord(ZL));
             cpu.Cycles += 2;
@@ -357,6 +382,10 @@ public static class AvrInstruction
         else if (0x9007 == (opcode & 0xFE0F))
         {
             /* ELPM(INC), 1001 000d dddd 0111 */
+            if (Missing(cpu, AvrInstructionGroups.ExtendedProgramMemory, opcode, "ELPM"))
+            {
+                return;
+            }
             int rampz = data[Rampz];
             int i = cpu.PeekWord(ZL);
             data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | i);
@@ -384,6 +413,10 @@ public static class AvrInstruction
         else if (0x308 == (opcode & 0xFF88))
         {
             /* FMUL, 0000 0011 0ddd 1rrr */
+            if (Missing(cpu, AvrInstructionGroups.Multiply, opcode, "FMUL"))
+            {
+                return;
+            }
             int v1 = data[((opcode & 0x70) >> 4) + 16];
             int v2 = data[(opcode & 7) + 16];
             int R = (v1 * v2) << 1;
@@ -396,6 +429,10 @@ public static class AvrInstruction
         else if (0x380 == (opcode & 0xFF88))
         {
             /* FMULS, 0000 0011 1ddd 0rrr */
+            if (Missing(cpu, AvrInstructionGroups.Multiply, opcode, "FMULS"))
+            {
+                return;
+            }
             int v1 = (sbyte)data[((opcode & 0x70) >> 4) + 16];
             int v2 = (sbyte)data[(opcode & 7) + 16];
             int R = (v1 * v2) << 1;
@@ -408,6 +445,10 @@ public static class AvrInstruction
         else if (0x388 == (opcode & 0xFF88))
         {
             /* FMULSU, 0000 0011 1ddd 1rrr */
+            if (Missing(cpu, AvrInstructionGroups.Multiply, opcode, "FMULSU"))
+            {
+                return;
+            }
             int v1 = (sbyte)data[((opcode & 0x70) >> 4) + 16];
             int v2 = data[(opcode & 7) + 16];
             int R = (v1 * v2) << 1;
@@ -451,12 +492,20 @@ public static class AvrInstruction
         else if (0x940C == (opcode & 0xFE0E))
         {
             /* JMP, 1001 010k kkkk 110k kkkk kkkk kkkk kkkk */
+            if (Missing(cpu, AvrInstructionGroups.LongJump, opcode, "JMP"))
+            {
+                return;
+            }
             cpu.PC = (cpu.ProgramWord(cpu.PC + 1) | ((opcode & 1) << 16) | ((opcode & 0x1F0) << 13)) - 1;
             cpu.Cycles += 2;
         }
         else if (0x9206 == (opcode & 0xFE0F))
         {
             /* LAC, 1001 001r rrrr 0110 */
+            if (Missing(cpu, AvrInstructionGroups.ReadModifyWrite, opcode, "LAC"))
+            {
+                return;
+            }
             int r = Rd(opcode);
             int clear = data[r];
             int z = cpu.PeekWord(ZL);
@@ -467,6 +516,10 @@ public static class AvrInstruction
         else if (0x9205 == (opcode & 0xFE0F))
         {
             /* LAS, 1001 001r rrrr 0101 */
+            if (Missing(cpu, AvrInstructionGroups.ReadModifyWrite, opcode, "LAS"))
+            {
+                return;
+            }
             int r = Rd(opcode);
             int set = data[r];
             int z = cpu.PeekWord(ZL);
@@ -477,6 +530,10 @@ public static class AvrInstruction
         else if (0x9207 == (opcode & 0xFE0F))
         {
             /* LAT, 1001 001r rrrr 0111 */
+            if (Missing(cpu, AvrInstructionGroups.ReadModifyWrite, opcode, "LAT"))
+            {
+                return;
+            }
             int r = data[Rd(opcode)];
             int z = cpu.PeekWord(ZL);
             byte R = cpu.ReadData(z);
@@ -622,6 +679,10 @@ public static class AvrInstruction
         else if (0x9C00 == (opcode & 0xFC00))
         {
             /* MUL, 1001 11rd dddd rrrr */
+            if (Missing(cpu, AvrInstructionGroups.Multiply, opcode, "MUL"))
+            {
+                return;
+            }
             int R = data[Rd(opcode)] * data[Rr(opcode)];
             cpu.PokeWord(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
@@ -632,6 +693,10 @@ public static class AvrInstruction
         else if (0x200 == (opcode & 0xFF00))
         {
             /* MULS, 0000 0010 dddd rrrr */
+            if (Missing(cpu, AvrInstructionGroups.Multiply, opcode, "MULS"))
+            {
+                return;
+            }
             int R = (sbyte)data[RdHigh(opcode)] * (sbyte)data[(opcode & 0xF) + 16];
             cpu.PokeWord(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
@@ -642,6 +707,10 @@ public static class AvrInstruction
         else if (0x300 == (opcode & 0xFF88))
         {
             /* MULSU, 0000 0011 0ddd 0rrr */
+            if (Missing(cpu, AvrInstructionGroups.Multiply, opcode, "MULSU"))
+            {
+                return;
+            }
             int R = (sbyte)data[((opcode & 0x70) >> 4) + 16] * data[(opcode & 7) + 16];
             cpu.PokeWord(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
@@ -834,7 +903,11 @@ public static class AvrInstruction
         }
         else if (0x95F8 == opcode)
         {
-            /* SPM(INC), 1001 0101 1111 1000 (not in the ATmega328P's instruction set; treated as SPM) */
+            /* SPM(INC), 1001 0101 1111 1000 (AVRxm and AVRxt cores only; run as SPM without the increment) */
+            if (Missing(cpu, AvrInstructionGroups.SpmPostIncrement, opcode, "SPM Z+"))
+            {
+                return;
+            }
             cpu.SpmHook?.Invoke(cpu.PC);
         }
         else if (0x9200 == (opcode & 0xFE0F))
@@ -957,6 +1030,10 @@ public static class AvrInstruction
         else if (0x9204 == (opcode & 0xFE0F))
         {
             /* XCH, 1001 001r rrrr 0100 */
+            if (Missing(cpu, AvrInstructionGroups.ReadModifyWrite, opcode, "XCH"))
+            {
+                return;
+            }
             int r = Rd(opcode);
             byte val1 = data[r];
             int z = cpu.PeekWord(ZL);
@@ -967,6 +1044,19 @@ public static class AvrInstruction
 
         cpu.PC = (cpu.PC + 1) % cpu.ProgramMemory.Length;
         ++cpu.Cycles;
+    }
+
+    /// <summary>
+    /// True when the chip lacks <paramref name="group"/>: then the CPU stops at the instruction, which does not run.
+    /// </summary>
+    private static bool Missing(AvrCpu cpu, AvrInstructionGroups group, int opcode, string mnemonic)
+    {
+        if (0 != (cpu.Instructions & group))
+        {
+            return false;
+        }
+        cpu.StopAtUnsupportedInstruction((ushort)opcode, mnemonic);
+        return true;
     }
 
     /// <summary>Pops a return address for RET and RETI and sets PC one word before it (Execute then adds 1).</summary>

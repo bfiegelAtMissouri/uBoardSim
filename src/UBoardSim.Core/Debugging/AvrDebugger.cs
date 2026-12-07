@@ -26,6 +26,9 @@ public enum StopReason
 
     /// <summary><see cref="AvrDebugger.Pause"/> was called.</summary>
     Paused,
+
+    /// <summary>The CPU stopped at an instruction the chip does not have (<see cref="AvrCpu.Unsupported"/>).</summary>
+    UnsupportedInstruction,
 }
 
 /// <summary>Where and why the debugger stopped.</summary>
@@ -99,7 +102,7 @@ public sealed class AvrDebugger
     public StopInfo StepInstruction()
     {
         StepOnce();
-        return CheckWatches() ?? new StopInfo(StopReason.StepComplete, Address);
+        return UnsupportedStop() ?? CheckWatches() ?? new StopInfo(StopReason.StepComplete, Address);
     }
 
     /// <summary>
@@ -151,6 +154,10 @@ public sealed class AvrDebugger
             ushort opcode = cpu.ProgramWord(cpu.PC);
             StepOnce();
             afterStep?.Invoke(opcode);
+            if (UnsupportedStop() is { } unsupported)
+            {
+                return unsupported;
+            }
             if (CheckWatches() is { } changed)
             {
                 return changed;
@@ -180,6 +187,10 @@ public sealed class AvrDebugger
     }
 
     private void StepOnce() => step();
+
+    /// <summary>A stop at the instruction the chip does not have, while the CPU is stopped there.</summary>
+    private StopInfo? UnsupportedStop() =>
+        null == cpu.Unsupported ? null : new StopInfo(StopReason.UnsupportedInstruction, cpu.Unsupported.ByteAddress);
 
     /// <summary>Returns a stop for the first watched address whose value changed, and takes the new values.</summary>
     private StopInfo? CheckWatches()

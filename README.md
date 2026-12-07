@@ -1278,6 +1278,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | Tests | What they check |
 |:--|:--|
 | `InstructionTests` | Each instruction's result, SREG flags, program counter, and cycle count (the avr8js instruction tests) |
+| `InstructionSetTests` | Each chip running the multiply, JMP and CALL, and ELPM, EIJMP, and EICALL instructions it has and stopping at the rest (as avr-as allows them for its -mmcu); a stopped ATtiny85 taking no interrupt while its timer runs, and a reset starting it again; the debugger's stop; the 8-bit stack pointer of the ATtiny2313A, ATtiny25, and ATtiny24; the assembler's errors per chip and the ATmega2560's ELPM, EIJMP, and EICALL encodings; and the disassembler's `IsOn` |
 | `ManualFlagTests` | The SREG results where uBoardSim follows the instruction set manual instead of avr8js |
 | `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), a pin change listener that changes another pin, and a low level INT0 request ending when its sense control or enable changes |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
@@ -1392,7 +1393,8 @@ Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests
 
 ## Assembler
 
-`AvrAssembler.Assemble` assembles one source file for the ATmega328P in GNU as syntax and returns the bytes, an
+`AvrAssembler.Assemble` assembles one source file in GNU as syntax, for the ATmega328P or for a chip given as an
+`AvrChipConfig` (its flash size and its instructions), and returns the bytes, an
 Intel HEX file, a listing (each line's address and bytes), the symbols, and the errors and warnings with their line
 numbers. Labels are flash byte addresses starting at 0, as avr-ld places `.text`.
 
@@ -1415,7 +1417,10 @@ Where it differs from avr-as 2.26:
 
 - It reports as errors some values that avr-as accepts or only warns about: an 8-bit constant outside -128 to 255
   (such as `ldi r16, 256`), and a data address above 0xFFFF for LDS or STS.
-- It rejects the instructions the ATmega328P does not have (ELPM, EIJMP, EICALL, DES, XCH, LAC, LAS, LAT).
+- It rejects the instructions the chip does not have, as avr-as does for the chip's `-mmcu`: no simulated ATtiny has
+  MUL, MULS, MULSU, FMUL, FMULS, FMULSU, JMP, or CALL; the ATmega48PA and ATmega88PA have no JMP or CALL; only the
+  ATmega2560 has ELPM, EIJMP, and EICALL; and no simulated chip has DES, XCH, LAC, LAS, or LAT. The app assembles for
+  the board's or bare chip's microcontroller.
 - It accepts the byte-select functions in data directives (`.byte lo8(x)`), which avr-as 2.26 does not.
 - One file only: no `.include`, macros, conditional assembly, C preprocessor, `.data`, or `.bss` yet.
 
@@ -1426,8 +1431,9 @@ post-increment or pre-decrement, which the AVR Instruction Set Manual says is un
 
 `AvrDisassembler.Disassemble` turns one instruction into its mnemonic, operands, and comment, and `Text` gives the
 line as avr-objdump prints it (for example `breq	.-2      	;  0x39c`). Where an opcode has two names (BRCS and
-BRLO, ADD and LSL), it uses avr-objdump's. `OnAtmega328P` is false for opcodes the ATmega328P does not have (ELPM,
-EIJMP, EICALL, DES, XCH, LAS, LAC, LAT, SPM Z+) and for words that are not instructions (`.word`).
+BRLO, ADD and LSL), it uses avr-objdump's. `IsOn(instructions)` says whether a chip with those instruction groups
+(`AvrChipConfig.Instructions`) has the instruction; it is false for words that are not instructions (`.word`).
+`OnAtmega328P` is `IsOn` for the ATmega328P.
 `DisassembleRange` disassembles flash from start to end, as avr-objdump -d does.
 
 `AvrDebugger` runs a board one step at a time (`new AvrDebugger(uno.Cpu, uno.Step)`):
@@ -1439,6 +1445,7 @@ EIJMP, EICALL, DES, XCH, LAS, LAC, LAT, SPM Z+) and for words that are not instr
 - Step runs one instruction, into calls and into an interrupt routine if one is taken. Step over runs a CALL,
   RCALL, or ICALL until it returns to the next instruction at the same stack depth. Step out runs until a RET or
   RETI leaves the current routine.
+- A run stops at an instruction the chip does not have (see "Instructions" under "Differences from avr8js").
 - A run stops at a cycle limit, or when `Pause` is called from another thread.
 
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
@@ -1461,6 +1468,19 @@ Set Manual (Atmel document 0856). `tests/UBoardSim.Tests/ManualFlagTests.cs` tes
 
 Two avr8js instruction tests expected the bit-0 half carry (`SUB r0, r1` when the result overflows, and `NEG r20`).
 In `InstructionTests.cs` they expect H as the manual gives it, with a comment at each.
+
+avr8js runs every instruction it knows on every chip. Here each chip runs only its own instructions
+(`AvrChipConfig.Instructions`, from each datasheet's Instruction Set Summary): the ATtiny parts have no multiply
+instructions and no JMP or CALL, the ATmega48PA and ATmega88PA have no JMP or CALL, and only the ATmega2560 has ELPM,
+EIJMP, and EICALL; no simulated chip has SPM Z+, XCH, LAS, LAC, or LAT. The datasheets leave the effect of another
+instruction undefined, so the CPU stops at it (`AvrCpu.Unsupported`, the `UnsupportedInstruction` event): it runs no
+more instructions and takes no interrupts, while the peripherals run on, so the watchdog can still reset it. A reset
+starts the program again. The app reports the stop in Messages. A CPU made without a chip runs every instruction, as
+the instruction tests expect. Opcodes that are no instruction at all (such as 0xFFFF, erased flash) run as NOP, as in
+avr8js.
+
+The ATtiny25, ATtiny24, and ATtiny2313A, whose data space ends below 0x100, have SPL but no SPH: their stack pointer
+has 8 bits and wraps from 0x00 to 0xFF, and SPH reads 0 and ignores writes.
 
 ### Interrupts
 

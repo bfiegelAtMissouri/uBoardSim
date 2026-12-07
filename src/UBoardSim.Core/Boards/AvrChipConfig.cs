@@ -4,6 +4,7 @@
 // 2560/2561 datasheet (Atmel document 2549Q): memory sizes, "System and Reset Characteristics", and the register
 // summaries; ATtiny25/45/85 datasheet (Atmel document 2586Q), the same sections.
 
+using UBoardSim.Core.Cpu;
 using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Core.Boards;
@@ -70,6 +71,13 @@ public sealed record AvrChipConfig
     /// ATmega88PA); see <see cref="Cpu.AvrCpu.HalveVectorAddresses"/>.</summary>
     public bool HalveVectorAddresses { get; init; }
 
+    /// <summary>The instructions the chip has beyond the core set: the ATmega328P's by default.</summary>
+    public AvrInstructionGroups Instructions { get; init; } = AvrInstructionGroups.Avr5;
+
+    /// <summary>False for a chip whose data space ends at or below 0xFF (the ATtiny25, ATtiny24, and ATtiny2313A): its
+    /// stack pointer is SPL alone, and SPH, which does not exist, reads 0 and ignores writes.</summary>
+    public bool HasSph => 0x100 < RegisterSpace + SramBytes;
+
     /// <summary>The typical power-on reset thresholds VPOT, rising and falling, in volts.</summary>
     public required double PowerOnRisingVolts { get; init; }
     public required double PowerOnFallingVolts { get; init; }
@@ -130,6 +138,7 @@ public static class AvrChipConfigs
             SramBytes = sramBytes,
             Eeprom = AvrEepromConfigs.Eeprom with { Size = eepromBytes },
             HalveVectorAddresses = 16 * 1024 > flashBytes,
+            Instructions = 16 * 1024 > flashBytes ? AvrInstructionGroups.Avr4 : AvrInstructionGroups.Avr5,
             McuControl = tiny ? AvrMcuControlConfigs.Atmega328 with { HasIvsel = false } : AvrMcuControlConfigs.Atmega328,
             SelfProgramming = tiny ? null : AvrSelfProgrammingConfigs.SelfProgramming with
             {
@@ -164,6 +173,7 @@ public static class AvrChipConfigs
         SelfProgramming = Atmega2560Configs.SelfProgramming,
         ExternalMemory = Atmega2560Configs.ExternalMemory,
         DefaultFuses = AvrFuses.Atmega2560,
+        Instructions = AvrInstructionGroups.Avr6,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,
     };
@@ -186,6 +196,7 @@ public static class AvrChipConfigs
     private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
     {
         Name = name,
+        Instructions = AvrInstructionGroups.None,
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
@@ -228,6 +239,7 @@ public static class AvrChipConfigs
         IReadOnlyList<byte> signature) => new()
     {
         Name = name,
+        Instructions = AvrInstructionGroups.None,
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
@@ -265,6 +277,7 @@ public static class AvrChipConfigs
         IReadOnlyList<byte> signature) => new()
     {
         Name = name,
+        Instructions = AvrInstructionGroups.None,
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,

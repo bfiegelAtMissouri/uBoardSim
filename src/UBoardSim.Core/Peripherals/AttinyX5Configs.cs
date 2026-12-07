@@ -119,7 +119,7 @@ public static class AttinyX5Configs
         IprMask = 0x20,
         // Typically 300 LSB at +25 °C with the 1.1 V reference (datasheet "Temperature Measurement").
         TemperatureSensorVolts = 300 * 1.1 / 1024,
-        // ADTS2:0 (datasheet "ADC Auto Trigger Source Selections"); 111 is not simulated.
+        // ADTS2:0 (datasheet "ADC Auto Trigger Source Selections"); 111 is reserved.
         AutoTriggerSources =
         [
             (0, 0), // free running mode

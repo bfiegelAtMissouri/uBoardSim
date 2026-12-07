@@ -4,6 +4,7 @@
 // for the AVR, so a listing matches what avr-objdump -d prints.
 
 using System.Globalization;
+using UBoardSim.Core.Cpu;
 
 namespace UBoardSim.Core.Assembler;
 
@@ -15,17 +16,31 @@ namespace UBoardSim.Core.Assembler;
 /// <param name="Comment">The comment avr-objdump adds (a value in decimal, a target address, "undefined", or "????"),
 /// or null.</param>
 /// <param name="TargetAddress">The flash byte address a branch, jump, or call goes to, or null.</param>
-/// <param name="OnAtmega328P">False for an instruction the ATmega328P does not have (such as ELPM, EIJMP, DES, XCH)
-/// and for a word that is not an instruction.</param>
 public sealed record DisassembledInstruction(
     int Address,
     IReadOnlyList<ushort> Words,
     string Mnemonic,
     string Operands,
     string? Comment,
-    int? TargetAddress,
-    bool OnAtmega328P)
+    int? TargetAddress)
 {
+    /// <summary>The group a chip must have for this instruction, None for one every chip has.</summary>
+    public AvrInstructionGroups RequiredGroup => Mnemonic switch
+    {
+        "spm" when "Z+" == Operands => AvrInstructionGroups.SpmPostIncrement,
+        "xch" or "las" or "lac" or "lat" => AvrInstructionGroups.ReadModifyWrite,
+        "des" => AvrInstructionGroups.Des,
+        _ => AvrInstructionSet.Groups.GetValueOrDefault(Mnemonic, AvrInstructionGroups.None),
+    };
+
+    /// <summary>True when a chip with <paramref name="instructions"/> has this instruction; false for a word that is
+    /// not an instruction.</summary>
+    public bool IsOn(AvrInstructionGroups instructions) =>
+        ".word" != Mnemonic && RequiredGroup == (RequiredGroup & instructions);
+
+    /// <summary>True when the ATmega328P has this instruction.</summary>
+    public bool OnAtmega328P => IsOn(AvrInstructionGroups.Avr5);
+
     /// <summary>True when the comment is an address, which avr-objdump writes after two spaces.</summary>
     internal bool AddressComment { get; init; }
 
@@ -107,12 +122,11 @@ public static class AvrDisassembler
     private static string Decimal(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static DisassembledInstruction Make(int address, ushort[] words, string mnemonic, string operands = "",
-        string? comment = null, int? target = null, bool onAtmega328P = true, bool addressComment = false) =>
-        new(address, words, mnemonic, operands, comment, target, onAtmega328P) { AddressComment = addressComment };
+        string? comment = null, int? target = null, bool addressComment = false) =>
+        new(address, words, mnemonic, operands, comment, target) { AddressComment = addressComment };
 
     private static DisassembledInstruction NotAnInstruction(int address, ushort opcode) =>
-        Make(address, [opcode], ".word", "0x" + opcode.ToString("x4", CultureInfo.InvariantCulture), "????",
-            onAtmega328P: false);
+        Make(address, [opcode], ".word", "0x" + opcode.ToString("x4", CultureInfo.InvariantCulture), "????");
 
     private static DisassembledInstruction DecodeTwoWord(ushort opcode, ushort second, int address)
     {
@@ -246,13 +260,13 @@ public static class AvrDisassembler
                     case 0x2: return PointerAccess(address, words, store, d, "-Z", 30);
                     case 0x4 when !store: return Make(address, words, "lpm", $"r{d}, Z");
                     case 0x5 when !store: return Make(address, words, "lpm", $"r{d}, Z+", 30 == (d & 0x1E) ? "undefined" : null);
-                    case 0x6 when !store: return Make(address, words, "elpm", $"r{d}, Z", onAtmega328P: false);
+                    case 0x6 when !store: return Make(address, words, "elpm", $"r{d}, Z");
                     case 0x7 when !store:
-                        return Make(address, words, "elpm", $"r{d}, Z+", 30 == (d & 0x1E) ? "undefined" : null, onAtmega328P: false);
-                    case 0x4: return Make(address, words, "xch", $"Z, r{d}", onAtmega328P: false);
-                    case 0x5: return Make(address, words, "las", $"Z, r{d}", onAtmega328P: false);
-                    case 0x6: return Make(address, words, "lac", $"Z, r{d}", onAtmega328P: false);
-                    case 0x7: return Make(address, words, "lat", $"Z, r{d}", onAtmega328P: false);
+                        return Make(address, words, "elpm", $"r{d}, Z+", 30 == (d & 0x1E) ? "undefined" : null);
+                    case 0x4: return Make(address, words, "xch", $"Z, r{d}");
+                    case 0x5: return Make(address, words, "las", $"Z, r{d}");
+                    case 0x6: return Make(address, words, "lac", $"Z, r{d}");
+                    case 0x7: return Make(address, words, "lat", $"Z, r{d}");
                     case 0x9: return PointerAccess(address, words, store, d, "Y+", 28);
                     case 0xA: return PointerAccess(address, words, store, d, "-Y", 28);
                     case 0xC: return PointerAccess(address, words, store, d, "X", -1);
@@ -319,23 +333,23 @@ public static class AvrDisassembler
                     0x9598 => Make(address, words, "break"),
                     0x95A8 => Make(address, words, "wdr"),
                     0x95C8 => Make(address, words, "lpm"),
-                    0x95D8 => Make(address, words, "elpm", onAtmega328P: false),
+                    0x95D8 => Make(address, words, "elpm"),
                     0x95E8 => Make(address, words, "spm"),
-                    0x95F8 => Make(address, words, "spm", "Z+", onAtmega328P: false),
+                    0x95F8 => Make(address, words, "spm", "Z+"),
                     _ => NotAnInstruction(address, opcode),
                 };
             case 0x9:
                 return opcode switch
                 {
                     0x9409 => Make(address, words, "ijmp"),
-                    0x9419 => Make(address, words, "eijmp", onAtmega328P: false),
+                    0x9419 => Make(address, words, "eijmp"),
                     0x9509 => Make(address, words, "icall"),
-                    0x9519 => Make(address, words, "eicall", onAtmega328P: false),
+                    0x9519 => Make(address, words, "eicall"),
                     _ => NotAnInstruction(address, opcode),
                 };
             case 0xB:
                 return 0 == (opcode & 0x0100)
-                    ? Make(address, words, "des", Decimal((opcode >> 4) & 0x0F), onAtmega328P: false)
+                    ? Make(address, words, "des", Decimal((opcode >> 4) & 0x0F))
                     : NotAnInstruction(address, opcode);
         }
         return NotAnInstruction(address, opcode);

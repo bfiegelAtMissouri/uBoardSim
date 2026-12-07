@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel
 
 using System.Text;
+using UBoardSim.Core.Boards;
+using UBoardSim.Core.Cpu;
 using UBoardSim.Core.Loading;
 
 namespace UBoardSim.Core.Assembler;
@@ -61,7 +63,7 @@ public sealed class AssemblyResult
 }
 
 /// <summary>
-/// Assembles AVR assembly for the ATmega328P, or another part with a larger flash, in GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain,
+/// Assembles AVR assembly for a simulated chip (the ATmega328P by default) in GNU as (avr-as) syntax, the syntax of avr-gcc, the Arduino toolchain,
 /// and avr-objdump. One source file, flat: labels are flash byte addresses starting at 0, as avr-ld places .text.
 /// </summary>
 public static class AvrAssembler
@@ -72,9 +74,13 @@ public static class AvrAssembler
     /// <summary>One statement: a source line can hold several, separated by '$'.</summary>
     private sealed record Statement(int Line, string Text);
 
-    private sealed class State(int flashBytes)
+    private sealed class State(int flashBytes, AvrInstructionGroups instructions, string chipName)
     {
         public readonly int FlashBytes = flashBytes;
+
+        /// <summary>The instructions the chip has beyond the core set, and its name for messages.</summary>
+        public readonly AvrInstructionGroups Instructions = instructions;
+        public readonly string ChipName = chipName;
         public readonly Dictionary<string, long> Symbols = new(StringComparer.Ordinal);
         public readonly HashSet<string> Labels = new(StringComparer.Ordinal);
 
@@ -105,13 +111,25 @@ public static class AvrAssembler
         }
     }
 
-    /// <summary>Assembles <paramref name="source"/> for a flash of <paramref name="flashBytes"/> bytes (the
-    /// ATmega328P's 32 KB by default, 256 KB for the ATmega2560).</summary>
-    public static AssemblyResult Assemble(string source, int flashBytes = FlashBytes)
+    /// <summary>Assembles <paramref name="source"/> for a flash of <paramref name="flashBytes"/> bytes: the
+    /// ATmega328P's 32 KB by default, or the ATmega2560's 256 KB, whose instructions it then allows.</summary>
+    public static AssemblyResult Assemble(string source, int flashBytes = FlashBytes) =>
+        Atmega2560FlashBytes == flashBytes
+            ? Assemble(source, flashBytes, AvrInstructionGroups.Avr6, "ATmega2560")
+            : Assemble(source, flashBytes, AvrInstructionGroups.Avr5, "ATmega328P");
+
+    /// <summary>Assembles <paramref name="source"/> for <paramref name="chip"/>: its flash size and its instructions,
+    /// so an instruction the chip does not have is an error, as in avr-as.</summary>
+    public static AssemblyResult Assemble(string source, AvrChipConfig chip) =>
+        Assemble(source, chip.FlashBytes, chip.Instructions, chip.Name);
+
+    private const int Atmega2560FlashBytes = 256 * 1024;
+
+    private static AssemblyResult Assemble(string source, int flashBytes, AvrInstructionGroups instructions, string chipName)
     {
         string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
         var statements = SplitStatements(sourceLines);
-        var state = new State(flashBytes);
+        var state = new State(flashBytes, instructions, chipName);
 
         // Pass 1: addresses of labels. Pass 2: values and bytes.
         RunPass(state, statements);
@@ -759,9 +777,10 @@ public static class AvrAssembler
     private static void AssembleInstruction(State state, int line, string mnemonic, string operandText)
     {
         RequireText(state);
-        if (AvrInstructionSet.NotOnAtmega328P.Contains(mnemonic))
+        if (AvrInstructionSet.NotOnAnySimulatedChip.Contains(mnemonic)
+            || (AvrInstructionSet.Groups.TryGetValue(mnemonic, out var group) && 0 == (state.Instructions & group)))
         {
-            throw new AssemblerException($"the ATmega328P does not have the {mnemonic.ToUpperInvariant()} instruction");
+            throw new AssemblerException($"the {state.ChipName} does not have the {mnemonic.ToUpperInvariant()} instruction");
         }
         if (!AvrInstructionSet.ByMnemonic.TryGetValue(mnemonic, out var definition))
         {
@@ -944,11 +963,12 @@ public static class AvrAssembler
                     {
                         WarnIfPointerRegister(r, operands[1]);
                     }
+                    int zForm = 0x95D8 == op ? 0x9006 : 0x9004; // ELPM Rd, Z or LPM Rd, Z
                     return pointer switch
                     {
-                        "Z" => [(ushort)(0x9004 | DestinationBits(r))],
-                        "Z+" => [(ushort)(0x9005 | DestinationBits(r))],
-                        _ => throw new AssemblerException($"lpm reads through Z or Z+, not \"{operands[1]}\""),
+                        "Z" => [(ushort)(zForm | DestinationBits(r))],
+                        "Z+" => [(ushort)(zForm + 1 | DestinationBits(r))],
+                        _ => throw new AssemblerException($"{Name} reads through Z or Z+, not \"{operands[1]}\""),
                     };
                 }
                 default:

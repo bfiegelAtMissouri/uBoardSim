@@ -42,13 +42,10 @@ application note AVR512).
 
 ### CPU and instruction set
 
-- **G1. Instruction availability per chip.** The CPU executes every AVR instruction on every chip. No simulated ATtiny
-  has MUL, MULS, MULSU, FMUL, FMULS, FMULSU, JMP, or CALL (all are avr-gcc architecture avr25), and only the ATmega2560
-  has ELPM, EIJMP, and EICALL. A missing instruction must stop the simulation with a clear error; the datasheets leave
-  its effect undefined.
-- **G2. Assembler instruction set per chip.** The assembler checks instructions against the ATmega328P set only
-  (`AvrInstructionSet.NotOnAtmega328P`). It must check against the selected chip.
-- **G3. Stack pointer width.** The ATtiny2313A has only SPL; the CPU always uses SPH:SPL.
+- **G19. Undefined opcodes and instructions a chip lacks.** Opcodes that are no instruction (0xFFFF, erased flash,
+  among them) run as NOP, and the CPU stops at an instruction the chip lacks. The datasheets leave both undefined, so
+  what the silicon does must be measured: the ATmega48 on the STK500 can show what its undefined opcodes and erased
+  flash do.
 
 ### Clocks
 
@@ -105,8 +102,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 - **T85-4. Timer/Counter1 synchronization delays.** The one or two cycle delay between a register write or a compare
   match and its effect.
 - **T85-5. TSM and PSR0.** Stored; they do not halt or reset the Timer/Counter0 prescaler.
-- **T85-6. Source comment.** The ADC configuration comment calls ADTS2:0 = 111 "not simulated"; the datasheet lists no
-  trigger there, so the comment must say it is reserved.
 - **T85-7. Reset pin as I/O (PB5).** See G9.
 - **T85-8. Clock options.** Only the internal 8 MHz oscillator, the same divided by 8, and the 16 MHz PLL are offered;
   not the crystal on PB3 and PB4, the 128 kHz oscillator, or the 6.4 MHz ATtiny15 compatibility mode.
@@ -127,7 +122,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 - **T313-2. Self-programming.** See G11.
 - **T313-3. BODCR.** BODS and BODSE are stored, but the brown-out detector stays on in sleep.
 - **T313-4. Prescaler reset (GTCCR TSM, PSR10).** See G7.
-- **T313-5. Stack pointer.** See G3.
 - **T313-6. Crystal clock.** Not offered; it must take PA0 and PA1 from GPIO when chosen.
 - **T313-7. Reset pin as I/O (PA2).** See G9.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
@@ -197,14 +191,13 @@ appearance.
 
 ## Order of work
 
-1. Instruction set per chip: G1, G2, G3.
-2. Multi-microcontroller timing: MC1, MC2.
-3. USI on the three ATtiny families (T85-1, T84-1, T313-1), then A1 and A2.
-4. Shared timing details: G7, G15, G16, G17, G18, T85-3, T85-4, T85-5, M1, M2, M3.
-5. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
-6. Self-programming: G11.
-7. Programming and debug interfaces: G12, G13, G14.
-8. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
+1. Multi-microcontroller timing: MC1, MC2.
+2. USI on the three ATtiny families (T85-1, T84-1, T313-1), then A1 and A2.
+3. Shared timing details: G7, G15, G16, G17, G18, T85-3, T85-4, T85-5, M1, M2, M3.
+4. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
+5. Self-programming: G11.
+6. Programming and debug interfaces: G12, G13, G14; then G19, measured on the ATmega48.
+7. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
    rest.
-9. M4, M5.
-10. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
+8. M4, M5.
+9. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.

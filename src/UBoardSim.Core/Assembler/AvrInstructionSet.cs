@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel
 // Reference: AVR Instruction Set Manual (Atmel document 0856), the opcode of each instruction.
 
+using UBoardSim.Core.Cpu;
+
 namespace UBoardSim.Core.Assembler;
 
 /// <summary>The operands an instruction takes, which decide how it is encoded.</summary>
@@ -85,7 +87,7 @@ internal enum OperandForm
     /// <summary>Y+q or Z+q (q 0-63), Rr, STD.</summary>
     StoreDisplacement,
 
-    /// <summary>No operands (R0, Z), Rd, Z, or Rd, Z+, LPM.</summary>
+    /// <summary>No operands (R0, Z), Rd, Z, or Rd, Z+, as in LPM and ELPM.</summary>
     LoadProgramMemory,
 }
 
@@ -96,14 +98,31 @@ internal sealed record InstructionDefinition(string Mnemonic, OperandForm Form, 
     public int Size => Form is OperandForm.LongJump or OperandForm.RdAddress or OperandForm.AddressRr ? 4 : 2;
 }
 
-/// <summary>The instructions of the ATmega328P (the AVRe+ core), with the GNU as mnemonics and aliases.</summary>
+/// <summary>The instructions of the simulated AVR chips, with the GNU as mnemonics and aliases.</summary>
 internal static class AvrInstructionSet
 {
-    /// <summary>Instructions of other AVR cores that the ATmega328P does not have.</summary>
-    public static readonly IReadOnlySet<string> NotOnAtmega328P = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Instructions of other AVR cores (AVRxm, AVRxt) that no simulated chip has.</summary>
+    public static readonly IReadOnlySet<string> NotOnAnySimulatedChip = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "ELPM", "EICALL", "EIJMP", "DES", "XCH", "LAC", "LAS", "LAT",
+        "DES", "XCH", "LAC", "LAS", "LAT",
     };
+
+    /// <summary>The instructions that only some chips have, by the group a chip must have.</summary>
+    public static readonly IReadOnlyDictionary<string, AvrInstructionGroups> Groups =
+        new Dictionary<string, AvrInstructionGroups>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["MUL"] = AvrInstructionGroups.Multiply,
+            ["MULS"] = AvrInstructionGroups.Multiply,
+            ["MULSU"] = AvrInstructionGroups.Multiply,
+            ["FMUL"] = AvrInstructionGroups.Multiply,
+            ["FMULS"] = AvrInstructionGroups.Multiply,
+            ["FMULSU"] = AvrInstructionGroups.Multiply,
+            ["JMP"] = AvrInstructionGroups.LongJump,
+            ["CALL"] = AvrInstructionGroups.LongJump,
+            ["ELPM"] = AvrInstructionGroups.ExtendedProgramMemory,
+            ["EIJMP"] = AvrInstructionGroups.ExtendedProgramMemory,
+            ["EICALL"] = AvrInstructionGroups.ExtendedProgramMemory,
+        };
 
     public static readonly IReadOnlyDictionary<string, InstructionDefinition> ByMnemonic = Build();
 
@@ -172,6 +191,9 @@ internal static class AvrInstructionSet
             new("STD", OperandForm.StoreDisplacement, 0x8200),
             new("STS", OperandForm.AddressRr, 0x9200),
             new("LPM", OperandForm.LoadProgramMemory, 0x95C8),
+            new("ELPM", OperandForm.LoadProgramMemory, 0x95D8),
+            new("EIJMP", OperandForm.None, 0x9419),
+            new("EICALL", OperandForm.None, 0x9519),
             new("SPM", OperandForm.None, 0x95E8),
             new("IN", OperandForm.RdIo, 0xB000),
             new("OUT", OperandForm.IoRr, 0xB800),

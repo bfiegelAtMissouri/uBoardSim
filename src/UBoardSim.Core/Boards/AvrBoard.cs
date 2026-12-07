@@ -178,7 +178,14 @@ public abstract class AvrBoard : IBoard
         Cpu = new AvrCpu(flash, chip.SramBytes, chip.RegisterSpace)
         {
             HalveVectorAddresses = chip.HalveVectorAddresses,
+            Instructions = chip.Instructions,
+            StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
+        if (!chip.HasSph)
+        {
+            // SPH does not exist: it reads 0 (it is never stored) and ignores writes.
+            Cpu.WriteHooks[AvrCpu.StackPointerAddress + 1] = (_, _, _, _) => true;
+        }
         Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
         Spi = null == chip.Spi ? null : new AvrSpi(Cpu, chip.Spi, frequencyHz);
@@ -527,12 +534,13 @@ public abstract class AvrBoard : IBoard
     }
 
     /// <summary>
-    /// Runs one instruction, or, while the CPU sleeps, advances to the next clock event; then runs a due clock event
-    /// and takes a pending interrupt (<see cref="AvrCpu.Tick"/>).
+    /// Runs one instruction, or, while the CPU sleeps, is held in reset, or is stopped at an instruction the chip does
+    /// not have (<see cref="AvrCpu.Unsupported"/>), advances to the next clock event; then runs a due clock event and
+    /// takes a pending interrupt (<see cref="AvrCpu.Tick"/>).
     /// </summary>
     public void Step()
     {
-        if (HeldInReset || Cpu.Cycles < Cpu.StalledUntil)
+        if (HeldInReset || Cpu.Cycles < Cpu.StalledUntil || null != Cpu.Unsupported)
         {
             long? due = Cpu.NextClockEventCycles;
             Cpu.Cycles = null == due ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles + 1, due.Value);
@@ -557,7 +565,7 @@ public abstract class AvrBoard : IBoard
         long end = Cpu.Cycles + cycles;
         while (Cpu.Cycles < end)
         {
-            if ((HeldInReset || Cpu.Cycles < Cpu.StalledUntil)
+            if ((HeldInReset || Cpu.Cycles < Cpu.StalledUntil || null != Cpu.Unsupported)
                 && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
             {
                 Cpu.Cycles = end;

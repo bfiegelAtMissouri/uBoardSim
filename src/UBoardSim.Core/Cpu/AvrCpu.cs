@@ -149,6 +149,32 @@ public sealed class AvrCpu
     /// <summary>True when the program counter has 22 bits (flash larger than 128 KB); otherwise it has 16.</summary>
     public bool Pc22Bits { get; }
 
+    /// <summary>
+    /// The instructions this chip has beyond the core set. An instruction of a group the chip lacks stops the CPU
+    /// (<see cref="Unsupported"/>). The default, <see cref="AvrInstructionGroups.All"/>, is for a CPU with no chip.
+    /// </summary>
+    public AvrInstructionGroups Instructions { get; set; } = AvrInstructionGroups.All;
+
+    /// <summary>The stack pointer's bits: 0xFFFF, or 0xFF on the ATtiny2313A, which has SPL but no SPH.</summary>
+    public int StackPointerMask { get; set; } = 0xFFFF;
+
+    /// <summary>
+    /// The instruction the chip does not have that stopped the CPU, or null while it runs. A stopped CPU runs no
+    /// instructions and takes no interrupts; its clock events (the peripherals) go on, so the watchdog can still reset
+    /// it. A reset clears it. The datasheets leave such an instruction's effect undefined.
+    /// </summary>
+    public AvrUnsupportedInstruction? Unsupported { get; private set; }
+
+    /// <summary>Raised when an instruction the chip does not have stops the CPU.</summary>
+    public event Action<AvrUnsupportedInstruction>? UnsupportedInstruction;
+
+    /// <summary>Stops the CPU at the instruction at PC, which the chip does not have.</summary>
+    public void StopAtUnsupportedInstruction(ushort opcode, string mnemonic)
+    {
+        Unsupported = new AvrUnsupportedInstruction(PC * 2, opcode, mnemonic);
+        UnsupportedInstruction?.Invoke(Unsupported);
+    }
+
     /// <summary>The GPIO ports attached to this CPU, in the order they were created.</summary>
     public List<AvrIoPort> GpioPorts { get; } = [];
 
@@ -259,6 +285,7 @@ public sealed class AvrCpu
         parkedEvents.Clear();
         frozenDomains = 0;
         RegisterBlockMask = 0;
+        Unsupported = null;
     }
 
     /// <summary>True while the clock of <paramref name="domain"/> is stopped, by the sleep mode or by PRR.</summary>
@@ -448,6 +475,7 @@ public sealed class AvrCpu
     /// </summary>
     public byte ReadStack(int address, bool oneByte = false)
     {
+        address &= StackPointerMask;
         if (!IsExternal(address))
         {
             return Peek(address);
@@ -462,6 +490,7 @@ public sealed class AvrCpu
     /// <summary>Writes a stack byte; see <see cref="ReadStack"/>.</summary>
     public void WriteStack(int address, int value, bool oneByte = false)
     {
+        address &= StackPointerMask;
         if (!IsExternal(address))
         {
             Poke(address, value);
@@ -579,8 +608,8 @@ public sealed class AvrCpu
     /// <summary>Stack pointer (SPH:SPL).</summary>
     public int SP
     {
-        get => PeekWord(StackPointerAddress);
-        set => PokeWord(StackPointerAddress, value);
+        get => PeekWord(StackPointerAddress) & StackPointerMask;
+        set => PokeWord(StackPointerAddress, value & StackPointerMask);
     }
 
     /// <summary>Status register.</summary>
@@ -857,7 +886,7 @@ public sealed class AvrCpu
             interruptDeferred = false;
         }
         else if (InterruptsEnabled && 0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil
-            && InterruptsAllowed)
+            && InterruptsAllowed && null == Unsupported)
         {
             var interrupt = pendingInterrupts[next]!;
             if (Sleeping)
