@@ -358,6 +358,9 @@ public sealed class AvrTimer
     /// power-down and standby.</summary>
     public event Action? AsynchronousChanged;
 
+    /// <summary>Raised at each compare match A (when OCFA is set), which clocks the ATtiny USI with USICS1:0 = 01.</summary>
+    public event Action? CompareMatchA;
+
     private double CpuHz => clock?.Frequency ?? 16e6;
 
     /// <summary>The TOSC1 edges since the time base, with the fraction of the next, at <paramref name="cycles"/>.</summary>
@@ -1141,6 +1144,7 @@ public sealed class AvrTimer
                 if (value == ocrAValue)
                 {
                     cpu.SetInterruptFlag(ocfA);
+                    CompareMatchA?.Invoke();
                     if (0 != compA)
                     {
                         UpdateCompPin(compA, 'A');
@@ -1175,6 +1179,7 @@ public sealed class AvrTimer
         if (((prevValue < ocrA || overflow) && value >= ocrA) || (prevValue < ocrA && overflow))
         {
             cpu.SetInterruptFlag(ocfA);
+            CompareMatchA?.Invoke();
             if (0 != compA)
             {
                 UpdateCompPin(compA, 'A');

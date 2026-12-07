@@ -45,6 +45,25 @@ public static class BoardKinds
     /// <summary>The bare chip's clock-frequency setting, in hertz.</summary>
     public const string ClockParam = "clock";
 
+    /// <summary>A bare chip's Serial Monitor pins (part pin names, such as "PB3") and baud rate: the chip's TX pin,
+    /// which the Serial Monitor reads, and its RX pin, which the Serial Monitor drives. No TX pin, no Serial
+    /// Monitor.</summary>
+    public const string SerialTxParam = "serialTx", SerialRxParam = "serialRx", SerialBaudParam = "serialBaud";
+
+    /// <summary>A text parameter of a part, or null.</summary>
+    public static string? TextParam(PartInstance part, string name) =>
+        null != part.Params && part.Params.TryGetValue(name, out var value)
+            && System.Text.Json.JsonValueKind.String == value.ValueKind && 0 < value.GetString()!.Length
+            ? value.GetString()
+            : null;
+
+    /// <summary>The bare chip's Serial Monitor baud rate: its setting, or 9600.</summary>
+    public static int SerialBaud(PartInstance part) =>
+        null != part.Params && part.Params.TryGetValue(SerialBaudParam, out var value)
+            && System.Text.Json.JsonValueKind.Number == value.ValueKind && 0 < value.GetDouble()
+            ? (int)value.GetDouble()
+            : 9600;
+
     private static readonly Dictionary<string, Kind> Kinds = new()
     {
         ["arduino-uno-r3"] = new(_ => new ArduinoUno(), "D11", "D12", "D13", true),

@@ -13,7 +13,7 @@ namespace UBoardSim.Core.Peripherals;
 /// port B (PB0 to PB7), and port D (PD0 to PD6), Timer/Counter0 (8-bit) and Timer/Counter1 (16-bit, with input
 /// capture), which share TIMSK and TIFR, the USART, the analog comparator, the EEPROM, the watchdog, power management,
 /// and MCUCR. There is no ADC. Each interrupt vector is one word, so vector number n is at word address n - 1. The
-/// universal serial interface (USI) is not simulated.
+/// universal serial interface is <see cref="AvrUsi"/>.
 /// </summary>
 public static class AttinyX313Configs
 {
@@ -190,8 +190,8 @@ public static class AttinyX313Configs
 
     /// <summary>
     /// The sleep modes, in MCUCR: SE (bit 5), SM1 (bit 6), and SM0 (bit 4) select idle (00), power-down (01 and 11),
-    /// or standby (10). PRR stops Timer/Counter1, Timer/Counter0, and the USART; PRUSI is stored but stops nothing,
-    /// since the USI is not simulated. BODCR (BODS and BODSE) is stored but does not turn the brown-out detector off.
+    /// or standby (10). PRR stops Timer/Counter1, Timer/Counter0, the USI, and the USART. BODCR (BODS and BODSE) is
+    /// stored but does not turn the brown-out detector off.
     /// </summary>
     public static readonly AvrPowerManagementConfig PowerManagement = new()
     {
@@ -204,8 +204,19 @@ public static class AttinyX313Configs
             AvrPowerManagement.PowerDown,
         ],
         PowerReductionRegisters = [PRR],
-        PowerReductionBits = [(PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 0, ClockDomain.Usart)],
+        PowerReductionBits =
+        [
+            (PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 1, ClockDomain.Usi),
+            (PRR, 0, ClockDomain.Usart),
+        ],
         PowerDownStartupCycles = 6,
+    };
+
+    /// <summary>The USI: DI/SDA is PB5, DO PB6, and USCK/SCL PB7. USIBR is at I/O address 0x00.</summary>
+    public static readonly AvrUsiConfig Usi = new()
+    {
+        USICR = 0x2D, USISR = 0x2E, USIDR = 0x2F, USIBR = 0x20, StartInterrupt = 15, OverflowInterrupt = 16,
+        Port = PortB.PORT, DiPin = 5, DoPin = 6, UsckPin = 7,
     };
 
     /// <summary>MCUCR: PUD (bit 7), SM1, SE, SM0, ISC11:10, and ISC01:00; BODS is in BODCR, which is not simulated.</summary>

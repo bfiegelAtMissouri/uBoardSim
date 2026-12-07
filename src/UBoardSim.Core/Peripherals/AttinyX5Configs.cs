@@ -12,7 +12,7 @@ namespace UBoardSim.Core.Peripherals;
 /// The peripherals of the ATtiny25, ATtiny45, and ATtiny85, which differ only in their memory sizes: port B (PB0 to
 /// PB5), Timer/Counter0, the ADC with four inputs, the analog comparator, the EEPROM, the watchdog, power management,
 /// and MCUCR. Each interrupt vector is one word, so vector number n is at word address n - 1. Timer/Counter1 is
-/// <see cref="AvrTinyTimer1"/>; the universal serial interface (USI) is not simulated.
+/// <see cref="AvrTinyTimer1"/>; the universal serial interface is <see cref="AvrUsi"/>.
 /// </summary>
 public static class AttinyX5Configs
 {
@@ -168,8 +168,7 @@ public static class AttinyX5Configs
 
     /// <summary>
     /// The sleep modes, in MCUCR (SE, SM1:0: idle, ADC noise reduction, power-down; 11 is reserved), and PRR. The wake-up
-    /// from power-down takes 6 CK with the internal RC oscillator's default start-up time (SUT1:0 = 10). PRUSI is
-    /// stored but stops nothing, since the USI is not simulated.
+    /// from power-down takes 6 CK with the internal RC oscillator's default start-up time (SUT1:0 = 10).
     /// </summary>
     public static readonly AvrPowerManagementConfig PowerManagement = new()
     {
@@ -178,8 +177,19 @@ public static class AttinyX5Configs
         SleepModeBits = 0x18,
         SleepModes = [AvrPowerManagement.Idle, AvrPowerManagement.AdcNoiseReduction, AvrPowerManagement.PowerDown, -1],
         PowerReductionRegisters = [PRR],
-        PowerReductionBits = [(PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 0, ClockDomain.Adc)],
+        PowerReductionBits =
+        [
+            (PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 1, ClockDomain.Usi),
+            (PRR, 0, ClockDomain.Adc),
+        ],
         PowerDownStartupCycles = 6,
+    };
+
+    /// <summary>The USI: DI/SDA is PB0, DO PB1, and USCK/SCL PB2.</summary>
+    public static readonly AvrUsiConfig Usi = new()
+    {
+        USICR = 0x2D, USISR = 0x2E, USIDR = 0x2F, USIBR = 0x30, StartInterrupt = 13, OverflowInterrupt = 14,
+        Port = PortB.PORT, DiPin = 0, DoPin = 1, UsckPin = 2,
     };
 
     public static readonly AvrClockConfig Clock = new() { CLKPR = 0x46 };

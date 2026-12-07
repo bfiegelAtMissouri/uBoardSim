@@ -11,9 +11,10 @@ namespace UBoardSim.Circuit.Simulation;
 /// A project running: its microcontrollers (Arduino boards and bare ATmega328P chips), its parts, and the electrical
 /// network of its nets. Every net is a node of the network; microcontroller pins, chip outputs, resistors, LEDs, and
 /// switches are its elements, and each pin or chip input reads its node's voltage through its logic family's
-/// thresholds. With more than one microcontroller, they run in turns of <see cref="TurnSeconds"/> of the design's time,
-/// each for the cycles of its own clock; a pin's change reaches the others through the network at once, so their
-/// TWIs, SPIs, and USARTs can talk over the wires.
+/// thresholds. With more than one microcontroller, the one furthest behind in time always runs next, until it passes
+/// the next one (by at most one instruction), a part's timer, or a capacitor step; so each sees another's pin change
+/// within one of its own instructions, and a part times a microcontroller's pulses to its clock cycle. A pin's change
+/// reaches the others through the network at once, so their TWIs, SPIs, and USARTs can talk over the wires.
 /// </summary>
 public sealed partial class CircuitSimulation
 {
@@ -56,11 +57,15 @@ public sealed partial class CircuitSimulation
 
     private readonly Dictionary<string, AvrBoard> boards = [];
 
-    /// <summary>How long each microcontroller runs before the next, with more than one.</summary>
-    public const double TurnSeconds = 1e-6;
-
     /// <summary>The Serial Monitor on the board's USB serial connection.</summary>
     public SerialTerminal? Terminal { get; private set; }
+
+    /// <summary>Every Serial Monitor connection, by part id: an Arduino board's USB serial, and each bare chip whose
+    /// Serial Monitor pins are set (<see cref="BoardKinds.SerialTxParam"/>). <see cref="Terminal"/> is the first
+    /// board's, else the first chip's.</summary>
+    public IReadOnlyDictionary<string, SerialTerminal> Terminals => terminals;
+
+    private readonly Dictionary<string, SerialTerminal> terminals = [];
 
     /// <summary>Problems found while connecting the parts: a chip without power, a short between supplies.</summary>
     public List<string> Warnings { get; } = [];
@@ -106,6 +111,28 @@ public sealed partial class CircuitSimulation
                 UnoSerialOhms);
             usbSerial.Apply(true); // the serial line idles high
             Terminal = new SerialTerminal(board, board.Pin("D1"), usbSerial, serialBaud);
+            terminals[BoardId!] = Terminal;
+        }
+        foreach (var (id, chip) in boards)
+        {
+            var part = project.Part(id);
+            if (BoardKinds.SuppliesPower(part.Type) || BoardKinds.TextParam(part, BoardKinds.SerialTxParam) is not
+                { } txPin)
+            {
+                continue;
+            }
+            // The Serial Monitor on the chip's pins, as a USB serial adapter would be: it reads TX and drives RX
+            // through the same resistance as the Uno's.
+            string? rxPin = BoardKinds.TextParam(part, BoardKinds.SerialRxParam);
+            string BoardPin(string partPin) => chip.PinNames.FirstOrDefault(name =>
+                partPin == BoardKinds.PartPin(part.Type, name)) ?? throw new InvalidOperationException(
+                $"{id}: the Serial Monitor pin {partPin} is not one of the chip's pins.");
+            IDigitalPin rx = null == rxPin
+                ? new NetPin("RX", Network.Add(new Driver(Network.AddNode($"{id} serial"))), UnoSerialOhms)
+                : new NetPin(BoardPin(rxPin), Network.Add(new Driver(NodeOf(new PinRef(id, rxPin)))), UnoSerialOhms);
+            rx.Apply(true); // the serial line idles high
+            terminals[id] = new SerialTerminal(chip, chip.Pin(BoardPin(txPin)), rx, BoardKinds.SerialBaud(part));
+            Terminal ??= terminals[id];
         }
         Network.SolveAll();
         // The chips set their outputs from their inputs as the power comes on.
@@ -131,6 +158,7 @@ public sealed partial class CircuitSimulation
             board.PowerOn();
         }
         ownTime = 0;
+        lastNetworkStep = 0;
         // The design's time starts again at 0: the timers keep their distance from it.
         var pending = new List<(Action, double)>();
         while (timers.TryDequeue(out var action, out double at))
@@ -193,21 +221,34 @@ public sealed partial class CircuitSimulation
     public void After(double seconds, Action action)
     {
         timers.Enqueue(action, Time + Math.Max(0, seconds));
-        // A microcontroller running alone runs a whole span at once: its clock stops it when the timer is due.
-        if (1 == boards.Count && null != Board)
+        // A microcontroller running (alone, or furthest behind) runs a whole span at once: its clock stops it when
+        // the timer is due.
+        var running = 1 == boards.Count ? Board : runningBoard;
+        if (null != running)
         {
-            Board.Cpu.AddClockEvent(() => RunTimers(Time),
-                Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * Board.CpuFrequencyHz)));
+            running.Cpu.AddClockEvent(() => RunTimers(Time),
+                Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * running.Clock.Frequency)));
         }
     }
 
-    /// <summary>Runs the timers due by <paramref name="time"/>, within a nanosecond.</summary>
+    /// <summary>Runs the timers due by <paramref name="time"/>, within a nanosecond. With several microcontrollers
+    /// and none running, each runs at its own time.</summary>
     private void RunTimers(double time)
     {
         while (timers.TryPeek(out var action, out double at) && at <= time + 1e-9)
         {
             timers.Dequeue();
-            action();
+            if (1 < boards.Count && null == runningBoard)
+            {
+                double now = ownTime;
+                ownTime = at;
+                action();
+                ownTime = now;
+            }
+            else
+            {
+                action();
+            }
         }
     }
 
@@ -250,35 +291,77 @@ public sealed partial class CircuitSimulation
         }
     }
 
-    /// <summary>Runs several microcontrollers in turns (see the class summary), stepping the capacitors after each turn
-    /// when there are any.</summary>
+    /// <summary>
+    /// Runs several microcontrollers (see the class summary): the one furthest behind runs until it passes the next
+    /// one, the next timer, the next capacitor step, or the end; then the one furthest behind runs, and so on.
+    /// </summary>
     private void RunInTurns(double milliseconds)
     {
         double end = ownTime + milliseconds / 1000;
-        while (end - ownTime > 1e-12)
+        while (true)
         {
-            double step = Math.Min(dynamics ? Math.Min(StepSeconds, TurnSeconds) : TurnSeconds, end - ownTime);
-            ownTime += step;
+            AvrBoard? behind = null;
+            double first = double.MaxValue, second = double.MaxValue;
             foreach (var board in boards.Values)
             {
-                long behind = (long)Math.Round(ownTime * board.CpuFrequencyHz) - board.Cpu.Cycles;
-                if (0 < behind)
+                double time = board.TimeSeconds;
+                if (time < first)
                 {
-                    board.RunCycles(behind);
+                    second = first;
+                    first = time;
+                    behind = board;
                 }
+                else if (time < second)
+                {
+                    second = time;
+                }
+            }
+            ownTime = Math.Max(ownTime, first);
+            if (dynamics)
+            {
+                while (lastNetworkStep + StepSeconds <= ownTime + 1e-12)
+                {
+                    lastNetworkStep += StepSeconds;
+                    Network.Step();
+                    foreach (var update in clockedUpdates)
+                    {
+                        update(StepSeconds);
+                    }
+                }
+            }
+            RunTimers(ownTime);
+            if (end - ownTime <= 1e-12)
+            {
+                ownTime = end;
+                return;
+            }
+            double limit = Math.Min(second, end);
+            if (timers.TryPeek(out _, out double due))
+            {
+                limit = Math.Min(limit, due);
             }
             if (dynamics)
             {
-                Network.Step();
-                foreach (var update in clockedUpdates)
-                {
-                    update(step);
-                }
+                limit = Math.Min(limit, lastNetworkStep + StepSeconds);
             }
-            // Timers set during the turn run when it ends.
-            RunTimers(ownTime);
+            long cycles = Math.Max(1, (long)Math.Ceiling((limit - first) * behind!.Clock.Frequency - 1e-6));
+            runningBoard = behind;
+            try
+            {
+                behind.RunCycles(cycles);
+            }
+            finally
+            {
+                runningBoard = null;
+            }
         }
     }
+
+    /// <summary>The microcontroller running now, with more than one: the design's time is its time.</summary>
+    private AvrBoard? runningBoard;
+
+    /// <summary>The design's time of the last capacitor step, with more than one microcontroller.</summary>
+    private double lastNetworkStep;
 
     /// <summary>Parts that keep time themselves (a VCO): each is called after every time step with its length.</summary>
     private readonly List<Action<double>> clockedUpdates = [];
@@ -286,8 +369,9 @@ public sealed partial class CircuitSimulation
     /// <summary>The time step for capacitors.</summary>
     public double StepSeconds { get; set; } = 10e-6;
 
-    /// <summary>The design's time: the board's with one microcontroller, else the design's own.</summary>
-    public double Time => 1 == boards.Count ? Board!.TimeSeconds : ownTime;
+    /// <summary>The design's time: the board's with one microcontroller; with more, the running one's, else the
+    /// design's own.</summary>
+    public double Time => 1 == boards.Count ? Board!.TimeSeconds : runningBoard?.TimeSeconds ?? ownTime;
 
     private double ownTime;
     private bool dynamics;
@@ -306,7 +390,9 @@ public sealed partial class CircuitSimulation
     /// </summary>
     private bool OnlyReadDigitally(PinRef boardPin)
     {
-        if ("D0" == boardPin.Pin)
+        // The Uno's D0 and a chip's Serial Monitor RX pin take the Serial Monitor's drive through the network.
+        if ("D0" == boardPin.Pin
+            || boardPin.Pin == BoardKinds.TextParam(Project.Part(boardPin.Part), BoardKinds.SerialRxParam))
         {
             return false;
         }

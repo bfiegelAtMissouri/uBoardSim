@@ -38,9 +38,11 @@ public sealed record AvrChipConfig
     /// <summary>The USARTs, USART0 first; none on the ATtiny25/45/85.</summary>
     public required IReadOnlyList<AvrUsartConfig> Usarts { get; init; }
 
-    /// <summary>The SPI and the TWI, or null for a part without them (the ATtiny25/45/85, whose USI is not simulated).</summary>
+    /// <summary>The SPI and the TWI, or null for a part without them (the ATtiny parts, which have the USI instead).</summary>
     public AvrSpiConfig? Spi { get; init; }
     public AvrTwiConfig? Twi { get; init; }
+    /// <summary>The USI of the ATtiny parts, or null for none.</summary>
+    public AvrUsiConfig? Usi { get; init; }
     /// <summary>The ADC, or null for a part without one (the ATtiny2313A/4313).</summary>
     public AvrAdcConfig? Adc { get; init; }
     public required AvrAnalogComparatorConfig Comparator { get; init; }
@@ -190,8 +192,8 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The reset
     /// time-out is 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on
-    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). Not simulated: the USI, and
-    /// self-programming (SPM).
+    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). Not
+    /// simulated: self-programming (SPM).
     /// </summary>
     private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
     {
@@ -206,6 +208,7 @@ public static class AvrChipConfigs
         ComparatorCaptureTimer = null,
         TinyTimer1 = AvrTinyTimer1Configs.Attiny85,
         Usarts = [],
+        Usi = AttinyX5Configs.Usi,
         Adc = AttinyX5Configs.Adc,
         Comparator = AttinyX5Configs.Comparator,
         Eeprom = AttinyX5Configs.Eeprom(sramAndEepromBytes),
@@ -233,7 +236,7 @@ public static class AvrChipConfigs
     /// An ATtiny24, ATtiny44, or ATtiny84 (or an A version, with the same registers), which differ only in their memory
     /// sizes. SRAM starts at 0x60. The reset time-out is 14 CK + 64 ms, with the internal RC oscillator's default
     /// start-up time (SUT1:0 = 10). The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
-    /// (1.4 V rising, 1.3 V falling). Not simulated: the USI, and self-programming (SPM).
+    /// (1.4 V rising, 1.3 V falling). Not simulated: self-programming (SPM).
     /// </summary>
     private static AvrChipConfig AttinyX4(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
@@ -247,6 +250,7 @@ public static class AvrChipConfigs
         PortLetters = "AB",
         Timers = [AttinyX4Configs.Timer0, AttinyX4Configs.Timer1],
         Usarts = [],
+        Usi = AttinyX4Configs.Usi,
         Adc = AttinyX4Configs.Adc,
         Comparator = AttinyX4Configs.Comparator,
         Eeprom = AttinyX4Configs.Eeprom(sramAndEepromBytes),
@@ -270,8 +274,8 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The reset time-out is
     /// 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on reset
-    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Not simulated: the
-    /// USI, self-programming (SPM), and BODS.
+    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Not simulated:
+    /// self-programming (SPM) and BODS.
     /// </summary>
     private static AvrChipConfig AttinyX313(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
@@ -285,6 +289,7 @@ public static class AvrChipConfigs
         PortLetters = "ABD",
         Timers = [AttinyX313Configs.Timer0, AttinyX313Configs.Timer1],
         Usarts = [AttinyX313Configs.Usart],
+        Usi = AttinyX313Configs.Usi,
         Comparator = AttinyX313Configs.Comparator,
         Eeprom = AttinyX313Configs.Eeprom(sramAndEepromBytes),
         Watchdog = AttinyX313Configs.Watchdog,

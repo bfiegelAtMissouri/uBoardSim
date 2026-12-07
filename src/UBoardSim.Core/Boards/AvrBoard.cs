@@ -61,6 +61,9 @@ public abstract class AvrBoard : IBoard
     public AvrSpi? Spi { get; }
     public AvrTwi? Twi { get; }
 
+    /// <summary>The ATtiny parts' Universal Serial Interface, or null for a chip without one.</summary>
+    public AvrUsi? Usi { get; }
+
     /// <summary>The ADC, or null on a chip without one (the ATtiny2313A/4313).</summary>
     public AvrAdc? Adc { get; }
     public AvrAnalogComparator Comparator { get; }
@@ -192,6 +195,11 @@ public abstract class AvrBoard : IBoard
         Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
         Adc = null == chip.Adc ? null : new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts };
         Twi = null == chip.Twi ? null : new AvrTwi(Cpu, chip.Twi, frequencyHz);
+        if (null != chip.Usi)
+        {
+            Usi = new AvrUsi(Cpu, chip.Usi, Cpu.GpioByPort[chip.Usi.Port]);
+            Timers[0].CompareMatchA += Usi.TimerCompareMatch;
+        }
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc,
             chip.ComparatorCaptureTimer is { } captureTimer ? Timers[captureTimer] : null);
         McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl, Fuses.JtagEnabled);
@@ -513,6 +521,7 @@ public abstract class AvrBoard : IBoard
         }
         TinyTimer1?.Reset();
         Spi?.Reset();
+        Usi?.Reset();
         foreach (var usart in Usarts)
         {
             usart.Reset();

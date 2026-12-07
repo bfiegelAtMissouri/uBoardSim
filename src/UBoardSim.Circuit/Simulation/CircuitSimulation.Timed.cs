@@ -7,9 +7,8 @@ using UBoardSim.Components;
 namespace UBoardSim.Circuit.Simulation;
 
 // Parts whose protocols are timed pulses on their pins: they measure the pulses a program makes with the design's time
-// (CircuitSimulation.Time), and make theirs with timers (CircuitSimulation.After). With one microcontroller, the
-// design's time is its clock's, to the cycle; with several, they run in turns of 1 µs, and a pulse is measured to the
-// turn.
+// (CircuitSimulation.Time), and make theirs with timers (CircuitSimulation.After). The design's time while a
+// microcontroller runs is its clock's, to the cycle, with one microcontroller or several.
 
 /// <summary>Reads a pin through thresholds that suit 3.3 V and 5 V logic: low at 1.0 V or less, high at 2.3 V or more.</summary>
 internal static class TimedInputs

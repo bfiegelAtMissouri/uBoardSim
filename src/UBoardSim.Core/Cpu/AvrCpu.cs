@@ -19,7 +19,7 @@ public delegate bool CpuMemoryHook(byte value, byte oldValue, ushort address, by
 /// external interrupt edge detection and the analog comparator use it; the others are the clocks of single
 /// peripherals.
 /// </summary>
-public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc, Timer3, Timer4, Timer5, Usart1, Usart2, Usart3 }
+public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc, Timer3, Timer4, Timer5, Usart1, Usart2, Usart3, Usi }
 
 /// <summary>Called when an instruction reads a data-space address (32 or above) that has a read hook.</summary>
 public delegate byte CpuMemoryReadHook(ushort address);

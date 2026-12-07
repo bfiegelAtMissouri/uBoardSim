@@ -96,7 +96,9 @@ Ported from avr8js, with its tests:
   slave mode, the SPI shifts bits in from MOSI and out on MISO on the edges of the SCK that a master drives, while SS
   is low.
 - USART0: asynchronous transmit and receive, baud rate, frame format, and its three interrupts. TxD carries each
-  frame bit by bit at the baud rate. The receiver samples the frames that arrive on RxD, and sets FE for a stop
+  frame bit by bit at the baud rate. The transmit buffer passes a byte written to UDR0 to the shift register at once
+  when it is idle, else after the frame in progress, and UDRE is set again then; a write while UDRE is clear is lost,
+  and TXC is set when the last frame ends with the buffer empty. The receiver samples the frames that arrive on RxD, and sets FE for a stop
   bit of 0 and UPE for a parity error. Received characters go into the two-character receive buffer, with a third
   waiting in the shift register; DOR marks the character after one that was lost. In synchronous mode, XCK (D4)
   clocks the frames: as an output (master) it runs continuously at f/(2(UBRR+1)), as an input (slave) the edges
@@ -285,7 +287,11 @@ builds the circuit from the nets and powers the board on; the design runs at rea
 (the status bar shows the speed). While it runs, LEDs light, the 7-segment digit and the screen show what the
 circuit drives, a click on a keypad key holds it down until the mouse button is released, the board's reset button
 works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
-and sends a line to it, with the line ending and baud rate chosen below it. Stop (Shift+F5) goes back to editing.
+and sends a line to it, with the line ending and baud rate chosen below it. A bare chip gets a Serial Monitor from its
+properties: Serial Monitor TX is the chip pin the program's serial output leaves on (software serial on any pin, or
+the USART's TXD), Serial Monitor RX the pin it drives (through 1 kΩ, as the Uno's adapter does), and Baud its rate.
+With more than one Serial Monitor connection, each line shows its part's name first, and the box sends to the first
+board's, else the first chip's. Stop (Shift+F5) goes back to editing.
 
 **Logic analyzer.** The Logic analyzer tab records any part's pins while the design runs. Check the channels (the
 filter box narrows the list), then press Record and Stop. A pin reads high at half the board's supply or more, and
@@ -328,8 +334,10 @@ Arduino's boot loader sets), the internal 8 MHz oscillator, or the 1 MHz a new c
 crystal is not simulated, only the frequency, so nothing need be wired to XTAL1 and XTAL2. RESET has the chip's
 internal pull-up; held low, it holds the chip in reset, and the program starts 65 ms after it is released. Each chip
 and board gets its own program: select it, then Program > Load (Run asks for any without one). A design can hold
-several microcontrollers, boards and chips; they run in turns of 1 µs of the design's time, each for the cycles of
-its own clock, and a pin's change reaches the others through the circuit at once. So one can be another's I2C slave:
+several microcontrollers, boards and chips. The one furthest behind in the design's time always runs next, for the
+cycles of its own clock, until it passes the next one (by at most one instruction), a part's timer, or a capacitor
+step; a pin's change reaches the others through the circuit at once, so each sees another's change within one of its
+own instructions. So one can be another's I2C slave:
 its TWI answers, through the wires and the pull-up resistors on SDA (PC4) and SCL (PC5), the master's address and
 bytes, and holds SCL low while its program handles each one. The Serial Monitor, the screen, and the toolbar's Reset
 belong to the first board (or the first chip, with no board).
@@ -353,8 +361,8 @@ default start-up time). Simulated: port B with INT0 (PB2) and the pin change int
 PB1), Timer/Counter1 (the prescaler of 1 to 16384, CTC with OCR1C, PWM on OC1A (PB1) and OC1B (PB4) with their
 complements on PB0 and PB3, the buffered compare registers, and the 64 MHz PLL clock with PCKE), the ADC (the 1.1 V and
 2.56 V references, the differential inputs with gains of 1 and 20, unipolar or bipolar, and the temperature sensor),
-the analog comparator, the EEPROM, the watchdog, the sleep modes, PRR, and CLKPR. Not simulated: the USI (so no I2C
-or SPI), self-programming (SPM), Timer/Counter1's dead time generator, and the delays of a cycle or two with which
+the analog comparator, the EEPROM, the watchdog, the sleep modes, PRR, CLKPR, and the USI (DI/SDA on PB0, DO on PB1,
+USCK/SCL on PB2; see below). Not simulated: self-programming (SPM), Timer/Counter1's dead time generator, and the delays of a cycle or two with which
 Timer/Counter1 synchronizes its registers and flags.
 
 The ATtiny84, ATtiny44, and ATtiny24 (also under Microcontrollers; the A versions have the same registers) are the
@@ -367,8 +375,8 @@ with INT0 (PB2) and both pin change interrupts, Timer/Counter0 (PWM on PB2 and P
 ATmega328P's modes, PWM on PA6 and PA5, input capture from PA7 or the analog comparator), the ADC (the 1.1 V
 reference, the 0 V and 1.1 V inputs, the temperature sensor, and the differential pairs with gains of 1 and 20,
 reversed with MUX5, unipolar or bipolar; ADLAR is in ADCSRB), the analog comparator (AIN0 on PA1, AIN1 on PA2), the
-EEPROM, the watchdog, the sleep modes (standby included), PRR, and CLKPR. Not simulated: the USI and self-programming
-(SPM).
+EEPROM, the watchdog, the sleep modes (standby included), PRR, CLKPR, and the USI (DI/SDA on PA6, DO on PA5, USCK/SCL
+on PA4). Not simulated: self-programming (SPM).
 
 The ATtiny4313 and ATtiny2313A (also under Microcontrollers) are the 20-pin DIP chips with 4 and 2 KB of flash and 256
 and 128 bytes of SRAM and of EEPROM. Pin 1 is RESET (PA2), pin 10 GND, and pin 20 VCC. A program's pins 0 to 16 follow
@@ -378,7 +386,18 @@ PA0 and PA1, so none is offered. Simulated: ports A, B, and D with INT0 (PD2), I
 interrupts, Timer/Counter0 (PWM on PB2 and PD5) and the 16-bit Timer/Counter1 (PWM on PB3 and PB4, input capture from
 PD6 or the analog comparator), which share TIMSK and TIFR, the USART on PD0 and PD1, the analog comparator (AIN0 on
 PB0, AIN1 on PB1), the EEPROM, the watchdog, the sleep modes (SM1 and SM0 are MCUCR bits 6 and 4), PRR, and CLKPR.
-There is no ADC. Not simulated: the USI, self-programming (SPM), and BODCR (BODS).
+The USI has DI/SDA on PB5, DO on PB6, and USCK/SCL on PB7, and USIBR at I/O address 0x00. There is no ADC. Not
+simulated: self-programming (SPM) and BODCR (BODS).
+
+The USI of all three families (datasheet section "USI – Universal Serial Interface") shifts USIDR by a USICLK strobe,
+a Timer/Counter0 compare match A, or either edge of USCK, and counts in its 4-bit counter the strobes, the compare
+matches, both USCK edges, or the USITC strobes, as USICS1:0 and USICLK select; an overflow sets USIOIF and copies USIDR
+to USIBR. DO takes USIDR bit 7 through the output latch, which with an external clock opens on the edge that does not
+shift, one CPU cycle after it. In three-wire mode DO overrides PORTx; in two-wire mode SDA and SCL are open drain with
+their pull-ups off, the start detector sets USISIF and holds SCL low from its next falling edge until USISIF is
+cleared, mode 11 also holds SCL low after an overflow until USIOIF is cleared, a stop sets USIPF, and USIDC reads 1
+while USIDR bit 7 differs from SDA. The start detector needs no clock, so a start wakes the chip from any sleep mode;
+PRUSI stops the rest.
 
 **Parts catalog.** The parts list groups the parts (boards, microcontrollers, breadboards, basic parts, diodes,
 transistors, power, displays and input, sensors, LEDs and sound, relays, logic, linear ICs, 74LS TTL, 74HC CMOS,
@@ -482,9 +501,8 @@ touch TFT's screen touches it, and clicking the RFID reader holds its card at it
 | MFRC522 RFID | Register reads and writes, the FIFO, interrupts, CalcCRC, and Transceive; a MIFARE Classic 1K card answers REQA, WUPA, anticollision, SELECT, and HLTA, so the MFRC522 library reads its UID. Authentication and the card's memory are not modeled. |
 
 **Timed-protocol parts.** These parts measure the pulses a program makes, and make theirs, with the design's time;
-their own pulses come from timers that stop a running microcontroller when they are due. With one microcontroller in
-the design, its clock is the design's time, to the cycle; with several, they run in turns of 1 µs, and a pulse is
-measured to the turn, too coarse for WS2812 bits. Inputs read low at 1.0 V or less and high at 2.3 V or more.
+their own pulses come from timers that stop a running microcontroller when they are due. While a microcontroller runs,
+its clock is the design's time, to the cycle, with one microcontroller in the design or several. Inputs read low at 1.0 V or less and high at 2.3 V or more.
 
 | Part | Model |
 |:--|:--|
@@ -1308,8 +1326,10 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; each test runs with the parts wired in code and again from the build's project file (`tests/Projects/tic-tac-toe.ubsim`) through `CircuitSimulation`; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave, and stopping the clock) |
+| `UsiTests` | The ATtiny85's USI: the datasheet's three-wire master sending and receiving a byte; a three-wire slave counting both edges, shifting on the rising edge, and changing DO on the falling edge; USICLK strobes, the negative-edge clock, and Timer/Counter0 compare match clocking; two-wire open drain without pull-ups, the start detector's flag and SCL hold, the stop flag, USIDC, and the overflow hold of mode 11; the start and overflow interrupts and PRUSI; the ATtiny84's and ATtiny2313A's pins, USIBR, and vectors; and an ATtiny85 running AVR310's two-wire master to wake an MPU-6050 on the breadboard and read its WHO_AM_I |
 | `PackageTests` | A packaged divider running as its resistors; a packaged part placed twice inside another packaged part, each copy on its own; a packaged ATmega328P running the firmware the package carries, and a warning without it; and a part's title, pins, front panel, and files checked and kept through JSON |
-| `TimedPartTests` | On a bench supply with switches as the host: the HC-SR04's echo; the DHT22's 40 bits; the DS18B20's reset, Read ROM, Search ROM, Match ROM, Convert T, and scratchpad with CRCs; WS2812 colors passed down a chain; the TM1637's commands and acknowledges; the HX711's reading; an infrared remote's NEC frame; a servo's angles; and an A4988 stepping a stepper motor in full and half steps both ways. With an Uno: timing the HC-SR04's echo in one long run, and setting a NeoPixel with 5 and 13 cycle pulses |
+| `TimedPartTests` | On a bench supply with switches as the host: the HC-SR04's echo; the DHT22's 40 bits; the DS18B20's reset, Read ROM, Search ROM, Match ROM, Convert T, and scratchpad with CRCs; WS2812 colors passed down a chain; the TM1637's commands and acknowledges; the HX711's reading; an infrared remote's NEC frame; a servo's angles; and an A4988 stepping a stepper motor in full and half steps both ways. With an Uno, alone and with a second Uno running in the design: timing the HC-SR04's echo in one long run, and setting a NeoPixel with 5 and 13 cycle pulses |
+| `TinySketchTests` | Sketches built with ATTinyCore 1.5.2 (`tools/build_attinycore_sketch.sh`, from `tests/Sketches/TinyCheck`, `TinySlave`, and `TinySlaveMaster`) on the bare ATtiny85, ATtiny84, and ATtiny4313: Wire (the USI as a master) waking an MPU-6050 and reading WHO_AM_I, the result and millis() on each chip's Serial Monitor (SoftwareSerial on the ATtiny85, the built-in serial on the ATtiny84, the USART on the ATtiny4313), and a byte sent back; and an ATtiny85's Wire slave answering an Uno's Wire master. Skipped unless `UBOARDSIM_TINY_SKETCH_HEX` names a folder with the HEX files |
 | `SpiModuleTests` | Through an Uno's SPI peripheral: a chain of two MAX7219 matrices (the last word to matrix 0), the Nokia 5110 in both addressing modes, the ILI9341 drawing at the top left at rotation 0 with its touch controller present, the microSD card answering CMD0, and the MFRC522 naming its version (and its answer lost with MISO unwired); a MAX7219 matrix taking bits a program clocks out itself; and CRC_A and the MFRC522 library's REQA, anticollision, SELECT, and HLTA |
 | `I2cModuleTests` | An Uno's TWI on the wires: the LCD backpack taking LiquidCrystal_I2C's 4-bit initialization and text; the SSD1306 drawing in horizontal addressing, and another address not acknowledged; the MPU-6050 waking, naming itself, and reading the acceleration set, and moving to 0x69 with AD0 high; the BMP180 against the datasheet's example and measuring the readings set; the DS1307 keeping time across a new year; the BME280 and VL53L1X naming themselves, and an unpowered module not answering; a 20x4 parallel LCD on a 4-bit bus from switches; and HD44780 user characters, display shift, and font |
 | `ModuleTests` | Each module on a bench supply: the slide and DIP switches, the slide potentiometer and the joystick, the photoresistor, NTC, and gas sensor dividers and comparator outputs, the PIR sensor's delay and supply limit, the rotary encoder's phases, the RGB LED's currents, a bar graph segment, the clock generator sounding the buzzer at its frequency, the relay module (active high and low) and the DPDT relay, the logic parts' truth tables, the 74HC595 and NLSF595 shifting and latching, the 74HC165 loading and shifting, and a 74HC chip on 9 V reported |
@@ -1513,6 +1533,7 @@ the test file for each peripheral test each row.
 | SPIF, WCOL | Cleared by reading SPSR with the flag set, then accessing SPDR (or, for SPIF, by taking the interrupt) | Cleared by every SPDR write that starts a transfer; not cleared by reading SPDR |
 | PINx of an unconnected input | Reads 1 with the pull-up enabled (PORTx set, PUD clear) | Reads 0 until a level is applied from outside (tested in `GpioTests` and `ArduinoUnoTests`) |
 | UCSR0A | RXC, UDRE, FE, DOR, and UPE are read only; TXC is cleared by writing 1 | Every write clears RXC, TXC, UDRE, FE, DOR, and UPE |
+| USART transmit buffer | UDR0 and the shift register: UDRE is set again as soon as the shift register takes the byte, a write while UDRE is clear is lost, only writing UDR0 clears UDRE (taking the interrupt does not), and writing UDR0 does not clear TXC | UDRE and TXC cleared by each write and both set one character time later; taking the UDRE interrupt clears UDRE |
 | USART receive buffer | Two characters, and a third in the shift register; a start bit while it waits loses it and sets DOR on the next character; FE, DOR, UPE, and RXB8 are those of the character at the head of the buffer | One character, replaced by the next; DOR is never set |
 | UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
 | SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |

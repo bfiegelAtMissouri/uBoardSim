@@ -22,6 +22,9 @@ public sealed class SerialTerminal
     private readonly StringBuilder line = new();
     private readonly StringBuilder received = new();
     private bool receiving;
+
+    /// <summary>Counts the start bits seen, so the events of a dropped glitch know they are stale.</summary>
+    private int frames;
     private double sendLineFreeAt;
 
     /// <param name="board">The board, for its time.</param>
@@ -131,12 +134,14 @@ public sealed class SerialTerminal
             return;
         }
         receiving = true;
+        // A glitch's sampling events stay scheduled after it is dropped; they must not touch the next frame.
+        int frame = ++frames;
         int value = 0;
         int ones = 0;
         bool error = false;
         board.Schedule(BitSeconds / 2, () =>
         {
-            if (TxHigh)
+            if (frame == frames && TxHigh)
             {
                 receiving = false; // a glitch, not a start bit
             }
@@ -146,7 +151,7 @@ public sealed class SerialTerminal
             int index = bit;
             board.Schedule(BitSeconds * (1.5 + index), () =>
             {
-                if (receiving && TxHigh)
+                if (frame == frames && receiving && TxHigh)
                 {
                     value |= 1 << index;
                     ++ones;
@@ -158,6 +163,10 @@ public sealed class SerialTerminal
         {
             board.Schedule(BitSeconds * next, () =>
             {
+                if (frame != frames)
+                {
+                    return;
+                }
                 int total = ones + (TxHigh ? 1 : 0);
                 error |= SerialParity.Odd == Parity ? 0 == (total & 1) : 1 == (total & 1);
             });
@@ -165,7 +174,7 @@ public sealed class SerialTerminal
         }
         board.Schedule(BitSeconds * next, () =>
         {
-            if (!receiving)
+            if (frame != frames || !receiving)
             {
                 return;
             }

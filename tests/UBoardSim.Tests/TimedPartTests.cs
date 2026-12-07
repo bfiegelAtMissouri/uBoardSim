@@ -459,11 +459,18 @@ public class TimedPartTests
         Assert.Equal(8.1, motor.Angle, 3);
     }
 
-    /// <summary>An Uno running <paramref name="source"/> with the given part, its wires to the Uno as given.</summary>
-    private static CircuitSimulation UnoWith(string source, string type, params (string PartPin, string UnoPin)[] wires)
+    /// <summary>An Uno running <paramref name="source"/> with the given part, its wires to the Uno as given; with
+    /// <paramref name="secondUno"/>, a second Uno runs its own loop in the design, so the microcontrollers take
+    /// turns.</summary>
+    private static CircuitSimulation UnoWith(string source, bool secondUno, string type,
+        params (string PartPin, string UnoPin)[] wires)
     {
         var project = new Project();
         project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        if (secondUno)
+        {
+            project.Parts.Add(new PartInstance { Id = "uno2", Type = "arduino-uno-r3", X = 0, Y = 200 });
+        }
         project.Parts.Add(new PartInstance { Id = "m", Type = type, X = 100, Y = 0 });
         project.Wires.AddRange(wires.Select(wire => new Wire { From = $"m.{wire.PartPin}", To = $"uno.{wire.UnoPin}" }));
         var simulation = new CircuitSimulation(project, Library);
@@ -471,12 +478,21 @@ public class TimedPartTests
         var assembled = TestAssembler.Assemble(source);
         Assert.Empty(assembled.Errors);
         simulation.Board!.LoadProgram(assembled.Bytes);
+        if (secondUno)
+        {
+            // Toggles D13 every 3 cycles: a microcontroller busy for the whole run.
+            var other = TestAssembler.Assemble("sbi 0x04, 5\nloop: sbi 0x03, 5\nrjmp loop\n");
+            Assert.Empty(other.Errors);
+            simulation.Boards["uno2"].LoadProgram(other.Bytes);
+        }
         simulation.PowerOn();
         return simulation;
     }
 
-    [Fact(DisplayName = "Timed parts: an Uno times the HC-SR04's echo in one long run, as the part's timers stop the microcontroller when due")]
-    public void UltrasonicWithUno()
+    [Theory(DisplayName = "Timed parts: an Uno times the HC-SR04's echo in one long run, as the part's timers stop the microcontroller when due, alone or with a second Uno in the design")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UltrasonicWithUno(bool secondUno)
     {
         // A 10 µs trigger on D2, then 5-cycle loops counted while ECHO (D3) is high: 100 cm is 5831 µs, 18660 loops.
         var simulation = UnoWith("""
@@ -496,14 +512,16 @@ public class TimedPartTests
                   sts 0x200, r24
                   sts 0x201, r25
             done: rjmp done
-            """, "hc-sr04", ("VCC", "5V"), ("GND", "GND1"), ("TRIG", "D2"), ("ECHO", "D3"));
+            """, secondUno, "hc-sr04", ("VCC", "5V"), ("GND", "GND1"), ("TRIG", "D2"), ("ECHO", "D3"));
         simulation.RunMilliseconds(100);
         var data = simulation.Board!.Cpu.Data;
         Assert.InRange(data[0x200] | data[0x201] << 8, 18_550, 18_750);
     }
 
-    [Fact(DisplayName = "Timed parts: an Uno's WS2812 bits, 5 and 13 cycles high at 16 MHz, set a NeoPixel's color")]
-    public void NeoPixelWithUno()
+    [Theory(DisplayName = "Timed parts: an Uno's WS2812 bits, 5 and 13 cycles high at 16 MHz, set a NeoPixel's color, alone or with a second Uno in the design")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NeoPixelWithUno(bool secondUno)
     {
         // Green 0x10, red 0x80, blue 0x01, most significant bit first: a 1 stays high 13 cycles (0.8 µs), a 0 five.
         var simulation = UnoWith("""
@@ -531,7 +549,7 @@ public class TimedPartTests
                   dec r18
                   brne bit
             done: rjmp done
-            """, "neopixel", ("VDD", "5V"), ("VSS", "GND1"), ("DIN", "D2"));
+            """, secondUno, "neopixel", ("VDD", "5V"), ("VSS", "GND1"), ("DIN", "D2"));
         simulation.RunMilliseconds(70);
         Assert.Equal(0x801001, simulation.Part<NeoPixelChain>("m").Color(0));
     }

@@ -191,7 +191,8 @@ public class UsartTests
         cpu.Tick();
         Assert.Equal(PcIntUdre, cpu.PC);
         Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
-        Assert.Equal(0, cpu.Data[UCSR0A] & UDRE);
+        // avr8js: UDRE cleared. The datasheet: the interrupt runs as long as UDRE is set, and only writing UDR clears it.
+        Assert.Equal(UDRE, cpu.Data[UCSR0A] & UDRE);
     }
 
     [Fact(DisplayName = "USART tick(): should trigger data TX Complete interrupt if TXCIE is set")]
@@ -241,6 +242,12 @@ public class UsartTests
         cpu.WriteData(UCSR0B, TXEN);
         foreach (char c in text)
         {
+            // avr8js writes without waiting. The datasheet: a write while UDRE is clear is lost, so wait for it.
+            while (0 == (cpu.Data[UCSR0A] & UDRE))
+            {
+                cpu.Cycles += 100;
+                cpu.Tick();
+            }
             cpu.WriteData(UDR0, (byte)c);
         }
         return lines;
@@ -366,8 +373,10 @@ public class UsartTests
         new TestProgramRunner(cpu, _ => { }).RunUntil(c => TestUtilities.BreakOpcode == c.ProgramWord(c.PC), 20000);
         Assert.Equal(["OK"], lines);
 
-        // Each byte after the first waits one character time: 104 * 16 * 10 = 16,640 cycles.
-        Assert.True(cpu.Cycles >= 2 * 16640);
+        // The first byte goes to the shift register at once and the second waits in UDR, so the third waits for the
+        // first frame to end (104 * 16 * 10 = 16,640 cycles), but not for the second. avr8js held UDRE clear for a
+        // character time after every write, so it waited for both.
+        Assert.InRange(cpu.Cycles, 16640, 2 * 16640 - 1);
     }
 
     [Fact(DisplayName = "USART (datasheet): the receive buffer holds two characters, read in the order received")]

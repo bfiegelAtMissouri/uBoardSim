@@ -403,8 +403,7 @@ public static class ModuleCatalog
 
     private const string NeoPixelNote = "WS2812 LEDs for Adafruit_NeoPixel or FastLED: each takes 24 bits (green, " +
         "red, blue) from DIN at 800 kHz (a high pulse over 0.6 µs is a 1) and passes the rest to DOUT, so parts " +
-        "chain; a low of 50 µs shows the colors. The pulse timing needs a design with one microcontroller. It needs " +
-        "3.5 V or more.";
+        "chain; a low of 50 µs shows the colors. It needs 3.5 V or more.";
 
     private const string LogicNote = "An ideal logic part with no supply pins: an input reads low at 1.5 V or less and " +
         "high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V.";

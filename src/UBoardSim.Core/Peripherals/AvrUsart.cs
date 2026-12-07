@@ -130,6 +130,9 @@ public sealed partial class AvrUsart
     /// <summary>The cycle on which the TxD line finishes the frames scheduled on it.</summary>
     private long txLineFreeAt;
 
+    /// <summary>Counts the bytes written to UDR, so only the last frame's end sets TXC.</summary>
+    private int txGeneration;
+
     /// <summary>True when TXEN was cleared during a transmission: the pin is released when the line is idle.</summary>
     private bool txReleasePending;
 
@@ -165,7 +168,7 @@ public sealed partial class AvrUsart
         udreInterrupt = new AvrInterruptConfig
         {
             Address = config.DataRegisterEmptyInterrupt, FlagRegister = (ushort)config.UCSRA, FlagMask = UDRE,
-            EnableRegister = (ushort)config.UCSRB, EnableMask = UDRIE,
+            EnableRegister = (ushort)config.UCSRB, EnableMask = UDRIE, Constant = true,
         };
         txcInterrupt = new AvrInterruptConfig
         {
@@ -237,6 +240,10 @@ public sealed partial class AvrUsart
         };
         cpu.WriteHooks[config.UDR] = (value, _, _, _) =>
         {
+            if (TxEnable && 0 == Umsel && 0 == (cpu.Data[config.UCSRA] & UDRE))
+            {
+                return true; // the transmit buffer is full: the write is lost
+            }
             OnByteTransmit?.Invoke(value);
             if (null != OnLineTransmit)
             {
@@ -255,17 +262,32 @@ public sealed partial class AvrUsart
                 WriteSynchronous(value);
                 return false;
             }
-            if (TxEnable)
+            if (!TxEnable)
             {
-                TransmitFrame(value);
+                // No transmitter: the byte goes nowhere, and the flags come back after a character time.
+                AddClockEvent(() =>
+                {
+                    cpu.SetInterruptFlag(udreInterrupt);
+                    cpu.SetInterruptFlag(txcInterrupt);
+                }, CyclesPerChar);
+                cpu.ClearInterrupt(udreInterrupt);
+                return false;
             }
+            // The transmit buffer passes the byte to the shift register when the shift register is free: at once when
+            // it is idle, else after the frame in progress. UDRE is set again then. TXC is set when the last frame
+            // ends with the buffer empty; writing UDR does not clear it.
+            long load = Math.Max(cpu.Cycles, txLineFreeAt);
+            TransmitFrame(value);
+            cpu.ClearInterrupt(udreInterrupt);
+            AddClockEvent(() => cpu.SetInterruptFlag(udreInterrupt), Math.Max(1, load - cpu.Cycles));
+            int generation = ++txGeneration;
             AddClockEvent(() =>
             {
-                cpu.SetInterruptFlag(udreInterrupt);
-                cpu.SetInterruptFlag(txcInterrupt);
-            }, CyclesPerChar);
-            cpu.ClearInterrupt(txcInterrupt);
-            cpu.ClearInterrupt(udreInterrupt);
+                if (generation == txGeneration)
+                {
+                    cpu.SetInterruptFlag(txcInterrupt);
+                }
+            }, Math.Max(1, txLineFreeAt - cpu.Cycles));
             return false;
         };
         cpu.WriteHooks[config.UBRRH] = (value, _, _, _) =>
@@ -296,6 +318,7 @@ public sealed partial class AvrUsart
         rxCharacterLost = false;
         lineBuffer.Clear();
         txLineFreeAt = 0;
+        ++txGeneration;
         txReleasePending = false;
         rxFromPin = false;
         ++rxGeneration;
@@ -520,14 +543,16 @@ public sealed partial class AvrUsart
     /// <summary>Schedules the bits of one frame on the TxD pin, after any frame already on the line.</summary>
     private void TransmitFrame(byte value)
     {
-        var port = TxPort;
-        if (null == port)
-        {
-            return;
-        }
         var levels = FrameLevels(value);
         long bitCycles = (long)(Ubrr + 1) * Multiplier;
         long start = Math.Max(cpu.Cycles, txLineFreeAt);
+        var port = TxPort;
+        if (null == port)
+        {
+            // No pin: the frame still takes its time.
+            txLineFreeAt = start + levels.Count * bitCycles;
+            return;
+        }
         for (int index = 0; levels.Count > index; ++index)
         {
             bool level = levels[index];

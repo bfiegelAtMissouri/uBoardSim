@@ -12,8 +12,8 @@ namespace UBoardSim.Core.Peripherals;
 /// The peripherals of the ATtiny24, ATtiny44, and ATtiny84 (and their A versions), which differ only in their memory
 /// sizes: port A (PA0 to PA7) and port B (PB0 to PB3), Timer/Counter0 (8-bit) and Timer/Counter1 (16-bit, with input
 /// capture), the ADC with eight inputs, the analog comparator, the EEPROM, the watchdog, power management, and MCUCR.
-/// Each interrupt vector is one word, so vector number n is at word address n - 1. The universal serial interface
-/// (USI) is not simulated.
+/// Each interrupt vector is one word, so vector number n is at word address n - 1. The universal serial interface is
+/// <see cref="AvrUsi"/>.
 /// </summary>
 public static class AttinyX4Configs
 {
@@ -209,8 +209,7 @@ public static class AttinyX4Configs
 
     /// <summary>
     /// The sleep modes, in MCUCR (SE, SM1:0: idle, ADC noise reduction, power-down, standby), and PRR. The wake-up from
-    /// power-down takes 6 CK with the internal RC oscillator's default start-up time (SUT1:0 = 10). PRUSI is stored but
-    /// stops nothing, since the USI is not simulated.
+    /// power-down takes 6 CK with the internal RC oscillator's default start-up time (SUT1:0 = 10).
     /// </summary>
     public static readonly AvrPowerManagementConfig PowerManagement = AttinyX5Configs.PowerManagement with
     {
@@ -220,6 +219,17 @@ public static class AttinyX4Configs
             AvrPowerManagement.Standby,
         ],
         PowerReductionRegisters = [PRR],
-        PowerReductionBits = [(PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 0, ClockDomain.Adc)],
+        PowerReductionBits =
+        [
+            (PRR, 3, ClockDomain.Timer1), (PRR, 2, ClockDomain.Timer0), (PRR, 1, ClockDomain.Usi),
+            (PRR, 0, ClockDomain.Adc),
+        ],
+    };
+
+    /// <summary>The USI: DI/SDA is PA6, DO PA5, and USCK/SCL PA4.</summary>
+    public static readonly AvrUsiConfig Usi = new()
+    {
+        USICR = 0x2D, USISR = 0x2E, USIDR = 0x2F, USIBR = 0x30, StartInterrupt = 15, OverflowInterrupt = 16,
+        Port = PortA.PORT, DiPin = 6, DoPin = 5, UsckPin = 4,
     };
 }

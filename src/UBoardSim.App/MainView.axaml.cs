@@ -739,9 +739,20 @@ public partial class MainView : UserControl
         UpdateMessages(simulation.Warnings);
         simulation.PowerOn();
         var run = new RunState(simulation);
-        if (null != simulation.Terminal)
+        // With more than one Serial Monitor connection, each line starts with its part's name.
+        bool named = 1 < simulation.Terminals.Count;
+        foreach (var (id, terminal) in simulation.Terminals)
         {
-            simulation.Terminal.ByteReceived += value => serialPending.Append((char)value);
+            bool lineStart = true;
+            terminal.ByteReceived += value =>
+            {
+                if (named && lineStart)
+                {
+                    serialPending.Append('[').Append(id).Append("] ");
+                }
+                serialPending.Append((char)value);
+                lineStart = '\n' == value;
+            };
         }
         foreach (var (id, avr) in simulation.Boards)
         {
@@ -1021,17 +1032,22 @@ public partial class MainView : UserControl
                             ? "Wire VCC (pin 20) to 1.8 to 5.5 V and GND (pin 10) to GND. RESET (pin 1) has the " +
                                 "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
                                 "0 to 16 follow the DIP's pins 2 to 19, skipping GND: PD0, PD1, PA1, PA0, PD2 to PD6, " +
-                                "and PB0 to PB7. RXD is PD0 and TXD is PD1. There is no ADC. The USI (the I2C and SPI " +
-                                "pins) is not simulated."
+                                "and PB0 to PB7. RXD is PD0 and TXD is PD1. The USI's SDA (DI) is PB5, DO is PB6, and " +
+                                "SCL (USCK) is PB7. There is no ADC."
                             : part.Type is BoardKinds.Attiny84 or BoardKinds.Attiny44 or BoardKinds.Attiny24
                             ? "Wire VCC (pin 1) to 1.8 to 5.5 V and GND (pin 14) to GND. RESET (pin 4) has the " +
                                 "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
                                 "0 to 7 are PA0 to PA7 and 8, 9, and 10 are PB2, PB1, and PB0 (the clockwise pin " +
-                                "mapping); A0 to A7 are PA0 to PA7. The USI (the I2C and SPI pins) is not simulated."
+                                "mapping); A0 to A7 are PA0 to PA7. The USI's SDA (DI) is PA6, DO is PA5, and SCL " +
+                                "(USCK) is PA4."
                             : "Wire VCC (pin 8) to 1.8 to 5.5 V and GND (pin 4) to GND. RESET (pin 1) has the " +
                                 "chip's internal pull-up; held low, it holds the chip in reset, and the ADC reads it " +
-                                "as A0. The program's pins 0 to 4 are PB0 to PB4. The USI (the I2C and SPI pins) is " +
-                                "not simulated.");
+                                "as A0. The program's pins 0 to 4 are PB0 to PB4. The USI's SDA (DI) is PB0, DO is " +
+                                "PB1, and SCL (USCK) is PB2.");
+                    }
+                    if (!BoardKinds.SuppliesPower(part.Type))
+                    {
+                        SerialFields(part, editing);
                     }
                     Field("Program", new TextBlock
                     {
@@ -1388,6 +1404,36 @@ public partial class MainView : UserControl
         return ParseNumber(text) is { } value && 0 < value * multiplier && 1e6 >= value * multiplier
             ? value * multiplier
             : null;
+    }
+
+    /// <summary>A bare chip's Serial Monitor: the chip's TX and RX pins (or none) and the baud rate.</summary>
+    private void SerialFields(PartInstance part, bool editing)
+    {
+        var chipPins = Canvas.Library.Definition(part.Type).Pins.Select(pin => pin.Name)
+            .Where(name => name.StartsWith('P') && 3 == name.Length).ToArray();
+        ComboBox PinBox(string param)
+        {
+            var choices = new[] { "None" }.Concat(chipPins).ToArray();
+            var box = new ComboBox
+            {
+                ItemsSource = choices, SelectedItem = BoardKinds.TextParam(part, param) ?? "None", IsEnabled = editing,
+                MinWidth = 120,
+            };
+            box.SelectionChanged += (_, _) =>
+            {
+                if (box.SelectedItem is string choice)
+                {
+                    SetParam(part, param, Project.Value("None" == choice ? "" : choice));
+                }
+            };
+            return box;
+        }
+        Field("Serial Monitor TX", PinBox(BoardKinds.SerialTxParam));
+        Field("Serial Monitor RX", PinBox(BoardKinds.SerialRxParam));
+        NumberField(part, editing, "Baud", BoardKinds.SerialBaudParam, 9600, baud => $"{baud:0}",
+            text => int.TryParse(text, out int baud) && 0 < baud ? baud : null, "A baud rate, such as 9600.");
+        Note("The Serial Monitor reads the chip's TX pin (the program's software or hardware serial output) and sends " +
+            "to its RX pin, as a USB serial adapter would.");
     }
 
     private void SetParam(PartInstance part, string name, JsonElement value)

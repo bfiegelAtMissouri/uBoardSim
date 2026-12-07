@@ -87,7 +87,7 @@ public sealed class AvrPowerManagement
 
     private static readonly int IoClockDomains = Mask(ClockDomain.Io, ClockDomain.Timer0, ClockDomain.Timer1,
         ClockDomain.Timer2, ClockDomain.Timer3, ClockDomain.Timer4, ClockDomain.Timer5, ClockDomain.Spi,
-        ClockDomain.Usart, ClockDomain.Usart1, ClockDomain.Usart2, ClockDomain.Usart3, ClockDomain.Twi);
+        ClockDomain.Usart, ClockDomain.Usart1, ClockDomain.Usart2, ClockDomain.Usart3, ClockDomain.Twi, ClockDomain.Usi);
 
     private readonly AvrCpu cpu;
     private readonly AvrPowerManagementConfig config;

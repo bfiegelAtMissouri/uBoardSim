@@ -92,11 +92,11 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 
 ## ATtiny25/45/85
 
-- **T85-1. USI.** USICR, USISR, USIDR, and USIBR have no hooks. Missing: three-wire and two-wire modes, the 4-bit counter
-  and its overflow interrupt, the start condition detector and its interrupt, the clock sources (Timer/Counter0 compare
-  match, external edge, USICLK and USITC strobes), SDA hold and SCL stretching in two-wire mode, and PRUSI. TinyWireM,
-  TinyWireS, and USI SPI libraries need it.
 - **T85-2. Self-programming.** SPMCSR has no hook, so ATtiny boot loaders such as Micronucleus cannot run.
+- **T85-11. USI output latch (all three ATtiny families).** With an external clock, DO (or SDA) changes one CPU cycle
+  after the USCK edge that opens the output latch, and the latch holds 1 after a reset; the datasheet gives neither
+  the delay nor the reset value. The reset value is the one AVR310's start condition needs. Both can be measured on
+  a chip.
 - **T85-3. Timer/Counter1 dead time.** DTPS1, DT1A, and DT1B have no hooks; complementary outputs switch with no dead
   time.
 - **T85-4. Timer/Counter1 synchronization delays.** The one or two cycle delay between a register write or a compare
@@ -109,7 +109,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 
 ## ATtiny24/44/84
 
-- **T84-1. USI.** As T85-1 (DI PA6, DO PA5, USCK PA4). PRUSI is stored but stops nothing.
 - **T84-2. Self-programming.** See G11.
 - **T84-3. Prescaler reset (GTCCR TSM, PSR10).** See G7.
 - **T84-4. Crystal clock.** Not offered; it must take PB0 and PB1 from GPIO when chosen.
@@ -118,7 +117,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 
 ## ATtiny2313A/4313
 
-- **T313-1. USI.** As T85-1 (DI PB5, DO PB6, USCK PB7).
 - **T313-2. Self-programming.** See G11.
 - **T313-3. BODCR.** BODS and BODSE are stored, but the brown-out detector stays on in sleep.
 - **T313-4. Prescaler reset (GTCCR TSM, PSR10).** See G7.
@@ -126,22 +124,13 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 - **T313-7. Reset pin as I/O (PA2).** See G9.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
 
-## App and toolchain
-
-- **A1. Serial Monitor for bare chips.** Attach the Serial Monitor to a chosen pin and decode the software serial that
-  ATTinyCore and SoftwareSerial produce, at a chosen baud rate, in both directions.
-- **A2. Arduino-compiled sketches on the ATtiny parts.** No sketch built by ATTinyCore for the ATtiny85, ATtiny84, or
-  ATtiny4313 is run in a test.
-
 ## Designs with more than one microcontroller
 
-With one microcontroller, the design's time is that chip's clock, to the cycle. With two or more, the chips run in
-turns of 1 µs (`CircuitSimulation.TurnSeconds`), and a timed part measures a pulse only to the turn.
+The microcontroller furthest behind in time runs next, until it passes the next one by at most one instruction.
 
-- **MC1. WS2812 (NeoPixel, LED ring, NeoPixel matrix).** A 0 bit is a high of about 0.35 µs and a 1 bit about 0.7 µs
-  (threshold 0.6 µs), which 1 µs turns cannot tell apart, so the part needs a design with one microcontroller.
-- **MC2. Other timed-pulse parts** (DS18B20, DHT22, HC-SR04, infrared receiver, servo, TM1637, HX711, A4988). Their
-  timing is quantized to 1 µs with several microcontrollers; the 1-Wire slots (1 to 15 µs) are the most exposed.
+- **MC3. One instruction of skew.** A microcontroller that has run ahead reads another's pin change up to one of its
+  own instructions late (at most 5 cycles, for CALL). Exact would mean undoing that instruction, or running all of them
+  one cycle at a time.
 
 ## Parts planned but not built
 
@@ -191,13 +180,11 @@ appearance.
 
 ## Order of work
 
-1. Multi-microcontroller timing: MC1, MC2.
-2. USI on the three ATtiny families (T85-1, T84-1, T313-1), then A1 and A2.
-3. Shared timing details: G7, G15, G16, G17, G18, T85-3, T85-4, T85-5, M1, M2, M3.
-4. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
-5. Self-programming: G11.
-6. Programming and debug interfaces: G12, G13, G14; then G19, measured on the ATmega48.
-7. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
+1. Shared timing details: G7, G15, G16, G17, G18, T85-3, T85-4, T85-5, M1, M2, M3.
+2. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
+3. Self-programming: G11.
+4. Programming and debug interfaces: G12, G13, G14; then G19, measured on the ATmega48.
+5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
    rest.
-8. M4, M5.
-9. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
+6. M4, M5, MC3.
+7. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
