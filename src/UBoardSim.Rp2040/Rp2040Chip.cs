@@ -21,12 +21,16 @@ public sealed class Rp2040Chip
     public const int Quantum = 64;
     const ulong PicosecondsPerSecond = 1_000_000_000_000;
     const ulong IdleLimitPicoseconds = 1_000_000_000;
+    /// <summary>The longest skip while a peripheral is busy, so its interrupts wake the cores promptly.</summary>
+    const ulong ActiveIdleLimitPicoseconds = 10_000_000;
 
     public const uint FlashBase = 0x1000_0000;
     public const uint Uf2FamilyRp2040 = 0xE48B_FF56;
 
     // NVIC interrupt numbers.
-    public const int IrqTimer0 = 0, IrqIoBank0 = 13, IrqSioProc0 = 15, IrqUart0 = 20, IrqUart1 = 21;
+    public const int IrqTimer0 = 0, IrqPwmWrap = 4, IrqUsbctrl = 5, IrqPio0 = 7, IrqPio1 = 9, IrqDma0 = 11, IrqIoBank0 = 13,
+        IrqSioProc0 = 15, IrqSpi0 = 18, IrqSpi1 = 19, IrqUart0 = 20, IrqUart1 = 21, IrqAdcFifo = 22, IrqI2c0 = 23,
+        IrqI2c1 = 24;
 
     public Rp2040Bus Bus { get; private set; } = null!;
     public CortexM0Plus[] Cores { get; private set; } = null!;
@@ -43,13 +47,22 @@ public sealed class Rp2040Chip
     public Uart[] Uart { get; private set; } = null!;
     public Ssi Ssi { get; private set; } = null!;
     public IoQspi IoQspi { get; private set; } = null!;
+
+    /// <summary>PWM, ADC, SPI, I2C, DMA, and PIO.</summary>
+    public PeripheralSet Peripherals { get; private set; } = null!;
+
+    /// <summary>The devices and voltages connected to the peripherals, which last through resets.</summary>
+    public PeripheralConnections Connections { get; } = new(4);
     readonly byte[] rom = new byte[Rp2040Bus.RomSize];
     byte[]? sram;
+
+    /// <summary>Cycles of clk_sys since power-on.</summary>
+    public ulong SystemCycles { get; private set; }
 
     /// <summary>Time since power-on, in picoseconds.</summary>
     public ulong TimePicoseconds { get; private set; }
 
-    UInt128 cpuRemainder, referenceRemainder;
+    UInt128 cpuRemainder, referenceRemainder, systemRemainder;
 
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
@@ -107,17 +120,26 @@ public sealed class Rp2040Chip
         Bus.Map(0x4003_0000, new RegisterMemory());                                             // BUSCTRL
         Bus.Map(0x4003_4000, Uart[0]);
         Bus.Map(0x4003_8000, Uart[1]);
-        for (uint b = 0x4003_C000; 0x4005_0000 >= b; b += 0x4000) Bus.Map(b, new RegisterMemory());    // SPI, I2C, ADC, PWM
+        Peripherals?.Detach();
+        Peripherals = new PeripheralSet(false, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam);
+        Gpio.FunctionOutput = Peripherals.FunctionOutput;
+        Resets.BlocksReset = Peripherals.Rebuild;
+        Bus.Map(0x4003_C000, Peripherals.SpiSlot(0));
+        Bus.Map(0x4004_0000, Peripherals.SpiSlot(1));
+        Bus.Map(0x4004_4000, Peripherals.I2cSlot(0));
+        Bus.Map(0x4004_8000, Peripherals.I2cSlot(1));
+        Bus.Map(0x4004_C000, Peripherals.AdcSlot);
+        Bus.Map(0x4005_0000, Peripherals.PwmSlot);
         Bus.Map(0x4005_4000, Timer);
         Bus.Map(0x4005_8000, Watchdog);
         Bus.Map(0x4005_C000, new RegisterMemory());                                             // RTC
         Bus.Map(0x4006_0000, Rosc);
         Bus.Map(0x4006_4000, new RegisterMemory((0x0, 0xB1), (0x4, 0x91), (0x8, 0x100)));       // VREG_AND_CHIP_RESET
         Bus.Map(0x4006_C000, new RegisterMemory((0x0, 5)));                                     // TBMAN: ASIC
-        Bus.Map(0x5000_0000, new RegisterMemory());                                             // DMA
-        Bus.Map(0x5011_0000, new RegisterMemory());                                             // USBCTRL registers
-        Bus.Map(0x5020_0000, new RegisterMemory());                                             // PIO0
-        Bus.Map(0x5030_0000, new RegisterMemory());                                             // PIO1
+        Bus.Map(0x5000_0000, Peripherals.DmaSlot);
+        Bus.Map(0x5011_0000, Peripherals.UsbSlot);
+        Bus.Map(0x5020_0000, Peripherals.PioSlot(0));
+        Bus.Map(0x5030_0000, Peripherals.PioSlot(1));
         Bus.Map(0x5040_0000, new RegisterMemory());                                             // XIP_AUX
         Bus.Map(0x1800_0000, Ssi);
         var cores = new CortexM0Plus[2];
@@ -176,20 +198,40 @@ public sealed class Rp2040Chip
         ++ResetCount;
     }
 
-    uint InterruptLines(int core)
+    /// <summary>The interrupt lines both cores see.</summary>
+    uint SharedInterruptLines()
     {
         uint lines = Timer.InterruptLines;
-        if (Gpio.Interrupt(core)) lines |= 1u << IrqIoBank0;
-        if (Bus.Sio.Interrupt(core)) lines |= 1u << (IrqSioProc0 + core);
         if (Uart[0].Interrupt) lines |= 1u << IrqUart0;
         if (Uart[1].Interrupt) lines |= 1u << IrqUart1;
+        var p = Peripherals;
+        if (p.Pwm.Interrupt(0)) lines |= 1u << IrqPwmWrap;
+        for (int i = 0; 2 > i; ++i)
+        {
+            if (p.Pio[0].Interrupt(i)) lines |= 1u << (IrqPio0 + i);
+            if (p.Pio[1].Interrupt(i)) lines |= 1u << (IrqPio1 + i);
+            if (p.Dma.Interrupt(i)) lines |= 1u << (IrqDma0 + i);
+        }
+        if (p.Spi[0].Interrupt) lines |= 1u << IrqSpi0;
+        if (p.Spi[1].Interrupt) lines |= 1u << IrqSpi1;
+        if (p.Adc.Interrupt) lines |= 1u << IrqAdcFifo;
+        if (p.I2c[0].Interrupt) lines |= 1u << IrqI2c0;
+        if (p.I2c[1].Interrupt) lines |= 1u << IrqI2c1;
+        if (p.Usb.Interrupt) lines |= 1u << IrqUsbctrl;
         return lines;
     }
 
     void UpdateInterruptLines()
     {
         Bus.InterruptsDirty = false;
-        for (int c = 0; 2 > c; ++c) Cores[c].SetInterruptLines(InterruptLines(c));
+        uint shared = SharedInterruptLines();
+        for (int c = 0; 2 > c; ++c)
+        {
+            uint lines = shared;
+            if (Gpio.Interrupt(c)) lines |= 1u << IrqIoBank0;
+            if (Bus.Sio.Interrupt(c)) lines |= 1u << (IrqSioProc0 + c);
+            Cores[c].SetInterruptLines(lines);
+        }
     }
 
     bool fifoEventsConnected;
@@ -211,8 +253,9 @@ public sealed class Rp2040Chip
         ulong elapsed;
         if (allAsleep)
         {
-            elapsed = IdleLimitPicoseconds;
-            if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, IdleLimitPicoseconds);
+            ulong limit = Peripherals.Active ? ActiveIdleLimitPicoseconds : IdleLimitPicoseconds;
+            elapsed = limit;
+            if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, limit);
             ulong cycles = (ulong)((UInt128)elapsed * sysHz / PicosecondsPerSecond);
             foreach (var core in Cores) core.SkipSleep((int)Math.Min(int.MaxValue, Math.Max(1, cycles)));
         }
@@ -260,6 +303,12 @@ public sealed class Rp2040Chip
         referenceRemainder = total % PicosecondsPerSecond;
         ulong ticks = Watchdog.CountReference(referenceCycles);
         if (0 == (Resets.InReset & (1u << 21))) Timer.Count(ticks);
+        ulong sysHz = Clocks.SysHz;
+        UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
+        ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
+        systemRemainder = systemTotal % PicosecondsPerSecond;
+        Peripherals.Tick(systemCycles, sysHz, Clocks.PeriHz, Clocks.AdcHz, Resets.InReset, SystemCycles);
+        SystemCycles += systemCycles;
     }
 
     /// <summary>Runs for at least <paramref name="seconds"/> of emulated time.</summary>

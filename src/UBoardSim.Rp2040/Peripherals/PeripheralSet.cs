@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Arm;
+
+namespace UBoardSim.Rp2040.Peripherals;
+
+/// <summary>
+/// What is connected to a chip's peripherals from outside: the devices on each SPI bus, each I2C bus, and the ADC's
+/// input voltages and temperature. It outlives the peripherals, which a chip reset or a RESETS write rebuilds.
+/// </summary>
+public sealed class PeripheralConnections(int adcInputs)
+{
+    public List<ISpiDevice>[] Spi { get; } = [[], []];
+    public I2cBus[] I2c { get; } = [new(), new()];
+    public double?[] AdcVoltages { get; } = new double?[adcInputs];
+    public double TemperatureCelsius { get; set; } = 27;
+
+    /// <summary>The computer at the other end of the USB cable.</summary>
+    public UsbHost UsbHost { get; } = new();
+}
+
+/// <summary>
+/// The peripherals both chips share in design: PWM, ADC, two SPI and two I2C controllers, DMA, and the PIO blocks.
+/// Each sits behind a fixed bus slot, so a block that is put into reset through RESETS is rebuilt in its reset state
+/// without remapping. The set routes GPIO function outputs, DREQs, and time to them.
+/// </summary>
+public sealed class PeripheralSet
+{
+    /// <summary>The RESETS bits of the blocks: ADC, DMA, I2C0, I2C1, PIO0 to PIO2, PWM, SPI0, SPI1.</summary>
+    public readonly record struct ResetBits(int Adc, int Dma, int I2c0, int I2c1, int Pio0, int Pwm, int Spi0, int Spi1,
+        int Usb);
+
+    public static readonly ResetBits Rp2040Resets = new(0, 2, 3, 4, 10, 14, 16, 17, 24);
+    public static readonly ResetBits Rp2350Resets = new(0, 2, 4, 5, 11, 16, 18, 19, 28);
+
+    readonly bool rp2350;
+    readonly IPinBank pins;
+    readonly IArmBus dmaBus;
+    readonly ResetBits resetBits;
+    readonly Uart[] uarts;
+    readonly int adcBasePin;
+    readonly byte[] usbRam;
+    ulong peripheralRemainder, adcRemainder;
+
+    /// <summary>How many cycles the blocks run at a time while an SPI controller shifts and a PIO block runs, so the
+    /// PIO block sees each SPI clock edge on a pin wired to it.</summary>
+    const ulong PinTurnCycles = 1;
+
+    /// <summary>How many cycles the blocks run at a time while a DMA channel moves data to or from a FIFO.</summary>
+    const ulong FifoTurnCycles = 16;
+
+    /// <summary>How often a PWM slice samples its B input, and a UART's TX pin changes, while the cores sleep.</summary>
+    const ulong InputSampleCycles = 64;
+
+    public PeripheralConnections Connections { get; }
+    public Pwm Pwm { get; private set; } = null!;
+    public Adc Adc { get; private set; } = null!;
+    public Spi[] Spi { get; } = new Spi[2];
+    public I2c[] I2c { get; } = new I2c[2];
+    public Dma Dma { get; private set; } = null!;
+    public Pio[] Pio { get; }
+    public UsbController Usb { get; private set; } = null!;
+
+    public PeripheralSet(bool rp2350, IPinBank pins, IArmBus dmaBus, Uart[] uarts, PeripheralConnections connections,
+        byte[] usbRam, int adcBasePin = 26)
+    {
+        this.usbRam = usbRam;
+        this.rp2350 = rp2350;
+        this.pins = pins;
+        this.dmaBus = dmaBus;
+        this.uarts = uarts;
+        this.adcBasePin = adcBasePin;
+        Connections = connections;
+        resetBits = rp2350 ? Rp2350Resets : Rp2040Resets;
+        Pio = new Pio[rp2350 ? 3 : 2];
+        Rebuild(0xFFFF_FFFF);
+    }
+
+    /// <summary>Rebuilds the blocks whose RESETS bits are set in <paramref name="blocks"/>.</summary>
+    public void Rebuild(uint blocks)
+    {
+        bool Has(int bit) => 0 != (blocks & (1u << bit));
+        if (Has(resetBits.Dma)) Dma = new Dma(dmaBus, rp2350) { DreqLevel = DreqLevel };
+        if (Has(resetBits.Pwm)) Pwm = new Pwm(pins, rp2350) { Dreq = Dma };
+        if (Has(resetBits.Adc))
+            Adc = new Adc(pins, rp2350, adcBasePin, Connections.AdcVoltages.Length, Connections.AdcVoltages)
+            {
+                TemperatureCelsius = Connections.TemperatureCelsius,
+            };
+        if (Has(resetBits.Spi0)) Spi[0] = new Spi(0, rp2350, Connections.Spi[0], pins);
+        if (Has(resetBits.Spi1)) Spi[1] = new Spi(1, rp2350, Connections.Spi[1], pins);
+        for (int i = 0; 2 > i; ++i)
+        {
+            if (!Has(0 == i ? resetBits.I2c0 : resetBits.I2c1)) continue;
+            if (null != I2c[i]) I2c[i].Bus = new I2cBus();
+            I2c[i] = new I2c(i, rp2350) { Bus = Connections.I2c[i] };
+        }
+        bool pioRebuilt = false;
+        for (int i = 0; Pio.Length > i; ++i)
+        {
+            if (!Has(resetBits.Pio0 + i)) continue;
+            Pio[i] = new Pio(i, pins, rp2350);
+            pioRebuilt = true;
+        }
+        if (pioRebuilt)
+            for (int i = 0; Pio.Length > i; ++i)
+            {
+                Pio[i].Previous = Pio[(i + Pio.Length - 1) % Pio.Length];
+                Pio[i].Next = Pio[(i + 1) % Pio.Length];
+            }
+        if (Has(resetBits.Dma)) Pwm.Dreq = Dma;
+        if (Has(resetBits.Usb))
+        {
+            Usb = new UsbController(usbRam, rp2350);
+            Connections.UsbHost.Attach(Usb);
+        }
+        pins.Update();
+    }
+
+    /// <summary>Takes the I2C controllers' target ports off the shared buses, before a chip reset replaces the set.
+    /// </summary>
+    public void Detach()
+    {
+        foreach (var i2c in I2c) i2c.Bus = new I2cBus();
+    }
+
+    /// <summary>The device slots to map on the bus.</summary>
+    public IRpDevice PwmSlot => new Slot(() => Pwm);
+    public IRpDevice AdcSlot => new Slot(() => Adc);
+    public IRpDevice DmaSlot => new Slot(() => Dma);
+    public IRpDevice SpiSlot(int index) => new Slot(() => Spi[index]);
+    public IRpDevice I2cSlot(int index) => new Slot(() => I2c[index]);
+    public IRpDevice PioSlot(int index) => new Slot(() => Pio[index]);
+    public IRpDevice UsbSlot => new Slot(() => Usb);
+
+    sealed class Slot(Func<IRpDevice> device) : IRpAtomicDevice, IRpReadEffects
+    {
+        public void WriteAtomic(uint offset, uint value, int alias)
+        {
+            var target = device();
+            if (target is IRpAtomicDevice atomic)
+            {
+                atomic.WriteAtomic(offset, value, alias);
+                return;
+            }
+            if (0 == alias)
+            {
+                target.Write(offset, value);
+                return;
+            }
+            uint current = target.Read(offset);
+            target.Write(offset, 1 == alias ? current ^ value : 2 == alias ? current | value : current & ~value);
+        }
+
+        public bool ReadHasEffects(uint offset) => device() is not IRpReadEffects effects || effects.ReadHasEffects(offset);
+        public uint Read(uint offset) => device().Read(offset);
+        public void Write(uint offset, uint value) => device().Write(offset, value);
+    }
+
+    /// <summary>The output of a pin whose function is one of these peripherals', or null.</summary>
+    public (bool Output, bool Enable)? FunctionOutput(int pin, uint function)
+    {
+        switch (function)
+        {
+            case 2:
+                if (0 != (pin & 3)) return (false, false);
+                return (uarts[((pin + 4) >> 3) & 1].TxLine, true);
+            case 11 when rp2350:
+                if (2 != (pin & 3)) return (false, false);
+                return (uarts[((pin + 2) >> 3) & 1].TxLine, true);
+            case Peripherals.Spi.Function: return Spi[(pin >> 3) & 1].Output(pin);
+            case Peripherals.I2c.Function: return I2c[(pin >> 1) & 1].Output(pin);
+            case Peripherals.Pwm.Function: return Pwm.Output(pin);
+            case >= 6 and <= 8:
+                int block = (int)function - 6;
+                return Pio.Length > block ? Pio[block].Output(pin) : null;
+            default: return null;
+        }
+    }
+
+    /// <summary>Whether the level DREQ <paramref name="dreq"/> is asserted.</summary>
+    public bool DreqLevel(int dreq)
+    {
+        int pioDreqs = 8 * Pio.Length;
+        if (pioDreqs > dreq)
+        {
+            var pio = Pio[dreq / 8];
+            int sm = dreq % 4;
+            return 4 > dreq % 8 ? pio.TransmitDreqReady(sm) : pio.ReceiveDreqReady(sm);
+        }
+        int local = dreq - pioDreqs;
+        switch (local)
+        {
+            case 0: return Spi[0].TransmitDreqReady;
+            case 1: return Spi[0].ReceiveDreqReady;
+            case 2: return Spi[1].TransmitDreqReady;
+            case 3: return Spi[1].ReceiveDreqReady;
+            case 4: return uarts[0].TransmitDreqReady;
+            case 5: return uarts[0].ReceiveDreqReady;
+            case 6: return uarts[1].TransmitDreqReady;
+            case 7: return uarts[1].ReceiveDreqReady;
+        }
+        int afterPwm = local - 8 - Pwm.Slices;
+        return afterPwm switch
+        {
+            0 => I2c[0].TransmitDreqReady,
+            1 => I2c[0].ReceiveDreqReady,
+            2 => I2c[1].TransmitDreqReady,
+            3 => I2c[1].ReceiveDreqReady,
+            4 => Adc.DreqReady,
+            _ => false,
+        };
+    }
+
+    /// <summary>Whether a peripheral is doing something that the cores sleeping through would delay: a DMA channel
+    /// running, a PIO state machine enabled, an SPI or I2C transfer, or an ADC conversion.</summary>
+    public bool Active
+    {
+        get
+        {
+            if (Dma.Active) return true;
+            foreach (var pio in Pio)
+                if (pio.Active) return true;
+            foreach (var spi in Spi)
+                if (spi.Busy) return true;
+            foreach (var i2c in I2c)
+                if (i2c.Busy) return true;
+            foreach (var uart in uarts)
+                if (uart.Shifting) return true;
+            return Adc.Busy || Pwm.Busy || Pwm.SamplesInput || Connections.UsbHost.Busy;
+        }
+    }
+
+    /// <summary>Advances the peripherals by <paramref name="systemCycles"/> cycles of clk_sys. clk_peri and clk_adc
+    /// advance in proportion to their frequencies. While a DMA channel paced by a peripheral's FIFO runs, the blocks take
+    /// turns 16 cycles at a time, so the channel keeps up with the block on the other side; while a PWM slice takes its B
+    /// pin as an input, they take turns 64 cycles at a time.</summary>
+    public void Tick(ulong systemCycles, ulong systemHz, ulong peripheralHz, ulong adcHz, uint inReset, ulong firstCycle)
+    {
+        if (0 == systemCycles || 0 == systemHz) return;
+        if (0 == (inReset & (1u << resetBits.Usb))) Connections.UsbHost.Tick(systemCycles * 1e6 / systemHz);
+        bool pioRunning = false;
+        foreach (var pio in Pio)
+            if (pio.Active) pioRunning = true;
+        bool spiShifting = Spi[0].Busy || Spi[1].Busy;
+        ulong chunk = spiShifting && pioRunning ? PinTurnCycles : Dma.PacedByFifo ? FifoTurnCycles : Pwm.SamplesInput || uarts[0].Shifting || uarts[1].Shifting ? InputSampleCycles : systemCycles;
+        for (ulong done = 0; systemCycles > done; done += chunk)
+        {
+            ulong cycles = Math.Min(chunk, systemCycles - done);
+            pins.CycleCount = firstCycle + done;
+            for (int i = 0; Pio.Length > i; ++i)
+                if (0 == (inReset & (1u << (resetBits.Pio0 + i)))) Pio[i].Tick(cycles, firstCycle + done);
+            pins.CycleCount = firstCycle + done + cycles;
+            if (0 == (inReset & (1u << resetBits.Dma))) Dma.Tick(cycles);
+            UInt128 peripheralTotal = (UInt128)cycles * peripheralHz + peripheralRemainder;
+            ulong peripheralCycles = (ulong)(peripheralTotal / systemHz);
+            peripheralRemainder = (ulong)(peripheralTotal % systemHz);
+            bool uartEdges = false;
+            foreach (var uart in uarts)
+                if (uart.Tick(peripheralCycles)) uartEdges = true;
+            if (uartEdges) pins.Update();
+            double ratio = 0 == peripheralHz ? 1 : (double)systemHz / peripheralHz;
+            if (0 == (inReset & (1u << resetBits.Spi0))) Spi[0].Tick(peripheralCycles, firstCycle + done, ratio);
+            if (0 == (inReset & (1u << resetBits.Spi1))) Spi[1].Tick(peripheralCycles, firstCycle + done, ratio);
+            if (0 == (inReset & (1u << resetBits.I2c0))) I2c[0].Tick(cycles);
+            if (0 == (inReset & (1u << resetBits.I2c1))) I2c[1].Tick(cycles);
+            if (0 == (inReset & (1u << resetBits.Pwm))) Pwm.Tick(cycles, firstCycle + done);
+            UInt128 adcTotal = (UInt128)cycles * adcHz + adcRemainder;
+            ulong adcCycles = (ulong)(adcTotal / systemHz);
+            adcRemainder = (ulong)(adcTotal % systemHz);
+            if (0 == (inReset & (1u << resetBits.Adc))) Adc.Tick(adcCycles);
+            if (FifoTurnCycles < chunk && Dma.PacedByFifo) chunk = FifoTurnCycles;
+        }
+    }
+}

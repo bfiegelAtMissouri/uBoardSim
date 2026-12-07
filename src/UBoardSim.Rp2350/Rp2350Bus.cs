@@ -4,6 +4,8 @@
 
 using UBoardSim.Arm;
 using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
+using IRpReadEffects = UBoardSim.Rp2040.Peripherals.IRpReadEffects;
+using IRpAtomicDevice = UBoardSim.Rp2040.Peripherals.IRpAtomicDevice;
 using QspiFlash = UBoardSim.Rp2040.Peripherals.QspiFlash;
 using Uart = UBoardSim.Rp2040.Peripherals.Uart;
 using UBoardSim.Rp2350.Peripherals;
@@ -146,7 +148,7 @@ public sealed class Rp2350Bus
         if (BootRamAlias(address, out int bootOffset, out _)) return BitConverter.ToUInt32(BootRam, bootOffset);
         if (Device(address, out uint deviceOffset, out _) is { } device)
         {
-            InterruptsDirty = true;
+            if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
             return device.Read(deviceOffset);
         }
         if (0x1800_0000 == (address & 0xFC00_0000)) return 0;

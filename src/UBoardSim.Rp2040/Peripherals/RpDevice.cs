@@ -13,6 +13,25 @@ public interface IRpDevice
     void Write(uint offset, uint value);
 }
 
+/// <summary>
+/// A device whose register reads mostly change nothing. The bus recomputes the interrupt lines after a read only when
+/// <see cref="ReadHasEffects"/> says the read can change the device (popping a FIFO, clearing a flag).
+/// </summary>
+public interface IRpReadEffects
+{
+    bool ReadHasEffects(uint offset);
+}
+
+/// <summary>
+/// A peripheral that sees the atomic aliases itself rather than as a read and a write: one whose writes carry a
+/// password, which an atomic set or clear must carry too, or whose write-one-to-clear registers software clears through
+/// the clear alias. <paramref name="alias"/> is 0 for a normal write, 1 XOR, 2 set, 3 clear.
+/// </summary>
+public interface IRpAtomicDevice : IRpDevice
+{
+    void WriteAtomic(uint offset, uint value, int alias);
+}
+
 /// <summary>Registers that hold what is written, with reset values.</summary>
 public sealed class RegisterMemory : IRpDevice
 {

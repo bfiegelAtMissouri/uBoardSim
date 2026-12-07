@@ -17,8 +17,9 @@ namespace UBoardSim.App;
 
 /// <summary>
 /// A Raspberry Pi Pico or Pico 2 running a program from a UF2 file: the board's 40 pins with the state of each GPIO,
-/// which a click drives high, low, or not at all; the LED on GP25; the BOOTSEL button; and the serial console on UART0
-/// (GP0 and GP1), where pico-sdk programs print by default. The chip's boot ROM cannot ship with the app: the Pico 2's
+/// which a click drives high, low, or not at all; the LED on GP25, dimmed by PWM; the BOOTSEL button; the voltages on
+/// the ADC pins and the chip's temperature; and the serial console, which shows what UART0 (GP0 and GP1) and the
+/// board's USB serial port send, and sends to both. The chip's boot ROM cannot ship with the app: the Pico 2's
 /// is downloaded on first use, and the Pico's is a file the user chooses.
 /// </summary>
 public sealed class PicoView : UserControl
@@ -65,7 +66,7 @@ public sealed class PicoView : UserControl
         IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
         FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace"), FontSize = 12,
     };
-    private readonly TextBox sendBox = new() { Watermark = "Text to send to UART0 (Enter sends it with a carriage return)" };
+    private readonly TextBox sendBox = new() { Watermark = "Text to send (Enter sends it with a carriage return)" };
     private readonly Ellipse led = new() { Width = 14, Height = 14, Stroke = Brushes.Gray, StrokeThickness = 1, Fill = LedOffBrush };
     private readonly Dictionary<int, (Ellipse Dot, TextBlock State)> pinViews = [];
     private readonly StringBuilder consoleText = new();
@@ -160,7 +161,7 @@ public sealed class PicoView : UserControl
         return new Border
         {
             Background = BoardBrush, CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Top,
-            Child = new StackPanel { Children = { ledRow, grid, hint } },
+            Child = new StackPanel { Children = { ledRow, grid, hint, BuildAnalogInputs() } },
         };
     }
 
@@ -206,7 +207,7 @@ public sealed class PicoView : UserControl
             consoleText.Clear();
             console.Text = "";
         };
-        var title = new TextBlock { Text = "Serial console (UART0 on GP0 and GP1)", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
+        var title = new TextBlock { Text = "Serial console (UART0 on GP0 and GP1, and the USB serial port)", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
         var sendRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 0, 0, 0), Children = { send, clear } };
         DockPanel.SetDock(buttons, Dock.Right);
@@ -393,6 +394,12 @@ public sealed class PicoView : UserControl
         var board = new PicoBoard(Model, rom);
         board.LoadUf2(program);
         board.UartWritten += AppendUart;
+        board.Gp0Decoded += AppendUart;
+        board.UsbWritten += data =>
+        {
+            foreach (byte value in data) AppendUart(value);
+        };
+        ApplyAnalogInputs(board);
         board.Reset();
         Board = board;
         return board;
@@ -503,7 +510,8 @@ public sealed class PicoView : UserControl
             console.CaretIndex = console.Text.Length;
         }
         var board = Board;
-        led.Fill = null != board && board.Level(PicoBoard.LedPin) ? LedOnBrush : LedOffBrush;
+        double brightness = null != board ? board.LedBrightness : 0;
+        led.Fill = 0 >= brightness ? LedOffBrush : 1 <= brightness ? LedOnBrush : new SolidColorBrush(Blend(brightness));
         foreach (var (gpio, (dot, state)) in pinViews)
         {
             if (null == board)
@@ -527,4 +535,60 @@ public sealed class PicoView : UserControl
     }
 
     private void Status(string text) => statusText.Text = text;
+
+    /// <summary>The LED's color at a brightness between off and fully on.</summary>
+    private static Color Blend(double brightness)
+    {
+        var off = ((SolidColorBrush)LedOffBrush).Color;
+        var on = ((SolidColorBrush)LedOnBrush).Color;
+        byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * brightness);
+        return Color.FromRgb(Mix(off.R, on.R), Mix(off.G, on.G), Mix(off.B, on.B));
+    }
+
+    private Control BuildAnalogInputs()
+    {
+        var panel = new WrapPanel { Margin = new Thickness(12, 0, 12, 10), MaxWidth = 400 };
+        for (int channel = 0; 3 > channel; ++channel)
+        {
+            int index = channel;
+            var box = new NumericUpDown
+            {
+                Minimum = 0, Maximum = 3.3m, Increment = 0.1m, FormatString = "0.00", Width = 120,
+                Watermark = "logic", Value = null,
+            };
+            box.ValueChanged += (_, _) =>
+            {
+                analogVoltages[index] = null == box.Value ? null : (double)box.Value.Value;
+                if (Board is { } board) board.SetAdcVoltage(index, analogVoltages[index]);
+            };
+            ToolTip.SetTip(box, $"The voltage on ADC{index} (GP{26 + index}); empty for the pin's digital level (3.3 V or 0 V).");
+            panel.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 10, 4),
+                Children = { new TextBlock { Text = $"GP{26 + index} V", Foreground = Brushes.White, Width = 56, VerticalAlignment = VerticalAlignment.Center }, box },
+            });
+        }
+        var temperature = new NumericUpDown { Minimum = -40, Maximum = 125, Increment = 1, Value = 27, FormatString = "0", Width = 120 };
+        temperature.ValueChanged += (_, _) =>
+        {
+            temperatureCelsius = (double)(temperature.Value ?? 27);
+            if (Board is { } board) board.TemperatureCelsius = temperatureCelsius;
+        };
+        ToolTip.SetTip(temperature, "The chip's temperature, which its temperature sensor (the ADC's last input) reads.");
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 10, 4),
+            Children = { new TextBlock { Text = "Chip °C", Foreground = Brushes.White, Width = 56, VerticalAlignment = VerticalAlignment.Center }, temperature },
+        });
+        return panel;
+    }
+
+    private readonly double?[] analogVoltages = new double?[3];
+    private double temperatureCelsius = 27;
+
+    private void ApplyAnalogInputs(PicoBoard board)
+    {
+        for (int channel = 0; 3 > channel; ++channel) board.SetAdcVoltage(channel, analogVoltages[channel]);
+        board.TemperatureCelsius = temperatureCelsius;
+    }
 }

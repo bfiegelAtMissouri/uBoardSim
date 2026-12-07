@@ -147,6 +147,10 @@ public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
         }
     }
 
+    public ulong UsbHz => AuxiliaryHz(0x54, 0x58, false);
+
+    public ulong AdcHz => AuxiliaryHz(0x60, 0x64, false);
+
     /// <summary>clk_usb, clk_adc, or clk_rtc: ENABLE (bit 11), AUXSRC (bits 5 to 7: pll_usb, pll_sys, rosc, xosc),
     /// and the divider (clk_rtc's with a fraction).</summary>
     ulong AuxiliaryHz(uint controlOffset, uint dividerOffset, bool fractional)
@@ -219,9 +223,17 @@ public sealed class Resets : IRpDevice
         _ => 0,
     };
 
+    /// <summary>Called after RESET is written, with the blocks newly put into reset.</summary>
+    public Action<uint>? BlocksReset { get; set; }
+
     public void Write(uint offset, uint value)
     {
-        if (0x00 == offset) reset = value & AllBlocks;
+        if (0x00 == offset)
+        {
+            uint entering = value & AllBlocks & ~reset;
+            reset = value & AllBlocks;
+            if (0 != entering) BlocksReset?.Invoke(entering);
+        }
         else if (0x04 == offset) watchdogSelect = value & AllBlocks;
     }
 }

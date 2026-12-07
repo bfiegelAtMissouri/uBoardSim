@@ -14,7 +14,8 @@ namespace UBoardSim.Rp2040;
 /// APB and AHB peripherals at 0x40000000 and 0x50000000 with their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000
 /// clear), and SIO at 0xD0000000, which <see cref="CoreBus"/> gives each core its own view of. An 8 or 16-bit write
 /// to a peripheral writes the byte or halfword to every lane of the word, as the hardware does. Writes to the ROM and
-/// the XIP window are ignored; an address with nothing behind it faults.
+/// the XIP window are ignored (the boot ROM is read-only, and TinyUSB writes through a null endpoint control pointer
+/// for endpoint 0); an address with nothing behind it faults.
 /// </summary>
 public sealed class Rp2040Bus
 {
@@ -115,7 +116,7 @@ public sealed class Rp2040Bus
         }
         if (Device(address, out uint deviceOffset, out _) is { } device)
         {
-            InterruptsDirty = true;
+            if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
             return device.Read(deviceOffset);
         }
         if (0xE000_0000 <= address) return 0;
@@ -133,7 +134,7 @@ public sealed class Rp2040Bus
         var memory = Memory(address, out int offset, out bool writable);
         if (null != memory)
         {
-            if (RomSize > address) throw new ArmBusException(address, true);
+            if (RomSize > address) return;
             if (!writable) return;
             if (memory.Length < offset + 4) throw new ArmBusException(address, true);
             BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
@@ -142,6 +143,11 @@ public sealed class Rp2040Bus
         if (Device(address, out uint deviceOffset, out int alias) is { } device)
         {
             InterruptsDirty = true;
+            if (0 != alias && device is IRpAtomicDevice atomic)
+            {
+                atomic.WriteAtomic(deviceOffset, value, alias);
+                return;
+            }
             switch (alias)
             {
                 case 0: device.Write(deviceOffset, value); break;
@@ -174,7 +180,7 @@ public sealed class Rp2040Bus
         var memory = Memory(address, out int offset, out bool writable);
         if (null != memory)
         {
-            if (RomSize > address) throw new ArmBusException(address, true);
+            if (RomSize > address) return;
             if (writable) memory[offset] = value;
             return;
         }
@@ -186,7 +192,7 @@ public sealed class Rp2040Bus
         var memory = Memory(address, out int offset, out bool writable);
         if (null != memory)
         {
-            if (RomSize > address) throw new ArmBusException(address, true);
+            if (RomSize > address) return;
             if (writable) BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
             return;
         }

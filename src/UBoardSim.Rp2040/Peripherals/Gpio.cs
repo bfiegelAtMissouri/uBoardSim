@@ -11,7 +11,7 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// it from outside, else its pull (low when it has none). Of the peripheral functions only the UART TX pins drive:
 /// high, as an idle line, since characters are not shifted out bit by bit.
 /// </summary>
-public sealed class Gpio
+public sealed class Gpio : IPinBank
 {
     public const int Pins = 30;
     public const uint FunctionSio = 5, FunctionUart = 2;
@@ -25,6 +25,32 @@ public sealed class Gpio
     readonly uint[] edges = new uint[4];
     public readonly uint[][] InterruptEnable = [new uint[4], new uint[4]];
     public readonly uint[][] InterruptForce = [new uint[4], new uint[4]];
+
+    int IPinBank.Count => Pins;
+
+    public ulong CycleCount { get; set; }
+
+    public uint Function(int pin) => Control[pin] & 0x1F;
+
+    /// <summary>The pins whose changes <see cref="PinChanged"/> needs as they happen (all of them unless set).
+    /// </summary>
+    public ulong PinWatchMask { get; set; } = ulong.MaxValue;
+
+    public ulong WatchedPins
+    {
+        get
+        {
+            ulong watched = null != PinChanged ? PinWatchMask : 0;
+            foreach (var registers in InterruptEnable)
+                foreach (uint value in registers)
+                    if (0 != value) return ulong.MaxValue;
+            return watched;
+        }
+    }
+
+    /// <summary>The output and output enable of the peripheral function selected on a pin, given the pin and the
+    /// function number; null for a function that does not drive the pin.</summary>
+    public Func<int, uint, (bool Output, bool Enable)?>? FunctionOutput { get; set; }
 
     /// <summary>Called when a pin's level changes, with the pin and its new level.</summary>
     public Action<int, bool>? PinChanged { get; set; }
@@ -40,6 +66,7 @@ public sealed class Gpio
     {
         uint function = Control[pin] & 0x1F;
         if (FunctionSio == function) return (0 != (SioOut & (1u << pin)), 0 != (SioOutputEnable & (1u << pin)));
+        if (FunctionOutput?.Invoke(pin, function) is { } driven) return driven;
         if (FunctionUart == function && UartTxPins.Contains(pin)) return (true, true);
         return (false, false);
     }
@@ -83,11 +110,14 @@ public sealed class Gpio
     }
 
     /// <summary>Recomputes the levels, latches edges, and reports changes.</summary>
-    public void Update()
+    public void Update() => Update(ulong.MaxValue);
+
+    /// <summary>Recomputes the levels of the pins in <paramref name="mask"/> only.</summary>
+    public void Update(ulong mask)
     {
-        uint now = 0;
+        uint now = levels & ~(uint)mask;
         for (int pin = 0; Pins > pin; ++pin)
-            if (Level(pin)) now |= 1u << pin;
+            if (0 != (mask & (1UL << pin)) && Level(pin)) now |= 1u << pin;
         uint changed = now ^ levels;
         uint rising = changed & now, falling = changed & levels;
         levels = now;
@@ -121,7 +151,10 @@ public sealed class Gpio
     public bool Interrupt(int core)
     {
         for (int r = 0; 4 > r; ++r)
-            if (0 != ((RawInterrupts(r) & InterruptEnable[core][r]) | InterruptForce[core][r])) return true;
+        {
+            if (0 != InterruptForce[core][r]) return true;
+            if (0 != InterruptEnable[core][r] && 0 != (RawInterrupts(r) & InterruptEnable[core][r])) return true;
+        }
         return false;
     }
 }

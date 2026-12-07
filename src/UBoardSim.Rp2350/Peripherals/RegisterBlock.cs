@@ -53,13 +53,3 @@ public sealed class RegisterBlock : IRpDevice
         values[offset] = current;
     }
 }
-
-/// <summary>
-/// A peripheral that sees the atomic aliases itself rather than as a read and a write: one whose writes carry a
-/// password, which an atomic set or clear must carry too. <paramref name="alias"/> is 0 for a normal write, 1 XOR,
-/// 2 set, 3 clear.
-/// </summary>
-public interface IRpAtomicDevice : IRpDevice
-{
-    void WriteAtomic(uint offset, uint value, int alias);
-}

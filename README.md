@@ -217,8 +217,9 @@ from its mask ROM and restarts as the program asks (see [The ESP32-S2 chip](#the
 The RP2040 (two Arm Cortex-M0+ cores) boots pico-sdk programs through its boot ROM and second-stage bootloader (see
 [The RP2040 chip](#the-rp2040-chip) and [The Cortex-M0+ core](#the-cortex-m0-core)). The RP2350 (two Arm
 Cortex-M33 cores) boots pico-sdk programs through its boot ROM (see [The RP2350 chip](#the-rp2350-chip) and
-[The Cortex-M33 core](#the-cortex-m33-core)). The app runs both on the Raspberry Pi Pico and Pico 2 boards, with their
-LED, GPIO pins, and serial console.
+[The Cortex-M33 core](#the-cortex-m33-core)). Both run their PWM, ADC, SPI, I2C, DMA, PIO, and USB peripherals (see
+[The RP2040 and RP2350 peripherals](#the-rp2040-and-rp2350-peripherals)), and the app runs both on the Raspberry Pi
+Pico and Pico 2 boards, with their LED, GPIO pins, analog inputs, and serial console over UART0 and USB.
 
 Boards for future development:
 
@@ -702,10 +703,15 @@ not modeled).
 - Pins: the board's 40 header pins in their places, with each GPIO's level and whether the chip drives it (out) or
   reads it (in). A click on a GPIO drives it high from outside, the next low, and the next not at all; a pin the chip
   drives keeps the chip's level. Outside drives last through resets.
-- LED: the green LED on GP25.
-- Serial console: what UART0 sends (GP0 and GP1, where pico-sdk's stdio goes by default). Text typed in the box goes
-  to UART0's receiver with a carriage return, a byte at a time as the program empties the receive FIFO. pico-sdk's
-  USB stdio is not modeled, so programs built with `pico_enable_stdio_usb` print nothing here.
+- LED: the green LED on GP25, dimmed by the duty cycle while PWM drives it.
+- Serial console: what UART0 sends (GP0 and GP1, where pico-sdk's stdio goes by default), what the board sends over
+  its USB serial port (the computer on the cable enumerates the board and opens the port, as for
+  `pico_enable_stdio_usb`), and, while a PIO block drives GP0, the 115200 baud serial on that pin. Text typed in the
+  box goes to UART0's receiver with a carriage return, a byte at a time as the program empties the receive FIFO, and
+  to the USB serial port.
+- Analog: the voltages on GP26 to GP28 (ADC0 to ADC2; empty for the pin's logic level) and the chip's temperature,
+  which its temperature sensor reads. GP29 (ADC3) reads VSYS / 3 with VSYS at 4.7 V, as when USB powers the board,
+  and GP24 reads VBUS present.
 - Speed: the status line shows the emulated time and its speed as a percentage of real time. Busy loops run well
   below real time; while both cores sleep, time skips ahead to the next timer alarm.
 
@@ -757,7 +763,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
-| `src/UBoardSim.Rp2040/` | The RP2040 chip (`Rp2040Chip`: the two cores, ROM and UF2 loading, and the run loop), its address map (`Rp2040Bus`), and the peripheral models (`Peripherals/`) |
+| `src/UBoardSim.Rp2040/` | The RP2040 chip (`Rp2040Chip`: the two cores, ROM and UF2 loading, and the run loop), its address map (`Rp2040Bus`), and the peripheral models (`Peripherals/`), including those the RP2350 uses too (`PeripheralSet`: `Pwm`, `Adc`, `Spi`, `I2c`, `Dma`, `Pio`, and `Usb.cs` with the USB controller and the computer on the cable) |
 | `src/UBoardSim.Rp2350/` | The RP2350 chip (`Rp2350Chip`: the two Arm cores, ROM and UF2 loading, and the run loop), its address map (`Rp2350Bus`), its coprocessors (`Coprocessors.cs`), and the peripheral models (`Peripherals/`, with `RegisterTables.cs` generated from pico-sdk's register definitions). It uses the RP2040's UART and flash models. |
 | `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`), the Cortex-M33 core (`CortexM33`, with the 16-bit, 32-bit, and floating-point instructions in `CortexM33.Thumb16.cs`, `CortexM33.Thumb32.cs`, and `CortexM33.Fpu.cs`), the bus the chip provides (`IArmBus`), and the coprocessors it attaches to a Cortex-M33 (`IArmCoprocessor`). No dependencies. |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
@@ -1066,12 +1072,16 @@ file's RP2040 blocks into the flash.
   as its nominal 6.5 MHz), the 12 MHz crystal, and the two PLLs. While both cores sleep, time skips to the next timer
   alarm.
 - Peripherals: the clock generators with the frequency counter, the crystal and ring oscillators, the PLLs, the
-  reset controller and power-on state machine (blocks come out of reset at once), the watchdog with its tick
-  generator, scratch registers, and reset, the microsecond timer with its four alarms, both UARTs (each byte goes out
-  at once; character timing is not modeled), the SSI with the flash's commands, the GPIO pins (SIO outputs, function
-  select, overrides, pad pulls, outside drive, and edge and level interrupts to each core), and SIO (CPUID, the GPIO
-  registers, the inter-core FIFOs, the spinlocks, and the dividers, whose results are ready at once). The interpolators,
-  DMA, PIO, USB, SPI, I2C, ADC, PWM, and RTC are register memory.
+  reset controller and power-on state machine (blocks come out of reset at once; a block put into reset starts again
+  in its reset state), the watchdog with its tick generator, scratch registers, and reset, the microsecond timer with
+  its four alarms, both UARTs (each byte goes out at once, and the TX pin carries it bit by bit), the SSI with the
+  flash's commands, the GPIO pins (SIO and peripheral outputs, function select, overrides, pad pulls, outside drive,
+  and edge and level interrupts to each core), SIO (CPUID, the GPIO registers, the inter-core FIFOs, the spinlocks,
+  and the dividers, whose results are ready at once), and PWM, the ADC, SPI, I2C, DMA, both PIO blocks, and USB (see
+  [The RP2040 and RP2350 peripherals](#the-rp2040-and-rp2350-peripherals)). The interpolators and the RTC are
+  register memory.
+- Bus: writes to the ROM are ignored, as the hardware ignores them (TinyUSB writes through a null pointer for
+  endpoint 0).
 - Reset: a watchdog reset or the cores' SYSRESETREQ restarts the cores and peripherals from the boot ROM; SRAM, the
   flash, and the watchdog's scratch registers and REASON keep their contents.
 
@@ -1113,13 +1123,73 @@ file's RP2350 Arm blocks into the flash. The RISC-V cores are not modeled.
   power-on state machine (blocks come out of reset at once), the power manager (password-protected writes, power
   state requests that take effect at once, and the scratch and boot registers, which a reset keeps), the watchdog,
   the two timers, both UARTs (each byte goes out at once), the QMI's direct mode with the flash's commands, the TRNG
-  (seeded, so runs repeat), the SHA-256 accelerator, SYSINFO (an RP2350A in the QFN60 package), the GPIO pins (SIO
-  and coprocessor outputs, function select, overrides, pads with their isolation latch, outside drive, and edge and
-  level interrupts to each core), and SIO (CPUID, the GPIO registers, the 4-deep inter-core FIFOs, the spinlocks, the
-  doorbells, and MTIME). The other registers come from pico-sdk's register definitions with their reset values: the
-  interpolators, DMA, PIO, USB, SPI, I2C, ADC, PWM, HSTX, and the glitch detector hold what is written.
+  (seeded, so runs repeat), the SHA-256 accelerator, SYSINFO (an RP2350A in the QFN60 package), the GPIO pins (SIO,
+  coprocessor, and peripheral outputs, function select, overrides, pads with their isolation latch, outside drive, and
+  edge and level interrupts to each core), SIO (CPUID, the GPIO registers, the 4-deep inter-core FIFOs, the
+  spinlocks, the doorbells, and MTIME), and PWM (12 slices), the ADC, SPI, I2C, DMA (16 channels), the three PIO
+  blocks, and USB (see [The RP2040 and RP2350 peripherals](#the-rp2040-and-rp2350-peripherals)). The other registers
+  come from pico-sdk's register definitions with their reset values: the interpolators, HSTX, and the glitch detector
+  hold what is written.
 - Reset: a watchdog reset or the cores' SYSRESETREQ restarts the cores and peripherals from the boot ROM; SRAM, the
   flash, the OTP, and the watchdog's and power manager's scratch registers keep their contents.
+
+## The RP2040 and RP2350 peripherals
+
+`PeripheralSet` in `UBoardSim.Rp2040.Peripherals` holds the peripherals the two chips share in design, each with the
+RP2350's additions where it has them. They advance with the cores' turns of 64 cycles of clk_sys (clk_peri for SPI
+and the UARTs' pins, clk_adc for the ADC); while a DMA channel moves data to or from a peripheral's FIFO they take
+turns 16 cycles at a time, and while an SPI controller shifts with a PIO block running, 1 cycle at a time. While the
+cores sleep, time skips ahead at most 10 µs at a time while a peripheral is busy, so its interrupts wake the cores
+promptly. What is connected from outside (`PeripheralConnections`: the devices on each SPI and I2C bus, the ADC's
+input voltages and the die temperature, and the computer on the USB cable) lasts through resets. A peripheral that
+drives a pin shows its level there, so a pin driven from outside with another pin's level (as a jumper wire does)
+carries signals from one peripheral to another; the GPIO change handler receives the clk_sys cycle of each change.
+
+- PWM (`Pwm`): 8 slices (12 on the RP2350), each a 16-bit counter with its fractional divider, free-running or
+  phase-correct, channels A and B with inversion, double-buffered CC and TOP (taken at the wrap, or at once while the
+  slice is stopped), the wrap interrupt (two on the RP2350) and DREQ, and the B pin as a level gate or rising or
+  falling edge input to the divider (sampled each 64 cycles; the B pin is GPIO 2n + 1, not the alternative pin 16
+  higher). A PIO block reading a PWM pin sees the counter at its own cycle.
+- ADC (`Adc`): one-shot and free-running conversion (96 cycles of clk_adc each, or the divider's interval if longer),
+  round robin, the 8-sample FIFO with its shift, threshold, interrupt, and DREQ, and the temperature sensor (0.706 V
+  at 27 °C, falling 1.721 mV per degree). An input reads the voltage set for it, else 3.3 V or 0 V for its pin's
+  digital level. Conversions are exact: no noise, offset, or nonlinearity, and ERR is never set.
+- SPI (`Spi`, a PL022): both FIFOs, frames that take their data size times the bit period, the interrupts and DREQs,
+  loopback, devices on the bus (`ISpiDevice`, selected by their chip select; another SPI controller in device mode
+  is one), and SCK, TX, and CSn carrying each frame bit by bit with the clock polarity and phase. With no device
+  selected and no loopback, the answer is read from the RX pin. The TI and Microwire formats exchange frames the
+  same way.
+- I2C (`I2c`, a DW_apb_i2c): controller and target modes, IC_DATA_CMD with its restart and stop bits, the bus timing
+  of 9 SCL periods a byte, the abort on an address or byte nobody acknowledges, the FIFOs with their thresholds,
+  interrupts, and DREQs, and clock stretching while a target's FIFO is empty or full. The bus is transaction-level
+  (`I2cBus`, `II2cTarget`): devices answer each byte, and two controllers on one bus object reach each other. The
+  SDA and SCL pins are not driven, so a PIO program that drives I2C on pins finds no devices.
+- DMA (`Dma`): 12 channels (16 on the RP2350), the four register aliases with their triggers and null triggers,
+  transfer sizes, increments (the RP2350's decrement and double step), byte swap, the read or write ring, chaining,
+  IRQ_QUIET, the interrupts (two lines, four on the RP2350), MULTI_CHAN_TRIGGER, abort, the four fractional timers,
+  the sniffer (CRC-32, CRC-16-CCITT, either bit-reversed, XOR parity, and the sum, with OUT_REV and OUT_INV), and
+  the RP2350's TRANS_COUNT modes (TRIGGER_SELF and ENDLESS). A channel waits for its DREQ: a FIFO with room or data,
+  or a counted pulse (a PWM wrap, a timer). Transfers take one cycle each; a bus error stops the channel with
+  READ_ERROR or WRITE_ERROR. The RP2350's security and MPU registers hold what is written and are not enforced.
+- PIO (`Pio`): 2 blocks (3 on the RP2350) of 32 instructions and four state machines each, with their clock
+  dividers, FIFOs (joined or not), shift registers with autopush and autopull, side-set (optional, or on pin
+  directions), delays, wrap, the 8 IRQ flags (with relative indexes, and the RP2350's PREV and NEXT), every
+  instruction (and the RP2350's MOV to PINDIRS, WAIT JMPPIN, MOV to and from the RX FIFO's storage, the IRQ status
+  source, IN_COUNT, GPIOBASE, and RXF_PUTGET), instructions executed through SMx_INSTR, OUT EXEC, and MOV EXEC, the
+  FIFO debug flags, the interrupts, and the DREQs. The state machines step together one cycle at a time; a delay, a
+  JMP X-- or Y-- loop to itself, or a stall that only another block could end is skipped rather than stepped. Inputs
+  are read without the 2-cycle synchronizer, side-set wins over OUT and SET on the same pin, and higher-numbered
+  state machines win when two write the same pin.
+- USB (`UsbController` and `UsbHost`): the device controller's registers and DPRAM (the setup packet, the endpoint
+  and buffer control words, and the buffers, single or double), BUFF_STATUS per buffer or per double buffer, NAK and
+  STALL, bus reset, SETUP_REC, start of frame each millisecond, and the interrupts, as TinyUSB drives them. The
+  computer on the cable resets the bus and enumerates the device as an operating system does, reads its product and
+  manufacturer strings, configures it, and opens each CDC ACM serial port (115200 baud, DTR and RTS raised), reading
+  what the device sends and sending what it is given; it reads HID interfaces' reports too. It polls every 20 µs
+  while it has work and every 250 µs otherwise, without the bus's bit timing. Host mode is not modeled.
+- UART pins: each byte written still goes out at once, but the TX pin carries it at the baud rate with its start,
+  data, parity, and stop bits, after the bytes before it. The RX pin is not read: the UART receives the bytes given
+  to `Uart.Receive`, as the Pico window's console does. `UartPinDecoder` reads 8N1 serial back from a pin's changes.
 
 ## The Cortex-M0+ core
 
@@ -1264,6 +1334,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, version notes with their times, and the KYX-3102AS's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
 | `Rp2040Tests` | The RP2040's striped SRAM and its bank-by-bank alias, the atomic register aliases, 8-bit peripheral writes reaching every lane, and each core's CPUID; the flash's JEDEC ID, read, write enable, program, erase, and status through the SSI with the chip select forced; SIO's signed divider, spinlocks, and FIFOs with their flags and interrupt; a watchdog reset keeping SRAM, SCRATCH4, and REASON; and, with `UBOARDSIM_RP2040_ROM` naming the boot ROM image and `UBOARDSIM_RP2040_PROGRAMS` a folder of pico-examples UF2 files, hello_serial booting through the ROM and boot2 at 125 MHz and printing a line a second, hello_multicore and multicore_fifo_irqs passing words between the cores, hello_timer's alarm at 2 s and its repeating timers (500 ms from each callback's end, then exactly 500 ms apart), hello_divider's results, hello_48MHz's frequency counts, hello_gpio_irq's edges on a pin driven from outside, and blink's 250 ms LED toggles |
+| `RpPeripheralTests` | The shared peripheral models through their registers: a PWM slice wrapping at TOP with its interrupt, DREQ pulses, and CC taken at the wrap, phase-correct counting with a fractional divider, and a slice gated by its B pin; an ADC conversion taking 96 cycles, free-running round robin into the FIFO with its shift, threshold interrupt, and DREQ, and the temperature sensor; SPI frames taking their bit time, going to the selected device, read from the RX pin when none is selected, looped back, and clocking SCK 16 times a byte; an I2C write, a read with a repeated start, an unacknowledged address aborting with a STOP, and one controller reaching another as a target that answers from its FIFO after RD_REQ; a DMA copy with byte swapping and chaining, a write ring, IRQ_QUIET with a null trigger, a timer pacing transfers, the sniffer's CRC-32 check value of "123456789", and the RP2350's ENDLESS and TRIGGER_SELF modes; PIO side-set, delays, and JMP X-- loops toggling pins on the right cycles, OUT with autopull driving pins, a state machine waiting on an IRQ flag and sampling pins with autopush, and the RP2350's RX FIFO storage moves and RXF_PUTGET registers; the UART's TX pin decoding back to the bytes written; and the USB controller's IN and OUT buffers, NAK, STALL, and setup packet |
+| `RpPeripheralProgramTests` | On both chips, with the boot ROMs and pico-examples programs as for `Rp2040Tests` and `Rp2350Tests` (skipped without them): hello_dma and dma_control_blocks, sniff_crc, pio_addition's sums, pio_spi_loopback and spi_dma, pwm_measure_duty_cycle with GPIO 2 wired to GPIO 5 measuring each duty cycle within 0.5%, hello_adc reading 1.65 V and onboard_temperature reading 40 °C, i2c_bus_scan finding targets at 0x3C and 0x76, slave_mem_i2c with both controllers on one bus, pio_uart_rx reading UART1's TX pin wired to GPIO 3, pio_uart_tx's serial on GPIO 0, pio_clocked_input reading SPI0's pins, pio_logic_analyser capturing PWM at 25% and 75%, pio_differential_manchester over a wire, and hello_usb enumerating as a USB serial port and printing to the computer |
 | `Rp2350Tests` | With the boot ROM and pico-examples programs (UBOARDSIM_RP2350_ROM and UBOARDSIM_RP2350_PROGRAMS; skipped without them): hello_serial booting through the ROM's checks to 150 MHz and printing once a second with core 1 waiting in the ROM, hello_multicore, hello_timer's alarm after 2 s and repeating timer every 500 ms, blink toggling GPIO 25 every 250 ms through the GPIO coprocessor, hello_gpio_irq's rising and falling edges, hello_watchdog's reset, hello_dcp's dot products, IIR filter, and FFT butterflies through the double-precision coprocessor, and hello_otp programming ECC and raw rows through the boot ROM, ECC correcting one flipped bit but not two, a refused overwrite, and a software-locked page. Without them: the double-precision coprocessor's engaged flag and its state through a save and restore in mid-sequence, the SHA-256 accelerator's hash of "abc", OTP reads through the ECC and raw windows (one wrong data or parity bit corrected, two detected, a bit-repaired row) and the critical-flag vote, the power manager's password, ROM writes ignored, the boot RAM's atomic aliases, XIP address translation, the GPIO coprocessor, the redundancy coprocessor's checks, and TIMER0 counting 1 µs ticks to an alarm |
 | `CortexM0PlusTests` | `tests/ArmPrograms/core_test.bin` (integer and 64-bit arithmetic, recursion, loops, switch tables, SysTick interrupts while sleeping in WFI, SVC, and PendSV, with the program on the process stack and the handlers on the main stack) printing what the same C program prints on the build computer; `system_test.bin` logging the expected flags, shifts by a register past 31, byte reversals and extensions, sign-extending loads, an IRQ preempting a lower-priority one with EXC_RETURN 0xFFFFFFF1, PRIMASK holding an IRQ off with ICSR showing it pending, HardFaults from UDF and from a BX to an even address with the stacked PC, SVC, WFE returning after SEV, and SysTick's COUNTFLAG clearing when read; and WFI sleeping until an enabled interrupt line rises, the stacked return address, and lockup on a fault in the HardFault handler |
 | `CortexM33Tests` | `tests/ArmPrograms/core_test_m33.bin` (the Cortex-M0+'s C program built for the Cortex-M33) and `float_test_m33.bin` (single-precision arithmetic, fused operations, square roots, conversions, rounding, and comparisons, with NaNs, infinities, and subnormals) printing what the same C programs print on the build computer; `dcp_test_m33.bin` (pico-sdk's double-precision coprocessor sequences for add, subtract, multiply, divide, square root, compare, and the conversions, on random values and on zeros, infinities, NaNs, subnormals, overflow, and underflow) with the RP2350's DCP attached, printing what the build computer's doubles give with subnormals flushed to zero; `system_test_m33.bin` logging the expected CPUID, division by zero and unaligned accesses with and without CCR's traps, UsageFaults from UDF, a BX to an even address, and coprocessor instructions without CPACR access, escalation to HardFault with UsageFault disabled, BASEPRI and BASEPRI_MAX, FAULTMASK, preemption by group priority under two PRIGROUP settings, an IT block interrupted and resumed with its conditions, the 26-word floating-point frame with EXC_RETURN 0xFFFFFFE9 and the thread's S0 and FPSCR restored, the 8-word frame with and without the alignment padding, STREX after LDREX, CLREX, and an exception, PendSV tail-chaining from SVC, and STIR; WFI sleeping until an interrupt line rises and lockup on a fault in the HardFault handler; and MCR, MRC, MCRR, MRRC, and CDP reaching a coprocessor once CPACR grants access |
@@ -1311,7 +1383,7 @@ pattern to an SSD1306 OLED, both shown; an Uno filling a block on an ILI9341 and
 the touch screen touched and the RFID reader's card held by clicks; an Uno driving a servo and a NeoPixel among the
 timed parts, and a click on the infrared remote sending a frame; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; and version notes added on save, kept through undo, listed, and the note bar's Enter and Escape |
 | `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder and its web server forwarded once the computer joins its access point, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder); and, with `UBOARDSIM_DLC32_I2S_SKETCH` as for `Esp32ClassicTests`, the logic analyzer recording I2S0's pads and the beeper output with its I2S decoder reading the left word 0x80 |
-| `PicoViewTests` | The Pico window refusing a file that is not a boot ROM or a UF2 file, and not running without them; with the boot ROMs and pico-examples programs as for `Rp2040Tests` and `Rp2350Tests`, hello_serial printing in each board's serial console, an RP2040 UF2 file refused by the Pico 2, blink toggling the LED, a GPIO driven high and low from outside and kept through a reset, and the ROM kept for the next window |
+| `PicoViewTests` | The Pico window refusing a file that is not a boot ROM or a UF2 file, and not running without them; with the boot ROMs and pico-examples programs as for `Rp2040Tests` and `Rp2350Tests`, hello_serial printing in each board's serial console, an RP2040 UF2 file refused by the Pico 2, blink toggling the LED, a GPIO driven high and low from outside and kept through a reset, hello_usb printing over the USB serial port, pwm_led_fade dimming the LED, and the ROM kept for the next window |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.

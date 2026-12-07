@@ -231,7 +231,16 @@ public sealed class Resets : IRpDevice
 
     public uint Read(uint offset) => 0x08 == offset ? ~registers[0x00] & AllBlocks : registers.Read(offset);
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    /// <summary>Called after RESET is written, with the blocks newly put into reset.</summary>
+    public Action<uint>? BlocksReset { get; set; }
+
+    public void Write(uint offset, uint value)
+    {
+        uint before = registers[0x00];
+        registers.Write(offset, value);
+        uint entering = registers[0x00] & ~before;
+        if (0x00 == offset && 0 != entering) BlocksReset?.Invoke(entering);
+    }
 }
 
 /// <summary>The power-on state machine: every domain is powered (DONE reads all set).</summary>

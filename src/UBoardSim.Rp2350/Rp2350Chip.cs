@@ -7,7 +7,17 @@ using UBoardSim.Arm;
 using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
 using QspiFlash = UBoardSim.Rp2040.Peripherals.QspiFlash;
 using Uart = UBoardSim.Rp2040.Peripherals.Uart;
+using UBoardSim.Rp2040.Peripherals;
 using UBoardSim.Rp2350.Peripherals;
+using Gpio = UBoardSim.Rp2350.Peripherals.Gpio;
+using Clocks = UBoardSim.Rp2350.Peripherals.Clocks;
+using Resets = UBoardSim.Rp2350.Peripherals.Resets;
+using Psm = UBoardSim.Rp2350.Peripherals.Psm;
+using Xosc = UBoardSim.Rp2350.Peripherals.Xosc;
+using Rosc = UBoardSim.Rp2350.Peripherals.Rosc;
+using Pll = UBoardSim.Rp2350.Peripherals.Pll;
+using Watchdog = UBoardSim.Rp2350.Peripherals.Watchdog;
+using Sio = UBoardSim.Rp2350.Peripherals.Sio;
 using Timer = UBoardSim.Rp2350.Peripherals.Timer;
 
 namespace UBoardSim.Rp2350;
@@ -26,14 +36,17 @@ public sealed class Rp2350Chip
     public const int Quantum = 64;
     const ulong PicosecondsPerSecond = 1_000_000_000_000;
     const ulong IdleLimitPicoseconds = 1_000_000_000;
+    /// <summary>The longest skip while a peripheral is busy, so its interrupts wake the cores promptly.</summary>
+    const ulong ActiveIdleLimitPicoseconds = 10_000_000;
 
     public const uint FlashBase = 0x1000_0000;
     public const uint Uf2FamilyRp2350ArmSecure = 0xE48B_FF59, Uf2FamilyAbsolute = 0xE48B_FF57,
         Uf2FamilyData = 0xE48B_FF58;
 
     // NVIC interrupt numbers.
-    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqIoBank0 = 21, IrqSioFifo = 25, IrqSioBell = 26,
-        IrqSioMtimecmp = 29, IrqUart0 = 33, IrqUart1 = 34;
+    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPio0 = 15,
+        IrqIoBank0 = 21, IrqSioFifo = 25, IrqSioBell = 26, IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
+        IrqUart0 = 33, IrqUart1 = 34, IrqAdcFifo = 35, IrqI2c0 = 36, IrqI2c1 = 37;
 
     // RESETS bits.
     const int ResetTimer0 = 23, ResetTimer1 = 24;
@@ -57,14 +70,23 @@ public sealed class Rp2350Chip
     public Uart[] Uart { get; private set; } = null!;
     public Qmi Qmi { get; private set; } = null!;
     public RedundancyCoprocessor[] Redundancy { get; private set; } = null!;
+
+    /// <summary>PWM, ADC, SPI, I2C, DMA, and PIO.</summary>
+    public PeripheralSet Peripherals { get; private set; } = null!;
+
+    /// <summary>The devices and voltages connected to the peripherals, which last through resets.</summary>
+    public PeripheralConnections Connections { get; }
     readonly byte[] rom = new byte[Rp2350Bus.RomSize];
     readonly bool qfn60;
     byte[]? sram;
 
+    /// <summary>Cycles of clk_sys since power-on.</summary>
+    public ulong SystemCycles { get; private set; }
+
     /// <summary>Time since power-on, in picoseconds.</summary>
     public ulong TimePicoseconds { get; private set; }
 
-    UInt128 cpuRemainder, referenceRemainder;
+    UInt128 cpuRemainder, referenceRemainder, systemRemainder;
 
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
@@ -84,6 +106,7 @@ public sealed class Rp2350Chip
     {
         Flash = new QspiFlash(flashSize);
         this.qfn60 = qfn60;
+        Connections = new PeripheralConnections(qfn60 ? 4 : 8);
         Watchdog.ResetRequested = _ =>
         {
             resetReason = 1u << 28;
@@ -140,12 +163,16 @@ public sealed class Rp2350Chip
         Bus.Map(0x4006_8000, new RegisterBlock(RegisterTables.Busctrl));
         Bus.Map(0x4007_0000, Uart[0]);
         Bus.Map(0x4007_8000, Uart[1]);
-        Bus.Map(0x4008_0000, new RegisterBlock(RegisterTables.Spi));
-        Bus.Map(0x4008_8000, new RegisterBlock(RegisterTables.Spi));
-        Bus.Map(0x4009_0000, new RegisterBlock(RegisterTables.I2c));
-        Bus.Map(0x4009_8000, new RegisterBlock(RegisterTables.I2c));
-        Bus.Map(0x400A_0000, new RegisterBlock(RegisterTables.Adc));
-        Bus.Map(0x400A_8000, new RegisterBlock(RegisterTables.Pwm));
+        Peripherals?.Detach();
+        Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
+        Gpio.FunctionOutput = Peripherals.FunctionOutput;
+        Resets.BlocksReset = Peripherals.Rebuild;
+        Bus.Map(0x4008_0000, Peripherals.SpiSlot(0));
+        Bus.Map(0x4008_8000, Peripherals.SpiSlot(1));
+        Bus.Map(0x4009_0000, Peripherals.I2cSlot(0));
+        Bus.Map(0x4009_8000, Peripherals.I2cSlot(1));
+        Bus.Map(0x400A_0000, Peripherals.AdcSlot);
+        Bus.Map(0x400A_8000, Peripherals.PwmSlot);
         Bus.Map(0x400B_0000, Timers[0]);
         Bus.Map(0x400B_8000, Timers[1]);
         Bus.Map(0x400C_0000, new RegisterBlock(RegisterTables.HstxCtrl));
@@ -161,11 +188,11 @@ public sealed class Rp2350Chip
         Bus.Map(0x4012_0000, Otp);
         Bus.Map(0x4015_8000, new RegisterBlock(RegisterTables.GlitchDetector));
         Bus.Map(0x4016_0000, new RegisterBlock(RegisterTables.Tbman));
-        Bus.Map(0x5000_0000, new RegisterBlock(RegisterTables.Dma));
-        Bus.Map(0x5011_0000, new RegisterBlock(RegisterTables.Usb));
-        Bus.Map(0x5020_0000, new RegisterBlock(RegisterTables.Pio));
-        Bus.Map(0x5030_0000, new RegisterBlock(RegisterTables.Pio));
-        Bus.Map(0x5040_0000, new RegisterBlock(RegisterTables.Pio));
+        Bus.Map(0x5000_0000, Peripherals.DmaSlot);
+        Bus.Map(0x5011_0000, Peripherals.UsbSlot);
+        Bus.Map(0x5020_0000, Peripherals.PioSlot(0));
+        Bus.Map(0x5030_0000, Peripherals.PioSlot(1));
+        Bus.Map(0x5040_0000, Peripherals.PioSlot(2));
         var cores = new CortexM33[2];
         Redundancy = [new RedundancyCoprocessor(0), new RedundancyCoprocessor(1)];
         Redundancy[0].Peer = Redundancy[1];
@@ -250,6 +277,21 @@ public sealed class Rp2350Chip
         if (Bus.Sio.TimerInterrupt) bits |= 1UL << IrqSioMtimecmp;
         if (Uart[0].Interrupt) bits |= 1UL << IrqUart0;
         if (Uart[1].Interrupt) bits |= 1UL << IrqUart1;
+        var p = Peripherals;
+        for (int i = 0; 2 > i; ++i)
+        {
+            if (p.Pwm.Interrupt(i)) bits |= 1UL << (IrqPwmWrap0 + i);
+            for (int block = 0; 3 > block; ++block)
+                if (p.Pio[block].Interrupt(i)) bits |= 1UL << (IrqPio0 + 2 * block + i);
+        }
+        for (int i = 0; 4 > i; ++i)
+            if (p.Dma.Interrupt(i)) bits |= 1UL << (IrqDma0 + i);
+        if (p.Spi[0].Interrupt) bits |= 1UL << IrqSpi0;
+        if (p.Spi[1].Interrupt) bits |= 1UL << IrqSpi1;
+        if (p.Adc.Interrupt) bits |= 1UL << IrqAdcFifo;
+        if (p.I2c[0].Interrupt) bits |= 1UL << IrqI2c0;
+        if (p.I2c[1].Interrupt) bits |= 1UL << IrqI2c1;
+        if (p.Usb.Interrupt) bits |= 1UL << IrqUsbctrl;
         lines[0] = (uint)bits;
         lines[1] = (uint)(bits >> 32);
     }
@@ -283,8 +325,9 @@ public sealed class Rp2350Chip
         ulong elapsed;
         if (allAsleep)
         {
-            elapsed = IdleLimitPicoseconds;
-            if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, IdleLimitPicoseconds);
+            ulong limit = Peripherals.Active ? ActiveIdleLimitPicoseconds : IdleLimitPicoseconds;
+            elapsed = limit;
+            if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, limit);
             ulong cycles = (ulong)((UInt128)elapsed * sysHz / PicosecondsPerSecond);
             foreach (var core in Cores) core.SkipSleep((int)Math.Min(int.MaxValue, Math.Max(1, cycles)));
         }
@@ -324,7 +367,7 @@ public sealed class Rp2350Chip
         for (int t = 0; 2 > t; ++t)
         {
             if (Timers[t].TicksToNextAlarm is not ulong ticks) continue;
-            int generator = 0 == t ? Peripherals.Ticks.Timer0 : Peripherals.Ticks.Timer1;
+            int generator = 0 == t ? UBoardSim.Rp2350.Peripherals.Ticks.Timer0 : UBoardSim.Rp2350.Peripherals.Ticks.Timer1;
             if (Ticks.CyclesToNextTick(generator) is not ulong first) continue;
             ulong cycles = first + (ticks - 1) * (Ticks.Read((uint)(12 * generator + 4)) & 0x1FF);
             UInt128 picoseconds = (UInt128)cycles * PicosecondsPerSecond / refHz + 1;
@@ -340,22 +383,26 @@ public sealed class Rp2350Chip
         UInt128 total = (UInt128)picoseconds * Clocks.ReferenceHz + referenceRemainder;
         ulong referenceCycles = (ulong)(total / PicosecondsPerSecond);
         referenceRemainder = total % PicosecondsPerSecond;
-        ulong systemCycles = (ulong)((UInt128)picoseconds * sysHz / PicosecondsPerSecond);
+        UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
+        ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
+        systemRemainder = systemTotal % PicosecondsPerSecond;
         uint inReset = Resets.InReset;
         for (int t = 0; 2 > t; ++t)
         {
-            ulong ticks = Ticks.Count(0 == t ? Peripherals.Ticks.Timer0 : Peripherals.Ticks.Timer1, referenceCycles);
+            ulong ticks = Ticks.Count(0 == t ? UBoardSim.Rp2350.Peripherals.Ticks.Timer0 : UBoardSim.Rp2350.Peripherals.Ticks.Timer1, referenceCycles);
             if (0 != (inReset & (1u << (0 == t ? ResetTimer0 : ResetTimer1)))) continue;
             Timers[t].Count(Timers[t].CountsSystemClock ? systemCycles : ticks);
         }
-        Watchdog.Count(Ticks.Count(Peripherals.Ticks.Watchdog, referenceCycles));
-        ulong riscvTicks = Ticks.Count(Peripherals.Ticks.RiscV, referenceCycles);
+        Watchdog.Count(Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.Watchdog, referenceCycles));
+        ulong riscvTicks = Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.RiscV, referenceCycles);
         Bus.Sio.CountTimer(Bus.Sio.TimerFullSpeed ? systemCycles : riscvTicks);
         for (int c = 0; 2 > c; ++c)
         {
-            ulong sysTickTicks = Ticks.Count(0 == c ? Peripherals.Ticks.Proc0 : Peripherals.Ticks.Proc1, referenceCycles);
+            ulong sysTickTicks = Ticks.Count(0 == c ? UBoardSim.Rp2350.Peripherals.Ticks.Proc0 : UBoardSim.Rp2350.Peripherals.Ticks.Proc1, referenceCycles);
             if (0 != sysTickTicks) Cores[c].CountSysTickReference((uint)Math.Min(uint.MaxValue, sysTickTicks));
         }
+        Peripherals.Tick(systemCycles, sysHz, Clocks.PeripheralHz, Clocks.AdcHz, inReset, SystemCycles);
+        SystemCycles += systemCycles;
     }
 
     /// <summary>Runs for at least <paramref name="seconds"/> of emulated time.</summary>

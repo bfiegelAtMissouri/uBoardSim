@@ -86,6 +86,32 @@ public class PicoViewTests
             Assert.Null(board.Driven(15));
             Assert.False(board.Level(15));
             Gui.Screenshot(window, "pico2-blink");
+
+            // Over USB: hello_usb's serial port, opened by the computer, prints in the console.
+            string usbProgram = Path.Combine(programs, "hello_usb.uf2");
+            if (File.Exists(usbProgram))
+            {
+                Assert.True(view.LoadProgram("hello_usb.uf2", File.ReadAllBytes(usbProgram)));
+                for (int step = 0; 60 > step && 2 > view.ConsoleText.Split("Hello, world!").Length - 1; ++step) view.Advance(0.05);
+                Assert.Equal(2, view.ConsoleText.Split("Hello, world!").Length - 1);
+                Assert.True(view.Board!.Connections.UsbHost.SerialOpen);
+            }
+
+            // PWM dims the LED: pwm_led_fade's duty cycle passes through the middle of its range.
+            string fadeProgram = Path.Combine(programs, "pwm_led_fade.uf2");
+            if (File.Exists(fadeProgram))
+            {
+                Assert.True(view.LoadProgram("pwm_led_fade.uf2", File.ReadAllBytes(fadeProgram)));
+                bool dimmed = false;
+                for (int step = 0; 40 > step && !dimmed; ++step)
+                {
+                    view.Advance(0.02);
+                    double brightness = view.Board!.LedBrightness;
+                    dimmed = 0.1 < brightness && 0.9 > brightness;
+                }
+                Assert.True(dimmed);
+                Gui.Screenshot(window, "pico2-led-fade");
+            }
         });
         // The next window finds the ROM in the folder.
         Gui.RunPico(new FirmwareStore(folder, ""), window =>

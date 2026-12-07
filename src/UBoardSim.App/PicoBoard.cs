@@ -3,6 +3,7 @@
 
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Rp2040;
+using UBoardSim.Rp2040.Peripherals;
 using UBoardSim.Rp2350;
 
 namespace UBoardSim.App;
@@ -18,20 +19,28 @@ public enum PicoModel
 }
 
 /// <summary>
-/// A Raspberry Pi Pico or Pico 2 board around its chip: the LED on GP25, the BOOTSEL button, UART0 as the serial
-/// console, and GPIO pins that can be driven from outside. Driven pins and the BOOTSEL button keep their state through
-/// chip resets.
+/// A Raspberry Pi Pico or Pico 2 board around its chip: the LED on GP25, the BOOTSEL button, the USB connector (to a
+/// computer that opens the board's USB serial port), UART0 as a serial console, VBUS sensed on GP24 and VSYS / 3 on
+/// ADC3 (GP29), and GPIO pins that can be driven from outside. Driven pins and the BOOTSEL button keep their state
+/// through chip resets. The serial console also reads GP0 as 115200 baud serial while a PIO block drives it.
 /// </summary>
 public sealed class PicoBoard
 {
     /// <summary>The GPIO that drives the board's LED.</summary>
     public const int LedPin = 25;
 
+    /// <summary>The GPIO that senses VBUS (high while the USB cable powers the board).</summary>
+    public const int VbusSensePin = 24;
+
     /// <summary>The GPIO pins of the chip (the RP2040, and the RP2350A in its 60-pin package, have 30).</summary>
     public const int GpioPins = 30;
 
     /// <summary>The RP2040's boot ROM size in bytes.</summary>
     public const int Rp2040RomSize = 16 << 10;
+
+    /// <summary>VSYS with the board powered from USB: 5 V less the drop of the Schottky diode between VBUS and VSYS
+    /// (about 0.3 V).</summary>
+    public const double UsbPoweredVsys = 4.7;
 
     /// <summary>The RP2350's boot ROM, release A4 of pico-bootrom-rp2350 (the version in the A4 chips).</summary>
     public static readonly FirmwareFile Rp2350Rom = new(
@@ -50,11 +59,19 @@ public sealed class PicoBoard
     readonly Rp2350Chip? rp2350;
     readonly bool?[] driven = new bool?[GpioPins];
     readonly Queue<byte> typed = new();
+    readonly UartPinDecoder gp0Decoder = new(115200);
     bool bootsel;
     int resetsSeen;
 
     /// <summary>Called with each byte UART0 sends.</summary>
     public event Action<byte>? UartWritten;
+
+    /// <summary>Called with the bytes the board sends to the computer over its USB serial port.</summary>
+    public event Action<byte[]>? UsbWritten;
+
+    /// <summary>Called with each byte read from GP0 while a PIO block drives it (a PIO UART on the console's pin).
+    /// </summary>
+    public event Action<byte>? Gp0Decoded;
 
     /// <param name="model">The board.</param>
     /// <param name="rom">The chip's boot ROM image.</param>
@@ -73,8 +90,23 @@ public sealed class PicoBoard
             rp2350.LoadRom(rom);
             rp2350.ConsoleWritten += value => UartWritten?.Invoke(value);
         }
+        Connections.AdcVoltages[3] = UsbPoweredVsys / 3;
+        Connections.UsbHost.SerialReceived = data => UsbWritten?.Invoke(data);
+        gp0Decoder.Received = value => Gp0Decoded?.Invoke(value);
+        driven[VbusSensePin] = true;
         Restore();
     }
+
+    /// <summary>The devices and voltages connected to the chip's peripherals, and the computer on the USB cable.
+    /// </summary>
+    public PeripheralConnections Connections => null != rp2040 ? rp2040.Connections : rp2350!.Connections;
+
+    /// <summary>The chip's PWM, ADC, SPI, I2C, DMA, PIO, and USB.</summary>
+    public PeripheralSet Peripherals => null != rp2040 ? rp2040.Peripherals : rp2350!.Peripherals;
+
+    IPinBank Pins => null != rp2040 ? rp2040.Gpio : rp2350!.Gpio;
+
+    ulong SystemHz => null != rp2040 ? rp2040.Clocks.SysHz : rp2350!.Clocks.SystemHz;
 
     /// <summary>Emulated time since power-on, in seconds.</summary>
     public double Seconds => (null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds) / 1e12;
@@ -105,12 +137,16 @@ public sealed class PicoBoard
             else rp2350!.RunRound();
             if (ResetCount != resetsSeen) Restore();
         }
+        gp0Decoder.Advance(null != rp2040 ? rp2040.SystemCycles : rp2350!.SystemCycles, SystemHz);
     }
 
-    /// <summary>Sends text to UART0's receiver, a byte at a time as the receive FIFO empties.</summary>
+    /// <summary>Sends text to UART0's receiver, a byte at a time as the receive FIFO empties, and to the board's USB
+    /// serial port.</summary>
     public void Type(string text)
     {
-        foreach (byte value in System.Text.Encoding.UTF8.GetBytes(text)) typed.Enqueue(value);
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        foreach (byte value in bytes) typed.Enqueue(value);
+        if (Connections.UsbHost.SerialOpen) Connections.UsbHost.SendSerial(bytes);
     }
 
     void Feed()
@@ -121,10 +157,21 @@ public sealed class PicoBoard
     }
 
     /// <summary>The pin's level: what the chip drives, else what is driven from outside, else its pull.</summary>
-    public bool Level(int pin) => null != rp2040 ? rp2040.Gpio.Level(pin) : rp2350!.Gpio.Level(pin);
+    public bool Level(int pin) => Pins.Level(pin);
 
     /// <summary>Whether the chip drives the pin.</summary>
     public bool IsOutput(int pin) => null != rp2040 ? rp2040.Gpio.PadOutput(pin).Enable : rp2350!.Gpio.PadOutput(pin).Enable;
+
+    /// <summary>The LED's brightness from 0 to 1: the duty cycle while PWM drives GP25, else its level.</summary>
+    public double LedBrightness
+    {
+        get
+        {
+            if (Pwm.Function == Pins.Function(LedPin) && IsOutput(LedPin))
+                return Peripherals.Pwm.DutyCycle(Pwm.SliceOf(LedPin), LedPin & 1);
+            return Level(LedPin) ? 1 : 0;
+        }
+    }
 
     /// <summary>The level driven onto the pin from outside, or null for none.</summary>
     public bool? Driven(int pin) => driven[pin];
@@ -149,12 +196,50 @@ public sealed class PicoBoard
         }
     }
 
-    /// <summary>Applies the outside drives and the button to the chip's peripherals, which a reset rebuilds.</summary>
+    /// <summary>The voltage on ADC input <paramref name="channel"/> (0 to 2 are GP26 to GP28 on the header).</summary>
+    public double? AdcVoltage(int channel) => Connections.AdcVoltages[channel];
+
+    /// <summary>Applies a voltage to ADC input <paramref name="channel"/>; null leaves the pin's digital level.</summary>
+    public void SetAdcVoltage(int channel, double? volts)
+    {
+        Connections.AdcVoltages[channel] = volts;
+    }
+
+    /// <summary>The chip's temperature, which its temperature sensor reads.</summary>
+    public double TemperatureCelsius
+    {
+        get => Connections.TemperatureCelsius;
+        set
+        {
+            Connections.TemperatureCelsius = value;
+            Peripherals.Adc.TemperatureCelsius = value;
+        }
+    }
+
+    /// <summary>Applies the outside drives, the button, and the GP0 reader to the chip's GPIOs and peripherals, which a
+    /// reset rebuilds.</summary>
     void Restore()
     {
         resetsSeen = ResetCount;
         for (int pin = 0; GpioPins > pin; ++pin)
             if (driven[pin] is bool level) Drive(pin, level);
         Bootsel = bootsel;
+        Peripherals.Adc.TemperatureCelsius = Connections.TemperatureCelsius;
+        Action<int, bool> watch = (pin, level) =>
+        {
+            if (0 != pin) return;
+            uint function = Pins.Function(0);
+            if (6 <= function && 8 >= function) gp0Decoder.Level(level, Pins.CycleCount, SystemHz);
+        };
+        if (null != rp2040)
+        {
+            rp2040.Gpio.PinWatchMask = 1;
+            rp2040.Gpio.PinChanged = watch;
+        }
+        else
+        {
+            rp2350!.Gpio.PinWatchMask = 1;
+            rp2350.Gpio.PinChanged = watch;
+        }
     }
 }
