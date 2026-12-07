@@ -276,6 +276,13 @@ public abstract class AvrBoard : IBoard
         ain0PinName = HeaderPinAt(chip.Comparator.Ain0Port, chip.Comparator.Ain0Pin);
         ain1PinName = HeaderPinAt(chip.Comparator.Ain1Port, chip.Comparator.Ain1Pin);
         ConnectDrivenAnalogInputs();
+        if (true == ClockSource?.ClockOutput && Chip.ClockPins is { } outputPins)
+        {
+            ClockOutputPin = pins.FirstOrDefault(pin => outputPins.ClockOutput.Port == pin.Port.PortConfig.PORT
+                && outputPins.ClockOutput.Pin == pin.Bit);
+            Clock.FrequencyChanged += () => ClockOutputChanged?.Invoke();
+            Cpu.SleepChanged += _ => ClockOutputChanged?.Invoke();
+        }
 
         Cpu.SleepChanged += sleeping =>
         {
@@ -455,6 +462,10 @@ public abstract class AvrBoard : IBoard
             SetPortFunction(clockPins.Xtal1, ClockSource.UsesXtal1);
             SetPortFunction(clockPins.Xtal2, ClockSource.UsesXtal2);
         }
+        if (null != ClockOutputPin)
+        {
+            ClockOutputPin.Port.PeripheralOverridePin(ClockOutputPin.Bit, true, true);
+        }
         if (Chip.ResetPin is { } resetPin && Cpu.GpioByPort.TryGetValue(resetPin.Port, out var resetPort))
         {
             resetPort.SetPinUnavailable(resetPin.Pin, !Fuses.ResetDisabled);
@@ -468,6 +479,24 @@ public abstract class AvrBoard : IBoard
             port.SetPortFunctionOverride(pin.Pin, oscillator ? PortFunctionOverride.Disconnected : PortFunctionOverride.None);
         }
     }
+
+    /// <summary>
+    /// The pin on CLKO when the CKOUT fuse is programmed, which outputs the system clock (after the prescaler) from
+    /// reset on, taking the pin from its port; null otherwise. Its edges, two in every CPU cycle, are finer than the
+    /// simulator's step of one CPU cycle, so the pin drives high and reports the clock's frequency
+    /// (<see cref="ClockOutputHz"/>) to what reads it.
+    /// </summary>
+    public AvrDigitalPin? ClockOutputPin { get; private set; }
+
+    /// <summary>The frequency on CLKO, in hertz: the system clock, or 0 in power-down and power-save, where the
+    /// oscillator stops, and with CKOUT unprogrammed.</summary>
+    public double ClockOutputHz => null == ClockOutputPin
+        || PowerManagement.SleepKind is AvrPowerManagement.PowerDown or AvrPowerManagement.PowerSave
+        ? 0
+        : Clock.Frequency;
+
+    /// <summary>Raised when <see cref="ClockOutputHz"/> may have changed: CLKPR, a reset, or a sleep.</summary>
+    public event Action? ClockOutputChanged;
 
     /// <summary>True when the chip's clock source is a reserved fuse setting: the simulator holds it in reset, as what
     /// the chip does is undefined.</summary>

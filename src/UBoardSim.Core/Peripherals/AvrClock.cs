@@ -71,6 +71,7 @@ public sealed class AvrClock
                 cyclesAtChange = cpu.Cycles;
                 prescalerValue = Prescalers[index];
                 cpu.Data[config.CLKPR] = (byte)index;
+                FrequencyChanged?.Invoke();
             }
             return true;
         };
@@ -88,6 +89,7 @@ public sealed class AvrClock
         clockEnabledCycles = 0;
         prescalerValue = InitialPrescaler;
         cpu.Data[clkpr] = (byte)System.Numerics.BitOperations.Log2((uint)InitialPrescaler);
+        FrequencyChanged?.Invoke();
     }
 
     /// <summary>Starts the time again from 0 at the current cycle, as at power-on.</summary>
@@ -100,6 +102,9 @@ public sealed class AvrClock
     /// <summary>Raised just before the CPU clock frequency changes (CLKPR, or a reset), while <see cref="Frequency"/>
     /// is still the old one.</summary>
     public event Action? FrequencyChanging;
+
+    /// <summary>Raised just after the CPU clock frequency changes.</summary>
+    public event Action? FrequencyChanged;
 
     /// <summary>The CPU clock frequency in hertz.</summary>
     public double Frequency => (double)baseFreqHz / prescalerValue;

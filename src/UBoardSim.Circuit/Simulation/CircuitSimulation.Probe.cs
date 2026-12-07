@@ -4,6 +4,7 @@
 using UBoardSim.Circuit.Electrical;
 using UBoardSim.Components;
 using UBoardSim.Components.Instruments;
+using UBoardSim.Core.Boards;
 
 namespace UBoardSim.Circuit.Simulation;
 
@@ -101,10 +102,21 @@ public sealed partial class CircuitSimulation
             var recording = new LogicCapture(channels.Select(c => ChannelNames[c]).ToArray(),
                 channels.Select(LevelOf).ToArray(), Now);
             capture = recording;
+            clockChannels.Clear();
             for (int index = 0; channels.Count > index; ++index)
             {
                 int slot = index;
                 var pin = points[channels[index]];
+                if (simulation.clockNets.TryGetValue(simulation.NodeOf(pin), out var clockBoard))
+                {
+                    // A CLKO net: its edges come from the clock's frequency, drawn up to now whenever it changes.
+                    var clock = new ClockChannel(slot, clockBoard, Now, clockBoard.ClockOutputHz);
+                    clockChannels.Add(clock);
+                    Action changed = () => DrawClock(clock);
+                    clockBoard.ClockOutputChanged += changed;
+                    unsubscribe.Add(() => clockBoard.ClockOutputChanged -= changed);
+                    continue;
+                }
                 unsubscribe.Add(simulation.Watch(pin, () => recording.Add(slot, simulation.Time, simulation.Volts(pin) >= threshold)));
             }
             return recording;
@@ -112,10 +124,61 @@ public sealed partial class CircuitSimulation
 
         public void Stop()
         {
+            foreach (var clock in clockChannels) DrawClock(clock);
+            clockChannels.Clear();
             foreach (var action in unsubscribe) action();
             unsubscribe.Clear();
             capture?.Extend(Now);
             capture = null;
+        }
+
+        /// <summary>A CLKO channel: the time and level its edges are drawn to, and the frequency since then.</summary>
+        private sealed class ClockChannel(int slot, AvrBoard board, double since, double hz)
+        {
+            public int Slot { get; } = slot;
+            public AvrBoard Board { get; } = board;
+            public double Since { get; set; } = since;
+            public double Hz { get; set; } = hz;
+            public bool Level { get; set; } = true;
+        }
+
+        private readonly List<ClockChannel> clockChannels = [];
+
+        /// <summary>Draws a CLKO channel's edges from where it was drawn to up to now at the frequency it had, a high
+        /// half period then a low one; a stopped clock (0 Hz) holds the line low.</summary>
+        private void DrawClock(ClockChannel clock)
+        {
+            if (null == capture) return;
+            double now = Now;
+            if (0 < clock.Hz)
+            {
+                double half = 0.5 / clock.Hz;
+                double edge = clock.Since;
+                while (edge + half <= now && !capture.Truncated)
+                {
+                    edge += half;
+                    clock.Level = !clock.Level;
+                    capture.Add(clock.Slot, edge, clock.Level);
+                }
+                clock.Since = edge;
+            }
+            else
+            {
+                if (clock.Level) capture.Add(clock.Slot, clock.Since, false);
+                clock.Level = false;
+                clock.Since = now;
+            }
+            double newHz = clock.Board.ClockOutputHz;
+            if (newHz != clock.Hz)
+            {
+                clock.Hz = newHz;
+                clock.Since = Math.Max(clock.Since, now);
+                if (0 < newHz && !clock.Level)
+                {
+                    clock.Level = true;
+                    capture.Add(clock.Slot, clock.Since, true);
+                }
+            }
         }
     }
 }

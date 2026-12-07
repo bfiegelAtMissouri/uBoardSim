@@ -108,6 +108,29 @@ public class MicrocontrollerChipTests
         Assert.False(chip.HeldInReset);
     }
 
+    [Fact(DisplayName = "ATmega328P chip: with CKOUT, a logic analyzer on CLKO (PB0) records the 8 MHz clock, and a voltmeter reads its average, half the supply")]
+    public void ClockOutputOnBreadboard()
+    {
+        var project = Bench(16_000_000, []);
+        var chipPart = project.Parts.Single(part => "chip" == part.Id);
+        chipPart.Params![BoardKinds.LowFuseParam] = Project.Value(0xA2); // the internal 8 MHz oscillator, CKOUT
+        var simulation = new CircuitSimulation(project, Library);
+        Assert.Empty(simulation.Warnings);
+        Load(simulation.Board!, "loop: rjmp loop");
+        Load(simulation.Boards["chip"], "loop: rjmp loop");
+        simulation.PowerOn();
+        simulation.RunMilliseconds(1);
+        var probe = simulation.CreateLogicProbe();
+        int channel = probe.ChannelNames.ToList().IndexOf("chip.PB0");
+        Assert.True(0 <= channel);
+        var capture = probe.Start([channel]);
+        simulation.RunMilliseconds(0.01); // 10 µs: 80 periods, 160 edges
+        probe.Stop();
+        Assert.InRange(capture.EdgeCount, 158, 161);
+        var meter = simulation.CreateVoltmeter(new PinRef("chip", "PB0"), new PinRef("chip", "GND"));
+        Assert.InRange(meter.Instant, 2.4, 2.6);
+    }
+
     [Fact(DisplayName = "ATmega328P chip: without VCC it does nothing; powered, it runs its program at its own clock, and RESET held low holds it in reset")]
     public void RunsAtItsClock()
     {

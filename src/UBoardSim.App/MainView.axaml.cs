@@ -1464,7 +1464,7 @@ public partial class MainView : UserControl
         };
         Note(clock + pins + (fuses.ResetDisabled ? " RSTDISBL: pin 1 is PC6, a port pin, and external reset does not work." : "") +
             (fuses.WatchdogAlwaysOn ? " WDTON: the watchdog is always on." : "") +
-            (source.ClockOutput ? " CKOUT is programmed, but the clock output is not simulated." : ""));
+            (source.ClockOutput ? " CKOUT: PB0 (D8) outputs the clock; a logic analyzer draws its edges, and the net carries its average voltage." : ""));
         Note("Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) has the chip's internal " +
             "pull-up; held low, it holds the chip in reset. The crystal itself is not simulated, only its frequency. SDA " +
             "is PC4 and SCL is PC5: an I2C bus needs pull-up resistors.");

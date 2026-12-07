@@ -140,4 +140,25 @@ public class ClockSourceTests
         Assert.Equal(128_000, chip.CpuFrequencyHz);
         Assert.Equal(128_000, chip.Clock.Frequency);
     }
+
+    [Fact(DisplayName = "Clock source: CKOUT drives CLKO (PB0) from its port and reports the system clock after CLKPR, and nothing in power-down")]
+    public void ClockOutput()
+    {
+        var chip = Chip(0xA2); // the internal 8 MHz oscillator, CKOUT programmed
+        Assert.NotNull(chip.ClockOutputPin);
+        Assert.Equal("D8", chip.ClockOutputPin!.Name);
+        Assert.Equal(8e6, chip.ClockOutputHz);
+        Assert.Equal(PinState.High, chip.Port('B').GetPinState(0)); // an output whatever DDRB holds
+        int changes = 0;
+        chip.ClockOutputChanged += () => ++changes;
+        chip.Cpu.WriteData(CLKPR, 0x80);
+        chip.Cpu.WriteData(CLKPR, 0x01); // divide by 2
+        Assert.Equal(4e6, chip.ClockOutputHz);
+        Assert.True(0 < changes);
+        chip.Cpu.SleepMode = AvrPowerManagement.PowerDown;
+        chip.Cpu.Sleeping = true;
+        Assert.Equal(0, chip.ClockOutputHz);
+
+        Assert.Null(Chip(0xE2).ClockOutputPin); // CKOUT unprogrammed
+    }
 }

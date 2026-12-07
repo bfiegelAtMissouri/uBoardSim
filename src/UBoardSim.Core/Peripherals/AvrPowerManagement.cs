@@ -141,6 +141,10 @@ public sealed class AvrPowerManagement
     /// <summary>The sleep mode of the current sleep, or null while the CPU runs.</summary>
     public int? SleepMode => cpu.Sleeping ? cpu.SleepMode : null;
 
+    /// <summary>The kind of the current sleep (<see cref="PowerDown"/>, <see cref="PowerSave"/>, and the others),
+    /// whatever the chip's SM bits for it, or null while the CPU runs.</summary>
+    public int? SleepKind => cpu.Sleeping ? CurrentMode : null;
+
     /// <summary>The clock domains that the power reduction registers stop.</summary>
     private int PrrMask
     {

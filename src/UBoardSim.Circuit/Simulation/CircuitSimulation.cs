@@ -388,6 +388,9 @@ public sealed partial class CircuitSimulation
     /// Whether every other pin on a board pin's net is a breadboard hole, a capacitor's lead, or a pin that reads the
     /// board pin directly (the screen's SPI, CS, and DC). D0 is never such a pin: the USB serial chip drives it.
     /// </summary>
+    /// <summary>The nets that a microcontroller's CLKO drives with its clock, and the microcontroller.</summary>
+    private readonly Dictionary<Node, AvrBoard> clockNets = [];
+
     private bool OnlyReadDigitally(PinRef boardPin)
     {
         // The Uno's D0 and a chip's Serial Monitor RX pin take the Serial Monitor's drive through the network.
@@ -513,6 +516,18 @@ public sealed partial class CircuitSimulation
             if (boardPullUps && i2cLine)
             {
                 Network.Add(new Driver(node)).Drive(supply, 10_000);
+            }
+            else if (ReferenceEquals(pin, uno.ClockOutputPin))
+            {
+                // CLKO with CKOUT programmed: a square wave at the system clock, two edges in every CPU cycle, finer
+                // than the simulation's step. The net carries its average, half the supply, and a logic analyzer draws
+                // its edges from the frequency (ClockNets).
+                var clockDriver = Network.Add(new Driver(node));
+                void UpdateClock() => clockDriver.Drive(0 < uno.ClockOutputHz ? uno.SupplyVolts / 2 : 0, AvrOutputOhms);
+                uno.ClockOutputChanged += UpdateClock;
+                UpdateClock();
+                clockNets[node] = uno;
+                continue;
             }
             else if (OnlyReadDigitally(partPin))
             {

@@ -46,6 +46,10 @@ own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE
   whole cycles, uses 3; the analog comparator's output synchronizer delays ACO 1 to 2 cycles, and the simulator uses
   2. The ATmega48 can measure all six.
 
+- **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
+  power-down and power-save, where the oscillator stops, and keeps it running in the others. The ATmega48, with CKOUT
+  programmed, can show it.
+
 ## Every AVR chip
 
 ### CPU and instruction set
@@ -61,9 +65,6 @@ own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE
   pins. The ATmega2560's and the ATtiny chips' fuses do not yet: they run at the frequency given, with fixed start-up
   times (see T84-4, T313-6, and T85-8 for the ATtiny crystals). The datasheets give the reset delays as 4.1 ms and 65 ms (4 ms in places) at VCC = 5 V; the
   simulator uses 4.1 and 65 ms at every supply voltage.
-- **G5. CKOUT.** The clock output fuse is not modeled. CLKO toggles twice in every CPU cycle, and the simulator's
-  smallest step is one CPU cycle, so CLKO cannot be drawn edge by edge; it needs another form, such as a pin that
-  reports its frequency to the parts and instruments that read it.
 - **G21. Peripheral timing after a CLKPR change.** The EEPROM's programming time, the self-programming time, the ADC's
   settling time, the brown-out detector's minimum pulse, and the baud, SPI, and SCL rates that the simulator reports
   are worked out from the clock frequency after a reset. A program that changes CLKPR changes the CPU's cycle time
@@ -184,8 +185,8 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: the ATtiny and ATmega2560 parts of G4 and G9, T84-4, T313-6, T85-8, G21, and G5 (its form to be
-   decided); G10 with G12; G6 once the ATmega48 is measured.
+1. Fuses and clocks: the ATtiny and ATmega2560 parts of G4 and G9, T84-4, T313-6, T85-8, and G21; G10 with G12;
+   G6 once the ATmega48 is measured.
 2. Self-programming: G11.
 3. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
 4. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
