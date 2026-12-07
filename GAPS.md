@@ -37,6 +37,11 @@ rather than 0x1E 0x92 0x0A), in having no BODS or BODSE in MCUCR, and in a stron
 application note AVR512).
 
 - **V1. ATmega48.** The original ATmega48 as a chip option, with its signature and without BOD disable.
+- **V2. Prescaler timing.** The datasheet says the first count after a timer selects clk/N comes 1 to N+1 cycles
+  later; the simulator gives 1 to N (a clock select takes effect one cycle after the write, and the timer counts at the
+  free-running prescaler's next tick). It does not say whether TSM halts a timer at clk/1, which does not come from the
+  prescaler (the simulator keeps it counting), or in which cycle a PSRSYNC reset restarts the prescaler (the simulator
+  restarts it in the cycle of the write). The ATmega48 on the STK500 can measure all three.
 
 ## Every AVR chip
 
@@ -54,8 +59,6 @@ application note AVR512).
   are not offered.
 - **G5. CKOUT.** The clock output fuse (CLKO pin) is not modeled.
 - **G6. OSCCAL.** Stored; writing it does not change the clock frequency.
-- **G7. Prescaler reset (GTCCR).** TSM, PSRSYNC, and PSRASY on the ATmega parts, and TSM and PSR10 on the ATtiny24/44/84
-  and ATtiny2313A/4313, have no hook.
 
 ### Fuses, reset, and lock bits
 
@@ -76,6 +79,9 @@ application note AVR512).
 - **G15. Compare match after a TCNT write.** The datasheets say a TCNT write blocks a compare match on the next timer
   clock. The code (from avr8js) evaluates the compare at the write. To be tested against the datasheet and fixed if
   wrong.
+- **G20. Compare match one timer clock early.** The datasheets say a match (TCNT equal to OCRnx) sets OCFnx at the
+  next timer clock, and the output compare pin and a CTC clear act there too. The code (from avr8js) sets the flag and
+  changes the pin in the timer clock that makes TCNT equal to OCRnx, one timer clock early: with clk/64, 64 cycles.
 - **G16. External clock synchronization on T0 and T1.** The 2.5 to 3.5 cycle delay and the f/2.5 limit.
 - **G17. ADC data register lock.** Reading ADCL must lock ADCL and ADCH until ADCH is read.
 - **G18. Analog comparator delay.** ACO changes at once; the 1 to 2 cycle synchronization delay is not modeled.
@@ -101,7 +107,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
   time.
 - **T85-4. Timer/Counter1 synchronization delays.** The one or two cycle delay between a register write or a compare
   match and its effect.
-- **T85-5. TSM and PSR0.** Stored; they do not halt or reset the Timer/Counter0 prescaler.
 - **T85-7. Reset pin as I/O (PB5).** See G9.
 - **T85-8. Clock options.** Only the internal 8 MHz oscillator, the same divided by 8, and the 16 MHz PLL are offered;
   not the crystal on PB3 and PB4, the 128 kHz oscillator, or the 6.4 MHz ATtiny15 compatibility mode.
@@ -110,7 +115,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 ## ATtiny24/44/84
 
 - **T84-2. Self-programming.** See G11.
-- **T84-3. Prescaler reset (GTCCR TSM, PSR10).** See G7.
 - **T84-4. Crystal clock.** Not offered; it must take PB0 and PB1 from GPIO when chosen.
 - **T84-5. Reset pin as I/O (PB3).** See G9.
 - **T84-6. debugWIRE.** See G13.
@@ -119,7 +123,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 
 - **T313-2. Self-programming.** See G11.
 - **T313-3. BODCR.** BODS and BODSE are stored, but the brown-out detector stays on in sleep.
-- **T313-4. Prescaler reset (GTCCR TSM, PSR10).** See G7.
 - **T313-6. Crystal clock.** Not offered; it must take PA0 and PA1 from GPIO when chosen.
 - **T313-7. Reset pin as I/O (PA2).** See G9.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
@@ -180,10 +183,10 @@ appearance.
 
 ## Order of work
 
-1. Shared timing details: G7, G15, G16, G17, G18, T85-3, T85-4, T85-5, M1, M2, M3.
+1. Shared timing details: G15 and G20, G16, G17, G18, T85-3, T85-4, M1, M2, M3.
 2. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
 3. Self-programming: G11.
-4. Programming and debug interfaces: G12, G13, G14; then G19, measured on the ATmega48.
+4. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
    rest.
 6. M4, M5, MC3.

@@ -79,8 +79,8 @@ public static class AvrTinyTimer1Configs
 /// lock; PCKE can be set only with PLLE set; LSM halves PCK to 32 MHz.</item>
 /// </list>
 /// Not simulated: the synchronization delays (one or two clock cycles) between a register write or a compare match and
-/// its effect, the dead time generator (DT1A, DT1B, DTPS1: the outputs switch without dead time), and GTCCR TSM and
-/// PSR0, which are stored but do not halt Timer/Counter0.
+/// its effect, and the dead time generator (DT1A, DT1B, DTPS1: the outputs switch without dead time). GTCCR TSM and
+/// PSR0 belong to Timer/Counter0's prescaler (<see cref="AvrPrescalerReset"/>).
 /// </summary>
 public sealed class AvrTinyTimer1
 {
@@ -89,8 +89,7 @@ public sealed class AvrTinyTimer1
     private const int COM1A_SHIFT = 4;
 
     // GTCCR bits
-    private const byte TSM = 0x80, PWM1B = 0x40, COM1B_MASK = 0x30, FOC1B = 0x08, FOC1A = 0x04, PSR1 = 0x02,
-        PSR0 = 0x01;
+    private const byte PWM1B = 0x40, COM1B_MASK = 0x30, FOC1B = 0x08, FOC1A = 0x04, PSR1 = 0x02;
     private const int COM1B_SHIFT = 4;
 
     // TIMSK and TIFR bits
@@ -170,8 +169,8 @@ public sealed class AvrTinyTimer1
         cpu.WriteHooks[config.GTCCR] = (value, _, _, _) =>
         {
             Advance();
-            // FOC1x and PSR1 read as zero; PSR0 stays set only while TSM holds it.
-            cpu.Data[config.GTCCR] = (byte)(value & (TSM | PWM1B | COM1B_MASK | (0 != (value & TSM) ? PSR0 : 0)));
+            // FOC1x and PSR1 read as zero. TSM and PSR0 are stored by Timer/Counter0's prescaler reset logic.
+            cpu.Data[config.GTCCR] = (byte)(value & (PWM1B | COM1B_MASK));
             if (0 != (value & PSR1))
             {
                 prescaler = 0;

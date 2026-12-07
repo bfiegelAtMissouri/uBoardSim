@@ -518,11 +518,13 @@ public class TimerTests
         cpu.Cycles = 1;
         cpu.Tick();
 
-        cpu.Cycles = 1 + 511;
+        // The prescaler runs freely from cycle 0, so the counts come at its ticks, cycles 256 and 512 (avr8js counts
+        // from the clock select write, so its test expects them at cycles 257 and 513).
+        cpu.Cycles = 511;
         cpu.Tick();
         Assert.Equal(1, cpu.ReadData(TCNT2));
 
-        cpu.Cycles = 1 + 512;
+        cpu.Cycles = 512;
         cpu.Tick();
         Assert.Equal(2, cpu.ReadData(TCNT2));
     }

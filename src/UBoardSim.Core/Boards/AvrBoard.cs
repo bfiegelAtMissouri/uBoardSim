@@ -76,6 +76,9 @@ public abstract class AvrBoard : IBoard
     /// <summary>The ATtiny25/45/85's Timer/Counter1, or null on other chips.</summary>
     public AvrTinyTimer1? TinyTimer1 { get; }
 
+    /// <summary>GTCCR's prescaler resets (PSRSYNC, PSRASY, PSR10, PSR0) and TSM.</summary>
+    public AvrPrescalerReset PrescalerReset { get; }
+
     /// <summary>The external memory interface (the ATmega2560's), or null for a chip without one. Its
     /// <see cref="AvrExternalMemory.Memory"/> is the memory on the bus.</summary>
     public AvrExternalMemory? ExternalMemory { get; }
@@ -216,6 +219,8 @@ public abstract class AvrBoard : IBoard
             Clock.FrequencyChanging += tinyTimer1.CpuFrequencyChanging;
             TinyTimer1 = tinyTimer1;
         }
+        // After TinyTimer1, which also has bits in the ATtiny25/45/85's GTCCR.
+        PrescalerReset = new AvrPrescalerReset(Cpu, chip.PrescalerReset, Timers);
         Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = WatchdogSystemReset };
         if (null != chip.ExternalMemory)
         {
@@ -408,6 +413,7 @@ public abstract class AvrBoard : IBoard
         }
         HeldInReset = false;
         Watchdog.ReleaseReset();
+        PrescalerReset.ReleaseReset();
         ResetLine.Drive(true);
     }, ResetTimeout);
 
@@ -520,6 +526,7 @@ public abstract class AvrBoard : IBoard
             timer.Reset();
         }
         TinyTimer1?.Reset();
+        PrescalerReset.Reset();
         Spi?.Reset();
         Usi?.Reset();
         foreach (var usart in Usarts)

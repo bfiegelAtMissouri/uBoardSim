@@ -91,6 +91,9 @@ Ported from avr8js, with its tests:
 - Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
   compare pins, external clock input, and the overflow and compare match interrupts. Timer1's input capture unit
   captures on ICP1 (D8) or the analog comparator, with edge select and the noise canceler.
+- The timer prescalers: Timer0 and Timer1 share a prescaler and Timer2 has its own. Each runs freely from reset, so a
+  timer that selects clk/N counts at the prescaler's ticks, 1 to N cycles after the clock select. GTCCR PSRSYNC and
+  PSRASY reset them, and TSM holds them in reset so the timers they clock stop and start together.
 - SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt. In master mode, SCK and MOSI
   carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode. In
   slave mode, the SPI shifts bits in from MOSI and out on MISO on the edges of the SCK that a master drives, while SS
@@ -1299,6 +1302,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `InstructionSetTests` | Each chip running the multiply, JMP and CALL, and ELPM, EIJMP, and EICALL instructions it has and stopping at the rest (as avr-as allows them for its -mmcu); a stopped ATtiny85 taking no interrupt while its timer runs, and a reset starting it again; the debugger's stop; the 8-bit stack pointer of the ATtiny2313A, ATtiny25, and ATtiny24; the assembler's errors per chip and the ATmega2560's ELPM, EIJMP, and EICALL encodings; and the disassembler's `IsOn` |
 | `ManualFlagTests` | The SREG results where uBoardSim follows the instruction set manual instead of avr8js |
 | `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), a pin change listener that changes another pin, and a low level INT0 request ending when its sense control or enable changes |
+| `PrescalerTests` | The free-running prescalers shared by Timer/Counter0 and Timer/Counter1 and Timer/Counter2's own: the first count at the prescaler's tick, PSRSYNC, TSM holding and releasing the timers, PSRASY in asynchronous mode, the prescaler's phase across PRR and power-down, and GTCCR on the ATtiny85 (TSM and PSR0 beside Timer/Counter1's bits) and the ATtiny2313A/4313 (no TSM) |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |

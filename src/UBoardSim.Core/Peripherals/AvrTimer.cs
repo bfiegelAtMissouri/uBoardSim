@@ -307,6 +307,60 @@ public sealed class AvrTimer
     /// <summary>True while ASSR AS2 is set: the counter counts the TOSC1 clock.</summary>
     private bool asynchronous;
 
+    /// <summary>The prescaler whose ticks the counter counts with a prescaled clock (clk/N).</summary>
+    private AvrTimerPrescaler prescaler;
+
+    /// <summary>
+    /// The prescaler that clocks the timer: its own until the chip's <see cref="AvrPrescalerReset"/> sets the one it
+    /// shares (Timer/Counter0 and Timer/Counter1 share one).
+    /// </summary>
+    public AvrTimerPrescaler Prescaler
+    {
+        get => prescaler;
+        set
+        {
+            prescaler.Detach(this);
+            prescaler = value;
+            value.Attach(this);
+            if (0 != config.ASSR)
+            {
+                value.Now = () => Now;
+                value.CountsTosc1 = asynchronous;
+            }
+            updateDivider = true;
+            cpu.ClearClockEvent(countEvent);
+            AddClockEvent(countEvent, 0);
+        }
+    }
+
+    /// <summary>Before a prescaler reset: counts up to now with the old prescaler ticks.</summary>
+    internal void PrescalerResetting()
+    {
+        if (!cpu.IsFrozen(config.Domain))
+        {
+            Count(false);
+        }
+    }
+
+    /// <summary>After a prescaler reset or a change of its hold: a prescaled clock counts from the new ticks.</summary>
+    internal void PrescalerRestarted()
+    {
+        if (1 >= divider)
+        {
+            return; // stopped, clk/1, or an external clock: not from the prescaler
+        }
+        lastCycle = Now;
+        cpu.ClearClockEvent(countEvent);
+        if (!prescaler.Held)
+        {
+            AddClockEvent(countEvent, CyclesUntil(lastCycle + divider));
+        }
+    }
+
+    /// <summary>The CPU cycles until a prescaler reset takes effect: 0, or, counting asynchronously, until the next
+    /// TOSC1 edge.</summary>
+    internal long PrescalerResetDelay => asynchronous && 0 < asynchronousClockHz ? Math.Max(1, CyclesUntil(Now + 1)) : 0;
+
     // The time base of the asynchronous clock: the TOSC1 edges counted (with the fraction of the next) at a cycle.
     private long asyncBaseCycle;
     private double asyncBaseTicks;
@@ -427,6 +481,12 @@ public sealed class AvrTimer
         max = 16 == config.Bits ? 0xFFFF : 0xFF;
         hasOcrC = config.OCRC > 0;
         countEvent = () => Count();
+        prescaler = new AvrTimerPrescaler(cpu);
+        prescaler.Attach(this);
+        if (0 != config.ASSR)
+        {
+            prescaler.Now = () => Now;
+        }
         externalClockCallback = value =>
         {
             // The Tn pin is sampled with the I/O clock: no edges are counted while the timer's clock is stopped.
@@ -503,11 +563,19 @@ public sealed class AvrTimer
                 return;
             }
             // The counter did not count while its clock was stopped.
-            if (0 != divider)
+            if (asynchronous)
             {
-                lastCycle += asynchronous
-                    ? (long)Math.Floor(stoppedCycles * AsynchronousClockHz / CpuHz)
-                    : stoppedCycles;
+                if (0 != divider)
+                {
+                    lastCycle += (long)Math.Floor(stoppedCycles * AsynchronousClockHz / CpuHz);
+                }
+            }
+            else if (0 != divider)
+            {
+                // Counts it had not yet made when the clock stopped stay; the next comes at the prescaler's next
+                // tick, which the I/O clock's stop (if it stopped too) has already delayed.
+                long pending = Math.Max(0, (cpu.Cycles - stoppedCycles - lastCycle) / divider);
+                lastCycle = prescaler.LastTick(cpu.Cycles, divider) - pending * divider;
             }
             CaptureInputChanged(); // the edge detector sees the input as it is now
         };
@@ -620,6 +688,7 @@ public sealed class AvrTimer
                 // Turning the noise canceler on or off: the edge detector sees the input as it is now.
                 CaptureInputChanged();
             }
+            // The new clock takes effect at the next clock event, at the end of the writing instruction.
             updateDivider = true;
             cpu.ClearClockEvent(countEvent);
             AddClockEvent(countEvent, 0);
@@ -698,6 +767,8 @@ public sealed class AvrTimer
                 Count(false); // up to now with the old clock
                 RebaseAsynchronousClock();
                 asynchronous = newAsynchronous;
+                prescaler.CountsTosc1 = newAsynchronous;
+                prescaler.Restart(); // the datasheet warns the prescaler's state is undefined after the switch
                 Reschedule();
                 UpdateOscillatorPins();
                 AsynchronousChanged?.Invoke();
@@ -794,6 +865,7 @@ public sealed class AvrTimer
         if (asynchronous)
         {
             asynchronous = false;
+            prescaler.CountsTosc1 = false;
             UpdateOscillatorPins();
             AsynchronousChanged?.Invoke();
         }
@@ -986,8 +1058,14 @@ public sealed class AvrTimer
     private void Count(bool reschedule = true, bool external = false)
     {
         int currentDivider = divider;
+        // Held in reset (TSM), the prescaler does not tick: a prescaled clock does not count.
+        bool held = 1 < currentDivider && prescaler.Held;
         long delta = Now - lastCycle;
-        if ((0 != currentDivider && delta >= currentDivider) || external)
+        if (held)
+        {
+            lastCycle = Now;
+        }
+        else if ((0 != currentDivider && delta >= currentDivider) || external)
         {
             long counterDelta = external ? 1 : delta / currentDivider;
             lastCycle += counterDelta * currentDivider;
@@ -1064,7 +1142,9 @@ public sealed class AvrTimer
             {
                 newDivider = 0; // nothing on TOSC1: no clock
             }
-            lastCycle = 0 != newDivider ? Now : 0;
+            // The prescaler runs freely: a prescaled clock counts at its next tick, 1 to N cycles from now.
+            bool newHeld = 1 < newDivider && prescaler.Held;
+            lastCycle = 0 == newDivider ? 0 : newHeld ? Now : prescaler.LastTick(Now, newDivider);
             updateDivider = false;
             divider = newDivider;
             if (0 != config.ExternalClockPort && null == externalClockPort)
@@ -1075,7 +1155,7 @@ public sealed class AvrTimer
             {
                 externalClockPort.ExternalClockListeners[externalClockPin] = null;
             }
-            if (0 != newDivider)
+            if (0 != newDivider && !newHeld)
             {
                 AddClockEvent(countEvent, CyclesUntil(lastCycle + newDivider));
             }
@@ -1086,7 +1166,7 @@ public sealed class AvrTimer
             }
             return;
         }
-        if (reschedule && 0 != currentDivider)
+        if (reschedule && 0 != currentDivider && !held)
         {
             AddClockEvent(countEvent, CyclesUntil(lastCycle + currentDivider));
         }

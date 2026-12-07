@@ -32,6 +32,9 @@ public sealed record AvrChipConfig
     /// (Timer/Counter1), or null for none.</summary>
     public int? ComparatorCaptureTimer { get; init; } = 1;
 
+    /// <summary>GTCCR's prescaler reset bits, and which timers each prescaler clocks.</summary>
+    public AvrPrescalerResetConfig PrescalerReset { get; init; } = AvrPrescalerResetConfigs.Atmega328;
+
     /// <summary>The ATtiny25/45/85's Timer/Counter1, which is not like the other timers; null for other parts.</summary>
     public AvrTinyTimer1Config? TinyTimer1 { get; init; }
 
@@ -163,6 +166,7 @@ public static class AvrChipConfigs
         Ports = Atmega2560Configs.Ports,
         PortLetters = "ABCDEFGHJKL",
         Timers = Atmega2560Configs.Timers,
+        PrescalerReset = AvrPrescalerResetConfigs.Atmega2560,
         Usarts = Atmega2560Configs.Usarts,
         Spi = Atmega2560Configs.Spi,
         Twi = Atmega2560Configs.Twi,
@@ -205,6 +209,7 @@ public static class AvrChipConfigs
         Ports = [AttinyX5Configs.PortB],
         PortLetters = "B",
         Timers = [AttinyX5Configs.Timer0],
+        PrescalerReset = AvrPrescalerResetConfigs.AttinyX5,
         ComparatorCaptureTimer = null,
         TinyTimer1 = AvrTinyTimer1Configs.Attiny85,
         Usarts = [],
@@ -249,6 +254,7 @@ public static class AvrChipConfigs
         Ports = [AttinyX4Configs.PortA, AttinyX4Configs.PortB],
         PortLetters = "AB",
         Timers = [AttinyX4Configs.Timer0, AttinyX4Configs.Timer1],
+        PrescalerReset = AvrPrescalerResetConfigs.AttinyX4,
         Usarts = [],
         Usi = AttinyX4Configs.Usi,
         Adc = AttinyX4Configs.Adc,
@@ -288,6 +294,7 @@ public static class AvrChipConfigs
         Ports = [AttinyX313Configs.PortA, AttinyX313Configs.PortB, AttinyX313Configs.PortD],
         PortLetters = "ABD",
         Timers = [AttinyX313Configs.Timer0, AttinyX313Configs.Timer1],
+        PrescalerReset = AvrPrescalerResetConfigs.AttinyX313,
         Usarts = [AttinyX313Configs.Usart],
         Usi = AttinyX313Configs.Usi,
         Comparator = AttinyX313Configs.Comparator,
