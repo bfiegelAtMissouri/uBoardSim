@@ -78,6 +78,74 @@ public class SerialAndI2cPinTests
         Assert.Equal(0, uno.Cpu.Data[21]);
     }
 
+    /// <summary>Counts the characters it receives (r22), keeping the last (r21) and its flags (r20), with MPCM set.</summary>
+    private static string MultiprocessorProgram(int ucsrc, int ucszb) => $"""
+              ldi r16, 103
+              sts 0xC4, r16       ; UBRR0L: 9600 baud
+              ldi r16, {ucsrc}
+              sts 0xC2, r16       ; UCSR0C
+              ldi r16, {0x10 | ucszb}
+              sts 0xC1, r16       ; UCSR0B: RXEN0 (and UCSZ02)
+              ldi r16, 0x01
+              sts 0xC0, r16       ; UCSR0A: MPCM0
+              clr r22
+        receive:
+              lds r16, 0xC0
+              sbrs r16, 7         ; RXC0
+              rjmp receive
+              mov r20, r16
+              lds r21, 0xC6       ; UDR0
+              inc r22
+              rjmp receive
+        """;
+
+    /// <summary>Drives one frame on RxD: a start bit, <paramref name="dataBits"/> bits of <paramref name="data"/> least
+    /// significant first, and a stop bit of <paramref name="stopBit"/>, then idle.</summary>
+    private static void SendFrame(ArduinoUno uno, int data, int dataBits, bool stopBit)
+    {
+        IBoard board = uno;
+        var rx = board.Pin("D0");
+        const double bit = 16.0 * 104 / 16e6; // UBRR0 103 at 16 MHz: 16 × 104 cycles, 104 µs
+        rx.Apply(false);
+        for (int index = 0; dataBits > index; ++index)
+        {
+            bool level = 0 != (data & (1 << index));
+            board.Schedule((1 + index) * bit, () => rx.Apply(level));
+        }
+        board.Schedule((1 + dataBits) * bit, () => rx.Apply(stopBit));
+        board.Schedule((2 + dataBits) * bit, () => rx.Apply(true));
+        uno.RunMilliseconds(2 + dataBits * 0.104 + 0.5);
+    }
+
+    [Fact(DisplayName = "USART RxD: with MPCM and 8 data bits, a frame whose stop bit is 0 is a data frame and is ignored; one with a stop bit of 1 is an address and is received")]
+    public void MultiprocessorEightBits()
+    {
+        var uno = Load(MultiprocessorProgram(0x06, 0));
+        IBoard board = uno;
+        board.Pin("D0").Apply(true);
+        uno.RunMilliseconds(1);
+        SendFrame(uno, 0x41, 8, false);
+        Assert.Equal(0, uno.Cpu.Data[22]); // ignored: no RXC, and no FE either
+        SendFrame(uno, 0x42, 8, true);
+        Assert.Equal(1, uno.Cpu.Data[22]);
+        Assert.Equal(0x42, uno.Cpu.Data[21]);
+        Assert.Equal(0, uno.Cpu.Data[20] & 0x10); // no FE
+    }
+
+    [Fact(DisplayName = "USART RxD: with MPCM and 9 data bits, the ninth bit marks an address frame; data frames are ignored")]
+    public void MultiprocessorNineBits()
+    {
+        var uno = Load(MultiprocessorProgram(0x06, 0x04)); // UCSZ02:0 = 111
+        IBoard board = uno;
+        board.Pin("D0").Apply(true);
+        uno.RunMilliseconds(1);
+        SendFrame(uno, 0x041, 9, true);
+        Assert.Equal(0, uno.Cpu.Data[22]);
+        SendFrame(uno, 0x143, 9, true);
+        Assert.Equal(1, uno.Cpu.Data[22]);
+        Assert.Equal(0x43, uno.Cpu.Data[21]);
+    }
+
     [Fact(DisplayName = "USART RxD: a parity bit that does not match sets UPE")]
     public void ParityError()
     {

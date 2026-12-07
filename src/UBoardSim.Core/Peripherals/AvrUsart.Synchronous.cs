@@ -14,7 +14,7 @@ namespace UBoardSim.Core.Peripherals;
 /// on the falling edge (the other way round with UCPOL set), one sample per bit, and the receiver takes a 0 sampled
 /// while idle as a start bit. With XCK an output (DDRD4 set) the USART is the master: XCK runs continuously at
 /// f/(2(UBRR+1)) while the transmitter or receiver is enabled. With XCK an input it is the slave, clocked by the
-/// edges applied to XCK; their 2-cycle synchronization delay is not modeled, nor is the limit of f/4.
+/// edges applied to XCK, which reach it through a 2-cycle synchronizer (so XCK must stay below f/4).
 /// In master SPI mode, a byte written to UDR is shifted out on TxD (MOSI) while RxD (MISO) is shifted in, with 8
 /// pulses on XCK at f/(2(UBRR+1)); XCK idles at the UCPOL level; UCPHA selects whether the data is sampled on the
 /// leading or the trailing edge, and UDORD sends the least significant bit first. UDR is double buffered: a second
@@ -47,6 +47,9 @@ public sealed partial class AvrUsart
     private long HalfBitCycles => Ubrr + 1;
 
     private bool xckListenerAttached;
+
+    /// <summary>The synchronizer of an external XCK, once the slave watches it.</summary>
+    private AvrInputSynchronizer? xckSync;
     private bool ddrListenerAttached;
     private bool xckLevel;
     private bool clockRunning;
@@ -119,12 +122,22 @@ public sealed partial class AvrUsart
         if (SynchronousMode && enabled && !XckOutput && !xckListenerAttached)
         {
             xckListenerAttached = true;
-            xck.PinChanged += (pin, high) =>
+            // An external XCK passes through a synchronization register and an edge detector: an edge reaches the
+            // transmitter and receiver two CPU cycles after the pin changes, and each level must last a cycle to be
+            // seen (datasheet "External Clock": fXCK < fOSC/4).
+            xckSync = new AvrInputSynchronizer(cpu, config.Domain, 1, 1, () => xck.PinLevel(config.XckPin), high =>
             {
-                if (config.XckPin == pin && SynchronousMode && !XckOutput && (TxEnable || RxEnable)
-                    && !cpu.IsFrozen(config.Domain))
+                if (SynchronousMode && !XckOutput && (TxEnable || RxEnable))
                 {
                     SynchronousEdge(high);
+                }
+            });
+            xckSync.Reset();
+            xck.PinChanged += (pin, _) =>
+            {
+                if (config.XckPin == pin)
+                {
+                    xckSync.InputChanged();
                 }
             };
         }
@@ -328,5 +341,6 @@ public sealed partial class AvrUsart
         syncReceiving = false;
         xckLevel = false;
         XckPort?.PeripheralOverridePin(config.XckPin, null, null);
+        xckSync?.Reset();
     }
 }

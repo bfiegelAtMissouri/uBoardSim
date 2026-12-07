@@ -361,9 +361,20 @@ public sealed partial class AvrUsart
         }
     }
 
-    /// <summary>A character is complete: it enters the receive buffer, or waits in the shift register if the buffer is full.</summary>
+    /// <summary>A character is complete: it enters the receive buffer, or waits in the shift register if the buffer is
+    /// full; with MPCM set, a data frame is ignored.</summary>
     private void CharacterReceived(int data, bool frameError, bool parityError)
     {
+        if (0 != (cpu.Data[config.UCSRA] & MPCM))
+        {
+            // Multi-processor communication mode: the ninth bit, or with fewer data bits the first stop bit, marks an
+            // address frame; the receiver ignores data frames (datasheet "Multi-processor Communication Mode").
+            bool address = 9 == BitsPerChar ? 0 != (data & 0x100) : !frameError;
+            if (!address)
+            {
+                return;
+            }
+        }
         var frame = new RxFrame(data, frameError, parityError, rxCharacterLost);
         rxCharacterLost = false;
         if (2 > rxBuffer.Count)

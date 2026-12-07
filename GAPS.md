@@ -82,9 +82,10 @@ programmer in its place).
 
 ## ATmega328P family and ATmega2560
 
-- **M1. USART multi-processor mode.** MPCM is stored, but a receiver with MPCM set still accepts data frames.
-- **M2. Read-while-write.** Reading the RWW section while RWWSB is set reads the flash as it is.
-- **M3. USART synchronous XCK input.** The 2-cycle synchronization delay of an external XCK and the f/4 limit.
+- **M2. Read-while-write.** The datasheet leaves undefined what happens when the CPU reads the RWW section (an
+  instruction fetch, LPM, or an interrupt vector) while RWWSB is set; it says only that the software may end up in an
+  unknown state. The simulator reads the flash as it is. Measuring it needs a chip with a boot loader section (the
+  ATmega88 and up); the ATmega48 has none.
 - **M4. Timer2 asynchronous wake-up timing.** The cycle-exact start of a wake-up from power-save on the timer clock.
 - **M5. ADC CKADC2 phase.** A conversion the program starts does not depend on the phase of the ADC clock.
 
@@ -178,11 +179,10 @@ appearance.
 
 ## Order of work
 
-1. Timing details: M1, M2, M3.
-2. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
-3. Self-programming: G11.
-4. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
-5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
+1. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
+2. Self-programming: G11.
+3. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
+4. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
    rest.
-6. M4, M5, MC3, T85-4.
-7. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
+5. M4, M5, MC3, T85-4, and M2 when a chip to measure it is at hand.
+6. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.

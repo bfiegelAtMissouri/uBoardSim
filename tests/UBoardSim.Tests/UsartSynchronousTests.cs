@@ -301,6 +301,37 @@ public class UsartSynchronousTests
         Assert.Equal(0x81, uno.Cpu.ReadData(UDR0));
     }
 
+    [Fact(DisplayName = "Synchronous slave: an XCK edge reaches the USART two cycles after the pin changes, and a level shorter than a cycle is not seen")]
+    public void SynchronousSlaveXckSynchronizer()
+    {
+        var uno = new ArduinoUno();
+        IBoard board = uno;
+        var xck = board.Pin("D4");
+        var tx = board.Pin("D1");
+        xck.Apply(false);
+        uno.Cpu.WriteData(UCSR0C, SYNCHRONOUS | 0x06);
+        uno.Cpu.WriteData(UCSR0B, TXEN);
+        uno.Cpu.WriteData(UDR0, 0x00);
+        uno.RunCycles(10);
+        Assert.Equal(PinDrive.High, tx.Drive); // idle
+
+        // A pulse within one cycle: no edge, so TxD does not send the start bit.
+        xck.Apply(true);
+        xck.Apply(false);
+        uno.RunCycles(10);
+        Assert.Equal(PinDrive.High, tx.Drive);
+
+        // A rising edge (UCPOL 0: TxD changes on it) reaches the transmitter two cycles later.
+        long start = uno.Cpu.Cycles;
+        xck.Apply(true);
+        while (PinDrive.High == tx.Drive && uno.Cpu.Cycles < start + 20)
+        {
+            uno.Step();
+        }
+        Assert.Equal(PinDrive.Low, tx.Drive); // the start bit
+        Assert.Equal(start + 2, uno.Cpu.Cycles);
+    }
+
     [Fact(DisplayName = "Synchronous master: clearing TXEN and RXEN stops XCK and releases it")]
     public void ClockStops()
     {
