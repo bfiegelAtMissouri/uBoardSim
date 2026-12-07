@@ -10,6 +10,8 @@ uBoardSim was written in collaboration with the generative AI model Claude Opus 
 
 ## Status
 
+[GAPS.md](GAPS.md) lists what is not yet simulated.
+
 The core simulates an Arduino Uno with parts wired to it (see [Boards and parts](#boards-and-parts)): `ArduinoUno` connects an ATmega328P (32 KB flash, 2 KB SRAM, 1 KB EEPROM, 16 MHz)
 to all of its simulated peripherals, maps the Uno's pin numbers (D0 to D13, A0 to A5) to the ports, and runs
 programs in real time or faster. It has a power-on reset, the reset button, and sleep. The program starts at address
