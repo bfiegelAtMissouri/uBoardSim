@@ -32,12 +32,9 @@ the part sources, and from the planned part batches checked against the catalog.
 
 ## Validation hardware
 
-An STK500 and an ATmega48-20PU, the original ATmega48. It differs from the ATmega48PA in its signature (0x1E 0x92 0x05
-rather than 0x1E 0x92 0x0A), in having no BODS or BODSE in MCUCR, and in a stronger low-frequency crystal driver (Atmel
-application note AVR512). The STK500 connects by RS-232 only, so it needs a USB-to-RS-232 adapter (or a USB
-programmer in its place).
+An ATmega48-20PU, the original ATmega48, programmed with a USB programmer. The simulator offers it as a chip of its
+own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE in MCUCR.
 
-- **V1. ATmega48.** The original ATmega48 as a chip option, with its signature and without BOD disable.
 - **V2. Timer timing.** The datasheet says the first count after a timer selects clk/N comes 1 to N+1 cycles
   later; the simulator gives 1 to N (a clock select takes effect one cycle after the write, and the timer counts at the
   free-running prescaler's next tick). It does not say whether TSM halts a timer at clk/1, which does not come from the
@@ -47,7 +44,7 @@ programmer in its place).
   blocks it, so the counter goes on to MAX). The T0, T1, and ICP1 synchronizers delay an edge 2.5 to 3.5 cycles by
   the datasheet, depending on where in the system clock cycle it falls; the simulator, which places pin changes on
   whole cycles, uses 3; the analog comparator's output synchronizer delays ACO 1 to 2 cycles, and the simulator uses
-  2. The ATmega48 on the STK500 can measure all six.
+  2. The ATmega48 can measure all six.
 
 ## Every AVR chip
 
@@ -55,7 +52,7 @@ programmer in its place).
 
 - **G19. Undefined opcodes and instructions a chip lacks.** Opcodes that are no instruction (0xFFFF, erased flash,
   among them) run as NOP, and the CPU stops at an instruction the chip lacks. The datasheets leave both undefined, so
-  what the silicon does must be measured: the ATmega48 on the STK500 can show what its undefined opcodes and erased
+  what the silicon does must be measured: the ATmega48 can show what its undefined opcodes and erased
   flash do.
 
 ### Clocks
@@ -64,11 +61,12 @@ programmer in its place).
   PB7 are never GPIO, even with the internal oscillator selected. The 128 kHz oscillator and the external clock input
   are not offered.
 - **G5. CKOUT.** The clock output fuse (CLKO pin) is not modeled.
-- **G6. OSCCAL.** Stored; writing it does not change the clock frequency.
+- **G6. OSCCAL.** Stored; writing it does not change the clock frequency. The datasheets give only typical curves
+  of the RC oscillator's frequency against OSCCAL, so the model waits for the ATmega48's measured frequency at each
+  OSCCAL value.
 
 ### Fuses, reset, and lock bits
 
-- **G8. WDTON.** The watchdog-always-on fuse is not modeled.
 - **G9. RSTDISBL.** The reset pin cannot be used as I/O.
 - **G10. EESAVE.** Chip erase and EEPROM preservation are not modeled (needs G12).
 - **G11. Self-programming.** The ATtiny parts and the ATmega48PA have no SPM; SPMCSR has no hook on them.
@@ -118,7 +116,6 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 ## ATtiny2313A/4313
 
 - **T313-2. Self-programming.** See G11.
-- **T313-3. BODCR.** BODS and BODSE are stored, but the brown-out detector stays on in sleep.
 - **T313-6. Crystal clock.** Not offered; it must take PA0 and PA1 from GPIO when chosen.
 - **T313-7. Reset pin as I/O (PA2).** See G9.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
@@ -179,7 +176,7 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
+1. Fuses and clocks: G4, G5, G9, G10, T84-4, T313-6, T85-8; G6 once the ATmega48 is measured.
 2. Self-programming: G11.
 3. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
 4. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the

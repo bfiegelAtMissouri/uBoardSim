@@ -31,7 +31,8 @@ public static class BoardKinds
     public const string Atmega328p = "atmega328p";
 
     /// <summary>The part types of the bare ATmega168PA, ATmega88PA, and ATmega48PA, the ATmega328P with less memory.</summary>
-    public const string Atmega168 = "atmega168", Atmega88 = "atmega88", Atmega48 = "atmega48";
+    public const string Atmega168 = "atmega168", Atmega88 = "atmega88", Atmega48 = "atmega48",
+        Atmega48Original = "atmega48-original";
 
     /// <summary>The part types of the bare ATtiny85, ATtiny45, and ATtiny25.</summary>
     public const string Attiny85 = "attiny85", Attiny45 = "attiny45", Attiny25 = "attiny25";
@@ -76,15 +77,16 @@ public static class BoardKinds
         [Atmega168] = Mega(AvrChipConfigs.Atmega168),
         [Atmega88] = Mega(AvrChipConfigs.Atmega88),
         [Atmega48] = Mega(AvrChipConfigs.Atmega48),
-        // The USI's three-wire pins, DO (PB1), DI (PB0), and USCK (PB2); the USI is not simulated.
+        [Atmega48Original] = Mega(AvrChipConfigs.Atmega48Original),
+        // The USI's three-wire pins: DO (PB1), DI (PB0), and USCK (PB2).
         [Attiny85] = Tiny(AvrChipConfigs.Attiny85),
         [Attiny45] = Tiny(AvrChipConfigs.Attiny45),
         [Attiny25] = Tiny(AvrChipConfigs.Attiny25),
-        // The USI's three-wire pins, DO (PA5), DI (PA6), and USCK (PA4); the USI is not simulated.
+        // The USI's three-wire pins: DO (PA5), DI (PA6), and USCK (PA4).
         [Attiny84] = TinyX4(AvrChipConfigs.Attiny84),
         [Attiny44] = TinyX4(AvrChipConfigs.Attiny44),
         [Attiny24] = TinyX4(AvrChipConfigs.Attiny24),
-        // The USI's three-wire pins, DI (PB5), DO (PB6), and USCK (PB7); the USI is not simulated.
+        // The USI's three-wire pins: DI (PB5), DO (PB6), and USCK (PB7).
         [Attiny4313] = TinyX313(AvrChipConfigs.Attiny4313),
         [Attiny2313] = TinyX313(AvrChipConfigs.Attiny2313),
     };
@@ -108,7 +110,8 @@ public static class BoardKinds
         };
 
     /// <summary>Whether <paramref name="type"/> is the ATmega328P or one of its smaller versions.</summary>
-    public static bool IsAtmegaX8(string type) => type is Atmega328p or Atmega168 or Atmega88 or Atmega48;
+    public static bool IsAtmegaX8(string type) =>
+        type is Atmega328p or Atmega168 or Atmega88 or Atmega48 or Atmega48Original;
 
     private static Kind Tiny(AvrChipConfig chip) =>
         new(part => new AttinyX5Chip(chip, ClockHz(part)), "D1", "D0", "D2", false)

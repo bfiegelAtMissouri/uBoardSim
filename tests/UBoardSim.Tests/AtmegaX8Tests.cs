@@ -45,6 +45,38 @@ public class AtmegaX8Tests
         return chip;
     }
 
+    [Fact(DisplayName = "ATmega48: the original part has the signature 1E 92 05 and no BODS, so the brown-out detector stays on in sleep")]
+    public void Atmega48Original()
+    {
+        const string Program = """
+                  ldi r16, 0x05
+                  out 0x33, r16       ; SMCR: power-down, SE
+                  ldi r18, 0x60
+                  ldi r19, 0x40
+                  out 0x35, r18       ; MCUCR: BODS | BODSE (no such bits on the ATmega48)
+                  out 0x35, r19       ; MCUCR: BODS
+                  sleep
+            idle: rjmp idle
+            """;
+        var config = AvrChipConfigs.Atmega48Original;
+        Assert.Equal("ATmega48", config.Name);
+        Assert.Equal([0x1E, 0x92, 0x05], config.DefaultFuses.Signature);
+        var chip = Chip(config, Program);
+        chip.RunCycles(100);
+        Assert.True(chip.Cpu.Sleeping);
+        Assert.Equal(0, chip.Cpu.Data[0x55] & 0x60);
+        chip.SupplyVolts = 2.0; // below BODLEVEL 2.7 V
+        chip.RunCycles(1000);
+        Assert.True(chip.HeldInReset);
+
+        // The ATmega48PA turns the brown-out detector off for the same sleep.
+        var pa = Chip(AvrChipConfigs.Atmega48, Program);
+        pa.RunCycles(100);
+        pa.SupplyVolts = 2.0;
+        pa.RunCycles(1000);
+        Assert.False(pa.HeldInReset);
+    }
+
     [Theory(DisplayName = "ATmega168PA/88PA/48PA: memory sizes, signatures, BODLEVEL in the high fuse, and the boot section from the extended fuse")]
     [InlineData("ATmega168PA", 16384, 1024, 512, 0x94, 0x0B, 1024, 64)]
     [InlineData("ATmega88PA", 8192, 1024, 512, 0x93, 0x0F, 1024, 32)]

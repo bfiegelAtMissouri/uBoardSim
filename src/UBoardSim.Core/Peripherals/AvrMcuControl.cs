@@ -31,6 +31,10 @@ public sealed record AvrMcuControlConfig
     /// <summary>BODS and BODSE, the brown-out detector sleep disable (the ATmega328P).</summary>
     public bool HasBods { get; init; }
 
+    /// <summary>The register with BODS and BODSE when it is not MCUCR: BODCR on the ATtiny2313A/4313, whose bits are
+    /// named BPDS and BPDSE. 0 for MCUCR.</summary>
+    public int BodsRegister { get; init; }
+
     /// <summary>JTD, the JTAG interface disable (the ATmega2560).</summary>
     public bool HasJtd { get; init; }
 
@@ -107,7 +111,7 @@ public sealed class AvrMcuControl
         PUD = config.PudMask;
         BODS = config.BodsMask;
         BODSE = config.BodseMask;
-        bool hasBods = config.HasBods;
+        bool hasBods = config.HasBods && 0 == config.BodsRegister;
         bool hasJtd = config.HasJtd;
         bool hasIvsel = config.HasIvsel;
         // A hook already on MCUCR (the external interrupt sense control's, on the ATtiny25/45/85) sees the stored value.
@@ -183,10 +187,43 @@ public sealed class AvrMcuControl
             sharedHook?.Invoke(stored, oldValue, address, mask);
             return true;
         };
+        if (config.HasBods && 0 != config.BodsRegister)
+        {
+            AttachBodsRegister(config.BodsRegister);
+        }
     }
 
     /// <summary>True while the JTAG interface has its pins: JTAGEN programmed and JTD 0.</summary>
     public bool JtagEnabled => jtagFuseProgrammed && 0 != config.JtagPort && 0 == (cpu.Data[mcucr] & JTD);
+
+    /// <summary>BODS and BODSE in their own register (BODCR): the same timed sequence as in MCUCR, and the other bits
+    /// read 0.</summary>
+    private void AttachBodsRegister(int register)
+    {
+        cpu.WriteHooks[register] = (value, _, _, _) =>
+        {
+            byte stored = 0;
+            if (0 != (value & BODS) && 0 != (value & BODSE))
+            {
+                bodseUntil = cpu.Cycles + TimedWindowCycles;
+                stored |= BODSE;
+                cpu.AddClockEvent(() => cpu.Data[register] &= unchecked((byte)~BODSE), TimedWindowCycles);
+            }
+            else if (0 != (value & BODS) && cpu.Cycles < bodseUntil)
+            {
+                bodseUntil = long.MinValue;
+                bodsUntil = cpu.Cycles + BodsActiveCycles;
+                stored |= BODS;
+                cpu.AddClockEvent(() => cpu.Data[register] &= unchecked((byte)~BODS), BodsActiveCycles);
+            }
+            else if (BodsActive)
+            {
+                stored |= BODS;
+            }
+            cpu.Data[register] = stored;
+            return true;
+        };
+    }
 
     /// <summary>Gives the JTAG pins to the JTAG interface or back to their port, as <see cref="JtagEnabled"/> says.
     /// The board calls this after it resets the ports.</summary>
@@ -213,6 +250,10 @@ public sealed class AvrMcuControl
     public void Reset()
     {
         cpu.Data[mcucr] = 0;
+        if (0 != config.BodsRegister)
+        {
+            cpu.Data[config.BodsRegister] = 0;
+        }
         jtdUntil = long.MinValue;
         bodseUntil = long.MinValue;
         bodsUntil = long.MinValue;

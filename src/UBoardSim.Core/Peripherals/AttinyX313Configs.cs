@@ -219,9 +219,11 @@ public static class AttinyX313Configs
         Port = PortB.PORT, DiPin = 5, DoPin = 6, UsckPin = 7,
     };
 
-    /// <summary>MCUCR: PUD (bit 7), SM1, SE, SM0, ISC11:10, and ISC01:00; BODS is in BODCR, which is not simulated.</summary>
+    /// <summary>MCUCR: PUD (bit 7), SM1, SE, SM0, ISC11:10, and ISC01:00. The brown-out detector sleep disable is in
+    /// BODCR (I/O address 0x07): BPDS (bit 1) and BPDSE (bit 0).</summary>
     public static readonly AvrMcuControlConfig McuControl = new()
     {
-        MCUCR = MCUCR, PudMask = 0x80, HasIvsel = false, SharedBits = 0x7F,
+        MCUCR = MCUCR, PudMask = 0x80, HasIvsel = false, SharedBits = 0x7F, HasBods = true, BodsRegister = 0x27,
+        BodsMask = 0x02, BodseMask = 0x01,
     };
 }

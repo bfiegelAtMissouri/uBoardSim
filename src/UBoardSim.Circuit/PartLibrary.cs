@@ -53,10 +53,10 @@ public sealed class PartLibrary
         library.Add(Categorized(ArduinoNano(), "Boards"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
         // are joined inside.
-        // The ATmega168PA, ATmega88PA, and ATmega48PA have the same pins.
+        // The ATmega168PA, ATmega88PA, ATmega48PA, and the original ATmega48 have the same pins.
         foreach (var (type, name, marking) in new[] { ("atmega328p", "ATmega328P", "ATMEGA328P-PU"),
                      ("atmega168", "ATmega168PA", "ATMEGA168PA"), ("atmega88", "ATmega88PA", "ATMEGA88PA"),
-                     ("atmega48", "ATmega48PA", "ATMEGA48PA") })
+                     ("atmega48", "ATmega48PA", "ATMEGA48PA"), ("atmega48-original", "ATmega48", "ATMEGA48-20PU") })
         {
             var atmega = Dip(type, $"{name} microcontroller", 3,
                 ["RESET", "PD0", "PD1", "PD2", "PD3", "PD4", "VCC", "GND", "XTAL1", "XTAL2", "PD5", "PD6", "PD7", "PB0",

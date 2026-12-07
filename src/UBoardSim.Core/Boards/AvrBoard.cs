@@ -221,7 +221,10 @@ public abstract class AvrBoard : IBoard
         }
         // After TinyTimer1, which also has bits in the ATtiny25/45/85's GTCCR.
         PrescalerReset = new AvrPrescalerReset(Cpu, chip.PrescalerReset, Timers);
-        Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock) { OnSystemReset = WatchdogSystemReset };
+        Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock)
+        {
+            OnSystemReset = WatchdogSystemReset, AlwaysOn = Fuses.WatchdogAlwaysOn,
+        };
         if (null != chip.ExternalMemory)
         {
             ExternalMemory = new AvrExternalMemory(Cpu, chip.ExternalMemory);

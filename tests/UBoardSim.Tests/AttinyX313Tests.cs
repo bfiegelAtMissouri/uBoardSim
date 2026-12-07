@@ -33,6 +33,37 @@ public class AttinyX313Tests
         return chip;
     }
 
+    [Fact(DisplayName = "ATtiny2313A/4313: BODCR's timed sequence (BPDS and BPDSE) turns the brown-out detector off for a sleep")]
+    public void BodcrDisablesBodInSleep()
+    {
+        const string Program = """
+                  ldi r16, 0x30
+                  out 0x35, r16   ; MCUCR: SE, SM0 (power-down)
+                  ldi r18, 0x03
+                  ldi r19, 0x02
+                  out 0x07, r18   ; BODCR: BPDS | BPDSE
+                  out 0x07, r19   ; BODCR: BPDS
+                  sleep
+            idle: rjmp idle
+            """;
+        // BODLEVEL2:0 = 101: the brown-out detector at 2.7 V.
+        var config = AvrChipConfigs.Attiny4313 with { DefaultFuses = AvrChipConfigs.Attiny4313.DefaultFuses with { High = 0xDB } };
+        var chip = Chip(Program, config);
+        chip.RunCycles(100);
+        Assert.True(chip.Cpu.Sleeping);
+        chip.SupplyVolts = 2.0;
+        chip.RunCycles(1000);
+        Assert.False(chip.HeldInReset); // the BOD is off for the sleep
+
+        // Without the sequence, the brown-out detector stays on in the sleep and resets the chip.
+        var plain = Chip(Program.Replace("out 0x07, r18", "nop").Replace("out 0x07, r19", "nop"), config);
+        plain.RunCycles(100);
+        Assert.True(plain.Cpu.Sleeping);
+        plain.SupplyVolts = 2.0;
+        plain.RunCycles(1000);
+        Assert.True(plain.HeldInReset);
+    }
+
     [Fact(DisplayName = "ATtiny2313A/4313: memory sizes, signatures, reset time-out, no ADC, and pins D0 to D16 in the DIP's order")]
     public void Memories()
     {

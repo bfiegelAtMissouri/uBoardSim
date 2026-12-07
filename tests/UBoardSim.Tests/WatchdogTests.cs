@@ -2,6 +2,7 @@
 // Ported from avr8js, src/peripherals/watchdog.spec.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Boards;
 using UBoardSim.Core.Cpu;
 using UBoardSim.Core.Peripherals;
 
@@ -302,5 +303,19 @@ public class WatchdogTests
         cpu.Data[MCUSR] = WDRF | 1;
         cpu.WriteData(MCUSR, 0xFF & ~WDRF);
         Assert.Equal(1, cpu.Data[MCUSR]);
+    }
+
+    [Fact(DisplayName = "Watchdog (datasheet): with WDTON programmed, the watchdog runs in system reset mode from reset, WDE stays 1 and WDIE 0, and it resets the chip")]
+    public void WatchdogAlwaysOn()
+    {
+        var uno = new ArduinoUno(fuses: new AvrFuses { High = 0xCF }); // WDTON programmed
+        Assert.Equal(WDE, uno.Cpu.Data[WDTCSR]);
+        uno.Cpu.WriteData(WDTCSR, WDIE); // no timed sequence: WDP keeps its value, and WDE and WDIE are locked
+        Assert.Equal(WDE, uno.Cpu.Data[WDTCSR]);
+        uno.Cpu.WriteData(WDTCSR, WDCE | WDE);
+        uno.Cpu.WriteData(WDTCSR, WDIE | WDP0); // within the timed sequence: WDP changes, WDE stays, WDIE does not
+        Assert.Equal(WDE | WDP0, uno.Cpu.Data[WDTCSR]);
+        uno.RunMilliseconds(40); // 32 ms timeout
+        Assert.Equal(WDRF, uno.Cpu.Data[MCUSR] & WDRF);
     }
 }

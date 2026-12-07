@@ -130,6 +130,18 @@ public static class AvrChipConfigs
     public static readonly AvrChipConfig Atmega48 = AtmegaX8("ATmega48PA", 4 * 1024, 512, 256, 32);
 
     /// <summary>
+    /// The original ATmega48 (without the PA suffix): the ATmega48PA without BODS and BODSE in MCUCR, so the brown-out
+    /// detector cannot be turned off for a sleep, and with the signature 0x1E 0x92 0x05. Its stronger low-frequency
+    /// crystal driver (Atmel application note AVR512) makes no difference to the simulation.
+    /// </summary>
+    public static readonly AvrChipConfig Atmega48Original = Atmega48 with
+    {
+        Name = "ATmega48",
+        McuControl = Atmega48.McuControl with { HasBods = false },
+        DefaultFuses = Atmega48.DefaultFuses with { Signature = [0x1E, 0x92, 0x05] },
+    };
+
+    /// <summary>
     /// An ATmega48PA, ATmega88PA, or ATmega168PA: the ATmega328P with less memory, BODLEVEL in the high fuse, BOOTSZ and
     /// BOOTRST in the extended fuse, and on the ATmega48PA and ATmega88PA one-word interrupt vectors.
     /// </summary>
@@ -281,7 +293,7 @@ public static class AvrChipConfigs
     /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The reset time-out is
     /// 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on reset
     /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Not simulated:
-    /// self-programming (SPM) and BODS.
+    /// self-programming (SPM).
     /// </summary>
     private static AvrChipConfig AttinyX313(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()

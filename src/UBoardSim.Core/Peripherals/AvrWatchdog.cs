@@ -61,6 +61,12 @@ public sealed class AvrWatchdog
     /// </summary>
     public Action OnSystemReset { get; set; }
 
+    /// <summary>
+    /// True when the WDTON fuse is programmed: the watchdog is in system reset mode from reset, with WDE locked to 1
+    /// and WDIE to 0. Changing WDP still takes the timed sequence.
+    /// </summary>
+    public bool AlwaysOn { get; init; }
+
     public AvrWatchdog(AvrCpu cpu, AvrWatchdogConfig config, AvrClock clock)
     {
         this.cpu = cpu;
@@ -96,10 +102,14 @@ public sealed class AvrWatchdog
                 value &= unchecked((byte)~(WDCE | WDIF));
             }
 
-            // WDE is forced to 1 while WDRF is set in MCUSR.
-            if (0 != (cpu.Data[config.MCUSR] & WDRF))
+            // WDE is forced to 1 while WDRF is set in MCUSR; WDTON locks WDE to 1 and WDIE to 0.
+            if (0 != (cpu.Data[config.MCUSR] & WDRF) || AlwaysOn)
             {
                 value |= WDE;
+            }
+            if (AlwaysOn)
+            {
+                value &= unchecked((byte)~WDIE);
             }
             cpu.Data[config.WDTCSR] = (byte)(value | flag);
             if (clearFlag)
@@ -129,14 +139,14 @@ public sealed class AvrWatchdog
     }
 
     /// <summary>
-    /// Sets the watchdog to its state after a reset: off, unless WDRF is set in MCUSR, which forces WDE on with the
-    /// 16 ms timeout. Call after the CPU's clock events are cleared.
+    /// Sets the watchdog to its state after a reset: off, unless WDRF is set in MCUSR or the WDTON fuse is programmed,
+    /// which turn WDE on with the 16 ms timeout. Call after the CPU's clock events are cleared.
     /// </summary>
     public void Reset()
     {
         changeEnabledCycles = 0;
         scheduled = false;
-        cpu.Data[config.WDTCSR] = 0 != (cpu.Data[config.MCUSR] & WDRF) ? WDE : (byte)0;
+        cpu.Data[config.WDTCSR] = AlwaysOn || 0 != (cpu.Data[config.MCUSR] & WDRF) ? WDE : (byte)0;
         if (Enabled && !HeldInReset)
         {
             ResetWatchdog();
