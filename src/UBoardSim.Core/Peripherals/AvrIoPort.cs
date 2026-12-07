@@ -128,9 +128,10 @@ public static class AvrPortConfigs
         PIN = 0x23, DDR = 0x24, PORT = 0x25, PinChange = PCINT0, ExternalInterrupts = [],
     };
 
+    /// <summary>Port C: PC0 to PC6 (PC6 is RESET unless RSTDISBL is programmed).</summary>
     public static readonly AvrPortConfig PortC = new()
     {
-        PIN = 0x26, DDR = 0x27, PORT = 0x28, PinChange = PCINT1, ExternalInterrupts = [],
+        PIN = 0x26, DDR = 0x27, PORT = 0x28, PinChange = PCINT1, ExternalInterrupts = [], ImplementedPins = 0x7F,
     };
 
     /// <summary>Port D: INT0 is on PD2 and INT1 on PD3.</summary>
@@ -202,18 +203,17 @@ public sealed class AvrIoPort
         }
         cpu.GpioByPort[portConfig.PORT] = this;
 
-        byte implemented = portConfig.ImplementedPins;
         cpu.WriteHooks[portConfig.DDR] = (value, _, _, _) =>
         {
             byte portValue = cpu.Data[portConfig.PORT];
-            cpu.Data[portConfig.DDR] = (byte)(value & implemented);
+            cpu.Data[portConfig.DDR] = (byte)(value & Implemented);
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
             return true;
         };
         cpu.WriteHooks[portConfig.PORT] = (value, _, _, _) =>
         {
-            value &= implemented;
+            value &= Implemented;
             cpu.Data[portConfig.PORT] = value;
             UpdateModulatedPins();
             WriteGpio(value, EffectiveDdr);
@@ -224,7 +224,7 @@ public sealed class AvrIoPort
         {
             // Writing 1 to a PIN bit toggles the PORT bit.
             byte oldPortValue = cpu.Data[portConfig.PORT];
-            byte portValue = (byte)(oldPortValue ^ (value & mask & implemented));
+            byte portValue = (byte)(oldPortValue ^ (value & mask & Implemented));
             cpu.Data[portConfig.PORT] = portValue;
             UpdateModulatedPins();
             WriteGpio(portValue, EffectiveDdr);
@@ -327,6 +327,31 @@ public sealed class AvrIoPort
     }
 
     public void AddListener(GpioListener listener) => listeners.Add(listener);
+
+    /// <summary>The pins that exist as port pins now: the implemented pins less those that a fuse gives to another
+    /// function (<see cref="SetPinUnavailable"/>).</summary>
+    private byte Implemented => (byte)(PortConfig.ImplementedPins & ~unavailablePins);
+
+    private byte unavailablePins;
+
+    /// <summary>
+    /// Makes pin <paramref name="pin"/> a port pin or not: the RESET pin while RSTDISBL is unprogrammed is not one, so
+    /// its DDRx, PORTx, and PINx bits read 0 (datasheet "Alternate Functions of Port C", PC6) and writes leave them 0.
+    /// The pin is disconnected from the port, as an input. A board calls this; a port reset keeps it.
+    /// </summary>
+    public void SetPinUnavailable(int pin, bool unavailable)
+    {
+        byte pinMask = (byte)(1 << pin);
+        unavailablePins = (byte)(unavailable ? unavailablePins | pinMask : unavailablePins & ~pinMask);
+        SetPortFunctionOverride(pin, unavailable ? PortFunctionOverride.Disconnected : PortFunctionOverride.None);
+        if (unavailable)
+        {
+            cpu.Data[PortConfig.DDR] &= (byte)~pinMask;
+            cpu.Data[PortConfig.PORT] &= (byte)~pinMask;
+            WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
+            UpdatePinRegister(EffectiveDdr);
+        }
+    }
 
     /// <summary>Tells the listeners that the pin states may have changed because MCUCR.PUD changed, and reads the
     /// unconnected input pins again.</summary>
@@ -542,7 +567,7 @@ public sealed class AvrIoPort
         byte pullUps = PullUps;
         byte inputLevels = (byte)((pinValue & appliedPins) | (pullUps & ~appliedPins));
         byte newPin = (byte)(((inputLevels & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
-            & ~functionDisconnected & PortConfig.ImplementedPins);
+            & ~functionDisconnected & Implemented);
         cpu.Data[PortConfig.PIN] = newPin;
         byte changed = (byte)(lastPin ^ newPin);
         // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode

@@ -146,7 +146,8 @@ Ported from avr8js, with its tests:
   ignore writes. MCUCR BODS turns the brown-out detector off for a sleep.
 - Power-on reset and the brown-out detector: the board's supply voltage (`SupplyVolts`) below the power-on
   threshold, or below VBOT for more than 2 µs, holds the chip in reset with PORF or BORF set, until the reset
-  time-out (14 CK + 65 ms, `ResetTimeout`) after the supply recovers. `PowerOn`, `PressReset` (a press and release
+  time-out (19 CK + 65 ms on the ATmega328P with the Uno's fuses, 14 CK + 65 ms on the ATmega2560; `ResetTimeout`)
+  after the supply recovers. `PowerOn`, `PressReset` (a press and release
   of the reset button), and a watchdog reset also hold the chip in reset for the time-out, and the watchdog counts
   from the end of it. BODLEVEL2:0 selects VBOT (1.8, 2.7, or 4.3 V, typical values),
   with 50 mV of hysteresis. The fuses (`AvrFuses`) are the Uno's, except that
@@ -341,10 +342,20 @@ is simulated but not yet in the parts list.
 in the 28-pin DIP, for a circuit built around it: it sits across the breadboard's center gap, and its pins have the
 datasheet's names (PD0 to PD7, PB0 to PB5, PC0 to PC5, RESET, VCC, AVCC, AREF, the two GND pins, XTAL1, and XTAL2).
 It runs from the supply wired to VCC (1.8 to 5.5 V, with GND at 0 V), not from a board; without it, the chip does
-nothing and the Messages say so. Its Clock property is the frequency it runs at: a 16 MHz crystal (the fuses that
-Arduino's boot loader sets), the internal 8 MHz oscillator, or the 1 MHz a new chip runs at (CKDIV8 programmed). The
-crystal is not simulated, only the frequency, so nothing need be wired to XTAL1 and XTAL2. RESET has the chip's
-internal pull-up; held low, it holds the chip in reset, and the program starts 65 ms after it is released. Each chip
+nothing and the Messages say so. Its properties are its low, high, and extended fuse bytes and the frequency of its
+crystal or external clock. The low fuse chooses the clock (CKSEL3:0, SUT1:0, CKDIV8): a crystal or ceramic resonator
+on XTAL1 and XTAL2 or a low-frequency crystal (at the frequency given), an external clock on XTAL1, or the internal
+8 MHz or 128 kHz oscillator, divided by 8 with CKDIV8 programmed (CLKPR starts at 0011), with the start-up times
+the datasheet gives for each (19 CK plus 0, 4.1, or 65 ms after a reset; 6 CK to 16K CK after power-down). A design
+without fuse settings keeps its Clock setting's meaning: 16 MHz is a crystal (low fuse 0xFF, as Arduino's boot loader
+sets), 8 MHz the internal oscillator (0xE2), and 1 MHz the same with CKDIV8 (0x62, as the chip comes from the
+factory). The crystal itself is not simulated, only its frequency. With the internal oscillator, XTAL1 and XTAL2 are
+PB6 and PB7 (D20 and D21, as MiniCore numbers them), and with an external clock XTAL2 is PB7; otherwise they are the
+oscillator's, and read 0. RESET has the chip's internal pull-up; held low, it holds the chip in reset, and the
+program starts 65 ms after it is released (with the default fuses). With RSTDISBL programmed (high fuse bit 7), pin 1
+is PC6, a port pin, and external reset does not work; otherwise DDC6, PORTC6, and PINC6 read 0. WDTON programmed
+(high fuse bit 4) keeps the watchdog on. A reserved CKSEL or SUT setting holds the chip in reset, since what the chip
+does is undefined. CKOUT (the clock output on PB0) is not simulated. Each chip
 and board gets its own program: select it, then Program > Load (Run asks for any without one). A design can hold
 several microcontrollers, boards and chips. The one furthest behind in the design's time always runs next, for the
 cycles of its own clock, until it passes the next one (by at most one instruction), a part's timer, or a capacitor
@@ -1317,6 +1328,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `PrescalerTests` | The free-running prescalers shared by Timer/Counter0 and Timer/Counter1 and Timer/Counter2's own: the first count at the prescaler's tick, PSRSYNC, TSM holding and releasing the timers, PSRASY in asynchronous mode, the prescaler's phase across PRR and power-down, and GTCCR on the ATtiny85 (TSM and PSR0 beside Timer/Counter1's bits) and the ATtiny2313A/4313 (no TSM) |
 | `CompareMatchTests` | The compare match at the timer clock after TCNT0 equals OCR0A, a TCNT0 write blocking it (running, stopped, and the CTC clear) while an OCR0A write does not, and the fast PWM duty for OCR0A of 0, 0x7F, and 0xFF |
 | `TimerInputSyncTests` | T0's synchronizer: the 3-cycle edge delay, a pulse within one cycle not counted, an external clock at half the system clock counted, and the edge detector following T0 while the timer uses its prescaled clock |
+| `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, and a reserved setting holding the chip in reset |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |
@@ -1575,7 +1587,7 @@ the test file for each peripheral test each row.
 | EEPROM during a write | The EEPROM cannot be read, and EEPM cannot be changed | Reads and EEPM changes take effect |
 | EEAR | The address has 10 bits (1 KB), or 12 bits (4 KB) on the ATmega2560 | Not masked |
 | WDTCSR WDE | Forced to 1 while WDRF is set in MCUSR; after a watchdog reset, the watchdog runs at 16 ms | Not forced; the watchdog stops after a reset |
-| Watchdog reset | The chip stays in reset for the reset time-out (14 CK + 65 ms) | The CPU resets and runs at once |
+| Watchdog reset | The chip stays in reset for the reset time-out (19 CK + 65 ms with the Uno's fuses) | The CPU resets and runs at once |
 | WDTCSR WDIF | Cleared by writing 1; writing 0 leaves it | Writing 0 clears it |
 | MCUSR | Flags are cleared by writing 0; writing 1 has no effect | Writing stores all bits |
 

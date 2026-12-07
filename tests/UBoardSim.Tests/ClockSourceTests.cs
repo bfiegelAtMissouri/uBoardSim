@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Core.Assembler;
+using UBoardSim.Core.Boards;
+using UBoardSim.Core.Peripherals;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The clock source, start-up times, and pins that an ATmega328P-family chip's fuses select. Reference:
+/// ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), section "System Clock and Clock
+/// Options" (Table 14-1 and the start-up time tables), "Alternate Functions of Port B" (XTAL1 and XTAL2) and "Alternate
+/// Functions of Port C" (PC6 and RSTDISBL: "If PC6 is used as a reset pin, DDC6, PORTC6 and PINC6 will all read 0").
+/// </summary>
+public class ClockSourceTests
+{
+    private const int PINB = 0x23, DDRB = 0x24, PORTB = 0x25, PINC = 0x26, DDRC = 0x27, PORTC = 0x28, CLKPR = 0x61;
+
+    private static Atmega328pChip Chip(byte low, byte high = 0xDF, long crystalHz = 16_000_000,
+        string source = "loop: rjmp loop")
+    {
+        var chip = new Atmega328pChip(crystalHz, fuses: new AvrFuses { Low = low, High = high });
+        var result = AvrAssembler.Assemble(source);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        chip.LoadProgram(result.ToBinary());
+        return chip;
+    }
+
+    [Theory(DisplayName = "Clock source: CKSEL3:0 and SUT1:0 select the source, its frequency, and the start-up times")]
+    // low fuse, kind, oscillator Hz (0: the crystal's), power-down start-up CK, reset delay ms
+    [InlineData(0xFF, AvrClockSourceKind.Crystal, 0, 16 * 1024, 65)]     // the Uno: crystal, slowly rising power
+    [InlineData(0xDF, AvrClockSourceKind.Crystal, 0, 16 * 1024, 0)]      // crystal, BOD enabled
+    [InlineData(0xC6, AvrClockSourceKind.Crystal, 0, 258, 4.1)]          // ceramic resonator, fast rising power
+    [InlineData(0xE6, AvrClockSourceKind.Crystal, 0, 1024, 0)]           // ceramic resonator, BOD enabled
+    [InlineData(0xE2, AvrClockSourceKind.CalibratedRc, 8e6, 6, 65)]       // the internal RC oscillator, the default
+    [InlineData(0xC3, AvrClockSourceKind.Rc128kHz, 128e3, 6, 0)]
+    [InlineData(0xD0, AvrClockSourceKind.ExternalClock, 0, 6, 4.1)]
+    [InlineData(0xE4, AvrClockSourceKind.LowFrequencyCrystal, 0, 1024, 65)]
+    [InlineData(0xE5, AvrClockSourceKind.LowFrequencyCrystal, 0, 32 * 1024, 65)]
+    [InlineData(0xE1, AvrClockSourceKind.Reserved, 0, 0, 0)]             // CKSEL3:0 = 0001
+    [InlineData(0xF2, AvrClockSourceKind.Reserved, 0, 0, 0)]             // the internal RC oscillator, SUT1:0 = 11
+    public void Decoding(int low, AvrClockSourceKind kind, double oscillatorHz, long powerDownClocks, double delayMs)
+    {
+        var source = AvrClockSource.AtmegaX8((byte)low, false);
+        Assert.Equal(kind, source.Kind);
+        if (AvrClockSourceKind.Reserved == kind)
+        {
+            return;
+        }
+        Assert.Equal(0 == oscillatorHz ? null : oscillatorHz, source.OscillatorHz);
+        Assert.Equal(powerDownClocks, source.PowerDownStartupClocks);
+        Assert.Equal(19, source.ResetClocks);
+        Assert.Equal(delayMs / 1000, source.ResetDelaySeconds, 9);
+    }
+
+    [Fact(DisplayName = "Clock source: with RSTDISBL programmed, SUT1:0 = 00 of the internal oscillators waits 4.1 ms, for programming mode")]
+    public void ResetDisabledStartUp()
+    {
+        Assert.Equal(0, AvrClockSource.AtmegaX8(0xC2, false).ResetDelaySeconds);
+        Assert.Equal(4.1e-3, AvrClockSource.AtmegaX8(0xC2, true).ResetDelaySeconds, 9);
+        Assert.Equal(4.1e-3, AvrClockSource.AtmegaX8(0xC3, true).ResetDelaySeconds, 9);
+    }
+
+    [Fact(DisplayName = "Clock source: the internal RC oscillator runs the chip at 8 MHz whatever crystal is given, and CKDIV8 starts CLKPR at a division of 8 (1 MHz)")]
+    public void InternalOscillatorAndCkdiv8()
+    {
+        var rc = Chip(0xE2, crystalHz: 20_000_000);
+        Assert.Equal(8_000_000, rc.CpuFrequencyHz);
+        Assert.Equal(0, rc.Cpu.Data[CLKPR]);
+        Assert.Equal(19 + (long)Math.Round(65e-3 * 8e6), rc.ResetTimeout);
+
+        var divided = Chip(0x62); // the factory setting
+        Assert.Equal(1_000_000, divided.CpuFrequencyHz);
+        Assert.Equal(8_000_000, divided.SourceFrequencyHz);
+        Assert.Equal(3, divided.Cpu.Data[CLKPR]);
+        Assert.Equal(1_000_000, divided.Clock.Frequency);
+        Assert.Equal(1, divided.PowerManagement.PowerDownStartupCycles); // 6 CK of the oscillator, divided by 8
+
+        var crystal = Chip(0xFF, crystalHz: 12_000_000);
+        Assert.Equal(12_000_000, crystal.CpuFrequencyHz);
+        Assert.Equal(16 * 1024, crystal.PowerManagement.PowerDownStartupCycles);
+    }
+
+    [Fact(DisplayName = "Clock source: with a crystal, PB6 and PB7 are XTAL1 and XTAL2 and read 0; with the internal oscillator they are port pins; an external clock takes PB6 alone")]
+    public void XtalPins()
+    {
+        foreach (var (low, pb6Port, pb7Port) in new (byte, bool, bool)[] { (0xFF, false, false), (0xE2, true, true), (0xE0, false, true) })
+        {
+            var chip = Chip(low);
+            var port = chip.Port('B');
+            port.SetPin(6, true);
+            port.SetPin(7, true);
+            Assert.Equal((pb6Port ? 0x40 : 0) | (pb7Port ? 0x80 : 0), chip.Cpu.ReadData(PINB) & 0xC0);
+            port.SetPin(6, false);
+            port.SetPin(7, false);
+            chip.Cpu.WriteData(DDRB, 0xC0);
+            chip.Cpu.WriteData(PORTB, 0xC0);
+            Assert.Equal(pb6Port ? PinState.High : PinState.Input, port.GetPinState(6));
+            Assert.Equal(pb7Port ? PinState.High : PinState.Input, port.GetPinState(7));
+        }
+    }
+
+    [Fact(DisplayName = "Clock source: with RSTDISBL unprogrammed, PC6 is RESET: DDC6, PORTC6, and PINC6 read 0; programmed, PC6 is a port pin and the RESET line does nothing")]
+    public void ResetPin()
+    {
+        var normal = Chip(0xFF);
+        normal.Cpu.WriteData(DDRC, 0x40);
+        normal.Cpu.WriteData(PORTC, 0x40);
+        normal.Port('C').SetPin(6, true);
+        Assert.Equal(0, normal.Cpu.ReadData(DDRC) & 0x40);
+        Assert.Equal(0, normal.Cpu.ReadData(PORTC) & 0x40);
+        Assert.Equal(0, normal.Cpu.ReadData(PINC) & 0x40);
+        normal.HoldResetPin(true);
+        Assert.True(normal.HeldInReset);
+
+        var disabled = Chip(0xFF, high: 0x5F); // RSTDISBL programmed
+        Assert.True(disabled.Fuses.ResetDisabled);
+        disabled.Cpu.WriteData(DDRC, 0x40);
+        disabled.Cpu.WriteData(PORTC, 0x40);
+        Assert.Equal(0x40, disabled.Cpu.ReadData(DDRC) & 0x40);
+        Assert.Equal(PinState.High, disabled.Port('C').GetPinState(6));
+        disabled.HoldResetPin(true);
+        Assert.False(disabled.HeldInReset);
+    }
+
+    [Fact(DisplayName = "Clock source: a reserved fuse setting holds the chip in reset, as what the chip does is undefined")]
+    public void ReservedSetting()
+    {
+        var chip = Chip(0xE1);
+        Assert.True(chip.ReservedClock);
+        chip.RunCycles(10_000_000);
+        Assert.True(chip.HeldInReset);
+    }
+
+    [Fact(DisplayName = "Clock source: the 128 kHz oscillator runs the CPU at 128 kHz")]
+    public void Oscillator128kHz()
+    {
+        var chip = Chip(0xC3);
+        Assert.Equal(128_000, chip.CpuFrequencyHz);
+        Assert.Equal(128_000, chip.Clock.Frequency);
+    }
+}

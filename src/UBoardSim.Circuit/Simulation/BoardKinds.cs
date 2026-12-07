@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using UBoardSim.Core.Boards;
+using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Circuit.Simulation;
 
@@ -43,8 +44,12 @@ public static class BoardKinds
     /// <summary>The part types of the bare ATtiny4313 and ATtiny2313A.</summary>
     public const string Attiny4313 = "attiny4313", Attiny2313 = "attiny2313";
 
-    /// <summary>The bare chip's clock-frequency setting, in hertz.</summary>
+    /// <summary>The bare chip's clock-frequency setting, in hertz: for the ATmega328P family, the frequency of its crystal
+    /// or external clock.</summary>
     public const string ClockParam = "clock";
+
+    /// <summary>The fuse bytes of a bare ATmega328P-family chip (numbers 0 to 255).</summary>
+    public const string LowFuseParam = "lowFuse", HighFuseParam = "highFuse", ExtendedFuseParam = "extendedFuse";
 
     /// <summary>A bare chip's Serial Monitor pins (part pin names, such as "PB3") and baud rate: the chip's TX pin,
     /// which the Serial Monitor reads, and its RX pin, which the Serial Monitor drives. No TX pin, no Serial
@@ -104,7 +109,7 @@ public static class BoardKinds
         };
 
     private static Kind Mega(AvrChipConfig chip) =>
-        new(part => new Atmega328pChip(ClockHz(part), chip), "D11", "D12", "D13", false)
+        new(part => new Atmega328pChip(ClockHz(part), chip, Fuses(part, chip)), "D11", "D12", "D13", false)
         {
             Clocks = Atmega328pChip.Clocks, PartPin = Atmega328pChip.PortPinName, Chip = chip,
         };
@@ -154,6 +159,35 @@ public static class BoardKinds
         System.Text.Json.JsonValueKind.Number == value.ValueKind && 0 < value.GetDouble()
             ? (long)value.GetDouble()
             : Kinds.TryGetValue(part.Type, out var kind) && 0 < kind.Clocks.Count ? kind.Clocks[0] : 16_000_000;
+
+    /// <summary>
+    /// A bare ATmega328P-family chip's fuses: its fuse settings, each defaulting to the chip's. A design without a low
+    /// fuse setting takes it from its clock setting, as before the fuses chose the clock: 8 MHz is the internal
+    /// oscillator (0xE2), 1 MHz the same divided by 8 (0x62), and any other frequency a crystal (0xFF).
+    /// </summary>
+    public static AvrFuses Fuses(PartInstance part, AvrChipConfig chip)
+    {
+        var defaults = chip.DefaultFuses;
+        byte? Byte(string name) =>
+            null != part.Params && part.Params.TryGetValue(name, out var value)
+                && System.Text.Json.JsonValueKind.Number == value.ValueKind && value.GetDouble() is >= 0 and <= 255
+                ? (byte)value.GetDouble()
+                : null;
+        return defaults with
+        {
+            Low = Byte(LowFuseParam) ?? DefaultLowFuse(part),
+            High = Byte(HighFuseParam) ?? defaults.High,
+            Extended = Byte(ExtendedFuseParam) ?? defaults.Extended,
+        };
+    }
+
+    /// <summary>The low fuse of a design without a low fuse setting, from its clock setting.</summary>
+    public static byte DefaultLowFuse(PartInstance part) => ClockHz(part) switch
+    {
+        8_000_000 => 0xE2,
+        1_000_000 => 0x62,
+        _ => 0xFF,
+    };
 
     /// <summary>A frequency as the properties list shows it: "16 MHz".</summary>
     public static string ClockText(long hertz) =>

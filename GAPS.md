@@ -57,17 +57,25 @@ own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE
 
 ### Clocks
 
-- **G4. Clock sources.** CKSEL and SUT set only the frequency and the start-up time. On the ATmega328P family, PB6 and
-  PB7 are never GPIO, even with the internal oscillator selected. The 128 kHz oscillator and the external clock input
-  are not offered.
-- **G5. CKOUT.** The clock output fuse (CLKO pin) is not modeled.
+- **G4. Clock sources.** On the ATmega328P family the fuses choose the clock, its start-up times, and the XTAL
+  pins. The ATmega2560's and the ATtiny chips' fuses do not yet: they run at the frequency given, with fixed start-up
+  times (see T84-4, T313-6, and T85-8 for the ATtiny crystals). The datasheets give the reset delays as 4.1 ms and 65 ms (4 ms in places) at VCC = 5 V; the
+  simulator uses 4.1 and 65 ms at every supply voltage.
+- **G5. CKOUT.** The clock output fuse is not modeled. CLKO toggles twice in every CPU cycle, and the simulator's
+  smallest step is one CPU cycle, so CLKO cannot be drawn edge by edge; it needs another form, such as a pin that
+  reports its frequency to the parts and instruments that read it.
+- **G21. Peripheral timing after a CLKPR change.** The EEPROM's programming time, the self-programming time, the ADC's
+  settling time, the brown-out detector's minimum pulse, and the baud, SPI, and SCL rates that the simulator reports
+  are worked out from the clock frequency after a reset. A program that changes CLKPR changes the CPU's cycle time
+  but not those, so an EEPROM write, for one, takes the same number of CPU cycles instead of the same time.
 - **G6. OSCCAL.** Stored; writing it does not change the clock frequency. The datasheets give only typical curves
   of the RC oscillator's frequency against OSCCAL, so the model waits for the ATmega48's measured frequency at each
   OSCCAL value.
 
 ### Fuses, reset, and lock bits
 
-- **G9. RSTDISBL.** The reset pin cannot be used as I/O.
+- **G9. RSTDISBL.** On the ATmega328P family, RSTDISBL makes RESET a port pin (PC6). On the ATtiny chips the reset pin
+  is always a port pin, whatever RSTDISBL holds, and their designs cannot use it (see T85-7, T84-5, and T313-7).
 - **G10. EESAVE.** Chip erase and EEPROM preservation are not modeled (needs G12).
 - **G11. Self-programming.** The ATtiny parts and the ATmega48PA have no SPM; SPMCSR has no hook on them.
 
@@ -176,7 +184,8 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: G4, G5, G9, G10, T84-4, T313-6, T85-8; G6 once the ATmega48 is measured.
+1. Fuses and clocks: the ATtiny and ATmega2560 parts of G4 and G9, T84-4, T313-6, T85-8, G21, and G5 (its form to be
+   decided); G10 with G12; G6 once the ATmega48 is measured.
 2. Self-programming: G11.
 3. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
 4. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the

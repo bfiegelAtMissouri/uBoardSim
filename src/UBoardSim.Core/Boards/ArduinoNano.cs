@@ -24,8 +24,8 @@ public sealed class ArduinoNano : AvrBoard
     /// <summary>The number of Arduino digital pins: D0 to D13 and A0 to A5.</summary>
     public const int PinCount = 20;
 
-    /// <summary>The reset time-out: 14 CK + 65 ms with the Nano's fuses (CKSEL3:0 = 1111, SUT1:0 = 11).</summary>
-    public const long ResetTimeoutCycles = 14 + 65 * FrequencyHz / 1000;
+    /// <summary>The reset time-out: 19 CK + 65 ms with the Nano's fuses (CKSEL3:0 = 1111, SUT1:0 = 11).</summary>
+    public const long ResetTimeoutCycles = 19 + 65 * FrequencyHz / 1000;
 
     /// <summary>The Nano's fuses, with BOOTRST unprogrammed.</summary>
     public static AvrFuses DefaultFuses => new() { Low = 0xFF, High = 0xDB, Extended = 0xFD };

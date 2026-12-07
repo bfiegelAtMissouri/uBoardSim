@@ -38,6 +38,7 @@ public sealed class AvrClock
 
     private readonly AvrCpu cpu;
     private readonly long baseFreqHz;
+    private readonly int clkpr;
 
     /// <summary>The cycle until which CLKPS can be written, or 0 when CLKPCE is not set.</summary>
     private long clockEnabledCycles;
@@ -52,6 +53,7 @@ public sealed class AvrClock
         this.cpu = cpu;
         this.baseFreqHz = baseFreqHz;
         config ??= AvrClockConfigs.Clock;
+        clkpr = config.CLKPR;
         cpu.WriteHooks[config.CLKPR] = (clkpr, _, _, _) =>
         {
             bool changeEnabled = 0 != clockEnabledCycles && clockEnabledCycles >= cpu.Cycles;
@@ -74,14 +76,18 @@ public sealed class AvrClock
         };
     }
 
-    /// <summary>Sets the prescaler to 1 (the CKDIV8 fuse unprogrammed, as on the Arduino Uno). The time keeps counting.</summary>
+    /// <summary>The division after a reset: 8 with the CKDIV8 fuse programmed (CLKPS3:0 = 0011), otherwise 1.</summary>
+    public int InitialPrescaler { get; init; } = 1;
+
+    /// <summary>Sets the prescaler to its reset value, <see cref="InitialPrescaler"/>. The time keeps counting.</summary>
     public void Reset()
     {
         FrequencyChanging?.Invoke();
         nanosAtChange = TimeNanos;
         cyclesAtChange = cpu.Cycles;
         clockEnabledCycles = 0;
-        prescalerValue = 1;
+        prescalerValue = InitialPrescaler;
+        cpu.Data[clkpr] = (byte)System.Numerics.BitOperations.Log2((uint)InitialPrescaler);
     }
 
     /// <summary>Starts the time again from 0 at the current cycle, as at power-on.</summary>

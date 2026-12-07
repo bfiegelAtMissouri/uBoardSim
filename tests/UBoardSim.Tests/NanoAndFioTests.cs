@@ -94,7 +94,7 @@ public class NanoAndFioTests
         fio.SupplyVolts = 2.6;
         fio.RunCycles(100);
         Assert.True(fio.HeldInReset);
-        Assert.Equal(14 + 65 * 8_000_000 / 1000, ArduinoFio.ResetTimeoutCycles);
+        Assert.Equal(19 + 65 * 8_000_000 / 1000, ArduinoFio.ResetTimeoutCycles);
     }
 
     /// <summary>Runs the sketch on <paramref name="board"/> with a serial terminal at 9600 baud and returns the line

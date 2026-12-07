@@ -559,6 +559,10 @@ public sealed partial class CircuitSimulation
             analogUpdates.Add(() => uno.SetAnalogVoltage(name, node.Volts));
         }
         var reset = NodeOf(new PinRef(part.Id, "RESET"));
+        if (chip && uno.Fuses.ResetDisabled)
+        {
+            return; // RSTDISBL: RESET is a port pin (PC6 on the ATmega328P), wired with the others
+        }
         if (chip)
         {
             // RESET: the chip's internal pull-up (30 to 60 kΩ), and the line held low from outside holding the chip

@@ -36,13 +36,20 @@ public abstract class AvrBoard : IBoard
     /// <summary>The microcontroller.</summary>
     public AvrChipConfig Chip { get; }
 
-    /// <summary>The CPU clock frequency in hertz.</summary>
+    /// <summary>The CPU clock frequency in hertz after a reset: the clock source's, divided by 8 when CKDIV8 is
+    /// programmed.</summary>
     public long CpuFrequencyHz { get; }
+
+    /// <summary>The frequency of the clock source (the oscillator, crystal, or external clock), in hertz.</summary>
+    public long SourceFrequencyHz { get; }
+
+    /// <summary>The clock source that the fuses select, or null for a chip whose fuses do not choose its clock.</summary>
+    public AvrClockSource? ClockSource { get; }
 
     /// <summary>
     /// The reset time-out, the cycles the chip stays in reset after the reset source ends (a power-on, the reset
-    /// button, a watchdog reset, or the supply rising past the power-on or brown-out threshold): 14 CK + 65 ms with
-    /// the fuses of these boards (CKSEL3:0 = 1111, SUT1:0 = 11).
+    /// button, a watchdog reset, or the supply rising past the power-on or brown-out threshold): 19 CK + 65 ms with
+    /// the fuses of the ATmega328P boards (CKSEL3:0 = 1111, SUT1:0 = 11).
     /// </summary>
     public long ResetTimeout { get; }
 
@@ -175,9 +182,17 @@ public abstract class AvrBoard : IBoard
         LogicVolts = logicVolts;
         supplyVolts = logicVolts;
         Chip = chip;
-        CpuFrequencyHz = frequencyHz;
-        ResetTimeout = 14 + (long)Math.Round(chip.ResetDelayMilliseconds * frequencyHz / 1000);
         Fuses = fuses ?? chip.DefaultFuses;
+        ClockSource = chip.ClockSources?.Invoke(Fuses);
+        // An internal oscillator sets the frequency; a crystal or an external clock runs at frequencyHz.
+        SourceFrequencyHz = ClockSource?.OscillatorHz is { } oscillatorHz ? (long)oscillatorHz : frequencyHz;
+        int initialPrescaler = true == ClockSource?.DivideBy8 ? 8 : 1;
+        frequencyHz = SourceFrequencyHz / initialPrescaler;
+        CpuFrequencyHz = frequencyHz;
+        ResetTimeout = null == ClockSource
+            ? 14 + (long)Math.Round(chip.ResetDelayMilliseconds * frequencyHz / 1000)
+            : (long)Math.Round((ClockSource.ResetClocks / (double)SourceFrequencyHz + ClockSource.ResetDelaySeconds)
+                * frequencyHz);
         // The flash starts erased: every word 0xFFFF, as on a chip that holds only what has been programmed.
         var flash = new ushort[chip.FlashBytes / 2];
         Array.Fill(flash, (ushort)0xFFFF);
@@ -212,7 +227,14 @@ public abstract class AvrBoard : IBoard
         PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
-        Clock = new AvrClock(Cpu, frequencyHz, chip.Clock);
+        Clock = new AvrClock(Cpu, SourceFrequencyHz, chip.Clock) { InitialPrescaler = initialPrescaler };
+        Clock.Reset();
+        if (null != ClockSource)
+        {
+            // The oscillator's start-up after power-down or power-save, in CPU cycles at the reset frequency.
+            PowerManagement.PowerDownStartupCycles =
+                (long)Math.Ceiling(ClockSource.PowerDownStartupClocks / (double)initialPrescaler);
+        }
         if (null != chip.TinyTimer1)
         {
             var tinyTimer1 = new AvrTinyTimer1(Cpu, chip.TinyTimer1, () => Clock.Frequency);
@@ -233,6 +255,7 @@ public abstract class AvrBoard : IBoard
         foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
         {
             timer.Clock = Clock;
+            timer.OscillatorPinsHeld = true == ClockSource?.UsesXtal1;
             PowerManagement.AsynchronousTimer = timer;
         }
         SpiBus = null == Spi ? null : new AvrSpiBus(Spi);
@@ -410,15 +433,45 @@ public abstract class AvrBoard : IBoard
     /// counting at the release, and the RESET line is high.</summary>
     private void StartResetTimeout() => Cpu.AddClockEvent(() =>
     {
-        if (resetPinLow)
+        if (resetPinLow || ReservedClock)
         {
-            return; // the RESET pin still holds the chip in reset
+            return; // the RESET pin still holds the chip in reset, or its clock does not start
         }
         HeldInReset = false;
         Watchdog.ReleaseReset();
         PrescalerReset.ReleaseReset();
         ResetLine.Drive(true);
     }, ResetTimeout);
+
+    /// <summary>
+    /// Takes the pins that the fuses give to other functions from their ports: XTAL1 and XTAL2 for a crystal (XTAL1
+    /// alone for an external clock), which read 0, and RESET unless RSTDISBL is programmed, whose DDRx, PORTx, and PINx
+    /// bits read 0.
+    /// </summary>
+    private void ApplyFusePins()
+    {
+        if (null != ClockSource && Chip.ClockPins is { } clockPins)
+        {
+            SetPortFunction(clockPins.Xtal1, ClockSource.UsesXtal1);
+            SetPortFunction(clockPins.Xtal2, ClockSource.UsesXtal2);
+        }
+        if (Chip.ResetPin is { } resetPin && Cpu.GpioByPort.TryGetValue(resetPin.Port, out var resetPort))
+        {
+            resetPort.SetPinUnavailable(resetPin.Pin, !Fuses.ResetDisabled);
+        }
+    }
+
+    private void SetPortFunction(AvrPortPin pin, bool oscillator)
+    {
+        if (Cpu.GpioByPort.TryGetValue(pin.Port, out var port))
+        {
+            port.SetPortFunctionOverride(pin.Pin, oscillator ? PortFunctionOverride.Disconnected : PortFunctionOverride.None);
+        }
+    }
+
+    /// <summary>True when the chip's clock source is a reserved fuse setting: the simulator holds it in reset, as what
+    /// the chip does is undefined.</summary>
+    public bool ReservedClock => AvrClockSourceKind.Reserved == ClockSource?.Kind;
 
     /// <summary>A watchdog system reset: the chip stays in reset for the time-out. The RESET line does not change.</summary>
     private void WatchdogSystemReset()
@@ -449,7 +502,7 @@ public abstract class AvrBoard : IBoard
         Clock.RestartTime();
         Cpu.Data[Chip.MCUSR] = PORF;
         ResetLine.Drive(true);
-        if (!resetTimeout)
+        if (!resetTimeout && !ReservedClock)
         {
             HeldInReset = false;
             Watchdog.ReleaseReset();
@@ -464,6 +517,10 @@ public abstract class AvrBoard : IBoard
     /// line pulses low, and the chip stays in reset for <see cref="ResetTimeout"/> cycles after the release.</summary>
     public void PressReset()
     {
+        if (Fuses.ResetDisabled)
+        {
+            return; // RSTDISBL: the RESET pin is a port pin
+        }
         ResetLine.Drive(false);
         HoldInReset();
         Cpu.Data[Chip.MCUSR] |= EXTRF;
@@ -481,6 +538,10 @@ public abstract class AvrBoard : IBoard
     /// </summary>
     public void HoldResetPin(bool low)
     {
+        if (Fuses.ResetDisabled)
+        {
+            return; // RSTDISBL: the pin is a port pin, and external reset does not work
+        }
         if (low == resetPinLow)
         {
             return;
@@ -523,6 +584,7 @@ public abstract class AvrBoard : IBoard
             port.Reset();
         }
         McuControl.ApplyJtagPins(); // the JTAG pins' pull-ups stay on through a reset
+        ApplyFusePins();
         ExternalMemory?.Reset();
         foreach (var timer in Timers)
         {

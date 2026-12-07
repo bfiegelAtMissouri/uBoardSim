@@ -9,7 +9,8 @@ namespace UBoardSim.Tests;
 /// <summary>
 /// The reset time-out after a power-on, the reset button, and a watchdog reset. Reference: ATmega328P datasheet section
 /// "System Control and Reset" (the reset sources and tTOUT) and "System Clock and Clock Options" (the start-up times
-/// for CKSEL3:0 = 1111 and SUT1:0 = 11: 14 CK + 65 ms).
+/// for CKSEL3:0 = 1111 and SUT1:0 = 11: 19 CK + 65 ms in DS40002061A, which corrects the earlier 14 CK; the ATmega2560
+/// datasheet gives 14 CK + 65 ms).
 /// </summary>
 public class ResetTimeoutTests
 {
@@ -56,12 +57,12 @@ public class ResetTimeoutTests
         return (uno, rises);
     }
 
-    [Fact(DisplayName = "Reset time-out: 14 CK + 65 ms, 1,040,014 cycles at 16 MHz")]
+    [Fact(DisplayName = "Reset time-out: 19 CK + 65 ms on the ATmega328P (1,040,019 cycles at 16 MHz), 14 CK + 65 ms on the ATmega2560")]
     public void TimeoutLength()
     {
-        Assert.Equal(1_040_014, new ArduinoUno().ResetTimeout);
+        Assert.Equal(1_040_019, new ArduinoUno().ResetTimeout);
         Assert.Equal(1_040_014, new ArduinoMega2560().ResetTimeout);
-        Assert.Equal(520_014, new ArduinoFio().ResetTimeout);
+        Assert.Equal(520_019, new ArduinoFio().ResetTimeout);
     }
 
     [Fact(DisplayName = "Reset time-out: a new board starts its program at cycle 0, at the end of its power-on reset")]

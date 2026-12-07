@@ -20,6 +20,7 @@ using UBoardSim.Circuit.Simulation;
 using UBoardSim.Core.Assembler;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Loading;
+using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.App;
 
@@ -1005,7 +1006,11 @@ public partial class MainView : UserControl
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
                 case var type when BoardKinds.IsBoard(type):
-                    if (0 < BoardKinds.Clocks(part.Type).Count)
+                    if (BoardKinds.IsAtmegaX8(part.Type))
+                    {
+                        FuseFields(part, editing);
+                    }
+                    else if (0 < BoardKinds.Clocks(part.Type).Count)
                     {
                         var choices = BoardKinds.Clocks(part.Type);
                         long clock = BoardKinds.ClockHz(part);
@@ -1023,12 +1028,7 @@ public partial class MainView : UserControl
                             }
                         };
                         Field("Clock", clocks);
-                        Note(BoardKinds.IsAtmegaX8(part.Type)
-                            ? "Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) " +
-                                "has the chip's internal pull-up; held low, it holds the chip in reset. The crystal on " +
-                                "XTAL1 and XTAL2 is not simulated, only the frequency. SDA is PC4 and SCL is PC5: an " +
-                                "I2C bus needs pull-up resistors."
-                            : part.Type is BoardKinds.Attiny4313 or BoardKinds.Attiny2313
+                        Note(part.Type is BoardKinds.Attiny4313 or BoardKinds.Attiny2313
                             ? "Wire VCC (pin 20) to 1.8 to 5.5 V and GND (pin 10) to GND. RESET (pin 1) has the " +
                                 "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
                                 "0 to 16 follow the DIP's pins 2 to 19, skipping GND: PD0, PD1, PA1, PA0, PD2 to PD6, " +
@@ -1134,15 +1134,20 @@ public partial class MainView : UserControl
 
     /// <summary>A text box for a part's numeric setting, shown and read in its own units.</summary>
     private void NumberField(PartInstance part, bool editing, string label, string name, double fallback,
-        Func<double, string> format, Func<string, double?> parse, string hint)
+        Func<double, string> format, Func<string, double?> parse, string hint, Action? applied = null)
     {
         var box = new TextBox { Text = format(PartArt.Parameter(part, name, fallback)), IsEnabled = editing };
         void Apply()
         {
             if (parse(box.Text ?? "") is { } value)
             {
+                double old = PartArt.Parameter(part, name, fallback);
                 SetParam(part, name, Project.Value(value));
                 box.Text = format(value);
+                if (old != value)
+                {
+                    applied?.Invoke();
+                }
             }
             else
             {
@@ -1407,6 +1412,64 @@ public partial class MainView : UserControl
     }
 
     /// <summary>A bare chip's Serial Monitor: the chip's TX and RX pins (or none) and the baud rate.</summary>
+    /// <summary>
+    /// The fuse bytes of an ATmega328P-family chip, the frequency of its crystal or external clock, and what they
+    /// select: the clock source and frequency, RESET as a pin, and the watchdog.
+    /// </summary>
+    private void FuseFields(PartInstance part, bool editing)
+    {
+        var chip = BoardKinds.Chip(part.Type);
+        var fuses = BoardKinds.Fuses(part, chip);
+        static double? ParseFuse(string text)
+        {
+            text = text.Trim();
+            bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+            return int.TryParse(hex ? text[2..] : text, hex ? NumberStyles.HexNumber : NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int value) && value is >= 0 and <= 255 ? value : null;
+        }
+        static string FormatFuse(double value) => $"0x{(int)value:X2}";
+        const string FuseHint = "A fuse byte from 0x00 to 0xFF.";
+        // The note below shows what the fuses select: show the properties again after a change.
+        NumberField(part, editing, "Low fuse", BoardKinds.LowFuseParam, fuses.Low, FormatFuse, ParseFuse, FuseHint,
+            ShowProperties);
+        NumberField(part, editing, "High fuse", BoardKinds.HighFuseParam, fuses.High, FormatFuse, ParseFuse, FuseHint,
+            ShowProperties);
+        NumberField(part, editing, "Extended fuse", BoardKinds.ExtendedFuseParam, fuses.Extended, FormatFuse, ParseFuse,
+            FuseHint, ShowProperties);
+        NumberField(part, editing, "Crystal or external clock", BoardKinds.ClockParam, BoardKinds.ClockHz(part),
+            hertz => BoardKinds.ClockText((long)hertz),
+            text => double.TryParse(text.Replace("MHz", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture,
+                out double megahertz) && 0 < megahertz ? Math.Round(megahertz * 1e6) : null,
+            "A frequency in MHz, such as 16 or 0.032768.", ShowProperties);
+        var source = chip.ClockSources!(fuses);
+        double sourceHz = source.OscillatorHz ?? BoardKinds.ClockHz(part);
+        double cpuHz = source.DivideBy8 ? sourceHz / 8 : sourceHz;
+        string kind = source.Kind switch
+        {
+            AvrClockSourceKind.ExternalClock => "external clock on XTAL1",
+            AvrClockSourceKind.CalibratedRc => "internal 8 MHz RC oscillator",
+            AvrClockSourceKind.Rc128kHz => "internal 128 kHz oscillator",
+            AvrClockSourceKind.LowFrequencyCrystal => "low-frequency crystal on XTAL1 and XTAL2",
+            AvrClockSourceKind.Crystal => "crystal on XTAL1 and XTAL2",
+            _ => "a reserved setting: the chip does not start",
+        };
+        string clock = AvrClockSourceKind.Reserved == source.Kind
+            ? $"Clock: {kind}."
+            : $"Clock: {kind}, {cpuHz / 1e6:0.######} MHz{(source.DivideBy8 ? " (CKDIV8)" : "")}.";
+        string pins = (source.UsesXtal1, source.UsesXtal2) switch
+        {
+            (false, false) => " PB6 (D20) and PB7 (D21) are port pins.",
+            (true, false) => " PB7 (D21) is a port pin.",
+            _ => "",
+        };
+        Note(clock + pins + (fuses.ResetDisabled ? " RSTDISBL: pin 1 is PC6, a port pin, and external reset does not work." : "") +
+            (fuses.WatchdogAlwaysOn ? " WDTON: the watchdog is always on." : "") +
+            (source.ClockOutput ? " CKOUT is programmed, but the clock output is not simulated." : ""));
+        Note("Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) has the chip's internal " +
+            "pull-up; held low, it holds the chip in reset. The crystal itself is not simulated, only its frequency. SDA " +
+            "is PC4 and SCL is PC5: an I2C bus needs pull-up resistors.");
+    }
+
     private void SerialFields(PartInstance part, bool editing)
     {
         var chipPins = Canvas.Library.Definition(part.Type).Pins.Select(pin => pin.Name)

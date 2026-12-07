@@ -64,6 +64,48 @@ public class MicrocontrollerChipTests
         Assert.Equal((0, 0), (definition.Pin("PC5").X, definition.Pin("PC5").Y));
         Assert.Equal("PB5", Atmega328pChip.PortPinName("D13"));
         Assert.Equal("PC4", Atmega328pChip.PortPinName("A4"));
+        Assert.Equal("XTAL1", Atmega328pChip.PortPinName("D20"));
+        Assert.Equal("XTAL2", Atmega328pChip.PortPinName("D21"));
+        Assert.Equal("RESET", Atmega328pChip.PortPinName("PC6"));
+    }
+
+    [Fact(DisplayName = "ATmega328P chip: with the internal oscillator and RSTDISBL, XTAL1 (PB6) and RESET (PC6) are port pins on the breadboard")]
+    public void FusesFreeOscillatorAndResetPins()
+    {
+        var project = Bench(16_000_000, []);
+        var chipPart = project.Parts.Single(part => "chip" == part.Id);
+        chipPart.Params![BoardKinds.LowFuseParam] = Project.Value(0xE2); // the internal 8 MHz RC oscillator
+        chipPart.Params![BoardKinds.HighFuseParam] = Project.Value(0x5F); // RSTDISBL programmed
+        var simulation = new CircuitSimulation(project, Library);
+        Assert.Empty(simulation.Warnings);
+        var chip = simulation.Boards["chip"];
+        Assert.Equal(8_000_000, chip.CpuFrequencyHz);
+        Load(simulation.Board!, "loop: rjmp loop");
+        Load(chip, """
+                  sbi 0x04, 6        ; DDRB: PB6 (XTAL1) an output
+                  sbi 0x07, 6        ; DDRC: PC6 (RESET) an output
+            loop: sbi 0x03, 6        ; PINB: toggle PB6
+                  sbi 0x06, 6        ; PINC: toggle PC6
+                  ldi r16, 200
+            wait: dec r16
+                  brne wait
+                  rjmp loop
+            """);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(70); // past the reset time-out (65 ms)
+        foreach (string pin in new[] { "XTAL1", "RESET" })
+        {
+            var where = new PinRef("chip", pin);
+            bool first = 2.5 < simulation.Volts(where);
+            bool changed = false;
+            for (int step = 0; 200 > step && !changed; ++step)
+            {
+                simulation.RunMilliseconds(0.001);
+                changed = first != 2.5 < simulation.Volts(where);
+            }
+            Assert.True(changed, pin);
+        }
+        Assert.False(chip.HeldInReset);
     }
 
     [Fact(DisplayName = "ATmega328P chip: without VCC it does nothing; powered, it runs its program at its own clock, and RESET held low holds it in reset")]

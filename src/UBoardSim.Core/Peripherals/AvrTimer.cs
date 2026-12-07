@@ -842,9 +842,17 @@ public sealed class AvrTimer
         }
     }
 
+    /// <summary>True when TOSC1 and TOSC2 are XTAL1 and XTAL2 of the system clock's crystal or external clock: they
+    /// stay off their ports whatever AS2 is.</summary>
+    public bool OscillatorPinsHeld { get; set; }
+
     /// <summary>With AS2 set, TOSC1 and TOSC2 are the oscillator's input and output, disconnected from their ports.</summary>
     private void UpdateOscillatorPins()
     {
+        if (OscillatorPinsHeld)
+        {
+            return;
+        }
         var mode = asynchronous ? PortFunctionOverride.Disconnected : PortFunctionOverride.None;
         if (cpu.GpioByPort.TryGetValue(config.Tosc1Port, out var tosc1Port))
         {

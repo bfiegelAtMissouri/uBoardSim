@@ -95,6 +95,10 @@ public sealed class AvrPowerManagement
     private readonly long freqHz;
     private readonly AvrMcuControl? mcuControl;
 
+    /// <summary>The cycles the oscillator takes to start after power-down or power-save: the configuration's, or what
+    /// the board's fuses select.</summary>
+    public long PowerDownStartupCycles { get; set; }
+
     /// <summary>True while the CPU sleeps with the brown-out detector turned off by BODS.</summary>
     public bool BodDisabledInSleep { get; private set; }
 
@@ -107,6 +111,7 @@ public sealed class AvrPowerManagement
         this.config = config;
         this.adc = adc;
         this.freqHz = freqHz;
+        PowerDownStartupCycles = config.PowerDownStartupCycles;
         cpu.SleepControl = new SleepControlBits(config.SMCR, config.SleepEnableMask, config.SleepModeBits);
         foreach (int register in config.PowerReductionRegisters)
         {
@@ -215,7 +220,7 @@ public sealed class AvrPowerManagement
         BodDisabledInSleep = bodOffAllowed && (mcuControl?.BodsActive ?? false);
         long startup = mode switch
         {
-            PowerDown or PowerSave => config.PowerDownStartupCycles,
+            PowerDown or PowerSave => PowerDownStartupCycles,
             Standby or ExtendedStandby => config.StandbyStartupCycles,
             _ => 0,
         };

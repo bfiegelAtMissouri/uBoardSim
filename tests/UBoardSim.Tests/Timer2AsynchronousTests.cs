@@ -242,17 +242,27 @@ public class Timer2AsynchronousTests
     [Fact(DisplayName = "Timer2 asynchronous: with AS2 set, TOSC1 (PB6) and TOSC2 (PB7) are disconnected from port B")]
     public void OscillatorPins()
     {
+        // The internal RC oscillator (low fuse 0xE2) leaves PB6 and PB7 to port B and to TOSC1 and TOSC2.
+        var chip = new Atmega328pChip(fuses: new AvrFuses { Low = 0xE2 });
+        var portB = chip.Port('B');
+        chip.Cpu.WriteData(0x24, 0xC0); // DDRB: PB6 and PB7 outputs
+        chip.Cpu.WriteData(0x25, 0xC0);
+        Assert.Equal(0xC0, chip.Cpu.Data[0x23] & 0xC0);
+        chip.Cpu.WriteData(ASSR, AS2);
+        Assert.Equal(0, chip.Cpu.Data[0x23] & 0xC0);
+        Assert.Equal(PinState.Input, portB.GetPinState(6));
+        portB.SetPin(6, true); // the crystal's signal is not a digital input
+        Assert.Equal(0, chip.Cpu.Data[0x23] & 0xC0);
+        chip.Cpu.WriteData(ASSR, 0);
+        Assert.Equal(PinState.High, portB.GetPinState(6));
+
+        // With the Uno's crystal on XTAL1 and XTAL2, PB6 and PB7 are never port pins.
         var uno = new ArduinoUno();
-        uno.Cpu.WriteData(0x24, 0xC0); // DDRB: PB6 and PB7 outputs
+        uno.Cpu.WriteData(0x24, 0xC0);
         uno.Cpu.WriteData(0x25, 0xC0);
-        Assert.Equal(0xC0, uno.Cpu.Data[0x23] & 0xC0);
-        uno.Cpu.WriteData(ASSR, AS2);
-        Assert.Equal(0, uno.Cpu.Data[0x23] & 0xC0);
-        Assert.Equal(PinState.Input, uno.PortB.GetPinState(6));
-        uno.PortB.SetPin(6, true); // the crystal's signal is not a digital input
         Assert.Equal(0, uno.Cpu.Data[0x23] & 0xC0);
         uno.Cpu.WriteData(ASSR, 0);
-        Assert.Equal(PinState.High, uno.PortB.GetPinState(6));
+        Assert.Equal(PinState.Input, uno.PortB.GetPinState(6));
     }
 }
 

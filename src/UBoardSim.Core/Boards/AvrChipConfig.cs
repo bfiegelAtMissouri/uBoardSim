@@ -56,6 +56,19 @@ public sealed record AvrChipConfig
     /// <summary>Self-programming (SPM), or null where it is not simulated (the ATtiny25/45/85).</summary>
     public AvrSelfProgrammingConfig? SelfProgramming { get; init; }
 
+    /// <summary>
+    /// The clock source that the fuses select (CKSEL, SUT, CKDIV8, CKOUT), with its start-up times; null for a chip
+    /// whose fuses do not choose its clock yet, which runs at the board's frequency.
+    /// </summary>
+    public Func<AvrFuses, AvrClockSource>? ClockSources { get; init; }
+
+    /// <summary>The port pins of XTAL1 and XTAL2, and of CLKO; null for none.</summary>
+    public AvrClockPins? ClockPins { get; init; }
+
+    /// <summary>The port pin of RESET, which is a port pin only with RSTDISBL programmed; null for a chip whose RESET
+    /// is not a port pin (the ATmega2560).</summary>
+    public AvrPortPin? ResetPin { get; init; }
+
     /// <summary>CLKPR, the clock prescaler register.</summary>
     public AvrClockConfig Clock { get; init; } = AvrClockConfigs.Clock;
 
@@ -88,6 +101,13 @@ public sealed record AvrChipConfig
     public required double PowerOnFallingVolts { get; init; }
 }
 
+/// <summary>A port pin: the PORTx address of its port, and its bit.</summary>
+public sealed record AvrPortPin(int Port, int Pin);
+
+/// <summary>The port pins of XTAL1 and XTAL2, which the crystal oscillator or an external clock takes from their ports,
+/// and of CLKO, the clock output.</summary>
+public sealed record AvrClockPins(AvrPortPin Xtal1, AvrPortPin Xtal2, AvrPortPin ClockOutput);
+
 /// <summary>The supported microcontrollers.</summary>
 public static class AvrChipConfigs
 {
@@ -101,6 +121,10 @@ public static class AvrChipConfigs
         Ports = [AvrPortConfigs.PortB, AvrPortConfigs.PortC, AvrPortConfigs.PortD],
         PortLetters = "BCD",
         Timers = [AvrTimerConfigs.Timer0, AvrTimerConfigs.Timer1, AvrTimerConfigs.Timer2],
+        ClockSources = fuses => AvrClockSource.AtmegaX8(fuses.Low, fuses.ResetDisabled),
+        ClockPins = new(new(AvrPortConfigs.PortB.PORT, 6), new(AvrPortConfigs.PortB.PORT, 7),
+            new(AvrPortConfigs.PortB.PORT, 0)),
+        ResetPin = new(AvrPortConfigs.PortC.PORT, 6),
         Usarts = [AvrUsartConfigs.Usart0],
         Spi = AvrSpiConfigs.Spi0,
         Twi = AvrTwiConfigs.Twi,
@@ -315,7 +339,7 @@ public static class AvrChipConfigs
         PowerManagement = AttinyX313Configs.PowerManagement,
         McuControl = AttinyX313Configs.McuControl,
         Clock = AttinyX5Configs.Clock,
-        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1),
+        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,

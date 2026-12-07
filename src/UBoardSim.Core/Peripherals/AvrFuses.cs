@@ -75,12 +75,14 @@ public sealed record AvrFuses
     /// An ATtiny with <paramref name="flashBytes"/> of flash and the signature bytes <paramref name="signature"/>, with
     /// low fuse <paramref name="low"/> (0xE2, or 0xE4 on the ATtiny2313A/4313: the 8 MHz internal oscillator, CKDIV8
     /// unprogrammed) and the factory high and extended fuses (0xDF and 0xFF: the brown-out detector disabled).
-    /// BODLEVEL2:0 are in the high fuse, from bit <paramref name="bodLevelShift"/>.
+    /// BODLEVEL2:0 are in the high fuse, from bit <paramref name="bodLevelShift"/>, and RSTDISBL is high fuse bit
+    /// <paramref name="resetDisableBit"/>.
     /// </summary>
     public static AvrFuses Attiny(int flashBytes, IReadOnlyList<byte> signature, byte low = 0xE2,
-        int bodLevelShift = 0) => new()
+        int bodLevelShift = 0, int resetDisableBit = 7) => new()
     {
         Low = low,
+        ResetDisableBit = resetDisableBit,
         BodLevelShift = bodLevelShift,
         High = 0xDF,
         Extended = 0xFF,
@@ -105,6 +107,7 @@ public sealed record AvrFuses
         High = 0xD9,
         Extended = 0xFD,
         Signature = [0x1E, 0x98, 0x01],
+        ResetDisableBit = -1,
         FlashWords = 0x20000,
         BootSizes = [512, 1024, 2048, 4096],
     };
@@ -139,6 +142,13 @@ public sealed record AvrFuses
     /// <summary>True when the JTAGEN fuse (high fuse bit 6) is programmed, on parts with a JTAG interface (the
     /// ATmega2560); the ATmega328P has no JTAG interface, and its bit 6 is DWEN, which is not modeled.</summary>
     public bool JtagEnabled => 0 == (High & 0x40);
+
+    /// <summary>The high fuse bit of RSTDISBL: 7, or 0 on the ATtiny2313A/4313; -1 on a chip without one (the
+    /// ATmega2560).</summary>
+    public int ResetDisableBit { get; init; } = 7;
+
+    /// <summary>True when RSTDISBL is programmed: the RESET pin is a port pin, and external reset does not work.</summary>
+    public bool ResetDisabled => 0 <= ResetDisableBit && 0 == (High & (1 << ResetDisableBit));
 
     /// <summary>True when WDTON (high fuse bit 4 on every supported chip) is programmed: the watchdog is always on, in
     /// system reset mode.</summary>
