@@ -18,6 +18,11 @@ public sealed record AvrTinyTimer1Config
     public required int GTCCR { get; init; }
     public required int PLLCSR { get; init; }
 
+    // The dead time generator: its prescaler, and the dead times of OC1A, /OC1A, OC1B, and /OC1B.
+    public required int DTPS1 { get; init; }
+    public required int DT1A { get; init; }
+    public required int DT1B { get; init; }
+
     /// <summary>TIMSK and TIFR, which Timer/Counter0 shares.</summary>
     public required int TIMSK { get; init; }
     public required int TIFR { get; init; }
@@ -50,6 +55,9 @@ public static class AvrTinyTimer1Configs
         OCR1C = 0x4D,
         GTCCR = 0x4C,
         PLLCSR = 0x47,
+        DTPS1 = 0x43,
+        DT1A = 0x45,
+        DT1B = 0x44,
         TIMSK = 0x59,
         TIFR = 0x58,
         CompAInterrupt = 3,
@@ -77,10 +85,11 @@ public static class AvrTinyTimer1Configs
 /// <item>In PWM mode, OCR1A and OCR1B written take effect as the counter reaches OCR1C; they read the written value.</item>
 /// <item>PSR1 resets the prescaler. PLLE starts the PLL and PLOCK is set 100 µs later, the datasheet's time to
 /// lock; PCKE can be set only with PLLE set; LSM halves PCK to 32 MHz.</item>
+/// <item>In PWM mode the dead time generator (DTPS1, DT1A, DT1B) delays the rising edge of each output pin.</item>
+/// <item>A TCNT1 write reaches the counter a CPU cycle later, or two in asynchronous mode (the datasheet's most).</item>
 /// </list>
-/// Not simulated: the synchronization delays (one or two clock cycles) between a register write or a compare match and
-/// its effect, and the dead time generator (DT1A, DT1B, DTPS1: the outputs switch without dead time). GTCCR TSM and
-/// PSR0 belong to Timer/Counter0's prescaler (<see cref="AvrPrescalerReset"/>).
+/// Not simulated: the synchronization delays with which the flags and TCNT1 read back. GTCCR TSM and PSR0 belong to
+/// Timer/Counter0's prescaler (<see cref="AvrPrescalerReset"/>).
 /// </summary>
 public sealed class AvrTinyTimer1
 {
@@ -141,7 +150,12 @@ public sealed class AvrTinyTimer1
         ovf = Interrupt(config.OvfInterrupt, TOV1);
 
         cpu.SetRegisterDomain(ClockDomain.Timer1, config.TCCR1, config.TCNT1, config.OCR1A, config.OCR1B,
-            config.OCR1C, config.GTCCR);
+            config.OCR1C, config.GTCCR, config.DTPS1, config.DT1A, config.DT1B);
+        cpu.WriteHooks[config.DTPS1] = (value, _, _, _) =>
+        {
+            cpu.Data[config.DTPS1] = (byte)(value & 0x03); // bits 7:2 are reserved
+            return true;
+        };
         cpu.ReadHooks[config.TCNT1] = _ =>
         {
             Advance();
@@ -149,9 +163,19 @@ public sealed class AvrTinyTimer1
         };
         cpu.WriteHooks[config.TCNT1] = (value, _, _, _) =>
         {
-            Advance();
-            tcnt = value;
-            Schedule();
+            // The write passes through the synchronization registers: a CPU cycle, or two with PCK.
+            int generation = ++tcntWriteGeneration;
+            cpu.AddClockEvent(() =>
+            {
+                if (generation != tcntWriteGeneration)
+                {
+                    return;
+                }
+                Advance();
+                tcnt = value;
+                UpdateOutputs();
+                Schedule();
+            }, Asynchronous ? 2 : 1, ClockDomain.Timer1);
             return false;
         };
         cpu.WriteHooks[config.TCCR1] = (value, _, _, _) =>
@@ -292,7 +316,7 @@ public sealed class AvrTinyTimer1
     public void Reset()
     {
         foreach (int address in new[] { config.TCCR1, config.TCNT1, config.OCR1A, config.OCR1B, config.OCR1C,
-                     config.GTCCR, config.PLLCSR })
+                     config.GTCCR, config.PLLCSR, config.DTPS1, config.DT1A, config.DT1B })
         {
             cpu.Data[address] = 0;
         }
@@ -302,6 +326,12 @@ public sealed class AvrTinyTimer1
         prescaler = 0;
         lastCycle = cpu.Cycles;
         pllRunning = false;
+        risingPending = 0;
+        ++tcntWriteGeneration;
+        for (int pin = 0; pin < deadTimeGeneration.Length; ++pin)
+        {
+            ++deadTimeGeneration[pin];
+        }
         cpu.ClearClockEvent(pllLocked);
         cpu.ClearClockEvent(eventCallback);
         UpdateOutputs();
@@ -494,10 +524,11 @@ public sealed class AvrTinyTimer1
         int top = cpu.Data[config.OCR1C];
         var (a, invertedA) = Outputs(PwmA, ComA, ref outputA, ocrA, top);
         var (b, invertedB) = Outputs(PwmB, ComB, ref outputB, ocrB, top);
-        Drive(config.CompPinA, a);
-        Drive(config.InvertedCompPinA, invertedA);
-        Drive(config.CompPinB, b);
-        Drive(config.InvertedCompPinB, invertedB);
+        int deadTimeA = PwmA ? cpu.Data[config.DT1A] : 0, deadTimeB = PwmB ? cpu.Data[config.DT1B] : 0;
+        DriveAfterDeadTime(config.CompPinA, a, deadTimeA >> 4);
+        DriveAfterDeadTime(config.InvertedCompPinA, invertedA, deadTimeA & 0x0F);
+        DriveAfterDeadTime(config.CompPinB, b, deadTimeB >> 4);
+        DriveAfterDeadTime(config.InvertedCompPinB, invertedB, deadTimeB & 0x0F);
     }
 
     /// <summary>The levels that one compare output unit drives on OC1x and /OC1x, or null for a pin it leaves to the
@@ -541,6 +572,48 @@ public sealed class AvrTinyTimer1
     }
 
     private byte drivenHigh;
+
+    /// <summary>Counts TCNT1 writes, so a pending one that a reset abandoned does nothing.</summary>
+    private int tcntWriteGeneration;
+
+    // The dead time generator of each pin: a rising edge that waits, and a count of the waits so a cancelled one does
+    // nothing.
+    private byte risingPending;
+    private readonly int[] deadTimeGeneration = new int[8];
+
+    /// <summary>
+    /// The dead time generator: a rising edge of an output reaches its pin <paramref name="deadClocks"/> dead time
+    /// clocks later (the Timer/Counter1 source clock, CK or PCK, divided by 1, 2, 4, or 8 by DTPS1), and a falling edge
+    /// at once; an output that falls again before then never rises. The wait ends on a whole CPU cycle.
+    /// </summary>
+    private void DriveAfterDeadTime(int pin, bool? level, int deadClocks)
+    {
+        byte pinMask = (byte)(1 << pin);
+        if (true != level || 0 == deadClocks)
+        {
+            ++deadTimeGeneration[pin];
+            risingPending &= (byte)~pinMask;
+            Drive(pin, level);
+            return;
+        }
+        if (0 != (risingPending & pinMask) || (0 != (overriddenPins & pinMask) && 0 != (drivenHigh & pinMask)))
+        {
+            return; // already waiting, or already high
+        }
+        Drive(pin, false);
+        risingPending |= pinMask;
+        int generation = ++deadTimeGeneration[pin];
+        int prescale = 1 << (cpu.Data[config.DTPS1] & 0x03);
+        long cycles = (long)Math.Ceiling(deadClocks * prescale / SourcePerCpuCycle - 1e-9);
+        cpu.AddClockEvent(() =>
+        {
+            if (generation == deadTimeGeneration[pin])
+            {
+                risingPending &= (byte)~pinMask;
+                Drive(pin, true);
+            }
+        }, Math.Max(1, cycles), ClockDomain.Timer1);
+    }
 
     /// <summary>Schedules the next event: the CPU cycle on which the counter reaches its next event value.</summary>
     private void Schedule()

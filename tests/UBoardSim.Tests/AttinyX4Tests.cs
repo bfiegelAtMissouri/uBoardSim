@@ -177,6 +177,7 @@ public class AttinyX4Tests
         capture.Cpu.WriteData(ACSR, 0x04); // ACIC
         capture.RunCycles(200);
         capture.SetAnalogVoltage("D1", 3.0); // AIN0 above AIN1: ACO rises
+        capture.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0x20, capture.Cpu.Data[ACSR] & 0x20);
         Assert.Equal(0x20, capture.Cpu.Data[TIFR1] & 0x20);
         // AIN0 is also ADC1: the ADC reads the voltage set on it.

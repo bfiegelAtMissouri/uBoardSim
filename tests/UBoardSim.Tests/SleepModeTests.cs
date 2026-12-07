@@ -315,9 +315,11 @@ public class SleepModeTests
         uno.SetAnalogVoltage("A1", 1.0);
         uno.Cpu.WriteData(0x7C, 0x01); // ADMUX: ADC1
         uno.Cpu.WriteData(0x7B, 0x40); // ADCSRB: ACME
+        uno.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0x20, uno.Cpu.Data[0x50] & 0x20); // 2.0 V against A1, 1.0 V
         uno.Cpu.WriteData(PRR, 0x01); // PRADC
         uno.Cpu.WriteData(0x50, 0x10); // ACSR: clear ACI; and compare again
+        uno.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, uno.Cpu.Data[0x50] & 0x20); // 2.0 V against AIN1, 3.0 V
     }
 

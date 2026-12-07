@@ -245,6 +245,44 @@ public class AttinyX5Tests
         Assert.Equal(PinState.Low, chip.GetPinState(3)); // /OC1B is PORTB's again
     }
 
+    [Fact(DisplayName = "ATtiny85: the Timer/Counter1 dead time generator delays the rising edges of OC1B and /OC1B by DT1BH and DT1BL clocks of the DTPS1 prescaler, and swallows a pulse shorter than its dead time")]
+    public void Timer1DeadTime()
+    {
+        const int DTPS1 = 0x43, DT1B = 0x44;
+        var chip = Chip();
+        chip.Cpu.WriteData(DDRB, 0x18);
+        chip.Cpu.WriteData(OCR1C, 199);
+        chip.Cpu.WriteData(OCR1B, 50);
+        chip.Cpu.WriteData(DTPS1, 0x01); // CK/2
+        chip.Cpu.WriteData(DT1B, 0x5A); // OC1B 5 clocks (10 cycles), /OC1B 10 clocks (20 cycles)
+        chip.Cpu.WriteData(GTCCR, 0x50); // PWM1B, COM1B1:0 = 01: OC1B and its complement
+        chip.Cpu.WriteData(TCCR1, 0x01); // CK
+        chip.RunCycles(400);
+        Assert.InRange(HighFraction(chip, 4, 2000), 0.19, 0.21); // 50 - 10 of 200 cycles
+        Assert.InRange(HighFraction(chip, 3, 2000), 0.64, 0.66); // 150 - 20 of 200 cycles
+        Assert.Equal(0x01, chip.Cpu.ReadData(DTPS1));
+
+        // 15 clocks of CK/8 (120 cycles) is longer than OC1B's 50-cycle pulse: OC1B stays low.
+        chip.Cpu.WriteData(DTPS1, 0xFF); // bits 7:2 are reserved
+        Assert.Equal(0x03, chip.Cpu.ReadData(DTPS1));
+        chip.Cpu.WriteData(DT1B, 0xF0);
+        chip.RunCycles(400);
+        Assert.Equal(0, HighFraction(chip, 4, 2000));
+        Assert.InRange(HighFraction(chip, 3, 2000), 0.74, 0.76);
+    }
+
+    [Fact(DisplayName = "ATtiny85: a TCNT1 write reaches the counter a cycle later")]
+    public void Timer1WriteDelay()
+    {
+        const int TCNT1 = 0x4F;
+        var chip = Chip();
+        chip.Cpu.WriteData(TCCR1, 0x0F); // CK/16384: the counter stays at 0 here
+        chip.Cpu.WriteData(TCNT1, 100);
+        Assert.Equal(0, chip.Cpu.ReadData(TCNT1));
+        chip.RunCycles(2);
+        Assert.Equal(100, chip.Cpu.ReadData(TCNT1));
+    }
+
     [Fact(DisplayName = "ATtiny85: the PLL locks 100 µs after PLLE, and with PCKE Timer/Counter1 counts its 64 MHz clock (32 MHz with LSM)")]
     public void Pll()
     {
@@ -267,6 +305,7 @@ public class AttinyX5Tests
         Assert.Equal((int)(8 * (chip.Cpu.Cycles - start) % 256), timer.Count);
         chip.Cpu.WriteData(TCCR1, 0x00);
         chip.Cpu.WriteData(0x4F, 0); // TCNT1
+        chip.RunCycles(2); // the write reaches the counter two cycles later in asynchronous mode
         chip.Cpu.WriteData(PLLCSR, LSM | PLLE | PCKE);
         start = chip.Cpu.Cycles;
         chip.Cpu.WriteData(TCCR1, 0x01);
@@ -412,14 +451,18 @@ public class AttinyX5Tests
         var chip = Chip();
         chip.SetAnalogVoltage("D0", 2.0);
         chip.SetAnalogVoltage("D1", 1.0);
+        chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0x20, chip.Cpu.Data[ACSR] & 0x20); // ACO
         chip.SetAnalogVoltage("D1", 3.0);
+        chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, chip.Cpu.Data[ACSR] & 0x20);
         chip.SetAnalogVoltage("A3", 1.0);
         chip.Cpu.WriteData(ADMUX, 0x03);
         chip.Cpu.WriteData(ADCSRB, 0x40); // ACME, with ADEN clear: ADC3 is the negative input
+        chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0x20, chip.Cpu.Data[ACSR] & 0x20);
         chip.Cpu.WriteData(ACSR, 0x04); // bit 2 is reserved
+        chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, chip.Cpu.Data[ACSR] & 0x04);
     }
 

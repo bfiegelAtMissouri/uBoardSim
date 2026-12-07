@@ -62,7 +62,7 @@ public static class AvrAnalogComparatorConfigs
 /// negative input, AIN1 or (with ACME set and the ADC disabled) the ADC input that MUX2:0 selects (with MUX5, ADC8
 /// to ADC15 on the ATmega2560). ACO is 1 while the positive input is higher. A change of ACO sets ACI as ACIS1:0
 /// selects (toggle, falling edge, or rising edge), and goes to the Timer/Counter1 input capture unit, which uses it
-/// with ACIC set. ACO changes as soon as an input does: the 1 to 2 cycle synchronization delay is not modeled. While
+/// with ACIC set. ACO follows the comparison through a synchronizer, two cycles after an input changes. While
 /// ACD is set the comparator is off and ACO reads 0; setting ACD while ACO is 1 is a falling output edge, and clearing
 /// it while the inputs give 1 a rising one, which set ACI as ACIS1:0 selects. Changing ACIS1:0 sets no flag. The
 /// datasheet only warns that changing ACD or ACIS1:0 can set ACI; this behavior was measured on an ATmega2560
@@ -74,6 +74,14 @@ public sealed class AvrAnalogComparator
     private const byte ACD = 0x80; // Analog Comparator Disable
     private const byte ACBG = 0x40; // Analog Comparator Bandgap Select
     private const byte ACO = 0x20; // Analog Comparator Output (read only)
+
+    /// <summary>
+    /// The output synchronizer: the comparison is sampled at the next system clock after an input changes, and ACO
+    /// changes a cycle later, two cycles in all (the datasheet gives 1 to 2).
+    /// </summary>
+    private const int OutputSampleCycles = 1, OutputDelayCycles = 1;
+
+    private readonly AvrInputSynchronizer outputSync;
     private const byte ACI = 0x10; // Analog Comparator Interrupt Flag (cleared by writing 1)
     private const byte ACIE = 0x08; // Analog Comparator Interrupt Enable
     private const byte ACIC = 0x04; // Analog Comparator Input Capture Enable
@@ -114,6 +122,8 @@ public sealed class AvrAnalogComparator
         this.config = config;
         this.adc = adc;
         this.captureTimer = captureTimer;
+        outputSync = new AvrInputSynchronizer(cpu, ClockDomain.Io, OutputSampleCycles, OutputDelayCycles,
+            () => Comparison, OutputChanged);
         comparatorInterrupt = new AvrInterruptConfig
         {
             Address = config.ComparatorInterrupt, FlagRegister = (ushort)config.ACSR, FlagMask = ACI,
@@ -178,6 +188,7 @@ public sealed class AvrAnalogComparator
         cpu.ClearInterrupt(comparatorInterrupt);
         bool output = PositiveVolts > NegativeVolts;
         cpu.Data[config.ACSR] = output ? ACO : (byte)0;
+        outputSync.Reset();
         captureTimer?.SetCaptureSource(false);
         captureTimer?.ComparatorOutputChanged(output);
     }
@@ -217,13 +228,22 @@ public sealed class AvrAnalogComparator
     /// </summary>
     public void Update()
     {
-        byte acsr = cpu.Data[config.ACSR];
         if (cpu.IsFrozen(ClockDomain.Io))
         {
             // The output synchronizer has no clock (every sleep mode but idle).
             return;
         }
-        bool output = 0 == (acsr & ACD) && PositiveVolts > NegativeVolts; // off: ACO reads 0
+        outputSync.InputChanged();
+    }
+
+    /// <summary>The comparison now, before the synchronizer: 0 while ACD turns the comparator off.</summary>
+    private bool Comparison => 0 == (cpu.Data[config.ACSR] & ACD) && PositiveVolts > NegativeVolts;
+
+    /// <summary>The synchronized output reaches ACO: a change sets ACI if ACIS1:0 selects that edge, and goes to the
+    /// input capture unit.</summary>
+    private void OutputChanged(bool output)
+    {
+        byte acsr = cpu.Data[config.ACSR];
         if (output == (0 != (acsr & ACO)))
         {
             return;

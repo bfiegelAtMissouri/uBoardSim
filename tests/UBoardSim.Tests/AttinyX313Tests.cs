@@ -253,8 +253,10 @@ public class AttinyX313Tests
         var chip = Chip();
         chip.SetAnalogVoltage("D9", 2.0);
         chip.SetAnalogVoltage("D10", 1.0);
+        chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0x20, chip.Cpu.Data[ACSR] & 0x20);
         chip.SetAnalogVoltage("D10", 3.0);
+        chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, chip.Cpu.Data[ACSR] & 0x20);
         chip.SetPin(9, true);
         Assert.Equal(0x01, chip.Cpu.ReadData(PINB) & 0x01);

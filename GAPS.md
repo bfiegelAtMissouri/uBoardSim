@@ -46,7 +46,8 @@ programmer in its place).
   clock; it does not say whether that blocks the clear of CTC mode, which is a compare match with OCRnA (the simulator
   blocks it, so the counter goes on to MAX). The T0, T1, and ICP1 synchronizers delay an edge 2.5 to 3.5 cycles by
   the datasheet, depending on where in the system clock cycle it falls; the simulator, which places pin changes on
-  whole cycles, uses 3. The ATmega48 on the STK500 can measure all five.
+  whole cycles, uses 3; the analog comparator's output synchronizer delays ACO 1 to 2 cycles, and the simulator uses
+  2. The ATmega48 on the STK500 can measure all six.
 
 ## Every AVR chip
 
@@ -79,10 +80,6 @@ programmer in its place).
 - **G13. debugWIRE.** DWEN and DWDR are not modeled.
 - **G14. JTAG and OCDR on the ATmega2560.** The JTAG pins are handled; the protocol and MONDR (OCDR) are not.
 
-### Timing details shared by several peripherals
-
-- **G18. Analog comparator delay.** ACO changes at once; the 1 to 2 cycle synchronization delay is not modeled.
-
 ## ATmega328P family and ATmega2560
 
 - **M1. USART multi-processor mode.** MPCM is stored, but a receiver with MPCM set still accepts data frames.
@@ -100,10 +97,11 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
   after the USCK edge that opens the output latch, and the latch holds 1 after a reset; the datasheet gives neither
   the delay nor the reset value. The reset value is the one AVR310's start condition needs. Both can be measured on
   a chip.
-- **T85-3. Timer/Counter1 dead time.** DTPS1, DT1A, and DT1B have no hooks; complementary outputs switch with no dead
-  time.
-- **T85-4. Timer/Counter1 synchronization delays.** The one or two cycle delay between a register write or a compare
-  match and its effect.
+- **T85-4. Timer/Counter1 flag and read-back synchronization.** The datasheet says TCNT1 and the flags OCF1A, OCF1B,
+  and TOV1 read back after a synchronization delay, and its synchronization figure gives "1 PCK", "~1 CK", and "1..2
+  PCK" delays without saying clearly which signal has which. The simulator reads them without delay. A TCNT1 write is
+  simulated: it reaches the counter a cycle later, or two in asynchronous mode (the datasheet's most). Only an ATtiny85
+  can settle this, and the validation hardware has none.
 - **T85-7. Reset pin as I/O (PB5).** See G9.
 - **T85-8. Clock options.** Only the internal 8 MHz oscillator, the same divided by 8, and the 16 MHz PLL are offered;
   not the crystal on PB3 and PB4, the 128 kHz oscillator, or the 6.4 MHz ATtiny15 compatibility mode.
@@ -180,11 +178,11 @@ appearance.
 
 ## Order of work
 
-1. Shared timing details: G18, T85-3, T85-4, M1, M2, M3.
+1. Timing details: M1, M2, M3.
 2. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
 3. Self-programming: G11.
 4. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
    rest.
-6. M4, M5, MC3.
+6. M4, M5, MC3, T85-4.
 7. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.

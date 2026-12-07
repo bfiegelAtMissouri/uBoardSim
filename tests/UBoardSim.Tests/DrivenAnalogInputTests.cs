@@ -55,9 +55,11 @@ public class DrivenAnalogInputTests
         var uno = new ArduinoUno();
         uno.Cpu.WriteData(ACSR, ACBG); // bandgap (1.1 V) against AIN1, toggle mode
         uno.Cpu.WriteData(DDRD, 0x80);
+        uno.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO); // AIN1 driven low
         uno.Cpu.WriteData(ACSR, ACBG | ACI);
         uno.Cpu.WriteData(PORTD, 0x80);
+        uno.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO); // AIN1 driven to 5 V
         Assert.Equal(ACI, uno.Cpu.Data[ACSR] & ACI);
     }
@@ -71,8 +73,10 @@ public class DrivenAnalogInputTests
         uno.Cpu.WriteData(ACSR, ACBG);
         uno.Cpu.WriteData(PORTC, 0x01);
         uno.Cpu.WriteData(DDRC, 0x01);
+        uno.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.Cpu.WriteData(PORTC, 0x00);
+        uno.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
     }
 }

@@ -184,7 +184,7 @@ public static class AvrTimerConfigs
 /// the datasheet says, and a CPU write to TCNT blocks the compare matches of the timer clock after it, even while the
 /// timer is stopped. Timer/Counter1 also has the input capture unit: an edge on ICP1 (or of the analog comparator
 /// output, with ACIC set) copies TCNT1 to ICR1 and sets ICF1, after the optional noise canceler. The Tn and ICPn pins
-/// pass through a synchronizer and edge detector (<see cref="PinSynchronizer"/>): an edge takes effect three cycles after
+/// pass through a synchronizer and edge detector (<see cref="AvrInputSynchronizer"/>): an edge takes effect three cycles after
 /// the pin changes. Timer/Counter2 can count asynchronously (ASSR AS2) from the clock on TOSC1
 /// (<see cref="AsynchronousClockHz"/>, a 32.768 kHz watch crystal or an external clock): it then keeps counting in
 /// power-save and extended standby, and a write to TCNT2, OCR2A, OCR2B, TCCR2A, or TCCR2B takes effect after two
@@ -195,6 +195,13 @@ public sealed class AvrTimer
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
     private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, config.Domain);
+
+    /// <summary>
+    /// The Tn and ICPn synchronizer: the pin is sampled at the next system clock after it changes, and the edge detector
+    /// passes an edge on two cycles later, three cycles in all (the datasheet gives 2.5 to 3.5, depending on where in the
+    /// system clock cycle the edge falls).
+    /// </summary>
+    private const int TimerPinSampleCycles = 1, TimerPinEdgeCycles = 2;
 
     /// <summary>Clock select values that count external clock edges on the Tn pin.</summary>
     private const int ExternalClockFallingEdge = 6, ExternalClockRisingEdge = 7;
@@ -282,10 +289,10 @@ public sealed class AvrTimer
     private readonly Action<bool> externalClockCallback;
 
     /// <summary>The synchronizer and edge detector of the Tn pin, which run whatever clock the timer selects.</summary>
-    private readonly PinSynchronizer externalClockSync;
+    private readonly AvrInputSynchronizer externalClockSync;
 
     /// <summary>The synchronizer of the ICPn pin.</summary>
-    private readonly PinSynchronizer captureSync;
+    private readonly AvrInputSynchronizer captureSync;
 
     /// <summary>The cycle (or, counting asynchronously, the TOSC1 clock edge) up to which the counter has counted.</summary>
     private long lastCycle;
@@ -497,7 +504,7 @@ public sealed class AvrTimer
         {
             prescaler.Now = () => Now;
         }
-        externalClockSync = new PinSynchronizer(this,
+        externalClockSync = new AvrInputSynchronizer(cpu, config.Domain, TimerPinSampleCycles, TimerPinEdgeCycles,
             () => null != externalClockPort && externalClockPort.PinLevel(config.ExternalClockPin),
             level =>
             {
@@ -508,8 +515,8 @@ public sealed class AvrTimer
                     Count(false, true);
                 }
             });
-        externalClockCallback = _ => externalClockSync.PinChanged();
-        captureSync = new PinSynchronizer(this,
+        externalClockCallback = _ => externalClockSync.InputChanged();
+        captureSync = new AvrInputSynchronizer(cpu, config.Domain, TimerPinSampleCycles, TimerPinEdgeCycles,
             () => null != capturePort && capturePort.PinLevel(config.CapturePin),
             _ =>
             {
@@ -553,7 +560,7 @@ public sealed class AvrTimer
                 {
                     if (config.CapturePin == pin)
                     {
-                        captureSync!.PinChanged();
+                        captureSync!.InputChanged();
                     }
                 };
             }
@@ -1408,66 +1415,6 @@ public sealed class AvrTimer
         if (cpu.GpioByPort.TryGetValue(portAddress, out var port))
         {
             port.TimerOverridePin(pin, value, this);
-        }
-    }
-
-    /// <summary>
-    /// The synchronizer and edge detector of a timer input pin (Tn or ICPn): the pin is sampled at the next system clock
-    /// after it changes, and an edge reaches the counter or the capture unit two cycles later, three cycles after the pin
-    /// changed (the datasheet gives 2.5 to 3.5 cycles, depending on where in the system clock cycle the edge falls). A
-    /// pulse that ends before it is sampled is not seen, so each half period of the input must last a system clock
-    /// cycle.
-    /// </summary>
-    private sealed class PinSynchronizer(AvrTimer timer, Func<bool> read, Action<bool> edge)
-    {
-        private const int SampleCycles = 1, EdgeDetectorCycles = 2;
-
-        private bool sampled;
-        private bool samplePending;
-        private int generation;
-
-        /// <summary>The level the synchronizer passes on.</summary>
-        public bool Level { get; private set; }
-
-        /// <summary>Takes the pin's level as it is now, with no edge (at a reset, and when the pin is first watched).</summary>
-        public void Reset()
-        {
-            ++generation;
-            samplePending = false;
-            sampled = read();
-            Level = sampled;
-        }
-
-        public void PinChanged()
-        {
-            if (samplePending)
-            {
-                return;
-            }
-            samplePending = true;
-            int sampleGeneration = generation;
-            timer.AddClockEvent(() =>
-            {
-                if (sampleGeneration != generation)
-                {
-                    return;
-                }
-                samplePending = false;
-                bool level = read();
-                if (level == sampled)
-                {
-                    return; // changed back before the sample: not seen
-                }
-                sampled = level;
-                timer.AddClockEvent(() =>
-                {
-                    if (sampleGeneration == generation)
-                    {
-                        Level = level;
-                        edge(level);
-                    }
-                }, EdgeDetectorCycles);
-            }, SampleCycles);
         }
     }
 }

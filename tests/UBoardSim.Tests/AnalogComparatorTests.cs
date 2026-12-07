@@ -24,9 +24,17 @@ public class AnalogComparatorTests
         var uno = new ArduinoUno();
         uno.SetAnalogVoltage("D6", ain0);
         uno.SetAnalogVoltage("D7", ain1);
+        Settle(uno);
         uno.Cpu.WriteData(ACSR, ACI); // setting the inputs one at a time can change the output
         return uno;
     }
+
+    /// <summary>The cycles from a change of the comparison to ACO: the output synchronizer (the datasheet gives 1 to
+    /// 2).</summary>
+    private const int SyncCycles = 2;
+
+    /// <summary>Runs long enough for a change of the comparison to reach ACO.</summary>
+    private static void Settle(ArduinoUno uno) => uno.RunCycles(SyncCycles + 2);
 
     [Fact(DisplayName = "Analog comparator: ACO is 1 while AIN0 (D6) is higher than AIN1 (D7)")]
     public void OutputFollowsInputs()
@@ -34,11 +42,33 @@ public class AnalogComparatorTests
         var uno = Uno(2.0, 1.0);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
         uno.SetAnalogVoltage("D6", 0.5);
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.SetAnalogVoltage("D7", 0.4);
+        Settle(uno);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
         uno.SetAnalogVoltage("D7", 0.5); // equal: the positive input is not higher
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+    }
+
+    [Fact(DisplayName = "Analog comparator: ACO changes 2 cycles after the inputs do, and a change undone within the cycle is not seen")]
+    public void OutputSynchronizer()
+    {
+        var uno = Uno(1.0, 2.0);
+        long start = uno.Cpu.Cycles;
+        uno.SetAnalogVoltage("D6", 3.0);
+        uno.RunCycles(1);
+        Assert.Equal(start + 1, uno.Cpu.Cycles);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+        uno.RunCycles(1);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
+
+        uno.Cpu.WriteData(ACSR, ACI);
+        uno.SetAnalogVoltage("D6", 1.0);
+        uno.SetAnalogVoltage("D6", 3.0);
+        uno.RunCycles(10);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & (ACO | ACI));
     }
 
     [Fact(DisplayName = "Analog comparator: ACBG replaces AIN0 with the 1.1 V bandgap")]
@@ -47,8 +77,10 @@ public class AnalogComparatorTests
         var uno = Uno(0, 1.0);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.Cpu.WriteData(ACSR, ACBG);
+        Settle(uno);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
         uno.SetAnalogVoltage("D7", 1.2);
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
     }
 
@@ -57,19 +89,25 @@ public class AnalogComparatorTests
     {
         var uno = Uno(2.0, 3.0);
         uno.SetAnalogVoltage("A2", 1.0);
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.Cpu.WriteData(ADMUX, 0x02); // ADC2 (A2)
         uno.Cpu.WriteData(ADCSRB, ACME);
+        Settle(uno);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO); // 2.0 V against A2, 1.0 V
         uno.SetAnalogVoltage("A2", 2.5);
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.SetAnalogVoltage("A2", 1.0);
         uno.Cpu.WriteData(ADCSRA, ADEN); // the ADC enabled: AIN1 again
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.Cpu.WriteData(ADCSRA, 0);
+        Settle(uno);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
         uno.SetAnalogVoltage("A3", 2.5);
         uno.Cpu.WriteData(ADMUX, 0x03); // ADC3 (A3), 2.5 V
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
     }
 
@@ -83,10 +121,13 @@ public class AnalogComparatorTests
         var uno = Uno(1.0, 2.0);
         uno.Cpu.WriteData(ACSR, (byte)acis);
         uno.SetAnalogVoltage("D6", 3.0); // rising
+        Settle(uno);
         Assert.Equal(onRising ? ACI : 0, uno.Cpu.Data[ACSR] & ACI);
         uno.Cpu.WriteData(ACSR, (byte)(ACI | acis));
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACI);
         uno.SetAnalogVoltage("D6", 1.0); // falling
+        Settle(uno);
         Assert.Equal(onFalling ? ACI : 0, uno.Cpu.Data[ACSR] & ACI);
     }
 
@@ -95,15 +136,19 @@ public class AnalogComparatorTests
     {
         var uno = Uno(1.0, 2.0);
         uno.SetAnalogVoltage("D6", 3.0);
+        Settle(uno);
         Assert.Equal(ACO | ACI, uno.Cpu.Data[ACSR]);
         Assert.Equal(-1, uno.Cpu.NextInterrupt);
         uno.Cpu.WriteData(ACSR, ACIE);
+        Settle(uno);
         Assert.Equal(ACO | ACI | ACIE, uno.Cpu.Data[ACSR]);
         Assert.Equal(ComparatorVector, uno.Cpu.NextInterrupt);
         uno.Cpu.WriteData(ACSR, ACI | ACIE);
+        Settle(uno);
         Assert.Equal(ACO | ACIE, uno.Cpu.Data[ACSR]);
         Assert.Equal(-1, uno.Cpu.NextInterrupt);
         uno.Cpu.WriteData(ACSR, 0);
+        Settle(uno);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR]); // writing 0 to ACO does not clear it
     }
 
@@ -113,8 +158,10 @@ public class AnalogComparatorTests
         var uno = Uno(1.0, 2.0);
         uno.Cpu.WriteData(ACSR, ACD);
         uno.SetAnalogVoltage("D6", 3.0);
+        Settle(uno);
         Assert.Equal(ACD, uno.Cpu.Data[ACSR]);
         uno.Cpu.WriteData(ACSR, 0);
+        Settle(uno);
         Assert.Equal(ACO | ACI, uno.Cpu.Data[ACSR]); // powered on again: the output changes
     }
 
@@ -125,9 +172,11 @@ public class AnalogComparatorTests
         var uno = outputHigh ? Uno(3.0, 2.0) : Uno(1.0, 2.0);
         uno.Cpu.WriteData(ACSR, (byte)(acis | ACI));
         uno.Cpu.WriteData(ACSR, (byte)(ACD | acis));
+        Settle(uno);
         byte off = uno.Cpu.Data[ACSR];
         uno.Cpu.WriteData(ACSR, (byte)(ACD | acis | ACI));
         uno.Cpu.WriteData(ACSR, acis);
+        Settle(uno);
         return (off, uno.Cpu.Data[ACSR]);
     }
 
@@ -158,6 +207,7 @@ public class AnalogComparatorTests
         {
             uno.Cpu.WriteData(ACSR, (byte)(from | ACI));
             uno.Cpu.WriteData(ACSR, to);
+            Settle(uno);
             Assert.Equal(0, uno.Cpu.Data[ACSR] & ACI);
         }
     }
@@ -172,8 +222,9 @@ public class AnalogComparatorTests
         Assert.Equal(0, uno.Cpu.Data[TIFR1] & ICF1);
         int count = uno.Cpu.ReadData(TCNT1) | (uno.Cpu.ReadData(TCNT1H) << 8);
         uno.SetAnalogVoltage("D6", 3.0);
+        Settle(uno);
         Assert.Equal(ICF1, uno.Cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count, uno.Cpu.ReadData(ICR1) | (uno.Cpu.ReadData(ICR1H) << 8));
+        Assert.Equal(count + SyncCycles, uno.Cpu.ReadData(ICR1) | (uno.Cpu.ReadData(ICR1H) << 8));
     }
 
     [Fact(DisplayName = "Analog comparator: an edge does not trigger input capture with ACIC clear")]
@@ -182,6 +233,7 @@ public class AnalogComparatorTests
         var uno = Uno(1.0, 2.0);
         uno.Cpu.WriteData(TCCR1B, 0x41);
         uno.SetAnalogVoltage("D6", 3.0);
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[TIFR1] & ICF1);
     }
 
@@ -195,13 +247,17 @@ public class AnalogComparatorTests
         board.Pin("A3").Apply(true);
         Assert.Equal(0xC0, uno.Cpu.Data[0x29] & 0xC0); // PIND
         uno.Cpu.WriteData(DIDR1, 0x01); // AIN0D
+        Settle(uno);
         Assert.Equal(0x80, uno.Cpu.Data[0x29] & 0xC0);
         uno.Cpu.WriteData(DIDR1, 0x02); // AIN1D
+        Settle(uno);
         Assert.Equal(0x40, uno.Cpu.Data[0x29] & 0xC0);
         Assert.Equal(0x08, uno.Cpu.Data[0x26] & 0x08); // PINC3
         uno.Cpu.WriteData(DIDR0, 0x08); // ADC3D
+        Settle(uno);
         Assert.Equal(0, uno.Cpu.Data[0x26] & 0x08);
         uno.Cpu.WriteData(DIDR0, 0);
+        Settle(uno);
         Assert.Equal(0x08, uno.Cpu.Data[0x26] & 0x08);
     }
 
