@@ -215,6 +215,7 @@ public class TimerTests
         var cpu = new AvrCpu(new ushort[0x1000]);
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0 with { TOV = 2, OCFA = 2, OCFB = 8, TOIE = 2, OCIEA = 16, OCIEB = 8 });
         cpu.WriteData(TCNT0, 0xff);
+        cpu.WriteData(OCR0A, 0x80); // OCFA shares TOV's bit: keep OCR0A = 0 from matching as TCNT0 leaves 0
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
         cpu.Cycles = 1;
         cpu.Tick();
@@ -280,9 +281,13 @@ public class TimerTests
         cpu.Cycles = 2;
         cpu.Tick();
         Assert.Equal(0, cpu.ReadData(TCNT0));
+        Assert.Equal(0, cpu.Data[TIFR0] & (OCF0A | OCF0B)); // the match sets the flag at the next timer clock (datasheet)
+        cpu.Cycles = 3;
+        cpu.Tick();
+        Assert.Equal(1, cpu.ReadData(TCNT0));
         Assert.Equal(OCF0A | OCF0B, cpu.Data[TIFR0] & (OCF0A | OCF0B));
         Assert.Equal(0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(3, cpu.Cycles);
     }
 
     [Fact(DisplayName = "timer: should set the OCF1A flag when OCR1A == 120 and the timer overflowed past 120 in WGM mode 15 (issue #94)")]
@@ -318,9 +323,12 @@ public class TimerTests
         cpu.Tick();
         cpu.Cycles = 2;
         cpu.Tick();
+        Assert.Equal(0, cpu.Data[TIFR0]); // TCNT0 is 0x11 now; the match (TCNT0 equal to OCR0x) sets the flag at the next timer clock (datasheet)
+        cpu.Cycles = 3;
+        cpu.Tick();
         Assert.Equal(OCF0A, cpu.Data[TIFR0]);
         Assert.Equal(0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(3, cpu.Cycles);
     }
 
     [Fact(DisplayName = "timer: should reset the counter in CTC mode if it equals to OCRA")]
@@ -422,9 +430,12 @@ public class TimerTests
         cpu.Tick();
         cpu.Cycles = 2;
         cpu.Tick();
+        Assert.Equal(0, cpu.Data[TIFR0]); // TCNT0 is 0x11 now; the match (TCNT0 equal to OCR0x) sets the flag at the next timer clock (datasheet)
+        cpu.Cycles = 3;
+        cpu.Tick();
         Assert.Equal(OCF0B, cpu.Data[TIFR0]);
         Assert.Equal(0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(3, cpu.Cycles);
     }
 
     [Fact(DisplayName = "timer: should generate Timer Compare A interrupt when TCNT0 == TCNTA")]
@@ -441,11 +452,13 @@ public class TimerTests
         cpu.Tick();
         cpu.Cycles = 2;
         cpu.Tick();
+        cpu.Cycles = 3; // the match (TCNT0 equal to OCR0x) sets the flag at the next timer clock (datasheet)
+        cpu.Tick();
         var tcnt = cpu.ReadData(TCNT0);
-        Assert.Equal(0x25, tcnt); // TCNT should be 0x25 (one tick above + 4 cycles for interrupt; avr8js: 2 cycles)
+        Assert.Equal(0x26, tcnt); // 0x22 at the interrupt + 4 cycles for the interrupt response
         Assert.Equal(0, cpu.Data[TIFR0] & OCF0A);
         Assert.Equal(0x1c, cpu.PC);
-        Assert.Equal(6, cpu.Cycles); // avr8js: 4; the interrupt response time is 4 cycles, not 2
+        Assert.Equal(7, cpu.Cycles); // avr8js: 4; a timer clock later (the match), and 4 cycles of response, not 2
     }
 
     [Fact(DisplayName = "timer: should not generate Timer Compare A interrupt when OCIEA is disabled")]
@@ -482,11 +495,13 @@ public class TimerTests
         cpu.Tick();
         cpu.Cycles = 2;
         cpu.Tick();
+        cpu.Cycles = 3; // the match (TCNT0 equal to OCR0x) sets the flag at the next timer clock (datasheet)
+        cpu.Tick();
         var tcnt = cpu.ReadData(TCNT0);
-        Assert.Equal(0x25, tcnt); // TCNT should be 0x25 (0x21 + 4 cycles for interrupt; avr8js: 2 cycles)
+        Assert.Equal(0x26, tcnt); // 0x22 at the interrupt + 4 cycles for the interrupt response
         Assert.Equal(0, cpu.Data[TIFR0] & OCF0B);
         Assert.Equal(0x1e, cpu.PC);
-        Assert.Equal(6, cpu.Cycles); // avr8js: 4; the interrupt response time is 4 cycles, not 2
+        Assert.Equal(7, cpu.Cycles); // avr8js: 4; a timer clock later (the match), and 4 cycles of response, not 2
     }
 
     [Fact(DisplayName = "timer: should not increment TCNT on the same cycle of TCNT write (issue #36)")]
@@ -617,9 +632,9 @@ public class TimerTests
 
             NOP             ; TCNT is now 0xfd
             beforeMatch:
-            NOP             ; TCNT is now 0xfe (Compare Match)
+            NOP             ; TCNT is now 0xfe (equal to OCR0A)
             afterMatch:
-            NOP             ; TCNT is now 0xff
+            NOP             ; TCNT is now 0xff (the compare match sets OC0A)
             beforeBottom:
             NOP             ; TCNT is now 0x00 (BOTTOM)
             afterBottom:
@@ -643,13 +658,12 @@ public class TimerTests
 
         runner.RunToAddress(labels["afterMatch"]);
         Assert.Equal(0xfe, cpu.ReadData(TCNT0));
-        Assert.Single(gpioCallback.Calls);
-        Assert.Contains((6, PinOverrideMode.Set), gpioCallback.Calls); // OC0A: Set
-        gpioCallback.Calls.Clear();
+        Assert.Empty(gpioCallback.Calls); // the match acts at the next timer clock (datasheet)
 
         runner.RunToAddress(labels["beforeBottom"]);
         Assert.Equal(0xff, cpu.ReadData(TCNT0));
-        Assert.Empty(gpioCallback.Calls);
+        Assert.Single(gpioCallback.Calls);
+        Assert.Contains((6, PinOverrideMode.Set), gpioCallback.Calls); // OC0A: Set
         gpioCallback.Calls.Clear();
 
         runner.RunToAddress(labels["afterBottom"]);
@@ -674,9 +688,9 @@ public class TimerTests
 
             NOP             ; TCNT is now 0xfd
             beforeMatch:
-            NOP             ; TCNT is now 0xfe (Compare Match, TOP)
+            NOP             ; TCNT is now 0xfe (equal to OCR0A, TOP)
             afterMatch:
-            NOP             ; TCNT is now 0
+            NOP             ; TCNT is now 0 (the compare match toggles OC0A)
             afterOverflow:
             NOP
             """);
@@ -698,13 +712,12 @@ public class TimerTests
 
         runner.RunToAddress(labels["afterMatch"]);
         Assert.Equal(0xfe, cpu.ReadData(TCNT0));
-        Assert.Single(gpioCallback.Calls);
-        Assert.Contains((6, PinOverrideMode.Toggle), gpioCallback.Calls); // OC0A: Toggle
-        gpioCallback.Calls.Clear();
+        Assert.Empty(gpioCallback.Calls); // the match acts at the next timer clock (datasheet)
 
         runner.RunToAddress(labels["afterOverflow"]);
         Assert.Equal(0, cpu.ReadData(TCNT0));
-        Assert.Empty(gpioCallback.Calls);
+        Assert.Single(gpioCallback.Calls);
+        Assert.Contains((6, PinOverrideMode.Toggle), gpioCallback.Calls); // OC0A: Toggle
     }
 
     [Fact(DisplayName = "timer Fast PWM mode: should leave OC0A disconnected when COM0An = 1 and WGM02 = 0 (issue #78)")]
@@ -802,7 +815,8 @@ public class TimerTests
 
             NOP   ; TCNT0 will be 0xfe
             NOP   ; TCNT0 will be 0xff
-            NOP   ; TCNT0 will be 0xfe again (end of test)
+            NOP   ; TCNT0 will be 0xfe again
+            NOP   ; TCNT0 will be 0xfd (end of test)
             """);
 
         var cpu = new AvrCpu(program);
@@ -822,16 +836,20 @@ public class TimerTests
 
         runner.RunInstructions(1);
         Assert.Equal(0xfe, cpu.ReadData(TCNT0));
-        Assert.Contains((6, PinOverrideMode.Clear), gpioCallback.Calls);
-        gpioCallback.Calls.Clear();
+        Assert.Empty(gpioCallback.Calls); // the match acts at the next timer clock (datasheet)
 
         runner.RunInstructions(1);
         Assert.Equal(0xff, cpu.ReadData(TCNT0));
-        Assert.Empty(gpioCallback.Calls);
+        Assert.Contains((6, PinOverrideMode.Clear), gpioCallback.Calls); // the match while counting up
+        gpioCallback.Calls.Clear();
 
         runner.RunInstructions(1);
         Assert.Equal(0xfe, cpu.ReadData(TCNT0));
-        Assert.Contains((6, PinOverrideMode.Set), gpioCallback.Calls);
+        Assert.Empty(gpioCallback.Calls);
+
+        runner.RunInstructions(1);
+        Assert.Equal(0xfd, cpu.ReadData(TCNT0));
+        Assert.Contains((6, PinOverrideMode.Set), gpioCallback.Calls); // the match while counting down
     }
 
     [Fact(DisplayName = "timer Phase-correct PWM mode: should toggle OC0A when TCNT0=OCR0A and COM0An=1 (issue #78)")]
@@ -851,6 +869,8 @@ public class TimerTests
             beforeMatch:
             NOP             ; TCNT0 will be 0xfe
             afterMatch:
+            NOP             ; TCNT0 will be 0xfd (the match at TOP toggles OC0A)
+            afterTop:
             NOP
             """);
 
@@ -870,6 +890,10 @@ public class TimerTests
 
         runner.RunToAddress(labels["afterMatch"]);
         Assert.Equal(0xfe, cpu.ReadData(TCNT0));
+        Assert.Empty(gpioCallback.Calls); // the match acts at the next timer clock (datasheet)
+
+        runner.RunToAddress(labels["afterTop"]);
+        Assert.Equal(0xfd, cpu.ReadData(TCNT0));
         Assert.Contains((6, PinOverrideMode.Toggle), gpioCallback.Calls);
         gpioCallback.Calls.Clear();
     }
@@ -1065,9 +1089,12 @@ public class TimerTests
         cpu.Tick();
         cpu.Cycles = 2;
         cpu.Tick();
-        Assert.Equal(OCF1A, cpu.Data[TIFR1]); // TIFR1 should have OCF1A bit on
+        Assert.Equal(0, cpu.Data[TIFR1]); // TCNT1 is 0x10ef now; the match sets the flag at the next timer clock (datasheet)
+        cpu.Cycles = 3;
+        cpu.Tick();
+        Assert.Equal(OCF1A, cpu.Data[TIFR1]);
         Assert.Equal(0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(3, cpu.Cycles);
     }
 
     [Fact(DisplayName = "timer 16 bit timers: should set OCF1C flag when timer equals OCRC")]
@@ -1088,9 +1115,12 @@ public class TimerTests
         cpu.Tick();
         cpu.Cycles = 2;
         cpu.Tick();
+        Assert.Equal(0, cpu.Data[TIFR1]); // TCNT1 equals OCR1C now; the match sets the flag at the next timer clock (datasheet)
+        cpu.Cycles = 3;
+        cpu.Tick();
         Assert.Equal(OCF1C, cpu.Data[TIFR1]);
         Assert.Equal(0, cpu.PC);
-        Assert.Equal(2, cpu.Cycles);
+        Assert.Equal(3, cpu.Cycles);
     }
 
     [Fact(DisplayName = "timer 16 bit timers: should generate an overflow interrupt if timer overflows and interrupts enabled")]
@@ -1190,6 +1220,7 @@ public class TimerTests
 
             NOP   ; TCNT1 will be 0x49
             NOP   ; TCNT1 will be 0x4a
+            NOP   ; TCNT1 will be 0x4b (the match toggles the pin)
             """);
 
         var cpu = new AvrCpu(program);
@@ -1209,6 +1240,10 @@ public class TimerTests
 
         runner.RunInstructions(1);
         Assert.Equal(0x4a, cpu.ReadData(TCNT1));
+        Assert.Empty(gpioCallback.Calls); // the match acts at the next timer clock (datasheet)
+
+        runner.RunInstructions(1);
+        Assert.Equal(0x4b, cpu.ReadData(TCNT1));
         Assert.Contains((2, PinOverrideMode.Toggle), gpioCallback.Calls);
     }
 
@@ -1232,6 +1267,7 @@ public class TimerTests
 
             NOP   ; TCNT1 will be 0x49
             NOP   ; TCNT1 will be 0x4a
+            NOP   ; TCNT1 will be 0x4b (the match toggles the pin)
             """);
 
         var cpu = new AvrCpu(program);
@@ -1251,6 +1287,10 @@ public class TimerTests
 
         runner.RunInstructions(1);
         Assert.Equal(0x4a, cpu.ReadData(TCNT1));
+        Assert.Empty(gpioCallback.Calls); // the match acts at the next timer clock (datasheet)
+
+        runner.RunInstructions(1);
+        Assert.Equal(0x4b, cpu.ReadData(TCNT1));
         Assert.Contains((3, PinOverrideMode.Toggle), gpioCallback.Calls);
     }
 

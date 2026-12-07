@@ -89,7 +89,9 @@ Ported from avr8js, with its tests:
 - The CPU: every instruction that avr8js implements, interrupts, and clock events.
 - GPIO: PINx, DDRx, and PORTx, the external interrupts INT0 and INT1, and the pin change interrupts.
 - Timer0, Timer1, and Timer2: normal, CTC, fast PWM, phase correct, and phase and frequency correct modes, output
-  compare pins, external clock input, and the overflow and compare match interrupts. Timer1's input capture unit
+  compare pins, external clock input, and the overflow and compare match interrupts. A compare match sets its flag
+  and changes its pin at the timer clock after TCNT equals OCR, so fast PWM is high for OCR + 1 counts, and a TCNT
+  write blocks the compare matches of the next timer clock. Timer1's input capture unit
   captures on ICP1 (D8) or the analog comparator, with edge select and the noise canceler.
 - The timer prescalers: Timer0 and Timer1 share a prescaler and Timer2 has its own. Each runs freely from reset, so a
   timer that selects clk/N counts at the prescaler's ticks, 1 to N cycles after the clock select. GTCCR PSRSYNC and
@@ -1303,7 +1305,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `ManualFlagTests` | The SREG results where uBoardSim follows the instruction set manual instead of avr8js |
 | `GpioTests` | Port output and direction, listeners, PIN-register toggling, pin states, input pins, INT0, and pin change interrupts (the avr8js GPIO tests), a pin change listener that changes another pin, and a low level INT0 request ending when its sense control or enable changes |
 | `PrescalerTests` | The free-running prescalers shared by Timer/Counter0 and Timer/Counter1 and Timer/Counter2's own: the first count at the prescaler's tick, PSRSYNC, TSM holding and releasing the timers, PSRASY in asynchronous mode, the prescaler's phase across PRR and power-down, and GTCCR on the ATtiny85 (TSM and PSR0 beside Timer/Counter1's bits) and the ATtiny2313A/4313 (no TSM) |
-| `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests) |
+| `CompareMatchTests` | The compare match at the timer clock after TCNT0 equals OCR0A, a TCNT0 write blocking it (running, stopped, and the CTC clear) while an OCR0A write does not, and the fast PWM duty for OCR0A of 0, 0x7F, and 0xFF |
+| `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |
 | `AdcTests` | Conversions from a program, reading 0 with the ADC disabled, ADIF and ADSC writes, conversion clocks, left adjust, the temperature sensor, and the bandgap against AREF (the avr8js ADC tests, and tests of the differences below) |
@@ -1542,6 +1545,8 @@ the test file for each peripheral test each row.
 | UCSR0B | Disabling the receiver flushes the receive buffer; writing UCSR0B with the receiver enabled leaves it; RXB8 is read only | Writing UCSR0B with RXEN set before and after clears RXC; disabling the receiver leaves the character; RXB8 is written |
 | SPI slave mode | Writing SPDR loads the byte to send, and the master's SCK shifts it out while SS is low | Writing SPDR starts a transfer as in master mode (tested in `SpiSlaveTests`) |
 | TIFR0, TIFR1, TIFR2 | A flag is cleared by writing 1 to it; writing 0 leaves it | Writing TIFRn clears every flag, whatever is written (tested in `InputCaptureTests`) |
+| Compare match timing | A match (TCNTn equal to OCRnx) sets OCFnx and changes OCnx at the next timer clock; a TCNTn write blocks the compare matches of the next timer clock | The flag and the pin change in the timer clock that makes TCNTn equal to OCRnx, one timer clock early; a TCNTn write blocks nothing (tested in `CompareMatchTests`) |
+| Timer prescaler | Free running from reset and shared by Timer/Counter0 and Timer/Counter1: a prescaled clock counts at the prescaler's ticks; GTCCR resets and holds it | Each timer counts from its clock select write; GTCCR is plain storage (tested in `PrescalerTests`) |
 | Phase correct PWM after a reset | The counter counts up from BOTTOM | The counter starts counting down from 0, below BOTTOM, so the compare outputs do not follow OCRnx (analogWrite on a timer in phase correct mode drives no PWM) until the program writes TCNTn (tested in `ArduinoUnoTests` and `MegaSketchTests`) |
 | OCIEnC, OCFnC | Setting OCIEnC with OCFnC set requests the interrupt; writing 1 to OCFnC clears it and withdraws the request | TIMSKn and TIFRn writes do not reach the compare match C interrupt (tested in `ArduinoMega2560Tests`) |
 | Fast PWM, OCnC | OCnC is set (non-inverting) or cleared (inverting) at BOTTOM, as OCnA and OCnB are | OCnC is not changed at BOTTOM (tested in `ArduinoMega2560Tests`) |

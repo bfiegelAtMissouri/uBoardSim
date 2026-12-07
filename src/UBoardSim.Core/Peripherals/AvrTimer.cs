@@ -180,7 +180,9 @@ public static class AvrTimerConfigs
 /// <summary>
 /// A timer/counter: counting with a prescaler or an external clock, the waveform generation modes (normal, CTC, fast
 /// PWM, phase correct PWM, and phase and frequency correct PWM), output compare pins, and the overflow and compare
-/// match interrupts. Timer/Counter1 also has the input capture unit: an edge on ICP1 (or of the analog comparator
+/// match interrupts. A compare match (TCNT equal to OCRnx) sets OCFnx and changes OCnx at the next timer clock, as
+/// the datasheet says, and a CPU write to TCNT blocks the compare matches of the timer clock after it, even while the
+/// timer is stopped. Timer/Counter1 also has the input capture unit: an edge on ICP1 (or of the analog comparator
 /// output, with ACIC set) copies TCNT1 to ICR1 and sets ICF1, after the optional noise canceler. The input
 /// synchronizer's delay (the datasheet gives 2.5 to 3.5 system clock cycles for the identical T1 pin logic) is not
 /// modeled. Timer/Counter2 can count asynchronously (ASSR AS2) from the clock on TOSC1
@@ -298,6 +300,9 @@ public sealed class AvrTimer
     private int compB;
     private int compC;
     private bool tcntUpdated;
+
+    /// <summary>True after a TCNT write until the next timer clock, whose compare matches the write blocks.</summary>
+    private bool compareBlocked;
     private bool updateDivider;
     private bool countingUp = true;
     private int divider;
@@ -605,10 +610,6 @@ public sealed class AvrTimer
             countingUp = true;
             tcntUpdated = true;
             cpu.UpdateClockEvent(countEvent, 0);
-            if (0 != divider)
-            {
-                TimerUpdated(tcntNext, tcntNext);
-            }
             return false;
         };
         cpu.WriteHooks[config.OCRA] = (value, _, _, _) =>
@@ -883,6 +884,7 @@ public sealed class AvrTimer
         tcnt = 0;
         tcntNext = 0;
         tcntUpdated = false;
+        compareBlocked = false;
         countingUp = true; // at BOTTOM the counter counts up (avr8js starts it counting down from 0)
         updateDivider = true;
         highByteTemp = 0;
@@ -1069,62 +1071,17 @@ public sealed class AvrTimer
         {
             long counterDelta = external ? 1 : delta / currentDivider;
             lastCycle += counterDelta * currentDivider;
-            int val = tcnt;
-            var mode = timerMode;
-            int top = TOP;
-            bool phasePwm = TimerMode.PwmPhaseCorrect == mode || TimerMode.PwmPhaseFrequencyCorrect == mode;
-            int newVal = phasePwm
-                ? PhasePwmCount(val, counterDelta)
-                : (int)((val + counterDelta) % (top + 1));
-            bool overflow = val + counterDelta > top;
             // A CPU write overrides (has priority over) all counter clear or count operations.
             if (!tcntUpdated)
             {
-                tcnt = newVal;
-                if (!phasePwm)
-                {
-                    TimerUpdated(newVal, val);
-                }
-            }
-
-            if (!phasePwm)
-            {
-                if (TimerMode.FastPwm == mode && overflow)
-                {
-                    if (0 != compA)
-                    {
-                        UpdateCompPin(compA, 'A', true);
-                    }
-                    if (0 != compB)
-                    {
-                        UpdateCompPin(compB, 'B', true);
-                    }
-                    if (0 != compC)
-                    {
-                        UpdateCompPin(compC, 'C', true);
-                    }
-                }
-
-                if (OcrUpdateMode.Bottom == ocrUpdateMode && overflow)
-                {
-                    // OcrUpdateMode.Top only occurs in phase correct modes, handled by PhasePwmCount().
-                    ocrA = nextOcrA;
-                    ocrB = nextOcrB;
-                    ocrC = nextOcrC;
-                }
-
-                // TovUpdateMode.Bottom only occurs in phase correct modes, handled by PhasePwmCount().
-                // Thus only TovUpdateMode.Top or TovUpdateMode.Max is handled here.
-                if (overflow && (TovUpdateMode.Top == tovUpdateMode || top == max))
-                {
-                    cpu.SetInterruptFlag(ovf);
-                }
+                Advance(counterDelta);
             }
         }
         if (tcntUpdated)
         {
             tcnt = tcntNext;
             tcntUpdated = false;
+            compareBlocked = true; // a TCNT write blocks the compare matches of the next timer clock
             if ((0 == tcnt && OcrUpdateMode.Bottom == ocrUpdateMode)
                 || (tcnt == TOP && OcrUpdateMode.Top == ocrUpdateMode))
             {
@@ -1172,91 +1129,53 @@ public sealed class AvrTimer
         }
     }
 
-    /// <summary>Counts <paramref name="delta"/> steps up to TOP and down to BOTTOM in the phase correct modes.</summary>
-    private int PhasePwmCount(int value, long delta)
+    /// <summary>
+    /// Counts <paramref name="steps"/> timer clocks. After the counter has gone through every value it can take, the
+    /// whole periods that remain change nothing that a step would not already have done, so they are skipped.
+    /// </summary>
+    private void Advance(long steps)
     {
-        int ocrAValue = ocrA, ocrBValue = ocrB, ocrCValue = ocrC;
-        int top = TOP;
-        bool updated = tcntUpdated;
-        if (0 == value && 0 == top)
+        long settleSteps = 2L * (max + 1);
+        for (long stepped = 0; 0 < steps; --steps)
         {
-            delta = 0;
-            if (OcrUpdateMode.Top == ocrUpdateMode)
+            if (TimerMode.PwmPhaseCorrect == timerMode || TimerMode.PwmPhaseFrequencyCorrect == timerMode)
             {
-                ocrA = nextOcrA;
-                ocrB = nextOcrB;
-                ocrC = nextOcrC;
-            }
-        }
-        while (delta > 0)
-        {
-            if (countingUp)
-            {
-                ++value;
-                if (value == top && !updated)
-                {
-                    countingUp = false;
-                    if (OcrUpdateMode.Top == ocrUpdateMode)
-                    {
-                        ocrA = nextOcrA;
-                        ocrB = nextOcrB;
-                        ocrC = nextOcrC;
-                    }
-                }
+                PhaseCorrectStep();
             }
             else
             {
-                --value;
-                if (0 == value && !updated)
-                {
-                    countingUp = true;
-                    cpu.SetInterruptFlag(ovf);
-                    if (OcrUpdateMode.Bottom == ocrUpdateMode)
-                    {
-                        ocrA = nextOcrA;
-                        ocrB = nextOcrB;
-                        ocrC = nextOcrC;
-                    }
-                }
+                SingleSlopeStep();
             }
-            if (!updated)
+            if (settleSteps == ++stepped && 1 < steps)
             {
-                if (value == ocrAValue)
-                {
-                    cpu.SetInterruptFlag(ocfA);
-                    CompareMatchA?.Invoke();
-                    if (0 != compA)
-                    {
-                        UpdateCompPin(compA, 'A');
-                    }
-                }
-                if (value == ocrBValue)
-                {
-                    cpu.SetInterruptFlag(ocfB);
-                    if (0 != compB)
-                    {
-                        UpdateCompPin(compB, 'B');
-                    }
-                }
-                if (hasOcrC && value == ocrCValue)
-                {
-                    cpu.SetInterruptFlag(ocfC);
-                    if (0 != compC)
-                    {
-                        UpdateCompPin(compC, 'C');
-                    }
-                }
+                long period = Period;
+                steps = 1 + (steps - 1) % period;
             }
-            --delta;
         }
-        return value & max;
     }
 
-    /// <summary>Sets the compare match flags and output pins for a count from <paramref name="prevValue"/> to <paramref name="value"/>.</summary>
-    private void TimerUpdated(int value, int prevValue)
+    /// <summary>The timer clocks of one counter period in the current mode.</summary>
+    private long Period
     {
-        bool overflow = prevValue > value;
-        if (((prevValue < ocrA || overflow) && value >= ocrA) || (prevValue < ocrA && overflow))
+        get
+        {
+            int top = TOP;
+            bool phase = TimerMode.PwmPhaseCorrect == timerMode || TimerMode.PwmPhaseFrequencyCorrect == timerMode;
+            return phase ? Math.Max(1, 2L * top) : top + 1L;
+        }
+    }
+
+    /// <summary>
+    /// The compare matches of a timer clock: a match (TCNT equal to OCRnx before the clock) sets OCFnx and acts on
+    /// OCnx at this clock, the timer clock after the match, unless a TCNT write blocks it.
+    /// </summary>
+    private void CompareMatches(int value, bool blocked)
+    {
+        if (blocked)
+        {
+            return;
+        }
+        if (value == ocrA)
         {
             cpu.SetInterruptFlag(ocfA);
             CompareMatchA?.Invoke();
@@ -1265,7 +1184,7 @@ public sealed class AvrTimer
                 UpdateCompPin(compA, 'A');
             }
         }
-        if (((prevValue < ocrB || overflow) && value >= ocrB) || (prevValue < ocrB && overflow))
+        if (value == ocrB)
         {
             cpu.SetInterruptFlag(ocfB);
             if (0 != compB)
@@ -1273,12 +1192,116 @@ public sealed class AvrTimer
                 UpdateCompPin(compB, 'B');
             }
         }
-        if (hasOcrC && (((prevValue < ocrC || overflow) && value >= ocrC) || (prevValue < ocrC && overflow)))
+        if (hasOcrC && value == ocrC)
         {
             cpu.SetInterruptFlag(ocfC);
             if (0 != compC)
             {
                 UpdateCompPin(compC, 'C');
+            }
+        }
+    }
+
+    /// <summary>
+    /// One timer clock in the normal, CTC, and fast PWM modes: the counter counts up, and goes from TOP (or, above TOP,
+    /// from MAX) to BOTTOM. In CTC mode with OCRnA as TOP, the clear at TOP is a compare match, so a TCNT write blocks
+    /// it too, and the counter goes on to MAX.
+    /// </summary>
+    private void SingleSlopeStep()
+    {
+        int top = TOP;
+        int value = tcnt;
+        bool blocked = compareBlocked;
+        compareBlocked = false;
+        bool clearsAtTop = value == top && !(blocked && TimerMode.Ctc == timerMode && TopOcrA == topValue);
+        int next = clearsAtTop ? 0 : (value + 1) & max;
+        bool wrapped = 0 == next;
+        tcnt = next;
+        CompareMatches(value, blocked);
+        if (!wrapped)
+        {
+            return;
+        }
+        if (TimerMode.FastPwm == timerMode)
+        {
+            // Fast PWM sets (or, inverting, clears) OCnx at BOTTOM, after the compare match of TOP.
+            if (0 != compA)
+            {
+                UpdateCompPin(compA, 'A', true);
+            }
+            if (0 != compB)
+            {
+                UpdateCompPin(compB, 'B', true);
+            }
+            if (0 != compC)
+            {
+                UpdateCompPin(compC, 'C', true);
+            }
+        }
+        if (OcrUpdateMode.Bottom == ocrUpdateMode)
+        {
+            ocrA = nextOcrA;
+            ocrB = nextOcrB;
+            ocrC = nextOcrC;
+        }
+        if (TovUpdateMode.Top == tovUpdateMode || max == value)
+        {
+            cpu.SetInterruptFlag(ovf);
+        }
+    }
+
+    /// <summary>
+    /// One timer clock in the phase correct modes: the counter counts up to TOP and down to BOTTOM. A compare match
+    /// clears OCnx (non-inverting) on a clock that counts up and sets it on one that counts down, so OCRnx at TOP
+    /// keeps the output high and at BOTTOM keeps it low.
+    /// </summary>
+    private void PhaseCorrectStep()
+    {
+        int top = TOP;
+        int value = tcnt;
+        bool blocked = compareBlocked;
+        compareBlocked = false;
+        if (0 == top && 0 == value)
+        {
+            if (OcrUpdateMode.Top == ocrUpdateMode)
+            {
+                ocrA = nextOcrA;
+                ocrB = nextOcrB;
+                ocrC = nextOcrC;
+            }
+            return;
+        }
+        if (countingUp && value == top)
+        {
+            countingUp = false;
+        }
+        else if (!countingUp && 0 == value)
+        {
+            countingUp = true;
+        }
+        CompareMatches(value, blocked); // the direction of this clock decides the output
+        // Above TOP (after TOP was lowered, or a TCNT write), the counter counts up to MAX and wraps to BOTTOM.
+        int next = countingUp ? (value + 1) & max : value - 1;
+        tcnt = next;
+        if (countingUp && next == top)
+        {
+            countingUp = false;
+            if (OcrUpdateMode.Top == ocrUpdateMode)
+            {
+                ocrA = nextOcrA;
+                ocrB = nextOcrB;
+                ocrC = nextOcrC;
+            }
+        }
+        else if (!countingUp && 0 == next)
+        {
+            countingUp = true;
+            cpu.SetInterruptFlag(ovf);
+            if (OcrUpdateMode.Bottom == ocrUpdateMode)
+            {
+                ocrA = nextOcrA;
+                ocrB = nextOcrB;
+                ocrC = nextOcrC;
             }
         }
     }

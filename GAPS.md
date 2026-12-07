@@ -41,7 +41,9 @@ application note AVR512).
   later; the simulator gives 1 to N (a clock select takes effect one cycle after the write, and the timer counts at the
   free-running prescaler's next tick). It does not say whether TSM halts a timer at clk/1, which does not come from the
   prescaler (the simulator keeps it counting), or in which cycle a PSRSYNC reset restarts the prescaler (the simulator
-  restarts it in the cycle of the write). The ATmega48 on the STK500 can measure all three.
+  restarts it in the cycle of the write). The datasheet says a TCNT write blocks the compare matches of the next timer
+  clock; it does not say whether that blocks the clear of CTC mode, which is a compare match with OCRnA (the simulator
+  blocks it, so the counter goes on to MAX). The ATmega48 on the STK500 can measure all four.
 
 ## Every AVR chip
 
@@ -76,12 +78,6 @@ application note AVR512).
 
 ### Timing details shared by several peripherals
 
-- **G15. Compare match after a TCNT write.** The datasheets say a TCNT write blocks a compare match on the next timer
-  clock. The code (from avr8js) evaluates the compare at the write. To be tested against the datasheet and fixed if
-  wrong.
-- **G20. Compare match one timer clock early.** The datasheets say a match (TCNT equal to OCRnx) sets OCFnx at the
-  next timer clock, and the output compare pin and a CTC clear act there too. The code (from avr8js) sets the flag and
-  changes the pin in the timer clock that makes TCNT equal to OCRnx, one timer clock early: with clk/64, 64 cycles.
 - **G16. External clock synchronization on T0 and T1.** The 2.5 to 3.5 cycle delay and the f/2.5 limit.
 - **G17. ADC data register lock.** Reading ADCL must lock ADCL and ADCH until ADCH is read.
 - **G18. Analog comparator delay.** ACO changes at once; the 1 to 2 cycle synchronization delay is not modeled.
@@ -183,7 +179,7 @@ appearance.
 
 ## Order of work
 
-1. Shared timing details: G15 and G20, G16, G17, G18, T85-3, T85-4, M1, M2, M3.
+1. Shared timing details: G16, G17, G18, T85-3, T85-4, M1, M2, M3.
 2. Fuses and clocks: G4, G5, G6, G8, G9, G10, T84-4, T313-6, T85-8, T313-3; V1.
 3. Self-programming: G11.
 4. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
