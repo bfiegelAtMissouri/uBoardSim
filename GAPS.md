@@ -58,9 +58,6 @@ measurement may program RSTDISBL or DWEN.
   not hook it. The ATmega48 can show what a program reads back after writing DWDR with DWEN unprogrammed.
 - **V5. ATtiny2313A DWDR.** The ATtiny2313A/4313 datasheet describes DWDR but gives it no address, and its register
   summary lists 0x1F as reserved. The ATtiny2313A can show whether any I/O address behaves as DWDR.
-- **V6. OCDR on the ATmega2560.** The datasheet says a write to OCDR sets IDRD, and a read returns the 7 low bits of
-  OCDR with IDRD as bit 7; the debugger clears IDRD. It also says that where OCDR shares an I/O location, a program
-  reaches OCDR only with OCDEN programmed and a debugger enabling it. An Arduino Mega sketch can show which applies.
 
 ## Every AVR chip
 
@@ -107,9 +104,10 @@ measurement may program RSTDISBL or DWEN.
   reads back what a program writes, as plain storage; see V4 and V5 for what the datasheets leave open. The debugWIRE
   wire protocol is out of scope: a debugger connects to the simulator's GDB server instead.
 - **G14. OCDR on the ATmega2560.** A write to OCDR sets IDRD, and a read returns OCDR's 7 low bits with IDRD as bit 7,
-  as the datasheet describes; with no debugger to clear it, IDRD stays set until a reset (see V6). The JTAG protocol
-  (boundary scan, programming, and on-chip debugging) is out of scope: a debugger connects to the simulator's GDB
-  server instead.
+  as the datasheet describes and as an Arduino Mega 2560 reads it (`tools/measurements/v6_ocdr`, on a board with the
+  Mega's standard high fuse, 0xD8, which leaves OCDEN and JTAGEN unprogrammed); with no debugger to clear it, IDRD
+  stays set until a reset. The JTAG protocol (boundary scan, programming, and on-chip debugging) is out of scope: a
+  debugger connects to the simulator's GDB server instead.
 
 ## Debugging
 
@@ -224,7 +222,7 @@ appearance.
 
 1. Debugging: D2.
 2. G12, then G6 once the ATmega48 is measured.
-3. G19, V2, and V4 to V6 (with G13 and G14), measured on the validation hardware.
+3. G19, V2, V4, and V5 (with G13), measured on the validation hardware.
 4. D3 (the ESP32 boards), then D4.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.

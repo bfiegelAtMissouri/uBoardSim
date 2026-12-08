@@ -858,6 +858,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
 | `tools/build_xtensa_programs.sh` | Builds `tests/XtensaPrograms` with xtensa-esp32s3-elf-gcc, and the C program for the build computer to make its expected output |
 | `tools/build_arduino_sketch.sh` | Builds an Arduino Uno or Mega 2560 sketch into a HEX file with avr-gcc, from source checkouts of the Arduino AVR core and the libraries |
+| `tools/measurements/` | Sketches that measure on the validation hardware what the datasheets leave open, each named for its entry in `GAPS.md`, with the output the hardware printed (`measured.txt`) |
 | `tools/fetch_arduino_sources.sh` | Checks out the Arduino AVR core and the libraries that the test sketches use, from the bfiegelAtMissouri forks at fixed commits |
 | `.github/workflows/release.yml` | The Release workflow, started by hand: builds and publishes a GitHub release |
 | `tools/make_release.sh` | Publishes the desktop app for Windows, macOS, and Linux as self-contained zip files (macOS as app bundles) |

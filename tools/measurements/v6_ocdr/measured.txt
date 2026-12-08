@@ -1,0 +1,15 @@
+Arduino Mega 2560 (ATmega2560; the Mega's standard high fuse is 0xD8, with OCDEN and JTAGEN unprogrammed; this
+board's fuses were not read), Serial Monitor at 115200 baud:
+
+V6 OCDR on the ATmega2560
+MCUCR 0x00  OCDR after reset 0x00
+wrote 0x00 read 0x80 then 0x80
+wrote 0x55 read 0xD5 then 0xD5
+wrote 0x2A read 0xAA then 0xAA
+wrote 0x7F read 0xFF then 0xFF
+wrote 0x80 read 0x80 then 0x80
+wrote 0xFF read 0xFF then 0xFF
+wrote 0x01 read 0x81 then 0x81
+done
+
+The simulator prints the same.
