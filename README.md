@@ -163,9 +163,9 @@ Ported from avr8js, with its tests:
   EEPROM with EESAVE programmed). RDY/BSY reads busy for each write's minimum wait delay, and lock bit mode 2 stops
   writes. SCK's high and low periods must be longer than 2 CPU clocks (3 at 12 MHz and above). Every AVR chip has it,
   on its own pins (PB0 to PB2 on the ATtiny85, PA4 to PA6 on the ATtiny84, PB5 to PB7 on the ATtiny2313A, and PB1 to
-  PB3 on the ATmega2560). Fuses written this way read back, but the running chip keeps the fuses it started with. When
-  the design stops, the app keeps what the programmer wrote: the flash becomes the chip's program and the fuses its
-  fuse properties. A bare chip may run without a program, blank, for a programmer to program.
+  PB3 on the ATmega2560). As on the chip, new fuses take effect when RESET rises and the chip leaves programming mode:
+  the clock source, CKDIV8, the start-up time, BOOTRST, and the other fuses. When the design stops, the app keeps what
+  the programmer wrote: the flash becomes the chip's program, and the fuses and lock bits its properties. A bare chip may run without a program, blank, for a programmer to program.
 
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.

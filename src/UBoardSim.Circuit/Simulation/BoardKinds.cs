@@ -48,8 +48,9 @@ public static class BoardKinds
     /// or external clock.</summary>
     public const string ClockParam = "clock";
 
-    /// <summary>The fuse bytes of a bare ATmega328P-family chip (numbers 0 to 255).</summary>
-    public const string LowFuseParam = "lowFuse", HighFuseParam = "highFuse", ExtendedFuseParam = "extendedFuse";
+    /// <summary>The fuse bytes and the lock bits of a bare chip (numbers 0 to 255).</summary>
+    public const string LowFuseParam = "lowFuse", HighFuseParam = "highFuse", ExtendedFuseParam = "extendedFuse",
+        LockBitsParam = "lockBits";
 
     /// <summary>A bare chip's Serial Monitor pins (part pin names, such as "PB3") and baud rate: the chip's TX pin,
     /// which the Serial Monitor reads, and its RX pin, which the Serial Monitor drives. No TX pin, no Serial
@@ -190,6 +191,7 @@ public static class BoardKinds
             Low = Byte(LowFuseParam) ?? DefaultLowFuse(part),
             High = Byte(HighFuseParam) ?? defaults.High,
             Extended = Byte(ExtendedFuseParam) ?? defaults.Extended,
+            Lock = Byte(LockBitsParam) ?? defaults.Lock,
         };
     }
 

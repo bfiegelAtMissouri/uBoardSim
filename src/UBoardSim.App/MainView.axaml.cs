@@ -846,8 +846,7 @@ public partial class MainView : UserControl
 
     /// <summary>
     /// Keeps what a programmer wrote over serial programming (ISP) when the design stops: the flash becomes the
-    /// microcontroller's program, and the fuses become its fuse properties, so the next run starts with them. The lock
-    /// bits are not kept.
+    /// microcontroller's program, and the fuses and lock bits become its properties, so the next run starts with them.
     /// </summary>
     private void KeepSerialProgramming(CircuitSimulation simulation)
     {
@@ -868,8 +867,10 @@ public partial class MainView : UserControl
                 SetParam(part, BoardKinds.LowFuseParam, Project.Value(isp.Fuses.Low));
                 SetParam(part, BoardKinds.HighFuseParam, Project.Value(isp.Fuses.High));
                 SetParam(part, BoardKinds.ExtendedFuseParam, Project.Value(isp.Fuses.Extended));
-                Message($"{id}: the fuses a programmer wrote are now its fuse properties " +
-                    $"(low 0x{isp.Fuses.Low:X2}, high 0x{isp.Fuses.High:X2}, extended 0x{isp.Fuses.Extended:X2}).");
+                SetParam(part, BoardKinds.LockBitsParam, Project.Value(isp.Fuses.Lock));
+                Message($"{id}: the fuses and lock bits a programmer wrote are now its properties " +
+                    $"(low 0x{isp.Fuses.Low:X2}, high 0x{isp.Fuses.High:X2}, extended 0x{isp.Fuses.Extended:X2}, " +
+                    $"lock 0x{isp.Fuses.Lock:X2}).");
             }
         }
     }
@@ -1581,6 +1582,8 @@ public partial class MainView : UserControl
             ShowProperties);
         NumberField(part, editing, "Extended fuse", BoardKinds.ExtendedFuseParam, fuses.Extended, FormatFuse, ParseFuse,
             FuseHint, ShowProperties);
+        NumberField(part, editing, "Lock bits", BoardKinds.LockBitsParam, fuses.Lock, FormatFuse, ParseFuse,
+            "The lock byte from 0x00 to 0xFF (0xFF: no lock).", ShowProperties);
         NumberField(part, editing, "Crystal or external clock", BoardKinds.ClockParam, BoardKinds.ClockHz(part),
             hertz => BoardKinds.ClockText((long)hertz),
             text => double.TryParse(text.Replace("MHz", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture,

@@ -65,7 +65,7 @@ public sealed class AvrWatchdog
     /// True when the WDTON fuse is programmed: the watchdog is in system reset mode from reset, with WDE locked to 1
     /// and WDIE to 0. Changing WDP still takes the timed sequence.
     /// </summary>
-    public bool AlwaysOn { get; init; }
+    public bool AlwaysOn { get; set; }
 
     public AvrWatchdog(AvrCpu cpu, AvrWatchdogConfig config, AvrClock clock)
     {

@@ -133,7 +133,7 @@ public class SerialProgrammingTests
         Assert.Equal(0x00, saved.EepromBackend.ReadMemory(0));
     }
 
-    [Fact(DisplayName = "Serial programming: a fuse write reads back and raises FusesWritten while the running chip keeps its fuses; lock bit mode 2 stops writes")]
+    [Fact(DisplayName = "Serial programming: a fuse write reads back and raises FusesWritten while the chip keeps its fuses until programming ends; lock bit mode 2 stops writes")]
     public void FusesAndLocks()
     {
         var chip = Enter();
@@ -154,6 +154,29 @@ public class SerialProgrammingTests
         Instruction(chip, Atmega, 0xAC, 0xA0, 0, 0x62);
         WaitReady(chip, Atmega);
         Assert.Equal(0xE2, chip.SerialProgramming.Fuses.Low);
+    }
+
+    [Fact(DisplayName = "Serial programming: the chip takes the fuses a programmer wrote when RESET rises: the clock source, CKDIV8, and BOOTRST")]
+    public void FusesTakeEffectWhenProgrammingEnds()
+    {
+        var chip = Enter();
+        Assert.Equal(16_000_000, chip.SourceFrequencyHz);
+        long oldTimeout = chip.ResetTimeout;
+        Instruction(chip, Atmega, 0xAC, 0xA0, 0, 0x62); // the 8 MHz RC oscillator, CKDIV8 programmed
+        WaitReady(chip, Atmega);
+        Instruction(chip, Atmega, 0xAC, 0xA8, 0, 0xDE); // BOOTRST programmed
+        WaitReady(chip, Atmega);
+        Assert.Equal(0xFF, chip.Fuses.Low); // still the old fuses while programming
+        chip.HoldResetPin(false);
+        Assert.Equal(0x62, chip.Fuses.Low);
+        Assert.Equal(0xDE, chip.Fuses.High);
+        Assert.Equal(8_000_000, chip.SourceFrequencyHz);
+        Assert.Equal(1_000_000, chip.CpuFrequencyHz);
+        Assert.Equal(1_000_000, chip.Clock.Frequency);
+        Assert.NotEqual(oldTimeout, chip.ResetTimeout);
+        Assert.Equal(chip.Fuses.BootStartWord, chip.Cpu.PC);
+        chip.RunCycles(chip.ResetTimeout + 10);
+        Assert.False(chip.HeldInReset);
     }
 
     [Fact(DisplayName = "Serial programming: SCK periods of 2 CPU cycles are too short and the chip misses the edges; RESET high ends programming")]

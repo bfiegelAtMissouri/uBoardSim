@@ -37,7 +37,7 @@ public sealed class AvrClock
     private static readonly int[] Prescalers = [1, 2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 128];
 
     private readonly AvrCpu cpu;
-    private readonly long baseFreqHz;
+    private long baseFreqHz;
     private readonly int clkpr;
 
     /// <summary>The cycle until which CLKPS can be written, or 0 when CLKPCE is not set.</summary>
@@ -85,10 +85,24 @@ public sealed class AvrClock
 
     /// <summary>True when the prescaler is disabled (the ATtiny25/45/85's ATtiny15 compatibility mode): CLKPS3:0 do not
     /// change the system clock.</summary>
-    public bool PrescalerDisabled { get; init; }
+    public bool PrescalerDisabled { get; set; }
 
     /// <summary>The division after a reset: 8 with the CKDIV8 fuse programmed (CLKPS3:0 = 0011), otherwise 1.</summary>
-    public int InitialPrescaler { get; init; } = 1;
+    public int InitialPrescaler { get; set; } = 1;
+
+    /// <summary>The clock source's frequency in hertz, before the prescaler.</summary>
+    public long SourceFrequencyHz => baseFreqHz;
+
+    /// <summary>Changes the clock source's frequency, as new clock fuses do when the chip leaves serial programming.
+    /// The time keeps counting.</summary>
+    public void SetSourceFrequency(long hz)
+    {
+        FrequencyChanging?.Invoke();
+        nanosAtChange = TimeNanos;
+        cyclesAtChange = cpu.Cycles;
+        baseFreqHz = hz;
+        FrequencyChanged?.Invoke();
+    }
 
     /// <summary>Sets the prescaler to its reset value, <see cref="InitialPrescaler"/>. The time keeps counting.</summary>
     public void Reset()

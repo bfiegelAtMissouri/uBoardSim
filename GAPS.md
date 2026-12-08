@@ -96,12 +96,10 @@ measurement may program RSTDISBL or DWEN.
 
 ### Programming and debugging
 
-- **G12. Serial programming's fuses in the running chip.** When a design stops, the flash and fuses a programmer
-  wrote become the microcontroller's program and fuse properties, so the next run starts with them; but while the
-  design runs, the chip keeps the fuses it started with, where a real chip takes new clock and reset fuses at its next
-  reset. The lock bits are not kept past the run. Lock bit mode 3 should also stop reading the flash and EEPROM; the
-  simulator stops only writing. The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the
-  simulator uses tWD_FLASH (4.5 ms).
+- **G12. Serial programming's lock bits.** Lock bit mode 3 should also stop reading the flash and EEPROM; the
+  simulator stops only writing. To be measured on the ATmega48 with the programmer (a chip erase clears the lock bits
+  afterward). The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
+  (4.5 ms).
 - **G13. DWDR.** With DWEN programmed, RESET is the debugWIRE line, pulled up, which neither resets the chip nor works
   as a port pin. DWDR (I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, 0x27 on the ATtiny24/44/84)
   reads back what a program writes, as plain storage; see V4 and V5 for what the datasheets leave open. The debugWIRE
@@ -239,7 +237,7 @@ appearance.
 ## Order of work
 
 1. Debugging: D2.
-2. G12, then G6 once the ATmega48 is measured.
+2. G12 and G6 once the ATmega48 is measured.
 3. G19, V2, V4, and V5 (with G13), measured on the validation hardware.
 4. D4, then D6.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the

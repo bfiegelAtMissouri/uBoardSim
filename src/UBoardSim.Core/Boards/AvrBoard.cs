@@ -38,7 +38,7 @@ public abstract class AvrBoard : IBoard
 
     /// <summary>The CPU clock frequency in hertz after a reset: the clock source's, divided by 8 when CKDIV8 is
     /// programmed.</summary>
-    public long CpuFrequencyHz { get; }
+    public long CpuFrequencyHz { get; private set; }
 
     /// <summary>Serial programming (ISP) through RESET, MOSI, MISO, and SCK; null where it is not simulated.</summary>
     public AvrSerialProgramming? SerialProgramming { get; }
@@ -50,17 +50,17 @@ public abstract class AvrBoard : IBoard
     private double CurrentClockHz() => Clock.Frequency;
 
     /// <summary>The frequency of the clock source (the oscillator, crystal, or external clock), in hertz.</summary>
-    public long SourceFrequencyHz { get; }
+    public long SourceFrequencyHz { get; private set; }
 
     /// <summary>The clock source that the fuses select, or null for a chip whose fuses do not choose its clock.</summary>
-    public AvrClockSource? ClockSource { get; }
+    public AvrClockSource? ClockSource { get; private set; }
 
     /// <summary>
     /// The reset time-out, the cycles the chip stays in reset after the reset source ends (a power-on, the reset
     /// button, a watchdog reset, or the supply rising past the power-on or brown-out threshold): 19 CK + 65 ms with
     /// the fuses of the ATmega328P boards (CKSEL3:0 = 1111, SUT1:0 = 11).
     /// </summary>
-    public long ResetTimeout { get; }
+    public long ResetTimeout { get; private set; }
 
     public AvrCpu Cpu { get; }
 
@@ -99,8 +99,13 @@ public abstract class AvrBoard : IBoard
     /// <see cref="AvrExternalMemory.Memory"/> is the memory on the bus.</summary>
     public AvrExternalMemory? ExternalMemory { get; }
 
-    /// <summary>The fuses and lock bits.</summary>
-    public AvrFuses Fuses { get; }
+    /// <summary>The fuses and lock bits the chip runs with: its own, then what serial programming wrote, from the
+    /// moment the chip left serial programming.</summary>
+    public AvrFuses Fuses { get; private set; }
+
+    /// <summary>The crystal's or external clock's frequency, in hertz, for a clock source that is not an internal
+    /// oscillator.</summary>
+    private readonly long externalClockHz;
     public AvrEeprom Eeprom { get; }
     public IEepromBackend EepromBackend { get; }
     public AvrClock Clock { get; }
@@ -192,16 +197,9 @@ public abstract class AvrBoard : IBoard
         supplyVolts = logicVolts;
         Chip = chip;
         Fuses = fuses ?? chip.DefaultFuses;
-        ClockSource = chip.ClockSources?.Invoke(Fuses);
-        // An internal oscillator sets the frequency; a crystal or an external clock runs at frequencyHz.
-        SourceFrequencyHz = ClockSource?.OscillatorHz is { } oscillatorHz ? (long)oscillatorHz : frequencyHz;
-        int initialPrescaler = true == ClockSource?.DivideBy8 ? 8 : 1;
-        frequencyHz = SourceFrequencyHz / initialPrescaler;
-        CpuFrequencyHz = frequencyHz;
-        ResetTimeout = null == ClockSource
-            ? 14 + (long)Math.Round(chip.ResetDelayMilliseconds * frequencyHz / 1000)
-            : (long)Math.Round((ClockSource.ResetClocks / (double)SourceFrequencyHz + ClockSource.ResetDelaySeconds)
-                * frequencyHz);
+        externalClockHz = frequencyHz;
+        int initialPrescaler = SetClockSource();
+        frequencyHz = CpuFrequencyHz;
         // The flash starts erased: every word 0xFFFF, as on a chip that holds only what has been programmed.
         var flash = new ushort[chip.FlashBytes / 2];
         Array.Fill(flash, (ushort)0xFFFF);
@@ -269,26 +267,12 @@ public abstract class AvrBoard : IBoard
         Clock.Reset();
         if (null != ClockSource)
         {
-            var source = ClockSource;
-            // The oscillator's start-up after power-down or power-save, in CPU cycles: its clocks divided by CLKPR's
-            // division, and its delay at the CPU clock.
-            void SetPowerDownStartup() => PowerManagement.PowerDownStartupCycles =
-                (long)Math.Ceiling(source.PowerDownStartupClocks / (double)Clock.Prescaler
-                    + source.PowerDownStartupSeconds * Clock.Frequency);
             SetPowerDownStartup();
             Clock.FrequencyChanged += SetPowerDownStartup;
         }
         if (null != chip.TinyTimer1)
         {
-            var tinyTimer1 = new AvrTinyTimer1(Cpu, chip.TinyTimer1, () => Clock.Frequency)
-            {
-                PllMode = ClockSource?.Kind switch
-                {
-                    AvrClockSourceKind.PllClock => AvrTinyTimer1.PllUse.SystemClock,
-                    AvrClockSourceKind.Attiny15Compatibility => AvrTinyTimer1.PllUse.Attiny15Compatibility,
-                    _ => AvrTinyTimer1.PllUse.Peripheral,
-                },
-            };
+            var tinyTimer1 = new AvrTinyTimer1(Cpu, chip.TinyTimer1, () => Clock.Frequency) { PllMode = PllUse() };
             Clock.FrequencyChanging += tinyTimer1.CpuFrequencyChanging;
             TinyTimer1 = tinyTimer1;
         }
@@ -306,10 +290,9 @@ public abstract class AvrBoard : IBoard
         foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
         {
             timer.Clock = Clock;
-            // TOSC1 and TOSC2 are XTAL1 and XTAL2 where those are port pins (the ATmega328P family).
-            timer.OscillatorPinsHeld = true == ClockSource?.UsesXtal1 && null != chip.ClockPins?.Xtal1;
             PowerManagement.AsynchronousTimer = timer;
         }
+        HoldOscillatorPins();
         SpiBus = null == Spi ? null : new AvrSpiBus(Spi);
         I2cBus = null == Twi
             ? null
@@ -330,12 +313,23 @@ public abstract class AvrBoard : IBoard
         ain0PinName = HeaderPinAt(chip.Comparator.Ain0Port, chip.Comparator.Ain0Pin);
         ain1PinName = HeaderPinAt(chip.Comparator.Ain1Port, chip.Comparator.Ain1Pin);
         ConnectDrivenAnalogInputs();
-        if (true == ClockSource?.ClockOutput && Chip.ClockPins is { } outputPins)
+        if (null != Chip.ClockPins)
         {
-            ClockOutputPin = pins.FirstOrDefault(pin => outputPins.ClockOutput.Port == pin.Port.PortConfig.PORT
-                && outputPins.ClockOutput.Pin == pin.Bit);
-            Clock.FrequencyChanged += () => ClockOutputChanged?.Invoke();
-            Cpu.SleepChanged += _ => ClockOutputChanged?.Invoke();
+            SetClockOutputPin();
+            Clock.FrequencyChanged += () =>
+            {
+                if (null != ClockOutputPin)
+                {
+                    ClockOutputChanged?.Invoke();
+                }
+            };
+            Cpu.SleepChanged += _ =>
+            {
+                if (null != ClockOutputPin)
+                {
+                    ClockOutputChanged?.Invoke();
+                }
+            };
         }
 
         Cpu.SleepChanged += sleeping =>
@@ -659,6 +653,10 @@ public abstract class AvrBoard : IBoard
             return;
         }
         SerialProgramming?.ResetPinChanged(false);
+        if (SerialProgramming is { } isp && !SameFuseBytes(isp.Fuses, Fuses))
+        {
+            ApplyFuses(isp.Fuses); // the chip latches the fuses as it leaves programming mode
+        }
         ResetLine.Drive(true);
         if (powered && !brownOut)
         {
@@ -667,6 +665,102 @@ public abstract class AvrBoard : IBoard
     }
 
     private bool resetPinLow;
+
+    private static bool SameFuseBytes(AvrFuses first, AvrFuses second) =>
+        first.Low == second.Low && first.High == second.High && first.Extended == second.Extended;
+
+    /// <summary>
+    /// The clock source the fuses select, and from it the source's frequency (an internal oscillator's, or the crystal's
+    /// or external clock's), the CPU frequency after a reset, and the reset time-out. Returns the prescaler's division
+    /// after a reset: 8 with CKDIV8 programmed, otherwise 1.
+    /// </summary>
+    private int SetClockSource()
+    {
+        ClockSource = Chip.ClockSources?.Invoke(Fuses);
+        SourceFrequencyHz = ClockSource?.OscillatorHz is { } oscillatorHz ? (long)oscillatorHz : externalClockHz;
+        int initialPrescaler = true == ClockSource?.DivideBy8 ? 8 : 1;
+        CpuFrequencyHz = SourceFrequencyHz / initialPrescaler;
+        ResetTimeout = null == ClockSource
+            ? 14 + (long)Math.Round(Chip.ResetDelayMilliseconds * CpuFrequencyHz / 1000)
+            : (long)Math.Round((ClockSource.ResetClocks / (double)SourceFrequencyHz + ClockSource.ResetDelaySeconds)
+                * CpuFrequencyHz);
+        return initialPrescaler;
+    }
+
+    /// <summary>The oscillator's start-up after power-down or power-save, in CPU cycles: its clocks divided by CLKPR's
+    /// division, and its delay at the CPU clock.</summary>
+    private void SetPowerDownStartup()
+    {
+        if (ClockSource is { } source)
+        {
+            PowerManagement.PowerDownStartupCycles = (long)Math.Ceiling(
+                source.PowerDownStartupClocks / (double)Clock.Prescaler + source.PowerDownStartupSeconds * Clock.Frequency);
+        }
+    }
+
+    /// <summary>What the ATtiny25/45/85's PLL drives, as the clock fuses choose.</summary>
+    private AvrTinyTimer1.PllUse PllUse() => ClockSource?.Kind switch
+    {
+        AvrClockSourceKind.PllClock => AvrTinyTimer1.PllUse.SystemClock,
+        AvrClockSourceKind.Attiny15Compatibility => AvrTinyTimer1.PllUse.Attiny15Compatibility,
+        _ => AvrTinyTimer1.PllUse.Peripheral,
+    };
+
+    /// <summary>TOSC1 and TOSC2 are XTAL1 and XTAL2 where those are port pins (the ATmega328P family): a crystal on
+    /// them holds them from the asynchronous timer.</summary>
+    private void HoldOscillatorPins()
+    {
+        foreach (var timer in Timers.Where((_, index) => 0 != Chip.Timers[index].ASSR))
+        {
+            timer.OscillatorPinsHeld = true == ClockSource?.UsesXtal1 && null != Chip.ClockPins?.Xtal1;
+        }
+    }
+
+    /// <summary>The pin on CLKO while CKOUT is programmed; null otherwise. A pin CKOUT no longer takes is given back
+    /// to its port.</summary>
+    private void SetClockOutputPin()
+    {
+        var previous = ClockOutputPin;
+        ClockOutputPin = true == ClockSource?.ClockOutput && Chip.ClockPins is { } outputPins
+            ? pins.FirstOrDefault(pin => outputPins.ClockOutput.Port == pin.Port.PortConfig.PORT
+                && outputPins.ClockOutput.Pin == pin.Bit)
+            : null;
+        if (null != previous && previous != ClockOutputPin)
+        {
+            previous.Port.PeripheralOverridePin(previous.Bit, null, null);
+        }
+    }
+
+    /// <summary>
+    /// Takes new fuses, as the chip does when it leaves serial programming with fuse bytes a programmer wrote: the
+    /// clock source and its frequency, CKDIV8, CKOUT, the boot loader section and BOOTRST, JTAGEN, WDTON, RSTDISBL,
+    /// DWEN, and the brown-out level. The chip is still in reset; it starts with the new fuses after the reset time-out.
+    /// The lock bits stay as serial programming set them.
+    /// </summary>
+    private void ApplyFuses(AvrFuses fuses)
+    {
+        Fuses = fuses;
+        int initialPrescaler = SetClockSource();
+        Clock.SetSourceFrequency(SourceFrequencyHz);
+        Clock.InitialPrescaler = initialPrescaler;
+        Clock.PrescalerDisabled = AvrClockSourceKind.Attiny15Compatibility == ClockSource?.Kind;
+        SetPowerDownStartup();
+        if (null != TinyTimer1)
+        {
+            TinyTimer1.PllMode = PllUse();
+        }
+        HoldOscillatorPins();
+        SetClockOutputPin();
+        if (null != Chip.ClockPins)
+        {
+            ClockOutputChanged?.Invoke();
+        }
+        McuControl.SetFuses(Fuses.BootStartWord, Fuses.JtagEnabled);
+        SelfProgramming?.SetFuses(Fuses);
+        Watchdog.AlwaysOn = Fuses.WatchdogAlwaysOn;
+        ResetPeripherals();
+        SupplyChanged(); // the brown-out level
+    }
 
     /// <summary>OCDR's IDRD: set by a write to OCDR, cleared by a reset.</summary>
     private bool ocdrDirty;

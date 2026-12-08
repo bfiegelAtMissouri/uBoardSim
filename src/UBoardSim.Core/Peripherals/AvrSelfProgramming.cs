@@ -120,7 +120,7 @@ public sealed class AvrSelfProgramming
 
     private readonly AvrCpu cpu;
     private readonly AvrSelfProgrammingConfig config;
-    private readonly AvrFuses fuses;
+    private AvrFuses fuses;
 
     /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
     /// to follow CLKPR.</summary>
@@ -145,6 +145,9 @@ public sealed class AvrSelfProgramming
     public void SetLockBits(byte lockBits) => LockBits = lockBits;
 
     /// <param name="config">The SPM register and flash layout; null for the ATmega328P's.</param>
+    /// <summary>Takes new fuses (the boot loader section's size); the lock bits stay as they are.</summary>
+    public void SetFuses(AvrFuses newFuses) => fuses = newFuses;
+
     public AvrSelfProgramming(AvrCpu cpu, AvrFuses fuses, long freqHz, AvrSelfProgrammingConfig? config = null)
     {
         this.cpu = cpu;

@@ -85,8 +85,8 @@ public sealed class AvrMcuControl
 
     private readonly AvrCpu cpu;
     private readonly AvrMcuControlConfig config;
-    private readonly bool jtagFuseProgrammed;
-    private readonly int bootStartWord;
+    private bool jtagFuseProgrammed;
+    private int bootStartWord;
     private readonly int mcucr;
     private long bodseUntil = long.MinValue;
     private long bodsUntil = long.MinValue;
@@ -194,6 +194,13 @@ public sealed class AvrMcuControl
     }
 
     /// <summary>True while the JTAG interface has its pins: JTAGEN programmed and JTD 0.</summary>
+    /// <summary>Takes new fuses: the boot loader section's start (where IVSEL moves the vectors) and JTAGEN.</summary>
+    public void SetFuses(int bootStartWord, bool jtagFuseProgrammed)
+    {
+        this.bootStartWord = bootStartWord;
+        this.jtagFuseProgrammed = jtagFuseProgrammed;
+    }
+
     public bool JtagEnabled => jtagFuseProgrammed && 0 != config.JtagPort && 0 == (cpu.Data[mcucr] & JTD);
 
     /// <summary>BODS and BODSE in their own register (BODCR): the same timed sequence as in MCUCR, and the other bits

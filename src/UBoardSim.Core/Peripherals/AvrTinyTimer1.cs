@@ -129,7 +129,7 @@ public sealed class AvrTinyTimer1
     }
 
     /// <summary>What the fuses make of the PLL.</summary>
-    public PllUse PllMode { get; init; }
+    public PllUse PllMode { get; set; }
 
     /// <summary>The PLL's output frequency: <see cref="Attiny15PllHz"/> in the ATtiny15 compatibility mode, otherwise
     /// <see cref="PllHz"/>.</summary>
