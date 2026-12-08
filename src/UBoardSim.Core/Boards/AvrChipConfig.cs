@@ -99,6 +99,10 @@ public sealed record AvrChipConfig
     /// ATmega88PA); see <see cref="Cpu.AvrCpu.HalveVectorAddresses"/>.</summary>
     public bool HalveVectorAddresses { get; init; }
 
+    /// <summary>True for a chip measured to decode reserved opcodes as their neighbors (the ATmega2560); see
+    /// <see cref="Cpu.AvrInstruction.DecodeReservedAsNeighbor"/>.</summary>
+    public bool ReservedOpcodesAsNeighbors { get; init; }
+
     /// <summary>The instructions the chip has beyond the core set: the ATmega328P's by default.</summary>
     public AvrInstructionGroups Instructions { get; init; } = AvrInstructionGroups.Avr5;
 
@@ -248,6 +252,7 @@ public static class AvrChipConfigs
         ClockPins = new(null, null, new(Atmega2560Configs.PortE.PORT, 7)),
         DefaultFuses = AvrFuses.Atmega2560,
         Instructions = AvrInstructionGroups.Avr6,
+        ReservedOpcodesAsNeighbors = true,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,
     };

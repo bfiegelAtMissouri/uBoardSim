@@ -209,6 +209,7 @@ public abstract class AvrBoard : IBoard
         {
             HalveVectorAddresses = chip.HalveVectorAddresses,
             Instructions = chip.Instructions,
+            ReservedOpcodesAsNeighbors = chip.ReservedOpcodesAsNeighbors,
             StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
         Execution = new Debugging.AvrExecutionControl(Cpu);

@@ -1,0 +1,142 @@
+// GAPS G19: what the ATmega2560 does with opcodes that are no instruction, erased flash (0xFFFF) among them, and with
+// instructions of other AVR cores that it lacks. Each opcode runs twice, between a known pattern in r0 to r31 and SREG
+// (rN = N with SREG 0x00, then rN = 0x80 + N with SREG 0x40, T set) and a capture of the registers, SREG, SP, and a
+// 64-byte scratch buffer that X, Y, and Z point into for the load and store opcodes. Two LDI instructions after the
+// opcode show a skip, and a pushed return address and Z show a return or a jump. A line reads "as NOP" when nothing
+// changed. g19_cases.S and g19_cases.h come from gen_cases.py.
+// Upload with the Arduino IDE (board: Arduino Mega or Mega 2560), open the Serial Monitor at 115200 baud, and copy
+// everything it prints, including a last line that never finishes if the board stops there. The sketch changes no
+// fuses or lock bits.
+
+#include "g19_cases.h"
+
+extern "C" uint8_t g19_after[35];
+extern "C" uint16_t g19_savedSp;
+extern "C" uint8_t g19_scratch[64];
+
+static void printHex(uint8_t value)
+{
+  if (0x10 > value) Serial.print('0');
+  Serial.print(value, HEX);
+}
+
+static void printHex16(uint16_t value)
+{
+  printHex(value >> 8);
+  printHex(value & 0xFF);
+}
+
+static void runCase(const G19Case &entry, uint8_t pattern)
+{
+  printHex16(entry.opcode);
+  Serial.print(0 == pattern ? F(" A ") : F(" B "));
+  Serial.flush();
+  for (uint8_t index = 0; 64 > index; ++index) g19_scratch[index] = 0xC0 + index;
+  entry.run[pattern]();
+  bool changed = false;
+  uint8_t base = G19_REGISTER_BASE[pattern];
+  for (uint8_t reg = 0; 32 > reg; ++reg)
+  {
+    if (24 == reg || 25 == reg) continue;
+    if (entry.mode && 26 <= reg) continue;
+    uint8_t expected = base + reg;
+    if (expected != g19_after[reg])
+    {
+      Serial.print('r');
+      Serial.print(reg);
+      Serial.print(' ');
+      printHex(expected);
+      Serial.print(F("->"));
+      printHex(g19_after[reg]);
+      Serial.print(F("; "));
+      changed = true;
+    }
+  }
+  if (entry.mode)
+  {
+    const uint8_t pointerRegs = 2 == entry.mode ? 4 : 6;
+    uint16_t scratch = (uint16_t)g19_scratch;
+    for (uint8_t pair = 0; pointerRegs / 2 > pair; ++pair)
+    {
+      uint16_t expected = scratch + 16 * (pair + 1);
+      uint16_t actual = g19_after[26 + 2 * pair] | (uint16_t)g19_after[27 + 2 * pair] << 8;
+      if (expected != actual)
+      {
+        Serial.print("XYZ"[pair]);
+        Serial.print(' ');
+        printHex16(expected);
+        Serial.print(F("->"));
+        printHex16(actual);
+        Serial.print(F("; "));
+        changed = true;
+      }
+    }
+  }
+  uint8_t marker = g19_after[24], skipMarker = g19_after[25];
+  if (0x77 == marker)
+  {
+    Serial.print(F("returned or jumped to the landing label; "));
+    changed = true;
+  }
+  else if (0x22 != marker || 0x11 != skipMarker)
+  {
+    Serial.print(F("skip markers r25 "));
+    printHex(skipMarker);
+    Serial.print(F(" r24 "));
+    printHex(marker);
+    Serial.print(0 == skipMarker && 0x22 == marker ? F(" (skipped one word); ") : F("; "));
+    changed = true;
+  }
+  if (G19_SREG[pattern] != g19_after[32])
+  {
+    Serial.print(F("SREG "));
+    printHex(G19_SREG[pattern]);
+    Serial.print(F("->"));
+    printHex(g19_after[32]);
+    Serial.print(F("; "));
+    changed = true;
+  }
+  uint16_t sp = g19_after[33] | (uint16_t)g19_after[34] << 8;
+  int16_t spChange = (int16_t)(sp - g19_savedSp);
+  if (-3 != spChange)
+  {
+    Serial.print(F("SP changed by "));
+    Serial.print(spChange + 3);
+    Serial.print(F("; "));
+    changed = true;
+  }
+  for (uint8_t index = 0; 64 > index; ++index)
+  {
+    if ((uint8_t)(0xC0 + index) != g19_scratch[index])
+    {
+      Serial.print(F("scratch["));
+      Serial.print(index);
+      Serial.print(F("] "));
+      printHex(0xC0 + index);
+      Serial.print(F("->"));
+      printHex(g19_scratch[index]);
+      Serial.print(F("; "));
+      changed = true;
+    }
+  }
+  if (!changed) Serial.print(F("as NOP"));
+  Serial.print(F("  ("));
+  Serial.print((const __FlashStringHelper *)entry.description);
+  Serial.println(')');
+}
+
+void setup()
+{
+  Serial.begin(115200);
+  Serial.println(F("G19 undefined opcodes on the ATmega2560"));
+  for (uint8_t index = 0; G19_CASES > index; ++index)
+  {
+    if (G19_UNDEFINED_CASES == index) Serial.println(F("Instructions of other AVR cores:"));
+    for (uint8_t pattern = 0; 2 > pattern; ++pattern) runCase(G19_TABLE[index], pattern);
+  }
+  Serial.println(F("done"));
+}
+
+void loop()
+{
+}

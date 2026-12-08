@@ -234,6 +234,76 @@ public class InstructionSetTests
             Assert.Single(AvrAssembler.Assemble("elpm r5, X", AvrChipConfigs.Atmega2560).Errors).ToString());
     }
 
+    /// <summary>Runs <paramref name="opcode"/> at word 0 of a fresh chip, followed by NOPs, with r20 = 0x14, r31:r30 =
+    /// 0x0040 (Z, a word address), SREG = <paramref name="sreg"/>, and a return address of word 0x0020 on the stack;
+    /// returns the chip after one instruction.</summary>
+    private static AvrBoard RunReserved(string type, ushort opcode, byte sreg = 0, byte r31 = 0x00)
+    {
+        var board = BoardKinds.Create(type);
+        board.LoadProgram([(byte)opcode, (byte)(opcode >> 8), 0, 0, 0, 0]);
+        var cpu = board.Cpu;
+        cpu.PC = 0;
+        cpu.Data[20] = 0x14;
+        cpu.Data[30] = 0x40;
+        cpu.Data[31] = r31;
+        cpu.Data[AvrCpu.StatusRegisterAddress] = sreg;
+        int bytes = cpu.Pc22Bits ? 3 : 2;
+        int sp = cpu.SP;
+        cpu.Data[sp] = 0x20; // the low byte, pushed first
+        cpu.Data[sp - 1] = 0;
+        if (cpu.Pc22Bits)
+        {
+            cpu.Data[sp - 2] = 0;
+        }
+        cpu.SP = sp - bytes;
+        board.Step();
+        return board;
+    }
+
+    [Fact(DisplayName = "ATmega2560: reserved opcodes run as the neighbors an Arduino Mega measured: RET and RETI, IJMP and ICALL, BLD, BST, SBRC, and SBRS without bit 3, and erased flash as SBRS r31, 7")]
+    public void Atmega2560ReservedOpcodes()
+    {
+        const string Mega = "arduino-mega-2560";
+        int sp = BoardKinds.Create(Mega).Cpu.SP;
+        var ret = RunReserved(Mega, 0x9548);
+        Assert.Equal(0x20, ret.Cpu.PC);
+        Assert.Equal(sp, ret.Cpu.SP);
+        var reti = RunReserved(Mega, 0x9578);
+        Assert.Equal(0x20, reti.Cpu.PC);
+        Assert.Equal(0x80, reti.Cpu.SREG & 0x80);
+        Assert.Equal(0x40, RunReserved(Mega, 0x9469).Cpu.PC); // as IJMP
+        Assert.Equal(0x40, RunReserved(Mega, 0x9479).Cpu.PC); // as EIJMP, with EIND 0
+        var call = RunReserved(Mega, 0x9559); // as EICALL
+        Assert.Equal(0x40, call.Cpu.PC);
+        Assert.Equal(sp - 6, call.Cpu.SP);
+        Assert.Equal(0x10, RunReserved(Mega, 0xF94A).Cpu.Data[20]); // BLD r20, 2 with T clear
+        Assert.Equal(0x15, RunReserved(Mega, 0xF948, sreg: 0x40).Cpu.Data[20]); // BLD r20, 0 with T set
+        Assert.Equal(0x40, RunReserved(Mega, 0xFB4A).Cpu.SREG & 0x40); // BST r20, 2
+        Assert.Equal(2, RunReserved(Mega, 0xFD48).Cpu.PC); // SBRC r20, 0: bit 0 clear, skips
+        Assert.Equal(1, RunReserved(Mega, 0xFF48).Cpu.PC); // SBRS r20, 0: no skip
+        Assert.Equal(2, RunReserved(Mega, 0xFFFF, r31: 0x80).Cpu.PC);
+        Assert.Equal(1, RunReserved(Mega, 0xFFFF, r31: 0x7F).Cpu.PC);
+        foreach (ushort opcode in new ushort[] { 0x0001, 0x00FF, 0x9143, 0x9148, 0x914B, 0x9343, 0x9348, 0x934B, 0x9544, 0x954B, 0x95B8 })
+        {
+            var board = RunReserved(Mega, opcode);
+            Assert.Equal(1, board.Cpu.PC);
+            Assert.Equal(0x14, board.Cpu.Data[20]);
+            Assert.Equal(sp - 3, board.Cpu.SP);
+            Assert.Null(board.Cpu.Unsupported);
+        }
+    }
+
+    [Fact(DisplayName = "Unmeasured chips run reserved opcodes as NOP, erased flash included")]
+    public void ReservedOpcodesAsNop()
+    {
+        foreach (ushort opcode in new ushort[] { 0xFFFF, 0x9548, 0x9469, 0xF94A })
+        {
+            var board = RunReserved(BoardKinds.Atmega328p, opcode, r31: 0x80);
+            Assert.Equal(1, board.Cpu.PC);
+            Assert.Equal(0x14, board.Cpu.Data[20]);
+        }
+    }
+
     [Fact(DisplayName = "The disassembler says which chips have an instruction")]
     public void Disassembler()
     {

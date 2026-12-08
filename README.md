@@ -1606,8 +1606,14 @@ EIJMP, and EICALL; no simulated chip has SPM Z+, XCH, LAS, LAC, or LAT. The data
 instruction undefined, so the CPU stops at it (`AvrCpu.Unsupported`, the `UnsupportedInstruction` event): it runs no
 more instructions and takes no interrupts, while the peripherals run on, so the watchdog can still reset it. A reset
 starts the program again. The app reports the stop in Messages. A CPU made without a chip runs every instruction, as
-the instruction tests expect. Opcodes that are no instruction at all (such as 0xFFFF, erased flash) run as NOP, as in
-avr8js.
+the instruction tests expect. Opcodes that are no instruction at all run as NOP, as in avr8js, except on the
+ATmega2560, which runs them as an Arduino Mega 2560 was measured to (`tools/measurements/g19_opcodes`): its decoder
+ignores bits 6 and 5 of RET and RETI (1001 0101 0xx0 1000 returns as RET, 0xx1 1000 as RETI), of IJMP and EIJMP
+(1001 0100 0xxe 1001), and of ICALL and EICALL (1001 0101 0xxe 1001), and bit 3 of BLD, BST, SBRC, and SBRS, so
+0xFFFF, erased flash, is SBRS r31, 7 and skips the next instruction when bit 7 of r31 is set. Its other reserved
+opcodes that were measured (the reserved forms in the load, store, and one-operand groups, 0x0001 to 0x00FF, and
+0x95B8) changed no register, SREG bit, the stack, or memory, and run as NOP. A reserved opcode takes the cycles of the
+instruction it runs as.
 
 The ATtiny25, ATtiny24, and ATtiny2313A, whose data space ends below 0x100, have SPL but no SPH: their stack pointer
 has 8 bits and wraps from 0x00 to 0xFF, and SPH reads 0 and ignores writes.

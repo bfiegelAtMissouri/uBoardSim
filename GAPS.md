@@ -63,10 +63,13 @@ measurement may program RSTDISBL or DWEN.
 
 ### CPU and instruction set
 
-- **G19. Undefined opcodes and instructions a chip lacks.** Opcodes that are no instruction (0xFFFF, erased flash,
-  among them) run as NOP, and the CPU stops at an instruction the chip lacks. The datasheets leave both undefined, so
-  what the silicon does must be measured: the ATmega48 can show what its undefined opcodes and erased
-  flash do.
+- **G19. Undefined opcodes and instructions a chip lacks.** The datasheets leave both undefined. On the ATmega2560
+  an Arduino Mega measured the reserved opcodes (`tools/measurements/g19_opcodes`), and the simulator runs them as
+  measured; the other chips run them as NOP, and the ATmega48 can show what its reserved opcodes and erased flash do
+  (the measurement sketch needs a serial port and is built for the Mega). The measurement saw registers, SREG, the
+  stack, and memory, not cycles or whether 0x95B8 resets the watchdog, as WDR (0x95A8) does. On the ATmega2560 the
+  instructions of other AVR cores (XCH, LAS, LAC, LAT, DES, and SPM Z+) changed nothing the measurement saw; the
+  simulator stops the CPU at them, as it does at every instruction a chip lacks.
 
 ### Clocks
 

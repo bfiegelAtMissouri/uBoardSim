@@ -105,6 +105,10 @@ public static class AvrInstruction
         }
         byte[] data = cpu.Data;
         int opcode = cpu.ProgramWord(cpu.PC);
+        if (cpu.ReservedOpcodesAsNeighbors)
+        {
+            opcode = DecodeReservedAsNeighbor(opcode);
+        }
 
         if (0x1C00 == (opcode & 0xFC00))
         {
@@ -1044,6 +1048,25 @@ public static class AvrInstruction
 
         cpu.PC = (cpu.PC + 1) % cpu.ProgramMemory.Length;
         ++cpu.Cycles;
+    }
+
+    /// <summary>
+    /// The instruction a reserved opcode runs as on the ATmega2560, as an Arduino Mega 2560 measured it
+    /// (tools/measurements/g19_opcodes): the decoder ignores bits 6 and 5 of RET, RETI (1001 0101 0xx0 1000 is RET,
+    /// 0xx1 1000 RETI), IJMP, EIJMP, ICALL, and EICALL (1001 010c 0xxe 1001), and bit 3 of BLD, BST, SBRC, and SBRS
+    /// (so 0xFFFF, erased flash, is SBRS r31, 7). Other opcodes are returned as they are.
+    /// </summary>
+    public static int DecodeReservedAsNeighbor(int opcode)
+    {
+        if (0x9508 == (opcode & 0xFF8F) || 0x9409 == (opcode & 0xFE8F))
+        {
+            return opcode & 0xFF9F;
+        }
+        if (0xF800 == (opcode & 0xF800))
+        {
+            return opcode & ~0x0008;
+        }
+        return opcode;
     }
 
     /// <summary>

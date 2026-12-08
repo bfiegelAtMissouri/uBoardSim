@@ -155,6 +155,12 @@ public sealed class AvrCpu
     /// </summary>
     public AvrInstructionGroups Instructions { get; set; } = AvrInstructionGroups.All;
 
+    /// <summary>
+    /// True for a chip measured to decode reserved opcodes as their neighbors (the ATmega2560; see
+    /// <see cref="AvrInstruction.DecodeReservedAsNeighbor"/>); false runs them as NOP.
+    /// </summary>
+    public bool ReservedOpcodesAsNeighbors { get; set; }
+
     /// <summary>The stack pointer's bits: 0xFFFF, or 0xFF on the ATtiny2313A, which has SPL but no SPH.</summary>
     public int StackPointerMask { get; set; } = 0xFFFF;
 

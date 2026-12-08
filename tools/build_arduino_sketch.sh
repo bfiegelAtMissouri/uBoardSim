@@ -24,6 +24,10 @@ CORE="$1"; SKETCH="$2"; OUT="$3"; shift 3
 mkdir -p "$OUT/obj"
 INC="-I$CORE/cores/arduino -I$CORE/variants/$VARIANT -I$CORE/libraries/SPI/src -I$CORE/libraries/Wire/src -I$CORE/libraries/Wire/src/utility"
 SRCS=$(find "$CORE/cores/arduino" "$CORE/libraries/SPI/src" "$CORE/libraries/Wire/src" -name '*.c' -o -name '*.cpp' -o -name '*.S')
+# The sketch folder's other .c, .cpp, and .S files are part of the sketch, as in the IDE.
+SKETCH_DIR=$(dirname "$SKETCH")
+INC="$INC -I$SKETCH_DIR"
+SRCS="$SRCS $(find "$SKETCH_DIR" -maxdepth 1 \( -name '*.c' -o -name '*.cpp' -o -name '*.S' \))"
 for lib in "$@"; do
   INC="$INC -I$lib"
   SRCS="$SRCS $(find "$lib" -maxdepth 2 -name '*.c' -o -maxdepth 2 -name '*.cpp')"
