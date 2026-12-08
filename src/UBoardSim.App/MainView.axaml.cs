@@ -723,7 +723,9 @@ public partial class MainView : UserControl
     public void Run()
     {
         Stop();
-        foreach (var board in Canvas.Project.Parts.Where(part => BoardKinds.IsBoard(part.Type)))
+        // A bare chip may start blank, for a programmer to program; a board needs a program.
+        foreach (var board in Canvas.Project.Parts.Where(part => BoardKinds.IsBoard(part.Type)
+                     && BoardKinds.SuppliesPower(part.Type)))
         {
             if (!programs.ContainsKey(board.Id))
             {
@@ -813,6 +815,7 @@ public partial class MainView : UserControl
         }
         runner.Stop();
         StopGdbServers();
+        KeepSerialProgramming(runner.Simulation);
         FlushSerial();
         runner = null;
         Canvas.SetRun(null);
@@ -824,6 +827,36 @@ public partial class MainView : UserControl
         ResetButton.IsEnabled = false;
         Palette.IsEnabled = true;
         ShowProperties();
+    }
+
+    /// <summary>
+    /// Keeps what a programmer wrote over serial programming (ISP) when the design stops: the flash becomes the
+    /// microcontroller's program, and the fuses become its fuse properties, so the next run starts with them. The lock
+    /// bits are not kept.
+    /// </summary>
+    private void KeepSerialProgramming(CircuitSimulation simulation)
+    {
+        foreach (var (id, board) in simulation.Boards)
+        {
+            if (board.SerialProgramming is not { } isp || Canvas.Project.TryPart(id) is not { } part)
+            {
+                continue;
+            }
+            if (isp.FlashWritten)
+            {
+                programs[id] = UBoardSim.Core.Loading.IntelHex.WriteFlash(board.Cpu.ProgramMemory);
+                programNames[id] = "Programmed over ISP";
+                Message($"{id}: the flash a programmer wrote is now its program.");
+            }
+            if (isp.FusesChanged && BoardKinds.HasClockFuses(part.Type))
+            {
+                SetParam(part, BoardKinds.LowFuseParam, Project.Value(isp.Fuses.Low));
+                SetParam(part, BoardKinds.HighFuseParam, Project.Value(isp.Fuses.High));
+                SetParam(part, BoardKinds.ExtendedFuseParam, Project.Value(isp.Fuses.Extended));
+                Message($"{id}: the fuses a programmer wrote are now its fuse properties " +
+                    $"(low 0x{isp.Fuses.Low:X2}, high 0x{isp.Fuses.High:X2}, extended 0x{isp.Fuses.Extended:X2}).");
+            }
+        }
     }
 
     /// <summary>

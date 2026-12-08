@@ -212,6 +212,18 @@ public abstract class AvrBoard : IBoard
             StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
         Execution = new Debugging.AvrExecutionControl(Cpu);
+        if (chip.Ocdr is { } ocdr)
+        {
+            // OCDR: a write sets IDRD, which a debugger clears when it reads the byte; a read returns OCDR's 7 low bits
+            // with IDRD as bit 7. With no debugger, IDRD stays set.
+            Cpu.WriteHooks[ocdr] = (value, _, _, _) =>
+            {
+                Cpu.Data[ocdr] = value;
+                ocdrDirty = true;
+                return true;
+            };
+            Cpu.ReadHooks[ocdr] = _ => (byte)((Cpu.Data[ocdr] & 0x7F) | (ocdrDirty ? 0x80 : 0));
+        }
         if (!chip.HasSph)
         {
             // SPH does not exist: it reads 0 (it is never stored) and ignores writes.
@@ -625,9 +637,9 @@ public abstract class AvrBoard : IBoard
     /// </summary>
     public void HoldResetPin(bool low)
     {
-        if (Fuses.ResetDisabled)
+        if (Fuses.ResetDisabled || Fuses.DebugWireEnabled)
         {
-            return; // RSTDISBL: the pin is a port pin, and external reset does not work
+            return; // RSTDISBL: a port pin; DWEN: the debugWIRE line. External reset does not work.
         }
         if (low == resetPinLow)
         {
@@ -655,6 +667,9 @@ public abstract class AvrBoard : IBoard
 
     private bool resetPinLow;
 
+    /// <summary>OCDR's IDRD: set by a write to OCDR, cleared by a reset.</summary>
+    private bool ocdrDirty;
+
     /// <summary>
     /// Puts the CPU and every peripheral in its reset state: PC = 0, SP at the end of SRAM, SREG and the I/O
     /// registers at their reset values, no pending interrupts or clock events. The registers r0 to r31, SRAM, flash,
@@ -677,6 +692,7 @@ public abstract class AvrBoard : IBoard
         }
         McuControl.ApplyJtagPins(); // the JTAG pins' pull-ups stay on through a reset
         SerialProgramming?.ReapplyPins(); // MISO stays serial programming's while RESET is low
+        ocdrDirty = false;
         ApplyFusePins();
         ExternalMemory?.Reset();
         foreach (var timer in Timers)

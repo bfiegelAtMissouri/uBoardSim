@@ -545,5 +545,73 @@ public class SelfProgrammingTests
         uno.RunCycles(2000);
         Assert.Equal(taken, 0 < uno.Cpu.Data[20]);
     }
+
+    /// <summary>Erases the page at byte address 0x0100, loads 0x1234 into its first word, writes it, and reads the low
+    /// fuse with RFLB (into r23) and signature byte 1 with RSIG (into r24); SPM runs from address 0, as a part without
+    /// a boot loader section allows.</summary>
+    private const string NoBootSectionProgram = """
+              ldi r30, 0x00
+              ldi r31, 0x01       ; Z: byte address 0x0100
+              ldi r20, 0x03       ; PGERS | SPMEN
+              rcall spm_do
+              ldi r16, 0x34
+              mov r0, r16
+              ldi r16, 0x12
+              mov r1, r16
+              ldi r20, 0x01       ; SPMEN: load the buffer
+              rcall spm_do
+              ldi r20, 0x05       ; PGWRT | SPMEN
+              rcall spm_do
+              ldi r30, 0x00
+              ldi r31, 0x00
+              ldi r20, 0x09       ; RFLB (BLBSET) | SPMEN
+              out 0x37, r20
+              lpm r23, Z          ; Z = 0: the low fuse
+              ldi r30, 0x02
+              ldi r20, 0x21       ; RSIG (SIGRD) | SPMEN
+              out 0x37, r20
+              lpm r24, Z          ; Z = 2: signature byte 1
+              break
+        """;
+
+    [Fact(DisplayName = "SPM on the ATtiny85: SPM runs from address 0, a page erase and write halt the CPU for up to 4.5 ms, and RFLB and RSIG read the fuses and signature")]
+    public void Attiny85()
+    {
+        var tiny = new AttinyX5Chip();
+        var result = AvrAssembler.Assemble(NoBootSectionProgram + "\n" + SpmRoutine);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        tiny.LoadProgram(result.ToBinary());
+        long start = tiny.Cpu.Cycles;
+        long end = start + 400_000;
+        while (TestUtilities.BreakOpcode != tiny.Cpu.ProgramWord(tiny.Cpu.PC) && tiny.Cpu.Cycles < end)
+        {
+            tiny.Step();
+        }
+        Assert.Equal(TestUtilities.BreakOpcode, tiny.Cpu.ProgramWord(tiny.Cpu.PC));
+        Assert.Equal(0x1234, tiny.Cpu.ProgramMemory[0x80]);
+        Assert.True(tiny.Cpu.Cycles - start >= 2 * (long)(4.5e-3 * 8e6)); // the erase and the write halted the CPU
+        Assert.Equal(tiny.Fuses.Low, tiny.Cpu.Data[23]);
+        Assert.Equal(0x93, tiny.Cpu.Data[24]);
+        Assert.Equal(0, tiny.Cpu.Data[0x57] & 0x80); // no SPMIE: bit 7 is reserved
+    }
+
+    [Fact(DisplayName = "SPM on the ATmega48PA: with no boot loader section, SPM runs from address 0 and halts the CPU; BLBSET only reads")]
+    public void Atmega48pa()
+    {
+        var chip = new Atmega328pChip(16_000_000, AvrChipConfigs.Atmega48);
+        var result = AvrAssembler.Assemble(NoBootSectionProgram + "\n" + SpmRoutine);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        chip.LoadProgram(result.ToBinary());
+        long end = chip.Cpu.Cycles + 400_000;
+        while (TestUtilities.BreakOpcode != chip.Cpu.ProgramWord(chip.Cpu.PC) && chip.Cpu.Cycles < end)
+        {
+            chip.Step();
+        }
+        Assert.Equal(TestUtilities.BreakOpcode, chip.Cpu.ProgramWord(chip.Cpu.PC));
+        Assert.Equal(0x1234, chip.Cpu.ProgramMemory[0x80]);
+        Assert.Equal(chip.Fuses.Low, chip.Cpu.Data[23]);
+        Assert.Equal(0x92, chip.Cpu.Data[24]);
+        Assert.Equal(0xFF, chip.SelfProgramming!.LockBits);
+    }
 }
 

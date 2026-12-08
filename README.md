@@ -163,7 +163,9 @@ Ported from avr8js, with its tests:
   EEPROM with EESAVE programmed). RDY/BSY reads busy for each write's minimum wait delay, and lock bit mode 2 stops
   writes. SCK's high and low periods must be longer than 2 CPU clocks (3 at 12 MHz and above). Every AVR chip has it,
   on its own pins (PB0 to PB2 on the ATtiny85, PA4 to PA6 on the ATtiny84, PB5 to PB7 on the ATtiny2313A, and PB1 to
-  PB3 on the ATmega2560). Fuses written this way read back, but the running chip keeps the fuses it started with.
+  PB3 on the ATmega2560). Fuses written this way read back, but the running chip keeps the fuses it started with. When
+  the design stops, the app keeps what the programmer wrote: the flash becomes the chip's program and the fuses its
+  fuse properties. A bare chip may run without a program, blank, for a programmer to program.
 
 A pin recorder (`PinRecorder`) records the level of any pins, with the cycle of each change, and writes a VCD file
 for GTKWave or another waveform viewer: a logic analyzer for the serial line, the SPI bus, PWM, and the parts.
@@ -381,8 +383,8 @@ and 4 KB of flash, 1 KB, 1 KB, and 512 bytes of SRAM, and 512, 512, and 256 byte
 names, clocks, and peripherals. Their differences from the ATmega328P are simulated: BODLEVEL is in the high fuse and
 BOOTSZ and BOOTRST in the extended fuse; the boot loader section is 128 to 1024 words (none on the ATmega48PA, so no
 IVSEL); the ATmega88PA's and ATmega48PA's interrupt vectors are one word each; and the pages are 64 words on the
-ATmega168PA and 32 on the ATmega88PA. The ATmega48PA's self-programming (SPM from anywhere in the flash, enabled by
-SELFPRGEN) is not simulated. The original ATmega48 (without the PA suffix) is offered too: it is the ATmega48PA with
+ATmega168PA and 32 on the ATmega88PA. The ATmega48PA has no boot loader section: SPM runs from anywhere in the flash
+and halts the CPU for each page erase or write, and BLBSET only reads the fuses and lock bits with LPM. The original ATmega48 (without the PA suffix) is offered too: it is the ATmega48PA with
 the signature 0x1E 0x92 0x05 and without BODS and BODSE, so the brown-out detector stays on in sleep.
 
 The ATtiny85, ATtiny45, and ATtiny25 (also under Microcontrollers) are the 8-pin DIP chips that differ only in their
@@ -405,8 +407,10 @@ complements on PB0 and PB3, the buffered compare registers, and the 64 MHz PLL c
 2.56 V references, the differential inputs with gains of 1 and 20, unipolar or bipolar, and the temperature sensor),
 the analog comparator, the EEPROM, the watchdog, the sleep modes, PRR, CLKPR, and the USI (DI/SDA on PB0, DO on PB1,
 USCK/SCL on PB2; see below). Timer/Counter1's dead time generator (DTPS1, DT1A, DT1B) delays the rising edges of its PWM outputs, and a TCNT1
-write reaches the counter a cycle later (two with the PLL clock). Not simulated: self-programming (SPM), and the
-synchronization delays with which Timer/Counter1's flags and TCNT1 read back.
+write reaches the counter a cycle later (two with the PLL clock). Self-programming: SPM runs from anywhere in the flash
+on 32-word pages (16 on the ATtiny25), a page erase or write halts the CPU for 4.5 ms (the datasheet's maximum), CTPB
+erases the page buffer, and RFLB and RSIG read the fuses, lock bits, and signature row with LPM (byte 3 of the row is
+the second calibration byte); there is no SPM ready interrupt. Not simulated: the synchronization delays with which Timer/Counter1's flags and TCNT1 read back.
 
 The ATtiny84, ATtiny44, and ATtiny24 (also under Microcontrollers; the A versions have the same registers) are the
 14-pin DIP chips with 8, 4, and 2 KB of flash and 512, 256, and 128 bytes of SRAM and of EEPROM. Pin 1 is VCC, pin 14
@@ -424,7 +428,8 @@ ATmega328P's modes, PWM on PA6 and PA5, input capture from PA7 or the analog com
 reference, the 0 V and 1.1 V inputs, the temperature sensor, and the differential pairs with gains of 1 and 20,
 reversed with MUX5, unipolar or bipolar; ADLAR is in ADCSRB), the analog comparator (AIN0 on PA1, AIN1 on PA2), the
 EEPROM, the watchdog, the sleep modes (standby included), PRR, CLKPR, and the USI (DI/SDA on PA6, DO on PA5, USCK/SCL
-on PA4). Not simulated: self-programming (SPM).
+on PA4). Self-programming works as on the ATtiny85, with 32-word pages (16 on the ATtiny24); byte 3 of the signature
+row is reserved and reads 0xFF.
 
 The ATtiny4313 and ATtiny2313A (also under Microcontrollers) are the 20-pin DIP chips with 4 and 2 KB of flash and 256
 and 128 bytes of SRAM and of EEPROM. Pin 1 is RESET (PA2), pin 10 GND, and pin 20 VCC. A program's pins 0 to 16 follow
@@ -439,8 +444,9 @@ interrupts, Timer/Counter0 (PWM on PB2 and PD5) and the 16-bit Timer/Counter1 (P
 PD6 or the analog comparator), which share TIMSK and TIFR, the USART on PD0 and PD1, the analog comparator (AIN0 on
 PB0, AIN1 on PB1), the EEPROM, the watchdog, the sleep modes (SM1 and SM0 are MCUCR bits 6 and 4), PRR, and CLKPR.
 The USI has DI/SDA on PB5, DO on PB6, and USCK/SCL on PB7, and USIBR at I/O address 0x00. BODCR's BPDS and BPDSE
-turn the brown-out detector off for a sleep, by the same timed sequence as the ATmega328P's BODS. There is no ADC. Not
-simulated: self-programming (SPM).
+turn the brown-out detector off for a sleep, by the same timed sequence as the ATmega328P's BODS. There is no ADC.
+Self-programming works as on the ATtiny85, with 16-word pages (32 on the ATtiny4313); byte 3 of the signature row is
+the 4 MHz oscillator's calibration byte.
 
 The USI of all three families (datasheet section "USI – Universal Serial Interface") shifts USIDR by a USICLK strobe,
 a Timer/Counter0 compare match A, or either edge of USCK, and counts in its 4-bit counter the strobes, the compare
@@ -1357,8 +1363,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `TimerInputSyncTests` | T0's synchronizer: the 3-cycle edge delay, a pulse within one cycle not counted, an external clock at half the system clock counted, and the edge detector following T0 while the timer uses its prescaled clock |
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
 | `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
-| `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes, SCK periods too short to see, RESET high ending programming, and the ATtiny85's signature on its pins |
-| `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone) |
+| `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes, SCK periods too short to see, RESET high ending programming, the ATtiny85's signature on its pins, the flags for a written flash and fuses, and the flash written back as Intel HEX |
+| `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone); DWEN making RESET the debugWIRE line; and OCDR's IDRD on the ATmega2560 |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
 | `UsartTests` | Baud rates, frame format, configuration-change calls, transmitting bytes and lines, receiving, the interrupts, character timing, a program that sends text, the datasheet rules for UCSRA, and the receive buffer: two characters, the third in the shift register, DOR, and flushing (the avr8js USART tests, and tests of the differences below) |
@@ -1383,7 +1389,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `BrownOutTests` | The fuse defaults, BODLEVEL and BOOTSZ coding, a brown-out reset and its time-out, a dip shorter than tBOD, the hysteresis, a dip during the time-out, each BOD level and the disabled BOD, the power-on reset and its flags, and the BOD off during a sleep with BODS |
 | `DrivenAnalogInputTests` | An analog input pin made an output: the ADC converts its output level, which follows the supply, and the comparator compares it on AIN1 and through the ADC multiplexer |
 | `ResetTimeoutTests` | The reset time-out's length on the Uno, Mega, and Fio; a new board starting at cycle 0; the time-out after `PowerOn`, the reset button, a second press during the time-out, and a watchdog reset, with the watchdog counting from the release |
-| `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4 |
+| `SelfProgrammingTests` | Page erase, buffer load, and page write with RWWSB and RWWSRE, writing without an erase, SPM in the application section, the NRWW halt, loading a buffer word once, the 4-cycle window, the EEPROM block, reading the fuses and signature, the boot and application lock bits, BOOTRST, IVSEL and its sequence, the SPM ready interrupt, PUD, and the interrupt restrictions of boot lock modes 3 and 4; and on the ATtiny85 and the ATmega48PA, which have no boot loader section, SPM from address 0 with the CPU halted, and the fuses and signature read with RFLB (BLBSET) and RSIG (SIGRD) |
 | `TicTacToeSketchTests` | The tic-tac-toe reference sketch (Arduino core 1.8.6, Adafruit ST7735 and ST7789 1.11.0, Adafruit GFX 2.0.0, Adafruit BusIO 1.17.4, Keypad 3.1.1, Blinkenlight 2.3.0) with the keypad, the CD4015 and CD4511 move counter, the LEDs, the screen, and the serial terminal: start-up, a win, a draw, a key after the game, and START from the Serial Monitor; each test runs with the parts wired in code and again from the build's project file (`tests/Projects/tic-tac-toe.ubsim`) through `CircuitSimulation`; skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file |
 | `UsartSynchronousTests` | Master SPI mode with an SPI slave on the pins (each data mode and bit order, the clock rate, double buffering, transmit only), and synchronous mode (the master clock and the UCPOL edges, receiving, parity and frame errors, the slave and its 2-cycle XCK synchronizer, and stopping the clock) |
 | `UsiTests` | The ATtiny85's USI: the datasheet's three-wire master sending and receiving a byte; a three-wire slave counting both edges, shifting on the rising edge, and changing DO on the falling edge; USICLK strobes, the negative-edge clock, and Timer/Counter0 compare match clocking; two-wire open drain without pull-ups, the start detector's flag and SCL hold, the stop flag, USIDC, and the overflow hold of mode 11; the start and overflow interrupts and PRUSI; the ATtiny84's and ATtiny2313A's pins, USIBR, and vectors; and an ATtiny85 running AVR310's two-wire master to wake an MPU-6050 on the breadboard and read its WHO_AM_I |

@@ -110,6 +110,46 @@ public static class IntelHex
     }
 
     /// <summary>
+    /// The flash's programmed contents as Intel HEX (<see cref="Write"/>): each 16-byte line that holds anything but
+    /// erased bytes (0xFF), with runs of such lines joined into blocks. An erased flash gives only the end-of-file
+    /// record.
+    /// </summary>
+    public static string WriteFlash(ushort[] programMemory)
+    {
+        var blocks = new List<IntelHexBlock>();
+        var current = new List<byte>();
+        int currentStart = 0;
+        for (int line = 0; 2 * programMemory.Length > line; line += 16)
+        {
+            var bytes = new byte[Math.Min(16, 2 * programMemory.Length - line)];
+            for (int index = 0; bytes.Length > index; ++index)
+            {
+                int address = line + index;
+                bytes[index] = (byte)(programMemory[address >> 1] >> (8 * (address & 1)));
+            }
+            if (bytes.All(value => 0xFF == value))
+            {
+                if (0 < current.Count)
+                {
+                    blocks.Add(new IntelHexBlock(currentStart, current.ToArray()));
+                    current.Clear();
+                }
+                continue;
+            }
+            if (0 == current.Count)
+            {
+                currentStart = line;
+            }
+            current.AddRange(bytes);
+        }
+        if (0 < current.Count)
+        {
+            blocks.Add(new IntelHexBlock(currentStart, current.ToArray()));
+        }
+        return Write(blocks);
+    }
+
+    /// <summary>
     /// Writes <paramref name="blocks"/> as Intel HEX in the layout avr-objcopy uses: data records of up to 16 bytes,
     /// uppercase digits, a record break at each 64 KB boundary with an extended segment address record (type 02) for
     /// data above 64 KB, and the end-of-file record. Lines end with "\n".

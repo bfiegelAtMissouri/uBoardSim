@@ -596,8 +596,12 @@ public sealed partial class CircuitSimulation
         if (chip)
         {
             // RESET: the chip's internal pull-up (30 to 60 kΩ), and the line held low from outside holding the chip
-            // in reset.
+            // in reset. With DWEN programmed it is the debugWIRE line, pulled up, which does not reset the chip.
             Network.Add(new Driver(reset)).Drive(supply, 45_000);
+            if (uno.Fuses.DebugWireEnabled)
+            {
+                return;
+            }
             var resetLevel = family.Input(reset);
             resetLevel.Changed += line => uno.HoldResetPin(!line.Level);
             if (!resetLevel.Level)

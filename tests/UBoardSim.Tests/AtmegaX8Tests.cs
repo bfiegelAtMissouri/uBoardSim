@@ -80,7 +80,7 @@ public class AtmegaX8Tests
     [Theory(DisplayName = "ATmega168PA/88PA/48PA: memory sizes, signatures, BODLEVEL in the high fuse, and the boot section from the extended fuse")]
     [InlineData("ATmega168PA", 16384, 1024, 512, 0x94, 0x0B, 1024, 64)]
     [InlineData("ATmega88PA", 8192, 1024, 512, 0x93, 0x0F, 1024, 32)]
-    [InlineData("ATmega48PA", 4096, 512, 256, 0x92, 0x0A, 0, 0)]
+    [InlineData("ATmega48PA", 4096, 512, 256, 0x92, 0x0A, 0, 32)]
     public void Memories(string name, int flashBytes, int sramBytes, int eepromBytes, byte signature1, byte signature2,
         int bootWords, int pageWords)
     {

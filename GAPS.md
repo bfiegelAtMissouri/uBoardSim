@@ -90,23 +90,26 @@ measurement may program RSTDISBL or DWEN.
 - **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
   PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
   pins.
-- **G11. Self-programming.** The ATtiny parts and the ATmega48PA have no SPM; SPMCSR has no hook on them.
+- **G11. Lock bits by SPM on the ATtiny chips.** The ATtiny datasheets list writing the lock bits by SPM among the
+  flash write times but describe only reading them with RFLB; the simulator lets RFLB only read. An ATtiny can show
+  whether SPM with RFLB writes the lock bits.
 
 ### Programming and debugging
 
-- **G12. Serial programming's effects beyond the chip.** Serial programming (ISP) is simulated, but what it writes
-  lasts only while the design runs: the flash and fuses come from the design again when it starts, and the running
-  chip keeps the fuses it started with, where a real chip takes new clock fuses at its next reset. Lock bit mode 3
-  should also stop reading the flash and EEPROM; the simulator stops only writing. The ATmega328P family's and the
-  ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH (4.5 ms).
-- **G13. debugWIRE.** DWEN and DWDR are not modeled. What a program can see is in scope: with DWEN programmed, RESET is
-  the debugWIRE line (an open-drain I/O with its pull-up on), so it neither resets the chip nor works as a port pin;
-  DWDR is at I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, and 0x27 on the ATtiny24/44/84 (see V4
-  and V5). DWEN is bit 6 of the high fuse byte, bit 7 on the ATtiny2313A/4313. The debugWIRE wire protocol is out of
-  scope: a debugger connects to the simulator's GDB server instead.
-- **G14. JTAG and OCDR on the ATmega2560.** The JTAG pins are handled (JTAGEN, JTD). OCDR at I/O 0x31 is not (see V6).
-  The JTAG protocol (boundary scan, programming, and on-chip debugging) is out of scope: a debugger connects to the
-  simulator's GDB server instead.
+- **G12. Serial programming's fuses in the running chip.** When a design stops, the flash and fuses a programmer
+  wrote become the microcontroller's program and fuse properties, so the next run starts with them; but while the
+  design runs, the chip keeps the fuses it started with, where a real chip takes new clock and reset fuses at its next
+  reset. The lock bits are not kept past the run. Lock bit mode 3 should also stop reading the flash and EEPROM; the
+  simulator stops only writing. The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the
+  simulator uses tWD_FLASH (4.5 ms).
+- **G13. DWDR.** With DWEN programmed, RESET is the debugWIRE line, pulled up, which neither resets the chip nor works
+  as a port pin. DWDR (I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, 0x27 on the ATtiny24/44/84)
+  reads back what a program writes, as plain storage; see V4 and V5 for what the datasheets leave open. The debugWIRE
+  wire protocol is out of scope: a debugger connects to the simulator's GDB server instead.
+- **G14. OCDR on the ATmega2560.** A write to OCDR sets IDRD, and a read returns OCDR's 7 low bits with IDRD as bit 7,
+  as the datasheet describes; with no debugger to clear it, IDRD stays set until a reset (see V6). The JTAG protocol
+  (boundary scan, programming, and on-chip debugging) is out of scope: a debugger connects to the simulator's GDB
+  server instead.
 
 ## Debugging
 
@@ -131,11 +134,10 @@ which a simulator can provide in place of a hardware debugger.
 - **M4. Timer2 asynchronous wake-up timing.** The cycle-exact start of a wake-up from power-save on the timer clock.
 - **M5. ADC CKADC2 phase.** A conversion the program starts does not depend on the phase of the ADC clock.
 
-G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
+G14 covers the ATmega2560's JTAG.
 
 ## ATtiny25/45/85
 
-- **T85-2. Self-programming.** SPMCSR has no hook, so ATtiny boot loaders such as Micronucleus cannot run.
 - **T85-11. USI output latch (all three ATtiny families).** With an external clock, DO (or SDA) changes one CPU cycle
   after the USCK edge that opens the output latch, and the latch holds 1 after a reset; the datasheet gives neither
   the delay nor the reset value. The reset value is the one AVR310's start condition needs. Both can be measured on
@@ -149,12 +151,10 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
 
 ## ATtiny24/44/84
 
-- **T84-2. Self-programming.** See G11.
 - **T84-6. debugWIRE.** See G13.
 
 ## ATtiny2313A/4313
 
-- **T313-2. Self-programming.** See G11.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
 
 ## Designs with more than one microcontroller
@@ -220,12 +220,10 @@ appearance.
 
 1. Debugging: D2.
 2. G12, then G6 once the ATmega48 is measured.
-3. Self-programming: G11.
-4. What a program sees of the debug interfaces: G13 and G14; then G19, V2, and V4 to V6, measured on the validation
-   hardware.
-5. D3, then D4.
-6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
+3. G19, V2, and V4 to V6 (with G13 and G14), measured on the validation hardware.
+4. D3, then D4.
+5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
-7. M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
+6. G11, M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-8. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
+7. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.

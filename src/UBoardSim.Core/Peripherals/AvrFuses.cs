@@ -79,10 +79,11 @@ public sealed record AvrFuses
     /// <paramref name="resetDisableBit"/>.
     /// </summary>
     public static AvrFuses Attiny(int flashBytes, IReadOnlyList<byte> signature, byte low = 0xE2,
-        int bodLevelShift = 0, int resetDisableBit = 7) => new()
+        int bodLevelShift = 0, int resetDisableBit = 7, int debugWireBit = 6) => new()
     {
         Low = low,
         ResetDisableBit = resetDisableBit,
+        DebugWireBit = debugWireBit,
         BodLevelShift = bodLevelShift,
         High = 0xDF,
         Extended = 0xFF,
@@ -108,6 +109,7 @@ public sealed record AvrFuses
         Extended = 0xFD,
         Signature = [0x1E, 0x98, 0x01],
         ResetDisableBit = -1,
+        DebugWireBit = -1,
         FlashWords = 0x20000,
         BootSizes = [512, 1024, 2048, 4096],
     };
@@ -149,6 +151,15 @@ public sealed record AvrFuses
 
     /// <summary>True when RSTDISBL is programmed: the RESET pin is a port pin, and external reset does not work.</summary>
     public bool ResetDisabled => 0 <= ResetDisableBit && 0 == (High & (1 << ResetDisableBit));
+
+    /// <summary>The position of DWEN in the high fuse: bit 6, or bit 7 on the ATtiny2313A/4313; -1 on a part without
+    /// debugWIRE (the ATmega2560, whose bit 6 is JTAGEN).</summary>
+    public int DebugWireBit { get; init; } = 6;
+
+    /// <summary>True when DWEN is programmed and RSTDISBL is not: RESET is the debugWIRE line, an open-drain pin with
+    /// its pull-up on, which neither resets the chip nor works as a port pin.</summary>
+    public bool DebugWireEnabled =>
+        0 <= DebugWireBit && 0 == (High & (1 << DebugWireBit)) && !ResetDisabled;
 
     /// <summary>True when WDTON (high fuse bit 4 on every supported chip) is programmed: the watchdog is always on, in
     /// system reset mode.</summary>

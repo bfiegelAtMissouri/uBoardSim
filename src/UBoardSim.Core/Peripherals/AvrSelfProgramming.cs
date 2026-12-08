@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), section "BTLDR - Boot Loader
-// Support - Read-While-Write Self-Programming".
+// Support - Read-While-Write Self-Programming", and for the ATmega48PA, "Self-Programming the Flash, ATmega48A/48PA";
+// ATtiny25/45/85 datasheet (Atmel document 2586Q), ATtiny24A/44A/84A (8183F), and ATtiny2313A/4313 (8246B), section
+// "Self-Programming the Flash" (SPMCSR's RSIG, CTPB, RFLB, PGWRT, PGERS, and SPMEN, and the 4.5 ms maximum of a flash
+// write).
 
 using UBoardSim.Core.Cpu;
 
@@ -12,8 +15,27 @@ public sealed record AvrSelfProgrammingConfig
 {
     public required int SPMCSR { get; init; }
 
-    /// <summary>The SPM ready interrupt vector (word address).</summary>
-    public required byte SpmReadyInterrupt { get; init; }
+    /// <summary>The SPM ready interrupt vector (word address); null for a part without it (the ATtiny chips), whose
+    /// SPMCSR bit 7 is reserved.</summary>
+    public required byte? SpmReadyInterrupt { get; init; }
+
+    /// <summary>True for a part with a boot loader section, where only code in it may run SPM and the read-while-write
+    /// section reads during programming; false for a part without one (the ATmega48PA and the ATtiny chips), where SPM
+    /// runs from anywhere and every page erase or write halts the CPU.</summary>
+    public bool HasBootSection { get; init; } = true;
+
+    /// <summary>True when SPMCSR bit 4 with SPMEN erases the page buffer: RWWSRE on the parts with a boot loader
+    /// section, CTPB on the ATtiny chips; false where the bit has no function (the ATmega48PA).</summary>
+    public bool ClearsBuffer { get; init; } = true;
+
+    /// <summary>True when BLBSET with SPM writes the lock bits (the boot lock bits); false where bit 3 only reads the
+    /// fuses and lock bits with LPM (the ATmega48PA and the ATtiny chips' RFLB).</summary>
+    public bool LockBitsWritable { get; init; } = true;
+
+    /// <summary>True when the signature row's byte 3 is a second calibration byte (the ATtiny25/45/85's for the
+    /// oscillator at 6.4 MHz, the ATtiny2313A/4313's at 4 MHz), read as <see cref="AvrFuses.Calibration"/>; otherwise
+    /// it is reserved and reads 0xFF.</summary>
+    public bool SecondCalibrationByte { get; init; }
 
     /// <summary>The words in a flash page: 64 on the ATmega328P, 128 on the ATmega2560.</summary>
     public required int PageWords { get; init; }
@@ -23,6 +45,9 @@ public sealed record AvrSelfProgrammingConfig
 
     /// <summary>The page erase, page write, and lock bit write time in seconds (the datasheet maximum).</summary>
     public required double ProgrammingSeconds { get; init; }
+
+    /// <summary>EECR's data address: SPM does nothing while its EEPE bit shows an EEPROM write in progress.</summary>
+    public int EECR { get; init; } = 0x3F;
 
     /// <summary>RAMPZ holds the flash address bits above Z15, on parts with more than 64 KB of flash.</summary>
     public bool UsesRampz { get; init; }
@@ -40,6 +65,25 @@ public static class AvrSelfProgrammingConfigs
         PageWords = 64,
         NrwwStartWord = 0x3800,
         ProgrammingSeconds = 3.4e-3,
+    };
+
+    /// <summary>
+    /// An ATtiny's self-programming: SPMCSR at 0x57 with RSIG, CTPB, RFLB, PGWRT, PGERS, and SPMEN; pages of
+    /// <paramref name="pageWords"/> words; no boot loader section and no SPM ready interrupt; EECR at 0x3C; a page erase
+    /// or write takes 3.7 to 4.5 ms and halts the CPU. <paramref name="secondCalibration"/>: the signature row's byte 3
+    /// is a second calibration byte (the ATtiny25/45/85 and the ATtiny2313A/4313).
+    /// </summary>
+    public static AvrSelfProgrammingConfig Attiny(int pageWords, bool secondCalibration = false) => new()
+    {
+        SPMCSR = 0x57,
+        SpmReadyInterrupt = null,
+        PageWords = pageWords,
+        NrwwStartWord = 0,
+        ProgrammingSeconds = 4.5e-3,
+        HasBootSection = false,
+        LockBitsWritable = false,
+        SecondCalibrationByte = secondCalibration,
+        EECR = 0x3C,
     };
 }
 
@@ -59,6 +103,9 @@ public static class AvrSelfProgrammingConfigs
 /// (BLB12:11), or executing in the boot loader section to read the application section (BLB02:01); the datasheet does
 /// not say what a forbidden read returns, and the simulator returns <see cref="ForbiddenReadValue"/>, measured on an
 /// ATmega2560. Not modeled: reading the read-while-write section while RWWSB is set (it reads the flash as it is).
+/// A part without a boot loader section (the ATmega48PA and the ATtiny chips) runs SPM from anywhere, and every page
+/// erase or write halts the CPU; its bit 3 (BLBSET, or RFLB on the ATtiny chips) only reads the fuses and lock bits
+/// with LPM, and the ATtiny chips have no SPM ready interrupt.
 /// </summary>
 public sealed class AvrSelfProgramming
 {
@@ -69,7 +116,6 @@ public sealed class AvrSelfProgramming
     /// <summary>The cycles after writing SPMCSR in which SPM, or LPM for BLBSET and SIGRD, must execute.</summary>
     private const int SpmWindowCycles = 4, LpmWindowCycles = 3;
 
-    private const int EECR = 0x3F;
     private const byte EEPE = 0x02;
 
     private readonly AvrCpu cpu;
@@ -80,7 +126,7 @@ public sealed class AvrSelfProgramming
     /// to follow CLKPR.</summary>
     public Func<double> ClockHz { get; init; }
 
-    private readonly AvrInterruptConfig spmReadyInterrupt;
+    private readonly AvrInterruptConfig? spmReadyInterrupt;
     private readonly ushort[] pageBuffer;
     private readonly bool[] bufferLoaded;
     private readonly int spmcsr;
@@ -110,19 +156,23 @@ public sealed class AvrSelfProgramming
         pageBuffer = new ushort[pageWords];
         bufferLoaded = new bool[pageWords];
         LockBits = fuses.Lock;
-        spmReadyInterrupt = new AvrInterruptConfig
-        {
-            Address = config.SpmReadyInterrupt, FlagRegister = (ushort)spmcsr, FlagMask = SPMEN, InverseFlag = true,
-            EnableRegister = (ushort)spmcsr, EnableMask = SPMIE, Constant = true,
-        };
+        spmReadyInterrupt = null == config.SpmReadyInterrupt
+            ? null
+            : new AvrInterruptConfig
+            {
+                Address = config.SpmReadyInterrupt.Value, FlagRegister = (ushort)spmcsr, FlagMask = SPMEN,
+                InverseFlag = true, EnableRegister = (ushort)spmcsr, EnableMask = SPMIE, Constant = true,
+            };
+        byte interruptEnable = null == spmReadyInterrupt ? (byte)0 : SPMIE;
         EraseBuffer();
 
         cpu.WriteHooks[spmcsr] = (value, oldValue, _, _) =>
         {
-            byte stored = (byte)((oldValue & (RWWSB | (busy ? OPERATION_MASK : 0))) | (value & SPMIE));
+            byte stored = (byte)((oldValue & (RWWSB | (busy ? OPERATION_MASK : 0))) | (value & interruptEnable));
             byte operation = (byte)(value & OPERATION_MASK);
             bool valid = SPMEN == operation || (PGERS | SPMEN) == operation || (PGWRT | SPMEN) == operation
-                || (BLBSET | SPMEN) == operation || (RWWSRE | SPMEN) == operation || (SIGRD | SPMEN) == operation;
+                || (BLBSET | SPMEN) == operation || (config.ClearsBuffer && (RWWSRE | SPMEN) == operation)
+                || (SIGRD | SPMEN) == operation;
             if (!busy && valid)
             {
                 armedOperation = operation;
@@ -154,6 +204,10 @@ public sealed class AvrSelfProgramming
     /// </summary>
     private bool InterruptsAllowedByLocks()
     {
+        if (!config.HasBootSection)
+        {
+            return true;
+        }
         bool vectorsInBoot = 0 != cpu.InterruptVectorBase;
         bool inBoot = fuses.BootStartWord <= cpu.PC;
         bool applicationRestricted = 0 == (LockBits & 0x08); // BLB02 programmed: mode 3 or 4
@@ -174,7 +228,13 @@ public sealed class AvrSelfProgramming
         UpdateInterrupt();
     }
 
-    private void UpdateInterrupt() => cpu.UpdateInterruptEnable(spmReadyInterrupt, cpu.Data[spmcsr]);
+    private void UpdateInterrupt()
+    {
+        if (null != spmReadyInterrupt)
+        {
+            cpu.UpdateInterruptEnable(spmReadyInterrupt, cpu.Data[spmcsr]);
+        }
+    }
 
     private void EraseBuffer()
     {
@@ -189,6 +249,10 @@ public sealed class AvrSelfProgramming
     /// <summary>True when the lock bits let SPM change the page that starts at <paramref name="pageWord"/>.</summary>
     private bool WriteAllowed(int pageWord)
     {
+        if (!config.HasBootSection)
+        {
+            return true; // without boot lock bits, the lock bits do not limit SPM
+        }
         int mode = pageWord < fuses.BootStartWord ? (LockBits >> 2) & 0x03 : (LockBits >> 4) & 0x03;
         return 0b11 == mode || 0b01 == mode;
     }
@@ -196,8 +260,8 @@ public sealed class AvrSelfProgramming
     private void Spm(int wordAddress)
     {
         byte operation = armedOperation;
-        if (wordAddress < fuses.BootStartWord || 0 == operation || cpu.Cycles > armedUntil
-            || 0 != (cpu.Data[EECR] & EEPE) || 0 != (operation & SIGRD))
+        if ((config.HasBootSection && wordAddress < fuses.BootStartWord) || 0 == operation || cpu.Cycles > armedUntil
+            || 0 != (cpu.Data[config.EECR] & EEPE) || 0 != (operation & SIGRD))
         {
             return;
         }
@@ -221,6 +285,11 @@ public sealed class AvrSelfProgramming
                 Disarm();
                 break;
             case BLBSET | SPMEN:
+                if (!config.LockBitsWritable)
+                {
+                    Disarm(); // RFLB only reads the fuses and lock bits, with LPM
+                    break;
+                }
                 LockBits &= (byte)(cpu.Data[0] | 0xC0);
                 Program(null, () => { });
                 break;
@@ -288,6 +357,10 @@ public sealed class AvrSelfProgramming
     /// <summary>True when lock mode 3 or 4 forbids LPM at the current PC to read <paramref name="byteAddress"/>.</summary>
     private bool ReadForbidden(int byteAddress)
     {
+        if (!config.HasBootSection)
+        {
+            return false;
+        }
         bool fromBoot = fuses.BootStartWord <= cpu.PC;
         bool toBoot = fuses.BootStartWord <= byteAddress >> 1;
         bool bootProtected = 0 == (LockBits & 0x20); // BLB12 programmed: mode 3 or 4
@@ -316,6 +389,7 @@ public sealed class AvrSelfProgramming
                 0 => fuses.Signature[0],
                 1 => fuses.Calibration,
                 2 => fuses.Signature[1],
+                3 when config.SecondCalibrationByte => fuses.Calibration,
                 4 => fuses.Signature[2],
                 _ => 0xFF,
             };

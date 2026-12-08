@@ -167,7 +167,8 @@ public class MainViewTests
         view.Show(project, "chip.ubsim", null);
         Assert.True(view.SetProgram(project.Part("uno"), "idle.S", "loop: rjmp loop", null));
         view.Run();
-        Assert.Null(view.Runner); // the chip has no program yet
+        Assert.NotNull(view.Runner); // a bare chip may run blank, for a programmer to program
+        view.Stop();
         Assert.True(view.SetProgram(project.Part("chip"), "led.S", """
             sbi 0x04, 5
             sbi 0x05, 5

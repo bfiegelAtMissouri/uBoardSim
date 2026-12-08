@@ -185,4 +185,23 @@ public class SerialProgrammingTests
         Assert.Equal(0x93, Instruction(chip, pins, 0x30, 0, 1, 0)[3]);
         Assert.Equal(0x0B, Instruction(chip, pins, 0x30, 0, 2, 0)[3]);
     }
+
+    [Fact(DisplayName = "Serial programming: the flags say whether the flash and fuses were written, and the programmed flash writes back as Intel HEX of its non-erased lines")]
+    public void WrittenFlashAsHex()
+    {
+        var chip = Enter();
+        Assert.False(chip.SerialProgramming!.FlashWritten);
+        Assert.False(chip.SerialProgramming.FusesChanged);
+        Instruction(chip, Atmega, 0xAC, 0x80, 0, 0); // chip erase
+        WaitReady(chip, Atmega);
+        Instruction(chip, Atmega, 0x40, 0, 0, 0x0C);
+        Instruction(chip, Atmega, 0x48, 0, 0, 0x94);
+        Instruction(chip, Atmega, 0x4C, 0, 0, 0);
+        WaitReady(chip, Atmega);
+        Assert.True(chip.SerialProgramming.FlashWritten);
+        Assert.True(chip.SerialProgramming.FusesChanged); // chip erase cleared the lock bits
+        string hex = UBoardSim.Core.Loading.IntelHex.WriteFlash(chip.Cpu.ProgramMemory);
+        Assert.Equal(":100000000C94FFFFFFFFFFFFFFFFFFFFFFFFFFFF5E\n:00000001FF\n", hex);
+        Assert.Equal(":00000001FF\n", UBoardSim.Core.Loading.IntelHex.WriteFlash(new ushort[64].Select(_ => (ushort)0xFFFF).ToArray()));
+    }
 }

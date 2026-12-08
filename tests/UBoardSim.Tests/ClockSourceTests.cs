@@ -213,4 +213,32 @@ public class ClockSourceTests
         Assert.Equal(scl / 4, chip.Twi.SclFrequency);
         Assert.Equal(16 * 1024 / 4, chip.PowerManagement.PowerDownStartupCycles); // 16K CK of the crystal
     }
+
+    [Fact(DisplayName = "debugWIRE: with DWEN programmed, RESET is the debugWIRE line: it does not reset the chip and is not a port pin")]
+    public void DebugWireEnabled()
+    {
+        var chip = Chip(0xFF, high: 0x9F); // DWEN (bit 6) programmed
+        Assert.True(chip.Fuses.DebugWireEnabled);
+        chip.HoldResetPin(true);
+        Assert.False(chip.HeldInReset);
+        chip.Cpu.WriteData(DDRC, 0x40);
+        Assert.Equal(0, chip.Cpu.ReadData(DDRC) & 0x40);
+        var tiny = new AttinyX313Chip(AvrChipConfigs.Attiny2313, 8_000_000,
+            AvrChipConfigs.Attiny2313.DefaultFuses with { High = 0x5F }); // DWEN is bit 7 on the ATtiny2313A
+        Assert.True(tiny.Fuses.DebugWireEnabled);
+        Assert.False(Chip(0xFF, high: 0x1F).Fuses.DebugWireEnabled); // RSTDISBL makes RESET a port pin instead
+    }
+
+    [Fact(DisplayName = "OCDR on the ATmega2560: a write sets IDRD, which reads as bit 7 with OCDR's 7 low bits until a reset")]
+    public void Ocdr()
+    {
+        var mega = new ArduinoMega2560();
+        Assert.Equal(0x00, mega.Cpu.ReadData(0x51));
+        mega.Cpu.WriteData(0x51, 0x55);
+        Assert.Equal(0xD5, mega.Cpu.ReadData(0x51));
+        mega.Cpu.WriteData(0x51, 0xAA);
+        Assert.Equal(0xAA, mega.Cpu.ReadData(0x51));
+        mega.PowerOn();
+        Assert.Equal(0x00, mega.Cpu.ReadData(0x51));
+    }
 }

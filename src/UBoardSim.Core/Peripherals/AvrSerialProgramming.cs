@@ -121,6 +121,12 @@ public sealed class AvrSerialProgramming
     /// <summary>Raised when chip erase or a lock bit write changes the lock bits, with the new lock byte.</summary>
     public event Action<byte>? LockBitsWritten;
 
+    /// <summary>True once a chip erase or a page write has changed the flash.</summary>
+    public bool FlashWritten { get; private set; }
+
+    /// <summary>True once a write has changed a fuse byte or the lock bits.</summary>
+    public bool FusesChanged { get; private set; }
+
     /// <summary>True while RESET is held low, so the chip listens to the serial programming pins.</summary>
     public bool Active => active;
 
@@ -275,13 +281,16 @@ public sealed class AvrSerialProgramming
                         eeprom.EraseMemory(address);
                     }
                 }
+                FlashWritten = true;
                 Fuses = Fuses with { Lock = 0xFF };
+                FusesChanged = true;
                 LockBitsWritten?.Invoke(0xFF);
                 FusesWritten?.Invoke();
                 StartWrite(config.EraseSeconds);
                 break;
             case 0xAC when 0xE0 == frame[1]: // Write lock bits: bits can only be programmed
                 Fuses = Fuses with { Lock = (byte)(Fuses.Lock & (data | 0xC0)) };
+                FusesChanged = true;
                 LockBitsWritten?.Invoke(Fuses.Lock);
                 FusesWritten?.Invoke();
                 StartWrite(config.FuseSeconds);
@@ -295,6 +304,7 @@ public sealed class AvrSerialProgramming
                         0xA8 => Fuses with { High = data },
                         _ => Fuses with { Extended = data },
                     };
+                    FusesChanged = true;
                     FusesWritten?.Invoke();
                 }
                 StartWrite(config.FuseSeconds);
@@ -319,6 +329,7 @@ public sealed class AvrSerialProgramming
                     {
                         cpu.ProgramMemory[start + word] &= flashPage[word];
                     }
+                    FlashWritten = true;
                 }
                 Array.Fill(flashPage, (ushort)0xFFFF);
                 StartWrite(config.FlashSeconds);

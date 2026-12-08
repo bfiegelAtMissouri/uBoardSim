@@ -76,6 +76,9 @@ public sealed record AvrChipConfig
     /// <summary>Serial programming (ISP) through RESET, MOSI, MISO, and SCK; null where it is not simulated.</summary>
     public AvrSerialProgrammingConfig? SerialProgramming { get; init; }
 
+    /// <summary>OCDR's data address, on a part with JTAG on-chip debugging (the ATmega2560: 0x51); null for none.</summary>
+    public int? Ocdr { get; init; }
+
     /// <summary>CLKPR, the clock prescaler register.</summary>
     public AvrClockConfig Clock { get; init; } = AvrClockConfigs.Clock;
 
@@ -193,9 +196,14 @@ public static class AvrChipConfigs
             HalveVectorAddresses = 16 * 1024 > flashBytes,
             Instructions = 16 * 1024 > flashBytes ? AvrInstructionGroups.Avr4 : AvrInstructionGroups.Avr5,
             McuControl = tiny ? AvrMcuControlConfigs.Atmega328 with { HasIvsel = false } : AvrMcuControlConfigs.Atmega328,
-            SelfProgramming = tiny ? null : AvrSelfProgrammingConfigs.SelfProgramming with
+            // The ATmega48PA has no boot loader section: SPM runs from anywhere and halts the CPU.
+            SelfProgramming = AvrSelfProgrammingConfigs.SelfProgramming with
             {
-                PageWords = pageWords, NrwwStartWord = flashBytes / 2 - 1024,
+                PageWords = pageWords,
+                NrwwStartWord = tiny ? 0 : flashBytes / 2 - 1024,
+                HasBootSection = !tiny,
+                ClearsBuffer = !tiny,
+                LockBitsWritable = !tiny,
             },
             SerialProgramming = Atmega328P.SerialProgramming! with { FlashPageWords = pageWords },
             DefaultFuses = AvrFuses.AtmegaX8(flashBytes),
@@ -229,6 +237,7 @@ public static class AvrChipConfigs
         SelfProgramming = Atmega2560Configs.SelfProgramming,
         ExternalMemory = Atmega2560Configs.ExternalMemory,
         ClockSources = fuses => AvrClockSource.Atmega2560(fuses.Low),
+        Ocdr = 0x51,
         // The 100-pin package's serial programming pins: PDI is PB2, PDO PB3, and SCK PB1.
         SerialProgramming = new()
         {
@@ -255,8 +264,7 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The fuses
     /// choose the clock (<see cref="AvrClockSource.AttinyX5"/>): XTAL1 is PB3, and XTAL2 and CLKO are PB4. The power-on
-    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). Not
-    /// simulated: self-programming (SPM).
+    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling).
     /// </summary>
     private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
     {
@@ -284,6 +292,7 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX5Configs.PortB.PORT, 3), new(AttinyX5Configs.PortB.PORT, 4),
             new(AttinyX5Configs.PortB.PORT, 4)),
         ResetPin = new(AttinyX5Configs.PortB.PORT, 5),
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32, secondCalibration: true),
         SerialProgramming = new()
         {
             Mosi = new(AttinyX5Configs.PortB.PORT, 0), Miso = new(AttinyX5Configs.PortB.PORT, 1),
@@ -311,7 +320,7 @@ public static class AvrChipConfigs
     /// An ATtiny24, ATtiny44, or ATtiny84 (or an A version, with the same registers), which differ only in their memory
     /// sizes. SRAM starts at 0x60. The fuses choose the clock (<see cref="AvrClockSource.AttinyX4"/>): XTAL1 is PB0,
     /// XTAL2 PB1, and CLKO PB2. The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
-    /// (1.4 V rising, 1.3 V falling). Not simulated: self-programming (SPM).
+    /// (1.4 V rising, 1.3 V falling).
     /// </summary>
     private static AvrChipConfig AttinyX4(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
@@ -338,6 +347,7 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX4Configs.PortB.PORT, 0), new(AttinyX4Configs.PortB.PORT, 1),
             new(AttinyX4Configs.PortB.PORT, 2)),
         ResetPin = new(AttinyX4Configs.PortB.PORT, 3),
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32),
         SerialProgramming = new()
         {
             Mosi = new(AttinyX4Configs.PortA.PORT, 6), Miso = new(AttinyX4Configs.PortA.PORT, 5),
@@ -361,8 +371,7 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The fuses choose the
     /// clock (<see cref="AvrClockSource.AttinyX313"/>): XTAL1 is PA0, XTAL2 PA1, and CLKO PD2. The power-on reset
-    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Not simulated:
-    /// self-programming (SPM).
+    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling).
     /// </summary>
     private static AvrChipConfig AttinyX313(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
@@ -388,6 +397,7 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX313Configs.PortA.PORT, 0), new(AttinyX313Configs.PortA.PORT, 1),
             new(AttinyX313Configs.PortD.PORT, 2)),
         ResetPin = new(AttinyX313Configs.PortA.PORT, 2),
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32, secondCalibration: true),
         SerialProgramming = new()
         {
             Mosi = new(AttinyX313Configs.PortB.PORT, 5), Miso = new(AttinyX313Configs.PortB.PORT, 6),
@@ -395,7 +405,7 @@ public static class AvrChipConfigs
             EepromSeconds = 4.0e-3, EesaveBit = 6,
         },
         ClockOutputInReset = false,
-        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0),
+        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0, 7),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,
