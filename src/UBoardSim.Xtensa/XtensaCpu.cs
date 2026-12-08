@@ -102,7 +102,7 @@ public sealed partial class XtensaCpu
     /// <summary>The reset vector (XCHAL_RESET_VECTOR_VADDR).</summary>
     public const uint ResetVector = 0x4000_0400;
 
-    readonly IXtensaBus bus;
+    IXtensaBus bus;
     readonly uint[] physical = new uint[64];
     readonly uint[] specialRegisters = new uint[256];
     readonly uint[] userRegisters = new uint[256];
@@ -179,6 +179,9 @@ public sealed partial class XtensaCpu
 
     /// <summary>One of the 64 physical address registers.</summary>
     public uint GetPhysical(int n) => physical[n & 63];
+
+    /// <summary>Sets physical address register <paramref name="n"/> (AR0 to AR63), as a debugger does.</summary>
+    public void SetPhysical(int n, uint value) => physical[n & 63] = value;
 
     /// <summary>The bits of floating point register f<paramref name="n"/>.</summary>
     public uint GetF(int n) => floatRegisters[n];
@@ -525,6 +528,16 @@ public sealed partial class XtensaCpu
     // Recently used code regions, so that moving between IRAM and flash code does not ask the bus each time.
     readonly (byte[] Memory, int Offset, uint Start, uint Span)[] codeRegions = new (byte[], int, uint, uint)[4];
     int nextCodeRegion;
+
+    /// <summary>
+    /// The bus the core reads and writes data through. A debugger puts a bus in front of the chip's that reports the
+    /// core's data accesses to its watchpoints, and takes it away again; instruction fetches keep their mapping.
+    /// </summary>
+    public IXtensaBus Bus
+    {
+        get => bus;
+        set => bus = value;
+    }
 
     /// <summary>The bus's mapping of code changed: the core stops fetching from the regions it holds.</summary>
     public void InvalidateCode()

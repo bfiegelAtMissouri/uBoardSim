@@ -6,6 +6,7 @@ using System.Text;
 using UBoardSim.Arm;
 using UBoardSim.Rp2040.Peripherals;
 using Timer = UBoardSim.Rp2040.Peripherals.Timer;
+using UBoardSim.Debug;
 
 namespace UBoardSim.Rp2040;
 
@@ -76,7 +77,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     public Rp2040Chip(int flashSize = 2 << 20)
     {
         Flash = new QspiFlash(flashSize);
-        Execution = new ArmExecutionControl(2, FetchForDebugger);
+        Execution = new CoreExecutionControl(2, IsBreakInstruction);
         Watchdog = new Watchdog();
         Watchdog.ResetRequested = _ => resetRequested = true;
         Build();
@@ -352,17 +353,18 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// halted, <see cref="RunRound"/> runs neither core, and time, the clocks, and the peripherals go on; the timer and
     /// the watchdog's countdown pause as their debug-pause bits say. A halt ends the round it happens in, which still
     /// counts as a whole turn of 64 cycles.</summary>
-    public ArmExecutionControl Execution { get; }
+    public CoreExecutionControl Execution { get; }
 
-    ushort? FetchForDebugger(uint address)
+    /// <summary>True when the instruction at <paramref name="address"/> is BKPT (1011 1110 xxxx xxxx).</summary>
+    bool IsBreakInstruction(uint address)
     {
         try
         {
-            return Bus.Read16(0, address);
+            return 0xBE00 == (Bus.Read16(0, address) & 0xFF00);
         }
         catch (ArmBusException)
         {
-            return null;
+            return false;
         }
     }
 

@@ -4,6 +4,7 @@
 
 using UBoardSim.Arm;
 using UBoardSim.Rp2040.Peripherals;
+using UBoardSim.Debug;
 
 namespace UBoardSim.Rp2040;
 
@@ -206,7 +207,7 @@ public sealed class Rp2040Bus
 public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
 {
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
-    public ArmExecutionControl? Watcher { get; init; }
+    public CoreExecutionControl? Watcher { get; init; }
 
     public byte Read8(uint address)
     {

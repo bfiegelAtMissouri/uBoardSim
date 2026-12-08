@@ -10,4 +10,8 @@
     <RootNamespace>UBoardSim.Xtensa</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Debug\UBoardSim.Debug.csproj" />
+  </ItemGroup>
+
 </Project>

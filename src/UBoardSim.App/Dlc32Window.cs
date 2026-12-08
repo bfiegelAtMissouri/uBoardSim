@@ -21,6 +21,10 @@ public sealed class Dlc32Window : Window
         Width = 1200;
         Height = 760;
         Title = "MKS DLC32 V2.1 - uBoardSim";
-        Closing += (_, _) => View.Stop();
+        Closing += (_, _) =>
+        {
+            View.Stop();
+            View.Gdb.Stop();
+        };
     }
 }

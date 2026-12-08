@@ -835,17 +835,19 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
-| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`) and the RP2040 and RP2350 (`ArmGdbStub`) |
+| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`), for multicore chips (`MultiCoreGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), and the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`) |
+| `src/UBoardSim.Debug/` | A debugger's control of a multicore chip (`CoreExecutionControl`): breakpoints, watchpoints, single steps of one core, and halts, for the Arm and Xtensa chips. No dependencies. |
 | `tests/UBoardSim.App.Tests/` | Tests of the app's user interface, run without a screen (Avalonia's headless platform) |
 | `tests/Projects/` | Project files: the Tic-Tac-Toe build (`tic-tac-toe.ubsim`), also the app's example |
 | `tests/UBoardSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
 | `tools/gen_disassembler_golden.py` | Writes `tests/DisassemblerGolden` with avr-objdump |
+| `tools/gen_xtensa_gdb_registers.py` | Writes `src/UBoardSim.Core/Debugging/XtensaGdbRegisters.cs` from Espressif's GDB for each chip |
 | `src/UBoardSim.Rp2040/` | The RP2040 chip (`Rp2040Chip`: the two cores, ROM and UF2 loading, and the run loop), its address map (`Rp2040Bus`), and the peripheral models (`Peripherals/`), including those the RP2350 uses too (`PeripheralSet`: `Pwm`, `Adc`, `Spi`, `I2c`, `Dma`, `Pio`, and `Usb.cs` with the USB controller and the computer on the cable) |
 | `src/UBoardSim.Rp2350/` | The RP2350 chip (`Rp2350Chip`: the two Arm cores, ROM and UF2 loading, and the run loop), its address map (`Rp2350Bus`), its coprocessors (`Coprocessors.cs`), and the peripheral models (`Peripherals/`, with `RegisterTables.cs` generated from pico-sdk's register definitions). It uses the RP2040's UART and flash models. |
-| `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`), the Cortex-M33 core (`CortexM33`, with the 16-bit, 32-bit, and floating-point instructions in `CortexM33.Thumb16.cs`, `CortexM33.Thumb32.cs`, and `CortexM33.Fpu.cs`), the bus the chip provides (`IArmBus`), the coprocessors it attaches to a Cortex-M33 (`IArmCoprocessor`), and a debugger's view of a chip (`IArmDebugTarget`, with breakpoints, watchpoints, steps, and halts in `ArmExecutionControl`). No dependencies. |
-| `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), and the bus the chip provides (`IXtensaBus`). No dependencies. |
+| `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`), the Cortex-M33 core (`CortexM33`, with the 16-bit, 32-bit, and floating-point instructions in `CortexM33.Thumb16.cs`, `CortexM33.Thumb32.cs`, and `CortexM33.Fpu.cs`), the bus the chip provides (`IArmBus`), the coprocessors it attaches to a Cortex-M33 (`IArmCoprocessor`), and a debugger's view of a chip (`IArmDebugTarget`). Depends on `UBoardSim.Debug`. |
+| `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), the bus the chip provides (`IXtensaBus`), and a debugger's view of a chip (`IXtensaDebugTarget`, with `XtensaWatchingBus` for watchpoints). Depends on `UBoardSim.Debug`. |
 | `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the ESP32-S2 chip, memory map, and peripheral table (`Esp32S2`, `Esp32S2Bus`, `Esp32S2Peripherals`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), and the ELF reader for the ROM (`ElfImage`) |
 | `firmware/circuitpython/` | The unmodified CircuitPython 10.3.2 image for the Feather ESP32-S3 TFT, which the app ships and runs |
 | `tests/CircuitPythonLibraries/` | Unmodified Adafruit CircuitPython libraries for the sensor tests |
@@ -1097,8 +1099,8 @@ S2's offsets.
 ## The Xtensa core
 
 `UBoardSim.Xtensa` is the processor core of the ESP32-S3: Xtensa LX7 in Espressif's configuration (LX7.0.12, from
-the ESP-IDF file `components/xtensa/esp32s3/include/xtensa/config/core-isa.h`). It has no dependencies; the chip
-around it reaches the core through `IXtensaBus` (memory reads, writes, and instruction fetches) and
+the ESP-IDF file `components/xtensa/esp32s3/include/xtensa/config/core-isa.h`). It depends only on `UBoardSim.Debug`
+(for a debugger's control of the chip); the chip around it reaches the core through `IXtensaBus` (memory reads, writes, and instruction fetches) and
 `XtensaCpu.SetInterruptLine`. The classic ESP32's LX6 cores run on the same core with `XtensaCpu.Lx6` set, which gives
 CONFIGID0 and CONFIGID1 the ESP32's values and lets RUR and WUR reach its user registers 234 to 236 (F64R_LO,
 F64R_HI, and F64S); other instructions that the LX6 does not have are not refused. A host can hook an address
@@ -1273,7 +1275,8 @@ carries signals from one peripheral to another; the GPIO change handler receives
 
 ## The Cortex-M0+ core
 
-`UBoardSim.Arm` is an Arm Cortex-M0+ core (ARMv6-M), the core of the RP2040. It has no dependencies; the chip around it
+`UBoardSim.Arm` is an Arm Cortex-M0+ core (ARMv6-M), the core of the RP2040. It depends only on `UBoardSim.Debug`
+(for a debugger's control of the chip); the chip around it
 reaches the core through `IArmBus` (memory reads and writes; a refused access is a HardFault) and
 `CortexM0Plus.SetInterruptLines`. The core handles its own System Control Space (0xE000E000 to 0xE000EFFF), as each
 RP2040 core has its own.
@@ -1365,6 +1368,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
 | `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
 | `ArmGdbStubTests` | The GDB server for the RP2040 and RP2350: attaching halting both cores while time goes on, the timers and the watchdog's countdown pausing for debug as their pause bits say, the cores as threads, the target description read in pieces, registers per core, a breakpoint and continuing past it, a step of each core, BKPT halting with the PC at it, write and access watchpoints, memory in SRAM, the flash through its XIP window, and holes, "monitor reset", and detaching |
+| `XtensaGdbStubTests` | The GDB server for the ESP32, ESP32-S2, and ESP32-S3: the 'g' packet in Espressif's GDB's order for each chip, register writes, the cores as threads, a breakpoint at an odd address, steps, BREAK halting with the PC at it, a write watchpoint and its bus coming and going, the watchdogs disabled at a halt, and a halted core's cycle counter standing still while time goes on |
 | `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes, SCK periods too short to see, RESET high ending programming, the ATtiny85's signature on its pins, the flags for a written flash and fuses, and the flash written back as Intel HEX |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone); DWEN making RESET the debugWIRE line; and OCDR's IDRD on the ATmega2560 |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
@@ -1558,26 +1562,40 @@ IDE's toolchain is too old for VS Code. For the Arduino IDE 2, `tools/debugging/
 copied beside the Arduino AVR Boards platform's `platform.txt`, turns on the debug button for its boards and points it
 at port 3333; it has not yet been tried in the IDE.
 
-The Pico window has a GDB server too while its board runs: on port 3333, or the next free port when a running design
-has that one, as its status line shows. arm-none-eabi-gdb (or gdb-multiarch) connects with `target remote
-localhost:3333` (or `target extended-remote`) and debugs the program from its ELF file. Each core is a thread (thread 1
-is core 0). A halt stops both cores together, as OpenOCD's SMP configuration of the two chips does, while the rest of
-the chip goes on as it does on the board: time passes, and the clocks, PWM, PIO, DMA, the UARTs, and the other
-peripherals run. The timers (DBGPAUSE), the watchdog's countdown (CTRL.PAUSE_DBG0 and PAUSE_DBG1), and on the RP2350
-the RISC-V platform timer (MTIME_CTRL.DBGPAUSE_CORE0 and DBGPAUSE_CORE1) pause while the cores are halted, as their
-reset values choose, unless the program clears those bits; SysTick does not count. The server (`GdbServer` with `ArmGdbStub`) gives GDB a
+The Pico window has a GDB server too while its board runs: on port 3333, or the next free port when a running design has
+that one, as its status line shows. arm-none-eabi-gdb (or gdb-multiarch) connects with `target remote localhost:3333`
+(or `target extended-remote`) and debugs the program from its ELF file. Each core is a thread (thread 1 is core 0). A
+halt stops both cores together, as OpenOCD's SMP configuration of the two chips does, while the rest of the chip goes on
+as it does on the board: time passes, and the clocks, PWM, PIO, DMA, the UARTs, and the other peripherals run. The
+timers (DBGPAUSE), the watchdog's countdown (CTRL.PAUSE_DBG0 and PAUSE_DBG1), and on the RP2350 the RISC-V platform
+timer (MTIME_CTRL.DBGPAUSE_CORE0 and DBGPAUSE_CORE1) pause while the cores are halted, as their reset values choose,
+unless the program clears those bits; SysTick does not count. The server (`GdbServer` with `ArmGdbStub`) gives GDB a
 target description with the M-profile registers (r0 to r12, sp, lr, pc, and xpsr), the chip's address map (writes into
-the flash's XIP window at 0x10000000 program the flash, so `load` works), software and hardware breakpoints, and
-write, read, and access watchpoints, which a core's loads and stores set off, its exception stacking included (its
-instruction fetches and DMA do not). With a debugger connected, BKPT halts the chip with the PC at the BKPT, as halting
-debug does, and continuing there halts again until the debugger moves the PC past it. `monitor reset` (also `monitor
-reset halt` and `monitor reset init`, as OpenOCD has them) resets the chip and leaves it halted in the boot ROM. The
-cores take turns of 64 cycles, so a halt in core 0's turn leaves core 1 that turn behind, and a single step of one core
-lets the other run until the step is done. Pausing the window stops the server answering until Run. For VS Code,
+the flash's XIP window at 0x10000000 program the flash, so `load` works), software and hardware breakpoints, and write,
+read, and access watchpoints, which a core's loads and stores set off, its exception stacking included (its instruction
+fetches and DMA do not). With a debugger connected, BKPT halts the chip with the PC at the BKPT, as halting debug does,
+and continuing there halts again until the debugger moves the PC past it. `monitor reset` (also `monitor reset halt` and
+`monitor reset init`, as OpenOCD has them) resets the chip and leaves it halted in the boot ROM. The cores take turns of
+64 cycles, so a halt in core 0's turn leaves core 1 that turn behind, and a single step of one core lets the other run
+until the step is done. Pausing the window stops the server answering until Run. For VS Code,
 `tools/debugging/vscode/launch.json` has a second configuration that runs arm-none-eabi-gdb; for the Arduino IDE 2,
 `tools/debugging/arduino-ide/rp2040/platform.local.txt`, copied beside the platform.txt of the Raspberry Pi
-Pico/RP2040/RP2350 platform (rp2040:rp2040), points its debug button at port 3333; it has not yet been tried in the
-IDE.
+Pico/RP2040/RP2350 platform (rp2040:rp2040), points its debug button at port 3333; it has not yet been tried in the IDE.
+
+The Feather and DLC32 windows have a GDB server too while their boards run, on port 3333 or the next free port, for
+Espressif's GDB (xtensa-esp32s3-elf-gdb for the Feather's ESP32-S3, xtensa-esp32-elf-gdb for the DLC32's ESP32, from
+ESP-IDF's tools or the Arduino ESP32 platform), which connects with `target remote localhost:3333` and debugs the
+program from its ELF file. The server (`GdbServer` with `XtensaGdbStub`) gives GDB its 'g' packet in the order
+Espressif's GDB has for each chip (`XtensaGdbRegisters`, which `tools/gen_xtensa_gdb_registers.py` writes from that
+GDB): the PC, the 64 physical address registers, the special and user registers, and the floating-point registers;
+the debug, trace, and performance-monitor registers and the ESP32-S3's 128-bit Q registers read 0. Each core is a
+thread; breakpoints, BREAK and BREAK.N, steps, and watchpoints work as on the Pico. A halt stops both cores and their
+cycle counters (CCOUNT) while time and the peripherals go on, and it disables the timer group and RTC watchdogs, as
+Espressif's OpenOCD does at each halt, so a long halt does not reset the chip; they stay disabled after the debugger
+continues, as with OpenOCD. A step can enter an interrupt handler. GDB's `load` does not program the flash: the window
+loads the program. For VS Code, `tools/debugging/vscode/launch.json` has a configuration that runs
+xtensa-esp32s3-elf-gdb; for the Arduino IDE 2, `tools/debugging/arduino-ide/esp32/platform.local.txt`, copied beside
+the platform.txt of the esp32:esp32 platform, points its debug button at port 3333. Neither has been tried.
 
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
 `WriteVcd` writes the recording, with times in picoseconds from its start.

@@ -17,6 +17,7 @@ using Avalonia.Threading;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Components.Storage;
+using UBoardSim.Core.Debugging;
 
 namespace UBoardSim.App;
 
@@ -598,9 +599,15 @@ public sealed class FeatherView : UserControl
         if (!drives.Save(savedDrive)) Status($"The CIRCUITPY drive could not be saved in {drives.Folder}.");
     }
 
+    /// <summary>The GDB server for the board's ESP32-S3, while it runs.</summary>
+    public WindowGdbServer Gdb { get; } = new();
+
     private void Tick()
     {
         if (null == feather) return;
+        var chip = feather.Board.Chip;
+        Gdb.Serve(chip, () => new XtensaGdbStub(chip, XtensaGdbRegisters.Esp32S3));
+        Gdb.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
         owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
         lastWall = now;
@@ -609,13 +616,15 @@ public sealed class FeatherView : UserControl
         {
             feather.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
+            Gdb.Poll();
         }
         if (1000 <= now - measuredSince)
         {
             Speed = (feather.Seconds - simulatedSince) * 1000 / (now - measuredSince);
             measuredSince = now;
             simulatedSince = feather.Seconds;
-            statusText.Text = $"{feather.Seconds:0.0} s emulated, {100 * Speed:0}% of real time";
+            string state = chip.Execution.Halted ? "Cores halted by the debugger; " : "";
+            statusText.Text = $"{state}{feather.Seconds:0.0} s emulated, {100 * Speed:0}% of real time{Gdb.Text}";
         }
         Draw();
     }

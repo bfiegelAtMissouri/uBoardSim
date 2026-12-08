@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: ARMv6-M Architecture Reference Manual (DDI 0419E), section C1.5 (halting debug: BKPT halts the core with
-// the PC at the BKPT when halting debug is enabled) and ARMv8-M Architecture Reference Manual (DDI 0553), section B12
-// (the same for ARMv8-M).
+// the PC at the BKPT when halting debug is enabled); ARMv8-M Architecture Reference Manual (DDI 0553), section B12 (the
+// same for ARMv8-M); Xtensa Instruction Set Architecture Reference Manual, BREAK and BREAK.N (with OCD enabled, the
+// break halts the core with the PC at it).
 
-namespace UBoardSim.Arm;
+namespace UBoardSim.Debug;
 
 /// <summary>Why a chip halted for a debugger.</summary>
-public enum ArmHaltReason
+public enum HaltReason
 {
     /// <summary>A core's next instruction is at a breakpoint.</summary>
     Breakpoint,
 
-    /// <summary>A core's next instruction is BKPT.</summary>
+    /// <summary>A core's next instruction is a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N).</summary>
     BreakInstruction,
 
     /// <summary>A single step finished.</summary>
@@ -26,18 +27,19 @@ public enum ArmHaltReason
 }
 
 /// <summary>
-/// A debugger's control of a multicore Arm chip's execution: breakpoints, watchpoints, single steps of one core, and
+/// A debugger's control of a multicore chip's execution: breakpoints, watchpoints, single steps of one core, and
 /// halting. A halt stops every core together, as GDB's all-stop mode and OpenOCD's SMP configuration of the RP2040 and
 /// RP2350 do; what else stops while the cores are halted is the chip's to say. A chip calls <see cref="HaltBefore"/>
 /// before each instruction of each core and <see cref="AfterStep"/> after it, and each core's bus reports its data
 /// accesses to <see cref="Accessed"/> while <see cref="HasWatches"/> is true; a watched access halts the cores after
 /// the instruction that made it, as the Data Watchpoint and Trace unit does. With a debugger
-/// attached (<see cref="Attached"/>), BKPT halts the chip with the PC at the BKPT, as halting debug does, and resuming
-/// there halts again; the debugger moves the PC past it. Without a debugger, BKPT runs and faults.
+/// attached (<see cref="Attached"/>), a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N) halts the chip with the
+/// PC at it, as halting debug does, and resuming there halts again; the debugger moves the PC past it. Without a
+/// debugger, the break instruction runs as the core runs it.
 /// </summary>
-public sealed class ArmExecutionControl
+public sealed class CoreExecutionControl
 {
-    private readonly Func<uint, ushort?> fetch;
+    private readonly Func<uint, bool> isBreakInstruction;
     private readonly HashSet<uint> breakpoints = [];
     private readonly HashSet<uint> watchedReads = [], watchedWrites = [];
     private readonly uint?[] resumeFrom;
@@ -45,43 +47,45 @@ public sealed class ArmExecutionControl
     private (int Core, uint Address, bool Write)? pendingWatchHit;
 
     /// <param name="cores">The number of cores.</param>
-    /// <param name="fetch">Reads the instruction halfword at an address without side effects, or null if nothing
-    /// is there.</param>
-    public ArmExecutionControl(int cores, Func<uint, ushort?> fetch)
+    /// <param name="isBreakInstruction">True when the instruction at an address is a break instruction, read without
+    /// side effects (false where nothing is there).</param>
+    public CoreExecutionControl(int cores, Func<uint, bool> isBreakInstruction)
     {
-        this.fetch = fetch;
+        this.isBreakInstruction = isBreakInstruction;
         resumeFrom = new uint?[cores];
     }
 
     /// <summary>The number of cores.</summary>
     public int Cores => resumeFrom.Length;
 
-    /// <summary>True while a debugger is attached: BKPT halts the chip.</summary>
+    /// <summary>True while a debugger is attached: a break instruction halts the chip.</summary>
     public bool Attached { get; set; }
 
     /// <summary>True while the chip is halted.</summary>
     public bool Halted { get; private set; }
 
     /// <summary>Why the chip last halted.</summary>
-    public ArmHaltReason Reason { get; private set; }
+    public HaltReason Reason { get; private set; }
 
-    /// <summary>The core whose breakpoint, BKPT, or step halted the chip (0 for an interrupt).</summary>
+    /// <summary>The core whose breakpoint, break instruction, watchpoint, or step halted the chip (0 for an interrupt).
+    /// </summary>
     public int HaltedCore { get; private set; }
 
     /// <summary>Raised when the chip halts.</summary>
     public event Action? HaltedChanged;
 
-    /// <summary>The breakpoints, as instruction addresses (bit 0 clear).</summary>
+    /// <summary>The breakpoints, as instruction addresses (an Arm address without the Thumb bit, as GDB gives it).
+    /// </summary>
     public IReadOnlyCollection<uint> Breakpoints => breakpoints;
 
-    public void AddBreakpoint(uint address) => breakpoints.Add(address & ~1u);
+    public void AddBreakpoint(uint address) => breakpoints.Add(address);
 
-    public void RemoveBreakpoint(uint address) => breakpoints.Remove(address & ~1u);
+    public void RemoveBreakpoint(uint address) => breakpoints.Remove(address);
 
     /// <summary>True while any address is watched.</summary>
     public bool HasWatches { get; private set; }
 
-    /// <summary>For <see cref="ArmHaltReason.Watchpoint"/>, the watched address and whether the access was a
+    /// <summary>For <see cref="HaltReason.Watchpoint"/>, the watched address and whether the access was a
     /// write.</summary>
     public (uint Address, bool Write)? WatchHit { get; private set; }
 
@@ -107,7 +111,8 @@ public sealed class ArmExecutionControl
         HasWatches = 0 < watchedReads.Count || 0 < watchedWrites.Count;
     }
 
-    /// <summary>Called by core <paramref name="core"/>'s bus for a data access of <paramref name="size"/> bytes.</summary>
+    /// <summary>Called by core <paramref name="core"/>'s bus for a data access of <paramref name="size"/> bytes.
+    /// </summary>
     public void Accessed(int core, uint address, int size, bool write)
     {
         if (null != pendingWatchHit)
@@ -127,10 +132,11 @@ public sealed class ArmExecutionControl
     }
 
     /// <summary>Halts the chip at the next instruction boundary: now, since the chip runs between calls.</summary>
-    public void Interrupt() => Halt(ArmHaltReason.Interrupt, 0);
+    public void Interrupt() => Halt(HaltReason.Interrupt, 0);
 
-    /// <summary>Lets every core run until a breakpoint, a BKPT, or <see cref="Interrupt"/>; <paramref name="pcs"/> are
-    /// the cores' PCs, so a core resuming at a breakpoint runs past it.</summary>
+    /// <summary>Lets every core run until a breakpoint, a break instruction, a watchpoint, or
+    /// <see cref="Interrupt"/>; <paramref name="pcs"/> are the cores' PCs, so a core resuming at a breakpoint runs past
+    /// it.</summary>
     public void Continue(IReadOnlyList<uint> pcs)
     {
         steppingCore = null;
@@ -138,7 +144,7 @@ public sealed class ArmExecutionControl
     }
 
     /// <summary>Lets the chip run until core <paramref name="core"/> has run one instruction, then halts it. The other
-    /// core runs meanwhile, as GDB's all-stop mode allows.</summary>
+    /// cores run meanwhile, as GDB's all-stop mode allows.</summary>
     public void Step(int core, IReadOnlyList<uint> pcs)
     {
         steppingCore = core;
@@ -177,10 +183,10 @@ public sealed class ArmExecutionControl
         {
             return true;
         }
-        if (Attached && fetch(pc) is { } halfword && 0xBE00 == (halfword & 0xFF00))
+        if (Attached && isBreakInstruction(pc))
         {
             resumeFrom[core] = null;
-            Halt(ArmHaltReason.BreakInstruction, core);
+            Halt(HaltReason.BreakInstruction, core);
             return true;
         }
         if (resumeFrom[core] == pc)
@@ -191,7 +197,7 @@ public sealed class ArmExecutionControl
         resumeFrom[core] = null;
         if (0 < breakpoints.Count && breakpoints.Contains(pc))
         {
-            Halt(ArmHaltReason.Breakpoint, core);
+            Halt(HaltReason.Breakpoint, core);
             return true;
         }
         return false;
@@ -209,19 +215,19 @@ public sealed class ArmExecutionControl
                 steppingCore = null;
             }
             WatchHit = (hit.Address, hit.Write);
-            Halt(ArmHaltReason.Watchpoint, core);
+            Halt(HaltReason.Watchpoint, core);
             return;
         }
         if (steppingCore == core)
         {
             steppingCore = null;
-            Halt(ArmHaltReason.Step, core);
+            Halt(HaltReason.Step, core);
         }
     }
 
-    private void Halt(ArmHaltReason reason, int core)
+    private void Halt(HaltReason reason, int core)
     {
-        if (ArmHaltReason.Watchpoint != reason)
+        if (HaltReason.Watchpoint != reason)
         {
             WatchHit = null;
         }

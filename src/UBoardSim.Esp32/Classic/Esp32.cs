@@ -4,6 +4,7 @@
 // Mattia Fiumara, MIT License.
 
 using System.Text;
+using UBoardSim.Debug;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Classic;
@@ -15,7 +16,7 @@ namespace UBoardSim.Esp32.Classic;
 /// the program selects (see <see cref="Esp32Peripherals"/>); while both wait in WAITI, time skips ahead to the next
 /// device deadline. The APP CPU runs once DPORT releases it.
 /// </summary>
-public sealed class Esp32
+public sealed class Esp32 : IXtensaDebugTarget
 {
     public const int Quantum = 64;
     public const int IdleChunk = 512;
@@ -57,6 +58,7 @@ public sealed class Esp32
     {
         Bus = new Esp32Bus(flashSize, mac ?? [0x24, 0x0A, 0xC4, 0x00, 0x00, 0x01]);
         Cores = [new XtensaCpu(Bus) { ProcessorId = 0xCDCD, Lx6 = true }, new XtensaCpu(Bus) { ProcessorId = 0xABAB, Lx6 = true }];
+        Execution = new CoreExecutionControl(2, address => XtensaDebugSupport.IsBreakInstruction(address, DebugRead));
         foreach (var core in Cores) core.Reset();
         Bus.CodeMapChanged += () =>
         {
@@ -136,6 +138,9 @@ public sealed class Esp32
     /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
     public ulong RunRound()
     {
+        bool debugging = Execution.Attached;
+        if (debugging || Cores[0].Bus is XtensaWatchingBus) XtensaDebugSupport.UpdateWatching(Cores, Execution);
+        bool halted = Execution.Halted;
         var (clock, reset, stall) = Bus.Peripherals.Dport.AppCpuControl;
         if (reset)
         {
@@ -145,8 +150,8 @@ public sealed class Esp32
         else appWasReset = false;
         bool appRunning = !reset && clock && !stall;
         if (Bus.InterruptsDirty) UpdateInterruptLines();
-        bool idle = Cores[0].Waiting && !Cores[0].InterruptPending
-            && (!appRunning || (Cores[1].Waiting && !Cores[1].InterruptPending));
+        bool idle = halted || (Cores[0].Waiting && !Cores[0].InterruptPending
+            && (!appRunning || (Cores[1].Waiting && !Cores[1].InterruptPending)));
         ulong cycles;
         if (idle)
         {
@@ -155,11 +160,13 @@ public sealed class Esp32
             if (0 < scheduled.Count && scheduled.Peek().At > Cycles) chunk = Math.Min(chunk, scheduled.Peek().At - Cycles);
             cycles = chunk;
             ulong cpuCycles = Math.Max(1, chunk * (Bus.Peripherals.CpuHz / 1_000_000) / (Esp32Peripherals.ReferenceHz / 1_000_000));
-            foreach (var core in Cores) core.AdvanceWhileWaiting((uint)cpuCycles);
+            // Halted cores do not count cycles.
+            if (!halted)
+                foreach (var core in Cores) core.AdvanceWhileWaiting((uint)cpuCycles);
         }
         else
         {
-            for (int c = 0; 2 > c; ++c)
+            for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
                 if (1 == c && !appRunning) continue;
                 var core = Cores[c];
@@ -175,8 +182,12 @@ public sealed class Esp32
                             continue;
                         }
                     }
+                    if (debugging && Execution.HaltBefore(c, core.Pc)) break;
                     core.Step();
                     ++i;
+                    if (!debugging) continue;
+                    Execution.AfterStep(c);
+                    if (Execution.Halted) break;
                 }
             }
             cycles = ToReference(Quantum);
@@ -192,6 +203,46 @@ public sealed class Esp32
         if (Bus.Peripherals.ResetRequest is uint cause) Reset(cause);
         return cycles;
     }
+
+    /// <summary>A debugger's control of the cores: breakpoints, watchpoints, steps, and halts. While the cores are
+    /// halted, <see cref="RunRound"/> runs neither core and their cycle counters stand still, while time and the
+    /// peripherals go on. A halt ends the turn it happens in, which still counts as a whole turn.</summary>
+    public CoreExecutionControl Execution { get; }
+
+    IReadOnlyList<XtensaCpu> IXtensaDebugTarget.DebugCores => Cores;
+
+    byte? IXtensaDebugTarget.DebugRead(uint address) => DebugRead(address);
+
+    byte? DebugRead(uint address)
+    {
+        try
+        {
+            return Bus.Read8(address);
+        }
+        catch (XtensaBusException)
+        {
+            return null;
+        }
+    }
+
+    bool IXtensaDebugTarget.DebugWrite(uint address, byte value)
+    {
+        try
+        {
+            Bus.Write8(address, value);
+            return true;
+        }
+        catch (XtensaBusException)
+        {
+            return false;
+        }
+    }
+
+    void IXtensaDebugTarget.DebugReset() => Reset();
+
+    /// <summary>The write-protect and first configuration registers of the TIMG0, TIMG1, and RTC watchdogs.</summary>
+    void IXtensaDebugTarget.DisableWatchdogs() =>
+        XtensaDebugSupport.DisableWatchdogs(Bus, (0x3FF5_F064, 0x3FF5_F048), (0x3FF6_0064, 0x3FF6_0048), (0x3FF4_80A4, 0x3FF4_808C));
 
     readonly record struct ScheduledEvent(ulong At, long Order, Action Action);
 

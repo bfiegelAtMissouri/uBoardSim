@@ -6,6 +6,7 @@ using UBoardSim.Arm;
 using UBoardSim.Core.Debugging;
 using UBoardSim.Rp2040;
 using UBoardSim.Rp2350;
+using UBoardSim.Debug;
 
 namespace UBoardSim.Tests;
 
@@ -47,7 +48,7 @@ public class ArmGdbStubTests
     }
 
     /// <summary>Runs rounds until the chip halts; returns the stop reply.</summary>
-    private static string RunToStop(Func<ulong> runRound, ArmGdbStub stub, ArmExecutionControl execution)
+    private static string RunToStop(Func<ulong> runRound, ArmGdbStub stub, CoreExecutionControl execution)
     {
         for (int round = 0; 1000 > round && !execution.Halted; ++round)
         {
@@ -133,7 +134,7 @@ public class ArmGdbStubTests
         Assert.Null(stub.TakeStopReply());
         Assert.Equal("T05thread:1;swbreak:;", RunToStop(chip.RunRound, stub, chip.Execution));
         Assert.Equal(StoreAddress, chip.Cores[0].Pc);
-        Assert.Equal(ArmHaltReason.Breakpoint, chip.Execution.Reason);
+        Assert.Equal(HaltReason.Breakpoint, chip.Execution.Reason);
         uint before = chip.Cores[0].GetRegister(0);
         Assert.Null(stub.Handle("vCont;c"));
         Assert.Equal("T05thread:1;swbreak:;", RunToStop(chip.RunRound, stub, chip.Execution));
@@ -154,7 +155,7 @@ public class ArmGdbStubTests
         Assert.Null(stub.Handle("s"));
         Assert.Equal("T05thread:1;", RunToStop(chip.RunRound, stub, chip.Execution));
         Assert.Equal(StoreAddress, chip.Cores[0].Pc);
-        Assert.Equal(ArmHaltReason.Step, chip.Execution.Reason);
+        Assert.Equal(HaltReason.Step, chip.Execution.Reason);
         uint corePc = chip.Cores[1].Pc;
         Assert.Null(stub.Handle("vCont;s:2;c"));
         Assert.Equal("T05thread:2;", RunToStop(chip.RunRound, stub, chip.Execution));
@@ -169,7 +170,7 @@ public class ArmGdbStubTests
         stub.Handle("c");
         Assert.Equal("T05thread:1;swbreak:;", RunToStop(chip.RunRound, stub, chip.Execution));
         Assert.Equal(LoopAddress, chip.Cores[0].Pc);
-        Assert.Equal(ArmHaltReason.BreakInstruction, chip.Execution.Reason);
+        Assert.Equal(HaltReason.BreakInstruction, chip.Execution.Reason);
         stub.Handle("c");
         RunToStop(chip.RunRound, stub, chip.Execution);
         Assert.Equal(LoopAddress, chip.Cores[0].Pc);

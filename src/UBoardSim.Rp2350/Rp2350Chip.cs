@@ -19,6 +19,7 @@ using Pll = UBoardSim.Rp2350.Peripherals.Pll;
 using Watchdog = UBoardSim.Rp2350.Peripherals.Watchdog;
 using Sio = UBoardSim.Rp2350.Peripherals.Sio;
 using Timer = UBoardSim.Rp2350.Peripherals.Timer;
+using UBoardSim.Debug;
 
 namespace UBoardSim.Rp2350;
 
@@ -105,7 +106,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
     public Rp2350Chip(int flashSize = 4 << 20, bool qfn60 = true)
     {
         Flash = new QspiFlash(flashSize);
-        Execution = new ArmExecutionControl(2, FetchForDebugger);
+        Execution = new CoreExecutionControl(2, IsBreakInstruction);
         this.qfn60 = qfn60;
         Connections = new PeripheralConnections(qfn60 ? 4 : 8);
         Watchdog.ResetRequested = _ =>
@@ -450,17 +451,18 @@ public sealed class Rp2350Chip : IArmDebugTarget
     /// halted, <see cref="RunRound"/> runs neither core, and time, the clocks, and the peripherals go on; the timers,
     /// the watchdog's countdown, and the RISC-V platform timer pause as their debug-pause bits say, and SysTick stops.
     /// A halt ends the round it happens in, which still counts as a whole turn of 64 cycles.</summary>
-    public ArmExecutionControl Execution { get; }
+    public CoreExecutionControl Execution { get; }
 
-    ushort? FetchForDebugger(uint address)
+    /// <summary>True when the instruction at <paramref name="address"/> is BKPT (1011 1110 xxxx xxxx).</summary>
+    bool IsBreakInstruction(uint address)
     {
         try
         {
-            return Bus.Read16(0, address);
+            return 0xBE00 == (Bus.Read16(0, address) & 0xFF00);
         }
         catch (ArmBusException)
         {
-            return null;
+            return false;
         }
     }
 

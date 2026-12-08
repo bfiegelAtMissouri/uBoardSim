@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Debug;
+
 namespace UBoardSim.Arm;
 
 /// <summary>
@@ -10,7 +12,7 @@ namespace UBoardSim.Arm;
 public interface IArmDebugTarget
 {
     /// <summary>The chip's breakpoints, steps, and halts.</summary>
-    ArmExecutionControl Execution { get; }
+    CoreExecutionControl Execution { get; }
 
     /// <summary>Register <paramref name="index"/> (r0 to r12, SP, LR, PC) of core <paramref name="core"/>.</summary>
     uint GetRegister(int core, int index);

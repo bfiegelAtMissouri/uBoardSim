@@ -24,6 +24,10 @@ public sealed class FeatherWindow : Window
             ? "Feather ESP32-S3 TFT (Arduino, PlatformIO, ESP-IDF) - uBoardSim"
             : "Feather ESP32-S3 TFT (CircuitPython) - uBoardSim";
         // Stopping saves the drive for the next session.
-        Closing += (_, _) => View.Stop();
+        Closing += (_, _) =>
+        {
+            View.Stop();
+            View.Gdb.Stop();
+        };
     }
 }

@@ -9,6 +9,7 @@ using IRpAtomicDevice = UBoardSim.Rp2040.Peripherals.IRpAtomicDevice;
 using QspiFlash = UBoardSim.Rp2040.Peripherals.QspiFlash;
 using Uart = UBoardSim.Rp2040.Peripherals.Uart;
 using UBoardSim.Rp2350.Peripherals;
+using UBoardSim.Debug;
 
 namespace UBoardSim.Rp2350;
 
@@ -247,7 +248,7 @@ public sealed class Rp2350Bus
 public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
 {
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
-    public ArmExecutionControl? Watcher { get; init; }
+    public CoreExecutionControl? Watcher { get; init; }
 
     public byte Read8(uint address)
     {

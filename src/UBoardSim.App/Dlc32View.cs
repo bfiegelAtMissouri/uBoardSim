@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Components.Storage;
+using UBoardSim.Core.Debugging;
 
 namespace UBoardSim.App;
 
@@ -801,9 +802,15 @@ public sealed class Dlc32View : UserControl
         if (null != board) Status($"Paused at {board.Seconds:0.0} s of emulated time.");
     }
 
+    /// <summary>The GDB server for the board's ESP32, while it runs.</summary>
+    public WindowGdbServer Gdb { get; } = new();
+
     private void Tick()
     {
         if (null == board) return;
+        var chip = board.Chip;
+        Gdb.Serve(chip, () => new XtensaGdbStub(chip, XtensaGdbRegisters.Esp32));
+        Gdb.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
         owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
         lastWall = now;
@@ -812,13 +819,15 @@ public sealed class Dlc32View : UserControl
         {
             board.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
+            Gdb.Poll();
         }
         if (1000 <= now - measuredSince)
         {
             Speed = (board.Seconds - simulatedSince) * 1000 / (now - measuredSince);
             measuredSince = now;
             simulatedSince = board.Seconds;
-            statusText.Text = $"{board.Seconds:0.0} s emulated, {100 * Speed:0}% of real time";
+            string state = chip.Execution.Halted ? "Cores halted by the debugger; " : "";
+            statusText.Text = $"{state}{board.Seconds:0.0} s emulated, {100 * Speed:0}% of real time{Gdb.Text}";
         }
         FlushSerial();
         DrawBoard();
