@@ -860,7 +860,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
 | `tools/build_xtensa_programs.sh` | Builds `tests/XtensaPrograms` with xtensa-esp32s3-elf-gcc, and the C program for the build computer to make its expected output |
 | `tools/build_arduino_sketch.sh` | Builds an Arduino Uno or Mega 2560 sketch into a HEX file with avr-gcc, from source checkouts of the Arduino AVR core and the libraries |
-| `tools/measurements/` | Sketches that measure on the validation hardware what the datasheets leave open, each named for its entry in `GAPS.md`, with the output the hardware printed (`measured.txt`) |
+| `tools/measurements/` | Sketches that measure on the validation hardware what the datasheets leave open, each named for its entry in `GAPS.md`, with the output the hardware printed (`measured.txt`, or `measured_<chip>.txt` for each chip) |
 | `tools/fetch_arduino_sources.sh` | Checks out the Arduino AVR core and the libraries that the test sketches use, from the bfiegelAtMissouri forks at fixed commits |
 | `.github/workflows/release.yml` | The Release workflow, started by hand: builds and publishes a GitHub release |
 | `tools/make_release.sh` | Publishes the desktop app for Windows, macOS, and Linux as self-contained zip files (macOS as app bundles) |
@@ -1621,20 +1621,22 @@ In `InstructionTests.cs` they expect H as the manual gives it, with a comment at
 avr8js runs every instruction it knows on every chip. Here each chip runs only its own instructions
 (`AvrChipConfig.Instructions`, from each datasheet's Instruction Set Summary): the ATtiny parts have no multiply
 instructions and no JMP or CALL, the ATmega48PA and ATmega88PA have no JMP or CALL, and only the ATmega2560 has ELPM,
-EIJMP, and EICALL; no simulated chip has SPM Z+, XCH, LAS, LAC, or LAT. The datasheets leave the effect of another
+EIJMP, and EICALL; no simulated chip has SPM Z+, XCH, LAS, LAC, LAT, or DES. The datasheets leave the effect of another
 instruction undefined, so the CPU stops at it (`AvrCpu.Unsupported`, the `UnsupportedInstruction` event): it runs no
 more instructions and takes no interrupts, while the peripherals run on, so the watchdog can still reset it. A reset
 starts the program again. The app reports the stop in Messages. A CPU made without a chip runs every instruction, as
-the instruction tests expect. Opcodes that are no instruction at all run as NOP, as in avr8js, except on the
-ATmega2560, which runs them as an Arduino Mega 2560 was measured to (`tools/measurements/g19_opcodes`): its decoder
-ignores bits 6 and 5 of RET and RETI (1001 0101 0xx0 1000 returns as RET, 0xx1 1000 as RETI), of IJMP and EIJMP
-(1001 0100 0xxe 1001), and of ICALL and EICALL (1001 0101 0xxe 1001), and bit 3 of BLD, BST, SBRC, and SBRS, so
-0xFFFF, erased flash, is SBRS r31, 7 and skips the next instruction when bit 7 of r31 is set. Its other reserved
-opcodes that were measured (the reserved forms in the load, store, and one-operand groups, 0x0001 to 0x00FF, and
-0x95B8) changed no register, SREG bit, the stack, or memory, and run as NOP. A reserved opcode takes the cycles of the
-instruction it runs as. The program does not stop at a reserved opcode, but the CPU reports it the first time it runs
-at an address (`AvrCpu.ReservedOpcodeRun`), and the app lists it in Messages with what the chip runs it as, up to five
-for each microcontroller in a run.
+the instruction tests expect. Opcodes that are no instruction at all run as NOP, as in avr8js.
+
+The ATmega328P and ATmega2560 instead run both as an Arduino Uno R3 and an Arduino Mega 2560 were measured to
+(`tools/measurements/g19_opcodes`), cycles included. The decoder ignores bits 6 and 5 of RET and RETI (1001 0101 0xx0
+1000 returns as RET, 0xx1 1000 as RETI), of IJMP and EIJMP (1001 0100 0xxe 1001), and of ICALL and EICALL (1001 0101
+0xxe 1001), and bit 3 of BLD, BST, SBRC, and SBRS, so 0xFFFF, erased flash, is SBRS r31, 7 and skips the next
+instruction when bit 7 of r31 is set. The other reserved opcodes that were measured (the reserved forms in the load,
+store, and one-operand groups, 0x0001 to 0x00FF, and 0x95B8) run as NOP. Of the other cores' instructions, XCH, LAS,
+LAC, LAT, and DES run as NOP, SPM Z+ runs as SPM, and on the ATmega328P ELPM (r0), EIJMP, and EICALL run as LPM (r0),
+IJMP, and ICALL. The program does not stop at these, but the CPU reports each the first time it runs at an address
+(`AvrCpu.ReservedOpcodeRun`), and the app lists it in Messages with what the chip runs it as, up to five for each
+microcontroller in a run. SPM takes 4 cycles, as measured on both chips.
 
 The ATtiny25, ATtiny24, and ATtiny2313A, whose data space ends below 0x100, have SPL but no SPH: their stack pointer
 has 8 bits and wraps from 0x00 to 0xFF, and SPH reads 0 and ignores writes.

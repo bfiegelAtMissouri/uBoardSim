@@ -63,13 +63,13 @@ measurement may program RSTDISBL or DWEN.
 
 ### CPU and instruction set
 
-- **G19. Undefined opcodes and instructions a chip lacks.** The datasheets leave both undefined. On the ATmega2560
-  an Arduino Mega measured the reserved opcodes (`tools/measurements/g19_opcodes`), and the simulator runs them as
-  measured; the other chips run them as NOP, and the ATmega48 can show what its reserved opcodes and erased flash do
-  (the measurement sketch needs a serial port and is built for the Mega). The measurement saw registers, SREG, the
-  stack, and memory, not cycles or whether 0x95B8 resets the watchdog, as WDR (0x95A8) does. On the ATmega2560 the
-  instructions of other AVR cores (XCH, LAS, LAC, LAT, DES, and SPM Z+) changed nothing the measurement saw; the
-  simulator stops the CPU at them, as it does at every instruction a chip lacks.
+- **G19. Undefined opcodes and instructions a chip lacks.** The datasheets leave both undefined. An Arduino Uno R3
+  and an Arduino Mega measured the ATmega328P's and ATmega2560's reserved opcodes and the instructions of other AVR
+  cores (`tools/measurements/g19_opcodes`), with Timer1 cycle counts, and the simulator runs them as measured. Still
+  open: the ATmega48PA, 88PA, and 168PA and the ATtiny parts, which run reserved opcodes as NOP and stop at
+  instructions they lack (the ATmega48 can be measured with the programmer setup); ELPM Rd, Z and ELPM Rd, Z+ on the
+  ATmega328P, which stop; whether 0x95B8 resets the watchdog, as WDR (0x95A8) does; and SPM's 4 cycles on the ATtiny
+  parts, which take the ATmega parts' measured count.
 
 ### Clocks
 

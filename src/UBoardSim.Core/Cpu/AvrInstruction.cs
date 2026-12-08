@@ -105,13 +105,13 @@ public static class AvrInstruction
         }
         byte[] data = cpu.Data;
         int opcode = cpu.ProgramWord(cpu.PC);
-        if (cpu.ReservedOpcodesAsNeighbors)
+        if (cpu.UndefinedOpcodesAsMeasured)
         {
-            int neighbor = DecodeReservedAsNeighbor(opcode);
-            if (neighbor != opcode)
+            int ranAs = DecodeMissingAsMeasured(DecodeReservedAsNeighbor(opcode), cpu.Instructions);
+            if (ranAs != opcode)
             {
-                cpu.ReportReservedOpcode((ushort)opcode, (ushort)neighbor);
-                opcode = neighbor;
+                cpu.ReportReservedOpcode((ushort)opcode, (ushort)ranAs);
+                opcode = ranAs;
             }
         }
 
@@ -911,8 +911,9 @@ public static class AvrInstruction
         }
         else if (0x95E8 == opcode)
         {
-            /* SPM, 1001 0101 1110 1000 */
+            /* SPM, 1001 0101 1110 1000: 4 cycles, measured on the ATmega328P and ATmega2560 */
             cpu.SpmHook?.Invoke(cpu.PC);
+            cpu.Cycles += 3;
         }
         else if (0x95F8 == opcode)
         {
@@ -922,6 +923,7 @@ public static class AvrInstruction
                 return;
             }
             cpu.SpmHook?.Invoke(cpu.PC);
+            cpu.Cycles += 3;
         }
         else if (0x9200 == (opcode & 0xFE0F))
         {
@@ -1065,8 +1067,8 @@ public static class AvrInstruction
     }
 
     /// <summary>
-    /// The instruction a reserved opcode runs as on the ATmega2560, as an Arduino Mega 2560 measured it
-    /// (tools/measurements/g19_opcodes): the decoder ignores bits 6 and 5 of RET, RETI (1001 0101 0xx0 1000 is RET,
+    /// The instruction a reserved opcode runs as on the ATmega328P and ATmega2560, as an Arduino Uno R3 and an Arduino
+    /// Mega 2560 measured it (tools/measurements/g19_opcodes): the decoder ignores bits 6 and 5 of RET, RETI (1001 0101 0xx0 1000 is RET,
     /// 0xx1 1000 RETI), IJMP, EIJMP, ICALL, and EICALL (1001 010c 0xxe 1001), and bit 3 of BLD, BST, SBRC, and SBRS
     /// (so 0xFFFF, erased flash, is SBRS r31, 7). Other opcodes are returned as they are.
     /// </summary>
@@ -1079,6 +1081,35 @@ public static class AvrInstruction
         if (0xF800 == (opcode & 0xF800))
         {
             return opcode & ~0x0008;
+        }
+        return opcode;
+    }
+
+    /// <summary>
+    /// The instruction that an instruction of another AVR core runs as on a chip without it, as an Arduino Uno R3
+    /// (ATmega328P) and an Arduino Mega 2560 measured it (tools/measurements/g19_opcodes): XCH, LAS, LAC, LAT, and
+    /// DES run as NOP (one cycle); SPM Z+ runs as SPM; and, without the extended program memory group, ELPM (r0) runs
+    /// as LPM (r0), EIJMP as IJMP, and EICALL as ICALL. Other opcodes, including ELPM Rd, Z and ELPM Rd, Z+, which were
+    /// not measured, are returned as they are.
+    /// </summary>
+    public static int DecodeMissingAsMeasured(int opcode, AvrInstructionGroups instructions)
+    {
+        if (0 == (instructions & AvrInstructionGroups.ReadModifyWrite) && 0x9204 == (opcode & 0xFE0C))
+        {
+            return 0x0000;
+        }
+        if (0 == (instructions & AvrInstructionGroups.Des) && 0x940B == (opcode & 0xFF0F))
+        {
+            return 0x0000;
+        }
+        if (0 == (instructions & AvrInstructionGroups.SpmPostIncrement) && 0x95F8 == opcode)
+        {
+            return 0x95E8;
+        }
+        if (0 == (instructions & AvrInstructionGroups.ExtendedProgramMemory)
+            && (0x95D8 == opcode || 0x9419 == opcode || 0x9519 == opcode))
+        {
+            return opcode & ~0x0010;
         }
         return opcode;
     }

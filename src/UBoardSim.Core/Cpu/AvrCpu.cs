@@ -156,10 +156,12 @@ public sealed class AvrCpu
     public AvrInstructionGroups Instructions { get; set; } = AvrInstructionGroups.All;
 
     /// <summary>
-    /// True for a chip measured to decode reserved opcodes as their neighbors (the ATmega2560; see
-    /// <see cref="AvrInstruction.DecodeReservedAsNeighbor"/>); false runs them as NOP.
+    /// True for a chip whose undefined opcodes were measured (the ATmega328P and ATmega2560): reserved opcodes run as
+    /// their neighbors (<see cref="AvrInstruction.DecodeReservedAsNeighbor"/>) and the measured instructions of other
+    /// cores as <see cref="AvrInstruction.DecodeMissingAsMeasured"/> gives, each reported. False runs reserved opcodes
+    /// as NOP and stops at instructions the chip does not have.
     /// </summary>
-    public bool ReservedOpcodesAsNeighbors { get; set; }
+    public bool UndefinedOpcodesAsMeasured { get; set; }
 
     private readonly HashSet<int> reservedOpcodeAddresses = [];
 

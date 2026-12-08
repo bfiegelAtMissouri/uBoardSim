@@ -99,9 +99,9 @@ public sealed record AvrChipConfig
     /// ATmega88PA); see <see cref="Cpu.AvrCpu.HalveVectorAddresses"/>.</summary>
     public bool HalveVectorAddresses { get; init; }
 
-    /// <summary>True for a chip measured to decode reserved opcodes as their neighbors (the ATmega2560); see
-    /// <see cref="Cpu.AvrInstruction.DecodeReservedAsNeighbor"/>.</summary>
-    public bool ReservedOpcodesAsNeighbors { get; init; }
+    /// <summary>True for a chip whose undefined opcodes were measured (the ATmega328P and ATmega2560); see
+    /// <see cref="Cpu.AvrCpu.UndefinedOpcodesAsMeasured"/>.</summary>
+    public bool UndefinedOpcodesAsMeasured { get; init; }
 
     /// <summary>The instructions the chip has beyond the core set: the ATmega328P's by default.</summary>
     public AvrInstructionGroups Instructions { get; init; } = AvrInstructionGroups.Avr5;
@@ -155,6 +155,7 @@ public static class AvrChipConfigs
             Sck = new(AvrPortConfigs.PortB.PORT, 5), FlashPageWords = 64,
         },
         DefaultFuses = new AvrFuses(),
+        UndefinedOpcodesAsMeasured = true,
         PowerOnRisingVolts = 1.5,
         PowerOnFallingVolts = 1.0,
     };
@@ -198,6 +199,7 @@ public static class AvrChipConfigs
             SramBytes = sramBytes,
             Eeprom = AvrEepromConfigs.Eeprom with { Size = eepromBytes },
             HalveVectorAddresses = 16 * 1024 > flashBytes,
+            UndefinedOpcodesAsMeasured = false, // measured on the ATmega328P only
             Instructions = 16 * 1024 > flashBytes ? AvrInstructionGroups.Avr4 : AvrInstructionGroups.Avr5,
             McuControl = tiny ? AvrMcuControlConfigs.Atmega328 with { HasIvsel = false } : AvrMcuControlConfigs.Atmega328,
             // The ATmega48PA has no boot loader section: SPM runs from anywhere and halts the CPU.
@@ -252,7 +254,7 @@ public static class AvrChipConfigs
         ClockPins = new(null, null, new(Atmega2560Configs.PortE.PORT, 7)),
         DefaultFuses = AvrFuses.Atmega2560,
         Instructions = AvrInstructionGroups.Avr6,
-        ReservedOpcodesAsNeighbors = true,
+        UndefinedOpcodesAsMeasured = true,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,
     };

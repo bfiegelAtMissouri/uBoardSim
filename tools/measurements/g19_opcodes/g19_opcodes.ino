@@ -1,18 +1,27 @@
-// GAPS G19: what the ATmega2560 does with opcodes that are no instruction, erased flash (0xFFFF) among them, and with
-// instructions of other AVR cores that it lacks. Each opcode runs twice, between a known pattern in r0 to r31 and SREG
-// (rN = N with SREG 0x00, then rN = 0x80 + N with SREG 0x40, T set) and a capture of the registers, SREG, SP, and a
-// 64-byte scratch buffer that X, Y, and Z point into for the load and store opcodes. Two LDI instructions after the
-// opcode show a skip, and a pushed return address and Z show a return or a jump. A line reads "as NOP" when nothing
-// changed. g19_cases.S and g19_cases.h come from gen_cases.py.
-// Upload with the Arduino IDE (board: Arduino Mega or Mega 2560), open the Serial Monitor at 115200 baud, and copy
-// everything it prints, including a last line that never finishes if the board stops there. The sketch changes no
-// fuses or lock bits.
+// GAPS G19: what an AVR chip does with opcodes that are no instruction, erased flash (0xFFFF) among them, and with
+// instructions of other AVR cores. Each opcode runs twice, between a known pattern in r0 to r31 and SREG (rN = N with
+// SREG 0x00, then rN = 0x80 + N with SREG 0x40, T set) and a capture of the registers, SREG, SP, and a 64-byte scratch
+// buffer that X, Y, and Z point into for the load and store opcodes. Two LDI instructions after the opcode show a skip,
+// and a pushed return address and Z show a return or a jump. Timer/Counter1, counting the CPU clock, times each run:
+// "t=" is the count from just before the opcode to just after, which the control lines calibrate. A line reads "as NOP"
+// when nothing but the time was seen to change. g19_cases.S and g19_cases.h come from gen_cases.py.
+// Upload with the Arduino IDE (board: Arduino Mega or Mega 2560, or Arduino Uno), open the Serial Monitor at 115200
+// baud, and copy everything it prints, including a last line that never finishes if the board stops there. The sketch
+// changes no fuses or lock bits.
 
 #include "g19_cases.h"
 
 extern "C" uint8_t g19_after[35];
-extern "C" uint16_t g19_savedSp;
+extern "C" uint8_t g19_pattern[33];
 extern "C" uint8_t g19_scratch[64];
+extern "C" uint16_t g19_savedSp;
+extern "C" uint8_t g19_timer[2];
+
+#if defined(__AVR_3_BYTE_PC__)
+static const int8_t RETURN_ADDRESS_BYTES = 3;
+#else
+static const int8_t RETURN_ADDRESS_BYTES = 2;
+#endif
 
 static void printHex(uint8_t value)
 {
@@ -26,50 +35,48 @@ static void printHex16(uint16_t value)
   printHex(value & 0xFF);
 }
 
-static void runCase(const G19Case &entry, uint8_t pattern)
+static void runCase(uint8_t caseIndex, uint8_t pattern)
 {
+  G19Case entry;
+  memcpy_P(&entry, &G19_TABLE[caseIndex], sizeof entry);
+  const uint8_t base = 0 == pattern ? 0x00 : 0x80;
+  const uint8_t sreg = 0 == pattern ? 0x00 : 0x40;
+  const uint16_t scratch = (uint16_t)g19_scratch;
+  for (uint8_t reg = 0; 32 > reg; ++reg) g19_pattern[reg] = base + reg;
+  g19_pattern[24] = 0;
+  g19_pattern[25] = 0;
+  if (entry.mode)
+  {
+    for (uint8_t pair = 0; 3 > pair; ++pair)
+    {
+      uint16_t pointer = scratch + 16 * (pair + 1);
+      g19_pattern[26 + 2 * pair] = pointer & 0xFF;
+      g19_pattern[27 + 2 * pair] = pointer >> 8;
+    }
+  }
+  g19_pattern[32] = sreg;
+  for (uint8_t index = 0; 64 > index; ++index) g19_scratch[index] = 0xC0 + index;
+
   printHex16(entry.opcode);
   Serial.print(0 == pattern ? F(" A ") : F(" B "));
   Serial.flush();
-  for (uint8_t index = 0; 64 > index; ++index) g19_scratch[index] = 0xC0 + index;
-  entry.run[pattern]();
+  entry.run();
+
   bool changed = false;
-  uint8_t base = G19_REGISTER_BASE[pattern];
   for (uint8_t reg = 0; 32 > reg; ++reg)
   {
     if (24 == reg || 25 == reg) continue;
-    if (entry.mode && 26 <= reg) continue;
-    uint8_t expected = base + reg;
-    if (expected != g19_after[reg])
+    if (2 == entry.mode && 30 <= reg) continue; // Z held the landing label's address
+    if (g19_pattern[reg] != g19_after[reg])
     {
       Serial.print('r');
       Serial.print(reg);
       Serial.print(' ');
-      printHex(expected);
+      printHex(g19_pattern[reg]);
       Serial.print(F("->"));
       printHex(g19_after[reg]);
       Serial.print(F("; "));
       changed = true;
-    }
-  }
-  if (entry.mode)
-  {
-    const uint8_t pointerRegs = 2 == entry.mode ? 4 : 6;
-    uint16_t scratch = (uint16_t)g19_scratch;
-    for (uint8_t pair = 0; pointerRegs / 2 > pair; ++pair)
-    {
-      uint16_t expected = scratch + 16 * (pair + 1);
-      uint16_t actual = g19_after[26 + 2 * pair] | (uint16_t)g19_after[27 + 2 * pair] << 8;
-      if (expected != actual)
-      {
-        Serial.print("XYZ"[pair]);
-        Serial.print(' ');
-        printHex16(expected);
-        Serial.print(F("->"));
-        printHex16(actual);
-        Serial.print(F("; "));
-        changed = true;
-      }
     }
   }
   uint8_t marker = g19_after[24], skipMarker = g19_after[25];
@@ -87,21 +94,21 @@ static void runCase(const G19Case &entry, uint8_t pattern)
     Serial.print(0 == skipMarker && 0x22 == marker ? F(" (skipped one word); ") : F("; "));
     changed = true;
   }
-  if (G19_SREG[pattern] != g19_after[32])
+  if (sreg != g19_after[32])
   {
     Serial.print(F("SREG "));
-    printHex(G19_SREG[pattern]);
+    printHex(sreg);
     Serial.print(F("->"));
     printHex(g19_after[32]);
     Serial.print(F("; "));
     changed = true;
   }
   uint16_t sp = g19_after[33] | (uint16_t)g19_after[34] << 8;
-  int16_t spChange = (int16_t)(sp - g19_savedSp);
-  if (-3 != spChange)
+  int16_t spChange = (int16_t)(sp - g19_savedSp) + RETURN_ADDRESS_BYTES;
+  if (0 != spChange)
   {
     Serial.print(F("SP changed by "));
-    Serial.print(spChange + 3);
+    Serial.print(spChange);
     Serial.print(F("; "));
     changed = true;
   }
@@ -119,7 +126,9 @@ static void runCase(const G19Case &entry, uint8_t pattern)
       changed = true;
     }
   }
-  if (!changed) Serial.print(F("as NOP"));
+  if (!changed) Serial.print(F("as NOP; "));
+  Serial.print(F("t="));
+  Serial.print((uint8_t)(g19_timer[1] - g19_timer[0]));
   Serial.print(F("  ("));
   Serial.print((const __FlashStringHelper *)entry.description);
   Serial.println(')');
@@ -128,11 +137,19 @@ static void runCase(const G19Case &entry, uint8_t pattern)
 void setup()
 {
   Serial.begin(115200);
+  TCCR1A = 0;
+  TCCR1B = 1; // Timer/Counter1 in normal mode on the CPU clock
+  TIMSK1 = 0;
+#if defined(__AVR_ATmega2560__)
   Serial.println(F("G19 undefined opcodes on the ATmega2560"));
+#else
+  Serial.println(F("G19 undefined opcodes on the ATmega328P"));
+#endif
   for (uint8_t index = 0; G19_CASES > index; ++index)
   {
-    if (G19_UNDEFINED_CASES == index) Serial.println(F("Instructions of other AVR cores:"));
-    for (uint8_t pattern = 0; 2 > pattern; ++pattern) runCase(G19_TABLE[index], pattern);
+    if (G19_CONTROLS == index) Serial.println(F("Reserved opcodes:"));
+    if (G19_OTHER_CORES_FIRST == index) Serial.println(F("Instructions of other AVR cores:"));
+    for (uint8_t pattern = 0; 2 > pattern; ++pattern) runCase(index, pattern);
   }
   Serial.println(F("done"));
 }

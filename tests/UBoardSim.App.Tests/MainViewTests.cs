@@ -1309,5 +1309,8 @@ public class MainViewTests
         Assert.Equal("uno ran 0xFFFF at address 0x0010, which is no instruction (erased flash); the simulator runs it " +
             "as NOP, since what the ATmega328P does with it has not been measured.",
             MainView.ReservedOpcodeText("uno", "ATmega328P", false, new(0x10, 0xFFFF, 0x0000), cpu));
+        Assert.Equal("uno ran 0x9519 at address 0x0010, EICALL, which the ATmega328P does not have; the ATmega328P " +
+            "runs it as ICALL.",
+            MainView.ReservedOpcodeText("uno", "ATmega328P", true, new(0x10, 0x9519, 0x9509), cpu));
     }
 }

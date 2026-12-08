@@ -773,7 +773,7 @@ public partial class MainView : UserControl
                     $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
                 BottomTabs.SelectedIndex = 1;
             };
-            bool measured = avr.Chip.ReservedOpcodesAsNeighbors;
+            bool measured = avr.Chip.UndefinedOpcodesAsMeasured;
             int reservedReports = 0;
             avr.Cpu.ReservedOpcodeRun += reserved =>
             {
@@ -920,8 +920,11 @@ public partial class MainView : UserControl
         UBoardSim.Core.Cpu.AvrReservedOpcode reserved, UBoardSim.Core.Cpu.AvrCpu cpu)
     {
         string erased = 0xFFFF == reserved.Opcode ? " (erased flash)" : "";
-        string start = $"{id} ran 0x{reserved.Opcode:X4} at address 0x{reserved.ByteAddress:X4}, which is no " +
-            $"instruction{erased}; ";
+        var ran = UBoardSim.Core.Assembler.AvrDisassembler.Disassemble([reserved.Opcode, 0], reserved.ByteAddress);
+        string start = ".word" == ran.Mnemonic
+            ? $"{id} ran 0x{reserved.Opcode:X4} at address 0x{reserved.ByteAddress:X4}, which is no instruction{erased}; "
+            : $"{id} ran 0x{reserved.Opcode:X4} at address 0x{reserved.ByteAddress:X4}, " +
+              $"{ran.Mnemonic.ToUpperInvariant()}, which the {chipName} does not have; ";
         if (!measured)
         {
             return start + $"the simulator runs it as NOP, since what the {chipName} does with it has not been measured.";
