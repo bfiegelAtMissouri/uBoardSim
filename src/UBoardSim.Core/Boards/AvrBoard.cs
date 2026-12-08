@@ -40,6 +40,9 @@ public abstract class AvrBoard : IBoard
     /// programmed.</summary>
     public long CpuFrequencyHz { get; }
 
+    /// <summary>Serial programming (ISP) through RESET, MOSI, MISO, and SCK; null where it is not simulated.</summary>
+    public AvrSerialProgramming? SerialProgramming { get; }
+
     /// <summary>The CPU clock frequency now, after CLKPR: what the peripherals time themselves by.</summary>
     private double CurrentClockHz() => Clock.Frequency;
 
@@ -235,6 +238,12 @@ public abstract class AvrBoard : IBoard
         };
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz) { ClockHz = CurrentClockHz };
+        if (null != chip.SerialProgramming)
+        {
+            SerialProgramming = new AvrSerialProgramming(Cpu, chip.SerialProgramming, Cpu.GpioByPort, EepromBackend,
+                chip.Eeprom.Size, Fuses) { ClockHz = CurrentClockHz };
+            SerialProgramming.LockBitsWritten += lockBits => SelfProgramming?.SetLockBits(lockBits);
+        }
         Clock = new AvrClock(Cpu, SourceFrequencyHz, chip.Clock)
         {
             InitialPrescaler = initialPrescaler,
@@ -626,8 +635,13 @@ public abstract class AvrBoard : IBoard
             ResetLine.Drive(false);
             HoldInReset();
             Cpu.Data[Chip.MCUSR] |= EXTRF;
+            if (!ReservedClock)
+            {
+                SerialProgramming?.ResetPinChanged(true); // RESET low: serial programming listens
+            }
             return;
         }
+        SerialProgramming?.ResetPinChanged(false);
         ResetLine.Drive(true);
         if (powered && !brownOut)
         {
@@ -658,6 +672,7 @@ public abstract class AvrBoard : IBoard
             port.Reset();
         }
         McuControl.ApplyJtagPins(); // the JTAG pins' pull-ups stay on through a reset
+        SerialProgramming?.ReapplyPins(); // MISO stays serial programming's while RESET is low
         ApplyFusePins();
         ExternalMemory?.Reset();
         foreach (var timer in Timers)

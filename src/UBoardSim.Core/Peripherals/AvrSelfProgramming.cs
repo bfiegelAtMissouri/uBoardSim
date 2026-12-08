@@ -95,6 +95,9 @@ public sealed class AvrSelfProgramming
     /// <summary>The lock byte, which BLBSET can program.</summary>
     public byte LockBits { get; private set; }
 
+    /// <summary>Sets the lock bits from outside the program: serial programming's chip erase or lock bit write.</summary>
+    public void SetLockBits(byte lockBits) => LockBits = lockBits;
+
     /// <param name="config">The SPM register and flash layout; null for the ATmega328P's.</param>
     public AvrSelfProgramming(AvrCpu cpu, AvrFuses fuses, long freqHz, AvrSelfProgrammingConfig? config = null)
     {

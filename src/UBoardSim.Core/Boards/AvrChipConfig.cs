@@ -73,6 +73,9 @@ public sealed record AvrChipConfig
     /// ATtiny25/45/85).</summary>
     public bool ClockOutputInReset { get; init; } = true;
 
+    /// <summary>Serial programming (ISP) through RESET, MOSI, MISO, and SCK; null where it is not simulated.</summary>
+    public AvrSerialProgrammingConfig? SerialProgramming { get; init; }
+
     /// <summary>CLKPR, the clock prescaler register.</summary>
     public AvrClockConfig Clock { get; init; } = AvrClockConfigs.Clock;
 
@@ -139,6 +142,11 @@ public static class AvrChipConfigs
         PowerManagement = AvrPowerManagementConfigs.PowerManagement,
         McuControl = AvrMcuControlConfigs.Atmega328,
         SelfProgramming = AvrSelfProgrammingConfigs.SelfProgramming,
+        SerialProgramming = new()
+        {
+            Mosi = new(AvrPortConfigs.PortB.PORT, 3), Miso = new(AvrPortConfigs.PortB.PORT, 4),
+            Sck = new(AvrPortConfigs.PortB.PORT, 5), FlashPageWords = 64,
+        },
         DefaultFuses = new AvrFuses(),
         PowerOnRisingVolts = 1.5,
         PowerOnFallingVolts = 1.0,
@@ -189,6 +197,7 @@ public static class AvrChipConfigs
             {
                 PageWords = pageWords, NrwwStartWord = flashBytes / 2 - 1024,
             },
+            SerialProgramming = Atmega328P.SerialProgramming! with { FlashPageWords = pageWords },
             DefaultFuses = AvrFuses.AtmegaX8(flashBytes),
         };
     }
@@ -220,6 +229,13 @@ public static class AvrChipConfigs
         SelfProgramming = Atmega2560Configs.SelfProgramming,
         ExternalMemory = Atmega2560Configs.ExternalMemory,
         ClockSources = fuses => AvrClockSource.Atmega2560(fuses.Low),
+        // The 100-pin package's serial programming pins: PDI is PB2, PDO PB3, and SCK PB1.
+        SerialProgramming = new()
+        {
+            Mosi = new(Atmega2560Configs.PortB.PORT, 2), Miso = new(Atmega2560Configs.PortB.PORT, 3),
+            Sck = new(Atmega2560Configs.PortB.PORT, 1), FlashPageWords = 128, EepromPageBytes = 8,
+            EepromSeconds = 9.0e-3,
+        },
         ClockPins = new(null, null, new(Atmega2560Configs.PortE.PORT, 7)),
         DefaultFuses = AvrFuses.Atmega2560,
         Instructions = AvrInstructionGroups.Avr6,
@@ -268,6 +284,12 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX5Configs.PortB.PORT, 3), new(AttinyX5Configs.PortB.PORT, 4),
             new(AttinyX5Configs.PortB.PORT, 4)),
         ResetPin = new(AttinyX5Configs.PortB.PORT, 5),
+        SerialProgramming = new()
+        {
+            Mosi = new(AttinyX5Configs.PortB.PORT, 0), Miso = new(AttinyX5Configs.PortB.PORT, 1),
+            Sck = new(AttinyX5Configs.PortB.PORT, 2), FlashPageWords = 2048 == flashBytes ? 16 : 32,
+            EepromSeconds = 4.0e-3,
+        },
         ClockOutputInReset = false,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
         ResetDelayMilliseconds = 64,
@@ -316,6 +338,12 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX4Configs.PortB.PORT, 0), new(AttinyX4Configs.PortB.PORT, 1),
             new(AttinyX4Configs.PortB.PORT, 2)),
         ResetPin = new(AttinyX4Configs.PortB.PORT, 3),
+        SerialProgramming = new()
+        {
+            Mosi = new(AttinyX4Configs.PortA.PORT, 6), Miso = new(AttinyX4Configs.PortA.PORT, 5),
+            Sck = new(AttinyX4Configs.PortA.PORT, 4), FlashPageWords = 2048 == flashBytes ? 16 : 32,
+            EepromSeconds = 4.0e-3,
+        },
         ClockOutputInReset = false,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
         ResetDelayMilliseconds = 64,
@@ -360,6 +388,12 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX313Configs.PortA.PORT, 0), new(AttinyX313Configs.PortA.PORT, 1),
             new(AttinyX313Configs.PortD.PORT, 2)),
         ResetPin = new(AttinyX313Configs.PortA.PORT, 2),
+        SerialProgramming = new()
+        {
+            Mosi = new(AttinyX313Configs.PortB.PORT, 5), Miso = new(AttinyX313Configs.PortB.PORT, 6),
+            Sck = new(AttinyX313Configs.PortB.PORT, 7), FlashPageWords = 2048 == flashBytes ? 16 : 32,
+            EepromSeconds = 4.0e-3, EesaveBit = 6,
+        },
         ClockOutputInReset = false,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0),
         ResetDelayMilliseconds = 64,

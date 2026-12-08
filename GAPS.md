@@ -90,13 +90,15 @@ measurement may program RSTDISBL or DWEN.
 - **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
   PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
   pins.
-- **G10. EESAVE.** Chip erase and EEPROM preservation are not modeled (needs G12).
 - **G11. Self-programming.** The ATtiny parts and the ATmega48PA have no SPM; SPMCSR has no hook on them.
 
 ### Programming and debugging
 
-- **G12. ISP serial programming.** The SPI programming protocol (Programming Enable; read and write flash, EEPROM, fuses,
-  lock bits; read the signature) is not modeled.
+- **G12. Serial programming's effects beyond the chip.** Serial programming (ISP) is simulated, but what it writes
+  lasts only while the design runs: the flash and fuses come from the design again when it starts, and the running
+  chip keeps the fuses it started with, where a real chip takes new clock fuses at its next reset. Lock bit mode 3
+  should also stop reading the flash and EEPROM; the simulator stops only writing. The ATmega328P family's and the
+  ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH (4.5 ms).
 - **G13. debugWIRE.** DWEN and DWDR are not modeled. What a program can see is in scope: with DWEN programmed, RESET is
   the debugWIRE line (an open-drain I/O with its pull-up on), so it neither resets the chip nor works as a port pin;
   DWDR is at I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, and 0x27 on the ATtiny24/44/84 (see V4
@@ -217,9 +219,8 @@ appearance.
 
 ## Order of work
 
-1. Fuses and programming: G10 with G12;
-   G6 once the ATmega48 is measured.
-2. Debugging: D1 and D2.
+1. Debugging: D1 and D2.
+2. G12, then G6 once the ATmega48 is measured.
 3. Self-programming: G11.
 4. What a program sees of the debug interfaces: G13 and G14; then G19, V2, and V4 to V6, measured on the validation
    hardware.
