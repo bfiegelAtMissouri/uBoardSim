@@ -73,10 +73,13 @@ measurement may program RSTDISBL or DWEN.
 
 ### Clocks
 
-- **G4. Clock sources.** On the ATmega328P family the fuses choose the clock, its start-up times, and the XTAL
-  pins. The ATmega2560's and the ATtiny chips' fuses do not yet: they run at the frequency given, with fixed start-up
-  times (see T84-4, T313-6, and T85-8 for the ATtiny crystals). The datasheets give the reset delays as 4.1 ms and 65 ms (4 ms in places) at VCC = 5 V; the
-  simulator uses 4.1 and 65 ms at every supply voltage.
+- **G4. Clock sources.** On the ATmega328P family and the ATtiny chips the fuses choose the clock, its start-up
+  times, and the XTAL pins. The ATmega2560's fuses do not yet: it runs at the frequency given, with a fixed start-up
+  time. The datasheets give the reset delays
+  as 4.1 ms and 65 ms on the ATmega328P family and 4 ms and 64 ms on the ATtiny chips, at VCC = 5 V; the simulator uses
+  them at every supply voltage. The ATtiny25/45/85's PLL clock table gives its power-down start-up as 14 CK, 1K or
+  16K CK, and 4 or 64 ms, and its additional delay from reset as 4 ms; the simulator times the reset time-out as 14 CK
+  and 4 ms, as for the other sources, and the ATtiny85 can measure it.
 - **G21. Peripheral timing after a CLKPR change.** The EEPROM's programming time, the self-programming time, the ADC's
   settling time, the brown-out detector's minimum pulse, and the baud, SPI, and SCL rates that the simulator reports
   are worked out from the clock frequency after a reset. A program that changes CLKPR changes the CPU's cycle time
@@ -144,21 +147,17 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
   simulated: it reaches the counter a cycle later, or two in asynchronous mode (the datasheet's most). Only an ATtiny85
   can settle this.
 - **T85-7. Reset pin as I/O (PB5).** See G9.
-- **T85-8. Clock options.** Only the internal 8 MHz oscillator, the same divided by 8, and the 16 MHz PLL are offered;
-  not the crystal on PB3 and PB4, the 128 kHz oscillator, or the 6.4 MHz ATtiny15 compatibility mode.
 - **T85-9. debugWIRE.** See G13.
 
 ## ATtiny24/44/84
 
 - **T84-2. Self-programming.** See G11.
-- **T84-4. Crystal clock.** Not offered; it must take PB0 and PB1 from GPIO when chosen.
 - **T84-5. Reset pin as I/O (PB3).** See G9.
 - **T84-6. debugWIRE.** See G13.
 
 ## ATtiny2313A/4313
 
 - **T313-2. Self-programming.** See G11.
-- **T313-6. Crystal clock.** Not offered; it must take PA0 and PA1 from GPIO when chosen.
 - **T313-7. Reset pin as I/O (PA2).** See G9.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
 
@@ -218,7 +217,7 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: the ATtiny and ATmega2560 parts of G4 and G9, T84-4, T313-6, T85-8, and G21; G10 with G12;
+1. Fuses and clocks: the ATmega2560 part of G4, the ATtiny part of G9, and G21; G10 with G12;
    G6 once the ATmega48 is measured.
 2. Debugging: D1 and D2.
 3. Self-programming: G11.

@@ -110,6 +110,31 @@ public sealed class AvrTinyTimer1
     /// <summary>The PLL's output frequency, 8 times the 8 MHz RC oscillator.</summary>
     public const double PllHz = 64e6;
 
+    /// <summary>The PLL's output frequency in the ATtiny15 compatibility mode, 4 times the RC oscillator at 6.4 MHz.</summary>
+    public const double Attiny15PllHz = 25.6e6;
+
+    /// <summary>What the fuses make of the PLL.</summary>
+    public enum PllUse
+    {
+        /// <summary>The PLL clocks only Timer/Counter1, when PLLE starts it.</summary>
+        Peripheral,
+
+        /// <summary>The PLL is the system clock (CKSEL3:0 = 0001): PLLE always reads 1, the PLL is locked when the
+        /// chip leaves reset, and LSM cannot be set.</summary>
+        SystemClock,
+
+        /// <summary>The ATtiny15 compatibility mode (CKSEL3:0 = 0011): the PLL is always on, at 25.6 MHz, and PLLE and
+        /// PCKE always read 1.</summary>
+        Attiny15Compatibility,
+    }
+
+    /// <summary>What the fuses make of the PLL.</summary>
+    public PllUse PllMode { get; init; }
+
+    /// <summary>The PLL's output frequency: <see cref="Attiny15PllHz"/> in the ATtiny15 compatibility mode, otherwise
+    /// <see cref="PllHz"/>.</summary>
+    public double PeripheralClockHz => PllUse.Attiny15Compatibility == PllMode ? Attiny15PllHz : PllHz;
+
     /// <summary>The time the PLL takes to lock (PLOCK set).</summary>
     public const double PllLockSeconds = 100e-6;
 
@@ -250,6 +275,12 @@ public sealed class AvrTinyTimer1
         cpu.WriteHooks[config.PLLCSR] = (value, oldValue, _, _) =>
         {
             Advance();
+            value = PllMode switch
+            {
+                PllUse.SystemClock => (byte)((value | PLLE) & ~LSM),
+                PllUse.Attiny15Compatibility => (byte)(value | PLLE | PCKE),
+                _ => value,
+            };
             bool pllEnabled = 0 != (value & PLLE);
             byte stored = (byte)(value & (LSM | PLLE));
             if (pllEnabled && 0 != (value & PCKE))
@@ -334,6 +365,19 @@ public sealed class AvrTinyTimer1
         }
         cpu.ClearClockEvent(pllLocked);
         cpu.ClearClockEvent(eventCallback);
+        switch (PllMode)
+        {
+            case PllUse.SystemClock:
+                // The CPU runs from the PLL, so it is locked when the chip leaves reset.
+                cpu.Data[config.PLLCSR] = PLLE | PLOCK;
+                pllRunning = true;
+                break;
+            case PllUse.Attiny15Compatibility:
+                cpu.Data[config.PLLCSR] = PLLE | PCKE;
+                pllRunning = true;
+                cpu.AddClockEvent(pllLocked, Math.Max(1, (long)Math.Round(PllLockSeconds * cpuHz())));
+                break;
+        }
         UpdateOutputs();
     }
 
@@ -377,7 +421,7 @@ public sealed class AvrTinyTimer1
 
     /// <summary>The source clock cycles in one CPU cycle: 1, or PCK over the CPU clock in asynchronous mode.</summary>
     private double SourcePerCpuCycle => Asynchronous
-        ? (0 != (cpu.Data[config.PLLCSR] & LSM) ? PllHz / 2 : PllHz) / cpuHz()
+        ? (0 != (cpu.Data[config.PLLCSR] & LSM) ? PeripheralClockHz / 2 : PeripheralClockHz) / cpuHz()
         : 1;
 
     /// <summary>The value after which the counter clears: OCR1C with CTC1 or in PWM mode, otherwise 0xFF.</summary>

@@ -227,17 +227,30 @@ public abstract class AvrBoard : IBoard
         PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz);
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
         Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
-        Clock = new AvrClock(Cpu, SourceFrequencyHz, chip.Clock) { InitialPrescaler = initialPrescaler };
+        Clock = new AvrClock(Cpu, SourceFrequencyHz, chip.Clock)
+        {
+            InitialPrescaler = initialPrescaler,
+            PrescalerDisabled = AvrClockSourceKind.Attiny15Compatibility == ClockSource?.Kind,
+        };
         Clock.Reset();
         if (null != ClockSource)
         {
             // The oscillator's start-up after power-down or power-save, in CPU cycles at the reset frequency.
             PowerManagement.PowerDownStartupCycles =
-                (long)Math.Ceiling(ClockSource.PowerDownStartupClocks / (double)initialPrescaler);
+                (long)Math.Ceiling(ClockSource.PowerDownStartupClocks / (double)initialPrescaler
+                    + ClockSource.PowerDownStartupSeconds * frequencyHz);
         }
         if (null != chip.TinyTimer1)
         {
-            var tinyTimer1 = new AvrTinyTimer1(Cpu, chip.TinyTimer1, () => Clock.Frequency);
+            var tinyTimer1 = new AvrTinyTimer1(Cpu, chip.TinyTimer1, () => Clock.Frequency)
+            {
+                PllMode = ClockSource?.Kind switch
+                {
+                    AvrClockSourceKind.PllClock => AvrTinyTimer1.PllUse.SystemClock,
+                    AvrClockSourceKind.Attiny15Compatibility => AvrTinyTimer1.PllUse.Attiny15Compatibility,
+                    _ => AvrTinyTimer1.PllUse.Peripheral,
+                },
+            };
             Clock.FrequencyChanging += tinyTimer1.CpuFrequencyChanging;
             TinyTimer1 = tinyTimer1;
         }
@@ -349,7 +362,23 @@ public abstract class AvrBoard : IBoard
     /// time-out after <see cref="PowerOn"/>, <see cref="PressReset"/>, and a watchdog reset. The CPU runs no
     /// instructions and the pins are inputs.
     /// </summary>
-    public bool HeldInReset { get; private set; }
+    public bool HeldInReset
+    {
+        get => heldInReset;
+        private set
+        {
+            if (value != heldInReset)
+            {
+                heldInReset = value;
+                if (!Chip.ClockOutputInReset)
+                {
+                    ClockOutputChanged?.Invoke(); // CLKO stops in reset
+                }
+            }
+        }
+    }
+
+    private bool heldInReset;
 
     /// <summary>
     /// The supply voltage (VCC): <see cref="LogicVolts"/> at the start (5 V from USB on an Uno). Below the falling power-on threshold the power-on reset holds the chip in
@@ -492,6 +521,7 @@ public abstract class AvrBoard : IBoard
     /// oscillator stops, and with CKOUT unprogrammed.</summary>
     public double ClockOutputHz => null == ClockOutputPin
         || PowerManagement.SleepKind is AvrPowerManagement.PowerDown or AvrPowerManagement.PowerSave
+        || (HeldInReset && !Chip.ClockOutputInReset)
         ? 0
         : Clock.Frequency;
 

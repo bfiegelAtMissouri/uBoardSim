@@ -66,6 +66,12 @@ public sealed class AvrClock
             {
                 clockEnabledCycles = 0;
                 int index = clkpr & 0x0F;
+                if (PrescalerDisabled)
+                {
+                    // The bits are stored, but the system clock does not change.
+                    cpu.Data[config.CLKPR] = (byte)index;
+                    return true;
+                }
                 FrequencyChanging?.Invoke();
                 nanosAtChange = TimeNanos;
                 cyclesAtChange = cpu.Cycles;
@@ -76,6 +82,10 @@ public sealed class AvrClock
             return true;
         };
     }
+
+    /// <summary>True when the prescaler is disabled (the ATtiny25/45/85's ATtiny15 compatibility mode): CLKPS3:0 do not
+    /// change the system clock.</summary>
+    public bool PrescalerDisabled { get; init; }
 
     /// <summary>The division after a reset: 8 with the CKDIV8 fuse programmed (CLKPS3:0 = 0011), otherwise 1.</summary>
     public int InitialPrescaler { get; init; } = 1;

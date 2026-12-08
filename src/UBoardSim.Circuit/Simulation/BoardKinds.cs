@@ -97,13 +97,13 @@ public static class BoardKinds
     };
 
     private static Kind TinyX313(AvrChipConfig chip) =>
-        new(part => new AttinyX313Chip(chip, ClockHz(part)), "D14", "D15", "D16", false)
+        new(part => new AttinyX313Chip(chip, ClockHz(part), Fuses(part, chip)), "D14", "D15", "D16", false)
         {
             Clocks = AttinyX313Chip.Clocks, PartPin = AttinyX313Chip.PortPinName, Chip = chip,
         };
 
     private static Kind TinyX4(AvrChipConfig chip) =>
-        new(part => new AttinyX4Chip(chip, ClockHz(part)), "D5", "D6", "D4", false)
+        new(part => new AttinyX4Chip(chip, ClockHz(part), Fuses(part, chip)), "D5", "D6", "D4", false)
         {
             Clocks = AttinyX4Chip.Clocks, PartPin = AttinyX4Chip.PortPinName, Chip = chip,
         };
@@ -114,12 +114,25 @@ public static class BoardKinds
             Clocks = Atmega328pChip.Clocks, PartPin = Atmega328pChip.PortPinName, Chip = chip,
         };
 
+    /// <summary>Whether <paramref name="type"/> is the ATtiny85, ATtiny45, or ATtiny25.</summary>
+    public static bool IsAttinyX5(string type) => type is Attiny85 or Attiny45 or Attiny25;
+
+    /// <summary>Whether <paramref name="type"/> is the ATtiny84, ATtiny44, or ATtiny24.</summary>
+    public static bool IsAttinyX4(string type) => type is Attiny84 or Attiny44 or Attiny24;
+
+    /// <summary>Whether <paramref name="type"/> is the ATtiny4313 or ATtiny2313A.</summary>
+    public static bool IsAttinyX313(string type) => type is Attiny4313 or Attiny2313;
+
+    /// <summary>Whether the fuses of <paramref name="type"/> choose its clock, so the properties list shows them.</summary>
+    public static bool HasClockFuses(string type) =>
+        IsAtmegaX8(type) || IsAttinyX5(type) || IsAttinyX4(type) || IsAttinyX313(type);
+
     /// <summary>Whether <paramref name="type"/> is the ATmega328P or one of its smaller versions.</summary>
     public static bool IsAtmegaX8(string type) =>
         type is Atmega328p or Atmega168 or Atmega88 or Atmega48 or Atmega48Original;
 
     private static Kind Tiny(AvrChipConfig chip) =>
-        new(part => new AttinyX5Chip(chip, ClockHz(part)), "D1", "D0", "D2", false)
+        new(part => new AttinyX5Chip(chip, ClockHz(part), Fuses(part, chip)), "D1", "D0", "D2", false)
         {
             Clocks = AttinyX5Chip.Clocks, PartPin = AttinyX5Chip.PortPinName, Chip = chip,
         };
@@ -161,9 +174,8 @@ public static class BoardKinds
             : Kinds.TryGetValue(part.Type, out var kind) && 0 < kind.Clocks.Count ? kind.Clocks[0] : 16_000_000;
 
     /// <summary>
-    /// A bare ATmega328P-family chip's fuses: its fuse settings, each defaulting to the chip's. A design without a low
-    /// fuse setting takes it from its clock setting, as before the fuses chose the clock: 8 MHz is the internal
-    /// oscillator (0xE2), 1 MHz the same divided by 8 (0x62), and any other frequency a crystal (0xFF).
+    /// A bare chip's fuses: its fuse settings, each defaulting to the chip's. A design without a low fuse setting takes
+    /// it from its clock setting, as before the fuses chose the clock (<see cref="DefaultLowFuse"/>).
     /// </summary>
     public static AvrFuses Fuses(PartInstance part, AvrChipConfig chip)
     {
@@ -181,13 +193,20 @@ public static class BoardKinds
         };
     }
 
-    /// <summary>The low fuse of a design without a low fuse setting, from its clock setting.</summary>
-    public static byte DefaultLowFuse(PartInstance part) => ClockHz(part) switch
-    {
-        8_000_000 => 0xE2,
-        1_000_000 => 0x62,
-        _ => 0xFF,
-    };
+    /// <summary>The low fuse of a design without a low fuse setting, from its clock setting: on the ATmega328P family,
+    /// 8 MHz is the internal oscillator (0xE2), 1 MHz the same divided by 8 (0x62), and any other frequency a crystal
+    /// (0xFF); on the ATtiny chips, <see cref="AttinyX5Chip.LowFuse"/>, <see cref="AttinyX4Chip.LowFuse"/>, and
+    /// <see cref="AttinyX313Chip.LowFuse"/>.</summary>
+    public static byte DefaultLowFuse(PartInstance part) =>
+        IsAttinyX5(part.Type) ? AttinyX5Chip.LowFuse(ClockHz(part))
+        : IsAttinyX4(part.Type) ? AttinyX4Chip.LowFuse(ClockHz(part))
+        : IsAttinyX313(part.Type) ? AttinyX313Chip.LowFuse(ClockHz(part))
+        : ClockHz(part) switch
+        {
+            8_000_000 => (byte)0xE2,
+            1_000_000 => (byte)0x62,
+            _ => (byte)0xFF,
+        };
 
     /// <summary>A frequency as the properties list shows it: "16 MHz".</summary>
     public static string ClockText(long hertz) =>

@@ -3,19 +3,22 @@
 // Reference: ATtiny2313A/4313 datasheet (Atmel document 8246B), "Pin Configurations" (20-pin PDIP) and "System Clock
 // and Clock Options".
 
+using UBoardSim.Core.Peripherals;
+
 namespace UBoardSim.Core.Boards;
 
 /// <summary>
 /// An ATtiny2313A or ATtiny4313 on its own, in the 20-pin DIP. Inside the simulator its GPIO pins are numbered in the
 /// order of the DIP's pins 2 to 19, skipping GND (pin 10): D0 and D1 are PD0 (RXD) and PD1 (TXD), D2 and D3 are PA1
 /// and PA0, D4 to D8 are PD2 to PD6, and D9 to D16 are PB0 to PB7 (<see cref="PortPinName"/> gives the chip's own
-/// names). PA2 is RESET: the RSTDISBL fuse is unprogrammed, so it is not a GPIO pin. There is no ADC. The chip runs at
-/// the frequency of its clock (<see cref="Clocks"/>); the oscillator itself is not simulated.
+/// names). PA2 is RESET: the RSTDISBL fuse is unprogrammed, so it is not a GPIO pin. There is no ADC. The fuses choose
+/// the clock source (<see cref="AvrClockSource.AttinyX313"/>); a crystal or an external clock runs at the frequency
+/// given. The oscillators themselves are not simulated.
 /// </summary>
 public sealed class AttinyX313Chip : AvrBoard
 {
-    /// <summary>The clocks offered: the internal RC oscillator at 8 MHz and at 4 MHz, and 1 MHz (8 MHz with CKDIV8
-    /// programmed, as the chip comes from the factory). A crystal would take PA0 and PA1, so none is offered.</summary>
+    /// <summary>The clocks of a design without fuse settings: the internal RC oscillator at 8 MHz and at 4 MHz, and
+    /// 1 MHz (8 MHz with CKDIV8 programmed, as the chip comes from the factory).</summary>
     public static readonly IReadOnlyList<long> Clocks = [8_000_000, 4_000_000, 1_000_000];
 
     /// <summary>D0 to D16, in the order of the DIP's pins.</summary>
@@ -30,11 +33,27 @@ public sealed class AttinyX313Chip : AvrBoard
 
     /// <param name="chip"><see cref="AvrChipConfigs.Attiny2313"/> or <see cref="AvrChipConfigs.Attiny4313"/>; null for
     /// the ATtiny4313.</param>
-    /// <param name="frequencyHz">The clock frequency: one of <see cref="Clocks"/>, or another.</param>
-    public AttinyX313Chip(AvrChipConfig? chip = null, long frequencyHz = 8_000_000)
-        : base(chip ?? AvrChipConfigs.Attiny4313, frequencyHz, HeaderPins, false, null, null, analogChannelPins: [])
+    /// <param name="frequencyHz">The frequency of a crystal or an external clock. Without <paramref name="fuses"/>, the
+    /// clock: one of <see cref="Clocks"/> selects the matching fuses (<see cref="LowFuse"/>).</param>
+    /// <param name="fuses">The fuses; null for the chip's default fuses with the low fuse of
+    /// <paramref name="frequencyHz"/>.</param>
+    public AttinyX313Chip(AvrChipConfig? chip = null, long frequencyHz = 8_000_000, AvrFuses? fuses = null)
+        : base(chip ?? AvrChipConfigs.Attiny4313, frequencyHz, HeaderPins, false, null,
+            fuses ?? (chip ?? AvrChipConfigs.Attiny4313).DefaultFuses with { Low = LowFuse(frequencyHz) },
+            analogChannelPins: [])
     {
     }
+
+    /// <summary>The low fuse that runs the chip at <paramref name="frequencyHz"/>: 0xE4 for the internal 8 MHz RC
+    /// oscillator, 0xE2 for the 4 MHz one, 0x64 for 8 MHz divided by 8, and 0xFF (a crystal) for any other
+    /// frequency.</summary>
+    public static byte LowFuse(long frequencyHz) => frequencyHz switch
+    {
+        8_000_000 => 0xE4,
+        4_000_000 => 0xE2,
+        1_000_000 => 0x64,
+        _ => 0xFF,
+    };
 
     /// <summary>The chip's name for a pin name of the simulator: PD0 for D0, PB0 for D9; other names are unchanged.</summary>
     public static string PortPinName(string name) =>

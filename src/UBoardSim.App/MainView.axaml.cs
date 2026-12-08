@@ -1006,7 +1006,7 @@ public partial class MainView : UserControl
                     Note("Connect − to GND (or + to GND for a negative supply).");
                     break;
                 case var type when BoardKinds.IsBoard(type):
-                    if (BoardKinds.IsAtmegaX8(part.Type))
+                    if (BoardKinds.HasClockFuses(part.Type))
                     {
                         FuseFields(part, editing);
                     }
@@ -1028,22 +1028,7 @@ public partial class MainView : UserControl
                             }
                         };
                         Field("Clock", clocks);
-                        Note(part.Type is BoardKinds.Attiny4313 or BoardKinds.Attiny2313
-                            ? "Wire VCC (pin 20) to 1.8 to 5.5 V and GND (pin 10) to GND. RESET (pin 1) has the " +
-                                "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
-                                "0 to 16 follow the DIP's pins 2 to 19, skipping GND: PD0, PD1, PA1, PA0, PD2 to PD6, " +
-                                "and PB0 to PB7. RXD is PD0 and TXD is PD1. The USI's SDA (DI) is PB5, DO is PB6, and " +
-                                "SCL (USCK) is PB7. There is no ADC."
-                            : part.Type is BoardKinds.Attiny84 or BoardKinds.Attiny44 or BoardKinds.Attiny24
-                            ? "Wire VCC (pin 1) to 1.8 to 5.5 V and GND (pin 14) to GND. RESET (pin 4) has the " +
-                                "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
-                                "0 to 7 are PA0 to PA7 and 8, 9, and 10 are PB2, PB1, and PB0 (the clockwise pin " +
-                                "mapping); A0 to A7 are PA0 to PA7. The USI's SDA (DI) is PA6, DO is PA5, and SCL " +
-                                "(USCK) is PA4."
-                            : "Wire VCC (pin 8) to 1.8 to 5.5 V and GND (pin 4) to GND. RESET (pin 1) has the " +
-                                "chip's internal pull-up; held low, it holds the chip in reset, and the ADC reads it " +
-                                "as A0. The program's pins 0 to 4 are PB0 to PB4. The USI's SDA (DI) is PB0, DO is " +
-                                "PB1, and SCL (USCK) is PB2.");
+                        Note(TinyWiringNote(part.Type));
                     }
                     if (!BoardKinds.SuppliesPower(part.Type))
                     {
@@ -1412,12 +1397,36 @@ public partial class MainView : UserControl
     }
 
     /// <summary>A bare chip's Serial Monitor: the chip's TX and RX pins (or none) and the baud rate.</summary>
+    /// <summary>How to wire an ATtiny chip, and its program's pin numbers.</summary>
+    private static string TinyWiringNote(string type) => BoardKinds.IsAttinyX313(type)
+        ? "Wire VCC (pin 20) to 1.8 to 5.5 V and GND (pin 10) to GND. RESET (pin 1) has the " +
+            "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
+            "0 to 16 follow the DIP's pins 2 to 19, skipping GND: PD0, PD1, PA1, PA0, PD2 to PD6, " +
+            "and PB0 to PB7. RXD is PD0 and TXD is PD1. The USI's SDA (DI) is PB5, DO is PB6, and " +
+            "SCL (USCK) is PB7. There is no ADC."
+        : BoardKinds.IsAttinyX4(type)
+        ? "Wire VCC (pin 1) to 1.8 to 5.5 V and GND (pin 14) to GND. RESET (pin 4) has the " +
+            "chip's internal pull-up; held low, it holds the chip in reset. The program's pins " +
+            "0 to 7 are PA0 to PA7 and 8, 9, and 10 are PB2, PB1, and PB0 (the clockwise pin " +
+            "mapping); A0 to A7 are PA0 to PA7. The USI's SDA (DI) is PA6, DO is PA5, and SCL " +
+            "(USCK) is PA4."
+        : "Wire VCC (pin 8) to 1.8 to 5.5 V and GND (pin 4) to GND. RESET (pin 1) has the " +
+            "chip's internal pull-up; held low, it holds the chip in reset, and the ADC reads it " +
+            "as A0. The program's pins 0 to 4 are PB0 to PB4. The USI's SDA (DI) is PB0, DO is " +
+            "PB1, and SCL (USCK) is PB2.";
+
     /// <summary>
-    /// The fuse bytes of an ATmega328P-family chip, the frequency of its crystal or external clock, and what they
-    /// select: the clock source and frequency, RESET as a pin, and the watchdog.
+    /// The fuse bytes of an ATmega328P-family or ATtiny chip, the frequency of its crystal or external clock,
+    /// and what they select: the clock source and frequency, RESET as a pin, and the watchdog.
     /// </summary>
     private void FuseFields(PartInstance part, bool editing)
     {
+        bool tiny = !BoardKinds.IsAtmegaX8(part.Type);
+        // XTAL1, XTAL2, and CLKO, with the program's pin numbers.
+        var (xtal1, xtal2, clko) = BoardKinds.IsAttinyX5(part.Type) ? ("PB3 (D3)", "PB4 (D4)", "PB4 (D4)")
+            : BoardKinds.IsAttinyX4(part.Type) ? ("PB0 (D10)", "PB1 (D9)", "PB2 (D8)")
+            : BoardKinds.IsAttinyX313(part.Type) ? ("PA0 (D3)", "PA1 (D2)", "PD2 (D4)")
+            : ("PB6 (D20)", "PB7 (D21)", "PB0 (D8)");
         var chip = BoardKinds.Chip(part.Type);
         var fuses = BoardKinds.Fuses(part, chip);
         static double? ParseFuse(string text)
@@ -1446,11 +1455,14 @@ public partial class MainView : UserControl
         double cpuHz = source.DivideBy8 ? sourceHz / 8 : sourceHz;
         string kind = source.Kind switch
         {
-            AvrClockSourceKind.ExternalClock => "external clock on XTAL1",
-            AvrClockSourceKind.CalibratedRc => "internal 8 MHz RC oscillator",
+            AvrClockSourceKind.ExternalClock => tiny ? "external clock on CLKI" : "external clock on XTAL1",
+            AvrClockSourceKind.CalibratedRc => $"internal {source.OscillatorHz / 1e6:0} MHz RC oscillator",
             AvrClockSourceKind.Rc128kHz => "internal 128 kHz oscillator",
             AvrClockSourceKind.LowFrequencyCrystal => "low-frequency crystal on XTAL1 and XTAL2",
             AvrClockSourceKind.Crystal => "crystal on XTAL1 and XTAL2",
+            AvrClockSourceKind.PllClock => "PLL clock (64 MHz from the RC oscillator, divided by 4)",
+            AvrClockSourceKind.Attiny15Compatibility =>
+                "ATtiny15 compatibility mode (6.4 MHz RC oscillator divided by 4; Timer/Counter1 at 25.6 MHz)",
             _ => "a reserved setting: the chip does not start",
         };
         string clock = AvrClockSourceKind.Reserved == source.Kind
@@ -1458,13 +1470,22 @@ public partial class MainView : UserControl
             : $"Clock: {kind}, {cpuHz / 1e6:0.######} MHz{(source.DivideBy8 ? " (CKDIV8)" : "")}.";
         string pins = (source.UsesXtal1, source.UsesXtal2) switch
         {
-            (false, false) => " PB6 (D20) and PB7 (D21) are port pins.",
-            (true, false) => " PB7 (D21) is a port pin.",
+            (false, false) => $" {xtal1} and {xtal2} are port pins.",
+            (true, false) => $" {xtal2} is a port pin.",
             _ => "",
         };
-        Note(clock + pins + (fuses.ResetDisabled ? " RSTDISBL: pin 1 is PC6, a port pin, and external reset does not work." : "") +
+        string clockOutput = $" CKOUT: {clko} outputs the clock" + (tiny ? ", except during reset" : "");
+        Note(clock + pins +
+            (fuses.ResetDisabled && !tiny ? " RSTDISBL: pin 1 is PC6, a port pin, and external reset does not work." : "") +
             (fuses.WatchdogAlwaysOn ? " WDTON: the watchdog is always on." : "") +
-            (source.ClockOutput ? " CKOUT: PB0 (D8) outputs the clock; a logic analyzer draws its edges, and the net carries its average voltage." : ""));
+            (source.ClockOutput ? clockOutput + "; a logic analyzer draws its edges, and the net carries its average voltage." : "") +
+            (0 == (fuses.Low & 0x40) && !source.ClockOutput && AvrClockSourceKind.Reserved != source.Kind
+                ? $" CKOUT has no effect with a crystal, which uses {clko}." : ""));
+        if (tiny)
+        {
+            Note(TinyWiringNote(part.Type) + " The crystal itself is not simulated, only its frequency.");
+            return;
+        }
         Note("Wire VCC (pin 7) and AVCC to 1.8 to 5.5 V and both GND pins to GND. RESET (pin 1) has the chip's internal " +
             "pull-up; held low, it holds the chip in reset. The crystal itself is not simulated, only its frequency. SDA " +
             "is PC4 and SCL is PC5: an I2C bus needs pull-up resistors.");

@@ -383,9 +383,15 @@ memory sizes (8, 4, and 2 KB of flash; 512, 256, and 128 bytes of SRAM and of EE
 pin 8 VCC, and pins 2, 3, 5, 6, and 7 are PB3, PB4, PB0, PB1, and PB2. A program's pins 0 to 4 are PB0 to PB4, as the
 Arduino cores for these chips number them; the analog inputs A1 to A3 are ADC1 (PB2), ADC2 (PB4), and ADC3 (PB3), and
 A0 is ADC0 on RESET (the RSTDISBL fuse is unprogrammed, so PB5 is not a GPIO pin, but the ADC reads the voltage on
-RESET). The Clock property offers the internal 8 MHz oscillator (the default), the 1 MHz a new chip runs at (CKDIV8
-programmed), and 16 MHz from the PLL. The program starts 64 ms after reset (14 CK + 64 ms, the internal oscillator's
-default start-up time). Simulated: port B with INT0 (PB2) and the pin change interrupt, Timer/Counter0 (PWM on PB0 and
+RESET). The fuse properties (low, high, and extended) and the crystal or external clock's frequency set the clock.
+The low fuse chooses the clock (CKSEL3:0, SUT1:0, CKDIV8): the internal 8 MHz oscillator (0xE2, the default; 0x62, the
+1 MHz a new chip runs at, with CKDIV8 programmed), the 16 MHz PLL clock (0xF1), the 128 kHz oscillator, a crystal or a
+low-frequency crystal on XTAL1 (PB3) and XTAL2 (PB4), an external clock on CLKI (PB3), or the ATtiny15 compatibility
+mode (a 1.6 MHz system clock with the prescaler disabled, and Timer/Counter1's PLL always on at 25.6 MHz). SUT1:0 set
+the reset time-out (14 CK and 0, 4, or 64 ms) and the wake-up from power-down. With the PLL as system clock, PLLE reads
+1 and LSM cannot be set. CKOUT outputs the clock on PB4, except during reset and with a crystal, which uses PB4. A
+design without fuse settings takes the low fuse from its clock: 8 MHz, 1 MHz, 16 MHz (the PLL), or a crystal at any
+other frequency. Simulated: port B with INT0 (PB2) and the pin change interrupt, Timer/Counter0 (PWM on PB0 and
 PB1), Timer/Counter1 (the prescaler of 1 to 16384, CTC with OCR1C, PWM on OC1A (PB1) and OC1B (PB4) with their
 complements on PB0 and PB3, the buffered compare registers, and the 64 MHz PLL clock with PCKE), the ADC (the 1.1 V and
 2.56 V references, the differential inputs with gains of 1 and 20, unipolar or bipolar, and the temperature sensor),
@@ -398,8 +404,11 @@ The ATtiny84, ATtiny44, and ATtiny24 (also under Microcontrollers; the A version
 14-pin DIP chips with 8, 4, and 2 KB of flash and 512, 256, and 128 bytes of SRAM and of EEPROM. Pin 1 is VCC, pin 14
 GND, and pin 4 RESET (PB3); pins 2, 3, and 5 are PB0, PB1, and PB2, and pins 13 down to 6 are PA0 to PA7. A program's
 pins follow the clockwise pin mapping of ATTinyCore, its default: 0 to 7 are PA0 to PA7, and 8, 9, and 10 are PB2,
-PB1, and PB0; A0 to A7 are ADC0 to ADC7 (PA0 to PA7). The Clock property offers the internal 8 MHz oscillator (the
-default) and 1 MHz (CKDIV8 programmed); a crystal would take PB0 and PB1, so none is offered. Simulated: ports A and B
+PB1, and PB0; A0 to A7 are ADC0 to ADC7 (PA0 to PA7). The fuse properties and the crystal or external clock's
+frequency set the clock, as on the ATtiny85: the internal 8 MHz oscillator (0xE2, the default; 0x62 with CKDIV8),
+the 128 kHz oscillator, a crystal or a low-frequency crystal on XTAL1 (PB0) and XTAL2 (PB1), or an external clock on
+CLKI (PB0), with the start-up times SUT1:0 select. CKOUT outputs the clock on PB2, except during reset. A design
+without fuse settings takes the low fuse from its clock: 8 MHz, 1 MHz, or a crystal at any other frequency. Simulated: ports A and B
 with INT0 (PB2) and both pin change interrupts, Timer/Counter0 (PWM on PB2 and PA7), Timer/Counter1 (16-bit, the
 ATmega328P's modes, PWM on PA6 and PA5, input capture from PA7 or the analog comparator), the ADC (the 1.1 V
 reference, the 0 V and 1.1 V inputs, the temperature sensor, and the differential pairs with gains of 1 and 20,
@@ -409,9 +418,12 @@ on PA4). Not simulated: self-programming (SPM).
 
 The ATtiny4313 and ATtiny2313A (also under Microcontrollers) are the 20-pin DIP chips with 4 and 2 KB of flash and 256
 and 128 bytes of SRAM and of EEPROM. Pin 1 is RESET (PA2), pin 10 GND, and pin 20 VCC. A program's pins 0 to 16 follow
-the DIP's pins 2 to 19, skipping GND: PD0 (RXD), PD1 (TXD), PA1, PA0, PD2 to PD6, and PB0 to PB7. The Clock property
-offers the internal oscillator at 8 MHz (the default) and 4 MHz, and 1 MHz (CKDIV8 programmed); a crystal would take
-PA0 and PA1, so none is offered. Simulated: ports A, B, and D with INT0 (PD2), INT1 (PD3), and the three pin change
+the DIP's pins 2 to 19, skipping GND: PD0 (RXD), PD1 (TXD), PA1, PA0, PD2 to PD6, and PB0 to PB7. The
+fuse properties and the crystal or external clock's frequency set the clock, as on the ATtiny85: the internal
+oscillator at 8 MHz (0xE4, the default; 0x64 with CKDIV8) or 4 MHz (0xE2), the 128 kHz oscillator, a crystal on XTAL1
+(PA0) and XTAL2 (PA1), or an external clock on CLKI (PA0), with the start-up times SUT1:0 select. CKOUT outputs the
+clock on PD2, except during reset. A design without fuse settings takes the low fuse from its clock: 8, 4, or 1 MHz,
+or a crystal at any other frequency. Simulated: ports A, B, and D with INT0 (PD2), INT1 (PD3), and the three pin change
 interrupts, Timer/Counter0 (PWM on PB2 and PD5) and the 16-bit Timer/Counter1 (PWM on PB3 and PB4, input capture from
 PD6 or the analog comparator), which share TIMSK and TIFR, the USART on PD0 and PD1, the analog comparator (AIN0 on
 PB0, AIN1 on PB1), the EEPROM, the watchdog, the sleep modes (SM1 and SM0 are MCUCR bits 6 and 4), PRR, and CLKPR.
@@ -1332,6 +1344,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `PrescalerTests` | The free-running prescalers shared by Timer/Counter0 and Timer/Counter1 and Timer/Counter2's own: the first count at the prescaler's tick, PSRSYNC, TSM holding and releasing the timers, PSRASY in asynchronous mode, the prescaler's phase across PRR and power-down, and GTCCR on the ATtiny85 (TSM and PSR0 beside Timer/Counter1's bits) and the ATtiny2313A/4313 (no TSM) |
 | `CompareMatchTests` | The compare match at the timer clock after TCNT0 equals OCR0A, a TCNT0 write blocking it (running, stopped, and the CTC clear) while an OCR0A write does not, and the fast PWM duty for OCR0A of 0, 0x7F, and 0xFF |
 | `TimerInputSyncTests` | T0's synchronizer: the 3-cycle edge delay, a pulse within one cycle not counted, an external clock at half the system clock counted, and the edge detector following T0 while the timer uses its prescaled clock |
+| `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |

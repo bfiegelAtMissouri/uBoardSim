@@ -69,6 +69,10 @@ public sealed record AvrChipConfig
     /// is not a port pin (the ATmega2560).</summary>
     public AvrPortPin? ResetPin { get; init; }
 
+    /// <summary>True when CLKO outputs the clock during reset too (the ATmega328P family); false when it does not (the
+    /// ATtiny25/45/85).</summary>
+    public bool ClockOutputInReset { get; init; } = true;
+
     /// <summary>CLKPR, the clock prescaler register.</summary>
     public AvrClockConfig Clock { get; init; } = AvrClockConfigs.Clock;
 
@@ -230,8 +234,8 @@ public static class AvrChipConfigs
     public static readonly AvrChipConfig Attiny25 = AttinyX5("ATtiny25", 2 * 1024, 128, [0x1E, 0x91, 0x08]);
 
     /// <summary>
-    /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The reset
-    /// time-out is 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on
+    /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The fuses
+    /// choose the clock (<see cref="AvrClockSource.AttinyX5"/>): XTAL1 is PB3, and XTAL2 and CLKO are PB4. The power-on
     /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). Not
     /// simulated: self-programming (SPM).
     /// </summary>
@@ -257,6 +261,10 @@ public static class AvrChipConfigs
         PowerManagement = AttinyX5Configs.PowerManagement,
         McuControl = AvrMcuControlConfigs.Attiny85,
         Clock = AttinyX5Configs.Clock,
+        ClockSources = fuses => AvrClockSource.AttinyX5(fuses.Low, fuses.ResetDisabled),
+        ClockPins = new(new(AttinyX5Configs.PortB.PORT, 3), new(AttinyX5Configs.PortB.PORT, 4),
+            new(AttinyX5Configs.PortB.PORT, 4)),
+        ClockOutputInReset = false,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
@@ -275,8 +283,8 @@ public static class AvrChipConfigs
 
     /// <summary>
     /// An ATtiny24, ATtiny44, or ATtiny84 (or an A version, with the same registers), which differ only in their memory
-    /// sizes. SRAM starts at 0x60. The reset time-out is 14 CK + 64 ms, with the internal RC oscillator's default
-    /// start-up time (SUT1:0 = 10). The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
+    /// sizes. SRAM starts at 0x60. The fuses choose the clock (<see cref="AvrClockSource.AttinyX4"/>): XTAL1 is PB0,
+    /// XTAL2 PB1, and CLKO PB2. The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
     /// (1.4 V rising, 1.3 V falling). Not simulated: self-programming (SPM).
     /// </summary>
     private static AvrChipConfig AttinyX4(string name, int flashBytes, int sramAndEepromBytes,
@@ -300,6 +308,10 @@ public static class AvrChipConfigs
         PowerManagement = AttinyX4Configs.PowerManagement,
         McuControl = AvrMcuControlConfigs.Attiny85,
         Clock = AttinyX5Configs.Clock,
+        ClockSources = fuses => AvrClockSource.AttinyX4(fuses.Low, fuses.ResetDisabled),
+        ClockPins = new(new(AttinyX4Configs.PortB.PORT, 0), new(AttinyX4Configs.PortB.PORT, 1),
+            new(AttinyX4Configs.PortB.PORT, 2)),
+        ClockOutputInReset = false,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
@@ -314,8 +326,8 @@ public static class AvrChipConfigs
     public static readonly AvrChipConfig Attiny2313 = AttinyX313("ATtiny2313A", 2 * 1024, 128, [0x1E, 0x91, 0x0A]);
 
     /// <summary>
-    /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The reset time-out is
-    /// 14 CK + 64 ms, with the internal RC oscillator's default start-up time (SUT1:0 = 10). The power-on reset
+    /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The fuses choose the
+    /// clock (<see cref="AvrClockSource.AttinyX313"/>): XTAL1 is PA0, XTAL2 PA1, and CLKO PD2. The power-on reset
     /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Not simulated:
     /// self-programming (SPM).
     /// </summary>
@@ -339,6 +351,10 @@ public static class AvrChipConfigs
         PowerManagement = AttinyX313Configs.PowerManagement,
         McuControl = AttinyX313Configs.McuControl,
         Clock = AttinyX5Configs.Clock,
+        ClockSources = fuses => AvrClockSource.AttinyX313(fuses.Low, fuses.ResetDisabled),
+        ClockPins = new(new(AttinyX313Configs.PortA.PORT, 0), new(AttinyX313Configs.PortA.PORT, 1),
+            new(AttinyX313Configs.PortD.PORT, 2)),
+        ClockOutputInReset = false,
         DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0),
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
