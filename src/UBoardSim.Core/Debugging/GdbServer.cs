@@ -89,16 +89,35 @@ public sealed class GdbPacketReader
     }
 }
 
+/// <summary>GDB's remote serial protocol for one target, without the transport.</summary>
+public interface IGdbStub
+{
+    /// <summary>Attaches the debugger and halts the target, as GDB expects of a target it connects to.</summary>
+    void Attach();
+
+    /// <summary>Detaches the debugger: no breakpoints, and the target runs.</summary>
+    void Detach();
+
+    /// <summary>GDB's interrupt (Ctrl-C): halts a running target.</summary>
+    void Interrupt();
+
+    /// <summary>Handles a packet's payload and returns the reply's, or null when the reply waits for a halt.</summary>
+    string? Handle(string packet);
+
+    /// <summary>The stop reply owed for a continue or a step, once the target has halted; otherwise null.</summary>
+    string? TakeStopReply();
+}
+
 /// <summary>
-/// A GDB server for an AVR board on a local TCP port: avr-gdb connects with "target remote localhost:PORT". One
-/// connection at a time. A background thread receives; <see cref="Poll"/>, called on the thread that runs the
-/// simulation, handles what arrived and sends the replies, including the stop reply when the board halts after a
-/// continue or a step. A new connection attaches the debugger and halts the board; closing it detaches the debugger and
-/// lets the board run.
+/// A GDB server on a local TCP port: avr-gdb (for an AVR board) or arm-none-eabi-gdb (for an RP2040 or RP2350)
+/// connects with "target remote localhost:PORT". One connection at a time. A background thread receives;
+/// <see cref="Poll"/>, called on the thread that runs the simulation, handles what arrived and sends the replies,
+/// including the stop reply when the target halts after a continue or a step. A new connection attaches the debugger
+/// and halts the target; closing it detaches the debugger and lets the target run.
 /// </summary>
 public sealed class GdbServer : IDisposable
 {
-    private readonly AvrGdbStub stub;
+    private readonly IGdbStub stub;
     private readonly TcpListener listener;
     private readonly ConcurrentQueue<byte[]> received = new();
     private readonly GdbPacketReader reader = new();
@@ -107,9 +126,9 @@ public sealed class GdbServer : IDisposable
     private NetworkStream? stream;
     private volatile bool connected, disconnected;
 
-    /// <param name="stub">The protocol, for the board to debug.</param>
+    /// <param name="stub">The protocol, for the target to debug.</param>
     /// <param name="port">The TCP port on 127.0.0.1; 0 picks a free one (<see cref="Port"/>).</param>
-    public GdbServer(AvrGdbStub stub, int port)
+    public GdbServer(IGdbStub stub, int port)
     {
         this.stub = stub;
         listener = new TcpListener(IPAddress.Loopback, port);

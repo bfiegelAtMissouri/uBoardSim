@@ -1,0 +1,5 @@
+# Points the Arduino IDE 2 debugger at uBoardSim's GDB server (localhost:3333) for the Raspberry Pi Pico/RP2040/RP2350
+# platform (rp2040:rp2040). Copy this file into the folder of the installed rp2040:rp2040 platform, beside its
+# platform.txt, and restart the IDE. The platform's own debug settings name the ELF file and arm-none-eabi-gdb.
+debug.cortex-debug.custom.servertype=external
+debug.cortex-debug.custom.gdbTarget=localhost:3333

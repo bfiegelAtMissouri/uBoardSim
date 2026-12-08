@@ -11,6 +11,17 @@
             "miDebuggerPath": "avr-gdb",
             "miDebuggerServerAddress": "localhost:3333",
             "stopAtEntry": false
+        },
+        {
+            "name": "uBoardSim: debug the Pico sketch",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/${workspaceFolderBasename}.ino.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "arm-none-eabi-gdb",
+            "miDebuggerServerAddress": "localhost:3333",
+            "stopAtEntry": false
         }
     ]
 }

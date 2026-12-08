@@ -153,6 +153,9 @@ public sealed partial class CortexM33
     /// <summary>xPSR: APSR, the Thumb bit and IT state (EPSR), and the exception number (IPSR).</summary>
     public uint Xpsr => Apsr | 1u << 24 | (itState & 3) << 25 | (itState >> 2) << 10 | (uint)Ipsr;
 
+    /// <summary>Sets APSR (the flags, Q, and GE), as a debugger writes xPSR; the other bits stay.</summary>
+    public void SetXpsrFlags(uint value) => SetApsr(value, true);
+
     void SetApsr(uint value, bool withGe)
     {
         n = 0 != (value & (1u << 31));

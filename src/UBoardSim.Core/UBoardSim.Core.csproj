@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.Components\UBoardSim.Components.csproj" />
+    <ProjectReference Include="..\UBoardSim.Arm\UBoardSim.Arm.csproj" />
   </ItemGroup>
 
   <!-- The license texts, so every copy of the app can show them. -->

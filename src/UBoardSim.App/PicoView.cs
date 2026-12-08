@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using UBoardSim.Core.Debugging;
 using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.App;
@@ -77,7 +78,26 @@ public sealed class PicoView : UserControl
     private string? programName;
 
     /// <summary>The board, once a ROM and a program are loaded and the board has been started.</summary>
-    public PicoBoard? Board { get; private set; }
+    public PicoBoard? Board
+    {
+        get => board;
+        private set
+        {
+            if (board != value) StopGdbServer();
+            board = value;
+        }
+    }
+
+    private PicoBoard? board;
+
+    /// <summary>The first TCP port the GDB server tries; the main window's circuit uses the ports from 3333 for its
+    /// microcontrollers, and the next ports are tried when this one is taken.</summary>
+    public const int GdbPort = 3333;
+
+    private const int GdbPortsToTry = 8;
+
+    /// <summary>The GDB server for the board, while it runs; null in the browser or before the board runs.</summary>
+    public GdbServer? GdbServer { get; private set; }
 
     /// <summary>The board the window shows.</summary>
     public PicoModel Model { get; private set; } = PicoModel.Pico2;
@@ -421,6 +441,7 @@ public sealed class PicoView : UserControl
             return;
         }
         if (CreateBoard() is not { } board) return;
+        StartGdbServer(board);
         wall.Restart();
         lastWall = measuredSince = 0;
         simulatedSince = board.Seconds;
@@ -430,6 +451,38 @@ public sealed class PicoView : UserControl
         resetButton.IsEnabled = true;
         Status($"Running {programName}.");
     }
+
+    /// <summary>
+    /// Starts a GDB server for the board, so arm-none-eabi-gdb, VS Code, or the Arduino IDE can connect with "target
+    /// remote localhost:3333" (or the next free port). Not in the browser, which has no TCP server.
+    /// </summary>
+    private void StartGdbServer(PicoBoard board)
+    {
+        if (null != GdbServer || OperatingSystem.IsBrowser()) return;
+        for (int port = GdbPort; GdbPort + GdbPortsToTry > port; ++port)
+        {
+            try
+            {
+                GdbServer = new GdbServer(new ArmGdbStub(board.DebugTarget), port);
+                return;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+            }
+        }
+    }
+
+    /// <summary>Closes the GDB server, which detaches a connected debugger and lets the chip run.</summary>
+    public void StopGdbServer()
+    {
+        GdbServer?.Dispose();
+        GdbServer = null;
+    }
+
+    /// <summary>"   GDB on 3333 (connected)": where the GDB server listens, for the status line.</summary>
+    private string GdbText() => null == GdbServer
+        ? ""
+        : $"   GDB on {GdbServer.Port}{(GdbServer.Connected ? " (connected)" : "")}";
 
     /// <summary>Pauses the board, which Run continues.</summary>
     public void Stop()
@@ -474,21 +527,30 @@ public sealed class PicoView : UserControl
     private void Tick()
     {
         if (null == Board) return;
+        GdbServer?.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
         owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
         lastWall = now;
         var budget = Stopwatch.StartNew();
-        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds && !Board.Halted)
         {
             Board.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
+            GdbServer?.Poll();
         }
-        if (1000 <= now - measuredSince)
+        if (Board.Halted)
+        {
+            owedSeconds = 0;
+            measuredSince = now;
+            simulatedSince = Board.Seconds;
+            statusText.Text = $"Halted by the debugger at {Board.Seconds:0.000} s of emulated time.{GdbText()}";
+        }
+        else if (1000 <= now - measuredSince)
         {
             double speed = (Board.Seconds - simulatedSince) * 1000 / (now - measuredSince);
             measuredSince = now;
             simulatedSince = Board.Seconds;
-            statusText.Text = $"{Board.Seconds:0.0} s emulated, {100 * speed:0}% of real time";
+            statusText.Text = $"{Board.Seconds:0.0} s emulated, {100 * speed:0}% of real time{GdbText()}";
         }
         Draw();
     }

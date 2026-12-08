@@ -31,7 +31,7 @@ namespace UBoardSim.Rp2350;
 /// While both cores sleep, time skips to the next timer alarm (at most 1 ms at a time). The RISC-V cores are not
 /// modeled.
 /// </summary>
-public sealed class Rp2350Chip
+public sealed class Rp2350Chip : IArmDebugTarget
 {
     public const int Quantum = 64;
     const ulong PicosecondsPerSecond = 1_000_000_000_000;
@@ -105,6 +105,7 @@ public sealed class Rp2350Chip
     public Rp2350Chip(int flashSize = 4 << 20, bool qfn60 = true)
     {
         Flash = new QspiFlash(flashSize);
+        Execution = new ArmExecutionControl(2, FetchForDebugger);
         this.qfn60 = qfn60;
         Connections = new PeripheralConnections(qfn60 ? 4 : 8);
         Watchdog.ResetRequested = _ =>
@@ -199,7 +200,7 @@ public sealed class Rp2350Chip
         Redundancy[1].Peer = Redundancy[0];
         for (int c = 0; 2 > c; ++c)
         {
-            var core = new CortexM33(new CoreBus(Bus, c), 52) { Idau = Idau };
+            var core = new CortexM33(new CoreBus(Bus, c) { Watcher = Execution }, 52) { Idau = Idau };
             core.SystemResetRequested = () =>
             {
                 resetReason = 0;
@@ -312,6 +313,7 @@ public sealed class Rp2350Chip
     /// picoseconds that passed.</summary>
     public ulong RunRound()
     {
+        if (Execution.Halted) return 0;
         if (!fifoEventsConnected || Bus.Sio.FifoWritten is null)
         {
             Bus.Sio.FifoWritten = core => Cores[core].SignalEvent();
@@ -333,7 +335,8 @@ public sealed class Rp2350Chip
         }
         else
         {
-            for (int c = 0; 2 > c; ++c)
+            bool debugging = Execution.Attached;
+            for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
                 var core = Cores[c];
                 if (core.LockedUp) continue;
@@ -341,8 +344,17 @@ public sealed class Rp2350Chip
                 {
                     if (Bus.InterruptsDirty) UpdateInterruptLines();
                     int skipped = core.SkipSleep(Quantum - used);
-                    used += 0 < skipped ? skipped : core.Step();
+                    if (0 < skipped)
+                    {
+                        used += skipped;
+                        continue;
+                    }
+                    if (debugging && Execution.HaltBefore(c, core.Pc)) break;
+                    used += core.Step();
                     if (core.LockedUp) break;
+                    if (!debugging) continue;
+                    Execution.AfterStep(c);
+                    if (Execution.Halted) break;
                 }
             }
             UInt128 total = (UInt128)Quantum * PicosecondsPerSecond + cpuRemainder;
@@ -409,6 +421,64 @@ public sealed class Rp2350Chip
     public void RunSeconds(double seconds)
     {
         ulong stop = TimePicoseconds + (ulong)(seconds * PicosecondsPerSecond);
-        while (TimePicoseconds < stop) RunRound();
+        while (TimePicoseconds < stop && !Execution.Halted) RunRound();
     }
+
+    /// <summary>A debugger's control of the cores: breakpoints, steps, and halts. While the chip is halted,
+    /// <see cref="RunRound"/> runs nothing and time stands still. A halt ends the round it happens in, which still
+    /// counts as a whole turn of {Quantum} cycles.</summary>
+    public ArmExecutionControl Execution { get; }
+
+    ushort? FetchForDebugger(uint address)
+    {
+        try
+        {
+            return Bus.Read16(0, address);
+        }
+        catch (ArmBusException)
+        {
+            return null;
+        }
+    }
+
+    uint IArmDebugTarget.GetRegister(int core, int index) => Cores[core].GetRegister(index);
+
+    void IArmDebugTarget.SetRegister(int core, int index, uint value) => Cores[core].SetRegister(index, value);
+
+    uint IArmDebugTarget.GetXpsr(int core) => Cores[core].Xpsr;
+
+    void IArmDebugTarget.SetXpsrFlags(int core, uint value) => Cores[core].SetXpsrFlags(value);
+
+    byte? IArmDebugTarget.DebugRead(uint address)
+    {
+        try
+        {
+            return Bus.Read8(0, address);
+        }
+        catch (ArmBusException)
+        {
+            return null;
+        }
+    }
+
+    bool IArmDebugTarget.DebugWrite(uint address, byte value)
+    {
+        uint offset = address - FlashBase;
+        if ((uint)Flash.Data.Length > offset)
+        {
+            Flash.Data[offset] = value;
+            return true;
+        }
+        try
+        {
+            Bus.Write8(0, address, value);
+            return true;
+        }
+        catch (ArmBusException)
+        {
+            return false;
+        }
+    }
+
+    void IArmDebugTarget.DebugReset() => Reset();
 }

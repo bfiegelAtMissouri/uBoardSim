@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Arm;
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Rp2040;
 using UBoardSim.Rp2040.Peripherals;
@@ -126,11 +127,19 @@ public sealed class PicoBoard
         Restore();
     }
 
-    /// <summary>Runs at least <paramref name="seconds"/> of emulated time.</summary>
+    /// <summary>The chip, as a debugger sees it.</summary>
+    public IArmDebugTarget DebugTarget => null != rp2040 ? rp2040 : rp2350!;
+
+    /// <summary>True while a debugger holds the chip halted: <see cref="Run"/> runs nothing and time stands still.
+    /// </summary>
+    public bool Halted => DebugTarget.Execution.Halted;
+
+    /// <summary>Runs at least <paramref name="seconds"/> of emulated time, or until a debugger halts the chip.</summary>
     public void Run(double seconds)
     {
+        if (ResetCount != resetsSeen) Restore();
         ulong stop = (ulong)(Seconds * 1e12 + seconds * 1e12);
-        while ((null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds) < stop)
+        while ((null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds) < stop && !Halted)
         {
             if (0 < typed.Count) Feed();
             if (null != rp2040) rp2040.RunRound();

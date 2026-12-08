@@ -200,13 +200,49 @@ public sealed class Rp2040Bus
     }
 }
 
-/// <summary>One core's view of the bus: the same memory and peripherals, its own SIO.</summary>
+/// <summary>One core's view of the bus: the same memory and peripherals, its own SIO. With
+/// <see cref="Watcher"/> set, the core's data accesses (not its instruction fetches) are reported to a debugger's
+/// watchpoints.</summary>
 public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
 {
-    public byte Read8(uint address) => bus.Read8(core, address);
-    public ushort Read16(uint address) => bus.Read16(core, address);
-    public uint Read32(uint address) => bus.Read32(core, address);
-    public void Write8(uint address, byte value) => bus.Write8(core, address, value);
-    public void Write16(uint address, ushort value) => bus.Write16(core, address, value);
-    public void Write32(uint address, uint value) => bus.Write32(core, address, value);
+    /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
+    public ArmExecutionControl? Watcher { get; init; }
+
+    public byte Read8(uint address)
+    {
+        if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);
+        return bus.Read8(core, address);
+    }
+
+    public ushort Read16(uint address)
+    {
+        if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, false);
+        return bus.Read16(core, address);
+    }
+
+    public uint Read32(uint address)
+    {
+        if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, false);
+        return bus.Read32(core, address);
+    }
+
+    public void Write8(uint address, byte value)
+    {
+        if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, true);
+        bus.Write8(core, address, value);
+    }
+
+    public void Write16(uint address, ushort value)
+    {
+        if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, true);
+        bus.Write16(core, address, value);
+    }
+
+    public void Write32(uint address, uint value)
+    {
+        if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, true);
+        bus.Write32(core, address, value);
+    }
+
+    public ushort Fetch16(uint address) => bus.Read16(core, address);
 }

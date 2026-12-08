@@ -19,6 +19,10 @@ public sealed class PicoWindow : Window
         Width = 1100;
         Height = 760;
         Title = "Raspberry Pi Pico - uBoardSim";
-        Closing += (_, _) => View.Stop();
+        Closing += (_, _) =>
+        {
+            View.Stop();
+            View.StopGdbServer();
+        };
     }
 }

@@ -20,7 +20,7 @@ namespace UBoardSim.Core.Debugging;
 /// and from 0x810000 the EEPROM. Breakpoints (Z0, Z1) are on flash byte addresses; watchpoints (Z2 write, Z3 read, Z4
 /// access) on data addresses. "monitor reset" resets the board and leaves it halted at its reset address.
 /// </summary>
-public sealed class AvrGdbStub
+public sealed class AvrGdbStub : IGdbStub
 {
     private const int DataBase = 0x800000, EepromBase = 0x810000, SpaceSize = 0x10000;
     private const string Signal5 = "S05", SignalInterrupt = "S02";

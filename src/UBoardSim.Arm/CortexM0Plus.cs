@@ -107,6 +107,15 @@ public sealed partial class CortexM0Plus
     /// <summary>xPSR: the flags (bits 28 to 31), the Thumb bit (24), and the exception number.</summary>
     public uint Xpsr => (n ? 1u << 31 : 0) | (z ? 1u << 30 : 0) | (c ? 1u << 29 : 0) | (v ? 1u << 28 : 0) | 1u << 24 | (uint)Ipsr;
 
+    /// <summary>Sets the condition flags (xPSR bits 28 to 31), as a debugger writes xPSR; the other bits stay.</summary>
+    public void SetXpsrFlags(uint value)
+    {
+        n = 0 != (value & (1u << 31));
+        z = 0 != (value & (1u << 30));
+        c = 0 != (value & (1u << 29));
+        v = 0 != (value & (1u << 28));
+    }
+
     bool HandlerMode => 0 != Ipsr;
 
     /// <summary>The SP register that thread mode with SPSEL set, or handler mode, does not use now.</summary>

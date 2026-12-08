@@ -116,12 +116,20 @@ measurement may program RSTDISBL or DWEN.
 Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
 which a simulator can provide in place of a hardware debugger.
 
-- **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds a VS Code launch configuration and an Arduino
-  IDE 2 `platform.local.txt` that point a debugger at the GDB server. avr-gdb's command line and its machine interface
-  (which VS Code's C/C++ extension uses) were tried against the server; VS Code itself and the Arduino IDE 2 were not.
-  The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb must be
-  tried on the desktop.
-- **D3. GDB server for the ESP32 and RP2040/RP2350 boards.** The AVR boards' GDB server for the other architectures.
+- **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds VS Code launch configurations (avr-gdb for
+  the AVR boards, arm-none-eabi-gdb for the Pico boards) and Arduino IDE 2 `platform.local.txt` files (for the Arduino
+  AVR Boards platform and the rp2040:rp2040 platform) that point a debugger at the GDB server. avr-gdb's command line
+  and its machine interface (which VS Code's C/C++ extension uses) were tried against the server; VS Code itself and
+  the Arduino IDE 2 were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it
+  works with avr-gdb must be tried on the desktop.
+- **D3. GDB server for the ESP32 boards.** The GDB server the AVR boards and the Pico window have, for the Xtensa
+  cores of the ESP32, ESP32-S2, and ESP32-S3. On the RP2040 and RP2350 the server was tried with gdb-multiarch on
+  pico-examples' hello_serial (breakpoints, `next`, `finish`, both cores as threads, write and read watchpoints, `load`,
+  and `monitor reset`); arm-none-eabi-gdb in VS Code and in the Arduino IDE 2 was not tried (see D2).
+- **D5. What keeps running while an RP2040 or RP2350 is halted.** A halt stops the whole simulated chip. On the chips,
+  halting a core stops only that core: the timer's DBGPAUSE bits and the watchdog's PAUSE_DBG0 and PAUSE_DBG1 bits
+  choose whether those pause while a core is in debug, and the other peripherals, DMA, and PIO keep running. The
+  simulator also halts both cores together (GDB's all-stop mode), where on the chips the debug probe halts each core.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
 
@@ -221,7 +229,7 @@ appearance.
 1. Debugging: D2.
 2. G12, then G6 once the ATmega48 is measured.
 3. G19, V2, and V4 to V6 (with G13 and G14), measured on the validation hardware.
-4. D3, then D4.
+4. D3 (the ESP32 boards), then D4 and D5.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
 6. G11, M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
