@@ -32,8 +32,11 @@ the part sources, and from the planned part batches checked against the catalog.
 
 ## Validation hardware
 
-An ATmega48-20PU, the original ATmega48, programmed with a USB programmer. The simulator offers it as a chip of its
-own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE in MCUCR.
+An ATmega48-20PU, the original ATmega48, programmed with a USB ISP programmer. The simulator offers it as a chip of
+its own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE in MCUCR. DIP parts of the
+ATtiny85, ATtiny84A, ATtiny2313A, and ATmega328P are to join it, and an Arduino Mega 2560 can run measurement sketches
+on the ATmega2560 with no programmer. The programmer has no debugWIRE, JTAG, or high-voltage programming, so no
+measurement may program RSTDISBL or DWEN.
 
 - **V2. Timer timing.** The datasheet says the first count after a timer selects clk/N comes 1 to N+1 cycles
   later; the simulator gives 1 to N (a clock select takes effect one cycle after the write, and the timer counts at the
@@ -49,6 +52,15 @@ own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
   power-down and power-save, where the oscillator stops, and keeps it running in the others. The ATmega48, with CKOUT
   programmed, can show it.
+
+- **V4. DWDR without a debugger.** The datasheets give DWDR as a read/write register with a reset value of 0, and say
+  that only the debugWIRE system can access it, so it cannot be used as a general purpose register. The simulator does
+  not hook it. The ATmega48 can show what a program reads back after writing DWDR with DWEN unprogrammed.
+- **V5. ATtiny2313A DWDR.** The ATtiny2313A/4313 datasheet describes DWDR but gives it no address, and its register
+  summary lists 0x1F as reserved. The ATtiny2313A can show whether any I/O address behaves as DWDR.
+- **V6. OCDR on the ATmega2560.** The datasheet says a write to OCDR sets IDRD, and a read returns the 7 low bits of
+  OCDR with IDRD as bit 7; the debugger clears IDRD. It also says that where OCDR shares an I/O location, a program
+  reaches OCDR only with OCDEN programmed and a debugger enabling it. An Arduino Mega sketch can show which applies.
 
 ## Every AVR chip
 
@@ -84,15 +96,36 @@ own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE
 
 - **G12. ISP serial programming.** The SPI programming protocol (Programming Enable; read and write flash, EEPROM, fuses,
   lock bits; read the signature) is not modeled.
-- **G13. debugWIRE.** DWEN and DWDR are not modeled.
-- **G14. JTAG and OCDR on the ATmega2560.** The JTAG pins are handled; the protocol and MONDR (OCDR) are not.
+- **G13. debugWIRE.** DWEN and DWDR are not modeled. What a program can see is in scope: with DWEN programmed, RESET is
+  the debugWIRE line (an open-drain I/O with its pull-up on), so it neither resets the chip nor works as a port pin;
+  DWDR is at I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, and 0x27 on the ATtiny24/44/84 (see V4
+  and V5). DWEN is bit 6 of the high fuse byte, bit 7 on the ATtiny2313A/4313. The debugWIRE wire protocol is out of
+  scope: a debugger connects to the simulator through D1 instead.
+- **G14. JTAG and OCDR on the ATmega2560.** The JTAG pins are handled (JTAGEN, JTD). OCDR at I/O 0x31 is not (see V6).
+  The JTAG protocol (boundary scan, programming, and on-chip debugging) is out of scope: a debugger connects to the
+  simulator through D1 instead.
+
+## Debugging
+
+Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
+which a simulator can provide in place of a hardware debugger.
+
+- **D1. GDB server for the AVR boards.** The simulator does not present itself to a debugger. A GDB remote serial
+  protocol server on a local TCP port would let avr-gdb set breakpoints, step, and read registers, memory, and
+  variables. The core's `AvrDebugger` already has breakpoints, data watches, and stepping; the app does not expose it.
+- **D2. Arduino IDE 2 and VS Code configuration.** The Arduino AVR Boards platform does not configure the Arduino IDE 2
+  debugger, so its debug button is disabled for the Uno, Nano, and Mega. A board package that points the debugger at
+  D1, and a sample VS Code launch configuration, are needed.
+- **D3. GDB server for the ESP32 and RP2040/RP2350 boards.** D1 for the other architectures.
+- **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
+  has the REPL and print but no step debugger. What the simulator should offer is an open design question.
 
 ## ATmega328P family and ATmega2560
 
 - **M2. Read-while-write.** The datasheet leaves undefined what happens when the CPU reads the RWW section (an
   instruction fetch, LPM, or an interrupt vector) while RWWSB is set; it says only that the software may end up in an
   unknown state. The simulator reads the flash as it is. Measuring it needs a chip with a boot loader section (the
-  ATmega88 and up); the ATmega48 has none.
+  ATmega88 and up), such as the ATmega328P of the validation hardware; the ATmega48 has none.
 - **M4. Timer2 asynchronous wake-up timing.** The cycle-exact start of a wake-up from power-save on the timer clock.
 - **M5. ADC CKADC2 phase.** A conversion the program starts does not depend on the phase of the ADC clock.
 
@@ -109,7 +142,7 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
   and TOV1 read back after a synchronization delay, and its synchronization figure gives "1 PCK", "~1 CK", and "1..2
   PCK" delays without saying clearly which signal has which. The simulator reads them without delay. A TCNT1 write is
   simulated: it reaches the counter a cycle later, or two in asynchronous mode (the datasheet's most). Only an ATtiny85
-  can settle this, and the validation hardware has none.
+  can settle this.
 - **T85-7. Reset pin as I/O (PB5).** See G9.
 - **T85-8. Clock options.** Only the internal 8 MHz oscillator, the same divided by 8, and the 16 MHz PLL are offered;
   not the crystal on PB3 and PB4, the 128 kHz oscillator, or the 6.4 MHz ATtiny15 compatibility mode.
@@ -187,9 +220,13 @@ appearance.
 
 1. Fuses and clocks: the ATtiny and ATmega2560 parts of G4 and G9, T84-4, T313-6, T85-8, and G21; G10 with G12;
    G6 once the ATmega48 is measured.
-2. Self-programming: G11.
-3. Programming and debug interfaces: G12, G13, G14; then G19 and V2, measured on the ATmega48.
-4. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
+2. Debugging: D1 and D2.
+3. Self-programming: G11.
+4. What a program sees of the debug interfaces: G13 and G14; then G19, V2, and V4 to V6, measured on the validation
+   hardware.
+5. D3, then D4.
+6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
    rest.
-5. M4, M5, MC3, T85-4, and M2 when a chip to measure it is at hand.
-6. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
+7. M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
+   becomes worth its cost.
+8. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
