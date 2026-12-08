@@ -241,7 +241,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// picoseconds that passed.</summary>
     public ulong RunRound()
     {
-        if (Execution.Halted) return 0;
+        if (Execution.Halted) return RunHalted();
         if (!fifoEventsConnected || Bus.Sio.FifoWritten is null)
         {
             Bus.Sio.FifoWritten = core => Cores[core].SignalEvent();
@@ -296,9 +296,26 @@ public sealed class Rp2040Chip : IArmDebugTarget
         return elapsed;
     }
 
+    /// <summary>A round with the cores halted by a debugger: the cores run nothing, while time, the peripherals, and
+    /// the clocks go on, up to the timer's next alarm (unless the timer pauses for debug) or the idle limit.</summary>
+    ulong RunHalted()
+    {
+        ulong limit = Peripherals.Active ? ActiveIdleLimitPicoseconds : IdleLimitPicoseconds;
+        ulong elapsed = limit;
+        if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, limit);
+        Advance(elapsed);
+        if (resetRequested)
+        {
+            resetRequested = false;
+            Reset();
+        }
+        return elapsed;
+    }
+
     /// <summary>Picoseconds until the timer's next alarm, or null.</summary>
     ulong? TimerDeadlinePicoseconds()
     {
+        if (Execution.Halted && Timer.PausesForDebug) return null;
         if (Timer.TicksToNextAlarm is not ulong ticks || Watchdog.ReferenceCyclesToNextTick is not ulong first) return null;
         ulong refHz = Clocks.RefHz;
         if (0 == refHz) return null;
@@ -313,8 +330,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         UInt128 total = (UInt128)picoseconds * Clocks.RefHz + referenceRemainder;
         ulong referenceCycles = (ulong)(total / PicosecondsPerSecond);
         referenceRemainder = total % PicosecondsPerSecond;
-        ulong ticks = Watchdog.CountReference(referenceCycles);
-        if (0 == (Resets.InReset & (1u << 21))) Timer.Count(ticks);
+        bool debugHalted = Execution.Halted;
+        ulong ticks = Watchdog.CountReference(referenceCycles, debugHalted);
+        if (0 == (Resets.InReset & (1u << 21)) && !(debugHalted && Timer.PausesForDebug)) Timer.Count(ticks);
         ulong sysHz = Clocks.SysHz;
         UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
         ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
@@ -327,12 +345,13 @@ public sealed class Rp2040Chip : IArmDebugTarget
     public void RunSeconds(double seconds)
     {
         ulong stop = TimePicoseconds + (ulong)(seconds * PicosecondsPerSecond);
-        while (TimePicoseconds < stop && !Execution.Halted) RunRound();
+        while (TimePicoseconds < stop) RunRound();
     }
 
-    /// <summary>A debugger's control of the cores: breakpoints, steps, and halts. While the chip is halted,
-    /// <see cref="RunRound"/> runs nothing and time stands still. A halt ends the round it happens in, which still
-    /// counts as a whole turn of {Quantum} cycles.</summary>
+    /// <summary>A debugger's control of the cores: breakpoints, watchpoints, steps, and halts. While the cores are
+    /// halted, <see cref="RunRound"/> runs neither core, and time, the clocks, and the peripherals go on; the timer and
+    /// the watchdog's countdown pause as their debug-pause bits say. A halt ends the round it happens in, which still
+    /// counts as a whole turn of 64 cycles.</summary>
     public ArmExecutionControl Execution { get; }
 
     ushort? FetchForDebugger(uint address)

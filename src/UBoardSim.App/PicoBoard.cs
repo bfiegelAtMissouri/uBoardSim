@@ -130,16 +130,16 @@ public sealed class PicoBoard
     /// <summary>The chip, as a debugger sees it.</summary>
     public IArmDebugTarget DebugTarget => null != rp2040 ? rp2040 : rp2350!;
 
-    /// <summary>True while a debugger holds the chip halted: <see cref="Run"/> runs nothing and time stands still.
-    /// </summary>
+    /// <summary>True while a debugger holds the cores halted: <see cref="Run"/> runs neither core, while time and the
+    /// peripherals go on.</summary>
     public bool Halted => DebugTarget.Execution.Halted;
 
-    /// <summary>Runs at least <paramref name="seconds"/> of emulated time, or until a debugger halts the chip.</summary>
+    /// <summary>Runs at least <paramref name="seconds"/> of emulated time.</summary>
     public void Run(double seconds)
     {
         if (ResetCount != resetsSeen) Restore();
         ulong stop = (ulong)(Seconds * 1e12 + seconds * 1e12);
-        while ((null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds) < stop && !Halted)
+        while ((null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds) < stop)
         {
             if (0 < typed.Count) Feed();
             if (null != rp2040) rp2040.RunRound();

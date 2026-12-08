@@ -7,7 +7,8 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// <summary>
 /// The watchdog: its tick generator (TICK), which divides clk_ref by CYCLES into the 1 µs tick the timer counts; the
 /// countdown, which loses two a tick (erratum RP2040-E1) and requests a reset at zero; the forced reset (CTRL
-/// TRIGGER); and the scratch registers, which a reset keeps.
+/// TRIGGER); and the scratch registers, which a reset keeps. CTRL's PAUSE_DBG0 and PAUSE_DBG1 pause the countdown
+/// while the cores are halted by a debugger.
 /// </summary>
 public sealed class Watchdog : IRpDevice
 {
@@ -25,14 +26,20 @@ public sealed class Watchdog : IRpDevice
 
     uint TickCycles => tick & 0x1FF;
 
-    /// <summary>Counts <paramref name="referenceCycles"/> cycles of clk_ref; returns the ticks generated.</summary>
-    public ulong CountReference(ulong referenceCycles)
+    /// <summary>Whether the countdown pauses while the cores are halted by a debugger (CTRL.PAUSE_DBG0 or
+    /// PAUSE_DBG1; the cores halt together).</summary>
+    public bool PausesForDebug => 0 != (control & 0x0600_0000);
+
+    /// <summary>Counts <paramref name="referenceCycles"/> cycles of clk_ref; returns the ticks generated. With
+    /// <paramref name="debugHalted"/>, the countdown pauses as <see cref="PausesForDebug"/> says; the ticks go on.
+    /// </summary>
+    public ulong CountReference(ulong referenceCycles, bool debugHalted = false)
     {
         if (!TickEnabled || 0 == TickCycles) return 0;
         pendingReferenceCycles += referenceCycles;
         ulong ticks = pendingReferenceCycles / TickCycles;
         pendingReferenceCycles -= ticks * TickCycles;
-        if (0 != ticks && 0 != (control & (1u << 30)))
+        if (0 != ticks && 0 != (control & (1u << 30)) && !(debugHalted && PausesForDebug))
         {
             ulong decrement = 2 * ticks;
             if (countdown <= decrement)
@@ -88,7 +95,8 @@ public sealed class Watchdog : IRpDevice
 
 /// <summary>
 /// The 64-bit microsecond timer, which counts the watchdog's ticks, with its four alarms on the low 32 bits, each an
-/// interrupt (TIMER_IRQ_0 to 3). Reading TIMELR latches the high half for TIMEHR.
+/// interrupt (TIMER_IRQ_0 to 3). Reading TIMELR latches the high half for TIMEHR. DBGPAUSE (DBG0 and DBG1, both set
+/// at reset) pauses it while the cores are halted by a debugger.
 /// </summary>
 public sealed class Timer : IRpDevice
 {
@@ -96,9 +104,14 @@ public sealed class Timer : IRpDevice
     uint latchedHigh;
     readonly uint[] alarm = new uint[4];
     uint armed, raw, enable, force;
+    uint debugPause = 7;
     bool paused;
 
     public ulong Time => time;
+
+    /// <summary>Whether the timer pauses while the cores are halted by a debugger (DBGPAUSE.DBG0 or DBG1; the cores
+    /// halt together).</summary>
+    public bool PausesForDebug => 0 != (debugPause & 6);
 
     /// <summary>The interrupt lines TIMER_IRQ_0 to 3.</summary>
     public uint InterruptLines => (raw | force) & enable;
@@ -149,7 +162,7 @@ public sealed class Timer : IRpDevice
             case 0x20: return armed;
             case 0x24: return (uint)(time >> 32);
             case 0x28: return (uint)time;
-            case 0x2C: return 7;
+            case 0x2C: return debugPause;
             case 0x30: return paused ? 1u : 0;
             case 0x34: return raw;
             case 0x38: return enable;
@@ -173,6 +186,7 @@ public sealed class Timer : IRpDevice
                 armed |= 1u << (int)((offset - 0x10) / 4);
                 break;
             case 0x20: armed &= ~(value & 0xF); break;
+            case 0x2C: debugPause = 1 | (value & 6); break;
             case 0x30: paused = 0 != (value & 1); break;
             case 0x34: raw &= ~(value & 0xF); break;
             case 0x38: enable = value & 0xF; break;

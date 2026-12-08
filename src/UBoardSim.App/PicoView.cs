@@ -532,25 +532,19 @@ public sealed class PicoView : UserControl
         owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
         lastWall = now;
         var budget = Stopwatch.StartNew();
-        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds && !Board.Halted)
+        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             Board.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
             GdbServer?.Poll();
         }
-        if (Board.Halted)
-        {
-            owedSeconds = 0;
-            measuredSince = now;
-            simulatedSince = Board.Seconds;
-            statusText.Text = $"Halted by the debugger at {Board.Seconds:0.000} s of emulated time.{GdbText()}";
-        }
-        else if (1000 <= now - measuredSince)
+        if (1000 <= now - measuredSince)
         {
             double speed = (Board.Seconds - simulatedSince) * 1000 / (now - measuredSince);
             measuredSince = now;
             simulatedSince = Board.Seconds;
-            statusText.Text = $"{Board.Seconds:0.0} s emulated, {100 * speed:0}% of real time{GdbText()}";
+            string state = Board.Halted ? "Cores halted by the debugger; " : "";
+            statusText.Text = $"{state}{Board.Seconds:0.0} s emulated, {100 * speed:0}% of real time{GdbText()}";
         }
         Draw();
     }

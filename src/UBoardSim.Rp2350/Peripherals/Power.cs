@@ -70,7 +70,8 @@ public sealed class Powman : IRpAtomicDevice
 
 /// <summary>
 /// The watchdog: the countdown, which loses one a tick of the TICKS block's watchdog generator and requests a reset
-/// at zero; the forced reset (CTRL.TRIGGER); and the scratch registers and REASON, which a reset keeps.
+/// at zero; the forced reset (CTRL.TRIGGER); and the scratch registers and REASON, which a reset keeps. CTRL's
+/// PAUSE_DBG0 and PAUSE_DBG1 pause the countdown while the cores are halted by a debugger.
 /// </summary>
 public sealed class Watchdog : IRpDevice
 {
@@ -82,10 +83,15 @@ public sealed class Watchdog : IRpDevice
 
     bool Enabled => 0 != (registers[0x00] & (1u << 30));
 
-    /// <summary>Counts <paramref name="ticks"/> watchdog ticks.</summary>
-    public void Count(ulong ticks)
+    /// <summary>Whether the countdown pauses while the cores are halted by a debugger (CTRL.PAUSE_DBG0 or
+    /// PAUSE_DBG1; the cores halt together).</summary>
+    public bool PausesForDebug => 0 != (registers[0x00] & 0x0600_0000);
+
+    /// <summary>Counts <paramref name="ticks"/> watchdog ticks; with <paramref name="debugHalted"/>, not while
+    /// <see cref="PausesForDebug"/>.</summary>
+    public void Count(ulong ticks, bool debugHalted = false)
     {
-        if (0 == ticks || !Enabled) return;
+        if (0 == ticks || !Enabled || (debugHalted && PausesForDebug)) return;
         if (countdown <= ticks)
         {
             countdown = 0;

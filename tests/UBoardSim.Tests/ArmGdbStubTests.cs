@@ -59,14 +59,19 @@ public class ArmGdbStubTests
 
     private static string Hex32(uint value) => Convert.ToHexString(BitConverter.GetBytes(value)).ToLowerInvariant();
 
-    [Fact(DisplayName = "ARM GDB: attaching halts both cores and time; the cores are threads 1 and 2")]
+    [Fact(DisplayName = "ARM GDB: attaching halts both cores; the cores are threads 1 and 2")]
     public void AttachHalts()
     {
         var (chip, stub) = Attached();
         Assert.True(chip.Execution.Halted);
+        uint pc0 = chip.Cores[0].Pc, pc1 = chip.Cores[1].Pc;
+        ulong cycles = chip.Cores[0].Cycles;
         ulong time = chip.TimePicoseconds;
-        Assert.Equal(0ul, chip.RunRound());
-        Assert.Equal(time, chip.TimePicoseconds);
+        Assert.True(0 < chip.RunRound());
+        Assert.True(time < chip.TimePicoseconds);
+        Assert.Equal(pc0, chip.Cores[0].Pc);
+        Assert.Equal(pc1, chip.Cores[1].Pc);
+        Assert.Equal(cycles, chip.Cores[0].Cycles);
         Assert.Equal("T02thread:1;", stub.Handle("?"));
         Assert.Equal("m1,2", stub.Handle("qfThreadInfo"));
         Assert.Equal("l", stub.Handle("qsThreadInfo"));
@@ -209,6 +214,53 @@ public class ArmGdbStubTests
         Assert.Equal("aabb", stub.Handle("m10000010,2"));
         Assert.Equal("E01", stub.Handle("m30000000,4"));
         Assert.Equal("00100020", stub.Handle("m0,4")); // the ROM's initial SP
+    }
+
+    [Fact(DisplayName = "RP2040: while the cores are halted, time goes on; the timer and the watchdog's countdown pause as DBGPAUSE and CTRL.PAUSE_DBG say")]
+    public void Rp2040PausesForDebug()
+    {
+        var (chip, _) = Attached();
+        chip.Resets.Write(0x00, 0); // take the timer out of reset
+        Assert.Equal(7u, chip.Timer.Read(0x2C));
+        chip.Watchdog.Write(0x2C, (1u << 9) | 12); // a tick every 12 clk_ref cycles
+        chip.Watchdog.Write(0x04, 0x10_0000);
+        chip.Watchdog.Write(0x00, 0x4600_0000); // enabled, PAUSE_DBG0 and PAUSE_DBG1
+        ulong timer = chip.Timer.Time;
+        uint countdown = chip.Watchdog.Read(0x00) & 0xFF_FFFF;
+        chip.RunSeconds(0.01);
+        Assert.Equal(timer, chip.Timer.Time);
+        Assert.Equal(countdown, chip.Watchdog.Read(0x00) & 0xFF_FFFF);
+        chip.Timer.Write(0x2C, 0);
+        Assert.Equal(1u, chip.Timer.Read(0x2C));
+        chip.Watchdog.Write(0x00, 0x4000_0000);
+        chip.RunSeconds(0.01);
+        Assert.True(timer < chip.Timer.Time);
+        Assert.True(countdown > (chip.Watchdog.Read(0x00) & 0xFF_FFFF));
+        Assert.True(chip.Execution.Halted);
+    }
+
+    [Fact(DisplayName = "RP2350: while the cores are halted, the timers pause as DBGPAUSE says and MTIME as MTIME_CTRL says")]
+    public void Rp2350PausesForDebug()
+    {
+        var chip = new Rp2350Chip();
+        chip.LoadRom(Rom());
+        var stub = new ArmGdbStub(chip);
+        stub.Attach();
+        chip.Resets.Write(0x00, 0); // take the timers out of reset
+        Assert.Equal(7u, chip.Timers[0].Read(0x2C));
+        foreach (int generator in new[] { 2, 3 }) // the TICKS block's TIMER0 and TIMER1 generators
+        {
+            chip.Ticks.Write((uint)(12 * generator + 4), 12);
+            chip.Ticks.Write((uint)(12 * generator), 1);
+        }
+        chip.Timers[1].Write(0x2C, 0);
+        ulong time0 = chip.Timers[0].Time, time1 = chip.Timers[1].Time;
+        ulong picoseconds = chip.TimePicoseconds;
+        chip.RunSeconds(0.01);
+        Assert.True(picoseconds + 10_000_000_000 <= chip.TimePicoseconds);
+        Assert.Equal(time0, chip.Timers[0].Time);
+        Assert.True(time1 < chip.Timers[1].Time);
+        Assert.True(chip.Bus.Sio.TimerPausesForDebug);
     }
 
     [Fact(DisplayName = "ARM GDB: \"monitor reset\" resets the chip and leaves it halted; detaching lets it run")]

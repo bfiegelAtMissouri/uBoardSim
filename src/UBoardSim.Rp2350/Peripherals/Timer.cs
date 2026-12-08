@@ -17,9 +17,14 @@ public sealed class Timer : IRpDevice
     uint latchedHigh, pendingLow;
     readonly uint[] alarm = new uint[4];
     uint armed, raw, enable, force, source;
+    uint debugPause = 7;
     bool paused, locked;
 
     public ulong Time => time;
+
+    /// <summary>Whether the timer pauses while the cores are halted by a debugger (DBGPAUSE.DBG0 or DBG1, both set at
+    /// reset; the cores halt together).</summary>
+    public bool PausesForDebug => 0 != (debugPause & 6);
 
     /// <summary>Whether the timer counts clk_sys cycles instead of ticks.</summary>
     public bool CountsSystemClock => 0 != (source & 1);
@@ -33,6 +38,7 @@ public sealed class Timer : IRpDevice
         latchedHigh = pendingLow = 0;
         Array.Clear(alarm);
         armed = raw = enable = force = source = 0;
+        debugPause = 7;
         paused = locked = false;
     }
 
@@ -83,7 +89,7 @@ public sealed class Timer : IRpDevice
             case 0x20: return armed;
             case 0x24: return (uint)(time >> 32);
             case 0x28: return (uint)time;
-            case 0x2C: return 3;
+            case 0x2C: return debugPause;
             case 0x30: return paused ? 1u : 0;
             case 0x34: return locked ? 1u : 0;
             case 0x38: return source;
@@ -109,6 +115,7 @@ public sealed class Timer : IRpDevice
                 armed |= 1u << (int)((offset - 0x10) / 4);
                 break;
             case 0x20: armed &= ~(value & 0xF); break;
+            case 0x2C: debugPause = 1 | (value & 6); break;
             case 0x30: paused = 0 != (value & 1); break;
             case 0x34: locked |= 0 != (value & 1); break;
             case 0x38: source = value & 1; break;

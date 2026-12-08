@@ -56,6 +56,10 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
         if (0 != (mtimeControl & 1)) mtime += ticks;
     }
 
+    /// <summary>Whether MTIME pauses while the cores are halted by a debugger (MTIME_CTRL.DBGPAUSE_CORE0 or
+    /// DBGPAUSE_CORE1, both set at reset; the cores halt together).</summary>
+    public bool TimerPausesForDebug => 0 != (mtimeControl & 0xC);
+
     /// <summary>Whether MTIME counts clk_sys rather than ticks (MTIME_CTRL.FULLSPEED).</summary>
     public bool TimerFullSpeed => 0 != (mtimeControl & 2);
 

@@ -27,11 +27,11 @@ public enum ArmHaltReason
 
 /// <summary>
 /// A debugger's control of a multicore Arm chip's execution: breakpoints, watchpoints, single steps of one core, and
-/// halting. A
-/// halt stops every core (GDB's all-stop mode), and while the chip is halted its time does not advance. A chip calls
-/// <see cref="HaltBefore"/> before each instruction of each core and <see cref="AfterStep"/> after it, and each core's
-/// bus reports its data accesses to <see cref="Accessed"/> while <see cref="HasWatches"/> is true; a watched access
-/// halts the chip after the instruction that made it, as the Data Watchpoint and Trace unit does. With a debugger
+/// halting. A halt stops every core together, as GDB's all-stop mode and OpenOCD's SMP configuration of the RP2040 and
+/// RP2350 do; what else stops while the cores are halted is the chip's to say. A chip calls <see cref="HaltBefore"/>
+/// before each instruction of each core and <see cref="AfterStep"/> after it, and each core's bus reports its data
+/// accesses to <see cref="Accessed"/> while <see cref="HasWatches"/> is true; a watched access halts the cores after
+/// the instruction that made it, as the Data Watchpoint and Trace unit does. With a debugger
 /// attached (<see cref="Attached"/>), BKPT halts the chip with the PC at the BKPT, as halting debug does, and resuming
 /// there halts again; the debugger moves the PC past it. Without a debugger, BKPT runs and faults.
 /// </summary>

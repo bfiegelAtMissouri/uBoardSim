@@ -313,7 +313,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
     /// picoseconds that passed.</summary>
     public ulong RunRound()
     {
-        if (Execution.Halted) return 0;
+        if (Execution.Halted) return RunHalted();
         if (!fifoEventsConnected || Bus.Sio.FifoWritten is null)
         {
             Bus.Sio.FifoWritten = core => Cores[core].SignalEvent();
@@ -370,6 +370,23 @@ public sealed class Rp2350Chip : IArmDebugTarget
         return elapsed;
     }
 
+    /// <summary>A round with the cores halted by a debugger: the cores run nothing, while time, the peripherals, and
+    /// the clocks go on, up to a timer's next alarm (unless that timer pauses for debug) or the idle limit.</summary>
+    ulong RunHalted()
+    {
+        ulong sysHz = Math.Max(1, Clocks.SystemHz);
+        ulong limit = Peripherals.Active ? ActiveIdleLimitPicoseconds : IdleLimitPicoseconds;
+        ulong elapsed = limit;
+        if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, limit);
+        Advance(elapsed, sysHz);
+        if (resetRequested)
+        {
+            resetRequested = false;
+            Reset();
+        }
+        return elapsed;
+    }
+
     /// <summary>Picoseconds until a timer's next alarm, or null.</summary>
     ulong? TimerDeadlinePicoseconds()
     {
@@ -378,6 +395,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         ulong? best = null;
         for (int t = 0; 2 > t; ++t)
         {
+            if (Execution.Halted && Timers[t].PausesForDebug) continue;
             if (Timers[t].TicksToNextAlarm is not ulong ticks) continue;
             int generator = 0 == t ? UBoardSim.Rp2350.Peripherals.Ticks.Timer0 : UBoardSim.Rp2350.Peripherals.Ticks.Timer1;
             if (Ticks.CyclesToNextTick(generator) is not ulong first) continue;
@@ -399,19 +417,23 @@ public sealed class Rp2350Chip : IArmDebugTarget
         ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);
         systemRemainder = systemTotal % PicosecondsPerSecond;
         uint inReset = Resets.InReset;
+        bool debugHalted = Execution.Halted;
         for (int t = 0; 2 > t; ++t)
         {
             ulong ticks = Ticks.Count(0 == t ? UBoardSim.Rp2350.Peripherals.Ticks.Timer0 : UBoardSim.Rp2350.Peripherals.Ticks.Timer1, referenceCycles);
             if (0 != (inReset & (1u << (0 == t ? ResetTimer0 : ResetTimer1)))) continue;
+            if (debugHalted && Timers[t].PausesForDebug) continue;
             Timers[t].Count(Timers[t].CountsSystemClock ? systemCycles : ticks);
         }
-        Watchdog.Count(Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.Watchdog, referenceCycles));
+        Watchdog.Count(Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.Watchdog, referenceCycles), debugHalted);
         ulong riscvTicks = Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.RiscV, referenceCycles);
-        Bus.Sio.CountTimer(Bus.Sio.TimerFullSpeed ? systemCycles : riscvTicks);
+        if (!(debugHalted && Bus.Sio.TimerPausesForDebug))
+            Bus.Sio.CountTimer(Bus.Sio.TimerFullSpeed ? systemCycles : riscvTicks);
         for (int c = 0; 2 > c; ++c)
         {
             ulong sysTickTicks = Ticks.Count(0 == c ? UBoardSim.Rp2350.Peripherals.Ticks.Proc0 : UBoardSim.Rp2350.Peripherals.Ticks.Proc1, referenceCycles);
-            if (0 != sysTickTicks) Cores[c].CountSysTickReference((uint)Math.Min(uint.MaxValue, sysTickTicks));
+            // SysTick does not count while its core is halted for debugging.
+            if (0 != sysTickTicks && !debugHalted) Cores[c].CountSysTickReference((uint)Math.Min(uint.MaxValue, sysTickTicks));
         }
         Peripherals.Tick(systemCycles, sysHz, Clocks.PeripheralHz, Clocks.AdcHz, inReset, SystemCycles);
         SystemCycles += systemCycles;
@@ -421,12 +443,13 @@ public sealed class Rp2350Chip : IArmDebugTarget
     public void RunSeconds(double seconds)
     {
         ulong stop = TimePicoseconds + (ulong)(seconds * PicosecondsPerSecond);
-        while (TimePicoseconds < stop && !Execution.Halted) RunRound();
+        while (TimePicoseconds < stop) RunRound();
     }
 
-    /// <summary>A debugger's control of the cores: breakpoints, steps, and halts. While the chip is halted,
-    /// <see cref="RunRound"/> runs nothing and time stands still. A halt ends the round it happens in, which still
-    /// counts as a whole turn of {Quantum} cycles.</summary>
+    /// <summary>A debugger's control of the cores: breakpoints, watchpoints, steps, and halts. While the cores are
+    /// halted, <see cref="RunRound"/> runs neither core, and time, the clocks, and the peripherals go on; the timers,
+    /// the watchdog's countdown, and the RISC-V platform timer pause as their debug-pause bits say, and SysTick stops.
+    /// A halt ends the round it happens in, which still counts as a whole turn of 64 cycles.</summary>
     public ArmExecutionControl Execution { get; }
 
     ushort? FetchForDebugger(uint address)
