@@ -161,4 +161,37 @@ public class ClockSourceTests
 
         Assert.Null(Chip(0xE2).ClockOutputPin); // CKOUT unprogrammed
     }
+
+    [Theory(DisplayName = "ATmega2560 clock source: the ATmega328P's sources with 14 CK, and the 128 kHz oscillator's 4 ms and 64 ms")]
+    // low fuse, kind, power-down start-up CK, reset delay ms
+    [InlineData(0xFF, AvrClockSourceKind.Crystal, 16 * 1024, 65)] // the Mega's fuses
+    [InlineData(0xE2, AvrClockSourceKind.CalibratedRc, 6, 65)]
+    [InlineData(0xD3, AvrClockSourceKind.Rc128kHz, 6, 4)]
+    [InlineData(0xE3, AvrClockSourceKind.Rc128kHz, 6, 64)]
+    [InlineData(0xE4, AvrClockSourceKind.LowFrequencyCrystal, 1024, 65)]
+    [InlineData(0xE1, AvrClockSourceKind.Reserved, 0, 0)]
+    public void Atmega2560Decoding(int low, AvrClockSourceKind kind, long powerDownClocks, double delayMs)
+    {
+        var source = AvrClockSource.Atmega2560((byte)low);
+        Assert.Equal(kind, source.Kind);
+        if (AvrClockSourceKind.Reserved == kind)
+        {
+            return;
+        }
+        Assert.Equal(powerDownClocks, source.PowerDownStartupClocks);
+        Assert.Equal(14, source.ResetClocks);
+        Assert.Equal(delayMs / 1000, source.ResetDelaySeconds, 9);
+    }
+
+    [Fact(DisplayName = "ATmega2560 clock source: the Mega's crystal fuses give a reset time-out of 14 CK + 65 ms and a 16K CK wake-up from power-down, and leave Timer2's TOSC pins alone")]
+    public void Mega2560Crystal()
+    {
+        var mega = new ArduinoMega2560();
+        Assert.Equal(AvrClockSourceKind.Crystal, mega.ClockSource!.Kind);
+        Assert.Equal(16_000_000, mega.CpuFrequencyHz);
+        Assert.Equal(14 + (long)Math.Round(65e-3 * 16e6), mega.ResetTimeout);
+        Assert.Equal(16 * 1024, mega.PowerManagement.PowerDownStartupCycles);
+        Assert.Null(mega.ClockOutputPin);
+        Assert.DoesNotContain(mega.Timers, timer => timer.OscillatorPinsHeld);
+    }
 }

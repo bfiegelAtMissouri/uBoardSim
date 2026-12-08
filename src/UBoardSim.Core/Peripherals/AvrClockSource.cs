@@ -84,14 +84,27 @@ public sealed record AvrClockSource(AvrClockSourceKind Kind, double? OscillatorH
     /// (<paramref name="resetDisabled"/>), which lengthens the shortest start-up of the internal oscillators to 4.1 ms
     /// so that programming mode can be entered.
     /// </summary>
-    public static AvrClockSource AtmegaX8(byte low, bool resetDisabled)
+    public static AvrClockSource AtmegaX8(byte low, bool resetDisabled) =>
+        Atmega(low, resetDisabled, AtmegaX8ResetClocks, ResetDelays);
+
+    /// <summary>
+    /// The clock source that the low fuse <paramref name="low"/> selects on an ATmega2560 (the ATmega640/1280/1281/2560/
+    /// 2561 datasheet, Atmel document 2549Q, section "System Clock and Clock Options"): the ATmega328P's sources and
+    /// start-up times, with 14 CK, and the 128 kHz oscillator's delays of 4 ms and 64 ms. XTAL1 and XTAL2 are pins of
+    /// their own, not port pins, and CLKO is PE7.
+    /// </summary>
+    public static AvrClockSource Atmega2560(byte low) => Atmega(low, false, AttinyResetClocks, AttinyResetDelays);
+
+    /// <summary>The ATmega328P family's and the ATmega2560's clock sources: <paramref name="resetClocks"/> CK in the
+    /// reset time-out, and <paramref name="rc128kHzDelays"/> the 128 kHz oscillator's delays.</summary>
+    private static AvrClockSource Atmega(byte low, bool resetDisabled, int resetClocks, double[] rc128kHzDelays)
     {
         int cksel = low & 0x0F;
         int sut = (low >> 4) & 0x03;
         bool divideBy8 = 0 == (low & 0x80);
         bool clockOutput = 0 == (low & 0x40);
         AvrClockSource Make(AvrClockSourceKind kind, double? hz, long powerDown, double delay, bool xtal1, bool xtal2) =>
-            new(kind, hz, powerDown, AtmegaX8ResetClocks, delay, xtal1, xtal2, divideBy8, clockOutput);
+            new(kind, hz, powerDown, resetClocks, delay, xtal1, xtal2, divideBy8, clockOutput);
         AvrClockSource Reserved() => Make(AvrClockSourceKind.Reserved, null, 0, 0, true, true);
 
         switch (cksel)
@@ -105,7 +118,8 @@ public sealed record AvrClockSource(AvrClockSourceKind Kind, double? OscillatorH
                 {
                     return Reserved();
                 }
-                double delay = 0 == sut && resetDisabled ? ResetDelays[1] : ResetDelays[sut];
+                double[] delays = 0b0010 == cksel ? ResetDelays : rc128kHzDelays;
+                double delay = 0 == sut && resetDisabled ? delays[1] : delays[sut];
                 return 0b0010 == cksel
                     ? Make(AvrClockSourceKind.CalibratedRc, 8e6, 6, delay, false, false)
                     : Make(AvrClockSourceKind.Rc128kHz, 128e3, 6, delay, false, false);

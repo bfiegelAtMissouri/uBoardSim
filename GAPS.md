@@ -73,13 +73,14 @@ measurement may program RSTDISBL or DWEN.
 
 ### Clocks
 
-- **G4. Clock sources.** On the ATmega328P family and the ATtiny chips the fuses choose the clock, its start-up
-  times, and the XTAL pins. The ATmega2560's fuses do not yet: it runs at the frequency given, with a fixed start-up
-  time. The datasheets give the reset delays
-  as 4.1 ms and 65 ms on the ATmega328P family and 4 ms and 64 ms on the ATtiny chips, at VCC = 5 V; the simulator uses
-  them at every supply voltage. The ATtiny25/45/85's PLL clock table gives its power-down start-up as 14 CK, 1K or
-  16K CK, and 4 or 64 ms, and its additional delay from reset as 4 ms; the simulator times the reset time-out as 14 CK
-  and 4 ms, as for the other sources, and the ATtiny85 can measure it.
+- **G4. Clock start-up delays.** The fuses choose the clock, its start-up times, and the XTAL pins on every AVR chip
+  (the Arduino Mega has no fuse properties: its ATmega2560 runs with the Mega's fuses, a 16 MHz crystal). The
+  datasheets give the reset delays at VCC = 5 V: 4.1 ms and 65 ms on the ATmega chips (4 ms and 64 ms for the
+  ATmega2560's 128 kHz oscillator) and 4 ms and 64 ms on the ATtiny chips. The watchdog oscillator that times them
+  changes with the supply voltage; the simulator uses the 5 V delays at every voltage. The ATtiny25/45/85's PLL clock
+  table gives its power-down start-up as 14 CK, 1K or 16K CK, and 4 or 64 ms, and its additional delay from reset as
+  4 ms; the simulator times the reset time-out as 14 CK and 4 ms, as for the other sources, and the ATtiny85 can
+  measure it.
 - **G21. Peripheral timing after a CLKPR change.** The EEPROM's programming time, the self-programming time, the ADC's
   settling time, the brown-out detector's minimum pulse, and the baud, SPI, and SCL rates that the simulator reports
   are worked out from the clock frequency after a reset. A program that changes CLKPR changes the CPU's cycle time
@@ -217,7 +218,7 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: the ATmega2560 part of G4, the ATtiny part of G9, and G21; G10 with G12;
+1. Fuses and clocks: the ATtiny part of G9, and G21; G10 with G12;
    G6 once the ATmega48 is measured.
 2. Debugging: D1 and D2.
 3. Self-programming: G11.

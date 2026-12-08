@@ -268,7 +268,8 @@ public abstract class AvrBoard : IBoard
         foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
         {
             timer.Clock = Clock;
-            timer.OscillatorPinsHeld = true == ClockSource?.UsesXtal1;
+            // TOSC1 and TOSC2 are XTAL1 and XTAL2 where those are port pins (the ATmega328P family).
+            timer.OscillatorPinsHeld = true == ClockSource?.UsesXtal1 && null != chip.ClockPins?.Xtal1;
             PowerManagement.AsynchronousTimer = timer;
         }
         SpiBus = null == Spi ? null : new AvrSpiBus(Spi);
@@ -501,9 +502,9 @@ public abstract class AvrBoard : IBoard
         }
     }
 
-    private void SetPortFunction(AvrPortPin pin, bool oscillator)
+    private void SetPortFunction(AvrPortPin? pin, bool oscillator)
     {
-        if (Cpu.GpioByPort.TryGetValue(pin.Port, out var port))
+        if (null != pin && Cpu.GpioByPort.TryGetValue(pin.Port, out var port))
         {
             port.SetPortFunctionOverride(pin.Pin, oscillator ? PortFunctionOverride.Disconnected : PortFunctionOverride.None);
         }

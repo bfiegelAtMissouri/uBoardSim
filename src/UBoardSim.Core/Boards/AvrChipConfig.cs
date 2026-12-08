@@ -110,7 +110,7 @@ public sealed record AvrPortPin(int Port, int Pin);
 
 /// <summary>The port pins of XTAL1 and XTAL2, which the crystal oscillator or an external clock takes from their ports,
 /// and of CLKO, the clock output.</summary>
-public sealed record AvrClockPins(AvrPortPin Xtal1, AvrPortPin Xtal2, AvrPortPin ClockOutput);
+public sealed record AvrClockPins(AvrPortPin? Xtal1, AvrPortPin? Xtal2, AvrPortPin ClockOutput);
 
 /// <summary>The supported microcontrollers.</summary>
 public static class AvrChipConfigs
@@ -194,7 +194,8 @@ public static class AvrChipConfigs
     }
 
     /// <summary>
-    /// The ATmega2560: 256 KB of flash, 8 KB of SRAM from 0x200, 4 KB of EEPROM, ports A to L. The power-on reset
+    /// The ATmega2560: 256 KB of flash, 8 KB of SRAM from 0x200, 4 KB of EEPROM, ports A to L. The fuses choose the
+    /// clock (<see cref="AvrClockSource.Atmega2560"/>); XTAL1 and XTAL2 are not port pins, and CLKO is PE7. The power-on reset
     /// thresholds are those of the enhanced power-on reset (revision F and later: 1.4 V rising and 1.3 V falling).
     /// </summary>
     public static readonly AvrChipConfig Atmega2560 = new()
@@ -218,6 +219,8 @@ public static class AvrChipConfigs
         McuControl = AvrMcuControlConfigs.Atmega2560,
         SelfProgramming = Atmega2560Configs.SelfProgramming,
         ExternalMemory = Atmega2560Configs.ExternalMemory,
+        ClockSources = fuses => AvrClockSource.Atmega2560(fuses.Low),
+        ClockPins = new(null, null, new(Atmega2560Configs.PortE.PORT, 7)),
         DefaultFuses = AvrFuses.Atmega2560,
         Instructions = AvrInstructionGroups.Avr6,
         PowerOnRisingVolts = 1.4,
