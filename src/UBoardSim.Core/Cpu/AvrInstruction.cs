@@ -107,7 +107,12 @@ public static class AvrInstruction
         int opcode = cpu.ProgramWord(cpu.PC);
         if (cpu.ReservedOpcodesAsNeighbors)
         {
-            opcode = DecodeReservedAsNeighbor(opcode);
+            int neighbor = DecodeReservedAsNeighbor(opcode);
+            if (neighbor != opcode)
+            {
+                cpu.ReportReservedOpcode((ushort)opcode, (ushort)neighbor);
+                opcode = neighbor;
+            }
         }
 
         if (0x1C00 == (opcode & 0xFC00))
@@ -742,6 +747,10 @@ public static class AvrInstruction
         {
             /* NOP, 0000 0000 0000 0000 */
         }
+        else if (0x9598 == opcode)
+        {
+            /* BREAK, 1001 0101 1001 1000: NOP with on-chip debugging off; a debugger halts before it */
+        }
         else if (0x2800 == (opcode & 0xFC00))
         {
             /* OR, 0010 10rd dddd rrrr */
@@ -1044,6 +1053,11 @@ public static class AvrInstruction
             byte val2 = cpu.Peek(z);
             cpu.Poke(z, val1);
             data[r] = val2;
+        }
+        else
+        {
+            // No instruction: a reserved opcode, which runs as NOP.
+            cpu.ReportReservedOpcode((ushort)opcode, 0x0000);
         }
 
         cpu.PC = (cpu.PC + 1) % cpu.ProgramMemory.Length;

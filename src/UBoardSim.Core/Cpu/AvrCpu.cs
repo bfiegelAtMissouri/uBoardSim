@@ -161,6 +161,27 @@ public sealed class AvrCpu
     /// </summary>
     public bool ReservedOpcodesAsNeighbors { get; set; }
 
+    private readonly HashSet<int> reservedOpcodeAddresses = [];
+
+    /// <summary>
+    /// Raised the first time the CPU runs a reserved opcode (an opcode that is no instruction, such as 0xFFFF, erased
+    /// flash) at an address: the program does not stop, and the opcode runs as the chip runs it.
+    /// </summary>
+    public event Action<AvrReservedOpcode>? ReservedOpcodeRun;
+
+    /// <summary>Reports the reserved opcode at PC, which runs as <paramref name="ranAs"/>, the first time it runs
+    /// there.</summary>
+    public void ReportReservedOpcode(ushort opcode, ushort ranAs)
+    {
+        if (null != ReservedOpcodeRun && reservedOpcodeAddresses.Add(PC))
+        {
+            ReservedOpcodeRun(new AvrReservedOpcode(PC * 2, opcode, ranAs));
+        }
+    }
+
+    /// <summary>Forgets which addresses' reserved opcodes were reported, so each is reported again.</summary>
+    public void ResetReservedOpcodeReports() => reservedOpcodeAddresses.Clear();
+
     /// <summary>The stack pointer's bits: 0xFFFF, or 0xFF on the ATtiny2313A, which has SPL but no SPH.</summary>
     public int StackPointerMask { get; set; } = 0xFFFF;
 

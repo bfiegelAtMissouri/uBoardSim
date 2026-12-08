@@ -773,6 +773,21 @@ public partial class MainView : UserControl
                     $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
                 BottomTabs.SelectedIndex = 1;
             };
+            bool measured = avr.Chip.ReservedOpcodesAsNeighbors;
+            int reservedReports = 0;
+            avr.Cpu.ReservedOpcodeRun += reserved =>
+            {
+                if (ReservedOpcodeReportsPerRun < ++reservedReports)
+                {
+                    return;
+                }
+                Message(ReservedOpcodeText(id, chipName, measured, reserved, avr.Cpu));
+                if (ReservedOpcodeReportsPerRun == reservedReports)
+                {
+                    Message($"{id}: further reserved opcodes this run are not listed.");
+                }
+                BottomTabs.SelectedIndex = 1;
+            };
         }
         runner = new SimulationRunner(simulation);
         StartGdbServers(simulation);
@@ -891,6 +906,36 @@ public partial class MainView : UserControl
             server.Dispose();
         }
         gdbServers.Clear();
+    }
+
+    /// <summary>The number of reserved opcodes each microcontroller reports in Messages in a run.</summary>
+    private const int ReservedOpcodeReportsPerRun = 5;
+
+    /// <summary>
+    /// "U1 ran 0xFFFF at address 0x1F40, which is no instruction (erased flash); the ATmega2560 runs it as SBRS r31, 7."
+    /// For a chip whose reserved opcodes have not been measured, the simulator runs them as NOP and says so.
+    /// </summary>
+    public static string ReservedOpcodeText(string id, string chipName, bool measured,
+        UBoardSim.Core.Cpu.AvrReservedOpcode reserved, UBoardSim.Core.Cpu.AvrCpu cpu)
+    {
+        string erased = 0xFFFF == reserved.Opcode ? " (erased flash)" : "";
+        string start = $"{id} ran 0x{reserved.Opcode:X4} at address 0x{reserved.ByteAddress:X4}, which is no " +
+            $"instruction{erased}; ";
+        if (!measured)
+        {
+            return start + $"the simulator runs it as NOP, since what the {chipName} does with it has not been measured.";
+        }
+        if (0 == reserved.RanAs)
+        {
+            return start + $"the {chipName} runs it as NOP.";
+        }
+        int word = reserved.ByteAddress / 2;
+        ushort next = word + 1 < cpu.ProgramMemory.Length ? cpu.ProgramMemory[word + 1] : (ushort)0;
+        var instruction = UBoardSim.Core.Assembler.AvrDisassembler.Disassemble([reserved.RanAs, next], reserved.ByteAddress);
+        string text = 0 == instruction.Operands.Length
+            ? instruction.Mnemonic.ToUpperInvariant()
+            : $"{instruction.Mnemonic.ToUpperInvariant()} {instruction.Operands}";
+        return start + $"the {chipName} runs it as {text}.";
     }
 
     /// <summary>"   GDB: U1 on 3333 (connected)": where each GDB server listens, for the status line.</summary>

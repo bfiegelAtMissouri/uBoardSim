@@ -293,6 +293,60 @@ public class InstructionSetTests
         }
     }
 
+    [Fact(DisplayName = "Every opcode the disassembler calls an instruction runs as one; every other opcode is reported as a reserved opcode, once per address")]
+    public void ReservedOpcodeReports()
+    {
+        var cpu = new AvrCpu(new ushort[0x10000]);
+        var reports = new List<AvrReservedOpcode>();
+        cpu.ReservedOpcodeRun += reports.Add;
+        for (int opcode = 0; 0x10000 > opcode; ++opcode)
+        {
+            var instruction = AvrDisassembler.Disassemble([(ushort)opcode, 0], 0);
+            bool reserved = ".word" == instruction.Mnemonic;
+            if (!reserved && !instruction.IsOn(AvrInstructionGroups.All))
+            {
+                continue; // DES, which the CPU does not execute
+            }
+            cpu.ProgramMemory[0x100] = (ushort)opcode;
+            cpu.ProgramMemory[0x101] = 0;
+            cpu.PC = 0x100;
+            cpu.SP = 0x2000;
+            cpu.Data[AvrCpu.StatusRegisterAddress] = 0;
+            reports.Clear();
+            cpu.ResetReservedOpcodeReports();
+            AvrInstruction.Execute(cpu);
+            if (reserved)
+            {
+                Assert.Equal([new AvrReservedOpcode(0x200, (ushort)opcode, 0x0000)], reports);
+            }
+            else
+            {
+                Assert.True(0 == reports.Count, $"0x{opcode:X4} ({instruction.Text}) was reported as reserved");
+            }
+        }
+        cpu.ProgramMemory[0x100] = 0xFFFF;
+        reports.Clear();
+        cpu.ResetReservedOpcodeReports();
+        for (int run = 0; 2 > run; ++run)
+        {
+            cpu.PC = 0x100;
+            AvrInstruction.Execute(cpu);
+        }
+        Assert.Single(reports);
+    }
+
+    [Fact(DisplayName = "ATmega2560: a reserved opcode is reported with the instruction it runs as")]
+    public void Atmega2560ReservedOpcodeReport()
+    {
+        var board = BoardKinds.Create("arduino-mega-2560");
+        var reports = new List<AvrReservedOpcode>();
+        board.Cpu.ReservedOpcodeRun += reports.Add;
+        board.LoadProgram([0xFF, 0xFF, 0x48, 0x95]);
+        board.Cpu.PC = 0;
+        board.Step();
+        Assert.Equal([new AvrReservedOpcode(0, 0xFFFF, 0xFFF7)], reports); // SBRS r31, 7
+    }
+
     [Fact(DisplayName = "Unmeasured chips run reserved opcodes as NOP, erased flash included")]
     public void ReservedOpcodesAsNop()
     {

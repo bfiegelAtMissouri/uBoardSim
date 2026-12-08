@@ -51,3 +51,9 @@ public enum AvrInstructionGroups
 /// <param name="Opcode">Its first word.</param>
 /// <param name="Mnemonic">Its mnemonic, in upper case.</param>
 public sealed record AvrUnsupportedInstruction(int ByteAddress, ushort Opcode, string Mnemonic);
+
+/// <summary>A reserved opcode the CPU ran: an opcode that is no instruction, which the chip runs as another.</summary>
+/// <param name="ByteAddress">The flash byte address of the opcode.</param>
+/// <param name="Opcode">The opcode.</param>
+/// <param name="RanAs">The instruction it ran as: 0x0000 for NOP.</param>
+public sealed record AvrReservedOpcode(int ByteAddress, ushort Opcode, ushort RanAs);

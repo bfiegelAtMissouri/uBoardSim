@@ -1294,4 +1294,20 @@ public class MainViewTests
         Assert.Equal(4.0, run.Volts(new PinRef("uno", "A0")), 2);
         view.Stop();
     });
+
+    [Fact(DisplayName = "App: a reserved opcode's message names the instruction the chip runs it as, or says the simulator runs it as NOP when unmeasured")]
+    public void ReservedOpcodeMessages()
+    {
+        var cpu = new UBoardSim.Core.Cpu.AvrCpu(new ushort[0x100]);
+        Assert.Equal("U1 ran 0xFFFF at address 0x0010, which is no instruction (erased flash); the ATmega2560 runs it as " +
+            "SBRS r31, 7.",
+            MainView.ReservedOpcodeText("U1", "ATmega2560", true, new(0x10, 0xFFFF, 0xFFF7), cpu));
+        Assert.Equal("U1 ran 0x9548 at address 0x0010, which is no instruction; the ATmega2560 runs it as RET.",
+            MainView.ReservedOpcodeText("U1", "ATmega2560", true, new(0x10, 0x9548, 0x9508), cpu));
+        Assert.Equal("U1 ran 0x0001 at address 0x0010, which is no instruction; the ATmega2560 runs it as NOP.",
+            MainView.ReservedOpcodeText("U1", "ATmega2560", true, new(0x10, 0x0001, 0x0000), cpu));
+        Assert.Equal("uno ran 0xFFFF at address 0x0010, which is no instruction (erased flash); the simulator runs it " +
+            "as NOP, since what the ATmega328P does with it has not been measured.",
+            MainView.ReservedOpcodeText("uno", "ATmega328P", false, new(0x10, 0xFFFF, 0x0000), cpu));
+    }
 }
