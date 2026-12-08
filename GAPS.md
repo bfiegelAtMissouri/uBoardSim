@@ -91,8 +91,9 @@ measurement may program RSTDISBL or DWEN.
 
 ### Fuses, reset, and lock bits
 
-- **G9. RSTDISBL.** On the ATmega328P family, RSTDISBL makes RESET a port pin (PC6). On the ATtiny chips the reset pin
-  is always a port pin, whatever RSTDISBL holds, and their designs cannot use it (see T85-7, T84-5, and T313-7).
+- **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
+  PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
+  pins.
 - **G10. EESAVE.** Chip erase and EEPROM preservation are not modeled (needs G12).
 - **G11. Self-programming.** The ATtiny parts and the ATmega48PA have no SPM; SPMCSR has no hook on them.
 
@@ -147,19 +148,16 @@ G11 covers ATmega48PA self-programming; G14 covers the ATmega2560's JTAG.
   PCK" delays without saying clearly which signal has which. The simulator reads them without delay. A TCNT1 write is
   simulated: it reaches the counter a cycle later, or two in asynchronous mode (the datasheet's most). Only an ATtiny85
   can settle this.
-- **T85-7. Reset pin as I/O (PB5).** See G9.
 - **T85-9. debugWIRE.** See G13.
 
 ## ATtiny24/44/84
 
 - **T84-2. Self-programming.** See G11.
-- **T84-5. Reset pin as I/O (PB3).** See G9.
 - **T84-6. debugWIRE.** See G13.
 
 ## ATtiny2313A/4313
 
 - **T313-2. Self-programming.** See G11.
-- **T313-7. Reset pin as I/O (PA2).** See G9.
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
 
 ## Designs with more than one microcontroller
@@ -218,7 +216,7 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: the ATtiny part of G9, and G21; G10 with G12;
+1. Fuses and clocks: G21; G10 with G12;
    G6 once the ATmega48 is measured.
 2. Debugging: D1 and D2.
 3. Self-programming: G11.

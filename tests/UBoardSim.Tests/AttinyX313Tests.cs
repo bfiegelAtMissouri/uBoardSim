@@ -77,7 +77,7 @@ public class AttinyX313Tests
         Assert.Null(tiny4313.Adc);
         Assert.Equal(0, tiny4313.AnalogPinCount);
         Assert.Single(tiny4313.Usarts);
-        Assert.Equal(17, tiny4313.HeaderPinCount);
+        Assert.Equal(18, tiny4313.HeaderPinCount); // D17 is PA2, RESET
         Assert.Equal("PA1", AttinyX313Chip.PortPinName("D2"));
         Assert.Equal("PD6", AttinyX313Chip.PortPinName("D8"));
         Assert.Equal("PB7", AttinyX313Chip.PortPinName("D16"));
@@ -99,7 +99,7 @@ public class AttinyX313Tests
     {
         var chip = Chip();
         chip.Cpu.WriteData(DDRA, 0xFF);
-        Assert.Equal(0x07, chip.Cpu.Data[DDRA]);
+        Assert.Equal(0x03, chip.Cpu.ReadData(DDRA)); // DDA2 reads 0: PA2 is RESET
         chip.Cpu.WriteData(PORTA, 0x02);
         Assert.Equal(PinState.High, chip.GetPinState(2)); // D2: PA1
         chip.Cpu.WriteData(PORTB, 0x80);

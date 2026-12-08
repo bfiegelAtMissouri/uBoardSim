@@ -69,7 +69,7 @@ public class AttinyX5Tests
         return chip.Cpu.ReadData(ADCL) | (chip.Cpu.ReadData(ADCH) << 8);
     }
 
-    [Fact(DisplayName = "ATtiny25/45/85: memory sizes, SRAM from 0x60, signature, reset time-out of 14 CK + 64 ms, and pins D0 to D4")]
+    [Fact(DisplayName = "ATtiny25/45/85: memory sizes, SRAM from 0x60, signature, reset time-out of 14 CK + 64 ms, and pins D0 to D5")]
     public void Memories()
     {
         var tiny85 = new AttinyX5Chip();
@@ -81,7 +81,7 @@ public class AttinyX5Tests
         Assert.Equal([0x1E, 0x93, 0x0B], tiny85.Fuses.Signature);
         Assert.Equal(8_000_000, tiny85.CpuFrequencyHz);
         Assert.Equal(14 + 64 * 8000, tiny85.ResetTimeout);
-        Assert.Equal(["D0", "D1", "D2", "D3", "D4"], tiny85.PinNames);
+        Assert.Equal(["D0", "D1", "D2", "D3", "D4", "D5"], tiny85.PinNames);
         Assert.Equal(["A0"], tiny85.AnalogOnlyInputs);
         Assert.Equal(4, tiny85.AnalogPinCount);
         Assert.Equal("A1", tiny85.AnalogInputOf("D2"));

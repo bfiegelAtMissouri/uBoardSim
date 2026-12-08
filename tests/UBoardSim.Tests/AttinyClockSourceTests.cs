@@ -243,4 +243,47 @@ public class AttinyClockSourceTests
         Assert.Equal(4_000_000, fourMhz.CpuFrequencyHz);
         Assert.Equal(1_000_000, new AttinyX313Chip(AvrChipConfigs.Attiny2313, 1_000_000).CpuFrequencyHz);
     }
+
+    [Theory(DisplayName = "ATtiny reset pin: with RSTDISBL unprogrammed, RESET's DDR, PORT, and PIN bits read 0 and RESET low resets; programmed, it is a port pin and RESET does nothing")]
+    // chip, the reset pin's port and bit, its PIN address, and the high fuse with RSTDISBL programmed
+    [InlineData("ATtiny85", 'B', 5, 0x36, 0x5F)]
+    [InlineData("ATtiny84", 'B', 3, 0x36, 0x5F)]
+    [InlineData("ATtiny2313A", 'A', 2, 0x39, 0xDE)]
+    public void ResetPin(string name, char port, int bit, int pin, int disabledHigh)
+    {
+        AvrBoard Make(byte? high)
+        {
+            AvrBoard board = name switch
+            {
+                "ATtiny85" => new AttinyX5Chip(AvrChipConfigs.Attiny85, 8_000_000, high is { } h85
+                    ? AvrChipConfigs.Attiny85.DefaultFuses with { High = h85 } : null),
+                "ATtiny84" => new AttinyX4Chip(AvrChipConfigs.Attiny84, 8_000_000, high is { } h84
+                    ? AvrChipConfigs.Attiny84.DefaultFuses with { High = h84 } : null),
+                _ => new AttinyX313Chip(AvrChipConfigs.Attiny2313, 8_000_000, high is { } h313
+                    ? AvrChipConfigs.Attiny2313.DefaultFuses with { High = h313, Low = 0xE4 } : null),
+            };
+            return board;
+        }
+        int ddr = pin + 1, portRegister = pin + 2, mask = 1 << bit;
+
+        var normal = Make(null);
+        Assert.False(normal.Fuses.ResetDisabled);
+        normal.Cpu.WriteData(ddr, (byte)mask);
+        normal.Cpu.WriteData(portRegister, (byte)mask);
+        normal.Port(port).SetPin(bit, true);
+        Assert.Equal(0, normal.Cpu.ReadData(ddr) & mask);
+        Assert.Equal(0, normal.Cpu.ReadData(portRegister) & mask);
+        Assert.Equal(0, normal.Cpu.ReadData(pin) & mask);
+        normal.HoldResetPin(true);
+        Assert.True(normal.HeldInReset);
+
+        var disabled = Make((byte)disabledHigh);
+        Assert.True(disabled.Fuses.ResetDisabled);
+        disabled.Cpu.WriteData(ddr, (byte)mask);
+        disabled.Cpu.WriteData(portRegister, (byte)mask);
+        Assert.Equal(mask, disabled.Cpu.ReadData(ddr) & mask);
+        Assert.Equal(PinState.High, disabled.Port(port).GetPinState(bit));
+        disabled.HoldResetPin(true);
+        Assert.False(disabled.HeldInReset);
+    }
 }

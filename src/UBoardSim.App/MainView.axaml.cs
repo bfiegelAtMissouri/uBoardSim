@@ -1422,11 +1422,12 @@ public partial class MainView : UserControl
     private void FuseFields(PartInstance part, bool editing)
     {
         bool tiny = !BoardKinds.IsAtmegaX8(part.Type);
-        // XTAL1, XTAL2, and CLKO, with the program's pin numbers.
-        var (xtal1, xtal2, clko) = BoardKinds.IsAttinyX5(part.Type) ? ("PB3 (D3)", "PB4 (D4)", "PB4 (D4)")
-            : BoardKinds.IsAttinyX4(part.Type) ? ("PB0 (D10)", "PB1 (D9)", "PB2 (D8)")
-            : BoardKinds.IsAttinyX313(part.Type) ? ("PA0 (D3)", "PA1 (D2)", "PD2 (D4)")
-            : ("PB6 (D20)", "PB7 (D21)", "PB0 (D8)");
+        // XTAL1, XTAL2, CLKO, and RESET, with the program's pin numbers.
+        var (xtal1, xtal2, clko, reset) = BoardKinds.IsAttinyX5(part.Type)
+            ? ("PB3 (D3)", "PB4 (D4)", "PB4 (D4)", "pin 1 is PB5 (D5)")
+            : BoardKinds.IsAttinyX4(part.Type) ? ("PB0 (D10)", "PB1 (D9)", "PB2 (D8)", "pin 4 is PB3 (D11)")
+            : BoardKinds.IsAttinyX313(part.Type) ? ("PA0 (D3)", "PA1 (D2)", "PD2 (D4)", "pin 1 is PA2 (D17)")
+            : ("PB6 (D20)", "PB7 (D21)", "PB0 (D8)", "pin 1 is PC6");
         var chip = BoardKinds.Chip(part.Type);
         var fuses = BoardKinds.Fuses(part, chip);
         static double? ParseFuse(string text)
@@ -1476,7 +1477,9 @@ public partial class MainView : UserControl
         };
         string clockOutput = $" CKOUT: {clko} outputs the clock" + (tiny ? ", except during reset" : "");
         Note(clock + pins +
-            (fuses.ResetDisabled && !tiny ? " RSTDISBL: pin 1 is PC6, a port pin, and external reset does not work." : "") +
+            (fuses.ResetDisabled
+                ? $" RSTDISBL: {reset}, a port pin, and external reset does not work."
+                : "") +
             (fuses.WatchdogAlwaysOn ? " WDTON: the watchdog is always on." : "") +
             (source.ClockOutput ? clockOutput + "; a logic analyzer draws its edges, and the net carries its average voltage." : "") +
             (0 == (fuses.Low & 0x40) && !source.ClockOutput && AvrClockSourceKind.Reserved != source.Kind

@@ -11,7 +11,8 @@ namespace UBoardSim.Core.Boards;
 /// An ATtiny2313A or ATtiny4313 on its own, in the 20-pin DIP. Inside the simulator its GPIO pins are numbered in the
 /// order of the DIP's pins 2 to 19, skipping GND (pin 10): D0 and D1 are PD0 (RXD) and PD1 (TXD), D2 and D3 are PA1
 /// and PA0, D4 to D8 are PD2 to PD6, and D9 to D16 are PB0 to PB7 (<see cref="PortPinName"/> gives the chip's own
-/// names). PA2 is RESET: the RSTDISBL fuse is unprogrammed, so it is not a GPIO pin. There is no ADC. The fuses choose
+/// names). PA2 (D17) is RESET: with the RSTDISBL fuse unprogrammed (the default), it is not a GPIO pin, and DDA2,
+/// PORTA2, and PINA2 read 0; with RSTDISBL programmed, it is a port pin. There is no ADC. The fuses choose
 /// the clock source (<see cref="AvrClockSource.AttinyX313"/>); a crystal or an external clock runs at the frequency
 /// given. The oscillators themselves are not simulated.
 /// </summary>
@@ -21,11 +22,11 @@ public sealed class AttinyX313Chip : AvrBoard
     /// 1 MHz (8 MHz with CKDIV8 programmed, as the chip comes from the factory).</summary>
     public static readonly IReadOnlyList<long> Clocks = [8_000_000, 4_000_000, 1_000_000];
 
-    /// <summary>D0 to D16, in the order of the DIP's pins.</summary>
+    /// <summary>D0 to D16, in the order of the DIP's pins, and D17, PA2 (RESET unless RSTDISBL is programmed).</summary>
     public static readonly IReadOnlyList<AvrHeaderPin> HeaderPins = new (char Port, int Bit)[]
         {
             ('D', 0), ('D', 1), ('A', 1), ('A', 0), ('D', 2), ('D', 3), ('D', 4), ('D', 5), ('D', 6),
-            ('B', 0), ('B', 1), ('B', 2), ('B', 3), ('B', 4), ('B', 5), ('B', 6), ('B', 7),
+            ('B', 0), ('B', 1), ('B', 2), ('B', 3), ('B', 4), ('B', 5), ('B', 6), ('B', 7), ('A', 2),
         }
         .Select((pin, index) => new AvrHeaderPin($"D{index}", pin.Port, pin.Bit)).ToArray();
 
@@ -55,8 +56,9 @@ public sealed class AttinyX313Chip : AvrBoard
         _ => 0xFF,
     };
 
-    /// <summary>The chip's name for a pin name of the simulator: PD0 for D0, PB0 for D9; other names are unchanged.</summary>
-    public static string PortPinName(string name) =>
-        HeaderPins.FirstOrDefault(header => name == header.Name) is { Name: not null } pin ? $"P{pin.Port}{pin.Bit}"
+    /// <summary>The chip's name for a pin name of the simulator: PD0 for D0, PB0 for D9, RESET for D17 (PA2); other
+    /// names are unchanged.</summary>
+    public static string PortPinName(string name) => "D17" == name ? "RESET"
+        : HeaderPins.FirstOrDefault(header => name == header.Name) is { Name: not null } pin ? $"P{pin.Port}{pin.Bit}"
         : name;
 }

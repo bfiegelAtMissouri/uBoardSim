@@ -72,7 +72,7 @@ public class AttinyX4Tests
         Assert.Equal(512, tiny84.Chip.Eeprom.Size);
         Assert.Equal([0x1E, 0x93, 0x0C], tiny84.Fuses.Signature);
         Assert.Equal(14 + 64 * 8000, tiny84.ResetTimeout);
-        Assert.Equal(11, tiny84.HeaderPinCount);
+        Assert.Equal(12, tiny84.HeaderPinCount); // D11 is PB3, RESET
         Assert.Equal(8, tiny84.AnalogPinCount);
         Assert.Empty(tiny84.AnalogOnlyInputs);
         Assert.Equal("A5", tiny84.AnalogInputOf("D5"));
@@ -104,7 +104,7 @@ public class AttinyX4Tests
         Assert.Equal(0xA7, chip.Cpu.ReadData(PINA)); // PA0 and PA2 pulled up, PA1 applied
         chip.Cpu.WriteData(DDRB, 0xFF);
         chip.Cpu.WriteData(PORTB, 0xFF);
-        Assert.Equal(0x0F, chip.Cpu.Data[DDRB]);
+        Assert.Equal(0x07, chip.Cpu.ReadData(DDRB)); // DDB3 reads 0: PB3 is RESET
         Assert.Equal(PinState.High, chip.GetPinState(8)); // D8 is PB2
     }
 
