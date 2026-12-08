@@ -1541,6 +1541,14 @@ byte address), memory as avr-gdb addresses it (the flash from 0, the data space 
 instruction's load or store sets off (a PUSH, a POP, or a CALL's return address does not). The browser version has
 no GDB server.
 
+To debug a sketch in VS Code, build it with its debug information kept (the Arduino CLI's `arduino-cli compile
+--output-dir build` leaves `build/<sketch>.ino.elf`), load the HEX file into the microcontroller, run the design, and
+start `tools/debugging/vscode/launch.json` (copied to the sketch folder's `.vscode` folder), which runs avr-gdb through
+the C/C++ extension's debugger and connects it to port 3333. avr-gdb must be a recent one: the one in the Arduino
+IDE's toolchain is too old for VS Code. For the Arduino IDE 2, `tools/debugging/arduino-ide/platform.local.txt`,
+copied beside the Arduino AVR Boards platform's `platform.txt`, turns on the debug button for its boards and points it
+at port 3333; it has not yet been tried in the IDE.
+
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
 `WriteVcd` writes the recording, with times in picoseconds from its start.
 

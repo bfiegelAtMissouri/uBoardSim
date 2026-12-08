@@ -113,10 +113,11 @@ measurement may program RSTDISBL or DWEN.
 Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
 which a simulator can provide in place of a hardware debugger.
 
-- **D2. Arduino IDE 2 and VS Code configuration.** The GDB server listens on port 3333, and avr-gdb debugs a sketch
-  through it, but the Arduino AVR Boards platform does not configure the Arduino IDE 2 debugger, so its debug button is
-  disabled for the Uno, Nano, and Mega. A board package that points the debugger at the GDB server, and a sample VS
-  Code launch configuration, are needed.
+- **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds a VS Code launch configuration and an Arduino
+  IDE 2 `platform.local.txt` that point a debugger at the GDB server. avr-gdb's command line and its machine interface
+  (which VS Code's C/C++ extension uses) were tried against the server; VS Code itself and the Arduino IDE 2 were not.
+  The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb must be
+  tried on the desktop.
 - **D3. GDB server for the ESP32 and RP2040/RP2350 boards.** The AVR boards' GDB server for the other architectures.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.

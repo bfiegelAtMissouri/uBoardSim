@@ -1,0 +1,10 @@
+# Points the Arduino IDE 2 debugger at uBoardSim's GDB server (localhost:3333) for the Arduino AVR Boards platform.
+# Copy this file into the folder of the installed arduino:avr platform, beside its platform.txt, and restart the IDE.
+debug.executable={build.path}/{build.project_name}.elf
+debug.toolchain=gcc
+debug.toolchain.path={runtime.tools.avr-gcc.path}/bin
+debug.toolchain.prefix=avr-
+debug.server=openocd
+debug.cortex-debug.custom.servertype=external
+debug.cortex-debug.custom.gdbTarget=localhost:3333
+debug.cortex-debug.custom.gdbPath=avr-gdb
