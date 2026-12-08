@@ -389,12 +389,27 @@ public sealed class AvrCpu
     private bool IsExternal(int address) =>
         (uint)address >= (uint)Data.Length && 0xFFFF >= address && true == ExternalData?.Enabled;
 
+    /// <summary>Data addresses whose reads by an instruction set <see cref="WatchHit"/>, for a debugger's read
+    /// watchpoints; null for none.</summary>
+    public HashSet<int>? WatchedReads { get; set; }
+
+    /// <summary>Data addresses whose writes by an instruction set <see cref="WatchHit"/>, for a debugger's write
+    /// watchpoints; null for none.</summary>
+    public HashSet<int>? WatchedWrites { get; set; }
+
+    /// <summary>The last watched access: its data address and whether it was a write. A debugger clears it.</summary>
+    public (int Address, bool Write)? WatchHit { get; set; }
+
     /// <summary>
     /// Reads a data-space byte the way an instruction does: through a read hook if one is set, or from external memory
     /// (adding the access's extra cycles) above internal SRAM.
     /// </summary>
     public byte ReadData(int address)
     {
+        if (null != WatchedReads && WatchedReads.Contains(address))
+        {
+            WatchHit = (address, false);
+        }
         if (IsExternal(address))
         {
             Cycles += ExternalData!.ByteAccessCycles(address);
@@ -417,6 +432,10 @@ public sealed class AvrCpu
     /// </summary>
     public void WriteData(int address, byte value, byte mask = 0xFF)
     {
+        if (null != WatchedWrites && WatchedWrites.Contains(address))
+        {
+            WatchHit = (address, true);
+        }
         if (IsExternal(address))
         {
             Cycles += ExternalData!.ByteAccessCycles(address);

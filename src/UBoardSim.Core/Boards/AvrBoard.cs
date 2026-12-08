@@ -43,6 +43,9 @@ public abstract class AvrBoard : IBoard
     /// <summary>Serial programming (ISP) through RESET, MOSI, MISO, and SCK; null where it is not simulated.</summary>
     public AvrSerialProgramming? SerialProgramming { get; }
 
+    /// <summary>A debugger's control of execution: breakpoints, steps, watchpoints, and halting.</summary>
+    public Debugging.AvrExecutionControl Execution { get; }
+
     /// <summary>The CPU clock frequency now, after CLKPR: what the peripherals time themselves by.</summary>
     private double CurrentClockHz() => Clock.Frequency;
 
@@ -208,6 +211,7 @@ public abstract class AvrBoard : IBoard
             Instructions = chip.Instructions,
             StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
+        Execution = new Debugging.AvrExecutionControl(Cpu);
         if (!chip.HasSph)
         {
             // SPH does not exist: it reads 0 (it is never stored) and ignores writes.
@@ -724,7 +728,12 @@ public abstract class AvrBoard : IBoard
         }
         else
         {
+            if (Execution.HaltBefore())
+            {
+                return; // halted for a debugger: no instruction, no time
+            }
             AvrInstruction.Execute(Cpu);
+            Execution.AfterInstruction();
         }
         Cpu.Tick();
     }
@@ -735,6 +744,10 @@ public abstract class AvrBoard : IBoard
         long end = Cpu.Cycles + cycles;
         while (Cpu.Cycles < end)
         {
+            if (Execution.Halted)
+            {
+                return; // halted for a debugger: time stands still
+            }
             if ((HeldInReset || Cpu.Cycles < Cpu.StalledUntil || null != Cpu.Unsupported)
                 && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
             {

@@ -103,23 +103,21 @@ measurement may program RSTDISBL or DWEN.
   the debugWIRE line (an open-drain I/O with its pull-up on), so it neither resets the chip nor works as a port pin;
   DWDR is at I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, and 0x27 on the ATtiny24/44/84 (see V4
   and V5). DWEN is bit 6 of the high fuse byte, bit 7 on the ATtiny2313A/4313. The debugWIRE wire protocol is out of
-  scope: a debugger connects to the simulator through D1 instead.
+  scope: a debugger connects to the simulator's GDB server instead.
 - **G14. JTAG and OCDR on the ATmega2560.** The JTAG pins are handled (JTAGEN, JTD). OCDR at I/O 0x31 is not (see V6).
   The JTAG protocol (boundary scan, programming, and on-chip debugging) is out of scope: a debugger connects to the
-  simulator through D1 instead.
+  simulator's GDB server instead.
 
 ## Debugging
 
 Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
 which a simulator can provide in place of a hardware debugger.
 
-- **D1. GDB server for the AVR boards.** The simulator does not present itself to a debugger. A GDB remote serial
-  protocol server on a local TCP port would let avr-gdb set breakpoints, step, and read registers, memory, and
-  variables. The core's `AvrDebugger` already has breakpoints, data watches, and stepping; the app does not expose it.
-- **D2. Arduino IDE 2 and VS Code configuration.** The Arduino AVR Boards platform does not configure the Arduino IDE 2
-  debugger, so its debug button is disabled for the Uno, Nano, and Mega. A board package that points the debugger at
-  D1, and a sample VS Code launch configuration, are needed.
-- **D3. GDB server for the ESP32 and RP2040/RP2350 boards.** D1 for the other architectures.
+- **D2. Arduino IDE 2 and VS Code configuration.** The GDB server listens on port 3333, and avr-gdb debugs a sketch
+  through it, but the Arduino AVR Boards platform does not configure the Arduino IDE 2 debugger, so its debug button is
+  disabled for the Uno, Nano, and Mega. A board package that points the debugger at the GDB server, and a sample VS
+  Code launch configuration, are needed.
+- **D3. GDB server for the ESP32 and RP2040/RP2350 boards.** The AVR boards' GDB server for the other architectures.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
 
@@ -219,7 +217,7 @@ appearance.
 
 ## Order of work
 
-1. Debugging: D1 and D2.
+1. Debugging: D2.
 2. G12, then G6 once the ATmega48 is measured.
 3. Self-programming: G11.
 4. What a program sees of the debug interfaces: G13 and G14; then G19, V2, and V4 to V6, measured on the validation

@@ -189,7 +189,7 @@ public sealed partial class CircuitSimulation
     public void RunMilliseconds(double milliseconds)
     {
         double end = Time + milliseconds / 1000;
-        while (true)
+        while (!Halted)
         {
             RunTimers(Time);
             double next = timers.TryPeek(out _, out double at) ? Math.Min(at, end) : end;
@@ -197,6 +197,10 @@ public sealed partial class CircuitSimulation
             if (next - before > 1e-12)
             {
                 RunSpan((next - before) * 1000);
+            }
+            if (Halted)
+            {
+                return; // a debugger halted a microcontroller: the design waits with it
             }
             if (Time <= before)
             {
@@ -282,6 +286,10 @@ public sealed partial class CircuitSimulation
             else
             {
                 Board.RunCycles(Math.Max(1, (long)Math.Round(step * Board.Clock.Frequency)));
+                if (Board.Execution.Halted)
+                {
+                    return;
+                }
             }
             Network.Step();
             foreach (var update in clockedUpdates)
@@ -354,8 +362,15 @@ public sealed partial class CircuitSimulation
             {
                 runningBoard = null;
             }
+            if (behind.Execution.Halted)
+            {
+                return;
+            }
         }
     }
+
+    /// <summary>True while a debugger holds a microcontroller halted: the design does not run.</summary>
+    public bool Halted => boards.Values.Any(board => board.Execution.Halted);
 
     /// <summary>The microcontroller running now, with more than one: the design's time is its time.</summary>
     private AvrBoard? runningBoard;

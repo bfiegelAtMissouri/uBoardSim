@@ -30,6 +30,10 @@ public sealed class SimulationRunner
     /// <summary>Raised after each tick, for the views to redraw.</summary>
     public event Action? Ticked;
 
+    /// <summary>Raised at the start of each tick, before the design runs: the GDB servers handle their debuggers'
+    /// packets here, on the thread that runs the design.</summary>
+    public event Action? Polling;
+
     /// <summary>Simulated time over real time, measured over about the last second (1 is real time).</summary>
     public double Speed { get; private set; } = 1;
 
@@ -69,12 +73,22 @@ public sealed class SimulationRunner
 
     private void Tick()
     {
+        Polling?.Invoke();
         double now = wall.Elapsed.TotalMilliseconds;
         owedMilliseconds = Math.Min(owedMilliseconds + now - lastWall, 50);
         lastWall = now;
+        if (Simulation.Halted)
+        {
+            owedMilliseconds = 0; // a debugger holds a microcontroller halted: the design waits
+        }
         var budget = Stopwatch.StartNew();
         while (1 <= owedMilliseconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
+            if (Simulation.Halted)
+            {
+                owedMilliseconds = 0;
+                break;
+            }
             Simulation.RunMilliseconds(1);
             simulatedMilliseconds += 1;
             owedMilliseconds -= 1;

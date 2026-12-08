@@ -1356,6 +1356,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `CompareMatchTests` | The compare match at the timer clock after TCNT0 equals OCR0A, a TCNT0 write blocking it (running, stopped, and the CTC clear) while an OCR0A write does not, and the fast PWM duty for OCR0A of 0, 0x7F, and 0xFF |
 | `TimerInputSyncTests` | T0's synchronizer: the 3-cycle edge delay, a pulse within one cycle not counted, an external clock at half the system clock counted, and the edge detector following T0 while the timer uses its prescaled clock |
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
+| `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
 | `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes, SCK periods too short to see, RESET high ending programming, and the ATtiny85's signature on its pins |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone) |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
@@ -1526,6 +1527,19 @@ BRLO, ADD and LSL), it uses avr-objdump's. `IsOn(instructions)` says whether a c
   RETI leaves the current routine.
 - A run stops at an instruction the chip does not have (see "Instructions" under "Differences from avr8js").
 - A run stops at a cycle limit, or when `Pause` is called from another thread.
+
+While a design runs on the desktop, each microcontroller has a GDB server: the first (in the order of the parts'
+names) on localhost port 3333, the next on 3334, and so on, as the status line lists. avr-gdb, or a debugger in VS
+Code that runs it, connects with `target remote localhost:3333` and debugs the program from its ELF file, with the
+sketch's source, breakpoints, `next` and `step`, variables, and watchpoints. Connecting halts the microcontroller, and
+while it is halted the whole design waits, its time standing still. `load` writes the ELF file's program into the
+flash, and `monitor reset` resets the microcontroller and leaves it halted at its reset address. With a debugger
+connected, BREAK halts the microcontroller, as it does with on-chip debugging; disconnecting lets it run again. The
+server (`GdbServer` with `AvrGdbStub`) speaks GDB's remote serial protocol: registers r0 to r31, SREG, SP, and PC (a
+byte address), memory as avr-gdb addresses it (the flash from 0, the data space from 0x800000, the EEPROM from
+0x810000), software and hardware breakpoints, and write, read, and access watchpoints on data addresses, which an
+instruction's load or store sets off (a PUSH, a POP, or a CALL's return address does not). The browser version has
+no GDB server.
 
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
 `WriteVcd` writes the recording, with times in picoseconds from its start.

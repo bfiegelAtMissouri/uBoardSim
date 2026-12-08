@@ -17,6 +17,7 @@ using UBoardSim.App.Drawing;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
+using UBoardSim.Core.Debugging;
 using UBoardSim.Core.Assembler;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Loading;
@@ -44,6 +45,12 @@ public partial class MainView : UserControl
     private string projectName = "Untitled";
     private bool unsaved;
     private SimulationRunner? runner;
+
+    /// <summary>The first GDB server's port; each further microcontroller's server takes the next.</summary>
+    public const int GdbFirstPort = 3333;
+
+    /// <summary>A GDB server for each microcontroller while the design runs, on the desktop.</summary>
+    private readonly List<(string Id, GdbServer Server)> gdbServers = [];
 
     /// <summary>The window title: the project's name, marked when it has unsaved changes.</summary>
     public string WindowTitle => $"{(unsaved ? "*" : "")}{projectName} - uBoardSim";
@@ -766,6 +773,14 @@ public partial class MainView : UserControl
             };
         }
         runner = new SimulationRunner(simulation);
+        StartGdbServers(simulation);
+        runner.Polling += () =>
+        {
+            foreach (var (_, server) in gdbServers)
+            {
+                server.Poll();
+            }
+        };
         runner.Ticked += () =>
         {
             run.Refresh();
@@ -776,7 +791,8 @@ public partial class MainView : UserControl
             }
             FlushSerial();
             RunText.Text = string.Create(CultureInfo.InvariantCulture,
-                $"Running   {runner.SimulatedMilliseconds / 1000:0.0} s   speed {runner.Speed * 100:0} %");
+                $"{(simulation.Halted ? "Halted by the debugger" : "Running")}   " +
+                $"{runner.SimulatedMilliseconds / 1000:0.0} s   speed {runner.Speed * 100:0} %{GdbText()}");
         };
         Canvas.SetRun(run);
         Schematic.Run = run;
@@ -796,6 +812,7 @@ public partial class MainView : UserControl
             return;
         }
         runner.Stop();
+        StopGdbServers();
         FlushSerial();
         runner = null;
         Canvas.SetRun(null);
@@ -808,6 +825,46 @@ public partial class MainView : UserControl
         Palette.IsEnabled = true;
         ShowProperties();
     }
+
+    /// <summary>
+    /// Starts a GDB server for each microcontroller, from port <see cref="GdbFirstPort"/>, so avr-gdb, VS Code, or the
+    /// Arduino IDE can connect with "target remote localhost:3333". Not in the browser, which has no TCP server.
+    /// </summary>
+    private void StartGdbServers(CircuitSimulation simulation)
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            return;
+        }
+        int port = GdbFirstPort;
+        foreach (var (id, board) in simulation.Boards.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            try
+            {
+                gdbServers.Add((id, new GdbServer(new AvrGdbStub(board), port)));
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                Message($"{id}: the GDB server could not use port {port}, which another program has.");
+            }
+            ++port;
+        }
+    }
+
+    private void StopGdbServers()
+    {
+        foreach (var (_, server) in gdbServers)
+        {
+            server.Dispose();
+        }
+        gdbServers.Clear();
+    }
+
+    /// <summary>"   GDB: U1 on 3333 (connected)": where each GDB server listens, for the status line.</summary>
+    private string GdbText() => 0 == gdbServers.Count
+        ? ""
+        : "   GDB: " + string.Join(", ", gdbServers.Select(entry =>
+            $"{entry.Id} on {entry.Server.Port}{(entry.Server.Connected ? " (connected)" : "")}"));
 
     private const int SerialKeepCharacters = 50_000;
 
