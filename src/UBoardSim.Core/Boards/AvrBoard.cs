@@ -40,6 +40,9 @@ public abstract class AvrBoard : IBoard
     /// programmed.</summary>
     public long CpuFrequencyHz { get; }
 
+    /// <summary>The CPU clock frequency now, after CLKPR: what the peripherals time themselves by.</summary>
+    private double CurrentClockHz() => Clock.Frequency;
+
     /// <summary>The frequency of the clock source (the oscillator, crystal, or external clock), in hertz.</summary>
     public long SourceFrequencyHz { get; }
 
@@ -209,10 +212,12 @@ public abstract class AvrBoard : IBoard
         }
         Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
-        Spi = null == chip.Spi ? null : new AvrSpi(Cpu, chip.Spi, frequencyHz);
-        Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz)).ToArray();
-        Adc = null == chip.Adc ? null : new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts };
-        Twi = null == chip.Twi ? null : new AvrTwi(Cpu, chip.Twi, frequencyHz);
+        Spi = null == chip.Spi ? null : new AvrSpi(Cpu, chip.Spi, frequencyHz) { ClockHz = CurrentClockHz };
+        Usarts = chip.Usarts.Select(config => new AvrUsart(Cpu, config, frequencyHz) { ClockHz = CurrentClockHz }).ToArray();
+        Adc = null == chip.Adc
+            ? null
+            : new AvrAdc(Cpu, chip.Adc, frequencyHz) { Avcc = logicVolts, Aref = logicVolts, ClockHz = CurrentClockHz };
+        Twi = null == chip.Twi ? null : new AvrTwi(Cpu, chip.Twi, frequencyHz) { ClockHz = CurrentClockHz };
         if (null != chip.Usi)
         {
             Usi = new AvrUsi(Cpu, chip.Usi, Cpu.GpioByPort[chip.Usi.Port]);
@@ -223,10 +228,13 @@ public abstract class AvrBoard : IBoard
         McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl, Fuses.JtagEnabled);
         SelfProgramming = null == chip.SelfProgramming
             ? null
-            : new AvrSelfProgramming(Cpu, Fuses, frequencyHz, chip.SelfProgramming);
-        PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz);
+            : new AvrSelfProgramming(Cpu, Fuses, frequencyHz, chip.SelfProgramming) { ClockHz = CurrentClockHz };
+        PowerManagement = new AvrPowerManagement(Cpu, chip.PowerManagement, Adc, McuControl, frequencyHz)
+        {
+            ClockHz = CurrentClockHz,
+        };
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
-        Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz);
+        Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz) { ClockHz = CurrentClockHz };
         Clock = new AvrClock(Cpu, SourceFrequencyHz, chip.Clock)
         {
             InitialPrescaler = initialPrescaler,
@@ -235,10 +243,14 @@ public abstract class AvrBoard : IBoard
         Clock.Reset();
         if (null != ClockSource)
         {
-            // The oscillator's start-up after power-down or power-save, in CPU cycles at the reset frequency.
-            PowerManagement.PowerDownStartupCycles =
-                (long)Math.Ceiling(ClockSource.PowerDownStartupClocks / (double)initialPrescaler
-                    + ClockSource.PowerDownStartupSeconds * frequencyHz);
+            var source = ClockSource;
+            // The oscillator's start-up after power-down or power-save, in CPU cycles: its clocks divided by CLKPR's
+            // division, and its delay at the CPU clock.
+            void SetPowerDownStartup() => PowerManagement.PowerDownStartupCycles =
+                (long)Math.Ceiling(source.PowerDownStartupClocks / (double)Clock.Prescaler
+                    + source.PowerDownStartupSeconds * Clock.Frequency);
+            SetPowerDownStartup();
+            Clock.FrequencyChanged += SetPowerDownStartup;
         }
         if (null != chip.TinyTimer1)
         {
@@ -273,7 +285,9 @@ public abstract class AvrBoard : IBoard
             PowerManagement.AsynchronousTimer = timer;
         }
         SpiBus = null == Spi ? null : new AvrSpiBus(Spi);
-        I2cBus = null == Twi ? null : new AvrI2cBus(Cpu, Twi, frequencyHz, i2cPullUpResistors);
+        I2cBus = null == Twi
+            ? null
+            : new AvrI2cBus(Cpu, Twi, frequencyHz, i2cPullUpResistors) { ClockHz = CurrentClockHz };
 
         this.headerPins = headerPins.ToArray();
         pins = this.headerPins.Select(pin => new AvrDigitalPin(pin.Name, Port(pin.Port), pin.Bit)).ToArray();
@@ -441,7 +455,7 @@ public abstract class AvrBoard : IBoard
                     EnterReset();
                     Cpu.Data[Chip.MCUSR] |= BORF;
                 }
-            }, (long)Math.Round(BrownOutMinimumSeconds * CpuFrequencyHz) + 1);
+            }, (long)Math.Round(BrownOutMinimumSeconds * Clock.Frequency) + 1);
         }
         else if (brownOut && level + BrownOutHysteresisVolts / 2 < volts)
         {
@@ -731,7 +745,7 @@ public abstract class AvrBoard : IBoard
     }
 
     /// <summary>Runs for <paramref name="milliseconds"/> of simulated time.</summary>
-    public void RunMilliseconds(double milliseconds) => RunCycles((long)Math.Round(milliseconds * CpuFrequencyHz / 1000));
+    public void RunMilliseconds(double milliseconds) => RunCycles((long)Math.Round(milliseconds * Clock.Frequency / 1000));
 
     /// <summary>The port and bit of Arduino pin <paramref name="pin"/>.</summary>
     public (AvrIoPort Port, int Bit) PortPin(int pin)
@@ -786,7 +800,8 @@ public abstract class AvrBoard : IBoard
     /// <summary>Starts recording the levels of the pins named <paramref name="names"/> (all pins when none are named),
     /// for a timing view or a VCD file.</summary>
     public Debugging.PinRecorder RecordPins(params string[] names) =>
-        new(Cpu, CpuFrequencyHz, (0 == names.Length ? PinNames : names).Select(name => (AvrDigitalPin)Pin(name)));
+        new(Cpu, CpuFrequencyHz, (0 == names.Length ? PinNames : names).Select(name => (AvrDigitalPin)Pin(name)),
+            () => Clock.TimeNanos);
 
     /// <summary>
     /// Sets the voltage on analog input <paramref name="name"/>: an analog pin (A0 and up, the ADC inputs), or the

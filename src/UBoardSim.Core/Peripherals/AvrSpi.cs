@@ -91,7 +91,11 @@ public sealed class AvrSpi
 
     private readonly AvrCpu cpu;
     private readonly AvrSpiConfig config;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly AvrInterruptConfig spiInterrupt;
 
     private bool transmissionActive;
@@ -145,7 +149,7 @@ public sealed class AvrSpi
     {
         this.cpu = cpu;
         this.config = config;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         OnByte = value =>
         {
             byte valueIn = OnTransfer(value);
@@ -513,7 +517,7 @@ public sealed class AvrSpi
     public int TransferCycles => ClockDivider * BitsPerByte;
 
     /// <summary>The SCK frequency in hertz. Only meaningful in master mode.</summary>
-    public double SpiFrequency => (double)freqHz / ClockDivider;
+    public double SpiFrequency => ClockHz() / ClockDivider;
 
     /// <summary>Clears the SPSR flags seen by the last SPSR read; called on each access to SPDR.</summary>
     private void ClearFlagsAfterStatusRead()

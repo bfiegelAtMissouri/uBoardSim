@@ -281,7 +281,7 @@ public sealed partial class CircuitSimulation
             }
             else
             {
-                Board.RunCycles(Math.Max(1, (long)Math.Round(step * Board.CpuFrequencyHz)));
+                Board.RunCycles(Math.Max(1, (long)Math.Round(step * Board.Clock.Frequency)));
             }
             Network.Step();
             foreach (var update in clockedUpdates)

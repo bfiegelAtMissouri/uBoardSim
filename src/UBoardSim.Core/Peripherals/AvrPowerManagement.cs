@@ -92,7 +92,11 @@ public sealed class AvrPowerManagement
     private readonly AvrCpu cpu;
     private readonly AvrPowerManagementConfig config;
     private readonly AvrAdc? adc;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly AvrMcuControl? mcuControl;
 
     /// <summary>The cycles the oscillator takes to start after power-down or power-save: the configuration's, or what
@@ -110,7 +114,7 @@ public sealed class AvrPowerManagement
         this.mcuControl = mcuControl;
         this.config = config;
         this.adc = adc;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         PowerDownStartupCycles = config.PowerDownStartupCycles;
         cpu.SleepControl = new SleepControlBits(config.SMCR, config.SleepEnableMask, config.SleepModeBits);
         foreach (int register in config.PowerReductionRegisters)
@@ -230,7 +234,7 @@ public sealed class AvrPowerManagement
         };
         if (BodDisabledInSleep)
         {
-            startup = Math.Max(startup, (long)Math.Round(config.BodWakeUpSeconds * freqHz));
+            startup = Math.Max(startup, (long)Math.Round(config.BodWakeUpSeconds * ClockHz()));
         }
         cpu.SleepStartupCycles = startup;
         UpdateClocks();

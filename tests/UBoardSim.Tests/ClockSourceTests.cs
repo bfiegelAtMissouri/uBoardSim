@@ -194,4 +194,23 @@ public class ClockSourceTests
         Assert.Null(mega.ClockOutputPin);
         Assert.DoesNotContain(mega.Timers, timer => timer.OscillatorPinsHeld);
     }
+
+    [Fact(DisplayName = "Clock source: after CLKPR divides the clock, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down follow the new CPU clock")]
+    public void PeripheralsFollowClkpr()
+    {
+        var chip = Chip(0xFF); // a 16 MHz crystal
+        long eepromCycles = chip.Eeprom.ProgrammingCycles(0);
+        chip.Cpu.WriteData(0xC4, 103); // UBRR0L: 9600 baud at 16 MHz
+        long baud = chip.Usarts[0].BaudRate;
+        double spi = chip.Spi!.SpiFrequency, scl = chip.Twi!.SclFrequency;
+        Assert.Equal(16 * 1024, chip.PowerManagement.PowerDownStartupCycles);
+        chip.Cpu.WriteData(CLKPR, 0x80);
+        chip.Cpu.WriteData(CLKPR, 0x02); // divide by 4
+        Assert.Equal(4e6, chip.Clock.Frequency);
+        Assert.Equal(eepromCycles / 4.0, chip.Eeprom.ProgrammingCycles(0), 0);
+        Assert.Equal(baud / 4, chip.Usarts[0].BaudRate);
+        Assert.Equal(spi / 4, chip.Spi.SpiFrequency);
+        Assert.Equal(scl / 4, chip.Twi.SclFrequency);
+        Assert.Equal(16 * 1024 / 4, chip.PowerManagement.PowerDownStartupCycles); // 16K CK of the crystal
+    }
 }

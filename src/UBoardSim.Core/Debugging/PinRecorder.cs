@@ -24,16 +24,25 @@ public sealed class PinRecorder
     private readonly AvrCpu cpu;
     private readonly long clockHz;
     private readonly List<PinTransition> transitions = [];
+
+    /// <summary>The time of each transition, in nanoseconds of the board's clock.</summary>
+    private readonly List<double> transitionNanos = [];
+
+    private readonly Func<double> nanos;
+    private double startNanos;
     private readonly bool[] startLevels;
     private long startCycle;
 
     /// <param name="cpu">The board's CPU, for the cycle count.</param>
     /// <param name="clockHz">The CPU clock frequency, for the times in the VCD file.</param>
     /// <param name="pins">The pins to record.</param>
-    public PinRecorder(AvrCpu cpu, long clockHz, IEnumerable<AvrDigitalPin> pins)
+    /// <param name="timeNanos">The board's time in nanoseconds (<see cref="Peripherals.AvrClock.TimeNanos"/>), which
+    /// follows CLKPR; null to time the changes at <paramref name="clockHz"/>.</param>
+    public PinRecorder(AvrCpu cpu, long clockHz, IEnumerable<AvrDigitalPin> pins, Func<double>? timeNanos = null)
     {
         this.cpu = cpu;
         this.clockHz = clockHz;
+        nanos = timeNanos ?? (() => cpu.Cycles * 1e9 / clockHz);
         Pins = pins.ToArray();
         startLevels = new bool[Pins.Count];
         for (int index = 0; Pins.Count > index; ++index)
@@ -45,6 +54,7 @@ public sealed class PinRecorder
                 if (pin.Bit == bit)
                 {
                     transitions.Add(new PinTransition(cpu.Cycles, pinIndex, high));
+                    transitionNanos.Add(nanos());
                 }
             };
         }
@@ -67,7 +77,9 @@ public sealed class PinRecorder
     public void Clear()
     {
         transitions.Clear();
+        transitionNanos.Clear();
         startCycle = cpu.Cycles;
+        startNanos = nanos();
         for (int index = 0; Pins.Count > index; ++index)
         {
             startLevels[index] = Pins[index].Port.PinLevel(Pins[index].Bit);
@@ -96,9 +108,10 @@ public sealed class PinRecorder
         }
         writer.Write("$end\n");
         long lastTime = 0;
-        foreach (var transition in transitions)
+        for (int index = 0; transitions.Count > index; ++index)
         {
-            long time = Picoseconds(transition.Cycle - startCycle);
+            var transition = transitions[index];
+            long time = (long)Math.Round((transitionNanos[index] - startNanos) * 1e3);
             if (time != lastTime)
             {
                 writer.Write($"#{time.ToString(CultureInfo.InvariantCulture)}\n");
@@ -108,7 +121,8 @@ public sealed class PinRecorder
         }
     }
 
-    /// <summary>The time of <paramref name="cycles"/> CPU cycles in picoseconds.</summary>
+    /// <summary>The time of <paramref name="cycles"/> CPU cycles in picoseconds at the clock frequency given to the
+    /// constructor.</summary>
     public long Picoseconds(long cycles) => (long)Math.Round(cycles * 1e12 / clockHz);
 
     /// <summary>The VCD identifier of pin <paramref name="index"/>: printable characters from '!', then two of them.</summary>

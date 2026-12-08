@@ -268,7 +268,7 @@ public sealed class AvrAdc
         }
         double start = arefStartVolts.Value;
         double target = VoltageOf(arefReference);
-        double seconds = Math.Max(0, cycle - arefSince) / (double)freqHz;
+        double seconds = Math.Max(0, cycle - arefSince) / ClockHz();
         if (AdcReference.Avcc != arefReference && AdcReference.Reserved != arefReference && start > target)
         {
             return Math.Max(target, start * Math.Exp(-seconds / ArefCapacitor.DischargeSeconds));
@@ -295,7 +295,11 @@ public sealed class AvrAdc
     /// </summary>
     public event Action<AdcSettlingIssue>? UnsettledConversion;
 
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
 
     // The reference of the last conversion, and whether the reference changed after it.
     private AdcReference lastConversionReference = AdcReference.Aref;
@@ -311,7 +315,7 @@ public sealed class AvrAdc
     {
         this.cpu = cpu;
         this.config = config;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         ChannelValues = new double[config.NumChannels];
         adcInterrupt = new AvrInterruptConfig
         {
@@ -499,7 +503,7 @@ public sealed class AvrAdc
         }
         lastConversionReference = selectedReference;
         if (input is AdcDifferentialInput && 0 < config.DifferentialSettlingSeconds
-            && cpu.Cycles - settlingSince < (long)Math.Round(config.DifferentialSettlingSeconds * freqHz))
+            && cpu.Cycles - settlingSince < (long)Math.Round(config.DifferentialSettlingSeconds * ClockHz()))
         {
             UnsettledConversion?.Invoke(AdcSettlingIssue.DifferentialNotSettled);
         }

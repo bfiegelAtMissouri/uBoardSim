@@ -104,7 +104,11 @@ public sealed class AvrEeprom
     private readonly AvrCpu cpu;
     private readonly IEepromBackend backend;
     private readonly AvrEepromConfig config;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly AvrInterruptConfig readyInterrupt;
 
     /// <summary>The cycle until which writing EEPE starts a write (EEMPE is set).</summary>
@@ -118,7 +122,7 @@ public sealed class AvrEeprom
         this.cpu = cpu;
         this.backend = backend;
         this.config = config ??= AvrEepromConfigs.Eeprom;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         readyInterrupt = new AvrInterruptConfig
         {
             Address = config.EepromReadyInterrupt, FlagRegister = (ushort)config.EECR, FlagMask = EEPE,
@@ -205,7 +209,7 @@ public sealed class AvrEeprom
                         cpu.Data[config.EECR] &= unchecked((byte)~EEPE);
                         return true;
                 }
-                long programCycles = (long)Math.Round(seconds * this.freqHz);
+                long programCycles = (long)Math.Round(seconds * ClockHz());
                 writeCompleteCycles = cpu.Cycles + programCycles;
                 cpu.Data[config.EECR] |= EEPE;
                 cpu.AddClockEvent(() => cpu.SetInterruptFlag(readyInterrupt), programCycles);
@@ -226,7 +230,7 @@ public sealed class AvrEeprom
     public bool WriteInProgress => cpu.Cycles < writeCompleteCycles;
 
     /// <summary>The number of CPU cycles that programming in <paramref name="eepm"/> mode (0, 1, or 2) takes.</summary>
-    public long ProgrammingCycles(int eepm) => (long)Math.Round(freqHz * eepm switch
+    public long ProgrammingCycles(int eepm) => (long)Math.Round(ClockHz() * eepm switch
     {
         0 => config.AtomicSeconds,
         1 => config.EraseOnlySeconds,

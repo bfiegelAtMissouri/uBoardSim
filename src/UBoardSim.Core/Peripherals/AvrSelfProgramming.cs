@@ -75,7 +75,11 @@ public sealed class AvrSelfProgramming
     private readonly AvrCpu cpu;
     private readonly AvrSelfProgrammingConfig config;
     private readonly AvrFuses fuses;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly AvrInterruptConfig spmReadyInterrupt;
     private readonly ushort[] pageBuffer;
     private readonly bool[] bufferLoaded;
@@ -97,7 +101,7 @@ public sealed class AvrSelfProgramming
         this.cpu = cpu;
         this.config = config ??= AvrSelfProgrammingConfigs.SelfProgramming;
         this.fuses = fuses;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         spmcsr = config.SPMCSR;
         pageWords = config.PageWords;
         pageBuffer = new ushort[pageWords];
@@ -255,7 +259,7 @@ public sealed class AvrSelfProgramming
     {
         busy = true;
         armedUntil = long.MinValue;
-        long cycles = (long)Math.Round(config.ProgrammingSeconds * freqHz);
+        long cycles = (long)Math.Round(config.ProgrammingSeconds * ClockHz());
         if (null != pageWord && config.NrwwStartWord > pageWord)
         {
             cpu.Data[spmcsr] |= RWWSB;

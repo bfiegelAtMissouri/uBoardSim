@@ -81,10 +81,6 @@ measurement may program RSTDISBL or DWEN.
   table gives its power-down start-up as 14 CK, 1K or 16K CK, and 4 or 64 ms, and its additional delay from reset as
   4 ms; the simulator times the reset time-out as 14 CK and 4 ms, as for the other sources, and the ATtiny85 can
   measure it.
-- **G21. Peripheral timing after a CLKPR change.** The EEPROM's programming time, the self-programming time, the ADC's
-  settling time, the brown-out detector's minimum pulse, and the baud, SPI, and SCL rates that the simulator reports
-  are worked out from the clock frequency after a reset. A program that changes CLKPR changes the CPU's cycle time
-  but not those, so an EEPROM write, for one, takes the same number of CPU cycles instead of the same time.
 - **G6. OSCCAL.** Stored; writing it does not change the clock frequency. The datasheets give only typical curves
   of the RC oscillator's frequency against OSCCAL, so the model waits for the ATmega48's measured frequency at each
   OSCCAL value.
@@ -174,6 +170,11 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 - **P2. PAL composite video display** (TVout).
 - **P3. Lab cabinet chips.** The list of cabinet chips missing from the catalog was lost; it must be rebuilt from the
   cabinet inventory.
+- **P4. Newer AVR chips.** The tinyAVR 0/1/2-series, the megaAVR 0-series (the ATmega4809 of the Arduino Nano Every),
+  and the AVR DA/DB/DD families are not simulated. They are programmed and debugged through UPDI, have Configurable
+  Custom Logic (CCL) and an event system, and use a different register model (`PORTA.DIR`, `TCA0.SINGLE.CTRLA`), so
+  each family is new peripheral work on the existing CPU core. Whether to add one is to be decided; the ATmega4809 is
+  the first to evaluate. Validating one would need a UPDI programmer, which the validation hardware does not have.
 
 ## Limits within existing parts
 
@@ -216,15 +217,15 @@ appearance.
 
 ## Order of work
 
-1. Fuses and clocks: G21; G10 with G12;
+1. Fuses and programming: G10 with G12;
    G6 once the ATmega48 is measured.
 2. Debugging: D1 and D2.
 3. Self-programming: G11.
 4. What a program sees of the debug interfaces: G13 and G14; then G19, V2, and V4 to V6, measured on the validation
    hardware.
 5. D3, then D4.
-6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, then the
-   rest.
+6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
+   decision on P4, then the rest.
 7. M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
 8. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.

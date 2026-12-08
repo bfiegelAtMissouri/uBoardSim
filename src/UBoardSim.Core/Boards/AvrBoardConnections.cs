@@ -101,7 +101,11 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 
     private readonly AvrCpu cpu;
     private readonly AvrTwi twi;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly List<II2cDevice> devices = [];
     private II2cDevice? current;
 
@@ -110,7 +114,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     {
         this.cpu = cpu;
         this.twi = twi;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         this.pullUpResistors = pullUpResistors;
         twi.EventHandler = this;
         ReleaseDeviceSda();
@@ -222,7 +226,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     private bool ToWire => WiredToCircuit && null == current;
 
     /// <summary>CPU cycles per SCL period.</summary>
-    private long BitCycles => Math.Max(4, (long)Math.Round(freqHz / twi.SclFrequency));
+    private long BitCycles => Math.Max(4, (long)Math.Round(ClockHz() / twi.SclFrequency));
 
     /// <summary>Half an SCL period, the time between edges.</summary>
     private long Half => BitCycles / 2;
@@ -454,7 +458,7 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
     private void Stretch(long fallsAt, II2cDevice? device)
     {
         double seconds = device?.ClockStretchSeconds ?? 0;
-        HoldScl(fallsAt + (long)Math.Round(seconds * freqHz));
+        HoldScl(fallsAt + (long)Math.Round(seconds * ClockHz()));
     }
 
     /// <summary>A device holds SCL low until <paramref name="until"/>.</summary>
@@ -725,5 +729,5 @@ public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 
     /// <summary>The cycles a device holds SCL low before each bit of a data byte.</summary>
     private long BitStretchCycles(II2cDevice? device) =>
-        Math.Max(0, (long)Math.Round((device?.BitClockStretchSeconds ?? 0) * freqHz));
+        Math.Max(0, (long)Math.Round((device?.BitClockStretchSeconds ?? 0) * ClockHz()));
 }

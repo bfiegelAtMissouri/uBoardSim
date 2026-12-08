@@ -107,7 +107,11 @@ public sealed partial class AvrUsart
 
     private readonly AvrCpu cpu;
     private readonly AvrUsartConfig config;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly AvrInterruptConfig rxcInterrupt;
     private readonly AvrInterruptConfig udreInterrupt;
     private readonly AvrInterruptConfig txcInterrupt;
@@ -159,7 +163,7 @@ public sealed partial class AvrUsart
     {
         this.cpu = cpu;
         this.config = config;
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         rxcInterrupt = new AvrInterruptConfig
         {
             Address = config.RxCompleteInterrupt, FlagRegister = (ushort)config.UCSRA, FlagMask = RXC,
@@ -644,7 +648,7 @@ public sealed partial class AvrUsart
     public bool TxEnable => 0 != (cpu.Data[config.UCSRB] & TXEN);
 
     /// <summary>The baud rate, rounded down to a whole number (datasheet baud rate equations).</summary>
-    public long BaudRate => freqHz / (Multiplier * (1 + Ubrr));
+    public long BaudRate => (long)(ClockHz() / (Multiplier * (1 + Ubrr)));
 
     /// <summary>Data bits per character from UCSZ2:0: 5 to 8, or 9 (the reserved values 4 to 6 also give 9).</summary>
     public int BitsPerChar

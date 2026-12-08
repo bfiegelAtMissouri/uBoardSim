@@ -122,7 +122,11 @@ public sealed partial class AvrTwi
 
     private readonly AvrCpu cpu;
     private readonly AvrTwiConfig config;
-    private readonly long freqHz;
+
+    /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
+    /// to follow CLKPR.</summary>
+    public Func<double> ClockHz { get; init; }
+
     private readonly AvrInterruptConfig twiInterrupt;
 
     private bool busy;
@@ -136,7 +140,7 @@ public sealed partial class AvrTwi
         this.config = config;
         cpu.SetRegisterDomain(ClockDomain.Twi, config.TWBR, config.TWCR, config.TWSR, config.TWDR, config.TWAR,
             config.TWAMR);
-        this.freqHz = freqHz;
+        ClockHz = () => freqHz;
         EventHandler = new NoopTwiEventHandler(this);
         twiInterrupt = new AvrInterruptConfig
         {
@@ -291,7 +295,7 @@ public sealed partial class AvrTwi
     /// <summary>The SCL port and pin.</summary>
     public (AvrIoPort? Port, int Pin) Scl => (SclPort, config.SclPin);
 
-    public double SclFrequency => freqHz / (16.0 + 2 * cpu.Data[config.TWBR] * Prescaler);
+    public double SclFrequency => ClockHz() / (16.0 + 2 * cpu.Data[config.TWBR] * Prescaler);
 
     /// <summary>True when the START in progress is a repeated START (the TWI is master of the bus already).</summary>
     private bool startRepeated;
