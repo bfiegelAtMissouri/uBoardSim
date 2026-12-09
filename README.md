@@ -800,6 +800,19 @@ not modeled).
 - Speed: the status line shows the emulated time and its speed as a percentage of real time. Busy loops run well
   below real time; while both cores sleep, time skips ahead to the next timer alarm.
 
+**Seeed Studio XIAO ESP32C3.** Boards > Seeed Studio XIAO ESP32C3 opens a window for the board, which runs programs
+compiled for it. The first time, it asks to download the ESP32-C3 mask ROM from Espressif's esp-rom-elfs release,
+kept as the ESP32-S3 ROM is. Load program takes a program in the forms the Feather window takes, built for the
+ESP32-C3, with the bootloader at 0 (ESP-IDF's application `.bin` with `bootloader/bootloader.bin` and
+`partition_table/partition-table.bin` beside it, or `flasher_args.json`), and starts the board again from power-on;
+a file built for another chip is refused with a sentence saying why. Run and Pause start and stop the board, Reset
+presses the RESET button, BOOT holds GPIO9 low while it is pressed, and Reload loads the files again after the program
+is compiled again. The left panel shows the header pins D0 to D10 with their GPIO numbers, each pin's level, and
+whether the chip drives it (out) or reads it (in). The USB Serial/JTAG tab shows what the program and the ROM send
+through the USB-C port (the chip's USB Serial/JTAG controller), and text typed in the box goes to it with a carriage
+return; the UART0 tab shows what UART0 sends. An Arduino sketch built for the board has not been run in the window
+(see GAPS.md, E1).
+
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board or a
 microcontroller chip runs only once each has a program.
 
@@ -841,7 +854,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
 | `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
-| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`), for multicore chips (`MultiCoreGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), and the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`) |
+| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`), for multicore chips (`MultiCoreGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`), and the ESP32-C3 (`RiscVGdbStub`) |
 | `src/UBoardSim.Debug/` | A debugger's control of a multicore chip (`CoreExecutionControl`): breakpoints, watchpoints, single steps of one core, and halts, for the Arm, Xtensa, and RISC-V chips. No dependencies. |
 | `tests/UBoardSim.App.Tests/` | Tests of the app's user interface, run without a screen (Avalonia's headless platform) |
 | `tests/Projects/` | Project files: the Tic-Tac-Toe build (`tic-tac-toe.ubsim`), also the app's example |
@@ -1149,12 +1162,13 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   strapping register reads 0x0D, SPI boot; download mode is not modeled. Sleep and its wakeup sources are the
   ESP32-S3's model and are not checked against the C3.
 - Debugging: `Esp32C3` is an `IRiscVDebugTarget`, with breakpoints, watchpoints, and steps through
-  `CoreExecutionControl`; no GDB stub serves RISC-V chips yet.
+  `CoreExecutionControl`, and its watchdogs disabled at a halt with the writes of Espressif's OpenOCD; `RiscVGdbStub`
+  serves it to GDB (see [Disassembler and debugger](#disassembler-and-debugger)).
 
 `XiaoEsp32C3` in `UBoardSim.Esp32.Boards` is the Seeed Studio XIAO ESP32C3: the chip with 4 MB of flash, its header
 pins D0 to D10 (GPIO2, 3, 4, 5, 6, 7, 21, 20, 8, 9, and 10, from Seeed's pin map), the BOOT button on GPIO9, the RESET
-button, and USB serial input to the USB Serial/JTAG controller. The board has no LED a program drives. The app does
-not offer it yet.
+button, and USB serial input to the USB Serial/JTAG controller. The board has no LED a program drives. The app opens
+it in a window (Boards > Seeed Studio XIAO ESP32C3).
 
 ## The Xtensa core
 
@@ -1422,7 +1436,7 @@ checked against its manual yet. The ESP32-C3 chip uses the core (see [The ESP32-
   branches, and jumps, 18 for division, and 3 for trap entry.
 - Debugging: EBREAK and C.EBREAK are break instructions to `CoreExecutionControl`, `RiscVWatchingBus` reports data
   accesses to its watchpoints, and `RiscVCpu.ReadGdbRegister` numbers the registers as GDB does for RISC-V (x0 to
-  x31, the PC, then the CSRs from 65).
+  x31, the PC, then the CSRs from 65), as `RiscVGdbStub` gives them to GDB.
 - Not emulated: the debug mode and trigger CSRs (dcsr, dpc, tselect, tdata1, tdata2), which a chip can add through
   `IRiscVCustomCsrs` (the ESP32-C3 adds its trigger CSRs as registers that hold their values); the time CSR;
   Hazard3's custom extensions; and PMP checks.
@@ -1470,6 +1484,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
 | `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
 | `ArmGdbStubTests` | The GDB server for the RP2040 and RP2350: attaching halting both cores while time goes on, the timers and the watchdog's countdown pausing for debug as their pause bits say, the cores as threads, the target description read in pieces, registers per core, a breakpoint and continuing past it, a step of each core, BKPT halting with the PC at it, write and access watchpoints, memory in SRAM, the flash through its XIP window, and holes, "monitor reset", and detaching |
+| `RiscVGdbStubTests` | The GDB server for the ESP32-C3: attaching halting the core, the core as thread 1, the target description with GDB's RISC-V register numbers (the ABI names, the CSRs the core has from 65 with the chip's own CSRs named as OpenOCD names them, and priv at 4161), the 'g' and 'G' packets of x0 to x31 and the PC, CSR and priv reads and writes (read-only and absent registers refused), memory in SRAM1 on both buses with 'X' binary escapes and holes refused, a breakpoint and continuing past it, steps (also through vCont and from an address), C.EBREAK and EBREAK halting with the PC at them, write, read, and access watchpoints and the watching bus coming and going, the watchdogs disabled at a halt, a halted core's mpccr standing still while time goes on, and "monitor reset halt" |
 | `XtensaGdbStubTests` | The GDB server for the ESP32, ESP32-S2, and ESP32-S3: the 'g' packet in Espressif's GDB's order for each chip, register writes, the cores as threads, a breakpoint at an odd address, steps, BREAK halting with the PC at it, a write watchpoint and its bus coming and going, the watchdogs disabled at a halt, and a halted core's cycle counter standing still while time goes on |
 | `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes, SCK periods too short to see, RESET high ending programming, the ATtiny85's signature on its pins, the flags for a written flash and fuses, and the flash written back as Intel HEX |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone); DWEN making RESET the debugWIRE line; and OCDR's IDRD on the ATmega2560 |
@@ -1583,6 +1598,7 @@ the touch screen touched and the RFID reader's card held by clicks; an Uno drivi
 timed parts, and a click on the infrared remote sending a frame; the logic analyzer recording D13, with the meter reading its average voltage and the resistor's current; version notes added on save, kept through undo, listed, and the note bar's Enter and Escape; and the messages for
 reserved opcodes |
 | `Dlc32ViewTests` | The DLC32 window refusing a file that is not an ESP32 program; and, with the ROM and FluidNC as for `Esp32ClassicTests`, FluidNC started from its release folder and its web server forwarded once the computer joins its access point, its configuration uploaded, a laser cut and a travel move shown in the drivers' positions and the path, a file added to the FAT32 SD card listed by FluidNC, a file too large for the card refused without changing it, and a second window starting FluidNC from the flash the first saved, with its configuration, loading FluidNC again without writing over its file system, and erasing the flash (each test keeps the flash and card in a temporary folder); and, with `UBOARDSIM_DLC32_I2S_SKETCH` as for `Esp32ClassicTests`, the logic analyzer recording I2S0's pads and the beeper output with its I2S decoder reading the left word 0x80 |
+| `XiaoViewTests` | The XIAO ESP32C3 window without its ROM not loading a program; and, with the ROM and hello_world as for `Esp32C3Tests` (laid out as ESP-IDF's build folder), a file that is not a program refused, hello_world placed at 0x0, 0x8000, and 0x10000 and printing on the USB Serial/JTAG and UART0 consoles, and the window's GDB server answering '?' with the halted core |
 | `PicoViewTests` | The Pico window refusing a file that is not a boot ROM or a UF2 file, and not running without them; with the boot ROMs and pico-examples programs as for `Rp2040Tests` and `Rp2350Tests`, hello_serial printing in each board's serial console, an RP2040 UF2 file refused by the Pico 2, blink toggling the LED, a GPIO driven high and low from outside and kept through a reset, hello_usb printing over the USB serial port, pwm_led_fade dimming the LED, and the ROM kept for the next window |
 | `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
@@ -1700,6 +1716,23 @@ continues, as with OpenOCD. A step can enter an interrupt handler. GDB's `load` 
 loads the program. For VS Code, `tools/debugging/vscode/launch.json` has a configuration that runs
 xtensa-esp32s3-elf-gdb; for the Arduino IDE 2, `tools/debugging/arduino-ide/esp32/platform.local.txt`, copied beside
 the platform.txt of the esp32:esp32 platform, points its debug button at port 3333. Neither has been tried.
+
+The XIAO ESP32C3 window has a GDB server too while its board runs, on port 3333 or the next free port, for
+Espressif's riscv32-esp-elf-gdb (from ESP-IDF's tools or the Arduino ESP32 platform) or a GDB built for RISC-V, which
+connects with `target remote localhost:3333` and debugs the program from its ELF file. The server (`GdbServer` with
+`RiscVGdbStub`) gives GDB a target description with GDB's RISC-V register numbers: x0 to x31 (by their ABI names)
+and the PC as 0 to 32, each CSR the core has, n, as 65 + n, named as RISC-V names it or, for the chip's own CSRs, as
+Espressif's OpenOCD names them (mpcer, mpcmr, mpccr, and cpu_gpio_oen, cpu_gpio_in, and cpu_gpio_out), and priv, the
+privilege level, as 4161. The 'g' packet holds x0 to x31 and the PC, as OpenOCD's does, and GDB reads the CSRs one at a
+time. The core is thread 1; breakpoints, EBREAK and C.EBREAK, steps, and watchpoints work as on the Pico. A halt stops
+the core and its cycle counter (mpccr) while time and the peripherals go on, and it disables the timer group and RTC
+watchdogs, as Espressif's OpenOCD does at each halt; the super watchdog, whose auto-feed OpenOCD also turns on, is not
+modeled. `monitor reset halt` leaves the chip halted at the ROM's reset vector; GDB keeps the registers it read before,
+so `maintenance flush register-cache` (or the older `flushregs`) shows the new PC. gdb-multiarch 15.1 was tried
+against the server with a short program in SRAM (registers, CSRs, priv, memory, a breakpoint, a step, a watchpoint,
+`monitor reset halt`, and detaching); Espressif's GDB and a program's ELF file were not. For VS Code,
+`tools/debugging/vscode/launch.json` has a configuration that runs riscv32-esp-elf-gdb; for the Arduino IDE 2, the
+esp32:esp32 platform's `platform.local.txt` above serves this board too. Neither has been tried.
 
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
 `WriteVcd` writes the recording, with times in picoseconds from its start.

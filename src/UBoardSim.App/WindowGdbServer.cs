@@ -6,9 +6,9 @@ using UBoardSim.Core.Debugging;
 namespace UBoardSim.App;
 
 /// <summary>
-/// The GDB server of a board window (the Pico, the Feather, and the DLC32): on port 3333, or the next free port when
-/// another window or a running design has that one. It serves the chip the window runs; a new chip gets a new server.
-/// Not in the browser, which has no TCP server.
+/// The GDB server of a board window (the Pico, the Feather, the DLC32, and the XIAO ESP32C3): on port 3333, or the
+/// next free port when another window or a running design has that one. It serves the chip the window runs; a new chip
+/// gets a new server. Not in the browser, which has no TCP server.
 /// </summary>
 public sealed class WindowGdbServer
 {

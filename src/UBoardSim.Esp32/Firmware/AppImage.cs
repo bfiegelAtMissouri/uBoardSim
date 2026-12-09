@@ -26,6 +26,12 @@ public sealed record EspChip(string Name, ushort ChipId, IReadOnlyList<(uint Sta
     public static readonly EspChip Esp32 = new("ESP32", 0, [(0x3F40_0000, 0x3F80_0000), (0x400D_0000, 0x4040_0000)],
         0x1000, 399);
 
+    /// <summary>The ESP32-C3: its data and instruction buses map flash at 0x3C000000 and 0x42000000 (8 MB each); the
+    /// bootloader is at 0. The highest revision, v1.99, is ESP-IDF's default for the chip as remembered, not checked
+    /// against an ESP-IDF build here.</summary>
+    public static readonly EspChip Esp32C3 = new("ESP32-C3", 5, [(0x3C00_0000, 0x3C80_0000), (0x4200_0000, 0x4280_0000)],
+        0, 199);
+
     public bool IsFlashAddress(uint address) => FlashRanges.Any(r => r.Start <= address && r.End > address);
 }
 

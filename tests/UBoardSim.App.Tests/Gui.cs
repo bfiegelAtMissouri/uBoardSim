@@ -111,6 +111,27 @@ public static class Gui
             }
         }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
+    /// <summary>Runs <paramref name="test"/> with a shown XIAO ESP32C3 window whose mask ROM comes from
+    /// <paramref name="store"/>, and closes the window afterward.</summary>
+    public static void RunXiao(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<XiaoWindow> test) =>
+        Session.Value.Dispatch(() =>
+        {
+            var window = new XiaoWindow(store) { Width = 1100, Height = 760 };
+            window.Show();
+            Settle();
+            try
+            {
+                test(window);
+            }
+            finally
+            {
+                window.View.Stop();
+                window.View.Gdb.Stop();
+                window.Close();
+                Settle();
+            }
+        }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+
     /// <summary>Runs queued work (layout, posted calls) and renders a frame.</summary>
     public static void Settle()
     {

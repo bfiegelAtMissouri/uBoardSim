@@ -11,11 +11,11 @@ using UBoardSim.Debug;
 namespace UBoardSim.Core.Debugging;
 
 /// <summary>
-/// GDB's remote serial protocol for a chip of one or more cores, without the transport: what the Arm and Xtensa chips
-/// share. Each core is a thread: thread 1 is core 0, thread 2 core 1. Memory is the chip's address map. Breakpoints
-/// (Z0, Z1) are on instruction addresses; watchpoints (Z2 write, Z3 read, Z4 access) on the addresses the cores read
-/// and write. A halt stops every core. "monitor reset" (also "reset halt" and "reset init", as OpenOCD has them) resets
-/// the chip and leaves it halted. A subclass gives the registers, the memory, and the reset.
+/// GDB's remote serial protocol for a chip of one or more cores, without the transport: what the Arm, Xtensa, and
+/// RISC-V chips share. Each core is a thread: thread 1 is core 0, thread 2 core 1. Memory is the chip's address map.
+/// Breakpoints (Z0, Z1) are on instruction addresses; watchpoints (Z2 write, Z3 read, Z4 access) on the addresses the
+/// cores read and write. A halt stops every core. "monitor reset" (also "reset halt" and "reset init", as OpenOCD has
+/// them) resets the chip and leaves it halted. A subclass gives the registers, the memory, and the reset.
 /// </summary>
 public abstract class MultiCoreGdbStub : IGdbStub
 {
@@ -30,6 +30,10 @@ public abstract class MultiCoreGdbStub : IGdbStub
 
     /// <summary>The number of registers in the 'g' packet.</summary>
     protected abstract int RegisterCount { get; }
+
+    /// <summary>True when 'p' and 'P' reach register <paramref name="index"/>: by default the registers of the 'g'
+    /// packet. A target whose description numbers further registers beyond them says so here.</summary>
+    protected virtual bool HasRegister(int index) => 0 <= index && RegisterCount > index;
 
     /// <summary>Register <paramref name="index"/> of core <paramref name="core"/>, little-endian, at its size.</summary>
     protected abstract byte[] ReadRegister(int core, int index);
@@ -218,7 +222,7 @@ public abstract class MultiCoreGdbStub : IGdbStub
     }
 
     private string ReadRegisterReply(int register) =>
-        RegisterCount > register && 0 <= register
+        HasRegister(register)
             ? Convert.ToHexString(ReadRegister(registerCore, register)).ToLowerInvariant()
             : "E01";
 
@@ -227,7 +231,7 @@ public abstract class MultiCoreGdbStub : IGdbStub
         int equals = text.IndexOf('=');
         long register = Hex(text[..equals]);
         var bytes = Bytes(text[(equals + 1)..]);
-        if (RegisterCount <= register || 0 > register)
+        if (int.MaxValue < register || !HasRegister((int)register))
         {
             return "E01";
         }

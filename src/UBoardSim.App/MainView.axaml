@@ -39,6 +39,7 @@
         <MenuItem Header="Feather ESP32-S3 TFT (_Arduino, PlatformIO, ESP-IDF)..." Click="OnOpenCompiledFeather" />
         <MenuItem Header="MKS _DLC32 V2.1..." Click="OnOpenDlc32" />
         <MenuItem Header="Raspberry Pi _Pico and Pico 2..." Click="OnOpenPico" />
+        <MenuItem Header="Seeed Studio _XIAO ESP32C3..." Click="OnOpenXiao" />
       </MenuItem>
       <MenuItem Header="_View">
         <MenuItem Header="_Fit to window" InputGesture="Ctrl+0" Click="OnFit" />

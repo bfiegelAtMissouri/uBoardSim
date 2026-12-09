@@ -1782,6 +1782,17 @@ public partial class MainView : UserControl
             single.MainView = new PicoView();
     }
 
+    private void OnOpenXiao(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            new XiaoWindow().Show(owner);
+            return;
+        }
+        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = new XiaoView();
+    }
+
     private void OnAbout(object? sender, RoutedEventArgs e)
     {
         string version = Assembly.GetExecutingAssembly()

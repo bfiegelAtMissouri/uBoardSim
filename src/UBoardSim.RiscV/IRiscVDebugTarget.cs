@@ -25,6 +25,13 @@ public interface IRiscVDebugTarget
 
     /// <summary>Resets the chip as its reset pin does.</summary>
     void DebugReset();
+
+    /// <summary>
+    /// Disables the chip's watchdogs, as Espressif's OpenOCD does for its chips when the cores halt (and does not
+    /// undo), so a halt that outlasts a watchdog's timeout does not reset the chip. A chip without watchdogs does
+    /// nothing.
+    /// </summary>
+    void DisableWatchdogs();
 }
 
 /// <summary>
@@ -78,9 +85,24 @@ public sealed class RiscVWatchingBus(IRiscVBus inner, int core, CoreExecutionCon
         inner.TryMapCode(address, out memory, out offset, out start, out end);
 }
 
-/// <summary>The debugger's support every RISC-V chip shares: break instructions and the watching bus.</summary>
+/// <summary>The debugger's support every RISC-V chip shares: break instructions, the watching bus, and the
+/// watchdogs.</summary>
 public static class RiscVDebugSupport
 {
+    /// <summary>The key a watchdog's write-protect register takes to unlock its configuration.</summary>
+    public const uint WatchdogKey = 0x50D8_3AA1;
+
+    /// <summary>Unlocks each watchdog (its write-protect register, then its first configuration register, which holds
+    /// the enable bit) and clears its configuration, as Espressif's OpenOCD does.</summary>
+    public static void DisableWatchdogs(IRiscVBus bus, params (uint Protect, uint Config)[] watchdogs)
+    {
+        foreach (var (protect, config) in watchdogs)
+        {
+            bus.Write32(protect, WatchdogKey);
+            bus.Write32(config, 0);
+        }
+    }
+
     /// <summary>EBREAK.</summary>
     public const uint Ebreak = 0x0010_0073;
 

@@ -118,19 +118,22 @@ Students write their programs in Arduino IDE 2 or VS Code. A debugger in either 
 which a simulator can provide in place of a hardware debugger.
 
 - **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds VS Code launch configurations (avr-gdb for
-  the AVR boards, arm-none-eabi-gdb for the Pico boards, and xtensa-esp32s3-elf-gdb for the Feather) and Arduino IDE 2
-  `platform.local.txt` files (for the Arduino AVR Boards, rp2040:rp2040, and esp32:esp32 platforms) that point a
-  debugger at the GDB server. avr-gdb's command line and its machine interface (which VS Code's C/C++ extension uses),
-  gdb-multiarch on the RP2040 and RP2350 (pico-examples' hello_serial), and Espressif's GDB on the ESP32-S2 (ESP-IDF's
-  hello_world) and the ESP32-S3 (CircuitPython) were tried against the server; VS Code itself and the Arduino IDE 2
-  were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb
+  the AVR boards, arm-none-eabi-gdb for the Pico boards, xtensa-esp32s3-elf-gdb for the Feather, and
+  riscv32-esp-elf-gdb for the XIAO ESP32C3) and Arduino IDE 2 `platform.local.txt` files (for the Arduino AVR Boards,
+  rp2040:rp2040, and esp32:esp32 platforms) that point a debugger at the GDB server. avr-gdb's command line and its
+  machine interface (which VS Code's C/C++ extension uses), gdb-multiarch on the RP2040 and RP2350 (pico-examples'
+  hello_serial) and on the ESP32-C3 (a short program in SRAM, with no ELF file), and Espressif's GDB on the ESP32-S2
+  (ESP-IDF's hello_world) and the ESP32-S3 (CircuitPython) were tried against the server; riscv32-esp-elf-gdb, VS Code
+  itself, and the Arduino IDE 2 were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb
   must be tried on the desktop.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
-- **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT), and the
-  peripherals run on; whether CCOUNT counts while an Xtensa core is halted for debugging is not established.
-  Espressif's OpenOCD also enables the ESP32-S2's and ESP32-S3's super watchdog auto-feed at a halt; the simulator has
-  no super watchdog. A step can enter an interrupt handler. GDB's `load` does not program the flash.
+- **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT, and the ESP32-C3's
+  mpccr), and the peripherals run on; whether CCOUNT counts while an Xtensa core is halted for debugging, and whether
+  mpccr counts while the ESP32-C3's core is halted, are not established. Espressif's OpenOCD also enables the
+  ESP32-S2's, ESP32-S3's, and ESP32-C3's super watchdog auto-feed at a halt; the simulator has no super watchdog. A
+  step can enter an interrupt handler. GDB's `load` does not program the flash. The ESP32-C3's debug mode CSRs (dcsr,
+  dpc, dscratch) are not in its target description, since the core does not have them.
 
 ## ATmega328P family and ATmega2560
 
@@ -198,7 +201,8 @@ them reach the classes.
   matrix and the CPU's interrupt controller; the performance counter, GPIO, and trigger CSRs; the CPU clock selection;
   and, as the ESP32-S3's models, UART0 and UART1, USB Serial/JTAG, the system timer, the timer groups and watchdogs,
   RTC_CNTL, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA. ESP-IDF's hello_world boots from the mask ROM on
-  UART0 and USB Serial/JTAG and restarts; `XiaoEsp32C3` is the board. Not built:
+  UART0 and USB Serial/JTAG and restarts; `XiaoEsp32C3` is the board, which the app opens in a window with its USB
+  Serial/JTAG console and a GDB server (`RiscVGdbStub`). Not built:
   - Peripherals: GDMA, SPI2, I2C, RMT, LEDC, I2S, TWAI, the ADC and temperature sensor, AES, RSA, HMAC, the digital
     signature, UHCI, the Wi-Fi and Bluetooth radios, Assist Debug, Permission Control, and the dedicated GPIO signals
     of the GPIO matrix (the GPIO CSRs hold their values but reach no pin). They are register memory.
@@ -211,8 +215,9 @@ them reach the classes.
     uses them; the manual does not list them), how the hardware takes 8 and 16-bit peripheral accesses, and the
     eFuse controller's address (0x60008800, where the ROM and ESP-IDF reach it, against 0x6001A000 in Table 3.3-3).
   - Not run: an Arduino-ESP32 program on the XIAO ESP32C3 (its USB CDC console uses the USB Serial/JTAG
-    controller's interrupts, which ESP-IDF's hello_world does not). Not written: a GDB stub for RISC-V chips and the
-    app's view of the board.
+    controller's interrupts, which ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's
+    riscv32-esp-elf-gdb against `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF
+    file for the C3 declares chip revision v1.99 as its highest, which is not checked against ESP-IDF.
   - The ESP32-C3's and ESP32-C6's instruction timing is estimated, since their manuals do not give it, and the
     ESP32-C6's core settings are not checked against its manual. The ESP32-S3's ULP-RISC-V coprocessor
     (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.

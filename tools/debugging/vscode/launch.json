@@ -33,6 +33,17 @@
             "miDebuggerPath": "xtensa-esp32s3-elf-gdb",
             "miDebuggerServerAddress": "localhost:3333",
             "stopAtEntry": false
+        },
+        {
+            "name": "uBoardSim: debug the ESP32-C3 sketch",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/${workspaceFolderBasename}.ino.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "riscv32-esp-elf-gdb",
+            "miDebuggerServerAddress": "localhost:3333",
+            "stopAtEntry": false
         }
     ]
 }

@@ -12,6 +12,7 @@
     <ProjectReference Include="..\UBoardSim.Components\UBoardSim.Components.csproj" />
     <ProjectReference Include="..\UBoardSim.Arm\UBoardSim.Arm.csproj" />
     <ProjectReference Include="..\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
+    <ProjectReference Include="..\UBoardSim.RiscV\UBoardSim.RiscV.csproj" />
   </ItemGroup>
 
   <!-- The license texts, so every copy of the app can show them. -->

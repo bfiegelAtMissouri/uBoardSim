@@ -274,6 +274,13 @@ public sealed class Esp32C3 : IRiscVDebugTarget
 
     void IRiscVDebugTarget.DebugReset() => Reset();
 
+    /// <summary>Disables the two timer groups' watchdogs and the RTC watchdog with the writes of esp32c3_wdt_disable
+    /// in Espressif's OpenOCD (tcl/target/esp32c3.cfg), which its halted event runs. That procedure also sets the super
+    /// watchdog's auto-feed bit and clears the watchdogs' interrupts; the simulator has no super watchdog, and the
+    /// interrupts are left as they are.</summary>
+    void IRiscVDebugTarget.DisableWatchdogs() =>
+        RiscVDebugSupport.DisableWatchdogs(Bus, (0x6001_F064, 0x6001_F048), (0x6002_0064, 0x6002_0048), (0x6000_80A8, 0x6000_8090));
+
     readonly record struct ScheduledEvent(ulong At, long Order, Action Action);
 
     readonly PriorityQueue<ScheduledEvent, (ulong, long)> scheduled = new();
