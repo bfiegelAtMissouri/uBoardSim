@@ -38,24 +38,25 @@ ATtiny85, ATtiny84A, ATtiny2313A, and ATmega328P are to join it, and an Arduino 
 on the ATmega2560 with no programmer. The programmer has no debugWIRE, JTAG, or high-voltage programming, so no
 measurement may program RSTDISBL or DWEN.
 
-- **V2. Timer timing.** The datasheet says the first count after a timer selects clk/N comes 1 to N+1 cycles
-  later; the simulator gives 1 to N (a clock select takes effect one cycle after the write, and the timer counts at the
-  free-running prescaler's next tick). It does not say whether TSM halts a timer at clk/1, which does not come from the
-  prescaler (the simulator keeps it counting), or in which cycle a PSRSYNC reset restarts the prescaler (the simulator
-  restarts it in the cycle of the write). The datasheet says a TCNT write blocks the compare matches of the next timer
-  clock; it does not say whether that blocks the clear of CTC mode, which is a compare match with OCRnA (the simulator
-  blocks it, so the counter goes on to MAX). The T0, T1, and ICP1 synchronizers delay an edge 2.5 to 3.5 cycles by
-  the datasheet, depending on where in the system clock cycle it falls; the simulator, which places pin changes on
-  whole cycles, uses 3; the analog comparator's output synchronizer delays ACO 1 to 2 cycles, and the simulator uses
-  2. The ATmega48 can measure all six.
+- **V2. Timer timing.** An Arduino Uno and an Arduino Mega measured it (`tools/measurements/v2_timers`), and the
+  simulator follows: the prescaler starts from 0 one cycle after a PSRSYNC write, so a prescaled timer first counts
+  N + 1 cycles after it (the datasheet's "1 to N+1"); TSM with PSRSYNC halts a timer at clk/1 too, and a released
+  timer counts from the cycle after the release; a TCNT write blocks the CTC clear; a T0 edge counts in the third
+  cycle; ICR1 holds the count 2 cycles after an ICP1 edge, a cycle earlier than a T1 edge counts; and ACO changes 6
+  cycles after the comparison rises and 4 after it falls, with the bandgap against AIN1 switched between 0 and 5 V at
+  16 MHz (an analog delay before the 2-cycle synchronizer, which the simulator gives in nanoseconds and ignores the
+  input difference for). Open: which wins when a compare match sets a flag in the cycle a program clears TIFR0 (the
+  simulator lets the flag stay; the measurement's running CTC case suggests the clear wins), and the exact first count
+  after a TSM release at clk/N, which `tools/measurements/v2b_flags` measures; Timer2's prescaler, which takes the
+  same start delay unmeasured.
 
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
   power-down and power-save, where the oscillator stops, and keeps it running in the others. The ATmega48, with CKOUT
   programmed, can show it.
 
-- **V4. DWDR without a debugger.** The datasheets give DWDR as a read/write register with a reset value of 0, and say
-  that only the debugWIRE system can access it, so it cannot be used as a general purpose register. The simulator does
-  not hook it. The ATmega48 can show what a program reads back after writing DWDR with DWEN unprogrammed.
+- **V4. DWDR without a debugger.** On the ATmega328P with DWEN unprogrammed, DWDR reads 0xFF and ignores writes, as
+  an Arduino Uno measured (`tools/measurements/v2_timers`), and the simulator does the same. The ATmega48 to 168 and
+  the ATtiny25/45/85 and 24/44/84 are not measured, and keep DWDR as plain storage.
 - **V5. ATtiny2313A DWDR.** The ATtiny2313A/4313 datasheet describes DWDR but gives it no address, and its register
   summary lists 0x1F as reserved. The ATtiny2313A can show whether any I/O address behaves as DWDR.
 
@@ -102,7 +103,8 @@ measurement may program RSTDISBL or DWEN.
   (4.5 ms).
 - **G13. DWDR.** With DWEN programmed, RESET is the debugWIRE line, pulled up, which neither resets the chip nor works
   as a port pin. DWDR (I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, 0x27 on the ATtiny24/44/84)
-  reads back what a program writes, as plain storage; see V4 and V5 for what the datasheets leave open. The debugWIRE
+  reads 0xFF and ignores writes on the ATmega328P, as measured, and is plain storage on the other parts; see V4 and V5
+  for what remains open. The debugWIRE
   wire protocol is out of scope: a debugger connects to the simulator's GDB server instead.
 - **G14. OCDR on the ATmega2560.** A write to OCDR sets IDRD, and a read returns OCDR's 7 low bits with IDRD as bit 7,
   as the datasheet describes and as an Arduino Mega 2560 reads it (`tools/measurements/v6_ocdr`, on a board with the
@@ -189,17 +191,31 @@ lifecycle status. The ESP8266 is left out: Espressif marks it not recommended fo
 lacks the register windows of the simulator's Xtensa core. The ESP32-C5, ESP32-P4, and ESP32-H2 wait until boards with
 them reach the classes.
 
-- **E1. ESP32-C3.** A RISC-V core (RV32IMC) and the ESP32-C3's peripherals, for boards such as the Seeed Studio XIAO
-  ESP32C3; small controller products such as Shelly's Gen3 relays and Sonoff's MINIR4M use the chip. The core is
-  written and tested (`UBoardSim.RiscV`; see the README's "The RISC-V core"): RV32I, M, A, C, Zicsr, Zifencei, Zba,
-  Zbb, Zbs, Zbkb, Zcb, and Zcmp, selectable per chip, with machine and user mode, and settings for the ESP32-C3, the
-  ESP32-C6, and the RP2350's Hazard3 cores. The ESP32-C3's address map is drafted (`Esp32C3MemoryMap`) but not used.
-  Not built: the ESP32-C3 chip (its memory map, ROM loading, flash cache and MMU, interrupt matrix and controller,
-  peripherals, and its CSRs outside the core: the trigger and debug CSRs, the performance counter, and the GPIO
-  CSRs), its boards, and a GDB stub for RISC-V chips. The ESP32-C3's and ESP32-C6's instruction timing is estimated,
-  since their manuals do not give it, and the ESP32-C6's core settings are not checked against its manual. The
-  ESP32-S3's ULP-RISC-V coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this
-  core.
+- **E1. ESP32-C3.** For boards such as the Seeed Studio XIAO ESP32C3; small controller products such as Shelly's Gen3
+  relays and Sonoff's MINIR4M use the chip. The core is written and tested (`UBoardSim.RiscV`; see the README's "The
+  RISC-V core"), and the chip runs on it (`Esp32C3`; see the README's "The ESP32-C3 chip"): its memory map with SRAM0
+  and SRAM1, the ROM, the RTC FAST memory, and the flash through one 128-entry MMU table; ROM loading; the interrupt
+  matrix and the CPU's interrupt controller; the performance counter, GPIO, and trigger CSRs; the CPU clock selection;
+  and, as the ESP32-S3's models, UART0 and UART1, USB Serial/JTAG, the system timer, the timer groups and watchdogs,
+  RTC_CNTL, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA. ESP-IDF's hello_world boots from the mask ROM on
+  UART0 and USB Serial/JTAG and restarts; `XiaoEsp32C3` is the board. Not built:
+  - Peripherals: GDMA, SPI2, I2C, RMT, LEDC, I2S, TWAI, the ADC and temperature sensor, AES, RSA, HMAC, the digital
+    signature, UHCI, the Wi-Fi and Bluetooth radios, Assist Debug, Permission Control, and the dedicated GPIO signals
+    of the GPIO matrix (the GPIO CSRs hold their values but reach no pin). They are register memory.
+  - The GPIO matrix's input signals use the ESP32-S3's field widths (the C3's pin field is 5 bits wide), so no
+    peripheral reads a pin through it; download boot mode (the strapping register keeps 0x0D whatever BOOT does at a
+    reset); the triggers (tselect to tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; the
+    performance counter's events other than CYCLE; and cache and flash timing.
+  - Unchecked against the C3: sleep and its wakeup sources (the ESP32-S3's model), the RTC_CNTL bits the S3's model
+    reads at the C3's offsets, whether 0x800 to 0x802 are the same registers as mpcer, mpcmr, and mpccr (the mask ROM
+    uses them; the manual does not list them), how the hardware takes 8 and 16-bit peripheral accesses, and the
+    eFuse controller's address (0x60008800, where the ROM and ESP-IDF reach it, against 0x6001A000 in Table 3.3-3).
+  - Not run: an Arduino-ESP32 program on the XIAO ESP32C3 (its USB CDC console uses the USB Serial/JTAG
+    controller's interrupts, which ESP-IDF's hello_world does not). Not written: a GDB stub for RISC-V chips and the
+    app's view of the board.
+  - The ESP32-C3's and ESP32-C6's instruction timing is estimated, since their manuals do not give it, and the
+    ESP32-C6's core settings are not checked against its manual. The ESP32-S3's ULP-RISC-V coprocessor
+    (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
 - **E2. ESP32-C6.** The ESP32-C6's peripherals and its low-power RISC-V core, on E1's core, for the Arduino Nesso N1
   and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip.
 

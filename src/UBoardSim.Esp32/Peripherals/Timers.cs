@@ -140,14 +140,26 @@ public sealed class Systimer : IEspDevice
     public ulong InterruptSources => interruptRaw & interruptEnable & 7;
 }
 
-/// <summary>A timer group: two 54-bit timers on the APB clock with a prescaler and an alarm, the main system watchdog
-/// with its four stages (interrupt, CPU reset, or system reset; its flash boot mode is not modeled), and the RTC slow
-/// clock calibration register (always ready).</summary>
+/// <summary>A timer group: two 54-bit timers on the APB clock with a prescaler and an alarm (one on the ESP32-C3, see
+/// <see cref="Timers"/>), the main system watchdog with its four stages (interrupt, CPU reset, or system reset; its
+/// flash boot mode is not modeled), and the RTC slow clock calibration register (always ready).</summary>
 public sealed class TimerGroup : IEspDevice
 {
     const ulong WidthMask = (1ul << 54) - 1;
     const ulong XtalHz = 40_000_000;
-    const ulong RtcSlowHz = 150_000;
+
+    /// <summary>
+    /// The number of general-purpose timers in the group: 2 on the ESP32-S3, 1 on the ESP32-C3 (ESP32-C3 Technical
+    /// Reference Manual, chapter 11). The watchdog's interrupt is the bit after the timers' in the INT registers (bit
+    /// 2 with two timers, bit 1 with one), and with one timer the second timer's registers are plain memory.
+    /// </summary>
+    public int Timers { get; init; } = 2;
+
+    /// <summary>The RTC slow clock's frequency, which the calibration result (RTCCALICFG1) reports in crystal clock
+    /// cycles.</summary>
+    public ulong RtcSlowHz { get; init; } = 150_000;
+
+    uint WatchdogInterrupt => 1u << Timers;
 
     sealed class Timer
     {
@@ -272,7 +284,7 @@ public sealed class TimerGroup : IEspDevice
 
     public void Tick(ulong apbTicks)
     {
-        for (int i = 0; 2 > i; ++i)
+        for (int i = 0; Timers > i; ++i)
         {
             int bit = i;
             timers[i].Step(apbTicks, () => interruptRaw |= 1u << bit);
@@ -289,7 +301,7 @@ public sealed class TimerGroup : IEspDevice
             if (watchdogTicks < timeout) return;
             watchdogTicks -= timeout;
             uint action = (watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3;
-            if (1 == action) interruptRaw |= 1u << 2;
+            if (1 == action) interruptRaw |= WatchdogInterrupt;
             else if (2 == action) ResetRequested?.Invoke(WatchdogResetCauses.Cpu);
             else if (3 == action) ResetRequested?.Invoke(WatchdogResetCauses.System);
             watchdogStage = (watchdogStage + 1) & 3;
@@ -300,7 +312,7 @@ public sealed class TimerGroup : IEspDevice
     {
         get
         {
-            ulong? a = timers[0].Deadline, b = timers[1].Deadline;
+            ulong? a = timers[0].Deadline, b = 1 < Timers ? timers[1].Deadline : null;
             ulong? best = null == a ? b : null == b ? a : Math.Min(a.Value, b.Value);
             if (WatchdogOn && 0 != ((watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3))
             {
@@ -315,7 +327,7 @@ public sealed class TimerGroup : IEspDevice
     public uint Read(uint offset)
     {
         if (0x24 > offset) return timers[0].Read(offset);
-        if (0x48 > offset) return timers[1].Read(offset - 0x24);
+        if (0x48 > offset) return 1 < Timers ? timers[1].Read(offset - 0x24) : ram.Read(offset);
         return offset switch
         {
             0x48 => watchdogConfig0,
@@ -335,7 +347,11 @@ public sealed class TimerGroup : IEspDevice
     public WriteEffect Write(uint offset, uint value)
     {
         if (0x24 > offset) timers[0].Write(offset, value);
-        else if (0x48 > offset) timers[1].Write(offset - 0x24, value);
+        else if (0x48 > offset)
+        {
+            if (1 < Timers) timers[1].Write(offset - 0x24, value);
+            else ram.Set(offset, value);
+        }
         else if (0x64 == offset) watchdogProtect = value;
         else if (0x48 <= offset && 0x60 >= offset)
         {
@@ -361,7 +377,9 @@ public sealed class TimerGroup : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => interruptRaw & interruptEnable & 7;
+    /// <summary>The group's interrupt sources in the order of its INT registers: the timers', then the watchdog's.
+    /// </summary>
+    public ulong InterruptSources => interruptRaw & interruptEnable & ((WatchdogInterrupt << 1) - 1);
 }
 
 /// <summary>

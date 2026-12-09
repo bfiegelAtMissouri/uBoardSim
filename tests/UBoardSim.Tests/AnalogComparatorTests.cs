@@ -29,12 +29,12 @@ public class AnalogComparatorTests
         return uno;
     }
 
-    /// <summary>The cycles from a change of the comparison to ACO: the output synchronizer (the datasheet gives 1 to
-    /// 2).</summary>
-    private const int SyncCycles = 2;
+    /// <summary>The cycles at 16 MHz from a change of the comparison to ACO: the analog propagation delay and the
+    /// output synchronizer, 6 for a rising output and 4 for a falling one, as an Arduino Uno measured them.</summary>
+    private const int RisingCycles = 6, FallingCycles = 4;
 
     /// <summary>Runs long enough for a change of the comparison to reach ACO.</summary>
-    private static void Settle(ArduinoUno uno) => uno.RunCycles(SyncCycles + 2);
+    private static void Settle(ArduinoUno uno) => uno.RunCycles(RisingCycles + 2);
 
     [Fact(DisplayName = "Analog comparator: ACO is 1 while AIN0 (D6) is higher than AIN1 (D7)")]
     public void OutputFollowsInputs()
@@ -52,18 +52,26 @@ public class AnalogComparatorTests
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
     }
 
-    [Fact(DisplayName = "Analog comparator: ACO changes 2 cycles after the inputs do, and a change undone within the cycle is not seen")]
+    [Fact(DisplayName = "Analog comparator: ACO rises 6 cycles and falls 4 cycles after the inputs change, as an Arduino Uno measured, and a change undone within the cycle is not seen")]
     public void OutputSynchronizer()
     {
         var uno = Uno(1.0, 2.0);
         long start = uno.Cpu.Cycles;
         uno.SetAnalogVoltage("D6", 3.0);
-        uno.RunCycles(1);
-        Assert.Equal(start + 1, uno.Cpu.Cycles);
+        uno.RunCycles(RisingCycles - 1);
+        Assert.Equal(start + RisingCycles - 1, uno.Cpu.Cycles);
         Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
         uno.RunCycles(1);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
 
+        uno.SetAnalogVoltage("D6", 1.0);
+        uno.RunCycles(FallingCycles - 1);
+        Assert.Equal(ACO, uno.Cpu.Data[ACSR] & ACO);
+        uno.RunCycles(1);
+        Assert.Equal(0, uno.Cpu.Data[ACSR] & ACO);
+
+        uno.SetAnalogVoltage("D6", 3.0);
+        uno.RunCycles(10);
         uno.Cpu.WriteData(ACSR, ACI);
         uno.SetAnalogVoltage("D6", 1.0);
         uno.SetAnalogVoltage("D6", 3.0);
@@ -224,7 +232,7 @@ public class AnalogComparatorTests
         uno.SetAnalogVoltage("D6", 3.0);
         Settle(uno);
         Assert.Equal(ICF1, uno.Cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(count + SyncCycles, uno.Cpu.ReadData(ICR1) | (uno.Cpu.ReadData(ICR1H) << 8));
+        Assert.Equal(count + RisingCycles, uno.Cpu.ReadData(ICR1) | (uno.Cpu.ReadData(ICR1H) << 8));
     }
 
     [Fact(DisplayName = "Analog comparator: an edge does not trigger input capture with ACIC clear")]

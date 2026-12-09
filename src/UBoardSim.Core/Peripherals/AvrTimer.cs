@@ -198,10 +198,16 @@ public sealed class AvrTimer
 
     /// <summary>
     /// The Tn and ICPn synchronizer: the pin is sampled at the next system clock after it changes, and the edge detector
-    /// passes an edge on two cycles later, three cycles in all (the datasheet gives 2.5 to 3.5, depending on where in the
-    /// system clock cycle the edge falls).
+    /// passes a Tn edge on two cycles later, three cycles in all (the datasheet gives 2.5 to 3.5, depending on where in
+    /// the system clock cycle the edge falls; an Arduino Uno and Mega counted an edge that T0 drove as an output in the
+    /// third cycle, tools/measurements/v2_timers).
     /// </summary>
     private const int TimerPinSampleCycles = 1, TimerPinEdgeCycles = 2;
+
+    /// <summary>The cycles from the sample of an ICPn edge to the capture: ICRn then holds the count of the cycle after
+    /// the edge's sample, one cycle before a Tn edge would count, as an Arduino Uno and Mega measured it
+    /// (tools/measurements/v2_timers).</summary>
+    private const int CapturePinEdgeCycles = 1;
 
     /// <summary>Clock select values that count external clock edges on the Tn pin.</summary>
     private const int ExternalClockFallingEdge = 6, ExternalClockRisingEdge = 7;
@@ -359,14 +365,19 @@ public sealed class AvrTimer
         }
     }
 
-    /// <summary>After a prescaler reset or a change of its hold: a prescaled clock counts from the new ticks.</summary>
-    internal void PrescalerRestarted()
+    /// <summary>After a prescaler reset or a change of its hold: a prescaled clock counts from the new ticks, and TSM
+    /// holds or releases clk/1 too, as an Arduino Uno and Mega measured it.</summary>
+    /// <param name="startDelay">The cycles after now at which the prescaler starts from 0: 1 for a reset pulse or a
+    /// release from TSM, as an Arduino Uno and Mega measured it (tools/measurements/v2_timers).</param>
+    /// <param name="clk1Delay">The cycles after now from which a timer at clk/1 counts: 1 for a release from TSM, 0
+    /// otherwise.</param>
+    internal void PrescalerRestarted(int startDelay, int clk1Delay)
     {
-        if (1 >= divider)
+        if (0 >= divider)
         {
-            return; // stopped, clk/1, or an external clock: not from the prescaler
+            return; // stopped, or an external clock: not from the prescaler
         }
-        lastCycle = Now;
+        lastCycle = Now + (1 < divider ? startDelay : clk1Delay);
         cpu.ClearClockEvent(countEvent);
         if (!prescaler.Held)
         {
@@ -516,7 +527,7 @@ public sealed class AvrTimer
                 }
             });
         externalClockCallback = _ => externalClockSync.InputChanged();
-        captureSync = new AvrInputSynchronizer(cpu, config.Domain, TimerPinSampleCycles, TimerPinEdgeCycles,
+        captureSync = new AvrInputSynchronizer(cpu, config.Domain, TimerPinSampleCycles, CapturePinEdgeCycles,
             () => null != capturePort && capturePort.PinLevel(config.CapturePin),
             _ =>
             {
@@ -1101,7 +1112,7 @@ public sealed class AvrTimer
     {
         int currentDivider = divider;
         // Held in reset (TSM), the prescaler does not tick: a prescaled clock does not count.
-        bool held = 1 < currentDivider && prescaler.Held;
+        bool held = 0 < currentDivider && prescaler.Held;
         long delta = Now - lastCycle;
         if (held)
         {
@@ -1140,7 +1151,7 @@ public sealed class AvrTimer
                 newDivider = 0; // nothing on TOSC1: no clock
             }
             // The prescaler runs freely: a prescaled clock counts at its next tick, 1 to N cycles from now.
-            bool newHeld = 1 < newDivider && prescaler.Held;
+            bool newHeld = 0 < newDivider && prescaler.Held;
             lastCycle = 0 == newDivider ? 0 : newHeld ? Now : prescaler.LastTick(Now, newDivider);
             updateDivider = false;
             divider = newDivider;

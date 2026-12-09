@@ -7,10 +7,10 @@
 namespace UBoardSim.Esp32.C3;
 
 /// <summary>
-/// The ESP32-C3's address map, for the chip model that is still to be written; nothing uses these constants yet. Each
-/// region is given by its first address and its size in bytes. The ranges are those of the Technical Reference Manual;
-/// the manual's note that some memory is reachable only when the Permission Control module allows it is not modeled
-/// here.
+/// The ESP32-C3's address map, which <see cref="Esp32C3Bus"/> and <see cref="Esp32C3Peripherals"/> follow. Each region
+/// is given by its first address and its size in bytes. The ranges are those of the Technical Reference Manual, except
+/// the eFuse controller's (see <see cref="Efuse"/>); the manual's note that some memory is reachable only when the
+/// Permission Control module allows it is not modeled.
 /// </summary>
 public static class Esp32C3MemoryMap
 {
@@ -76,7 +76,12 @@ public static class Esp32C3MemoryMap
     /// <summary>The LED PWM controller (LEDC).</summary>
     public const uint LedPwm = 0x6001_9000;
 
-    public const uint Efuse = 0x6001_A000;
+    /// <summary>The eFuse controller where the mask ROM and ESP-IDF reach it: in the second half of the Low-Power
+    /// Management block. Table 3.3-3 gives 0x6001A000 (<see cref="EfuseInManual"/>), which neither uses.</summary>
+    public const uint Efuse = 0x6000_8800;
+
+    /// <summary>The eFuse controller's address in Table 3.3-3.</summary>
+    public const uint EfuseInManual = 0x6001_A000;
     public const uint TimerGroup0 = 0x6001_F000;
     public const uint TimerGroup1 = 0x6002_0000;
     public const uint SystemTimer = 0x6002_3000;

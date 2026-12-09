@@ -75,9 +75,9 @@ public sealed record RiscVCoreConfiguration
     /// 0x612, marchid 0x80000001, mimpid 1 (Registers 1.1 to 1.3); misa 0x40101104 (Register 1.6); mtvec vectored only,
     /// with its base aligned to 256 bytes (Register 1.7); no mie, mip, or standard counter CSRs (section 1.4.1, which
     /// does not list them); and 16 PMP regions (section 1.2). The manual lists no misaligned load or store cause
-    /// (Register 1.10), so the core is assumed to perform misaligned accesses (unverified). The reset vector,
-    /// 0x40000080, is the one Espressif's QEMU uses; the manual does not state it (unverified). Instruction timing is
-    /// estimated.
+    /// (Register 1.10), so the core is assumed to perform misaligned accesses (unverified). The manual does not state
+    /// the reset vector; 0x40000000 is the entry point of Espressif's ROM ELF files for the chip (esp-rom-elfs), where
+    /// the ROM's _start jumps to its reset code. Instruction timing is estimated.
     /// </summary>
     public static RiscVCoreConfiguration Esp32C3 { get; } = new()
     {
@@ -85,7 +85,7 @@ public sealed record RiscVCoreConfiguration
         VendorId = 0x612,
         ArchitectureId = 0x8000_0001,
         ImplementationId = 1,
-        ResetVector = 0x4000_0080,
+        ResetVector = 0x4000_0000,
         ResetTrapVector = 1,
         VectoredTrapsOnly = true,
         TrapVectorAlignment = 256,

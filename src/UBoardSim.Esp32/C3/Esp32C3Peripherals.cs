@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: ESP32-C3 Technical Reference Manual, version 1.4: chapter 3 (System and Memory, Table 3.3-3), chapter 6
+// (Reset and Clock: CPU_CLK and APB_CLK), and chapter 8 (Interrupt Matrix, Table 8.3-1). Register offsets from ESP-IDF
+// components/soc/esp32c3/register/soc (reg_base.h, interrupt_core0_reg.h, rtc_cntl_reg.h, and the block headers).
+
+using UBoardSim.Esp32.Peripherals;
+
+namespace UBoardSim.Esp32.C3;
+
+/// <summary>
+/// The ESP32-C3's peripherals at 0x60000000 to 0x600D0FFF: one table says where each modeled device sits (address bits
+/// 12 to 19 select its 4 KB block, and a device can take part of a block) and how its interrupt sources are numbered
+/// (the order of the interrupt matrix's map registers). The blocks whose registers match the ESP32-S3's are the S3's
+/// models: the UARTs, the USB Serial/JTAG controller, the system timer, the timer groups (one timer each), GPIO (the
+/// first 22 of its pins), the SPI memory controllers, the eFuse controller, the analog register master, SHA, and
+/// RTC_CNTL, which the C3 lays out differently from offset 0x70 on and reaches through an offset map. A block with no
+/// model is register memory.
+/// <para>
+/// The eFuse controller is at 0x60008800, in the second half of the Low-Power Management block, where the mask ROM and
+/// ESP-IDF reach it. The manual's Table 3.3-3 gives 0x6001A000 instead; that address is register memory here, and
+/// whether it also reaches the controller on silicon is not verified.
+/// </para>
+/// <para>
+/// Time is counted in ticks of a 160 MHz reference clock. The CPU clock (TRM chapter 6) is the PLL's 80 or 160 MHz
+/// (SYSTEM_CPU_PER_CONF CPUPERIOD_SEL 0 or 1) when SYSTEM_SYSCLK_CONF SOC_CLK_SEL is 1, with an 80 MHz APB clock;
+/// otherwise the 40 MHz crystal (SOC_CLK_SEL 0) or the 17.5 MHz fast RC oscillator (2) divided by PRE_DIV_CNT + 1,
+/// which the APB clock equals. The system timer counts at 16 MHz from the crystal whatever the CPU clock. The RTC slow
+/// clock is the slow RC oscillator at its nominal 136 kHz (ESP-IDF's SOC_CLK_RC_SLOW_FREQ_APPROX). A clock that does
+/// not divide 160 MHz evenly is approximated by the nearest whole divider below. The USB Serial/JTAG controller's
+/// start-of-frame interrupt comes every 40,000 CPU cycles (1/4000 s at 160 MHz), so less often while the CPU runs
+/// slower.
+/// </para>
+/// </summary>
+public sealed class Esp32C3Peripherals
+{
+    public const uint Base = 0x6000_0000;
+    public const uint End = 0x600D_1000;
+
+    /// <summary>The reference clock time is counted in.</summary>
+    public const ulong ReferenceHz = 160_000_000;
+
+    /// <summary>The RTC slow clock's nominal frequency.</summary>
+    public const ulong RtcSlowHz = 136_000;
+
+    // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
+    public const int SourceGpio = 16, SourceUart0 = 21, SourceUart1 = 22, SourceUsbSerialJtag = 26, SourceRtcCore = 27,
+        SourceTg0T0 = 32, SourceTg0Wdt = 33, SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37,
+        SourceSha = 49, SourceFromCpu0 = 50;
+
+    /// <summary>The block that holds RTC_CNTL (0x60008000) and, from offset 0x800, the eFuse controller.</summary>
+    const uint LowPowerBlock = 0x08;
+
+    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
+
+    public readonly Uart[] Uart = [new(), new()];
+    public readonly UsbSerialJtag UsbSerialJtag = new(160_000_000);
+    public readonly Systimer Systimer = new();
+    public readonly TimerGroup[] TimerGroup =
+        [new() { Timers = 1, RtcSlowHz = RtcSlowHz }, new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (17, 8) }];
+    public readonly Esp32C3InterruptController Interrupts = new();
+    public readonly Gpio Gpio = new() { Strap = 0x0D };
+    public readonly RtcControl Rtc;
+    public readonly Efuse Efuse;
+    public readonly Esp32C3SystemRegisters System = new();
+    public readonly Esp32C3Extmem Extmem = new();
+    public readonly Esp32C3Syscon Syscon = new();
+    public readonly RegRam IoMux = new();
+    public readonly SpiMemory Spi0 = new(false);
+    public readonly SpiMemory Spi1 = new(true);
+    public readonly I2cMaster I2cMaster = new();
+    public readonly Sha Sha = new();
+
+    readonly Entry?[][] byBlock = new Entry?[256][];
+    readonly Dictionary<uint, RegRam> generic = [];
+    readonly IEspDevice[][] clocked;
+    readonly Entry[] sources;
+    readonly uint[] status = new uint[2];
+
+    static readonly ClockDomain[] Clocks = [ClockDomain.Systimer, ClockDomain.Apb, ClockDomain.RtcSlow, ClockDomain.Cpu];
+    readonly ulong[] pendingTicks = new ulong[Clocks.Length];
+
+    /// <summary>SYSTEM_SYSCLK_CONF SOC_CLK_SEL (bits 10 and 11): 0 the crystal, 1 the PLL, 2 the fast RC oscillator.
+    /// </summary>
+    uint ClockSource => (System.Ram.Read(0x58) >> 10) & 3;
+
+    /// <summary>The CPU clock's frequency.</summary>
+    public ulong CpuHz => 1 == ClockSource
+        ? 0 == (System.Ram.Read(0x08) & 3) ? 80_000_000ul : 160_000_000ul
+        : (2 == ClockSource ? 17_500_000ul : 40_000_000ul) / ((System.Ram.Read(0x58) & 0x3FF) + 1);
+
+    /// <summary>The APB clock's frequency.</summary>
+    public ulong ApbHz => 1 == ClockSource ? 80_000_000 : CpuHz;
+
+    ulong Divider(int clock) => Clocks[clock] switch
+    {
+        ClockDomain.Systimer => ReferenceHz / 16_000_000,
+        ClockDomain.RtcSlow => ReferenceHz / RtcSlowHz,
+        ClockDomain.Cpu => Math.Max(1, ReferenceHz / CpuHz),
+        _ => Math.Max(1, ReferenceHz / ApbHz),
+    };
+
+    /// <summary>A SPI1 command waits to run against the flash.</summary>
+    public bool SpiExecutePending { get; set; }
+
+    /// <summary>
+    /// The RTC_CNTL registers at the ESP32-S3's offsets, which the shared model uses: the C3's registers up to
+    /// CPU_PERIOD_CONF (0x6C) sit where the S3's do; CLK_CONF to BIAS_CONF (0x70 to 0x7C) one word lower; PWC (0x84)
+    /// one word lower; DIG_PWC to DIG_PAD_HOLD (0x88 to 0xD4), among them the RTC watchdog, two words lower;
+    /// BROWN_OUT to XTAL32K_CONF (0xD8 to 0xE8) four words lower; USB_CONF (0xEC) at the S3's 0x120; and INT_ENA_W1TS
+    /// and W1TC (0x100 and 0x104) at the S3's 0x138 and 0x13C. The C3's other registers are memory, so the S3's touch
+    /// sensor, ULP coprocessors, RTC GPIO, and SENS registers are not reached.
+    /// </summary>
+    static uint? RtcOffset(uint offset) => offset switch
+    {
+        <= 0x6C => offset,
+        >= 0x70 and <= 0x7C => offset + 4,
+        0x84 => 0x88,
+        >= 0x88 and <= 0xD4 => offset + 8,
+        >= 0xD8 and <= 0xE8 => offset + 0x10,
+        0xEC => 0x120,
+        0x100 => 0x138,
+        0x104 => 0x13C,
+        _ => null,
+    };
+
+    /// <param name="mac">The MAC address in eFuse.</param>
+    /// <param name="rtc">The RTC controller to keep across a reset that does not reset the RTC domain; null for a new
+    /// one.</param>
+    /// <param name="efuse">The eFuses to keep across a reset; null for new ones holding <paramref name="mac"/>.</param>
+    public Esp32C3Peripherals(byte[] mac, RtcControl? rtc = null, Efuse? efuse = null)
+    {
+        Efuse = efuse ?? NewEfuse(mac);
+        Rtc = rtc ?? new RtcControl();
+        Entry[] entries =
+        [
+            new(0x00, "UART0", Uart[0], [SourceUart0]),
+            new(0x10, "UART1", Uart[1], [SourceUart1]),
+            new(0x43, "USB_SERIAL_JTAG", UsbSerialJtag, [SourceUsbSerialJtag]),
+            new(0x23, "SYSTIMER", Systimer, [SourceSystimerT0, SourceSystimerT0 + 1, SourceSystimerT0 + 2]),
+            new(0x1F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0Wdt]),
+            new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1Wdt]),
+            new(0xC2, "INTERRUPT", Interrupts, []),
+            new(0x04, "GPIO", Gpio, [SourceGpio]),
+            new(LowPowerBlock, "RTC_CNTL", new OffsetMappedDevice(Rtc, RtcOffset), [SourceRtcCore], 0, 0x7FF),
+            new(LowPowerBlock, "EFUSE", new OffsetMappedDevice(Efuse, offset => offset - 0x800), [], 0x800, 0xFFF),
+            new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
+            new(0xC4, "EXTMEM", Extmem, []),
+            new(0x26, "SYSCON", Syscon, []),
+            new(0x09, "IO_MUX", IoMux, []),
+            new(0x02, "SPI1", Spi1, []),
+            new(0x03, "SPI0", Spi0, []),
+            new(0x0E, "I2C_MST", I2cMaster, []),
+            new(0x3B, "SHA", Sha, [SourceSha]),
+        ];
+        foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
+        Gpio.InputChanged = (pin, level) => Rtc.PinChanged();
+        Rtc.PinLevel = Gpio.Level;
+        foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
+        clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
+        sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+    }
+
+    /// <summary>
+    /// The eFuses of an ESP32-C3 of chip revision v0.4 with eFuse block revision v1.3, the values an ESP32-C3 module
+    /// reported (esp32sim's capture of one): BLOCK1 holds the MAC address (words 0 and 1, and nothing else in word 1),
+    /// WAFER_VERSION_MINOR_LO (bits 114 to 116, word 3 bits 18 to 20) 4, BLK_VERSION_MINOR (bits 120 to 122) 3, and
+    /// WAFER_VERSION_MINOR_HI and WAFER_VERSION_MAJOR (bits 183 to 185) 0; BLOCK2's BLK_VERSION_MAJOR (bit 128) is 1
+    /// (ESP-IDF components/efuse/esp32c3/esp_efuse_table.csv). The other fuses are 0.
+    /// </summary>
+    static Efuse NewEfuse(byte[] mac)
+    {
+        var efuse = new Efuse(mac);
+        efuse.SetFactoryWord(1, 1, (uint)(mac[0] << 8 | mac[1]));
+        efuse.SetFactoryWord(1, 3, 4u << 18 | 3u << 24);
+        return efuse;
+    }
+
+    Entry? Find(uint block, uint offset)
+    {
+        if (256 <= block || byBlock[block] is not { } candidates) return null;
+        foreach (var e in candidates)
+            if (null != e && e.Low <= offset && e.High >= offset) return e;
+        return null;
+    }
+
+    RegRam Generic(uint block)
+    {
+        if (!generic.TryGetValue(block, out var ram)) generic[block] = ram = new RegRam();
+        return ram;
+    }
+
+    public uint Read32(uint address)
+    {
+        uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (0xC2 == block) Interrupts.Update(SourceStatus());
+        return Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset);
+    }
+
+    public void Write32(uint address, uint value)
+    {
+        // IO_MUX_GPIO0 to IO_MUX_GPIO21: the pads' pulls.
+        if (0x6000_9004 <= address && 0x6000_9058 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
+        uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (Find(block, offset) is { } e)
+        {
+            if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
+        }
+        else Generic(block).Set(offset, value);
+    }
+
+    /// <summary>The interrupt sources asserted now, one bit per source number.</summary>
+    public uint[] SourceStatus()
+    {
+        Array.Clear(status);
+        foreach (var e in sources)
+        {
+            ulong bits = e.Device.InterruptSources;
+            for (int b = 0; 0 != bits && e.Sources.Length > b; ++b, bits >>= 1)
+                if (0 != (bits & 1)) status[e.Sources[b] / 32] |= 1u << (e.Sources[b] % 32);
+        }
+        return status;
+    }
+
+    /// <summary>The CPU interrupts the core may take now (see <see cref="Esp32C3InterruptController.Update"/>).
+    /// </summary>
+    public uint CpuLines() => Interrupts.Update(SourceStatus());
+
+    /// <summary>Advances device time by <paramref name="reference"/> reference ticks: each clocked device receives the
+    /// ticks its clock gained.</summary>
+    public void Tick(ulong reference)
+    {
+        for (int d = 0; Clocks.Length > d; ++d)
+        {
+            pendingTicks[d] += reference;
+            ulong divider = Divider(d);
+            ulong ticks = pendingTicks[d] / divider;
+            if (0 == ticks) continue;
+            pendingTicks[d] -= ticks * divider;
+            // In sleep only the RTC slow clock runs.
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            foreach (var device in clocked[d]) device.Tick(ticks);
+        }
+    }
+
+    /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>
+    public ulong? CyclesUntilDeadline()
+    {
+        ulong? best = null;
+        for (int d = 0; Clocks.Length > d; ++d)
+        {
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            ulong divider = Divider(d);
+            foreach (var device in clocked[d])
+            {
+                if (device.NextDeadline is not ulong ticks) continue;
+                ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : (0 < ticks ? ticks - 1 : 0) * divider;
+                best = null == best ? cycles : Math.Min(best.Value, cycles);
+            }
+        }
+        return best;
+    }
+}

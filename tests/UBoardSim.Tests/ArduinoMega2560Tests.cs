@@ -350,14 +350,14 @@ public class ArduinoMega2560Tests
         mega.Comparator.SetInputVoltages(2.0, 3.0); // AIN0 (not on a header) and AIN1 (D5)
         mega.SetAnalogVoltage("A1", 4.0);
         mega.SetAnalogVoltage("A9", 1.0);
-        mega.RunCycles(4); // the comparator output synchronizer
+        mega.RunCycles(8); // the comparator's propagation delay and output synchronizer (6 cycles to rise, 4 to fall)
         Assert.False(mega.Comparator.Output);
         mega.Cpu.WriteData(ADMUX, 0x01);
         mega.Cpu.WriteData(ADCSRB, 0x40); // ACME: ADC1
-        mega.RunCycles(4); // the comparator output synchronizer
+        mega.RunCycles(8); // the comparator's propagation delay and output synchronizer (6 cycles to rise, 4 to fall)
         Assert.False(mega.Comparator.Output);
         mega.Cpu.WriteData(ADCSRB, 0x48); // ACME and MUX5: ADC9
-        mega.RunCycles(4); // the comparator output synchronizer
+        mega.RunCycles(8); // the comparator's propagation delay and output synchronizer (6 cycles to rise, 4 to fall)
         Assert.True(mega.Comparator.Output);
         Assert.Equal(0x20, mega.Cpu.Data[ACSR] & 0x20);
         mega.SetAnalogVoltage("D5", 1.5); // AIN1

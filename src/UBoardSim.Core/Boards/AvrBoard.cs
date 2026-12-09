@@ -241,8 +241,18 @@ public abstract class AvrBoard : IBoard
             Usi = new AvrUsi(Cpu, chip.Usi, Cpu.GpioByPort[chip.Usi.Port]);
             Timers[0].CompareMatchA += Usi.TimerCompareMatch;
         }
+        if (0 != chip.DebugWireDataRegister)
+        {
+            int dwdr = chip.DebugWireDataRegister;
+            Cpu.Data[dwdr] = 0xFF;
+            Cpu.ReadHooks[dwdr] = _ => 0xFF;
+            Cpu.WriteHooks[dwdr] = (_, _, _, _) => true;
+        }
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc,
-            chip.ComparatorCaptureTimer is { } captureTimer ? Timers[captureTimer] : null);
+            chip.ComparatorCaptureTimer is { } captureTimer ? Timers[captureTimer] : null)
+        {
+            ClockHz = CurrentClockHz,
+        };
         McuControl = new AvrMcuControl(Cpu, Fuses.BootStartWord, chip.McuControl, Fuses.JtagEnabled);
         SelfProgramming = null == chip.SelfProgramming
             ? null

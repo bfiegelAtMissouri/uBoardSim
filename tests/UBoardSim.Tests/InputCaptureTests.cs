@@ -26,9 +26,10 @@ public class InputCaptureTests
         return (cpu, portB, timer1);
     }
 
-    /// <summary>The cycles from a change of ICP1 to its edge reaching the capture unit: the pin's synchronizer and edge
-    /// detector (the datasheet gives 2.5 to 3.5 system clock cycles for the identical T1 pin logic).</summary>
-    private const int Sync = 3;
+    /// <summary>The cycles from a change of ICP1 to the capture: the pin's synchronizer and edge detector, one cycle
+    /// fewer than a T1 edge takes to count, as an Arduino Uno and Mega measured (ICR1 held the count 2 cycles after the
+    /// edge).</summary>
+    private const int Sync = 2;
 
     private static void Advance(AvrCpu cpu, long cycles)
     {
@@ -173,9 +174,9 @@ public class InputCaptureTests
         portB.SetPin(0, false);
         Advance(cpu, Sync);
         portB.SetPin(0, true);
-        Advance(cpu, Sync); // captures 0x0105
+        Advance(cpu, Sync); // captures 0x00FF + 2 * Sync
         Assert.Equal(0x00, cpu.ReadData(ICR1H)); // the high byte of 0x00FF
-        Assert.Equal(0x0105, ReadIcr1(cpu));
+        Assert.Equal(0x00FF + 2 * Sync, ReadIcr1(cpu));
     }
 
     [Fact(DisplayName = "Input capture: with the analog comparator as the source, an edge of its output captures, and the pin is ignored")]

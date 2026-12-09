@@ -103,6 +103,13 @@ public sealed record AvrChipConfig
     /// <see cref="Cpu.AvrCpu.UndefinedOpcodesAsMeasured"/>.</summary>
     public bool UndefinedOpcodesAsMeasured { get; init; }
 
+    /// <summary>
+    /// The data address of DWDR, the debugWIRE data register, on a chip where it was measured without a debugger (the
+    /// ATmega328P, I/O 0x31): it reads 0xFF and ignores writes, as the datasheet's "can not be used as a general purpose
+    /// register" implies and an Arduino Uno measured (tools/measurements/v2_timers); 0 leaves it plain storage.
+    /// </summary>
+    public int DebugWireDataRegister { get; init; }
+
     /// <summary>The instructions the chip has beyond the core set: the ATmega328P's by default.</summary>
     public AvrInstructionGroups Instructions { get; init; } = AvrInstructionGroups.Avr5;
 
@@ -156,6 +163,7 @@ public static class AvrChipConfigs
         },
         DefaultFuses = new AvrFuses(),
         UndefinedOpcodesAsMeasured = true,
+        DebugWireDataRegister = 0x51,
         PowerOnRisingVolts = 1.5,
         PowerOnFallingVolts = 1.0,
     };
@@ -200,6 +208,7 @@ public static class AvrChipConfigs
             Eeprom = AvrEepromConfigs.Eeprom with { Size = eepromBytes },
             HalveVectorAddresses = 16 * 1024 > flashBytes,
             UndefinedOpcodesAsMeasured = false, // measured on the ATmega328P only
+            DebugWireDataRegister = 0,
             Instructions = 16 * 1024 > flashBytes ? AvrInstructionGroups.Avr4 : AvrInstructionGroups.Avr5,
             McuControl = tiny ? AvrMcuControlConfigs.Atmega328 with { HasIvsel = false } : AvrMcuControlConfigs.Atmega328,
             // The ATmega48PA has no boot loader section: SPM runs from anywhere and halts the CPU.

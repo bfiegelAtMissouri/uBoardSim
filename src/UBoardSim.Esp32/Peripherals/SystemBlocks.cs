@@ -37,6 +37,17 @@ public sealed class Efuse : IEspDevice
         for (int b = 0; blocks.Length > b; ++b) blocks[b].CopyTo(loaded[b], 0);
     }
 
+    /// <summary>
+    /// Sets word <paramref name="word"/> of block <paramref name="block"/> to the value the factory programmed, for a
+    /// chip whose fuse layout differs from the ESP32-S3's, and updates the read registers. Unlike a program command, it
+    /// can also clear bits.
+    /// </summary>
+    public void SetFactoryWord(int block, int word, uint value)
+    {
+        blocks[block][word] = value;
+        Load();
+    }
+
     /// <summary>A key block's 32 bytes (KEY0 to KEY5).</summary>
     public byte[] Key(int key)
     {

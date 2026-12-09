@@ -76,12 +76,34 @@ public sealed class AvrAnalogComparator
     private const byte ACO = 0x20; // Analog Comparator Output (read only)
 
     /// <summary>
-    /// The output synchronizer: the comparison is sampled at the next system clock after an input changes, and ACO
-    /// changes a cycle later, two cycles in all (the datasheet gives 1 to 2).
+    /// The output synchronizer: the comparison is sampled at the next system clock after it changes, and ACO changes a
+    /// cycle later, two cycles in all (the datasheet gives 1 to 2).
     /// </summary>
-    private const int OutputSampleCycles = 1, OutputDelayCycles = 1;
+    private const int SynchronizerCycles = 2;
 
-    private readonly AvrInputSynchronizer outputSync;
+    /// <summary>
+    /// The analog propagation delay before the synchronizer, in nanoseconds, for the output rising (positive input
+    /// above the negative) and falling, as an Arduino Uno and Mega measured it at 16 MHz and 5 V with the bandgap against
+    /// AIN1 driven from 5 V to 0 V and back (tools/measurements/v2_timers): ACO changed 6 and 4 cycles after the AIN1
+    /// write, against 2 for the synchronizer alone (the Uno once took 7 for the rise). The datasheet's electrical
+    /// characteristics give a propagation delay but not by direction; the delay also depends on how far apart the inputs
+    /// are, which this model ignores.
+    /// </summary>
+    private const double RisingPropagationNs = 250, FallingPropagationNs = 125;
+
+    /// <summary>The comparison that ACO is changing to, or shows.</summary>
+    private bool pendingOutput;
+
+    /// <summary>Counts comparison changes, so a change that a later one overtook does nothing: a comparison undone
+    /// before it reaches ACO is not seen.</summary>
+    private int changeGeneration;
+
+    /// <summary>
+    /// The system clock frequency, in hertz, which converts the propagation delay to cycles; null leaves the delay out
+    /// (the synchronizer's 2 cycles only). A board sets it.
+    /// </summary>
+    public Func<double>? ClockHz { get; set; }
+
     private const byte ACI = 0x10; // Analog Comparator Interrupt Flag (cleared by writing 1)
     private const byte ACIE = 0x08; // Analog Comparator Interrupt Enable
     private const byte ACIC = 0x04; // Analog Comparator Input Capture Enable
@@ -122,8 +144,6 @@ public sealed class AvrAnalogComparator
         this.config = config;
         this.adc = adc;
         this.captureTimer = captureTimer;
-        outputSync = new AvrInputSynchronizer(cpu, ClockDomain.Io, OutputSampleCycles, OutputDelayCycles,
-            () => Comparison, OutputChanged);
         comparatorInterrupt = new AvrInterruptConfig
         {
             Address = config.ComparatorInterrupt, FlagRegister = (ushort)config.ACSR, FlagMask = ACI,
@@ -188,7 +208,8 @@ public sealed class AvrAnalogComparator
         cpu.ClearInterrupt(comparatorInterrupt);
         bool output = PositiveVolts > NegativeVolts;
         cpu.Data[config.ACSR] = output ? ACO : (byte)0;
-        outputSync.Reset();
+        pendingOutput = output;
+        ++changeGeneration;
         captureTimer?.SetCaptureSource(false);
         captureTimer?.ComparatorOutputChanged(output);
     }
@@ -233,7 +254,24 @@ public sealed class AvrAnalogComparator
             // The output synchronizer has no clock (every sleep mode but idle).
             return;
         }
-        outputSync.InputChanged();
+        bool comparison = Comparison;
+        if (comparison == pendingOutput)
+        {
+            return;
+        }
+        pendingOutput = comparison;
+        int generation = ++changeGeneration;
+        double hz = ClockHz?.Invoke() ?? 0;
+        long propagationCycles =
+            (long)Math.Ceiling((comparison ? RisingPropagationNs : FallingPropagationNs) * hz / 1e9 - 1e-9);
+        // One event for the whole delay, scheduled from the change, so the time an instruction takes cannot add to it.
+        cpu.AddClockEvent(() =>
+        {
+            if (generation == changeGeneration)
+            {
+                OutputChanged(comparison);
+            }
+        }, Math.Max(0, propagationCycles) + SynchronizerCycles, ClockDomain.Io);
     }
 
     /// <summary>The comparison now, before the synchronizer: 0 while ACD turns the comparator off.</summary>

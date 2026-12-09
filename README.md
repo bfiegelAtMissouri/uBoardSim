@@ -97,7 +97,9 @@ Ported from avr8js, with its tests:
   captures on ICP1 (D8) or the analog comparator, with edge select and the noise canceler.
 - The timer prescalers: Timer0 and Timer1 share a prescaler and Timer2 has its own. Each runs freely from reset, so a
   timer that selects clk/N counts at the prescaler's ticks, 1 to N cycles after the clock select. GTCCR PSRSYNC and
-  PSRASY reset them, and TSM holds them in reset so the timers they clock stop and start together.
+  PSRASY reset them, and TSM holds them in reset so the timers they clock, clk/1 included, stop and start together.
+  As an Arduino Uno and Mega measured (`tools/measurements/v2_timers`), a prescaler starts from 0 one cycle after the
+  write that resets or releases it.
 - SPI: transfers, clock rates, modes, data order, and the transfer complete interrupt. In master mode, SCK and MOSI
   carry the clock and the data bits on the pins, MISO is an input, and SS low as an input leaves master mode. In
   slave mode, the SPI shifts bits in from MOSI and out on MISO on the edges of the SCK that a master drives, while SS
@@ -173,8 +175,7 @@ for GTKWave or another waveform viewer: a logic analyzer for the serial line, th
 What is simplified or left out:
 
 - Timing: the simulator applies pin changes and peripheral events at instruction boundaries, so an edge can come
-  up to one instruction late. The synchronizer delays of external inputs (input capture, the USART's XCK as a
-  slave) are not modeled, nor the analog comparator's 1 to 2 cycle delay. In SPI slave mode, SCK high and low
+  up to one instruction late. The USART's XCK synchronizer delay as a slave is not modeled. In SPI slave mode, SCK high and low
   periods of 2 cycles or less lose the edge that ends them.
 - Reset: a new board starts its program at cycle 0, at the end of its power-on reset. The reset time-out is the
   one for these boards' CKSEL3:0 and SUT1:0 fuses; other values of those fuses do not change it. The reset and
@@ -247,7 +248,10 @@ Cortex-M33 cores) boots pico-sdk programs through its boot ROM (see [The RP2350 
 [The RP2040 and RP2350 peripherals](#the-rp2040-and-rp2350-peripherals)), and the app runs both on the Raspberry Pi
 Pico and Pico 2 boards, with their LED, GPIO pins, analog inputs, and serial console over UART0 and USB. The RV32
 core for the ESP32-C3, the ESP32-C6, and the RP2350's Hazard3 cores is written and tested (see
-[The RISC-V core](#the-risc-v-core)); no chip uses it yet.
+[The RISC-V core](#the-risc-v-core)); the ESP32-C3 (one RV32IMC core) runs on it, booting ESP-IDF's hello_world from
+its mask ROM with its console on UART0 and USB Serial/JTAG, and restarting as the program asks (see
+[The ESP32-C3 chip](#the-esp32-c3-chip)); the Seeed Studio XIAO ESP32C3 board wraps it, and the app does not show it
+yet.
 
 Boards for future development:
 
@@ -850,10 +854,10 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Rp2350/` | The RP2350 chip (`Rp2350Chip`: the two Arm cores, ROM and UF2 loading, and the run loop), its address map (`Rp2350Bus`), its coprocessors (`Coprocessors.cs`), and the peripheral models (`Peripherals/`, with `RegisterTables.cs` generated from pico-sdk's register definitions). It uses the RP2040's UART and flash models. |
 | `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`), the Cortex-M33 core (`CortexM33`, with the 16-bit, 32-bit, and floating-point instructions in `CortexM33.Thumb16.cs`, `CortexM33.Thumb32.cs`, and `CortexM33.Fpu.cs`), the bus the chip provides (`IArmBus`), the coprocessors it attaches to a Cortex-M33 (`IArmCoprocessor`), and a debugger's view of a chip (`IArmDebugTarget`). Depends on `UBoardSim.Debug`. |
 | `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), the bus the chip provides (`IXtensaBus`), and a debugger's view of a chip (`IXtensaDebugTarget`, with `XtensaWatchingBus` for watchpoints). Depends on `UBoardSim.Debug`. |
-| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the ESP32-S2 chip, memory map, and peripheral table (`Esp32S2`, `Esp32S2Bus`, `Esp32S2Peripherals`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), the ELF reader for the ROM (`ElfImage`), and a draft of the ESP32-C3's address map (`C3/Esp32C3MemoryMap`, not used yet) |
+| `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the ESP32-S2 chip, memory map, and peripheral table (`Esp32S2`, `Esp32S2Bus`, `Esp32S2Peripherals`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), the ELF reader for the ROM (`ElfImage`), and the ESP32-C3 (`C3/`: the chip `Esp32C3` with its run loop, its memory map `Esp32C3Bus` and address constants `Esp32C3MemoryMap`, its peripheral table `Esp32C3Peripherals`, and its own blocks in `Esp32C3Blocks.cs`: the interrupt matrix and controller, SYSTEM, the cache controller, SYSCON, and the core's CSRs), with the XIAO ESP32C3 board in `Boards/XiaoEsp32C3` |
 | `firmware/circuitpython/` | The unmodified CircuitPython 10.3.2 image for the Feather ESP32-S3 TFT, which the app ships and runs |
 | `tests/CircuitPythonLibraries/` | Unmodified Adafruit CircuitPython libraries for the sensor tests |
-| `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives |
+| `tests/Esp32Golden/` | The console output of ESP-IDF's hello_world booting on the ESP32-S3, which esp32sim also gives, and on the ESP32-C3 (esp32sim's ESP-IDF 5.5.4 build) |
 | `tests/XtensaGolden/` | xtensa-esp32s3-elf-objdump's text for every 16-bit encoding and a sample of the 24-bit encodings (`instructions.txt.gz`) |
 | `tests/XtensaPrograms/` | Xtensa test programs: a C program (`core_test.c`) with its start-up code (`start.S`), an assembly program of checks (`system_test.S`), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
 | `tests/ArmPrograms/` | Cortex-M0+ and Cortex-M33 test programs: C programs (`core_test.c` for both cores, `float_test.c` for the Cortex-M33, `dcp_test.c` with pico-sdk's canned sequences in `dcp_ops.S` for the RP2350's double-precision coprocessor) with their start-up code (`start.S`) and run-time helpers (`aeabi.c`), assembly programs of checks (`system_test.S` for the Cortex-M0+, `system_test_m33.S` for the Cortex-M33), the linker script, the RAM images built from them (`.bin`), and their expected output (`.expected`) |
@@ -1102,6 +1106,56 @@ S2's offsets.
 - Not modeled: a board, CircuitPython (which needs the S2's USB-OTG console), and the S2 core's configuration: the
   core is the ESP32-S3's, so instructions the S2 lacks, such as the floating-point ones, are not refused.
 
+## The ESP32-C3 chip
+
+`Esp32C3` in `UBoardSim.Esp32.C3` is the ESP32-C3. It holds one RV32IMC core (`RiscVCpu` with
+`RiscVCoreConfiguration.Esp32C3`) on an `Esp32C3Bus` and boots from the mask ROM (`esp32c3_rev3_rom.elf` from
+espressif/esp-rom-elfs, for chip revisions v0.3 and later; not in this repository, and `FirmwareStore.Esp32C3Rom`
+downloads it): the ROM loads the second-stage bootloader from flash at 0x0, which reads the partition table at 0x8000
+and loads the application. The blocks whose registers match the ESP32-S3's are the S3's models; RTC_CNTL, whose
+registers from 0x70 on sit elsewhere on the C3, is reached through `OffsetMappedDevice`. The references are the
+ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers for the chip.
+
+- Memory: 400 KB of SRAM (SRAM0's 16 KB on the instruction bus only at 0x4037C000, SRAM1's 384 KB on the instruction
+  bus at 0x40380000 and the data bus at 0x3FC80000), the 384 KB ROM (its upper 128 KB also on the data bus at
+  0x3FF00000), the 8 KB RTC FAST memory, and 4 MB of flash through the cache: 8 MB windows on the data bus (0x3C000000,
+  read-only) and the instruction bus (0x42000000), both mapped by one 128-entry MMU table of 64 KB pages. The chip has
+  no PSRAM. The peripherals take 8, 16, and 32-bit accesses; a narrow write merges into the register. Cache timing and
+  the Permission Control module are not modeled.
+- Timing: each instruction takes the core's estimated cycles (the manual gives no instruction timing) at the CPU clock
+  the program selects (80 or 160 MHz from the PLL, or the 40 MHz crystal or 17.5 MHz fast RC oscillator divided by
+  SYSCLK_CONF's divider), in turns of 64 steps. Time is kept in ticks of a 160 MHz reference clock; the APB clock is 80
+  MHz on the PLL, the system timer counts at 16 MHz, and the RTC slow clock runs at 136 kHz. While the core waits in
+  WFI with no interrupt offered, time skips to the next device deadline.
+- Interrupts: the interrupt matrix routes the 62 sources (numbered by its map registers) to CPU interrupts 1 to 31,
+  and the CPU's interrupt controller (`Esp32C3InterruptController`) gives each an enable, a type (level, or edge
+  latched until CPU_INT_CLEAR), and a priority; it offers the core the enabled interrupts at or above the threshold,
+  and the core takes the highest priority, the lowest number among equals, at mtvec + 4 x n (TRM section 1.5).
+- CSRs (`Esp32C3CoreCsrs`): the performance counter (mpcer, mpcmr, and mpccr, counting the cycles outside WFI; the
+  mask ROM's 0x800 to 0x802 are taken to be the same registers, which the manual does not say), the GPIO CSRs and
+  the trigger CSRs (they hold what is written: the dedicated GPIO signals are not modeled and the triggers never
+  fire), and ustatus (0x000), which the ROM writes and which reads 0.
+- Peripherals: UART0 and UART1, the USB Serial/JTAG controller (ESP-IDF's secondary console, also the ROM's), the
+  system timer, the two timer groups (one timer each) with their watchdogs, RTC_CNTL with the RTC watchdog and the
+  reset cause, the GPIO matrix (the first 22 of the S3 model's pins) and IO_MUX's pulls, eFuse at 0x60008800 (where
+  the ROM and ESP-IDF reach it; the manual's Table 3.3-3 gives 0x6001A000) with a MAC address, chip revision v0.4,
+  and eFuse block revision v1.3, SPI0 and SPI1 against the flash, the analog I2C master, and SHA, all as on the
+  ESP32-S3; and the C3's own SYSTEM registers with the CPU's software interrupts and clock selection
+  (`Esp32C3SystemRegisters`), cache controller (`Esp32C3Extmem`, whose operations finish at once), and SYSCON with the
+  random number generator (`Esp32C3Syscon`). Blocks not listed, among them GDMA, SPI2, I2C, RMT, LEDC, I2S, TWAI, the
+  ADC, AES, RSA, HMAC, the digital signature, the Wi-Fi and Bluetooth radios, and Assist Debug, are register memory.
+- Reset: a software or watchdog reset, or `Esp32C3.Reset`, resets the core, its CSRs, and the peripherals and boots
+  the ROM again; memory keeps its contents, and resets other than power-on keep the RTC domain and the eFuses. The
+  strapping register reads 0x0D, SPI boot; download mode is not modeled. Sleep and its wakeup sources are the
+  ESP32-S3's model and are not checked against the C3.
+- Debugging: `Esp32C3` is an `IRiscVDebugTarget`, with breakpoints, watchpoints, and steps through
+  `CoreExecutionControl`; no GDB stub serves RISC-V chips yet.
+
+`XiaoEsp32C3` in `UBoardSim.Esp32.Boards` is the Seeed Studio XIAO ESP32C3: the chip with 4 MB of flash, its header
+pins D0 to D10 (GPIO2, 3, 4, 5, 6, 7, 21, 20, 8, 9, and 10, from Seeed's pin map), the BOOT button on GPIO9, the RESET
+button, and USB serial input to the USB Serial/JTAG controller. The board has no LED a program drives. The app does
+not offer it yet.
+
 ## The Xtensa core
 
 `UBoardSim.Xtensa` is the processor core of the ESP32-S3: Xtensa LX7 in Espressif's configuration (LX7.0.12, from
@@ -1343,8 +1397,9 @@ RP2350's boot ROM and pico-sdk programs do by default.
 on `UBoardSim.Debug`; the chip around it reaches the core through `IRiscVBus` (memory reads, writes, and instruction
 fetches; a refused access is an access fault), `RiscVCpu.SetInterruptLines` (the bits of mip), and
 `IRiscVCustomCsrs` (the chip's own CSRs). A `RiscVCoreConfiguration` gives each chip's differences; the
-ESP32-C3's is taken from its Technical Reference Manual, Hazard3's from its documentation, and the ESP32-C6's is not
-checked against its manual yet.
+ESP32-C3's is taken from its Technical Reference Manual (its reset vector, which the manual does not give, from the
+entry point of Espressif's ROM ELF file, 0x40000000), Hazard3's from its documentation, and the ESP32-C6's is not
+checked against its manual yet. The ESP32-C3 chip uses the core (see [The ESP32-C3 chip](#the-esp32-c3-chip)).
 
 - Instructions: RV32I, M, A, C, Zicsr, Zifencei, Zba, Zbb, Zbs, Zbkb, Zcb, and Zcmp, each selectable
   (`RiscVExtensions`); an instruction of an extension the chip lacks raises the illegal instruction exception. FENCE
@@ -1369,7 +1424,8 @@ checked against its manual yet.
   accesses to its watchpoints, and `RiscVCpu.ReadGdbRegister` numbers the registers as GDB does for RISC-V (x0 to
   x31, the PC, then the CSRs from 65).
 - Not emulated: the debug mode and trigger CSRs (dcsr, dpc, tselect, tdata1, tdata2), which a chip can add through
-  `IRiscVCustomCsrs`; the time CSR; Hazard3's custom extensions; and PMP checks.
+  `IRiscVCustomCsrs` (the ESP32-C3 adds its trigger CSRs as registers that hold their values); the time CSR;
+  Hazard3's custom extensions; and PMP checks.
 
 `RiscVDisassembler` gives the text of llvm-objdump with its no-aliases option, and the disassembler and the core agree
 on which encodings each chip's extensions allow. Where llvm-objdump decodes encodings that the specification
@@ -1486,6 +1542,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `Esp32ClassicTests` | The classic ESP32's I2S0 frames from its FIFO as FluidNC sets it up (two 16-bit slots per word, the low half first, WS high in the right slot), their timing, repeats, and TX_PUT_DATA level; the Philips format's one-period delay and its carry into the next frame; I2S0 DMA reading a descriptor ring, OUT_EOF with the descriptor's and buffer's addresses when its last word is sent, owner write-back, OUT_TOTAL_EOF at the end of a chain, and OUT_DSCR_ERR on a descriptor the CPU owns; the DLC32's 74HC595 latching the left word's bits 8 to 1 in Philips 32-bit stereo and bits 7 to 0 MSB-aligned, and something else with BCK and WS swapped; a LEDC channel's frequency and duty, with DUTY_START applying the duty and clearing; FluidNC's files and an Arduino merged image planned for the ESP32 and an ESP32-S3 image refused; the DLC32's shift register loaded by GPIO and by I2S0, with the drivers counting steps only while enabled; the limit switches and probe pulling their inputs low; with `UBOARDSIM_ESP32_ROM_ELF` and `UBOARDSIM_ESP32_HELLO` (esp32sim's `web/wasm/fw/public`), ESP-IDF's hello_world booting with one-second delays taking one second; and with `UBOARDSIM_FLUIDNC` and `UBOARDSIM_FLUIDNC_CONFIGS` (see `tools/fetch_fluidnc.sh`), FluidNC booting, taking the DLC32 laser configuration over XMODEM, moving X 10 mm as 1000 steps, running the laser at 50% at 5000 Hz during a G1 move after M3 S500 (drawn by the logic probe as 200 µs periods high for about 100 µs), listing and running a G-code file from a FAT32 SD card and writing an uploaded one to it, homing X against the machine's switch to 2 mm from it, and reporting a pressed Y limit; a computer joining FluidNC's access point through firmware.addrinfo, leasing 192.168.0.2 from its DHCP server, loading its web page directly and through a forwarded port, reading [ESP800], and opening its WebSocket; FluidNC set to station mode joining the simulated access point as 192.168.50.2 and serving its web page through it; the machine's carriages following steps, closing their switches, and losing steps at the hard stops; SPI2 transactions through DMA descriptors and through W0 to W15, and an SD card block's CRC-16; the DLC32's logic probe drawing UART0's bytes at the baud rate and SPI2's bytes at its clock; and, with `UBOARDSIM_DLC32_I2S_SKETCH`, `tests/Sketches/Dlc32I2s` built with Arduino-ESP32 latching 0x40, 0x80, and 0x80 in its three format phases and stepping X 400 steps out and back, with the logic probe's I2S frames decoding as left 0x80 |
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt` (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
 | `Esp32S2Tests` | The ESP32-S2's cache MMU mapping flash pages into the instruction and data buses above the internal memories, and its peripherals refusing byte accesses; the CPU clock following SOC_CLK_SEL and CPUPERIOD_SEL, with a turn of 64 instructions at 160 MHz taking 96 reference ticks; the system timer counting 80 a microsecond on the PLL, the crystal step off it, and an alarm set behind the counter; the UART's and timer group's registers at the S2's offsets on both peripheral buses and a timer alarm reaching its CPU interrupt line through the interrupt matrix; and, with `UBOARDSIM_ESP32S2_ROM_ELF` naming `esp32s2_rev0_rom.elf` and `UBOARDSIM_ESP32S2_HELLO` a folder with `bootloader.bin`, `partition-table.bin`, and `hello_world.bin` (ESP-IDF's hello_world built for the esp32s2 target), hello_world booting at 160 MHz, its countdown lines one second apart, and its restart through RTC_SW_CPU_RST to a second boot |
+| `Esp32C3Tests` | The ESP32-C3's one MMU table mapping flash pages into both cache buses (read-only on the data bus, refused when its entry is invalid), SRAM1 and ROM1 seen on both buses, and byte accesses merging into peripheral registers; the interrupt controller offering enabled interrupts at or above the threshold, the core taking the highest priority (the lower number of equal ones) at mtvec + 4 x n with its mcause, an edge interrupt pending until CPU_INT_CLEAR and a level one following its source; mpccr counting cycles once enabled through 0x800, not counting in WFI, and stopping without COUNT_EN, tdata1's type, and the GPIO output CSR; the CPU clock following SOC_CLK_SEL, PRE_DIV_CNT, and CPUPERIOD_SEL, with 64 NOPs at 40 MHz taking 256 reference ticks; the MAC address and wafer version in eFuse at 0x60008800, a timer group's one timer and its watchdog interrupt reaching sources 32 and 33, and the RTC watchdog at the C3's offsets resetting the chip; and, with `UBOARDSIM_ESP32C3_ROM_ELF` naming `esp32c3_rev3_rom.elf` and `UBOARDSIM_ESP32C3_HELLO` a folder with `bootloader.bin`, `partition-table.bin`, and `hello_world.bin` (ESP-IDF's hello_world built for the esp32c3 target), hello_world booting at 160 MHz on UART0 and USB Serial/JTAG, its countdown lines one second apart, and its restart through RTC_SW_CPU_RST to a second boot; with `UBOARDSIM_ESP32S3_HELLO` (esp32sim's `web/wasm/fw/public`, which also holds its C3 build), esp32sim's hello_world printing `tests/Esp32Golden/hello-c3.console.txt` in 3 s; and the XIAO ESP32C3's header pins, its BOOT button on GPIO9, and hello_world on its USB console |
 | `CircuitPythonReplTests`, `CircuitPythonPreloadedDriveTests`, `CircuitPythonDriveEditTests`, `CircuitPythonResetTests` | CircuitPython booting on the Feather ESP32-S3 TFT, enumerating over USB as a CDC-ACM serial device, answering `print(6*7)` at its REPL, and drawing the console on the TFT; running a code.py put on a freshly formatted CIRCUITPY drive that sets the NeoPixel; reloading after code.py is changed over USB mass storage; and rebooting on `microcontroller.reset()` (skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it; the CircuitPython image is `firmware/circuitpython`'s unless `UBOARDSIM_ESP32S3_CIRCUITPYTHON` names another) |
 | `CircuitPythonIoTests` | CircuitPython's `pwmio` on D13, `analogio` on A0 (ADC2) and A5 (ADC1), and `microcontroller.cpu.temperature` reading the set voltages and die temperature, and the backlight at full brightness |
 | `CircuitPythonBoardIoTests` | CircuitPython's `busio.UART` sending on TX and receiving on RX, the BOOT button and the red LED through `digitalio`, and the NeoPixel dark until its power pin drives high |

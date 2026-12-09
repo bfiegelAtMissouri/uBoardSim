@@ -1,0 +1,31 @@
+V2 timer timing on the ATmega2560
+first count: TCNT0 n cycles after the clock select, n = 0 up
+clk/1 d=0: 03 04 05 06 07 08 09
+clk/8 d=0: 00 00 01 01 01 01 01 01 01 01 02 02 02 02 02
+clk/8 d=1: 00 01 01 01 01 01 01 01 01 02 02 02 02 02 02
+clk/8 d=2: 01 01 01 01 01 01 01 01 02 02 02 02 02 02 02
+clk/8 d=3: 01 01 01 01 01 01 01 02 02 02 02 02 02 02 02
+clk/8 d=4: 01 01 01 01 01 01 02 02 02 02 02 02 02 02 03
+clk/8 d=5: 00 00 00 00 00 01 01 01 01 01 01 01 01 02 02
+clk/8 d=6: 00 00 00 00 01 01 01 01 01 01 01 01 02 02 02
+clk/8 d=7: 00 00 00 01 01 01 01 01 01 01 01 02 02 02 02
+clk/8 d=8: 00 00 01 01 01 01 01 01 01 01 02 02 02 02 02
+clk/8 d=9: 00 01 01 01 01 01 01 01 01 02 02 02 02 02 02
+clk/64, first n with TCNT0 1, for d = 0 to 72 by 8: 58 50 42 34 26 18 10 2 58 50
+TSM clk/1: held 00, released 14; TSM clk/8: held 00, released 02
+CTC, OCR0A 5, clk/1: TCNT0/TIFR0 n cycles after the TCNT0 write, n = 0 up
+stopped, TCNT0=5: 07/0 08/0 09/0 0A/0 0B/0 0C/0 0D/0 0E/0 0F/0 10/0 11/0
+stopped, TCNT0=4: 00/6 01/6 02/6 03/6 04/6 05/6 00/6 01/6 02/6 03/6 04/6
+running, TCNT0=5: 07/0 08/0 09/0 0A/0 0B/0 0C/0 0D/0 0E/0 0F/0 10/0 11/0
+running, TCNT0=4: 00/6 01/6 02/6 03/6 04/6 05/6 00/6 01/6 02/6 03/6 04/6
+T0: counted by the read 1 to 8 cycles after the edge
+rising: 0 0 1 1 1 1 1 1
+falling: 0 0 1 1 1 1 1 1
+ICP1 at clk/1, edge 10 cycles after the start: rising ICR1=000C, falling ICR1=000C
+Analog comparator, bandgap against AIN1: first n at which ACO changed
+AIN1 falling (ACO 0 to 1): n=3
+AIN1 rising (ACO 1 to 0): n=1
+ACO read 1 to 8 cycles after AIN1 flips
+AIN1 falling: 0 0 0 0 0 1 1 1
+AIN1 rising: 1 1 1 0 0 0 0 0
+done

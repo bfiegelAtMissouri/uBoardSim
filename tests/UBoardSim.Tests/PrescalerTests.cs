@@ -83,11 +83,13 @@ public class PrescalerTests
         Assert.Equal(0, cpu.ReadData(GTCCR));
 
         RunTo(cpu, 192);
-        Assert.Equal(1, cpu.ReadData(TCNT0)); // counted at 128; the tick at 192 moved to 214
-        Assert.Equal(2, cpu.ReadData(TCNT2)); // its own prescaler: 128 and 192
-        RunTo(cpu, 213);
+        // Counted at 128; the prescaler starts from 0 one cycle after the write (measured), so the tick at 192 moves to
+        // 215.
         Assert.Equal(1, cpu.ReadData(TCNT0));
+        Assert.Equal(2, cpu.ReadData(TCNT2)); // its own prescaler: 128 and 192
         RunTo(cpu, 214);
+        Assert.Equal(1, cpu.ReadData(TCNT0));
+        RunTo(cpu, 215);
         Assert.Equal(2, cpu.ReadData(TCNT0));
     }
 
@@ -109,14 +111,30 @@ public class PrescalerTests
         Assert.Equal(20, cpu.ReadData(TCNT1));
         Assert.Equal((1000 - 101) & 0xFF, cpu.ReadData(TCNT2));
 
-        Write(cpu, GTCCR, 0); // at cycle 1000
+        Write(cpu, GTCCR, 0); // at cycle 1000: the prescaler starts from 0 a cycle later
         Assert.Equal(0, cpu.ReadData(GTCCR));
-        RunTo(cpu, 1063);
+        RunTo(cpu, 1064);
         Assert.Equal(10, cpu.ReadData(TCNT0));
         Assert.Equal(20, cpu.ReadData(TCNT1));
-        RunTo(cpu, 1064);
+        RunTo(cpu, 1065);
         Assert.Equal(11, cpu.ReadData(TCNT0));
         Assert.Equal(21, cpu.ReadData(TCNT1));
+    }
+
+    [Fact(DisplayName = "Prescaler: TSM with PSRSYNC also halts a timer at clk/1, which an Arduino Uno and Mega measured, and it counts from the release")]
+    public void TsmHaltsClk1()
+    {
+        var (cpu, _, _) = Atmega328();
+        RunTo(cpu, 100);
+        Write(cpu, GTCCR, TSM | PSRSYNC);
+        Write(cpu, TCCR0B, 1);
+        RunTo(cpu, 200);
+        Assert.Equal(0, cpu.ReadData(TCNT0));
+        Write(cpu, GTCCR, 0); // at cycle 200: the timer counts from 201, a cycle later, as measured
+        RunTo(cpu, 220);
+        Assert.Equal(19, cpu.ReadData(TCNT0));
+        RunTo(cpu, 221);
+        Assert.Equal(20, cpu.ReadData(TCNT0));
     }
 
     [Fact(DisplayName = "Prescaler: with TSM, writing PSRSYNC 0 releases its prescaler while PSRASY holds Timer/Counter2's")]
@@ -129,7 +147,7 @@ public class PrescalerTests
         RunTo(cpu, 500);
         Write(cpu, GTCCR, TSM | PSRASY);
         Assert.Equal(TSM | PSRASY, cpu.ReadData(GTCCR));
-        RunTo(cpu, 564);
+        RunTo(cpu, 565); // the prescaler starts from 0 a cycle after the release
         Assert.Equal(1, cpu.ReadData(TCNT0));
         Assert.Equal(0, cpu.ReadData(TCNT2));
     }

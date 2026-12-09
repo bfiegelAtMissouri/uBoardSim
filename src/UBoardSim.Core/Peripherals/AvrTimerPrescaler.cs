@@ -118,18 +118,26 @@ public sealed class AvrTimerPrescaler
     internal void Restart() => origin = Now();
 
     /// <summary>A reset pulse: the prescaler starts from 0 now, and its timers count from its new ticks.</summary>
+    /// <remarks>The prescaler starts from 0 one cycle after the write that resets it: a prescaled clock first counts
+    /// N + 1 cycles after the write, as an Arduino Uno and Mega measured it (tools/measurements/v2_timers).</remarks>
     public void Reset()
     {
         foreach (var timer in timers)
         {
             timer.PrescalerResetting();
         }
-        Restart();
+        int startDelay = CountsTosc1 ? 0 : ResetStartDelay;
+        origin = Now() + startDelay;
         foreach (var timer in timers)
         {
-            timer.PrescalerRestarted();
+            timer.PrescalerRestarted(startDelay, 0);
         }
     }
+
+    /// <summary>The system clock cycles from a reset pulse, or the release from TSM, to the prescaler's start from 0,
+    /// measured with PSRSYNC (a released timer at clk/1 also counts from a cycle later); a prescaler counting TOSC1
+    /// starts at the edge.</summary>
+    private const int ResetStartDelay = 1;
 
     /// <summary>Holds the prescaler in reset (true), or releases it to start from 0 now (false).</summary>
     public void Hold(bool held)
@@ -143,10 +151,11 @@ public sealed class AvrTimerPrescaler
             timer.PrescalerResetting();
         }
         Held = held;
-        Restart();
+        int startDelay = held || CountsTosc1 ? 0 : ResetStartDelay;
+        origin = Now() + startDelay;
         foreach (var timer in timers)
         {
-            timer.PrescalerRestarted();
+            timer.PrescalerRestarted(startDelay, startDelay);
         }
     }
 

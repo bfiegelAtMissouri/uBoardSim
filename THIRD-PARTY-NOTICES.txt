@@ -29,8 +29,8 @@ Avrian-Jump assembler, https://github.com/tadpol/Avrian-Jump
 
 esp32sim (ESP32 emulator), https://github.com/mikroverk/esp32sim
     Copyright (c) 2026 Joakim Eriksson (@joakimeriksson), Alice (@aliceisjustplaying) and Mattia Fiumara (@mfiumara)
-    The ESP32-S3 and classic ESP32 chip models (src/UBoardSim.Esp32) are C# ports of parts of esp32sim's ESP32-S3,
-    ESP32, and peripheral models, and some reset values and behaviors of the Xtensa core (src/UBoardSim.Xtensa) follow it. Each ported file names
+    The ESP32-S3, ESP32-C3, and classic ESP32 chip models (src/UBoardSim.Esp32) are C# ports of parts of esp32sim's
+    ESP32-S3, ESP32-C3, ESP32, and peripheral models, and some reset values and behaviors of the Xtensa core (src/UBoardSim.Xtensa) follow it. Each ported file names
     the esp32sim files it comes from.
 
 CircuitPython 10.3.2, https://github.com/adafruit/circuitpython
