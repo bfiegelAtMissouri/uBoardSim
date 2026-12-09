@@ -60,9 +60,14 @@ public enum RiscVExtensions
     /// ESP-IDF's compiler options for the chip include it.</summary>
     Esp32C3 = Multiply | Compressed | CsrInstructions | InstructionFence | UserMode,
 
-    /// <summary>The ESP32-C6's high-performance core: RV32IMAC with Zicsr, Zifencei, and user mode. Zifencei and user
-    /// mode are assumed (unverified).</summary>
+    /// <summary>The ESP32-C6's high-performance core: RV32IMAC with Zicsr, Zifencei, and user mode (ESP32-C6 Technical
+    /// Reference Manual, section 1.2 and Register 1.6, misa). Zifencei is assumed (unverified): the manual does not
+    /// list it, and ESP-IDF's compiler options for the chip include it.</summary>
     Esp32C6 = Esp32C3 | Atomic,
+
+    /// <summary>The ESP32-C6's low-power core: RV32IMAC with Zicsr and Zifencei, without user mode (ESP32-C6 Technical
+    /// Reference Manual, chapter 3 and Register 3.3, misa). Zifencei is assumed (unverified).</summary>
+    Esp32C6Lp = Multiply | Atomic | Compressed | CsrInstructions | InstructionFence,
 
     /// <summary>The RP2350's Hazard3 cores: RV32IMAC with Zicsr, Zifencei, Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp, and user
     /// mode. Hazard3's custom extensions (Xh3irq, Xh3pmpm, Xh3power, Xh3bextm) are not part of this set.</summary>

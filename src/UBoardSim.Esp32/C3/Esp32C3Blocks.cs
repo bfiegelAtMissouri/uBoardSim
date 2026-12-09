@@ -242,23 +242,23 @@ public sealed class Esp32C3Syscon : IEspDevice
 /// what is written; they are not connected to the pins (the dedicated GPIO signals of the GPIO matrix are not
 /// modeled), and cpu_gpio_in reads 0.</item>
 /// <item>The trigger CSRs tselect (0x7A0), tdata1 (0x7A1), tdata2 (0x7A2), and tcontrol (0x7A5), which hold what is
-/// written for each of the 8 triggers tselect can name (the number of triggers is not verified against the manual);
-/// tdata1's type field (bits 28 to 31) always reads 2 (Register 1.23). The triggers never fire.</item>
+/// written for each of the triggers tselect can name (<paramref name="triggers"/>: 8 by default, a number not verified
+/// against the ESP32-C3's manual); tdata1's type field (bits 28 to 31) always reads 2 (Register 1.23). The triggers
+/// never fire.</item>
 /// <item>CSR 0x000 (ustatus), which the mask ROM writes at reset although the manual does not list it: writes are
 /// ignored and it reads 0 (unverified).</item>
 /// </list>
 /// </summary>
-public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles) : IRiscVCustomCsrs
+public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles, int triggers = 8) : IRiscVCustomCsrs
 {
     const int UserStatus = 0x000;
     const int Tselect = 0x7A0, Tdata1 = 0x7A1, Tdata2 = 0x7A2, Tcontrol = 0x7A5;
     const int Mpcer = 0x7E0, Mpcmr = 0x7E1, Mpccr = 0x7E2;
     const int UserAliasOffset = 0x800 - 0x7E0;
     const int GpioEnable = 0x803, GpioIn = 0x804, GpioOut = 0x805;
-    const int Triggers = 8;
 
     uint events, mode = 3, gpioEnable, gpioOut, triggerSelect, triggerControl;
-    readonly uint[] triggerData1 = new uint[Triggers], triggerData2 = new uint[Triggers];
+    readonly uint[] triggerData1 = new uint[triggers], triggerData2 = new uint[triggers];
 
     // The count is kept as its value at the last change of the counter's configuration, and the active cycles the
     // core had then.
@@ -321,7 +321,7 @@ public sealed class Esp32C3CoreCsrs(Func<ulong> activeCycles) : IRiscVCustomCsrs
             case Mpccr: Rebase(value); break;
             case GpioEnable: gpioEnable = value & 0xFF; break;
             case GpioOut: gpioOut = value & 0xFF; break;
-            case Tselect: triggerSelect = Triggers > value ? value : triggerSelect; break;
+            case Tselect: triggerSelect = triggers > value ? value : triggerSelect; break;
             case Tdata1: triggerData1[triggerSelect] = value; break;
             case Tdata2: triggerData2[triggerSelect] = value; break;
             case Tcontrol: triggerControl = value & 0x88; break;

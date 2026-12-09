@@ -15,7 +15,7 @@ using UBoardSim.RiscV;
 namespace UBoardSim.Core.Debugging;
 
 /// <summary>
-/// GDB's remote serial protocol for a chip of RV32 cores (an ESP32-C3), without the transport (see
+/// GDB's remote serial protocol for a chip of RV32 cores (an ESP32-C3 or ESP32-C6), without the transport (see
 /// <see cref="MultiCoreGdbStub"/>). The target description numbers the registers as GDB does for RISC-V: x0 to x31
 /// (with their ABI names zero, ra, sp, and so on) 0 to 31 and the PC 32 in org.gnu.gdb.riscv.cpu; each CSR the core
 /// has, n, at 65 + n in org.gnu.gdb.riscv.csr; and the privilege level, priv, at 4161 in org.gnu.gdb.riscv.virtual.
@@ -41,6 +41,19 @@ public sealed class RiscVGdbStub : MultiCoreGdbStub
         [0x803] = "cpu_gpio_oen", [0x804] = "cpu_gpio_in", [0x805] = "cpu_gpio_out",
     };
 
+    /// <summary>The ESP32-C6 HP core's own CSRs: the ESP32-C3's, the user trap CSRs, and the PMA checker's pma_cfg0 to
+    /// 15 and pma_addr0 to 15, by the names of the ESP32-C6 Technical Reference Manual's section 1.5.1 (Espressif's
+    /// OpenOCD names are not checked against them).</summary>
+    public static readonly IReadOnlyDictionary<int, string> Esp32C6CsrNames = Esp32C3CsrNames
+        .Concat(new Dictionary<int, string>
+        {
+            [0x004] = "uie", [0x005] = "utvec", [0x040] = "uscratch", [0x041] = "uepc", [0x042] = "ucause",
+            [0x044] = "uip",
+        })
+        .Concat(Enumerable.Range(0, 16).Select(n => KeyValuePair.Create(0xBC0 + n, $"pma_cfg{n}")))
+        .Concat(Enumerable.Range(0, 16).Select(n => KeyValuePair.Create(0xBD0 + n, $"pma_addr{n}")))
+        .ToDictionary();
+
     private static readonly string[] AbiNames =
     [
         "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "fp", "s1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",
@@ -52,8 +65,8 @@ public sealed class RiscVGdbStub : MultiCoreGdbStub
     private readonly string description;
 
     /// <param name="target">The chip.</param>
-    /// <param name="csrNames">Names for the chip's own CSRs (for the ESP32-C3, <see cref="Esp32C3CsrNames"/>); null for
-    /// none.</param>
+    /// <param name="csrNames">Names for the chip's own CSRs (for the ESP32-C3, <see cref="Esp32C3CsrNames"/>; for the
+    /// ESP32-C6, <see cref="Esp32C6CsrNames"/>); null for none.</param>
     public RiscVGdbStub(IRiscVDebugTarget target, IReadOnlyDictionary<int, string>? csrNames = null)
     {
         this.target = target;

@@ -45,10 +45,9 @@ measurement may program RSTDISBL or DWEN.
   cycle; ICR1 holds the count 2 cycles after an ICP1 edge, a cycle earlier than a T1 edge counts; and ACO changes 6
   cycles after the comparison rises and 4 after it falls, with the bandgap against AIN1 switched between 0 and 5 V at
   16 MHz (an analog delay before the 2-cycle synchronizer, which the simulator gives in nanoseconds and ignores the
-  input difference for). Open: which wins when a compare match sets a flag in the cycle a program clears TIFR0 (the
-  simulator lets the flag stay; the measurement's running CTC case suggests the clear wins), and the exact first count
-  after a TSM release at clk/N, which `tools/measurements/v2b_flags` measures; Timer2's prescaler, which takes the
-  same start delay unmeasured.
+  input difference for). A follow-up (`tools/measurements/v2b_flags`) showed that clearing a timer flag in the cycle
+  a match sets it leaves it clear, and that a timer released from TSM at clk/1 or clk/8 counts as the simulator now
+  does. Open: Timer2's prescaler and the ATtiny parts' comparators, which take the same delays unmeasured.
 
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
   power-down and power-save, where the oscillator stops, and keeps it running in the others. The ATmega48, with CKOUT
@@ -218,11 +217,40 @@ them reach the classes.
     controller's interrupts, which ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's
     riscv32-esp-elf-gdb against `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF
     file for the C3 declares chip revision v1.99 as its highest, which is not checked against ESP-IDF.
-  - The ESP32-C3's and ESP32-C6's instruction timing is estimated, since their manuals do not give it, and the
-    ESP32-C6's core settings are not checked against its manual. The ESP32-S3's ULP-RISC-V coprocessor
-    (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
-- **E2. ESP32-C6.** The ESP32-C6's peripherals and its low-power RISC-V core, on E1's core, for the Arduino Nesso N1
-  and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip.
+  - The ESP32-C3's instruction timing is estimated, since its manual does not give it. The ESP32-S3's ULP-RISC-V
+    coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
+- **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip.
+  The chip runs on E1's core (`Esp32C6`; see the README's "The ESP32-C6 chip"), with the HP core's settings taken from
+  the ESP32-C6 Technical Reference Manual (version 1.2): its memory map with HP SRAM, LP SRAM, the ROM, and the flash
+  through 256 MMU entries of a selectable page size; ROM loading; the interrupt matrix, the interrupt controller at
+  0x20001000, the CLINT, and INTPRI's software interrupts; the CSRs of section 1.5 (mie and mip, mideleg, the user trap
+  CSRs, the performance counter, the GPIO, trigger, debug, PMP, and PMA CSRs); the PCR's clock selection; LP_CLKRST's
+  reset cause, LP_AON's software resets, the RTC timer, the RTC watchdog, and the PMU's signals between the cores; the
+  cache controller and the analog I2C master; and, as the ESP32-S3's models, UART0 and UART1, USB Serial/JTAG, the
+  system timer, the timer groups and watchdogs, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA. ESP-IDF's
+  hello_world boots from the mask ROM on UART0 and USB Serial/JTAG and restarts. The LP core (`Esp32C6LpCore`) runs
+  from LP SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum
+  on it. `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
+  - Peripherals: GDMA, SPI2, I2C, RMT (so the DevKitC-1's RGB LED shows nothing), LEDC, I2S, TWAI, PCNT, MCPWM,
+    PARL_IO, SOC_ETM, the ADC and temperature sensor, AES, RSA, ECC, HMAC, the digital signature, the LP UART, LP I2C,
+    and LP IO, the Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, and the
+    super watchdog. They are register memory.
+  - The LP core's interrupts other than the PMU's, its wakeup sources other than the HP core (the LP timer, LP UART,
+    LP IO, and ETM), its debug module, and the stall and clock gating of its sleep flow; sleep and the PMU's power
+    states for the chip; delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never
+    take a trap); download boot mode (the strapping register keeps 0x6C whatever BOOT does at a reset); the triggers,
+    debug mode, and PMP and PMA checks; the performance counter's events other than CYCLE; and cache and flash timing.
+  - Unchecked against the C6: whether INTPRI's controller registers (section 1.6.2 names them) are the same registers
+    as those at 0x20001000, which the ROM and ESP-IDF use and which the manual does not list; the CLINT timer's clock
+    (the CPU clock here); the SPI memory controllers' addresses (0x60002000 and 0x60003000, from ESP-IDF, where Table
+    5.3-2 lists XTS_AES and a reserved block); the strapping value 0x6C apart from its GPIO8 and GPIO9 bits; the timer
+    groups and watchdogs counting TG0_TIMER_CLK_SEL's clock whatever their own selections; whether the HP core
+    performs misaligned loads and stores; the LP core's mvendorid, marchid, and mimpid (0 here); how the hardware
+    takes 8 and 16-bit peripheral accesses; and the eFuse values (chip revision v0.1, block revision v0.3), which are
+    not read from a module.
+  - Not run: an Arduino-ESP32 program, an app window for either board, the Arduino Nesso N1, and Espressif's
+    riscv32-esp-elf-gdb against `RiscVGdbStub`; the LP core is not a GDB thread. The instruction timing of both cores
+    is estimated, since the manual does not give it.
 
 ## Limits within existing parts
 
@@ -267,11 +295,11 @@ appearance.
 
 1. Debugging: D2.
 2. G12 and G6 once the ATmega48 is measured.
-3. G19, V2, V4, and V5 (with G13), measured on the validation hardware.
+3. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
 4. D4, then D6.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
 6. G11, M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
 7. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
-8. E1, then E2.
+8. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of E2.

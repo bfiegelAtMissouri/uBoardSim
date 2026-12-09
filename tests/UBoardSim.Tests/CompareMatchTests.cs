@@ -13,7 +13,9 @@ namespace UBoardSim.Tests;
 /// DS40002061A), section "Output Compare Unit" of Timer/Counter0: "A match will set the Output Compare Flag (OCF0A or
 /// OCF0B) at the next timer clock cycle", and "Compare Match Blocking by TCNT0 Write": "All CPU write operations to the
 /// TCNT0 Register will block any Compare Match that occur in the next timer clock cycle, even when the timer is
-/// stopped"; section "Fast PWM Mode" (the duty cycle and the extreme values of OCR0A).
+/// stopped"; section "Fast PWM Mode" (the duty cycle and the extreme values of OCR0A). The datasheet does not say
+/// which wins when a flag is cleared in the cycle a match sets it; an Arduino Uno measured that the clear does
+/// (tools/measurements/v2b_flags).
 /// </summary>
 public class CompareMatchTests
 {
@@ -54,6 +56,38 @@ public class CompareMatchTests
         Assert.Equal(0, cpu.Data[TIFR0] & OCF0A);
         RunTo(cpu, 192);
         Assert.Equal(3, cpu.ReadData(TCNT0));
+        Assert.Equal(OCF0A, cpu.Data[TIFR0] & OCF0A);
+    }
+
+    [Fact(DisplayName = "Compare match: clearing OCF0A in the cycle the match sets it leaves it clear, as an Arduino Uno measured; the next match sets it")]
+    public void ClearWinsOverSetInTheSameCycle()
+    {
+        static (AvrCpu Cpu, long FlagCycle) Start()
+        {
+            var (cpu, _) = Timer0();
+            Write(cpu, OCR0A, 5);
+            Write(cpu, TCCR0A, WGM01);
+            Write(cpu, TCCR0B, Clk1);
+            long cycle = cpu.Cycles;
+            while (0 == (cpu.Data[TIFR0] & OCF0A))
+            {
+                RunTo(cpu, ++cycle);
+            }
+            return (cpu, cycle);
+        }
+
+        long flagCycle = Start().FlagCycle;
+        var (cpu, _) = Timer0();
+        Write(cpu, OCR0A, 5);
+        Write(cpu, TCCR0A, WGM01);
+        Write(cpu, TCCR0B, Clk1);
+        RunTo(cpu, flagCycle - 1);
+        Write(cpu, TIFR0, OCF0A); // the write's cycle is flagCycle
+        Assert.Equal(flagCycle, cpu.Cycles);
+        Assert.Equal(0, cpu.Data[TIFR0] & OCF0A);
+        RunTo(cpu, flagCycle + 5);
+        Assert.Equal(0, cpu.Data[TIFR0] & OCF0A);
+        RunTo(cpu, flagCycle + 6); // the next match, one period of OCR0A + 1 later
         Assert.Equal(OCF0A, cpu.Data[TIFR0] & OCF0A);
     }
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: ESP32-C3 Technical Reference Manual, version 1.4, section 1.4 (CSRs) and section 1.5 (interrupt
-// controller); Hazard3 documentation, doc/sections/csr.adoc.
+// controller); ESP32-C6 Technical Reference Manual, version 1.2, section 1.5 (CSRs) and chapter 3 (Low-Power CPU);
+// Hazard3 documentation, doc/sections/csr.adoc.
 
 namespace UBoardSim.RiscV;
 
@@ -98,19 +99,54 @@ public sealed record RiscVCoreConfiguration
     };
 
     /// <summary>
-    /// The ESP32-C6's high-performance core: RV32IMAC with user mode. Its settings are not taken from its manual yet:
-    /// mvendorid is the ESP32-C3's, marchid, mimpid, and the reset vector are 0, and it has 16 PMP regions and performs
-    /// misaligned accesses as the ESP32-C3 is assumed to (all unverified). Interrupts 0 to 31 go through mie and mip,
-    /// as ESP-IDF uses them on this chip. Instruction timing is estimated.
+    /// The ESP32-C6's high-performance core, from its Technical Reference Manual (version 1.2): RV32IMAC with user
+    /// mode; mvendorid 0x612, marchid 0x80000002, mimpid 2 (Registers 1.1 to 1.3); misa 0x40101105 (Register 1.6);
+    /// mtvec vectored only, with its base aligned to 256 bytes (Register 1.9); mie and mip for all 32 interrupts
+    /// (Registers 1.8 and 1.14: the CLINT's 0, 3, 4, and 7 and the 28 external interrupts); no standard counter CSRs
+    /// (section 1.5.1 does not list them); and 16 PMP regions (section 1.2). The manual lists the misaligned store or
+    /// AMO cause and no misaligned load cause (Register 1.12), and section 5.3.1 says the data bus takes byte,
+    /// halfword, and word accesses; the core is assumed to perform misaligned loads and stores (unverified). The manual
+    /// does not state the reset vector; 0x40000000 is the entry point of Espressif's ROM ELF file for the chip
+    /// (esp-rom-elfs). Instruction timing is estimated.
     /// </summary>
     public static RiscVCoreConfiguration Esp32C6 { get; } = new()
     {
         Extensions = RiscVExtensions.Esp32C6,
         VendorId = 0x612,
+        ArchitectureId = 0x8000_0002,
+        ImplementationId = 2,
+        ResetVector = 0x4000_0000,
+        ResetTrapVector = 1,
+        VectoredTrapsOnly = true,
+        TrapVectorAlignment = 256,
         ImplementedInterrupts = 0xFFFF_FFFF,
-        Counters = true,
+        Counters = false,
         PmpRegions = 16,
         MisalignedAccesses = true,
+        Misa = 0x4010_1105,
+    };
+
+    /// <summary>
+    /// The ESP32-C6's low-power core, from its Technical Reference Manual (version 1.2, chapter 3): RV32IMAC without
+    /// user mode; mhartid 1 (Register 3.1); misa 0x40001105 (Register 3.3); mtvec vectored only, with its base aligned
+    /// to 256 bytes and reset to 0x50000000, and the reset vector 0x50000080 (Register 3.5 and section 3.3); mie and
+    /// mip with the one interrupt 30 (Registers 3.4 and 3.10); and mcycle, minstret, and mcountinhibit (section 3.2.1).
+    /// The manual lists no PMP and no mvendorid, marchid, or mimpid, which read 0 here (unverified), and the hardware
+    /// performance counters 3 to 12, which read 0. Misaligned loads and stores are assumed to be performed, as on the
+    /// HP core (unverified). Instruction timing is estimated.
+    /// </summary>
+    public static RiscVCoreConfiguration Esp32C6Lp { get; } = new()
+    {
+        Extensions = RiscVExtensions.Esp32C6Lp,
+        HartId = 1,
+        ResetVector = 0x5000_0080,
+        ResetTrapVector = 0x5000_0001,
+        VectoredTrapsOnly = true,
+        TrapVectorAlignment = 256,
+        ImplementedInterrupts = 1u << 30,
+        Counters = true,
+        MisalignedAccesses = true,
+        Misa = 0x4000_1105,
     };
 
     /// <summary>

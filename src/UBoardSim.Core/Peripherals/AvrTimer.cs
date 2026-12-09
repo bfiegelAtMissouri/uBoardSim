@@ -193,6 +193,23 @@ public static class AvrTimerConfigs
 /// </summary>
 public sealed class AvrTimer
 {
+    /// <summary>The cycle in which the program last wrote TIFR, as the timer's events see it, and the bits it wrote.</summary>
+    private long flagClearCycle = -1;
+    private byte flagClearMask;
+
+    /// <summary>
+    /// Sets a flag in TIFR, unless the program cleared it by writing 1 in the same cycle: the clear wins, as an Arduino
+    /// Uno measured for TIFR0 (tools/measurements/v2b_flags); the datasheet does not say.
+    /// </summary>
+    private void SetFlag(AvrInterruptConfig flag)
+    {
+        if (cpu.Cycles == flagClearCycle && 0 != (flagClearMask & flag.FlagMask))
+        {
+            return;
+        }
+        cpu.SetInterruptFlag(flag);
+    }
+
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
     private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, config.Domain);
 
@@ -756,6 +773,8 @@ public sealed class AvrTimer
             sharedFlagHook?.Invoke(value, oldValue, address, mask);
             // Writing 1 to a flag clears it; writing 0 leaves it.
             cpu.Data[config.TIFR] = (byte)(oldValue & ~value);
+            flagClearCycle = cpu.Cycles + 1; // the instruction's cycle: Cycles advances after the write
+            flagClearMask = value;
             cpu.ClearInterruptByFlag(ovf, value);
             cpu.ClearInterruptByFlag(ocfA, value);
             cpu.ClearInterruptByFlag(ocfB, value);
@@ -1021,7 +1040,7 @@ public sealed class AvrTimer
         }
         Count(false);
         icr = tcnt;
-        cpu.SetInterruptFlag(icf!);
+        SetFlag(icf!);
     }
 
     public byte TCCRA => cpu.Data[config.TCCRA];
@@ -1224,7 +1243,7 @@ public sealed class AvrTimer
         }
         if (value == ocrA)
         {
-            cpu.SetInterruptFlag(ocfA);
+            SetFlag(ocfA);
             CompareMatchA?.Invoke();
             if (0 != compA)
             {
@@ -1233,7 +1252,7 @@ public sealed class AvrTimer
         }
         if (value == ocrB)
         {
-            cpu.SetInterruptFlag(ocfB);
+            SetFlag(ocfB);
             if (0 != compB)
             {
                 UpdateCompPin(compB, 'B');
@@ -1241,7 +1260,7 @@ public sealed class AvrTimer
         }
         if (hasOcrC && value == ocrC)
         {
-            cpu.SetInterruptFlag(ocfC);
+            SetFlag(ocfC);
             if (0 != compC)
             {
                 UpdateCompPin(compC, 'C');
@@ -1293,7 +1312,7 @@ public sealed class AvrTimer
         }
         if (TovUpdateMode.Top == tovUpdateMode || max == value)
         {
-            cpu.SetInterruptFlag(ovf);
+            SetFlag(ovf);
         }
     }
 
@@ -1343,7 +1362,7 @@ public sealed class AvrTimer
         else if (!countingUp && 0 == next)
         {
             countingUp = true;
-            cpu.SetInterruptFlag(ovf);
+            SetFlag(ovf);
             if (OcrUpdateMode.Bottom == ocrUpdateMode)
             {
                 ocrA = nextOcrA;

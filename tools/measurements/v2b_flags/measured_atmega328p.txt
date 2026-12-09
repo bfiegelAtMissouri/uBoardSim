@@ -1,0 +1,9 @@
+V2b timer flags on the ATmega328P
+CTC, OCR0A 5, clk/1: TIFR0@TCNT0 just after clearing TIFR0 k cycles after the start, k = 0 up
+OCR0B=0: 0@04 0@05 0@00 0@01 0@02 0@03 0@04 0@05 0@00 0@01 0@02 0@03 0@04 0@05
+OCR0B=2: 0@04 0@05 0@00 0@01 0@02 0@03 0@04 0@05 0@00 0@01 0@02 0@03 0@04 0@05
+OCR0B=5: 0@04 0@05 0@00 0@01 0@02 0@03 0@04 0@05 0@00 0@01 0@02 0@03 0@04 0@05
+TSM release: TCNT0 n cycles after the release, n = 0 up
+clk/1: 02 03 04 05 06 07 08
+clk/8: 00 00 00 00 00 00 01 01 01 01 01 01 01 01 02 02 02 02 02 02 02
+done
