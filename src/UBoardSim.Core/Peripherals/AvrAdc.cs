@@ -424,6 +424,7 @@ public sealed class AvrAdc
             if (0 != (value & ADEN) && 0 == (oldValue & ADEN))
             {
                 firstConversion = true;
+                adcClockOrigin = cpu.Cycles;
             }
             if (0 == (value & ADEN) && converting)
             {
@@ -448,7 +449,7 @@ public sealed class AvrAdc
                     AddClockEvent(() => CompleteAdcRead(0), SampleCycles);
                     return true;
                 }
-                StartConversion(false);
+                StartConversion(false, enabling: 0 == (oldValue & ADEN));
             }
             return true;
         };
@@ -516,7 +517,9 @@ public sealed class AvrAdc
     /// clock, which is high then). The phase of CKADC2 for a conversion the program starts is not modeled: those take
     /// 13.
     /// </summary>
-    private void StartConversion(bool autoTriggered, bool freeRunningRestart = false)
+    /// <param name="enabling">The write that starts the conversion also sets ADEN: the wait for the ADC clock was
+    /// measured only for a conversion started after ADEN, so it is not added.</param>
+    private void StartConversion(bool autoTriggered, bool freeRunningRestart = false, bool enabling = false)
     {
         var muxInput = SelectedInput;
         CheckSettling(muxInput);
@@ -530,6 +533,7 @@ public sealed class AvrAdc
         conversionHalfClocks = firstConversion ? FirstConversionHalfClocks
             : differential && freeRunningRestart ? DifferentialFreeRunningHalfClocks
             : autoTriggered ? AutoTriggeredHalfClocks : ConversionHalfClocks;
+        startWaitCycles = autoTriggered || freeRunningRestart || enabling ? 0 : WaitForAdcClock();
         firstConversion = false;
         converting = true;
         ++conversionGeneration;
@@ -676,7 +680,34 @@ public sealed class AvrAdc
     /// </summary>
     public int SampleCycles =>
         (converting ? conversionHalfClocks : firstConversion ? FirstConversionHalfClocks : ConversionHalfClocks)
-        * Prescaler / 2;
+        * Prescaler / 2 + (converting ? startWaitCycles : 0);
+
+    /// <summary>
+    /// The CPU cycles from the write that starts a conversion to the ADC clock edge it starts on. The ADC prescaler
+    /// starts when ADEN is set, and its clock's edges fall at <see cref="AdcClockEdgePhase"/> plus whole ADC clock
+    /// periods from then; a conversion the program starts waits for the next edge, as an Arduino Uno and Mega
+    /// measured (tools/measurements/m5_adc): the conversion's end moves in steps of one ADC clock as its start moves
+    /// through the ADC clock's period.
+    /// </summary>
+    private int WaitForAdcClock()
+    {
+        int period = Prescaler;
+        long sinceEdge = cpu.Cycles - adcClockOrigin - AdcClockEdgePhase(period);
+        int wait = (int)(((-sinceEdge % period) + period) % period);
+        return (0 == wait ? period : wait) - AdcClockWaitOffset;
+    }
+
+    /// <summary>Where the ADC clock's edges fall after ADEN is set, in CPU cycles (fitted to the measurement).</summary>
+    private static int AdcClockEdgePhase(int period) => period / 2 + AdcClockPhaseOffset;
+
+    /// <summary>The fitted offsets of the measured ADC clock edges and of the conversion's end.</summary>
+    private const int AdcClockPhaseOffset = 1, AdcClockWaitOffset = -3;
+
+    /// <summary>The cycle at which ADEN was last set: the ADC prescaler's start.</summary>
+    private long adcClockOrigin;
+
+    /// <summary>The wait for the ADC clock edge of the conversion in progress, in CPU cycles.</summary>
+    private int startWaitCycles;
 
     /// <summary>The voltage on analog input <paramref name="channel"/>: the pin's output level while it is an output
     /// (<see cref="DrivenChannelVolts"/>), otherwise the voltage applied to it (<see cref="ChannelValues"/>).</summary>

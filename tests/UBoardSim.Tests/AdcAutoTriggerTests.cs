@@ -45,6 +45,32 @@ public class AdcAutoTriggerTests
 
     private static int Result(ArduinoUno uno) => uno.Cpu.ReadData(ADCL) | (uno.Cpu.ReadData(ADCH) << 8);
 
+    [Theory(DisplayName = "ADC: a conversion the program starts after ADEN waits for the ADC clock, so its end moves in steps of one ADC clock, phase-locked to ADEN, as an Arduino Uno and Mega measured")]
+    [InlineData(2)]
+    [InlineData(8)]
+    [InlineData(128)]
+    public void ConversionWaitsForAdcClock(int prescaler)
+    {
+        int adps = prescaler switch { 2 => 1, 8 => 3, _ => 7 };
+        var endsSinceEnable = new List<long>();
+        for (int delay = 4; 4 + prescaler + 1 > delay; ++delay)
+        {
+            var uno = Uno();
+            var ends = RecordConversions(uno);
+            uno.Cpu.WriteData(ADCSRA, (byte)(ADEN | adps));
+            long enabled = uno.Cpu.Cycles;
+            uno.RunCycles(delay);
+            uno.Cpu.WriteData(ADCSRA, (byte)(ADEN | ADSC | adps));
+            uno.RunCycles(26 * prescaler + 20);
+            Assert.Single(ends);
+            endsSinceEnable.Add(ends[0] - enabled);
+        }
+        // Every end falls on the same phase of the ADC clock, and a sweep of one period crosses one step.
+        Assert.Single(endsSinceEnable.Select(end => end % prescaler).Distinct());
+        Assert.Equal(2, endsSinceEnable.Distinct().Count());
+        Assert.Equal(prescaler, endsSinceEnable.Max() - endsSinceEnable.Min());
+    }
+
     [Fact(DisplayName = "ADC free running: after the first conversion (25 ADC clocks), each one starts the next and takes 13")]
     public void FreeRunning()
     {

@@ -340,4 +340,25 @@ public class Rp2350Tests
         Assert.InRange((double)chip.TimePicoseconds / Millisecond, 0.999, 1.01);
         Assert.Equal(1u, chip.Timers[0].InterruptLines);
     }
+
+    [Fact(DisplayName = "RP2350: GPIO_NSMASK0 and GPIO_NSMASK1 take writes without ACCESSCTRL's password, the other registers only with it, and the SWD pad resets to 0x5A")]
+    public void AccessctrlNsMaskAndSwdPad()
+    {
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        const uint NsMask0 = 0x4006_000C, NsMask1 = 0x4006_0010, Rom = 0x4006_0014;
+        bus.Write32(NsMask0, 0x8000_0001);
+        Assert.Equal(0x8000_0001u, bus.Read32(NsMask0));
+        bus.Write32(NsMask0 + 0x2000, 0x0001_0000);   // atomic set, as pico-sdk's gpio_assign_to_ns
+        bus.Write32(NsMask0 + 0x3000, 0x0000_0001);   // atomic clear
+        Assert.Equal(0x8001_0000u, bus.Read32(NsMask0));
+        bus.Write32(NsMask1, 0xFFFF_FFFF);
+        Assert.Equal(0xFF00_FFFFu, bus.Read32(NsMask1));
+        bus.Write32(Rom, 0x0000_0000);
+        Assert.Equal(0xFFu, bus.Read32(Rom));
+        bus.Write32(Rom, 0xACCE_0000);
+        Assert.Equal(0u, bus.Read32(Rom));
+        Assert.Equal(0x5Au, bus.Read32(0x4003_80C4));  // SWCLK
+        Assert.Equal(0x5Au, bus.Read32(0x4003_80C8));  // SWD
+    }
 }

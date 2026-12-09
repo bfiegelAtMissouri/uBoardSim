@@ -376,6 +376,9 @@ public class Esp32S3Tests
         IEspDevice device = group;
         var resets = new List<uint>();
         group.ResetRequested = resets.Add;
+        // TIMG_WDTWPROTECT resets to the key (TRM register 12.17), so the watchdog is unlocked after a reset.
+        Assert.Equal(0x50D8_3AA1u, group.Read(0x64));
+        group.Write(0x64, 0);                              // lock
         group.Write(0x48, 1u << 31);                       // locked: ignored
         Assert.Equal(0x0004_C000u, group.Read(0x48));
         group.Write(0x64, 0x50D8_3AA1);                    // unlock
@@ -395,6 +398,19 @@ public class Esp32S3Tests
         Assert.Empty(resets);
         device.Tick(51);
         Assert.Equal([11u], resets);                       // TG0WDT_CPU_RESET
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the RTC watchdog's write protection resets unlocked and locks on another key")]
+    public void RtcWatchdogWriteProtection()
+    {
+        var rtc = new RtcControl();
+        // RTC_CNTL_WDTWPROTECT (0xB0) resets to 0x50D83AA1 (ESP-IDF rtc_cntl_reg.h), so WDTCONFIG1 (0x9C) takes a write.
+        Assert.Equal(0x50D8_3AA1u, rtc.Read(0xB0));
+        rtc.Write(0x9C, 1234);
+        Assert.Equal(1234u, rtc.Read(0x9C));
+        rtc.Write(0xB0, 0);                                // lock
+        rtc.Write(0x9C, 5678);
+        Assert.Equal(1234u, rtc.Read(0x9C));
     }
 
     [Fact(DisplayName = "ESP32-S3: RTC sleep wakes on its timer (light: an interrupt; deep: a reset) and on an EXT1 pin")]

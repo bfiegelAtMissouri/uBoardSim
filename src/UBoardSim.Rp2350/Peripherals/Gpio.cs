@@ -288,7 +288,7 @@ public sealed class Gpio : IPinBank
     sealed class PadsBank0Device(Gpio gpio) : IRpDevice
     {
         uint voltageSelect;
-        readonly uint[] debug = [0x5A, 0xDA];
+        readonly uint[] debug = [0x5A, 0x5A];
 
         public uint Read(uint offset)
         {

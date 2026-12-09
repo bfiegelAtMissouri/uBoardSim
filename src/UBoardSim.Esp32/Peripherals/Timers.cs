@@ -259,9 +259,9 @@ public sealed class TimerGroup : IEspDevice
     // The main system watchdog: WDTCONFIG0 (0x48) enables it (bit 31) and gives each stage's action (stage 0 in bits
     // 29 and 30 to stage 3 in bits 23 and 24: 1 interrupt, 2 CPU reset, 3 system reset); WDTCONFIG1 (0x4C) the clock
     // prescaler (bits 16 to 31); WDTCONFIG2 to 5 each stage's timeout in prescaled ticks. WDTFEED (0x60) restarts it
-    // at stage 0, and WDTWPROTECT (0x64) must hold 0x50D83AA1 for the registers to take writes.
+    // at stage 0, and WDTWPROTECT (0x64) must hold 0x50D83AA1, its reset value, for the registers to take writes.
     const uint WatchdogKey = 0x50D8_3AA1;
-    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect;
+    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect = WatchdogKey;
     readonly uint[] watchdogHold = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
     ulong watchdogTicks;
     int watchdogStage;
@@ -455,7 +455,8 @@ public sealed class RtcControl : IEspDevice
     ulong timeLatch;
     ulong watchdogCount;
     int watchdogStage;
-    bool watchdogUnlocked;
+    // RTC_CNTL_WDTWPROTECT resets to the key, 0x50D83AA1, so the RTC watchdog takes writes until a program locks it.
+    bool watchdogUnlocked = true;
 
     /// <summary>The voltage on a GPIO, for the ADCs. Pins nothing drives read 0 V.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
@@ -816,6 +817,7 @@ public sealed class RtcControl : IEspDevice
     {
         Ram.Set(0x38, 1 | (1u << 6));
         Ram.Set(0x74, 0);
+        Ram.Set(WatchdogBase + 0x18, 0x50D8_3AA1);
         Ulp.ReadRegister = Read;
         Ulp.WriteRegister = (offset, value) => Write(offset, value);
         Ulp.Wake = () => CoprocessorWake(WakeUlp, 1u << 5);

@@ -134,12 +134,14 @@ public sealed class Watchdog : IRpDevice
 }
 
 /// <summary>
-/// The access control registers: writes need the password 0xACCE in their upper half; CFGRESET restores every
-/// register but LOCK and FORCE_CORE_NS. The permissions are kept but not enforced.
+/// The access control registers: writes need the password 0xACCE in their upper half, except to GPIO_NSMASK0 and
+/// GPIO_NSMASK1 (datasheet section 10.6); CFGRESET restores every register but LOCK and FORCE_CORE_NS. The
+/// permissions are kept but not enforced.
 /// </summary>
 public sealed class Accessctrl : IRpAtomicDevice
 {
     const uint Password = 0xACCE;
+    const uint GpioNsMask0 = 0x0C, GpioNsMask1 = 0x10;
     readonly RegisterBlock registers = new(RegisterTables.Accessctrl);
 
     public void Reset() => registers.Reset();
@@ -150,6 +152,13 @@ public sealed class Accessctrl : IRpAtomicDevice
 
     public void WriteAtomic(uint offset, uint value, int alias)
     {
+        if (GpioNsMask0 == offset || GpioNsMask1 == offset)
+        {
+            // All 32 bits are the mask, so these take no password.
+            uint mask = registers[offset];
+            registers.Write(offset, alias switch { 1 => mask ^ value, 2 => mask | value, 3 => mask & ~value, _ => value });
+            return;
+        }
         if (Password != value >> 16) return;
         uint low = value & 0xFFFF;
         if (0x08 == offset)
@@ -162,7 +171,6 @@ public sealed class Accessctrl : IRpAtomicDevice
             return;
         }
         uint current = registers[offset];
-        // GPIO_NSMASK0 has no room for a password: all 32 bits are the mask.
         uint result = alias switch { 1 => current ^ low, 2 => current | low, 3 => current & ~low, _ => low };
         registers.Write(offset, (current & 0xFFFF_0000) | result);
     }
