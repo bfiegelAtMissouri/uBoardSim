@@ -48,6 +48,39 @@ public class TimerInputSyncTests
         Assert.Equal(1, cpu.ReadData(TCNT0));
     }
 
+    [Fact(DisplayName = "Timer input sync: with T0 an output, writing PORTD clocks the counter, as the datasheet says (software counting)")]
+    public void OutputCounts()
+    {
+        const int DDRD = 0x2A, PORTD = 0x2B;
+        var (cpu, _) = Timer0();
+        cpu.WriteData(DDRD, 1 << T0);
+        cpu.WriteData(TCCR0B, RisingEdge);
+        StepTo(cpu, 10);
+        cpu.WriteData(PORTD, 1 << T0);
+        StepTo(cpu, 20);
+        Assert.Equal(1, cpu.ReadData(TCNT0));
+        cpu.WriteData(PORTD, 0);
+        StepTo(cpu, 30);
+        cpu.WriteData(PORTD, 1 << T0);
+        StepTo(cpu, 40);
+        Assert.Equal(2, cpu.ReadData(TCNT0));
+    }
+
+    [Fact(DisplayName = "Timer input sync: a TCNT0 write while T0 clocks the timer takes effect at once, so the next edge counts from the written value")]
+    public void WriteThenEdge()
+    {
+        const int DDRD = 0x2A, PORTD = 0x2B;
+        var (cpu, _) = Timer0();
+        cpu.WriteData(DDRD, 1 << T0);
+        cpu.WriteData(TCCR0B, RisingEdge);
+        StepTo(cpu, 10);
+        cpu.WriteData(TCNT0, 5);
+        StepTo(cpu, 20);
+        cpu.WriteData(PORTD, 1 << T0);
+        StepTo(cpu, 30);
+        Assert.Equal(6, cpu.ReadData(TCNT0));
+    }
+
     [Fact(DisplayName = "Timer input sync: a pulse on T0 that ends within the cycle it starts is not sampled, so it does not count")]
     public void ShortPulseMissed()
     {

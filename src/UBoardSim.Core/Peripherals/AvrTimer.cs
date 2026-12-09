@@ -637,7 +637,12 @@ public sealed class AvrTimer
             tcntNext = (highByteTemp << 8) | value;
             countingUp = true;
             tcntUpdated = true;
-            cpu.UpdateClockEvent(countEvent, 0);
+            if (!cpu.UpdateClockEvent(countEvent, 0))
+            {
+                // No timer clock is scheduled (stopped, or the external clock): the write takes effect now, so the
+                // next external edge counts from the written value.
+                Count(false);
+            }
             return false;
         };
         cpu.WriteHooks[config.OCRA] = (value, _, _, _) =>
