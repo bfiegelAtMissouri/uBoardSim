@@ -4,8 +4,8 @@ What uBoardSim does not yet simulate. The goal for every microcontroller is a si
 every detail, so any difference from the datasheet is a gap. Each entry has an ID. A commit that closes a gap removes
 its entry; a commit that finds a new gap adds one. The README describes what is simulated; this file lists what is not.
 
-The AVR chips and the breadboard parts have been audited. The ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 have not;
-until they are, the "not modeled" statements in their README sections are the record of their gaps.
+The AVR chips, the breadboard parts, and the RP2040 have been audited. The ESP32-S3, ESP32, ESP32-S2, and RP2350 have
+not; until they are, the "not modeled" statements in their README sections are the record of their gaps.
 
 ## How the AVR entries were found
 
@@ -166,6 +166,135 @@ G14 covers the ATmega2560's JTAG.
 
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
 
+## RP2040
+
+The RP2040 entries were found as the AVR entries were, with pico-sdk's RP2040 register headers
+(`src/rp2040/hardware_regs/include/hardware/regs`) as the register map: each register's offset, reset value, and access
+type against the hooks of `Rp2040Chip`, `Rp2040Bus`, and `UBoardSim.Rp2040.Peripherals`, then each block's behavior
+against the headers' field descriptions and pico-sdk's drivers. A hardware fact that neither states, and that is not yet
+checked against the RP2040 Datasheet or a board, is marked unverified. The Cortex-M0+ core's instructions and cycle
+counts are not part of this audit.
+
+The RP2040 boards at hand, a Raspberry Pi Pico, a SparkFun Thing Plus RP2040, a Seeed XIAO RP2040, an Itty Bitty 2040,
+an Arduino Nano RP2040 Connect, and an Adafruit KB2040, run Arduino sketches (the arduino-pico core) that print to the
+Serial Monitor, and no measurement below needs wiring. Every entry changes what some program can see. Measurable on
+these boards: RP-2, RP-3 (SYSRESETREQ's reach), RP-4 (the ring oscillator's frequency), RP-5, RP-6 (GITREF_RP2040), RP-8
+(the divider's latency), RP-11, RP-13 (SCL timing), RP-15, and RP-17 (the input synchronizers); the others follow from
+the datasheet. RP-2, RP-5, RP-11, RP-15, and RP-17 carry a proposed measurement.
+
+- **RP-1. XIP cache.** XIP reads go straight to the flash array, without wait states, whatever XIP_CTRL says. XIP_CTRL,
+  FLUSH, STAT, CTR_HIT, CTR_ACC, and the STREAM registers are plain storage: STAT reads 0 (its reset value is 0x2, and
+  FLUSH_READY reads 1 once a flush ends), the counters never count, a streaming read never fetches, and DREQ_XIP_STREAM
+  (37) never asserts. XIP_AUX, the DMA's fast access to the XIP FIFOs, is plain storage. The XIP SRAM at 0x15000000 is
+  the cache's own memory on the chip; the simulator keeps it as separate storage that is always accessible, so disabling
+  or flushing the cache changes nothing, flash lines never appear in it, and CTRL.POWER_DOWN does not make its accesses
+  fail (the header: a bus error). Writes to the XIP window are ignored; with CTRL.ERR_BADWRITE set, its reset value, a
+  write to an alias other than 0x10000000 should fault, and a write to that alias deallocates a matching cache line.
+- **RP-2. Flash timing and the SSI.** The flash (a W25Q16JV, as on the Pico) programs and erases at once and never reads
+  BUSY; Winbond's datasheet gives a page program of 0.4 ms and a 4 KB sector erase of 45 ms, typical. The SSI's BAUDR,
+  RX_SAMPLE_DLY, and frame timing are ignored, SR never reads BUSY, TXFLR reads 0, its interrupts (IMR, ISR, RISR, and
+  the clear registers) and DMA (DMACR, DREQ_XIP_SSITX and DREQ_XIP_SSIRX, 38 and 39) are not modeled, and CTRLR0 starts
+  at 0x00070000 where the header gives 0. XIP reads ignore the SSI's configuration, so a program that breaks boot2's
+  setup still runs from the flash. To measure: time `EEPROM.commit()` (a sector erase and its pages programmed) with
+  `micros()`; the simulator returns in microseconds.
+- **RP-3. Resets, the power-on state machine, and the watchdog.** RESETS rebuilds only PWM, the ADC, SPI, I2C, DMA, PIO,
+  and USB in their reset state. The timer held in reset stops counting but keeps its count, alarms, and interrupt
+  registers; the UARTs, IO_BANK0, PADS_BANK0, IO_QSPI, PADS_QSPI, the PLLs, the RTC, SYSCFG, and BUSCTRL keep their
+  registers; and a block held in reset still answers its registers. RESET_DONE follows RESET at once. PSM's FRCE_ON,
+  FRCE_OFF, and WDSEL are storage and DONE always reads 0x1FFFF, so FRCE_OFF's PROC1 bit, which pico-sdk's
+  `multicore_reset_core1` sets and clears, leaves core 1 running. A watchdog reset restarts the whole chip, where the
+  headers have it reset the blocks that RESETS.WDSEL and PSM.WDSEL select; either core's SYSRESETREQ restarts the whole
+  chip too, and what it resets on the hardware is unverified. WATCHDOG TICK's COUNT field reads 0, and CTRL.PAUSE_JTAG
+  is ignored.
+- **RP-4. Oscillators, PLLs, and clock generators.** The crystal oscillator is stable as soon as it is enabled
+  (STARTUP's delay is ignored); its DORMANT and COUNT registers are storage, so the dormant word does not stop the chip
+  and a count never counts down. The ring oscillator runs at its nominal 6.5 MHz whatever CTRL.FREQ_RANGE, FREQA, FREQB,
+  and DIV say (its spread across chips, voltage, and temperature is unverified); RANDOMBIT alternates 0 and 1; COUNT and
+  DORMANT are storage; and STATUS lacks DIV_RUNNING. The PLLs lock at once, and FBDIV's and the VCO's ranges are not
+  checked. The GPOUT0 to GPOUT3 generators are storage (function 8 on GPIO 21, 23, 24, and 25 drives nothing), the GPIN
+  inputs read as stopped, the glitchless muxes switch at once, CLK_SYS_RESUS and the CLOCKS interrupt (IRQ 17) are not
+  modeled, ENABLED0 and ENABLED1 read all ones whatever ENABLE, KILL, SLEEP_EN, and WAKE_EN say, and a CLK_USB_DIV or
+  CLK_ADC_DIV INT of 0 divides by 1 (the header describes 0 as the largest divisor). The frequency counter finishes at
+  once, sets only DONE in FC0_STATUS (never PASS, RUNNING, WAITING, FAIL, SLOW, FAST, or DIED), and reports the exact
+  frequency, ignoring FC0_REF_KHZ, MIN_KHZ, MAX_KHZ, INTERVAL, and DELAY.
+- **RP-5. SysTick's reference clock.** The chip never drives the Cortex-M0+'s SysTick reference, so SysTick with
+  CLKSOURCE 0 never counts, and SYST_CALIB reads 0 (NOREF clear, so software can select the reference). The headers do
+  not say what the RP2040 drives there; the datasheet's answer is unverified. To measure: run SysTick with CLKSOURCE 0
+  and a reload of 0xFFFFFF for 100 ms of `micros()`, then print the count and SYST_CALIB.
+- **RP-6. SYSCFG, SYSINFO, and VREG_AND_CHIP_RESET.** SYSCFG is storage: PROC0_NMI_MASK and PROC1_NMI_MASK do not make
+  the selected interrupts their core's NMI, PROC_IN_SYNC_BYPASS and PROC_IN_SYNC_BYPASS_HI change nothing (see RP-9),
+  PROC_CONFIG's HALTED bits do not follow a debugger's halt, DBGFORCE has no effect, and MEMPOWERDOWN leaves every
+  memory accessible. SYSINFO's GITREF_RP2040 reads 0; the hardware's value is unverified, and any board can read it at
+  0x40000040. VREG's VSEL and the brown-out detector (BOD) have no effect, and VREG.ROK reads 0 (not in regulation) on a
+  running chip.
+- **RP-7. Bus fabric and BUSCTRL.** Every access takes the core's zero-wait-state cycle count: the cores and DMA never
+  contend for an SRAM bank or a peripheral, APB registers take no extra cycles (how many the bridge adds is unverified),
+  and XIP adds none (RP-1). BUSCTRL is storage: BUS_PRIORITY changes nothing, BUS_PRIORITY_ACK reads 0 where the header
+  has it go to 1 once the arbiters take the new priorities, PERFCTR0 to PERFCTR3 never count, and PERFSEL0 to PERFSEL3
+  read 0 where their reset value is 0x1F.
+- **RP-8. SIO.** Each divider's result is ready at once: DIV_CSR.READY never reads 0, and QUOTIENT and REMAINDER read
+  within the hardware's 8 cycles return the final result (what the hardware returns then is unverified). The
+  interpolators are storage: ACCUM, BASE, and CTRL hold what is written, and the lane results (PEEK, POP, and FULL),
+  BASE_1AND0, and the ACCUMn_ADD aliases compute nothing. GPIO_HI_OUT and GPIO_HI_OE do not drive the QSPI pins. Reading
+  an empty FIFO returns 0 (the hardware's value is unverified). GPIO_IN's synchronizer is in RP-9.
+- **RP-9. GPIO, pads, and IO_QSPI.** An input reaches SIO, PIO, and the other peripherals in the cycle it changes; the
+  headers describe a 2-flip-flop synchronizer on each GPIO input to SIO and to PIO (bypassed only through
+  PROC_IN_SYNC_BYPASS and INPUT_SYNC_BYPASS), which delays it 2 cycles. IRQOVER in GPIOn_CTRL is ignored; STATUS lacks
+  OUTFROMPERI, OEFROMPERI, IRQFROMPAD, and IRQTOPROC; DORMANT_WAKE_INTE, INTF, and INTS read 0 and ignore writes. A pad
+  with both pulls enabled reads high, where pico-sdk's `gpio.h` describes a bus keeper that holds the pin's last level;
+  a pin with no pull, no driver, and no outside level reads low. Drive strength, slew rate, the Schmitt trigger, and
+  VOLTAGE_SELECT have no effect. IO_QSPI's STATUS and interrupt registers read 0 (IO_IRQ_QSPI, 14, is never raised),
+  only SS's OUTOVER acts, and PADS_QSPI is storage. The UART's CTS and RTS, the clock inputs and outputs (function 8),
+  and USB's VBUS and overcurrent pins (function 9) drive and read nothing.
+- **RP-10. RTC.** Plain storage. CTRL.RTC_ACTIVE never sets, so pico-sdk's `rtc_set_datetime`, which waits for it, never
+  returns. The date and time never advance on clk_rtc, CLKDIV_M1 and the leap-year control do nothing, the alarm in
+  IRQ_SETUP_0 and IRQ_SETUP_1 never matches (MATCH_ACTIVE never sets, which pico-sdk's alarm functions also wait for),
+  and RTC_IRQ (25) is never raised.
+- **RP-11. UART.** A byte written to UARTDR leaves at once, so the transmit FIFO always reads empty: UARTFR's TXFF and
+  BUSY never set, TXRIS rises with each write rather than at the UARTIFLS level, and the transmit DREQ is always ready.
+  RXRIS and RTRIS both rise with each received byte, where the hardware raises RXRIS at the UARTIFLS level and RTRIS
+  after the line is idle with data waiting. With LCR_H.FEN clear the FIFOs stay 32 deep (the hardware holds one
+  character). The RX pin is not read; loopback (CR.LBE), break (LCR_H.BRK), the error bits in UARTDR and UARTRSR (FE,
+  PE, BE, and OE), CTS and RTS flow control, the modem status interrupts, IrDA (CR.SIREN and UARTILPR), and
+  DMACR.DMAONERR are not modeled; CR.TXE and CR.RXE are ignored. To measure: time `Serial1.write()` of 64 bytes and
+  `Serial1.flush()` at 9600 baud with `micros()`; the line needs about 67 ms (640 bit periods), and the simulator
+  returns at once.
+- **RP-12. SPI.** RTRIS rises as soon as the controller is idle with data waiting, rather than after the PL022's
+  timeout, and SSPICR's RTIC does not clear it. With SPH clear the hardware raises CSn between frames, and the gap this
+  adds between back-to-back frames is not modeled (its length is unverified). In device mode the controller reads no
+  pins and drives no TX pin: it reaches a controller only on the same `ISpiDevice` bus. The TI and Microwire formats'
+  signal timing and CR1.SOD are not modeled.
+- **RP-13. I2C.** Each SCL period takes HCNT+LCNT+SPKLEN+7 cycles of clk_sys; the DW_apb_i2c's formulas give
+  HCNT+SPKLEN+7 for the high period and LCNT+1 for the low (unverified against the datasheet), and the high period also
+  waits for SCL to rise through the pull-up. The SDA and SCL pins are not driven (the README's I2C entry); 10-bit
+  addressing, general calls, IC_SLV_DATA_NACK_ONLY, MASTER_ON_HOLD, spike suppression, and SDA_HOLD and SDA_SETUP timing
+  are not modeled. After an abort the transmit FIFO accepts commands again at once, where the hardware holds it flushed
+  until IC_CLR_TX_ABRT is read. IC_TAR and the SCL counts take writes while the controller is enabled; the headers allow
+  them only while IC_ENABLE[0] is 0.
+- **RP-14. ADC.** CS.READY reads 1 as soon as EN is set, with no start-up time. Conversions are exact: noise, offset,
+  and nonlinearity are not modeled, and ERR and ERR_STICKY never set. A DIV with a fraction starts conversions at the
+  next whole cycle instead of averaging 1 + INT + FRAC/256. An input with no voltage set reads 3.3 V or 0 V from its
+  pin's digital level, so a floating input reads 0.
+- **RP-15. PWM.** A phase-correct slice's period is 2 TOP counts; pico-sdk's `pwm.h` says phase-correct mode halves the
+  output frequency, which gives 2 (TOP + 1) (as does the datasheet's period formula, unverified here). The B input is
+  sampled once each 64 cycles, so edges closer together are missed (the hardware samples each cycle; its maximum input
+  rate is unverified), and it is read only from GPIO 2n + 1, not also GPIO 2n + 17. PH_ADV and PH_RET take effect at
+  once. To measure: count slice 0's wraps with a DMA channel paced by DREQ_PWM_WRAP0 for 10,000 transfers, timed with
+  `micros()`, with the slice phase-correct at TOP 3 and DIV 255: 8 × 255 cycles a wrap by the formula, 6 × 255 in the
+  simulator.
+- **RP-16. DMA.** Clearing CTRL.EN does not pause a busy channel. DREQ_XIP_STREAM, DREQ_XIP_SSITX, and DREQ_XIP_SSIRX
+  never assert (RP-1, RP-2). CHn_DBG_CTDREQ, FIFO_LEVELS, and CHAN_ABORT read 0. Transfers take one cycle each and never
+  wait for the cores or for each other (RP-7).
+- **RP-17. PIO.** Inputs are read in the cycle they change, without the 2-cycle synchronizer, and INPUT_SYNC_BYPASS is
+  storage. EXECCTRL.OUT_STICKY is not modeled. DBG_PADOUT and DBG_PADOE can read bits 30 and 31, which the header says
+  are 0 on the RP2040. To measure: on a pin a state machine drives, with no wiring, run `set pins, 1`, three `in pins,
+  1`, and a `push`; the pushed bits show the cycle the new level arrives in, and the simulator shows it in the first
+  `in`.
+- **RP-18. USB.** Host mode, data toggle checking, the bus's electrical states (connect detection, suspend, and resume),
+  and the bus's bit timing are not modeled; the computer on the cable polls every 20 µs while it has work and every 250
+  µs otherwise. It drives only CDC ACM and HID interfaces, so the boot ROM's mass storage and PICOBOOT interfaces
+  (BOOTSEL mode) take no transfers.
+
 ## Designs with more than one microcontroller
 
 The microcontroller furthest behind in time runs next, until it passes the next one by at most one instruction.
@@ -316,7 +445,9 @@ appearance.
 4. D4, then D6.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
-6. G11, M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
+6. The RP2040: RP-10 and RP-3, which stop or mislead pico-sdk's own functions; then RP-5, RP-11, RP-15, RP-17, and RP-2
+   measured on the RP2040 boards; then the other RP entries.
+7. G11, M4, M5, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-7. Audit the ESP32-S3, ESP32, ESP32-S2, RP2040, and RP2350 the same way and add their entries here.
-8. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of E2.
+8. Audit the ESP32-S3, ESP32, ESP32-S2, and RP2350 the same way and add their entries here.
+9. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of E2.

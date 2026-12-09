@@ -451,6 +451,19 @@ public class RpPeripheralTests
         Assert.Equal(0x11u, pio.Read(0x24));
     }
 
+    [Fact(DisplayName = "PIO: SM_RESTART clears the input shift register's contents as well as its count")]
+    public void PioRestartClearsIsr()
+    {
+        var gpio = new Gpio();
+        var pio = new Pio(0, gpio, false);
+        const uint sm0 = 0xC8;
+        pio.Write(sm0 + 0x10, 0xE03F);                      // set x, 31
+        pio.Write(sm0 + 0x10, 0x4025);                      // in x, 5: ISR = 0x1F
+        pio.Write(0x00, 1u << 4);                           // CTRL: SM0_RESTART
+        pio.Write(sm0 + 0x10, 0x8000);                      // push noblock
+        Assert.Equal(0u, pio.Read(0x20));
+    }
+
     [Fact(DisplayName = "PIO (RP2350): MOV to and from the RX FIFO's storage, and the RXF_PUTGET registers")]
     public void PioRxStorage()
     {

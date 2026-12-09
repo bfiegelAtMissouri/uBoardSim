@@ -244,7 +244,7 @@ public sealed class PadsBank0(Gpio gpio) : IRpDevice
 /// </summary>
 public sealed class IoQspi(Ssi ssi) : IRpDevice
 {
-    readonly uint[] control = new uint[6];
+    readonly uint[] control = Enumerable.Repeat(0x1Fu, 6).ToArray();
 
     /// <summary>The BOOTSEL button holds the chip select low.</summary>
     public bool BootselPressed { get; set; }

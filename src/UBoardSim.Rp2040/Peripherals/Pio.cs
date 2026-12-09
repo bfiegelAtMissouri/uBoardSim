@@ -288,6 +288,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
 
         public void Restart()
         {
+            Isr = 0;
             IsrCount = 0;
             OsrCount = 32;
             delay = 0;

@@ -181,6 +181,18 @@ public class Rp2040Tests
         Assert.Throws<UBoardSim.Arm.ArmBusException>(() => bus.Read32(0, 0x3000_0000));
     }
 
+    [Fact(DisplayName = "RP2040: SYSCFG, PADS_QSPI, and IO_QSPI start at pico-sdk's reset values")]
+    public void ResetValues()
+    {
+        var bus = new Rp2040Chip().Bus;
+        Assert.Equal(0x1000_0000u, bus.Read32(0, 0x4000_4008));     // PROC_CONFIG: PROC1_DAP_INSTID 1, neither halted
+        Assert.Equal(0x66u, bus.Read32(0, 0x4000_4014));            // DBGFORCE
+        Assert.Equal(0x56u, bus.Read32(0, 0x4002_0004));            // GPIO_QSPI_SCLK
+        for (uint sd = 0; 4 > sd; ++sd) Assert.Equal(0x52u, bus.Read32(0, 0x4002_0008 + 4 * sd));
+        Assert.Equal(0x5Au, bus.Read32(0, 0x4002_0018));            // GPIO_QSPI_SS
+        for (uint pin = 0; 6 > pin; ++pin) Assert.Equal(0x1Fu, bus.Read32(0, 0x4001_8004 + 8 * pin));
+    }
+
     [Fact(DisplayName = "RP2040: the SSI reaches the flash: JEDEC ID, read, write enable, program, erase, and status")]
     public void FlashThroughSsi()
     {

@@ -108,14 +108,14 @@ public sealed class Rp2040Chip : IArmDebugTarget
             ConsoleWritten?.Invoke(b);
         };
         Bus.Map(0x4000_0000, new RegisterMemory((0x0, 0x2000_2927), (0x4, 2), (0x40, 0)));     // SYSINFO: B2
-        Bus.Map(0x4000_4000, new RegisterMemory((0x0, 0), (0x8, 1)));                          // SYSCFG
+        Bus.Map(0x4000_4000, new RegisterMemory((0x8, 0x1000_0000), (0x14, 0x66)));            // SYSCFG
         Bus.Map(0x4000_8000, Clocks);
         Bus.Map(0x4000_C000, Resets);
         Bus.Map(0x4001_0000, new Psm());
         Bus.Map(0x4001_4000, new IoBank0(Gpio));
         Bus.Map(0x4001_8000, IoQspi);
         Bus.Map(0x4001_C000, new PadsBank0(Gpio));
-        Bus.Map(0x4002_0000, new RegisterMemory((0x0, 0), (0x4, 0x56), (0x8, 0x5A), (0xC, 0x56), (0x10, 0x56), (0x14, 0x56), (0x18, 0x5A)));
+        Bus.Map(0x4002_0000, new RegisterMemory((0x0, 0), (0x4, 0x56), (0x8, 0x52), (0xC, 0x52), (0x10, 0x52), (0x14, 0x52), (0x18, 0x5A)));
         Bus.Map(0x4002_4000, Xosc);
         Bus.Map(0x4002_8000, PllSys);
         Bus.Map(0x4002_C000, PllUsb);
