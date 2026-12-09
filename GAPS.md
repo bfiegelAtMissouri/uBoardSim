@@ -190,8 +190,16 @@ lacks the register windows of the simulator's Xtensa core. The ESP32-C5, ESP32-P
 them reach the classes.
 
 - **E1. ESP32-C3.** A RISC-V core (RV32IMC) and the ESP32-C3's peripherals, for boards such as the Seeed Studio XIAO
-  ESP32C3; small controller products such as Shelly's Gen3 relays and Sonoff's MINIR4M use the chip. The core is to
-  serve the ESP32-C6 and the RP2350's RISC-V mode (its Hazard3 cores) as well.
+  ESP32C3; small controller products such as Shelly's Gen3 relays and Sonoff's MINIR4M use the chip. The core is
+  written and tested (`UBoardSim.RiscV`; see the README's "The RISC-V core"): RV32I, M, A, C, Zicsr, Zifencei, Zba,
+  Zbb, Zbs, Zbkb, Zcb, and Zcmp, selectable per chip, with machine and user mode, and settings for the ESP32-C3, the
+  ESP32-C6, and the RP2350's Hazard3 cores. The ESP32-C3's address map is drafted (`Esp32C3MemoryMap`) but not used.
+  Not built: the ESP32-C3 chip (its memory map, ROM loading, flash cache and MMU, interrupt matrix and controller,
+  peripherals, and its CSRs outside the core: the trigger and debug CSRs, the performance counter, and the GPIO
+  CSRs), its boards, and a GDB stub for RISC-V chips. The ESP32-C3's and ESP32-C6's instruction timing is estimated,
+  since their manuals do not give it, and the ESP32-C6's core settings are not checked against its manual. The
+  ESP32-S3's ULP-RISC-V coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this
+  core.
 - **E2. ESP32-C6.** The ESP32-C6's peripherals and its low-power RISC-V core, on E1's core, for the Arduino Nesso N1
   and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip.
 

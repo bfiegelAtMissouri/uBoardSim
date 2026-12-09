@@ -34,6 +34,7 @@
     <None Include="..\XtensaPrograms\**" LinkBase="XtensaPrograms" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\ArmPrograms\**" LinkBase="ArmPrograms" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Esp32Golden\**" LinkBase="Esp32Golden" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\RiscVGolden\**" LinkBase="RiscVGolden" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,6 +42,7 @@
     <ProjectReference Include="..\..\src\UBoardSim.Components\UBoardSim.Components.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Circuit\UBoardSim.Circuit.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.RiscV\UBoardSim.RiscV.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Arm\UBoardSim.Arm.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Rp2040\UBoardSim.Rp2040.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Rp2350\UBoardSim.Rp2350.csproj" />

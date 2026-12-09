@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: ESP32-C3 Technical Reference Manual, version 1.4, section 1.4 (CSRs) and section 1.5 (interrupt
+// controller); Hazard3 documentation, doc/sections/csr.adoc.
+
+namespace UBoardSim.RiscV;
+
+/// <summary>What differs between the chips that use the RV32 core: extensions, identity CSRs, trap vectors, the CSRs
+/// present, and timing.</summary>
+public sealed record RiscVCoreConfiguration
+{
+    /// <summary>The extensions the core implements.</summary>
+    public RiscVExtensions Extensions { get; init; } = RiscVExtensions.All;
+
+    /// <summary>The cycles each instruction takes.</summary>
+    public RiscVTiming Timing { get; init; } = RiscVTiming.Estimated;
+
+    /// <summary>mvendorid.</summary>
+    public uint VendorId { get; init; }
+
+    /// <summary>marchid.</summary>
+    public uint ArchitectureId { get; init; }
+
+    /// <summary>mimpid.</summary>
+    public uint ImplementationId { get; init; }
+
+    /// <summary>mhartid.</summary>
+    public uint HartId { get; init; }
+
+    /// <summary>The PC after reset.</summary>
+    public uint ResetVector { get; init; }
+
+    /// <summary>mtvec after reset.</summary>
+    public uint ResetTrapVector { get; init; }
+
+    /// <summary>True when mtvec's mode is fixed at vectored (1), as on the ESP32-C3; otherwise mode 0 (direct) and 1
+    /// (vectored) can be written, and a write of 2 or 3 keeps the previous mode.</summary>
+    public bool VectoredTrapsOnly { get; init; }
+
+    /// <summary>The alignment in bytes of mtvec's base address (a power of 2, at least 4): the low bits of a written
+    /// base are cleared. The ESP32-C3's is 256.</summary>
+    public uint TrapVectorAlignment { get; init; } = 4;
+
+    /// <summary>True when the core has the mie and mip CSRs. Without them (the ESP32-C3, whose interrupt controller
+    /// enables, prioritizes, and masks interrupts outside the core), every interrupt line the chip raises is
+    /// enabled.</summary>
+    public bool InterruptCsrs { get; init; } = true;
+
+    /// <summary>The bits of mie and mip that exist (interrupt causes 0 to 31). By default the machine software (3),
+    /// timer (7), and external (11) interrupts and the platform interrupts 16 to 31.</summary>
+    public uint ImplementedInterrupts { get; init; } = 0xFFFF_0888;
+
+    /// <summary>True when the core has mcycle, minstret, their high halves, mcountinhibit, the hardware performance
+    /// monitor CSRs (which read 0), and the unprivileged cycle and instret CSRs.</summary>
+    public bool Counters { get; init; } = true;
+
+    /// <summary>The number of PMP regions whose pmpcfg and pmpaddr CSRs exist (0, 4, 8, 12, or 16). The registers keep
+    /// what is written; accesses are not checked against them.</summary>
+    public int PmpRegions { get; init; }
+
+    /// <summary>True when the core performs misaligned loads and stores (as byte accesses on the bus) instead of
+    /// raising the load or store/AMO address misaligned exception. LR.W, SC.W, and AMOs are always required to be
+    /// aligned.</summary>
+    public bool MisalignedAccesses { get; init; }
+
+    /// <summary>True when mtval always reads 0, as on Hazard3.</summary>
+    public bool TrapValueReadsZero { get; init; }
+
+    /// <summary>The value misa reads, or null for the value built from <see cref="Extensions"/> (MXL 1 and the
+    /// letters A, C, I, M, and U).</summary>
+    public uint? Misa { get; init; }
+
+    /// <summary>
+    /// The ESP32-C3's core, from its Technical Reference Manual (version 1.4): RV32IMC with user mode; mvendorid
+    /// 0x612, marchid 0x80000001, mimpid 1 (Registers 1.1 to 1.3); misa 0x40101104 (Register 1.6); mtvec vectored only,
+    /// with its base aligned to 256 bytes (Register 1.7); no mie, mip, or standard counter CSRs (section 1.4.1, which
+    /// does not list them); and 16 PMP regions (section 1.2). The manual lists no misaligned load or store cause
+    /// (Register 1.10), so the core is assumed to perform misaligned accesses (unverified). The reset vector,
+    /// 0x40000080, is the one Espressif's QEMU uses; the manual does not state it (unverified). Instruction timing is
+    /// estimated.
+    /// </summary>
+    public static RiscVCoreConfiguration Esp32C3 { get; } = new()
+    {
+        Extensions = RiscVExtensions.Esp32C3,
+        VendorId = 0x612,
+        ArchitectureId = 0x8000_0001,
+        ImplementationId = 1,
+        ResetVector = 0x4000_0080,
+        ResetTrapVector = 1,
+        VectoredTrapsOnly = true,
+        TrapVectorAlignment = 256,
+        InterruptCsrs = false,
+        ImplementedInterrupts = 0xFFFF_FFFE,
+        Counters = false,
+        PmpRegions = 16,
+        MisalignedAccesses = true,
+        Misa = 0x4010_1104,
+    };
+
+    /// <summary>
+    /// The ESP32-C6's high-performance core: RV32IMAC with user mode. Its settings are not taken from its manual yet:
+    /// mvendorid is the ESP32-C3's, marchid, mimpid, and the reset vector are 0, and it has 16 PMP regions and performs
+    /// misaligned accesses as the ESP32-C3 is assumed to (all unverified). Interrupts 0 to 31 go through mie and mip,
+    /// as ESP-IDF uses them on this chip. Instruction timing is estimated.
+    /// </summary>
+    public static RiscVCoreConfiguration Esp32C6 { get; } = new()
+    {
+        Extensions = RiscVExtensions.Esp32C6,
+        VendorId = 0x612,
+        ImplementedInterrupts = 0xFFFF_FFFF,
+        Counters = true,
+        PmpRegions = 16,
+        MisalignedAccesses = true,
+    };
+
+    /// <summary>
+    /// A Hazard3 core as on the RP2350, from Hazard3's documentation: marchid 0x1B (Hazard3's registered architecture
+    /// ID), misa with the X bit set for its custom extensions, mtval reading 0, the machine software, timer, and
+    /// external interrupts only (bits 16 to 31 of mie are reserved), misaligned loads and stores raising exceptions,
+    /// and Hazard3's cycle counts. mvendorid, mimpid, the reset vector, and the number of PMP regions on the RP2350 are
+    /// not set here (unverified).
+    /// </summary>
+    public static RiscVCoreConfiguration Hazard3 { get; } = new()
+    {
+        Extensions = RiscVExtensions.Hazard3,
+        Timing = RiscVTiming.Hazard3,
+        ArchitectureId = 0x1B,
+        ImplementedInterrupts = 0x888,
+        TrapValueReadsZero = true,
+        Misa = 0x4090_1105,
+    };
+}

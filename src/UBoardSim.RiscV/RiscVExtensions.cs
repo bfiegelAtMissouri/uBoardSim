@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// Reference: The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA (RV32I, M, A, C, Zicsr, Zifencei, Zba,
+// Zbb, Zbs, Zbkb, Zcb, Zcmp) and Volume II: Privileged Architecture (machine and user mode).
+
+namespace UBoardSim.RiscV;
+
+/// <summary>
+/// The instruction set extensions a chip's RV32I core implements. An instruction of an extension the core lacks raises
+/// the illegal instruction exception. RV32I and machine mode are always present.
+/// </summary>
+[Flags]
+public enum RiscVExtensions
+{
+    /// <summary>RV32I and machine mode only.</summary>
+    None = 0,
+
+    /// <summary>M: MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, and REMU.</summary>
+    Multiply = 1 << 0,
+
+    /// <summary>A: LR.W, SC.W, and the AMO instructions.</summary>
+    Atomic = 1 << 1,
+
+    /// <summary>C: the 16-bit instructions, which also allow 32-bit instructions at 2-byte aligned addresses.</summary>
+    Compressed = 1 << 2,
+
+    /// <summary>Zicsr: CSRRW, CSRRS, CSRRC, and their immediate forms.</summary>
+    CsrInstructions = 1 << 3,
+
+    /// <summary>Zifencei: FENCE.I.</summary>
+    InstructionFence = 1 << 4,
+
+    /// <summary>Zba: SH1ADD, SH2ADD, and SH3ADD.</summary>
+    AddressGeneration = 1 << 5,
+
+    /// <summary>Zbb: ANDN, ORN, XNOR, CLZ, CTZ, CPOP, MAX, MAXU, MIN, MINU, SEXT.B, SEXT.H, ZEXT.H, ROL, ROR, RORI,
+    /// ORC.B, and REV8.</summary>
+    BasicBitManipulation = 1 << 6,
+
+    /// <summary>Zbs: BCLR, BEXT, BINV, BSET, and their immediate forms.</summary>
+    SingleBitManipulation = 1 << 7,
+
+    /// <summary>Zbkb: PACK, PACKH, BREV8, ZIP, and UNZIP, with ANDN, ORN, XNOR, ROL, ROR, RORI, and REV8, which it
+    /// shares with Zbb.</summary>
+    CryptographyBitManipulation = 1 << 8,
+
+    /// <summary>Zcb: C.LBU, C.LHU, C.LH, C.SB, C.SH, C.ZEXT.B, C.NOT, and, with Zbb, C.SEXT.B, C.ZEXT.H, and C.SEXT.H,
+    /// and with M, C.MUL. Requires <see cref="Compressed"/>.</summary>
+    CompressedBasic = 1 << 9,
+
+    /// <summary>Zcmp: CM.PUSH, CM.POP, CM.POPRET, CM.POPRETZ, CM.MVSA01, and CM.MVA01S. Requires
+    /// <see cref="Compressed"/>.</summary>
+    CompressedPushPop = 1 << 10,
+
+    /// <summary>U: user mode, with mstatus.MPP, mstatus.MPRV, mstatus.TW, and mcounteren.</summary>
+    UserMode = 1 << 11,
+
+    /// <summary>The ESP32-C3's core: RV32IMC with Zicsr, Zifencei, and user mode (ESP32-C3 Technical Reference Manual,
+    /// section 1.1 and Register 1.6, misa). Zifencei is assumed (unverified): the manual does not list it, and
+    /// ESP-IDF's compiler options for the chip include it.</summary>
+    Esp32C3 = Multiply | Compressed | CsrInstructions | InstructionFence | UserMode,
+
+    /// <summary>The ESP32-C6's high-performance core: RV32IMAC with Zicsr, Zifencei, and user mode. Zifencei and user
+    /// mode are assumed (unverified).</summary>
+    Esp32C6 = Esp32C3 | Atomic,
+
+    /// <summary>The RP2350's Hazard3 cores: RV32IMAC with Zicsr, Zifencei, Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp, and user
+    /// mode. Hazard3's custom extensions (Xh3irq, Xh3pmpm, Xh3power, Xh3bextm) are not part of this set.</summary>
+    Hazard3 = Esp32C6 | AddressGeneration | BasicBitManipulation | SingleBitManipulation | CryptographyBitManipulation |
+        CompressedBasic | CompressedPushPop,
+
+    /// <summary>Every extension the core implements.</summary>
+    All = Hazard3,
+}

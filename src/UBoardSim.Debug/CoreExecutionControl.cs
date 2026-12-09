@@ -3,7 +3,8 @@
 // Reference: ARMv6-M Architecture Reference Manual (DDI 0419E), section C1.5 (halting debug: BKPT halts the core with
 // the PC at the BKPT when halting debug is enabled); ARMv8-M Architecture Reference Manual (DDI 0553), section B12 (the
 // same for ARMv8-M); Xtensa Instruction Set Architecture Reference Manual, BREAK and BREAK.N (with OCD enabled, the
-// break halts the core with the PC at it).
+// break halts the core with the PC at it); RISC-V External Debug Support, version 0.13 (with dcsr.ebreakm set, EBREAK
+// enters debug mode with dpc at it).
 
 namespace UBoardSim.Debug;
 
@@ -13,7 +14,8 @@ public enum HaltReason
     /// <summary>A core's next instruction is at a breakpoint.</summary>
     Breakpoint,
 
-    /// <summary>A core's next instruction is a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N).</summary>
+    /// <summary>A core's next instruction is a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N, RISC-V EBREAK or
+    /// C.EBREAK).</summary>
     BreakInstruction,
 
     /// <summary>A single step finished.</summary>
@@ -33,8 +35,8 @@ public enum HaltReason
 /// before each instruction of each core and <see cref="AfterStep"/> after it, and each core's bus reports its data
 /// accesses to <see cref="Accessed"/> while <see cref="HasWatches"/> is true; a watched access halts the cores after
 /// the instruction that made it, as the Data Watchpoint and Trace unit does. With a debugger
-/// attached (<see cref="Attached"/>), a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N) halts the chip with the
-/// PC at it, as halting debug does, and resuming there halts again; the debugger moves the PC past it. Without a
+/// attached (<see cref="Attached"/>), a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N, RISC-V EBREAK or
+/// C.EBREAK) halts the chip with the PC at it, as halting debug does, and resuming there halts again; the debugger moves the PC past it. Without a
 /// debugger, the break instruction runs as the core runs it.
 /// </summary>
 public sealed class CoreExecutionControl

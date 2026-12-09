@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The RV32 processor core of the ESP32-C3 and ESP32-C6 and, later, of the RP2350's Hazard3 cores (instruction
+       decoding, execution, traps, and interrupts). The chip around it (memory map, ROM, peripherals) is a separate
+       layer. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.RiscV</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Debug\UBoardSim.Debug.csproj" />
+  </ItemGroup>
+
+</Project>
