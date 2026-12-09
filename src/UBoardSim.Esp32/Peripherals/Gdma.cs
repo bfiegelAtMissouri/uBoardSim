@@ -5,22 +5,73 @@
 
 namespace UBoardSim.Esp32.Peripherals;
 
+/// <summary>How a chip's GDMA arranges its interrupt registers.</summary>
+public enum GdmaInterrupts
+{
+    /// <summary>Each half of a channel has its own interrupt registers among the channel's (the ESP32-S3).</summary>
+    PerHalf,
+
+    /// <summary>One set of interrupt registers per channel at 0x10 * n, before the channels, holding both halves'
+    /// bits (the ESP32-C3).</summary>
+    PerChannel,
+
+    /// <summary>The IN halves' interrupt registers at 0x10 * n and the OUT halves' at 0x30 + 0x10 * n, before the
+    /// channels (the ESP32-C6).</summary>
+    InThenOut,
+}
+
 /// <summary>
-/// The general DMA controller's registers: five channels, each an IN (peripheral to memory) and an OUT (memory to
-/// peripheral) half that follows a linked list of descriptors once started. The chip moves the data when a peripheral
-/// asks for it (see <see cref="Esp32S3Bus"/>); this class holds the channel state and interrupts.
+/// Where a chip's GDMA keeps its registers (ESP-IDF components/soc/&lt;chip&gt;/register/soc/gdma_reg.h): the number of
+/// channels, the offset of channel 0's IN_CONF0 (each channel takes 0xC0 bytes, the OUT half 0x60 after the IN half),
+/// the interrupt registers, and the address a descriptor link's low 20 bits are added to.
+/// </summary>
+public sealed record GdmaLayout(int Channels, uint ChannelBase, GdmaInterrupts Interrupts, uint AddressBase)
+{
+    /// <summary>The ESP32-S3's GDMA: five channels from 0x0, links into internal SRAM at 0x3FC00000.</summary>
+    public static readonly GdmaLayout Esp32S3 = new(5, 0, GdmaInterrupts.PerHalf, 0x3FC0_0000);
+
+    /// <summary>The ESP32-C3's GDMA (TRM chapter 2): three channels from 0x70, one interrupt per channel, links into
+    /// SRAM1 on the data bus (0x3FC80000 to 0x3FCDFFFF).</summary>
+    public static readonly GdmaLayout Esp32C3 = new(3, 0x70, GdmaInterrupts.PerChannel, 0x3FC0_0000);
+
+    /// <summary>The ESP32-C6's GDMA (TRM chapter 4): three channels from 0x70, separate IN and OUT interrupts, links
+    /// into HP SRAM (0x40800000 to 0x4087FFFF).</summary>
+    public static readonly GdmaLayout Esp32C6 = new(3, 0x70, GdmaInterrupts.InThenOut, 0x4080_0000);
+}
+
+/// <summary>
+/// The general DMA controller's registers: five channels on the ESP32-S3 and three on the ESP32-C3 and ESP32-C6, each
+/// an IN (peripheral to memory) and an OUT (memory to peripheral) half that follows a linked list of descriptors once
+/// started. The chip moves the data when a peripheral asks for it (see <see cref="Esp32S3Bus"/> and
+/// <see cref="GdmaTransfers"/>); this class holds the channel state and interrupts. The C3's and C6's channel
+/// registers are the S3's in a different order, and they reach the same state.
 /// </summary>
 public sealed class Gdma : IEspDevice
 {
-    public const int Channels = 5;
     public const uint ChannelStride = 0xC0;
-    /// <summary>Descriptor link fields hold the low 20 bits of an internal SRAM address.</summary>
+    /// <summary>The ESP32-S3's base for descriptor links, which hold the low 20 bits of an internal SRAM address.
+    /// </summary>
     public const uint AddressBase = 0x3FC0_0000;
+
+    /// <param name="layout">The chip's register layout; null for the ESP32-S3's.</param>
+    public Gdma(GdmaLayout? layout = null)
+    {
+        Layout = layout ?? GdmaLayout.Esp32S3;
+        Channels = Layout.Channels;
+        In = Enumerable.Range(0, Channels).Select(_ => new Half(Layout.AddressBase)).ToArray();
+        Out = Enumerable.Range(0, Channels).Select(_ => new Half(Layout.AddressBase)).ToArray();
+    }
+
+    /// <summary>The chip's register layout.</summary>
+    public GdmaLayout Layout { get; }
+
+    /// <summary>The number of channels.</summary>
+    public int Channels { get; }
 
     // Interrupt bits of both halves.
     public const uint Done = 1u << 0, Eof = 1u << 1, DescriptorError = 1u << 2, TotalEof = 1u << 3;
 
-    public sealed class Half
+    public sealed class Half(uint addressBase)
     {
         public uint Conf0, Conf1, InterruptRaw, InterruptEnable, Link, PeripheralSelect, Priority;
         /// <summary>The descriptor the channel works on (0: none).</summary>
@@ -34,7 +85,7 @@ public sealed class Gdma : IEspDevice
 
         public void Start(uint link)
         {
-            Descriptor = AddressBase | (link & 0xF_FFFF);
+            Descriptor = addressBase | (link & 0xF_FFFF);
             BufferPosition = 0;
             Running = true;
         }
@@ -47,12 +98,13 @@ public sealed class Gdma : IEspDevice
         }
     }
 
-    public readonly Half[] In = [new(), new(), new(), new(), new()];
-    public readonly Half[] Out = [new(), new(), new(), new(), new()];
+    public readonly Half[] In;
+    public readonly Half[] Out;
     readonly RegRam other = new();
     uint misc;
 
-    /// <summary>Source bits 0 to 4: OUT channels 0 to 4; bits 5 to 9: IN channels 0 to 4.</summary>
+    /// <summary>Source bits 0 to n - 1: the OUT halves of channels 0 to n - 1; bits n to 2n - 1: the IN halves. With
+    /// one interrupt per channel (<see cref="GdmaInterrupts.PerChannel"/>), bit i is channel i, either half.</summary>
     public ulong InterruptSources
     {
         get
@@ -60,11 +112,115 @@ public sealed class Gdma : IEspDevice
             ulong sources = 0;
             for (int i = 0; Channels > i; ++i)
             {
+                if (GdmaInterrupts.PerChannel == Layout.Interrupts)
+                {
+                    if (Out[i].Interrupt || In[i].Interrupt) sources |= 1ul << i;
+                    continue;
+                }
                 if (Out[i].Interrupt) sources |= 1ul << i;
                 if (In[i].Interrupt) sources |= 1ul << (Channels + i);
             }
             return sources;
         }
+    }
+
+    // The ESP32-C3's interrupt bits of a channel: (bit, IN half, bit in the half).
+    static readonly (int Bit, bool In, int HalfBit)[] ChannelInterruptBits =
+    [
+        (0, true, 0), (1, true, 1), (2, true, 2), (3, false, 0), (4, false, 1), (5, true, 3), (6, false, 2),
+        (7, true, 4), (8, false, 3), (9, true, 5), (10, true, 6), (11, false, 4), (12, false, 5),
+    ];
+
+    static uint Combine(uint input, uint output)
+    {
+        uint value = 0;
+        foreach (var (bit, isIn, halfBit) in ChannelInterruptBits)
+            if (0 != ((isIn ? input : output) & (1u << halfBit))) value |= 1u << bit;
+        return value;
+    }
+
+    static (uint In, uint Out) Split(uint value)
+    {
+        uint input = 0, output = 0;
+        foreach (var (bit, isIn, halfBit) in ChannelInterruptBits)
+        {
+            if (0 == (value & (1u << bit))) continue;
+            if (isIn) input |= 1u << halfBit;
+            else output |= 1u << halfBit;
+        }
+        return (input, output);
+    }
+
+    /// <summary>The ESP32-S3 offset of a C3 or C6 channel register (from IN_CONF0 of channel 0): within each half,
+    /// CONF0 and CONF1 stay, FIFO_STATUS to DSCR_BF1 move up 0x10, and PRI and PERI_SEL up 0x18.</summary>
+    uint ToS3ChannelOffset(uint offset)
+    {
+        uint relative = offset - Layout.ChannelBase;
+        uint channel = relative / ChannelStride, register = relative % ChannelStride;
+        uint half = register / 0x60 * 0x60, inHalf = register % 0x60;
+        uint moved = 0x08 > inHalf ? inHalf : 0x2C > inHalf ? inHalf + 0x10 : inHalf + 0x18;
+        return channel * ChannelStride + half + moved;
+    }
+
+    /// <summary>The ESP32-S3 offset of a C6 interrupt register, or null (see <see cref="GdmaInterrupts.InThenOut"/>).
+    /// </summary>
+    uint? ToS3InterruptOffset(uint offset)
+    {
+        bool output = 0x30 <= offset;
+        uint relative = output ? offset - 0x30 : offset;
+        uint channel = relative / 0x10;
+        if (Channels <= channel) return null;
+        return channel * ChannelStride + (output ? 0x68u : 0x08u) + relative % 0x10;
+    }
+
+    public uint Read(uint offset)
+    {
+        if (0 == Layout.ChannelBase) return ReadS3(offset);
+        if (Layout.ChannelBase <= offset && Layout.ChannelBase + Channels * ChannelStride > offset)
+            return ReadS3(ToS3ChannelOffset(offset));
+        if (GdmaInterrupts.PerChannel == Layout.Interrupts && Channels * 0x10 > offset)
+        {
+            var input = In[offset / 0x10];
+            var output = Out[offset / 0x10];
+            return (offset % 0x10) switch
+            {
+                0x0 => Combine(input.InterruptRaw, output.InterruptRaw),
+                0x4 => Combine(input.InterruptRaw & input.InterruptEnable, output.InterruptRaw & output.InterruptEnable),
+                0x8 => Combine(input.InterruptEnable, output.InterruptEnable),
+                _ => 0,
+            };
+        }
+        if (GdmaInterrupts.InThenOut == Layout.Interrupts && 0x60 > offset && ToS3InterruptOffset(offset) is uint s3)
+            return ReadS3(s3);
+        return other.Read(offset);
+    }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        if (0 == Layout.ChannelBase) return WriteS3(offset, value);
+        if (Layout.ChannelBase <= offset && Layout.ChannelBase + Channels * ChannelStride > offset)
+            return WriteS3(ToS3ChannelOffset(offset), value);
+        if (GdmaInterrupts.PerChannel == Layout.Interrupts && Channels * 0x10 > offset)
+        {
+            var input = In[offset / 0x10];
+            var output = Out[offset / 0x10];
+            var (inBits, outBits) = Split(value);
+            if (0x8 == offset % 0x10)
+            {
+                input.InterruptEnable = inBits;
+                output.InterruptEnable = outBits;
+            }
+            else if (0xC == offset % 0x10)
+            {
+                input.InterruptRaw &= ~inBits;
+                output.InterruptRaw &= ~outBits;
+            }
+            return WriteEffect.None;
+        }
+        if (GdmaInterrupts.InThenOut == Layout.Interrupts && 0x60 > offset && ToS3InterruptOffset(offset) is uint s3)
+            return WriteS3(s3, value);
+        other.Write(offset, value);
+        return WriteEffect.None;
     }
 
     /// <summary>A register write started, stopped or reset a channel: a peripheral may now be able to move data.
@@ -75,7 +231,7 @@ public sealed class Gdma : IEspDevice
 
     public Half? InFor(uint peripheral) => Array.Find(In, h => h.Running && peripheral == h.PeripheralSelect);
 
-    public uint Read(uint offset)
+    uint ReadS3(uint offset)
     {
         if (ChannelStride * Channels <= offset) return 0x3C8 == offset ? misc : 0x40C == offset ? 0x0200_8250u : other.Read(offset);
         var input = In[offset / ChannelStride];
@@ -110,7 +266,7 @@ public sealed class Gdma : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    WriteEffect WriteS3(uint offset, uint value)
     {
         if (ChannelStride * Channels <= offset)
         {

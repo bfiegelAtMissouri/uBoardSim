@@ -47,6 +47,11 @@ public sealed class GpSpi : IEspDevice
 
     public ulong Transfers { get; private set; }
 
+    /// <summary>SPI_DMA_INT_RAW takes writes (R/W/WTC/SS on the ESP32-C3, which has no SPI_DMA_INT_SET and whose
+    /// ESP-IDF driver sets TRANS_DONE through it); on the ESP32-S3 and ESP32-C6 the raw bits are set through
+    /// SPI_DMA_INT_SET.</summary>
+    public bool RawWritable { get; init; }
+
     public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
     public uint Read(uint offset) => offset switch
@@ -77,6 +82,7 @@ public sealed class GpSpi : IEspDevice
                 break;
             case 0x34: interruptEnable = value; break;
             case 0x38: interruptRaw &= ~value; break;
+            case 0x3C when RawWritable: interruptRaw = value; break;
             case 0x44: interruptRaw |= value; break;
             case >= 0x98 and <= 0xD4: buffer[(offset - 0x98) / 4] = value; break;
             default: registers.Write(offset, value); break;

@@ -44,8 +44,12 @@ public sealed class Rmt : IEspDevice
 
     readonly RxChannel[] rx = [new(), new(), new(), new()];
     ulong now;
-    /// <summary>GPIO matrix input signal of receive channel 0 (ESP-IDF soc/gpio_sig_map.h: RMT_SIG_IN0_IDX).</summary>
+    /// <summary>GPIO matrix input signal of receive channel 0 on the ESP32-S3 (ESP-IDF soc/gpio_sig_map.h:
+    /// RMT_SIG_IN0_IDX).</summary>
     public const int RxSignal0 = 81;
+
+    /// <summary>The GPIO matrix input signal of receive channel 0 on this chip; the others follow.</summary>
+    public int RxSignal { get; init; } = RxSignal0;
     uint interruptRaw, interruptEnable, systemConf;
 
     /// <summary>Called when a channel finishes a frame, with the channel and the bits it sent, while the GPIO matrix
@@ -205,7 +209,7 @@ public sealed class Rmt : IEspDevice
     {
         for (int n = 0; Channels > n; ++n)
         {
-            if (0 == (other.Read(0x34 + (uint)n * 8) & 1) || gpio.Signal(RxSignal0 + n) is not var (signalPin, signalLevel)
+            if (0 == (other.Read(0x34 + (uint)n * 8) & 1) || gpio.Signal(RxSignal + n) is not var (signalPin, signalLevel)
                 || pin != signalPin)
                 continue;
             var r = rx[n];

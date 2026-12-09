@@ -13,9 +13,11 @@ namespace UBoardSim.Esp32.C3;
 /// 12 to 19 select its 4 KB block, and a device can take part of a block) and how its interrupt sources are numbered
 /// (the order of the interrupt matrix's map registers). The blocks whose registers match the ESP32-S3's are the S3's
 /// models: the UARTs, the USB Serial/JTAG controller, the system timer, the timer groups (one timer each), GPIO (the
-/// first 22 of its pins), the SPI memory controllers, the eFuse controller, the analog register master, SHA, and
-/// RTC_CNTL, which the C3 lays out differently from offset 0x70 on and reaches through an offset map. A block with no
-/// model is register memory.
+/// first 22 of its pins, with the C3's GPIO matrix fields), the SPI memory controllers, the eFuse controller, the
+/// analog register master, SHA, and RTC_CNTL, which the C3 lays out differently from offset 0x70 on and reaches through
+/// an offset map. LEDC (six channels), I2C0, SPI2, and the GDMA (three channels, which move SPI2's data) are the S3's
+/// models with the C3's layouts; the RMT (<see cref="CompactRmt"/>) maps the S3's model; and the ADC controller is
+/// <see cref="SarAdcController"/>. A block with no model is register memory.
 /// <para>
 /// The eFuse controller is at 0x60008800, in the second half of the Low-Power Management block, where the mask ROM and
 /// ESP-IDF reach it. The manual's Table 3.3-3 gives 0x6001A000 instead; that address is register memory here, and
@@ -44,9 +46,22 @@ public sealed class Esp32C3Peripherals
     public const ulong RtcSlowHz = 136_000;
 
     // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
-    public const int SourceGpio = 16, SourceUart0 = 21, SourceUart1 = 22, SourceUsbSerialJtag = 26, SourceRtcCore = 27,
-        SourceTg0T0 = 32, SourceTg0Wdt = 33, SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37,
-        SourceSha = 49, SourceFromCpu0 = 50;
+    public const int SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
+        SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
+        SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceSha = 49,
+        SourceFromCpu0 = 50;
+
+    // GPIO matrix signals (ESP-IDF components/soc/esp32c3/include/soc/gpio_sig_map.h).
+
+    /// <summary>RMT_SIG_IN0_IDX and RMT_SIG_OUT0_IDX: receive channel 2's input and transmit channel 0's output.
+    /// </summary>
+    public const int RmtSignal0 = 51;
+
+    /// <summary>I2CEXT0_SCL_OUT_IDX and I2CEXT0_SDA_OUT_IDX (the inputs have the same numbers).</summary>
+    public const uint I2cSclSignal = 53, I2cSdaSignal = 54;
+
+    /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
+    public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65;
 
     /// <summary>The block that holds RTC_CNTL (0x60008000) and, from offset 0x800, the eFuse controller.</summary>
     const uint LowPowerBlock = 0x08;
@@ -59,7 +74,7 @@ public sealed class Esp32C3Peripherals
     public readonly TimerGroup[] TimerGroup =
         [new() { Timers = 1, RtcSlowHz = RtcSlowHz }, new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (17, 8) }];
     public readonly Esp32C3InterruptController Interrupts = new();
-    public readonly Gpio Gpio = new() { Strap = 0x0D };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { Strap = 0x0D };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32C3SystemRegisters System = new();
@@ -70,6 +85,14 @@ public sealed class Esp32C3Peripherals
     public readonly SpiMemory Spi1 = new(true);
     public readonly I2cMaster I2cMaster = new();
     public readonly Sha Sha = new();
+    public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
+    public readonly I2c I2c = new();
+    public readonly GpSpi Spi2 = new() { RawWritable = true };
+    public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
+    public readonly CompactRmt Rmt = new(RmtSignal0);
+
+    /// <summary>The ADC controller: ADC1 channels 0 to 4 are GPIO0 to GPIO4, and ADC2 channel 0 is GPIO5.</summary>
+    public readonly SarAdcController Adc = new((unit, channel) => 1 == unit ? (5 > channel ? channel : -1) : (0 == channel ? 5 : -1));
 
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
@@ -152,9 +175,19 @@ public sealed class Esp32C3Peripherals
             new(0x03, "SPI0", Spi0, []),
             new(0x0E, "I2C_MST", I2cMaster, []),
             new(0x3B, "SHA", Sha, [SourceSha]),
+            new(0x19, "LEDC", Ledc, [SourceLedc]),
+            new(0x13, "I2C0", I2c, [SourceI2c0]),
+            new(0x24, "SPI2", Spi2, [SourceSpi2]),
+            new(0x3F, "GDMA", Gdma, [SourceDma0, SourceDma0 + 1, SourceDma0 + 2]),
+            new(0x16, "RMT", Rmt, [SourceRmt]),
+            new(0x40, "APB_SARADC", Adc, [SourceAdc]),
         ];
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
-        Gpio.InputChanged = (pin, level) => Rtc.PinChanged();
+        Gpio.InputChanged = (pin, level) =>
+        {
+            Rmt.Model.Edge(Gpio, pin, level);
+            Rtc.PinChanged();
+        };
         Rtc.PinLevel = Gpio.Level;
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();

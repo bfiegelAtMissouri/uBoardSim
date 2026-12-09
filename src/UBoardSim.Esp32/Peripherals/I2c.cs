@@ -34,6 +34,11 @@ public sealed class I2c : IEspDevice
 
     public ulong Transactions { get; private set; }
 
+    /// <summary>The clock configuration in I2C_CLK_CONF's layout (SCLK_DIV_NUM in bits 0 to 7, DIV_A 8 to 13, DIV_B 14
+    /// to 19, SCLK_SEL bit 20) when the chip keeps it outside the controller, as the ESP32-C6 does in
+    /// PCR_I2C_SCLK_CONF; null to read I2C_CLK_CONF.</summary>
+    public Func<uint>? ClockConf { get; set; }
+
     bool Active => null != remaining;
 
     public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
@@ -97,7 +102,7 @@ public sealed class I2c : IEspDevice
     /// or RC fast 17.5 MHz, divided by SCLK_DIV_NUM + 1 and the fraction A/B).</summary>
     ulong ClockTicks(ulong cycles)
     {
-        uint c = registers.Read(0x54);
+        uint c = ClockConf?.Invoke() ?? registers.Read(0x54);
         ulong a = (c >> 8) & 63, b = (c >> 14) & 63;
         ulong denominator = Math.Max(1, a);
         ulong divisor = ((c & 255) + 1) * denominator + (0 < a ? b : 0);

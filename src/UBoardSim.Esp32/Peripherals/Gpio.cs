@@ -8,16 +8,61 @@ using System.Numerics;
 namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
-/// The GPIO matrix of the ESP32-S3's 49 pins: the output, enable, and input words, each pin's configuration and
-/// interrupt type, the function selection tables, and the strapping register (SPI boot: 0x0F). A pin's input level is
-/// the level a host drives on it, else its own output if it is enabled, else its pulls (a floating pin, or one with
-/// both pulls, reads high).
+/// Where a chip's GPIO matrix keeps its fields (ESP-IDF components/soc/&lt;chip&gt;/register/soc/gpio_reg.h and
+/// include/soc/gpio_pins.h): GPIO_FUNCn_IN_SEL_CFG holds the pin in its low <see cref="InputPinBits"/> bits, the
+/// inversion in the next bit, and SIG_IN_SEL (through the matrix) in the one after; <see cref="ConstantHigh"/> and
+/// <see cref="ConstantLow"/> in the pin field select a constant level. GPIO_FUNCn_OUT_SEL_CFG holds the output signal
+/// under <see cref="OutputSignalMask"/> and its inversion at <see cref="OutputInvertBit"/>; signal
+/// <see cref="SimpleOutput"/> (SIG_GPIO_OUT_IDX) is the pin's GPIO_OUT bit. <see cref="PinCount"/> is the number of
+/// pins (SOC_GPIO_PIN_COUNT).
+/// </summary>
+public sealed record GpioMatrixLayout(int PinCount, int InputPinBits, uint ConstantHigh, uint ConstantLow,
+    uint OutputSignalMask, int OutputInvertBit, uint SimpleOutput)
+{
+    /// <summary>The ESP32-S3's layout: 6-bit pin field, 0x38 high and 0x3C low, 9-bit output signal. The ESP32-S2
+    /// uses it too: its fields are the same, and its 47 pins are counted as 49.</summary>
+    public static readonly GpioMatrixLayout Esp32S3 = new(49, 6, 0x38, 0x3C, 0x1FF, 9, 0x100);
+
+    /// <summary>The ESP32-C3's layout (TRM chapter 5): 5-bit pin field, 0x1E high and 0x1F low, 8-bit output signal.
+    /// </summary>
+    public static readonly GpioMatrixLayout Esp32C3 = new(22, 5, 0x1E, 0x1F, 0xFF, 8, 0x80);
+
+    /// <summary>The ESP32-C6's layout (TRM chapter 7): 6-bit pin field, 0x38 high and 0x3C low, 8-bit output signal.
+    /// </summary>
+    public static readonly GpioMatrixLayout Esp32C6 = new(31, 6, 0x38, 0x3C, 0xFF, 8, 0x80);
+
+    /// <summary>The mask of the pin field of GPIO_FUNCn_IN_SEL_CFG.</summary>
+    public uint InputPinMask => (1u << InputPinBits) - 1;
+
+    /// <summary>GPIO_FUNCn_IN_INV_SEL.</summary>
+    public uint InputInvert => 1u << InputPinBits;
+
+    /// <summary>GPIO_SIGn_IN_SEL: the signal comes through the matrix.</summary>
+    public uint InputThroughMatrix => 1u << (InputPinBits + 1);
+}
+
+/// <summary>
+/// The GPIO matrix of up to 49 pins (the ESP32-S3's; the chip's <see cref="GpioMatrixLayout"/> gives its own count and
+/// field widths): the output, enable, and input words, each pin's configuration and interrupt type, the function
+/// selection tables, and the strapping register (SPI boot: 0x0F on the S3). A pin's input level is the level a host
+/// drives on it, else its own output if it is enabled, else its pulls (a floating pin, or one with both pulls, reads
+/// high).
 /// </summary>
 public sealed class Gpio : IEspDevice
 {
     public const int Pins = 49;
     const ulong PinMask = (1ul << Pins) - 1;
-    const uint InputSelect = 0x80;
+
+    /// <param name="matrix">The chip's matrix fields; null for the ESP32-S3's.</param>
+    public Gpio(GpioMatrixLayout? matrix = null)
+    {
+        Matrix = matrix ?? GpioMatrixLayout.Esp32S3;
+        FunctionInSelect = Enumerable.Repeat(Matrix.ConstantLow, 256).ToArray();
+        FunctionOutSelect = Enumerable.Repeat(Matrix.SimpleOutput, Pins).ToArray();
+    }
+
+    /// <summary>Where the chip keeps the matrix's fields.</summary>
+    public GpioMatrixLayout Matrix { get; }
 
     readonly RegRam ram = new();
     /// <summary>The levels and output enables the pins are driven with: the GPIO registers', with the RTC GPIO
@@ -26,8 +71,8 @@ public sealed class Gpio : IEspDevice
     public ulong Input = PinMask, Status;
     ulong digitalOutput, digitalEnable, rtcOutput, rtcEnable;
     public readonly uint[] PinConfig = new uint[Pins];
-    public readonly uint[] FunctionInSelect = Enumerable.Repeat(0x3Cu, 256).ToArray();
-    public readonly uint[] FunctionOutSelect = Enumerable.Repeat(0x100u, Pins).ToArray();
+    public readonly uint[] FunctionInSelect;
+    public readonly uint[] FunctionOutSelect;
     public uint Strap = 0x0F;
     ulong pullUp, pullDown, externalMask, externalLevels;
     // The pins whose interrupt is enabled (PinConfig bit 13).
@@ -37,18 +82,37 @@ public sealed class Gpio : IEspDevice
     /// sample edges.</summary>
     public Action<int, bool>? InputChanged;
 
-    /// <summary>The level of an input signal of the GPIO matrix (GPIO_FUNCn_IN_SEL_CFG: the pin in bits 0 to 5,
-    /// inverted by bit 6, through the matrix when bit 7 is set; 0x38 is constant high and 0x3C constant low), and the
-    /// pin it comes from (-1 for a constant); null if the signal does not come through the matrix.</summary>
+    /// <summary>The level of an input signal of the GPIO matrix (GPIO_FUNCn_IN_SEL_CFG, laid out as
+    /// <see cref="Matrix"/> gives: on the S3 the pin in bits 0 to 5, inverted by bit 6, through the matrix when bit 7
+    /// is set, with 0x38 constant high and 0x3C constant low), and the pin it comes from (-1 for a constant); null if
+    /// the signal does not come through the matrix.</summary>
     public (int Pin, bool Level)? Signal(int index)
     {
         if (0 > index || FunctionInSelect.Length <= index) return null;
         uint select = FunctionInSelect[index];
-        if (0 == (select & 0x80)) return null;
-        int pin = (int)(select & 0x3F);
-        bool invert = 0 != (select & 0x40);
-        if (Pins > pin) return (pin, Level(pin) != invert);
-        return (-1, (0x38 == pin) != invert);
+        if (0 == (select & Matrix.InputThroughMatrix)) return null;
+        uint field = select & Matrix.InputPinMask;
+        bool invert = 0 != (select & Matrix.InputInvert);
+        if (Matrix.PinCount > field) return ((int)field, Level((int)field) != invert);
+        return (-1, (Matrix.ConstantHigh == field) != invert);
+    }
+
+    /// <summary>The pin whose level input signal <paramref name="index"/> takes through the matrix, or -1.</summary>
+    public int SignalPin(int index) => Signal(index) is (int pin, _) ? pin : -1;
+
+    /// <summary>The output signal the matrix routes to <paramref name="pin"/> (GPIO_FUNCn_OUT_SEL).</summary>
+    public uint OutputSignal(int pin) => 0 <= pin && Pins > pin ? FunctionOutSelect[pin] & Matrix.OutputSignalMask : Matrix.SimpleOutput;
+
+    /// <summary>Whether the matrix inverts the output signal on <paramref name="pin"/> (GPIO_FUNCn_OUT_INV_SEL).
+    /// </summary>
+    public bool OutputInverted(int pin) => 0 <= pin && Pins > pin && 0 != (FunctionOutSelect[pin] & (1u << Matrix.OutputInvertBit));
+
+    /// <summary>The pins whose output enable is set and to which the matrix routes output signal
+    /// <paramref name="signal"/>.</summary>
+    public IEnumerable<int> PinsWithSignal(uint signal)
+    {
+        for (int pin = 0; Matrix.PinCount > pin; ++pin)
+            if (signal == OutputSignal(pin) && 0 != (Enable & (1ul << pin))) yield return pin;
     }
 
     /// <summary>Called with (pin, level) for each pin whose driven output changes.</summary>

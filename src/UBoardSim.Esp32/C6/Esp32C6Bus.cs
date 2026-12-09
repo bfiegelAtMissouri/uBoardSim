@@ -5,6 +5,7 @@
 // components/hal/esp32c6/include/hal/mmu_ll.h for the MMU's entries and registers.
 
 using System.Buffers.Binary;
+using UBoardSim.Esp32.Peripherals;
 using UBoardSim.RiscV;
 using static UBoardSim.Esp32.C6.Esp32C6MemoryMap;
 
@@ -206,6 +207,7 @@ public sealed class Esp32C6Bus : IRiscVBus
             Peripherals.SpiExecutePending = false;
             Peripherals.Spi1.Execute(Flash, []);
         }
+        GdmaTransfers.Service(Peripherals.Gdma, Peripherals.Spi2, this);
     }
 
     /// <summary>A narrow write to a peripheral register: merged into the register's value, except at a UART FIFO.

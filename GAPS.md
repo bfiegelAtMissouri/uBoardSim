@@ -199,42 +199,59 @@ them reach the classes.
   and SRAM1, the ROM, the RTC FAST memory, and the flash through one 128-entry MMU table; ROM loading; the interrupt
   matrix and the CPU's interrupt controller; the performance counter, GPIO, and trigger CSRs; the CPU clock selection;
   and, as the ESP32-S3's models, UART0 and UART1, USB Serial/JTAG, the system timer, the timer groups and watchdogs,
-  RTC_CNTL, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA. ESP-IDF's hello_world boots from the mask ROM on
-  UART0 and USB Serial/JTAG and restarts; `XiaoEsp32C3` is the board, which the app opens in a window with its USB
-  Serial/JTAG console and a GDB server (`RiscVGdbStub`). Not built:
-  - Peripherals: GDMA, SPI2, I2C, RMT, LEDC, I2S, TWAI, the ADC and temperature sensor, AES, RSA, HMAC, the digital
-    signature, UHCI, the Wi-Fi and Bluetooth radios, Assist Debug, Permission Control, and the dedicated GPIO signals
-    of the GPIO matrix (the GPIO CSRs hold their values but reach no pin). They are register memory.
-  - The GPIO matrix's input signals use the ESP32-S3's field widths (the C3's pin field is 5 bits wide), so no
-    peripheral reads a pin through it; download boot mode (the strapping register keeps 0x0D whatever BOOT does at a
-    reset); the triggers (tselect to tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; the
-    performance counter's events other than CYCLE; and cache and flash timing.
+  RTC_CNTL, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA; the GPIO matrix with the C3's field widths; and,
+  as the S3's models in the C3's layouts, LEDC, I2C0, SPI2, the GDMA (moving SPI2's data), and the RMT, with the ADC
+  controller's one-time sampling. ESP-IDF's hello_world boots from the mask ROM on UART0 and USB Serial/JTAG and
+  restarts, and an ESP-IDF v6.0 program drives GPIO, LEDC, I2C, SPI2 with and without DMA, the RMT, and the ADC on the
+  XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
+  server (`RiscVGdbStub`). Not built:
+  - Peripherals: I2S, TWAI, the temperature sensor, AES, RSA, HMAC, the digital signature, UHCI, the Wi-Fi and
+    Bluetooth radios, Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of
+    the GPIO matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves only
+    SPI2; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds) is storage.
+  - The peripherals' pins: a pin shows GPIO_OUT whatever signal the matrix routes to it, so an LEDC wave is reported
+    by `Ledc.Output` and RMT and SPI traffic reach the board's parts whichever pins carry them; IO_MUX's function
+    selection and OEN_SEL are not read.
+  - Download boot mode (the strapping register keeps 0x0D whatever BOOT does at a reset); the triggers (tselect to
+    tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; the performance counter's events other
+    than CYCLE; and cache and flash timing.
   - Unchecked against the C3: sleep and its wakeup sources (the ESP32-S3's model), the RTC_CNTL bits the S3's model
     reads at the C3's offsets, whether 0x800 to 0x802 are the same registers as mpcer, mpcmr, and mpccr (the mask ROM
-    uses them; the manual does not list them), how the hardware takes 8 and 16-bit peripheral accesses, and the
-    eFuse controller's address (0x60008800, where the ROM and ESP-IDF reach it, against 0x6001A000 in Table 3.3-3).
-  - Not run: an Arduino-ESP32 program on the XIAO ESP32C3 (its USB CDC console uses the USB Serial/JTAG
-    controller's interrupts, which ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's
-    riscv32-esp-elf-gdb against `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF
-    file for the C3 declares chip revision v1.99 as its highest, which is not checked against ESP-IDF.
+    uses them; the manual does not list them), how the hardware takes 8 and 16-bit peripheral accesses, the eFuse
+    controller's address (0x60008800, where the ROM and ESP-IDF reach it, against 0x6001A000 in Table 3.3-3); the ADC's
+    codes, which rise linearly to the top of ESP-IDF's documented range for each attenuation (the transfer curve and
+    eFuse calibration are not modeled); the LEDC, I2C, and RMT models' timing, which takes the APB clock as 80 MHz (true
+    on the PLL only); and the RMT's group clock divider, which the transmit channels do not use.
+  - Not run: an Arduino-ESP32 program on the XIAO ESP32C3 (analogWrite, Wire, SPI, and analogRead use the ESP-IDF
+    drivers the peripheral program runs, but its USB CDC console uses the USB Serial/JTAG controller's interrupts, which
+    ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's riscv32-esp-elf-gdb against
+    `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF file for the C3 declares chip
+    revision v1.99 as its highest, which is not checked against ESP-IDF.
   - The ESP32-C3's instruction timing is estimated, since its manual does not give it. The ESP32-S3's ULP-RISC-V
     coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
-- **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip.
-  The chip runs on E1's core (`Esp32C6`; see the README's "The ESP32-C6 chip"), with the HP core's settings taken from
-  the ESP32-C6 Technical Reference Manual (version 1.2): its memory map with HP SRAM, LP SRAM, the ROM, and the flash
+- **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip. The
+  chip runs on E1's core (`Esp32C6`; see the README's "The ESP32-C6 chip"), with the HP core's settings taken from the
+  ESP32-C6 Technical Reference Manual (version 1.2): its memory map with HP SRAM, LP SRAM, the ROM, and the flash
   through 256 MMU entries of a selectable page size; ROM loading; the interrupt matrix, the interrupt controller at
   0x20001000, the CLINT, and INTPRI's software interrupts; the CSRs of section 1.5 (mie and mip, mideleg, the user trap
   CSRs, the performance counter, the GPIO, trigger, debug, PMP, and PMA CSRs); the PCR's clock selection; LP_CLKRST's
   reset cause, LP_AON's software resets, the RTC timer, the RTC watchdog, and the PMU's signals between the cores; the
   cache controller and the analog I2C master; and, as the ESP32-S3's models, UART0 and UART1, USB Serial/JTAG, the
-  system timer, the timer groups and watchdogs, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA. ESP-IDF's
-  hello_world boots from the mask ROM on UART0 and USB Serial/JTAG and restarts. The LP core (`Esp32C6LpCore`) runs
-  from LP SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum
-  on it. `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: GDMA, SPI2, I2C, RMT (so the DevKitC-1's RGB LED shows nothing), LEDC, I2S, TWAI, PCNT, MCPWM,
-    PARL_IO, SOC_ETM, the ADC and temperature sensor, AES, RSA, ECC, HMAC, the digital signature, the LP UART, LP I2C,
-    and LP IO, the Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, and the
-    super watchdog. They are register memory.
+  system timer, the timer groups and watchdogs, GPIO and IO_MUX's pulls, eFuse, SPI0 and SPI1, and SHA; the GPIO matrix
+  with the C6's field widths; and, as the S3's models in the C6's layouts, LEDC (with its gamma RAM fades), I2C0, SPI2,
+  the GDMA (moving SPI2's data), and the RMT, with the ADC controller's one-time sampling. ESP-IDF's hello_world boots
+  from the mask ROM on UART0 and USB Serial/JTAG and restarts, and the peripheral program of E1 drives the same
+  peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
+  SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
+  `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
+  - Peripherals: I2S, TWAI, PCNT, MCPWM, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), the temperature sensor,
+    AES, RSA, ECC, HMAC, the digital signature, the LP UART, LP I2C, and LP IO, the Wi-Fi, Bluetooth, and 802.15.4
+    radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and the super watchdog. They
+    are register memory. The GDMA serves only SPI2; the ADC's digital controller is storage; the pins are as E1
+    describes for the C3.
+  - Unchecked against the C6: the ADC's codes (as on the C3); the RMT's group clock in PCR_RMT_SCLK_CONF, which is not
+    read (the receive channels count as if it were 80 MHz); and that LEDC, I2C0, and the RMT run from an 80 MHz
+    clock whatever the APB clock (I2C0's and LEDC's selections in the PCR are read).
   - The LP core's interrupts other than the PMU's, its wakeup sources other than the HP core (the LP timer, LP UART,
     LP IO, and ETM), its debug module, and the stall and clock gating of its sleep flow; sleep and the PMU's power
     states for the chip; delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never

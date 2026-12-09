@@ -12,6 +12,10 @@ public enum ClockDomain
     Apb,
     Systimer,
     RtcSlow,
+
+    /// <summary>A fixed 80 MHz clock (the ESP32-C6's PLL_F80M), for the models written for the ESP32-S3's 80 MHz APB
+    /// clock on a chip whose APB domain counts another clock (see <see cref="ReclockedDevice"/>).</summary>
+    Pll80,
 }
 
 /// <summary>What a register write changed beyond the device's own state, for the chip to act on.</summary>
@@ -45,6 +49,26 @@ public interface IEspDevice
 
     /// <summary>Ticks of the device's clock until it could next raise an interrupt, or null if it cannot say.</summary>
     ulong? NextDeadline => null;
+}
+
+/// <summary>A device counted on another clock than its own <see cref="IEspDevice.Clock"/>; everything else passes
+/// through.</summary>
+public sealed class ReclockedDevice(IEspDevice device, ClockDomain clock) : IEspDevice
+{
+    /// <summary>The device.</summary>
+    public IEspDevice Device => device;
+
+    public uint Read(uint offset) => device.Read(offset);
+
+    public WriteEffect Write(uint offset, uint value) => device.Write(offset, value);
+
+    public ulong InterruptSources => device.InterruptSources;
+
+    public ClockDomain? Clock => clock;
+
+    public void Tick(ulong ticks) => device.Tick(ticks);
+
+    public ulong? NextDeadline => device.NextDeadline;
 }
 
 /// <summary>A 4 KB register block backed by memory: the model of a block the chip only needs to accept, and the

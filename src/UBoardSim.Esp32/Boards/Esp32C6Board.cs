@@ -4,14 +4,17 @@
 
 using UBoardSim.Components;
 using UBoardSim.Esp32.C6;
+using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Esp32.Boards;
 
 /// <summary>
 /// What the ESP32-C6 boards share: an <see cref="Esp32C6"/> with the mask ROM loaded, header pins that are the chip's
 /// GPIOs, a BOOT button on GPIO9, a RESET button (a power-on reset of the chip), and a USB-C port to the chip's USB
-/// Serial/JTAG controller (<see cref="Esp32C6.UsbConsole"/>). Holding BOOT at a reset does not select the download boot
-/// mode here: the chip's strapping register keeps the SPI boot value.
+/// Serial/JTAG controller (<see cref="Esp32C6.UsbConsole"/>). Parts reach the chip's I2C0, SPI2, ADC, LEDC, and RMT
+/// through <see cref="AddI2cDevice"/>, <see cref="SpiDevice"/>, <see cref="SetVoltage"/>, <see cref="PwmOutput"/>, and
+/// <see cref="RmtFrameSent"/>. Holding BOOT at a reset does not select the download boot mode here: the chip's
+/// strapping register keeps the SPI boot value.
 /// </summary>
 public abstract class Esp32C6Board
 {
@@ -71,12 +74,63 @@ public abstract class Esp32C6Board
     /// </summary>
     void Connect()
     {
-        Chip.Bus.Peripherals.Gpio.OutputChanged = (gpio, level) =>
+        var peripherals = Chip.Bus.Peripherals;
+        peripherals.Gpio.OutputChanged = (gpio, level) =>
         {
             foreach (var pin in pins)
                 if (gpio == pin.Gpio) pin.Raise();
         };
+        peripherals.I2c.Devices.Clear();
+        peripherals.I2c.Devices.AddRange(i2cDevices);
+        peripherals.Spi2.Device = spiDevice;
+        peripherals.Adc.PinVolts = gpio => pinVolts.TryGetValue(gpio, out double volts) ? volts : 0;
+        peripherals.Rmt.Model.FrameSent = (channel, bits) =>
+        {
+            OnRmtFrame(channel, bits);
+            RmtFrameSent?.Invoke(channel, bits);
+        };
     }
+
+    readonly List<II2cDevice> i2cDevices = [];
+    readonly Dictionary<int, double> pinVolts = [];
+    Func<byte[], int, byte[]>? spiDevice;
+
+    /// <summary>Connects a device to the I2C bus. I2C0 reaches it whichever pins the program routes it to; the pins are
+    /// not checked.</summary>
+    public void AddI2cDevice(II2cDevice device)
+    {
+        i2cDevices.Add(device);
+        Chip.Bus.Peripherals.I2c.Devices.Add(device);
+    }
+
+    /// <summary>The device on SPI2 as a master: it receives the bytes the controller sends and the number it reads
+    /// back, and returns those bytes. The pins and chip selects are not checked.</summary>
+    public Func<byte[], int, byte[]>? SpiDevice
+    {
+        get => spiDevice;
+        set
+        {
+            spiDevice = value;
+            Chip.Bus.Peripherals.Spi2.Device = value;
+        }
+    }
+
+    /// <summary>Called with each frame an RMT transmit channel finishes: the channel and its bits as a WS2812 reads
+    /// them (see <see cref="Rmt"/>).</summary>
+    public event Action<int, bool[]>? RmtFrameSent;
+
+    /// <summary>A board part's view of an RMT frame, before <see cref="RmtFrameSent"/>.</summary>
+    protected virtual void OnRmtFrame(int channel, bool[] bits)
+    {
+    }
+
+    /// <summary>Applies a voltage to a GPIO for the ADC to read (ADC1 channels 0 to 6 are GPIO0 to GPIO6). The pin's
+    /// digital level is not changed.</summary>
+    public void SetVoltage(int gpio, double volts) => pinVolts[gpio] = volts;
+
+    /// <summary>The PWM wave the LED PWM controller drives on a GPIO (frequency in hertz, duty cycle 0 to 65535), or
+    /// null if the pin is not an enabled output of a running LEDC channel.</summary>
+    public (double Hz, int Duty)? PwmOutput(int gpio) => Chip.Bus.Peripherals.Ledc.Output(Chip.Bus.Peripherals.Gpio, gpio);
 
     /// <summary>The header pins, in the order the board's documentation lists them.</summary>
     public IReadOnlyList<IDigitalPin> Pins => pins;
