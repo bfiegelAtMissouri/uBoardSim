@@ -10,9 +10,9 @@ namespace UBoardSim.Rp2040;
 
 /// <summary>
 /// The RP2040's address map, shared by both cores: the 16 KB boot ROM at 0, the flash through the XIP window at
-/// 0x10000000 (and its aliases to 0x13FFFFFF), XIP_CTRL, the 16 KB XIP cache as SRAM at 0x15000000, the SSI at
-/// 0x18000000, the 264 KB of SRAM (striped at 0x20000000, its four 64 KB banks one after another at 0x21000000), the
-/// APB and AHB peripherals at 0x40000000 and 0x50000000 with their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000
+/// 0x10000000 (and its aliases to 0x13FFFFFF), XIP_CTRL and the cache's tags (<see cref="XipCache"/>), the 16 KB XIP
+/// cache as SRAM at 0x15000000, the SSI at 0x18000000, the 264 KB of SRAM (striped at 0x20000000, its four 64 KB banks
+/// one after another at 0x21000000), the APB and AHB peripherals at 0x40000000 and 0x50000000 with their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000
 /// clear), and SIO at 0xD0000000, which <see cref="CoreBus"/> gives each core its own view of. An 8 or 16-bit write
 /// to a peripheral writes the byte or halfword to every lane of the word, as the hardware does. Writes to the ROM and
 /// the XIP window are ignored (the boot ROM is read-only, and TinyUSB writes through a null endpoint control pointer
@@ -29,10 +29,16 @@ public sealed class Rp2040Bus
     public QspiFlash Flash { get; }
     public Sio Sio { get; }
     readonly Dictionary<uint, IRpDevice> devices = [];
-    readonly RegisterMemory xipControl = new((0x00, 3));
+
+    /// <summary>XIP_CTRL and the XIP cache's tags, which count the cores' and the DMA's XIP accesses.</summary>
+    public XipCache XipCache { get; } = new();
 
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
     public bool InterruptsDirty { get; set; } = true;
+
+    /// <summary>Called with the address, and whether the access writes, before an access to SIO or to a peripheral's
+    /// registers.</summary>
+    public Action<uint, bool>? RegisterAccess { get; set; }
 
     public Rp2040Bus(QspiFlash flash, Sio sio)
     {
@@ -97,7 +103,7 @@ public sealed class Rp2040Bus
         if (0x1400_0000 == (address & 0xFFFF_C000))
         {
             alias = 0;
-            return xipControl;
+            return XipCache;
         }
         return devices.GetValueOrDefault(address & 0xFFFF_C000);
     }
@@ -107,6 +113,7 @@ public sealed class Rp2040Bus
         if (0xD000_0000 == (address & 0xFFFF_F000))
         {
             InterruptsDirty = true;
+            RegisterAccess?.Invoke(address, false);
             return Sio.Read(core, address & 0xFFF);
         }
         var memory = Memory(address, out int offset, out _);
@@ -117,6 +124,7 @@ public sealed class Rp2040Bus
         }
         if (Device(address, out uint deviceOffset, out _) is { } device)
         {
+            RegisterAccess?.Invoke(address, false);
             if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
             return device.Read(deviceOffset);
         }
@@ -129,6 +137,7 @@ public sealed class Rp2040Bus
         if (0xD000_0000 == (address & 0xFFFF_F000))
         {
             InterruptsDirty = true;
+            RegisterAccess?.Invoke(address, true);
             Sio.Write(core, address & 0xFFF, value);
             return;
         }
@@ -143,6 +152,7 @@ public sealed class Rp2040Bus
         }
         if (Device(address, out uint deviceOffset, out int alias) is { } device)
         {
+            RegisterAccess?.Invoke(address, true);
             InterruptsDirty = true;
             if (0 != alias && device is IRpAtomicDevice atomic)
             {
@@ -209,21 +219,49 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
     public CoreExecutionControl? Watcher { get; init; }
 
+    /// <summary>The address of the last instruction halfword fetched.</summary>
+    uint lastFetch = 1;
+
+    static bool InXipWindow(uint address) => 0x1000_0000 == (address & 0xFC00_0000);
+
+    /// <summary>Whether this bus is a core's, whose flash reads stall it (<see cref="TakeWaitCycles"/>); the DMA's is
+    /// not.</summary>
+    public bool StallsOnFlash { get; init; }
+
+    int waitCycles;
+
+    /// <summary>Counts an access in the XIP cache when <paramref name="address"/> is in the XIP window, with its stall
+    /// when it reads the flash.</summary>
+    void CountXip(uint address)
+    {
+        if (InXipWindow(address) && bus.XipCache.Access(address) && StallsOnFlash) waitCycles += XipCache.MissCycles;
+    }
+
+    public int TakeWaitCycles()
+    {
+        int cycles = waitCycles;
+        waitCycles = 0;
+        return cycles;
+    }
+
     public byte Read8(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);
+        CountXip(address);
         return bus.Read8(core, address);
     }
 
     public ushort Read16(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, false);
+        CountXip(address);
         return bus.Read16(core, address);
     }
 
     public uint Read32(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, false);
+        CountXip(address);
         return bus.Read32(core, address);
     }
 
@@ -245,5 +283,13 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
         bus.Write32(core, address, value);
     }
 
-    public ushort Fetch16(uint address) => bus.Read16(core, address);
+    /// <summary>An instruction fetch. The Cortex-M0+ fetches a word at a time, so a halfword that follows the last one
+    /// in the same word takes no new access; any other fetch reads its word, which the XIP cache counts.</summary>
+    public ushort Fetch16(uint address)
+    {
+        bool sameWord = lastFetch + 2 == address && 0 != (address & 2);
+        lastFetch = address;
+        if (!sameWord) CountXip(address);
+        return bus.Read16(core, address);
+    }
 }

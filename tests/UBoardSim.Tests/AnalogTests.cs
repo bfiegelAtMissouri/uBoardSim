@@ -54,6 +54,29 @@ public class AnalogTests
 
     private static double V(CircuitSimulation simulation, string pin) => simulation.Volts(PinRef.Parse(pin));
 
+    [Fact(DisplayName = "Analog: the KYX-3101B is common anode: a segment lights when its pin is pulled LOW through 330 Ω, and either common pin feeds it")]
+    public void Kyx3101bCommonAnode()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("ds1", "kyx-3101b")
+            .Part("ra", "resistor", ("ohms", 330))
+            .Part("rb", "resistor", ("ohms", 330))
+            .Part("rc", "resistor", ("ohms", 330))
+            .Part("rd", "resistor", ("ohms", 330))
+            .Part("rdp", "resistor", ("ohms", 330))
+            .Wire("supply.+", "ds1.COM", "rd.2").Wire("ds1.a", "ra.1").Wire("ds1.b", "rb.1").Wire("ds1.c", "rc.1")
+            .Wire("ds1.d", "rd.1").Wire("ds1.LDP", "rdp.1").Wire("supply.-", "ra.2", "rb.2", "rc.2", "rdp.2")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        simulation.RunMilliseconds(1);
+        var display = simulation.Part<SevenSegmentState>("ds1");
+        // a, b, and c pulled LOW light (a 7); d held HIGH stays dark; the left decimal point is bit 8.
+        Assert.Equal(0b1_0000_0111, display.LitSegments);
+        Assert.Equal('7', display.Digit);
+        Assert.InRange(simulation.Volts(PinRef.Parse("ds1.COM2")), 4.99, 5.0);
+    }
+
     [Fact(DisplayName = "Analog: a capacitor charging through a resistor reaches 63 % of the supply after one time constant")]
     public void RcCharging()
     {
@@ -216,14 +239,24 @@ public class AnalogTests
         Assert.False(Driver(false).Build().Part<LedState>("led1").IsOn);
     }
 
-    [Fact(DisplayName = "Analog: a bench supply with neither terminal on ground or a supply is reported")]
+    [Fact(DisplayName = "Analog: a bench supply wired into the board's circuit without a common ground is reported; an isolated one grounds its own circuit")]
     public void FloatingSupply()
     {
-        var simulation = new Design()
+        var joined = new Design()
             .Part("uno", "arduino-uno-r3")
             .Part("supply", "dc-supply", ("volts", 9))
+            .Part("r1", "resistor", ("ohms", 1000))
+            .Wire("supply.+", "r1.1").Wire("r1.2", "uno.D2")
             .Build();
-        Assert.Contains(simulation.Warnings, warning => warning.StartsWith("supply:", StringComparison.Ordinal));
+        Assert.Contains(joined.Warnings, warning => warning.StartsWith("supply:", StringComparison.Ordinal));
+        var isolated = new Design()
+            .Part("uno", "arduino-uno-r3")
+            .Part("supply", "dc-supply", ("volts", 9))
+            .Part("r1", "resistor", ("ohms", 1000))
+            .Wire("supply.+", "r1.1").Wire("r1.2", "supply.-")
+            .Build();
+        Assert.DoesNotContain(isolated.Warnings, warning => warning.StartsWith("supply:", StringComparison.Ordinal));
+        Assert.Equal(9, V(isolated, "r1.1"), 3);
     }
 
     [Fact(DisplayName = "Analog: a 1N4148 conducts forward at 0.6 V plus 14 Ω and blocks in reverse")]

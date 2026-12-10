@@ -13,8 +13,8 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// pad controls (PADS_BANK0) with their input enable and isolation latch, levels driven from outside
 /// (<see cref="Drive"/>), and the edge and level interrupts to each core. A pin's level is its output when its output
 /// is enabled, else what drives it from outside, else its pull (low when it has none). While a pad's ISO bit is set
-/// its output and output enable stay as they were when ISO was set (both 0 after reset). Of the peripheral functions
-/// only the UART TX pins drive: high, as an idle line, since characters are not shifted out bit by bit.
+/// its output and output enable stay as they were when ISO was set (both 0 after reset). The peripheral functions
+/// drive through <see cref="FunctionOutput"/>; without it, only the UART TX pins drive: high, as an idle line.
 /// </summary>
 public sealed class Gpio : IPinBank
 {
@@ -130,11 +130,44 @@ public sealed class Gpio : IPinBank
     }
 
     /// <summary>The input to the peripherals and SIO, after INOVER, while the pad's input is enabled.</summary>
-    public bool Input(int pin)
+    public bool Input(int pin) => InputFromLevel(pin, Level(pin));
+
+    bool InputFromLevel(int pin, bool level)
     {
-        bool level = 0 != (Pad[pin] & 0x40) && Level(pin);
+        level = 0 != (Pad[pin] & 0x40) && level;
         return ((Control[pin] >> 16) & 3) switch { 0 => level, 1 => !level, 2 => false, _ => true };
     }
+
+    readonly InputHistory history = new();
+
+    public void RecordInputs(ulong mask)
+    {
+        ulong now = 0;
+        for (ulong rest = mask & ((1UL << Pins) - 1); 0 != rest; rest &= rest - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            if (Input(pin)) now |= 1UL << pin;
+        }
+        history.Record(CycleCount, WithoutPwm(mask), now);
+    }
+
+    public ulong InputsAt(ulong cycle, ulong current) => history.At(cycle, current);
+
+    /// <summary><paramref name="mask"/> without the pins whose function is PWM. A PWM output's level follows from the
+    /// cycle it is read in, and its edges are not recorded as they happen, so the synchronizers pass it on as it is
+    /// in the cycle they are read.</summary>
+    ulong WithoutPwm(ulong mask)
+    {
+        ulong kept = mask;
+        for (ulong rest = mask & ((1UL << Pins) - 1); 0 != rest; rest &= rest - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            if (Pwm.Function == (Control[pin] & 0x1F)) kept &= ~(1UL << pin);
+        }
+        return kept;
+    }
+
+    public ulong LastInputChange => history.LastChange;
 
     public ulong InputBits
     {
@@ -153,9 +186,15 @@ public sealed class Gpio : IPinBank
     /// <summary>Recomputes the levels of the pins in <paramref name="mask"/> only.</summary>
     public void Update(ulong mask)
     {
-        ulong now = levels & ~mask;
-        for (int pin = 0; Pins > pin; ++pin)
-            if (0 != (mask & (1UL << pin)) && Level(pin)) now |= 1UL << pin;
+        ulong now = levels & ~mask, inputs = 0;
+        for (ulong rest = mask & ((1UL << Pins) - 1); 0 != rest; rest &= rest - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            bool level = Level(pin);
+            if (level) now |= 1UL << pin;
+            if (InputFromLevel(pin, level)) inputs |= 1UL << pin;
+        }
+        history.Record(CycleCount, WithoutPwm(mask), inputs);
         ulong changed = now ^ levels;
         if (0 == changed) return;
         ulong falling = changed & levels;

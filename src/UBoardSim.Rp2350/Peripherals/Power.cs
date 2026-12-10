@@ -101,6 +101,9 @@ public sealed class Watchdog : IRpDevice
         else countdown -= (uint)ticks;
     }
 
+    /// <summary>Clears REASON, as a reset that SYSRESETREQ asked for does.</summary>
+    public void ClearReason() => reason = 0;
+
     /// <summary>Restores CTRL and the countdown; the scratch registers and REASON stay.</summary>
     public void ChipReset()
     {

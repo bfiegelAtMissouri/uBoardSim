@@ -61,8 +61,10 @@ public class Rp2350Tests
         Assert.Equal(string.Concat(Enumerable.Repeat("Hello, world!\r\n", 4)), chip.Console.ToString());
         Assert.Equal(150_000_000ul, chip.Clocks.SystemHz);
         Assert.Equal(12_000_000ul, chip.Clocks.ReferenceHz);
+        // printf waits until UART0 has sent the line (stdio_flush), 15 characters at 115200 baud (1.30 ms), before the
+        // program sleeps for 1 s.
         for (int i = 1; lineTimes.Count > i; ++i)
-            Assert.InRange((double)(lineTimes[i] - lineTimes[i - 1]) / Millisecond, 999.9, 1000.1);
+            Assert.InRange((double)(lineTimes[i] - lineTimes[i - 1]) / Millisecond, 1001.2, 1001.4);
         // The boot ROM's redundancy checks all passed, and core 1 waits in the ROM for core 0 to launch it.
         Assert.Empty(chip.Redundancy[0].Failures);
         Assert.True(chip.Cores[1].Sleeping);
@@ -85,14 +87,19 @@ public class Rp2350Tests
         var chip = Boot("hello_timer");
         double start = RunUntil(chip, "Hello Timer!", 1);
         double fired = RunUntil(chip, " fired!", 3);
-        Assert.InRange(fired - start, 1999.0, 2001.0);
+        // Each character reaches the console as its stop bit ends (86.8 us at 115200 baud), so the line that reports the
+        // alarm arrives about 1.3 ms after the alarm.
+        Assert.InRange(fired - start, 2000.0, 2003.0);
         double first = RunUntil(chip, "Repeat at ", 1);
         chip.RunSeconds(0.6);
         var repeats = chip.Console.ToString().Split('\n').Where(line => line.StartsWith("Repeat at ")).ToList();
         Assert.Equal(2, repeats.Count);
         long[] times = repeats.Select(line => long.Parse(line["Repeat at ".Length..].Trim())).ToArray();
-        Assert.InRange(times[1] - times[0], 499_900, 500_100);
-        Assert.InRange(first - fired, 499.0, 501.0);
+        // The repeating timer's positive delay runs from the end of each callback, which waits for its line (19
+        // characters at 115200 baud, 1.65 ms) to leave UART0.
+        Assert.InRange(times[1] - times[0], 501_600, 501_800);
+        // The repeating timer starts once the line about the alarm has left UART0, and "Repeat at " takes 10 characters.
+        Assert.InRange(first - fired, 500.0, 502.5);
     }
 
     [Fact(DisplayName = "RP2350: blink toggles the Pico 2's LED (GPIO 25) every 250 ms through the GPIO coprocessor")]
@@ -360,5 +367,122 @@ public class Rp2350Tests
         Assert.Equal(0u, bus.Read32(Rom));
         Assert.Equal(0x5Au, bus.Read32(0x4003_80C4));  // SWCLK
         Assert.Equal(0x5Au, bus.Read32(0x4003_80C8));  // SWD
+    }
+
+    [Fact(DisplayName = "RP2350: QMI direct mode holds DIRECT_TX until chip select, and sends a 16-bit entry's low byte first")]
+    public void QmiDirectMode()
+    {
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        const uint Csr = 0x400D_0000, Tx = 0x400D_0004, Rx = 0x400D_0008;
+        bus.Write32(Tx, 0x9F);                                   // JEDEC ID, written with EN clear as the boot ROM does
+        Assert.Equal(0u, bus.Read32(Csr) & (1u << 11));          // TXEMPTY clear: it waits
+        bus.Write32(Csr, 0x5);                                   // EN and ASSERT_CS0N
+        Assert.Equal(1u << 11, bus.Read32(Csr) & (1u << 11));
+        bus.Write32(Tx, 1u << 18);                               // 16 bits: the ID's first two bytes
+        bus.Write32(Tx, 0);
+        bus.Write32(Csr, 0x1);
+        Assert.Equal(0xFFu, bus.Read32(Rx));
+        Assert.Equal(0x40EFu, bus.Read32(Rx));                   // the first byte back is the low byte
+        Assert.Equal(0x16u, bus.Read32(Rx));                     // 4 MB
+    }
+
+    [Fact(DisplayName = "RP2350: the frequency counter measures the source FC0_SRC numbers, and SYST_CALIB reads 0x2710")]
+    public void FrequencyCounterSources()
+    {
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        uint Measure(uint source)
+        {
+            bus.Write32(0x4001_00A0, source);
+            return bus.Read32(0x4001_00A8) >> 5;
+        }
+        Assert.Equal((uint)(chip.Clocks.ReferenceHz / 1000), Measure(8));
+        Assert.Equal((uint)(chip.Clocks.SystemHz / 1000), Measure(9));
+        Assert.Equal(0u, Measure(6));                                // GPIN0
+        Assert.Equal(32u, Measure(14));                              // the low-power oscillator
+        Assert.Equal(0x2710u, chip.Cores[0].SysTickCalibration);
+    }
+
+    [Fact(DisplayName = "RP2350: a TRNG sample takes 41 cycles plus 850 or 192 sample periods, as fitted to a Pico 2 W")]
+    public void TrngTiming()
+    {
+        ulong now = 0;
+        var trng = new UBoardSim.Rp2350.Peripherals.Trng { SystemCycles = () => now };
+        Assert.Equal(0x0Fu, trng.Read(0x1C0));
+        trng.Write(0x12C, 1);
+        now += 41 + 850 * 0xFFFFul - 1;
+        Assert.Equal(1u, trng.Read(0x1B8));                          // TRNG_BUSY
+        Assert.Equal(0u, trng.Read(0x110));
+        ++now;
+        Assert.Equal(1u, trng.Read(0x110));                          // TRNG_VALID
+        Assert.Equal(0u, trng.Read(0x1B8));
+        // pico-sdk's configuration: SAMPLE_CNT1 0 and the decorrelators bypassed.
+        trng.Reset();
+        trng.Write(0x130, 0);
+        trng.Write(0x138, 0xE);
+        trng.Write(0x12C, 1);
+        now += 232;
+        Assert.Equal(1u, trng.Read(0x1B8));
+        ++now;
+        Assert.Equal(0u, trng.Read(0x1B8));
+        for (uint offset = 0x114; 0x128 >= offset; offset += 4) trng.Read(offset);
+        Assert.Equal(1u, trng.Read(0x1B8));                          // reading EHR_DATA5 starts the next sample
+    }
+
+    /// <summary>A boot ROM image for the M33: core 1 parks; core 0 sets DEMCR.TRCENA and DWT_CTRL.CYCCNTENA, then
+    /// stores CYCCNT at 0x20000100 in a loop.</summary>
+    static byte[] CycleCountRom()
+    {
+        uint[] words =
+        [
+            0x20001000, 0x00000009, 0x4050F04F, 0x28006800, 0x4806D10B, 0x7180F04F, 0x48056001, 0x60012101, 0x68414A04,
+            0xBF006011, 0xE7FEE7FB, 0xE000EDFC, 0xE0001000, 0x20000100,
+        ];
+        return words.SelectMany(BitConverter.GetBytes).ToArray();
+    }
+
+    [Fact(DisplayName = "RP2350: DWT CYCCNT counts the core's cycles once DEMCR.TRCENA and CYCCNTENA are set")]
+    public void DwtCycleCount()
+    {
+        var chip = new Rp2350Chip();
+        chip.LoadRom(CycleCountRom());
+        var bus = new CoreBus(chip.Bus, 0);
+        chip.RunSeconds(0.0002);
+        uint start = bus.Read32(0x2000_0100);
+        ulong startCycles = chip.Cores[0].Cycles;
+        chip.RunSeconds(0.001);
+        uint counted = bus.Read32(0x2000_0100) - start;
+        double expected = chip.Cores[0].Cycles - startCycles;
+        Assert.True(1000 < counted);
+        Assert.InRange(counted, expected - 16, expected + 16);
+    }
+
+    [Fact(DisplayName = "RP2350: SYSRESETREQ restarts the chip, keeps POWMAN.CHIP_RESET and the watchdog scratch registers, and clears REASON")]
+    public void SystemResetRequest()
+    {
+        var chip = new Rp2350Chip();
+        chip.LoadRom(CycleCountRom());
+        var bus = new CoreBus(chip.Bus, 0);
+        Assert.Equal(1u << 16, bus.Read32(0x4010_002C));            // HAD_POR
+        bus.Write32(0x400D_800C, 0x1234_5678);
+        int resets = chip.ResetCount;
+        chip.Cores[0].SystemResetRequested!();
+        chip.RunRound();
+        Assert.Equal(resets + 1, chip.ResetCount);
+        Assert.Equal(1u << 16, bus.Read32(0x4010_002C));
+        Assert.Equal(0u, bus.Read32(0x400D_8008));
+        Assert.Equal(0x1234_5678u, bus.Read32(0x400D_800C));
+    }
+
+    [Fact(DisplayName = "RP2350: a core's access to an APB peripheral waits 1 cycle for a read and 2 for a write; SRAM and SIO none")]
+    public void ApbWaitStates()
+    {
+        var bus = new CoreBus(new Rp2350Chip().Bus, 0);
+        Assert.Equal(1, bus.AccessWaitCycles(0x400B_0028, false));     // TIMER0 TIMERAWL
+        Assert.Equal(2, bus.AccessWaitCycles(0x400D_800C, true));      // WATCHDOG SCRATCH0
+        Assert.Equal(0, bus.AccessWaitCycles(0x2000_0000, false));
+        Assert.Equal(0, bus.AccessWaitCycles(0x2008_0100, true));      // SRAM8
+        Assert.Equal(0, bus.AccessWaitCycles(0xD000_0004, false));     // SIO GPIO_IN
     }
 }

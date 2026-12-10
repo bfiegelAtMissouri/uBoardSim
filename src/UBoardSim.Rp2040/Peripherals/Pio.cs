@@ -10,11 +10,12 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// shared IRQ flags, driving and reading the GPIOs whose function selects this block. All nine instructions are
 /// executed with their delays, stalls, and wrap; on the RP2350 also its additions (MOV to PINDIRS, WAIT JMPPIN, IRQ
 /// PREV and NEXT, MOV between ISR or OSR and the RX FIFO's storage, the STATUS IRQ source, IN_COUNT, GPIOBASE, and the
-/// RXF_PUTGET registers). The state machines step together one cycle of clk_sys at a time; inputs are read directly
-/// (the 2-cycle input synchronizer is not modeled), and an output changed in a cycle is seen by the other state
-/// machines in the next, and the GPIOs see it at once (reported as it happens when something watches every change,
-/// otherwise at the end of the step). Higher-numbered state machines win when two write the same pin
-/// in one cycle.
+/// RXF_PUTGET registers). The state machines step together one cycle of clk_sys at a time. Each input passes through
+/// a 2-flip-flop synchronizer, so an instruction reads the level the pin had 2 cycles before, unless the pin's bit in
+/// INPUT_SYNC_BYPASS is set (bit n for the block's pin n, GPIO n + GPIOBASE). An output changed in a cycle is seen by
+/// the other state machines in the next (2 cycles later through the synchronizer), and the GPIOs see it at once
+/// (reported as it happens when something watches every change, otherwise at the end of the step). Higher-numbered
+/// state machines win when two write the same pin in one cycle.
 /// </summary>
 public sealed class Pio : IRpDevice, IRpReadEffects
 {
@@ -30,7 +31,11 @@ public sealed class Pio : IRpDevice, IRpReadEffects
     uint fifoDebug;
     uint pinValues, pinDirections;
     bool pinsChanged;
-    uint changedPins;
+    uint changedPins, unrecordedPins;
+
+    /// <summary>The clk_sys cycle being run (counted since power-on), and the cycle the next step starts at when its
+    /// caller gives none.</summary>
+    ulong now, nextCycle;
 
     /// <summary>The block's number (0 to 2), whose GPIO function is 6 + the number.</summary>
     public int Index { get; }
@@ -89,11 +94,18 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         0 != interruptEnable[line] && 0 != ((RawInterrupts | interruptForce[line]) & interruptEnable[line]);
 
     /// <summary>Runs the enabled state machines for <paramref name="systemCycles"/> cycles of clk_sys, starting at cycle
-    /// <paramref name="firstCycle"/> (counted since power-on). Pin changes are reported as they happen, each with its
-    /// cycle.</summary>
-    public void Tick(ulong systemCycles, ulong firstCycle = 0)
+    /// <paramref name="firstCycle"/> (counted since power-on), or where the last step ended. Pin changes are reported
+    /// as they happen, each with its cycle.</summary>
+    public void Tick(ulong systemCycles, ulong? firstCycle = null)
     {
+        ulong start = firstCycle ?? nextCycle;
+        nextCycle = start + systemCycles;
         if (0 == enabled) return;
+        Run(systemCycles, start);
+    }
+
+    void Run(ulong systemCycles, ulong firstCycle)
+    {
         uint watched = (uint)(pins.WatchedPins >> (int)gpioBase);
         for (ulong cycle = 0; systemCycles > cycle; ++cycle)
         {
@@ -109,18 +121,28 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                 continue;
             }
             bool anyRan = false;
-            pins.CycleCount = firstCycle + cycle;
+            now = firstCycle + cycle;
+            pins.CycleCount = now;
             for (int sm = 0; StateMachines > sm; ++sm)
             {
                 if (0 == (enabled & (1u << sm))) continue;
                 if (machines[sm].Clock()) anyRan = true;
             }
+            if (0 != unrecordedPins)
+            {
+                // The new outputs reach the inputs in the next cycle.
+                pins.CycleCount = now + 1;
+                pins.RecordInputs((ulong)unrecordedPins << (int)gpioBase);
+                unrecordedPins = 0;
+                pins.CycleCount = now;
+            }
             if (pinsChanged && 0 != (changedPins & watched)) ReportPins();
-            if (!anyRan && AllIdle())
+            if (!anyRan && AllIdle() && pins.LastInputChange + 2 <= now)
             {
                 // Every enabled machine is stalled. Only this block could release one within the step (a FIFO, an IRQ
                 // flag, or a pin it drives), and none of its machines moved, so nothing changes before the step ends:
-                // skip ahead. A pin another peripheral changes is seen at the next step.
+                // skip ahead, once the synchronizers hold the inputs' last change. A pin another peripheral changes is
+                // seen at the next step.
                 for (int sm = 0; StateMachines > sm; ++sm)
                     if (0 != (enabled & (1u << sm))) machines[sm].SkipClock(systemCycles - cycle - 1);
                 break;
@@ -158,13 +180,24 @@ public sealed class Pio : IRpDevice, IRpReadEffects
             int gpio = i + (int)gpioBase;
             if (count > gpio && pins.Input(gpio)) value |= 1u << i;
         }
-        return value;
+        return Synchronized(value);
     }
 
     bool PinInput(int index)
     {
         int gpio = (index & 31) + (int)gpioBase;
-        return pins.Count > gpio && pins.Input(gpio);
+        bool level = pins.Count > gpio && pins.Input(gpio);
+        uint bit = 1u << (index & 31);
+        return 0 != (Synchronized(level ? bit : 0) & bit);
+    }
+
+    /// <summary>The inputs <paramref name="current"/> (bit n for the block's pin n) as the state machines see them in
+    /// this cycle: those not bypassed as they were 2 cycles before.</summary>
+    uint Synchronized(uint current)
+    {
+        if (0xFFFF_FFFF == inputSyncBypass || pins.LastInputChange + 2 <= now) return current;
+        ulong delayed = pins.InputsAt(2 <= now ? now - 2 : 0, (ulong)current << (int)gpioBase) >> (int)gpioBase;
+        return (current & inputSyncBypass) | ((uint)delayed & ~inputSyncBypass);
     }
 
     void WritePins(uint values, uint mask, bool directions)
@@ -181,7 +214,11 @@ public sealed class Pio : IRpDevice, IRpReadEffects
             changedPins |= next ^ pinValues;
             pinValues = next;
         }
-        if (0 != changedPins) pinsChanged = true;
+        if (0 != changedPins)
+        {
+            pinsChanged = true;
+            unrecordedPins |= changedPins;
+        }
     }
 
     static uint Rotate(uint value, int shift) => (value << (shift & 31)) | (0 == (shift & 31) ? 0 : value >> (32 - (shift & 31)));
@@ -454,10 +491,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                     switch ((args >> 5) & 3)
                     {
                         case 0:
-                        {
-                            int gpio = (int)(idx + pio.gpioBase);
-                            return (pio.pins.Count > gpio && pio.pins.Input(gpio)) == polarity ? Outcome.Done : Outcome.Stall;
-                        }
+                            return pio.PinInput((int)idx) == polarity ? Outcome.Done : Outcome.Stall;
                         case 1:
                             return pio.PinInput((int)(((PinControl >> 15) & 31) + idx)) == polarity ? Outcome.Done : Outcome.Stall;
                         case 2:
@@ -856,7 +890,9 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                         m.ShiftControl = value & (rp2350 ? 0xFFFF_C01Fu : 0xFFFF_0000u);
                         break;
                     case 0x10:
+                        now = pins.CycleCount;
                         m.ExecuteNow((ushort)value);
+                        unrecordedPins = 0;
                         if (pinsChanged) ReportPins();
                         break;
                     case 0x14: m.PinControl = value; break;

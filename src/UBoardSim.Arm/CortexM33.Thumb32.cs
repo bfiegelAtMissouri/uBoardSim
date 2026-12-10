@@ -63,8 +63,9 @@ public sealed partial class CortexM33
     {
         if (15 == rd)
         {
+            flowChanged = true;
             r[15] = value & ~1u;
-            return 3;
+            return 2;
         }
         SetRegister(rd, value);
         return 1;
@@ -229,8 +230,9 @@ public sealed partial class CortexM33
                 | (uint)(first & 0x3F) << 12 | (uint)(second & 0x7FF) << 1;
             int offset = (int)(imm << 11) >> 11;
             if (!ConditionPassed(condition)) return 1;
+            flowChanged = true;
             r[15] = address + 4 + (uint)offset;
-            return 3;
+            return 2;
         }
         if (0 != (op1 & 1))
         {
@@ -240,8 +242,9 @@ public sealed partial class CortexM33
             uint value = sign << 24 | i1 << 23 | i2 << 22 | (uint)(first & 0x3FF) << 12 | (uint)(second & 0x7FF) << 1;
             int target = (int)(value << 7) >> 7;
             if (0 != (op1 & 4)) r[14] = (address + 4) | 1;
+            flowChanged = true;
             r[15] = address + 4 + (uint)target;
-            return 0 != (op1 & 4) ? 4 : 3;
+            return 2;
         }
         if (0 != op1) return Undefined(address, first);
         switch (op)
@@ -373,14 +376,15 @@ public sealed partial class CortexM33
                 {
                     if (i == rn) baseLoaded = true;
                     SetRegister(i, value);
+                    LateResult(i);
                 }
             }
             else StoreAligned32(cursor, Operand(i, address));
             cursor += 4;
         }
         if (writeBack && !baseLoaded) r[rn] = end;
-        int cycles = 1 + count;
-        if (newPc is uint pc) cycles += 2 + BranchWritePc(pc);
+        int cycles = count;
+        if (newPc is uint pc) cycles += 3 + BranchWritePc(pc);
         return cycles;
     }
 
@@ -399,13 +403,14 @@ public sealed partial class CortexM33
             // STREX.
             uint target = r[rn] + (uint)(second & 0xFF) * 4;
             r[rt2] = StoreExclusive(target, r[rt], 4);
-            return 2;
+            return 1;
         }
         if (0 == op1 && 1 == op2)
         {
             uint target = r[rn] + (uint)(second & 0xFF) * 4;
             r[rt] = LoadExclusive(target, 4);
-            return 2;
+            LateResult(rt);
+            return 1;
         }
         if (0 != (op1 & 2) || 2 == (op2 & 2) && 0 == (op1 & 2))
         {
@@ -421,6 +426,8 @@ public sealed partial class CortexM33
                 uint low = LoadAligned32(target), high = LoadAligned32(target + 4);
                 r[rt] = low;
                 r[rt2] = high;
+                LateResult(rt);
+                LateResult(rt2);
             }
             else
             {
@@ -428,7 +435,7 @@ public sealed partial class CortexM33
                 StoreAligned32(target + 4, r[rt2]);
             }
             if (writeBack) r[rn] = offsetAddress;
-            return 3;
+            return 2;
         }
         // op1 01: table branch, byte and halfword exclusives, and the load-acquire and store-release instructions.
         uint op3 = (uint)(second >> 4) & 15;
@@ -436,12 +443,14 @@ public sealed partial class CortexM33
         if (loadForm && 0 == op3)
         {
             uint target = Operand(rn, address) + r[rd];
+            flowChanged = true;
             r[15] = address + 4 + 2 * Load8(target);
             return 4;
         }
         if (loadForm && 1 == op3)
         {
             uint target = Operand(rn, address) + 2 * r[rd];
+            flowChanged = true;
             r[15] = address + 4 + 2 * Load16(target);
             return 4;
         }
@@ -449,17 +458,22 @@ public sealed partial class CortexM33
         switch (op3 >> 2)
         {
             case 1: // LDREXB, LDREXH, STREXB, STREXH
-                if (loadForm) r[rt] = LoadExclusive(r[rn], size);
-                else r[rd] = StoreExclusive(r[rn], r[rt], size);
-                return 2;
-            case 2: // LDAB, LDAH, LDA, STLB, STLH, STL
-                if (loadForm) r[rt] = LoadSized(r[rn], size);
-                else StoreSized(r[rn], r[rt], size);
-                return 2;
             case 3: // LDAEXB, LDAEXH, LDAEX, STLEXB, STLEXH, STLEX
-                if (loadForm) r[rt] = LoadExclusive(r[rn], size);
+                if (loadForm)
+                {
+                    r[rt] = LoadExclusive(r[rn], size);
+                    LateResult(rt);
+                }
                 else r[rd] = StoreExclusive(r[rn], r[rt], size);
-                return 2;
+                return 1;
+            case 2: // LDAB, LDAH, LDA, STLB, STLH, STL
+                if (loadForm)
+                {
+                    r[rt] = LoadSized(r[rn], size);
+                    LateResult(rt);
+                }
+                else StoreSized(r[rn], r[rt], size);
+                return 1;
             default:
                 return Undefined(address, first);
         }
@@ -533,7 +547,7 @@ public sealed partial class CortexM33
             default: Store32(target, value); break;
         }
         if (writeBack is uint updated) r[rn] = updated;
-        return 2;
+        return 1;
     }
 
     int LoadSingle(uint address, ushort first, ushort second)
@@ -571,7 +585,8 @@ public sealed partial class CortexM33
         if (writeBack is uint updated) r[rn] = updated;
         if (15 == rt) return 4 + BranchWritePc(value);
         SetRegister(rt, value);
-        return 2;
+        LateResult(rt);
+        return 1;
     }
 
     int DataProcessingRegister(uint address, ushort first, ushort second)
@@ -837,7 +852,8 @@ public sealed partial class CortexM33
                     r[rdHi] = 0;
                 }
                 else r[rdHi] = int.MinValue == dividend && -1 == divisor ? 0x8000_0000 : (uint)(dividend / divisor);
-                return DivideCycles(a, b);
+                LateResult(rdHi);
+                return DivideCycles(Magnitude(a), Magnitude(b));
             }
             case 3 when 15 == op2:
                 if (0 == b)
@@ -846,6 +862,7 @@ public sealed partial class CortexM33
                     r[rdHi] = 0;
                 }
                 else r[rdHi] = a / b;
+                LateResult(rdHi);
                 return DivideCycles(a, b);
             default:
                 return Undefined(address, first);
@@ -856,14 +873,6 @@ public sealed partial class CortexM33
     {
         r[15] = address;
         return Fault(ExceptionUsageFault, FaultDivideByZero);
-    }
-
-    /// <summary>Division takes 2 to 11 cycles: an estimate that grows with the quotient's length.</summary>
-    static int DivideCycles(uint dividend, uint divisor)
-    {
-        if (0 == divisor) return 2;
-        int bits = BitOperations.Log2(Math.Max(1u, dividend)) - BitOperations.Log2(divisor);
-        return Math.Clamp(2 + Math.Max(0, bits) / 3, 2, 11);
     }
 
     /// <summary>The coprocessor space: the floating-point unit (coprocessors 10 and 11) and the chip's coprocessors.

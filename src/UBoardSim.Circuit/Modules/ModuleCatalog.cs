@@ -368,6 +368,14 @@ public static class ModuleCatalog
                 "GND). Each rising edge of STEP moves a microstep (MS1 to MS3: full, 1/2, 1/4, 1/8, 1/16), forward " +
                 "with DIR high. Connect 1A, 1B, 2A, 2B to the stepper motor's A+, A-, B+, B-. GND and GND2 are " +
                 "joined."),
+            new(Row("drv2605l", "Haptic motor driver with vibration motor (DRV2605L)", Motors,
+                    "VIN", "GND", "SCL", "SDA", "IN", "OUT-", "OUT+"),
+                [],
+                "Adafruit's DRV2605L breakout (STEMMA QT) with an ERM coin vibration motor on OUT+ and OUT-. I2C " +
+                "address 0x5A. It starts in standby; the Adafruit_DRV2605 library takes it out, selects a ROM " +
+                "library, loads the waveform sequencer, and sets GO, or plays RTP_INPUT in real-time playback mode. " +
+                "IN (IN/TRIG) triggers the sequence in the external trigger modes. OUT+ carries the drive level " +
+                "times VIN, so a meter or the logic analyzer shows it, and the motor shakes while driven." + I2cNote),
             new(Row("stepper-motor", "Stepper motor, bipolar (200 steps)", Motors, "A-", "A+", "B+", "B-"), [],
                 "Two 20 Ω coils; the shaft follows their field, 1.8° a full step. With an A4988, it turns one way " +
                 "with DIR high and the other with DIR low."),

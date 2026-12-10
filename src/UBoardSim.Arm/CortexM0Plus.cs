@@ -16,9 +16,11 @@ namespace UBoardSim.Arm;
 /// MPU does not check accesses.
 /// <para>
 /// Cycles follow the Cortex-M0+ Technical Reference Manual's table for zero-wait-state memory and a single-cycle
-/// multiplier: one for most instructions, two for loads, stores, and taken branches, 1 + N for LDM, STM, PUSH, and POP
-/// (3 + N for a POP that loads PC), three for BL, MSR, MRS, and the barriers. Exception entry takes 15 cycles; an
-/// exception return adds 10 cycles for unstacking to the returning instruction's, an estimate.
+/// multiplier: one for most instructions, two for loads, stores, and taken branches (one for a single load or store to
+/// the I/O port, <see cref="IoPortMask"/>), 1 + N for LDM, STM, PUSH, and POP (3 + N for a POP that loads PC), three
+/// for BL, MSR, MRS, and the barriers, plus the wait states the bus reports (<see cref="IArmBus.TakeWaitCycles"/>).
+/// Exception entry takes 15 cycles; an exception return adds 10 cycles for unstacking to the returning instruction's,
+/// an estimate.
 /// </para>
 /// </summary>
 public sealed partial class CortexM0Plus
@@ -36,6 +38,14 @@ public sealed partial class CortexM0Plus
 
     /// <summary>The value CPUID reads: the Cortex-M0+ r0p1.</summary>
     public uint CpuId { get; init; } = 0x410C_C601;
+
+    /// <summary>The single-cycle I/O port: a single load or store to an address whose bits under
+    /// <see cref="IoPortMask"/> equal <see cref="IoPortBase"/> takes 1 cycle instead of 2 (the Cortex-M0+ TRM's
+    /// instruction timing). A mask of 0, the default, means the core has no I/O port.</summary>
+    public uint IoPortMask { get; init; }
+
+    /// <inheritdoc cref="IoPortMask"/>
+    public uint IoPortBase { get; init; }
 
     /// <summary>What SYST_CALIB reads.</summary>
     public uint SysTickCalibration { get; init; }
@@ -266,16 +276,16 @@ public sealed partial class CortexM0Plus
             else return Tick(1);
         }
         int exception = 0 != (pending.Bits & EnabledMask) ? PreemptingException() : 0;
-        if (0 != exception) return Tick(EnterException(exception, r[15]));
+        if (0 != exception) return Tick(EnterException(exception, r[15]) + bus.TakeWaitCycles());
         uint pc = r[15];
         try
         {
-            return Tick(Execute());
+            return Tick(Execute() + bus.TakeWaitCycles());
         }
         catch (ArmBusException)
         {
             r[15] = pc;
-            return Tick(Fault());
+            return Tick(Fault() + bus.TakeWaitCycles());
         }
     }
 
@@ -301,6 +311,18 @@ public sealed partial class CortexM0Plus
     public void CountSysTickReference(uint ticks)
     {
         if (0 != (sysTickControl & 1) && 0 == (sysTickControl & 4)) CountSysTick(ticks);
+    }
+
+    /// <summary>Reference-clock ticks until SysTick raises its interrupt, while it is enabled on the reference clock
+    /// (CLKSOURCE 0) with TICKINT set; otherwise null. A sleeping chip uses it to wake in time.</summary>
+    public ulong? SysTickReferenceTicksToInterrupt
+    {
+        get
+        {
+            if (0 == (sysTickControl & 1) || 0 != (sysTickControl & 4) || 0 == (sysTickControl & 2)) return null;
+            if (0 != sysTickCurrent) return sysTickCurrent;
+            return 0 == sysTickReload ? null : (ulong)sysTickReload + 1;
+        }
     }
 
     void CountSysTick(uint ticks)
@@ -434,22 +456,35 @@ public sealed partial class CortexM0Plus
 
     static bool InScs(uint address) => ScsLow <= address && ScsHigh > address;
 
+    /// <summary>The address of the last single load or store, for its cycle count.</summary>
+    uint accessAddress;
+
+    /// <summary>The cycles of a single load or store: 1 to the single-cycle I/O port, 2 elsewhere.</summary>
+    int SingleAccessCycles() => 0 != IoPortMask && IoPortBase == (accessAddress & IoPortMask) ? 1 : 2;
+
     uint Load32(uint address)
     {
+        accessAddress = address;
         if (0 != (address & 3)) throw new ArmBusException(address);
         return InScs(address) ? ReadScs(address) : bus.Read32(address);
     }
 
     uint Load16(uint address)
     {
+        accessAddress = address;
         if (0 != (address & 1)) throw new ArmBusException(address);
         return InScs(address) ? (ReadScs(address & ~3u) >> (int)(8 * (address & 2))) & 0xFFFF : bus.Read16(address);
     }
 
-    uint Load8(uint address) => InScs(address) ? (ReadScs(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF : bus.Read8(address);
+    uint Load8(uint address)
+    {
+        accessAddress = address;
+        return InScs(address) ? (ReadScs(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF : bus.Read8(address);
+    }
 
     void Store32(uint address, uint value)
     {
+        accessAddress = address;
         if (0 != (address & 3)) throw new ArmBusException(address, true);
         if (InScs(address)) WriteScs(address, value);
         else bus.Write32(address, value);
@@ -457,6 +492,7 @@ public sealed partial class CortexM0Plus
 
     void Store16(uint address, uint value)
     {
+        accessAddress = address;
         if (0 != (address & 1)) throw new ArmBusException(address, true);
         if (InScs(address)) WriteScsPart(address, value, 0xFFFF);
         else bus.Write16(address, (ushort)value);
@@ -464,6 +500,7 @@ public sealed partial class CortexM0Plus
 
     void Store8(uint address, uint value)
     {
+        accessAddress = address;
         if (InScs(address)) WriteScsPart(address, value, 0xFF);
         else bus.Write8(address, (byte)value);
     }

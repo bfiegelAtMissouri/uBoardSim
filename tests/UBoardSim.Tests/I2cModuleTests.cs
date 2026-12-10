@@ -293,6 +293,64 @@ public class I2cModuleTests
         Assert.Equal(0x20, Run(unpowered, new Script().Start().Send(0x77 << 1).Stop()).Statuses[1]);
     }
 
+    [Fact(DisplayName = "I2C modules: the DRV2605L haptic driver plays a strong click on its motor leads, and GO clears after it")]
+    public void Drv2605HapticClick()
+    {
+        var simulation = new CircuitSimulation(Bench("drv2605l", "VIN"), Library);
+        var motor = simulation.CreateVoltmeter(new PinRef("m", "OUT+"), new PinRef("m", "OUT-"));
+        var driver = simulation.Part<HapticMotorDriver>("m");
+        // As Adafruit_DRV2605: out of standby, library A, internal trigger, a strong click then the end, go(); then
+        // STATUS and GO read back.
+        var (statuses, bytes) = Run(simulation, new Script()
+            .Write(0x5A, 0x01, 0x00).Write(0x5A, 0x03, 0x01).Write(0x5A, 0x04, 0x01, 0x00).Write(0x5A, 0x0C, 0x01)
+            .ReadRegisters(0x5A, 0x00, 1).ReadRegisters(0x5A, 0x0C, 1), milliseconds: 5);
+        Assert.Equal(0x18, statuses[1]);                   // the address acknowledged
+        Assert.Equal(0xE0, bytes[0]);                      // STATUS: DEVICE_ID 7
+        Assert.Equal(1, bytes[1]);                         // GO: playing
+        Assert.Equal(1.0, driver.DriveLevel);
+        Assert.Equal(5.0, motor.Instant, 0.1);             // the full supply across the motor
+        simulation.RunMilliseconds(60);
+        Assert.Equal(0, driver.Chip.Register(0x0C));       // GO cleared after the 50 ms click
+        Assert.Equal(0, driver.DriveLevel);
+        Assert.Equal(0, motor.Instant, 0.01);
+        Assert.Equal(5.0, motor.Range.Maximum, 0.1);
+    }
+
+    private const string HapticHexVariable = "UBOARDSIM_HAPTIC_HEX";
+
+    /// <summary>
+    /// tests/Sketches/HapticCheck built for the Uno with the Adafruit_DRV2605 library (with
+    /// tools/build_arduino_sketch.sh; the HEX contains the Arduino core's LGPL code, so it is not kept here), named by
+    /// UBOARDSIM_HAPTIC_HEX; skipped without it.
+    /// </summary>
+    [Fact(DisplayName = "I2C modules: the HapticCheck sketch with Adafruit_DRV2605 reads STATUS, plays a click, RTP, and an edge-triggered buzz")]
+    public void Drv2605AdafruitSketch()
+    {
+        string? hex = Environment.GetEnvironmentVariable(HapticHexVariable);
+        Assert.SkipUnless(null != hex && File.Exists(hex), $"{HapticHexVariable} does not name a built HEX file.");
+        var project = Bench("drv2605l", "VIN", null, ("m.IN", "uno.D2"));
+        project.Part("uno").Program = hex;
+        var simulation = new CircuitSimulation(project, Library, serialBaud: 115200);
+        var motor = simulation.CreateVoltmeter(new PinRef("m", "OUT+"), new PinRef("m", "OUT-"));
+        var lines = new List<string>();
+        simulation.PowerOn();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.RunMilliseconds(400);
+        Assert.Contains("STATUS 0xE0", lines);
+        Assert.Contains("MODE 0x0", lines);
+        int Milliseconds(string prefix) =>
+            int.Parse(lines.First(line => line.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..]);
+        Assert.InRange(Milliseconds("click GO ms "), 48, 53);
+        Assert.Equal(5.0, motor.Range.Maximum, 0.1);       // the click at full drive
+        // Real-time playback at 0x40: 64/127 of the supply.
+        Assert.Equal(5.0 * 64 / 127, motor.Instant, 0.05);
+        simulation.RunMilliseconds(1200);
+        Assert.Contains("RTP done", lines);
+        Assert.InRange(Milliseconds("edge GO ms "), 398, 403);
+        Assert.Contains("done", lines);
+        Assert.Equal(0, motor.Instant, 0.01);
+    }
+
     [Fact(DisplayName = "Parallel LCD: on a 4-bit bus from switches, E's falling edges take the initialization and the text")]
     public void ParallelLcd()
     {

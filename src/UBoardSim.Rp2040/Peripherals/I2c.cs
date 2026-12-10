@@ -42,8 +42,9 @@ public sealed class I2cBus
 /// target (at IC_SAR, on <see cref="Bus"/>, where another controller can reach it). As a controller, IC_DATA_CMD
 /// commands go out one byte at a time: a START with the address (IC_TAR) before the first byte, a repeated START when
 /// the command asks for one or the direction changes, and a STOP after a command that asks for one. Each byte (and
-/// the address) takes 9 periods of SCL, HCNT + LCNT cycles of clk_sys for the speed in IC_CON, and a STOP one more
-/// period. A target that does not acknowledge its address or a written byte aborts the transfer (TX_ABRT with the reason in IC_TX_ABRT_SOURCE, the
+/// the address) takes 9 periods of SCL (see <see cref="PeriodCycles"/>, with the pull-ups' rise time), a START
+/// HCNT cycles more, and a STOP one more period and a rise. A target that does not acknowledge its address or a
+/// written byte aborts the transfer after that byte's acknowledge (TX_ABRT with the reason in IC_TX_ABRT_SOURCE, the
 /// transmit FIFO flushed, then a STOP). As a target, written bytes go to the receive FIFO (the controller waits while
 /// it is full) and a read raises RD_REQ and waits until software writes a byte. Interrupts, IC_STATUS, and the DMA
 /// requests follow the FIFO levels and the thresholds. 10-bit addressing and general calls are not modeled.
@@ -67,9 +68,17 @@ public sealed class I2c : IRpDevice, IRpReadEffects
 
     // The controller's transfer: the addressed target, the direction, and the byte being shifted.
     II2cTarget? addressed;
-    bool active, reading, byteInProgress, targetActive, firstByte, stopPending;
+    bool active, reading, byteInProgress, targetActive, firstByte, stopPending, addressNotAcknowledged;
     ushort command;
     ulong cyclesLeft;
+
+    /// <summary>The time SCL and SDA take to rise through the pads' pull-ups to the input threshold once released,
+    /// fitted to a Raspberry Pi Pico's write to an absent address at 400 kHz with only the pads' pull-ups (50 to 80
+    /// kOhm). Every bus is taken to have only those pull-ups.</summary>
+    public const double RiseNanoseconds = 500;
+
+    /// <summary>The frequency of clk_sys, which the controller counts, for the rise time.</summary>
+    public ulong SystemHz { get; set; }
 
     /// <summary>The I2C instance, 0 or 1, for its pins.</summary>
     public int Index { get; }
@@ -156,16 +165,30 @@ public sealed class I2c : IRpDevice, IRpReadEffects
         }
     }
 
-    ulong ByteCycles
+    /// <summary>The cycles of clk_sys SCL or SDA takes to rise.</summary>
+    ulong RiseCycles => (ulong)Math.Round(RiseNanoseconds * SystemHz / 1e9, MidpointRounding.AwayFromZero);
+
+    /// <summary>HCNT of the speed in IC_CON, SS or FS.</summary>
+    uint HighCount => sclCounts[1 == ((control >> 1) & 3) ? 0 : 2];
+
+    /// <summary>One SCL period: LCNT + 1 cycles low, then the rise, then HCNT + SPKLEN + 7 cycles high.</summary>
+    ulong PeriodCycles
     {
         get
         {
-            int speed = (int)((control >> 1) & 3);
-            int index = 1 == speed ? 0 : 2;
-            ulong period = Math.Max(2u, sclCounts[index] + sclCounts[index + 1] + spikeLength + 7);
-            return 9 * period;
+            uint lowCount = sclCounts[1 == ((control >> 1) & 3) ? 1 : 3];
+            return lowCount + 1 + RiseCycles + HighCount + spikeLength + 7;
         }
     }
+
+    /// <summary>A byte and its acknowledge: 9 periods of SCL.</summary>
+    ulong ByteCycles => 9 * PeriodCycles;
+
+    /// <summary>A START: SDA falls, and SCL follows HCNT cycles later.</summary>
+    ulong StartCycles => HighCount;
+
+    /// <summary>A STOP after the last acknowledge: one more period of SCL, then SDA's rise.</summary>
+    ulong StopCycles => PeriodCycles + RiseCycles;
 
     /// <summary>Takes the next command and sends the START and address if it needs them. Returns false after an
     /// address that no target acknowledged.</summary>
@@ -189,11 +212,14 @@ public sealed class I2c : IRpDevice, IRpReadEffects
             active = true;
             reading = read;
             raw |= ActivityBit;
-            cyclesLeft += ByteCycles;
+            cyclesLeft += StartCycles + ByteCycles;
             if (null == addressed)
             {
-                Abort(1);
-                return false;
+                // The address goes out and its acknowledge is sampled before the controller aborts.
+                cyclesLeft -= ByteCycles;
+                addressNotAcknowledged = true;
+                byteInProgress = true;
+                return true;
             }
         }
         transmit.Dequeue();
@@ -204,6 +230,13 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     /// <summary>Completes the byte in progress. Returns false while the target stretches the clock.</summary>
     bool FinishByte()
     {
+        if (addressNotAcknowledged)
+        {
+            addressNotAcknowledged = false;
+            byteInProgress = false;
+            Abort(1);
+            return true;
+        }
         if (reading)
         {
             var reply = addressed!.Read(out byte value);
@@ -233,9 +266,8 @@ public sealed class I2c : IRpDevice, IRpReadEffects
         byteInProgress = false;
         if (0 != (command & 0x200))
         {
-            // The STOP follows one SCL period after the byte's acknowledge.
             stopPending = true;
-            cyclesLeft = ByteCycles / 9;
+            cyclesLeft = StopCycles;
         }
         return true;
     }
@@ -246,7 +278,9 @@ public sealed class I2c : IRpDevice, IRpReadEffects
         transmit.Clear();
         abortSource = source | (flushed << 23);
         raw |= TxAbort;
-        Stop();
+        byteInProgress = addressNotAcknowledged = false;
+        stopPending = true;
+        cyclesLeft = StopCycles;
     }
 
     void Stop()
@@ -402,7 +436,7 @@ public sealed class I2c : IRpDevice, IRpReadEffects
                 {
                     transmit.Clear();
                     receive.Clear();
-                    active = byteInProgress = targetActive = false;
+                    active = byteInProgress = targetActive = stopPending = addressNotAcknowledged = false;
                     addressed = null;
                 }
                 break;

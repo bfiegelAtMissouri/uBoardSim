@@ -155,7 +155,7 @@ public sealed partial class CortexM0Plus
                 return 0 == (op & (1 << 10)) ? DataProcessing(op) : SpecialDataOrBranch(address, op);
             case 0b01001:
                 r[(op >> 8) & 7] = Load32(((address + 4) & ~3u) + (uint)(op & 0xFF) * 4);
-                return 2;
+                return SingleAccessCycles();
             case 0b01010: case 0b01011:
             {
                 uint target = r[rn] + r[(op >> 6) & 7];
@@ -170,32 +170,32 @@ public sealed partial class CortexM0Plus
                     case 6: r[rd] = Load8(target); break;
                     default: r[rd] = (uint)(short)Load16(target); break;
                 }
-                return 2;
+                return SingleAccessCycles();
             }
             case 0b01100:
                 Store32(r[rn] + (uint)((op >> 6) & 31) * 4, r[rd]);
-                return 2;
+                return SingleAccessCycles();
             case 0b01101:
                 r[rd] = Load32(r[rn] + (uint)((op >> 6) & 31) * 4);
-                return 2;
+                return SingleAccessCycles();
             case 0b01110:
                 Store8(r[rn] + (uint)((op >> 6) & 31), r[rd]);
-                return 2;
+                return SingleAccessCycles();
             case 0b01111:
                 r[rd] = Load8(r[rn] + (uint)((op >> 6) & 31));
-                return 2;
+                return SingleAccessCycles();
             case 0b10000:
                 Store16(r[rn] + (uint)((op >> 6) & 31) * 2, r[rd]);
-                return 2;
+                return SingleAccessCycles();
             case 0b10001:
                 r[rd] = Load16(r[rn] + (uint)((op >> 6) & 31) * 2);
-                return 2;
+                return SingleAccessCycles();
             case 0b10010:
                 Store32(r[13] + (uint)(op & 0xFF) * 4, r[(op >> 8) & 7]);
-                return 2;
+                return SingleAccessCycles();
             case 0b10011:
                 r[(op >> 8) & 7] = Load32(r[13] + (uint)(op & 0xFF) * 4);
-                return 2;
+                return SingleAccessCycles();
             case 0b10100:
                 r[(op >> 8) & 7] = ((address + 4) & ~3u) + (uint)(op & 0xFF) * 4;
                 return 1;

@@ -206,6 +206,61 @@ public class Esp32ClassicTests
         Assert.NotEqual(0u, i2s.Read(0x0C) & (1u << 14));
     }
 
+    [Fact(DisplayName = "ESP32: the timer group and RTC watchdogs reset unlocked, with the header's reset values, and lock on another key")]
+    public void WatchdogWriteProtectionResetsUnlocked()
+    {
+        var group = new ClassicTimerGroup();
+        // TIMG_WDTWPROTECT resets to the key (TRM section 11.3.3), so WDTCONFIG1 takes a write.
+        Assert.Equal(0x50D8_3AA1u, group.Read(0x64));
+        group.Write(0x4C, 5u << 16);
+        Assert.Equal(5u << 16, group.Read(0x4C));
+        group.Write(0x64, 0);                              // lock
+        group.Write(0x4C, 7u << 16);
+        Assert.Equal(5u << 16, group.Read(0x4C));
+        Assert.Equal(0x6000_2300u, group.Read(0x70));      // LACTCONFIG: LACT_CPST_EN and LACT_USE_REFTICK
+
+        var rtc = new ClassicRtc();
+        Assert.Equal(0x50D8_3AA1u, rtc.Read(0xA4));        // RTC_CNTL_WDTWPROTECT
+        Assert.Equal(0x4C80u, rtc.Read(0x8C));             // WDTCONFIG0: WDT_FLASHBOOT_MOD_EN, WDT_PAUSE_IN_SLP
+        Assert.Equal(0x1_F400u, rtc.Read(0x90));           // WDTCONFIG1, the stage 0 timeout
+        Assert.Equal(0xFFFu, rtc.Read(0x9C));              // WDTCONFIG4
+        rtc.Write(0x90, 1234);
+        Assert.Equal(1234u, rtc.Read(0x90));
+        rtc.Write(0xA4, 0);                                // lock
+        rtc.Write(0x90, 5678);
+        Assert.Equal(1234u, rtc.Read(0x90));
+    }
+
+    [Fact(DisplayName = "ESP32: DPORT, the UARTs, LEDC, and I2S0 read their header reset values")]
+    public void ClassicResetValues()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        // DPORT (ESP-IDF dport_reg.h).
+        Assert.Equal(0xF9C1_E06Fu, peripherals.Read32(0x3FF0_00C0));  // PERIP_CLK_EN
+        Assert.Equal(0x10u, peripherals.Read32(0x3FF0_0040));         // PRO_CACHE_CTRL: CACHE_FLUSH_ENA
+        Assert.Equal(0x8FFu, peripherals.Read32(0x3FF0_005C));        // APP_CACHE_CTRL1
+        Assert.Equal(1u, peripherals.Read32(0x3FF0_04A4));            // SHROM_MPU_TABLE0
+        Assert.Equal(15u, peripherals.Read32(0x3FF0_0540));           // IMMU_TABLE15
+        Assert.Equal(15u, peripherals.Read32(0x3FF0_0580));           // DMMU_TABLE15
+        Assert.Equal(16u, peripherals.Read32(0x3FF0_0104));           // PRO_MAC_INTR_MAP: no CPU interrupt
+        // UART2 (ESP-IDF uart_reg.h).
+        Assert.Equal(0x88u, peripherals.Read32(0x3FF6_E058));         // MEM_CONF: 128 bytes for each FIFO
+        Assert.Equal(0x00A4_0100u, peripherals.Read32(0x3FF6_E040));  // IDLE_CONF
+        Assert.Equal(0xF_FFFFu, peripherals.Read32(0x3FF6_E028));     // LOWPULSE
+        Assert.Equal(0x1000u, peripherals.Read32(0x3FF6_E018));       // AUTOBAUD
+        // LEDC (ESP-IDF ledc_reg.h): CONF1's DUTY_INC and the timers' RST.
+        Assert.Equal(1u << 30, peripherals.Read32(0x3FF5_900C));      // HSCH0_CONF1
+        Assert.Equal(1u << 30, peripherals.Read32(0x3FF5_9138));      // LSCH7_CONF1
+        Assert.Equal(1u << 24, peripherals.Read32(0x3FF5_9178));      // LSTIMER3_CONF
+        // I2S0 (ESP-IDF i2s_reg.h).
+        Assert.Equal(0x0003_0300u, peripherals.Read32(0x3FF4_F008));  // CONF
+        Assert.Equal(0x1820u, peripherals.Read32(0x3FF4_F020));       // FIFO_CONF: DSCR_EN, both data numbers 32
+        Assert.Equal(0x100u, peripherals.Read32(0x3FF4_F060));        // LC_CONF: OUT_EOF_MODE
+        Assert.Equal(4u, peripherals.Read32(0x3FF4_F0AC));            // CLKM_CONF: CLKM_DIV_NUM 4
+        Assert.Equal(0x0041_0186u, peripherals.Read32(0x3FF4_F0B0));  // SAMPLE_RATE_CONF
+        Assert.Equal(16, peripherals.I2s0.SlotBits);
+    }
+
     [Fact(DisplayName = "ESP32: a LEDC channel's frequency and duty come from its timer and DUTY, which DUTY_START applies and then clears")]
     public void LedcChannel()
     {

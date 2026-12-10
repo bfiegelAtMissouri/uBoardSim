@@ -60,8 +60,10 @@ public class Rp2040Tests
         Assert.Equal(string.Concat(Enumerable.Repeat("Hello, world!\r\n", 4)), chip.Console.ToString());
         Assert.Equal(125_000_000ul, chip.Clocks.SysHz);
         Assert.Equal(12_000_000ul, chip.Clocks.RefHz);
+        // printf waits until UART0 has sent the line (stdio_flush), 15 characters at 115200 baud (1.30 ms), before the
+        // program sleeps for 1 s.
         for (int i = 1; lineTimes.Count > i; ++i)
-            Assert.InRange((double)(lineTimes[i] - lineTimes[i - 1]) / Millisecond, 999.9, 1000.1);
+            Assert.InRange((double)(lineTimes[i] - lineTimes[i - 1]) / Millisecond, 1001.2, 1001.4);
         // Core 1 waits in the boot ROM for core 0 to launch it.
         Assert.True(chip.Cores[1].Sleeping);
         Assert.True(Rp2040Bus.RomSize > chip.Cores[1].Pc);
@@ -94,8 +96,9 @@ public class Rp2040Tests
         string[] repeats = chip.Console.ToString().Split("\r\n").Where(line => line.StartsWith("Repeat at ")).ToArray();
         Assert.Equal(11, repeats.Length);
         long[] times = repeats.Select(line => long.Parse(line["Repeat at ".Length..])).ToArray();
-        // A positive delay runs from the end of each callback, so the times creep; a negative one keeps a 500 ms period.
-        for (int i = 1; 5 > i; ++i) Assert.InRange(times[i] - times[i - 1], 500_000, 500_100);
+        // A positive delay runs from the end of each callback, so the times creep by the callback's time, mostly the 19
+        // characters of its line at 115200 baud (1.65 ms) that printf waits for; a negative one keeps a 500 ms period.
+        for (int i = 1; 5 > i; ++i) Assert.InRange(times[i] - times[i - 1], 501_600, 501_800);
         for (int i = 6; 11 > i; ++i) Assert.Equal(500_000, times[i] - times[i - 1]);
         Assert.Contains("cancelled... 1", chip.Console.ToString());
     }
@@ -181,6 +184,50 @@ public class Rp2040Tests
         Assert.Throws<UBoardSim.Arm.ArmBusException>(() => bus.Read32(0, 0x3000_0000));
     }
 
+    /// <summary>A boot ROM image: core 1 parks; core 0 sets the watchdog tick to 6 cycles of clk_ref, starts SysTick
+    /// with a reload of 0xFFFFFF and the CSR value the test leaves at 0x20000108, stores SYST_CALIB at 0x20000104, and
+    /// then stores SYST_CVR at 0x20000100 in a loop of LDR, STR, NOP, and B (7 cycles, so rounds end mid-instruction).
+    /// </summary>
+    static byte[] SysTickRom()
+    {
+        uint[] words =
+        [
+            0x20001000, 0x00000009, 0x6800480A, 0xD1102800, 0x490A4809, 0x480A6001, 0x6041490A, 0x60812100, 0x68994B09,
+            0x68C26001, 0x6882605A, 0x46C0601A, 0xE7FEE7FB, 0xD0000000, 0x4005802C, 0x00000206, 0xE000E010, 0x00FFFFFF,
+            0x20000100,
+        ];
+        return words.SelectMany(BitConverter.GetBytes).ToArray();
+    }
+
+    [Theory(DisplayName = "RP2040: SysTick counts the processor clock in step with the chip's time, its reference clock is the watchdog tick, and SYST_CALIB reads 0x270F")]
+    [InlineData(5u)]
+    [InlineData(1u)]
+    public void SysTickClocks(uint control)
+    {
+        var chip = new Rp2040Chip();
+        chip.LoadRom(SysTickRom());
+        chip.Bus.Write32(0, 0x2000_0108, control);
+        chip.RunSeconds(0.0005);
+        uint startCount = chip.Bus.Read32(0, 0x2000_0100);
+        ulong startTime = chip.TimePicoseconds;
+        chip.RunSeconds(0.002);
+        uint counted = (startCount - chip.Bus.Read32(0, 0x2000_0100)) & 0xFF_FFFF;
+        UInt128 elapsed = chip.TimePicoseconds - startTime;
+        Assert.Equal(0x270Fu, chip.Bus.Read32(0, 0x2000_0104));
+        if (0 != (control & 4))
+        {
+            // The processor clock: within the loop's 7 cycles of clk_sys's count over the same time.
+            double expected = (double)(elapsed * chip.Clocks.SysHz / 1_000_000_000_000);
+            Assert.InRange(counted, expected - 7, expected + 7);
+        }
+        else
+        {
+            // The reference: one count per watchdog tick, 6 cycles of clk_ref.
+            double expected = (double)(elapsed * chip.Clocks.RefHz / 1_000_000_000_000) / 6;
+            Assert.InRange(counted, expected - 2, expected + 2);
+        }
+    }
+
     [Fact(DisplayName = "RP2040: SYSCFG, PADS_QSPI, and IO_QSPI start at pico-sdk's reset values")]
     public void ResetValues()
     {
@@ -198,6 +245,8 @@ public class Rp2040Tests
     {
         var chip = new Rp2040Chip();
         var bus = chip.Bus;
+        ulong now = 0;
+        chip.Flash.TimePicoseconds = () => now;
         byte[] Command(params byte[] bytes)
         {
             bus.Write32(0, 0x4001_800C, 2u << 8);    // CS low
@@ -215,12 +264,20 @@ public class Rp2040Tests
         Command(0x06);
         Assert.Equal(0x02, Command(0x05, 0)[1]);     // WEL
         Command(0x02, 0x00, 0x10, 0x00, 0x12, 0x34);
-        Assert.Equal(0x00, Command(0x05, 0)[1]);
+        Assert.Equal(0x03, Command(0x05, 0)[1]);     // BUSY and WEL while the page programs
+        Assert.Equal(0xFF, Command(0x9F, 0, 0, 0)[1]); // other commands are ignored while BUSY
+        now += 400_000_000;
+        Assert.Equal(0x03, Command(0x05, 0)[1]);
+        now += 1_000_000;
+        Assert.Equal(0x00, Command(0x05, 0)[1]);     // done 401 us later; WEL clears
         Assert.Equal([0x12, 0x34, 0xFF], Command(0x03, 0x00, 0x10, 0x00, 0, 0, 0)[4..]);
         Assert.Equal(0x12, bus.Read8(0, 0x1000_1000));
         Command(0x06);
         Command(0x20, 0x00, 0x10, 0x00);
         Assert.Equal(0xFF, bus.Read8(0, 0x1000_1000));
+        Assert.Equal(0x03, Command(0x05, 0)[1]);
+        now += 31_658_000_000;                       // a sector erase takes 31.658 ms
+        Assert.Equal(0x00, Command(0x05, 0)[1]);
         // Without write enable a program does nothing.
         Command(0x02, 0x00, 0x20, 0x00, 0x00);
         Assert.Equal(0xFF, bus.Read8(0, 0x1000_2000));
@@ -231,8 +288,12 @@ public class Rp2040Tests
     {
         var chip = new Rp2040Chip();
         var bus = chip.Bus;
+        ulong cycle = 100;
+        bus.Sio.CoreCycles = _ => cycle;
         bus.Write32(0, 0xD000_0068, unchecked((uint)-7));    // SDIVIDEND
         bus.Write32(0, 0xD000_006C, 2);                      // SDIVISOR
+        Assert.Equal(2u, bus.Read32(0, 0xD000_0078));        // DIRTY, not yet READY
+        cycle += 9;
         Assert.Equal(3u, bus.Read32(0, 0xD000_0078));        // READY, DIRTY
         Assert.Equal(unchecked((uint)-1), bus.Read32(0, 0xD000_0074));
         Assert.Equal(unchecked((uint)-3), bus.Read32(0, 0xD000_0070));
@@ -252,6 +313,76 @@ public class Rp2040Tests
         Assert.Equal(0xABCDu, bus.Read32(1, 0xD000_0058));
         bus.Read32(0, 0xD000_0058);
         Assert.Equal(8u, bus.Read32(0, 0xD000_0050) & 8);   // ROE
+    }
+
+    /// <summary>Places Thumb <paramref name="code"/> at 0x20000000 for core 0, with its registers r0 to r7 set from
+    /// <paramref name="registers"/>, and parks core 1 in a loop.</summary>
+    static void LoadCode(Rp2040Chip chip, ushort[] code, params uint[] registers)
+    {
+        for (int i = 0; code.Length > i; ++i) chip.Bus.Write16(0, 0x2000_0000 + 2 * (uint)i, code[i]);
+        chip.Bus.Write16(0, 0x2000_1000, 0xE7FE);                               // b .
+        for (int i = 0; registers.Length > i; ++i) chip.Cores[0].SetRegister(i, registers[i]);
+        chip.Cores[0].SetRegister(15, 0x2000_0000);
+        chip.Cores[1].SetRegister(15, 0x2000_1000);
+    }
+
+    const ushort Nop = 0xBF00, Loop = 0xE7FE;
+
+    /// <summary>The count of the RP2040 audit's PIO program: core 0 enables a state machine that counts down X until
+    /// its JMP pin (GPIO 6) reads 1, then sets GPIO 6 through SIO 22 cycles later.</summary>
+    static uint PioCountUntilPin(bool bypass)
+    {
+        var chip = new Rp2040Chip();
+        var bus = chip.Bus;
+        const uint pio = 0x5020_0000, sm0 = pio + 0xC8;
+        // 0: mov x, ~null; 1: jmp pin 3; 2: jmp x-- 1; 3: mov isr, x; 4: push block; 5: jmp 5
+        bus.Write32(0, 0x4000_F000, 1u << 10);                                  // RESETS: take PIO0 out of reset
+        ushort[] program = [0xA02B, 0x00C3, 0x0041, 0xA0C1, 0x8020, 0x0005];
+        for (int i = 0; program.Length > i; ++i) bus.Write32(0, pio + 0x48 + 4 * (uint)i, program[i]);
+        bus.Write32(0, sm0 + 0x04, 6u << 24 | 0x1Fu << 12);                    // EXECCTRL: JMP_PIN 6
+        bus.Write32(0, sm0 + 0x10, 0x0000);                                     // jmp 0
+        if (bypass) bus.Write32(0, pio + 0x38, 1u << 6);                        // INPUT_SYNC_BYPASS
+        bus.Write32(0, 0x4001_4034, 5);                                         // GPIO6_CTRL: SIO
+        bus.Write32(0, 0xD000_0024, 1u << 6);                                   // GPIO_OE_SET
+        // str r0, [r1]; 20 nops; str r2, [r3]; b .
+        var code = new List<ushort> { 0x6008 };
+        code.AddRange(Enumerable.Repeat(Nop, 20));
+        code.AddRange([0x601A, Loop]);
+        LoadCode(chip, [.. code], 1, pio, 1u << 6, 0xD000_0014);
+        for (int round = 0; 4 > round; ++round) chip.RunRound();
+        Assert.Equal(1u, (bus.Read32(0, pio + 0x0C) >> 4) & 0xF);              // FLEVEL: one word in RX FIFO 0
+        return ~bus.Read32(0, pio + 0x20);
+    }
+
+    [Fact(DisplayName = "RP2040: PIO sees a core's CTRL and GPIO_OUT_SET writes in the cycles they take effect, through the 2-cycle input synchronizer unless INPUT_SYNC_BYPASS is set")]
+    public void PioInputSynchronizer()
+    {
+        // Measured on a Raspberry Pi Pico: 11 counts synchronized, 10 bypassed (2 PIO cycles each).
+        Assert.Equal(11u, PioCountUntilPin(false));
+        Assert.Equal(10u, PioCountUntilPin(true));
+    }
+
+    [Fact(DisplayName = "RP2040: SIO GPIO_IN reads an output set through GPIO_OUT_SET 2 cycles late unless SYSCFG PROC_IN_SYNC_BYPASS is set")]
+    public void SioInputSynchronizer()
+    {
+        // Measured on a Raspberry Pi Pico, with n NOPs between the store and the load: n = 0 to 5 read 0 0 1 1 1 1
+        // synchronized, and 1 for every n bypassed.
+        foreach (bool bypass in new[] { false, true })
+            for (int n = 0; 6 > n; ++n)
+            {
+                var chip = new Rp2040Chip();
+                var bus = chip.Bus;
+                bus.Write32(0, 0x4001_4034, 5);                                 // GPIO6_CTRL: SIO
+                bus.Write32(0, 0xD000_0024, 1u << 6);                           // GPIO_OE_SET
+                if (bypass) bus.Write32(0, 0x4000_400C, 1u << 6);               // PROC_IN_SYNC_BYPASS
+                // str r0, [r1] (GPIO_OUT_SET); n nops; ldr r4, [r2] (GPIO_IN); b .
+                var code = new List<ushort> { 0x6008 };
+                code.AddRange(Enumerable.Repeat(Nop, n));
+                code.AddRange([0x6814, Loop]);
+                LoadCode(chip, [.. code], 1u << 6, 0xD000_0014, 0xD000_0004);
+                chip.RunRound();
+                Assert.Equal(bypass || 2 <= n, 0 != (chip.Cores[0].GetRegister(4) & (1u << 6)));
+            }
     }
 
     [Fact(DisplayName = "RP2040: a watchdog reset restarts the cores, keeping SRAM and the scratch registers")]

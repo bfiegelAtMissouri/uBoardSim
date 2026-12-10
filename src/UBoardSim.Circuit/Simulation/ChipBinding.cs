@@ -52,7 +52,7 @@ public sealed class ChipBinding : IChipIo
         this.supplyVolts = supplyVolts;
         var family = ChipFamily.Ttl == spec.Family
             ? Ttl
-            : new LogicFamily(ChipFamily.Hc == spec.Family ? "74HC" : "CD4000", 0.3 * supplyVolts, 0.7 * supplyVolts);
+            : LogicFamily.Cmos(ChipFamily.Hc == spec.Family ? "74HC" : "CD4000", supplyVolts);
         InputPins = spec.Inputs;
         foreach (string pin in spec.Inputs)
         {

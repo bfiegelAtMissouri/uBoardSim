@@ -1,0 +1,7 @@
+Raspberry Pi Pico 2 W (RP2350), pico-sdk 2.3.1, rp2350_audit2.uf2 copied to the RP2350 drive, one repetition of the output:
+
+RP2350 audit 2, clk_sys 150000000 Hz
+RP2350-5 cycles for 10000 iterations from SRAM: SUBS BNE 30000; LDR SUBS BNE 40000; LDR ADDS(use) SUBS BNE 60000; STR SUBS BNE 40000; LDR LDR SUBS BNE 50000; SUBS BEQ(not taken) B 30002
+RP2350-7 ROSC CTRL 0x00fabaa0 FREQA 0x00000000 FREQB 0x00000000 DIV 0x0000aa08 PHASE 0x00000008, ROSC_CLKSRC 11717 kHz
+RP2350-11 TRNG default (SAMPLE_CNT1 0xffff): 371370 us, VALID 0x1, RNG_ISR 0x1; pico-sdk setup: BUSY clear after 233 cycles, then 1 us, VALID 0x1, RNG_ISR 0x1
+done

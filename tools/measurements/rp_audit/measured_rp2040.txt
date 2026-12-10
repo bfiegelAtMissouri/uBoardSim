@@ -1,0 +1,9 @@
+Raspberry Pi Pico (RP2040), pico-sdk 2.3.1, rp_audit.uf2, one repetition of the output:
+
+RP2040 audit measurements, clk_sys 125000000 Hz
+RP-11 UART1 115200: one byte, write to BUSY clear: 11053 cycles; FR after 32 writes 0x10f, after 33 0x12f
+RP-15 PWM TOP 99 div 1, cycles for 1000 wraps: phase-correct 199902, normal 99998
+RP-17 PIO counts (2 cycles each) until GPIO6 reads 1: synchronized 261 11 11, bypassed 10 10 10
+RP-5 SysTick: SYST_CALIB 0x0000270f, reference ticks in 1000 us 1001
+RP-2 flash: 4 KB sector erase 31779 us, 256-byte page program 594 us
+done

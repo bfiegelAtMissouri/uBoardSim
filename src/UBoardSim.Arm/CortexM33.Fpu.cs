@@ -386,7 +386,8 @@ public sealed partial class CortexM33
             case 4:
                 if (op) return Undefined(address, first);
                 s[singleD] = Divide(sn, sm);
-                return 14;
+                floatingDivideDestination = singleD;
+                return 1;
             case 5:
                 s[singleD] = FusedMultiplyAdd(Negate(sd), op ? Negate(sn) : sn, sm);
                 return 1;
@@ -419,7 +420,8 @@ public sealed partial class CortexM33
                 if (opBit)
                 {
                     s[singleD] = SquareRoot(sm);
-                    return 14;
+                    floatingDivideDestination = singleD;
+                    return 1;
                 }
                 s[singleD] = Negate(sm);
                 return 1;
@@ -532,7 +534,7 @@ public sealed partial class CortexM33
                 if (load) s[firstRegister + i] = LoadAligned32(target + 4 * (uint)i);
                 else StoreAligned32(target + 4 * (uint)i, s[firstRegister + i]);
             }
-            return 2;
+            return words;
         }
         if (index == add) return Undefined(address, first);
         // VLDM, VSTM, VPUSH, VPOP: imm8 words.
@@ -546,7 +548,7 @@ public sealed partial class CortexM33
             else StoreAligned32(target, s[firstRegister + i]);
         }
         if (writeBack) r[rn] = add ? r[rn] + imm : r[rn] - imm;
-        return 1 + count;
+        return count;
     }
 
     /// <summary>The Armv8 floating-point instructions with the unconditional encodings (hw1 0xFE00 to 0xFEFF).</summary>

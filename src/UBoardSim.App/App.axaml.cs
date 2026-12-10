@@ -4,6 +4,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 
 namespace UBoardSim.App;
 
@@ -14,6 +15,10 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // An exception thrown on the user interface thread is reported and the app goes on, so the design is not
+        // lost; a failure that repeats ten times in five seconds ends the app instead.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+            e.Handled = CrashLog.Report(e.Exception, "the user interface thread").MayContinue;
         switch (ApplicationLifetime)
         {
             case IClassicDesktopStyleApplicationLifetime desktop:

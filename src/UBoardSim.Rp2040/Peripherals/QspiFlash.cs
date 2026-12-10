@@ -8,8 +8,10 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// <summary>
 /// A Winbond W25Q16JV-style SPI flash, as the Raspberry Pi Pico carries: read (03h), fast read (0Bh), the status
 /// registers (05h, 35h, 15h, 01h, 31h), write enable and disable, page program (02h), sector, block, and chip erase,
-/// JEDEC ID (9Fh), unique ID (4Bh), and device ID (90h, ABh). Programs and erases finish at once (status BUSY never
-/// reads 1). Other commands are ignored.
+/// JEDEC ID (9Fh), unique ID (4Bh), and device ID (90h, ABh). Other commands are ignored. With
+/// <see cref="TimePicoseconds"/> set, a program, erase, or status register write keeps status BUSY set for its
+/// duration and clears WEL when it ends, and the flash ignores every command but the status reads while BUSY;
+/// without it they finish at once.
 /// </summary>
 public sealed class QspiFlash(int size = 2 << 20)
 {
@@ -20,11 +22,61 @@ public sealed class QspiFlash(int size = 2 << 20)
     int command = -1;
     int count;
     uint address;
+    const int IgnoredCommand = 0x100;
     static readonly byte[] UniqueId = [0xE6, 0x60, 0x58, 0x38, 0x83, 0x48, 0x2B, 0x2F];
     readonly List<byte> statusWrite = [];
     bool writeCommand;
 
+    // Durations of the operations that set BUSY. The defaults for a sector erase and a page program are fitted to a
+    // Raspberry Pi Pico, whose pico-sdk flash_range_erase of one sector took 31779 us and flash_range_program of one
+    // page 594 us, less the simulator's time for the boot ROM routines around them and the XIP cache misses after them
+    // (121 us and 193 us). The block erases, the chip erase, and the status register write take Winbond's typical times
+    // for the W25Q16JV.
+
+    /// <summary>How long a 4 KB sector erase keeps BUSY set.</summary>
+    public ulong SectorErasePicoseconds { get; init; } = 31_658_000_000;
+
+    /// <summary>How long a page program keeps BUSY set, whatever its length.</summary>
+    public ulong PageProgramPicoseconds { get; init; } = 401_000_000;
+
+    const ulong Block32ErasePicoseconds = 120_000_000_000, Block64ErasePicoseconds = 150_000_000_000;
+    const ulong ChipErasePicoseconds = 5_000_000_000_000, StatusWritePicoseconds = 10_000_000_000;
+
+    // Winbond's capacity code: log2 of the size in bytes (0x15 for 2 MB, 0x16 for 4 MB), and the device ID one less.
+    byte CapacityCode => (byte)System.Numerics.BitOperations.Log2((uint)Data.Length);
+
+    /// <summary>The current time in picoseconds, which times programs and erases; null finishes them at once.</summary>
+    public Func<ulong>? TimePicoseconds { get; set; }
+
+    ulong busyUntil;
+    bool operating;
+
     bool WriteEnabled => 0 != (status1 & 2);
+
+    /// <summary>Whether a program, erase, or status register write is under way, which status bit 0 (BUSY) shows.
+    /// When one ends, WEL clears.</summary>
+    bool Busy
+    {
+        get
+        {
+            if (!operating) return false;
+            if (TimePicoseconds is { } now && now() < busyUntil) return true;
+            operating = false;
+            status1 &= 0xFD;
+            return false;
+        }
+    }
+
+    void StartOperation(ulong picoseconds)
+    {
+        if (TimePicoseconds is not { } now)
+        {
+            status1 &= 0xFD;
+            return;
+        }
+        busyUntil = now() + picoseconds;
+        operating = true;
+    }
 
     public void Select()
     {
@@ -49,26 +101,32 @@ public sealed class QspiFlash(int size = 2 << 20)
         }
         switch (command)
         {
-            case 0x20: Erase(address & ~0xFFFu, 0x1000); break;
-            case 0x52: Erase(address & ~0x7FFFu, 0x8000); break;
-            case 0xD8: Erase(address & ~0xFFFFu, 0x10000); break;
-            case 0xC7: case 0x60: Erase(0, (uint)Data.Length); break;
+            case 0x20: Erase(address & ~0xFFFu, 0x1000, SectorErasePicoseconds); break;
+            case 0x52: Erase(address & ~0x7FFFu, 0x8000, Block32ErasePicoseconds); break;
+            case 0xD8: Erase(address & ~0xFFFFu, 0x10000, Block64ErasePicoseconds); break;
+            case 0xC7: case 0x60: Erase(0, (uint)Data.Length, ChipErasePicoseconds); break;
+            case 0x02: StartOperation(PageProgramPicoseconds); break;
             case 0x01:
                 if (0 < statusWrite.Count) status1 = (byte)((status1 & 3) | (statusWrite[0] & 0xFC));
                 if (1 < statusWrite.Count) status2 = statusWrite[1];
+                StartOperation(StatusWritePicoseconds);
                 break;
             case 0x31:
                 if (0 < statusWrite.Count) status2 = statusWrite[0];
+                StartOperation(StatusWritePicoseconds);
+                break;
+            default:
+                if (writeCommand) status1 &= 0xFD;
                 break;
         }
-        if (writeCommand) status1 &= 0xFD;
         command = -1;
     }
 
-    void Erase(uint start, uint length)
+    void Erase(uint start, uint length, ulong picoseconds)
     {
         if (start + length > Data.Length) return;
         Array.Fill(Data, (byte)0xFF, (int)start, (int)length);
+        StartOperation(picoseconds);
     }
 
     /// <summary>Shifts one byte in and returns the byte shifted out at the same time.</summary>
@@ -77,8 +135,14 @@ public sealed class QspiFlash(int size = 2 << 20)
         if (!selected) return 0xFF;
         if (0 > command)
         {
-            command = input;
             count = 0;
+            // While BUSY the flash takes only the status reads; it ignores the rest of a command it ignores.
+            if (Busy && 0x05 != input && 0x35 != input && 0x15 != input)
+            {
+                command = IgnoredCommand;
+                return 0xFF;
+            }
+            command = input;
             switch (input)
             {
                 case 0x06: status1 |= 2; break;
@@ -105,7 +169,7 @@ public sealed class QspiFlash(int size = 2 << 20)
                 ++address;
                 return value;
             }
-            case 0x05: return status1;
+            case 0x05: return Busy ? (byte)(status1 | 1) : status1;
             case 0x35: return status2;
             case 0x15: return status3;
             case 0x01: case 0x31:
@@ -126,10 +190,10 @@ public sealed class QspiFlash(int size = 2 << 20)
             case 0x20: case 0x52: case 0xD8:
                 if (3 > index) address = (address << 8) | input;
                 return 0xFF;
-            case 0x9F: return index switch { 0 => 0xEF, 1 => 0x40, 2 => 0x15, _ => 0xFF };
+            case 0x9F: return index switch { 0 => 0xEF, 1 => 0x40, 2 => CapacityCode, _ => 0xFF };
             case 0x4B: return 4 <= index && 12 > index ? UniqueId[index - 4] : (byte)0xFF;
-            case 0x90: return 3 > index ? (byte)0xFF : 0 == (index - 3) % 2 ? (byte)0xEF : (byte)0x14;
-            case 0xAB: return 3 > index ? (byte)0xFF : (byte)0x14;
+            case 0x90: return 3 > index ? (byte)0xFF : 0 == (index - 3) % 2 ? (byte)0xEF : (byte)(CapacityCode - 1);
+            case 0xAB: return 3 > index ? (byte)0xFF : (byte)(CapacityCode - 1);
             default: return 0xFF;
         }
     }

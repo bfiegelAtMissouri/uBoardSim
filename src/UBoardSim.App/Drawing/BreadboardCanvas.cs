@@ -474,7 +474,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "potentiometer" => "pot",
             "pushbutton" => "sw",
             "st7789-240x320" => "screen",
-            "kyx-3102as" => "digit",
+            "kyx-3102as" or "kyx-3101b" => "digit",
             "slide-switch" or "dip-switch-8" => "sw",
             "slide-potentiometer" => "pot",
             "analog-joystick" => "joystick",
@@ -505,6 +505,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "servo" => "servo",
             "a4988" => "driver",
             "stepper-motor" => "motor",
+            "drv2605l" => "haptic",
             _ when type.StartsWith("part-", StringComparison.Ordinal) => "part",
             _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
             _ => "u",
@@ -566,6 +567,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>Deletes the selected part, with the wires to its pins, or the selected wire.</summary>
     public void DeleteSelection()
     {
+        CrashLog.Note($"delete part {SelectedPart?.Id ?? "none"}, wire {SelectedWire?.From ?? "none"} to {SelectedWire?.To ?? ""}");
         if (null != Run)
         {
             return;
@@ -591,6 +593,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>Turns the selected part 90° clockwise about its first pin. Two-lead parts are turned by moving a leg.</summary>
     public void RotateSelection()
     {
+        CrashLog.Note($"rotate part {SelectedPart?.Id ?? "none"}");
         if (null == Run && null != SelectedPart && !Library.Definition(SelectedPart.Type).FlexibleLeads)
         {
             SelectedPart.Rotation = (SelectedPart.Rotation + 90) % 360;
@@ -666,6 +669,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         var point = e.GetCurrentPoint(this);
         pressScreen = point.Position;
         pressGrid = ToGrid(point.Position);
+        CrashLog.Note($"breadboard press at grid ({pressGrid.X:0.##}, {pressGrid.Y:0.##}), " +
+            $"{(point.Properties.IsLeftButtonPressed ? "left" : "other")} button, placing {Placing ?? "nothing"}, " +
+            $"running {null != Run}, selected part {SelectedPart?.Id ?? "none"}");
         mouseGrid = pressGrid;
         moved = false;
         panStart = Offset;
@@ -683,6 +689,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         if (null != Placing)
         {
             var part = NewPart(Placing, Snap(pressGrid));
+            CrashLog.Note($"place part {part.Id} ({part.Type}) at ({part.X}, {part.Y})");
             Project.Parts.Add(part);
             Placing = null;
             // A packaged part brings a copy of its design, so the file opens anywhere.
@@ -1072,6 +1079,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         var start = wireStart;
         var movedWire = bendWire;
         var origin = wireOrigin;
+        CrashLog.Note($"breadboard release, gesture {finished}, moved {moved}, wire from {start?.ToString() ?? "none"}");
         CancelGesture();
         switch (finished)
         {
@@ -1080,6 +1088,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 if (null != end && end != start)
                 {
                     var wire = new Wire { From = start.Value.ToString(), To = end.Value.ToString(), Color = WireColor };
+                    CrashLog.Note($"add wire {wire.From} to {wire.To}");
                     Project.Wires.Add(wire);
                     Select(null, wire);
                     Changed();
@@ -1151,6 +1160,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        CrashLog.Note($"breadboard key {e.Key} ({e.KeyModifiers})");
         switch (e.Key)
         {
             case Key.Delete or Key.Back:

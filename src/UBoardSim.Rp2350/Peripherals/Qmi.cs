@@ -11,14 +11,15 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// The QSPI memory interface in front of the flash on chip select 0 (nothing answers on chip select 1). Direct mode
 /// (DIRECT_CSR.EN) passes each DIRECT_TX write to the flash, 8 or 16 bits whatever the bus width, and queues what
 /// comes back in DIRECT_RX unless NOPUSH is set; chip select follows ASSERT_CS0N, or each write when AUTO_CS0N is
-/// set. Transfers finish at once. Memory-mapped reads through the XIP window go through the address translation
+/// set. DIRECT_TX entries wait in the transmit FIFO until EN is set with ASSERT_CS0N or AUTO_CS0N: the boot ROM's
+/// flash routines write a command with EN clear and then set EN and ASSERT_CS0N together. Transfers finish at once. Memory-mapped reads through the XIP window go through the address translation
 /// (ATRANS0 to ATRANS3) to the flash, whatever read format M0_RFMT and M0_RCMD set; the flash is taken to answer them
 /// the way the boot ROM and pico-sdk configure it.
 /// </summary>
 public sealed class Qmi(QspiFlash flash) : IRpDevice
 {
     readonly RegisterBlock registers = new(RegisterTables.Qmi);
-    readonly Queue<uint> receive = new();
+    readonly Queue<uint> receive = new(), transmit = new();
     bool selected;
 
     public QspiFlash Flash => flash;
@@ -27,6 +28,7 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
     {
         registers.Reset();
         receive.Clear();
+        transmit.Clear();
         if (selected) flash.Deselect();
         selected = false;
     }
@@ -38,8 +40,29 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
         bool assert = 0 != (Csr & 1) && 0 != (Csr & 4);
         if (assert == selected) return;
         selected = assert;
-        if (assert) flash.Select();
+        if (assert)
+        {
+            flash.Select();
+            while (0 < transmit.Count) Transfer(transmit.Dequeue());
+        }
         else flash.Deselect();
+    }
+
+    /// <summary>Shifts one DIRECT_TX entry to the flash and queues what comes back unless NOPUSH is set.</summary>
+    void Transfer(uint value)
+    {
+        bool auto = !selected && 0 != (Csr & 0x40);
+        if (auto) flash.Select();
+        uint result;
+        // A 16-bit entry sends its least-significant byte first, and the first byte back is the result's low byte.
+        if (0 != (value & (1u << 18)))
+        {
+            uint first = flash.Exchange((byte)value);
+            result = first | (uint)flash.Exchange((byte)(value >> 8)) << 8;
+        }
+        else result = flash.Exchange((byte)value);
+        if (auto) flash.Deselect();
+        if (0 == (value & (1u << 20)) && 8 > receive.Count) receive.Enqueue(result);
     }
 
     /// <summary>The flash offset an XIP window offset (0 to 16 MB) reaches through the address translation, or null
@@ -69,7 +92,8 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
             case 0x00:
             {
                 int level = Math.Min(receive.Count, 4);
-                return (Csr & 0xFFC0_00CD) | 1u << 11 | (0 == receive.Count ? 1u << 16 : 0)
+                return (Csr & 0xFFC0_00CD) | (0 == transmit.Count ? 1u << 11 : 0) | (4 <= transmit.Count ? 1u << 10 : 0)
+                    | (0 == receive.Count ? 1u << 16 : 0)
                     | (4 <= receive.Count ? 1u << 17 : 0) | (uint)(level & 7) << 18;
             }
             case 0x08: return 0 < receive.Count ? receive.Dequeue() : 0;
@@ -84,18 +108,17 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
             case 0x00:
                 registers.Write(0x00, value);
                 UpdateChipSelect();
+                if (0 != (Csr & 1) && !selected && 0 != (Csr & 0x40))
+                    while (0 < transmit.Count) Transfer(transmit.Dequeue());
                 break;
             case 0x04:
             {
-                if (0 == (Csr & 1)) break;
-                bool auto = !selected && 0 != (Csr & 0x40);
-                if (auto) flash.Select();
-                uint result;
-                if (0 != (value & (1u << 18)))
-                    result = (uint)flash.Exchange((byte)(value >> 8)) << 8 | flash.Exchange((byte)value);
-                else result = flash.Exchange((byte)value);
-                if (auto) flash.Deselect();
-                if (0 == (value & (1u << 20)) && 8 > receive.Count) receive.Enqueue(result);
+                if (0 == (Csr & 1) || (!selected && 0 == (Csr & 0x40)))
+                {
+                    if (4 > transmit.Count) transmit.Enqueue(value);
+                    break;
+                }
+                Transfer(value);
                 break;
             }
             default: registers.Write(offset, value); break;

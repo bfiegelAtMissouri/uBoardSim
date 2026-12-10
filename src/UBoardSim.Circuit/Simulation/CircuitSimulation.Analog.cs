@@ -55,8 +55,7 @@ public sealed partial class CircuitSimulation
                     progress = true;
                 }
             }
-            if (!progress && pending.FirstOrDefault(part => "dc-supply" == part.Type) is { } first &&
-                !Network.Nodes.Any(node => 0 == node.FixedVolts))
+            if (!progress && pending.FirstOrDefault(part => "dc-supply" == part.Type && Isolated(part)) is { } first)
             {
                 Network.Fix(NodeOf(new PinRef(first.Id, "-")), 0);
                 progress = true;
@@ -68,6 +67,41 @@ public sealed partial class CircuitSimulation
                 ? $"{part.Id}: connect one of the supply's terminals to GND."
                 : $"{part.Id}: the regulator's IN and GND must be connected to supplies.");
         }
+    }
+
+    /// <summary>
+    /// Whether a bench supply's circuit is isolated: no path through the design's parts leads from its terminals to
+    /// a net that already has a voltage. Its − terminal is then that circuit's ground, as a bench supply with its own
+    /// circuit is on the bench (with no ground in the design at all, the first supply's − terminal is ground).
+    /// </summary>
+    private bool Isolated(PartInstance supply)
+    {
+        var start = NodeOf(new PinRef(supply.Id, "-"));
+        var reached = new HashSet<Node> { start };
+        var queue = new Queue<Node>([start]);
+        var partsByNode = new Dictionary<Node, List<PartInstance>>();
+        foreach (var part in Project.Parts.Where(part => !part.Type.StartsWith("breadboard", StringComparison.Ordinal)))
+        {
+            foreach (var pin in library.Definition(part.Type).Pins)
+            {
+                var node = NodeOf(new PinRef(part.Id, pin.Name));
+                if (!partsByNode.TryGetValue(node, out var list)) partsByNode[node] = list = [];
+                if (!list.Contains(part)) list.Add(part);
+            }
+        }
+        while (queue.TryDequeue(out var node))
+        {
+            if (node.FixedVolts is not null) return false;
+            foreach (var part in partsByNode.GetValueOrDefault(node) ?? [])
+            {
+                foreach (var pin in library.Definition(part.Type).Pins)
+                {
+                    var next = NodeOf(new PinRef(part.Id, pin.Name));
+                    if (reached.Add(next)) queue.Enqueue(next);
+                }
+            }
+        }
+        return true;
     }
 
     private bool FixBenchSupply(PartInstance part)

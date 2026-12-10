@@ -67,7 +67,7 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
     public uint Counter(int slice)
     {
         uint value = position[slice];
-        if (PhaseCorrect(slice) && value > top[slice]) value = 2 * top[slice] - value;
+        if (PhaseCorrect(slice) && value > top[slice]) value = 2 * top[slice] + 1 - value;
         return value;
     }
 
@@ -81,7 +81,7 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
         if (position[slice] + counts >= period && (compare[slice] != compareBuffer[slice] || top[slice] != topBuffer[slice]))
             return Counter(slice);
         uint value = (uint)((position[slice] + counts) % period);
-        if (PhaseCorrect(slice) && value > top[slice]) value = 2 * top[slice] - value;
+        if (PhaseCorrect(slice) && value > top[slice]) value = 2 * top[slice] + 1 - value;
         return value;
     }
 
@@ -179,8 +179,9 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
         return Math.Max(16u, whole * 16 + (value & 0xF));
     }
 
-    /// <summary>The counter's period in counts: TOP + 1, or 2 TOP (at least 1) when phase-correct.</summary>
-    uint Period(int slice) => PhaseCorrect(slice) ? Math.Max(1u, 2 * top[slice]) : top[slice] + 1;
+    /// <summary>The counter's period in counts: TOP + 1, or 2 (TOP + 1) when phase-correct, where the counter counts
+    /// 0 to TOP and back down to 0, holding TOP and 0 for two counts each.</summary>
+    uint Period(int slice) => PhaseCorrect(slice) ? 2 * (top[slice] + 1) : top[slice] + 1;
 
     void Count(int slice, ulong counts)
     {

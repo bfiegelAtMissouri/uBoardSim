@@ -74,6 +74,21 @@ public sealed partial class CircuitSimulation
     private readonly string? programDirectory;
     private readonly PartLibrary library;
     private readonly IReadOnlyDictionary<string, string>? programs;
+
+    /// <summary>An Intel HEX program of one instruction, RJMP to itself at address 0.</summary>
+    private const string EmptyLoopHex = ":02000000FFCF30\n:00000001FF\n";
+
+    /// <summary>A part's program path, relative to the design's folder unless rooted.</summary>
+    private string ProgramPath(string program)
+    {
+        program = PortablePath(program);
+        return Path.IsPathRooted(program) || null == programDirectory ? program : Path.Combine(programDirectory, program);
+    }
+
+    /// <summary>A path written on any system, with its separators as this system's: a design saved on Windows records
+    /// backslashes, which macOS and Linux read as part of a name.</summary>
+    public static string PortablePath(string path) =>
+        '\\' == Path.DirectorySeparatorChar ? path.Replace('/', '\\') : path.Replace('\\', '/');
     private readonly Dictionary<string, object> behaviors = [];
 
     /// <param name="programDirectory">The folder a relative program path starts from: the project file's.</param>
@@ -505,12 +520,20 @@ public sealed partial class CircuitSimulation
         {
             uno.LoadHex(hex);
         }
-        else if (null != part.Program)
+        else if (null != part.Program && File.Exists(ProgramPath(part.Program)))
         {
-            string path = Path.IsPathRooted(part.Program) || null == programDirectory
-                ? part.Program
-                : Path.Combine(programDirectory, part.Program);
-            uno.LoadHex(File.ReadAllText(path));
+            uno.LoadHex(File.ReadAllText(ProgramPath(part.Program)));
+        }
+        else if (!chip)
+        {
+            // A board with no program runs an empty loop, as an Uno does with an empty sketch: its pins stay inputs
+            // and its power pins still supply the design.
+            uno.LoadHex(EmptyLoopHex);
+            if (null != part.Program)
+            {
+                Warnings.Add($"{part.Id}'s program {part.Program} was not found, so it runs an empty loop with its pins " +
+                    "as inputs; its power pins still supply the design. Program > Load HEX or assembly gives it one.");
+            }
         }
         // SDA and SCL are wires: the TWI reads a slave elsewhere on them, and a board's own pull-up resistors (the
         // Mega's 10 kΩ) are resistors in the network.
@@ -691,6 +714,14 @@ public sealed partial class CircuitSimulation
                     .Select(name => Network.Add(new Diode(N(name), common, 1.8))).ToList();
                 behaviors[part.Id] = new SevenSegmentState(segments);
                 break;
+            case "kyx-3101b":
+                // Common anode: each segment's LED runs from COM (pins 3 and 14) to its own pin. The right decimal
+                // point is DP's bit; the left one follows it.
+                var anode = N("COM");
+                var anodeSegments = new[] { "a", "b", "c", "d", "e", "f", "g", "RDP", "LDP" }
+                    .Select(name => Network.Add(new Diode(anode, N(name), 1.8))).ToList();
+                behaviors[part.Id] = new SevenSegmentState(anodeSegments);
+                break;
             case "st7789-240x320":
                 AddScreen(part);
                 break;
@@ -844,7 +875,8 @@ public sealed class SevenSegmentState(IReadOnlyList<Diode> segments)
 {
     public IReadOnlyList<Diode> Segments { get; } = segments;
 
-    /// <summary>The lit segments: a in bit 0 to g in bit 6, DP in bit 7.</summary>
+    /// <summary>The lit segments: a in bit 0 to g in bit 6, DP in bit 7 (the right one), and a left decimal point,
+    /// where the display has one, in bit 8.</summary>
     public int LitSegments
     {
         get

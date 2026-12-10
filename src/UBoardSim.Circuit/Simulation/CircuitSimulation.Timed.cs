@@ -1115,3 +1115,87 @@ public sealed class StepperMotor
         Angle += turn / 50;
     }
 }
+
+/// <summary>
+/// Adafruit's DRV2605L haptic motor driver breakout (<see cref="Drv2605"/>) with an ERM vibration motor on OUT+ and
+/// OUT-. While powered (1.8 V or more on VIN), IN/TRIG is the chip's trigger input (a logic level) and, in the analog
+/// or PWM input mode, its input level (its voltage over VIN's). OUT+ is driven at the drive level times the supply
+/// above GND and OUT- at GND, through 1 Ω, so a meter across the motor or a logic analyzer on OUT+ shows the drive;
+/// in standby or unpowered, both are pulled to GND through 15 kΩ (SLOS854 8.6.4), and with HI_Z set they are
+/// released. Losing power resets the chip's registers.
+/// </summary>
+public sealed class HapticMotorDriver
+{
+    private readonly CircuitSimulation simulation;
+    private readonly Func<bool> powered;
+    private readonly Node supply, ground, input;
+    private readonly Driver positive, negative;
+    private bool wasPowered;
+    private long schedule;
+
+    public HapticMotorDriver(CircuitSimulation simulation, Drv2605 chip, Func<bool> powered, Node supply, Node ground,
+        Node input, Driver positive, Driver negative)
+    {
+        this.simulation = simulation;
+        Chip = chip;
+        this.powered = powered;
+        this.supply = supply;
+        this.ground = ground;
+        this.input = input;
+        this.positive = positive;
+        this.negative = negative;
+        var trigger = TimedInputs.Family.Input(input);
+        trigger.Changed += signal =>
+        {
+            if (powered()) chip.SetTrigger(signal.Level);
+        };
+        input.Changed += _ => chip.InputLevel = InputFraction();
+        supply.Changed += _ => Update();
+        ground.Changed += _ => Update();
+        chip.OutputChanged += Update;
+        positive.Drive(0, 15_000);
+        negative.Drive(0, 15_000);
+    }
+
+    /// <summary>The DRV2605L.</summary>
+    public Drv2605 Chip { get; }
+
+    /// <summary>The motor's drive now, 0 to 1 of full scale; 0 while unpowered.</summary>
+    public double DriveLevel => powered() ? Chip.DriveLevel : 0;
+
+    private double InputFraction()
+    {
+        double span = supply.Volts - ground.Volts;
+        return 0 < span ? Math.Clamp((input.Volts - ground.Volts) / span, 0, 1) : 0;
+    }
+
+    private void Update()
+    {
+        bool on = powered();
+        // Losing power loses the registers: the chip comes back at its reset values.
+        if (!on && wasPowered) Chip.Reset();
+        wasPowered = on;
+        if (!on || Chip.Standby)
+        {
+            positive.Drive(ground.Volts, 15_000);
+            negative.Drive(ground.Volts, 15_000);
+            return;
+        }
+        if (Chip.HighImpedance)
+        {
+            positive.Release();
+            negative.Release();
+            return;
+        }
+        positive.Drive(ground.Volts + Chip.DriveLevel * (supply.Volts - ground.Volts), 1);
+        negative.Drive(ground.Volts, 1);
+        if (Chip.NextChange is double next)
+        {
+            long ticket = ++schedule;
+            simulation.After(Math.Max(0, next - simulation.Time), () =>
+            {
+                if (ticket == schedule) Update();
+            });
+        }
+    }
+}

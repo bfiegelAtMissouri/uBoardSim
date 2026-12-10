@@ -18,6 +18,10 @@ public sealed class Uart : IEspDevice
     /// default; the ESP32-S2's is AUTOBAUD_EN (bit 0) of its AUTOBAUD register.</summary>
     public (uint Offset, uint Mask) AutobaudControl { get; init; } = (0x20, 1u << 27);
 
+    /// <summary>The field of CONF1 that holds RXFIFO_FULL_THRHD: the ESP32-S3's bits 0 to 9 by default; the
+    /// ESP32-S2's are bits 0 to 8, with TXFIFO_EMPTY_THRHD from bit 9.</summary>
+    public uint ReceiveThresholdMask { get; init; } = 0x3FF;
+
     const int ReceiveFifoSize = 128;
     const uint RxFifoFull = 1u << 0;
     const uint TxFifoEmpty = 1u << 1;
@@ -26,7 +30,6 @@ public sealed class Uart : IEspDevice
     const uint RxFifoTimeout = 1u << 8;
     const uint TxDone = 1u << 14;
     const uint AlwaysRaised = TxFifoEmpty | TxDone;
-    const uint ThresholdMask = 0x3FF;
     const uint RxFifoReset = 1u << 17;
     const uint AutobaudRegisters = 0x28;
 
@@ -89,7 +92,7 @@ public sealed class Uart : IEspDevice
 
     bool AutobaudOn => 0 != (ram.Read(AutobaudControl.Offset) & AutobaudControl.Mask);
 
-    int Threshold => Math.Max(1, (int)(ram.Read(0x24) & ThresholdMask));
+    int Threshold => Math.Max(1, (int)(ram.Read(0x24) & ReceiveThresholdMask));
 
     void RefreshReceive()
     {

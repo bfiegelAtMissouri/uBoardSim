@@ -33,7 +33,11 @@ public sealed class Esp32S2Peripherals
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources);
 
-    public readonly Uart[] Uart = [new() { AutobaudControl = (0x18, 1) }, new() { AutobaudControl = (0x18, 1) }];
+    public readonly Uart[] Uart =
+    [
+        new() { AutobaudControl = (0x18, 1), ReceiveThresholdMask = 0x1FF },
+        new() { AutobaudControl = (0x18, 1), ReceiveThresholdMask = 0x1FF },
+    ];
     public readonly Esp32S2Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
     public readonly InterruptMatrix InterruptMatrix = new(Sources, 1, 0x17C, 16, 0xFFC, 0x0190_4180);

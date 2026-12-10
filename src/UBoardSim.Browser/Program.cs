@@ -18,8 +18,9 @@ namespace UBoardSim.Browser;
 
 /// <summary>
 /// The browser version. The page's address can open a project and load a program, so a link can hand out a design:
-/// ?project=URL opens a project file, ?example=tic-tac-toe opens the example, ?hex=URL (or a .S file) loads the
-/// board's program, and &amp;run=1 starts it. URLs may be relative to the page.
+/// ?project=URL opens a project file, ?example=tic-tac-toe opens that example (or another of the examples by its file
+/// name, such as lab2-binary-counter), ?hex=URL (or a .S file) loads the board's program, and &amp;run=1 starts it.
+/// URLs may be relative to the page.
 /// </summary>
 internal static class Program
 {
@@ -55,9 +56,9 @@ internal static class Program
             await Dispatcher.UIThread.InvokeAsync(() =>
                 view.Show(Project.FromJson(json), Path.GetFileName(new Uri(http.BaseAddress, projectUrl).LocalPath), null));
         }
-        else if ("tic-tac-toe" == query["example"])
+        else if (query["example"] is { } example && MainView.Examples.Any(entry => example == entry.Name))
         {
-            await Dispatcher.UIThread.InvokeAsync(view.OpenExample);
+            await Dispatcher.UIThread.InvokeAsync(() => view.OpenExample(example));
         }
         if (query["hex"] is { } programUrl)
         {

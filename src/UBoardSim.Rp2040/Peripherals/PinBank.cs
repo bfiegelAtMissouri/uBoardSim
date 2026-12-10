@@ -31,6 +31,60 @@ public interface IPinBank
     /// <summary>The clk_sys cycle (counted since power-on) that the pins' levels belong to, set by the peripheral that
     /// changes them, so that a <c>PinChanged</c> handler knows when within a step a change happened.</summary>
     ulong CycleCount { get; set; }
+
+    /// <summary>Records the inputs of the pins in <paramref name="mask"/> as they are now, as of cycle
+    /// <see cref="CycleCount"/>, for <see cref="InputsAt"/>. <see cref="Update()"/> records the pins it recomputes; a
+    /// peripheral whose output reaches the pins before it calls <see cref="Update()"/> records them itself.</summary>
+    void RecordInputs(ulong mask);
+
+    /// <summary>The inputs (bit n for pin n) as they were in cycle <paramref name="cycle"/>: <paramref name="current"/>,
+    /// the inputs now, with the changes recorded after that cycle undone. A 2-flip-flop input synchronizer passes on
+    /// in each cycle the input of 2 cycles before.</summary>
+    ulong InputsAt(ulong cycle, ulong current);
+
+    /// <summary>The cycle of the last input change recorded.</summary>
+    ulong LastInputChange { get; }
+}
+
+/// <summary>
+/// The recent changes of a bank's inputs, each with the first clk_sys cycle it is seen in, so that an input
+/// synchronizer can read an input as it was a few cycles before. It keeps the last 16 changes; a change recorded
+/// with a cycle earlier than the last one recorded (a core whose turn runs behind the other's) takes that cycle.
+/// </summary>
+public sealed class InputHistory
+{
+    const int Depth = 16;
+    readonly ulong[] cycles = new ulong[Depth], changed = new ulong[Depth], previous = new ulong[Depth];
+    int newest, count;
+    ulong inputs;
+
+    /// <summary>The cycle of the last change recorded.</summary>
+    public ulong LastChange { get; private set; }
+
+    /// <summary>Records the inputs <paramref name="now"/> of the pins in <paramref name="mask"/>, seen from cycle
+    /// <paramref name="cycle"/> on.</summary>
+    public void Record(ulong cycle, ulong mask, ulong now)
+    {
+        ulong difference = (inputs ^ now) & mask;
+        if (0 == difference) return;
+        if (LastChange > cycle) cycle = LastChange;
+        newest = (newest + 1) % Depth;
+        if (Depth > count) ++count;
+        cycles[newest] = cycle;
+        changed[newest] = difference;
+        previous[newest] = inputs & difference;
+        inputs ^= difference;
+        LastChange = cycle;
+    }
+
+    /// <summary>The inputs in cycle <paramref name="cycle"/>, given the inputs now.</summary>
+    public ulong At(ulong cycle, ulong current)
+    {
+        if (LastChange <= cycle) return current;
+        for (int i = 0, at = newest; count > i && cycles[at] > cycle; ++i, at = (at + Depth - 1) % Depth)
+            current = (current & ~changed[at]) | previous[at];
+        return current;
+    }
 }
 
 /// <summary>

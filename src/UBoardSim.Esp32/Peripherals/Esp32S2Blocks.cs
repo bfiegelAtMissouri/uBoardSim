@@ -199,6 +199,18 @@ public sealed class Esp32S2SystemRegisters : IEspDevice
         Ram.Set(0x70, 3);
         // SYSCLK_CONF: PRE_DIV_CNT 1.
         Ram.Set(0x8C, 1);
+        // The other reset values of ESP-IDF's system_reg.h: ROM_CTRL_1, CPU_PERI_RST_EN (dedicated GPIO and Assist
+        // Debug held in reset), MEM_PD_MASK, the Bluetooth low-power clock divider, RSA_PD_CTRL (the RSA memory powered
+        // down), RTC_FASTMEM_CONFIG, CLOCK_GATE, and SRAM_CTRL_2.
+        Ram.Set(0x04, 0xC);
+        Ram.Set(0x14, 0xC0);
+        Ram.Set(0x3C, 1);
+        Ram.Set(0x50, 0xFF);
+        Ram.Set(0x54, 0x0200_1001);
+        Ram.Set(0x68, 1);
+        Ram.Set(0x78, 0x7FF0_0000);
+        Ram.Set(0x84, 1);
+        Ram.Set(0x88, 0x3F_FFFF);
     }
 
     static int? SoftwareBit(uint offset) =>
@@ -232,6 +244,28 @@ public sealed class Esp32S2SystemRegisters : IEspDevice
 public sealed class Esp32S2Extmem : IEspDevice
 {
     public readonly RegRam Ram = new();
+
+    public Esp32S2Extmem()
+    {
+        // The reset values of ESP-IDF's extmem_reg.h for both caches: CTRL (INVALIDATE_ENA), CTRL1 (the buses shut),
+        // TAG_POWER_CTRL, PRELOAD_SIZE, and the autoload section sizes; then CACHE_DBG_INT_ENA, MMU_POWER_CTRL,
+        // ENCRYPT_DECRYPT_CLK_FORCE_ON, CONF_MISC, CLOCK_GATE, and DATE.
+        foreach (uint cache in new uint[] { 0x00, 0x40 })
+        {
+            Ram.Set(cache, 0x100);
+            Ram.Set(cache + 0x04, 7);
+            Ram.Set(cache + 0x08, 5);
+            Ram.Set(cache + 0x28, 0x200);
+            Ram.Set(cache + 0x34, 0x8000);
+            Ram.Set(cache + 0x3C, 0x8000);
+        }
+        Ram.Set(0xE8, 1);
+        Ram.Set(0x118, 5);
+        Ram.Set(0x124, 7);
+        Ram.Set(0x134, 3);
+        Ram.Set(0x138, 1);
+        Ram.Set(0x3FC, 0x0190_4180);
+    }
 
     public uint Read(uint offset) => offset switch
     {

@@ -250,6 +250,11 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
     public CoreExecutionControl? Watcher { get; init; }
 
+    /// <summary>The APB peripherals (0x40000000 to 0x4FFFFFFF) take 1 more cycle for a core's read and 2 more for a
+    /// write, as measured from SRAM on TIMER0 and WATCHDOG (tools/measurements/rp2350_timing); SRAM, SIO, and the other
+    /// regions take none.</summary>
+    public int AccessWaitCycles(uint address, bool write) => 0x4 == address >> 28 ? (write ? 2 : 1) : 0;
+
     public byte Read8(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);

@@ -19,6 +19,14 @@ public interface IArmBus
 
     /// <summary>The halfword of an instruction at <paramref name="address"/>.</summary>
     ushort Fetch16(uint address) => Read16(address);
+
+    /// <summary>The cycles a core's data access to <paramref name="address"/> waits beyond the access's own cycle
+    /// (bus wait states); 0 unless the chip gives some region a slower bus.</summary>
+    int AccessWaitCycles(uint address, bool write) => 0;
+
+    /// <summary>The wait states the accesses since the last call added, which the core adds to the instruction's
+    /// cycles; the count starts again at 0.</summary>
+    int TakeWaitCycles() => 0;
 }
 
 /// <summary>Thrown by a bus for an access it refuses.</summary>

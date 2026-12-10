@@ -150,4 +150,36 @@ public class Esp32S2Tests
         Assert.Equal(1u, chip.Bus.Read32(0x3F41_F0A0) & 1);    // INT_ST_TIMERS
         Assert.Equal(1u << 15, chip.Bus.Read32(0x3F4C_217C) & (1u << 15));   // INTR_STATUS_0
     }
+
+    [Fact(DisplayName = "ESP32-S2: the UART's receive threshold is CONF1 bits 0 to 8, apart from TXFIFO_EMPTY_THRHD from bit 9")]
+    public void UartReceiveThresholdField()
+    {
+        var chip = new Esp32S2();
+        var uart = chip.Bus.Peripherals.Uart[0];
+        // RXFIFO_FULL_THRHD 2 and TXFIFO_EMPTY_THRHD 1 (bit 9), as ESP-IDF's uart_reg.h lays out CONF1 on the S2.
+        chip.Bus.Write32(0x3F40_0024, 2u | 1u << 9);
+        chip.Bus.Write32(0x3F40_000C, 1);                   // RXFIFO_FULL_INT_ENA
+        uart.HostInput([0x41]);
+        Assert.Equal(0u, chip.Bus.Read32(0x3F40_0008) & 1);
+        uart.HostInput([0x42]);
+        Assert.Equal(1u, chip.Bus.Read32(0x3F40_0008) & 1); // two bytes reach the threshold of 2, not 514
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the SYSTEM and EXTMEM registers read their header reset values")]
+    public void SystemAndExtmemResetValues()
+    {
+        var chip = new Esp32S2();
+        // SYSTEM (ESP-IDF system_reg.h).
+        Assert.Equal(0xCu, chip.Bus.Read32(0x3F4C_0004));          // ROM_CTRL_1
+        Assert.Equal(0xC0u, chip.Bus.Read32(0x3F4C_0014));         // CPU_PERI_RST_EN
+        Assert.Equal(1u, chip.Bus.Read32(0x3F4C_0068));            // RSA_PD_CTRL
+        Assert.Equal(0x7FF0_0000u, chip.Bus.Read32(0x3F4C_0078));  // RTC_FASTMEM_CONFIG
+        Assert.Equal(0x3F_FFFFu, chip.Bus.Read32(0x3F4C_0088));    // SRAM_CTRL_2
+        Assert.Equal(1u, chip.Bus.Read32(0x3F4C_008C) & 0x3FF);    // SYSCLK_CONF: PRE_DIV_CNT 1, as before
+        // EXTMEM (ESP-IDF extmem_reg.h).
+        Assert.Equal(7u, chip.Bus.Read32(0x6180_0004));            // PRO_DCACHE_CTRL1: the buses shut
+        Assert.Equal(0x8000u, chip.Bus.Read32(0x6180_007C));       // PRO_ICACHE_AUTOLOAD_SECTION1_SIZE
+        Assert.Equal(3u, chip.Bus.Read32(0x6180_0134));            // CACHE_CONF_MISC
+        Assert.Equal(0x100u, chip.Bus.Read32(0x6180_0040) & 0x100); // PRO_ICACHE_CTRL: INVALIDATE_ENA
+    }
 }

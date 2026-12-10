@@ -88,6 +88,9 @@ public sealed class Rp2350Chip : IArmDebugTarget
     public ulong TimePicoseconds { get; private set; }
 
     UInt128 cpuRemainder, referenceRemainder, systemRemainder;
+    /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
+    /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
+    readonly int[] overrunCycles = new int[2];
 
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
@@ -100,12 +103,21 @@ public sealed class Rp2350Chip : IArmDebugTarget
 
     bool resetRequested;
     uint resetReason = 1u << 16;
+    const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17;
+    bool systemResetRequested;
 
     /// <param name="flashSize">The flash size: 4 MB, as the Raspberry Pi Pico 2 carries.</param>
     /// <param name="qfn60">The package: the QFN60 RP2350A (30 GPIOs) or the QFN80 RP2350B (48).</param>
     public Rp2350Chip(int flashSize = 4 << 20, bool qfn60 = true)
     {
-        Flash = new QspiFlash(flashSize);
+        // A sector erase and a page program fitted to a Pico 2 W, whose pico-sdk flash_range_erase of one sector took
+        // 1535 us and flash_range_program of one page 650 us, less the simulator's 279 us and 324 us in the boot ROM.
+        Flash = new QspiFlash(flashSize)
+        {
+            TimePicoseconds = () => this.TimePicoseconds,
+            SectorErasePicoseconds = 1_256_000_000,
+            PageProgramPicoseconds = 326_000_000,
+        };
         Execution = new CoreExecutionControl(2, IsBreakInstruction);
         this.qfn60 = qfn60;
         Connections = new PeripheralConnections(qfn60 ? 4 : 8);
@@ -143,7 +155,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Resets = new Resets();
         Ticks = new Ticks();
         Timers = [new Timer(), new Timer()];
-        Uart = [new Uart(), new Uart()];
+        Uart = [new Uart(0, Gpio, true), new Uart(1, Gpio, true)];
         Uart[0].Transmit = b =>
         {
             Console.Append((char)b);
@@ -168,7 +180,14 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Peripherals?.Detach();
         Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
         Gpio.FunctionOutput = Peripherals.FunctionOutput;
-        Resets.BlocksReset = Peripherals.Rebuild;
+        var trng = new Trng { SystemCycles = () => SystemCycles };
+        var sha256 = new Sha256();
+        Resets.BlocksReset = blocks =>
+        {
+            Peripherals.Rebuild(blocks);
+            if (0 != (blocks & TrngResetBit)) trng.Reset();
+            if (0 != (blocks & Sha256ResetBit)) sha256.Reset();
+        };
         Bus.Map(0x4008_0000, Peripherals.SpiSlot(0));
         Bus.Map(0x4008_8000, Peripherals.SpiSlot(1));
         Bus.Map(0x4009_0000, Peripherals.I2cSlot(0));
@@ -183,8 +202,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Bus.Map(0x400D_8000, Watchdog);
         Bus.Map(0x400E_0000, new BootRamRegisters());
         Bus.Map(0x400E_8000, Rosc);
-        Bus.Map(0x400F_0000, new Trng());
-        Bus.Map(0x400F_8000, new Sha256());
+        Bus.Map(0x400F_0000, trng);
+        Bus.Map(0x400F_8000, sha256);
         Bus.Map(0x4010_0000, Powman);
         Bus.Map(0x4010_8000, Ticks);
         Bus.Map(0x4012_0000, Otp);
@@ -201,10 +220,11 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Redundancy[1].Peer = Redundancy[0];
         for (int c = 0; 2 > c; ++c)
         {
-            var core = new CortexM33(new CoreBus(Bus, c) { Watcher = Execution }, 52) { Idau = Idau };
+            // SYST_CALIB as measured on a Pico 2 W: TENMS 10000 (where the RP2040 reads 9999), NOREF and SKEW clear.
+            var core = new CortexM33(new CoreBus(Bus, c) { Watcher = Execution }, 52) { Idau = Idau, SysTickCalibration = 0x2710 };
             core.SystemResetRequested = () =>
             {
-                resetReason = 0;
+                systemResetRequested = true;
                 resetRequested = true;
             };
             core.Coprocessors[0] = new GpioCoprocessor(Gpio);
@@ -255,12 +275,18 @@ public sealed class Rp2350Chip : IArmDebugTarget
     }
 
     /// <summary>Resets the chip: the cores and peripherals start again from the boot ROM; SRAM, the flash, the OTP,
-    /// and the watchdog's and power manager's scratch registers keep their contents, and time goes on.</summary>
+    /// and the watchdog's and power manager's scratch registers keep their contents, and time goes on. A reset that
+    /// SYSRESETREQ asked for leaves the power manager's registers alone.</summary>
     public void Reset()
     {
+        Array.Clear(overrunCycles);
         sram = Bus?.Sram;
         Watchdog.ChipReset();
-        Powman.ChipReset(resetReason);
+        // Measured on a Pico 2 W: SYSRESETREQ left POWMAN.CHIP_RESET as it was (HAD_POR from the power-on before it)
+        // and cleared the watchdog's REASON.
+        if (systemResetRequested) Watchdog.ClearReason();
+        else Powman.ChipReset(resetReason);
+        systemResetRequested = false;
         Otp.ChipReset();
         resetReason = 1u << 16;
         Build();
@@ -341,7 +367,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
             {
                 var core = Cores[c];
                 if (core.LockedUp) continue;
-                for (int used = 0; Quantum > used;)
+                int used = overrunCycles[c];
+                while (Quantum > used)
                 {
                     if (Bus.InterruptsDirty) UpdateInterruptLines();
                     int skipped = core.SkipSleep(Quantum - used);
@@ -357,6 +384,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
                     Execution.AfterStep(c);
                     if (Execution.Halted) break;
                 }
+                overrunCycles[c] = Math.Max(0, used - Quantum);
             }
             UInt128 total = (UInt128)Quantum * PicosecondsPerSecond + cpuRemainder;
             elapsed = (ulong)(total / sysHz);

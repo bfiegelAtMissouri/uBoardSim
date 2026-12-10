@@ -8,7 +8,12 @@ namespace UBoardSim.Desktop;
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        UBoardSim.App.CrashLog.Start();
+        UBoardSim.App.CrashLog.Note($"start, arguments: {string.Join(' ', args)}");
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
 
     /// <summary>Also used by the visual designer.</summary>
     public static AppBuilder BuildAvaloniaApp() =>

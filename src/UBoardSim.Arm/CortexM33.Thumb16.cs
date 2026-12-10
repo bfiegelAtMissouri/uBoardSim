@@ -117,20 +117,36 @@ public sealed partial class CortexM33
         {
             r[15] = address + (wide ? 4u : 2u);
             ItAdvance();
+            ForgetPairing();
             return 1;
         }
+        ushort second = wide ? bus.Fetch16(address + 2) : (ushort)0;
+        int stall = IssueStall(wide, op, second);
+        bool setsFlags = !wide && SetsFlags16(op);
         keepItState = false;
+        lateResults = 0;
+        floatingDivideDestination = -1;
+        accessWaitCycles = 0;
+        flowChanged = false;
         int cycles;
         try
         {
-            cycles = wide ? Execute32(address, op, bus.Fetch16(address + 2)) : Execute16(address, op);
+            cycles = wide ? Execute32(address, op, second) : Execute16(address, op);
         }
         catch (UnalignedAccess)
         {
             r[15] = address;
+            ForgetPairing();
             return Fault(ExceptionUsageFault, FaultUnaligned);
         }
         if (!keepItState && InItBlock) ItAdvance();
+        cycles += accessWaitCycles;
+        bool paired = !wide && mayPairNext && 0 == stall && IssuesAsSecond(op, flowChanged, previousSetFlags);
+        if (paired) --cycles;
+        RecordResults(Cycles + (ulong)stall, cycles);
+        cycles += stall;
+        mayPairNext = !wide && !paired && !flowChanged && 1 == cycles;
+        previousSetFlags = setsFlags;
         return cycles;
     }
 
@@ -179,7 +195,8 @@ public sealed partial class CortexM33
                 return 0 == (op & (1 << 10)) ? DataProcessing16(op, setFlags) : SpecialDataOrBranch(address, op);
             case 0b01001:
                 r[(op >> 8) & 7] = Load32(((address + 4) & ~3u) + (uint)(op & 0xFF) * 4);
-                return 2;
+                LateResult((op >> 8) & 7);
+                return 1;
             case 0b01010: case 0b01011:
             {
                 uint target = r[rn] + r[(op >> 6) & 7];
@@ -194,16 +211,17 @@ public sealed partial class CortexM33
                     case 6: r[rd] = Load8(target); break;
                     default: r[rd] = (uint)(short)Load16(target); break;
                 }
-                return 2;
+                if (3 <= ((op >> 9) & 7)) LateResult(rd);
+                return 1;
             }
-            case 0b01100: Store32(r[rn] + (uint)((op >> 6) & 31) * 4, r[rd]); return 2;
-            case 0b01101: r[rd] = Load32(r[rn] + (uint)((op >> 6) & 31) * 4); return 2;
-            case 0b01110: Store8(r[rn] + (uint)((op >> 6) & 31), r[rd]); return 2;
-            case 0b01111: r[rd] = Load8(r[rn] + (uint)((op >> 6) & 31)); return 2;
-            case 0b10000: Store16(r[rn] + (uint)((op >> 6) & 31) * 2, r[rd]); return 2;
-            case 0b10001: r[rd] = Load16(r[rn] + (uint)((op >> 6) & 31) * 2); return 2;
-            case 0b10010: Store32(r[13] + (uint)(op & 0xFF) * 4, r[(op >> 8) & 7]); return 2;
-            case 0b10011: r[(op >> 8) & 7] = Load32(r[13] + (uint)(op & 0xFF) * 4); return 2;
+            case 0b01100: Store32(r[rn] + (uint)((op >> 6) & 31) * 4, r[rd]); return 1;
+            case 0b01101: r[rd] = Load32(r[rn] + (uint)((op >> 6) & 31) * 4); LateResult(rd); return 1;
+            case 0b01110: Store8(r[rn] + (uint)((op >> 6) & 31), r[rd]); return 1;
+            case 0b01111: r[rd] = Load8(r[rn] + (uint)((op >> 6) & 31)); LateResult(rd); return 1;
+            case 0b10000: Store16(r[rn] + (uint)((op >> 6) & 31) * 2, r[rd]); return 1;
+            case 0b10001: r[rd] = Load16(r[rn] + (uint)((op >> 6) & 31) * 2); LateResult(rd); return 1;
+            case 0b10010: Store32(r[13] + (uint)(op & 0xFF) * 4, r[(op >> 8) & 7]); return 1;
+            case 0b10011: r[(op >> 8) & 7] = Load32(r[13] + (uint)(op & 0xFF) * 4); LateResult((op >> 8) & 7); return 1;
             case 0b10100: r[(op >> 8) & 7] = ((address + 4) & ~3u) + (uint)(op & 0xFF) * 4; return 1;
             case 0b10101: r[(op >> 8) & 7] = r[13] + (uint)(op & 0xFF) * 4; return 1;
             case 0b10110: case 0b10111:
@@ -220,7 +238,7 @@ public sealed partial class CortexM33
                     ++count;
                 }
                 r[(op >> 8) & 7] = target;
-                return 1 + count;
+                return count;
             }
             case 0b11001:
             {
@@ -231,11 +249,12 @@ public sealed partial class CortexM33
                 {
                     if (0 == (op & (1 << i))) continue;
                     r[i] = LoadAligned32(target);
+                    LateResult(i);
                     target += 4;
                     ++count;
                 }
                 if (0 == (op & (1 << baseRegister))) r[baseRegister] = target;
-                return 1 + count;
+                return count;
             }
             case 0b11010: case 0b11011:
             {
@@ -243,12 +262,14 @@ public sealed partial class CortexM33
                 if (0xE == condition) return Undefined(address, op);
                 if (0xF == condition) return SupervisorCall(address);
                 if (!ConditionPassed(condition)) return 1;
+                flowChanged = true;
                 r[15] = address + 4 + (uint)((sbyte)(op & 0xFF) * 2);
-                return 3;
+                return 2;
             }
             case 0b11100:
+                flowChanged = true;
                 r[15] = address + 4 + (uint)(((op & 0x7FF) ^ 0x400) - 0x400) * 2;
-                return 3;
+                return 2;
             default:
                 return Undefined(address, op);
         }
@@ -282,7 +303,12 @@ public sealed partial class CortexM33
             case 10: AddFlags(a, ~b, true, true); return 1;
             case 11: AddFlags(a, b, false, true); return 1;
             case 12: result = r[rdn] = a | b; break;
-            case 13: result = r[rdn] = a * b; break;
+            case 13:
+                // MULS takes 2 cycles; MUL in an IT block, which sets no flags, is given 1.
+                r[rdn] = a * b;
+                if (!setFlags) return 1;
+                SetNz(r[rdn]);
+                return 2;
             case 14: result = r[rdn] = a & ~b; break;
             default: result = r[rdn] = ~b; break;
         }
@@ -301,8 +327,9 @@ public sealed partial class CortexM33
                 uint result = Operand(rdn, address) + Operand(rm, address);
                 if (15 == rdn)
                 {
+                    flowChanged = true;
                     r[15] = result & ~1u;
-                    return 3;
+                    return 2;
                 }
                 SetRegister(rdn, result);
                 return 1;
@@ -315,8 +342,9 @@ public sealed partial class CortexM33
                 uint value = Operand(rm, address);
                 if (15 == rdn)
                 {
+                    flowChanged = true;
                     r[15] = value & ~1u;
-                    return 3;
+                    return 2;
                 }
                 SetRegister(rdn, value);
                 return 1;
@@ -325,7 +353,7 @@ public sealed partial class CortexM33
             {
                 uint target = Operand(rm, address);
                 if (0 != (op & 0x80)) r[14] = (address + 2) | 1;
-                return 3 + BranchWritePc(target);
+                return 2 + BranchWritePc(target);
             }
         }
     }
@@ -340,8 +368,9 @@ public sealed partial class CortexM33
             bool nonZero = 0 != (op & 0x800);
             if (nonZero == (0 != r[rd]))
             {
+                flowChanged = true;
                 r[15] = address + 4 + offset;
-                return 3;
+                return 2;
             }
             return 1;
         }
@@ -375,7 +404,7 @@ public sealed partial class CortexM33
                 }
                 if (0 != (op & 0x100)) StoreAligned32(cursor, r[14]);
                 r[13] = target;
-                return 1 + count;
+                return count;
             }
             case 0xB6:
                 // CPSIE and CPSID: I (bit 1) is PRIMASK, F (bit 0) is FAULTMASK.
@@ -409,6 +438,7 @@ public sealed partial class CortexM33
                 {
                     if (0 == (op & (1 << i))) continue;
                     r[i] = LoadAligned32(cursor);
+                    LateResult(i);
                     cursor += 4;
                 }
                 if (0 != (op & 0x100))
@@ -418,7 +448,7 @@ public sealed partial class CortexM33
                     return 3 + count + BranchWritePc(target);
                 }
                 r[13] = cursor;
-                return 1 + count;
+                return count;
             }
             case 0xBE:
                 r[15] = address;

@@ -66,6 +66,32 @@ public sealed class ClassicI2s : IEspDevice
 
     readonly RegRam ram = new();
     readonly Queue<uint> fifo = new();
+
+    public ClassicI2s()
+    {
+        // The reset values of ESP-IDF's i2s_reg.h: CONF (TX_RIGHT_FIRST, RX_RIGHT_FIRST, TX_MSB_RIGHT, RX_MSB_RIGHT),
+        // FIFO_CONF (DSCR_EN; TX_DATA_NUM and RX_DATA_NUM 32), RXEOF_NUM, LC_CONF (OUT_EOF_MODE), LC_HUNG_CONF, the
+        // CVSD and PLC registers, CONF1 (the PCM bypasses), PD_CONF, CLKM_CONF (CLKM_DIV_NUM 4), SAMPLE_RATE_CONF
+        // (16-bit slots, BCK dividers 6), the PDM registers, and DATE.
+        ram.Set(0x08, 0x0003_0300);
+        ram.Set(0x20, 0x1820);
+        ram.Set(0x24, 0x40);
+        ram.Set(0x60, 0x100);
+        ram.Set(0x74, 0x810);
+        ram.Set(0x80, 0x8000_7FFF);
+        ram.Set(0x84, 0x000A_0500);
+        ram.Set(0x88, 0x0005_02A4);
+        ram.Set(0x8C, 0x08A8_0339);
+        ram.Set(0x90, 0xA017_8A05);
+        ram.Set(0x94, 0x28);
+        ram.Set(0xA0, 0x89);
+        ram.Set(0xA4, 0xA);
+        ram.Set(0xAC, 4);
+        ram.Set(0xB0, 0x0041_0186);
+        ram.Set(0xB4, 0x0155_0020);
+        ram.Set(0xB8, 0x000F_01E0);
+        ram.Set(0xFC, 0x0160_4201);
+    }
     ulong scaledTicks;
 
     // DMA: the descriptor being read, how far into its buffer, and the EOF descriptors waiting for their last word to

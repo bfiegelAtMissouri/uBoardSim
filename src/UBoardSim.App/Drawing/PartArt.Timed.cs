@@ -11,7 +11,7 @@ using UBoardSim.Circuit.Simulation;
 namespace UBoardSim.App.Drawing;
 
 /// <summary>The parts with timed protocols: the ultrasonic and 1-Wire sensors, addressable LEDs, the TM1637 display,
-/// the infrared receiver and remote, the servo, and the stepper driver and motor.</summary>
+/// the infrared receiver and remote, the servo, the stepper driver and motor, and the haptic motor driver.</summary>
 public static partial class PartArt
 {
     /// <summary>How far apart the LEDs of an addressable LED matrix are drawn.</summary>
@@ -55,6 +55,8 @@ public static partial class PartArt
                 return new Rect(new Point(-0.6, -0.6), new Point(7.6, 5.6));
             case "stepper-motor":
                 return new Rect(new Point(-6.75, -16.9), new Point(9.75, 0.4));
+            case "drv2605l":
+                return new Rect(new Point(-0.6, -10.6), new Point(14.0, 0.4));
         }
         return null;
     }
@@ -197,10 +199,53 @@ public static partial class PartArt
                 PinNames(context, definition, Brushes.White);
                 break;
             }
+            case "drv2605l":
+                DrawHaptic(context, definition, run?.Part<HapticMotorDriver>(part.Id));
+                break;
             default:
                 return false;
         }
         return true;
+    }
+
+    private static readonly IBrush AdafruitPurple = new SolidColorBrush(Color.FromRgb(0x5C, 0x2D, 0x91));
+
+    /// <summary>Adafruit's DRV2605L breakout: the purple board (25.8 mm by 17.8 mm) with a STEMMA QT connector on
+    /// each side, the chip, and the coin motor on its leads from OUT- and OUT+, which shakes and rings while
+    /// driven.</summary>
+    private static void DrawHaptic(DrawingContext context, PartDefinition definition, HapticMotorDriver? driver)
+    {
+        DrawLegs(context, definition);
+        context.DrawRectangle(AdafruitPurple, Outline, new Rect(new Point(-0.6, -10.2), new Point(6.6, 0)), 0.5, 0.5);
+        foreach (double x in new[] { -0.7, 5.3 })
+        {
+            // A STEMMA QT (JST SH, 4 pins) connector on the board's edge.
+            context.DrawRectangle(Brushes.WhiteSmoke, Outline, new Rect(x, -7.6, 1.4, 2.6), 0.1, 0.1);
+            context.DrawRectangle(Brushes.DimGray, null, new Rect(x + 0.35, -7.2, 0.7, 1.8));
+        }
+        context.DrawRectangle(Brushes.Black, null, new Rect(2.2, -6.6, 1.6, 1.6), 0.1, 0.1);
+        Label(context, "DRV2605L", new Point(0.9, -9.6), 0.5, Brushes.White);
+        Label(context, "Haptic", new Point(1.6, -4.4), 0.45, Brushes.White);
+        double level = driver?.DriveLevel ?? 0;
+        var center = new Point(10.8, -6.0);
+        if (0 < level)
+        {
+            // The motor shakes with its drive, and rings show how strongly.
+            double phase = Environment.TickCount64 * 0.09;
+            center += new Vector(0.3 * level * Math.Sin(phase), 0.3 * level * Math.Cos(1.7 * phase));
+            var ring = new Pen(new SolidColorBrush(Color.FromArgb((byte)(80 + 175 * level), 0xFF, 0xA0, 0x20)), 0.15);
+            context.DrawEllipse(null, ring, center, 2.7 + 0.5 * level, 2.7 + 0.5 * level);
+            context.DrawEllipse(null, ring, center, 3.0 + level, 3.0 + level);
+        }
+        context.DrawLine(new Pen(Brushes.Black, 0.2, lineCap: PenLineCap.Round), new Point(5.0, -1.0),
+            center + new Vector(-0.6, 2.2));
+        context.DrawLine(new Pen(Brushes.Red, 0.2, lineCap: PenLineCap.Round), new Point(6.0, -1.0),
+            center + new Vector(0.6, 2.2));
+        context.DrawEllipse(Brushes.Silver, Outline, center, 2.4, 2.4);
+        context.DrawEllipse(Brushes.Gainsboro, null, center, 1.6, 1.6);
+        Label(context, driver?.Chip.Lra ?? false ? "LRA" : "ERM", center + new Vector(-0.7, -0.35), 0.45,
+            Brushes.Black);
+        PinNames(context, definition, Brushes.White);
     }
 
     private static Color? PixelColor(RunState? run, PartInstance part, int index)

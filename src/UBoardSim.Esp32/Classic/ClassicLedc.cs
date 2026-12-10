@@ -22,6 +22,19 @@ public sealed class ClassicLedc : IEspDevice
 
     readonly RegRam ram = new();
 
+    public ClassicLedc()
+    {
+        // The reset values of ESP-IDF's ledc_reg.h: each channel's CONF1 with DUTY_INC set, each timer's CONF with its
+        // RST bit set, and DATE.
+        for (int channel = 0; 8 > channel; ++channel)
+        {
+            ram.Set(ChannelBase(false, channel) + 0xC, 1u << 30);
+            ram.Set(ChannelBase(true, channel) + 0xC, 1u << 30);
+        }
+        for (uint timer = 0; 8 > timer; ++timer) ram.Set(0x140 + 8 * timer, 1u << 24);
+        ram.Set(0x1FC, 0x1603_1700);
+    }
+
     /// <summary>A channel's output: its PWM frequency in hertz and the fraction of each period it is high, or its idle
     /// level as a duty of 0 or 1 when its output is off.</summary>
     public readonly record struct Output(double Hz, double Duty);

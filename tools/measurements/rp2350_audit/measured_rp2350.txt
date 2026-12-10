@@ -1,0 +1,14 @@
+Raspberry Pi Pico 2 W (RP2350), pico-sdk 2.3.1, rp2350_audit.uf2 copied to the RP2350 drive, one repetition of the output:
+
+RP2350 audit measurements, clk_sys 150000000 Hz
+RP2350-5 CPUID 0x411fd210 FPCCR 0xc0000004 MVFR0 0x10110021 MVFR1 0x11000011 MVFR2 0x00000040
+RP2350-5 10000 x (LDR ADDS SUBS BNE) from SRAM: SysTick 60003 cycles, DWT CYCCNT 60000
+RP2350-5 SysTick: SYST_CALIB 0x00002710, reference ticks in 1000 us 1000
+RP2350-7 frequency counter: ROSC 11720 kHz, clk_ref 12001 kHz, clk_sys 150000 kHz
+RP2350-8 first start: CHIP_RESET 0x00010000 REASON 0x00000001; after SYSRESETREQ: CHIP_RESET 0x00010000 REASON 0x00000000 scratch 0x52455354 0x12345678
+RP2350-11 TRNG: RNG_VERSION 0x0000000f, cycles to TRNG_VALID 14000309 14000002, BUSY seen 1
+RP2350-14 flash: JEDEC ID ef 40 16, 4 KB sector erase 1535 us, 256-byte page program 650 us
+RP2350-19 TIMER1 LOCKED before 0; after lock and writes: ALARM0 0x11111111 ARMED 0x1 INTE 0x1 TIMERAWH 0x00000000 TIMERAWL 0x0000000b (0x00000005 before)
+done
+
+The TRNG timings are the program's poll limit (1,000,000 polls), not the TRNG: TRNG_VALID never read 1.

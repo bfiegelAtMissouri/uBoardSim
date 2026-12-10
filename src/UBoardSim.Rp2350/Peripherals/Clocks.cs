@@ -197,7 +197,8 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         }
     }
 
-    /// <summary>The frequency counter's measurement of a source (FC0_SRC numbering).</summary>
+    /// <summary>The frequency counter's measurement of a source (FC0_SRC numbering: 6 and 7 are the GPIN inputs, taken
+    /// as stopped).</summary>
     ulong Measure(uint source) => source switch
     {
         1 => pllSys.OutputHz(XoscHz),
@@ -205,13 +206,13 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
         3 => rosc.OutputHz,
         4 => rosc.OutputHz,
         5 => XoscHz,
-        8 => LowPowerOscillatorHz,
-        9 => ReferenceHz,
-        10 => SystemHz,
-        11 => PeripheralHz,
-        12 => UsbHz,
-        13 => AdcHz,
-        14 => AuxiliaryHz(0x54, 2, true),
+        8 => ReferenceHz,
+        9 => SystemHz,
+        10 => PeripheralHz,
+        11 => UsbHz,
+        12 => AdcHz,
+        13 => AuxiliaryHz(0x54, 2, true),
+        14 => LowPowerOscillatorHz,
         _ => 0,
     };
 

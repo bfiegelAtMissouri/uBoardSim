@@ -8,7 +8,7 @@
       <MenuItem Header="_File">
         <MenuItem Header="_New" InputGesture="Ctrl+N" Click="OnNew" />
         <MenuItem Header="_Open..." InputGesture="Ctrl+O" Click="OnOpen" />
-        <MenuItem Header="Open the Tic-Tac-Toe _example" Click="OnOpenExample" />
+        <MenuItem Header="_Examples" x:Name="ExamplesMenu" />
         <Separator />
         <MenuItem Header="_Save" InputGesture="Ctrl+S" Click="OnSave" />
         <MenuItem Header="Save _As..." Click="OnSaveAs" />
@@ -48,6 +48,7 @@
         <MenuItem Header="Zoom _out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
       </MenuItem>
       <MenuItem Header="_Help">
+        <MenuItem Header="Open _log folder" Click="OnOpenLogFolder" />
         <MenuItem Header="_About uBoardSim" Click="OnAbout" />
       </MenuItem>
     </Menu>

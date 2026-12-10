@@ -14,7 +14,9 @@ namespace UBoardSim.Rp2040;
 /// An RP2040: two Cortex-M0+ cores on an <see cref="Rp2040Bus"/>, booting from the boot ROM the way the chip does
 /// (core 0 reads the second-stage bootloader from flash through the SSI and runs it; core 1 waits in the ROM for core
 /// 0 to start it through the FIFO). The cores take turns of 64 cycles of clk_sys, whose frequency follows the clock
-/// registers. Time is kept in picoseconds; the timer counts the watchdog's ticks of clk_ref. While both cores sleep,
+/// registers, and the peripherals then run through the same cycles. While a PIO state machine runs, the peripherals run
+/// ahead to each core write that the PIO can see (to a PIO block, SIO's GPIO outputs, IO_BANK0, or PADS_BANK0), so
+/// that the PIO sees it in the cycle it takes effect. Time is kept in picoseconds; the timer counts the watchdog's ticks of clk_ref. While both cores sleep,
 /// time skips to the next timer alarm (at most 1 ms at a time).
 /// </summary>
 public sealed class Rp2040Chip : IArmDebugTarget
@@ -64,6 +66,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
     public ulong TimePicoseconds { get; private set; }
 
     UInt128 cpuRemainder, referenceRemainder, systemRemainder;
+    /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
+    /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
+    readonly int[] overrunCycles = new int[2];
 
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
@@ -76,7 +81,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
 
     public Rp2040Chip(int flashSize = 2 << 20)
     {
-        Flash = new QspiFlash(flashSize);
+        Flash = new QspiFlash(flashSize) { TimePicoseconds = () => this.TimePicoseconds };
         Execution = new CoreExecutionControl(2, IsBreakInstruction);
         Watchdog = new Watchdog();
         Watchdog.ResetRequested = _ => resetRequested = true;
@@ -85,12 +90,17 @@ public sealed class Rp2040Chip : IArmDebugTarget
 
     bool resetRequested;
 
+    /// <summary>A core's SYSRESETREQ: the cores restart, the rest of the chip keeps its state.</summary>
+    bool coreResetRequested;
+
     void Build()
     {
         Gpio = new Gpio();
         Ssi = new Ssi(Flash);
         IoQspi = new IoQspi(Ssi);
         var sio = new Sio(Gpio, IoQspi);
+        var syscfg = new RegisterMemory((0x8, 0x1000_0000), (0x14, 0x66));
+        sio.InputSyncBypass = () => syscfg.Read(0x0C);
         Bus = new Rp2040Bus(Flash, sio);
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
@@ -98,17 +108,20 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Rosc = new Rosc();
         PllSys = new Pll();
         PllUsb = new Pll();
-        Clocks = new Clocks(Xosc, PllSys, PllUsb);
+        Clocks = new Clocks(Xosc, Rosc, PllSys, PllUsb);
         Resets = new Resets();
         Timer = new Timer();
-        Uart = [new Uart(), new Uart()];
+        Uart = [new Uart(0, Gpio), new Uart(1, Gpio)];
         Uart[0].Transmit = b =>
         {
             Console.Append((char)b);
             ConsoleWritten?.Invoke(b);
         };
-        Bus.Map(0x4000_0000, new RegisterMemory((0x0, 0x2000_2927), (0x4, 2), (0x40, 0)));     // SYSINFO: B2
-        Bus.Map(0x4000_4000, new RegisterMemory((0x8, 0x1000_0000), (0x14, 0x66)));            // SYSCFG
+        // SYSINFO: CHIP_ID of a B2 (a Pico measured read 0x10002927, a B1), PLATFORM ASIC, and GITREF_RP2040 as
+        // measured on that Pico.
+        Bus.Map(0x4000_0000, new RegisterMemory((0x0, 0x2000_2927), (0x4, 2), (0x40, 0xE0C9_12E8)));
+        Bus.Map(0x4000_4000, syscfg);                                                           // SYSCFG
+        Bus.RegisterAccess = SynchronizeRegisters;
         Bus.Map(0x4000_8000, Clocks);
         Bus.Map(0x4000_C000, Resets);
         Bus.Map(0x4001_0000, new Psm());
@@ -147,12 +160,18 @@ public sealed class Rp2040Chip : IArmDebugTarget
         var cores = new CortexM0Plus[2];
         for (int c = 0; 2 > c; ++c)
         {
-            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution });
-            cores[c].SystemResetRequested = () => resetRequested = true;
+            // SYST_CALIB as measured on a Pico: TENMS 9999 (10 ms of the 1 MHz reference), NOREF and SKEW clear.
+            // SIO is on each core's single-cycle I/O port at 0xD0000000.
+            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution, StallsOnFlash = true })
+            {
+                SysTickCalibration = 0x270F, IoPortMask = 0xF000_0000, IoPortBase = 0xD000_0000,
+            };
+            cores[c].SystemResetRequested = () => coreResetRequested = true;
         }
         cores[0].SentEvent = () => cores[1].SignalEvent();
         cores[1].SentEvent = () => cores[0].SignalEvent();
         Cores = cores;
+        sio.CoreCycles = core => Cores[core].Cycles;
         Gpio.Update();
     }
 
@@ -193,9 +212,34 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// watchdog's scratch registers keep their contents, and time goes on.</summary>
     public void Reset()
     {
+        Array.Clear(overrunCycles);
         sram = Bus?.Sram;
         Watchdog.ChipReset();
         Build();
+        foreach (var core in Cores) core.Reset();
+        ++ResetCount;
+    }
+
+    void HandleResetRequests()
+    {
+        if (resetRequested)
+        {
+            resetRequested = coreResetRequested = false;
+            Reset();
+        }
+        else if (coreResetRequested)
+        {
+            coreResetRequested = false;
+            RestartCores();
+        }
+    }
+
+    /// <summary>SYSRESETREQ from either core: both cores restart from the boot ROM, as at power-on, and every other
+    /// block (SRAM, SIO, the peripherals, the clocks, the PLLs, RESETS, SYSCFG, the watchdog, and CHIP_RESET) keeps its
+    /// state.</summary>
+    public void RestartCores()
+    {
+        Array.Clear(overrunCycles);
         foreach (var core in Cores) core.Reset();
         ++ResetCount;
     }
@@ -238,6 +282,38 @@ public sealed class Rp2040Chip : IArmDebugTarget
 
     bool fifoEventsConnected;
 
+    /// <summary>A core is running an instruction that started in cycle <see cref="instructionStart"/>.</summary>
+    bool stepping;
+    ulong instructionStart;
+
+    /// <summary>Has the GPIOs date what a core's access to SIO or a peripheral register changes, or GPIO_IN's read,
+    /// with the cycle the access takes effect in. For a write that the PIO blocks can see (to a PIO block, to SIO's
+    /// GPIO output registers, or to IO_BANK0 or PADS_BANK0) while a state machine runs, or that can start one, it
+    /// first runs the peripherals up to that cycle. A load or store of SIO takes one cycle (the core's IOPORT): a read
+    /// samples in that cycle, and a write takes effect in the next. A store to another register takes 2 cycles and
+    /// takes effect after them.</summary>
+    void SynchronizeRegisters(uint address, bool write)
+    {
+        if (!stepping) return;
+        bool sio = 0xD000_0000 == (address & 0xF000_0000);
+        ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : 2UL);
+        bool pio = 0x5020_0000 == (address & 0xFFE0_0000);
+        bool pins = sio ? 0x10 <= (address & 0xFFF) && 0x4C >= (address & 0xFFF)
+            : 0x4001_4000 == (address & 0xFFFF_C000) || 0x4001_C000 == (address & 0xFFFF_C000);
+        bool run = write && pio;
+        if (write && pins)
+            foreach (var block in Peripherals.Pio)
+                if (block.Active) run = true;
+        if (run)
+        {
+            // The DMA's accesses while the peripherals run are not the core's.
+            stepping = false;
+            Peripherals.RunTo(SystemCycles, cycle, Clocks.SysHz, Clocks.PeriHz, Clocks.AdcHz, Resets.InReset);
+            stepping = true;
+        }
+        if (Gpio.CycleCount < cycle) Gpio.CycleCount = cycle;
+    }
+
     /// <summary>Runs each core for one turn (or, with both asleep, skips ahead) and advances time. Returns the
     /// picoseconds that passed.</summary>
     public ulong RunRound()
@@ -268,7 +344,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
                 var core = Cores[c];
-                for (int used = 0; Quantum > used;)
+                int used = overrunCycles[c];
+                while (Quantum > used)
                 {
                     if (Bus.InterruptsDirty) UpdateInterruptLines();
                     int skipped = core.SkipSleep(Quantum - used);
@@ -278,22 +355,22 @@ public sealed class Rp2040Chip : IArmDebugTarget
                         continue;
                     }
                     if (debugging && Execution.HaltBefore(c, core.Pc)) break;
+                    instructionStart = SystemCycles + (ulong)used;
+                    stepping = true;
                     used += core.Step();
+                    stepping = false;
                     if (!debugging) continue;
                     Execution.AfterStep(c);
                     if (Execution.Halted) break;
                 }
+                overrunCycles[c] = Math.Max(0, used - Quantum);
             }
             UInt128 total = (UInt128)Quantum * PicosecondsPerSecond + cpuRemainder;
             elapsed = (ulong)(total / sysHz);
             cpuRemainder = total % sysHz;
         }
         Advance(elapsed);
-        if (resetRequested)
-        {
-            resetRequested = false;
-            Reset();
-        }
+        HandleResetRequests();
         return elapsed;
     }
 
@@ -305,11 +382,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         ulong elapsed = limit;
         if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, limit);
         Advance(elapsed);
-        if (resetRequested)
-        {
-            resetRequested = false;
-            Reset();
-        }
+        HandleResetRequests();
         return elapsed;
     }
 
@@ -317,10 +390,15 @@ public sealed class Rp2040Chip : IArmDebugTarget
     ulong? TimerDeadlinePicoseconds()
     {
         if (Execution.Halted && Timer.PausesForDebug) return null;
-        if (Timer.TicksToNextAlarm is not ulong ticks || Watchdog.ReferenceCyclesToNextTick is not ulong first) return null;
+        ulong? ticks = Timer.TicksToNextAlarm;
+        // SysTick on its reference clock counts the same ticks while the cores sleep.
+        foreach (var core in Cores)
+            if (core.SysTickReferenceTicksToInterrupt is ulong sysTickTicks && (ticks is not ulong alarm || sysTickTicks < alarm))
+                ticks = sysTickTicks;
+        if (ticks is not ulong next || Watchdog.ReferenceCyclesToNextTick is not ulong first) return null;
         ulong refHz = Clocks.RefHz;
         if (0 == refHz) return null;
-        ulong cycles = first + (ticks - 1) * (Watchdog.Read(0x2C) & 0x1FF);
+        ulong cycles = first + (next - 1) * (Watchdog.Read(0x2C) & 0x1FF);
         UInt128 picoseconds = (UInt128)cycles * PicosecondsPerSecond / refHz + 1;
         return picoseconds > ulong.MaxValue ? ulong.MaxValue : (ulong)picoseconds;
     }
@@ -334,6 +412,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         bool debugHalted = Execution.Halted;
         ulong ticks = Watchdog.CountReference(referenceCycles, debugHalted);
         if (0 == (Resets.InReset & (1u << 21)) && !(debugHalted && Timer.PausesForDebug)) Timer.Count(ticks);
+        // SysTick's reference clock is the watchdog's tick (1 us at the usual setup); it stops while the cores are halted.
+        if (0 != ticks && !debugHalted)
+            foreach (var core in Cores) core.CountSysTickReference((uint)Math.Min(uint.MaxValue, ticks));
         ulong sysHz = Clocks.SysHz;
         UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
         ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);

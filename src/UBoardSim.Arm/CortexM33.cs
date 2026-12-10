@@ -17,9 +17,26 @@ namespace UBoardSim.Arm;
 /// to the chip's <see cref="IArmCoprocessor"/>s. The MPU and SAU registers are memory: accesses are not checked, and
 /// there is no non-secure state.
 /// <para>
-/// Cycles are estimates (the Cortex-M33 manual does not list instruction timing): one per instruction, two for loads
-/// and stores, one more per register of a multiple load or store, two more for a taken branch, and longer for
-/// division (up to 11) and for VDIV and VSQRT (14). Exception entry and return take 12 cycles each.
+/// Cycles follow measurements on an RP2350 running from SRAM (tools/measurements/rp2350_timing; the Cortex-M33 manual
+/// does not list instruction timing). An instruction takes 1 cycle, except: a taken branch (B, B&lt;c&gt;, CBZ, CBNZ,
+/// BL, BX, BLX, and a write to PC by MOV or ADD) takes 2; a load to PC (LDR, POP, or LDM with PC) takes 3 more than its
+/// load; LDRD and STRD take 2; LDM, STM, PUSH, POP, VLDM, and VSTM take 1 per register; 16-bit MULS takes 2; UDIV and
+/// SDIV take 2 when the divisor's magnitude has more significant bits than the dividend's, otherwise
+/// 3 + ceil((d + 1) / 4), d being the difference in significant bits (at most 11). A data access to a region the bus
+/// gives wait states (on the RP2350, APB: 1 for a read, 2 for a write) adds them.
+/// </para>
+/// <para>
+/// The result of a load to a core register, or of UDIV or SDIV, can be read from the cycle after the instruction's
+/// last: an instruction that reads it earlier, as an operand or an address, waits (the data of a store is read late and
+/// does not). Loads to the floating-point registers do not delay their results. VDIV and VSQRT issue in 1 cycle; an
+/// instruction can read the result 15 cycles after issue, and the next VDIV or VSQRT can issue 14 cycles after it. Any
+/// other floating-point instruction that writes a register a VDIV or VSQRT has yet to write waits for that result.
+/// </para>
+/// <para>
+/// Two 16-bit instructions issue in the same cycle when the second is NOP, IT, B, or B&lt;c&gt; (a taken B&lt;c&gt;
+/// only when the first did not write the flags) and the first took 1 cycle, did not branch, and was not itself the
+/// second of a pair; the second then takes a cycle less. An instruction skipped in an IT block takes 1 cycle. Exception
+/// entry and return take 12 cycles each (estimates).
 /// </para>
 /// </summary>
 public sealed partial class CortexM33
@@ -33,7 +50,7 @@ public sealed partial class CortexM33
         FaultNoCoprocessor = 1u << 19, FaultUnaligned = 1u << 24, FaultDivideByZero = 1u << 25,
         FaultPreciseBus = 1u << 9, FaultBusAddressValid = 1u << 15;
 
-    const uint ScsLow = 0xE000_E000, ScsHigh = 0xE000_F000;
+    const uint ScsLow = 0xE000_E000, ScsHigh = 0xE000_F000, DwtLow = 0xE000_1000, DwtHigh = 0xE000_2000;
     const int EntryCycles = 12, ReturnCycles = 12;
 
     readonly IArmBus bus;
@@ -278,6 +295,8 @@ public sealed partial class CortexM33
         Array.Clear(interruptEnable);
         Array.Clear(s);
         otherScs.Clear();
+        dwtControl = cycleCountBase = 0;
+        cycleCountOrigin = Cycles;
         fpscr = 0;
         priorityGroup = 0;
         scr = shcsr = cfsr = hfsr = mmfar = bfar = cpacr = nsacr = 0;
@@ -435,7 +454,10 @@ public sealed partial class CortexM33
             int exception = PendingException();
             mayHavePending = anyPending;
             if (0 != exception && GroupPriority(Priority(exception)) < ExecutionPriority)
+            {
+                ForgetPairing();
                 return Tick(EnterException(exception, r[15]));
+            }
         }
         uint pc = r[15];
         try
@@ -445,11 +467,13 @@ public sealed partial class CortexM33
         catch (ArmBusException e)
         {
             r[15] = pc;
+            ForgetPairing();
             return Tick(Fault(ExceptionBusFault, FaultPreciseBus | FaultBusAddressValid, e.Address));
         }
         catch (ArmCoprocessorException)
         {
             r[15] = pc;
+            ForgetPairing();
             return Tick(Fault(ExceptionUsageFault, FaultNoCoprocessor));
         }
     }
@@ -588,6 +612,7 @@ public sealed partial class CortexM33
             LockedUp = true;
             return 1;
         }
+        flowChanged = true;
         r[15] = handler & ~1u;
         return EntryCycles;
     }
@@ -618,6 +643,7 @@ public sealed partial class CortexM33
         r[3] = bus.Read32(frame + 12);
         r[12] = bus.Read32(frame + 16);
         r[14] = bus.Read32(frame + 20);
+        flowChanged = true;
         r[15] = bus.Read32(frame + 24) & ~1u;
         uint xpsr = bus.Read32(frame + 28);
         uint size = 0x20;
@@ -644,17 +670,49 @@ public sealed partial class CortexM33
     int BranchWritePc(uint target)
     {
         if (HandlerMode && 0xFF00_0000 == (target & 0xFF00_0000)) return ReturnFromException(target);
+        flowChanged = true;
         r[15] = target & ~1u;
         return 0 == (target & 1) ? Fault(ExceptionUsageFault, FaultInvalidState) : 0;
     }
 
-    static bool InScs(uint address) => ScsLow <= address && ScsHigh > address;
+    /// <summary>Whether the core answers an access itself: the System Control Space, or the DWT.</summary>
+    static bool InScs(uint address) => ScsLow <= address && ScsHigh > address || DwtLow <= address && DwtHigh > address;
+
+    // The DWT's cycle counter: CYCCNT counts the core's cycles while DEMCR.TRCENA and DWT_CTRL.CYCCNTENA are both set.
+    uint dwtControl, cycleCountBase;
+    ulong cycleCountOrigin;
+
+    bool CycleCounting => 0 != (dwtControl & 1) && 0 != (otherScs.GetValueOrDefault(0xDFCu) & (1u << 24));
+
+    /// <summary>Folds the cycles counted so far into CYCCNT, before a change to what counts.</summary>
+    void SnapshotCycleCount()
+    {
+        if (CycleCounting) cycleCountBase += (uint)(Cycles - cycleCountOrigin);
+        cycleCountOrigin = Cycles;
+    }
+
+    /// <summary>DWT_CTRL (the written value; its read-only fields read 0) and CYCCNT; the other DWT registers read 0.
+    /// </summary>
+    uint ReadDwt(uint offset) => offset switch
+    {
+        0x000 => dwtControl,
+        0x004 => CycleCounting ? cycleCountBase + (uint)(Cycles - cycleCountOrigin) : cycleCountBase,
+        _ => 0,
+    };
+
+    void WriteDwt(uint offset, uint value)
+    {
+        SnapshotCycleCount();
+        if (0x000 == offset) dwtControl = value & 0x0FFF_FFFF;
+        else if (0x004 == offset) cycleCountBase = value;
+    }
 
     bool UnalignedTrap => 0 != (ccr & 8);
 
     uint Load32(uint address)
     {
         if (InScs(address)) return ReadScs(address & ~3u);
+        accessWaitCycles += bus.AccessWaitCycles(address, false);
         if (0 == (address & 3)) return bus.Read32(address);
         if (UnalignedTrap) throw new UnalignedAccess();
         return (uint)(bus.Read8(address) | bus.Read8(address + 1) << 8 | bus.Read8(address + 2) << 16 | bus.Read8(address + 3) << 24);
@@ -663,12 +721,18 @@ public sealed partial class CortexM33
     uint Load16(uint address)
     {
         if (InScs(address)) return (ReadScs(address & ~3u) >> (int)(8 * (address & 2))) & 0xFFFF;
+        accessWaitCycles += bus.AccessWaitCycles(address, false);
         if (0 == (address & 1)) return bus.Read16(address);
         if (UnalignedTrap) throw new UnalignedAccess();
         return (uint)(bus.Read8(address) | bus.Read8(address + 1) << 8);
     }
 
-    uint Load8(uint address) => InScs(address) ? (ReadScs(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF : bus.Read8(address);
+    uint Load8(uint address)
+    {
+        if (InScs(address)) return (ReadScs(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF;
+        accessWaitCycles += bus.AccessWaitCycles(address, false);
+        return bus.Read8(address);
+    }
 
     void Store32(uint address, uint value)
     {
@@ -677,6 +741,7 @@ public sealed partial class CortexM33
             WriteScs(address & ~3u, value);
             return;
         }
+        accessWaitCycles += bus.AccessWaitCycles(address, true);
         if (0 == (address & 3))
         {
             bus.Write32(address, value);
@@ -693,6 +758,7 @@ public sealed partial class CortexM33
             WriteScsPart(address, value, 0xFFFF);
             return;
         }
+        accessWaitCycles += bus.AccessWaitCycles(address, true);
         if (0 == (address & 1))
         {
             bus.Write16(address, (ushort)value);
@@ -706,7 +772,11 @@ public sealed partial class CortexM33
     void Store8(uint address, uint value)
     {
         if (InScs(address)) WriteScsPart(address, value, 0xFF);
-        else bus.Write8(address, (byte)value);
+        else
+        {
+            accessWaitCycles += bus.AccessWaitCycles(address, true);
+            bus.Write8(address, (byte)value);
+        }
     }
 
     /// <summary>An aligned word access the instruction requires (LDM, STM, LDRD, STRD, LDREX, STREX): an unaligned
@@ -769,6 +839,7 @@ public sealed partial class CortexM33
 
     uint ReadScs(uint address)
     {
+        if (DwtHigh > address) return ReadDwt(address - DwtLow);
         uint offset = address - ScsLow;
         int words = interruptEnable.Length;
         switch (offset)
@@ -841,7 +912,13 @@ public sealed partial class CortexM33
 
     void WriteScs(uint address, uint value, uint lanes = 0xFFFF_FFFF)
     {
+        if (DwtHigh > address)
+        {
+            WriteDwt(address - DwtLow, value);
+            return;
+        }
         uint offset = address - ScsLow;
+        if (0xDFC == offset) SnapshotCycleCount();
         int words = interruptEnable.Length;
         switch (offset)
         {

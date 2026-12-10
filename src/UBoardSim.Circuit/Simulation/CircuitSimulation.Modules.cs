@@ -237,6 +237,14 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new SensorControls(spec, part, values => sensor.Distance = values[0], sensor);
                 break;
             }
+            case "drv2605l":
+            {
+                var chip = new Drv2605(() => Time);
+                var powered = AddI2cModule(part, chip, "VIN", "GND");
+                behaviors[part.Id] = new HapticMotorDriver(this, chip, powered, N("VIN"), N("GND"), N("IN"),
+                    Network.Add(new Driver(N("OUT+"))), Network.Add(new Driver(N("OUT-"))));
+                break;
+            }
             case "max7219-matrix":
             {
                 var chain = new Max7219Chain(Math.Clamp((int)S("chain"), 1, 8), InputPin(part, "CS"));

@@ -1,0 +1,14 @@
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Brian Fiegel.
+
+; Counts down from 0xFFFFFFFF, two cycles per count, until the JMP pin reads 1, then pushes the count.
+.program pincount
+    mov x, ~null
+loop:
+    jmp pin done
+    jmp x-- loop
+done:
+    mov isr, x
+    push block
+end:
+    jmp end

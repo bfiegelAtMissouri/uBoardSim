@@ -40,6 +40,7 @@ public sealed class LogicAnalyzerView : UserControl
     private readonly Button zoomInButton = new() { Content = "Zoom in" };
     private readonly Button zoomOutButton = new() { Content = "Zoom out" };
     private readonly Button exportButton = new() { Content = "Save .vcd...", IsEnabled = false };
+    private readonly Button clearButton = new() { Content = "Clear" };
     private readonly TextBlock statusText = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray };
     private readonly WaveformControl waves = new();
     private readonly ListBox decodedList = new() { FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace"), FontSize = 12 };
@@ -80,6 +81,8 @@ public sealed class LogicAnalyzerView : UserControl
         zoomInButton.Click += (_, _) => waves.Zoom(0.5, 0.5);
         zoomOutButton.Click += (_, _) => waves.Zoom(2, 0.5);
         exportButton.Click += async (_, _) => await SaveVcd();
+        clearButton.Click += (_, _) => Clear();
+        ToolTip.SetTip(clearButton, "Discard the recording and its decoded data; while recording, start again from now");
         ToolTip.SetTip(exportButton, "Save the recording as a Value Change Dump file, which PulseView and GTKWave open");
         filterBox.TextChanged += (_, _) => ListChannels();
         decoderKind.SelectionChanged += (_, _) => BuildDecoderFields();
@@ -90,7 +93,8 @@ public sealed class LogicAnalyzerView : UserControl
         };
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(4) };
-        foreach (var control in new Control[] { recordButton, fitButton, zoomInButton, zoomOutButton, exportButton, statusText })
+        foreach (var control in new Control[] { recordButton, clearButton, fitButton, zoomInButton, zoomOutButton, exportButton,
+                     statusText })
             toolbar.Children.Add(control);
 
         var channels = new DockPanel { Margin = new Thickness(4) };
@@ -221,6 +225,28 @@ public sealed class LogicAnalyzerView : UserControl
         waves.Fit();
         Status($"{FormatChanges(capture)} in {WaveformControl.FormatTime(capture.EndSeconds - capture.StartSeconds)}"
             + (capture.Truncated ? $"; the recording stopped taking changes at {capture.MaxEdges:N0}" : ""));
+    }
+
+    /// <summary>Discards the recording and what was decoded from it. While recording, a new recording of the same
+    /// channels starts from now.</summary>
+    public void Clear()
+    {
+        if (null != recordingProbe)
+        {
+            recordingProbe.Stop();
+            recordingProbe = null;
+            capture = null;
+            StartRecording();
+            return;
+        }
+        capture = null;
+        decodedItems.Clear();
+        decodedList.ItemsSource = null;
+        waves.Clear();
+        recordButton.Content = "Record";
+        exportButton.IsEnabled = false;
+        ListChannels();
+        Status(null == probe ? "Run the simulation to record its signals." : "Cleared. Check channels and press Record.");
     }
 
     private static string FormatChanges(LogicCapture recording) =>
@@ -460,6 +486,15 @@ public sealed class LogicAnalyzerView : UserControl
             viewStart = recording.StartSeconds;
             liveEnd = recording.StartSeconds;
             SetDecoded(items);
+        }
+
+        /// <summary>Shows no recording.</summary>
+        public void Clear()
+        {
+            capture = null;
+            liveEnd = null;
+            cursorX = null;
+            SetDecoded([]);
         }
 
         public void SetDecoded(IReadOnlyList<DecodedItem> items)

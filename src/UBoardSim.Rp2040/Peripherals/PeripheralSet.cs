@@ -43,6 +43,9 @@ public sealed class PeripheralSet
     readonly byte[] usbRam;
     ulong peripheralRemainder, adcRemainder;
 
+    /// <summary>The cycle of clk_sys (counted since power-on) up to which the blocks have run.</summary>
+    ulong tickedCycle;
+
     /// <summary>How many cycles the blocks run at a time while an SPI controller shifts and a PIO block runs, so the
     /// PIO block sees each SPI clock edge on a pin wired to it.</summary>
     const ulong PinTurnCycles = 1;
@@ -164,8 +167,8 @@ public sealed class PeripheralSet
         switch (function)
         {
             case 2:
-                if (0 != (pin & 3)) return (false, false);
-                return (uarts[((pin + 4) >> 3) & 1].TxLine, true);
+                var uart = uarts[((pin + 4) >> 3) & 1];
+                return (pin & 3) switch { 0 => (uart.TxLine, true), 3 => (uart.RtsLine, true), _ => (false, false) };
             case 11 when rp2350:
                 if (2 != (pin & 3)) return (false, false);
                 return (uarts[((pin + 2) >> 3) & 1].TxLine, true);
@@ -214,7 +217,8 @@ public sealed class PeripheralSet
     }
 
     /// <summary>Whether a peripheral is doing something that the cores sleeping through would delay: a DMA channel
-    /// running, a PIO state machine enabled, an SPI or I2C transfer, or an ADC conversion.</summary>
+    /// running, a PIO state machine enabled, an SPI or I2C transfer, a UART shifting a character out or timing a break,
+    /// or an ADC conversion.</summary>
     public bool Active
     {
         get
@@ -227,17 +231,34 @@ public sealed class PeripheralSet
             foreach (var i2c in I2c)
                 if (i2c.Busy) return true;
             foreach (var uart in uarts)
-                if (uart.Shifting) return true;
+                if (uart.Active) return true;
             return Adc.Busy || Pwm.Busy || Pwm.SamplesInput || Connections.UsbHost.Busy;
         }
+    }
+
+    /// <summary>Runs the blocks from cycle <paramref name="stepStart"/>, or from where they stopped if that is later,
+    /// up to cycle <paramref name="cycle"/> (cycles counted since power-on), ahead of the step that will cover these
+    /// cycles, as <see cref="Tick"/> does.</summary>
+    public void RunTo(ulong stepStart, ulong cycle, ulong systemHz, ulong peripheralHz, ulong adcHz, uint inReset)
+    {
+        if (cycle > stepStart) Tick(cycle - stepStart, systemHz, peripheralHz, adcHz, inReset, stepStart);
     }
 
     /// <summary>Advances the peripherals by <paramref name="systemCycles"/> cycles of clk_sys. clk_peri and clk_adc
     /// advance in proportion to their frequencies. While a DMA channel paced by a peripheral's FIFO runs, the blocks take
     /// turns 16 cycles at a time, so the channel keeps up with the block on the other side; while a PWM slice takes its B
-    /// pin as an input, they take turns 64 cycles at a time.</summary>
+    /// pin as an input, they take turns 64 cycles at a time. Cycles that <see cref="RunTo"/> has already run are not run
+    /// again.</summary>
     public void Tick(ulong systemCycles, ulong systemHz, ulong peripheralHz, ulong adcHz, uint inReset, ulong firstCycle)
     {
+        ulong end = firstCycle + systemCycles;
+        if (tickedCycle >= end) return;
+        if (tickedCycle > firstCycle)
+        {
+            firstCycle = tickedCycle;
+            systemCycles = end - firstCycle;
+        }
+        tickedCycle = end;
         if (0 == systemCycles || 0 == systemHz) return;
         if (0 == (inReset & (1u << resetBits.Usb))) Connections.UsbHost.Tick(systemCycles * 1e6 / systemHz);
         bool pioRunning = false;
@@ -263,6 +284,7 @@ public sealed class PeripheralSet
             double ratio = 0 == peripheralHz ? 1 : (double)systemHz / peripheralHz;
             if (0 == (inReset & (1u << resetBits.Spi0))) Spi[0].Tick(peripheralCycles, firstCycle + done, ratio);
             if (0 == (inReset & (1u << resetBits.Spi1))) Spi[1].Tick(peripheralCycles, firstCycle + done, ratio);
+            I2c[0].SystemHz = I2c[1].SystemHz = systemHz;
             if (0 == (inReset & (1u << resetBits.I2c0))) I2c[0].Tick(cycles);
             if (0 == (inReset & (1u << resetBits.I2c1))) I2c[1].Tick(cycles);
             if (0 == (inReset & (1u << resetBits.Pwm))) Pwm.Tick(cycles, firstCycle + done);

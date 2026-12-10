@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using Avalonia.Controls;
+using UBoardSim.App.Drawing;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Simulation;
+
+namespace UBoardSim.App.Tests;
+
+/// <summary>
+/// The digital electronics lab examples in File > Examples: each opens with every leg in a hole, runs without a warning, and
+/// does what its lab expects.
+/// </summary>
+public class LabExampleTests
+{
+    /// <summary>Opens an example, checks its legs and Messages, and starts it.</summary>
+    private static RunState OpenAndRun(MainWindow window, string name)
+    {
+        var view = window.View;
+        view.OpenExample(name);
+        Gui.Settle();
+        Assert.Equal($"{name}.ubsim - uBoardSim", window.Title);
+        Assert.Empty(view.Board.Nets!.UnconnectedLegs);
+        view.Run();
+        Assert.NotNull(view.Runner);
+        var messages = view.FindControl<ListBox>("MessageList")!;
+        Assert.Empty(messages.Items.OfType<string>());
+        return view.Board.Run!;
+    }
+
+    /// <summary>A screenshot at a size that shows the breadboard's holes, fitted to the design.</summary>
+    private static void Screenshot(MainWindow window, string name)
+    {
+        window.Width = 2400;
+        window.Height = 1500;
+        Gui.Settle();
+        window.View.Board.FitToView();
+        Gui.Screenshot(window, name);
+    }
+
+    private static bool High(RunState run, string part, string pin) => 2.0 < run.Volts(new PinRef(part, pin));
+
+    /// <summary>Runs the design in <paramref name="step"/> ms steps for <paramref name="milliseconds"/> and counts
+    /// the rising edges of a pin.</summary>
+    private static int RisingEdges(RunState run, string part, string pin, double milliseconds, double step)
+    {
+        int edges = 0;
+        bool last = High(run, part, pin);
+        for (double t = 0; milliseconds > t; t += step)
+        {
+            run.Simulation.RunMilliseconds(step);
+            bool now = High(run, part, pin);
+            if (now && !last)
+            {
+                ++edges;
+            }
+            last = now;
+        }
+        return edges;
+    }
+
+    /// <summary>Runs the design in 1 ms steps until a pin rises, for up to 2 s.</summary>
+    private static void WaitForRisingEdge(RunState run, string part, string pin)
+    {
+        bool last = High(run, part, pin);
+        for (int t = 0; 2000 > t; ++t)
+        {
+            run.Simulation.RunMilliseconds(1);
+            bool now = High(run, part, pin);
+            if (now && !last)
+            {
+                return;
+            }
+            last = now;
+        }
+        Assert.Fail($"{part}.{pin} did not rise in 2 s.");
+    }
+
+    /// <summary>The four LEDs read as a binary number, the first the most significant.</summary>
+    private static int Value(RunState run, params string[] leds) =>
+        leds.Aggregate(0, (value, led) => 2 * value + (run.Led(led)!.IsOn ? 1 : 0));
+
+    [Fact(DisplayName = "Lab example: Lab 1's 555 clock runs near 583 Hz, too fast to see its LED blink")]
+    public void Lab1Clock() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab1-555-clock");
+        run.Simulation.RunMilliseconds(20);
+        // 1.44 / ((4.7 kΩ + 2 x 10 kΩ) x 0.1 µF) = 583 Hz: about 117 rising edges in 200 ms.
+        int edges = RisingEdges(run, "u1", "OUT", 200, 0.02);
+        Assert.InRange(edges / 0.2, 540, 630);
+        Screenshot(window, "lab1-555-clock");
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 2's slow clock runs near 1.9 Hz")]
+    public void Lab2SlowClock() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab2-binary-counter");
+        int edges = RisingEdges(run, "u1", "OUT", 4000, 1);
+        // 1.44 / ((10 kΩ + 2 x 33 kΩ) x 10 µF) = 1.89 Hz, after the first, longer charge from 0 V.
+        Assert.InRange(edges, 6, 8);
+        Screenshot(window, "lab2-binary-counter");
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 2's CD4029 counts up in binary on four LEDs, one count per clock")]
+    public void Lab2BinaryCounter() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab2-binary-counter");
+        string[] bits = ["led_q4", "led_q3", "led_q2", "led_q1"];
+        // One count per rising clock edge, 15 wrapping to 0.
+        WaitForRisingEdge(run, "u1", "OUT");
+        run.Simulation.RunMilliseconds(50);
+        int count = Value(run, bits);
+        for (int tick = 0; 17 > tick; ++tick)
+        {
+            WaitForRisingEdge(run, "u1", "OUT");
+            run.Simulation.RunMilliseconds(50);
+            int next = Value(run, bits);
+            Assert.True((count + 1) % 16 == next, $"{count} then {next}");
+            count = next;
+        }
+    });
+
+    private static bool Lit(RunState run, string led) => run.Led(led)!.IsOn;
+
+    private static void Run(RunState run, double milliseconds) => run.Simulation.RunMilliseconds(milliseconds);
+
+    /// <summary>Runs the design in 1 ms steps until a pin falls, for up to 2 s.</summary>
+    private static void WaitForFallingEdge(RunState run, string part, string pin)
+    {
+        bool last = High(run, part, pin);
+        for (int t = 0; 2000 > t; ++t)
+        {
+            Run(run, 1);
+            bool now = High(run, part, pin);
+            if (!now && last)
+            {
+                return;
+            }
+            last = now;
+        }
+        Assert.Fail($"{part}.{pin} did not fall in 2 s.");
+    }
+
+    [Fact(DisplayName = "Lab example: Lab 3's priority encoder gives the truth table, and the NAND-only A0 agrees")]
+    public void Lab3PriorityEncoder() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab3-priority-encoder");
+        var switches = run.Controls("sw1")!;
+        for (int code = 0; 16 > code; ++code)
+        {
+            // Switches 1 to 4 are D3 to D0.
+            for (int bit = 0; 4 > bit; ++bit)
+            {
+                switches.Set(bit, 0 != (code & 8 >> bit) ? 1 : 0);
+            }
+            Run(run, 5);
+            bool d3 = 0 != (code & 8), d2 = 0 != (code & 4), d1 = 0 != (code & 2);
+            bool a1 = d3 || d2, a0 = d3 || !d2 && d1;
+            Assert.Equal(0 != code, Lit(run, "led_v"));
+            Assert.Equal(a1, Lit(run, "led_a1"));
+            Assert.Equal(a0, Lit(run, "led_a0"));
+            Assert.Equal(a0, Lit(run, "led_a0_nand"));
+            if (6 == code)
+            {
+                Screenshot(window, "lab3-priority-encoder");
+            }
+        }
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 4's gated D latch follows D only while enabled, and the JK flip-flop toggles, holds, presets, and clears")]
+    public void Lab4LatchesAndFlipFlop() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab4-latches-and-flip-flop");
+        var d = run.Controls("sw_d")!;
+        // Transparent while the enable (the clock) is HIGH: D reaches Q at once.
+        WaitForRisingEdge(run, "u1", "OUT");
+        Run(run, 20);
+        d.Set(0, 1);
+        Run(run, 5);
+        Assert.True(Lit(run, "led_q"));
+        Assert.False(Lit(run, "led_qn"));
+        d.Set(0, 0);
+        Run(run, 5);
+        Assert.False(Lit(run, "led_q"));
+        Assert.True(Lit(run, "led_qn"));
+        // Holding while the enable is LOW: a change of D waits for the next rising edge.
+        WaitForFallingEdge(run, "u1", "OUT");
+        Run(run, 20);
+        d.Set(0, 1);
+        Run(run, 50);
+        Assert.False(Lit(run, "led_q"));
+        WaitForRisingEdge(run, "u1", "OUT");
+        Run(run, 5);
+        Assert.True(Lit(run, "led_q"));
+
+        // Toggle mode: Q changes at each falling clock edge only, so it runs at half the clock's frequency.
+        for (int edge = 0; 4 > edge; ++edge)
+        {
+            WaitForFallingEdge(run, "u1", "OUT");
+            Run(run, 5);
+            bool q = Lit(run, "led_ff");
+            WaitForRisingEdge(run, "u1", "OUT");
+            Run(run, 5);
+            Assert.Equal(q, Lit(run, "led_ff"));
+            WaitForFallingEdge(run, "u1", "OUT");
+            Run(run, 5);
+            Assert.NotEqual(q, Lit(run, "led_ff"));
+        }
+        // J and K tapped LOW: hold.
+        run.Pushbutton("sw_j")!.Press();
+        run.Pushbutton("sw_k")!.Press();
+        bool held = Lit(run, "led_ff");
+        for (int edge = 0; 3 > edge; ++edge)
+        {
+            WaitForFallingEdge(run, "u1", "OUT");
+            Run(run, 5);
+            Assert.Equal(held, Lit(run, "led_ff"));
+        }
+        // PRE and CLR force Q at once, whatever the clock.
+        run.Pushbutton("sw_pre")!.Press();
+        Run(run, 2);
+        Assert.True(Lit(run, "led_ff"));
+        run.Pushbutton("sw_pre")!.Release();
+        run.Pushbutton("sw_clr")!.Press();
+        Run(run, 2);
+        Assert.False(Lit(run, "led_ff"));
+        Screenshot(window, "lab4-latches-and-flip-flop");
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 5's 74LS90 counts 0 to 9 in BCD and the 74LS47 shows it on the common-anode digit")]
+    public void Lab5DecadeCounterDisplay() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab5-decade-counter-display");
+        string[] bits = ["led_qd", "led_qc", "led_qb", "led_qa"];
+        var seen = new List<int>();
+        for (int edge = 0; 12 > edge; ++edge)
+        {
+            WaitForFallingEdge(run, "u1", "OUT");
+            Run(run, 20);
+            int count = Value(run, bits);
+            Assert.InRange(count, 0, 9);
+            Assert.Equal((char)('0' + count), run.Digit("ds1")!.Digit);
+            if (0 < seen.Count)
+            {
+                Assert.Equal((seen[^1] + 1) % 10, count);
+            }
+            seen.Add(count);
+        }
+        Assert.Equal(10, seen.Distinct().Count());
+        // The decimal points are held off.
+        Assert.Equal(0, run.Digit("ds1")!.LitSegments & 0x180);
+        // The screenshot comes last: the window's runner may advance the design while it settles.
+        Screenshot(window, "lab5-decade-counter-display");
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 6's shift register opens and its clock runs near 1.9 Hz")]
+    public void Lab6Opens() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab6-shift-register");
+        Assert.InRange(RisingEdges(run, "u1", "OUT", 4000, 1), 6, 8);
+        Screenshot(window, "lab6-shift-register");
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 6's cascaded CD4015 walks one bit across eight LEDs, one stage per clock")]
+    public void Lab6ShiftRegister() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab6-shift-register");
+        string[] stages = ["led_q1a", "led_q2a", "led_q3a", "led_q4a", "led_q1b", "led_q2b", "led_q3b", "led_q4b"];
+        // Shift zeros through, then hold DATA across one rising edge.
+        for (int edge = 0; 9 > edge; ++edge)
+        {
+            WaitForRisingEdge(run, "u1", "OUT");
+        }
+        Run(run, 20);
+        Assert.DoesNotContain(stages, stage => Lit(run, stage));
+        run.Pushbutton("sw_data")!.Press();
+        WaitForRisingEdge(run, "u1", "OUT");
+        Run(run, 100);
+        run.Pushbutton("sw_data")!.Release();
+        for (int stage = 0; 8 > stage; ++stage)
+        {
+            if (0 < stage)
+            {
+                WaitForRisingEdge(run, "u1", "OUT");
+                Run(run, 20);
+            }
+            Assert.Equal(stages.Select((name, k) => k == stage), stages.Select(name => Lit(run, name)));
+        }
+        WaitForRisingEdge(run, "u1", "OUT");
+        Run(run, 20);
+        Assert.DoesNotContain(stages, stage => Lit(run, stage));
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 7's one-shot gives one count per press, bouncing or not, and the counter runs 0 to 6")]
+    public void Lab7StepCounterMod7() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab7-step-counter-mod7");
+        string[] bits = ["led_qd", "led_qc", "led_qb", "led_qa"];
+        var reset = run.Pushbutton("sw_reset")!;
+        var step = run.Pushbutton("sw_step")!;
+        reset.Press();
+        Run(run, 20);
+        reset.Release();
+        Run(run, 20);
+        Assert.Equal(0, Value(run, bits));
+        int expected = 0;
+        for (int press = 0; 15 > press; ++press)
+        {
+            // A press that bounces: three closures a few milliseconds apart, all inside the one 0.33 s pulse.
+            for (int bounce = 0; 3 > bounce; ++bounce)
+            {
+                step.Press();
+                Run(run, 2);
+                step.Release();
+                Run(run, 2);
+            }
+            step.Press();
+            Run(run, 100);
+            step.Release();
+            Run(run, 400);
+            expected = (expected + 1) % 7;
+            Assert.Equal(expected, Value(run, bits));
+            if (4 == expected)
+            {
+                Screenshot(window, "lab7-step-counter-mod7");
+            }
+        }
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 7's two cascaded 74LS90s count the 555 clock from 0 past 10 after RESET")]
+    public void Lab7CounterTo99() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab7-counter-0-to-99");
+        string[] tens = ["led_tens_qd", "led_tens_qc", "led_tens_qb", "led_tens_qa"];
+        string[] ones = ["led_ones_qd", "led_ones_qc", "led_ones_qb", "led_ones_qa"];
+        var reset = run.Pushbutton("sw_reset")!;
+        reset.Press();
+        Run(run, 50);
+        Assert.Equal(0, 10 * Value(run, tens) + Value(run, ones));
+        WaitForRisingEdge(run, "u1", "OUT");
+        reset.Release();
+        for (int count = 1; 13 >= count; ++count)
+        {
+            WaitForFallingEdge(run, "u1", "OUT");
+            Run(run, 20);
+            Assert.Equal(count, 10 * Value(run, tens) + Value(run, ones));
+        }
+        Screenshot(window, "lab7-counter-0-to-99");
+    });
+
+    [Fact(DisplayName = "Lab example: Lab 8's 3-state buffer takes and lets go of the bus, and the 74LS173 loads it only with LOAD held")]
+    public void Lab8BusRegister() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab8-bus-register");
+        string[] leds = ["led_4q", "led_3q", "led_2q", "led_1q"];
+        int Bus() => (High(run, "u2", "4Y") ? 8 : 0) + (High(run, "u2", "3Y") ? 4 : 0) +
+            (High(run, "u2", "2Y") ? 2 : 0) + (High(run, "u2", "1Y") ? 1 : 0);
+        void Clock()
+        {
+            run.Pushbutton("sw_clk")!.Press();
+            Run(run, 20);
+            run.Pushbutton("sw_clk")!.Release();
+            Run(run, 20);
+        }
+        // Jumpers across D1 and D0: the buffer's inputs are 0011. Undriven, the bus reads its resistors, 1100.
+        run.Pushbutton("sw_d1")!.Press();
+        run.Pushbutton("sw_d0")!.Press();
+        Run(run, 20);
+        Assert.Equal(0b1100, Bus());
+        run.Pushbutton("sw_en")!.Press();
+        Run(run, 20);
+        Assert.Equal(0b0011, Bus());
+        run.Pushbutton("sw_en")!.Release();
+        Run(run, 20);
+        Assert.Equal(0b1100, Bus());
+        // Part B: the buffer drives the bus throughout; LOAD held loads at each CLK press.
+        run.Pushbutton("sw_en")!.Press();
+        run.Pushbutton("sw_load")!.Press();
+        Clock();
+        Assert.Equal(0b0011, Value(run, leds));
+        run.Pushbutton("sw_d0")!.Release();
+        Clock();
+        Assert.Equal(0b0010, Value(run, leds));
+        run.Pushbutton("sw_d2")!.Press();
+        Clock();
+        Assert.Equal(0b0110, Value(run, leds));
+        Screenshot(window, "lab8-bus-register");
+        // LOAD released: the register holds 0110 though the bus carries 0111.
+        run.Pushbutton("sw_load")!.Release();
+        run.Pushbutton("sw_d0")!.Press();
+        Clock();
+        Assert.Equal(0b0111, Bus());
+        Assert.Equal(0b0110, Value(run, leds));
+    });
+}

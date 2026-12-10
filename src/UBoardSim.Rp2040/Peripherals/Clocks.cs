@@ -11,8 +11,9 @@ public sealed class Xosc : IRpDevice
     public const ulong CrystalHz = 12_000_000;
     readonly RegisterMemory registers = new((0x00, 0x88A), (0x0C, 0xC4));
 
-    /// <summary>CTRL ENABLE is 0xFAB.</summary>
-    public bool Enabled => 0xFAB == ((registers[0x00] >> 12) & 0xFFF);
+    /// <summary>Off at power-up; a write to CTRL enables it unless its ENABLE field is DISABLE (0xD1E), since the header
+    /// says an invalid setting enables the oscillator.</summary>
+    public bool Enabled { get; private set; }
 
     public uint Read(uint offset) => offset switch
     {
@@ -21,14 +22,60 @@ public sealed class Xosc : IRpDevice
         _ => registers[offset],
     };
 
-    public void Write(uint offset, uint value) => registers[offset] = value;
+    public void Write(uint offset, uint value)
+    {
+        registers[offset] = value;
+        if (0x00 == offset) Enabled = 0xD1E != ((value >> 12) & 0xFFF);
+    }
 }
 
-/// <summary>The ring oscillator, taken to run at its nominal 6.5 MHz whatever its drive settings.</summary>
+/// <summary>
+/// The ring oscillator: a ring of 8, 6, 4, or 2 delay stages (CTRL.FREQ_RANGE LOW, MEDIUM, HIGH, or TOOHIGH; any other
+/// value is taken as LOW), each stage's delay divided by 1 plus the number of its drive-strength bits set in FREQA and
+/// FREQB (all taken as 0 unless the register's PASSWD field is 0x9696), and the output divider DIV. The ring frequency
+/// with 8 stages at drive strength 0, <see cref="RingHz"/>, is fitted to a Raspberry Pi Pico, whose ROSC_CLKSRC
+/// measured 5337 kHz with DIV dividing by 16; the frequencies at other settings, and the drive strengths' effect, are
+/// unverified.
+/// </summary>
 public sealed class Rosc : IRpDevice
 {
-    public const ulong NominalHz = 6_500_000;
-    readonly RegisterMemory registers = new((0x00, 0xFABAA0), (0x10, 1), (0x20, 0x08));
+    /// <summary>The fitted ring frequency with all 8 stages at drive strength 0.</summary>
+    public const ulong RingHz = 85_392_000;
+
+    /// <summary>The output at the reset settings (8 stages, DIV 16).</summary>
+    public const ulong ResetHz = RingHz / 16;
+    const uint Password = 0x9696, Disable = 0xD1E;
+
+    // CTRL: ENABLE 0xFAB, FREQ_RANGE 0xAA0; DIV: 0xAA0 + 16 (the header's "resets to div=16"); PHASE: ENABLE.
+    readonly RegisterMemory registers = new((0x00, 0xFABAA0), (0x10, 0xAB0), (0x14, 0x08));
+
+    /// <summary>The oscillator's output (after DIV), or 0 when CTRL.ENABLE is DISABLE.</summary>
+    public ulong OutputHz
+    {
+        get
+        {
+            uint ctrl = registers[0x00];
+            if (Disable == ((ctrl >> 12) & 0xFFF)) return 0;
+            int firstStage = (ctrl & 0xFFF) switch { 0xFA5 => 2, 0xFA7 => 4, 0xFA6 => 6, _ => 0 };
+            // The ring's period is twice the sum of its stages' delays; a stage at drive strength 0 has delay 1.
+            double delay = 0;
+            for (int stage = firstStage; 8 > stage; ++stage) delay += 1.0 / (1 + DriveBits(stage));
+            double ringHz = RingHz * 8.0 / delay;
+            uint divider = registers[0x10] & 0xFFF;
+            uint divide = divider - 0xAA0;
+            if (0 == divide) divide = 32;
+            else if (31 < divide) divide = 31;
+            return (ulong)Math.Round(ringHz / divide);
+        }
+    }
+
+    /// <summary>The number of drive-strength bits set for <paramref name="stage"/>.</summary>
+    int DriveBits(int stage)
+    {
+        uint value = registers[4 > stage ? 0x04u : 0x08u];
+        if (Password != value >> 16) return 0;
+        return System.Numerics.BitOperations.PopCount((value >> (4 * (stage & 3))) & 7);
+    }
 
     public uint Read(uint offset) => offset switch
     {
@@ -79,7 +126,7 @@ public sealed class Pll : IRpDevice
 /// the SELECTED registers of the glitchless clk_ref and clk_sys, and the frequency counter (FC0), which finishes at
 /// once and also measures clk_usb, clk_adc, and clk_rtc. The GPIN inputs are taken as stopped.
 /// </summary>
-public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
+public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDevice
 {
     readonly RegisterMemory registers = new((0x34, 0x100), (0x40, 0x100), (0x58, 0x100), (0x64, 0x100), (0x70, 0x100),
         (0x80, 0), (0x84, 0), (0x88, 0x1FF_FFFF), (0x8C, 1), (0x90, 8), (0xA0, 0xFFFF_FFFF), (0xA4, 0x7FFF),
@@ -99,7 +146,7 @@ public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
             uint ctrl = registers[0x30];
             ulong source = (ctrl & 3) switch
             {
-                0 => Rosc.NominalHz,
+                0 => rosc.OutputHz,
                 1 => ((ctrl >> 5) & 3) switch { 0 => PllUsbHz, _ => 0 },
                 _ => XoscHz,
             };
@@ -117,7 +164,7 @@ public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
             {
                 0 => PllSysHz,
                 1 => PllUsbHz,
-                2 => Rosc.NominalHz,
+                2 => rosc.OutputHz,
                 3 => XoscHz,
                 _ => 0,
             };
@@ -140,7 +187,7 @@ public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
                 0 => SysHz,
                 1 => PllSysHz,
                 2 => PllUsbHz,
-                3 => Rosc.NominalHz,
+                3 => rosc.OutputHz,
                 4 => XoscHz,
                 _ => 0,
             };
@@ -157,7 +204,7 @@ public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
     {
         uint ctrl = registers[controlOffset];
         if (0 == (ctrl & (1u << 11))) return 0;
-        ulong source = ((ctrl >> 5) & 7) switch { 0 => PllUsbHz, 1 => PllSysHz, 2 => Rosc.NominalHz, 3 => XoscHz, _ => 0 };
+        ulong source = ((ctrl >> 5) & 7) switch { 0 => PllUsbHz, 1 => PllSysHz, 2 => rosc.OutputHz, 3 => XoscHz, _ => 0 };
         uint div = registers[dividerOffset];
         if (!fractional) return source / Math.Max(1u, (div >> 8) & 3);
         ulong whole = div >> 8;
@@ -169,7 +216,7 @@ public sealed class Clocks(Xosc xosc, Pll pllSys, Pll pllUsb) : IRpDevice
     {
         1 => PllSysHz,
         2 => PllUsbHz,
-        3 or 4 => Rosc.NominalHz,
+        3 or 4 => rosc.OutputHz,
         5 => XoscHz,
         8 => RefHz,
         9 => SysHz,

@@ -110,6 +110,16 @@ public sealed class PartLibrary
         // rows straddle the breadboard's center gap, as a DIP chip's do.
         library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 3,
             ["f", "g", null, "COM", null, "e", "d", "c", "DP", null, null, "NC", "b", "a"]));
+        // The KYX-3101B (Jameco Value Pro, 0.3 in digit) as the lab's top view gives its pins: positions
+        // 4, 5, and 12 have no pin; the common anode is brought out on pins 3 and 14, joined inside; LDP (pin 6) and
+        // RDP (pin 9) are the left and right decimal points. It sits across the center gap as the KYX-3102AS does.
+        var commonAnode = Dip("kyx-3101b", "KYX-3101B common-anode 7-segment digit", 3,
+            ["a", "f", "COM", null, null, "LDP", "e", "d", "RDP", "c", "g", null, "b", "COM2"]);
+        library.Add(new PartDefinition
+        {
+            Type = commonAnode.Type, Title = commonAnode.Title, Pins = commonAnode.Pins, Category = commonAnode.Category,
+            InternalConnections = [["COM", "COM2"]],
+        });
         foreach (var analog in Analog.AnalogCatalog.All)
         {
             string category = analog.Kind switch

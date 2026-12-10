@@ -13,6 +13,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using UBoardSim.App.Drawing;
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Modules;
@@ -94,6 +95,14 @@ public partial class MainView : UserControl
         ViewTabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
         Meter = new MeterView(() => runner?.Simulation);
         BottomTabs.Items.Add(new TabItem { Header = "Meter", Content = Meter });
+        // A crash report saves the open design, and the report's path shows in Messages.
+        CrashLog.DesignJson = () => Canvas.Project.ToJson();
+        CrashLog.Reported += (path, exception) => Dispatcher.UIThread.Post(() =>
+        {
+            Message($"uBoardSim hit an error ({exception.GetType().Name}: {exception.Message}). A report and a copy of " +
+                $"the design were saved in {CrashLog.Folder} ({Path.GetFileName(path)}); Help > Open log folder shows them.");
+            BottomTabs.SelectedIndex = 1;
+        });
         LoadMyParts();
         FillPalette("");
         foreach (string color in BreadboardCanvas.WireColorNames)
@@ -142,6 +151,12 @@ public partial class MainView : UserControl
         Schematic.PartClicked += part => Canvas.Select(part);
         Schematic.Edited += OnEdited;
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
+        foreach (var (name, title) in Examples)
+        {
+            var item = new MenuItem { Header = title };
+            item.Click += (_, _) => OpenExample(name);
+            ExamplesMenu.Items.Add(item);
+        }
         NewProject();
         AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.FitToView,
             Avalonia.Threading.DispatcherPriority.Loaded);
@@ -204,6 +219,7 @@ public partial class MainView : UserControl
     /// <summary>Shows <paramref name="project"/> as a newly opened file.</summary>
     public void Show(Project project, string name, IStorageFile? file)
     {
+        CrashLog.Note($"open design {name}, {project.Parts.Count} parts and {project.Wires.Count} wires");
         Stop();
         projectFile = file;
         projectName = name;
@@ -236,18 +252,39 @@ public partial class MainView : UserControl
         }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
+    /// <summary>
+    /// The example designs that ship with the app, by file name (without .ubsim) and menu title: the Tic-Tac-Toe
+    /// build, and the digital electronics labs' builds on a bench supply.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Title)> Examples { get; } =
+    [
+        ("tic-tac-toe", "_Tic-Tac-Toe"),
+        ("lab1-555-clock", "Lab 1: 555 clock, too fast to see blink"),
+        ("lab2-binary-counter", "Lab 2: Slow 555 clock counting in binary on four LEDs"),
+        ("lab3-priority-encoder", "Lab 3: Priority encoder from gates, with a NAND-only A0"),
+        ("lab4-latches-and-flip-flop", "Lab 4: Gated D latch, and a JK flip-flop dividing the clock by two"),
+        ("lab5-decade-counter-display", "Lab 5: Decade counter shown on a 7-segment digit"),
+        ("lab6-shift-register", "Lab 6: 8-bit shift register walking a bit across eight LEDs"),
+        ("lab7-step-counter-mod7", "Lab 7: Step button counting 0 to 6 and starting over"),
+        ("lab7-counter-0-to-99", "Lab 7: Two decade counters counting 0 to 99"),
+        ("lab8-bus-register", "Lab 8: 4-bit bus loading a register"),
+    ];
+
     /// <summary>Opens the Tic-Tac-Toe build's project, which ships with the app.</summary>
-    public void OpenExample()
+    public void OpenExample() => OpenExample("tic-tac-toe");
+
+    /// <summary>Opens the example named <paramref name="name"/> (see <see cref="Examples"/>).</summary>
+    public void OpenExample(string name)
     {
         using var stream = Assembly.GetExecutingAssembly()
-            .GetManifestResourceStream("UBoardSim.App.Examples.tic-tac-toe.ubsim")!;
+            .GetManifestResourceStream($"UBoardSim.App.Examples.{name}.ubsim")
+            ?? throw new ArgumentException($"There is no example \"{name}\".", nameof(name));
         using var reader = new StreamReader(stream);
-        Show(Project.FromJson(reader.ReadToEnd()), "tic-tac-toe.ubsim", null);
+        Show(Project.FromJson(reader.ReadToEnd()), $"{name}.ubsim", null);
     }
 
     private void OnNew(object? sender, RoutedEventArgs e) => NewProject();
 
-    private void OnOpenExample(object? sender, RoutedEventArgs e) => OpenExample();
 
     private static readonly FilePickerFileType ProjectFiles = new("uBoardSim project") { Patterns = ["*.ubsim"] };
 
@@ -292,9 +329,10 @@ public partial class MainView : UserControl
         string? directory = Path.GetDirectoryName(file.TryGetLocalPath() ?? "");
         foreach (var part in Canvas.Project.Parts.Where(part => null != part.Program))
         {
-            string path = Path.IsPathRooted(part.Program!) || string.IsNullOrEmpty(directory)
-                ? part.Program!
-                : Path.Combine(directory, part.Program!);
+            string program = CircuitSimulation.PortablePath(part.Program!);
+            string path = Path.IsPathRooted(program) || string.IsNullOrEmpty(directory)
+                ? program
+                : Path.Combine(directory, program);
             if (File.Exists(path))
             {
                 SetProgram(part, Path.GetFileName(path), File.ReadAllText(path), null);
@@ -674,9 +712,10 @@ public partial class MainView : UserControl
         programs[board.Id] = hex;
         programNames[board.Id] = name;
         string? projectDirectory = Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "");
-        string recorded = null != localPath && !string.IsNullOrEmpty(projectDirectory)
+        // Recorded with forward slashes, which Windows, macOS, and Linux all read.
+        string recorded = (null != localPath && !string.IsNullOrEmpty(projectDirectory)
             ? Path.GetRelativePath(projectDirectory, localPath)
-            : localPath ?? name;
+            : localPath ?? name).Replace('\\', '/');
         if (board.Program != recorded)
         {
             board.Program = recorded;
@@ -722,18 +761,8 @@ public partial class MainView : UserControl
     /// <summary>Builds the design's circuit from its nets, powers the board on, and runs it at real time.</summary>
     public void Run()
     {
+        CrashLog.Note($"run, {Canvas.Project.Parts.Count} parts and {Canvas.Project.Wires.Count} wires");
         Stop();
-        // A bare chip may start blank, for a programmer to program; a board needs a program.
-        foreach (var board in Canvas.Project.Parts.Where(part => BoardKinds.IsBoard(part.Type)
-                     && BoardKinds.SuppliesPower(part.Type)))
-        {
-            if (!programs.ContainsKey(board.Id))
-            {
-                Message($"Load a program for {board.Id} first (select it, then Program > Load HEX or assembly).");
-                BottomTabs.SelectedIndex = 1;
-                return;
-            }
-        }
         CircuitSimulation simulation;
         try
         {
@@ -790,6 +819,11 @@ public partial class MainView : UserControl
             };
         }
         runner = new SimulationRunner(simulation);
+        runner.Failed += exception =>
+        {
+            Message($"The simulation stopped on an error: {exception.GetType().Name}: {exception.Message}");
+            Stop();
+        };
         StartGdbServers(simulation);
         runner.Polling += () =>
         {
@@ -798,8 +832,23 @@ public partial class MainView : UserControl
                 server.Poll();
             }
         };
+        // An LED held reverse-biased by more than 1 V is almost always in backwards: say so once per LED per run.
+        var leds = Canvas.Project.Parts.Where(part => "led" == part.Type)
+            .Select(part => (part.Id, State: run.Led(part.Id))).Where(led => null != led.State).ToList();
+        var reversedReported = new HashSet<string>();
         runner.Ticked += () =>
         {
+            foreach (var (id, state) in leds)
+            {
+                var diode = state!.Diode;
+                if (ReverseWarningVolts < diode.Cathode.Volts - diode.Anode.Volts && reversedReported.Add(id))
+                {
+                    Message($"{id} is reverse-biased: its cathode (K) is {diode.Cathode.Volts - diode.Anode.Volts:0.0} V " +
+                        "above its anode (A), so it cannot light. Is it in backwards? The anode is the leg on the " +
+                        "rounded side, marked +; the cathode is on the flat side.");
+                    BottomTabs.SelectedIndex = 1;
+                }
+            }
             run.Refresh();
             Canvas.InvalidateVisual();
             if (ShowingSchematic)
@@ -824,6 +873,7 @@ public partial class MainView : UserControl
     /// <summary>Stops the design and goes back to editing.</summary>
     public void Stop()
     {
+        if (null != runner) CrashLog.Note("stop");
         if (null == runner)
         {
             return;
@@ -1791,6 +1841,23 @@ public partial class MainView : UserControl
         }
         if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
             single.MainView = new XiaoView();
+    }
+
+    /// <summary>The reverse voltage across an LED that draws a warning while running.</summary>
+    private const double ReverseWarningVolts = 1.0;
+
+    private void OnOpenLogFolder(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            CrashLog.OpenFolder();
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException
+                                              or PlatformNotSupportedException)
+        {
+            Message($"The log folder is {CrashLog.Folder}.");
+            BottomTabs.SelectedIndex = 1;
+        }
     }
 
     private void OnAbout(object? sender, RoutedEventArgs e)

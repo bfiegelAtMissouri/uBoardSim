@@ -1,0 +1,93 @@
+Raspberry Pi Pico 2 W (RP2350), pico-sdk 2.3.1, rp2350_timing.uf2 copied to the RP2350 drive, one repetition of the output:
+
+RP2350 timing, clk_sys 150000000 Hz, 10000 iterations from SRAM, SysTick cycles per loop total
+ 0    29999  (empty body)
+ 1    39999  nop
+ 2    39999  nop; nop
+ 3    49999  nop; nop; nop
+ 4    49999  adds r2,r2,#1; adds r3,r3,#1
+ 5    49999  adds r2,r2,#1; adds r2,r2,#1
+ 6    49999  mov r2,r3; adds r4,r4,#1
+ 7    49999  mov r2,r3; adds r2,r2,#1
+ 8    49999  adds r2,r2,#1; add.w r3,r3,#1
+ 9    49999  add.w r2,r2,#1; add.w r3,r3,#1
+10    39999  beq(not taken); nop
+11    39999  nop; beq(not taken)
+12    49999  nop; beq(not taken); nop
+13    39999  loop is: subs r0,r0,#1; cmp r0,#0; bne
+14    30000  loop is: subs r0,r0,#1; mov r2,r3; bne
+15    30002  loop is: subs r0,r0,#1; beq(not taken); b
+16    30001  loop is: subs r0,r0,#1; beq(not taken); nop; b
+17    50000  b(16-bit, to next instruction)
+18    49999  b.w(to next instruction)
+19    40000  ldr r2,[r1]
+20    60000  ldr r2,[r1]; adds r2,r2,#1
+21    40000  ldr r2,[r1]; nop
+22    60000  ldr r2,[r1]; nop; adds r2,r2,#1
+23    50000  ldr r2,[r1]; nop; nop
+24    60000  ldr r2,[r1]; nop; nop; adds r2,r2,#1
+25    50000  ldr r2,[r1]; adds r3,r3,#1
+26    60000  ldr r2,[r2]; ldr r2,[r2] (r2 = &buffer[0] = buffer[0])
+27    40000  ldr.w r2,[r1,#1024]
+28    40000  ldrb r2,[r1,#1]
+29    40000  ldrh r2,[r1,#2]
+30    40000  ldr r2,[sp]
+31    40000  ldr r2,=0x12345678 (literal pool)
+32    60000  ldr r2,[r1]; ldr r3,[r1,#4]; ldr r4,[r1,#8]
+33    50000  ldr r2,[r1]; str r2,[r1,#4]
+34    50000  str r2,[r1]; ldr r3,[r1]
+35    40000  str r2,[r1]
+36    40000  str r2,[r1,#4]
+37    40000  str r2,[r1,#8]
+38    40001  str r2,[r1,#12]
+39    50000  str r2,[r1]; str r3,[r1,#4]
+40    50000  ldrd r2,r3,[r1]
+41    50000  strd r2,r3,[r1]
+42    40000  ldm.w r1,{r2}
+43    50000  ldm.w r1,{r2,r3}
+44    70000  ldm.w r1,{r2-r5}
+45    40000  stm.w r1,{r2}
+46    50000  stm.w r1,{r2,r3}
+47    70000  stm.w r1,{r2-r5}
+48    50000  push {r4}; pop {r4}
+49   110000  push {r4-r7}; pop {r4-r7}
+50    69999  bl f; f: bx lr
+51    99999  bl f; f: push {lr}; pop {pc}
+52    70000  blx r4; f: bx lr
+53    50000  bx r4 (to next instruction)
+54    50000  mov pc,r4 (to next instruction)
+55    70000  ldr pc,[r1,#4] (to next instruction)
+56    49999  cbz r2 (r2 = 0, taken, skips nop); nop
+57    39999  cbz r2 (r2 = 1, not taken); nop
+58    59999  cmp r2,#0; mov r3,r4; mov r3,r5
+59    59999  cmp r2,#0; ite eq; moveq r3,r4; movne r3,r5
+60    49999  muls r2,r3,r2
+61    59999  muls r2,r3,r2; adds r2,r2,#1
+62    39999  mul r2,r3,r4 (32-bit)
+63    39999  mla r2,r3,r4,r2
+64    39999  umull r2,r3,r4,r5
+65    79999  udiv r2,r3,r4 (100/7)
+66    99999  udiv r2,r3,r4 (100/7); adds r2,r2,#1
+67    49999  udiv r2,r3,r4 (7/100)
+68   139999  udiv r2,r3,r4 (0xFFFFFFFF/1)
+69   139999  udiv r2,r3,r4 (0xFFFFFFFF/3)
+70    99999  udiv r2,r3,r4 (0xFFFFFFFF/0x10000)
+71    79999  sdiv r2,r3,r4 (-100/7)
+72    50001  ldr r2,[r4] (r4 = TIMER0 TIMERAWL 0x400B0028)
+73    60001  str r2,[r4] (r4 = WATCHDOG SCRATCH0 0x400D800C, its own value)
+74    40000  ldr r2,[r4] (r4 = SIO GPIO_IN 0xD0000004)
+75    40000  str r2,[r4] (r4 = SIO GPIO_OUT_SET 0xD0000018, r2 = 0)
+76    40000  ldr r2,[r4] (r4 = SRAM8 0x20080100)
+77    40000  str r2,[r4] (r4 = SRAM8 0x20080100)
+78    39999  vmov r2,s1
+79    39999  vadd.f32 s0,s1,s2
+80    49999  vadd.f32 s0,s1,s2; vadd.f32 s3,s1,s2
+81    49999  vadd.f32 s0,s1,s2; vadd.f32 s3,s0,s2
+82    39999  vmul.f32 s0,s1,s2
+83    40000  vldr s0,[r1]
+84    50000  vldr s0,[r1]; vadd.f32 s3,s0,s2
+85   139989  vdiv.f32 s0,s1,s2
+86   189999  vdiv.f32 s0,s1,s2; vmov r2,s0
+87   139989  vsqrt.f32 s0,s1
+88   189999  vsqrt.f32 s0,s1; vmov r2,s0
+done

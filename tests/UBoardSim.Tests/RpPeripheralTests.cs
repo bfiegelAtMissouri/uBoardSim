@@ -105,10 +105,14 @@ public class RpPeripheralTests
         pwm.Write(0x10, 4);
         pwm.Write(0x04, 2 << 4 | 8);        // DIV 2.5: 2 counts each 5 cycles
         pwm.Write(0x00, 3);                 // EN and PH_CORRECT
+        // Phase-correct with TOP 4 counts 0, 1, 2, 3, 4, 4, 3, 2, 1, 0: a period of 2 (TOP + 1) counts.
         pwm.Tick(10);
         Assert.Equal(4u, pwm.Read(0x08));
         pwm.Tick(5);
-        Assert.Equal(2u, pwm.Read(0x08));
+        Assert.Equal(3u, pwm.Read(0x08));
+        pwm.Tick(5);
+        Assert.Equal(1u, pwm.Read(0x08));
+        Assert.Equal(0, pulses.Counts[32]);
         pwm.Tick(5);
         Assert.Equal(0u, pwm.Read(0x08));
         Assert.Equal(1, pulses.Counts[32]);
@@ -415,6 +419,31 @@ public class RpPeripheralTests
         Assert.False(gpio.Level(2));
     }
 
+    [Fact(DisplayName = "PIO: JMP PIN sees an input 2 cycles after it changes, or in the next cycle with INPUT_SYNC_BYPASS")]
+    public void PioInputSynchronizer()
+    {
+        foreach (bool bypass in new[] { false, true })
+        {
+            var gpio = new Gpio();
+            var pio = new Pio(0, gpio, false);
+            gpio.Control[6] = Gpio.FunctionSio;
+            gpio.SioOutputEnable = 1u << 6;
+            gpio.Update();
+            // 0: mov x, ~null; 1: jmp pin 3; 2: jmp x-- 1; 3: mov isr, x; 4: push block; 5: jmp 5
+            Load(pio, 0xA02B, 0x00C3, 0x0041, 0xA0C1, 0x8020, 0x0005);
+            pio.Write(0xCC, 6u << 24 | 0x1Fu << 12);                // EXECCTRL: JMP_PIN 6
+            if (bypass) pio.Write(0x38, 1u << 6);
+            pio.Write(0x00, 1);
+            // JMP PIN runs in cycles 1, 3, 5, and so on, after mov x, ~null in cycle 0. The pin rises in cycle 20.
+            pio.Tick(20);
+            gpio.CycleCount = 20;
+            gpio.SioOut |= 1u << 6;
+            gpio.Update();
+            pio.Tick(20);
+            Assert.Equal(bypass ? 10u : 11u, ~pio.Read(0x20));
+        }
+    }
+
     [Fact(DisplayName = "PIO: OUT with autopull drives pins, and a machine waiting on an IRQ flag samples them with autopush")]
     public void PioShiftsAndSignals()
     {
@@ -503,6 +532,106 @@ public class RpPeripheralTests
         decoder.Advance(cycle, 125_000_000);
         Assert.Equal("Hi", text.ToString());
         Assert.False(uart.Shifting);
+    }
+
+    /// <summary>UART1 set up as pico-sdk's <c>uart_init(uart1, 115200)</c> leaves it at clk_peri 125 MHz: IBRD 67 and
+    /// FBRD 52 (a baud16 tick of 67.8125 cycles), 8N1 with the FIFOs on.</summary>
+    static Uart PicoUart1(Gpio gpio)
+    {
+        var uart = new Uart(1, gpio);
+        uart.Write(0x24, 67);
+        uart.Write(0x28, 52);
+        uart.Write(0x2C, 3u << 5 | 0x10);
+        uart.Write(0x30, 0x301);
+        return uart;
+    }
+
+    /// <summary>Ticks the UART a cycle at a time until UARTFR.BUSY clears; returns the cycles that took.</summary>
+    static int CyclesUntilIdle(Uart uart)
+    {
+        int cycles = 0;
+        while (0 != (uart.Read(0x18) & 0x08))
+        {
+            uart.Tick(1);
+            ++cycles;
+        }
+        return cycles;
+    }
+
+    [Fact(DisplayName = "UART: BUSY lasts 163 baud16 ticks for one 8N1 character from idle, 16 more per bit of each next one, as a Pico measured")]
+    public void UartBusyTime()
+    {
+        var uart = PicoUart1(new Gpio());
+        uart.Write(0x00, 0x55);
+        // 10 bits of 16 ticks, plus 3 ticks from idle: 163 × 67.8125 = 11053.4 cycles (11053 measured).
+        Assert.InRange(CyclesUntilIdle(uart), 11053, 11054);
+        Assert.Equal([0x55], uart.Transmitted);
+        uart.Write(0x00, 0x55);
+        uart.Write(0x00, 0x55);
+        // Back to back: 3 + 2 × 160 ticks = 21903.4 cycles.
+        Assert.InRange(CyclesUntilIdle(uart), 21903, 21904);
+        // 7 data bits, even parity, and 2 stop bits: 3 + 11 × 16 ticks = 12138.4 cycles.
+        uart.Write(0x2C, 2u << 5 | 0x10 | 0x08 | 0x04 | 0x02);
+        uart.Write(0x00, 0x55);
+        Assert.InRange(CyclesUntilIdle(uart), 12138, 12139);
+    }
+
+    [Fact(DisplayName = "UART: with only TX on a pin, UARTFR reads 0x10F after 32 back-to-back writes and 0x12F after 2 more, as a Pico measured")]
+    public void UartFlagsWithFullFifo()
+    {
+        var gpio = new Gpio();
+        gpio.Control[4] = Gpio.FunctionUart;
+        var uart = PicoUart1(gpio);
+        uart.Write(0x00, 0x55);
+        CyclesUntilIdle(uart);
+        for (int i = 0; 32 > i; ++i) uart.Write(0x00, 0x55);
+        // RI, DCD, DSR, and CTS asserted (no pin carries them), BUSY, and the break character in the receive FIFO:
+        // one character in the shift register and 31 in the FIFO.
+        Assert.Equal(0x10Fu, uart.Read(0x18));
+        Assert.Equal(31, uart.TransmitCount);
+        uart.Write(0x00, 0x55);
+        uart.Write(0x00, 0x55);
+        Assert.Equal(0x12Fu, uart.Read(0x18));
+        Assert.Equal(32, uart.TransmitCount);
+        // The transmit DREQ waits for room in the FIFO.
+        uart.Write(0x48, 2);
+        Assert.False(uart.TransmitDreqReady);
+        uart.Tick(11_100);
+        Assert.True(uart.TransmitDreqReady);
+    }
+
+    [Fact(DisplayName = "UART: an RX input no pin selects is a break that loads one 0 character with BE and FE, and CTS follows its pin")]
+    public void UartBreakAndModemInputs()
+    {
+        var gpio = new Gpio();
+        var uart = PicoUart1(gpio);
+        uart.Tick(10_000);
+        Assert.Equal(0, uart.ReceiveCount);
+        uart.Tick(1_000);
+        Assert.Equal(1, uart.ReceiveCount);
+        uart.Tick(100_000);
+        Assert.Equal(1, uart.ReceiveCount);
+        Assert.Equal(0x280u, uart.Read(0x3C) & 0x280);
+        Assert.Equal(0x500u, uart.Read(0x00));
+        Assert.Equal(0x5u, uart.Read(0x04));
+        uart.Tick(100_000);
+        Assert.Equal(0, uart.ReceiveCount);
+        // With GPIO 5 on the UART function, the line idles high and characters arrive through Receive.
+        gpio.Control[5] = Gpio.FunctionUart;
+        uart.Tick(100);
+        uart.Receive((byte)'A');
+        Assert.Equal((uint)'A', uart.Read(0x00));
+        Assert.Equal(0u, uart.Read(0x04));
+        // The RX input low again: one more break character.
+        gpio.Control[5] = 0x1F;
+        uart.Tick(100_000);
+        Assert.Equal(1, uart.ReceiveCount);
+        // CTS on GPIO 6: its pull-down asserts nUARTCTS; driven high, CTS reads clear.
+        gpio.Control[6] = Gpio.FunctionUart;
+        Assert.Equal(1u, uart.Read(0x18) & 1);
+        gpio.Drive(6, true);
+        Assert.Equal(0u, uart.Read(0x18) & 1);
+        Assert.Equal(0x106u, uart.Read(0x18) & 0x107);
     }
 
     [Fact(DisplayName = "USB: the controller takes IN and OUT transactions from available buffers, NAKs otherwise, and STALLs")]

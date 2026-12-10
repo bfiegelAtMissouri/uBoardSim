@@ -23,6 +23,38 @@ public sealed class Dport : IEspDevice
     {
         ram.Set(0xCC, 0xFFFC_E030);
         ram.Set(0x2C, 1);
+        // The other reset values of ESP-IDF's dport_reg.h, for registers kept as storage: the cache controls of both
+        // CPUs (CACHE_FLUSH_ENA; the regions masked), MEM_PD_MASK, the ROM, SRAM, and tag force-on controls, the AHB
+        // MPU table, PERIP_CLK_EN, the Bluetooth low-power clock divider, the CPU record controls, the ROM and shared
+        // ROM MPU tables, the IMMU and DMMU tables (entry n maps page n), the intrusion controls, FRONT_END_MEM_PD, and
+        // DATE.
+        foreach (uint cacheControl in new uint[] { 0x40, 0x58 })
+        {
+            ram.Set(cacheControl, 0x10);
+            ram.Set(cacheControl + 4, 0x8FF);
+        }
+        ram.Set(0x8C, 1);
+        ram.Set(0x94, 3);
+        ram.Set(0xA0, 0xFFFF_FFFF);
+        ram.Set(0xA4, 1);
+        ram.Set(0xAC, 0x101);
+        ram.Set(0xB4, 0xFFFF_FFFF);
+        ram.Set(0xB8, 0x1FF);
+        ram.Set(0xC0, 0xF9C1_E06F);
+        ram.Set(0xD4, 0xFF);
+        ram.Set(0xD8, 0x0200_1001);
+        ram.Set(0x440, 0x100);
+        ram.Set(0x468, 0x100);
+        for (uint mpu = 0x494; 0x500 >= mpu; mpu += 4) ram.Set(mpu, 1);
+        for (uint page = 1; 16 > page; ++page)
+        {
+            ram.Set(0x504 + 4 * page, page);
+            ram.Set(0x544 + 4 * page, page);
+        }
+        ram.Set(0x584, 1);
+        ram.Set(0x58C, 1);
+        ram.Set(0x594, 5);
+        ram.Set(0xFFC, 0x0160_5190);
     }
 
     /// <summary>The APP CPU's clock gate enabled, reset held, and stall.</summary>
@@ -115,6 +147,20 @@ public sealed class ClassicUart : IEspDevice
         ram.Set(0x24, 0x0000_6060);
         ram.Set(0x14, 0x2B6);
         ram.Set(0x78, 0x1505_0700);
+        // The other reset values of ESP-IDF's uart_reg.h: AUTOBAUD, the pulse counters (LOWPULSE, HIGHPULSE, POSPULSE,
+        // and NEGPULSE, at their maximum count), SLEEP_CONF, SWFC_CONF, IDLE_CONF, the AT command registers,
+        // MEM_CONF (128 bytes for each FIFO), and ID.
+        ram.Set(0x18, 0x1000);
+        foreach (uint pulse in new uint[] { 0x28, 0x2C, 0x68, 0x6C }) ram.Set(pulse, 0xF_FFFF);
+        ram.Set(0x38, 0xF0);
+        ram.Set(0x3C, 0x1311_E000);
+        ram.Set(0x40, 0x00A4_0100);
+        ram.Set(0x48, 0x0018_6A00);
+        ram.Set(0x4C, 0x0018_6A00);
+        ram.Set(0x50, 0x1E00);
+        ram.Set(0x54, 0x32B);
+        ram.Set(0x58, 0x88);
+        ram.Set(0x7C, 0x500);
     }
 
     /// <summary>The bytes waiting in the receive FIFO.</summary>
@@ -236,10 +282,11 @@ public sealed class ClassicUart : IEspDevice
 public sealed class ClassicRtc : IEspDevice
 {
     const uint WatchdogBase = 0x8C;
+    const uint WatchdogKey = 0x50D8_3AA1;
     public readonly RegRam Ram = new();
     ulong slowTicks, timeLatch, watchdogCount;
     int watchdogStage;
-    bool watchdogUnlocked;
+    bool watchdogUnlocked = true;
 
     /// <summary>A reset the program asked for (a reset cause), or null.</summary>
     public uint? ResetRequest { get; private set; }
@@ -248,6 +295,15 @@ public sealed class ClassicRtc : IEspDevice
     {
         SetResetCause(1);
         Ram.Set(0x13C, 0x0160_4280);
+        // The RTC watchdog's reset values (ESP-IDF rtc_cntl_reg.h): WDTCONFIG0 with WDT_FLASHBOOT_MOD_EN and
+        // WDT_PAUSE_IN_SLP set, the stage timeouts, and WDTWPROTECT holding the key (TRM section 11.3.3), so the
+        // watchdog takes writes until a program locks it.
+        Ram.Set(WatchdogBase, 0x4C80);
+        Ram.Set(WatchdogBase + 0x04, 0x1_F400);
+        Ram.Set(WatchdogBase + 0x08, 0x1_3880);
+        Ram.Set(WatchdogBase + 0x0C, 0xFFF);
+        Ram.Set(WatchdogBase + 0x10, 0xFFF);
+        Ram.Set(WatchdogBase + 0x18, WatchdogKey);
     }
 
     /// <summary>Records the cause of the reset that started the chip (1 power-on).</summary>
@@ -316,7 +372,7 @@ public sealed class ClassicRtc : IEspDevice
             case 0x34: break;
             case 0x48: Ram.Set(0x40, Ram.Read(0x40) & ~value); break;
             case WatchdogBase + 0x18:
-                watchdogUnlocked = 0x50D8_3AA1 == value;
+                watchdogUnlocked = WatchdogKey == value;
                 Ram.Set(offset, value);
                 break;
             case WatchdogBase + 0x14:
@@ -442,11 +498,13 @@ public sealed class ClassicTimerGroup : IEspDevice
 
     readonly RegRam ram = new();
     readonly Timer[] timers = [new() { Config = 0x6000_2000 }, new() { Config = 0x6000_2000 }];
-    readonly Timer lact = new() { Config = 0x6000_2000 };
+    // LACTCONFIG resets with LACT_CPST_EN (bit 8) and LACT_USE_REFTICK (bit 9) set (ESP-IDF timer_group_reg.h).
+    readonly Timer lact = new() { Config = 0x6000_2300 };
     uint lactRtc, interruptRaw, interruptEnable;
 
     const uint WatchdogKey = 0x50D8_3AA1;
-    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect;
+    // WDTWPROTECT resets to the key (TRM section 11.3.3), so the watchdog takes writes until a program locks it.
+    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect = WatchdogKey;
     readonly uint[] watchdogHold = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
     ulong watchdogTicks;
     int watchdogStage;

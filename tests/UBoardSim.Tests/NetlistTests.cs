@@ -170,4 +170,14 @@ public class NetlistTests
         Assert.Equal(new PinDefinition("COM", 3, 3, PinContact.Leg), display.Pin("COM")); // rows 0.3 in apart
         Assert.Equal(new PinDefinition("a", 0, 0, PinContact.Leg), display.Pin("a")); // pin 14, above pin 1
     }
+
+    [Fact(DisplayName = "Library: the KYX-3101B has the lab's pins, with no pin at positions 4, 5, and 12, and its two common pins joined")]
+    public void Kyx3101bPins()
+    {
+        var display = Library.Definition("kyx-3101b");
+        Assert.Equal(["a", "f", "COM", "LDP", "e", "d", "RDP", "c", "g", "b", "COM2"], display.Pins.Select(pin => pin.Name));
+        Assert.Equal(new PinDefinition("a", 0, 3, PinContact.Leg), display.Pin("a")); // pin 1
+        Assert.Equal(new PinDefinition("COM2", 0, 0, PinContact.Leg), display.Pin("COM2")); // pin 14, above pin 1
+        Assert.Contains(display.InternalConnections, group => group.Contains("COM") && group.Contains("COM2"));
+    }
 }

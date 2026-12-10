@@ -66,7 +66,7 @@ public static partial class PartArt
                 return new Rect(new Point(-9, -30), new Point(16, 0.4));
             case "st7789-240x320":
                 return new Rect(new Point(-2.5, -21), new Point(9.5, 0.4));
-            case "kyx-3102as":
+            case "kyx-3102as" or "kyx-3101b":
                 return new Rect(new Point(-0.45, -1.4), new Point(6.45, 4.4));
             case var _ when IsChip(definition):
                 return DipBody(definition);
@@ -119,7 +119,7 @@ public static partial class PartArt
             case "st7789-240x320":
                 DrawScreen(context, part, definition, run);
                 return;
-            case "kyx-3102as":
+            case "kyx-3102as" or "kyx-3101b":
                 DrawDigit(context, part, definition, run);
                 return;
             case var _ when IsChip(definition):
@@ -446,6 +446,11 @@ public static partial class PartArt
         context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x30, 0x30, 0x30)), Outline,
             new Rect(new Point(-0.45, -1.4), new Point(6.45, 4.4)), 0.15, 0.15);
         int lit = run?.Digit(part.Id)?.LitSegments ?? 0;
+        // The digit reads upright with its pin rows vertical (pins to its left and right), as on the KYX parts, so
+        // it is drawn a quarter turn counterclockwise from the part's own axes, about the body's center.
+        var center = new Point(3.0, 1.5);
+        using var upright = context.PushTransform(Matrix.CreateTranslation(-center.X, -center.Y)
+            * Matrix.CreateRotation(-Math.PI / 2) * Matrix.CreateTranslation(center.X, center.Y));
         using (context.PushTransform(Matrix.CreateSkew(-0.12, 0)))
         {
             for (int i = 0; SegmentRects.Length > i; ++i)
@@ -454,6 +459,11 @@ public static partial class PartArt
             }
         }
         context.DrawEllipse(0 != (lit & 0x80) ? SegmentOn : SegmentOff, null, new Point(5.7, 4.0), 0.25, 0.25);
+        if ("kyx-3101b" == definition.Type)
+        {
+            // The KYX-3101B's second decimal point, at the digit's lower left.
+            context.DrawEllipse(0 != (lit & 0x100) ? SegmentOn : SegmentOff, null, new Point(0.45, 4.0), 0.25, 0.25);
+        }
     }
 
     /// <summary>Draws a two-lead part between its legs, at the canvas's grid coordinates.</summary>
@@ -494,8 +504,20 @@ public static partial class PartArt
                 var dome = on ? color : Color.FromArgb(0xFF, (byte)(color.R / 2 + 40), (byte)(color.G / 2 + 40),
                     (byte)(color.B / 2 + 40));
                 context.DrawEllipse(new SolidColorBrush(dome), Outline, new Point(0, 0), 0.65, 0.65);
-                // The flat edge marks the cathode (K), the second leg.
-                context.DrawLine(new Pen(Brushes.Black, 0.1), new Point(0.6, -0.5), new Point(0.6, 0.5));
+                // The flat edge marks the cathode (K), the second leg: the dome is cut off on that side.
+                context.DrawRectangle(Brushes.Black, null, new Rect(0.42, -0.55, 0.18, 1.1));
+                // A diode arrow pointing from the anode (A) to the cathode (K), and + by the anode.
+                var arrow = new StreamGeometry();
+                using (var figure = arrow.Open())
+                {
+                    figure.BeginFigure(new Point(-0.3, -0.3), true);
+                    figure.LineTo(new Point(0.15, 0));
+                    figure.LineTo(new Point(-0.3, 0.3));
+                    figure.EndFigure(true);
+                }
+                context.DrawGeometry(Brushes.Black, null, arrow);
+                context.DrawLine(new Pen(Brushes.Black, 0.09), new Point(0.18, -0.3), new Point(0.18, 0.3));
+                Label(context, "+", new Point(-1.05, -0.75), 0.8, Brushes.Black);
                 break;
             case "capacitor":
                 context.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xE8, 0x9A, 0x30)), Outline, new Point(0, 0),

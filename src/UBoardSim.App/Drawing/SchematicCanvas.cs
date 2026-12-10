@@ -248,6 +248,7 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
     {
         "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply" => "",
         "kyx-3102as" => "KYX-3102AS",
+        "kyx-3101b" => "KYX-3101B",
         "keypad-4x4" => "keypad",
         "st7789-240x320" => "ST7789V screen",
         _ => symbol.Definition.Marking ?? symbol.Definition.Title,

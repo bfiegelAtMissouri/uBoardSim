@@ -8,9 +8,15 @@ using UBoardSim.Rp2040.Peripherals;
 namespace UBoardSim.Rp2350.Peripherals;
 
 /// <summary>
-/// The true random number generator, with its entropy taken from a seeded pseudorandom generator so that runs repeat:
-/// while RND_SOURCE_ENABLE is set, a sample of 192 bits is ready whenever it is asked for (TRNG_BUSY reads 0, and
-/// RNG_ISR.EHR_VALID is set) in EHR_DATA0 to EHR_DATA5; reading EHR_DATA5 starts the next sample.
+/// The true random number generator, with its entropy taken from a seeded pseudorandom generator so that runs repeat.
+/// Setting RND_SOURCE_ENABLE, or reading EHR_DATA5 while it is set, starts a sample of 192 bits; while it collects,
+/// TRNG_BUSY reads 1, and when it is done TRNG_VALID and RNG_ISR.EHR_VALID set and EHR_DATA0 to EHR_DATA5 hold it.
+/// A sample takes 41 cycles of clk_sys plus a number of sample periods of SAMPLE_CNT1 cycles each (at least 1): 192
+/// with the von Neumann decorrelator bypassed (TRNG_DEBUG_CONTROL bit 1), 850 with it on. Both are fitted to a
+/// Pico 2 W: 233 cycles with SAMPLE_CNT1 0 and the checks bypassed, as pico-sdk sets it, and 371.37 ms at 150 MHz with
+/// the reset configuration. The decorrelator's output rate depends on the bits it receives (it keeps one bit of each
+/// unequal pair, so 768 periods on average for unbiased bits); the simulator takes the one measured run as constant.
+/// Without <see cref="SystemCycles"/> a sample is ready at once.
 /// </summary>
 public sealed class Trng(int seed = 2350) : IRpDevice
 {
@@ -18,7 +24,13 @@ public sealed class Trng(int seed = 2350) : IRpDevice
     readonly uint[] sample = new uint[6];
     readonly int seed = seed;
     uint interruptMask = 0xF, interruptStatus, config, sourceEnable, sampleCount = 0xFFFF, debugControl;
-    bool sampleReady;
+    bool sampleReady, collecting;
+    ulong readyCycle;
+
+    /// <summary>The count of clk_sys cycles, which times the samples.</summary>
+    public Func<ulong>? SystemCycles { get; init; }
+
+    const ulong SampleLatencyCycles = 41, BypassedSamplePeriods = 192, DecorrelatedSamplePeriods = 850;
 
     public void Reset()
     {
@@ -26,14 +38,26 @@ public sealed class Trng(int seed = 2350) : IRpDevice
         interruptMask = 0xF;
         interruptStatus = config = sourceEnable = debugControl = 0;
         sampleCount = 0xFFFF;
-        sampleReady = false;
+        sampleReady = collecting = false;
         Array.Clear(sample);
     }
 
+    /// <summary>Starts collecting a sample, if the source is enabled and none is held or under way.</summary>
+    void StartSample()
+    {
+        if (0 == (sourceEnable & 1) || sampleReady || collecting) return;
+        collecting = true;
+        ulong periods = 0 != (debugControl & 2) ? BypassedSamplePeriods : DecorrelatedSamplePeriods;
+        readyCycle = (SystemCycles?.Invoke() ?? 0) + SampleLatencyCycles + periods * Math.Max(1, sampleCount);
+    }
+
+    /// <summary>Finishes the sample under way if its time has come.</summary>
     void Sample()
     {
-        if (0 == (sourceEnable & 1) || sampleReady) return;
+        StartSample();
+        if (!collecting || (SystemCycles is { } now && now() < readyCycle)) return;
         for (int i = 0; sample.Length > i; ++i) sample[i] = (uint)random.NextInt64(0x1_0000_0000);
+        collecting = false;
         sampleReady = true;
         interruptStatus |= 1;
     }
@@ -53,7 +77,11 @@ public sealed class Trng(int seed = 2350) : IRpDevice
             case >= 0x114 and <= 0x128:
             {
                 uint value = sample[(offset - 0x114) / 4];
-                if (0x128 == offset) sampleReady = false;
+                if (0x128 == offset && sampleReady)
+                {
+                    sampleReady = false;
+                    StartSample();
+                }
                 return value;
             }
             case 0x12C: return sourceEnable;
@@ -61,8 +89,9 @@ public sealed class Trng(int seed = 2350) : IRpDevice
             case 0x138: return debugControl;
             case 0x1B8:
                 Sample();
-                return 0;
-            case 0x1C0: return 0x0000_008C;
+                return collecting ? 1u : 0;
+            // RNG_VERSION as a Pico 2 W reads it.
+            case 0x1C0: return 0x0000_000F;
             default: return 0;
         }
     }
@@ -74,14 +103,18 @@ public sealed class Trng(int seed = 2350) : IRpDevice
             case 0x100: interruptMask = value & 0xF; break;
             case 0x108: interruptStatus &= ~value; break;
             case 0x10C: config = value & 3; break;
-            case 0x12C: sourceEnable = value & 1; break;
+            case 0x12C:
+                sourceEnable = value & 1;
+                if (0 == sourceEnable) collecting = false;
+                else StartSample();
+                break;
             case 0x130: sampleCount = value; break;
             case 0x138: debugControl = value & 0xE; break;
             case 0x140:
                 if (0 != (value & 1))
                 {
                     interruptStatus = 0;
-                    sampleReady = false;
+                    sampleReady = collecting = false;
                 }
                 break;
         }

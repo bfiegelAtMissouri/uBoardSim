@@ -142,6 +142,41 @@ public class MainViewTests
         Assert.Null(window.View.Board.Run);
     });
 
+    [Fact(DisplayName = "App: an LED wired in backwards draws a reverse-bias warning while running")]
+    public void ReversedLedWarns() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "r1", "type": "resistor", "x": 4, "y": 0, "legs": { "1": { "x": 4, "y": 0 }, "2": { "x": 8, "y": 0 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 8, "y": 1, "legs": { "K": { "x": 8, "y": 1 }, "A": { "x": 9, "y": 1 } } }
+              ],
+              "wires": [
+                { "from": "uno.D13", "to": "bb.a5", "color": "yellow" },
+                { "from": "uno.GND3", "to": "bb.tn6", "color": "black" },
+                { "from": "bb.c10", "to": "bb.tn9", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "led.ubsim", null);
+        Assert.True(view.SetProgram(project.Part("uno"), "led.S", """
+            sbi 0x04, 5
+            sbi 0x05, 5
+            loop: rjmp loop
+            """, null));
+        view.Run();
+        view.Runner!.Advance(100);
+        Assert.False(view.Board.Run!.Led("led1")!.IsOn);
+        var messages = view.FindControl<ListBox>("MessageList")!.Items.Cast<object>().Select(item => item.ToString());
+        Assert.Contains(messages, message => message!.StartsWith("led1 is reverse-biased", StringComparison.Ordinal));
+        Gui.Screenshot(window, "led-reversed");
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: a bare ATmega328P on the breadboard, powered by the Uno, runs its own program beside the Uno's and lights its LED; its properties offer the clock")]
     public void ChipRuns() => Gui.Run(window =>
     {
@@ -223,6 +258,47 @@ public class MainViewTests
         view.Board.Select(project.Part("chip"));
         Gui.Settle();
         Gui.Screenshot(window, "attiny85-chip");
+    });
+
+    [Fact(DisplayName = "App: the haptic motor driver part draws, and its motor is driven in real-time playback")]
+    public void HapticPartDraws() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "haptic1", "type": "drv2605l", "x": 4, "y": 8 }
+              ],
+              "wires": [
+                { "from": "haptic1.VIN", "to": "uno.5V", "color": "red" },
+                { "from": "haptic1.GND", "to": "uno.GND2", "color": "black" },
+                { "from": "haptic1.SDA", "to": "uno.A4", "color": "blue" },
+                { "from": "haptic1.SCL", "to": "uno.A5", "color": "yellow" }
+              ]
+            }
+            """);
+        view.Show(project, "haptic.ubsim", null);
+        view.Board.Select(project.Part("haptic1"));
+        Gui.Settle();
+        Assert.True(view.SetProgram(project.Part("uno"), "idle.S", "loop: rjmp loop", null));
+        view.Run();
+        view.Runner!.Advance(100);
+        var driver = view.Board.Run!.Part<UBoardSim.Circuit.Simulation.HapticMotorDriver>("haptic1")!;
+        Assert.Equal(0, driver.DriveLevel);
+        // Real-time playback at full scale, written to the chip as the library's setMode and setRealtimeValue would.
+        foreach (var (register, value) in new (byte, byte)[] { (0x01, 0x05), (0x02, 0x7F) })
+        {
+            Assert.True(driver.Chip.Connect(false));
+            driver.Chip.Write(register);
+            driver.Chip.Write(value);
+            driver.Chip.Stop();
+        }
+        view.Runner.Advance(5);
+        Assert.Equal(1.0, driver.DriveLevel, 1e-9);
+        Gui.Settle();
+        Gui.Screenshot(window, "haptic-driver");
     });
 
     [Fact(DisplayName = "App: modules draw, run, and respond to clicks; every part in the library is in the parts list")]
@@ -1155,6 +1231,21 @@ public class MainViewTests
         Assert.Equal(["uno.D13"], capture.Channels);
         Assert.InRange(capture.EdgesOf(0).Count, 25, 35);
         Gui.Screenshot(window, "logic-analyzer");
+
+        // Clear discards the recording; during a recording it starts a new one from now.
+        analyzer.Clear();
+        Assert.Null(analyzer.Capture);
+        Assert.False(analyzer.Recording);
+        analyzer.StartRecording();
+        view.Runner!.Advance(1);
+        analyzer.Clear();
+        Assert.True(analyzer.Recording);
+        Assert.Equal(0, analyzer.Capture!.EdgeCount);
+        view.Runner!.Advance(2);
+        analyzer.Poll();
+        analyzer.StopRecording();
+        Assert.InRange(analyzer.Capture!.EdgesOf(0).Count, 25, 35);
+        capture = analyzer.Capture!;
 
         // The meter reads D13's average, about half its high level, and half the resistor's current.
         var meter = view.Meter;

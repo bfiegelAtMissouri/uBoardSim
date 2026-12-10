@@ -45,8 +45,25 @@ public sealed class SimulationRunner
     public SimulationRunner(CircuitSimulation simulation)
     {
         Simulation = simulation;
-        timer.Tick += (_, _) => Tick();
+        timer.Tick += (_, _) =>
+        {
+            try
+            {
+                Tick();
+            }
+            catch (Exception exception)
+            {
+                // A failure in the simulation would repeat on every tick: stop, report it once, and leave the design
+                // as it is.
+                timer.Stop();
+                CrashLog.Report(exception, $"the simulation at {simulatedMilliseconds} ms of simulated time");
+                Failed?.Invoke(exception);
+            }
+        };
     }
+
+    /// <summary>Raised when the simulation throws and stops; a crash report has been written.</summary>
+    public event Action<Exception>? Failed;
 
     public void Start()
     {

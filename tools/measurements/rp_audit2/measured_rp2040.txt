@@ -1,0 +1,11 @@
+Raspberry Pi Pico (RP2040), pico-sdk 2.3.1, rp_audit2.uf2 copied to the RPI-RP2 drive, one repetition of the output:
+
+RP2040 audit 2, clk_sys 125000000 Hz
+RP-3 first start: CHIP_RESET 0x00000100 REASON 0x1; after SYSRESETREQ: CHIP_RESET 0x00000100 REASON 0x1 PROC_IN_SYNC_BYPASS 0x10000000 scratch1 0x12345678
+RP-6 CHIP_ID 0x10002927 GITREF_RP2040 0xe0c912e8
+RP-4 ROSC CTRL 0x00fab000 FREQA 0x00000000 FREQB 0x00000000 DIV 0x00000ab0 PHASE 0x00000008, ROSC_CLKSRC 5337 kHz
+RP-8 divider 1000000/7, CSR and QUOTIENT read after n NOPs: 0:2/1e84800 1:2/1e848000 2:2/e8480000 3:2/84800002 4:2/48000022 5:2/8000022e 6:2/22e0 7:2/22e09 8:3/22e09 9:3/22e09
+RP-9 GPIO_IN bit 6 read after n NOPs following GPIO_OUT_SET: synchronized 0 0 1 1 1 1, bypassed 1 1 1 1 1 1
+RP-1 XIP after 2 passes over 512 bytes 8 apart: CTR_HIT 3575 CTR_ACC 4102 STAT 0x3
+RP-13 I2C0 write to 0x7F (no device): 100 kHz result -1, 19430 cycles (HCNT 500 LCNT 750 SPKLEN 46); 400 kHz result -1, 4464 cycles (HCNT 126 LCNT 187 SPKLEN 11)
+done

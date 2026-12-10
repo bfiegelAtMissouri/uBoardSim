@@ -165,7 +165,7 @@ public class RpPeripheralProgramTests
         var chip = Boot(chipName, "hello_adc", c => c.AdcVoltages[0] = 1.65);
         chip.RunUntil("Raw value: 0x800, voltage: 1.65", 0.6);
         chip = Boot(chipName, "onboard_temperature", c => c.TemperatureCelsius = 40);
-        chip.RunUntil("Onboard temperature = ", 0.3);
+        chip.RunUntil(" C\r\n", 0.3);
         var reading = Regex.Match(chip.Console(), @"Onboard temperature = ([\d.]+) C");
         // The conversion's 12 bits limit the reading to about half a degree.
         Assert.InRange(double.Parse(reading.Groups[1].Value), 39.5, 40.5);
