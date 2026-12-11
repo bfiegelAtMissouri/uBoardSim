@@ -1125,7 +1125,7 @@ one. Where a shared model's gap is the ESP32-S3's, the entry refers to it.
 
 No ESP32-S2 board is at hand, and the simulator has none (README), so no entry below has been measured, and the
 measurements wait for a board. Every entry changes what some program can see. S2-3 stops or silences ESP-IDF, Arduino,
-and CircuitPython programs (SPI2's transfers, I2C, and the RMT), S2-1 lets a program built for another chip run where
+and CircuitPython programs (SPI2's transfers and I2C), S2-1 lets a program built for another chip run where
 the S2 stops, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4, S2-5, S2-6,
 S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 
@@ -1145,17 +1145,15 @@ S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   enumerates and answers at its REPL over USB CDC. The S2's DWC2 configuration (GHWCFG1 to GHWCFG4, the FIFO depth,
   and the endpoint counts) is taken as the S3's; the S2's is unverified. USB_WRAP's other fields (the pad pulls and
   their overrides, the exchange of D+ and D-, VREF) are storage, and the controller's DMA reaches internal SRAM only.
-- **S2-3. Blocks with no model.** These are storage: I2C0 and I2C1, SPI2 and SPI3, the RMT, LEDC, PCNT, I2S0, TWAI,
-  UHCI0, the sigma-delta modulator, the APB SAR ADC controller and its DMA (APB_SARADC at 0x3F440000), the DACs, the
-  copy DMA (CP_DMA at 0x3F4C3000), the crypto DMA (0x6003F000), HMAC, the digital signature, XTS_AES (chapter 21),
-  Assist Debug, the LACT timers (S2-6), the SDIO slave, and the Wi-Fi MAC apart from the random number register (S2-14).
-  A write to a storage register reads back, so a transfer that sets SPI_CMD's USR and waits for it to clear never ends,
-  and the I2C driver, which waits for its interrupt, reports a timeout for every transaction; LEDC and the RMT take
-  their settings and produce nothing, so CircuitPython for a board whose status LED is a NeoPixel (the
-  ESP32-S2-DevKitC-1) waits in `rmt_tx_wait_all_done` and never starts its USB console. Their interrupt sources never
-  rise (S2-10). Their registers read 0 at reset where
-  the header's values are not: 18 I2C, 32 SPI2 and SPI3, 18 RMT, 13 LEDC, 6 PCNT, 10 I2S, 13 UHCI, 9 sigma-delta, 18
-  APB_SARADC, and 28 SYSCON registers.
+- **S2-3. Blocks with no model.** These are storage: I2C0 and I2C1, SPI2 and SPI3, LEDC, PCNT, I2S0, TWAI, UHCI0, the
+  sigma-delta modulator, the APB SAR ADC controller and its DMA (APB_SARADC at 0x3F440000), the DACs, the copy DMA
+  (CP_DMA at 0x3F4C3000), the crypto DMA (0x6003F000), HMAC, the digital signature, XTS_AES (chapter 21), Assist Debug,
+  the LACT timers (S2-6), the SDIO slave, and the Wi-Fi MAC apart from the random number register (S2-14). A write to a
+  storage register reads back, so a transfer that sets SPI_CMD's USR and waits for it to clear never ends, and the I2C
+  driver, which waits for its interrupt, reports a timeout for every transaction; LEDC takes its settings and produces
+  nothing. Their interrupt sources never rise (S2-10). Their registers read 0 at reset where the header's values are
+  not: 18 I2C, 32 SPI2 and SPI3, 13 LEDC, 6 PCNT, 10 I2S, 13 UHCI, 9 sigma-delta, 18 APB_SARADC, and 28 SYSCON
+  registers.
 - **S2-4. GPIO, IO_MUX, and RTC IO.** As S3-13: the shared `Gpio` model shows GPIO_OUT on a pad whatever its
   FUNCn_OUT_SEL_CFG routes, peripherals' outputs are not pin levels, IO_MUX is storage apart from the pulls, and
   FUNCn_IN_SEL_CFG reads 0x3C at reset where the header gives 0. The S2 has 47 pads, GPIO0 to GPIO46 (`soc_caps.h`
@@ -1223,6 +1221,11 @@ S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   CONF reads 0x8C and STATUS 1 where the header gives 0.
 - **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (README), and the S2's Wi-Fi MAC is
   storage, so a program's Wi-Fi driver gets no answer from the MAC; what `esp_wifi_start` does then is unverified.
+- **S2-16. RMT.** `Esp32S2Rmt` transmits: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel
+  through it. Reception (RX_EN and RX_END), the receive filter, the carrier, the idle level, TX_SIM's synchronized
+  start, and MEM_OWNER's errors are not modeled, and the REF_TICK clock is taken as 1 MHz and the APB clock, for
+  REF_ALWAYS_ON, as 80 MHz whatever the CPU clock. A program that receives with the RMT (an infrared remote's codes,
+  for example) waits for RX_END, which never comes.
 
 ## Designs with more than one microcontroller
 
@@ -1406,7 +1409,7 @@ change only analog accuracy or appearance.
     other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.
-11. The ESP32-S2: S2-3, which stops or silences ESP-IDF, Arduino, and CircuitPython programs (the RMT, SPI2, and I2C),
+11. The ESP32-S2: S2-3, which stops or silences ESP-IDF, Arduino, and CircuitPython programs (SPI2 and I2C),
     then S2-1's instructions the S2 lacks and S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a board
     is at hand; then the other S2 entries.
 12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of

@@ -1202,13 +1202,14 @@ S2's offsets.
   crystal step each APB clock, and three comparators), SYSTEM registers with the CPU-to-CPU software interrupts
   (`Esp32S2SystemRegisters`), interrupt matrix (95 sources, one core), and cache controller (`Esp32S2Extmem`, whose
   operations finish at once); the analog I2C master, with the bandgap offset calibration reading as done; and the
-  ESP32-S3's USB-OTG controller, which `Esp32S2.PlugIn` connects to a USB host such as `UsbComputer`. Blocks not
-  listed, among them the Wi-Fi MAC, I2C, SPI2 and SPI3, RMT, LEDC, and the ADCs' digital controller, are register
-  memory (the RTC ADC controllers are `RtcControl`'s, with the ESP32-S3's 12-bit codes).
+  ESP32-S3's USB-OTG controller, which `Esp32S2.PlugIn` connects to a USB host such as `UsbComputer`; and the S2's
+  RMT as a transmitter (`Esp32S2Rmt`, which reports each frame as WS2812 bits). Blocks not listed, among them the
+  Wi-Fi MAC, I2C, SPI2 and SPI3, LEDC, and the ADCs' digital controller, are register memory (the RTC ADC controllers
+  are `RtcControl`'s, with the ESP32-S3's 12-bit codes).
 - Reset: a software or watchdog reset, or `Esp32S2.Reset`, resets the core and peripherals and boots the ROM again;
   memory keeps its contents, and resets other than power-on keep the RTC domain.
-- CircuitPython for the LOLIN S2 Mini boots and answers at its REPL over USB; for a board whose status LED is a
-  NeoPixel it waits on the RMT, which is register memory.
+- CircuitPython for the LOLIN S2 Mini and the ESP32-S2-DevKitC-1 boots and answers at its REPL over USB, and the
+  DevKitC's status NeoPixel shows through the RMT.
 - Not modeled: a board, and the S2 core's configuration: the core is the ESP32-S3's, so instructions the S2 lacks,
   such as the floating-point ones, are not refused.
 

@@ -14,24 +14,46 @@ namespace UBoardSim.Tests;
 /// esp32s2_rev0_rom.elf (espressif/esp-rom-elfs) and UBOARDSIM_ESP32S2_HELLO to a folder that holds bootloader.bin,
 /// partition-table.bin, and hello_world.bin, built from ESP-IDF's examples/get-started/hello_world for the esp32s2
 /// target. Without them it is skipped. The USB console test also needs UBOARDSIM_ESP32S2_CIRCUITPYTHON, naming
-/// CircuitPython's firmware.bin for the lolin_s2_mini board (an ESP32-S2FN4R2: 4 MB of flash and 2 MB of PSRAM).
+/// CircuitPython's firmware.bin for the lolin_s2_mini board (an ESP32-S2FN4R2: 4 MB of flash and 2 MB of PSRAM), and
+/// the status NeoPixel test UBOARDSIM_ESP32S2_DEVKITC_CIRCUITPYTHON, naming its firmware.bin for the
+/// espressif_esp32s2_devkitc_1_n4 board.
 /// </summary>
 public class Esp32S2Tests
 {
     const string RomVariable = "UBOARDSIM_ESP32S2_ROM_ELF";
     const string HelloVariable = "UBOARDSIM_ESP32S2_HELLO";
     const string CircuitPythonVariable = "UBOARDSIM_ESP32S2_CIRCUITPYTHON";
+    const string DevKitCircuitPythonVariable = "UBOARDSIM_ESP32S2_DEVKITC_CIRCUITPYTHON";
 
     [Fact(DisplayName = "ESP32-S2: CircuitPython for the LOLIN S2 Mini enumerates over the USB-OTG controller and answers at its REPL on the USB serial port")]
-    public void CircuitPythonUsbConsole()
+    public void CircuitPythonUsbConsole() => RunCircuitPython(CircuitPythonVariable, 2 << 20, null);
+
+    [Fact(DisplayName = "ESP32-S2: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel through the RMT and answers at its REPL over USB")]
+    public void CircuitPythonStatusNeoPixel()
+    {
+        var frames = new List<bool[]>();
+        RunCircuitPython(DevKitCircuitPythonVariable, 0, frames);
+        Assert.NotEmpty(frames);
+        Assert.All(frames, bits => Assert.Equal(24, bits.Length));
+        // At the REPL the pixel is white: the same nonzero level in green, red, and blue.
+        bool[] last = frames[^1];
+        Assert.True(last.Any(b => b), "The last frame is dark.");
+        Assert.Equal(last[..8], last[8..16]);
+        Assert.Equal(last[..8], last[16..]);
+    }
+
+    /// <summary>Boots the CircuitPython image an environment variable names, opens its USB serial port, and checks
+    /// its REPL; with <paramref name="frames"/>, collects the frames RMT channels send.</summary>
+    static void RunCircuitPython(string variable, int psramSize, List<bool[]>? frames)
     {
         string? rom = Environment.GetEnvironmentVariable(RomVariable);
-        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
+        string? image = Environment.GetEnvironmentVariable(variable);
         Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
-        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
-        var chip = new Esp32S2(4 << 20, 2 << 20);
+        Assert.SkipUnless(null != image && File.Exists(image), $"{variable} does not name the firmware image.");
+        var chip = new Esp32S2(4 << 20, psramSize);
         chip.LoadRom(File.ReadAllBytes(rom));
         chip.LoadFlash(0, File.ReadAllBytes(image));
+        if (null != frames) chip.Bus.Peripherals.Rmt.FrameSent = (_, bits) => frames.Add(bits);
         var host = new UBoardSim.Esp32.Usb.UsbComputer();
         var serial = new StringBuilder();
         host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
@@ -56,6 +78,32 @@ public class Esp32S2Tests
         serial.Clear();
         host.Type("print(6*7)\r");
         Assert.True(RunUntil(() => serial.ToString().Contains("\r\n42\r\n"), 3), "No answer: " + serial);
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the RMT plays a channel's symbols at DIV_CNT ticks of the APB clock, raises TX_END at the end marker, and reports the WS2812 bits")]
+    public void RmtTransmits()
+    {
+        var peripherals = new Esp32S2Peripherals([0, 0, 0, 0, 0, 1]);
+        const uint Rmt = 0x3F41_6000;
+        bool[]? sent = null;
+        peripherals.Rmt.FrameSent = (n, bits) => sent = 1 == n ? bits : null;
+        Assert.Equal(0x3910_0002u, peripherals.Read32(Rmt + 0x18));         // CH1CONF0 at reset
+        // Channel 1: a 1 (high 8, low 4), a 0 (high 4, low 8), then the end marker, at DIV_CNT 2 of the APB clock.
+        peripherals.Write32(Rmt + 0x400 + 4 * 64, 8 | 0x8000 | 4u << 16);
+        peripherals.Write32(Rmt + 0x400 + 4 * 65, 4 | 0x8000 | 8u << 16);
+        peripherals.Write32(Rmt + 0x400 + 4 * 66, 0);
+        peripherals.Write32(Rmt + 0x58, 1u << 3);                           // INT_ENA: CH1_TX_END
+        peripherals.Write32(Rmt + 0x1C, 1u << 17 | 1);                      // REF_ALWAYS_ON, TX_START
+        Assert.Equal(1u << 20, peripherals.Read32(Rmt + 0x34) & 7u << 20);  // CH1STATUS: sending
+        ulong apbTick = Esp32S2Peripherals.ReferenceHz / peripherals.ApbHz;
+        peripherals.Tick(47 * apbTick);
+        Assert.Null(sent);
+        peripherals.Tick(apbTick);
+        Assert.Equal([true, false], sent);
+        Assert.Equal(1u << 3, peripherals.Read32(Rmt + 0x50));
+        Assert.True(0 != (peripherals.SourceStatus()[1] & (1u << (Esp32S2Peripherals.SourceRmt - 32))));
+        peripherals.Write32(Rmt + 0x5C, 1u << 3);
+        Assert.Equal(0u, peripherals.Read32(Rmt + 0x50));
     }
 
     [Fact(DisplayName = "ESP32-S2: hello_world boots from the mask ROM, counts down in seconds, and restarts")]

@@ -27,8 +27,8 @@ public sealed class Esp32S2Peripherals
 
     // Interrupt sources (ESP-IDF soc/esp32s2/include/soc/interrupts.h).
     public const int SourceTg0T0 = 15, SourceTg0T1 = 16, SourceTg0Wdt = 17, SourceTg1T0 = 19, SourceTg1T1 = 20,
-        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceUart0 = 37, SourceUart1 = 38, SourceUsb = 48, SourceRtcCore = 49,
-        SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
+        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceUart0 = 37, SourceUart1 = 38, SourceUsb = 48,
+        SourceRtcCore = 49, SourceRmt = 50, SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
     public const int Sources = 95;
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources);
@@ -58,6 +58,7 @@ public sealed class Esp32S2Peripherals
     public readonly Rsa Rsa = new();
     /// <summary>The USB-OTG controller, the S2's only USB device (ESP-IDF reg_base.h DR_REG_USB_BASE).</summary>
     public readonly UsbOtg UsbOtg;
+    public readonly Esp32S2Rmt Rmt = new();
 
     readonly Entry?[] byBlock = new Entry?[256];
     readonly Dictionary<uint, RegRam> generic = [];
@@ -151,6 +152,7 @@ public sealed class Esp32S2Peripherals
             new(0x3B, "SHA", Sha, [SourceSha]),
             new(0x3C, "RSA", Rsa, [SourceRsa]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsb]),
+            new(0x16, "RMT", Rmt, [SourceRmt]),
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
         Gpio.InputChanged = (pin, level) => Rtc.PinChanged();
