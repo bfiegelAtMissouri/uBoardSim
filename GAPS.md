@@ -1125,9 +1125,9 @@ one. Where a shared model's gap is the ESP32-S3's, the entry refers to it.
 
 No ESP32-S2 board is at hand, and the simulator has none (README), so no entry below has been measured, and the
 measurements wait for a board. Every entry changes what some program can see. S2-3 stops or silences ESP-IDF, Arduino,
-and CircuitPython programs (LEDC, I2S, and the ADCs' digital controller), S2-1 lets a program built for another chip run
-where the S2 stops, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4, S2-5,
-S2-6, S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
+and CircuitPython programs (PCNT, TWAI, and the ADCs' digital controller), S2-1 lets a program built for another chip
+run where the S2 stops, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4,
+S2-5, S2-6, S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 
 - **S2-1. Core.** `Esp32S2` runs `XtensaCpu` in the ESP32-S3's configuration (LX7.0.12). The S2's `core-isa.h` has no
   zero-overhead loops, MAC16, booleans, floating point, or S32C1I (XCHAL_HAVE_LOOPS, XCHAL_HAVE_MAC16,
@@ -1145,12 +1145,12 @@ S2-6, S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   enumerates and answers at its REPL over USB CDC. The S2's DWC2 configuration (GHWCFG1 to GHWCFG4, the FIFO depth,
   and the endpoint counts) is taken as the S3's; the S2's is unverified. USB_WRAP's other fields (the pad pulls and
   their overrides, the exchange of D+ and D-, VREF) are storage, and the controller's DMA reaches internal SRAM only.
-- **S2-3. Blocks with no model.** These are storage: LEDC, PCNT, I2S0, TWAI, UHCI0, the sigma-delta modulator, the
-  APB SAR ADC controller and its DMA (APB_SARADC at 0x3F440000), the DACs, the copy DMA (CP_DMA at 0x3F4C3000), the
-  crypto DMA (0x6003F000), HMAC, the digital signature, XTS_AES (chapter 21), Assist Debug, the LACT timers (S2-6), the
-  SDIO slave, and the Wi-Fi MAC apart from the random number register (S2-14). LEDC takes its settings and produces
-  nothing. Their interrupt sources never rise (S2-10). Their registers read 0 at reset where the header's values are
-  not: 13 LEDC, 6 PCNT, 10 I2S, 13 UHCI, 9 sigma-delta, 18 APB_SARADC, and 28 SYSCON registers.
+- **S2-3. Blocks with no model.** These are storage: PCNT, TWAI, UHCI0, the sigma-delta modulator, the APB SAR ADC
+  controller and its DMA (APB_SARADC at 0x3F440000), the DACs, the copy DMA (CP_DMA at 0x3F4C3000), the crypto DMA
+  (0x6003F000), HMAC, the digital signature, XTS_AES (chapter 21), Assist Debug, the LACT timers (S2-6), the SDIO slave,
+  and the Wi-Fi MAC apart from the random number register (S2-14). Their interrupt sources never rise (S2-10). Their
+  registers read 0 at reset where the header's values are not: 6 PCNT, 13 UHCI, 9 sigma-delta, 18 APB_SARADC, and 28
+  SYSCON registers.
 - **S2-4. GPIO, IO_MUX, and RTC IO.** As S3-13: the shared `Gpio` model shows GPIO_OUT on a pad whatever its
   FUNCn_OUT_SEL_CFG routes, peripherals' outputs are not pin levels, IO_MUX is storage apart from the pulls, and
   FUNCn_IN_SEL_CFG reads 0x3C at reset where the header gives 0. The S2 has 47 pads, GPIO0 to GPIO46 (`soc_caps.h`
@@ -1230,6 +1230,11 @@ S2-6, S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   interrupts, and SPI is a master whose transfers take no time, in byte-multiple phases sent most significant bit first;
   its DMA interrupt sources (57 and 58), SPI_DMA_CONF's segmented transfers, the slave mode, and the dummy phase are not
   modeled. The S2 runs the APB clock at 80 MHz for I2C timing whatever the CPU clock.
+- **S2-18. LEDC and I2S0.** LEDC is the ESP32-S3's `Ledc` with the S2's REF_TICK (a timer's TICK_SEL), and I2S0 the
+  classic ESP32's `ClassicI2s`, whose registers the S2 shares; ESP-IDF's s2_peripherals program drives 5 kHz and 100 Hz
+  PWM and sends Philips frames by DMA through them. As those models, LEDC gives each pin's frequency and duty rather
+  than edges, and I2S0 transmits only, without PDM, the camera and LCD modes, or the audio PLL; CONF's TX_BIG_ENDIAN,
+  TX_LSB_FIRST_DMA, and TX_DMA_EQUAL are not modeled.
 
 ## Designs with more than one microcontroller
 
@@ -1413,8 +1418,7 @@ change only analog accuracy or appearance.
     other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.
-11. The ESP32-S2: S2-3's LEDC and I2S, which silence ESP-IDF, Arduino, and CircuitPython programs, then S2-1's
-    instructions the S2 lacks and S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a board is at hand;
-    then the other S2 entries.
+11. The ESP32-S2: S2-1's instructions the S2 lacks and S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a
+    board is at hand; then the other S2 entries.
 12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.

@@ -27,7 +27,7 @@ public sealed class Esp32S2Peripherals
 
     // Interrupt sources (ESP-IDF soc/esp32s2/include/soc/interrupts.h).
     public const int SourceTg0T0 = 15, SourceTg0T1 = 16, SourceTg0Wdt = 17, SourceTg1T0 = 19, SourceTg1T1 = 20,
-        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceSpi2 = 33, SourceSpi3 = 34, SourceUart0 = 37, SourceUart1 = 38, SourceUsb = 48,
+        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceSpi2 = 33, SourceSpi3 = 34, SourceI2s0 = 35, SourceUart0 = 37, SourceUart1 = 38, SourceLedc = 45, SourceUsb = 48,
         SourceRtcCore = 49, SourceRmt = 50, SourceI2c0 = 52, SourceI2c1 = 53, SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
     public const int Sources = 95;
 
@@ -59,6 +59,9 @@ public sealed class Esp32S2Peripherals
     /// <summary>The USB-OTG controller, the S2's only USB device (ESP-IDF reg_base.h DR_REG_USB_BASE).</summary>
     public readonly UsbOtg UsbOtg;
     public readonly Esp32S2Rmt Rmt = new();
+    public readonly Ledc Ledc = new(LedcLayout.Esp32S2);
+    /// <summary>I2S0 as a standard transmitter: the classic ESP32's model, whose registers the S2 shares.</summary>
+    public readonly Classic.ClassicI2s I2s0 = Classic.ClassicI2s.ForEsp32S2();
     /// <summary>I2C0 (0x3F413000) and I2C1 (0x3F427000) as masters, in the S2's register layout.</summary>
     public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32S2(), Peripherals.I2c.ForEsp32S2()];
     /// <summary>SPI2 (0x3F424000) and SPI3 (0x3F425000) as masters with their own DMA, in the S2's layout.</summary>
@@ -157,6 +160,8 @@ public sealed class Esp32S2Peripherals
             new(0x3C, "RSA", Rsa, [SourceRsa]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsb]),
             new(0x16, "RMT", Rmt, [SourceRmt]),
+            new(0x19, "LEDC", Ledc, [SourceLedc]),
+            new(0x0F, "I2S0", I2s0, [SourceI2s0]),
             new(0x13, "I2C0", I2c[0], [SourceI2c0]),
             new(0x27, "I2C1", I2c[1], [SourceI2c1]),
             new(0x24, "SPI2", Spi[0], [SourceSpi2]),
@@ -173,6 +178,11 @@ public sealed class Esp32S2Peripherals
         Systimer.OnPll = () => 1 == ClockSource;
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+        // LEDC's nonzero reset values (ESP-IDF soc/esp32s2/register/soc/ledc_reg.h): each channel's CONF1 DUTY_INC,
+        // each timer's RST, and the date.
+        for (uint channel = 0; 8 > channel; ++channel) Ledc.Write(0x0C + 0x14 * channel, 1u << 30);
+        for (uint timer = 0; 4 > timer; ++timer) Ledc.Write(0xA0 + 8 * timer, 1u << 23);
+        Ledc.Write(0xFC, 0x1904_0200);
         // SPI2's and SPI3's nonzero reset values (ESP-IDF soc/esp32s2/register/soc/spi_reg.h).
         foreach (var spi in Spi)
             foreach (var (offset, value) in new (uint, uint)[]

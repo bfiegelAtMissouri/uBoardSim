@@ -28,7 +28,7 @@ public class Esp32S2Tests
     const string DevKitCircuitPythonVariable = "UBOARDSIM_ESP32S2_DEVKITC_CIRCUITPYTHON";
     const string PeripheralsVariable = "UBOARDSIM_ESP32S2_PERIPHERALS";
 
-    [Fact(DisplayName = "ESP32-S2: through ESP-IDF's drivers, I2C0 reads a BME280's chip ID and finds no device at 0x50, SPI2 exchanges bytes through its buffer words and its DMA, and the RMT sends 30 pixels by refilling its memory")]
+    [Fact(DisplayName = "ESP32-S2: through ESP-IDF's drivers, I2C0 reads a BME280's chip ID and finds no device at 0x50, SPI2 exchanges bytes through its buffer words and its DMA, the RMT sends 30 pixels by refilling its memory, LEDC drives 5 kHz from the APB clock and 100 Hz from REF_TICK, and I2S0 sends Philips frames by DMA")]
     public void EspIdfPeripherals()
     {
         string? rom = Environment.GetEnvironmentVariable(RomVariable);
@@ -40,16 +40,20 @@ public class Esp32S2Tests
         chip.LoadRom(File.ReadAllBytes(rom));
         foreach (var part in plan.Parts) chip.LoadFlash(part.Offset, part.Data);
         var frames = new List<bool[]>();
+        var i2sFrames = new List<UBoardSim.Esp32.Classic.I2sFrame>();
         void Connect()
         {
             var peripherals = chip.Bus.Peripherals;
             peripherals.I2c[0].Devices.Add(new Bme280(0x76));
             peripherals.Spi[0].Device = sent => sent.Select(b => (byte)~b).ToArray();
             peripherals.Rmt.FrameSent = (_, bits) => frames.Add(bits);
+            peripherals.I2s0.FrameSent = frame => i2sFrames.Add(frame);
         }
         Connect();
         chip.Rebooted += Connect;
         for (double t = 0; 4 > t && !chip.Console.ToString().Contains("done"); t += 0.1) chip.RunSeconds(0.1);
+        // The I2S DMA ring sends the queued samples after the buffers ahead of them.
+        chip.RunSeconds(0.5);
         string console = chip.Console.ToString();
         // ESP_ERR_NOT_FOUND is 0x105 (261).
         Assert.Contains("i2c probe 0x76 0 0x50 261", console);
@@ -57,7 +61,26 @@ public class Esp32S2Tests
         Assert.Contains("spi 4 bytes 0 right 4", console);
         Assert.Contains("spi 200 bytes 0 right 200", console);
         Assert.Contains("rmt 0", console);
+        Assert.Contains("ledc timers 0 0", console);
+        Assert.Contains("ledc channels 0 0", console);
         Assert.Contains("done", console);
+        var gpio = chip.Bus.Peripherals.Gpio;
+        var (fastHz, fastDuty) = Assert.IsType<(double, int)>(chip.Bus.Peripherals.Ledc.Output(gpio, 17));
+        Assert.InRange(fastHz, 4999, 5001);
+        Assert.Equal(16384, fastDuty);
+        var (slowHz, slowDuty) = Assert.IsType<(double, int)>(chip.Bus.Peripherals.Ledc.Output(gpio, 16));
+        Assert.InRange(slowHz, 99.9, 100.1);
+        Assert.Equal(32768, slowDuty);
+        // I2S: 1024 bytes written; Philips frames of two 16-bit slots carry the left and right samples one BCK period
+        // after WS changes, most significant bit first.
+        Assert.Contains("i2s 0 wrote 1024", console);
+        Assert.Contains(i2sFrames, f => 32 == f.Length && 0x1234 == Slot(f, 1, 16) && 0x5678 >> 1 == Slot(f, 17, 15));
+        static uint Slot(UBoardSim.Esp32.Classic.I2sFrame frame, int start, int bits)
+        {
+            uint value = 0;
+            for (int k = 0; bits > k; ++k) value = (value << 1) | (frame.DataAt(start + k) ? 1u : 0);
+            return value;
+        }
         var frame = Assert.Single(frames);
         var expected = Enumerable.Range(0, 90).SelectMany(i => Enumerable.Range(0, 8).Select(b => 0 != ((3 * i) & (0x80 >> b))));
         Assert.Equal(expected, frame);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// The ESP32-S2's I2C, SPI, and RMT through ESP-IDF's drivers: the simulator's tests run it, with a BME280 on I2C0 and
+// The ESP32-S2's I2C, SPI, RMT, LEDC, and I2S through ESP-IDF's drivers: the simulator's tests run it, with a BME280 on I2C0 and
 // a device on SPI2 that answers each byte with its complement, and compare what it prints with the models.
 
 #include <stdio.h>
@@ -8,6 +8,8 @@
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "driver/rmt_tx.h"
+#include "driver/ledc.h"
+#include "driver/i2s_std.h"
 #include "esp_heap_caps.h"
 
 static void i2c(void)
@@ -68,10 +70,48 @@ static void rmt(void)
     printf("rmt %d\n", (int)rmt_tx_wait_all_done(channel, 1000));
 }
 
+static void ledc(void)
+{
+    // 5 kHz at 10 bits from the APB clock on GPIO 17, 25 percent; 100 Hz at 10 bits from REF_TICK on GPIO 16, half.
+    ledc_timer_config_t fast = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_0, .freq_hz = 5000, .clk_cfg = LEDC_USE_APB_CLK};
+    ledc_timer_config_t slow = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_1, .freq_hz = 100, .clk_cfg = LEDC_USE_REF_TICK};
+    printf("ledc timers %d %d\n", (int)ledc_timer_config(&fast), (int)ledc_timer_config(&slow));
+    ledc_channel_config_t first = {.gpio_num = 17, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
+        .timer_sel = LEDC_TIMER_0, .duty = 256};
+    ledc_channel_config_t second = {.gpio_num = 16, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_1,
+        .timer_sel = LEDC_TIMER_1, .duty = 512};
+    printf("ledc channels %d %d\n", (int)ledc_channel_config(&first), (int)ledc_channel_config(&second));
+}
+
+static void i2s(void)
+{
+    // 16-bit stereo at 8 kHz in the Philips format: left 0x1234, right 0x5678.
+    i2s_chan_handle_t channel;
+    i2s_chan_config_t channel_config = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    ESP_ERROR_CHECK(i2s_new_channel(&channel_config, &channel, NULL));
+    i2s_std_config_t config = {.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(8000),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {.mclk = I2S_GPIO_UNUSED, .bclk = 4, .ws = 5, .dout = 6, .din = I2S_GPIO_UNUSED}};
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(channel, &config));
+    ESP_ERROR_CHECK(i2s_channel_enable(channel));
+    static int16_t samples[512];
+    for (int i = 0; 512 > i; i += 2) {
+        samples[i] = 0x1234;
+        samples[i + 1] = 0x5678;
+    }
+    size_t written = 0;
+    esp_err_t err = i2s_channel_write(channel, samples, sizeof samples, &written, 1000);
+    printf("i2s %d wrote %d\n", (int)err, (int)written);
+}
+
 void app_main(void)
 {
     i2c();
     spi();
     rmt();
+    ledc();
+    i2s();
     printf("done\n");
 }

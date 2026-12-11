@@ -13,8 +13,12 @@ namespace UBoardSim.Esp32.Peripherals;
 /// come from the gamma RAM (the ESP32-C6) or from LEDC_CHn_CONF1 (the ESP32-S3 and ESP32-C3).
 /// </summary>
 public sealed record LedcLayout(int Channels, uint Signal0, int ResolutionBits, int MaxResolution, int DutyBits,
-    int HpointBits, uint ConfOffset, bool GammaRam)
+    int HpointBits, uint ConfOffset, bool GammaRam, bool RefTick = false)
 {
+    /// <summary>The ESP32-S2's controller: the S3's registers, with each timer's TICK_SEL (bit 24) choosing the 1 MHz
+    /// REF_TICK (ESP-IDF soc/esp32s2/register/soc/ledc_reg.h).</summary>
+    public static readonly LedcLayout Esp32S2 = new(8, 79, 4, 14, 19, 14, 0xD0, false, true);
+
     /// <summary>The ESP32-S3's controller: 8 channels.</summary>
     public static readonly LedcLayout Esp32S3 = new(8, 73, 4, 14, 19, 14, 0xD0, false);
 
@@ -89,6 +93,13 @@ public sealed class Ledc : IEspDevice
         _ => 0,
     };
 
+    /// <summary>The clock timer <paramref name="n"/> counts: REF_TICK where the layout has TICK_SEL and the timer
+    /// sets it, the source clock otherwise.</summary>
+    ulong TimerHz(int n) =>
+        Layout.RefTick && 0 != (registers.Read(0xA0 + (uint)n * 8) & (1u << 24)) ? 1_000_000 : SourceHz;
+
+    int ChannelTimerIndex(int channel) => (int)(registers.Read((uint)channel * 0x14) & 3);
+
     uint DutyMask => (1u << Layout.DutyBits) - 1;
 
     /// <summary>A timer's PAUSE bit; RST is the next, and PARA_UP two above that.</summary>
@@ -143,7 +154,7 @@ public sealed class Ledc : IEspDevice
         if (Gpio.Pins <= pin || 0 == (gpio.Enable & (1ul << pin))) return null;
         int channel = (int)gpio.OutputSignal(pin) - (int)Layout.Signal0;
         if (0 > channel || ChannelTimer(channel) is not var (period, divider)) return null;
-        ulong hz = SourceHz;
+        ulong hz = TimerHz(ChannelTimerIndex(channel));
         if (0 == hz) return null;
         ulong full = period * 16;
         ulong high = Math.Min(duty[channel], full);
@@ -159,11 +170,10 @@ public sealed class Ledc : IEspDevice
     public void Tick(ulong ticks)
     {
         if (0 == active) return;
-        ulong hz = SourceHz;
-        if (0 == hz) return;
         for (int n = 0; Timers > n; ++n)
         {
-            if (0 == (active & (1 << n)) || RunningTimer(n) is not var (period, divider)) continue;
+            ulong hz = TimerHz(n);
+            if (0 == hz || 0 == (active & (1 << n)) || RunningTimer(n) is not var (period, divider)) continue;
             ulong modulus = TickUnit * divider * period;
             UInt128 total = (UInt128)phase[n] + (UInt128)ticks * hz;
             if (total < modulus)
@@ -181,11 +191,11 @@ public sealed class Ledc : IEspDevice
         get
         {
             if (0 == fading) return null;
-            ulong hz = SourceHz;
-            if (0 == hz) return null;
             ulong? best = null;
             for (int n = 0; Timers > n; ++n)
             {
+                ulong hz = TimerHz(n);
+                if (0 == hz) continue;
                 bool waiting = false;
                 for (int channel = 0; channels > channel; ++channel)
                     waiting |= 0 != (fading & (1 << channel)) && 0 != (interruptEnable & (1u << (4 + channel)))

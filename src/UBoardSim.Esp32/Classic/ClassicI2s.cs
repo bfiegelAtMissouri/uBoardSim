@@ -67,6 +67,22 @@ public sealed class ClassicI2s : IEspDevice
     readonly RegRam ram = new();
     readonly Queue<uint> fifo = new();
 
+    /// <summary>The ESP32-S2's I2S0 (ESP-IDF soc/esp32s2/register/soc/i2s_reg.h) has the classic chip's registers and
+    /// fields for what this model does, apart from its reset values; CLKM_CONF's CLK_SEL 2, which ESP-IDF sets for
+    /// the 160 MHz PLL clock, leaves bit 21 clear as the classic CLKA_ENA does. CONF's TX_BIG_ENDIAN,
+    /// TX_LSB_FIRST_DMA, and TX_DMA_EQUAL are not modeled.</summary>
+    public static ClassicI2s ForEsp32S2()
+    {
+        var i2s = new ClassicI2s();
+        // The CVSD, PLC, and PDM registers the S2 lacks.
+        foreach (uint offset in new uint[] { 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0xA0, 0xB4, 0xB8 }) i2s.ram.Set(offset, 0);
+        foreach (var (offset, value) in new (uint, uint)[]
+            { (0x08, 0x000C_0300), (0x20, 0x1820), (0x24, 0x40), (0x60, 0x100), (0x74, 0x810), (0xA4, 0x2A), (0xAC, 4),
+              (0xB0, 0x0041_0186), (0xBC, 1), (0xFC, 0x1905_2500) })
+            i2s.ram.Set(offset, value);
+        return i2s;
+    }
+
     public ClassicI2s()
     {
         // The reset values of ESP-IDF's i2s_reg.h: CONF (TX_RIGHT_FIRST, RX_RIGHT_FIRST, TX_MSB_RIGHT, RX_MSB_RIGHT),
