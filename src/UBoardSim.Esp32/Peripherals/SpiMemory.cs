@@ -8,7 +8,9 @@ namespace UBoardSim.Esp32.Peripherals;
 /// <summary>
 /// The SPI memory controller: SPI1 runs commands against the flash on CS0 and the PSRAM on CS1; SPI0 is the cache's
 /// path, whose command bit does nothing. The flash is a quad SPI chip (JEDEC ID 20 40 log2(size)); the PSRAM answers
-/// the AP Memory quad commands. Program and erase do not check the write-enable latch.
+/// the AP Memory quad commands (read ID 0x9F) and octal commands (mode register read 0x4040 and write 0xC0C0, sync read
+/// 0x0000 and write 0x8080), with mode register 2's density following the PSRAM's size
+/// (<see cref="OctalDensityRegister"/>). Program and erase do not check the write-enable latch.
 /// </summary>
 public sealed class SpiMemory : IEspDevice
 {
@@ -171,6 +173,20 @@ public sealed class SpiMemory : IEspDevice
         return changed;
     }
 
+    /// <summary>
+    /// The octal PSRAM's mode register 2 for a PSRAM of <paramref name="bytes"/>: the reset value's generation and
+    /// good-die bits with the density code (bits 0 to 2) ESP-IDF's octal driver reads the size from (1 for 4 MB, 3 for
+    /// 8 MB, 5 for 16 MB, 7 for 32 MB). Other sizes, such as the 2 MB of a quad PSRAM, keep the reset value's code.
+    /// </summary>
+    public byte OctalDensityRegister(int bytes) => bytes switch
+    {
+        4 << 20 => (byte)(psramModeRegisters[2] & ~7 | 1),
+        8 << 20 => (byte)(psramModeRegisters[2] & ~7 | 3),
+        16 << 20 => (byte)(psramModeRegisters[2] & ~7 | 5),
+        32 << 20 => (byte)(psramModeRegisters[2] & ~7 | 7),
+        _ => psramModeRegisters[2],
+    };
+
     void ExecutePsram(uint command, uint address, bool hasMiso, bool hasMosi, int misoBytes, int mosiBytes, byte[] psram)
     {
         if (0 == psram.Length)
@@ -191,7 +207,8 @@ public sealed class SpiMemory : IEspDevice
             {
                 int index = (int)(address & 0xF);
                 SetWBytes(Enumerable.Range(0, misoBytes)
-                    .Select(k => psramModeRegisters.Length > index + k ? psramModeRegisters[index + k] : (byte)0).ToArray());
+                    .Select(k => 2 == index + k ? OctalDensityRegister(psram.Length)
+                        : psramModeRegisters.Length > index + k ? psramModeRegisters[index + k] : (byte)0).ToArray());
                 break;
             }
             case 0xC0C0:

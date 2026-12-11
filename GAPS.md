@@ -735,14 +735,17 @@ proposed measurement; the others follow from the manual and the headers.
 - **S3-10. SPI memory controllers, flash, and PSRAM.** The flash programs and erases at once, and its status register
   never shows WIP (bit 0); program and erase do not check the write-enable latch; the flash answers the JEDEC ID 0x20
   0x40 with its size on every board; and erase suspend (SPI_MEM_FLASH_SUS_CTRL) and the controllers' timing
-  (SPI_MEM_CLOCK, dummy cycles, and the DDR modes) are ignored. The PSRAM answers the AP Memory quad commands with no
-  timing. Flash encryption is not modeled (the external memory encryption block at 0x600CC000, `soc.h`, and
-  SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored. 19 SPI0 registers
-  read other values at reset than the header gives: CTRL, CTRL1, CTRL2, CLOCK, USER, USER1, USER2, MISC, CACHE_SCTRL,
-  SRAM_CLK, and others read 0 (CTRL 0x2CA000, CLOCK 0x30103, and USER1 0x5C000007 in the header), TX_CRC reads 0
-  (0xFFFFFFFF), and RD_STATUS reads 0x200 (0). To measure: time `ESP.flashEraseSector()` on a sector no partition uses
-  with `micros()`; a 4 KB sector erase takes milliseconds on serial flash (the in-package flash's figure is unverified),
-  and the simulator returns in microseconds.
+  (SPI_MEM_CLOCK, dummy cycles, and the DDR modes) are ignored. The PSRAM answers the AP Memory quad commands and the
+  octal commands ESP-IDF's octal driver sends (mode register read and write, sync read and write) with no timing (MSPI
+  timing tuning passes whatever delays it tries); the octal mode registers other than MR2's density (MR0's latency and
+  drive strength, MR8's burst length) are storage, and a 2 MB array keeps MR2's reset density of 8 MB, which only an
+  octal driver would read. Flash encryption is not modeled (the external memory encryption block at 0x600CC000,
+  `soc.h`, and SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored. 19
+  SPI0 registers read other values at reset than the header gives: CTRL, CTRL1, CTRL2, CLOCK, USER, USER1, USER2,
+  MISC, CACHE_SCTRL, SRAM_CLK, and others read 0 (CTRL 0x2CA000, CLOCK 0x30103, and USER1 0x5C000007 in the header),
+  TX_CRC reads 0 (0xFFFFFFFF), and RD_STATUS reads 0x200 (0). To measure: time `ESP.flashEraseSector()` on a sector no
+  partition uses with `micros()`; a 4 KB sector erase takes milliseconds on serial flash (the in-package flash's
+  figure is unverified), and the simulator returns in microseconds.
 - **S3-11. RTC_CNTL: sleep, power, and the low-power watchdogs.** In deep sleep the internal SRAM keeps its contents
   (the README's Reset entry), where ESP-IDF's sleep modes guide has the CPUs, most of the RAM, and the digital
   peripherals powered off, so that only the RTC memories keep data. GPIO outputs keep driving through light and deep
@@ -870,6 +873,31 @@ proposed measurement; the others follow from the manual and the headers.
   only by its internal DMA, not through the FIFO registers. Table 4.3-3 lists the RTC slow memory at 0x60021000 to
   0x60022FFF as well as at 0x50000000; here 0x60021000 to 0x60022FFF is register memory, separate from the memory at
   0x50000000, that takes only 32-bit accesses.
+- **S3-25. Arduino Nano ESP32.** `ArduinoNanoEsp32` takes its pin map from the arduino-esp32 core's variant (3.3.12:
+  pins_arduino.h and io_pin_remap.cpp), its headers from Arduino's ABX00083 datasheet (JP1 and JP2) and full pinout (B0
+  on GPIO46, B1 on GPIO0), its memory from the datasheet and u-blox's NORA-W10 data sheet (16 MB of quad SPI flash; the
+  NORA-W106-10B's ESP32-S3R8 with 8 MB of octal PSRAM), and its RGB LED's polarity from variant.cpp (which turns the
+  colors off by driving the pins high) and Arduino's support article on boards with swapped green and blue pins (LOW
+  turns a color on). Not checked or not modeled:
+  - Not run: an Arduino IDE build for the board (esp32:esp32:nano_nora: USB-OTG with TinyUSB, CDC on boot, QIO
+    bootloader with OPI PSRAM). ESP-IDF's hello_world and esp32sim's pocket-tank (built for another ESP32-S3R8 board)
+    ran on it instead. Untried with such a build: the TinyUSB composite device (CDC-ACM with the core's DFU runtime
+    interface, dfu_callbacks.cpp) enumerating on `UsbComputer`, and the sketch's Serial on it; variant.cpp's start-up,
+    which before setup() reads the running partition, checks the double-tap marker (double_tap.c, not among the variant
+    files read), and fades the RGB LED by analogWrite for about 0.9 s.
+  - DFU and the double tap: nothing on the computer's side speaks DFU, so a DFU upload (the IDE's default for the board)
+    has no counterpart; a program is loaded from its files. If two presses of Reset within the start-up fade are
+    detected, the sketch switches to the factory (recovery) partition, which Arduino ships on the board but a sketch
+    build does not contain, so the bootloader would find no program there; whether the marker survives Reset here is
+    untried.
+  - B1 grounded at reset does not select the download boot mode (the strapping register keeps the SPI boot value, as
+    S3-7 says), and the strapping roles of GPIO0, GPIO45, and GPIO46, which the RGB LED's cathodes share, are not
+    modeled.
+  - The header's orientation: the datasheet lists JP1 and JP2 without saying which end pin 1 is at; the board view puts
+    D13 and D12 (pin 1) at the USB connector's end, as the order of the full pinout's labels suggests, and JP1 on the
+    left; neither is checked against the board.
+  - LED_BUILTIN lighting while GPIO48 drives high is Arduino's convention (Blink), not checked against the schematic;
+    the boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
 
 ## ESP32
 

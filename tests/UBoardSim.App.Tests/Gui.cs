@@ -132,6 +132,27 @@ public static class Gui
             }
         }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
+    /// <summary>Runs <paramref name="test"/> with a shown Arduino Nano ESP32 window whose mask ROM comes from
+    /// <paramref name="store"/>, and closes the window afterward.</summary>
+    public static void RunNanoEsp32(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<NanoEsp32Window> test) =>
+        Session.Value.Dispatch(() =>
+        {
+            var window = new NanoEsp32Window(store) { Width = 1200, Height = 760 };
+            window.Show();
+            Settle();
+            try
+            {
+                test(window);
+            }
+            finally
+            {
+                window.View.Stop();
+                window.View.Gdb.Stop();
+                window.Close();
+                Settle();
+            }
+        }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+
     /// <summary>Runs queued work (layout, posted calls) and renders a frame.</summary>
     public static void Settle()
     {

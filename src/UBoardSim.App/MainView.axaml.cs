@@ -1860,6 +1860,17 @@ public partial class MainView : UserControl
         }
     }
 
+    private void OnOpenNanoEsp32(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            new NanoEsp32Window().Show(owner);
+            return;
+        }
+        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = new NanoEsp32View();
+    }
+
     private void OnAbout(object? sender, RoutedEventArgs e)
     {
         string version = Assembly.GetExecutingAssembly()

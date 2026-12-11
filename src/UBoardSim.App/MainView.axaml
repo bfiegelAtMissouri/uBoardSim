@@ -35,6 +35,7 @@
         <MenuItem Header="Press _Reset" Click="OnReset" />
       </MenuItem>
       <MenuItem Header="_Boards">
+        <MenuItem Header="Arduino _Nano ESP32..." Click="OnOpenNanoEsp32" />
         <MenuItem Header="_Feather ESP32-S3 TFT (CircuitPython)..." Click="OnOpenFeather" />
         <MenuItem Header="Feather ESP32-S3 TFT (_Arduino, PlatformIO, ESP-IDF)..." Click="OnOpenCompiledFeather" />
         <MenuItem Header="MKS _DLC32 V2.1..." Click="OnOpenDlc32" />
