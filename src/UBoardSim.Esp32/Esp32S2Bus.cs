@@ -71,6 +71,17 @@ public sealed class Esp32S2Bus : IXtensaBus, IUsbDmaMemory
         Peripherals = new Esp32S2Peripherals(mac);
         Peripherals.Spi0.SetFlashSize(flashSize);
         Peripherals.Spi1.SetFlashSize(flashSize);
+        ConnectDma();
+    }
+
+    /// <summary>Gives SPI2's and SPI3's DMA engines the memory.</summary>
+    void ConnectDma()
+    {
+        foreach (var spi in Peripherals.Spi)
+        {
+            spi.ReadMemory = Read8;
+            spi.WriteMemory = Write8;
+        }
     }
 
     /// <summary>
@@ -89,6 +100,7 @@ public sealed class Esp32S2Bus : IXtensaBus, IUsbDmaMemory
         Peripherals = new Esp32S2Peripherals(mac, rtcReset ? null : old.Rtc, old.Efuse, old.UsbOtg);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
+        ConnectDma();
         if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
         Array.Fill(Mmu, MmuInvalid);
         CodeMapChanged?.Invoke();

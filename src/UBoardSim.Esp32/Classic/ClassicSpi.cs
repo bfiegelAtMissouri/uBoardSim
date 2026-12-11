@@ -19,13 +19,16 @@ namespace UBoardSim.Esp32.Classic;
 /// when INLINK_START was set, else into W0 to W15. A descriptor (lldesc_t) holds its size, length, EOF and owner bits,
 /// buffer address, and next descriptor; the link registers hold its address's low 20 bits, in DRAM at 0x3FF00000.
 /// Then SPI_SLAVE_REG's TRANS_DONE (bit 4) is set and USR clears; the interrupt is TRANS_DONE with TRANS_INTEN (bit
-/// 9). Only byte-multiple phases and most significant bit first are modeled, and transfers take no time.
+/// 9). Only byte-multiple phases and most significant bit first are modeled, and transfers take no time. The
+/// ESP32-S2's SPI2 and SPI3 work the same way at other offsets and bits (<see cref="SpiLayout.Esp32S2"/>, from ESP-IDF
+/// soc/esp32s2/register/soc/spi_reg.h).
 /// </summary>
-public sealed class ClassicSpi : IEspDevice
+public sealed class ClassicSpi(SpiLayout? layout = null) : IEspDevice
 {
     const uint TransDone = 1u << 4, TransInten = 1u << 9;
     const uint DramBase = 0x3FF0_0000;
 
+    readonly SpiLayout layout = layout ?? SpiLayout.Classic;
     readonly RegRam ram = new();
     bool outStarted, inStarted;
 
@@ -41,57 +44,54 @@ public sealed class ClassicSpi : IEspDevice
 
     public ulong Transfers { get; private set; }
 
-    public ulong InterruptSources => (TransDone | TransInten) == (ram.Read(0x38) & (TransDone | TransInten)) ? 1ul : 0;
+    public ulong InterruptSources =>
+        (TransDone | TransInten) == (ram.Read(layout.Slave) & (TransDone | TransInten)) ? 1ul : 0;
 
     public uint Read(uint offset) => ram.Read(offset);
 
     public WriteEffect Write(uint offset, uint value)
     {
-        switch (offset)
+        if (0 == offset)
         {
-            case 0x00:
-                ram.Set(offset, value & ~(1u << 18));
-                if (0 != (value & (1u << 18))) Run();
-                return WriteEffect.None;
-            case 0x104:
-                if (0 != (value & (1u << 29))) outStarted = true;
-                if (0 != (value & (1u << 28))) outStarted = false;
-                ram.Set(offset, value & 0xFFFFF);
-                return WriteEffect.None;
-            case 0x108:
-                if (0 != (value & (1u << 29))) inStarted = true;
-                if (0 != (value & (1u << 28))) inStarted = false;
-                ram.Set(offset, value & 0xFFFFF);
-                return WriteEffect.None;
-            case 0x11C:
-                ram.Set(0x114, ram.Read(0x114) & ~value);
-                return WriteEffect.None;
+            ram.Set(offset, value & ~layout.UserBit);
+            if (0 != (value & layout.UserBit)) Run();
         }
-        ram.Set(offset, value);
+        else if (layout.OutLink == offset || layout.InLink == offset)
+        {
+            bool started = 0 != (value & (1u << 29)) || (0 == (value & (1u << 28)) && (layout.OutLink == offset ? outStarted : inStarted));
+            if (layout.OutLink == offset) outStarted = started;
+            else inStarted = started;
+            ram.Set(offset, value & 0xFFFFF);
+        }
+        else if (layout.DmaInterruptClear == offset) ram.Set(layout.DmaInterruptRaw, ram.Read(layout.DmaInterruptRaw) & ~value);
+        else ram.Set(offset, value);
         return WriteEffect.None;
     }
 
     void Run()
     {
-        uint user = ram.Read(0x1C);
+        uint user = ram.Read(layout.User);
         bool fullDuplex = 0 != (user & 1);
         var sent = new List<byte>();
         if (0 != (user & (1u << 31)))
         {
-            int bytes = (int)(((ram.Read(0x24) >> 28) & 0xF) + 1) / 8;
-            uint command = ram.Read(0x24) & 0xFFFF;
+            uint user2 = ram.Read(layout.User + 8);
+            int bytes = (int)(((user2 >> 28) & 0xF) + 1) / 8;
+            uint command = user2 & 0xFFFF;
             for (int i = 0; bytes > i; ++i) sent.Add((byte)(command >> (8 * i)));
         }
         if (0 != (user & (1u << 30)))
         {
-            int bytes = (int)(((ram.Read(0x20) >> 26) & 0x3F) + 1) / 8;
-            ulong address = (ulong)ram.Read(0x04) << 32 | ram.Read(0x30);
+            uint user1 = ram.Read(layout.User + 4);
+            int bytes = (int)((user1 >> layout.AddressBitsShift) + 1) / 8;
+            // The classic chip's address continues in SPI_SLV_WR_STATUS_REG (0x30); the S2's is SPI_ADDR_REG alone.
+            ulong address = (ulong)ram.Read(0x04) << 32 | (layout.AddressLowWord ? ram.Read(0x30) : 0);
             for (int i = 0; bytes > i; ++i) sent.Add((byte)(address >> (56 - 8 * i)));
         }
         int prefix = sent.Count;
-        int mosiBytes = 0 != (user & (1u << 27)) ? (int)((ram.Read(0x28) & 0xFFFFFF) + 8) / 8 : 0;
-        int misoBytes = 0 != (user & (1u << 28)) ? (int)((ram.Read(0x2C) & 0xFFFFFF) + 8) / 8 : 0;
-        byte[] mosi = outStarted ? ReadDescriptors(ram.Read(0x104), mosiBytes) : ReadWords(mosiBytes);
+        int mosiBytes = 0 != (user & (1u << 27)) ? (int)((ram.Read(layout.MosiLength) & 0xFFFFFF) + 8) / 8 : 0;
+        int misoBytes = 0 != (user & (1u << 28)) ? (int)((ram.Read(layout.MosiLength + 4) & 0xFFFFFF) + 8) / 8 : 0;
+        byte[] mosi = outStarted ? ReadDescriptors(ram.Read(layout.OutLink), mosiBytes) : ReadWords(mosiBytes);
         sent.AddRange(mosi);
         int misoStart = fullDuplex ? prefix : sent.Count;
         if (!fullDuplex)
@@ -103,31 +103,32 @@ public sealed class ClassicSpi : IEspDevice
         for (int i = 0; misoBytes > i; ++i) miso[i] = misoStart + i < received.Length ? received[misoStart + i] : (byte)0xFF;
         if (0 < misoBytes)
         {
-            if (inStarted) WriteDescriptors(ram.Read(0x108), miso);
+            if (inStarted) WriteDescriptors(ram.Read(layout.InLink), miso);
             else WriteWords(miso);
         }
-        // OUT_DONE (bit 6), OUT_EOF (bit 7), IN_DONE (bit 4), IN_SUC_EOF (bit 5).
-        uint dmaRaw = ram.Read(0x114);
+        // OUT_DONE (bit 6), OUT_EOF (bit 7), IN_DONE, and IN_SUC_EOF (bit 5).
+        uint dmaRaw = ram.Read(layout.DmaInterruptRaw);
         if (outStarted) dmaRaw |= 3u << 6;
-        if (inStarted) dmaRaw |= 3u << 4;
-        ram.Set(0x114, dmaRaw);
+        if (inStarted) dmaRaw |= layout.InDone | 1u << 5;
+        ram.Set(layout.DmaInterruptRaw, dmaRaw);
         outStarted = inStarted = false;
-        ram.Set(0x38, ram.Read(0x38) | TransDone);
+        ram.Set(layout.Slave, ram.Read(layout.Slave) | TransDone);
         ++Transfers;
     }
 
     byte[] ReadWords(int count)
     {
         var bytes = new byte[count];
-        for (int i = 0; count > i && 64 > i; ++i) bytes[i] = (byte)(ram.Read(0x80 + (uint)(i & ~3)) >> (8 * (i & 3)));
+        for (int i = 0; count > i && layout.BufferBytes > i; ++i)
+            bytes[i] = (byte)(ram.Read(layout.Buffer + (uint)(i & ~3)) >> (8 * (i & 3)));
         return bytes;
     }
 
     void WriteWords(byte[] data)
     {
-        for (int i = 0; data.Length > i && 64 > i; ++i)
+        for (int i = 0; data.Length > i && layout.BufferBytes > i; ++i)
         {
-            uint at = 0x80 + (uint)(i & ~3);
+            uint at = layout.Buffer + (uint)(i & ~3);
             int shift = 8 * (i & 3);
             ram.Set(at, (ram.Read(at) & ~(0xFFu << shift)) | (uint)data[i] << shift);
         }
@@ -181,4 +182,31 @@ public sealed class ClassicSpi : IEspDevice
             descriptor = Word(descriptor + 8);
         }
     }
+}
+
+/// <summary>Where a general-purpose SPI controller with its own DMA keeps its registers and bits.</summary>
+/// <param name="UserBit">SPI_CMD_REG's USR.</param>
+/// <param name="User">SPI_USER_REG; SPI_USER1_REG and SPI_USER2_REG follow it.</param>
+/// <param name="AddressBitsShift">USER1's USR_ADDR_BITLEN, which runs to bit 31.</param>
+/// <param name="AddressLowWord">The address continues in SPI_SLV_WR_STATUS_REG (0x30).</param>
+/// <param name="MosiLength">SPI_MOSI_DLEN_REG; SPI_MISO_DLEN_REG follows it.</param>
+/// <param name="Slave">SPI_SLAVE_REG, with TRANS_DONE (bit 4) and its interrupt enable (bit 9).</param>
+/// <param name="Buffer">SPI_W0_REG.</param>
+/// <param name="BufferBytes">The bytes the buffer words hold.</param>
+/// <param name="OutLink">SPI_DMA_OUT_LINK_REG.</param>
+/// <param name="InLink">SPI_DMA_IN_LINK_REG.</param>
+/// <param name="DmaInterruptRaw">SPI_DMA_INT_RAW_REG.</param>
+/// <param name="DmaInterruptClear">SPI_DMA_INT_CLR_REG.</param>
+/// <param name="InDone">DMA_INT_RAW's IN_DONE.</param>
+public sealed record SpiLayout(uint UserBit, uint User, int AddressBitsShift, bool AddressLowWord, uint MosiLength,
+    uint Slave, uint Buffer, int BufferBytes, uint OutLink, uint InLink, uint DmaInterruptRaw, uint DmaInterruptClear,
+    uint InDone)
+{
+    /// <summary>The classic ESP32's (ESP-IDF v4.4.7 soc/esp32/include/soc/spi_reg.h).</summary>
+    public static readonly SpiLayout Classic = new(1u << 18, 0x1C, 26, true, 0x28, 0x38, 0x80, 64, 0x104, 0x108, 0x114,
+        0x11C, 1u << 4);
+
+    /// <summary>The ESP32-S2's (ESP-IDF soc/esp32s2/register/soc/spi_reg.h).</summary>
+    public static readonly SpiLayout Esp32S2 = new(1u << 24, 0x18, 27, false, 0x24, 0x30, 0x98, 72, 0x50, 0x54, 0x5C,
+        0x64, 1u << 3);
 }

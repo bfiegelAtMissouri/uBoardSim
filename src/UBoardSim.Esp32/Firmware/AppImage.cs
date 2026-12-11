@@ -26,6 +26,11 @@ public sealed record EspChip(string Name, ushort ChipId, IReadOnlyList<(uint Sta
     public static readonly EspChip Esp32 = new("ESP32", 0, [(0x3F40_0000, 0x3F80_0000), (0x400D_0000, 0x4040_0000)],
         0x1000, 399);
 
+    /// <summary>The ESP32-S2: its data and instruction buses map flash at 0x3F000000 and 0x40080000; the bootloader is
+    /// at 0x1000. The highest revision, v1.99, is what an ESP-IDF 6.0 build for the chip writes.</summary>
+    public static readonly EspChip Esp32S2 = new("ESP32-S2", 2, [(0x3F00_0000, 0x3FF8_0000), (0x4008_0000, 0x4080_0000)],
+        0x1000, 199);
+
     /// <summary>The ESP32-C3: its data and instruction buses map flash at 0x3C000000 and 0x42000000 (8 MB each); the
     /// bootloader is at 0. The highest revision, v1.99, is ESP-IDF's default for the chip as remembered, not checked
     /// against an ESP-IDF build here.</summary>

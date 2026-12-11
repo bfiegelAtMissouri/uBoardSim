@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+// The ESP32-S2's I2C, SPI, and RMT through ESP-IDF's drivers: the simulator's tests run it, with a BME280 on I2C0 and
+// a device on SPI2 that answers each byte with its complement, and compare what it prints with the models.
+
+#include <stdio.h>
+#include <string.h>
+#include "driver/i2c_master.h"
+#include "driver/spi_master.h"
+#include "driver/rmt_tx.h"
+#include "esp_heap_caps.h"
+
+static void i2c(void)
+{
+    i2c_master_bus_config_t bus_config = {.i2c_port = 0, .sda_io_num = 8, .scl_io_num = 9,
+        .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true};
+    i2c_master_bus_handle_t bus;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &bus));
+    printf("i2c probe 0x76 %d 0x50 %d\n", (int)i2c_master_probe(bus, 0x76, 100), (int)i2c_master_probe(bus, 0x50, 100));
+    i2c_device_config_t device_config = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x76,
+        .scl_speed_hz = 100000};
+    i2c_master_dev_handle_t device;
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &device_config, &device));
+    uint8_t reg = 0xD0, id = 0;
+    esp_err_t err = i2c_master_transmit_receive(device, &reg, 1, &id, 1, 100);
+    printf("i2c id %d 0x%02x\n", (int)err, id);
+}
+
+static void spi(void)
+{
+    spi_bus_config_t bus_config = {.mosi_io_num = 35, .miso_io_num = 37, .sclk_io_num = 36, .quadwp_io_num = -1,
+        .quadhd_io_num = -1, .max_transfer_sz = 256};
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_config, SPI_DMA_CH_AUTO));
+    spi_device_interface_config_t device_config = {.clock_speed_hz = 1000000, .mode = 0, .spics_io_num = 34,
+        .queue_size = 1};
+    spi_device_handle_t device;
+    ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &device_config, &device));
+    // Four bytes through the buffer words, then 200 through DMA.
+    for (int length = 4; 200 >= length; length += 196) {
+        uint8_t *sent = heap_caps_malloc(length, MALLOC_CAP_DMA), *received = heap_caps_malloc(length, MALLOC_CAP_DMA);
+        for (int i = 0; length > i; ++i) sent[i] = (uint8_t)i;
+        spi_transaction_t transaction = {.length = 8 * length, .tx_buffer = sent, .rx_buffer = received};
+        esp_err_t err = spi_device_transmit(device, &transaction);
+        int right = 0;
+        for (int i = 0; length > i; ++i) right += (uint8_t)~i == received[i];
+        printf("spi %d bytes %d right %d\n", length, (int)err, right);
+        free(sent);
+        free(received);
+    }
+}
+
+static void rmt(void)
+{
+    rmt_channel_handle_t channel;
+    rmt_tx_channel_config_t config = {.gpio_num = 18, .clk_src = RMT_CLK_SRC_DEFAULT, .resolution_hz = 10000000,
+        .mem_block_symbols = 64, .trans_queue_depth = 1};
+    ESP_ERROR_CHECK(rmt_new_tx_channel(&config, &channel));
+    rmt_encoder_handle_t encoder;
+    rmt_bytes_encoder_config_t bytes = {.bit0 = {.level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9},
+        .bit1 = {.level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3}, .flags.msb_first = 1};
+    ESP_ERROR_CHECK(rmt_new_bytes_encoder(&bytes, &encoder));
+    ESP_ERROR_CHECK(rmt_enable(channel));
+    // 30 pixels: more symbols than the channel's 64-word block holds, so the driver refills it at the threshold.
+    uint8_t pixels[90];
+    for (int i = 0; 90 > i; ++i) pixels[i] = (uint8_t)(3 * i);
+    rmt_transmit_config_t transmit = {.loop_count = 0};
+    ESP_ERROR_CHECK(rmt_transmit(channel, encoder, pixels, sizeof pixels, &transmit));
+    printf("rmt %d\n", (int)rmt_tx_wait_all_done(channel, 1000));
+}
+
+void app_main(void)
+{
+    i2c();
+    spi();
+    rmt();
+    printf("done\n");
+}

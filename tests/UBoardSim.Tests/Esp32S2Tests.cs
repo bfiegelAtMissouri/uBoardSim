@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Text;
+using UBoardSim.Components;
 using UBoardSim.Esp32;
+using UBoardSim.Esp32.Firmware;
 using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Tests;
@@ -24,6 +26,42 @@ public class Esp32S2Tests
     const string HelloVariable = "UBOARDSIM_ESP32S2_HELLO";
     const string CircuitPythonVariable = "UBOARDSIM_ESP32S2_CIRCUITPYTHON";
     const string DevKitCircuitPythonVariable = "UBOARDSIM_ESP32S2_DEVKITC_CIRCUITPYTHON";
+    const string PeripheralsVariable = "UBOARDSIM_ESP32S2_PERIPHERALS";
+
+    [Fact(DisplayName = "ESP32-S2: through ESP-IDF's drivers, I2C0 reads a BME280's chip ID and finds no device at 0x50, SPI2 exchanges bytes through its buffer words and its DMA, and the RMT sends 30 pixels by refilling its memory")]
+    public void EspIdfPeripherals()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? path = Environment.GetEnvironmentVariable(PeripheralsVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != path && File.Exists(path), $"{PeripheralsVariable} does not name the program's flasher_args.json.");
+        var plan = FlashLoader.FromFile(path, EspChip.Esp32S2, 4 << 20);
+        var chip = new Esp32S2(4 << 20, 0);
+        chip.LoadRom(File.ReadAllBytes(rom));
+        foreach (var part in plan.Parts) chip.LoadFlash(part.Offset, part.Data);
+        var frames = new List<bool[]>();
+        void Connect()
+        {
+            var peripherals = chip.Bus.Peripherals;
+            peripherals.I2c[0].Devices.Add(new Bme280(0x76));
+            peripherals.Spi[0].Device = sent => sent.Select(b => (byte)~b).ToArray();
+            peripherals.Rmt.FrameSent = (_, bits) => frames.Add(bits);
+        }
+        Connect();
+        chip.Rebooted += Connect;
+        for (double t = 0; 4 > t && !chip.Console.ToString().Contains("done"); t += 0.1) chip.RunSeconds(0.1);
+        string console = chip.Console.ToString();
+        // ESP_ERR_NOT_FOUND is 0x105 (261).
+        Assert.Contains("i2c probe 0x76 0 0x50 261", console);
+        Assert.Contains("i2c id 0 0x60", console);
+        Assert.Contains("spi 4 bytes 0 right 4", console);
+        Assert.Contains("spi 200 bytes 0 right 200", console);
+        Assert.Contains("rmt 0", console);
+        Assert.Contains("done", console);
+        var frame = Assert.Single(frames);
+        var expected = Enumerable.Range(0, 90).SelectMany(i => Enumerable.Range(0, 8).Select(b => 0 != ((3 * i) & (0x80 >> b))));
+        Assert.Equal(expected, frame);
+    }
 
     [Fact(DisplayName = "ESP32-S2: CircuitPython for the LOLIN S2 Mini enumerates over the USB-OTG controller and answers at its REPL on the USB serial port")]
     public void CircuitPythonUsbConsole() => RunCircuitPython(CircuitPythonVariable, 2 << 20, null);
@@ -78,6 +116,38 @@ public class Esp32S2Tests
         serial.Clear();
         host.Type("print(6*7)\r");
         Assert.True(RunUntil(() => serial.ToString().Contains("\r\n42\r\n"), 3), "No answer: " + serial);
+    }
+
+    [Fact(DisplayName = "ESP32-S2: I2C runs the S2's opcodes from its 16 command registers, and SPI2 exchanges its buffer words at W0 (0x98) when USR (bit 24) is set")]
+    public void I2cAndSpiLayouts()
+    {
+        var peripherals = new Esp32S2Peripherals([0, 0, 0, 0, 0, 1]);
+        const uint I2c0 = 0x3F41_3000, Spi2 = 0x3F42_4000;
+        Assert.Equal(0xA0Bu, peripherals.Read32(I2c0 + 0x04));               // CTR at reset
+        peripherals.I2c[0].Devices.Add(new Bme280(0x76));
+        // RSTART, WRITE the address with ACK_CHECK_EN, WRITE 0xD0, RSTART, WRITE the read address, READ 1 with NACK,
+        // STOP, in command registers 0 to 6 (the S2's opcodes in bits 11 to 13).
+        uint[] commands = [0u << 11, 1u << 11 | 1u << 8 | 1, 1u << 11 | 1u << 8 | 1, 0u << 11, 1u << 11 | 1u << 8 | 1,
+            2u << 11 | 1u << 10 | 1, 3u << 11];
+        for (uint i = 0; commands.Length > i; ++i) peripherals.Write32(I2c0 + 0x58 + 4 * i, commands[i]);
+        foreach (uint b in new uint[] { 0x76 << 1, 0xD0, 0x76 << 1 | 1 }) peripherals.Write32(I2c0 + 0x1C, b);
+        peripherals.Write32(I2c0 + 0x00, 400);                                // SCL_LOW_PERIOD
+        peripherals.Write32(I2c0 + 0x38, 400);                                // SCL_HIGH_PERIOD
+        peripherals.Write32(I2c0 + 0x04, 0xA0B | 1u << 5);                    // TRANS_START
+        peripherals.Tick(Esp32S2Peripherals.ReferenceHz / 100);
+        Assert.Equal(I2c.TransComplete, peripherals.Read32(I2c0 + 0x20) & I2c.TransComplete);
+        Assert.Equal(0x60u, peripherals.Read32(I2c0 + 0x1C));
+        Assert.Equal(1u << 31, peripherals.Read32(I2c0 + 0x70) & 1u << 31);   // COMD6's DONE
+
+        peripherals.Spi[0].Device = sent => sent.Select(b => (byte)(b + 1)).ToArray();
+        peripherals.Write32(Spi2 + 0x18, 1u << 27 | 1u << 28 | 1);            // USER: MOSI, MISO, full duplex
+        peripherals.Write32(Spi2 + 0x24, 31);                                  // MOSI_DLEN: 32 bits
+        peripherals.Write32(Spi2 + 0x28, 31);
+        peripherals.Write32(Spi2 + 0x98, 0x0403_0201);
+        peripherals.Write32(Spi2 + 0x00, 1u << 24);
+        Assert.Equal(0u, peripherals.Read32(Spi2 + 0x00) & 1u << 24);
+        Assert.Equal(0x0504_0302u, peripherals.Read32(Spi2 + 0x98));
+        Assert.Equal(1u << 4, peripherals.Read32(Spi2 + 0x30) & 1u << 4);    // SLAVE's TRANS_DONE
     }
 
     [Fact(DisplayName = "ESP32-S2: the RMT plays a channel's symbols at DIV_CNT ticks of the APB clock, raises TX_END at the end marker, and reports the WS2812 bits")]

@@ -12,17 +12,23 @@ namespace UBoardSim.Esp32.Peripherals;
 /// READ, STOP, END) and sets TRANS_START; the controller runs the commands one at a time, each taking the bus time its
 /// SCL timing registers give, against the devices in <see cref="Devices"/>. A WRITE of the byte after RSTART addresses
 /// a device; a byte no device acknowledges ends the transaction with NACK when the command checks the acknowledge.
+/// The ESP32-S3's layout is the default; <see cref="ForEsp32S2"/> makes the ESP32-S2's, with 16 command registers,
+/// the older opcodes (RSTART 0, WRITE 1, READ 2, STOP 3, END 4), and SCL periods counted in APB clock cycles (or in
+/// 1 MHz REF_TICK cycles when CTR's REF_ALWAYS_ON is clear).
 /// </summary>
 public sealed class I2c : IEspDevice
 {
     public const uint EndDetect = 1u << 3, TransComplete = 1u << 7, Nack = 1u << 10;
-    const int Commands = 8;
-    // Command opcodes (bits 11 to 13).
+    // Command opcodes (bits 11 to 13), in the ESP32-S3's numbering.
     const uint OpRestart = 6, OpWrite = 1, OpRead = 3, OpStop = 2, OpEnd = 4;
+    // The ESP32-S2's opcodes, in the S3's numbering.
+    static readonly uint[] OlderOpcodes = [OpRestart, OpWrite, OpRead, OpStop, OpEnd, 5, 7, 0];
 
     readonly RegRam registers = new();
     readonly Queue<byte> transmit = new(), receive = new();
-    readonly uint[] command = new uint[Commands];
+    readonly uint[] command;
+    readonly int Commands;
+    readonly bool olderLayout;
     uint interruptRaw, interruptEnable;
     ulong? remaining;
     bool expectAddress, nacked;
@@ -45,6 +51,30 @@ public sealed class I2c : IEspDevice
 
     public ClockDomain? Clock => ClockDomain.Apb;
 
+    /// <summary>A controller in the ESP32-S3's layout.</summary>
+    public I2c() : this(false) { }
+
+    I2c(bool olderLayout)
+    {
+        this.olderLayout = olderLayout;
+        Commands = olderLayout ? 16 : 8;
+        command = new uint[Commands];
+    }
+
+    /// <summary>A controller in the ESP32-S2's layout, with the header's reset values (ESP-IDF
+    /// soc/esp32s2/register/soc/i2c_reg.h).</summary>
+    public static I2c ForEsp32S2()
+    {
+        var i2c = new I2c(true);
+        foreach (var (offset, value) in new (uint, uint)[]
+            { (0x04, 0xA0B), (0x18, 0x0555_408B), (0x40, 8), (0x44, 8), (0x50, 0x10), (0x54, 0x10), (0x98, 0x100),
+              (0x9C, 0x100), (0xF8, 0x1905_2000) })
+            i2c.registers.Write(offset, value);
+        return i2c;
+    }
+
+    uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
+
     public ulong? NextDeadline => remaining;
 
     public uint Read(uint offset) => offset switch
@@ -57,7 +87,7 @@ public sealed class I2c : IEspDevice
         0x20 => interruptRaw,
         0x28 => interruptEnable,
         0x2C => interruptRaw & interruptEnable,
-        >= 0x58 and <= 0x74 => command[(offset - 0x58) / 4],
+        >= 0x58 when LastCommand >= offset => command[(offset - 0x58) / 4],
         _ => registers.Read(offset),
     };
 
@@ -90,18 +120,19 @@ public sealed class I2c : IEspDevice
                 break;
             case 0x24: interruptRaw &= ~value; break;
             case 0x28: interruptEnable = value; break;
-            case >= 0x58 and <= 0x74: command[(offset - 0x58) / 4] = value & ~(1u << 31); break;
+            case >= 0x58 when LastCommand >= offset: command[(offset - 0x58) / 4] = value & ~(1u << 31); break;
             default: registers.Write(offset, value); break;
         }
         return WriteEffect.None;
     }
 
-    uint Op => (command[commandIndex] >> 11) & 7;
+    uint Op => olderLayout ? OlderOpcodes[(command[commandIndex] >> 11) & 7] : (command[commandIndex] >> 11) & 7;
 
     /// <summary>APB ticks for <paramref name="cycles"/> cycles of the controller's source clock (CLK_CONF: XTAL 40 MHz
     /// or RC fast 17.5 MHz, divided by SCLK_DIV_NUM + 1 and the fraction A/B).</summary>
     ulong ClockTicks(ulong cycles)
     {
+        if (olderLayout) return Math.Max(1, 0 != (registers.Read(0x04) & (1u << 11)) ? cycles : 80 * cycles);
         uint c = ClockConf?.Invoke() ?? registers.Read(0x54);
         ulong a = (c >> 8) & 63, b = (c >> 14) & 63;
         ulong denominator = Math.Max(1, a);
@@ -113,13 +144,16 @@ public sealed class I2c : IEspDevice
     void Schedule()
     {
         if (Commands <= commandIndex) { remaining = null; return; }
-        const uint mask = 0x1FF;
+        // The S3's period fields are 9 bits, with SCL_WAIT_HIGH_PERIOD in bits 9 to 15 of SCL_HIGH_PERIOD; the S2's are
+        // 14 bits (10 for the start and setup times), with SCL_WAIT_HIGH_PERIOD in bits 14 to 27.
+        uint mask = olderLayout ? 0x3FFFu : 0x1FFu;
         ulong cycles = 0;
         uint op = Op;
         if ((OpWrite == op || OpRead == op) && 0 != (command[commandIndex] & 255))
         {
             uint high = registers.Read(0x38);
-            cycles = ((registers.Read(0) & mask) + 1 + (high & mask) + ((high >> 9) & 127)) * 9u;
+            uint wait = olderLayout ? (high >> 14) & 0x3FFF : (high >> 9) & 127;
+            cycles = ((registers.Read(0) & mask) + 1 + (high & mask) + wait) * 9u;
         }
         else if (OpRestart == op || OpStop == op)
         {

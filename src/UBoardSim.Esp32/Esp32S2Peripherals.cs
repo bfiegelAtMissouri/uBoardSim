@@ -27,8 +27,8 @@ public sealed class Esp32S2Peripherals
 
     // Interrupt sources (ESP-IDF soc/esp32s2/include/soc/interrupts.h).
     public const int SourceTg0T0 = 15, SourceTg0T1 = 16, SourceTg0Wdt = 17, SourceTg1T0 = 19, SourceTg1T1 = 20,
-        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceUart0 = 37, SourceUart1 = 38, SourceUsb = 48,
-        SourceRtcCore = 49, SourceRmt = 50, SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
+        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceSpi2 = 33, SourceSpi3 = 34, SourceUart0 = 37, SourceUart1 = 38, SourceUsb = 48,
+        SourceRtcCore = 49, SourceRmt = 50, SourceI2c0 = 52, SourceI2c1 = 53, SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
     public const int Sources = 95;
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources);
@@ -59,6 +59,10 @@ public sealed class Esp32S2Peripherals
     /// <summary>The USB-OTG controller, the S2's only USB device (ESP-IDF reg_base.h DR_REG_USB_BASE).</summary>
     public readonly UsbOtg UsbOtg;
     public readonly Esp32S2Rmt Rmt = new();
+    /// <summary>I2C0 (0x3F413000) and I2C1 (0x3F427000) as masters, in the S2's register layout.</summary>
+    public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32S2(), Peripherals.I2c.ForEsp32S2()];
+    /// <summary>SPI2 (0x3F424000) and SPI3 (0x3F425000) as masters with their own DMA, in the S2's layout.</summary>
+    public readonly Classic.ClassicSpi[] Spi = [new(Classic.SpiLayout.Esp32S2), new(Classic.SpiLayout.Esp32S2)];
 
     readonly Entry?[] byBlock = new Entry?[256];
     readonly Dictionary<uint, RegRam> generic = [];
@@ -153,6 +157,10 @@ public sealed class Esp32S2Peripherals
             new(0x3C, "RSA", Rsa, [SourceRsa]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsb]),
             new(0x16, "RMT", Rmt, [SourceRmt]),
+            new(0x13, "I2C0", I2c[0], [SourceI2c0]),
+            new(0x27, "I2C1", I2c[1], [SourceI2c1]),
+            new(0x24, "SPI2", Spi[0], [SourceSpi2]),
+            new(0x25, "SPI3", Spi[1], [SourceSpi3]),
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
         Gpio.InputChanged = (pin, level) => Rtc.PinChanged();
@@ -165,6 +173,14 @@ public sealed class Esp32S2Peripherals
         Systimer.OnPll = () => 1 == ClockSource;
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+        // SPI2's and SPI3's nonzero reset values (ESP-IDF soc/esp32s2/register/soc/spi_reg.h).
+        foreach (var spi in Spi)
+            foreach (var (offset, value) in new (uint, uint)[]
+                { (0x8, 0x2C_0000), (0xC, 0x4010), (0x10, 0x2000), (0x14, 0x8000_3043), (0x18, 0x8000_00C0),
+                  (0x1C, 0xB800_0007), (0x20, 0x7000_0000), (0x2C, 0x3E), (0x30, 0x200), (0x38, 0xD800_0000),
+                  (0x40, 0x0A00_0000), (0x4C, 0x200), (0x90, 0x8000_0000), (0x94, 0x8000_0000), (0xF8, 0x1_0001),
+                  (0x3FC, 0x0190_7240) })
+                spi.Write(offset, value);
         // USB_WRAP_OTG_CONF (AHB_CLK_FORCE_ON and PHY_CLK_FORCE_ON) and USB_WRAP_DATE (ESP-IDF usb_wrap_reg.h).
         Generic(UsbWrapBlock).Set(0, 0x18_0000);
         Generic(UsbWrapBlock).Set(0x3FC, 0x1903_1200);
