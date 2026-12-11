@@ -42,8 +42,17 @@ public sealed partial class XtensaCpu
                 return;
             }
         }
+        if (HasPie && (XtensaOp.RUR == i.Op || XtensaOp.WUR == i.Op) && IsPieUserRegister(i.Imm) &&
+            0 == (specialRegisters[CPENABLE] & 8))
+        {
+            GeneralException(Coprocessor3DisabledCause);
+            return;
+        }
         switch (i.Op)
         {
+            case XtensaOp.Pie:
+                if (!ExecutePie(in i)) return;
+                break;
             case XtensaOp.Illegal:
             case XtensaOp.Vector:
             case XtensaOp.ILL:

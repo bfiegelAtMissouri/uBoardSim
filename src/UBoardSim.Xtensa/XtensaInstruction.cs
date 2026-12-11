@@ -11,9 +11,13 @@ public enum XtensaOp
 {
     /// <summary>An encoding this core does not have.</summary>
     Illegal,
-    /// <summary>An encoding in the space of the ESP32-S3 vector extension (PIE), whose instructions are not emulated.
-    /// The vector extension also uses some encodings that this decoder returns as Illegal.</summary>
+    /// <summary>An instruction of the ESP32-S3 vector extension (PIE) decoded for a core without it, which takes the
+    /// IllegalInstruction exception. The vector extension also uses some encodings that this decoder then returns as
+    /// Illegal.</summary>
     Vector,
+    /// <summary>An instruction of the ESP32-S3 vector extension (PIE) on a core that has it: R holds the
+    /// <see cref="PieOp"/> and Imm the instruction word.</summary>
+    Pie,
 
     // Arithmetic and logic (RRR: ar, as, at).
     AND, OR, XOR, ADD, ADDX2, ADDX4, ADDX8, SUB, SUBX2, SUBX4, SUBX8,

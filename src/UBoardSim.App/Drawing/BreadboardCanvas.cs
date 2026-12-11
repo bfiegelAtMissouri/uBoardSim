@@ -504,7 +504,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "ir-remote" => "remote",
             "servo" => "servo",
             "a4988" => "driver",
-            "stepper-motor" => "motor",
+            "stepper-motor" or "dc-motor" => "motor",
             "drv2605l" => "haptic",
             _ when type.StartsWith("part-", StringComparison.Ordinal) => "part",
             _ when type.StartsWith("breadboard", StringComparison.Ordinal) => "bb",
@@ -1056,6 +1056,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         if (null != Run)
         {
             text += $": {Run.Volts(pin.Value):0.00} V";
+            if (Run.Part<MotorState>(pin.Value.Part) is { } motor)
+            {
+                text += $"   motor {motor.Rpm:0} RPM, {motor.Milliamps:0.0} mA";
+            }
         }
         if (null != netlist)
         {

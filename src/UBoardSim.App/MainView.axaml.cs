@@ -268,6 +268,7 @@ public partial class MainView : UserControl
         ("lab7-step-counter-mod7", "Lab 7: Step button counting 0 to 6 and starting over"),
         ("lab7-counter-0-to-99", "Lab 7: Two decade counters counting 0 to 99"),
         ("lab8-bus-register", "Lab 8: 4-bit bus loading a register"),
+        ("lab8-h-bridge", "Lab 8: H-bridge turning a DC motor either way from two buttons"),
     ];
 
     /// <summary>Opens the Tic-Tac-Toe build's project, which ships with the app.</summary>
@@ -1188,6 +1189,11 @@ public partial class MainView : UserControl
                     {
                         Note("Polarized: + to the higher voltage.");
                     }
+                    break;
+                case "dc-motor":
+                    Note("A Mabuchi RF-300FA (1.5 to 6 V): 7.7 Ω winding, 3500 RPM at 22 mA with no load at 3 V. " +
+                        "Current from + to − turns it clockwise seen from the shaft end. Hover over a lead for its " +
+                        "speed and current; the meter reads its current.");
                     break;
                 case "dc-supply":
                     NumberField(part, editing, "Voltage", "volts", 12, volts => $"{volts:0.##} V", ParseVolts,

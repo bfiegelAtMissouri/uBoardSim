@@ -630,10 +630,10 @@ value than the header's are not listed one by one: several modeled blocks return
 returns 0.
 
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
-and no measurement below needs wiring. Every entry changes what some program can see. S3-2 stops programs, and S3-3,
-S3-6, S3-7, S3-9, and S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable
-on the Feather: S3-1, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-14, S3-15, S3-16, and S3-21, each with a
-proposed measurement; the others follow from the manual and the headers.
+and no measurement below needs wiring. Every entry changes what some program can see. S3-3, S3-6, S3-7, S3-9, and
+S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
+S3-2, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-14, S3-15, S3-16, and S3-21, each with a proposed
+measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** Each core executes one instruction per CPU cycle, and CCOUNT counts instructions. The manual's
   pipeline (section 1.7: five stages, I, R, E, M, and W) stalls on data hazards through interlocks (1.7.1) and on
@@ -645,15 +645,32 @@ proposed measurement; the others follow from the manual and the headers.
   each rather than together, and the peripherals see time at the start of each turn. To measure: read
   `ESP.getCycleCount()` around 1,000 iterations of an `addi`/`bnez` loop in inline assembly; section 1.7.3 gives at
   least 4 cycles an iteration, and the simulator counts 2.
-- **S3-2. Processor Instruction Extensions (PIE).** The vector instructions of chapter 1 (the EE instructions; in the
-  decoder, op0 0xE and 0xF and the QRST group's op1 6 and 7) take the IllegalInstruction exception. Their state (section
-  1.5: eight 128-bit QR registers, QACC_H and QACC_L, ACCX, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE) does not exist; user
-  registers 0 to 18, which RUR and WUR reach, are plain storage. `tie.h` makes PIE coprocessor 3 ("cop_ai", with a
-  208-byte save area); CPENABLE bit 3 is stored, and no Coprocessor3Disabled exception is taken. The processor's own
-  8-bit GPIO_OUT and GPIO_IN interface goes with them (section 1.5.2: EE.WR_MASK_GPIO_OUT, EE.SET_BIT_GPIO_OUT,
-  EE.CLR_BIT_GPIO_OUT, and EE.GET_GPIO_IN), which ESP-IDF's dedicated GPIO driver uses (`dedic_gpio_cpu_ll.h`), and
-  SYSTEM_CPU_PERI_CLK_EN's and CPU_PERI_RST_EN's DEDICATED_GPIO bits are storage. A program built with ESP-DSP's or
-  ESP-NN's ESP32-S3 assembly, or one that uses dedicated GPIO, stops with an IllegalInstruction panic.
+- **S3-2. Processor Instruction Extensions (PIE).** All 217 EE instructions of chapter 1 (manual version 1.8, section
+  1.8) and the compiler's LD.QR, ST.QR, and MV.QR are modeled on the ESP32-S3's cores, with the state of section 1.5:
+  the eight QR registers, ACCX, QACC_H and QACC_L, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE (user registers 0 to 11 and 13
+  to 18, the low word first in each), and GPIO_OUT (12). The encodings come from Espressif's toolchain, not the manual
+  (`tools/gen_xtensa_pie.py`: the overlay's encode functions and objdump, checked over every 24-bit word of op0 0 and
+  4 and a million random 32-bit words). Using that state with CPENABLE bit 3 clear takes Coprocessor3Disabled (cause
+  35), and EE.LDF and EE.STF, which move FR registers, take Coprocessor0Disabled with bit 0 clear, by the state lists
+  of `tie.h` (the fast GPIO instructions use no coprocessor). Each instruction takes one cycle, an estimate: Table
+  1.7-2 gives the pipeline stages at which each operand is read and written, from which interlocks follow (S3-1), but
+  no instruction takes more than one issue cycle by itself. Where the manual leaves something open, the simulator
+  does as follows (unverified): the multiplications of EE.CMUL, EE.FFT.CMUL, and EE.FFT.AMS keep their sums and
+  products at full precision and keep the low 16 bits after the shift; EE.FFT.CMUL.S16.LD.XP's sel8 6 and 7 and
+  EE.FFT.CMUL.S16.ST.XP's sel8 0 to 5 follow the pattern of the values the manual gives, and ST.XP's upd4 3 stores as
+  upd4 0; the halfwords of qz that EE.CMUL and EE.FFT.CMUL do not compute keep their values; the 1-bit immediates of
+  EE.SRS.ACCX and EE.SRCMB change nothing; EE.MOV.S16.QACC extends each halfword's own sign (the manual's lines for
+  segments 6 and 7 name the sign bits of segments 4 and 5); EE.VSL.32 and EE.VSR.32 shift by SAR's 6 bits; a .ST.INCP
+  form stores qv's value from before the instruction; LD.QR and ST.QR (not in the manual) access as plus the offset
+  without changing as; WUR keeps 8 bits of ACCX_1 and GPIO_OUT and 4 of SAR_BYTE and FFT_BIT_WIDTH. GPIO_OUT is not
+  connected to the GPIO matrix (pro_alonegpio_out0 to 7, core1_gpio_out0 to 7), GPIO_IN reads `XtensaCpu.GpioIn`,
+  which nothing drives, and SYSTEM_CPU_PERI_CLK_EN's and CPU_PERI_RST_EN's DEDICATED_GPIO bits are storage, so ESP-IDF's
+  dedicated GPIO driver runs but moves no pin. ESP-DSP's ESP32-S3 kernels (dsps_fft2r_sc16 and _fc32, dsps_fird_s16,
+  dspi_dotprod_s16, dsps_dp_s8, dsps_dotprod_f32, dsps_add_s16, and dsps_mul_s16) give the results of its ANSI C
+  versions (`tests/XtensaPrograms/esp_dsp`), dsps_fft2r_sc16 within 16 (the largest difference is 9; ESP-DSP's own
+  test allows 16 between its optimized and ANSI C FFTs); ESP-NN and TFLite have not been run. To measure: print
+  dsps_fft2r_sc16_aes3's output for the program's 256-point input on the Feather and compare it with the simulator's,
+  value for value.
 - **S3-3. Debug module, breakpoints, and watchpoints.** `core-isa.h` gives the core 2 instruction breakpoints, 2 data
   breakpoints, the OCD option, TRAX, and a debug module reached through ERI. IBREAKENABLE, IBREAKA0 and 1, DBREAKA0 and
   1, and DBREAKC0 and 1 hold what WSR writes, but no fetch, load, or store is compared with them, so a program's own
@@ -1224,9 +1241,21 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   Custom Logic (CCL) and an event system, and use a different register model (`PORTA.DIR`, `TCA0.SINGLE.CTRLA`), so
   each family is new peripheral work on the existing CPU core. Whether to add one is to be decided; the ATmega4809 is
   the first to evaluate. Validating one would need a UPDI programmer, which the validation hardware does not have.
-- **P5. DC motor.** A small brushed DC motor (a resistance and back EMF, turning one way or the other with the
-  current's direction). The Lab 8 H-bridge (2N4401 and 2N4403 transistors and 1N5817 diodes, which the
-  catalog has) needs it, so the Lab 8 example builds only the bus and register.
+- **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (README, "DC motor") is the Mabuchi
+  RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
+  Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
+  (operating range 1.5 to 6.0 V). The model keeps the no-load speed and current and the stall current exactly; its
+  stall torque comes out 2.8 mN·m, 13 % above the datasheet's, because the datasheet's torque and speed constants do
+  not agree. Not modeled: brush and commutation ripple (the current is smooth; a real motor's ripples three times a
+  revolution with its three poles); the cogging that makes a real motor stop at certain angles; temperature (the
+  winding's resistance rising as it warms, and any thermal limit); any load torque from the outside world, beyond the
+  rotor's own friction and a tape flag's share of the inertia; brush contact drop and arcing; and the spread between
+  one motor and the next. The inductance (1.5 mH), inertia (2.0e-7 kg·m²), static friction (equal to the no-load
+  friction), and the even split of the no-load friction between Coulomb and viscous are estimates, not datasheet
+  figures; the direction (clockwise seen from the shaft end with current from + to −) is the model's convention, not
+  checked against the datasheet's drawing. The lab's 0.2 A current limit on the bench supply is not modeled either:
+  the DC power supply part holds its voltage at any current, so the H-bridge example draws about 0.6 A for a few
+  milliseconds as the motor starts.
 
 ## Microcontrollers planned but not built
 
@@ -1360,15 +1389,15 @@ change only analog accuracy or appearance.
 4. D4, then D6.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
-6. The RP2040: RP-10 and RP-3, which stop or mislead pico-sdk's own functions; then RP-1, RP-4, RP-6, RP-8, and RP-13,
-   measured on the Pico (tools/measurements/rp_audit2); then the other RP entries.
+6. The RP2040: RP-10, and what RP-3 leaves unverified, which stop or mislead pico-sdk's own functions; then RP-13's
+   unexplained 100 kHz time and RP-1's 7 extra hits, against the Pico; then the other RP entries.
 7. The RP2350: RP2350-9, RP2350-12, RP2350-13, and RP2350-15, which stop or mislead pico-sdk's own functions
    (`aon_timer`, `pico_sha256`, and HSTX and XIP_AUX accesses that fault), and RP2350-2's factory OTP rows; then
    RP2350-7's ring oscillator divisor and RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and
    RP2350-1, the Non-secure state and the RISC-V cores; then the other RP2350 entries.
-8. The ESP32-S3: S3-2 and S3-9, which stop or mislead ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6,
-   S3-1, S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, and S3-21 measured on the Feather ESP32-S3 TFT; then the
-   other S3 entries.
+8. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+   S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
+   TFT; then the other S3 entries.
 9. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
 10. The ESP32: ESP32-1, ESP32-2, and ESP32-16, which stop ESP-IDF and Arduino programs (analogRead, sleep, and the

@@ -1,0 +1,9 @@
+dsps_fft2r_sc16 (within 16): 512 values match
+dsps_fft2r_sc16 largest difference: 9
+dsps_fft2r_fc32 (within 1e-4): 512 values match
+dsps_add_s16: 512 values match
+dsps_mul_s16: 512 values match
+dsps_dp_s8: 1 values match
+dsps_dotprod_f32 (within 1e-3): 1 values match
+dspi_dotprod_s16: 6 values match
+dsps_fird_s16: 448 values match

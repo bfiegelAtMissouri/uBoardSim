@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Rendering;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.App.Drawing;
 
@@ -215,6 +216,21 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
                     new Point(4, 2.0), 0.7, Brushes.DimGray, false, true);
                 break;
             }
+            case "dc-motor":
+            {
+                // A circle with M, + by the first lead, and the speed while running.
+                context.DrawLine(LinePen, new Point(2, 1), new Point(2.8, 1));
+                context.DrawLine(LinePen, new Point(5.2, 1), new Point(6, 1));
+                context.DrawEllipse(Brushes.White, LinePen, new Point(4, 1), 1.2, 1.2);
+                Text(context, "M", new Point(4, 0.45), 1.0, Brushes.Black, false, true);
+                Text(context, "+", new Point(2.2, -0.2), 0.7, Brushes.Black, false);
+                Text(context, title, new Point(4, -1.6), 0.7, Brushes.Black, false, true);
+                if (Run?.Part<MotorState>(symbol.Part.Id) is { } motor)
+                {
+                    Text(context, $"{motor.Rpm:0} RPM", new Point(4, 2.3), 0.7, Brushes.DimGray, false, true);
+                }
+                break;
+            }
             case "dc-supply":
                 // A battery symbol: the long plate is +.
                 context.DrawLine(LinePen, new Point(2, 1), new Point(3.7, 1));
@@ -246,7 +262,7 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
 
     private string ShortTitle(SchematicSymbol symbol) => symbol.Part.Type switch
     {
-        "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply" => "",
+        "resistor" or "led" or "capacitor" or "capacitor-electrolytic" or "dc-supply" or "dc-motor" => "",
         "kyx-3102as" => "KYX-3102AS",
         "kyx-3101b" => "KYX-3101B",
         "keypad-4x4" => "keypad",

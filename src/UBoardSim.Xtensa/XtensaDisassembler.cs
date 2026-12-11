@@ -74,6 +74,20 @@ public static class XtensaDisassembler
             case XtensaOp.Illegal:
             case XtensaOp.Vector:
                 return null;
+            case XtensaOp.Pie:
+            {
+                var encoding = XtensaPie.Encodings[i.R];
+                uint word = (uint)i.Imm;
+                var texts = encoding.Operands.Select(operand => operand.Kind switch
+                {
+                    PieOperandKind.Q => "q" + operand.Value(word),
+                    PieOperandKind.A => A(operand.Value(word)),
+                    PieOperandKind.F => F(operand.Value(word)),
+                    _ => Immediate(operand.Value(word)),
+                });
+                return 0 == encoding.Operands.Length ? encoding.Mnemonic
+                    : encoding.Mnemonic + "\t" + string.Join(", ", texts);
+            }
             case XtensaOp.AND: case XtensaOp.OR: case XtensaOp.XOR: case XtensaOp.ADD: case XtensaOp.ADDX2:
             case XtensaOp.ADDX4: case XtensaOp.ADDX8: case XtensaOp.SUB: case XtensaOp.SUBX2: case XtensaOp.SUBX4:
             case XtensaOp.SUBX8: case XtensaOp.MULL: case XtensaOp.MULUH: case XtensaOp.MULSH: case XtensaOp.QUOU:

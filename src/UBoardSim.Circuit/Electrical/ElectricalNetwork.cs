@@ -275,6 +275,11 @@ public sealed class ElectricalNetwork
         public readonly Capacitor[] Capacitors = elements.OfType<Capacitor>().ToArray();
         public readonly OpAmp[] OpAmps = elements.OfType<OpAmp>().ToArray();
         public readonly Bjt[] Bjts = elements.OfType<Bjt>().ToArray();
+        public readonly DcMotor[] Motors = elements.OfType<DcMotor>().ToArray();
+
+        /// <summary>Whether a capacitor can charge or a motor can change speed: time moves the island.</summary>
+        public bool Dynamic => 0 < Capacitors.Length || 0 < Motors.Length;
+
         public bool Settled;
         public readonly double[,] G = new double[nodes.Length, nodes.Length];
         public readonly double[] Current = new double[nodes.Length];
@@ -294,7 +299,8 @@ public sealed class ElectricalNetwork
     /// <summary>The time now, in seconds, for stepping capacitors. Without a clock, time stands still.</summary>
     public Func<double>? Clock { get; set; }
 
-    /// <summary>Whether any island has a capacitor that can charge or discharge (not between two supply nets).</summary>
+    /// <summary>Whether any island has a capacitor that can charge or discharge (not between two supply nets) or a
+    /// motor.</summary>
     public bool HasDynamics
     {
         get
@@ -303,13 +309,14 @@ public sealed class ElectricalNetwork
             {
                 BuildIslands();
             }
-            return islands!.Any(island => 0 < island.Capacitors.Length);
+            return islands!.Any(island => island.Dynamic);
         }
     }
 
     /// <summary>
-    /// Advances the capacitors to the time now: solves each island with a capacitor that is still charging or
-    /// discharging. An island whose capacitor voltages stop changing rests until something on it changes.
+    /// Advances the capacitors and motors to the time now: solves each island with a capacitor that is still charging
+    /// or discharging or a motor still changing speed. An island that stops changing rests until something on it
+    /// changes.
     /// </summary>
     public void Step()
     {
@@ -319,7 +326,7 @@ public sealed class ElectricalNetwork
         }
         foreach (var island in islands!)
         {
-            if (0 < island.Capacitors.Length && !island.Settled && !island.Dirty)
+            if (island.Dynamic && !island.Settled && !island.Dirty)
             {
                 island.Dirty = true;
                 dirty.Enqueue(island);
@@ -392,6 +399,11 @@ public sealed class ElectricalNetwork
             }
             var islandElements = members.SelectMany(node => node.Elements).Distinct().ToArray();
             islands.Add(new Island([.. members], islandElements));
+        }
+        // A motor straight across supply nets has no node to solve, but still turns: an island of its own.
+        foreach (var motor in elements.OfType<DcMotor>().Where(motor => motor.Terminals.All(node => null != node.FixedVolts)))
+        {
+            islands.Add(new Island([], [motor]));
         }
     }
 
@@ -500,6 +512,14 @@ public sealed class ElectricalNetwork
         {
             island.Before[i] = members[i].Volts;
         }
+        if (island.Settled)
+        {
+            // A settled motor held its speed and current until now: the step starts here, not at its last solve.
+            foreach (var motor in island.Motors)
+            {
+                motor.Rest(now);
+            }
+        }
         for (int iteration = 0; 30 > iteration; ++iteration)
         {
             Array.Clear(island.G);
@@ -537,6 +557,12 @@ public sealed class ElectricalNetwork
                     case Bjt bjt:
                         StampBjt(island, bjt);
                         break;
+                    case DcMotor motor:
+                    {
+                        var (siemens, offset) = motor.Companion(motor.StepAt(now));
+                        Between(island, motor.Plus, motor.Minus, siemens, offset);
+                        break;
+                    }
                     case Diode diode:
                         if (diode.Conducting)
                         {
@@ -620,6 +646,10 @@ public sealed class ElectricalNetwork
             }
             capacitor.Volts = volts;
             capacitor.SolvedAt = now;
+        }
+        foreach (var motor in island.Motors)
+        {
+            settled &= motor.Advance(now);
         }
         island.Settled = settled;
         for (int i = 0; n > i; ++i)

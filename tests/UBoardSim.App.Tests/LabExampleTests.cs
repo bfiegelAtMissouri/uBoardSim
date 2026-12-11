@@ -393,4 +393,49 @@ public class LabExampleTests
         Assert.Equal(0b0111, Bus());
         Assert.Equal(0b0110, Value(run, leds));
     });
+
+    [Fact(DisplayName = "Lab example: Lab 8's H-bridge turns the motor one way with PB1, the other with PB2, and brakes it with neither or both")]
+    public void Lab8HBridgeMotor() => Gui.Run(window =>
+    {
+        var run = OpenAndRun(window, "lab8-h-bridge");
+        var motor = run.Part<MotorState>("m1")!;
+        double Across() => run.Volts(new PinRef("m1", "-")) - run.Volts(new PinRef("m1", "+"));
+        Run(run, 50);
+        Assert.Equal(0, motor.Rpm);
+        Assert.Equal(0, Across(), 0.01);
+        // PB1: current from the right terminal to the left (− to +), through Q3 and Q2: the right terminal reads
+        // positive, a few tenths of a volt short of 5 V, and the motor turns counterclockwise.
+        run.Pushbutton("pb1")!.Press();
+        double peak = 0;
+        for (int i = 0; 30 > i; ++i)
+        {
+            Run(run, 0.1);
+            peak = Math.Min(peak, motor.Milliamps);
+        }
+        Assert.InRange(peak, -650, -450); // starting: near the stall current, about 4.6 V over 7.7 Ω
+        Run(run, 400);
+        Assert.InRange(Across(), 4.2, 4.9);
+        Assert.InRange(motor.Rpm, -6000, -4500);
+        Assert.InRange(motor.Milliamps, -30, -15);
+        Screenshot(window, "lab8-h-bridge");
+        // Released, both terminals sit at +5 V through Q1 and Q3: the motor brakes, faster than it would coast.
+        run.Pushbutton("pb1")!.Release();
+        Run(run, 10);
+        Assert.Equal(0, Across(), 0.2); // the braking current's drop in the transistors
+        Run(run, 300);
+        Assert.Equal(0, motor.Rpm);
+        Assert.Equal(0, Across(), 0.01);
+        // PB2: the other way, the same size.
+        run.Pushbutton("pb2")!.Press();
+        Run(run, 400);
+        Assert.InRange(Across(), -4.9, -4.2);
+        Assert.InRange(motor.Rpm, 4500, 6000);
+        // Both: both terminals at 0 V through Q2 and Q4, and it brakes again.
+        run.Pushbutton("pb1")!.Press();
+        Run(run, 10);
+        Assert.Equal(0, Across(), 0.2); // the braking current's drop in the transistors
+        Run(run, 300);
+        Assert.Equal(0, motor.Rpm);
+        Assert.Equal(0, Across(), 0.01);
+    });
 }

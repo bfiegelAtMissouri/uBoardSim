@@ -32,6 +32,8 @@ public sealed class PartLibrary
             Pins = [new PinDefinition("+", 0, 0, PinContact.Hole), new PinDefinition("-", 4, 0, PinContact.Hole)],
         });
         library.Add(Categorized(TwoLeads("led", "LED", "A", "K", 1), "Basic parts"));
+        // A small brushed DC motor (the RF-300FA "solar motor") on two flying leads, red + and black −.
+        library.Add(Categorized(TwoLeads("dc-motor", "DC motor, RF-300FA, 1.5 to 6 V", "+", "-", 3), "Basic parts"));
         // A trimmer potentiometer's three legs in a row, 0.1 in apart: the ends 1 and 3 and the wiper W between.
         library.Add(new PartDefinition
         {

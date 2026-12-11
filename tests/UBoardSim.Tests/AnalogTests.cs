@@ -697,4 +697,96 @@ public class AnalogTests
         Assert.Equal(expected, V(simulation, "u1.1OUT"), 0.05);
         Assert.Equal(0.6, V(simulation, "u1.1IN-"), 0.01);
     }
+
+    /// <summary>A DC motor across a bench supply, + to + unless <paramref name="reversed"/>.</summary>
+    private static CircuitSimulation MotorOn(double volts, bool reversed = false)
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", volts))
+            .Part("m1", "dc-motor")
+            .Wire("supply.+", reversed ? "m1.-" : "m1.+").Wire("supply.-", reversed ? "m1.+" : "m1.-")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        return simulation;
+    }
+
+    [Fact(DisplayName = "Motor: at start the RF-300FA draws its stall current, the supply over its winding resistance, the datasheet's 0.39 A at 3 V")]
+    public void MotorStallCurrent()
+    {
+        var simulation = MotorOn(3);
+        var motor = simulation.Part<MotorState>("m1");
+        var spec = UBoardSim.Circuit.Electrical.DcMotorSpec.Rf300fa;
+        Assert.Equal(0, motor.Rpm);
+        // The current rises through the winding's inductance (0.2 ms) while the rotor has barely moved (its
+        // mechanical time constant is about 26 ms): its peak is within 6 % of V / R.
+        double peak = 0;
+        for (int i = 0; 30 > i; ++i)
+        {
+            simulation.RunMilliseconds(0.1);
+            peak = Math.Max(peak, motor.Milliamps / 1000);
+        }
+        Assert.InRange(peak, 0.94 * 3 / spec.Ohms, 3 / spec.Ohms);
+        Assert.Equal(0.39, 3 / spec.Ohms, 0.005);
+        Assert.InRange(motor.Rpm, 1, 1000); // turning, and speeding up
+    }
+
+    [Fact(DisplayName = "Motor: with no load at its nominal 3 V the RF-300FA reaches the datasheet's 3500 RPM drawing 22 mA")]
+    public void MotorNoLoad()
+    {
+        var simulation = MotorOn(3);
+        var motor = simulation.Part<MotorState>("m1");
+        simulation.RunMilliseconds(100);
+        double partWay = motor.Rpm;
+        simulation.RunMilliseconds(300);
+        Assert.InRange(partWay, 2500, motor.Rpm);
+        Assert.InRange(motor.Rpm, 3500 * 0.98, 3500 * 1.02);
+        Assert.InRange(motor.Milliamps, 22 * 0.98, 22 * 1.02);
+        Assert.InRange(motor.Turns, 15, 25); // about 0.4 s at up to 58 revolutions a second
+    }
+
+    [Fact(DisplayName = "Motor: reversing the supply's polarity turns the motor the other way at the same speed")]
+    public void MotorReverses()
+    {
+        var forward = MotorOn(3);
+        var backward = MotorOn(3, reversed: true);
+        forward.RunMilliseconds(400);
+        backward.RunMilliseconds(400);
+        double ahead = forward.Part<MotorState>("m1").Rpm, behind = backward.Part<MotorState>("m1").Rpm;
+        Assert.InRange(ahead, 3400, 3600);
+        Assert.Equal(-ahead, behind, 1);
+        Assert.Equal(-forward.Part<MotorState>("m1").Milliamps, backward.Part<MotorState>("m1").Milliamps, 0.01);
+        Assert.True(0 > backward.Part<MotorState>("m1").Turns);
+    }
+
+    [Fact(DisplayName = "Motor: a spinning motor cut off from its supply shows its back EMF, proportional to its speed, across its leads as it coasts to a stop")]
+    public void MotorBackEmf()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 3))
+            .Part("sw", "pushbutton")
+            .Part("m1", "dc-motor")
+            .Wire("supply.+", "sw.1").Wire("sw.3", "m1.+").Wire("supply.-", "m1.-")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        var motor = simulation.Part<MotorState>("m1");
+        var spec = UBoardSim.Circuit.Electrical.DcMotorSpec.Rf300fa;
+        simulation.Part<PushbuttonState>("sw").Press();
+        double Across() => V(simulation, "m1.+") - V(simulation, "m1.-");
+        simulation.RunMilliseconds(400);
+        // Running, the voltage across the leads is the winding's drop plus the back EMF.
+        Assert.Equal(Across(), motor.Milliamps / 1000 * spec.Ohms + motor.Motor.BackEmf, 0.001);
+        simulation.Part<PushbuttonState>("sw").Release();
+        simulation.RunMilliseconds(1);
+        double radians = motor.Rpm * 2 * Math.PI / 60;
+        Assert.InRange(Across(), 2.7, 2.9);
+        Assert.Equal(spec.TorqueConstant * radians, Across(), 0.01);
+        Assert.InRange(Math.Abs(motor.Milliamps), 0, 0.01);
+        simulation.RunMilliseconds(200);
+        double slower = motor.Rpm * 2 * Math.PI / 60;
+        Assert.InRange(slower, 1, 0.9 * radians);
+        Assert.Equal(spec.TorqueConstant * slower, Across(), 0.01);
+        simulation.RunMilliseconds(2000);
+        Assert.Equal(0, motor.Rpm);
+        Assert.Equal(0, Across(), 0.001);
+    }
 }

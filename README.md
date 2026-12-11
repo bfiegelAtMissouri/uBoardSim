@@ -317,8 +317,11 @@ note. File > Examples opens a design that ships with the app:
   - Lab 6: 8-bit shift register walking a bit across eight LEDs (CD4015 cascaded, a DATA button).
   - Lab 7: Step button counting 0 to 6 and starting over (74LS221 one-shot, 74LS90 truncated to MOD-7 through a
     74LS08 and a 74LS32, a RESET button), and Two decade counters counting 0 to 99 (two 74LS90s on the 555 clock).
-  - Lab 8: 4-bit bus loading a register (74LS125 buffer, 74LS173 register, seven buttons). The lab's H-bridge is
-    left out: the simulator has no DC motor.
+  - Lab 8: 4-bit bus loading a register (74LS125 buffer, 74LS173 register, seven buttons), and H-bridge turning a
+    DC motor either way from two buttons (Part C's board: 2N4403 and 2N4401 transistors with 1 kΩ and 330 Ω base
+    resistors, 150 Ω control-node resistors, a 1N5817 across each transistor, and an RF-300FA motor; PB1 turns it
+    one way, PB2 the other, and neither or both brake it). The lab builds the H-bridge on a small breadboard of its
+    own, and so does the example.
 
   The NE555's HIGH (about 3.45 V with its clock LED) is below the CD4000's guaranteed VIH of 3.5 V, as on the bench;
   CMOS inputs switch near half the supply, so the counter and register run (see GAPS.md, C32).
@@ -647,6 +650,33 @@ is ground. The linear ICs:
 | LM3900 | Each amplifier, from the datasheet's typical values: the + input's current is mirrored out of the − input (mirror gain 1); the − input sits at its bias point through its 1 MΩ input resistance and draws the 30 nA input bias current; the output is 2,800 times the − input's fall below the bias point, behind the 8 kΩ output resistance, from halfway between the supplies when the currents balance, limited to 0.09 V above GND and 0.5 V below VCC. The inputs sit at 0.6 V, the + input behind 100 Ω; the datasheet does not give these two values. |
 | LM336Z-2.5 | A 2.5 V reference diode, under Diodes: from + (cathode) to −, 2.490 V at 1 mA with 0.2 Ω (the datasheet's typical values) on either side of it; forward, 0.7 V plus 2.5 Ω. Leads ADJ, +, − as ST's datasheet draws them; ADJ is not modeled. |
 
+**DC motor.** A small brushed DC motor (Basic parts > DC motor), the Mabuchi RF-300FA-12350 "solar motor" that the
+lab's H-bridge drives, on two flexible leads, + (red) and − (black). Electrically it is the winding's resistance and
+inductance in series with a back EMF proportional to the speed, stepped through time by the backward Euler method as
+the capacitors are; while it changes speed the design runs in 10 µs steps. Mechanically the torque, the torque
+constant times the current, turns the rotor's inertia against viscous friction, Coulomb friction while it turns, and
+static friction that a standing rotor must overcome; the speed is advanced implicitly, so a long step stays stable. So
+it draws its stall current at the start, speeds up, slows as its back EMF rises, reverses with the polarity, and stops
+quickly when an H-bridge joins its leads (braking). Current from + to − turns it clockwise seen from the shaft end.
+The parameters come from Mabuchi's datasheet, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at
+0.39 A.
+
+| Quantity | Value | From |
+|:--|:--|:--|
+| Winding resistance | 7.69 Ω | 3 V over the 0.39 A stall current |
+| Torque and back-EMF constant | 7.72 mN·m/A (7.72 mV·s/rad) | The no-load back EMF, 3 V less 0.022 A × 7.69 Ω, over 3500 r/min |
+| Friction at no load | 0.170 mN·m | The torque constant times the 0.022 A no-load current, half Coulomb and half viscous (2.3 × 10⁻⁷ N·m·s/rad) |
+| Static friction | 0.170 mN·m | Taken equal to the no-load friction: it starts at about 0.17 V |
+| Inductance | 1.5 mH | An estimate; the datasheet gives none |
+| Inertia | 2.0 × 10⁻⁷ kg·m² | An estimate for the rotor and a tape flag; the datasheet gives none (a 26 ms mechanical time constant) |
+
+The stall torque that follows, 7.72 mN·m/A × 0.39 A less the friction, is 2.8 mN·m, 13 % above the datasheet's 2.51
+mN·m: the datasheet's torque and speed constants do not agree exactly, and the model keeps the no-load figures and
+the stall current. The breadboard draws the motor from the side beyond its legs, with a tape flag on the shaft that
+turns at a hundredth of the motor's speed, an arrow and CW or CCW for the direction, and the speed in RPM on the can;
+the schematic draws a circle with M. Hovering over a lead shows the speed and current, and the meter reads the
+current. Brush and commutation ripple, temperature, and any load on the shaft are not modeled (GAPS.md, P5).
+
 **Diodes and transistors.** Diodes have two flexible leads, A and K (the band); transistors have three leads in a row,
 E, B, and C, left to right with the flat face (or a metal can's tab) toward you, except the BC547C (C, B, E), the
 TO-220 parts (B, C, E, the metal tab away from you), and the 2N7000 (S, G, D). Each is piecewise linear, fit to its
@@ -668,7 +698,7 @@ datasheet as below; the schematic draws them as boxes for now.
 | C106B1 (SCR) | Leads K, A, G. The gate is 0.55 V behind 1 kΩ to K. A gate current of at least the typical 15 µA fires it while A is above K; it stays on until its anode current falls below the typical 0.19 mA holding current. On, A to K is 1.0 V plus 0.3 Ω, 2.2 V at 4 A (the datasheet's maximum). |
 
 The meter's DC current reads a diode's current from A to K (a zener's reverse current is negative) and a transistor's
-collector current, a MOSFET's drain current, and an SCR's anode current. The 1N270 germanium diode is not in the catalog:
+collector current, a MOSFET's drain current, an SCR's anode current, and a DC motor's current from + to −. The 1N270 germanium diode is not in the catalog:
 no datasheet for it was found.
 
 **Feather ESP32-S3 TFT.** Boards > Feather ESP32-S3 TFT (CircuitPython) opens a window for the Adafruit Feather
@@ -902,7 +932,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`), for multicore chips (`MultiCoreGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`), and the ESP32-C3 and ESP32-C6 (`RiscVGdbStub`) |
 | `src/UBoardSim.Debug/` | A debugger's control of a multicore chip (`CoreExecutionControl`): breakpoints, watchpoints, single steps of one core, and halts, for the Arm, Xtensa, and RISC-V chips. No dependencies. |
 | `tests/UBoardSim.App.Tests/` | Tests of the app's user interface, run without a screen (Avalonia's headless platform) |
-| `tests/Projects/` | Project files: the Tic-Tac-Toe build (`tic-tac-toe.ubsim`) and the digital electronics lab builds (`lab1-555-clock.ubsim` to `lab8-bus-register.ubsim`), also the app's examples |
+| `tests/Projects/` | Project files: the Tic-Tac-Toe build (`tic-tac-toe.ubsim`) and the digital electronics lab builds (`lab1-555-clock.ubsim` to `lab8-h-bridge.ubsim`), also the app's examples |
 | `tests/UBoardSim.Tests/` | The test suite (xUnit; Visual Studio Test Explorer), ported from the avr8js tests with the avr8js test names, and the small assembler that the tests use to build test programs (`TestAssembler.cs`) |
 | `tests/AssemblerGolden/` | Assembly programs with the bytes GNU as made from them (`.hex`) and the lines on which it warned (`.warnings`) |
 | `tests/DisassemblerGolden/` | avr-objdump's text for every 16-bit opcode (`opcodes.txt.gz`) and for each HEX file of the tests (`.lst`) |
@@ -911,7 +941,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Rp2040/` | The RP2040 chip (`Rp2040Chip`: the two cores, ROM and UF2 loading, and the run loop), its address map (`Rp2040Bus`), and the peripheral models (`Peripherals/`), including those the RP2350 uses too (`PeripheralSet`: `Pwm`, `Adc`, `Spi`, `I2c`, `Dma`, `Pio`, and `Usb.cs` with the USB controller and the computer on the cable) |
 | `src/UBoardSim.Rp2350/` | The RP2350 chip (`Rp2350Chip`: the two Arm cores, ROM and UF2 loading, and the run loop), its address map (`Rp2350Bus`), its coprocessors (`Coprocessors.cs`), and the peripheral models (`Peripherals/`, with `RegisterTables.cs` generated from pico-sdk's register definitions). It uses the RP2040's UART and flash models. |
 | `src/UBoardSim.Arm/` | The Arm Cortex-M0+ core (`CortexM0Plus`, with execution in `CortexM0Plus.Execute.cs`), the Cortex-M33 core (`CortexM33`, with the 16-bit, 32-bit, and floating-point instructions in `CortexM33.Thumb16.cs`, `CortexM33.Thumb32.cs`, and `CortexM33.Fpu.cs`), the bus the chip provides (`IArmBus`), the coprocessors it attaches to a Cortex-M33 (`IArmCoprocessor`), and a debugger's view of a chip (`IArmDebugTarget`). Depends on `UBoardSim.Debug`. |
-| `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs` and floating point in `XtensaCpu.Float.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), the bus the chip provides (`IXtensaBus`), and a debugger's view of a chip (`IXtensaDebugTarget`, with `XtensaWatchingBus` for watchpoints). Depends on `UBoardSim.Debug`. |
+| `src/UBoardSim.Xtensa/` | The Xtensa LX7 core of the ESP32-S3 (`XtensaCpu`, with execution in `XtensaCpu.Execute.cs`, floating point in `XtensaCpu.Float.cs`, and the vector extension in `XtensaCpu.Pie.cs` with its encodings in `XtensaPie.cs`), the decoder (`XtensaDecoder`, `XtensaInstruction`), the disassembler (`XtensaDisassembler`), the bus the chip provides (`IXtensaBus`), and a debugger's view of a chip (`IXtensaDebugTarget`, with `XtensaWatchingBus` for watchpoints). Depends on `UBoardSim.Debug`. |
 | `src/UBoardSim.Esp32/` | The ESP32-S3 chip (`Esp32S3`: the two cores, ROM loading, and the run loop), its memory map (`Esp32S3Bus`) and DMA data movement (`Esp32S3Dma.cs`), the peripheral table (`Esp32S3Peripherals`), the peripheral models (`Peripherals/`), the ESP32-S2 chip, memory map, and peripheral table (`Esp32S2`, `Esp32S2Bus`, `Esp32S2Peripherals`), the USB cable and host (`Usb/`), the classic ESP32 (`Classic/`), the Feather ESP32-S3 TFT board and its CircuitPython setup, the Arduino Nano ESP32 board (`Boards/ArduinoNanoEsp32`), and the MKS DLC32 V2.1 board (`Boards/`), the firmware download and cache and the program loaders and symbol tables (`Firmware/`), the Wi-Fi bridge between a program and a simulated network (the computer that joins a program's access point, the access point a program joins, and the ports forwarded to the board) (`Network/`), the FAT file system (`Storage/`), the ELF reader for the ROM (`ElfImage`), and the ESP32-C3 (`C3/`: the chip `Esp32C3` with its run loop, its memory map `Esp32C3Bus` and address constants `Esp32C3MemoryMap`, its peripheral table `Esp32C3Peripherals`, and its own blocks in `Esp32C3Blocks.cs`: the interrupt matrix and controller, SYSTEM, the cache controller, SYSCON, and the core's CSRs), with the XIAO ESP32C3 board in `Boards/XiaoEsp32C3`, and the ESP32-C6 (`C6/`: the chip `Esp32C6` with its run loop, its memory map `Esp32C6Bus` and address constants `Esp32C6MemoryMap`, its peripheral table `Esp32C6Peripherals`, the low-power blocks `Esp32C6LowPower`, the LP core and its bus in `Esp32C6LpCore.cs`, and its own blocks in `Esp32C6Blocks.cs`: the interrupt controller, CLINT, INTPRI, PCR, the cache controller, the UART and SPI memory adapters, the analog I2C master, and the core's CSRs), with the XIAO ESP32C6 and ESP32-C6-DevKitC-1 boards in `Boards/Esp32C6Board`, `Boards/XiaoEsp32C6`, and `Boards/Esp32C6DevKitC1` |
 | `firmware/circuitpython/` | The unmodified CircuitPython 10.3.2 image for the Feather ESP32-S3 TFT, which the app ships and runs |
 | `tests/CircuitPythonLibraries/` | Unmodified Adafruit CircuitPython libraries for the sensor tests |
@@ -1341,16 +1371,23 @@ the Wi-Fi bridge (`FirmwareHooks`) runs host code in place of a program's functi
   at the level of the sequence: MKDADJ.S gives the correctly rounded quotient and MKSADJ.S the correctly rounded root,
   ADDEXPM.S copies it to the result register, and the other steps change nothing. The libgcc sequences then return
   the correctly rounded result; the other registers they write do not hold what the hardware leaves in them.
-- Not emulated: the ESP32-S3 vector extension (PIE: the `ee.` instructions and the Q registers), whose encodings
-  raise the illegal instruction exception (its user registers, such as ACCX and SAR_BYTE, can be read and written;
-  esp32sim emulates the vector extension, and its model can be ported later);
-  the debug option's on-chip debug mode (LDDR32.P, SDDR32.P, RFDO, RFDD, breakpoint registers); and the
+- Vector extension (the ESP32-S3's cores only): all 217 EE instructions of the Technical Reference Manual's
+  chapter 1 (Processor Instruction Extensions, PIE) and the compiler's LD.QR, ST.QR, and MV.QR, on the eight 128-bit
+  QR registers, the 40-bit ACCX, the 320-bit QACC (QACC_H and QACC_L), SAR_BYTE, FFT_BIT_WIDTH, UA_STATE, and the
+  8-bit GPIO_OUT and GPIO_IN ports (`XtensaCpu.Pie.cs`). The encodings (`XtensaPie.cs`) come from Espressif's
+  toolchain (`tools/gen_xtensa_pie.py`). Using the PIE state with CPENABLE bit 3 clear takes the Coprocessor 3
+  Disabled exception (cause 35), and EE.LDF and EE.STF with bit 0 clear take Coprocessor 0 Disabled, as FreeRTOS's
+  lazy context switch expects. Each takes one cycle. ESP-DSP's ESP32-S3 kernels (FFT, FIR, dot products, add and
+  multiply) give the results of its ANSI C versions (`tests/XtensaPrograms/esp_dsp`; `tools/build_esp_dsp_program.sh` builds the program, which is not kept in the repository). GAPS.md S3-2 lists what is
+  estimated or unverified.
+- Not emulated: the debug option's on-chip debug mode (LDDR32.P, SDDR32.P, RFDO, RFDD, breakpoint registers); and the
   performance monitor.
 
 The decoder accepts exactly the encodings that the GNU disassembler for this configuration
-(`xtensa-esp32s3-elf-objdump`, binutils from Espressif's toolchain) accepts, apart from the vector extension, and
-`XtensaDisassembler` gives the same text. This was compared over every 24-bit and 16-bit encoding when the decoder was
-written; the test suite keeps a sample of them (see `XtensaTests`).
+(`xtensa-esp32s3-elf-objdump`, binutils from Espressif's toolchain) accepts, and `XtensaDisassembler` gives the same
+text. This was compared over every 24-bit and 16-bit encoding when the decoder was written, and for the vector
+extension over every 24-bit word of op0 0 and 4 and a million random 32-bit words; the test suite keeps a sample of
+them (see `XtensaTests` and `XtensaPieTests`).
 
 ## The RP2040 chip
 
@@ -1694,7 +1731,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `MegaBootloaderTests` | The Mega's boot loader: the time-out that starts the program, an upload (sign-on, signature, write, verify, start), an upload above 64 KB, verification failing with the application section locked, the watchdog reset path; and the programmer without a boot loader and with an answer whose checksum is wrong |
 | `LogicAnalyzerTests` | A recording keeping each channel's changes in time order, ignoring repeats, and writing a VCD file; and the UART (with a framing error), SPI (modes 0 and 3, MOSI and MISO), I2C, and I2S (Philips and MSB-aligned) decoders |
 | `CircuitSimulationTests` | An LED and its resistor on a pin, at (5 V - Vf) / R; a key joining a driven-low row to a pulled-up column; a CMOS chip's input pulled up through 10 kΩ and pulled low by a pin; a chip without power reported; a Mega lighting an LED from D13 (PB7), with its GND and 5 V pins joined; a Nano across the gap running from its own legs; the Nano's A6 reading a divider; a 74LS00 with an open input, its output levels, and an LED; a 74LS05 output with and without its pull-up; CD4066B and CD4016B switches; a catalog chip without power; a logic probe recording D13's changes at the board's time, with the LED's anode below half the supply; and a voltmeter and an ammeter averaging a pin toggled at 50% to half its high level and half the resistor's current |
-| `AnalogTests` | A potentiometer dividing its supply as it turns; a pushbutton's joined legs and its press; a capacitor charging through a resistor; an NE555 astable's high and low times; an LM358 amplifier and its saturation; an LM393 output; a 7805 from 12 V and from too low an input; a ULN2003A channel driving a 12 V LED; a bench supply left floating; a 1N4148's forward drop and its blocking; a 1N4733A zener's voltage at its test current; a 2N3904 and a 2N3906 active at beta 200, saturated, and off; a TIP120 active and saturated; a 2N7000 open and on; a KBP02M with either polarity; the KYX-3101B lighting a segment pulled LOW from its common anode; a C106B1 firing, holding, and turning off; the 1N4150, 1N5404, and 1N5408 forward voltages against the datasheets; a 1N751A at its test current; an LM317T, LM317LZ, and LM337T set by 240 Ω and 720 Ω, and an LM317T asked for more than its input allows; an LM336-2.5 at 1 mA; an LM386's gain of 20 and 200; an MC1488's outputs and an MC1489's thresholds; a MAX232's driver looped back to its receiver; each monostable's pulse width and retriggering; a CD4046B's VCO at 10 kHz and a second CD4046B locking to it; and an LM3900 inverting amplifier |
+| `AnalogTests` | A potentiometer dividing its supply as it turns; a pushbutton's joined legs and its press; a capacitor charging through a resistor; an NE555 astable's high and low times; an LM358 amplifier and its saturation; an LM393 output; a 7805 from 12 V and from too low an input; a ULN2003A channel driving a 12 V LED; a bench supply left floating; a 1N4148's forward drop and its blocking; a 1N4733A zener's voltage at its test current; a 2N3904 and a 2N3906 active at beta 200, saturated, and off; a TIP120 active and saturated; a 2N7000 open and on; a KBP02M with either polarity; the KYX-3101B lighting a segment pulled LOW from its common anode; a C106B1 firing, holding, and turning off; the 1N4150, 1N5404, and 1N5408 forward voltages against the datasheets; a 1N751A at its test current; an LM317T, LM317LZ, and LM337T set by 240 Ω and 720 Ω, and an LM317T asked for more than its input allows; an LM336-2.5 at 1 mA; an LM386's gain of 20 and 200; an MC1488's outputs and an MC1489's thresholds; a MAX232's driver looped back to its receiver; each monostable's pulse width and retriggering; a CD4046B's VCO at 10 kHz and a second CD4046B locking to it; an LM3900 inverting amplifier; and the RF-300FA motor's stall current at the start (V / R, the datasheet's 0.39 A), its no-load speed and current at 3 V (the datasheet's 3500 RPM and 22 mA), its reversal with the polarity, and its back EMF across its leads as it coasts |
 | `ChipCatalogTests` | Each catalog chip's package (pin count, unique names, supply pins where the datasheet puts them, every pin an input, output, switch, or unconnected); gate truth tables; the flip-flops' edges, set, and reset; the 74LS75 latches; the 74LS90, CD4017B, CD4020B, and CD4040B counts; the CD4543B's digits, latch, blanking, and phase; the CD4029B's binary and decade counts up and down, preset, and CARRY OUT; the decoders, the 74LS47's patterns, ~LT, ~BI, and ~RBI; the selectors; the 74LS85 with its cascade inputs; the 3-state buffers and the 74LS245; the registers; and the analog switches and multiplexers |
 | `NetlistTests` | Breadboard strips and rails, the 830- and 400-point boards, legs in holes, a DIP across the gap and turned, wires to board pins, unconnected legs, a bad wire, the project file's save and load, version notes with their times, and the KYX-3102AS's and KYX-3101B's pins |
 | `NanoAndFioTests` | The Nano's pins, A6 and A7 as analog-only inputs, its fuses, and `blink.hex`; the Fio's 3.3 V supply and AVCC, its 8 MHz clock, and its BOD; and the sketch on each (analogRead of A0 to A7, Serial at 9600 baud, and millis) |
@@ -1747,7 +1784,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | Tests | What they check |
 |:--|:--|
 | `MainViewTests` | A new project; placing a part from the list, undo, and redo; a wire dragged from a hole to a board socket, a leg moved alone, and a part deleted; the Tic-Tac-Toe example's nets; an assembly program with an error and one that lights an LED; a bare ATmega328P powered by the Uno, refused a run until it has a program, then lighting its LED at 8 MHz; a bare ATtiny85 lighting its LED; the Tic-Tac-Toe sketch in the example, started, with two keys clicked (skipped unless `UBOARDSIM_TICTACTOE_HEX` names the built HEX file); the example's schematic (a symbol per part, net names, the board's connected pins, an unconnected pin) and moving a symbol with undo; the Mega and a Nano placed across the gap; a wire's bend added, moved, undone, and removed; the parts list's groups (diodes and transistors among them) and search, with catalog chips, diodes, and transistors placed and shown in the schematic; a 555 blinker on a bench supply with no board, running; the haptic motor driver drawn and driven in real-time playback; modules wired to an Uno, with every part in the library in the
-| `LabExampleTests` | Each digital electronics lab example opened from File > Examples with every leg in a hole and no message, then run: Lab 1's 555 near 583 Hz; Lab 2's and Lab 6's clocks near 1.9 Hz (their CD4029 count and CD4015 shift are skipped, GAPS.md C32); Lab 3's encoder through all 16 inputs, with the NAND-only A0 agreeing; Lab 4's latch following D only while enabled and the 74LS112 toggling at falling edges, holding, presetting, and clearing; Lab 5's digit counting 0 to 9 with the LEDs; Lab 7's one-shot giving one count per bouncing press through the MOD-7 sequence, and the cascade counting past 10 after RESET; Lab 8's bus reading its resistors until the buffer drives it, and the register loading only with LOAD held |
+| `LabExampleTests` | Each digital electronics lab example opened from File > Examples with every leg in a hole and no message, then run: Lab 1's 555 near 583 Hz; Lab 2's and Lab 6's clocks near 1.9 Hz (their CD4029 count and CD4015 shift are skipped, GAPS.md C32); Lab 3's encoder through all 16 inputs, with the NAND-only A0 agreeing; Lab 4's latch following D only while enabled and the 74LS112 toggling at falling edges, holding, presetting, and clearing; Lab 5's digit counting 0 to 9 with the LEDs; Lab 7's one-shot giving one count per bouncing press through the MOD-7 sequence, and the cascade counting past 10 after RESET; Lab 8's bus reading its resistors until the buffer drives it, and the register loading only with LOAD held; Lab 8's H-bridge drawing near the motor's stall current at a press, turning it one way with PB1 and the other with PB2 at about 5000 RPM with 4.2 to 4.9 V across it, and braking it to a stop with neither or both |
 parts list, each module's settings shown, a click on a PIR sensor energizing a relay module and a click on a slide
 switch turning off an RGB LED; a design made a part (refused without pins), added to My parts with an attached file,
 placed in a new design and run, its design opened in a window, and its file imported again; a packaged part's front

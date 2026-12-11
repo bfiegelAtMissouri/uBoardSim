@@ -664,6 +664,11 @@ public sealed partial class CircuitSimulation
             case "capacitor-electrolytic":
                 Network.Add(new Capacitor(N("+"), N("-"), Param(part, "farads", 1e-5)));
                 break;
+            case "dc-motor":
+                var motor = new MotorState(Network.Add(new DcMotor(N("+"), N("-"), DcMotorSpec.Rf300fa)), () => Time);
+                behaviors[part.Id] = motor;
+                currentElements[part.Id] = (() => motor.Motor.Amps, (new PinRef(part.Id, "+"), new PinRef(part.Id, "-")));
+                break;
             case var type when Analog.AnalogCatalog.IsAnalog(type):
                 AddAnalog(part, Analog.AnalogCatalog.Spec(type));
                 break;
@@ -868,6 +873,21 @@ public sealed class LedState(Diode diode)
     public bool IsOn => Diode.Amps >= CircuitSimulation.LitAmps;
 
     public double Milliamps => Diode.Amps * 1000;
+}
+
+/// <summary>A DC motor in a running circuit: its speed, current, and how far it has turned, for the canvas and the
+/// hover readout.</summary>
+public sealed class MotorState(DcMotor motor, Func<double> clock)
+{
+    public DcMotor Motor { get; } = motor;
+
+    /// <summary>The speed in revolutions per minute, positive with current from + to −.</summary>
+    public double Rpm => Motor.Rpm;
+
+    public double Milliamps => Motor.Amps * 1000;
+
+    /// <summary>The revolutions turned by the simulation's time now.</summary>
+    public double Turns => Motor.Turns(clock());
 }
 
 /// <summary>A 7-segment display in a running circuit: segments a to g and DP as LEDs to the common cathode.</summary>

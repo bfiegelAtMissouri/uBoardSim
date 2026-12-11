@@ -5,6 +5,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.App.Drawing;
 
@@ -470,7 +471,10 @@ public static partial class PartArt
     public static void DrawTwoLead(DrawingContext context, PartInstance part, PartDefinition definition,
         Point first, Point second, RunState? run)
     {
-        context.DrawLine(LeadPen, first, second);
+        if ("dc-motor" != definition.Type)
+        {
+            context.DrawLine(LeadPen, first, second); // a motor's two leads each run to the motor on their own
+        }
         foreach (var point in new[] { first, second })
         {
             context.DrawRectangle(LegBrush, null, new Rect(point.X - 0.17, point.Y - 0.17, 0.34, 0.34));
@@ -535,12 +539,93 @@ public static partial class PartArt
                     new Rect(half - 0.35, -0.3, 0.2, 0.6));
                 break;
             }
+            case "dc-motor":
+                DrawMotor(context, part, length, run);
+                break;
             case "capacitor-electrolytic":
                 // A can lying along its leads, the stripe on the negative side.
                 context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x40, 0x90)), Outline,
                     new Rect(-0.9, -0.6, 1.8, 1.2), 0.3, 0.3);
                 context.DrawRectangle(Brushes.LightGray, null, new Rect(0.45, -0.6, 0.3, 1.2));
                 break;
+        }
+    }
+
+    /// <summary>How many times slower than the motor its drawn flag turns, so the eye can follow it.</summary>
+    public const double MotorDrawnSlowdown = 100;
+
+    private static readonly IBrush CanBrush = new SolidColorBrush(Color.FromRgb(0xC8, 0xCC, 0xD0));
+    private static readonly IBrush EndCapBrush = new SolidColorBrush(Color.FromRgb(0xE8, 0xE0, 0xC8));
+    private static readonly IBrush FlagBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0xA0, 0x30));
+    private static readonly IBrush FlagBackBrush = new SolidColorBrush(Color.FromRgb(0xA8, 0x70, 0x28));
+
+    /// <summary>
+    /// A small DC motor standing on its leads, drawn from the side between its legs (+ first): the red and black leads
+    /// up to the terminals in the end cap, the steel can, and the shaft with a tape flag that turns at
+    /// 1/<see cref="MotorDrawnSlowdown"/> of the motor's speed, seen slightly from above. While it turns, an arrow
+    /// in front of the shaft shows the direction (clockwise seen from the shaft end with current from + to −) and
+    /// the can shows the speed.
+    /// </summary>
+    private static void DrawMotor(DrawingContext context, PartInstance part, double length, RunState? run)
+    {
+        double half = length / 2;
+        context.DrawLine(new Pen(Brushes.Red, 0.14, lineCap: PenLineCap.Round), new Point(-half, 0), new Point(-0.8, -4.8));
+        context.DrawLine(new Pen(Brushes.Black, 0.14, lineCap: PenLineCap.Round), new Point(half, 0), new Point(0.8, -4.8));
+        Label(context, "+", new Point(-half - 0.9, -1.1), 0.8, Brushes.Red);
+        Label(context, "−", new Point(half + 0.3, -1.1), 0.8, Brushes.Black);
+        context.DrawRectangle(EndCapBrush, Outline, new Rect(new Point(-1.9, -5.5), new Point(1.9, -4.7)), 0.2, 0.2);
+        context.DrawRectangle(CanBrush, Outline, new Rect(new Point(-2.4, -10.1), new Point(2.4, -5.4)), 0.4, 0.4);
+        context.DrawRectangle(Brushes.DarkGray, null, new Rect(new Point(-2.4, -9.4), new Point(2.4, -9.2)));
+        context.DrawRectangle(Brushes.Gray, Outline, new Rect(new Point(-0.6, -10.5), new Point(0.6, -10.1)));
+        var motor = run?.Part<MotorState>(part.Id);
+        double rpm = motor?.Rpm ?? 0;
+        Label(context, "RF-300", new Point(-1.6, -8.9), 0.7, Brushes.DimGray);
+        if (null != motor)
+        {
+            Label(context, $"{rpm:0}", new Point(-1.6, -7.9), 0.8, Brushes.Black);
+            Label(context, "RPM", new Point(-1.6, -6.9), 0.6, Brushes.DimGray);
+        }
+        // The flag: a strip from the shaft whose tip runs around an ellipse as the shaft turns. Positive turns carry
+        // its front (lower) half toward the left, which is clockwise seen from the shaft end.
+        double angle = 2 * Math.PI * (motor?.Turns ?? 0) / MotorDrawnSlowdown + Math.PI / 4;
+        var hub = new Point(0, -11.6);
+        var tip = new Point(hub.X + 1.9 * Math.Cos(angle), hub.Y + 0.5 * Math.Sin(angle));
+        bool front = 0 <= Math.Sin(angle);
+        var flagPen = new Pen(front ? FlagBrush : FlagBackBrush, 0.45, lineCap: PenLineCap.Flat);
+        var shaftPen = new Pen(Brushes.Silver, 0.22, lineCap: PenLineCap.Round);
+        if (!front)
+        {
+            context.DrawLine(flagPen, hub, tip);
+        }
+        context.DrawLine(shaftPen, new Point(0, -10.5), new Point(0, -12.2));
+        if (front)
+        {
+            context.DrawLine(flagPen, hub, tip);
+        }
+        if (1 <= Math.Abs(rpm))
+        {
+            // An arrow along the front of the flag's ellipse, below it, the way the front moves.
+            double direction = 0 < rpm ? -1 : 1;
+            var arc = new StreamGeometry();
+            using (var figure = arc.Open())
+            {
+                figure.BeginFigure(new Point(-1.4 * direction, -10.9), false);
+                figure.QuadraticBezierTo(new Point(0, -10.2), new Point(1.4 * direction, -10.9));
+                figure.EndFigure(false);
+            }
+            var arrowPen = new Pen(Brushes.SeaGreen, 0.12);
+            context.DrawGeometry(null, arrowPen, arc);
+            var head = new StreamGeometry();
+            using (var figure = head.Open())
+            {
+                var end = new Point(1.4 * direction, -10.9);
+                figure.BeginFigure(end, true);
+                figure.LineTo(new Point(end.X - 0.5 * direction, end.Y - 0.05));
+                figure.LineTo(new Point(end.X - 0.35 * direction, end.Y + 0.4));
+                figure.EndFigure(true);
+            }
+            context.DrawGeometry(Brushes.SeaGreen, null, head);
+            Label(context, 0 < rpm ? "CW" : "CCW", new Point(1.7, -11.8), 0.6, Brushes.SeaGreen);
         }
     }
 

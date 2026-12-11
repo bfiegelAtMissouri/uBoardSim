@@ -150,6 +150,7 @@ public sealed partial class XtensaCpu
         Array.Clear(specialRegisters);
         Array.Clear(userRegisters);
         Array.Clear(floatRegisters);
+        Array.Clear(qRegisters);
         softwareInterrupts = edgeInterrupts = levelLines = timerInterrupts = 0;
         specialRegisters[PS] = PsExcm | PsIntLevel;
         specialRegisters[VECBASE] = ResetVecbase;
@@ -237,7 +238,7 @@ public sealed partial class XtensaCpu
     {
         FCR => value & 0xFFFF_F07F,
         FSR => value & 0x0000_0F80,
-        _ => value,
+        _ => HasPie ? MaskUser(ur, value) : value,
     };
 
     // ------------------------------------------------------------------------------------------------ Interrupts
@@ -580,7 +581,7 @@ public sealed partial class XtensaCpu
         int slot = (int)((key * 0x9E37_79B1u) >> (32 - DecodeCacheBits));
         if (key != decodedKeys[slot])
         {
-            decoded[slot] = XtensaDecoder.Decode(word, Lx6);
+            decoded[slot] = XtensaDecoder.Decode(word, Lx6, HasPie);
             decodedKeys[slot] = key;
         }
         return ref decoded[slot];

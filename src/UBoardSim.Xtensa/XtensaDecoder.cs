@@ -60,6 +60,14 @@ public static class XtensaDecoder
 
     static XtensaInstruction Vector(int length) => new(XtensaOp.Vector, length, 0, 0, 0, 0);
 
+    static XtensaInstruction Pie(PieEncoding encoding, uint word, int length)
+    {
+        int highest = -1;
+        foreach (var operand in encoding.Operands)
+            if (PieOperandKind.A == operand.Kind) highest = Max(highest, operand.Value(word));
+        return Make(XtensaOp.Pie, length, (int)encoding.Op, 0, 0, (int)word, 0, highest);
+    }
+
     static int Max(int a, int b) => a > b ? a : b;
 
     static int Max(int a, int b, int c) => Max(Max(a, b), c);
@@ -68,9 +76,15 @@ public static class XtensaDecoder
 
     /// <summary>Decodes the instruction in the low bytes of <paramref name="word"/> (the instruction's first byte in bits
     /// 0 to 7, and so on). <paramref name="lx6"/> decodes for the classic ESP32's LX6 cores, which have more user
-    /// registers.</summary>
-    public static XtensaInstruction Decode(uint word, bool lx6 = false)
+    /// registers, and <paramref name="pie"/> for the ESP32-S3's cores, which have the vector extension.</summary>
+    public static XtensaInstruction Decode(uint word, bool lx6 = false, bool pie = false)
     {
+        if (pie)
+        {
+            int length = LengthOf((byte)word);
+            if (2 != length && XtensaPie.Find(word, length) is { } encoding)
+                return Pie(encoding, word, length);
+        }
         int op0 = (int)(word & 0xF);
         int t = (int)((word >> 4) & 0xF);
         int s = (int)((word >> 8) & 0xF);

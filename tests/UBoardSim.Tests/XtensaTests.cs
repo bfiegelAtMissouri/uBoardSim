@@ -82,12 +82,12 @@ public class XtensaTests
 
     /// <summary>Runs a test program until it ends with BREAK 1, 15 (or fails with BREAK 1, 1) and returns its
     /// output.</summary>
-    internal static (string Output, XtensaCpu Cpu) RunProgram(string name, long limit = 500_000_000)
+    internal static (string Output, XtensaCpu Cpu) RunProgram(string name, long limit = 500_000_000, bool pie = false)
     {
         var bus = new XtensaTestBus();
         byte[] image = File.ReadAllBytes(TestPath("XtensaPrograms", name + ".bin"));
         image.CopyTo(bus.Ram, 0);
-        var cpu = new XtensaCpu(bus);
+        var cpu = new XtensaCpu(bus) { HasPie = pie };
         bool done = false;
         string? failure = null;
         cpu.Break = (core, first, second) =>
