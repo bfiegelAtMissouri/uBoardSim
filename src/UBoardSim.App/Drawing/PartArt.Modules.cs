@@ -319,7 +319,7 @@ public static partial class PartArt
     {
         ["mpu6050"] = "MPU-6050", ["bmp180"] = "BMP180", ["bme280"] = "BME280", ["lsm6dsox"] = "LSM6DSOX",
         ["vl53l1x"] = "VL53L1X", ["ds1307"] = "DS1307 RTC", ["microsd"] = "microSD",
-        ["hx711"] = "HX711",
+        ["hx711"] = "HX711", ["pmsa003i"] = "PMSA003I", ["ltr390"] = "LTR-390UV",
     };
 
     /// <summary>How far apart the matrices of a MAX7219 chain are: 32 mm.</summary>

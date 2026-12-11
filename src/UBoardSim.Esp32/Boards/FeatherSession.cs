@@ -10,7 +10,7 @@ namespace UBoardSim.Esp32.Boards;
 
 /// <summary>
 /// A Feather ESP32-S3 TFT on a computer's USB port, with a sensor on its STEMMA QT connector of each kind the course
-/// uses (a BME280, a VL53L1X, and an LSM6DSOX). <see cref="CircuitPythonFeather"/> runs CircuitPython on it, and
+/// uses (a BME280, a VL53L1X, an LSM6DSOX, a PMSA003I, and an LTR-390UV). <see cref="CircuitPythonFeather"/> runs CircuitPython on it, and
 /// <see cref="FirmwareFeather"/> runs a program compiled for it.
 /// </summary>
 public abstract class FeatherSession
@@ -24,6 +24,11 @@ public abstract class FeatherSession
     public Vl53l1x Distance { get; } = new();
 
     public Lsm6dsox Motion { get; } = new();
+
+    public Pmsa003i AirQuality { get; } = new();
+
+    /// <summary>The LTR-390UV, timed by the board's emulated clock.</summary>
+    public Ltr390 Light { get; }
 
     /// <summary>Emulated time since power-on, in seconds.</summary>
     public double Seconds { get; private set; }
@@ -46,10 +51,13 @@ public abstract class FeatherSession
     protected FeatherSession(byte[] romElf, Action<FeatherEsp32S3Tft> prepare, bool serialJtag)
     {
         Board = new FeatherEsp32S3Tft(romElf);
+        Light = new Ltr390(() => (double)Board.Chip.Cycles / Esp32S3Peripherals.CpuHz);
         prepare(Board);
         Board.AddI2cDevice(Environment);
         Board.AddI2cDevice(Distance);
         Board.AddI2cDevice(Motion);
+        Board.AddI2cDevice(AirQuality);
+        Board.AddI2cDevice(Light);
         Board.Chip.ConsoleWritten += b => UartReceived?.Invoke(((char)b).ToString());
         if (serialJtag) Board.Chip.UsbConsoleWritten += packet => Decode(jtagDecoder, packet);
         Computer = new UsbComputer { Received = bytes => Decode(usbDecoder, bytes) };

@@ -271,6 +271,52 @@ public class CircuitPythonSensorTests
         // The distance in cm (from 123 mm), acceleration in m/s², the angular rate in rad/s, °C, hPa, and %RH.
         Assert.Equal("reading 12.3 1.00 2.00 9.80 0.175 -0.349 0.524 21.50 990.50 37.25", line.TrimEnd());
     }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: Adafruit's CircuitPython libraries read the PMSA003I and LTR390 on STEMMA QT")]
+    public void AirQualityAndUvThroughAdafruitLibraries()
+    {
+        string? rom = CircuitPythonFirmware.RomPath;
+        string? image = CircuitPythonFirmware.ImagePath;
+        string? libraries = CircuitPythonFirmware.LibrariesPath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        Assert.SkipUnless(null != libraries && File.Exists(Path.Combine(libraries, "adafruit_ltr390.py")), $"{CircuitPythonFirmware.LibrariesVariable} does not name a libraries folder with adafruit_ltr390 and adafruit_pm25.");
+        var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom));
+        board.LoadFlash(0, File.ReadAllBytes(image));
+        var drive = board.OpenFatPartition()!;
+        drive.Format();
+        foreach (string file in Directory.GetFiles(libraries, "*", SearchOption.AllDirectories))
+            if (file.EndsWith(".py") || file.EndsWith(".mpy"))
+                drive.WriteAllBytes("lib/" + Path.GetRelativePath(libraries, file).Replace('\\', '/'), File.ReadAllBytes(file));
+        drive.WriteAllText("code.py", """
+            import time, board
+            import adafruit_ltr390
+            from adafruit_pm25.i2c import PM25_I2C
+            i2c = board.STEMMA_I2C()
+            ltr = adafruit_ltr390.LTR390(i2c)
+            pm = PM25_I2C(i2c)
+            while True:
+                q = pm.read()
+                print("reading %d %d %d %d %d %.2f %d %.1f" % (q["pm10 standard"], q["pm25 env"], q["pm100 env"], q["particles 03um"], ltr.uvs, ltr.uvi, ltr.light, ltr.lux))
+                time.sleep(0.25)
+            """);
+        double Now() => (double)board.Chip.Cycles / UBoardSim.Esp32.Esp32S3Peripherals.CpuHz;
+        board.AddI2cDevice(new UBoardSim.Components.Pmsa003i { Concentration = (4, 12, 15) });
+        board.AddI2cDevice(new UBoardSim.Components.Ltr390(Now) { Lux = 300, UvIndex = 1 });
+        var computer = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        computer.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        board.PlugIn(computer);
+        string? line = null;
+        for (double t = 0; 15 > t && null == line; t += 0.05)
+        {
+            board.RunSeconds(0.05);
+            line = serial.ToString().Split('\n').FirstOrDefault(l => l.StartsWith("reading ") && l.EndsWith("\r"));
+        }
+        Assert.True(null != line, "No reading: " + serial);
+        // At the driver's 3x gain and 16 bits, UVI 1 is 24 counts (23.96 rounded) and 300 lux is 375 counts.
+        Assert.Equal("reading 4 12 15 900 24 1.00 375 300.0", line.TrimEnd());
+    }
 }
 
 public class CircuitPythonIoTests

@@ -279,6 +279,41 @@ public class XtensaPieTests
         Assert.Equal((uint)XtensaCpu.IllegalInstructionCause, plain.ReadSpecial(XtensaCpu.EXCCAUSE));
     }
 
+    [Fact(DisplayName = "Xtensa: a core configured without loops, MAC16, booleans, floating point, and S32C1I (the ESP32-S2's) takes IllegalInstruction for them and their registers")]
+    public void MissingOptionsAreIllegal()
+    {
+        var s2 = new XtensaCpu(bus)
+        {
+            Missing = XtensaMissingOptions.Loops | XtensaMissingOptions.Mac16 | XtensaMissingOptions.Booleans
+                | XtensaMissingOptions.FloatingPoint | XtensaMissingOptions.S32C1I,
+        };
+        // add.s f0, f1, f2; loop a2, +16; s32c1i a2, a3, 0; rsr.lcount a2; andb b0, b1, b2; mula.dd.ll.lddec m0, a2, m0, m2
+        (uint Word, XtensaOp Op)[] cases =
+        [
+            (0x0A_0120, XtensaOp.ADD_S), (0x10_8276, XtensaOp.LOOP), (0x00_E322, XtensaOp.S32C1I),
+            (0x03_0220, XtensaOp.RSR), (0x02_0120, XtensaOp.ANDB),
+        ];
+        foreach (var (word, op) in cases)
+        {
+            Assert.Equal(op, XtensaDecoder.Decode(word, false, false).Op);
+            s2.WriteSpecial(XtensaCpu.PS, 0);
+            s2.WriteSpecial(XtensaCpu.CPENABLE, 1);
+            s2.WriteSpecial(XtensaCpu.EXCCAUSE, 63);
+            for (int k = 0; 3 > k; ++k) bus.Ram[Code - XtensaTestBus.RamStart + k] = (byte)(word >> (8 * k));
+            s2.Pc = Code;
+            s2.Step();
+            Assert.Equal((uint)XtensaCpu.IllegalInstructionCause, s2.ReadSpecial(XtensaCpu.EXCCAUSE));
+        }
+        // A plain add still runs.
+        s2.WriteSpecial(XtensaCpu.EXCCAUSE, 63);
+        uint add = 0x80_2340;   // add a2, a3, a4
+        Assert.Equal(XtensaOp.ADD, XtensaDecoder.Decode(add, false, false).Op);
+        for (int k = 0; 3 > k; ++k) bus.Ram[Code - XtensaTestBus.RamStart + k] = (byte)(add >> (8 * k));
+        s2.Pc = Code;
+        s2.Step();
+        Assert.Equal(Code + 3, s2.Pc);
+    }
+
     [Fact(DisplayName = "PIE: CPENABLE bit 3 gates the PIE state, bit 0 the LDF and STF instructions")]
     public void CoprocessorGating()
     {

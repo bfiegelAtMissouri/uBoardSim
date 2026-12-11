@@ -237,6 +237,28 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new SensorControls(spec, part, values => sensor.Distance = values[0], sensor);
                 break;
             }
+            case "pmsa003i":
+            {
+                var sensor = new Pmsa003i();
+                AddI2cModule(part, sensor, "VIN", "GND");
+                behaviors[part.Id] = new SensorControls(spec, part, values =>
+                {
+                    sensor.Concentration = (values[0], values[1], values[2]);
+                    for (int i = 0; 6 > i; ++i) sensor.Counts[i] = values[3 + i];
+                }, sensor);
+                break;
+            }
+            case "ltr390":
+            {
+                var sensor = new Ltr390(() => Time);
+                AddI2cModule(part, sensor, "VIN", "GND");
+                behaviors[part.Id] = new SensorControls(spec, part, values =>
+                {
+                    sensor.Lux = values[0];
+                    sensor.UvIndex = values[1];
+                }, sensor);
+                break;
+            }
             case "drv2605l":
             {
                 var chip = new Drv2605(() => Time);

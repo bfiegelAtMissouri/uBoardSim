@@ -24,9 +24,44 @@ public sealed partial class XtensaCpu
 
     /// <summary>Executes a decoded instruction at <paramref name="pc"/>. Sets Pc to the next instruction (or to an
     /// exception vector).</summary>
+    /// <summary>The instruction belongs to an option this core lacks, or reads or writes a register only such an
+    /// option has.</summary>
+    bool IsMissing(in XtensaInstruction i)
+    {
+        var missing = Missing;
+        if (XtensaMissingOptions.None == missing) return false;
+        bool Lacks(XtensaMissingOptions option) => 0 != (missing & option);
+        switch (i.Op)
+        {
+            case XtensaOp.LOOP or XtensaOp.LOOPNEZ or XtensaOp.LOOPGTZ: return Lacks(XtensaMissingOptions.Loops);
+            case >= XtensaOp.MUL_AA and <= XtensaOp.LDDEC: return Lacks(XtensaMissingOptions.Mac16);
+            case >= XtensaOp.ANDB and <= XtensaOp.ALL8:
+            case XtensaOp.BF or XtensaOp.BT or XtensaOp.MOVF or XtensaOp.MOVT:
+                return Lacks(XtensaMissingOptions.Booleans);
+            case XtensaOp.S32C1I: return Lacks(XtensaMissingOptions.S32C1I);
+            case XtensaOp.RSR or XtensaOp.WSR or XtensaOp.XSR:
+                return i.Imm switch
+                {
+                    LBEG or LEND or LCOUNT => Lacks(XtensaMissingOptions.Loops),
+                    ACCLO or ACCHI or >= M0 and <= M0 + 3 => Lacks(XtensaMissingOptions.Mac16),
+                    BR => Lacks(XtensaMissingOptions.Booleans),
+                    SCOMPARE1 => Lacks(XtensaMissingOptions.S32C1I),
+                    _ => false,
+                };
+            case XtensaOp.RUR or XtensaOp.WUR:
+                return (FCR == i.Imm || FSR == i.Imm) && Lacks(XtensaMissingOptions.FloatingPoint);
+            default: return IsCoprocessor0(i.Op) && Lacks(XtensaMissingOptions.FloatingPoint);
+        }
+    }
+
     void Execute(in XtensaInstruction i, uint pc)
     {
         uint next = pc + (uint)i.Length;
+        if (IsMissing(in i))
+        {
+            GeneralException(IllegalInstructionCause);
+            return;
+        }
         uint target = pc + (uint)i.Imm;
         bool jumped = false;
         if (IsCoprocessor0(i.Op) || ((XtensaOp.RUR == i.Op || XtensaOp.WUR == i.Op) && (FCR == i.Imm || FSR == i.Imm)))

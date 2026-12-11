@@ -492,7 +492,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "lcd1602" or "lcd2004" or "lcd1602-i2c" or "lcd2004-i2c" => "lcd",
             "ssd1306" or "sh1107" => "oled",
             "ds1307" => "rtc",
-            "mpu6050" or "bmp180" or "bme280" or "lsm6dsox" or "vl53l1x" => "sensor",
+            "mpu6050" or "bmp180" or "bme280" or "lsm6dsox" or "vl53l1x" or "pmsa003i" or "ltr390" => "sensor",
             "max7219-matrix" => "matrix",
             "nokia5110" or "ili9341" or "ili9341-cap-touch" => "screen",
             "microsd" => "sd",

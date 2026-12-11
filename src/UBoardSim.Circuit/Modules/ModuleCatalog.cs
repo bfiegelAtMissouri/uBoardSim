@@ -93,6 +93,12 @@ public static class ModuleCatalog
     private static ControlSpec Temperature(double defaultValue = 22) => new("temperature", "Temperature",
         ControlKind.Slider, defaultValue) { Minimum = -40, Maximum = 85, Unit = "°C", Decimals = 1 };
 
+    private static ControlSpec Concentration(string param, string label, double defaultValue) =>
+        new(param, label, ControlKind.Slider, defaultValue) { Minimum = 0, Maximum = 1000, Unit = "µg/m³", Decimals = 0 };
+
+    private static ControlSpec Count(string param, string label, double defaultValue) =>
+        new(param, label, ControlKind.Slider, defaultValue) { Minimum = 0, Maximum = 65_535, Unit = "per 0.1 L", Decimals = 0 };
+
     private static List<ModuleSpec> Build()
     {
         var specs = new List<ModuleSpec>
@@ -272,6 +278,31 @@ public static class ModuleCatalog
                     { Minimum = 0, Maximum = 4000, Unit = "mm", Decimals = 0 }],
                 "I2C address 0x29. Past 1300 mm in short distance mode, or 4000 mm in long, it reports no target." +
                 I2cNote),
+            new(Row("pmsa003i", "PMSA003I air quality (particulate matter) sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+                [
+                    Concentration("pm1", "PM1.0", 5),
+                    Concentration("pm25", "PM2.5", 8),
+                    Concentration("pm10", "PM10", 10),
+                    Count("n03", "Particles over 0.3 µm", 900),
+                    Count("n05", "Particles over 0.5 µm", 270),
+                    Count("n10", "Particles over 1.0 µm", 50),
+                    Count("n25", "Particles over 2.5 µm", 6),
+                    Count("n50", "Particles over 5.0 µm", 2),
+                    Count("n100", "Particles over 10 µm", 0),
+                ],
+                "Adafruit's PMSA003I breakout (STEMMA QT). I2C address 0x12. A read returns the sensor's 32-byte frame " +
+                "with the concentrations (the standard-particle and environment values are both those set) and the " +
+                "particle counts per 0.1 L." + I2cNote),
+            new(Row("ltr390", "LTR-390UV ultraviolet and ambient light sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+                [
+                    new ControlSpec("lux", "Illuminance", ControlKind.Slider, 300)
+                        { Minimum = 0, Maximum = 100_000, Unit = "lx", Decimals = 0 },
+                    new ControlSpec("uvi", "UV index", ControlKind.Slider, 1)
+                        { Minimum = 0, Maximum = 15, Unit = "", Decimals = 1 },
+                ],
+                "Adafruit's LTR390 breakout (STEMMA QT). I2C address 0x53. It measures light or ultraviolet, as its " +
+                "mode selects, at its gain and resolution; the counts are those Adafruit's drivers convert back to the " +
+                "values set." + I2cNote),
             new(Row("ds1307", "DS1307 real-time clock", Timing, "GND", "5V", "SDA", "SCL", "SQW"), [],
                 "I2C address 0x68. The clock starts at the computer's time when the design runs, and keeps the time " +
                 "that a program sets. SQW is not modeled." + I2cNote),

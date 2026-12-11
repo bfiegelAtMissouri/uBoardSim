@@ -1125,17 +1125,17 @@ one. Where a shared model's gap is the ESP32-S3's, the entry refers to it.
 
 No ESP32-S2 board is at hand, and the simulator has none (README), so no entry below has been measured, and the
 measurements wait for a board. Every entry changes what some program can see. S2-3 stops or silences ESP-IDF, Arduino,
-and CircuitPython programs (PCNT, TWAI, and the ADCs' digital controller), S2-1 lets a program built for another chip
-run where the S2 stops, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4,
-S2-5, S2-6, S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
+and CircuitPython programs (PCNT, TWAI, and the ADCs' digital controller), S2-1's dedicated GPIO instructions are not
+modeled, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4, S2-5, S2-6, S2-7,
+S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 
 - **S2-1. Core.** `Esp32S2` runs `XtensaCpu` in the ESP32-S3's configuration (LX7.0.12). The S2's `core-isa.h` has no
   zero-overhead loops, MAC16, booleans, floating point, or S32C1I (XCHAL_HAVE_LOOPS, XCHAL_HAVE_MAC16,
-  XCHAL_HAVE_BOOLEANS, XCHAL_HAVE_FP, and XCHAL_HAVE_S32C1I are 0), so LOOP, LOOPNEZ, and LOOPGTZ, the MAC16 and boolean
-  instructions, the floating point instructions, and S32C1I run here where the chip takes IllegalInstruction (as the
-  README says); CPENABLE's coprocessor 0 is stored. CONFIGID0 and CONFIGID1 read the S3's values (the S2's are
-  unverified). The S2's dedicated GPIO instructions (`tie.h`; ESP-IDF's `dedic_gpio_cpu_ll.h` issues `get_gpio_in`,
-  `rur.gpio_out`, `wur.gpio_out`, and `wr_mask_gpio_out`) are not modeled; whether their encodings take
+  XCHAL_HAVE_BOOLEANS, XCHAL_HAVE_FP, and XCHAL_HAVE_S32C1I are 0), and these and the special and user registers only
+  they have (LBEG, LEND, LCOUNT, ACCLO, ACCHI, M0 to M3, BR, SCOMPARE1, FCR, and FSR) take IllegalInstruction here, as
+  on the chip (`XtensaMissingOptions`); CPENABLE's coprocessor 0 is stored. CONFIGID0 and CONFIGID1 read the S3's values
+  (the S2's are unverified). The S2's dedicated GPIO instructions (`tie.h`; ESP-IDF's `dedic_gpio_cpu_ll.h` issues
+  `get_gpio_in`, `rur.gpio_out`, `wur.gpio_out`, and `wr_mask_gpio_out`) are not modeled; whether their encodings take
   IllegalInstruction or decode as ESP32-S3 instructions is unverified. The dedicated GPIO registers (0x3F4CF000) are
   storage. Otherwise as S3-1 for timing (one core), S3-3 for the debug option, and S3-4 for region protection, the
   permission control registers (SENSITIVE at 0x3F4C1000, chapter 14; 16 of its registers read 0 at reset where the
@@ -1356,8 +1356,8 @@ them reach the classes.
 
 ## Limits within existing parts
 
-C1, C7 (reads), C9, C10, C12 (INT), C16, and C33 (how long GO stays set) change what a program sees; the others
-change only analog accuracy or appearance.
+C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the standard-particle values), and C35
+(the interrupt pin) change what a program sees; the others change only analog accuracy or appearance.
 
 | ID | Part | Not modeled |
 | --- | --- | --- |
@@ -1394,6 +1394,8 @@ change only analog accuracy or appearance.
 | C31 | DLC32 | The touch screen |
 | C32 | NE555, NE556 | The HIGH output's fall with load current: it is VCC less 1.5 V behind 10 Ω, which gives 3.45 V while an LED and 330 Ω hang on the output at VCC = 5 V, and 2.5 V at 100 mA (the datasheet gives only VOH at 100 mA: 2.75 V minimum, 3.3 V typical). That is below a CD4000 input's guaranteed VIH of 3.5 V (70 % of VDD), the margin the Lab 2 instructor sheet names on the bench (NE555 HIGH about 3.3 to 4 V); CMOS inputs switch from 0.45 to 0.55 of the supply in the simulator, a typical chip's switching point, so the Lab 2 and Lab 6 examples count and shift as the bench boards do. The datasheet's curve of HIGH-level output drop against current is unverified. |
 | C33 | DRV2605L haptic driver | The exact ROM waveforms: each effect is its strength from the datasheet's effects list (SLOS854 12.1.2) held, or ramped, for an approximate duration that is not verified against the chip (the datasheet gives none except effects 15 and 16, 750 ms and 1000 ms): clicks 50 ms, sharp clicks and ticks 30 ms, soft bumps 100 ms, multiple clicks 50 ms to 150 ms apart, buzzes and hums 200 ms to 500 ms, ramps 250 ms, 500 ms, or 1000 ms, effect 118 5 s; the differences between libraries A to F and the LRA library (rated and overdrive voltage, rise and brake times, Table 1); overdrive, braking, and the time offset registers (0x0D to 0x10); closed-loop back-EMF control, LRA resonance tracking and LRA_PERIOD, and the motor's own spin-up and spin-down; auto-calibration results (it passes after an approximate 150 ms to 1000 ms by AUTO_CAL_TIME and leaves A_CAL_COMP and A_CAL_BEMF unchanged) and diagnostics (pass after about 100 ms); audio-to-vibe; RATED_VOLTAGE and OD_CLAMP scaling (full scale is VIN); negative signed RTP values (braking, shown as no drive); the PWM input's filtering (OUT+ follows IN at once); VBAT; over-temperature and over-current flags; the OTP memory |
+| C34 | PMSA003I air quality sensor | The sensor's correction between standard-particle (CF=1) and environment concentrations (both read the values set), its once-a-second frame update, the counts' relation to the concentrations (each is set on its own), the version and error byte (0), the SET and RESET pins, the fan, and the warm-up time after power-up |
+| C35 | LTR-390UV light and UV sensor | Noise; the window factor; the light sensor's spectral response (lux and UV index are set directly); the interrupt pin and thresholds (stored only); the measurement timing beyond the datasheet's conversion times and rates; the software reset's missing acknowledge comes from Adafruit's Arduino driver's note, not the datasheet |
 
 ## Order of work
 
@@ -1418,7 +1420,7 @@ change only analog accuracy or appearance.
     other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.
-11. The ESP32-S2: S2-1's instructions the S2 lacks and S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a
-    board is at hand; then the other S2 entries.
+11. The ESP32-S2: S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2
+    entries.
 12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.

@@ -221,7 +221,8 @@ on the SPI pins, which drives SCK, MOSI, and SS for a program that uses the SPI 
 the SDA and SCL pins, which waits for a slave that stretches the clock, an STK500v2 programmer, which uploads
 through a boot loader on the serial pins, a static RAM for the Mega's external memory interface, and three I2C
 sensors of the STEMMA QT and Qwiic kits: the VL53L1X time-of-flight distance sensor, the LSM6DSOX accelerometer and
-gyroscope, and the BME280 temperature, pressure, and humidity sensor; the MAX17048 battery fuel gauge; and the
+gyroscope, the BME280 temperature, pressure, and humidity sensor, the PMSA003I air quality sensor, and the LTR-390UV
+light and UV sensor; the MAX17048 battery fuel gauge; and the
 DRV2605L haptic motor driver with its vibration motor.
 
 uBoardSim also reads Intel HEX files, the program files that avr-gcc, the Arduino IDE, and Microchip Studio write,
@@ -556,8 +557,8 @@ potentiometer's first slider.
 | Text label | Text on the breadboard that connects to nothing. |
 
 **I2C modules.** Character LCDs (16x2 and 20x4, on their parallel pins or behind a PCF8574 I2C backpack), OLEDs
-(SSD1306 128x64 and SH1107 128x128), sensors (MPU-6050, BMP180, BME280, LSM6DSOX, VL53L1X), a DS1307 real-time
-clock, and a DRV2605L haptic motor driver work on a circuit's SDA and SCL wires: a microcontroller's I2C controller (an Uno's or a bare ATmega328P's TWI)
+(SSD1306 128x64 and SH1107 128x128), sensors (MPU-6050, BMP180, BME280, LSM6DSOX, VL53L1X, PMSA003I, LTR-390UV),
+a DS1307 real-time clock, and a DRV2605L haptic motor driver work on a circuit's SDA and SCL wires: a microcontroller's I2C controller (an Uno's or a bare ATmega328P's TWI)
 talks to them bit by bit. Each module watches its two lines: a START or STOP is SDA changing while SCL is high, it
 reads each bit as SCL rises, and it drives SDA (open drain) only while SCL is low, for its acknowledges and the bits
 of a byte read from it. A line reads low at 1.0 V or less and high at 2.3 V or more, so 3.3 V and 5 V buses both work.
@@ -574,6 +575,8 @@ and the I2C address of the LCD backpack and the OLEDs is a setting.
 | MPU-6050 (0x68, 0x69 with AD0 high) | WHO_AM_I, sleep after power-up, device reset, the accelerometer and gyroscope ranges, and the measurement registers. |
 | BMP180 (0x77) | The datasheet's example calibration; temperature and pressure measurements whose raw values the datasheet's calculation turns into the readings set. |
 | BME280 (0x77), LSM6DSOX (0x6A), VL53L1X (0x29) | The Feather sensors' models. |
+| PMSA003I air quality sensor (0x12) | Adafruit's breakout (STEMMA QT): each read returns the sensor's 32-byte frame from its start ("BM", length 28, the PM1.0, PM2.5, and PM10 concentrations as standard particles and in the environment, both the values set, the six particle counts per 0.1 L, and the checksum), as Adafruit's PM25 libraries read it. The sensor's own correction between standard and environment values, its once-a-second update, and its fan are not modeled. |
+| LTR-390UV light and UV sensor (0x53) | Adafruit's breakout (STEMMA QT): PART_ID 0xB2, enable, light or UV mode, gain (1x to 18x), resolution (13 to 20 bits) with its conversion time and the measurement rate, data ready and power-on status cleared by reading MAIN_STATUS, and the 20-bit results, whose counts Adafruit's drivers convert back to the lux and UV index set. The software reset restores the reset values without acknowledging its byte. |
 | DS1307 (0x68) | The time registers in 24-hour or 12-hour mode, the clock-halt bit, and 56 bytes of RAM. The clock starts at the computer's time and runs with the simulation. |
 | DRV2605L haptic motor driver (0x5A) | Adafruit's breakout (product 2305, STEMMA QT) with an ERM coin vibration motor on OUT+ and OUT-, from TI's datasheet (SLOS854): the register map and reset values (STATUS 0xE0, DEVICE_ID 7; MODE 0x40, standby), DEV_RESET, STANDBY, the internal trigger (GO), the external edge and level triggers on IN (IN/TRIG), the analog or PWM input followed from IN's voltage, real-time playback from RTP_INPUT (signed or unsigned), and diagnostics and auto-calibration that pass after a fixed time. GO plays the waveform sequencer (registers 0x04 to 0x0B: effects from the selected ROM library and waits of 10 ms steps) and clears itself at the end. Each ROM effect is its strength from the datasheet's effects list over an approximate duration (the datasheet gives none; see GAPS C32). N_ERM_LRA selects ERM or LRA. OUT+ is driven at the drive level times VIN, so a meter across the motor or the logic analyzer shows the drive; the drawing shakes the motor and rings it while driven. In standby the outputs are pulled to GND through 15 kΩ. |
 
@@ -721,7 +724,7 @@ restarts the program after a change; while the board is paused, they wait for Ru
 sessions: stopping the board or closing the window saves it as `CIRCUITPY.img` in a `uBoardSim/feather` folder in the
 user's local application data, and the next window starts with it, with the program that runs in the editor. A write
 CircuitPython has not finished, within about a second of a save, may not be kept. The Serial tab is the USB serial
-console (Ctrl-C enters the REPL and Ctrl-D leaves it), and the Sensors and pins tab sets what the BME280, VL53L1X, and LSM6DSOX on the STEMMA QT connector measure,
+console (Ctrl-C enters the REPL and Ctrl-D leaves it), and the Sensors and pins tab sets what the BME280, VL53L1X, LSM6DSOX, PMSA003I, and LTR-390UV on the STEMMA QT connector measure,
 the voltages on A0 to A5, the CPU temperature, and the battery's voltage and charge. While the board runs, the
 toolbar shows the emulated time and its speed as a percentage of real time.
 
@@ -1212,8 +1215,9 @@ S2's offsets.
   memory keeps its contents, and resets other than power-on keep the RTC domain.
 - CircuitPython for the LOLIN S2 Mini and the ESP32-S2-DevKitC-1 boots and answers at its REPL over USB, and the
   DevKitC's status NeoPixel shows through the RMT.
-- Not modeled: a board, and the S2 core's configuration: the core is the ESP32-S3's, so instructions the S2 lacks,
-  such as the floating-point ones, are not refused.
+- Core: the ESP32-S3's LX7 without the options the S2's core-isa.h leaves out (zero-overhead loops, MAC16, booleans,
+  floating point, and S32C1I), whose instructions take IllegalInstruction as on the chip.
+- Not modeled: a board.
 
 ## The ESP32-C3 chip
 
@@ -1771,7 +1775,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
 | `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB; and a drive image carried to a new board, with code.py importing a library from lib, after a file larger than the drive was refused without changing it |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
-| `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280 on the STEMMA QT bus |
+| `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280, and the PMSA003I and LTR-390UV, on the STEMMA QT bus |
+| `AirQualityUvTests` | The PMSA003I's frame and checksum, and the LTR-390UV's identification, conversion timing in each mode, status clearing, and unacknowledged software reset |
 | `CircuitPythonWifiTests` | CircuitPython refused a wrong password, then joining the access point, leasing 192.168.50.2, describing the network, looking up a name the router answers, pinging the router, and exchanging a UDP datagram and a TCP connection with servers on this computer through the router's address; with settings.toml, joining at startup and its web workflow answering `/cp/version.json` over a connection from the access point; and scanning and finding the access point on channel 6, starting its own access point, which a computer joins as 192.168.4.2, and serving TCP to that computer |
 | `EspIdfWifiTests` | With `UBOARDSIM_ESP32S3_WIFI_STATION` (`tests/EspIdfPrograms/wifi_station`'s build/flasher_args.json) and the ROM, an ESP-IDF program joining the access point through its .elf file's symbols, leasing 192.168.50.2, describing the network, and answering a TCP connection from the access point |
 | `CircuitPythonSdCardTests` | CircuitPython's `sdcardio` reading and writing files on a microSD card in SPI mode with CS on D10 |

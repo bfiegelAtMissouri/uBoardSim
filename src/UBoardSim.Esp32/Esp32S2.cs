@@ -50,7 +50,13 @@ public sealed class Esp32S2 : IXtensaDebugTarget
     public Esp32S2(int flashSize = 4 << 20, int psramSize = 2 << 20, byte[]? mac = null)
     {
         Bus = new Esp32S2Bus(flashSize, psramSize, mac ?? [0x7C, 0xDF, 0xA1, 0x00, 0x00, 0x02]);
-        Core = new XtensaCpu(Bus) { ProcessorId = 0xCDCD };
+        Core = new XtensaCpu(Bus)
+        {
+            ProcessorId = 0xCDCD,
+            // The S2's core-isa.h: no zero-overhead loops, MAC16, booleans, floating point, or S32C1I.
+            Missing = XtensaMissingOptions.Loops | XtensaMissingOptions.Mac16 | XtensaMissingOptions.Booleans
+                | XtensaMissingOptions.FloatingPoint | XtensaMissingOptions.S32C1I,
+        };
         debugCores = [Core];
         Execution = new CoreExecutionControl(1, address => XtensaDebugSupport.IsBreakInstruction(address, DebugRead));
         Core.Reset();

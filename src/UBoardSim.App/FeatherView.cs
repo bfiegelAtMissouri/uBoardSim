@@ -118,6 +118,8 @@ public sealed class FeatherView : UserControl
     {
         ["temperature"] = 22, ["pressure"] = 1013.25, ["humidity"] = 45, ["distance"] = 500,
         ["ax"] = 0, ["ay"] = 0, ["az"] = 9.80665, ["gx"] = 0, ["gy"] = 0, ["gz"] = 0,
+        ["pm1"] = 5, ["pm25"] = 8, ["pm10"] = 10, ["n03"] = 900, ["n05"] = 270, ["n10"] = 50, ["n25"] = 6,
+        ["n50"] = 2, ["n100"] = 0, ["lux"] = 300, ["uvi"] = 1,
         ["cell"] = 3.9, ["charge"] = 80, ["die"] = 30,
         ["A0"] = 0, ["A1"] = 0, ["A2"] = 0, ["A3"] = 0, ["A4"] = 0, ["A5"] = 0,
     };
@@ -478,6 +480,19 @@ public sealed class FeatherView : UserControl
         Slider("gx", "Rotation X (°/s)", -500, 500, "0");
         Slider("gy", "Rotation Y (°/s)", -500, 500, "0");
         Slider("gz", "Rotation Z (°/s)", -500, 500, "0");
+        Heading("PMSA003I (0x12): air quality");
+        Slider("pm1", "PM1.0 (µg/m³)", 0, 1000, "0");
+        Slider("pm25", "PM2.5 (µg/m³)", 0, 1000, "0");
+        Slider("pm10", "PM10 (µg/m³)", 0, 1000, "0");
+        Slider("n03", "Over 0.3 µm (per 0.1 L)", 0, 65535, "0");
+        Slider("n05", "Over 0.5 µm (per 0.1 L)", 0, 65535, "0");
+        Slider("n10", "Over 1.0 µm (per 0.1 L)", 0, 65535, "0");
+        Slider("n25", "Over 2.5 µm (per 0.1 L)", 0, 65535, "0");
+        Slider("n50", "Over 5.0 µm (per 0.1 L)", 0, 65535, "0");
+        Slider("n100", "Over 10 µm (per 0.1 L)", 0, 65535, "0");
+        Heading("LTR-390UV (0x53): ambient light and UV");
+        Slider("lux", "Illuminance (lx)", 0, 100_000, "0");
+        Slider("uvi", "UV index", 0, 15, "0.0");
         Heading("Analog pins (0 to 3.3 V)");
         foreach (var (name, gpio) in AnalogPins) Slider(name, $"{name} (GPIO{gpio}) (V)", 0, 3.3, "0.000");
         Heading("Chip and battery");
@@ -497,6 +512,11 @@ public sealed class FeatherView : UserControl
         feather.Distance.Distance = settings["distance"];
         feather.Motion.Acceleration = (settings["ax"], settings["ay"], settings["az"]);
         feather.Motion.AngularRate = (settings["gx"], settings["gy"], settings["gz"]);
+        feather.AirQuality.Concentration = (settings["pm1"], settings["pm25"], settings["pm10"]);
+        string[] counts = ["n03", "n05", "n10", "n25", "n50", "n100"];
+        for (int i = 0; counts.Length > i; ++i) feather.AirQuality.Counts[i] = settings[counts[i]];
+        feather.Light.Lux = settings["lux"];
+        feather.Light.UvIndex = settings["uvi"];
         feather.Board.Battery.CellVoltage = settings["cell"];
         feather.Board.Battery.StateOfCharge = settings["charge"];
         feather.Board.DieTemperature = settings["die"];

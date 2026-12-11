@@ -138,6 +138,10 @@ public sealed partial class XtensaCpu
     /// without a simulator.</summary>
     public Func<XtensaCpu, bool>? SimCall { get; set; }
 
+    /// <summary>Configuration options this core lacks: their instructions, and the special and user registers that
+    /// only they have, take the IllegalInstruction exception.</summary>
+    public XtensaMissingOptions Missing { get; init; }
+
     /// <summary>An Xtensa LX6 core as in the classic ESP32: its configuration ID registers (esp32sim,
     /// esp32/src/soc.rs) and its user registers 234 to 236.</summary>
     public bool Lx6 { get; init; }
@@ -602,4 +606,23 @@ public sealed partial class XtensaCpu
         if (ccount == specialRegisters[CCOMPARE0 + 1]) timerInterrupts |= 1u << TimerInterrupts[1];
         if (ccount == specialRegisters[CCOMPARE0 + 2]) timerInterrupts |= 1u << TimerInterrupts[2];
     }
+}
+
+/// <summary>Xtensa configuration options a core can lack (the XCHAL_HAVE_* settings of its core-isa.h).</summary>
+[Flags]
+public enum XtensaMissingOptions
+{
+    None = 0,
+    /// <summary>Zero-overhead loops (XCHAL_HAVE_LOOPS): LOOP, LOOPNEZ, LOOPGTZ, and LBEG, LEND, and LCOUNT.</summary>
+    Loops = 1,
+    /// <summary>The MAC16 option (XCHAL_HAVE_MAC16): its multiplies and loads, and ACCLO, ACCHI, and M0 to M3.
+    /// </summary>
+    Mac16 = 2,
+    /// <summary>Boolean registers (XCHAL_HAVE_BOOLEANS): the boolean logic, BF, BT, MOVF, MOVT, and BR.</summary>
+    Booleans = 4,
+    /// <summary>The single-precision floating-point coprocessor (XCHAL_HAVE_FP): its instructions and FCR and FSR.
+    /// </summary>
+    FloatingPoint = 8,
+    /// <summary>The conditional store (XCHAL_HAVE_S32C1I): S32C1I and SCOMPARE1.</summary>
+    S32C1I = 16,
 }
