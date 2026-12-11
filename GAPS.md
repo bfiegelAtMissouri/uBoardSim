@@ -937,29 +937,30 @@ Series SoC Errata were not checked against the models.
 The board at hand, an ESP32 DevKit-style board (an ESP32-WROOM module with a CH340 or CP2102 USB serial bridge on
 UART0), runs Arduino sketches that print to UART0, and no measurement below needs wiring. The simulator has no board of
 this kind (ESP32-20), so a sketch built for it runs on the `Esp32` chip alone. Every entry changes what some program can
-see. ESP32-1, ESP32-2, and ESP32-16 stop programs (analogRead, sleep, and the hardware AES and RSA), ESP32-15 makes
-Wire, RMT, and the other peripherals without a model fail, and ESP32-4, ESP32-6, ESP32-10, and ESP32-14 let a program
-run in the simulator that fails or behaves differently on the chip. Measurable on the DevKit: ESP32-1, ESP32-2, ESP32-3,
-ESP32-4, ESP32-7, ESP32-10, ESP32-11, ESP32-12, ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the
-others follow from the manual and the headers.
+see. ESP32-15 makes Wire, RMT, and the other peripherals without a model fail, ESP32-1's touch sensor never finishes a
+measurement, ESP32-2's GPIO, touch, ULP, and UART wakeups never wake a sleeping chip, and ESP32-4, ESP32-6, ESP32-10,
+and ESP32-14 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the DevKit:
+ESP32-1, ESP32-2, ESP32-3, ESP32-4, ESP32-7, ESP32-10, ESP32-11, ESP32-12, ESP32-14, ESP32-16, and ESP32-17, each with a
+proposed measurement; the others follow from the manual and the headers.
 
-- **ESP32-1. ADC, DAC, touch sensor, and Hall sensor.** SENS (0x3FF48800) and RTC IO (0x3FF48400) lie in RTC_CNTL's 4 KB
-  block, which `ClassicRtc` keeps as storage apart from its own registers, so no conversion runs. ESP-IDF's one-shot ADC
-  driver waits in `adc_oneshot_hal_convert` (`esp_hal_ana_conv/adc_oneshot_hal.c`) for MEAS1_DONE_SAR in
-  SENS_SAR_MEAS_START1 (MEAS2_DONE_SAR in START2 for ADC2), which never sets, so Arduino's `analogRead()` never returns.
-  The touch sensor's TOUCH_MEAS_DONE (SENS_SAR_TOUCH_CTRL2, read by `touch_sensor_ll.h`) never sets either, the DACs
-  drive no pin, and the digital controller (APB_CTRL's SARADC registers and I2S0's ADC and DAC mode, section 22.5.3) is
-  storage. 21 SENS registers and 15 RTC IO registers read other values at reset than the header gives (SENS_SAR_ATTEN1
-  0, where the header gives 0xFFFFFFFF, for example). To measure: print `micros()` before and after `analogRead(36)`
-  with nothing on the pin; the chip prints both, and the simulator only the first.
-- **ESP32-2. Sleep.** `ClassicRtc` does not model sleep. ESP-IDF's light and deep sleep wait in `rtc_sleep_start`
-  (`esp_hw_support/port/esp32/rtc_sleep.c`) for RTC_CNTL_INT_RAW's SLP_WAKEUP or SLP_REJECT, which never set, so a
-  program that calls `esp_light_sleep_start()` or `esp_deep_sleep_start()` stops there. The wakeup sources (the RTC
-  timer, EXT0, EXT1, GPIO, touch, the ULP, and UART; section 9.3.10), sleep rejection (9.3.11), the power modes of
-  section 9.3.9 (in deep sleep the RTC memories keep their data and the rest is powered down), pad hold (6.7), and the
-  deep sleep reset cause (5) and wake stub never occur. To measure: `esp_sleep_enable_timer_wakeup(1000000)`, then
-  `esp_deep_sleep_start()`; the chip restarts after 1 s and the ROM prints `rst:0x5 (DEEPSLEEP_RESET)`, and the
-  simulator prints nothing more.
+- **ESP32-1. Touch sensor, DACs, Hall sensor, and the ADC's timing.** The RTC controller's one-shot ADC conversion is
+  modeled (`ClassicAdc`): the code for a pin's voltage is the one ESP-IDF's line-fitting calibration, with this chip's
+  eFuse Vref of 1100 mV and its 12 dB lookup table, turns back into the nearest voltage, so `analogRead()` and
+  `analogReadMilliVolts()` return. The conversion finishes at once, where the chip takes some microseconds; noise and
+  chip-to-chip spread are not modeled. The touch sensor's TOUCH_MEAS_DONE (SENS_SAR_TOUCH_CTRL2, read by
+  `touch_sensor_ll.h`) never sets, the DACs drive no pin, the Hall sensor reads nothing, and the digital controller
+  (APB_CTRL's SARADC registers and I2S0's ADC and DAC mode, section 22.5.3) is storage. To measure: print `micros()`
+  before and after `analogRead(36)` with nothing on the pin; the simulator prints the same value twice.
+- **ESP32-2. Sleep.** Light and deep sleep with the timer, EXT0, and EXT1 wakeups are modeled (`ClassicRtc`): the CPUs
+  and the APB clock stop, the chip wakes after TIMER1's XTL_BUF_WAIT and CK8M_WAIT and 7 more slow clock cycles (as
+  ESP-IDF's `esp_light_sleep_start` accounts for the hardware), and a deep sleep restarts the chip with reset cause 5
+  (DEEPSLEEP_RESET) and the RTC domain kept. The GPIO, touch, ULP, and UART wakeups (section 9.3.10) and sleep rejection
+  (9.3.11) are not modeled, so a program that sleeps on one of them sleeps on. In deep sleep the internal SRAM keeps its
+  contents, where the chip powers it down (section 9.3.9), and pad hold (6.7) is not modeled. RTC_MEM_CONF's CRC of the
+  RTC fast memory, which ESP-IDF's deep sleep entry and the ROM's wake stub check both read, is a CRC-32 here; the
+  chip's algorithm is unverified. ESP-IDF's classic_peripherals program measures 199,629 us of esp_timer time across a
+  200,000 us light sleep here. To measure: the same program on the DevKit, which prints that time and the ROM's `rst:0x5
+  (DEEPSLEEP_RESET)` after its deep sleep.
 - **ESP32-3. Clocks.** The CPU clock follows RTC_CNTL_CLK_CONF's SOC_CLK_SEL and DPORT_CPU_PER_CONF's CPUPERIOD_SEL, but
   SOC_CLK_SEL 2 (RC_FAST_CLK) and 3 (the audio PLL) are taken as the crystal (Table 7.2-1 lists the four sources), and
   the crystal is 40 MHz whatever the module (a 26 MHz crystal is not modeled). The RTC slow clock is a fixed 150 kHz
@@ -1018,14 +1019,12 @@ others follow from the manual and the headers.
   as stored. 31 SPI0 and SPI1 registers read other values at reset than the header gives (CTRL 0, where the header gives
   0x20A400; CLOCK 0, where it gives 0x80003043; RD_STATUS 0x200, where it gives 0). To measure: as S3-10, time
   `ESP.flashEraseSector()` on a sector no partition uses with `micros()`.
-- **ESP32-8. RTC_CNTL and the RTC watchdog.** The RTC watchdog's stages, actions, and write protection are modeled, and
-  it keeps counting where the chip would sleep (ESP32-2). The RTC_CORE interrupt rises only for the watchdog's interrupt
-  stage: the brown-out detector (section 9.3.5; RTC_CNTL_BROWN_OUT is storage), the touch, SAR, and ULP interrupts, and
-  the sleep interrupts never set. The regulators (9.3.2 to 9.3.4), the power gating (9.3.8), and the RTC_CNTL_STORE
-  registers are storage (the store registers keep their values across resets other than power-on, as the RTC domain
-  does). 18 RTC_CNTL registers read other values at reset than the header gives, among them OPTIONS0 (0, where the
-  header gives 0x1C492000), STATE0, TIMER1 to TIMER5, ANA_CONF, CLK_CONF (0, where it gives 0x2210), PWC, DIG_PWC,
-  DIG_ISO, and BROWN_OUT (0, where it gives 0x13FF0000); TIME_UPDATE reads TIME_VALID (bit 30) set at all times.
+- **ESP32-8. RTC_CNTL and the RTC watchdog.** The RTC watchdog's stages, actions, and write protection are modeled,
+  and WDT_PAUSE_IN_SLP stops it while the chip sleeps. The RTC_CORE interrupt rises only for the watchdog's interrupt
+  stage and the sleep wakeup: the brown-out detector (section 9.3.5; RTC_CNTL_BROWN_OUT is storage) and the touch, SAR,
+  and ULP interrupts never set. The regulators (9.3.2 to 9.3.4), the power gating (9.3.8) apart from DG_WRAP_PD_EN's
+  choice of deep sleep, and the RTC_CNTL_STORE registers are storage (the store registers keep their values across
+  resets other than power-on, as the RTC domain does). TIME_UPDATE reads TIME_VALID (bit 30) set at all times.
 - **ESP32-9. Timer groups.** The two timers, the LACT timer, the watchdog, and the slow clock calibration are modeled;
   the prescaler takes 0 as 65536 and 1 as 2 (section 10.2.1). The LACT timer counts the APB clock whatever
   LACT_USE_REFTICK (bit 9 of LACTCONFIG, set at reset) and LACT_RTC_ONLY say. RTCCALICFG reads RTC_CALI_RDY (bit 15) set
@@ -1082,12 +1081,13 @@ others follow from the manual and the headers.
   (ESP32-5), so ESP-IDF's I2C driver, which waits for its interrupt, reports a timeout for every transaction (Arduino's
   `Wire` fails), and the RMT never finishes a frame (Arduino's `rgbLedWrite`, for example). Their registers read 0 at
   reset where the header's values are not: 14 I2C, 33 RMT, 10 PCNT, 22 MCPWM, 26 UHCI, and 36 SDIO registers.
-- **ESP32-16. AES and RSA.** AES (0x3FF01000) and RSA (0x3FF02000) are storage. ESP-IDF's `aes_hal_transform_block`
-  waits for AES_IDLE_REG to read 1 (`esp_hal_security/aes_hal.c`), and `mpi_hal_enable_hardware_hw_op` waits while
-  RSA_CLEAN_REG reads 0 (`mpi_hal.c`); both read 0 here, so a program that uses the hardware AES or RSA, as ESP-IDF's
-  mbedTLS port does by default (TLS, for example), stops there. SHA is modeled in its register mode and finishes at
-  once. To measure: encrypt one block with `mbedtls_aes_crypt_ecb` and print it; the chip prints the block, and the
-  simulator does not return.
+- **ESP32-16. AES and RSA.** Both are modeled (`ClassicAes`, `ClassicRsa`) and finish at once, where the chip takes
+  some cycles; ESP-IDF's mbedTLS port gives FIPS-197's AES blocks and the right modular exponentiation, product, and
+  remainder through them in the classic_peripherals program. AES_ENDIAN's byte and word orders other than its reset
+  value are not modeled. RSA's results for an even modulus, MULT_MODE 4 to 7, and an Rb other than R squared mod M
+  follow the arithmetic as `ClassicRsa` describes it; the chip's are unverified. To measure: time
+  `mbedtls_aes_crypt_ecb` on one block and `mbedtls_mpi_exp_mod` on 2048-bit numbers with `esp_cpu_get_cycle_count()`;
+  the simulator gives a few hundred cycles for the AES block.
 - **ESP32-17. Random number generator.** WDEV_RND (0x3FF75144, and 0x60035144 on the AHB bus) returns a xorshift
   sequence from the same state at every reset, so `esp_random()` returns the same numbers after each one; section 18.3
   describes each value read as a true random number from thermal noise and asynchronous clock mismatch. To measure: as
@@ -1124,10 +1124,10 @@ state is marked unverified. Version registers (DATE) that read another value tha
 one. Where a shared model's gap is the ESP32-S3's, the entry refers to it.
 
 No ESP32-S2 board is at hand, and the simulator has none (README), so no entry below has been measured, and the
-measurements wait for a board. Every entry changes what some program can see. S2-2 and S2-3 stop or silence ESP-IDF and
-Arduino programs (the USB console and SPI2's transfers), S2-1 lets a program built for another chip run where the S2
-stops, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4, S2-5, S2-6, S2-7,
-S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
+measurements wait for a board. Every entry changes what some program can see. S2-3 stops or silences ESP-IDF, Arduino,
+and CircuitPython programs (SPI2's transfers, I2C, and the RMT), S2-1 lets a program built for another chip run where
+the S2 stops, and S2-8 and S2-12 give readings that differ from the chip's. Measurable with a board: S2-4, S2-5, S2-6,
+S2-7, S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 
 - **S2-1. Core.** `Esp32S2` runs `XtensaCpu` in the ESP32-S3's configuration (LX7.0.12). The S2's `core-isa.h` has no
   zero-overhead loops, MAC16, booleans, floating point, or S32C1I (XCHAL_HAVE_LOOPS, XCHAL_HAVE_MAC16,
@@ -1140,18 +1140,20 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   storage. Otherwise as S3-1 for timing (one core), S3-3 for the debug option, and S3-4 for region protection, the
   permission control registers (SENSITIVE at 0x3F4C1000, chapter 14; 16 of its registers read 0 at reset where the
   header's values are not), and bus errors.
-- **S2-2. USB-OTG and the USB console.** The USB OTG controller (0x60080000) and USB_WRAP (0x3F439000) are storage: the
-  ESP32-S3's `UsbOtg` model is not attached, and the USB interrupt source (48) never rises. A program whose console is
-  USB CDC (an Arduino sketch built with USB CDC On Boot, CircuitPython, a TinyUSB program) has no console here; what its
-  USB stack does when the controller does not answer is unverified. USB_WRAP_OTG_CONF reads 0 where the header gives
-  0x180000.
+- **S2-2. USB-OTG.** The ESP32-S3's `UsbOtg` model is attached (interrupt source 48, SYSTEM_PERIP_RST_EN0's USB_RST,
+  and USB_WRAP_OTG_CONF's PHY_SEL), and `Esp32S2.PlugIn` connects a host: CircuitPython for the LOLIN S2 Mini
+  enumerates and answers at its REPL over USB CDC. The S2's DWC2 configuration (GHWCFG1 to GHWCFG4, the FIFO depth,
+  and the endpoint counts) is taken as the S3's; the S2's is unverified. USB_WRAP's other fields (the pad pulls and
+  their overrides, the exchange of D+ and D-, VREF) are storage, and the controller's DMA reaches internal SRAM only.
 - **S2-3. Blocks with no model.** These are storage: I2C0 and I2C1, SPI2 and SPI3, the RMT, LEDC, PCNT, I2S0, TWAI,
   UHCI0, the sigma-delta modulator, the APB SAR ADC controller and its DMA (APB_SARADC at 0x3F440000), the DACs, the
   copy DMA (CP_DMA at 0x3F4C3000), the crypto DMA (0x6003F000), HMAC, the digital signature, XTS_AES (chapter 21),
   Assist Debug, the LACT timers (S2-6), the SDIO slave, and the Wi-Fi MAC apart from the random number register (S2-14).
   A write to a storage register reads back, so a transfer that sets SPI_CMD's USR and waits for it to clear never ends,
   and the I2C driver, which waits for its interrupt, reports a timeout for every transaction; LEDC and the RMT take
-  their settings and produce nothing. Their interrupt sources never rise (S2-10). Their registers read 0 at reset where
+  their settings and produce nothing, so CircuitPython for a board whose status LED is a NeoPixel (the
+  ESP32-S2-DevKitC-1) waits in `rmt_tx_wait_all_done` and never starts its USB console. Their interrupt sources never
+  rise (S2-10). Their registers read 0 at reset where
   the header's values are not: 18 I2C, 32 SPI2 and SPI3, 18 RMT, 13 LEDC, 6 PCNT, 10 I2S, 13 UHCI, 9 sigma-delta, 18
   APB_SARADC, and 28 SYSCON registers.
 - **S2-4. GPIO, IO_MUX, and RTC IO.** As S3-13: the shared `Gpio` model shows GPIO_OUT on a pad whatever its
@@ -1400,11 +1402,11 @@ change only analog accuracy or appearance.
    TFT; then the other S3 entries.
 9. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-10. The ESP32: ESP32-1, ESP32-2, and ESP32-16, which stop ESP-IDF and Arduino programs (analogRead, sleep, and the
-    hardware AES and RSA), then ESP32-15 (Wire and the RMT) and ESP32-10's peripheral pins; then ESP32-3, ESP32-11,
+10. The ESP32: ESP32-15 (Wire and the RMT) and ESP32-10's peripheral pins, then ESP32-1's touch sensor and ESP32-2's
+    other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.
-11. The ESP32-S2: S2-2 and S2-3, which stop or silence ESP-IDF and Arduino programs (the USB console, SPI2, and I2C),
+11. The ESP32-S2: S2-3, which stops or silences ESP-IDF, Arduino, and CircuitPython programs (the RMT, SPI2, and I2C),
     then S2-1's instructions the S2 lacks and S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a board
     is at hand; then the other S2 entries.
 12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of

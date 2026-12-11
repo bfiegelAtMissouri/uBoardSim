@@ -27,7 +27,7 @@ public sealed class Esp32S2Peripherals
 
     // Interrupt sources (ESP-IDF soc/esp32s2/include/soc/interrupts.h).
     public const int SourceTg0T0 = 15, SourceTg0T1 = 16, SourceTg0Wdt = 17, SourceTg1T0 = 19, SourceTg1T1 = 20,
-        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceUart0 = 37, SourceUart1 = 38, SourceRtcCore = 49,
+        SourceTg1Wdt = 21, SourceGpio = 23, SourceFromCpu0 = 28, SourceUart0 = 37, SourceUart1 = 38, SourceUsb = 48, SourceRtcCore = 49,
         SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
     public const int Sources = 95;
 
@@ -56,6 +56,8 @@ public sealed class Esp32S2Peripherals
     public readonly Aes Aes = new();
     public readonly Sha Sha = new();
     public readonly Rsa Rsa = new();
+    /// <summary>The USB-OTG controller, the S2's only USB device (ESP-IDF reg_base.h DR_REG_USB_BASE).</summary>
+    public readonly UsbOtg UsbOtg;
 
     readonly Entry?[] byBlock = new Entry?[256];
     readonly Dictionary<uint, RegRam> generic = [];
@@ -121,9 +123,12 @@ public sealed class Esp32S2Peripherals
     /// <param name="rtc">The RTC controller to keep across a reset that does not reset the RTC domain; null for a new
     /// one.</param>
     /// <param name="efuse">The eFuses to keep across a reset; null for new ones holding <paramref name="mac"/>.</param>
-    public Esp32S2Peripherals(byte[] mac, RtcControl? rtc = null, Efuse? efuse = null)
+    /// <param name="usbOtg">The USB-OTG controller to keep across a chip reset, so that the host on its cable stays
+    /// attached; null for a new one.</param>
+    public Esp32S2Peripherals(byte[] mac, RtcControl? rtc = null, Efuse? efuse = null, UsbOtg? usbOtg = null)
     {
         Efuse = efuse ?? new Efuse(mac);
+        UsbOtg = usbOtg ?? new UsbOtg();
         Rtc = rtc ?? new RtcControl();
         Entry[] entries =
         [
@@ -145,6 +150,7 @@ public sealed class Esp32S2Peripherals
             new(0x3A, "AES", Aes, [SourceAes]),
             new(0x3B, "SHA", Sha, [SourceSha]),
             new(0x3C, "RSA", Rsa, [SourceRsa]),
+            new(0x80, "USB_OTG", UsbOtg, [SourceUsb]),
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
         Gpio.InputChanged = (pin, level) => Rtc.PinChanged();
@@ -157,7 +163,17 @@ public sealed class Esp32S2Peripherals
         Systimer.OnPll = () => 1 == ClockSource;
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+        // USB_WRAP_OTG_CONF (AHB_CLK_FORCE_ON and PHY_CLK_FORCE_ON) and USB_WRAP_DATE (ESP-IDF usb_wrap_reg.h).
+        Generic(UsbWrapBlock).Set(0, 0x18_0000);
+        Generic(UsbWrapBlock).Set(0x3FC, 0x1903_1200);
+        RouteUsbPhy();
     }
+
+    const uint UsbWrapBlock = 0x39;
+
+    /// <summary>The OTG core reaches the cable through the internal PHY unless USB_WRAP_OTG_CONF.PHY_SEL (bit 2) picks
+    /// an external one.</summary>
+    void RouteUsbPhy() => UsbOtg.SetPhy(0 == (Generic(UsbWrapBlock).Read(0) & (1u << 2)));
 
     RegRam Generic(uint block)
     {
@@ -192,6 +208,9 @@ public sealed class Esp32S2Peripherals
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }
         else Generic(block).Set(offset, value);
+        if (0x6003_9000 == address) RouteUsbPhy();
+        // SYSTEM_PERIP_RST_EN0's USB_RST (bit 23).
+        else if (0x600C_0048 == address) UsbOtg.SetReset(0 != (value & (1u << 23)));
     }
 
     /// <summary>The interrupt sources asserted now, one bit per source number.</summary>

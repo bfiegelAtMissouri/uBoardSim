@@ -65,7 +65,16 @@ public sealed class Esp32 : IXtensaDebugTarget
             foreach (var core in Cores) core.InvalidateCode();
         };
         ConnectConsoles();
+        ConnectAnalogInputs();
     }
+
+    readonly Dictionary<int, double> pinVolts = [];
+
+    /// <summary>Puts <paramref name="volts"/> on GPIO <paramref name="gpio"/> for the ADCs to convert.</summary>
+    public void SetVoltage(int gpio, double volts) => pinVolts[gpio] = volts;
+
+    void ConnectAnalogInputs() =>
+        Bus.Peripherals.Rtc.PinVolts = gpio => pinVolts.TryGetValue(gpio, out double volts) ? volts : 0;
 
     void ConnectConsoles()
     {
@@ -87,6 +96,7 @@ public sealed class Esp32 : IXtensaDebugTarget
             core.InvalidateCode();
         }
         ConnectConsoles();
+        ConnectAnalogInputs();
         ++Resets;
         Rebooted?.Invoke();
     }
@@ -150,18 +160,21 @@ public sealed class Esp32 : IXtensaDebugTarget
         else appWasReset = false;
         bool appRunning = !reset && clock && !stall;
         if (Bus.InterruptsDirty) UpdateInterruptLines();
-        bool idle = halted || (Cores[0].Waiting && !Cores[0].InterruptPending
+        bool sleeping = Bus.Peripherals.Rtc.Sleeping;
+        bool idle = halted || sleeping || (Cores[0].Waiting && !Cores[0].InterruptPending
             && (!appRunning || (Cores[1].Waiting && !Cores[1].InterruptPending)));
         ulong cycles;
         if (idle)
         {
-            ulong chunk = IdleChunk;
-            if (Bus.Peripherals.CyclesUntilDeadline() is ulong deadline) chunk = Math.Clamp(deadline, 1, IdleChunk);
+            // A sleeping chip skips up to a millisecond at a time.
+            ulong longest = sleeping ? Esp32Peripherals.ReferenceHz / 1000 : IdleChunk;
+            ulong chunk = longest;
+            if (Bus.Peripherals.CyclesUntilDeadline() is ulong deadline) chunk = Math.Clamp(deadline, 1, longest);
             if (0 < scheduled.Count && scheduled.Peek().At > Cycles) chunk = Math.Min(chunk, scheduled.Peek().At - Cycles);
             cycles = chunk;
             ulong cpuCycles = Math.Max(1, chunk * (Bus.Peripherals.CpuHz / 1_000_000) / (Esp32Peripherals.ReferenceHz / 1_000_000));
-            // Halted cores do not count cycles.
-            if (!halted)
+            // Halted cores do not count cycles, nor do sleeping ones, whose clock stops.
+            if (!halted && !sleeping)
                 foreach (var core in Cores) core.AdvanceWhileWaiting((uint)cpuCycles);
         }
         else

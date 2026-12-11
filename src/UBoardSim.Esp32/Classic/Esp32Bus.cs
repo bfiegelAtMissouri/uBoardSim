@@ -80,6 +80,7 @@ public sealed class Esp32Bus : IXtensaBus
         }
         Peripherals.I2s0.ReadMemory = Read8;
         Peripherals.I2s0.WriteMemory = Write8;
+        Peripherals.Rtc.FastMemory = RtcFast;
     }
 
     /// <summary>A chip reset: the peripherals return to their reset state (the RTC domain too unless

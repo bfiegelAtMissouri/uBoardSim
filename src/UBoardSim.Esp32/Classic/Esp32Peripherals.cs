@@ -24,7 +24,7 @@ public sealed class Esp32Peripherals
 
     public const int SourceWifiMac = 0, SourceTg0T0 = 14, SourceTg1T0 = 18, SourceGpio = 22, SourceGpioNmi = 23, SourceFromCpu0 = 24,
         SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
-        SourceLedc = 43, SourceRtcCore = 46, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
+        SourceLedc = 43, SourceRtcCore = 46, SourceRsa = 51, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Offset = 0);
 
@@ -39,6 +39,8 @@ public sealed class Esp32Peripherals
     public readonly ClassicAnalog Analog = new();
     public readonly ClassicWifiMac WifiMac = new();
     public readonly ClassicSha Sha = new();
+    public readonly ClassicAes Aes = new();
+    public readonly ClassicRsa Rsa = new();
     public readonly ClassicI2s I2s0 = new();
     public readonly ClassicLedc Ledc = new();
     /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
@@ -72,6 +74,7 @@ public sealed class Esp32Peripherals
     public Esp32Peripherals(byte[] mac, int flashSize, ClassicRtc? rtc = null, ClassicEfuse? efuse = null)
     {
         Rtc = rtc ?? new ClassicRtc();
+        Rtc.PinLevel = Gpio.Level;
         Efuse = efuse ?? new ClassicEfuse(mac);
         Spi0 = new ClassicSpiFlash(false, flashSize);
         Spi1 = new ClassicSpiFlash(true, flashSize);
@@ -80,6 +83,8 @@ public sealed class Esp32Peripherals
         Entry[] entries =
         [
             new(0x00, "DPORT", Dport, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
+            new(0x01, "AES", Aes, []),
+            new(0x02, "RSA", Rsa, [SourceRsa]),
             new(0x03, "SHA", Sha, []),
             new(0x40, "UART0", Uart[0], [SourceUart0]),
             new(0x42, "SPI1", Spi1, []),
@@ -188,6 +193,8 @@ public sealed class Esp32Peripherals
     {
         for (int d = 0; Clocks.Length > d; ++d)
         {
+            // While the chip sleeps, the APB clock stops.
+            if (Rtc.Sleeping && ClockDomain.Apb == Clocks[d]) continue;
             pendingTicks[d] += reference;
             ulong divider = Divider(d);
             ulong ticks = pendingTicks[d] / divider;
@@ -203,6 +210,7 @@ public sealed class Esp32Peripherals
         ulong? best = null;
         for (int d = 0; Clocks.Length > d; ++d)
         {
+            if (Rtc.Sleeping && ClockDomain.Apb == Clocks[d]) continue;
             foreach (var device in clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;

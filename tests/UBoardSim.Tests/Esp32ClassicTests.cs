@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Globalization;
+using System.Numerics;
 using System.Text;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Classic;
@@ -23,6 +25,8 @@ namespace UBoardSim.Tests;
 /// UBOARDSIM_FLUIDNC names the folder of FluidNC's v4.1.1 posix release; and UBOARDSIM_FLUIDNC_CONFIGS names a copy of
 /// bdring/fluidnc-config-files. tools/fetch_fluidnc.sh fetches the last two. UBOARDSIM_DLC32_I2S_SKETCH names
 /// tests/Sketches/Dlc32I2s's merged image (Dlc32I2s.ino.merged.bin from the Arduino IDE's Export Compiled Binary).
+/// UBOARDSIM_ESP32_PERIPHERALS names the build/flasher_args.json of tests/EspIdfPrograms/classic_peripherals, which
+/// tools/build_esp_idf_programs.sh builds.
 /// </summary>
 public class Esp32ClassicTests
 {
@@ -31,6 +35,7 @@ public class Esp32ClassicTests
     const string FluidNcVariable = "UBOARDSIM_FLUIDNC";
     const string ConfigsVariable = "UBOARDSIM_FLUIDNC_CONFIGS";
     const string Dlc32SketchVariable = "UBOARDSIM_DLC32_I2S_SKETCH";
+    const string PeripheralsVariable = "UBOARDSIM_ESP32_PERIPHERALS";
 
     static byte[] Rom()
     {
@@ -66,6 +71,185 @@ public class Esp32ClassicTests
         int nine = Array.FindIndex(lines, l => l.StartsWith("Restarting in 9 seconds"));
         Assert.True(0 < ten && ten + 1 == nine, console);
         Assert.InRange(lineEnds[nine] - lineEnds[ten], 0.99, 1.01);
+    }
+
+    [Fact(DisplayName = "ESP32: AES transforms AES_TEXT in place, RSA's MULT_START multiplies in Montgomery form or plainly by MULT_MODE, and both report ready")]
+    public void AesAndRsaRegisters()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        const uint Aes = 0x3FF0_1000, Rsa = 0x3FF0_2000;
+        // FIPS-197 appendix C.1: key 00 01 ... 0F, plaintext 00 11 ... FF, in little-endian words.
+        for (uint i = 0; 4 > i; ++i)
+        {
+            uint b = 4 * i;
+            peripherals.Write32(Aes + 0x10 + 4 * i, b | (b + 1) << 8 | (b + 2) << 16 | (b + 3) << 24);
+            peripherals.Write32(Aes + 0x30 + 4 * i, 0x11 * b | 0x11 * (b + 1) << 8 | 0x11 * (b + 2) << 16 | 0x11 * (b + 3) << 24);
+        }
+        peripherals.Write32(Aes + 0x08, 0);
+        peripherals.Write32(Aes + 0x00, 1);
+        Assert.Equal(1u, peripherals.Read32(Aes + 0x04));
+        Assert.Equal(0xD8E0_C469u, peripherals.Read32(Aes + 0x30));
+        Assert.Equal(0x5AC5_B470u, peripherals.Read32(Aes + 0x3C));
+        peripherals.Write32(Aes + 0x08, 4);
+        peripherals.Write32(Aes + 0x00, 1);
+        Assert.Equal(0x3322_1100u, peripherals.Read32(Aes + 0x30));
+
+        Assert.Equal(1u, peripherals.Read32(Rsa + 0x818));                 // RSA_CLEAN: memory ready
+        // 512-bit Montgomery product: M = 2 ** 512 - 1 (R mod M = 1), X = 5, Z = 7 gives 35.
+        for (uint i = 0; 16 > i; ++i) peripherals.Write32(Rsa + 4 * i, uint.MaxValue);
+        peripherals.Write32(Rsa + 0x600, 5);
+        peripherals.Write32(Rsa + 0x200, 7);
+        peripherals.Write32(Rsa + 0x80C, 0);
+        peripherals.Write32(Rsa + 0x810, 1);
+        Assert.Equal(1u, peripherals.Read32(Rsa + 0x814));
+        Assert.True(0 != (peripherals.SourceStatus(0)[1] & (1u << (Esp32Peripherals.SourceRsa - 32))));
+        Assert.Equal(35u, peripherals.Read32(Rsa + 0x200));
+        peripherals.Write32(Rsa + 0x814, 1);
+        Assert.Equal(0u, peripherals.Read32(Rsa + 0x814));
+        // A plain product (MULT_MODE 9: 512-bit factors): X in the X block, Y in the Z block's upper half.
+        peripherals.Write32(Rsa + 0x600, 0xFFFF_FFFF);
+        peripherals.Write32(Rsa + 0x200 + 64, 0x1_0000);
+        peripherals.Write32(Rsa + 0x80C, 9);
+        peripherals.Write32(Rsa + 0x810, 1);
+        Assert.Equal(0xFFFF_0000u, peripherals.Read32(Rsa + 0x200));
+        Assert.Equal(0xFFFFu, peripherals.Read32(Rsa + 0x204));
+    }
+
+    [Fact(DisplayName = "ESP32: SENS reads its header reset values, and a forced MEAS1_START converts the pin's voltage, inverted unless SAR1_DATA_INV is set")]
+    public void AdcRegisters()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        const uint Sens = 0x3FF4_8800;
+        Assert.Equal(0xFFFF_FFFFu, peripherals.Read32(Sens + 0x34));     // SAR_ATTEN1: 12 dB on every channel
+        Assert.Equal(0x0007_0902u, peripherals.Read32(Sens + 0x00));     // SAR_READ_CTRL
+        Assert.Equal(0x0160_3160u, peripherals.Read32(0x3FF4_84C8));     // RTC_IO_DATE
+        peripherals.Rtc.PinVolts = gpio => 39 == gpio ? 1.0 : 0;
+        uint code = ClassicAdc.Code(1.0, 3, false);
+        uint start = 1u << 31 | 1u << (19 + 3) | 1u << 18;               // EN_PAD_FORCE, channel 3 (GPIO 39), START_FORCE
+        peripherals.Write32(Sens + 0x54, start);
+        Assert.Equal(0u, peripherals.Read32(Sens + 0x54) & 1u << 16);
+        peripherals.Write32(Sens + 0x54, start | 1u << 17);
+        uint value = peripherals.Read32(Sens + 0x54);
+        Assert.Equal(1u << 16, value & 1u << 16);
+        Assert.Equal(~code & 0xFFF, value & 0xFFFF);
+        peripherals.Write32(Sens + 0x00, 0x0007_0902 | 1u << 28);        // SAR1_DATA_INV
+        peripherals.Write32(Sens + 0x54, start);
+        peripherals.Write32(Sens + 0x54, start | 1u << 17);
+        Assert.Equal(code, peripherals.Read32(Sens + 0x54) & 0xFFFF);
+        Assert.InRange(ClassicAdc.Millivolts(code, 3, false), 998, 1002);
+    }
+
+    [Fact(DisplayName = "ESP32: SLEEP_EN stops the APB clock until the RTC timer's target and the wake delay, then light sleep raises SLP_WAKEUP and deep sleep asks for reset cause 5; EXT0 wakes on its pin's level")]
+    public void SleepRegisters()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        const uint Rtc = 0x3FF4_8000;
+        const ulong SlowTick = Esp32Peripherals.ReferenceHz / 150_000;
+        peripherals.Write32(Rtc + 0x04, 1500);                              // SLP_TIMER0: 10 ms
+        peripherals.Write32(Rtc + 0x18, 1u << 31);                          // SLEEP_EN
+        Assert.True(peripherals.Rtc.Sleeping);
+        var group = peripherals.TimerGroup[0];
+        group.Write(0x00, 1u << 31 | 1u << 30 | 2u << 13);                 // T0 counts up, APB / 2
+        group.Write(0x0C, 1);
+        uint count = group.Read(0x04);
+        peripherals.Tick(1499 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        group.Write(0x0C, 1);
+        Assert.Equal(count, group.Read(0x04));
+        // The wake delay: TIMER1's reset XTL_BUF_WAIT (80) and CK8M_WAIT (16), and 7 more.
+        peripherals.Tick(103 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        peripherals.Tick(SlowTick);
+        Assert.False(peripherals.Rtc.Sleeping);
+        Assert.Equal(1u, peripherals.Read32(Rtc + 0x40) & 1);               // SLP_WAKEUP_INT_RAW
+        Assert.Equal(1u << 3, peripherals.Read32(Rtc + 0x38) & 0x7FF);      // WAKEUP_CAUSE: the timer
+        Assert.Null(peripherals.ResetRequest);
+
+        // Deep sleep on EXT0: RTC GPIO 10 (GPIO 4) going high.
+        peripherals.Gpio.SetInput(4, false);
+        peripherals.Write32(Rtc + 0x38, 1u << 11);                          // WAKEUP_ENA: EXT0
+        peripherals.Write32(0x3FF4_84BC, 10u << 27);                        // RTC_IO_EXT_WAKEUP0_SEL
+        peripherals.Write32(Rtc + 0x60, 1u << 30);                          // EXT_WAKEUP0_LV: high
+        peripherals.Write32(Rtc + 0x84, 1u << 31);                          // DG_WRAP_PD_EN
+        peripherals.Write32(Rtc + 0x18, 1u << 31);
+        peripherals.Tick(100 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        peripherals.Gpio.SetInput(4, true);
+        peripherals.Tick(SlowTick);                                         // the RTC sees the level
+        peripherals.Tick(102 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        peripherals.Tick(SlowTick);
+        Assert.False(peripherals.Rtc.Sleeping);
+        Assert.Equal(1u, peripherals.Read32(Rtc + 0x38) & 0x7FF);
+        Assert.Equal(5u, peripherals.ResetRequest);
+    }
+
+    /// <summary>The rest of the console line that starts with <paramref name="prefix"/>.</summary>
+    static string After(string console, string prefix)
+    {
+        string? line = console.Split('\n').FirstOrDefault(l => l.StartsWith(prefix));
+        Assert.True(null != line, $"No line starts with \"{prefix}\":\n{console}");
+        return line[prefix.Length..].TrimEnd('\r');
+    }
+
+    static BigInteger Hex(string text) => BigInteger.Parse("0" + text.Trim(), NumberStyles.HexNumber);
+
+    [Fact(DisplayName = "ESP32: through ESP-IDF's drivers, the one-shot ADC reads the pin voltages back through its calibration, the hardware AES and RSA give FIPS-197's and the arithmetic's results, a light sleep lasts its timer, and a deep sleep restarts the chip with DEEPSLEEP_RESET and the RTC memory kept")]
+    public void EspIdfPeripherals()
+    {
+        byte[] rom = Rom();
+        string? path = Environment.GetEnvironmentVariable(PeripheralsVariable);
+        Assert.SkipUnless(null != path && File.Exists(path), $"{PeripheralsVariable} does not name the program's flasher_args.json.");
+        var plan = FlashLoader.FromFile(path, EspChip.Esp32, 4 << 20);
+        var chip = new ClassicEsp32();
+        chip.LoadRom(rom);
+        foreach (var part in plan.Parts) chip.LoadFlash(part.Offset, part.Data);
+        chip.SetVoltage(36, 1.5);
+        chip.SetVoltage(34, 0.5);
+        chip.SetVoltage(25, 2.0);
+        double deepSleepAt = 0, secondBootAt = 0;
+        var line = new StringBuilder();
+        chip.ConsoleWritten += b =>
+        {
+            if ('\n' != b)
+            {
+                line.Append((char)b);
+                return;
+            }
+            double now = (double)chip.Cycles / Esp32Peripherals.ReferenceHz;
+            if (line.ToString().StartsWith("deep sleep")) deepSleepAt = now;
+            if (line.ToString().StartsWith("boot 2")) secondBootAt = now;
+            line.Clear();
+        };
+        for (double t = 0; 5 > t && !chip.Console.ToString().Contains("done"); t += 0.1) chip.RunSeconds(0.1);
+        string console = chip.Console.ToString();
+
+        // ADC1 channel 0 (GPIO 36) at 12 dB and channel 6 (GPIO 34) at 0 dB with 10 bits; ADC2 channel 8 (GPIO 25).
+        uint code = ClassicAdc.Code(1.5, 3, false);
+        Assert.StartsWith($"raw {code} mV {ClassicAdc.Millivolts(code, 3, false)} us ", After(console, "adc1 ch0 "));
+        Assert.InRange(ClassicAdc.Millivolts(code, 3, false), 1497, 1503);
+        Assert.Equal($"raw {ClassicAdc.Code(0.5, 0, false) >> 2}", After(console, "adc1 ch6 "));
+        code = ClassicAdc.Code(2.0, 3, true);
+        Assert.Equal($"raw {code} mV {ClassicAdc.Millivolts(code, 3, true)}", After(console, "adc2 ch8 "));
+
+        Assert.Equal("69c4e0d86a7b0430d8cdb78070b4c55a back", After(console, "aes128 "));
+        Assert.Equal("8ea2b7ca516745bfeafc49904b496089 back", After(console, "aes256 "));
+
+        var m = (BigInteger.One << 1023) + 1155;
+        var x = BigInteger.ModPow(3, 300, m);
+        Assert.Equal(x, Hex(After(console, "rsa x ")));
+        Assert.Equal(BigInteger.ModPow(x, 65537, m), Hex(After(console, "rsa exp ")));
+        Assert.Equal(x * x, Hex(After(console, "rsa mul ")));
+        Assert.Equal(x * x % m, Hex(After(console, "rsa mod ")));
+
+        // ESP_SLEEP_WAKEUP_TIMER is 4 and ESP_RST_DEEPSLEEP 8. ESP-IDF shortens the sleep by its estimate of the time
+        // to go to sleep and come back, which for the first light sleep takes the time back to the program as 476 us.
+        string light = After(console, "light sleep wakeup 4 us ");
+        Assert.InRange(int.Parse(light), 200_000 - 476, 200_000 + 476);
+        Assert.Contains("rst:0x5 (DEEPSLEEP_RESET)", console);
+        Assert.Equal("reset 8 wakeup 4", After(console, "boot 2 "));
+        Assert.InRange(secondBootAt - deepSleepAt, 0.3, 0.5);
+        Assert.Contains("done", console);
     }
 
     /// <summary>The value a frame's slot carries: <paramref name="bits"/> periods from <paramref name="start"/>, most

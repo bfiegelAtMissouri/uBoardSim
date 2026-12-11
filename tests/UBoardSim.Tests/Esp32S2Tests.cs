@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Text;
 using UBoardSim.Esp32;
 using UBoardSim.Esp32.Peripherals;
 
@@ -12,12 +13,50 @@ namespace UBoardSim.Tests;
 /// needs Espressif's ROM ELF file and the firmware, which are not in this repository: set UBOARDSIM_ESP32S2_ROM_ELF to
 /// esp32s2_rev0_rom.elf (espressif/esp-rom-elfs) and UBOARDSIM_ESP32S2_HELLO to a folder that holds bootloader.bin,
 /// partition-table.bin, and hello_world.bin, built from ESP-IDF's examples/get-started/hello_world for the esp32s2
-/// target. Without them it is skipped.
+/// target. Without them it is skipped. The USB console test also needs UBOARDSIM_ESP32S2_CIRCUITPYTHON, naming
+/// CircuitPython's firmware.bin for the lolin_s2_mini board (an ESP32-S2FN4R2: 4 MB of flash and 2 MB of PSRAM).
 /// </summary>
 public class Esp32S2Tests
 {
     const string RomVariable = "UBOARDSIM_ESP32S2_ROM_ELF";
     const string HelloVariable = "UBOARDSIM_ESP32S2_HELLO";
+    const string CircuitPythonVariable = "UBOARDSIM_ESP32S2_CIRCUITPYTHON";
+
+    [Fact(DisplayName = "ESP32-S2: CircuitPython for the LOLIN S2 Mini enumerates over the USB-OTG controller and answers at its REPL on the USB serial port")]
+    public void CircuitPythonUsbConsole()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? image = Environment.GetEnvironmentVariable(CircuitPythonVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF file.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonVariable} does not name the firmware image.");
+        var chip = new Esp32S2(4 << 20, 2 << 20);
+        chip.LoadRom(File.ReadAllBytes(rom));
+        chip.LoadFlash(0, File.ReadAllBytes(image));
+        var host = new UBoardSim.Esp32.Usb.UsbComputer();
+        var serial = new StringBuilder();
+        host.Received = bytes => serial.Append(Encoding.UTF8.GetString(bytes));
+        chip.PlugIn(host);
+
+        bool RunUntil(Func<bool> condition, double seconds)
+        {
+            for (double t = 0; seconds > t; t += 0.05)
+            {
+                if (condition()) return true;
+                chip.RunSeconds(0.05);
+            }
+            return condition();
+        }
+
+        Assert.True(RunUntil(() => host.Open, 10), "The serial port did not open: " + chip.Console);
+        Assert.Contains((2, 2, 0), host.Interfaces.Select(f => (f.Class, f.Subclass, f.Protocol)));
+        chip.RunSeconds(0.5);
+        host.Type("\r");
+        Assert.True(RunUntil(() => serial.ToString().Contains(">>> "), 3), "No REPL prompt: " + serial);
+        Assert.Contains("Adafruit CircuitPython", serial.ToString());
+        serial.Clear();
+        host.Type("print(6*7)\r");
+        Assert.True(RunUntil(() => serial.ToString().Contains("\r\n42\r\n"), 3), "No answer: " + serial);
+    }
 
     [Fact(DisplayName = "ESP32-S2: hello_world boots from the mask ROM, counts down in seconds, and restarts")]
     public void HelloWorldBootsAndRestarts()

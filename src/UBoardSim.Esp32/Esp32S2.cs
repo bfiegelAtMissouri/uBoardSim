@@ -4,6 +4,7 @@
 using System.Text;
 using UBoardSim.Esp32.Peripherals;
 using UBoardSim.Debug;
+using UBoardSim.Esp32.Usb;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32;
@@ -90,6 +91,10 @@ public sealed class Esp32S2 : IXtensaDebugTarget
         ++Resets;
         Rebooted?.Invoke();
     }
+
+    /// <summary>Connects a USB host to the chip's USB pins (GPIO 19 and 20), as a board's USB connector does: the host
+    /// supplies VBUS and talks to the USB-OTG controller.</summary>
+    public void PlugIn(UsbHostPort host) => Bus.Peripherals.UsbOtg.Attach(host);
 
     /// <summary>Loads the mask ROM from Espressif's ROM ELF file (esp32s2_rev0_rom.elf from espressif/esp-rom-elfs):
     /// its segments, its allocated sections, and the copies of its RAM initializers that the reset handler reads.

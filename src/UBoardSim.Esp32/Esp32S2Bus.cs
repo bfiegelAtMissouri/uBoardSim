@@ -5,6 +5,7 @@
 
 using System.Buffers.Binary;
 using UBoardSim.Esp32.Peripherals;
+using UBoardSim.Esp32.Usb;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32;
@@ -19,7 +20,7 @@ namespace UBoardSim.Esp32;
 /// and DPORT (0x3F400000). The cache reaches IRAM0 only from 0x40080000, DRAM0 only below 0x3FF80000, and DPORT only
 /// from 0x3F500000; the internal memories and the peripherals are there instead. Cache timing is not modeled.
 /// </summary>
-public sealed class Esp32S2Bus : IXtensaBus
+public sealed class Esp32S2Bus : IXtensaBus, IUsbDmaMemory
 {
     public const int SramSize = 320 * 1024;
     public const uint IramLow = 0x4002_0000, IramHigh = 0x4007_0000;
@@ -80,9 +81,12 @@ public sealed class Esp32S2Bus : IXtensaBus
     public void Reset(uint cause)
     {
         var old = Peripherals;
+        // The USB controller is reset in place, so that a host on its cable sees the device disconnect and connect again.
+        old.UsbOtg.SetReset(true);
+        old.UsbOtg.SetReset(false);
         bool rtcReset = RtcControl.ResetPowerOn == cause || RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
-        Peripherals = new Esp32S2Peripherals(mac, rtcReset ? null : old.Rtc, old.Efuse);
+        Peripherals = new Esp32S2Peripherals(mac, rtcReset ? null : old.Rtc, old.Efuse, old.UsbOtg);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
@@ -101,6 +105,40 @@ public sealed class Esp32S2Bus : IXtensaBus
         Peripherals.Tick(pendingCycles);
         pendingCycles = 0;
         InterruptsDirty = true;
+        ServiceUsb();
+    }
+
+    /// <summary>Runs the USB link and host when they have work.</summary>
+    void ServiceUsb()
+    {
+        if (!Peripherals.UsbOtg.Pending) return;
+        Peripherals.UsbOtg.Run(this);
+        InterruptsDirty = true;
+    }
+
+    /// <summary>Internal SRAM, the only memory the USB controller's DMA reaches here: its offset, or -1.</summary>
+    static int SramOffset(uint address, int length)
+    {
+        uint end = address + (uint)length;
+        if (DramLow <= address && DramHigh >= end) return (int)(address - DramLow);
+        if (IramLow <= address && IramHigh >= end) return (int)(address - IramLow);
+        return -1;
+    }
+
+    bool IUsbDmaMemory.Read(uint address, Span<byte> data)
+    {
+        int offset = SramOffset(address, data.Length);
+        if (0 > offset) return false;
+        Sram.AsSpan(offset, data.Length).CopyTo(data);
+        return true;
+    }
+
+    bool IUsbDmaMemory.Write(uint address, ReadOnlySpan<byte> data)
+    {
+        int offset = SramOffset(address, data.Length);
+        if (0 > offset) return false;
+        data.CopyTo(Sram.AsSpan(offset));
+        return true;
     }
 
     /// <summary>The MMU region and page of a cached address, or -1.</summary>
@@ -208,6 +246,7 @@ public sealed class Esp32S2Bus : IXtensaBus
             Peripherals.SpiExecutePending = false;
             Peripherals.Spi1.Execute(Flash, Psram);
         }
+        ServiceUsb();
     }
 
     public byte Read8(uint address)

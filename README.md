@@ -1142,9 +1142,12 @@ second-stage bootloader from flash at 0x1000, which reads the partition table at
   next device deadline.
 - Peripherals: DPORT (the interrupt matrix, the APP CPU's reset, clock, and stall, and the cache controls), UART0 to
   UART2 (received bytes arrive at the programmed baud rate), the GPIO matrix and IO_MUX (pull resistors, pin
-  interrupts, and the routing of peripheral signals), RTC_CNTL (reset causes, the RTC timer, and the RTC watchdog),
-  the two timer groups (two timers, the watchdog, and the slow clock calibration each), eFuse (the MAC address and
-  chip revision), SHA (SHA-1, SHA-256, SHA-384, and SHA-512 in its register mode), the SPI0 and SPI1 flash
+  interrupts, and the routing of peripheral signals), RTC_CNTL (reset causes, the RTC timer, the RTC watchdog, and
+  light and deep sleep waking on the RTC timer, EXT0, or EXT1), the RTC controller's one-shot ADC conversions
+  (`ClassicAdc`: the voltages `Esp32.SetVoltage` puts on the pins, as codes ESP-IDF's calibration reads back), the
+  two timer groups (two timers, the watchdog, and the slow clock calibration each), eFuse (the MAC address and chip
+  revision), SHA (SHA-1, SHA-256, SHA-384, and SHA-512 in its register mode), AES and RSA (`ClassicAes`,
+  `ClassicRsa`, finishing at once), the SPI0 and SPI1 flash
   controllers, I2S0 as a standard (not PDM) transmitter fed by the CPU through its FIFO, as FluidNC's I2S stepping
   does, or by its DMA descriptor chains, as ESP-IDF's I2S drivers do (`ClassicI2s`; see below), and the LED
   PWM controller's outputs (`ClassicLedc`: each channel's frequency and duty, without fades), and SPI2 and SPI3 as
@@ -1198,13 +1201,16 @@ S2's offsets.
   all as on the ESP32-S3; the S2's own system timer (`Esp32S2Systimer`: one 64-bit counter that gains the PLL or
   crystal step each APB clock, and three comparators), SYSTEM registers with the CPU-to-CPU software interrupts
   (`Esp32S2SystemRegisters`), interrupt matrix (95 sources, one core), and cache controller (`Esp32S2Extmem`, whose
-  operations finish at once); and the analog I2C master, with the bandgap offset calibration reading as done. Blocks
-  not listed, among them USB-OTG, the Wi-Fi MAC, I2C, SPI2 and SPI3, RMT, LEDC, and the ADCs' digital controller, are
-  register memory (the RTC ADC controllers are `RtcControl`'s, with the ESP32-S3's 12-bit codes).
+  operations finish at once); the analog I2C master, with the bandgap offset calibration reading as done; and the
+  ESP32-S3's USB-OTG controller, which `Esp32S2.PlugIn` connects to a USB host such as `UsbComputer`. Blocks not
+  listed, among them the Wi-Fi MAC, I2C, SPI2 and SPI3, RMT, LEDC, and the ADCs' digital controller, are register
+  memory (the RTC ADC controllers are `RtcControl`'s, with the ESP32-S3's 12-bit codes).
 - Reset: a software or watchdog reset, or `Esp32S2.Reset`, resets the core and peripherals and boots the ROM again;
   memory keeps its contents, and resets other than power-on keep the RTC domain.
-- Not modeled: a board, CircuitPython (which needs the S2's USB-OTG console), and the S2 core's configuration: the
-  core is the ESP32-S3's, so instructions the S2 lacks, such as the floating-point ones, are not refused.
+- CircuitPython for the LOLIN S2 Mini boots and answers at its REPL over USB; for a board whose status LED is a
+  NeoPixel it waits on the RMT, which is register memory.
+- Not modeled: a board, and the S2 core's configuration: the core is the ESP32-S3's, so instructions the S2 lacks,
+  such as the floating-point ones, are not refused.
 
 ## The ESP32-C3 chip
 

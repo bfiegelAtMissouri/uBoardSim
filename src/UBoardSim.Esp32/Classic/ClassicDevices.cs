@@ -274,16 +274,63 @@ public sealed class ClassicUart : IEspDevice
 }
 
 /// <summary>
-/// The classic ESP32's RTC_CNTL: the reset cause (RESET_STATE), software resets (OPTIONS0 SW_SYS_RST and
-/// SW_PROCPU_RST), the RTC slow clock time (150 kHz, latched by TIME_UPDATE), the RTC interrupt (INT_ENA at 0x3C to
-/// INT_CLR at 0x48), and the RTC watchdog (WDTCONFIG0 at 0x8C to WDTWPROTECT at 0xA4), which ESP-IDF's esp_restart
-/// arms and the bootloader uses. Sleep is not modeled.
+/// The classic ESP32's RTC_CNTL block (0x3FF48000), with RTC IO at +0x400 and SENS at +0x800: the reset cause
+/// (RESET_STATE), software resets (OPTIONS0 SW_SYS_RST and SW_PROCPU_RST), the RTC slow clock time (150 kHz, latched by
+/// TIME_UPDATE), the RTC interrupt (INT_ENA at 0x3C to INT_CLR at 0x48), the RTC watchdog (WDTCONFIG0 at 0x8C to
+/// WDTWPROTECT at 0xA4), which ESP-IDF's esp_restart arms and the bootloader uses, the RTC memory CRC (RTC_MEM_CONF at
+/// 0x100, a CRC-32 of the RTC fast memory words it names, in RTC_MEM_CRC_RES), the SAR ADCs (see
+/// <see cref="ClassicAdc"/>), and sleep. STATE0's SLEEP_EN puts the chip to sleep: deep sleep if DIG_PWC's
+/// DG_WRAP_PD_EN powers the digital domain down, light sleep otherwise. While it sleeps, the CPUs and the APB clock
+/// stop and the RTC slow clock runs. It wakes, by WAKEUP_STATE's WAKEUP_ENA, when the RTC time reaches SLP_TIMER0 and
+/// SLP_TIMER1 (the timer), when EXT_WAKEUP0's RTC GPIO is at EXT_WAKEUP_CONF's EXT_WAKEUP0_LV (EXT0), or when any
+/// EXT_WAKEUP1 pin is high or all are low by EXT_WAKEUP1_LV (EXT1, whose pins EXT_WAKEUP1_STATUS reports), after the
+/// wake delay of TIMER1's XTL_BUF_WAIT and CK8M_WAIT and 7 more slow clock cycles. WAKEUP_CAUSE then names the source;
+/// light sleep raises INT_RAW's SLP_WAKEUP, and deep sleep resets the chip with reset cause 5
+/// (DEEPSLEEP_RESET), keeping the RTC domain. GPIO, touch, ULP, and UART wakeups and sleep rejection are not modeled.
 /// </summary>
 public sealed class ClassicRtc : IEspDevice
 {
     const uint WatchdogBase = 0x8C;
     const uint WatchdogKey = 0x50D8_3AA1;
     public readonly RegRam Ram = new();
+
+    /// <summary>The GPIO of each RTC GPIO (ESP-IDF soc/esp32/include/soc/rtc_io_channel.h).</summary>
+    public static readonly int[] RtcPins = [36, 37, 38, 39, 34, 35, 25, 26, 33, 32, 4, 0, 2, 15, 13, 12, 14, 27];
+
+    // Nonzero reset values of the RTC_CNTL, RTC IO (+0x400), and SENS (+0x800) registers (ESP-IDF rtc_cntl_reg.h,
+    // rtc_io_reg.h, and sens_reg.h), apart from the watchdog's.
+    static readonly (uint Offset, uint Value)[] ResetValues =
+    [
+        (0x00, 0x1C49_2000), (0x18, 0x0030_0000), (0x1C, 0x2814_0403), (0x20, 0x0108_0000), (0x24, 0x1416_0A08),
+        (0x28, 0x1020_0A08), (0x2C, 0x1214_8001), (0x30, 0x0080_0000), (0x34, 0x3000), (0x38, 0x6000), (0x70, 0x2210),
+        (0x74, 0x02A0_0000), (0x7C, 0xA900_2400), (0x80, 0x0001_2925), (0x84, 0x0015_5550), (0x88, 0xAAAA_5000),
+        (0xD4, 0x13FF_0000), (0x13C, 0x0160_4280),
+        (0x484, 0x8000_0000), (0x488, 0x8000_0000), (0x48C, 0x8410_0010), (0x490, 0x6600_0000), (0x494, 0x5200_0000),
+        (0x498, 0x4A00_0000), (0x49C, 0x5200_0000), (0x4A0, 0x4A00_0000), (0x4A4, 0x5200_0000), (0x4A8, 0x5200_0000),
+        (0x4AC, 0x4A00_0000), (0x4B0, 0x4200_0000), (0x4B4, 0x0200_0000), (0x4B8, 0x0200_0000), (0x4C8, 0x0160_3160),
+        (0x800, 0x0007_0902), (0x808, 0x000A_000A), (0x80C, 0x0020_000A), (0x810, 0x0707_338F), (0x818, 0xC8),
+        (0x81C, 0x64), (0x820, 0x32), (0x824, 0x28), (0x828, 0x14), (0x82C, 0xF), (0x830, 0x0010_0200),
+        (0x834, 0xFFFF_FFFF), (0x838, 0xFFFF_FFFF), (0x84C, 0x0006_6002), (0x858, 0x0204_1000), (0x884, 0x0040_0800),
+        (0x88C, 0x3FFF_FFFF), (0x890, 0x0007_0902), (0x89C, 0x0300_0000), (0x8A0, 0x3), (0x8FC, 0x0160_5180),
+    ];
+
+    const uint State0 = 0x18, WakeupState = 0x38, IntRaw = 0x40, ExtWakeupConf = 0x60, DigPowerControl = 0x84;
+    const uint ExtWakeup1 = 0xCC, ExtWakeup1Status = 0xD0, MemoryConf = 0x100, MemoryCrc = 0x104, ExtWakeup0 = 0x4BC;
+    const uint TimerWakeup = 1u << 3, Ext0Wakeup = 1u << 0, Ext1Wakeup = 1u << 1;
+
+    /// <summary>The voltage on a GPIO, which the ADCs convert.</summary>
+    public Func<int, double> PinVolts { get; set; } = _ => 0;
+
+    /// <summary>The level on a GPIO, which the EXT0 and EXT1 wakeups watch.</summary>
+    public Func<int, bool> PinLevel { get; set; } = _ => false;
+
+    /// <summary>The RTC fast memory, which RTC_MEM_CONF's CRC reads.</summary>
+    public byte[] FastMemory { get; set; } = new byte[0x2000];
+
+    /// <summary>The chip sleeps: the CPUs and the APB clock stand still.</summary>
+    public bool Sleeping { get; private set; }
+    bool deepSleep;
+
     ulong slowTicks, timeLatch, watchdogCount;
     int watchdogStage;
     bool watchdogUnlocked = true;
@@ -293,8 +340,8 @@ public sealed class ClassicRtc : IEspDevice
 
     public ClassicRtc()
     {
+        foreach (var (offset, value) in ResetValues) Ram.Set(offset, value);
         SetResetCause(1);
-        Ram.Set(0x13C, 0x0160_4280);
         // The RTC watchdog's reset values (ESP-IDF rtc_cntl_reg.h): WDTCONFIG0 with WDT_FLASHBOOT_MOD_EN and
         // WDT_PAUSE_IN_SLP set, the stage timeouts, and WDTWPROTECT holding the key (TRM section 11.3.3), so the
         // watchdog takes writes until a program locks it.
@@ -311,17 +358,105 @@ public sealed class ClassicRtc : IEspDevice
     {
         Ram.Set(0x34, (Ram.Read(0x34) & ~0xFFFu) | cause | (cause << 6));
         ResetRequest = null;
+        Sleeping = false;
+        waking = null;
     }
 
     void Request(uint cause) => ResetRequest ??= cause;
+
+    ulong TimerTarget => Ram.Read(0x04) | (ulong)(Ram.Read(0x08) & 0xFFFF) << 32;
+
+    uint WakeupEnable => (Ram.Read(WakeupState) >> 11) & 0x7FF;
+
+    /// <summary>The wakeup sources whose condition holds now, as WAKEUP_CAUSE bits, with the EXT1 pins that hold.
+    /// </summary>
+    (uint Cause, uint Ext1Pins) Wakeups()
+    {
+        uint enable = WakeupEnable, cause = 0, ext1Pins = 0;
+        if (0 != (enable & TimerWakeup) && slowTicks >= TimerTarget) cause |= TimerWakeup;
+        uint conf = Ram.Read(ExtWakeupConf);
+        if (0 != (enable & Ext0Wakeup))
+        {
+            int rtcPin = (int)(Ram.Read(ExtWakeup0) >> 27);
+            if (RtcPins.Length > rtcPin && PinLevel(RtcPins[rtcPin]) == (0 != (conf & (1u << 30)))) cause |= Ext0Wakeup;
+        }
+        uint select = Ram.Read(ExtWakeup1) & 0x3FFFF;
+        if (0 != (enable & Ext1Wakeup) && 0 != select)
+        {
+            bool anyHigh = 0 != (conf & (1u << 31));
+            uint high = 0;
+            for (int pin = 0; RtcPins.Length > pin; ++pin)
+                if (0 != (select & (1u << pin)) && PinLevel(RtcPins[pin])) high |= 1u << pin;
+            if (anyHigh ? 0 != high : 0 == high) (cause, ext1Pins) = (cause | Ext1Wakeup, anyHigh ? high : select);
+        }
+        return (cause, ext1Pins);
+    }
+
+    // A wakeup's cause and EXT1 pins, while the chip waits out its wake delay.
+    (uint Cause, uint Ext1Pins)? waking;
+    ulong wakeAt, sleptAt;
+
+    /// <summary>The slow clock cycles from a wakeup to the CPU's run: TIMER1's XTL_BUF_WAIT and CK8M_WAIT and a delay
+    /// of 7, as ESP-IDF's esp_light_sleep_start accounts for the hardware (RTC_CNTL_WAKEUP_DELAY_CYCLES in
+    /// esp_hw_support/port/esp32/include/soc/rtc.h).</summary>
+    ulong WakeDelay
+    {
+        get
+        {
+            uint timer1 = Ram.Read(0x1C);
+            return ((timer1 >> 14) & 0x3FF) + ((timer1 >> 6) & 0xFF) + 7;
+        }
+    }
+
+    void CheckWakeup()
+    {
+        if (null == waking)
+        {
+            var found = Wakeups();
+            if (0 == found.Cause) return;
+            waking = found;
+            // A timer wakeup starts at its target, or when the chip went to sleep if that was later.
+            ulong from = 0 != (found.Cause & TimerWakeup) ? Math.Max(TimerTarget, sleptAt) : slowTicks;
+            wakeAt = from + WakeDelay;
+        }
+        if (slowTicks < wakeAt) return;
+        var (cause, ext1Pins) = waking.Value;
+        waking = null;
+        Sleeping = false;
+        Ram.Set(WakeupState, (Ram.Read(WakeupState) & ~0x7FFu) | cause);
+        if (0 != ext1Pins) Ram.Set(ExtWakeup1Status, ext1Pins);
+        Ram.Set(State0, Ram.Read(State0) & ~(1u << 31));
+        if (deepSleep) Request(5);
+        else Ram.Set(IntRaw, Ram.Read(IntRaw) | 1);
+    }
+
+    public ulong? NextDeadline => !Sleeping ? null
+        : null != waking ? (wakeAt > slowTicks ? wakeAt - slowTicks : 1)
+        : 0 != (WakeupEnable & TimerWakeup) ? (TimerTarget > slowTicks ? TimerTarget - slowTicks : 1) : null;
+
+    /// <summary>A CRC-32 (the IEEE polynomial) of RTC fast memory words <paramref name="first"/> to
+    /// <paramref name="first"/> + <paramref name="length"/>.</summary>
+    uint FastMemoryCrc(int first, int length)
+    {
+        uint crc = 0xFFFF_FFFF;
+        for (int i = 4 * first; FastMemory.Length > i && 4 * (first + length + 1) > i; ++i)
+        {
+            crc ^= FastMemory[i];
+            for (int b = 0; 8 > b; ++b) crc = (crc >> 1) ^ (0 != (crc & 1) ? 0xEDB8_8320 : 0);
+        }
+        return ~crc;
+    }
 
     public ClockDomain? Clock => ClockDomain.RtcSlow;
 
     public void Tick(ulong ticks)
     {
         slowTicks += ticks;
+        if (Sleeping) CheckWakeup();
         uint config = Ram.Read(WatchdogBase);
         if (0 == (config & (1u << 31))) return;
+        // WDT_PAUSE_IN_SLP stops the watchdog while the chip sleeps.
+        if (Sleeping && 0 != (config & (1u << 7))) return;
         watchdogCount += ticks;
         while (4 > watchdogStage)
         {
@@ -371,6 +506,37 @@ public sealed class ClassicRtc : IEspDevice
                 break;
             case 0x34: break;
             case 0x48: Ram.Set(0x40, Ram.Read(0x40) & ~value); break;
+            case State0:
+                Ram.Set(offset, value);
+                if (0 != (value & (1u << 31)) && !Sleeping)
+                {
+                    deepSleep = 0 != (Ram.Read(DigPowerControl) & (1u << 31));
+                    Sleeping = true;
+                    sleptAt = slowTicks;
+                    CheckWakeup();
+                }
+                break;
+            case ExtWakeup1:
+                Ram.Set(offset, value & ~(1u << 18));
+                if (0 != (value & (1u << 18))) Ram.Set(ExtWakeup1Status, 0);
+                break;
+            case MemoryConf:
+                if (0 != (value & (1u << 8)))
+                {
+                    Ram.Set(MemoryCrc, FastMemoryCrc((int)((value >> 9) & 0x7FF), (int)((value >> 20) & 0x7FF)));
+                    value |= 1u << 31;
+                }
+                else value &= ~(1u << 31);
+                Ram.Set(offset, value);
+                break;
+            case 0x854:
+                Ram.Set(offset, ClassicAdc.Measure(Ram.Read(offset), value, Ram.Read(0x834), Ram.Read(0x82C) & 3,
+                    0 != (Ram.Read(0x800) & (1u << 28)), false, PinVolts));
+                break;
+            case 0x894:
+                Ram.Set(offset, ClassicAdc.Measure(Ram.Read(offset), value, Ram.Read(0x838), (Ram.Read(0x82C) >> 2) & 3,
+                    0 != (Ram.Read(0x890) & (1u << 29)), true, PinVolts));
+                break;
             case WatchdogBase + 0x18:
                 watchdogUnlocked = WatchdogKey == value;
                 Ram.Set(offset, value);
