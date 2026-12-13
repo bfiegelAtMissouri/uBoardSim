@@ -1203,8 +1203,9 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   example).
 - **S2-12. RTC_CNTL, sleep, ULP, ADC, touch, and temperature sensor.** The S3's `RtcControl` through the offset map: as
   S3-11 for sleep (the internal SRAM keeps its contents in deep sleep), S3-23 for the ULP-FSM and ULP-RISC-V, and S3-19
-  for the sensors. The RTC ADC controllers give the ESP32-S3's 12-bit codes, where the S2's are 13 bits (`soc_caps.h`
-  SOC_ADC_RTC_MAX_BITWIDTH), so a reading is about half the chip's; the ADC2 arbiter (APB_SARADC's APB_ADC_ARB_CTRL) is
+  for the sensors. The RTC ADC controllers give 13-bit codes, those ESP-IDF's line-fitting calibration turns back into
+  the pin's voltage, from an eFuse at calibration version 2 with every calibration field 0; a chip's own fields, and so
+  its codes, differ by up to a few percent, which a board would measure. The ADC2 arbiter (APB_SARADC's APB_ADC_ARB_CTRL) is
   storage. The ADC digital controller is storage (S2-3). The DAC controls (SENS_SAR_DAC_CTRL1 and 2) are storage. The
   S2's RTC_CNTL_DIG_PWC has DG_DCDC fields (bits 21 to 23) where the S3's has CPU_TOP and Bluetooth fields, which the
   model does not read. The offset map sends 0x134, which the S2's header leaves empty, to the S3's
@@ -1420,7 +1421,6 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
     other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.
-11. The ESP32-S2: S2-12's 13-bit ADC codes; then S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2
-    entries.
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
 12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.

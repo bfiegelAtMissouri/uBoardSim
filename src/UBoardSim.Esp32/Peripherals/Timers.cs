@@ -461,6 +461,10 @@ public sealed class RtcControl : IEspDevice
     /// <summary>The voltage on a GPIO, for the ADCs. Pins nothing drives read 0 V.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
 
+    /// <summary>The ADC code for a voltage at an attenuation, on ADC1 or ADC2: the ESP32-S3's 12-bit
+    /// <see cref="SarAdc.Code"/> unless a chip with other ADCs sets it.</summary>
+    public Func<double, uint, bool, uint> AdcCode { get; set; } = SarAdc.Code;
+
     /// <summary>A touch pad's reading (pads 1 to 14 are GPIO1 to GPIO14): larger the more capacitance a finger adds.
     /// </summary>
     public Func<int, uint> TouchReading { get; set; } = _ => TouchUntouched;
@@ -828,7 +832,7 @@ public sealed class RtcControl : IEspDevice
         // RTC_CNTL_TOUCH_SLP_THRES: TOUCH_SLP_PAD resets to 15, no pad.
         Ram.Set(0x114, 15u << 27);
         // SENS_SAR_ATTEN1 and SENS_SAR_ATTEN2: 2 bits a channel.
-        Ulp.AdcCode = (unit, channel) => SarAdc.Code(PinVolts(channel + (0 == unit ? 1 : 11)),
+        Ulp.AdcCode = (unit, channel) => AdcCode(PinVolts(channel + (0 == unit ? 1 : 11)),
             (Ram.Read(0 == unit ? 0x814u : 0x838u) >> (2 * channel)) & 3, 1 == unit);
     }
 
@@ -1050,7 +1054,7 @@ public sealed class RtcControl : IEspDevice
         {
             bool adc2 = 0x830 == offset;
             uint previous = Ram.Read(offset);
-            Ram.Set(offset, SarAdc.Measure(previous, value, Ram.Read(adc2 ? 0x838u : 0x814u), adc2, PinVolts));
+            Ram.Set(offset, SarAdc.Measure(previous, value, Ram.Read(adc2 ? 0x838u : 0x814u), adc2, PinVolts, AdcCode));
             if (0 == (previous & (1u << 17)) && 0 != (value & (1u << 17))) cocpuInterruptRaw |= adc2 ? CocpuSaradc2 : CocpuSaradc1;
         }
         else Ram.Set(offset, value);

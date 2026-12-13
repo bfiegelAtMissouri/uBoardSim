@@ -62,7 +62,17 @@ public sealed class Esp32S2 : IXtensaDebugTarget
         Core.Reset();
         Bus.CodeMapChanged += Core.InvalidateCode;
         ConnectConsole();
+        ConnectAnalogInputs();
     }
+
+    readonly Dictionary<int, double> pinVolts = [];
+
+    /// <summary>Puts <paramref name="volts"/> on GPIO <paramref name="gpio"/> for the ADCs to convert (ADC1 channels 0
+    /// to 9 are GPIO1 to GPIO10, ADC2 channels 0 to 9 GPIO11 to GPIO20).</summary>
+    public void SetVoltage(int gpio, double volts) => pinVolts[gpio] = volts;
+
+    void ConnectAnalogInputs() =>
+        Bus.Peripherals.Rtc.PinVolts = gpio => pinVolts.TryGetValue(gpio, out double volts) ? volts : 0;
 
     /// <summary>Called with each byte UART0 sends.</summary>
     public event Action<byte>? ConsoleWritten;
@@ -94,6 +104,7 @@ public sealed class Esp32S2 : IXtensaDebugTarget
         Core.Reset();
         Core.InvalidateCode();
         ConnectConsole();
+        ConnectAnalogInputs();
         ++Resets;
         Rebooted?.Invoke();
     }

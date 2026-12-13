@@ -28,7 +28,7 @@ public class Esp32S2Tests
     const string DevKitCircuitPythonVariable = "UBOARDSIM_ESP32S2_DEVKITC_CIRCUITPYTHON";
     const string PeripheralsVariable = "UBOARDSIM_ESP32S2_PERIPHERALS";
 
-    [Fact(DisplayName = "ESP32-S2: through ESP-IDF's drivers, I2C0 reads a BME280's chip ID and finds no device at 0x50, SPI2 exchanges bytes through its buffer words and its DMA, the RMT sends 30 pixels by refilling its memory, LEDC drives 5 kHz from the APB clock and 100 Hz from REF_TICK, and I2S0 sends Philips frames by DMA")]
+    [Fact(DisplayName = "ESP32-S2: through ESP-IDF's drivers, I2C0 reads a BME280's chip ID and finds no device at 0x50, SPI2 exchanges bytes through its buffer words and its DMA, the RMT sends 30 pixels by refilling its memory, LEDC drives 5 kHz from the APB clock and 100 Hz from REF_TICK, I2S0 sends Philips frames by DMA, and the one-shot ADC reads 1.5 V as a 13-bit code that line-fitting calibration turns back into 1500 mV")]
     public void EspIdfPeripherals()
     {
         string? rom = Environment.GetEnvironmentVariable(RomVariable);
@@ -39,6 +39,7 @@ public class Esp32S2Tests
         var chip = new Esp32S2(4 << 20, 0);
         chip.LoadRom(File.ReadAllBytes(rom));
         foreach (var part in plan.Parts) chip.LoadFlash(part.Offset, part.Data);
+        chip.SetVoltage(3, 1.5);
         var frames = new List<bool[]>();
         var i2sFrames = new List<UBoardSim.Esp32.Classic.I2sFrame>();
         void Connect()
@@ -63,6 +64,12 @@ public class Esp32S2Tests
         Assert.Contains("rmt 0", console);
         Assert.Contains("ledc timers 0 0", console);
         Assert.Contains("ledc channels 0 0", console);
+        // 1.5 V at 12 dB: 1500 * 6328 / 2000 is about 4746, above any 12-bit code; the calibration (version 2 in the
+        // eFuse) gives 1500 mV back.
+        var adc = System.Text.RegularExpressions.Regex.Match(console, @"adc 0 raw (\d+) cali 0 mv (\d+)");
+        Assert.True(adc.Success, console);
+        Assert.InRange(int.Parse(adc.Groups[1].Value), 4740, 4750);
+        Assert.Equal("1500", adc.Groups[2].Value);
         Assert.Contains("done", console);
         var gpio = chip.Bus.Peripherals.Gpio;
         var (fastHz, fastDuty) = Assert.IsType<(double, int)>(chip.Bus.Peripherals.Ledc.Output(gpio, 17));
@@ -329,6 +336,32 @@ public class Esp32S2Tests
         Assert.Equal(1u << 9, peripherals.CpuLines() & (1u << 9));
         Assert.Equal(1u, chip.Bus.Read32(0x3F41_F0A0) & 1);    // INT_ST_TIMERS
         Assert.Equal(1u << 15, chip.Bus.Read32(0x3F4C_217C) & (1u << 15));   // INTR_STATUS_0
+    }
+
+    [Fact(DisplayName = "ESP32-S2: the RTC ADCs give 13-bit codes, saturating at 8191, and ESP-IDF's line-fitting calibration of a code gives the pin's voltage back")]
+    public void AdcThirteenBitCodes()
+    {
+        var chip = new Esp32S2();
+        // SENS_SAR_ATTEN1 (DR_REG_SENS_BASE + 0x14): channel 2 (GPIO3) at 12 dB; SENS_SAR_MEAS1_CTRL2 (+0x0C): EN_PAD
+        // bit 2 (bit 21), then START (bit 17). DONE is bit 16 and DATA bits 0 to 15.
+        chip.Bus.Write32(0x3F40_8814, 3u << 4);
+        uint Measure(double volts)
+        {
+            chip.SetVoltage(3, volts);
+            chip.Bus.Write32(0x3F40_880C, 1u << 21);
+            chip.Bus.Write32(0x3F40_880C, 1u << 21 | 1u << 17);
+            uint value = chip.Bus.Read32(0x3F40_880C);
+            Assert.Equal(1u << 16, value & (1u << 16));
+            return value & 0xFFFF;
+        }
+        uint code = Measure(1.5);
+        Assert.InRange(code, 4096u, 8191u);
+        Assert.InRange(Esp32S2SarAdc.Millivolts(code, 3, false), 1499, 1501);
+        Assert.Equal(Esp32S2SarAdc.MaximumCode, Measure(3.3));
+        Assert.Equal(0u, Measure(0));
+        // ADC2 and the lower attenuations use their own calibration points: 600 mV is reading 6110 on ADC1 at 0 dB.
+        Assert.InRange(Esp32S2SarAdc.Code(0.6, 0, false), 6105u, 6115u);
+        Assert.InRange(Esp32S2SarAdc.Millivolts(Esp32S2SarAdc.Code(0.4, 1, true), 1, true), 399, 401);
     }
 
     [Fact(DisplayName = "ESP32-S2: the UART's receive threshold is CONF1 bits 0 to 8, apart from TXFIFO_EMPTY_THRHD from bit 9")]

@@ -135,9 +135,18 @@ public sealed class Esp32S2Peripherals
     /// attached; null for a new one.</param>
     public Esp32S2Peripherals(byte[] mac, RtcControl? rtc = null, Efuse? efuse = null, UsbOtg? usbOtg = null)
     {
-        Efuse = efuse ?? new Efuse(mac);
+        if (null == efuse)
+        {
+            efuse = new Efuse(mac);
+            // BLOCK2 word 4: BLK_VERSION_MINOR (bits 132 to 134) 2, ADC calibration version 2, with every calibration
+            // field 0 (esp_efuse_table.csv); ADC_CALIB (bits 128 to 131) and TEMP_CALIB (bits 135 to 143) 0.
+            efuse.SetFactoryWord(2, 4, 2u << 4);
+        }
+        Efuse = efuse;
         UsbOtg = usbOtg ?? new UsbOtg();
         Rtc = rtc ?? new RtcControl();
+        // The S2's RTC ADCs give 13-bit codes.
+        Rtc.AdcCode = Esp32S2SarAdc.Code;
         Entry[] entries =
         [
             new(0x00, "UART0", new OffsetMappedDevice(Uart[0], UartOffset), [SourceUart0]),

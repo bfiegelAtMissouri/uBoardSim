@@ -11,6 +11,8 @@
 #include "driver/ledc.h"
 #include "driver/i2s_std.h"
 #include "esp_heap_caps.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali_scheme.h"
 
 static void i2c(void)
 {
@@ -106,6 +108,25 @@ static void i2s(void)
     printf("i2s %d wrote %d\n", (int)err, (int)written);
 }
 
+static void adc(void)
+{
+    // ADC1 channel 2 is GPIO3; the test puts 1.5 V on it. 12 dB, the 13-bit one-shot width, and line-fitting
+    // calibration from the eFuse.
+    adc_oneshot_unit_handle_t unit;
+    adc_oneshot_unit_init_cfg_t unit_config = { .unit_id = ADC_UNIT_1 };
+    esp_err_t err = adc_oneshot_new_unit(&unit_config, &unit);
+    adc_oneshot_chan_cfg_t channel_config = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_13 };
+    if (ESP_OK == err) err = adc_oneshot_config_channel(unit, ADC_CHANNEL_2, &channel_config);
+    int raw = -1;
+    if (ESP_OK == err) err = adc_oneshot_read(unit, ADC_CHANNEL_2, &raw);
+    adc_cali_handle_t calibration;
+    adc_cali_line_fitting_config_t calibration_config = { .unit_id = ADC_UNIT_1, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_13 };
+    esp_err_t cali_err = adc_cali_create_scheme_line_fitting(&calibration_config, &calibration);
+    int millivolts = -1;
+    if (ESP_OK == cali_err) cali_err = adc_cali_raw_to_voltage(calibration, raw, &millivolts);
+    printf("adc %d raw %d cali %d mv %d\n", (int)err, raw, (int)cali_err, millivolts);
+}
+
 void app_main(void)
 {
     i2c();
@@ -113,5 +134,6 @@ void app_main(void)
     rmt();
     ledc();
     i2s();
+    adc();
     printf("done\n");
 }

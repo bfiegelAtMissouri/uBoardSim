@@ -72,20 +72,66 @@ public static class SarAdc
     /// START (bit 17) converts, and DONE (bit 16) with DATA (bits 0 to 15) carry the result. Returns the register value
     /// to store.
     /// </summary>
-    internal static uint Measure(uint previous, uint value, uint attenuations, bool adc2, Func<int, double> pinVolts)
+    internal static uint Measure(uint previous, uint value, uint attenuations, bool adc2, Func<int, double> pinVolts,
+        Func<double, uint, bool, uint>? code = null)
     {
         uint result = value & ~0x1_FFFFu;
         if (0 == (value & (1u << 17))) return result | (value & 0xFFFF);
         if (0 != (previous & (1u << 17))) return result | (previous & 0x1_FFFF);
         uint pads = (value >> 19) & 0xFFF;
-        uint code = 0;
         if (0 != pads)
         {
             int channel = System.Numerics.BitOperations.TrailingZeroCount(pads);
             uint attenuation = (attenuations >> (2 * channel)) & 3;
-            if (10 > channel) code = Code(pinVolts(channel + (adc2 ? 11 : 1)), attenuation, adc2);
+            if (10 > channel) result |= (code ?? Code)(pinVolts(channel + (adc2 ? 11 : 1)), attenuation, adc2);
         }
-        return result | 1u << 16 | code;
+        return result | 1u << 16;
+    }
+}
+
+/// <summary>
+/// The ESP32-S2's RTC SAR ADCs, which give 13-bit codes (ESP-IDF soc/esp32s2/include/soc/soc_caps.h
+/// SOC_ADC_RTC_MAX_BITWIDTH). The code for a pin's voltage is the one ESP-IDF's line-fitting calibration
+/// (esp_adc/esp32s2/adc_cali_line_fitting.c) turns back into the nearest voltage, with the eFuse this chip model has:
+/// calibration version 2 (BLK_VERSION_MINOR) and every calibration field 0, so each attenuation's reading at its high
+/// reference voltage is the offset base of efuse/esp32s2/esp_efuse_rtc_table.c plus the base it depends on. Readings
+/// above the top code saturate at 8191. As with the S3, noise and chip-to-chip spread are not modeled.
+/// </summary>
+public static class Esp32S2SarAdc
+{
+    public const uint MaximumCode = 8191;
+
+    // RTCCALIB_V2IDX_AnmH with the fields 0: A12H = 126 + A21H, A10H = 169 + A12H, A11H = -26 + A12H,
+    // A13H = 387 + A12H; A21H = 5815, A20H = 177 + A21H, A22H = 27 + A21H, A23H = 410 + A21H.
+    static readonly int[] Adc1HighReading = [6110, 5915, 5941, 6328];
+    static readonly int[] Adc2HighReading = [5992, 5815, 5842, 6225];
+    // The voltages those readings were taken at (adc_cali_line_fitting.c, version 2), per attenuation 0 to 3.
+    static readonly int[] HighMillivolts = [600, 800, 1000, 2000];
+
+    /// <summary>The calibrated millivolts ESP-IDF gives for a 13-bit reading at an attenuation (0 to 3, 0 to 12 dB):
+    /// coeff_a = 65536 * V_high / D_high, voltage = (raw * coeff_a / 64) / 1024, in ESP-IDF's integer arithmetic.
+    /// </summary>
+    public static int Millivolts(uint raw, uint attenuation, bool adc2)
+    {
+        int a = (int)(attenuation & 3);
+        uint coeffA = (uint)(65536 * HighMillivolts[a] / (adc2 ? Adc2HighReading : Adc1HighReading)[a]);
+        return (int)(raw * coeffA / (65536 / 1024) / 1024);
+    }
+
+    /// <summary>The 13-bit code whose calibrated reading is nearest <paramref name="volts"/>; 8191 at or above the top
+    /// code's reading, where the converter saturates.</summary>
+    public static uint Code(double volts, uint attenuation, bool adc2)
+    {
+        long want = (long)(Math.Max(0, volts) * 1000);
+        if (Millivolts(MaximumCode, attenuation, adc2) <= want) return MaximumCode;
+        uint best = 0;
+        long bestError = long.MaxValue;
+        for (uint raw = 0; MaximumCode >= raw; ++raw)
+        {
+            long error = Math.Abs(Millivolts(raw, attenuation, adc2) - want);
+            if (error < bestError) (best, bestError) = (raw, error);
+        }
+        return best;
     }
 }
 
