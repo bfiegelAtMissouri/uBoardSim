@@ -50,6 +50,17 @@ public sealed class ClassicLedc : IEspDevice
         return ChannelOutput(lowSpeed, signal - (lowSpeed ? LowSpeedSignal0 : HighSpeedSignal0));
     }
 
+    /// <summary>The level of output signal <paramref name="signal"/> at <paramref name="seconds"/>, with each period
+    /// starting at a whole multiple of the period from time 0 (HPOINT and the timer's own start are not modeled).
+    /// </summary>
+    public bool SignalLevel(int signal, double seconds)
+    {
+        if (SignalOutput(signal) is not Output output || 0 >= output.Duty) return false;
+        if (1 <= output.Duty || 0 >= output.Hz) return 1 <= output.Duty;
+        double phase = seconds * output.Hz;
+        return phase - Math.Floor(phase) < output.Duty;
+    }
+
     public Output ChannelOutput(bool lowSpeed, int channel)
     {
         uint channelBase = ChannelBase(lowSpeed, channel);

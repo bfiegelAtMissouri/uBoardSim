@@ -14,7 +14,10 @@ namespace UBoardSim.Esp32.Classic;
 /// the pads where function 0 is GPIO), the output and enable registers, FUNCn_IN_SEL_CFG routing pads to peripheral
 /// input signals and FUNCn_OUT_SEL_CFG routing peripheral output signals (or the GPIO output register, signal 256) to
 /// pads, and the pin interrupts (PINn INT_TYPE and INT_ENA, STATUS for edges, levels while they hold), shown to the
-/// APP and PRO CPUs separately. Pull-ups and pull-downs set the level of a pad nothing outside drives.
+/// APP and PRO CPUs separately. Pull-ups and pull-downs set the level of a pad nothing outside drives. A peripheral
+/// output signal's level comes from <see cref="ConnectSignal"/>'s source when one is connected, else from
+/// <see cref="SetSignal"/> (low until set); GPIO_PINn's PAD_DRIVER (bit 2) makes the pad open drain, releasing it
+/// instead of driving it high.
 /// </summary>
 public sealed class ClassicGpio : IEspDevice
 {
@@ -45,6 +48,8 @@ public sealed class ClassicGpio : IEspDevice
     /// <summary>Each output signal's enable from its peripheral, which most peripherals hold on.</summary>
     readonly bool[] signalEnable = Enumerable.Repeat(true, 512).ToArray();
     readonly bool?[] lastDriven = new bool?[Pins];
+    readonly Func<bool>?[] signalSource = new Func<bool>?[512];
+    readonly bool[] signalVaries = new bool[512];
 
     /// <summary>Called when a pad's driven level changes: the pin and its level, or null when nothing on the chip
     /// drives it.</summary>
@@ -86,9 +91,13 @@ public sealed class ClassicGpio : IEspDevice
         bool gpioEnable = 0 != (Enable & (1ul << pin));
         bool level, enable;
         if (GpioSignal == signal) (level, enable) = (0 != (Out & (1ul << pin)), gpioEnable);
-        else (level, enable) = (signalOut[signal], 0 != (config & (1u << 10)) ? gpioEnable : signalEnable[signal]);
+        else
+            (level, enable) = (signalSource[signal]?.Invoke() ?? signalOut[signal],
+                0 != (config & (1u << 10)) ? gpioEnable : signalEnable[signal]);
         level ^= 0 != (config & (1u << 9));
         enable ^= 0 != (config & (1u << 11));
+        // PAD_DRIVER: an open-drain pad drives only low.
+        if (level && 0 != (PinConfig[pin] & (1u << 2))) return null;
         return enable ? level : null;
     }
 
@@ -187,6 +196,15 @@ public sealed class ClassicGpio : IEspDevice
             if (MatrixPad(pin) && signal == (OutSelect[pin] & 0x1FF)) yield return pin;
     }
 
+    /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>, asked whenever a
+    /// pad's level is read. A source that <paramref name="varies"/> with time (a PWM wave, a frame being sent) is
+    /// read when a register read asks, and <see cref="PadChanged"/> does not report its changes.</summary>
+    public void ConnectSignal(int signal, Func<bool> level, bool varies = false)
+    {
+        signalSource[signal] = level;
+        signalVaries[signal] = varies;
+    }
+
     /// <summary>A peripheral drives its output signal.</summary>
     public void SetSignal(int signal, bool level, bool enable = true)
     {
@@ -199,6 +217,8 @@ public sealed class ClassicGpio : IEspDevice
     {
         for (int pin = 0; Pins > pin; ++pin)
         {
+            if (34 > pin && MatrixPad(pin) && GpioSignal != (OutSelect[pin] & 0x1FF) && signalVaries[OutSelect[pin] & 0x1FF])
+                continue;
             bool? now = Driven(pin);
             if (now == lastDriven[pin]) continue;
             lastDriven[pin] = now;

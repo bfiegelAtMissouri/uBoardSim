@@ -14,7 +14,9 @@ namespace UBoardSim.Esp32.Peripherals;
 /// TX_LOOP (S2 only) after TX_LOOP_NUM repeats when TX_LOOP_CNT_EN is set. Every TX_LIM symbols raise TX_THR_EVENT; with
 /// APB_CONF's MEM_TX_WRAP_EN the channel wraps to the start of its memory, and otherwise running off its end raises
 /// CHn_ERR. A finished frame is reported as WS2812 bits (a symbol whose high time exceeds its low time is a 1), which is
-/// how a NeoPixel reads it. Reception, the carrier, the idle level, and the TX_SIM synchronization are not modeled.
+/// how a NeoPixel reads it. <see cref="OutputLevel"/> gives a channel's output: the level of the symbol being sent, or
+/// when idle IDLE_OUT_LV if IDLE_OUT_EN is set and low if not. Reception, the carrier, and the TX_SIM synchronization
+/// are not modeled.
 /// </summary>
 public sealed class OlderRmt : IEspDevice
 {
@@ -46,6 +48,8 @@ public sealed class OlderRmt : IEspDevice
         public bool Running, MemoryEmpty, EndPending;
         public int ReadIndex, WriteIndex, SinceThreshold, LoopCount;
         public long TicksOwed;
+        /// <summary>The symbol being sent, once the channel has taken one.</summary>
+        public uint? Symbol;
         public readonly List<bool> Bits = [];
     }
 
@@ -206,9 +210,25 @@ public sealed class OlderRmt : IEspDevice
             c.SinceThreshold = 0;
             c.TicksOwed = 0;
             c.LoopCount = 0;
+            c.Symbol = null;
             c.Bits.Clear();
         }
         if (0 != (value & stop)) c.Running = false;
+    }
+
+    /// <summary>Channel <paramref name="n"/>'s output level: while it sends, symbol's first level until its second
+    /// duration remains and then its second; when idle, IDLE_OUT_LV (CHnCONF1 bit 18) if IDLE_OUT_EN (bit 19) is set,
+    /// and low if not.</summary>
+    public bool OutputLevel(int n)
+    {
+        var c = channel[n];
+        if (c.Running && c.Symbol is uint symbol && 0 > c.TicksOwed)
+        {
+            long secondTicks = ((symbol >> 16) & 0x7FFF) * ApbTicksPerRmtTick(n);
+            return -c.TicksOwed > secondTicks ? 0 != (symbol & 0x8000) : 0 != (symbol & 0x8000_0000);
+        }
+        uint conf1 = Conf1(n);
+        return 0 != (conf1 & (1u << 19)) && 0 != (conf1 & (1u << 18));
     }
 
     public void Tick(ulong ticks)
@@ -276,6 +296,7 @@ public sealed class OlderRmt : IEspDevice
                 break;
             }
             uint symbol = memory[baseWord + c.ReadIndex % blockWords];
+            c.Symbol = symbol;
             long duration0 = symbol & 0x7FFF, duration1 = (symbol >> 16) & 0x7FFF;
             bool level0 = 0 != (symbol & 0x8000), level1 = 0 != (symbol & 0x8000_0000);
             if (0 == duration0)

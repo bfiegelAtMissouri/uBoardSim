@@ -1030,19 +1030,24 @@ ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from
   LACT_USE_REFTICK (bit 9 of LACTCONFIG, set at reset) and LACT_RTC_ONLY say. RTCCALICFG reads RTC_CALI_RDY (bit 15) set
   at all times, and 0x8000 at reset where the header gives 0x13000; the calibration finishes at once. The watchdog's
   flash boot mode and CPU reset stage are ESP32-4's, and its interrupt gating ESP32-5's.
-- **ESP32-10. GPIO, IO_MUX, and RTC IO.** No peripheral model drives its GPIO matrix output signal
-  (`ClassicGpio.SetSignal` has no caller), so a pad routed through GPIO_FUNCn_OUT_SEL_CFG to a peripheral's signal (a
-  UART's TXD, SPI2's clock, a LEDC channel) is driven low, and GPIO_IN reads it low; `MksDlc32` takes I2S0's frames and
-  LEDC's frequency and duty from the models instead. No peripheral reads its input signal through GPIO_FUNCn_IN_SEL_CFG
-  either: the UARTs receive what the board sends them. An edge interrupt is latched only when a part outside the chip
-  changes a pad; a level the chip drives itself, through GPIO_OUT or a peripheral, never sets GPIO_STATUS (level
-  interrupts follow it). GPIO_PINn's PAD_DRIVER (bit 2, open drain) is ignored, so an open-drain output drives high.
-  IO_MUX is storage apart from each pad's MCU_SEL, FUN_IE, FUN_WPU, and FUN_WPD: the drive strength, the sleep fields,
-  and MCU_OE do nothing, and every IO_MUX register reads 0 at reset, where the manual's IO_MUX Pin List (section 6.10)
-  gives each pad a reset configuration (not compared pad by pad). RTC IO (section 6.5) and the sigma-delta modulator
-  (GPIO_SD at 0x3FF44F00) are storage. Input-only pads (34 to 39) and other pads with no driver and no pull read high.
-  To measure: `pinMode(4, INPUT_OUTPUT)`, `attachInterrupt(4, isr, CHANGE)` with an ISR that counts, toggle the pin
-  1,000 times with `digitalWrite`, and print the count; the chip counts the edges, and the simulator 0.
+- **ESP32-10. GPIO, IO_MUX, and RTC IO.** A pad routed through GPIO_FUNCn_OUT_SEL_CFG carries the levels
+  `Esp32Peripherals` connects to the output signals: the UARTs' TXD idle high, since a byte leaves at once (ESP32-11);
+  I2C's SCL and SDA released, since a transaction's bits are not drawn; an RMT channel's symbol levels while it sends
+  and its idle level otherwise; and a LEDC channel's PWM wave, with each period starting at a whole multiple of the
+  period from the peripherals' start rather than at the timer's start, and without HPOINT. The other output signals
+  (SPI2's and SPI3's clocks and data, I2S0, the PWM and pulse counter blocks) are driven low, and GPIO_IN reads them
+  low; `MksDlc32` takes I2S0's frames and LEDC's frequency and duty from the models. `ClassicGpio.PadChanged` reports a
+  level that changes at a register write, not the RMT's or LEDC's waves as they run. No peripheral reads its input
+  signal through GPIO_FUNCn_IN_SEL_CFG either: the UARTs receive what the board sends them. An edge interrupt is latched
+  only when a part outside the chip changes a pad; a level the chip drives itself, through GPIO_OUT or a peripheral,
+  never sets GPIO_STATUS (level interrupts follow it). GPIO_PINn's PAD_DRIVER (bit 2) makes a pad open drain, released
+  instead of driven high. IO_MUX is storage apart from each pad's MCU_SEL, FUN_IE, FUN_WPU, and FUN_WPD: the drive
+  strength, the sleep fields, and MCU_OE do nothing, and every IO_MUX register reads 0 at reset, where the manual's
+  IO_MUX Pin List (section 6.10) gives each pad a reset configuration (not compared pad by pad). RTC IO (section 6.5)
+  and the sigma-delta modulator (GPIO_SD at 0x3FF44F00) are storage. Input-only pads (34 to 39) and other pads with no
+  driver and no pull read high. To measure: `pinMode(4, INPUT_OUTPUT)`, `attachInterrupt(4, isr, CHANGE)` with an ISR
+  that counts, toggle the pin 1,000 times with `digitalWrite`, and print the count; the chip counts the edges, and the
+  simulator 0.
 - **ESP32-11. UART.** As S3-14 for the transmitter (a byte leaves at once, TXFIFO_EMPTY and TX_DONE stay raised, and
   INT_RAW reads 0x4002 at reset where the header gives 0), RXFIFO_TOUT (raised as soon as the receive FIFO holds a
   byte), the 128-byte receive FIFO whatever MEM_CONF (section 19.2: a 1024 x 8-bit RAM shared by the three UARTs), and
@@ -1084,8 +1089,7 @@ ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from
   ESP-IDF's classic_peripherals program reads a BME280's chip ID and sends 30 WS2812 pixels through them. Both have
   S2-16's and S2-17's limits: I2C is a master only, without clock stretching, timeout, or arbitration, and the RMT
   does not receive, has no carrier or idle level, and takes REF_TICK as 1 MHz and the APB clock as 80 MHz whatever the
-  CPU clock. Neither drives its GPIO matrix signals (ESP32-10): the devices on the bus and the frames are the models',
-  not the pads'.
+  CPU clock. The devices on the I2C bus and the RMT's frames are the models', not the pads' (ESP32-10).
 - **ESP32-16. AES and RSA.** Both are modeled (`ClassicAes`, `ClassicRsa`) and finish at once, where the chip takes
   some cycles; ESP-IDF's mbedTLS port gives FIPS-197's AES blocks and the right modular exponentiation, product, and
   remainder through them in the classic_peripherals program. AES_ENDIAN's byte and word orders other than its reset
@@ -1422,7 +1426,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
    TFT; then the other S3 entries.
 9. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-10. The ESP32: ESP32-10's peripheral pins, then ESP32-1's touch sensor and ESP32-2's
+10. The ESP32: ESP32-1's touch sensor and ESP32-2's
     other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.

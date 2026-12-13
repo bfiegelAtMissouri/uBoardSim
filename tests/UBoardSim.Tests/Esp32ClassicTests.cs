@@ -478,6 +478,72 @@ public class Esp32ClassicTests
         Assert.Equal(0x1602_2600u, peripherals.Read32(0x3FF5_60FC));  // DATE
     }
 
+    [Fact(DisplayName = "ESP32: pads routed through the GPIO matrix carry a UART's idle TXD, an RMT channel's idle level and symbols, a LEDC channel's PWM wave, and open-drain I2C and GPIO levels")]
+    public void PeripheralSignalsOnPads()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        const uint gpio = 0x3FF4_4000, ioMux = 0x3FF4_9000;
+        ulong Apb(ulong cycles) => cycles * (Esp32Peripherals.ReferenceHz / peripherals.ApbHz);
+        // A pad in GPIO matrix mode (MCU_SEL 2) with its input on (FUN_IE), output enabled, carrying a signal.
+        void Route(int pin, uint muxOffset, uint signal)
+        {
+            peripherals.Write32(ioMux + muxOffset, 2u << 12 | 1u << 9);
+            peripherals.Write32(gpio + 0x24, 1u << pin);
+            peripherals.Write32(gpio + 0x530 + 4 * (uint)pin, signal);
+        }
+        bool Pad(int pin) => 0 != (peripherals.Read32(gpio + 0x3C) & (1u << pin));
+
+        // U1TXD idles high.
+        Route(17, 0x50, Esp32Peripherals.SignalU1Txd);
+        Assert.True(Pad(17));
+
+        // RMT channel 0 on GPIO 4: low when idle, IDLE_OUT_LV with IDLE_OUT_EN, then a symbol high for 9 ticks and
+        // low for 3 at DIV_CNT 8 with REF_ALWAYS_ON.
+        const uint rmt = 0x3FF5_6000;
+        Route(4, 0x48, Esp32Peripherals.SignalRmt0);
+        Assert.False(Pad(4));
+        peripherals.Write32(rmt + 0x24, 0xF20 | 1u << 17 | 1u << 18 | 1u << 19);
+        Assert.True(Pad(4));
+        peripherals.Write32(rmt + 0x24, 0xF20 | 1u << 17);
+        peripherals.Write32(rmt + 0x20, 0x0110_0008);
+        peripherals.Write32(rmt + 0xF0, 1);
+        peripherals.Write32(rmt + 0x800, 9 | 1u << 15 | 3u << 16);
+        peripherals.Write32(rmt + 0x804, 0);
+        peripherals.Write32(rmt + 0x24, 0xF21 | 1u << 17);
+        peripherals.Tick(Apb(8 * 4));
+        Assert.True(Pad(4));
+        peripherals.Tick(Apb(8 * 6));
+        Assert.False(Pad(4));
+
+        // LEDC low-speed channel 0 on GPIO 5: timer 0 at 10 bits from the 80 MHz APB clock divided by 1, 78125 Hz
+        // (12.8 us), half duty.
+        Route(5, 0x6C, ClassicLedc.LowSpeedSignal0);
+        peripherals.Write32(0x3FF5_9160, 10 | 256u << 5 | 1u << 25);
+        peripherals.Write32(0x3FF5_90A8, 512 * 16);
+        peripherals.Write32(0x3FF5_90A0, 1u << 2 | 1u << 4);  // SIG_OUT_EN, PARA_UP
+        double period = Esp32Peripherals.ReferenceHz / 78125.0;
+        ulong Until(double fraction) => (ulong)(Math.Ceiling(peripherals.Elapsed / period) * period + fraction * period) - peripherals.Elapsed;
+        peripherals.Tick(Until(0.25));
+        Assert.True(Pad(5));
+        peripherals.Tick(Until(0.75));
+        Assert.False(Pad(5));
+
+        // I2C0's SDA on GPIO 21 with PAD_DRIVER set: released, the pad is high unless a part outside pulls it low.
+        Route(21, 0x7C, Esp32Peripherals.SignalI2c0Sda);
+        peripherals.Write32(gpio + 0x88 + 4 * 21, 1u << 2);
+        Assert.True(Pad(21));
+        peripherals.Gpio.SetInput(21, false);
+        Assert.False(Pad(21));
+        peripherals.Gpio.ReleaseInput(21);
+        // As a GPIO output with PAD_DRIVER: GPIO_OUT 0 drives low and 1 releases the pad.
+        peripherals.Write32(gpio + 0x530 + 4 * 21, 256);
+        peripherals.Write32(gpio + 0x0C, 1u << 21);
+        Assert.False(Pad(21));
+        peripherals.Write32(gpio + 0x08, 1u << 21);
+        Assert.Null(peripherals.Gpio.Driven(21));
+        Assert.True(Pad(21));
+    }
+
     [Fact(DisplayName = "ESP32: an RMT channel plays its RAM at +0x800, raising TX_THR_EVENT at bit 24 + n and TX_END at bit 3n; I2C0 counts SCL periods in APB cycles and raises TRANS_COMPLETE and source 49")]
     public void RmtAndI2cRegisters()
     {

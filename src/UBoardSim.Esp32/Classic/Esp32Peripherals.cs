@@ -118,10 +118,37 @@ public sealed class Esp32Peripherals
             new(0x75, "WIFI_MAC", WifiMac, [], 0x2000),
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
+        ConnectSignals();
         foreach (var group in TimerGroup) group.ResetRequested = cause => RequestReset(cause);
         clocked = Clocks.Select(c => entries.Where(e => 0 == e.Offset && c == e.Device.Clock)
             .Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+    }
+
+    /// <summary>GPIO matrix output signals (ESP-IDF soc/esp32/include/soc/gpio_sig_map.h) of the UARTs' TXD, the I2C
+    /// controllers' SCL and SDA, the RMT channels, and the LEDC channels.</summary>
+    public const int SignalU0Txd = 14, SignalU1Txd = 17, SignalU2Txd = 198, SignalI2c0Scl = 29, SignalI2c0Sda = 30,
+        SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalRmt0 = OlderRmt.TxSignal0;
+
+    /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix. A UART's TXD stays at its idle
+    /// level, high, since a byte leaves at once (ESP32-11); I2C's SCL and SDA are released, high, since a transaction's
+    /// bits are not drawn; an RMT channel gives the level of the symbol it sends, or its idle level; a LEDC channel
+    /// its PWM wave.</summary>
+    void ConnectSignals()
+    {
+        foreach (int signal in new[] { SignalU0Txd, SignalU1Txd, SignalU2Txd, SignalI2c0Scl, SignalI2c0Sda,
+                     SignalI2c1Scl, SignalI2c1Sda })
+            Gpio.ConnectSignal(signal, () => true);
+        for (int n = 0; 8 > n; ++n)
+        {
+            int channel = n;
+            Gpio.ConnectSignal(SignalRmt0 + n, () => Rmt.OutputLevel(channel), true);
+        }
+        for (int signal = ClassicLedc.HighSpeedSignal0; ClassicLedc.LowSpeedSignal0 + 8 > signal; ++signal)
+        {
+            int ledcSignal = signal;
+            Gpio.ConnectSignal(signal, () => Ledc.SignalLevel(ledcSignal, (double)Elapsed / ReferenceHz), true);
+        }
     }
 
     /// <summary>A reset a watchdog asked for (a reset cause), or null.</summary>
@@ -195,8 +222,12 @@ public sealed class Esp32Peripherals
     }
 
     /// <summary>Advances device time by <paramref name="reference"/> ticks of the reference clock.</summary>
+    /// <summary>Reference ticks since the peripherals were made.</summary>
+    public ulong Elapsed { get; private set; }
+
     public void Tick(ulong reference)
     {
+        Elapsed += reference;
         for (int d = 0; Clocks.Length > d; ++d)
         {
             // While the chip sleeps, the APB clock stops.
