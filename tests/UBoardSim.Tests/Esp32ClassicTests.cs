@@ -194,7 +194,7 @@ public class Esp32ClassicTests
 
     static BigInteger Hex(string text) => BigInteger.Parse("0" + text.Trim(), NumberStyles.HexNumber);
 
-    [Fact(DisplayName = "ESP32: through ESP-IDF's drivers, the one-shot ADC reads the pin voltages back through its calibration, the hardware AES and RSA give FIPS-197's and the arithmetic's results, a light sleep lasts its timer, and a deep sleep restarts the chip with DEEPSLEEP_RESET and the RTC memory kept")]
+    [Fact(DisplayName = "ESP32: through ESP-IDF's drivers, the one-shot ADC reads the pin voltages back through its calibration, the hardware AES and RSA give FIPS-197's and the arithmetic's results, I2C0 reads a BME280's chip ID at the bus's rate and reports a missing device, the RMT sends 30 WS2812 pixels at its resolution, a light sleep lasts its timer, and a deep sleep restarts the chip with DEEPSLEEP_RESET and the RTC memory kept")]
     public void EspIdfPeripherals()
     {
         byte[] rom = Rom();
@@ -207,6 +207,9 @@ public class Esp32ClassicTests
         chip.SetVoltage(36, 1.5);
         chip.SetVoltage(34, 0.5);
         chip.SetVoltage(25, 2.0);
+        chip.Bus.Peripherals.I2c[0].Devices.Add(new Bme280(0x76));
+        var frames = new List<bool[]>();
+        chip.Bus.Peripherals.Rmt.FrameSent = (_, bits) => frames.Add(bits);
         double deepSleepAt = 0, secondBootAt = 0;
         var line = new StringBuilder();
         chip.ConsoleWritten += b =>
@@ -241,6 +244,21 @@ public class Esp32ClassicTests
         Assert.Equal(BigInteger.ModPow(x, 65537, m), Hex(After(console, "rsa exp ")));
         Assert.Equal(x * x, Hex(After(console, "rsa mul ")));
         Assert.Equal(x * x % m, Hex(After(console, "rsa mod ")));
+
+        // ESP_ERR_NOT_FOUND is 0x105 (261). The BME280's chip ID is 0x60; reading it at 100 kHz takes 36 bit periods
+        // (two address bytes, the register, and the ID, each with its acknowledge), 360 us, besides the start, the
+        // restart, the stop, and the driver.
+        Assert.Contains("i2c probe 0x76 0 0x50 261", console);
+        string id = After(console, "i2c id ");
+        Assert.StartsWith("0 0x60 us ", id);
+        Assert.InRange(int.Parse(id["0 0x60 us ".Length..]), 360, 1000);
+        // 720 bits of 1.2 us each take 864 us.
+        string rmt = After(console, "rmt ");
+        Assert.StartsWith("0 us ", rmt);
+        Assert.InRange(int.Parse(rmt["0 us ".Length..]), 864, 1000);
+        var frame = Assert.Single(frames);
+        var expected = Enumerable.Range(0, 90).SelectMany(i => Enumerable.Range(0, 8).Select(b => 0 != ((3 * i) & (0x80 >> b))));
+        Assert.Equal(expected, frame);
 
         // ESP_SLEEP_WAKEUP_TIMER is 4 and ESP_RST_DEEPSLEEP 8. ESP-IDF shortens the sleep by its estimate of the time
         // to go to sleep and come back, which for the first light sleep takes the time back to the program as 476 us.
@@ -415,7 +433,7 @@ public class Esp32ClassicTests
         Assert.Equal(1234u, rtc.Read(0x90));
     }
 
-    [Fact(DisplayName = "ESP32: DPORT, the UARTs, LEDC, and I2S0 read their header reset values")]
+    [Fact(DisplayName = "ESP32: DPORT, the UARTs, LEDC, I2S0, I2C0 and I2C1, and the RMT read their header reset values")]
     public void ClassicResetValues()
     {
         var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
@@ -443,6 +461,70 @@ public class Esp32ClassicTests
         Assert.Equal(4u, peripherals.Read32(0x3FF4_F0AC));            // CLKM_CONF: CLKM_DIV_NUM 4
         Assert.Equal(0x0041_0186u, peripherals.Read32(0x3FF4_F0B0));  // SAMPLE_RATE_CONF
         Assert.Equal(16, peripherals.I2s0.SlotBits);
+        // I2C0 and I2C1 (ESP-IDF i2c_reg.h).
+        foreach (uint i2c in new uint[] { 0x3FF5_3000, 0x3FF6_7000 })
+        {
+            Assert.Equal(3u, peripherals.Read32(i2c + 0x04));              // CTR: SCL_FORCE_OUT, SDA_FORCE_OUT
+            Assert.Equal(0x0155_408Bu, peripherals.Read32(i2c + 0x18));    // FIFO_CONF
+            Assert.Equal(8u, peripherals.Read32(i2c + 0x40));              // SCL_START_HOLD
+            Assert.Equal(8u, peripherals.Read32(i2c + 0x54));              // SDA_FILTER_CFG
+            Assert.Equal(0x1604_2000u, peripherals.Read32(i2c + 0xF8));    // DATE
+        }
+        // The RMT (ESP-IDF rmt_reg.h): eight channels.
+        Assert.Equal(0x3110_0002u, peripherals.Read32(0x3FF5_6020));  // CH0CONF0
+        Assert.Equal(0xF20u, peripherals.Read32(0x3FF5_605C));        // CH7CONF1: MEM_OWNER, RX_FILTER_THRES
+        Assert.Equal(0x0040_0040u, peripherals.Read32(0x3FF5_60CC));  // CH7CARRIER_DUTY
+        Assert.Equal(0x80u, peripherals.Read32(0x3FF5_60EC));         // CH7_TX_LIM
+        Assert.Equal(0x1602_2600u, peripherals.Read32(0x3FF5_60FC));  // DATE
+    }
+
+    [Fact(DisplayName = "ESP32: an RMT channel plays its RAM at +0x800, raising TX_THR_EVENT at bit 24 + n and TX_END at bit 3n; I2C0 counts SCL periods in APB cycles and raises TRANS_COMPLETE and source 49")]
+    public void RmtAndI2cRegisters()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        const uint rmt = 0x3FF5_6000;
+        bool[]? sent = null;
+        peripherals.Rmt.FrameSent = (n, bits) => sent = 5 == n ? bits : null;
+        // Reference ticks for a count of APB cycles (40 MHz on the crystal, out of reset).
+        ulong Apb(ulong cycles) => cycles * (Esp32Peripherals.ReferenceHz / peripherals.ApbHz);
+        // Channel 5: DIV_CNT 8, two symbols and an end marker, TX_LIM 1.
+        peripherals.Write32(rmt + 0x20 + 8 * 5, 0x0110_0008);
+        peripherals.Write32(rmt + 0xF0, 1);
+        uint memory = rmt + 0x800 + 5 * 64 * 4;
+        peripherals.Write32(memory, 9 | 1u << 15 | 3u << 16);
+        peripherals.Write32(memory + 4, 3 | 1u << 15 | 9u << 16);
+        peripherals.Write32(memory + 8, 0);
+        peripherals.Write32(rmt + 0xD0 + 4 * 5, 1);
+        peripherals.Write32(rmt + 0xA8, 1u << 15 | 1u << (24 + 5));
+        // TX_START with REF_ALWAYS_ON, which counts the APB clock.
+        peripherals.Write32(rmt + 0x24 + 8 * 5, 0xF21 | 1u << 17);
+        // 24 symbol ticks of 8 APB cycles each: 192 cycles.
+        peripherals.Tick(Apb(190));
+        Assert.Null(sent);
+        Assert.NotEqual(0u, peripherals.Read32(rmt + 0xA0) & (1u << 29));
+        Assert.Equal(1u << 24, peripherals.Read32(rmt + 0x60 + 4 * 5) & (7u << 24));  // CH5STATUS: sending
+        peripherals.Tick(Apb(4));
+        Assert.Equal([true, false], sent);
+        Assert.NotEqual(0u, peripherals.Read32(rmt + 0xA4) & (1u << 15));
+        Assert.NotEqual(0u, peripherals.SourceStatus(0)[1] & (1u << (Esp32Peripherals.SourceRmt - 32)));
+
+        // I2C0: RSTART, WRITE of a missing device's address without the acknowledge checked, STOP. SCL low and high
+        // 100 cycles each: the 9-bit byte takes 9 * 201 APB cycles (the low period counts one more), the restart its
+        // hold and setup times (8 each) and 2, and the stop 2, 1829 in all.
+        const uint i2c = 0x3FF5_3000;
+        peripherals.Write32(i2c + 0x00, 100);
+        peripherals.Write32(i2c + 0x38, 100);
+        peripherals.Write32(i2c + 0x1C, 0x50 << 1);
+        peripherals.Write32(i2c + 0x58, 0 << 11);
+        peripherals.Write32(i2c + 0x5C, 1u << 11 | 1);
+        peripherals.Write32(i2c + 0x60, 3u << 11);
+        peripherals.Write32(i2c + 0x28, I2c.TransComplete);
+        peripherals.Write32(i2c + 0x04, 3 | 1u << 4 | 1u << 5);
+        peripherals.Tick(Apb(1826));
+        Assert.Equal(0u, peripherals.Read32(i2c + 0x20) & I2c.TransComplete);
+        peripherals.Tick(Apb(4));
+        Assert.NotEqual(0u, peripherals.Read32(i2c + 0x20) & I2c.TransComplete);
+        Assert.NotEqual(0u, peripherals.SourceStatus(0)[1] & (1u << (Esp32Peripherals.SourceI2c0 - 32)));
     }
 
     [Fact(DisplayName = "ESP32: a LEDC channel's frequency and duty come from its timer and DUTY, which DUTY_START applies and then clears")]

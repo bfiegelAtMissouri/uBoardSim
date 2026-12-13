@@ -14,7 +14,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// a device; a byte no device acknowledges ends the transaction with NACK when the command checks the acknowledge.
 /// The ESP32-S3's layout is the default; <see cref="ForEsp32S2"/> makes the ESP32-S2's, with 16 command registers,
 /// the older opcodes (RSTART 0, WRITE 1, READ 2, STOP 3, END 4), and SCL periods counted in APB clock cycles (or in
-/// 1 MHz REF_TICK cycles when CTR's REF_ALWAYS_ON is clear).
+/// 1 MHz REF_TICK cycles when CTR's REF_ALWAYS_ON is clear). <see cref="ForEsp32"/> makes the classic ESP32's, the
+/// S2's layout with SCL periods always counted in APB clock cycles and no SCL_WAIT_HIGH_PERIOD.
 /// </summary>
 public sealed class I2c : IEspDevice
 {
@@ -28,7 +29,7 @@ public sealed class I2c : IEspDevice
     readonly Queue<byte> transmit = new(), receive = new();
     readonly uint[] command;
     readonly int Commands;
-    readonly bool olderLayout;
+    readonly bool olderLayout, apbOnly;
     uint interruptRaw, interruptEnable;
     ulong? remaining;
     bool expectAddress, nacked;
@@ -54,9 +55,10 @@ public sealed class I2c : IEspDevice
     /// <summary>A controller in the ESP32-S3's layout.</summary>
     public I2c() : this(false) { }
 
-    I2c(bool olderLayout)
+    I2c(bool olderLayout, bool apbOnly = false)
     {
         this.olderLayout = olderLayout;
+        this.apbOnly = apbOnly;
         Commands = olderLayout ? 16 : 8;
         command = new uint[Commands];
     }
@@ -69,6 +71,17 @@ public sealed class I2c : IEspDevice
         foreach (var (offset, value) in new (uint, uint)[]
             { (0x04, 0xA0B), (0x18, 0x0555_408B), (0x40, 8), (0x44, 8), (0x50, 0x10), (0x54, 0x10), (0x98, 0x100),
               (0x9C, 0x100), (0xF8, 0x1905_2000) })
+            i2c.registers.Write(offset, value);
+        return i2c;
+    }
+
+    /// <summary>A controller in the classic ESP32's layout, with the header's reset values (ESP-IDF
+    /// soc/esp32/register/soc/i2c_reg.h).</summary>
+    public static I2c ForEsp32()
+    {
+        var i2c = new I2c(true, true);
+        foreach (var (offset, value) in new (uint, uint)[]
+            { (0x04, 3), (0x18, 0x0155_408B), (0x40, 8), (0x44, 8), (0x50, 8), (0x54, 8), (0xF8, 0x1604_2000) })
             i2c.registers.Write(offset, value);
         return i2c;
     }
@@ -132,6 +145,7 @@ public sealed class I2c : IEspDevice
     /// or RC fast 17.5 MHz, divided by SCLK_DIV_NUM + 1 and the fraction A/B).</summary>
     ulong ClockTicks(ulong cycles)
     {
+        if (apbOnly) return Math.Max(1, cycles);
         if (olderLayout) return Math.Max(1, 0 != (registers.Read(0x04) & (1u << 11)) ? cycles : 80 * cycles);
         uint c = ClockConf?.Invoke() ?? registers.Read(0x54);
         ulong a = (c >> 8) & 63, b = (c >> 14) & 63;
@@ -145,14 +159,15 @@ public sealed class I2c : IEspDevice
     {
         if (Commands <= commandIndex) { remaining = null; return; }
         // The S3's period fields are 9 bits, with SCL_WAIT_HIGH_PERIOD in bits 9 to 15 of SCL_HIGH_PERIOD; the S2's are
-        // 14 bits (10 for the start and setup times), with SCL_WAIT_HIGH_PERIOD in bits 14 to 27.
+        // 14 bits (10 for the start and setup times), with SCL_WAIT_HIGH_PERIOD in bits 14 to 27; the classic ESP32's
+        // are the S2's without SCL_WAIT_HIGH_PERIOD.
         uint mask = olderLayout ? 0x3FFFu : 0x1FFu;
         ulong cycles = 0;
         uint op = Op;
         if ((OpWrite == op || OpRead == op) && 0 != (command[commandIndex] & 255))
         {
             uint high = registers.Read(0x38);
-            uint wait = olderLayout ? (high >> 14) & 0x3FFF : (high >> 9) & 127;
+            uint wait = apbOnly ? 0 : olderLayout ? (high >> 14) & 0x3FFF : (high >> 9) & 127;
             cycles = ((registers.Read(0) & mask) + 1 + (high & mask) + wait) * 9u;
         }
         else if (OpRestart == op || OpStop == op)

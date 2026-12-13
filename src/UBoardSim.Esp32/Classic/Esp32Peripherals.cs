@@ -24,7 +24,7 @@ public sealed class Esp32Peripherals
 
     public const int SourceWifiMac = 0, SourceTg0T0 = 14, SourceTg1T0 = 18, SourceGpio = 22, SourceGpioNmi = 23, SourceFromCpu0 = 24,
         SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
-        SourceLedc = 43, SourceRtcCore = 46, SourceRsa = 51, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
+        SourceLedc = 43, SourceRtcCore = 46, SourceRmt = 47, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Offset = 0);
 
@@ -43,6 +43,9 @@ public sealed class Esp32Peripherals
     public readonly ClassicRsa Rsa = new();
     public readonly ClassicI2s I2s0 = new();
     public readonly ClassicLedc Ledc = new();
+    /// <summary>I2C0 and I2C1.</summary>
+    public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32(), Peripherals.I2c.ForEsp32()];
+    public readonly OlderRmt Rmt = OlderRmt.ForEsp32();
     /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
     public readonly ClassicSpi[] Spi = [new(), new()];
     public readonly ClassicFrontEnd FrontEnd = new();
@@ -96,6 +99,8 @@ public sealed class Esp32Peripherals
             new(0x4E, "I2C_MST", Analog, []),
             new(0x4F, "I2S0", I2s0, [SourceI2s0]),
             new(0x50, "UART1", Uart[1], [SourceUart1]),
+            new(0x53, "I2C0", I2c[0], [SourceI2c0]),
+            new(0x56, "RMT", Rmt, [SourceRmt]),
             new(0x58, "SLC", Slc, []),
             new(0x59, "LEDC", Ledc, []),
             new(0x5A, "EFUSE", Efuse, []),
@@ -106,6 +111,7 @@ public sealed class Esp32Peripherals
             new(0x64, "SPI2", Spi[0], [SourceSpi2]),
             new(0x65, "SPI3", Spi[1], [SourceSpi3]),
             new(0x66, "SYSCON", Syscon, []),
+            new(0x67, "I2C1", I2c[1], [SourceI2c1]),
             new(0x6E, "UART2", Uart[2], [SourceUart2]),
             new(0x73, "WIFI_MAC", WifiMac, [SourceWifiMac]),
             new(0x74, "WIFI_MAC", WifiMac, [], 0x1000),

@@ -935,13 +935,13 @@ the GPIO matrix's FUNCn_OUT_SEL fields, and the simulator's 0x100 (the GPIO outp
 Series SoC Errata were not checked against the models.
 
 The board at hand, an ESP32 DevKit-style board (an ESP32-WROOM module with a CH340 or CP2102 USB serial bridge on
-UART0), runs Arduino sketches that print to UART0, and no measurement below needs wiring. The simulator has no board of
-this kind (ESP32-20), so a sketch built for it runs on the `Esp32` chip alone. Every entry changes what some program can
-see. ESP32-15 makes Wire, RMT, and the other peripherals without a model fail, ESP32-1's touch sensor never finishes a
-measurement, ESP32-2's GPIO, touch, ULP, and UART wakeups never wake a sleeping chip, and ESP32-4, ESP32-6, ESP32-10,
-and ESP32-14 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the DevKit:
-ESP32-1, ESP32-2, ESP32-3, ESP32-4, ESP32-7, ESP32-10, ESP32-11, ESP32-12, ESP32-14, ESP32-16, and ESP32-17, each with a
-proposed measurement; the others follow from the manual and the headers.
+UART0), runs Arduino sketches that print to UART0, and no measurement below needs wiring. The simulator has no board
+of this kind (ESP32-20), so a sketch built for it runs on the `Esp32` chip alone. Every entry changes what some
+program can see. ESP32-15 makes PCNT, MCPWM, TWAI, and the other peripherals without a model fail, ESP32-1's touch
+sensor never finishes a measurement, ESP32-2's GPIO, touch, ULP, and UART wakeups never wake a sleeping chip, and
+ESP32-4, ESP32-6, ESP32-10, and ESP32-14 let a program run in the simulator that fails or behaves differently on the
+chip. Measurable on the DevKit: ESP32-1, ESP32-2, ESP32-3, ESP32-4, ESP32-7, ESP32-10, ESP32-11, ESP32-12, ESP32-14,
+ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from the manual and the headers.
 
 - **ESP32-1. Touch sensor, DACs, Hall sensor, and the ADC's timing.** The RTC controller's one-shot ADC conversion is
   modeled (`ClassicAdc`): the code for a pin's voltage is the one ESP-IDF's line-fitting calibration, with this chip's
@@ -990,10 +990,10 @@ proposed measurement; the others follow from the manual and the headers.
   DPORT_PERIP_RST_EN, 0x3FF000C4), and print the register: 0 on the chip, and the value written in the simulator.
 - **ESP32-5. Interrupt matrix.** The sources the simulator raises are WIFI_MAC (0), the timer groups' level sources (14
   to 21), GPIO and GPIO_NMI (22 and 23), FROM_CPU 0 to 3 (24 to 27), SPI2 and SPI3 (30 and 31), I2S0 (32), UART0 to
-  UART2 (34 to 36), RTC_CORE (46), and the timers' and LACT timers' edge sources (58, 59, 61, 62, 63, and 65). The other
-  sources in ESP-IDF's `interrupts.h` never rise: 1 to 13 (the radios, SLC, and UHCI), SPI0 and SPI1 (28 and 29), I2S1
-  (33), SDIO_HOST (37), ETH_MAC (38), PWM0 to PWM3 (39 to 42), LEDC (43: `Esp32Peripherals` names the source but routes
-  nothing to it), EFUSE (44), TWAI (45), RMT (47), PCNT (48), I2C_EXT0 and I2C_EXT1 (49 and 50), RSA (51), the SPI DMA
+  UART2 (34 to 36), RTC_CORE (46), RMT (47), I2C_EXT0 and I2C_EXT1 (49 and 50), and the timers' and LACT timers' edge
+  sources (58, 59, 61, 62, 63, and 65). The other sources in ESP-IDF's `interrupts.h` never rise: 1 to 13 (the radios,
+  SLC, and UHCI), SPI0 and SPI1 (28 and 29), I2S1 (33), SDIO_HOST (37), ETH_MAC (38), PWM0 to PWM3 (39 to 42), LEDC (43:
+  `Esp32Peripherals` names the source but routes nothing to it), EFUSE (44), TWAI (45), PCNT (48), RSA (51), the SPI DMA
   sources (52 to 54), WDT, TIMER1, and TIMER2 (55 to 57), the watchdogs' edge sources (60 and 64), and MMU_IA, MPU_IA,
   and CACHE_IA (66 to 68). Section 8.3.4's NMI mask, which the PID controller asserts, is not modeled. A timer's
   interrupt follows its raw status and its CONFIG's LEVEL_INT_EN and EDGE_INT_EN whatever INT_ENA_TIMERS says, and the
@@ -1074,13 +1074,18 @@ proposed measurement; the others follow from the manual and the headers.
   timer held in reset reports its frequency, and the low-speed timers' TICK_SEL clock is taken as the 80 MHz APB clock.
   To measure: `ledcAttach(2, 5000, 8)`, `ledcFade(2, 0, 255, 500)`, wait 600 ms, and print `ledcRead(2)`: 255 on the
   chip, 0 in the simulator.
-- **ESP32-15. Blocks with no model.** These are storage: I2C0 and I2C1, the RMT, PCNT, MCPWM0 and MCPWM1, TWAI, the
-  SD/MMC host, the Ethernet MAC, UHCI0 and UHCI1, the SDIO slave (HINF, SLC beyond the link registers the ROM reads, and
-  SLCHOST), the PID controller (chapter 13, 0x3FF1F000), the FRC timers (0x3FF47000), the RTC I2C controller, and the
-  ULP coprocessor (the ESP32-S3's `Ulp` model is not attached), whose programs never run. Their interrupts never rise
-  (ESP32-5), so ESP-IDF's I2C driver, which waits for its interrupt, reports a timeout for every transaction (Arduino's
-  `Wire` fails), and the RMT never finishes a frame (Arduino's `rgbLedWrite`, for example). Their registers read 0 at
-  reset where the header's values are not: 14 I2C, 33 RMT, 10 PCNT, 22 MCPWM, 26 UHCI, and 36 SDIO registers.
+- **ESP32-15. Blocks with no model.** These are storage: PCNT, MCPWM0 and MCPWM1, TWAI, the SD/MMC host, the Ethernet
+  MAC, UHCI0 and UHCI1, the SDIO slave (HINF, SLC beyond the link registers the ROM reads, and SLCHOST), the PID
+  controller (chapter 13, 0x3FF1F000), the FRC timers (0x3FF47000), the RTC I2C controller, and the ULP coprocessor (the
+  ESP32-S3's `Ulp` model is not attached), whose programs never run. Their interrupts never rise (ESP32-5), and their
+  registers read 0 at reset where the header's values are not: 10 PCNT, 22 MCPWM, 26 UHCI, and 36 SDIO registers.
+  I2C0 and I2C1 are the ESP32-S3's `I2c` in the classic layout (`I2c.ForEsp32`: the S2's 16 command registers and
+  older opcodes, SCL periods in APB cycles), and the RMT the S2's transmitter with eight channels (`OlderRmt.ForEsp32`);
+  ESP-IDF's classic_peripherals program reads a BME280's chip ID and sends 30 WS2812 pixels through them. Both have
+  S2-16's and S2-17's limits: I2C is a master only, without clock stretching, timeout, or arbitration, and the RMT
+  does not receive, has no carrier or idle level, and takes REF_TICK as 1 MHz and the APB clock as 80 MHz whatever the
+  CPU clock. Neither drives its GPIO matrix signals (ESP32-10): the devices on the bus and the frames are the models',
+  not the pads'.
 - **ESP32-16. AES and RSA.** Both are modeled (`ClassicAes`, `ClassicRsa`) and finish at once, where the chip takes
   some cycles; ESP-IDF's mbedTLS port gives FIPS-197's AES blocks and the right modular exponentiation, product, and
   remainder through them in the classic_peripherals program. AES_ENDIAN's byte and word orders other than its reset
@@ -1219,7 +1224,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   CONF reads 0x8C and STATUS 1 where the header gives 0.
 - **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (README), and the S2's Wi-Fi MAC is
   storage, so a program's Wi-Fi driver gets no answer from the MAC; what `esp_wifi_start` does then is unverified.
-- **S2-16. RMT.** `Esp32S2Rmt` transmits: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel
+- **S2-16. RMT.** `OlderRmt.ForEsp32S2` transmits: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel
   through it. Reception (RX_EN and RX_END), the receive filter, the carrier, the idle level, TX_SIM's synchronized
   start, and MEM_OWNER's errors are not modeled, and the REF_TICK clock is taken as 1 MHz and the APB clock, for
   REF_ALWAYS_ON, as 80 MHz whatever the CPU clock. A program that receives with the RMT (an infrared remote's codes,
@@ -1417,7 +1422,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
    TFT; then the other S3 entries.
 9. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-10. The ESP32: ESP32-15 (Wire and the RMT) and ESP32-10's peripheral pins, then ESP32-1's touch sensor and ESP32-2's
+10. The ESP32: ESP32-10's peripheral pins, then ESP32-1's touch sensor and ESP32-2's
     other wakeups; then ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.

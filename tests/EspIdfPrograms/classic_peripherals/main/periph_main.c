@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// The classic ESP32's ADC, AES, RSA, and sleep, through ESP-IDF's drivers: the simulator's tests run it and compare
-// what it prints with the models.
+// The classic ESP32's ADC, AES, RSA, I2C, RMT, and sleep, through ESP-IDF's drivers: the simulator's tests run it, with
+// a BME280 on I2C0, and compare what it prints with the models.
 
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +13,8 @@
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "driver/i2c_master.h"
+#include "driver/rmt_tx.h"
 
 static RTC_DATA_ATTR int boots;
 
@@ -98,6 +100,46 @@ static void rsa(void)
     mbedtls_mpi_free(&x); mbedtls_mpi_free(&y); mbedtls_mpi_free(&m); mbedtls_mpi_free(&z); mbedtls_mpi_free(&rr);
 }
 
+static void i2c(void)
+{
+    i2c_master_bus_config_t bus_config = {.i2c_port = 0, .sda_io_num = 21, .scl_io_num = 22,
+        .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true};
+    i2c_master_bus_handle_t bus;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &bus));
+    printf("i2c probe 0x76 %d 0x50 %d\n", (int)i2c_master_probe(bus, 0x76, 100), (int)i2c_master_probe(bus, 0x50, 100));
+    i2c_device_config_t device_config = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x76,
+        .scl_speed_hz = 100000};
+    i2c_master_dev_handle_t device;
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &device_config, &device));
+    uint8_t reg = 0xD0, id = 0;
+    int64_t before = esp_timer_get_time();
+    esp_err_t err = i2c_master_transmit_receive(device, &reg, 1, &id, 1, 100);
+    int64_t after = esp_timer_get_time();
+    printf("i2c id %d 0x%02x us %d\n", (int)err, id, (int)(after - before));
+}
+
+static void rmt(void)
+{
+    rmt_channel_handle_t channel;
+    rmt_tx_channel_config_t config = {.gpio_num = 18, .clk_src = RMT_CLK_SRC_DEFAULT, .resolution_hz = 10000000,
+        .mem_block_symbols = 64, .trans_queue_depth = 1};
+    ESP_ERROR_CHECK(rmt_new_tx_channel(&config, &channel));
+    rmt_encoder_handle_t encoder;
+    rmt_bytes_encoder_config_t bytes = {.bit0 = {.level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9},
+        .bit1 = {.level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3}, .flags.msb_first = 1};
+    ESP_ERROR_CHECK(rmt_new_bytes_encoder(&bytes, &encoder));
+    ESP_ERROR_CHECK(rmt_enable(channel));
+    // 30 pixels: more symbols than the channel's 64-word block holds, so the driver refills it at the threshold.
+    uint8_t pixels[90];
+    for (int i = 0; 90 > i; ++i) pixels[i] = (uint8_t)(3 * i);
+    rmt_transmit_config_t transmit = {.loop_count = 0};
+    int64_t before = esp_timer_get_time();
+    ESP_ERROR_CHECK(rmt_transmit(channel, encoder, pixels, sizeof pixels, &transmit));
+    esp_err_t err = rmt_tx_wait_all_done(channel, 1000);
+    int64_t after = esp_timer_get_time();
+    printf("rmt %d us %d\n", (int)err, (int)(after - before));
+}
+
 void app_main(void)
 {
     ++boots;
@@ -109,6 +151,8 @@ void app_main(void)
     adc();
     aes();
     rsa();
+    i2c();
+    rmt();
     esp_sleep_enable_timer_wakeup(200000);
     int64_t before = esp_timer_get_time();
     esp_light_sleep_start();

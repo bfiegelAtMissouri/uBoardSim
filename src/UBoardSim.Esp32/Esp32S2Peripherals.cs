@@ -58,7 +58,7 @@ public sealed class Esp32S2Peripherals
     public readonly Rsa Rsa = new();
     /// <summary>The USB-OTG controller, the S2's only USB device (ESP-IDF reg_base.h DR_REG_USB_BASE).</summary>
     public readonly UsbOtg UsbOtg;
-    public readonly Esp32S2Rmt Rmt = new();
+    public readonly OlderRmt Rmt = OlderRmt.ForEsp32S2();
     public readonly Ledc Ledc = new(LedcLayout.Esp32S2);
     /// <summary>I2S0 as a standard transmitter: the classic ESP32's model, whose registers the S2 shares.</summary>
     public readonly Classic.ClassicI2s I2s0 = Classic.ClassicI2s.ForEsp32S2();
