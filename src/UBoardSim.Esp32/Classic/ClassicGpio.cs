@@ -169,6 +169,18 @@ public sealed class ClassicGpio : IEspDevice
         return RawStatus() & routed;
     }
 
+    /// <summary>A pad with PIN_WAKEUP_ENABLE (GPIO_PINn bit 10) is at the level its level interrupt type (4 low, 5
+    /// high) names, which wakes the chip from light sleep.</summary>
+    public bool WakeupPending()
+    {
+        for (int pin = 0; Pins > pin; ++pin)
+        {
+            uint config = PinConfig[pin], type = (config >> 7) & 7;
+            if (0 != (config & (1u << 10)) && (4 == type || 5 == type) && (5 == type) == Level(pin)) return true;
+        }
+        return false;
+    }
+
     /// <summary>The GPIO interrupt to <paramref name="core"/>.</summary>
     public bool Interrupt(int core, bool nmi) => 0 != InterruptStatus(core, nmi);
 

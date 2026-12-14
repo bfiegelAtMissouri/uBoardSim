@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// The classic ESP32's ADC, AES, RSA, I2C, RMT, and sleep, through ESP-IDF's drivers: the simulator's tests run it, with
-// a BME280 on I2C0, and compare what it prints with the models.
+// The classic ESP32's ADC, AES, RSA, I2C, RMT, touch sensor, and sleep, through ESP-IDF's drivers: the simulator's
+// tests run it, with a BME280 on I2C0 and a finger on touch pad T0, and compare what it prints with the models.
 
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +15,8 @@
 #include "esp_system.h"
 #include "driver/i2c_master.h"
 #include "driver/rmt_tx.h"
+#include "driver/touch_sens.h"
+#include "hal/touch_sensor_ll.h"
 
 static RTC_DATA_ATTR int boots;
 
@@ -140,6 +142,32 @@ static void rmt(void)
     printf("rmt %d us %d\n", (int)err, (int)(after - before));
 }
 
+static void touch(void)
+{
+    // A 0.5 ms charge window (4000 cycles of the 8 MHz clock) on T0 (GPIO 4) and T2 (GPIO 2).
+    touch_sensor_sample_config_t sample = TOUCH_SENSOR_V1_DEFAULT_SAMPLE_CONFIG(0.5, TOUCH_VOLT_LIM_L_0V5,
+        TOUCH_VOLT_LIM_H_1V7);
+    touch_sensor_config_t config = TOUCH_SENSOR_DEFAULT_BASIC_CONFIG(1, &sample);
+    touch_sensor_handle_t sensor;
+    ESP_ERROR_CHECK(touch_sensor_new_controller(&config, &sensor));
+    touch_channel_config_t channel_config = {.abs_active_thresh = {40}, .charge_speed = TOUCH_CHARGE_SPEED_7,
+        .init_charge_volt = TOUCH_INIT_CHARGE_VOLT_DEFAULT, .group = TOUCH_CHAN_TRIG_GROUP_BOTH};
+    touch_channel_handle_t t0, t2;
+    ESP_ERROR_CHECK(touch_sensor_new_channel(sensor, 0, &channel_config, &t0));
+    ESP_ERROR_CHECK(touch_sensor_new_channel(sensor, 2, &channel_config, &t2));
+    ESP_ERROR_CHECK(touch_sensor_enable(sensor));
+    int64_t before = esp_timer_get_time();
+    ESP_ERROR_CHECK(touch_sensor_trigger_oneshot_scanning(sensor, 100));
+    int64_t after = esp_timer_get_time();
+    // ESP-IDF v6.0.1's touch_channel_read_data refuses TOUCH_CHAN_DATA_TYPE_RAW (its check requires the smooth type),
+    // so the raw counts come from the low-level layer it would call.
+    uint32_t touched = 0, untouched = 0;
+    touch_ll_read_chan_data(0, TOUCH_LL_READ_RAW, &touched);
+    touch_ll_read_chan_data(2, TOUCH_LL_READ_RAW, &untouched);
+    printf("touch t0 %u t2 %u us %d\n", (unsigned)touched, (unsigned)untouched, (int)(after - before));
+    ESP_ERROR_CHECK(touch_sensor_disable(sensor));
+}
+
 void app_main(void)
 {
     ++boots;
@@ -153,6 +181,7 @@ void app_main(void)
     rsa();
     i2c();
     rmt();
+    touch();
     esp_sleep_enable_timer_wakeup(200000);
     int64_t before = esp_timer_get_time();
     esp_light_sleep_start();

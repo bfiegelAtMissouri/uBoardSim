@@ -73,8 +73,22 @@ public sealed class Esp32 : IXtensaDebugTarget
     /// <summary>Puts <paramref name="volts"/> on GPIO <paramref name="gpio"/> for the ADCs to convert.</summary>
     public void SetVoltage(int gpio, double volts) => pinVolts[gpio] = volts;
 
-    void ConnectAnalogInputs() =>
+    readonly HashSet<int> touched = [];
+
+    /// <summary>A finger is on (or off) the touch pad on GPIO <paramref name="gpio"/>: the pad's count falls from
+    /// about 71 to about 10 in Arduino's default window (<see cref="ClassicRtc.TouchHz"/>).</summary>
+    public void SetTouched(int gpio, bool isTouched)
+    {
+        if (isTouched) touched.Add(gpio);
+        else touched.Remove(gpio);
+    }
+
+    void ConnectAnalogInputs()
+    {
         Bus.Peripherals.Rtc.PinVolts = gpio => pinVolts.TryGetValue(gpio, out double volts) ? volts : 0;
+        Bus.Peripherals.Rtc.TouchHz = gpio =>
+            touched.Contains(gpio) ? ClassicRtc.TouchedTouchHz : ClassicRtc.UntouchedTouchHz;
+    }
 
     void ConnectConsoles()
     {

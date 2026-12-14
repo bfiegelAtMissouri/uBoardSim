@@ -119,6 +119,7 @@ public sealed class Esp32Peripherals
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
         ConnectSignals();
+        Rtc.GpioWakeupPending = Gpio.WakeupPending;
         foreach (var group in TimerGroup) group.ResetRequested = cause => RequestReset(cause);
         clocked = Clocks.Select(c => entries.Where(e => 0 == e.Offset && c == e.Device.Clock)
             .Select(e => e.Device).ToArray()).ToArray();

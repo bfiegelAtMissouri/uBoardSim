@@ -194,7 +194,7 @@ public class Esp32ClassicTests
 
     static BigInteger Hex(string text) => BigInteger.Parse("0" + text.Trim(), NumberStyles.HexNumber);
 
-    [Fact(DisplayName = "ESP32: through ESP-IDF's drivers, the one-shot ADC reads the pin voltages back through its calibration, the hardware AES and RSA give FIPS-197's and the arithmetic's results, I2C0 reads a BME280's chip ID at the bus's rate and reports a missing device, the RMT sends 30 WS2812 pixels at its resolution, a light sleep lasts its timer, and a deep sleep restarts the chip with DEEPSLEEP_RESET and the RTC memory kept")]
+    [Fact(DisplayName = "ESP32: through ESP-IDF's drivers, the one-shot ADC reads the pin voltages back through its calibration, the hardware AES and RSA give FIPS-197's and the arithmetic's results, I2C0 reads a BME280's chip ID at the bus's rate and reports a missing device, the RMT sends 30 WS2812 pixels at its resolution, the touch sensor counts a touched and an untouched pad, a light sleep lasts its timer, and a deep sleep restarts the chip with DEEPSLEEP_RESET and the RTC memory kept")]
     public void EspIdfPeripherals()
     {
         byte[] rom = Rom();
@@ -208,6 +208,7 @@ public class Esp32ClassicTests
         chip.SetVoltage(34, 0.5);
         chip.SetVoltage(25, 2.0);
         chip.Bus.Peripherals.I2c[0].Devices.Add(new Bme280(0x76));
+        chip.SetTouched(4, true);
         var frames = new List<bool[]>();
         chip.Bus.Peripherals.Rmt.FrameSent = (_, bits) => frames.Add(bits);
         double deepSleepAt = 0, secondBootAt = 0;
@@ -244,6 +245,8 @@ public class Esp32ClassicTests
         Assert.Equal(BigInteger.ModPow(x, 65537, m), Hex(After(console, "rsa exp ")));
         Assert.Equal(x * x, Hex(After(console, "rsa mul ")));
         Assert.Equal(x * x % m, Hex(After(console, "rsa mod ")));
+        // Touch: 4000 cycles of the 8 MHz clock count 10 of the touched pad's cycles and 70 of the untouched one's.
+        Assert.StartsWith("t0 10 t2 70 us ", After(console, "touch "));
 
         // ESP_ERR_NOT_FOUND is 0x105 (261). The BME280's chip ID is 0x60; reading it at 100 kHz takes 36 bit periods
         // (two address bytes, the register, and the ID, each with its acknowledge), 360 us, besides the start, the
@@ -256,6 +259,8 @@ public class Esp32ClassicTests
         string rmt = After(console, "rmt ");
         Assert.StartsWith("0 us ", rmt);
         Assert.InRange(int.Parse(rmt["0 us ".Length..]), 864, 1000);
+        // Touch: 4000 cycles of the 8 MHz clock count 10 of the touched pad's cycles and 70 of the untouched one's.
+        Assert.StartsWith("t0 10 t2 70 us ", After(console, "touch "));
         var frame = Assert.Single(frames);
         var expected = Enumerable.Range(0, 90).SelectMany(i => Enumerable.Range(0, 8).Select(b => 0 != ((3 * i) & (0x80 >> b))));
         Assert.Equal(expected, frame);
@@ -476,6 +481,91 @@ public class Esp32ClassicTests
         Assert.Equal(0x0040_0040u, peripherals.Read32(0x3FF5_60CC));  // CH7CARRIER_DUTY
         Assert.Equal(0x80u, peripherals.Read32(0x3FF5_60EC));         // CH7_TX_LIM
         Assert.Equal(0x1602_2600u, peripherals.Read32(0x3FF5_60FC));  // DATE
+    }
+
+    [Fact(DisplayName = "ESP32: a GPIO at its PIN_WAKEUP_ENABLE level wakes a light sleep but not a deep sleep, and a timer-driven touch measurement below threshold wakes the chip")]
+    public void GpioAndTouchWakeups()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        const uint Rtc = 0x3FF4_8000, Sens = 0x3FF4_8800;
+        const ulong SlowTick = Esp32Peripherals.ReferenceHz / 150_000;
+        // GPIO 5: low-level wakeup (INT_TYPE 4, PIN_WAKEUP_ENABLE), held high.
+        peripherals.Gpio.SetInput(5, true);
+        peripherals.Write32(0x3FF4_9000 + 0x6C, 1u << 9 | 2u << 12);         // IO_MUX: GPIO, FUN_IE
+        peripherals.Write32(0x3FF4_4088 + 4 * 5, 4u << 7 | 1u << 10);
+        peripherals.Write32(Rtc + 0x38, 1u << (11 + 2));                    // WAKEUP_ENA: GPIO
+        peripherals.Write32(Rtc + 0x84, 1u << 31);                          // DG_WRAP_PD_EN: deep sleep
+        peripherals.Write32(Rtc + 0x18, 1u << 31);
+        peripherals.Gpio.SetInput(5, false);
+        peripherals.Tick(200 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);                              // the GPIO wakeup is light sleep only
+        peripherals.Rtc.SetResetCause(1);
+        peripherals.Gpio.SetInput(5, true);
+        peripherals.Write32(Rtc + 0x84, 0);
+        peripherals.Write32(Rtc + 0x18, 1u << 31);
+        peripherals.Tick(10 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        peripherals.Gpio.SetInput(5, false);
+        peripherals.Tick(SlowTick);
+        peripherals.Tick(103 * SlowTick);
+        Assert.False(peripherals.Rtc.Sleeping);
+        Assert.Equal(1u << 2, peripherals.Read32(Rtc + 0x38) & 0x7FF);      // WAKEUP_CAUSE: GPIO
+        Assert.Null(peripherals.ResetRequest);
+
+        // Touch: T0 (GPIO 4) in SET1 with threshold 40 and TOUCH_OUT_1EN, measured by the timer every 150 slow cycles
+        // for 0x1000 cycles of the 8 MHz clock; a finger arrives during the sleep.
+        peripherals.Write32(0x3FF4_4088 + 4 * 5, 0);
+        peripherals.Write32(Sens + 0x58, 1u << 25 | 0x1000);
+        peripherals.Write32(Sens + 0x8C, 1u << 0 | 1u << 20);
+        peripherals.Write32(Sens + 0x5C, 40u << 16);
+        peripherals.Write32(Sens + 0x84, 150u << 14);                       // TOUCH_SLEEP_CYCLES, START_FORCE clear
+        peripherals.Write32(Rtc + 0x38, 1u << (11 + 8));                    // WAKEUP_ENA: touch
+        peripherals.Write32(Rtc + 0x84, 1u << 31);
+        peripherals.Write32(Rtc + 0x18, 1u << 31 | 1u << 23);               // SLEEP_EN, TOUCH_SLP_TIMER_EN
+        peripherals.Tick(1000 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        Assert.Equal(71u, peripherals.Read32(Sens + 0x70) >> 16);
+        peripherals.Rtc.TouchHz = _ => ClassicRtc.TouchedTouchHz;
+        // Measurements take 77 slow cycles (0x1000 cycles of 8 MHz at 150 kHz, rounded up) and start 150 after the last
+        // ends, so they end at 77 + 227 k from the sleep; the one ending at 1212 is below threshold, and the wake delay
+        // of 103 follows.
+        peripherals.Tick(314 * SlowTick);
+        Assert.True(peripherals.Rtc.Sleeping);
+        peripherals.Tick(SlowTick);
+        Assert.False(peripherals.Rtc.Sleeping);
+        Assert.Equal(1u << 8, peripherals.Read32(Rtc + 0x38) & 0x7FF);      // WAKEUP_CAUSE: touch
+        Assert.Equal(10u, peripherals.Read32(Sens + 0x70) >> 16);
+        Assert.Equal(5u, peripherals.ResetRequest);
+    }
+
+    [Fact(DisplayName = "ESP32: a touch measurement started by software takes XPD_WAIT and TOUCH_MEAS_DELAY cycles of the 8 MHz clock, counts each enabled pad's cycles, and marks the pads below their thresholds")]
+    public void TouchMeasurement()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        var rtc = peripherals.Rtc;
+        rtc.TouchHz = gpio => 4 == gpio ? ClassicRtc.TouchedTouchHz : ClassicRtc.UntouchedTouchHz;
+        const uint sens = 0x3FF4_8800;
+        // 0x1000 cycles of measurement after 0xFF of power-on wait; T0 (GPIO 4) and T2 (GPIO 2), thresholds 40.
+        peripherals.Write32(sens + 0x58, 0xFFu << 16 | 0x1000);
+        peripherals.Write32(sens + 0x8C, 1u << 0 | 1u << 2 | (1u << 0 | 1u << 2) << 20);
+        peripherals.Write32(sens + 0x5C, 40u << 16);
+        peripherals.Write32(sens + 0x60, 40u << 16);
+        peripherals.Write32(sens + 0x84, 1u << 13);
+        peripherals.Write32(sens + 0x84, 1u << 13 | 1u << 12);
+        peripherals.Write32(sens + 0x84, 1u << 13);
+        Assert.Equal(0u, peripherals.Read32(sens + 0x84) & (1u << 10));
+        // 4351 cycles of 8 MHz are 82 cycles of the 150 kHz slow clock.
+        ulong slow = Esp32Peripherals.ReferenceHz / 150_000;
+        peripherals.Tick(81 * slow);
+        Assert.Equal(0u, peripherals.Read32(sens + 0x84) & (1u << 10));
+        peripherals.Tick(2 * slow);
+        uint ctrl2 = peripherals.Read32(sens + 0x84);
+        Assert.NotEqual(0u, ctrl2 & (1u << 10));
+        Assert.Equal(1u, ctrl2 & 0x3FF);                               // T0 is below its threshold
+        Assert.Equal(10u, peripherals.Read32(sens + 0x70) >> 16);      // T0: 20 kHz for 512 us
+        Assert.Equal(71u, peripherals.Read32(sens + 0x74) >> 16);      // T2: 140 kHz for 512 us
+        peripherals.Write32(sens + 0x84, 1u << 13 | 1u << 30);         // TOUCH_MEAS_EN_CLR
+        Assert.Equal(0u, peripherals.Read32(sens + 0x84) & 0x3FF);
     }
 
     [Fact(DisplayName = "ESP32: pads routed through the GPIO matrix carry a UART's idle TXD, an RMT channel's idle level and symbols, a LEDC channel's PWM wave, and open-drain I2C and GPIO levels")]

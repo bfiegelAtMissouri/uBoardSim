@@ -947,20 +947,29 @@ ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from
   modeled (`ClassicAdc`): the code for a pin's voltage is the one ESP-IDF's line-fitting calibration, with this chip's
   eFuse Vref of 1100 mV and its 12 dB lookup table, turns back into the nearest voltage, so `analogRead()` and
   `analogReadMilliVolts()` return. The conversion finishes at once, where the chip takes some microseconds; noise and
-  chip-to-chip spread are not modeled. The touch sensor's TOUCH_MEAS_DONE (SENS_SAR_TOUCH_CTRL2, read by
-  `touch_sensor_ll.h`) never sets, the DACs drive no pin, the Hall sensor reads nothing, and the digital controller
-  (APB_CTRL's SARADC registers and I2S0's ADC and DAC mode, section 22.5.3) is storage. To measure: print `micros()`
-  before and after `analogRead(36)` with nothing on the pin; the simulator prints the same value twice.
+  chip-to-chip spread are not modeled. The touch sensor (`ClassicRtc`) measures the enabled pads together for
+  SENS_SAR_TOUCH_CTRL1's XPD_WAIT and TOUCH_MEAS_DELAY cycles of an 8 MHz clock, started by software or by the timer
+  every TOUCH_SLEEP_CYCLES, counting each pad's charge and discharge cycles at a rate the board gives: 140 kHz untouched
+  and 20 kHz touched, which give 71 and 10 in Arduino's default window of 0x1000 cycles, where boards are reported to
+  read about 60 to 80 and 5 to 15. The rate does not depend on the slope, DREFH, DREFL, DRANGE, or tie settings, nor
+  does it vary from pad to pad or with noise; the pads below (or above) their thresholds become active and raise the
+  touch interrupt by TOUCH_OUT_1EN's group rule. Whether the chip measures the pads together or in turn is unverified.
+  The DACs drive no pin, the Hall sensor reads nothing, and the digital controller (APB_CTRL's SARADC registers and
+  I2S0's ADC and DAC mode, section 22.5.3) is storage. To measure: print `micros()` before and after `analogRead(36)`
+  with nothing on the pin, where the simulator prints the same value twice; and print `touchRead(T0)` with and without a
+  finger, and the `micros()` it takes, on the DevKit.
 - **ESP32-2. Sleep.** Light and deep sleep with the timer, EXT0, and EXT1 wakeups are modeled (`ClassicRtc`): the CPUs
   and the APB clock stop, the chip wakes after TIMER1's XTL_BUF_WAIT and CK8M_WAIT and 7 more slow clock cycles (as
   ESP-IDF's `esp_light_sleep_start` accounts for the hardware), and a deep sleep restarts the chip with reset cause 5
-  (DEEPSLEEP_RESET) and the RTC domain kept. The GPIO, touch, ULP, and UART wakeups (section 9.3.10) and sleep rejection
-  (9.3.11) are not modeled, so a program that sleeps on one of them sleeps on. In deep sleep the internal SRAM keeps its
-  contents, where the chip powers it down (section 9.3.9), and pad hold (6.7) is not modeled. RTC_MEM_CONF's CRC of the
-  RTC fast memory, which ESP-IDF's deep sleep entry and the ROM's wake stub check both read, is a CRC-32 here; the
-  chip's algorithm is unverified. ESP-IDF's classic_peripherals program measures 199,629 us of esp_timer time across a
-  200,000 us light sleep here. To measure: the same program on the DevKit, which prints that time and the ROM's `rst:0x5
-  (DEEPSLEEP_RESET)` after its deep sleep.
+  (DEEPSLEEP_RESET) and the RTC domain kept. A GPIO at the level of its level interrupt with PIN_WAKEUP_ENABLE wakes a
+  light sleep (not a deep sleep, as ESP-IDF's RTC_GPIO_TRIG_EN notes), and a touch measurement that raises the touch
+  interrupt during a sleep wakes either, the wake delay counting from the measurement's end. The ULP and UART wakeups
+  (section 9.3.10) and sleep rejection (9.3.11) are not modeled, so a program that sleeps on one of them sleeps on. In
+  deep sleep the internal SRAM keeps its contents, where the chip powers it down (section 9.3.9), and pad hold (6.7) is
+  not modeled. RTC_MEM_CONF's CRC of the RTC fast memory, which ESP-IDF's deep sleep entry and the ROM's wake stub check
+  both read, is a CRC-32 here; the chip's algorithm is unverified. ESP-IDF's classic_peripherals program measures
+  199,629 us of esp_timer time across a 200,000 us light sleep here. To measure: the same program on the DevKit, which
+  prints that time and the ROM's `rst:0x5 (DEEPSLEEP_RESET)` after its deep sleep.
 - **ESP32-3. Clocks.** The CPU clock follows RTC_CNTL_CLK_CONF's SOC_CLK_SEL and DPORT_CPU_PER_CONF's CPUPERIOD_SEL, but
   SOC_CLK_SEL 2 (RC_FAST_CLK) and 3 (the audio PLL) are taken as the crystal (Table 7.2-1 lists the four sources), and
   the crystal is 40 MHz whatever the module (a 26 MHz crystal is not modeled). The RTC slow clock is a fixed 150 kHz
@@ -1426,8 +1435,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
    TFT; then the other S3 entries.
 9. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-10. The ESP32: ESP32-1's touch sensor and ESP32-2's
-    other wakeups; then ESP32-3, ESP32-11,
+10. The ESP32: ESP32-3, ESP32-11,
     ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
     other ESP32 entries.
 11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.

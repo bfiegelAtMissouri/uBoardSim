@@ -286,7 +286,9 @@ public sealed class ClassicUart : IEspDevice
 /// EXT_WAKEUP1 pin is high or all are low by EXT_WAKEUP1_LV (EXT1, whose pins EXT_WAKEUP1_STATUS reports), after the
 /// wake delay of TIMER1's XTL_BUF_WAIT and CK8M_WAIT and 7 more slow clock cycles. WAKEUP_CAUSE then names the source;
 /// light sleep raises INT_RAW's SLP_WAKEUP, and deep sleep resets the chip with reset cause 5
-/// (DEEPSLEEP_RESET), keeping the RTC domain. GPIO, touch, ULP, and UART wakeups and sleep rejection are not modeled.
+/// (DEEPSLEEP_RESET), keeping the RTC domain. A GPIO at its PIN_WAKEUP_ENABLE level wakes a light sleep (GPIO), and a
+/// touch measurement that raises the touch interrupt during the sleep wakes either (touch). The touch sensor is modeled
+/// by its counts (see <see cref="TouchHz"/>). ULP and UART wakeups and sleep rejection are not modeled.
 /// </summary>
 public sealed class ClassicRtc : IEspDevice
 {
@@ -316,13 +318,33 @@ public sealed class ClassicRtc : IEspDevice
 
     const uint State0 = 0x18, WakeupState = 0x38, IntRaw = 0x40, ExtWakeupConf = 0x60, DigPowerControl = 0x84;
     const uint ExtWakeup1 = 0xCC, ExtWakeup1Status = 0xD0, MemoryConf = 0x100, MemoryCrc = 0x104, ExtWakeup0 = 0x4BC;
-    const uint TimerWakeup = 1u << 3, Ext0Wakeup = 1u << 0, Ext1Wakeup = 1u << 1;
+    // WAKEUP_ENA and WAKEUP_CAUSE bits (ESP-IDF esp_hw_support/port/esp32/include/soc/rtc.h RTC_*_TRIG_EN).
+    const uint TimerWakeup = 1u << 3, Ext0Wakeup = 1u << 0, Ext1Wakeup = 1u << 1, GpioWakeup = 1u << 2,
+        TouchWakeup = 1u << 8;
+
+    /// <summary>A GPIO with PIN_WAKEUP_ENABLE is at its level interrupt's level, which wakes a light sleep.</summary>
+    public Func<bool> GpioWakeupPending { get; set; } = () => false;
 
     /// <summary>The voltage on a GPIO, which the ADCs convert.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
 
     /// <summary>The level on a GPIO, which the EXT0 and EXT1 wakeups watch.</summary>
     public Func<int, bool> PinLevel { get; set; } = _ => false;
+
+    /// <summary>The touch pad on each hardware touch slot (SENS_SAR_TOUCH_ENABLE's bits and the TOUCH_OUT and
+    /// TOUCH_THRES halves): ESP-IDF's touch channels 0 to 9 with 8 and 9 swapped (touch_sensor_ll.h
+    /// TOUCH_LL_CHAN_SWAP), so slot 8 is T9 on GPIO 32 and slot 9 is T8 on GPIO 33.</summary>
+    public static readonly int[] TouchSlotPins = [4, 0, 2, 15, 13, 12, 14, 27, 32, 33];
+
+    /// <summary>The charge and discharge cycles a second of the touch pad on a GPIO, which a measurement counts for
+    /// SENS_SAR_TOUCH_CTRL1's TOUCH_MEAS_DELAY cycles of the 8 MHz clock. The rate does not depend on the slope,
+    /// DREFH, DREFL, or DRANGE settings here.</summary>
+    public Func<int, double> TouchHz { get; set; } = _ => UntouchedTouchHz;
+
+    /// <summary>An untouched pad's rate, giving 71 counts in Arduino's default window of 0x1000 cycles, where boards
+    /// are reported to read about 60 to 80; <see cref="TouchedTouchHz"/> gives 10, where touched pads read about 5 to
+    /// 15.</summary>
+    public const double UntouchedTouchHz = 140_000, TouchedTouchHz = 20_000;
 
     /// <summary>The RTC fast memory, which RTC_MEM_CONF's CRC reads.</summary>
     public byte[] FastMemory { get; set; } = new byte[0x2000];
@@ -374,6 +396,10 @@ public sealed class ClassicRtc : IEspDevice
     {
         uint enable = WakeupEnable, cause = 0, ext1Pins = 0;
         if (0 != (enable & TimerWakeup) && slowTicks >= TimerTarget) cause |= TimerWakeup;
+        // The GPIO wakeup works in light sleep only; the touch wakeup on a measurement that raised the touch interrupt
+        // while the chip slept.
+        if (0 != (enable & GpioWakeup) && !deepSleep && GpioWakeupPending()) cause |= GpioWakeup;
+        if (0 != (enable & TouchWakeup) && null != touchTriggeredAt) cause |= TouchWakeup;
         uint conf = Ram.Read(ExtWakeupConf);
         if (0 != (enable & Ext0Wakeup))
         {
@@ -390,6 +416,77 @@ public sealed class ClassicRtc : IEspDevice
             if (anyHigh ? 0 != high : 0 == high) (cause, ext1Pins) = (cause | Ext1Wakeup, anyHigh ? high : select);
         }
         return (cause, ext1Pins);
+    }
+
+    const uint TouchCtrl1 = 0x858, TouchThreshold = 0x85C, TouchOut = 0x870, TouchCtrl2 = 0x884, TouchEnable = 0x88C;
+    const uint TouchDone = 1u << 10, TouchActive = 0x3FF, TouchInterrupt = 1u << 6;
+    const double SlowHz = 150_000, TouchClockHz = 8e6;
+    // The slow clock cycle a touch measurement ends at, and the one the timer starts the next at.
+    ulong? touchEndsAt;
+    ulong touchNextAt;
+    // When a measurement during the sleep raised the touch interrupt.
+    ulong? touchTriggeredAt;
+
+    bool TouchTimerMode => 0 == (Ram.Read(TouchCtrl2) & (1u << 13)) && 0 != (Ram.Read(State0) & (1u << 23));
+
+    /// <summary>Starts a touch measurement: XPD_WAIT and then TOUCH_MEAS_DELAY cycles of the 8 MHz clock, all enabled
+    /// pads together.</summary>
+    void StartTouch(ulong at)
+    {
+        uint ctrl1 = Ram.Read(TouchCtrl1);
+        double cycles = (ctrl1 & 0xFFFF) + ((ctrl1 >> 16) & 0xFF);
+        touchEndsAt = at + Math.Max(1, (ulong)Math.Ceiling(cycles * SlowHz / TouchClockHz));
+        Ram.Set(TouchCtrl2, Ram.Read(TouchCtrl2) & ~TouchDone);
+    }
+
+    void EndTouch(ulong at)
+    {
+        touchEndsAt = null;
+        uint ctrl1 = Ram.Read(TouchCtrl1), enable = Ram.Read(TouchEnable);
+        double window = (ctrl1 & 0xFFFF) / TouchClockHz;
+        bool above = 0 != (ctrl1 & (1u << 24));
+        uint active = 0;
+        for (int slot = 0; TouchSlotPins.Length > slot; ++slot)
+        {
+            if (0 == (enable & (1u << slot))) continue;
+            uint count = (uint)Math.Min(0xFFFF, Math.Floor(TouchHz(TouchSlotPins[slot]) * window));
+            uint word = TouchOut + 4 * (uint)(slot / 2), shift = 0 == slot % 2 ? 16u : 0;
+            Ram.Set(word, (Ram.Read(word) & ~(0xFFFFu << (int)shift)) | count << (int)shift);
+            uint threshold = (Ram.Read(TouchThreshold + 4 * (uint)(slot / 2)) >> (int)shift) & 0xFFFF;
+            if (above ? count > threshold : count < threshold) active |= 1u << slot;
+        }
+        uint ctrl2 = Ram.Read(TouchCtrl2);
+        // The active pads stay until TOUCH_MEAS_EN_CLR clears them.
+        Ram.Set(TouchCtrl2, ctrl2 | active | TouchDone);
+        // TOUCH_OUT_1EN: an active pad in SET1 raises the interrupt; clear, one in SET1 and one in SET2 must be.
+        uint set1 = (enable >> 20) & 0x3FF, set2 = (enable >> 10) & 0x3FF;
+        bool raise = 0 != (ctrl1 & (1u << 25)) ? 0 != (active & set1) : 0 != (active & set1) && 0 != (active & set2);
+        if (raise) Ram.Set(IntRaw, Ram.Read(IntRaw) | TouchInterrupt);
+        if (raise && Sleeping && null == touchTriggeredAt) touchTriggeredAt = at;
+        touchNextAt = at + ((ctrl2 >> 14) & 0xFFFF);
+    }
+
+    /// <summary>The measurement timer starts (TOUCH_SLP_TIMER_EN with TOUCH_START_FORCE clear): a measurement now,
+    /// then one each TOUCH_SLEEP_CYCLES slow clock cycles after the last ends.</summary>
+    void StartTouchTimer()
+    {
+        touchNextAt = slowTicks;
+        TickTouch();
+    }
+
+    /// <summary>Runs the measurements due by now, each at its own time.</summary>
+    void TickTouch()
+    {
+        while (true)
+        {
+            if (touchEndsAt is ulong end)
+            {
+                if (slowTicks < end) return;
+                EndTouch(end);
+            }
+            if (!TouchTimerMode || slowTicks < touchNextAt) return;
+            StartTouch(touchNextAt);
+        }
     }
 
     // A wakeup's cause and EXT1 pins, while the chip waits out its wake delay.
@@ -415,8 +512,10 @@ public sealed class ClassicRtc : IEspDevice
             var found = Wakeups();
             if (0 == found.Cause) return;
             waking = found;
-            // A timer wakeup starts at its target, or when the chip went to sleep if that was later.
-            ulong from = 0 != (found.Cause & TimerWakeup) ? Math.Max(TimerTarget, sleptAt) : slowTicks;
+            // A timer wakeup starts at its target, or when the chip went to sleep if that was later; a touch wakeup at
+            // the measurement that raised the interrupt.
+            ulong from = 0 != (found.Cause & TimerWakeup) ? Math.Max(TimerTarget, sleptAt)
+                : 0 != (found.Cause & TouchWakeup) && touchTriggeredAt is ulong touchAt ? touchAt : slowTicks;
             wakeAt = from + WakeDelay;
         }
         if (slowTicks < wakeAt) return;
@@ -430,7 +529,9 @@ public sealed class ClassicRtc : IEspDevice
         else Ram.Set(IntRaw, Ram.Read(IntRaw) | 1);
     }
 
-    public ulong? NextDeadline => !Sleeping ? null
+    public ulong? NextDeadline => touchEndsAt is ulong end ? (end > slowTicks ? end - slowTicks : 1)
+        : TouchTimerMode ? (touchNextAt > slowTicks ? touchNextAt - slowTicks : 1)
+        : !Sleeping ? null
         : null != waking ? (wakeAt > slowTicks ? wakeAt - slowTicks : 1)
         : 0 != (WakeupEnable & TimerWakeup) ? (TimerTarget > slowTicks ? TimerTarget - slowTicks : 1) : null;
 
@@ -452,6 +553,7 @@ public sealed class ClassicRtc : IEspDevice
     public void Tick(ulong ticks)
     {
         slowTicks += ticks;
+        TickTouch();
         if (Sleeping) CheckWakeup();
         uint config = Ram.Read(WatchdogBase);
         if (0 == (config & (1u << 31))) return;
@@ -507,15 +609,20 @@ public sealed class ClassicRtc : IEspDevice
             case 0x34: break;
             case 0x48: Ram.Set(0x40, Ram.Read(0x40) & ~value); break;
             case State0:
+            {
+                bool wasTimer = TouchTimerMode;
                 Ram.Set(offset, value);
+                if (TouchTimerMode && !wasTimer) StartTouchTimer();
                 if (0 != (value & (1u << 31)) && !Sleeping)
                 {
                     deepSleep = 0 != (Ram.Read(DigPowerControl) & (1u << 31));
                     Sleeping = true;
                     sleptAt = slowTicks;
+                    touchTriggeredAt = null;
                     CheckWakeup();
                 }
                 break;
+            }
             case ExtWakeup1:
                 Ram.Set(offset, value & ~(1u << 18));
                 if (0 != (value & (1u << 18))) Ram.Set(ExtWakeup1Status, 0);
@@ -537,6 +644,20 @@ public sealed class ClassicRtc : IEspDevice
                 Ram.Set(offset, ClassicAdc.Measure(Ram.Read(offset), value, Ram.Read(0x838), (Ram.Read(0x82C) >> 2) & 3,
                     0 != (Ram.Read(0x890) & (1u << 29)), true, PinVolts));
                 break;
+            case TouchCtrl2:
+            {
+                // TOUCH_MEAS_DONE and the active pads are the sensor's; TOUCH_MEAS_EN_CLR clears the active pads.
+                uint before = Ram.Read(TouchCtrl2);
+                bool wasTimer = TouchTimerMode;
+                uint held = before & (TouchDone | TouchActive);
+                if (0 != (value & (1u << 30))) held &= ~TouchActive;
+                Ram.Set(offset, (value & ~(1u << 30 | TouchDone | TouchActive)) | held);
+                // A rising TOUCH_START_EN starts a measurement when TOUCH_START_FORCE gives the start to software.
+                if (0 != (value & (1u << 13)) && 0 != (value & (1u << 12)) && 0 == (before & (1u << 12)))
+                    StartTouch(slowTicks);
+                if (TouchTimerMode && !wasTimer) StartTouchTimer();
+                break;
+            }
             case WatchdogBase + 0x18:
                 watchdogUnlocked = WatchdogKey == value;
                 Ram.Set(offset, value);
