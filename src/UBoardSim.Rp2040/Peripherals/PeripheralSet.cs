@@ -182,6 +182,9 @@ public sealed class PeripheralSet
         }
     }
 
+    /// <summary>The level DREQs of blocks outside the set (the RP2350's SHA-256), by DREQ number.</summary>
+    public Func<int, bool>? ChipDreqLevel { get; set; }
+
     /// <summary>Whether the level DREQ <paramref name="dreq"/> is asserted.</summary>
     public bool DreqLevel(int dreq)
     {
@@ -212,7 +215,7 @@ public sealed class PeripheralSet
             2 => I2c[1].TransmitDreqReady,
             3 => I2c[1].ReceiveDreqReady,
             4 => Adc.DreqReady,
-            _ => false,
+            _ => ChipDreqLevel?.Invoke(dreq) ?? false,
         };
     }
 

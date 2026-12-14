@@ -33,7 +33,10 @@ public sealed class Rp2040Chip : IArmDebugTarget
     // NVIC interrupt numbers.
     public const int IrqTimer0 = 0, IrqPwmWrap = 4, IrqUsbctrl = 5, IrqPio0 = 7, IrqPio1 = 9, IrqDma0 = 11, IrqIoBank0 = 13,
         IrqSioProc0 = 15, IrqSpi0 = 18, IrqSpi1 = 19, IrqUart0 = 20, IrqUart1 = 21, IrqAdcFifo = 22, IrqI2c0 = 23,
-        IrqI2c1 = 24;
+        IrqI2c1 = 24, IrqRtc = 25;
+
+    /// <summary>RESETS's RTC bit.</summary>
+    const int ResetRtc = 15;
 
     public Rp2040Bus Bus { get; private set; } = null!;
     public CortexM0Plus[] Cores { get; private set; } = null!;
@@ -47,6 +50,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     public Resets Resets { get; private set; } = null!;
     public Watchdog Watchdog { get; }
     public Timer Timer { get; private set; } = null!;
+    public Rtc Rtc { get; private set; } = null!;
     public Uart[] Uart { get; private set; } = null!;
     public Ssi Ssi { get; private set; } = null!;
     public IoQspi IoQspi { get; private set; } = null!;
@@ -65,7 +69,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// <summary>Time since power-on, in picoseconds.</summary>
     public ulong TimePicoseconds { get; private set; }
 
-    UInt128 cpuRemainder, referenceRemainder, systemRemainder;
+    UInt128 cpuRemainder, referenceRemainder, systemRemainder, rtcRemainder;
     /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
     /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
     readonly int[] overrunCycles = new int[2];
@@ -138,7 +142,12 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Peripherals?.Detach();
         Peripherals = new PeripheralSet(false, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam);
         Gpio.FunctionOutput = Peripherals.FunctionOutput;
-        Resets.BlocksReset = Peripherals.Rebuild;
+        Rtc = new Rtc();
+        Resets.BlocksReset = blocks =>
+        {
+            Peripherals.Rebuild(blocks);
+            if (0 != (blocks & (1u << ResetRtc))) Rtc.Reset();
+        };
         Bus.Map(0x4003_C000, Peripherals.SpiSlot(0));
         Bus.Map(0x4004_0000, Peripherals.SpiSlot(1));
         Bus.Map(0x4004_4000, Peripherals.I2cSlot(0));
@@ -147,7 +156,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x4005_0000, Peripherals.PwmSlot);
         Bus.Map(0x4005_4000, Timer);
         Bus.Map(0x4005_8000, Watchdog);
-        Bus.Map(0x4005_C000, new RegisterMemory());                                             // RTC
+        Bus.Map(0x4005_C000, Rtc);
         Bus.Map(0x4006_0000, Rosc);
         Bus.Map(0x4006_4000, new RegisterMemory((0x0, 0xB1), (0x4, 0x91), (0x8, 0x100)));       // VREG_AND_CHIP_RESET
         Bus.Map(0x4006_C000, new RegisterMemory((0x0, 5)));                                     // TBMAN: ASIC
@@ -264,6 +273,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         if (p.I2c[0].Interrupt) lines |= 1u << IrqI2c0;
         if (p.I2c[1].Interrupt) lines |= 1u << IrqI2c1;
         if (p.Usb.Interrupt) lines |= 1u << IrqUsbctrl;
+        if (Rtc.Interrupt) lines |= 1u << IrqRtc;
         return lines;
     }
 
@@ -386,8 +396,19 @@ public sealed class Rp2040Chip : IArmDebugTarget
         return elapsed;
     }
 
-    /// <summary>Picoseconds until the timer's next alarm, or null.</summary>
+    /// <summary>Picoseconds until the timer's next alarm or, with RTC_IRQ enabled, the RTC's next second, or null.
+    /// </summary>
     ulong? TimerDeadlinePicoseconds()
+    {
+        ulong? timer = TimerAlarmPicoseconds();
+        ulong rtcHz = Clocks.RtcHz;
+        if (!Rtc.InterruptEnabled || Rtc.CyclesToNextSecond is not ulong rtcCycles || 0 == rtcHz) return timer;
+        UInt128 rtc = (UInt128)rtcCycles * PicosecondsPerSecond / rtcHz + 1;
+        ulong rtcPicoseconds = rtc > ulong.MaxValue ? ulong.MaxValue : (ulong)rtc;
+        return timer is ulong t ? Math.Min(t, rtcPicoseconds) : rtcPicoseconds;
+    }
+
+    ulong? TimerAlarmPicoseconds()
     {
         if (Execution.Halted && Timer.PausesForDebug) return null;
         ulong? ticks = Timer.TicksToNextAlarm;
@@ -415,6 +436,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         // SysTick's reference clock is the watchdog's tick (1 us at the usual setup); it stops while the cores are halted.
         if (0 != ticks && !debugHalted)
             foreach (var core in Cores) core.CountSysTickReference((uint)Math.Min(uint.MaxValue, ticks));
+        UInt128 rtcTotal = (UInt128)picoseconds * Clocks.RtcHz + rtcRemainder;
+        rtcRemainder = rtcTotal % PicosecondsPerSecond;
+        if (0 == (Resets.InReset & (1u << ResetRtc))) Rtc.Count((ulong)(rtcTotal / PicosecondsPerSecond));
         ulong sysHz = Clocks.SysHz;
         UInt128 systemTotal = (UInt128)picoseconds * sysHz + systemRemainder;
         ulong systemCycles = (ulong)(systemTotal / PicosecondsPerSecond);

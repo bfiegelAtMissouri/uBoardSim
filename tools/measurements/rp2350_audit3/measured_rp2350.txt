@@ -1,0 +1,50 @@
+Raspberry Pi Pico 2 W (RP2350), pico-sdk 2.3.1, rp2350_audit3.bin loaded with picotool, three runs as the program
+grew: the first without the HSTX and XIP sections, the second without the XIP section, the third with both. One
+repetition of the second run's output, with the third run's XIP lines:
+
+RP2350 audit 3
+RP2350-2 unique board ID 452ED68DA86C4FB4
+OTP rows 0x000 to 0x03f, raw:
+000: 204fb4 37a86c 1cd68d 38452e 32e2bc 3ab40c 0dedec 274b60
+008: 33e00b 37450c 29dd10 2d8c04 000000 000000 000000 000000
+010: 0a2c64 25783d 000000 000000 000000 000000 000000 000000
+018: 2d001e 000000 000000 000000 000000 000000 000000 000000
+020: 000000 000000 000000 000000 000000 000000 000000 000000
+028: 000000 000000 000000 000000 000000 000000 000000 000000
+030: 000000 000000 000000 000000 000000 000000 13d35c 390f3f
+038: 000000 000000 000000 000000 000000 000000 000000 000000
+RP2350-12 SHA-256
+abc:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad (60 us)
+abc with DMA:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad (37 us)
+two blocks:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1 (18 us)
+two blocks, unaligned:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1 (18 us)
+1M a:cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0 (25887 us)
+1M a with DMA:cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0 (32980 us)
+RP2350-13 HSTX, clk_sys 150000000 Hz, clk_hstx 150000000 Hz; reset CSR 0x10050600 EXPAND_SHIFT 0x01000100 STAT 0x00000200
+9 words written with EN clear: STAT 0x00000508, after clearing WOF 0x00000108
+N_SHIFTS 4: EMPTY after 764 cycles; STAT samples 6@52 512@210
+N_SHIFTS 32: EMPTY after 705 cycles; STAT samples 6@122 3@133 3@144 512@419
+RP2350-15 XIP stream: STAT 0x00000003 CTRL 0x00000083
+after 10 us: STAT 0x00000005 STREAM_CTR 2 STREAM_ADDR 0x00000108; words 10000111/10000111 10000111/10000111 10000111/10000111 10000111/10000111; then STAT 0x00000003 STREAM_CTR 0 STREAM_ADDR 0x00000110
+RP2350-9 aon_timer_start 1 running 1 TIMER 0x00010042
+crystal: 2500 ms of the AON timer in 2500006 us; aon_timer_get_time 1002.500
+LPOSC: TIMER 0x00020042
+LPOSC: 4656 ms of the AON timer in 5000004 us
+back to the crystal: TIMER 0x00010042
+alarm 1.5 s ahead fired after 1499989 us; TIMER 0x00010052 INTR 0x00000002
+after CLEAR: 0 ms, TIMER 0x00010042
+write without the password: TIMER 0x00010042 BADPASSWD 1
+done
+
+The first run (the board fresh from another program, with the timer stopped) printed TIMER 0x00010002 where the second
+printed 0x00010042: the second started with the timer still running and its alarm still set from the first, across
+picotool's reboot. Its other differences: abc 61 us, abc with DMA 40 us, two blocks 19 us each, 1M a with DMA
+32981 us, LPOSC 4646 ms, alarm after 1499994 us.
+
+The third run printed the same lines but for: abc with DMA 36 us, two blocks 19 us each, 1M a 25888 us, 1M a with
+DMA 32981 us, N_SHIFTS 4: EMPTY after 606 cycles; STAT samples 512@53, N_SHIFTS 32: EMPTY after 630 cycles; STAT
+samples 6@19 6@138 512@294, crystal 2500005 us and aon_timer_get_time 1002.501, LPOSC 4657 ms in 5000003 us, alarm
+after 1499991 us.
+
+The HSTX cycle counts are SysTick cycles of clk_sys with the program running from flash, so they include XIP cache
+misses; the STAT samples are LEVEL (or 512, EMPTY) at the cycle each read returned.

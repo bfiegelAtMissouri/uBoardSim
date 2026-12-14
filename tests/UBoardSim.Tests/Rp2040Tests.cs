@@ -47,6 +47,62 @@ public class Rp2040Tests
         return 0;
     }
 
+    [Fact(DisplayName = "RP2040: rp_rtc sees the RTC's synchronization delays, its immediate first second, leap years, and its latched alarm interrupt as a Pico does")]
+    public void RpRtc()
+    {
+        var chip = Boot("rp_rtc");
+        RunUntil(chip, "done", 30);
+        string console = chip.Console.ToString();
+        // tools/measurements/rp_rtc/measured_rp2040.txt has the Pico's printout.
+        int Cycles(string pattern) => int.Parse(System.Text.RegularExpressions.Regex.Match(console, pattern).Groups[1].Value);
+        // One clk_rtc cycle is 2667 cycles of clk_sys: the Pico took 2.5 cycles to show a LOAD in RTC_0 and 1.2 to 1.9
+        // to the ACTIVE bits.
+        Assert.InRange(Cycles(@"LOAD to RTC_0 showing the time: (\d+) cycles"), 2667, 3 * 2667);
+        Assert.InRange(Cycles(@"RTC_ENABLE to RTC_ACTIVE: (\d+) cycles"), 2667, 2 * 2667);
+        Assert.InRange(Cycles(@"clearing RTC_ENABLE to RTC_ACTIVE clear: (\d+) cycles"), 2667, 2 * 2667);
+        Assert.InRange(Cycles(@"MATCH_ENA to MATCH_ACTIVE: (\d+) cycles"), 2667, 2 * 2667);
+        Assert.InRange(Cycles(@"clearing MATCH_ENA to MATCH_ACTIVE clear: (\d+) cycles"), 2667, 2 * 2667);
+        Assert.InRange(Cycles(@"enable to first second: (\d+) us"), 0, 43);
+        Assert.InRange(Cycles(@"second to second: (\d+) us"), 999_990, 1_000_010);
+        Assert.Contains("loaded: 2024-02-28 dotw 3 23:59:58", console);
+        Assert.Contains("after 23:59:59 on 2024-02-28: 2024-02-29 dotw 4 00:00:00", console);
+        Assert.Contains("2024-02-28 23:59:59 + 1.5 s, FORCE_NOTLEAPYEAR: 2024-03-01 dotw 4 00:00:01", console);
+        Assert.Contains("2100-02-28 23:59:59 + 1.5 s: 2100-02-29 dotw 1 00:00:01", console);
+        Assert.Contains("2023-02-28 23:59:59 + 1.5 s: 2023-03-01 dotw 3 00:00:01", console);
+        Assert.Contains("4095-12-31 23:59:59 + 1.5 s: 0000-01-01 dotw 0 00:00:01", console);
+        Assert.Contains("2024-04-30 dotw 6 23:59:59 + 1.5 s: 2024-05-01 dotw 0 00:00:01", console);
+        Assert.Contains("RTC_1 latch: RTC_0 0x02000000 RTC_1 0x007e860b; 1 s later RTC_1 alone 0x007e860b; then RTC_0 0x02000001 RTC_1 0x007e860b", console);
+        Assert.Contains("INTR at 00:00:03 0", console);
+        Assert.InRange(Cycles(@"second 5 to INTR: (\d+) us"), 0, 43);
+        Assert.Contains("INTR raised for 3000000 us, falling at second 8", console);
+        Assert.Contains("INTF set: INTR 1 INTS 1", console);
+        Assert.Contains("CLKDIV_M1 = clk_rtc / 10 - 1, after 1 s: 2024-06-10 dotw 1 00:00:11", console);
+    }
+
+    [Fact(DisplayName = "RP2040: hello_rtc sets the RTC through pico-sdk, which waits for RTC_ACTIVE, and the time advances a second at once and then each second of clk_rtc")]
+    public void HelloRtc()
+    {
+        var chip = Boot("hello_rtc");
+        double start = RunUntil(chip, "Hello RTC!", 2);
+        chip.RunSeconds(2.5);
+        // datetime_to_str's form; the program prints the time every 100 ms after a carriage return.
+        string console = chip.Console.ToString();
+        string last = console[(console.LastIndexOf('\r') + 1)..].TrimEnd();
+        // The first second comes at once, so 2.5 s later the time is 3 s on.
+        Assert.Equal("Friday 5 June 15:45:03 2020", last);
+        Assert.True(0 < start);
+    }
+
+    [Fact(DisplayName = "RP2040: rtc_alarm's alarm, set 5 RTC seconds ahead with pico-sdk's rtc_set_alarm, raises RTC_IRQ when the time matches, 4 s later")]
+    public void RtcAlarm()
+    {
+        var chip = Boot("rtc_alarm");
+        double start = RunUntil(chip, "RTC Alarm!", 2);
+        double fired = RunUntil(chip, "Alarm Fired At Wednesday 13 January 11:20:05 2020", 8);
+        // The first second comes as the clock starts (tools/measurements/rp_rtc), so 11:20:05 arrives 4 s later.
+        Assert.InRange(fired - start, 3990, 4010);
+    }
+
     [Fact(DisplayName = "RP2040: hello_serial boots through the ROM and boot2 at 125 MHz and prints once a second")]
     public void HelloSerial()
     {

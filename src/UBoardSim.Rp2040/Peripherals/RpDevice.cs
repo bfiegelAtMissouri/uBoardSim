@@ -32,6 +32,16 @@ public interface IRpAtomicDevice : IRpDevice
     void WriteAtomic(uint offset, uint value, int alias);
 }
 
+/// <summary>
+/// A peripheral that takes byte and halfword writes as such, rather than as the word the bus replicates them into:
+/// <paramref name="size"/> is 1 or 2, and <paramref name="value"/> the byte or halfword at
+/// <paramref name="offset"/>, which may be unaligned within the word.
+/// </summary>
+public interface IRpNarrowWriteDevice : IRpDevice
+{
+    void WriteNarrow(uint offset, uint value, int size);
+}
+
 /// <summary>Registers that hold what is written, with reset values.</summary>
 public sealed class RegisterMemory : IRpDevice
 {

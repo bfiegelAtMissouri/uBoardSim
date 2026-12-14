@@ -45,7 +45,11 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Uf2FamilyData = 0xE48B_FF58;
 
     // NVIC interrupt numbers.
-    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPio0 = 15,
+    /// <summary>The DREQs of SHA-256, HSTX, and the XIP stream (pico-sdk's DREQ_SHA256, DREQ_HSTX, and
+    /// DREQ_XIP_STREAM).</summary>
+    const int DreqSha256 = 54, DreqHstx = 52, DreqXipStream = 49;
+
+    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPowmanTimer = 45, IrqPio0 = 15,
         IrqIoBank0 = 21, IrqSioFifo = 25, IrqSioBell = 26, IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
         IrqUart0 = 33, IrqUart1 = 34, IrqAdcFifo = 35, IrqI2c0 = 36, IrqI2c1 = 37;
 
@@ -66,6 +70,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
     public Resets Resets { get; private set; } = null!;
     public Ticks Ticks { get; private set; } = null!;
     public Powman Powman { get; } = new();
+    public Hstx Hstx { get; } = new();
+    public XipStream XipStream { get; private set; } = null!;
     public Watchdog Watchdog { get; } = new();
     public Timer[] Timers { get; private set; } = null!;
     public Uart[] Uart { get; private set; } = null!;
@@ -87,7 +93,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
     /// <summary>Time since power-on, in picoseconds.</summary>
     public ulong TimePicoseconds { get; private set; }
 
-    UInt128 cpuRemainder, referenceRemainder, systemRemainder;
+    UInt128 cpuRemainder, referenceRemainder, systemRemainder, hstxRemainder;
     /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
     /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
     readonly int[] overrunCycles = new int[2];
@@ -103,7 +109,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
 
     bool resetRequested;
     uint resetReason = 1u << 16;
-    const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17;
+    const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17, HstxResetBit = 1u << 3;
     bool systemResetRequested;
 
     /// <param name="flashSize">The flash size: 4 MB, as the Raspberry Pi Pico 2 carries.</param>
@@ -181,12 +187,21 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
         Gpio.FunctionOutput = Peripherals.FunctionOutput;
         var trng = new Trng { SystemCycles = () => SystemCycles };
-        var sha256 = new Sha256();
+        var sha256 = new Sha256 { SystemCycles = () => SystemCycles };
+        Hstx.Reset();
+        Peripherals.ChipDreqLevel = dreq => dreq switch
+        {
+            DreqSha256 => sha256.DreqReady,
+            DreqHstx => Hstx.DreqReady,
+            DreqXipStream => XipStream?.DreqReady ?? false,
+            _ => false,
+        };
         Resets.BlocksReset = blocks =>
         {
             Peripherals.Rebuild(blocks);
             if (0 != (blocks & TrngResetBit)) trng.Reset();
             if (0 != (blocks & Sha256ResetBit)) sha256.Reset();
+            if (0 != (blocks & HstxResetBit)) Hstx.Reset();
         };
         Bus.Map(0x4008_0000, Peripherals.SpiSlot(0));
         Bus.Map(0x4008_8000, Peripherals.SpiSlot(1));
@@ -196,8 +211,11 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Bus.Map(0x400A_8000, Peripherals.PwmSlot);
         Bus.Map(0x400B_0000, Timers[0]);
         Bus.Map(0x400B_8000, Timers[1]);
-        Bus.Map(0x400C_0000, new RegisterBlock(RegisterTables.HstxCtrl));
-        Bus.Map(0x400C_8000, new RegisterBlock(RegisterTables.Xip));
+        Bus.Map(0x400C_0000, Hstx.Control);
+        Bus.Map(0x5060_0000, Hstx.Fifo);
+        XipStream = new XipStream(Qmi);
+        Bus.Map(0x400C_8000, XipStream.Control);
+        Bus.Map(0x5050_0000, XipStream.Aux);
         Bus.Map(0x400D_0000, Qmi);
         Bus.Map(0x400D_8000, Watchdog);
         Bus.Map(0x400E_0000, new BootRamRegisters());
@@ -320,6 +338,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         if (p.I2c[0].Interrupt) bits |= 1UL << IrqI2c0;
         if (p.I2c[1].Interrupt) bits |= 1UL << IrqI2c1;
         if (p.Usb.Interrupt) bits |= 1UL << IrqUsbctrl;
+        if (Powman.TimerInterruptRaised) bits |= 1UL << IrqPowmanTimer;
         lines[0] = (uint)bits;
         lines[1] = (uint)(bits >> 32);
     }
@@ -416,12 +435,15 @@ public sealed class Rp2350Chip : IArmDebugTarget
         return elapsed;
     }
 
-    /// <summary>Picoseconds until a timer's next alarm, or null.</summary>
+    ulong XoscHz => Xosc.Enabled ? UBoardSim.Rp2350.Peripherals.Xosc.CrystalHz : 0;
+
+    /// <summary>Picoseconds until a timer's next alarm (the always-on timer's too, with its interrupt enabled), or
+    /// null.</summary>
     ulong? TimerDeadlinePicoseconds()
     {
         ulong refHz = Clocks.ReferenceHz;
         if (0 == refHz) return null;
-        ulong? best = null;
+        ulong? best = Powman.PicosecondsToAlarm(XoscHz);
         for (int t = 0; 2 > t; ++t)
         {
             if (Execution.Halted && Timers[t].PausesForDebug) continue;
@@ -455,6 +477,10 @@ public sealed class Rp2350Chip : IArmDebugTarget
             Timers[t].Count(Timers[t].CountsSystemClock ? systemCycles : ticks);
         }
         Watchdog.Count(Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.Watchdog, referenceCycles), debugHalted);
+        Powman.Count(picoseconds, XoscHz);
+        UInt128 hstxTotal = (UInt128)picoseconds * Clocks.HstxHz + hstxRemainder;
+        hstxRemainder = hstxTotal % PicosecondsPerSecond;
+        if (0 == (inReset & HstxResetBit)) Hstx.Tick((ulong)(hstxTotal / PicosecondsPerSecond));
         ulong riscvTicks = Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.RiscV, referenceCycles);
         if (!(debugHalted && Bus.Sio.TimerPausesForDebug))
             Bus.Sio.CountTimer(Bus.Sio.TimerFullSpeed ? systemCycles : riscvTicks);

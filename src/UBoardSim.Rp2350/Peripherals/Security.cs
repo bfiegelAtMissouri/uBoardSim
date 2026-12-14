@@ -122,11 +122,15 @@ public sealed class Trng(int seed = 2350) : IRpDevice
 }
 
 /// <summary>
-/// The SHA-256 accelerator: START loads the initial hash value; each 16 words written to WDATA (byte-swapped first
-/// when BSWAP is set, so that bytes in memory order form the message) are compressed into the sum at once, and SUM0
-/// to SUM7 read the hash words. Software adds the padding.
+/// The SHA-256 accelerator (datasheet section 12.13): START loads the initial hash value and forces WDATA_RDY and
+/// SUM_VLD high. WDATA takes words, halfwords, or bytes, assembled into message words in little-endian order (two
+/// halfwords or four bytes to a word) and byte-swapped when BSWAP is set, so that bytes in memory order form the
+/// message. The first write of a block clears SUM_VLD; after the 16th word WDATA_RDY is low for 57 cycles of clk_sys
+/// while the block is compressed, and then WDATA_RDY and SUM_VLD rise. A write while WDATA_RDY is low sets
+/// ERR_WDATA_NOT_RDY and is dropped. DREQ_SHA256 is asserted while WDATA_RDY is high. SUM0 to SUM7 read the hash words.
+/// Software adds the padding. Time is counted in <see cref="SystemCycles"/>, which a chip advances a round at a time.
 /// </summary>
-public sealed class Sha256 : IRpDevice
+public sealed class Sha256 : IRpNarrowWriteDevice
 {
     static readonly uint[] Initial =
     [
@@ -145,22 +149,40 @@ public sealed class Sha256 : IRpDevice
         0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2,
     ];
 
+    const uint Start = 1u << 0, WdataReady = 1u << 1, SumValid = 1u << 2, ErrorNotReady = 1u << 4, Bswap = 1u << 12;
+
+    /// <summary>The clk_sys cycles WDATA_RDY stays low after a block's 16th word (the header's CSR description).
+    /// </summary>
+    public const ulong CompressCycles = 57;
+
     readonly uint[] sum = (uint[])Initial.Clone();
     readonly uint[] block = new uint[16];
-    int words;
+    int words, partialBytes;
+    uint partial;
     uint control = 0x1200;
+    bool sumValid = true, error;
+    ulong readyCycle;
+
+    /// <summary>The count of clk_sys cycles, which times the compression; without it a block is compressed at once.
+    /// </summary>
+    public Func<ulong>? SystemCycles { get; init; }
+
+    bool Ready => null == SystemCycles || SystemCycles() >= readyCycle;
+
+    /// <summary>DREQ_SHA256: the core takes data.</summary>
+    public bool DreqReady => Ready;
 
     public void Reset()
     {
         Initial.CopyTo(sum, 0);
-        words = 0;
+        (words, partialBytes, partial, readyCycle) = (0, 0, 0, 0);
         control = 0x1200;
+        (sumValid, error) = (true, false);
     }
 
     public uint Read(uint offset) => offset switch
     {
-        // WDATA_RDY and SUM_VLD: each block is compressed at once.
-        0x00 => control | 6,
+        0x00 => control | (Ready ? WdataReady : 0) | (sumValid && Ready ? SumValid : 0) | (error ? ErrorNotReady : 0),
         >= 0x08 and <= 0x24 => sum[(offset - 0x08) / 4],
         _ => 0,
     };
@@ -170,22 +192,47 @@ public sealed class Sha256 : IRpDevice
         switch (offset)
         {
             case 0x00:
-                control = value & 0x1300;
-                if (0 != (value & 1))
+                control = value & (Bswap | 0x300);
+                if (0 != (value & ErrorNotReady)) error = false;
+                if (0 != (value & Start))
                 {
                     Initial.CopyTo(sum, 0);
-                    words = 0;
+                    (words, partialBytes, partial, readyCycle) = (0, 0, 0, 0);
+                    sumValid = true;
                 }
                 break;
-            case 0x04:
-                block[words] = 0 != (control & 0x1000) ? BinaryPrimitives.ReverseEndianness(value) : value;
-                if (16 == ++words)
-                {
-                    Compress(sum, block);
-                    words = 0;
-                }
-                break;
+            case 0x04: Take(value, 4); break;
         }
+    }
+
+    public void WriteNarrow(uint offset, uint value, int size)
+    {
+        if (0x04 == (offset & ~3u)) Take(value, size);
+        else Write(offset & ~3u, value * (1 == size ? 0x0101_0101u : 0x0001_0001u));
+    }
+
+    /// <summary>Takes <paramref name="size"/> bytes of data for the message word being assembled.</summary>
+    void Take(uint value, int size)
+    {
+        if (!Ready)
+        {
+            error = true;
+            return;
+        }
+        if (0 == words && 0 == partialBytes) sumValid = false;
+        uint mask = 4 == size ? 0xFFFF_FFFF : (1u << (8 * size)) - 1;
+        // The bus interface fills the word in little-endian order, one write after another.
+        partial |= (value & mask) << (8 * partialBytes);
+        partialBytes += size;
+        if (4 > partialBytes) return;
+        uint word = partial;
+        (partial, partialBytes) = (0, 0);
+        block[words] = 0 != (control & Bswap) ? BinaryPrimitives.ReverseEndianness(word) : word;
+        if (16 > ++words) return;
+        Compress(sum, block);
+        words = 0;
+        sumValid = true;
+        if (SystemCycles is { } now) readyCycle = now() + CompressCycles;
     }
 
     /// <summary>The SHA-256 compression function (FIPS 180-4) of one 16-word block into <paramref name="hash"/>.

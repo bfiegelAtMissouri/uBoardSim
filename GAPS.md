@@ -316,10 +316,16 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   VOLTAGE_SELECT have no effect. IO_QSPI's STATUS and interrupt registers read 0 (IO_IRQ_QSPI, 14, is never raised),
   only SS's OUTOVER acts, and PADS_QSPI is storage. The clock inputs and outputs (function 8) and USB's VBUS and
   overcurrent pins (function 9) drive and read nothing; the UART's pins are in RP-11.
-- **RP-10. RTC.** Plain storage. CTRL.RTC_ACTIVE never sets, so pico-sdk's `rtc_set_datetime`, which waits for it, never
-  returns. The date and time never advance on clk_rtc, CLKDIV_M1 and the leap-year control do nothing, the alarm in
-  IRQ_SETUP_0 and IRQ_SETUP_1 never matches (MATCH_ACTIVE never sets, which pico-sdk's alarm functions also wait for),
-  and RTC_IRQ (25) is never raised.
+- **RP-10. RTC.** Modeled (`Rtc`) and measured on a Raspberry Pi Pico (tools/measurements/rp_rtc): RTC_ENABLE and
+  MATCH_ENA take effect 2 cycles of clk_rtc after the write (the Pico: 1.2 to 1.9), LOAD 2 cycles after (the Pico showed
+  the loaded time in RTC_0 after 2.5), the first second follows one cycle after the clock becomes active and the rest
+  each CLKDIV_M1 + 1 cycles, leap years follow the year's divisibility by 4 (2100 included) unless FORCE_NOTLEAPYEAR is
+  set, and the alarm's INTR stays raised from its match until MATCH_ENA is cleared, raising RTC_IRQ (25). The
+  simulator's runs of the measurement match the Pico's printout but for the cycle counts within those ranges.
+  pico-examples' hello_rtc and rtc_alarm run, the alarm 4 s after it is set for 5 RTC seconds ahead. Open: the reset
+  values of RTC_0 and RTC_1 (the Pico read RTC_0 0x01090000 right after RESETS reset the block, the simulator 0),
+  whether a read of RTC_0 latches RTC_1 (the measurement's day did not change between its reads), and whether INTF
+  reaches INTR.
 - **RP-11. UART.** A Raspberry Pi Pico measured the transmitter (`tools/measurements/rp_audit`), with UART1 at 115200
   baud from a clk_peri of 125 MHz (IBRD 67 and FBRD 52, so one baud16 tick is 67.8125 cycles) and only GPIO4 on the UART
   function: one byte written with the transmitter idle keeps UARTFR.BUSY set for 11053 cycles, which is 163 ticks (10
@@ -414,8 +420,9 @@ serial, and no measurement below needs wiring; a program built for the Pico 2 ru
 radio (RP2350-22). The chip's stepping is unverified: appendix C tells A3 from A4 by the boot ROM's byte at 0x13 (3 or
 4), and which errata apply depends on it. Every entry changes what some program can see. Measurable on the Pico 2 W:
 RP2350-2 (the factory OTP rows), RP2350-5, RP2350-7 (the ring oscillator), RP2350-8 (SYSRESETREQ), RP2350-11, RP2350-12
-(WDATA_RDY's 57 cycles), RP2350-14, RP2350-19, and RP2350-21 (GITREF_RP2350); RP2350-5, RP2350-7, RP2350-8, RP2350-11,
-RP2350-14, and RP2350-19 have been measured (tools/measurements/rp2350_audit, rp2350_audit2, and rp2350_timing).
+(WDATA_RDY's 57 cycles), RP2350-14, RP2350-19, and RP2350-21 (GITREF_RP2350); RP2350-2, RP2350-5, RP2350-7, RP2350-8,
+RP2350-9, RP2350-11, RP2350-12, RP2350-13, RP2350-14, RP2350-15, and RP2350-19 have been measured
+(tools/measurements/rp2350_audit, rp2350_audit2, rp2350_audit3, and rp2350_timing).
 
 - **RP2350-1. Hazard3 cores and RISC-V boot.** The RISC-V cores are not modeled. `Rp2350Chip` holds only the
   Cortex-M33s, `LoadUf2` skips blocks of the rp2350-riscv family (0xE48BFF5A, pico-sdk's `boot/uf2.h`), and OTP's
@@ -428,14 +435,14 @@ RP2350-14, and RP2350-19 have been measured (tools/measurements/rp2350_audit, rp
   E29, and E31 (Hazard3's PMPCFG fields, U-mode and mstatus.MIE, CSR writes under breakpoints, and cm.popret's mepc) are
   therefore not modeled.
 - **RP2350-2. Boot path inputs and UF2 loading.** The boot ROM runs unchanged, so IMAGE_DEF, partition table, and
-  signature handling are the ROM's own; what it reads from the chip differs. OTP is blank (RP2350-3), so the factory
-  rows (CHIPID0 to CHIPID3, RANDID0 to RANDID7, ROSC_CALIB, LPOSC_CALIB, NUM_GPIOS, and INFO_CRC0 and INFO_CRC1) read 0:
-  pico-sdk's `pico_get_unique_board_id`, which asks the ROM's `get_sys_info` for the chip information, cannot return a
-  board's factory ID. `LoadUf2` writes each block of the rp2350-arm-s, absolute, and data families at its own address;
-  it skips the rp2350-arm-ns family (0xE48BFF5B) and does not place blocks in a partition as the ROM's UF2 download
-  would (how the ROM places them is unverified here). BOOTSEL mode's mass storage and PICOBOOT interfaces take no
-  transfers (as RP-18), UART boot is never chosen (the QSPI data lines read low), and there is no RUN pin, so
-  CHIP_RESET's HAD_RUN_LOW and DOUBLE_TAP never set.
+  signature handling are the ROM's own; what it reads from the chip differs. OTP holds a Pico 2 W's factory rows
+  (CHIPID0 to CHIPID3, RANDID0 to RANDID7, ROSC_CALIB, LPOSC_CALIB, NUM_GPIOS, INFO_CRC0, and INFO_CRC1, read raw with
+  their error correction bits, tools/measurements/rp2350_audit3), so every simulated chip has that board's unique ID,
+  452ED68DA86C4FB4, and its other rows are blank (RP2350-3). `LoadUf2` writes each block of the rp2350-arm-s, absolute,
+  and data families at its own address; it skips the rp2350-arm-ns family (0xE48BFF5B) and does not place blocks in a
+  partition as the ROM's UF2 download would (how the ROM places them is unverified here). BOOTSEL mode's mass storage
+  and PICOBOOT interfaces take no transfers (as RP-18), UART boot is never chosen (the QSPI data lines read low), and
+  there is no RUN pin, so CHIP_RESET's HAD_RUN_LOW and DOUBLE_TAP never set.
 - **RP2350-3. OTP.** Reads are immediate and ECC decoding always completes; the OTP's read timing and power-up (USR) are
   not modeled, and OTP_IRQ (38) is never raised. SW_LOCK0 to SW_LOCK63 are storage: they start at 0 where the header
   says they are initialized from the OTP lock pages at a reset, a write can lower them where the header has writes only
@@ -522,14 +529,17 @@ RP2350-14, and RP2350-19 have been measured (tools/measurements/rp2350_audit, rp
   registers alone, and clears REASON. What else SYSRESETREQ resets on the chip is unverified. HAD_BOR, HAD_DP_RESET_REQ,
   HAD_RESCUE, HAD_GLITCH_DETECT, HAD_SWCORE_PD, and the other watchdog reasons never set.
 - **RP2350-9. Power manager.** STATE requests take effect at once and power nothing down: the switched-core power-down,
-  its wake-ups (PWRUP0 to PWRUP3, the timer alarm), CURRENT_PWRUP_REQ, LAST_SWCORE_PWRUP, POW_DELAY, SEQ_CFG,
-  DBG_PWRCFG, and BOOTDIS are storage. VREG (VSEL and its other fields), VREG_CTRL, VREG_LP_ENTRY and VREG_LP_EXIT, BOD
-  and its low-power registers, and LPOSC have no effect, and VREG_STS keeps its reset value. The always-on timer is
-  storage: READ_TIME never advances from SET_TIME, the alarm never fires, POWMAN_IRQ_TIMER (45) and POWMAN_IRQ_POW (44)
-  are never raised, and TIMER's USING_XOSC, USING_LPOSC, USING_GPIO_1KHZ, and USING_GPIO_1HZ never set, so pico-sdk's
-  `aon_timer_get_time` returns the set time and `powman_timer_set_1khz_tick_source_xosc` and `_lposc` hang on a running
-  timer. EXT_TIME_REF and the GPIO time references read no pin. A write without the 0x5AFE password sets BADPASSWD and
-  is ignored, as the header describes.
+  its wake-ups (PWRUP0 to PWRUP3, the timer alarm's PWRUP_ON_ALARM), CURRENT_PWRUP_REQ, LAST_SWCORE_PWRUP, POW_DELAY,
+  SEQ_CFG, DBG_PWRCFG, and BOOTDIS are storage. VREG (VSEL and its other fields), VREG_CTRL, VREG_LP_ENTRY and
+  VREG_LP_EXIT, BOD and its low-power registers, and LPOSC have no effect, and VREG_STS keeps its reset value. The
+  always-on timer is modeled (`Powman`): it counts milliseconds from the crystal or the low-power oscillator at the rate
+  the FREQ_KHZ registers give, with RUN, CLEAR, the USE and USING bits, the alarm, and POWMAN_IRQ_TIMER (45), and it
+  runs on through a chip reset as a Pico 2 W's did; that board ran pico-sdk's aon_timer functions to the same register
+  values the simulator gives (tools/measurements/rp2350_audit3). The low-power oscillator runs at 30481 Hz, within the
+  30448 to 30520 Hz the board's timer showed over three runs; its drift with temperature and from chip to chip is not
+  modeled. The USING bits follow at once, unmeasured. The GPIO time references (USE_GPIO_1KHZ, USE_GPIO_1HZ,
+  EXT_TIME_REF) give no ticks, and POWMAN_IRQ_POW (44) is never raised. A write without the 0x5AFE password sets
+  BADPASSWD and is ignored, as the header describes and the board shows.
 - **RP2350-10. Glitch detector.** Storage. Section 10.9 has a detector that fires set its TRIG_STATUS bit and, while the
   block is armed, reset the switched-core domain for about 120 µs and set CHIP_RESET.HAD_GLITCH_DETECT; the simulator
   has no supply glitches, so TRIG_STATUS stays 0, and TRIG_FORCE sets nothing and resets nothing. ARM, DISARM,
@@ -546,14 +556,20 @@ RP2350-14, and RP2350-19 have been measured (tools/measurements/rp2350_audit, rp
   `get_rand_32` included), and TRNG_CONFIG's source selection has no effect. The health tests (AUTOCORR_ERR, CRNGT_ERR,
   and VN_ERR), AUTOCORR_STATISTIC, RST_BITS_COUNTER, the BIST counters, and RNG_DEBUG_EN_INPUT are not modeled, and
   TRNG_IRQ (39) is never raised.
-- **RP2350-12. SHA-256.** Each 16th word is digested at once: WDATA_RDY never goes low (the header: for 57 cycles after
-  the 16th word), SUM_VLD never goes low while a block is written, and ERR_WDATA_NOT_RDY never sets. A byte or halfword
-  write to WDATA reaches the model as a word (RP2350-16's lane replication), where the header has the block assemble
-  bytes and halfwords into words, so pico-sdk's `sha256_put_byte` gives a wrong digest. DREQ_SHA256 (54) never asserts
-  and CSR.DMA_SIZE is storage, so pico-sdk's `pico_sha256` with DMA waits forever.
-- **RP2350-13. HSTX.** HSTX_CTRL's CSR, BIT0 to BIT7, EXPAND_SHIFT, and EXPAND_TMDS hold what is written. HSTX_FIFO at
-  0x50600000 is unmapped, so a write to it faults; no pin is driven (HSTX is function 0 on GPIO 12 to 19), DREQ_HSTX
-  (52) never asserts, and clk_hstx drives nothing.
+- **RP2350-12. SHA-256.** Modeled (`Sha256`): words, halfwords, and bytes assemble into message words, WDATA_RDY is low
+  for 57 cycles after each block's 16th word (timed to the round of 64 cycles), SUM_VLD goes low while a block is
+  written, ERR_WDATA_NOT_RDY sets on a write while not ready, and DREQ_SHA256 (54) is asserted while ready.
+  pico_sha256's digests of FIPS 180-2's three examples, by words, by bytes from an unaligned buffer, and by DMA, match a
+  Pico 2 W's (tools/measurements/rp2350_audit3). Its times do not: one million bytes took 25.9 ms by the cores and 33.0
+  ms by DMA on the board, 20.1 ms and 10.1 ms here, from RP2350-16's missing bus cycles. CSR.DMA_SIZE is storage: the
+  DREQ does not count transfers per block, and a write of the wrong size is taken as data.
+- **RP2350-13. HSTX.** Modeled in part (`Hstx`): HSTX_FIFO's 8 words, STAT's LEVEL, FULL, EMPTY, and WOF (as a Pico 2 W
+  reads them, tools/measurements/rp2350_audit3), DREQ_HSTX (52) while not full, and the shift register taking a word
+  every N_SHIFTS cycles of clk_hstx while CSR.EN is set; the board emptied 8 words of 32 shifts in 294 to 419 cycles of
+  a 150 MHz clk_hstx (256 cycles of shifting plus the start and polling), measured from a program running from flash.
+  The command expander's commands (CSR.EXPAND_EN, EXPAND_SHIFT, EXPAND_TMDS) are not interpreted: words leave at the
+  same rate with it. No pin is driven (HSTX is function 0 on GPIO 12 to 19), and the generated clock (CLKDIV, CLKPHASE)
+  and coupled mode drive nothing.
 - **RP2350-14. QMI and the flash.** The 4 MB flash takes RP-2's W25Q16JV model and commands. Measured on a Pico 2 W
   (tools/measurements/rp2350_audit): the JEDEC ID reads 0xEF4016, as the simulator reads it (its IDs follow the flash's
   size; the device ID, 0x15, is unverified), and pico-sdk's `flash_range_erase` of one 4 KB sector took 1535 us and
@@ -567,22 +583,26 @@ RP2350-14, and RP2350-19 have been measured (tools/measurements/rp2350_audit, rp
   the M1 registers are storage: XIP reads go straight to the flash through ATRANS0 to ATRANS3 whatever they say, and
   nothing answers chip select 1 (no PSRAM, as on the Pico 2 W). SFDP (5Ah) and the quad commands are ignored.
   DREQ_XIP_QMITX and DREQ_XIP_QMIRX (50 and 51) never assert.
-- **RP2350-15. XIP cache.** The cache is not modeled: XIP_CTRL (EN_SECURE, EN_NONSECURE, WRITABLE_M0 and M1, SPLIT_WAYS,
-  MAINT_NONSEC, and the untranslated-window bits), STAT, CTR_HIT, CTR_ACC, and the STREAM registers are storage, so the
-  counters never count, a streaming read never fetches, and DREQ_XIP_STREAM (49) never asserts. Maintenance writes at
-  0x18000000 are ignored and reads there return 0, so pinning, cleaning, and invalidating change nothing (erratum E11
-  included). The 16 KB at 0x13FFC000 are separate SRAM that is always accessible; the header says there is no
-  cache-as-SRAM window and that cache lines are used as SRAM by pinning them, so a program that uses the region without
-  pinning lines works here, and what it reaches on the hardware is unverified. The untranslated window at 0x1C000000
-  reads the flash whatever XIP_CTRL.NO_UNTRANSLATED_SEC says. XIP_AUX at 0x50500000 is unmapped, so a DMA or core access
-  to the streaming or direct-mode FIFOs faults.
+- **RP2350-15. XIP cache.** The cache is not modeled: XIP_CTRL's CTRL (EN_SECURE, EN_NONSECURE, WRITABLE_M0 and M1,
+  SPLIT_WAYS, MAINT_NONSEC, and the untranslated-window bits), CTR_HIT, and CTR_ACC are storage, so the counters never
+  count. Maintenance writes at 0x18000000 are ignored and reads there return 0, so pinning, cleaning, and invalidating
+  change nothing (erratum E11 included). The 16 KB at 0x13FFC000 are separate SRAM that is always accessible; the header
+  says there is no cache-as-SRAM window and that cache lines are used as SRAM by pinning them, so a program that uses
+  the region without pinning lines works here, and what it reaches on the hardware is unverified. The untranslated
+  window at 0x1C000000 reads the flash whatever XIP_CTRL.NO_UNTRANSLATED_SEC says. The streaming read is modeled
+  (`XipStream`): STREAM_ADDR, STREAM_CTR, the 2-entry FIFO through STREAM_FIFO and XIP_AUX's STREAM, STAT, and
+  DREQ_XIP_STREAM (49), with the words a Pico 2 W streamed and the register values it read
+  (tools/measurements/rp2350_audit3); the words enter the FIFO at once, where the board takes flash idle cycles, and are
+  read without the QMI's address translation. XIP_AUX's QMI_DIRECT_TX and QMI_DIRECT_RX reach the QMI's direct-mode
+  FIFOs.
 - **RP2350-16. Bus fabric and BUSCTRL.** As RP-7: no wait states, contention, or APB bridge cycles, and BUSCTRL is
   storage (BUS_PRIORITY_ACK reads 0, the performance counters never count; erratum E27 is moot). An 8 or 16-bit write to
-  a peripheral is replicated to every lane of the word, which is wrong for SHA-256's WDATA (RP2350-12); whether other
-  blocks assemble narrow writes is unverified. CORESIGHT_PERIPH (0x40140000 to 0x4014FFFF), DFT (0x40150000), and
-  CORESIGHT_TRACE (0x50700000) are unmapped and fault, DREQ_CORESIGHT (53) never asserts, and PROC0_IRQ_CTI and
-  PROC1_IRQ_CTI (40 and 41) are never raised. Section 10.6 says the ROM's IDAU map is mirrored every 32 KB up to
-  0x0FFFFFFF; the simulator faults above 0x8000, and whether the ROM's contents are mirrored there is unverified.
+  a peripheral is replicated to every lane of the word, except to SHA-256's WDATA, which assembles them (RP2350-12);
+  whether other blocks assemble narrow writes is unverified. CORESIGHT_PERIPH (0x40140000 to 0x4014FFFF), DFT
+  (0x40150000), and CORESIGHT_TRACE (0x50700000) are unmapped and fault, DREQ_CORESIGHT (53) never asserts, and
+  PROC0_IRQ_CTI and PROC1_IRQ_CTI (40 and 41) are never raised. Section 10.6 says the ROM's IDAU map is mirrored every
+  32 KB up to 0x0FFFFFFF; the simulator faults above 0x8000, and whether the ROM's contents are mirrored there is
+  unverified.
 - **RP2350-17. SIO.** The interpolators are storage, as RP-8 (erratum E1, OVERF with right rotation, is moot), and so is
   the TMDS encoder: TMDS_CTRL and TMDS_WDATA hold what is written and the PEEK and POP registers compute nothing.
   GPIO_HI_OUT and GPIO_HI_OE keep only GPIO 32 to 47, so their QSPI and USB bits (24 to 31) read back 0 and drive
@@ -603,7 +623,8 @@ RP2350-14, and RP2350-19 have been measured (tools/measurements/rp2350_audit, rp
   the time, as the simulator does: LOCKED blocks only TIMEHW, and so the time written through TIMELW. Which other
   registers the header's "disables write access to the timer" covers is unverified.
 - **RP2350-20. Peripherals shared with the RP2040.** The UARTs as RP-11, SPI as RP-12, I2C as RP-13, the ADC as RP-14,
-  PWM as RP-15, DMA as RP-16 with DREQs 49 to 54 never asserting (RP2350-12 to RP2350-16), PIO as RP-17 (with
+  PWM as RP-15, DMA as RP-16 with DREQs 50, 51, and 53 never asserting (RP2350-14 and RP2350-16; 49, 52, and 54 are
+  RP2350-15's, RP2350-13's, and RP2350-12's), PIO as RP-17 (with
   RP2350-18's timing; INPUT_SYNC_BYPASS bit n bypasses the block's pin n, GPIO n + GPIOBASE, where the datasheet says
   each bit corresponds to one GPIO, unverified with GPIOBASE 16), and USB as
   RP-18. The DMA errata E5 and E8 (CHAIN_TO with ABORT and with zero-length transfers) and USB's E12 are not checked
@@ -1424,12 +1445,11 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 4. D4, then D6.
 5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
-6. The RP2040: RP-10, and what RP-3 leaves unverified, which stop or mislead pico-sdk's own functions; then RP-13's
-   unexplained 100 kHz time and RP-1's 7 extra hits, against the Pico; then the other RP entries.
-7. The RP2350: RP2350-9, RP2350-12, RP2350-13, and RP2350-15, which stop or mislead pico-sdk's own functions
-   (`aon_timer`, `pico_sha256`, and HSTX and XIP_AUX accesses that fault), and RP2350-2's factory OTP rows; then
-   RP2350-7's ring oscillator divisor and RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and
-   RP2350-1, the Non-secure state and the RISC-V cores; then the other RP2350 entries.
+6. The RP2040: what RP-3 leaves unverified; then RP-13's unexplained 100 kHz time and RP-1's 7 extra hits, against
+   the Pico; then the other RP entries.
+7. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+   RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
+   RISC-V cores; then the other RP2350 entries.
 8. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
    S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
    TFT; then the other S3 entries.

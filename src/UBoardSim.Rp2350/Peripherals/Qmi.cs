@@ -125,3 +125,98 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
         }
     }
 }
+
+/// <summary>
+/// XIP_CTRL's streaming read (STREAM_ADDR, STREAM_CTR, STREAM_FIFO) and the XIP_AUX block at 0x50500000. A nonzero
+/// write to STREAM_CTR starts a stream of that many words from STREAM_ADDR in the XIP window; the words enter the
+/// 2-entry FIFO at once as room allows, STREAM_ADDR advancing and STREAM_CTR counting down, and a write of 0 halts it.
+/// The flash is read at the address's offset in the flash, without the QMI's address translation. STREAM_ADDR keeps
+/// bits 2 to 25: a Pico 2 W read 0x00000108 back after a stream from 0x10000100 had taken two words. STAT reports
+/// FIFO_FULL and FIFO_EMPTY, with bit 0 reading 1 as it does on that board; DREQ_XIP_STREAM is asserted while the FIFO holds data. XIP_AUX's STREAM pops the FIFO,
+/// and QMI_DIRECT_TX and QMI_DIRECT_RX reach the QMI's DIRECT_TX and DIRECT_RX. CTRL and the cache counters are kept
+/// but the cache is not modeled (GAPS.md RP2350-15).
+/// </summary>
+public sealed class XipStream
+{
+    const int FifoDepth = 2;
+    readonly Queue<uint> fifo = new();
+    readonly RegisterBlock registers = new(RegisterTables.Xip);
+    readonly Qmi qmi;
+
+    public XipStream(Qmi qmi)
+    {
+        this.qmi = qmi;
+        Control = new ControlRegisters(this);
+        Aux = new AuxRegisters(this);
+    }
+
+    /// <summary>XIP_CTRL at 0x400C8000.</summary>
+    public IRpDevice Control { get; }
+
+    /// <summary>XIP_AUX at 0x50500000.</summary>
+    public IRpDevice Aux { get; }
+
+    /// <summary>DREQ_XIP_STREAM.</summary>
+    public bool DreqReady => 0 < fifo.Count;
+
+    public void Reset()
+    {
+        registers.Reset();
+        fifo.Clear();
+    }
+
+    void Fill()
+    {
+        while (FifoDepth > fifo.Count && 0 != registers[0x18])
+        {
+            uint address = registers[0x14];
+            byte[] data = qmi.Flash.Data;
+            uint offset = address & 0x00FF_FFFC;
+            fifo.Enqueue(offset + 3 < data.Length ? BitConverter.ToUInt32(data, (int)offset) : 0xFFFF_FFFF);
+            registers.Write(0x14, (address + 4) & 0x03FF_FFFC);
+            registers.Write(0x18, registers[0x18] - 1);
+        }
+    }
+
+    uint Pop()
+    {
+        uint value = 0 < fifo.Count ? fifo.Dequeue() : 0;
+        Fill();
+        return value;
+    }
+
+    sealed class ControlRegisters(XipStream xip) : IRpDevice, IRpReadEffects
+    {
+        public bool ReadHasEffects(uint offset) => 0x1C == offset;
+
+        public uint Read(uint offset) => offset switch
+        {
+            0x08 => 1u | (FifoDepth == xip.fifo.Count ? 4u : 0) | (0 == xip.fifo.Count ? 2u : 0),
+            0x1C => xip.Pop(),
+            _ => xip.registers.Read(offset),
+        };
+
+        public void Write(uint offset, uint value)
+        {
+            xip.registers.Write(offset, 0x14 == offset ? value & 0x03FF_FFFC : value);
+            if (0x18 == offset) xip.Fill();
+        }
+    }
+
+    sealed class AuxRegisters(XipStream xip) : IRpDevice, IRpReadEffects
+    {
+        public bool ReadHasEffects(uint offset) => 0x00 == offset || 0x08 == offset;
+
+        public uint Read(uint offset) => offset switch
+        {
+            0x00 => xip.Pop(),
+            0x08 => xip.qmi.Read(0x08),
+            _ => 0,
+        };
+
+        public void Write(uint offset, uint value)
+        {
+            if (0x04 == offset) xip.qmi.Write(0x04, value);
+        }
+    }
+}

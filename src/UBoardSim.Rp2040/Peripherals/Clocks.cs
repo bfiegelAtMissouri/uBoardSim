@@ -198,6 +198,8 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 
     public ulong AdcHz => AuxiliaryHz(0x60, 0x64, false);
 
+    public ulong RtcHz => AuxiliaryHz(0x6C, 0x70, true);
+
     /// <summary>clk_usb, clk_adc, or clk_rtc: ENABLE (bit 11), AUXSRC (bits 5 to 7: pll_usb, pll_sys, rosc, xosc),
     /// and the divider (clk_rtc's with a fraction).</summary>
     ulong AuxiliaryHz(uint controlOffset, uint dividerOffset, bool fractional)

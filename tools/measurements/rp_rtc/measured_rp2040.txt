@@ -1,0 +1,25 @@
+Raspberry Pi Pico (RP2040), pico-sdk 2.3.1, rp_rtc.bin loaded with picotool, one repetition of the output:
+
+RP-10 RTC, clk_sys 125000000 Hz, clk_rtc 46875 Hz
+reset values: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 01090000 00000000 00000000 00000000 00000000
+LOAD to RTC_0 showing the time: 6603 cycles; CTRL after LOAD 0x00000000
+loaded: 2024-02-28 dotw 3 23:59:58
+RTC_ENABLE to RTC_ACTIVE: 4110 cycles
+enable to first second: 21 us; second to second: 1000001 us
+after 23:59:59 on 2024-02-28: 2024-02-29 dotw 4 00:00:00
+clearing RTC_ENABLE to RTC_ACTIVE clear: 3907 cycles
+2024-02-28 23:59:59 + 1.5 s, FORCE_NOTLEAPYEAR: 2024-03-01 dotw 4 00:00:01
+2100-02-28 23:59:59 + 1.5 s: 2100-02-29 dotw 1 00:00:01
+2023-02-28 23:59:59 + 1.5 s: 2023-03-01 dotw 3 00:00:01
+4095-12-31 23:59:59 + 1.5 s: 0000-01-01 dotw 0 00:00:01
+2024-04-30 dotw 6 23:59:59 + 1.5 s: 2024-05-01 dotw 0 00:00:01
+RTC_1 latch: RTC_0 0x02000000 RTC_1 0x007e860b; 1 s later RTC_1 alone 0x007e860b; then RTC_0 0x02000001 RTC_1 0x007e860b
+MATCH_ENA to MATCH_ACTIVE: 5010 cycles; INTR at 00:00:03 0
+second 5 to INTR: 22 us (second 5); INTR raised for 3000000 us, falling at second 8
+INTF set: INTR 1 INTS 1
+clearing MATCH_ENA to MATCH_ACTIVE clear: 3229 cycles
+CLKDIV_M1 = clk_rtc / 10 - 1, after 1 s: 2024-06-10 dotw 1 00:00:11
+done
+
+"INTR raised for 3000000 us" is the program's 3 s limit: INTR stayed raised from second 5 until MATCH_ENA was cleared.
+The cycle counts are SysTick cycles of clk_sys; one clk_rtc cycle is about 2667 of them.

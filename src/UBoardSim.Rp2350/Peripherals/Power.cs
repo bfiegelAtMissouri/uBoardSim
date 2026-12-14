@@ -11,12 +11,123 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// The power manager's registers: a write must carry the password 0x5AFE in its upper half (an atomic set or clear
 /// too), or it is ignored and BADPASSWD is set, except to the 32-bit scratch and boot registers; a power state request (STATE.REQ) takes effect at once; the scratch
 /// and boot registers keep their values across a chip reset; CHIP_RESET reports a power-on reset. The voltage
-/// regulator, brown-out detector, and always-on timer are registers only.
+/// regulator and brown-out detector are registers only. The always-on timer counts milliseconds while TIMER.RUN is set,
+/// from the low-power oscillator (<see cref="LposcHz"/>) or, after USE_XOSC, the crystal, at the rate the
+/// LPOSC_FREQ_KHZ or XOSC_FREQ_KHZ registers give for that source; setting RUN loads SET_TIME, CLEAR zeroes the time,
+/// and with ALARM_ENAB a time at or past ALARM_TIME sets TIMER.ALARM and INTR.TIMER (POWMAN_IRQ_TIMER). The USING bits
+/// follow the source at once. The GPIO time references are selected but give no ticks.
 /// </summary>
 public sealed class Powman : IRpAtomicDevice
 {
     const uint Password = 0x5AFE;
+    const uint Timer = 0x88, SetTime = 0x60, ReadTimeUpper = 0x70, ReadTimeLower = 0x74, AlarmTime = 0x78;
+    const uint InterruptRaw = 0xE0, InterruptEnable = 0xE4, InterruptForce = 0xE8, InterruptStatus = 0xEC;
+    const uint Run = 1u << 1, Clear = 1u << 2, AlarmEnable = 1u << 4, Alarm = 1u << 6, UseLposc = 1u << 8,
+        UseXosc = 1u << 9, UseGpio1kHz = 1u << 10, UseGpio1Hz = 1u << 13;
+    const uint UsingXosc = 1u << 16, UsingLposc = 1u << 17, UsingGpio1kHz = 1u << 18, UsingGpio1Hz = 1u << 19;
+    const uint TimerInterrupt = 1u << 1;
+
+    /// <summary>The low-power oscillator's frequency: on a Pico 2 W the always-on timer counted 4646 to 4657 ms in 5 s,
+    /// over three runs, with the default LPOSC_FREQ_KHZ of 32.768 kHz (tools/measurements/rp2350_audit3), so 30448 to
+    /// 30520 Hz; the model takes about the middle, where that chip's OTP LPOSC_CALIB row gives 30781 Hz.</summary>
+    public const double LposcHz = 30_481;
+
     readonly RegisterBlock registers = new(RegisterTables.Powman);
+    ulong timeMs;
+    double fractionMs;
+
+    enum TickSource { Lposc, Xosc, Gpio }
+    TickSource source;
+
+    bool Running => 0 != (registers[Timer] & Run);
+
+    /// <summary>POWMAN_IRQ_TIMER.</summary>
+    public bool TimerInterruptRaised => 0 != (ReadInterrupts() & registers[InterruptEnable] & TimerInterrupt);
+
+    uint ReadInterrupts() => (0 != (registers[Timer] & Alarm) ? TimerInterrupt : 0) | registers[InterruptForce];
+
+    ulong AlarmMs => (ulong)(registers[AlarmTime] & 0xFFFF) << 48 | (ulong)(registers[AlarmTime + 4] & 0xFFFF) << 32
+        | (ulong)(registers[AlarmTime + 8] & 0xFFFF) << 16 | registers[AlarmTime + 12] & 0xFFFF;
+
+    /// <summary>The configured kHz of the selected source: LPOSC_FREQ_KHZ_INT and FRAC, or XOSC's.</summary>
+    double ConfiguredKhz(uint integerOffset) =>
+        (registers[integerOffset] & 0xFFFF) + (registers[integerOffset + 4] & 0xFFFF) / 65536.0;
+
+    /// <summary>Runs the always-on timer for <paramref name="picoseconds"/>, with the crystal at
+    /// <paramref name="xoscHz"/> (0 when it is off).</summary>
+    public void Count(ulong picoseconds, ulong xoscHz)
+    {
+        if (!Running) return;
+        double sourceHz, configuredKhz;
+        switch (source)
+        {
+            case TickSource.Xosc: (sourceHz, configuredKhz) = (xoscHz, ConfiguredKhz(0x58)); break;
+            case TickSource.Lposc: (sourceHz, configuredKhz) = (LposcHz, ConfiguredKhz(0x50)); break;
+            default: return;
+        }
+        if (0 >= configuredKhz) return;
+        fractionMs += picoseconds * 1e-12 * sourceHz / configuredKhz;
+        ulong whole = (ulong)fractionMs;
+        fractionMs -= whole;
+        timeMs += whole;
+        CheckAlarm();
+    }
+
+    /// <summary>Picoseconds until the alarm, or null when it cannot fire.</summary>
+    public ulong? PicosecondsToAlarm(ulong xoscHz)
+    {
+        if (!Running || 0 == (registers[Timer] & AlarmEnable) || 0 != (registers[Timer] & Alarm)) return null;
+        if (0 == (registers[InterruptEnable] & TimerInterrupt)) return null;
+        double sourceHz = TickSource.Xosc == source ? xoscHz : TickSource.Lposc == source ? LposcHz : 0;
+        double configuredKhz = ConfiguredKhz(TickSource.Xosc == source ? 0x58u : 0x50u);
+        if (0 >= sourceHz || 0 >= configuredKhz) return null;
+        ulong alarm = AlarmMs;
+        double ms = alarm > timeMs ? alarm - timeMs - fractionMs : 0;
+        return (ulong)Math.Max(1, Math.Ceiling(ms * configuredKhz / sourceHz * 1e12));
+    }
+
+    void CheckAlarm()
+    {
+        if (0 != (registers[Timer] & AlarmEnable) && timeMs >= AlarmMs) registers[Timer] |= Alarm;
+    }
+
+    uint TimerRead()
+    {
+        uint value = registers[Timer] & ~(UsingXosc | UsingLposc | UsingGpio1kHz | UsingGpio1Hz);
+        if (Running)
+            value |= source switch
+            {
+                TickSource.Xosc => UsingXosc,
+                TickSource.Lposc => UsingLposc,
+                _ => UsingGpio1kHz,
+            } | (0 != (value & UseGpio1Hz) ? UsingGpio1Hz : 0);
+        return value;
+    }
+
+    /// <summary>A write to TIMER (the password already checked): RUN's rise loads SET_TIME; the self-clearing CLEAR
+    /// and USE bits act and read 0; ALARM clears where a 1 is written.</summary>
+    void WriteTimer(uint before, uint result, uint written)
+    {
+        uint kept = result & ~(Clear | UseLposc | UseXosc | UseGpio1kHz | Alarm);
+        // ALARM is write-one-to-clear: it stays set unless this write carries a 1 there.
+        if (0 != (before & Alarm) && 0 == (written & Alarm)) kept |= Alarm;
+        if (0 != (result & UseLposc)) source = TickSource.Lposc;
+        if (0 != (result & UseXosc)) source = TickSource.Xosc;
+        if (0 != (result & UseGpio1kHz)) source = TickSource.Gpio;
+        registers[Timer] = kept & 0xF_2777;
+        if (0 == (before & Run) && 0 != (kept & Run))
+        {
+            timeMs = (ulong)(registers[SetTime] & 0xFFFF) << 48 | (ulong)(registers[SetTime + 4] & 0xFFFF) << 32
+                | (ulong)(registers[SetTime + 8] & 0xFFFF) << 16 | registers[SetTime + 12] & 0xFFFF;
+            fractionMs = 0;
+        }
+        if (0 != (result & Clear))
+        {
+            timeMs = 0;
+            fractionMs = 0;
+        }
+        CheckAlarm();
+    }
 
     public Powman()
     {
@@ -24,20 +135,37 @@ public sealed class Powman : IRpAtomicDevice
         registers[0x38] = 0;
     }
 
-    /// <summary>Restores the registers a chip reset restores (not the scratch and boot registers), and records why.
+    /// <summary>Restores the registers a chip reset restores (not the scratch and boot registers, nor the always-on
+    /// timer), and records why.
     /// </summary>
     public void ChipReset(uint reasonBits)
     {
         var kept = new uint[12];
         for (uint i = 0; 12 > i; ++i) kept[i] = registers[0xB0 + 4 * i];
+        // The always-on timer runs on through the reset: a Pico 2 W read TIMER 0x00010042 (RUN and ALARM, on the
+        // crystal) after picotool rebooted it into a new program. Its time, source, frequency settings, set and alarm
+        // times, and interrupt enables are kept with it.
+        var timer = new uint[(0x88 - 0x4C) / 4 + 1];
+        for (uint i = 0; timer.Length > i; ++i) timer[i] = registers[0x4C + 4 * i];
+        uint interruptEnable = registers[InterruptEnable];
         uint doubleTap = registers[0x2C] & 1;
         registers.Reset();
         for (uint i = 0; 12 > i; ++i) registers[0xB0 + 4 * i] = kept[i];
+        for (uint i = 0; timer.Length > i; ++i) registers[0x4C + 4 * i] = timer[i];
+        registers[InterruptEnable] = interruptEnable;
         registers[0x2C] = reasonBits | doubleTap;
         registers[0x38] = 0;
     }
 
-    public uint Read(uint offset) => registers.Read(offset);
+    public uint Read(uint offset) => offset switch
+    {
+        Timer => TimerRead(),
+        ReadTimeUpper => (uint)(timeMs >> 32),
+        ReadTimeLower => (uint)timeMs,
+        InterruptRaw => (0 != (registers[Timer] & Alarm) ? TimerInterrupt : 0) | (registers[InterruptRaw] & 1),
+        InterruptStatus => ReadInterrupts() & registers[InterruptEnable],
+        _ => registers.Read(offset),
+    };
 
     public void Write(uint offset, uint value) => WriteAtomic(offset, value, 0);
 
@@ -60,6 +188,13 @@ public sealed class Powman : IRpAtomicDevice
         if (0x00 == offset)
         {
             registers.Write(0x00, value);
+            return;
+        }
+        if (Timer == offset)
+        {
+            // The clear alias of a write-one-to-clear bit clears it: the data names the bits.
+            uint written = 3 == alias ? low : 2 == alias ? low : value & 0xFFFF;
+            WriteTimer(current, 3 == alias ? (current & ~low) | (low & Alarm) : result, written);
             return;
         }
         registers.Write(offset, result);

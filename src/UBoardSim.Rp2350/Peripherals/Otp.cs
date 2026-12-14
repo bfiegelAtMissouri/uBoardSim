@@ -8,8 +8,9 @@ using UBoardSim.Rp2040.Peripherals;
 namespace UBoardSim.Rp2350.Peripherals;
 
 /// <summary>
-/// The one-time-programmable memory: 4096 rows of 24 bits, blank (zero) unless a test or the board programs them
-/// with <see cref="Program"/>. A blank chip has no secure boot, no debug restrictions, and the boot ROM's defaults.
+/// The one-time-programmable memory: 4096 rows of 24 bits, blank (zero) but for the factory information rows (see
+/// <see cref="FactoryRows"/>) unless a test or the board programs them with <see cref="Program"/>. Such a chip has no
+/// secure boot, no debug restrictions, and the boot ROM's defaults.
 /// Software reads a row's 16 data bits through OTP_DATA (two rows a word, with error correction taken as always
 /// succeeding) or all 24 bits through OTP_DATA_RAW (one row a word); the guarded windows read the same. The control
 /// registers report the critical flags from rows CRIT0 and CRIT1 (each bit set if set in at least three of the eight
@@ -35,6 +36,23 @@ public sealed class Otp : IRpDevice
         0b0000001010110101011011, 0b0000000011011001101101, 0b0000001100011110001110, 0b0000000000011111110000,
         0b0000001111100000000000, 0b0111111111111111111111,
     ];
+
+    /// <summary>The factory information rows as a Pico 2 W read them through OTP_DATA_RAW
+    /// (tools/measurements/rp2350_audit3): CHIPID0 to CHIPID3 (rows 0x000 to 0x003, the unique board ID
+    /// 452ED68DA86C4FB4), RANDID0 to RANDID7, ROSC_CALIB (0x010, 11364), LPOSC_CALIB (0x011, 30781 Hz), NUM_GPIOS
+    /// (0x018, 30), and INFO_CRC0 and INFO_CRC1 (0x036 and 0x037), each with its error correction bits.</summary>
+    public static readonly (int Row, uint Raw)[] FactoryRows =
+    [
+        (0x000, 0x204FB4), (0x001, 0x37A86C), (0x002, 0x1CD68D), (0x003, 0x38452E),
+        (0x004, 0x32E2BC), (0x005, 0x3AB40C), (0x006, 0x0DEDEC), (0x007, 0x274B60),
+        (0x008, 0x33E00B), (0x009, 0x37450C), (0x00A, 0x29DD10), (0x00B, 0x2D8C04),
+        (0x010, 0x0A2C64), (0x011, 0x25783D), (0x018, 0x2D001E), (0x036, 0x13D35C), (0x037, 0x390F3F),
+    ];
+
+    public Otp()
+    {
+        foreach (var (row, raw) in FactoryRows) rows[row] = raw;
+    }
 
     /// <summary>Sets a row's 24 bits (as the factory or a programmer would).</summary>
     public void Program(int row, uint value) => rows[row] = value & 0xFF_FFFF;

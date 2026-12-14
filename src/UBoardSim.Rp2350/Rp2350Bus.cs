@@ -6,6 +6,7 @@ using UBoardSim.Arm;
 using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
 using IRpReadEffects = UBoardSim.Rp2040.Peripherals.IRpReadEffects;
 using IRpAtomicDevice = UBoardSim.Rp2040.Peripherals.IRpAtomicDevice;
+using IRpNarrowWriteDevice = UBoardSim.Rp2040.Peripherals.IRpNarrowWriteDevice;
 using QspiFlash = UBoardSim.Rp2040.Peripherals.QspiFlash;
 using Uart = UBoardSim.Rp2040.Peripherals.Uart;
 using UBoardSim.Rp2350.Peripherals;
@@ -227,6 +228,7 @@ public sealed class Rp2350Bus
             if (writable) memory[offset] = value;
             return;
         }
+        if (WriteNarrow(address, value, 1)) return;
         Write32(core, address & ~3u, value * 0x0101_0101u);
     }
 
@@ -238,7 +240,18 @@ public sealed class Rp2350Bus
             if (writable) BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
             return;
         }
+        if (WriteNarrow(address, value, 2)) return;
         Write32(core, address & ~3u, value * 0x0001_0001u);
+    }
+
+    /// <summary>A plain (not atomic-alias) byte or halfword write to a device that takes them as such.</summary>
+    bool WriteNarrow(uint address, uint value, int size)
+    {
+        if (IsSio(address) || Device(address, out uint offset, out int alias) is not IRpNarrowWriteDevice device
+            || 0 != alias) return false;
+        InterruptsDirty = true;
+        device.WriteNarrow(offset, value, size);
+        return true;
     }
 }
 

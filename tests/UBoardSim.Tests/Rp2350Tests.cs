@@ -48,6 +48,49 @@ public class Rp2350Tests
         return 0;
     }
 
+    [Fact(DisplayName = "RP2350: rp2350_audit3 reads the factory board ID, hashes FIPS 180-2's examples with pico_sha256 by words, bytes, and DMA, drains HSTX's FIFO, streams flash words through XIP_CTRL and XIP_AUX, and runs the always-on timer from the crystal and the LPOSC with its alarm, as a Pico 2 W does")]
+    public void Audit3()
+    {
+        var chip = Boot("rp2350_audit3");
+        RunUntil(chip, "done", 40);
+        string console = chip.Console.ToString();
+        // tools/measurements/rp2350_audit3/measured_rp2350.txt has the Pico 2 W's printout.
+        Assert.Contains("unique board ID 452ED68DA86C4FB4", console);
+        Assert.Contains("000: 204fb4 37a86c 1cd68d 38452e 32e2bc 3ab40c 0dedec 274b60", console);
+        const string abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        const string two = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+        const string million = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+        Assert.Contains("abc:" + abc, console);
+        Assert.Contains("abc with DMA:" + abc, console);
+        Assert.Contains("two blocks:" + two, console);
+        Assert.Contains("two blocks, unaligned:" + two, console);
+        Assert.Contains("1M a:" + million, console);
+        Assert.Contains("1M a with DMA:" + million, console);
+        Assert.Contains("HSTX, clk_sys 150000000 Hz, clk_hstx 150000000 Hz; reset CSR 0x10050600 EXPAND_SHIFT 0x01000100 STAT 0x00000200", console);
+        Assert.Contains("9 words written with EN clear: STAT 0x00000508, after clearing WOF 0x00000108", console);
+        // The FIFO empties when the shift register takes the eighth word, 7 words of 32 shifts (224 cycles of clk_hstx,
+        // clk_sys here) after the first; the board, polling from flash, saw it empty by 294 to 419 cycles.
+        var drain = System.Text.RegularExpressions.Regex.Match(console, @"N_SHIFTS 32: EMPTY after (\d+) cycles");
+        Assert.InRange(int.Parse(drain.Groups[1].Value), 200, 800);
+        Assert.Contains("RP2350-15 XIP stream: STAT 0x00000003 CTRL 0x00000083", console);
+        var stream = System.Text.RegularExpressions.Regex.Match(console,
+            @"after 10 us: STAT 0x00000005 STREAM_CTR 2 STREAM_ADDR 0x00000108; words (\w+)/(\w+) (\w+)/(\w+) (\w+)/(\w+) (\w+)/(\w+); then STAT 0x00000003 STREAM_CTR 0 STREAM_ADDR 0x00000110");
+        Assert.True(stream.Success, console);
+        for (int i = 1; 8 > i; i += 2) Assert.Equal(stream.Groups[i + 1].Value, stream.Groups[i].Value);
+        Assert.Contains("aon_timer_start 1 running 1 TIMER 0x00010002", console);
+        Assert.Contains("crystal: 2500 ms of the AON timer", console);
+        Assert.Contains("aon_timer_get_time 1002.500", console);
+        Assert.Contains("LPOSC: TIMER 0x00020002", console);
+        var lposc = System.Text.RegularExpressions.Regex.Match(console, @"LPOSC: (\d+) ms of the AON timer");
+        Assert.InRange(int.Parse(lposc.Groups[1].Value), 4646, 4657);
+        Assert.Contains("back to the crystal: TIMER 0x00010002", console);
+        var alarm = System.Text.RegularExpressions.Regex.Match(console, @"alarm 1.5 s ahead fired after (\d+) us; TIMER 0x00010052 INTR 0x00000002");
+        Assert.True(alarm.Success);
+        Assert.InRange(int.Parse(alarm.Groups[1].Value), 1499000, 1500100);
+        Assert.Contains("after CLEAR: 0 ms, TIMER 0x00010042", console);
+        Assert.Contains("write without the password: TIMER 0x00010042 BADPASSWD 1", console);
+    }
+
     [Fact(DisplayName = "RP2350: hello_serial boots through the ROM's checks and flash scan at 150 MHz and prints once a second")]
     public void HelloSerial()
     {

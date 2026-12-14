@@ -176,6 +176,23 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
     }
 
     public ulong PeripheralHz => AuxiliaryHz(0x48, 2, true);
+
+    /// <summary>clk_hstx: CLK_HSTX_CTRL's AUXSRC (clk_sys, pll_sys, pll_usb, or a GPIN input, taken as stopped) and
+    /// CLK_HSTX_DIV's 2-bit integer divisor (0 dividing by 4).</summary>
+    public ulong HstxHz
+    {
+        get
+        {
+            uint ctrl = registers[0x54];
+            if (0 == (ctrl & (1u << 11)) || 0 != (ctrl & (1u << 10))) return 0;
+            ulong source = ((ctrl >> 5) & 7) switch
+            {
+                0 => SystemHz, 1 => pllSys.OutputHz(XoscHz), 2 => pllUsb.OutputHz(XoscHz), _ => 0,
+            };
+            uint divisor = (registers[0x58] >> 16) & 3;
+            return source / (0 == divisor ? 4u : divisor);
+        }
+    }
     public ulong UsbHz => AuxiliaryHz(0x60, 4, false);
     public ulong AdcHz => AuxiliaryHz(0x6C, 4, false);
 
