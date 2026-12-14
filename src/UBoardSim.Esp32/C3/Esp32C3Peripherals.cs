@@ -74,7 +74,9 @@ public sealed class Esp32C3Peripherals
     public readonly TimerGroup[] TimerGroup =
         [new() { Timers = 1, RtcSlowHz = RtcSlowHz }, new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (17, 8) }];
     public readonly Esp32C3InterruptController Interrupts = new();
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { Strap = 0x0D };
+    /// <summary>The GPIO matrix, with GPIO_STRAP as a XIAO ESP32C3 read it after a normal boot from flash (0x08;
+    /// tools/measurements/c3_audit).</summary>
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { Strap = 0x08 };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32C3SystemRegisters System = new();
@@ -142,6 +144,9 @@ public sealed class Esp32C3Peripherals
         >= 0x88 and <= 0xD4 => offset + 8,
         >= 0xD8 and <= 0xE8 => offset + 0x10,
         0xEC => 0x120,
+        // SLP_REJECT_CAUSE and SLP_WAKEUP_CAUSE (the S3's 0x128 and 0x130).
+        0xF0 => 0x128,
+        0xF8 => 0x130,
         0x100 => 0x138,
         0x104 => 0x13C,
         _ => null,
@@ -155,6 +160,13 @@ public sealed class Esp32C3Peripherals
     {
         Efuse = efuse ?? NewEfuse(mac);
         Rtc = rtc ?? new RtcControl();
+        // GPIO_IN reads the LEDC channels' waves on the pins the matrix routes them to, as a XIAO ESP32C3 read its
+        // own LEDC output back (tools/measurements/c3_audit).
+        for (int channel = 0; Ledc.Layout.Channels > channel; ++channel)
+        {
+            int ledcChannel = channel;
+            Gpio.ConnectSignal(Ledc.Layout.Signal0 + (uint)channel, () => Ledc.ChannelLevel(ledcChannel));
+        }
         Entry[] entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),

@@ -148,6 +148,29 @@ public sealed class Gpio : IEspDevice
 
     public bool Level(int pin) => Pins > pin && 0 != (Input & (1ul << pin));
 
+    readonly Dictionary<uint, Func<bool>> signalSources = [];
+
+    /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
+    /// routes it to, with its output enabled and nothing outside driving it, reads that level in GPIO_IN (inverted as
+    /// GPIO_FUNCn_OUT_INV_SEL says). Only GPIO_IN's reads see it: the pin's edges and interrupts do not.</summary>
+    public void ConnectSignal(uint signal, Func<bool> level) => signalSources[signal] = level;
+
+    /// <summary>GPIO_IN's pins with the levels of the connected output signals routed to them.</summary>
+    ulong InputWithSignals()
+    {
+        if (0 == signalSources.Count) return Input;
+        ulong input = Input;
+        for (int pin = 0; Matrix.PinCount > pin; ++pin)
+        {
+            ulong bit = 1ul << pin;
+            if (0 == (Enable & bit) || 0 != (externalMask & bit)) continue;
+            if (!signalSources.TryGetValue(OutputSignal(pin), out var source)) continue;
+            bool level = source() != OutputInverted(pin);
+            input = level ? input | bit : input & ~bit;
+        }
+        return input;
+    }
+
     bool Resolve(ulong mask)
     {
         mask &= PinMask;
@@ -208,8 +231,8 @@ public sealed class Gpio : IEspDevice
             case 0x20: return (uint)digitalEnable;
             case 0x2C: return (uint)(digitalEnable >> 32);
             case 0x38: return Strap;
-            case 0x3C: return (uint)Input;
-            case 0x40: return (uint)(Input >> 32);
+            case 0x3C: return (uint)InputWithSignals();
+            case 0x40: return (uint)(InputWithSignals() >> 32);
             case 0x44: case 0x5C: return (uint)StatusNow;
             case 0x50: case 0x68: return (uint)(StatusNow >> 32);
             case 0x6FC: return 0x0200_6130;

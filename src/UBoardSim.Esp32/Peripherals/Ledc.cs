@@ -163,6 +163,18 @@ public sealed class Ledc : IEspDevice
         return (hz * 256.0 / divider / period, cycle);
     }
 
+    /// <summary>The level of channel <paramref name="channel"/>'s output signal now: high while its timer's count is
+    /// below the duty, from the timer's own phase (HPOINT taken as 0); with SIG_OUT_EN clear, IDLE_LV (bit 3).
+    /// </summary>
+    public bool ChannelLevel(int channel)
+    {
+        if (channels <= channel) return false;
+        uint conf = registers.Read((uint)channel * 0x14);
+        if (ChannelTimer(channel) is not var (period, divider)) return 0 != (conf & 8);
+        ulong count = phase[ChannelTimerIndex(channel)] / (TickUnit * divider);
+        return count * 16 < Math.Min(duty[channel], period * 16);
+    }
+
     public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
     public ClockDomain? Clock => ClockDomain.Apb;

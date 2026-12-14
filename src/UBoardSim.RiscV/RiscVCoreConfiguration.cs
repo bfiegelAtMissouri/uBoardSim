@@ -78,11 +78,13 @@ public sealed record RiscVCoreConfiguration
     /// does not list them); and 16 PMP regions (section 1.2). The manual lists no misaligned load or store cause
     /// (Register 1.10), so the core is assumed to perform misaligned accesses (unverified). The manual does not state
     /// the reset vector; 0x40000000 is the entry point of Espressif's ROM ELF files for the chip (esp-rom-elfs), where
-    /// the ROM's _start jumps to its reset code. Instruction timing is estimated.
+    /// the ROM's _start jumps to its reset code. Instruction timing is <see cref="RiscVTiming.Esp32C3"/>, measured on a
+    /// XIAO ESP32C3; the performance counter CSRs at 0x7E0 to 0x7E2 read the same at 0x800 to 0x802, as on that board.
     /// </summary>
     public static RiscVCoreConfiguration Esp32C3 { get; } = new()
     {
         Extensions = RiscVExtensions.Esp32C3,
+        Timing = RiscVTiming.Esp32C3,
         VendorId = 0x612,
         ArchitectureId = 0x8000_0001,
         ImplementationId = 1,

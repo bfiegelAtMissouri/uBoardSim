@@ -236,8 +236,9 @@ public sealed class Esp32C3Syscon : IEspDevice
 /// COUNT_SAT in bit 1, reset 3), and mpccr (0x7E2, the 32-bit count, reset 0). Of the events only CYCLE (bit 0, the
 /// cycles outside WFI) is counted; the others are not modeled. With COUNT_SAT the count stops at 0xFFFFFFFF, otherwise
 /// it wraps. The manual does not list 0x800 to 0x802; the mask ROM enables counting through 0x800 and 0x801 and reads
-/// the count at 0x802, while ESP-IDF reads it at 0x7E2 without enabling it, so 0x800 to 0x802 are taken to be the same
-/// registers (inferred, not verified).</item>
+/// the count at 0x802, while ESP-IDF reads it at 0x7E2 without enabling it. 0x800 to 0x802 are the same registers: a
+/// XIAO ESP32C3 read the same mpcer and mpcmr at both, and an mpccr at 0x802 between two at 0x7E2
+/// (tools/measurements/c3_audit).</item>
 /// <item>The GPIO CSRs cpu_gpio_oen (0x803), cpu_gpio_in (0x804), and cpu_gpio_out (0x805), bits 0 to 7, which hold
 /// what is written; they are not connected to the pins (the dedicated GPIO signals of the GPIO matrix are not
 /// modeled), and cpu_gpio_in reads 0.</item>

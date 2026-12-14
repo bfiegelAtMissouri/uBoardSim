@@ -64,13 +64,13 @@ public class Esp32C3Tests
         chip.RunSeconds(11.5);
         string console = chip.Console.ToString();
         Assert.StartsWith("ESP-ROM:esp32c3-api1-20210207", console);
-        Assert.Contains("rst:0x1 (POWERON),boot:0xd (SPI_FAST_FLASH_BOOT)", console);
+        Assert.Contains("rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)", console);
         Assert.Contains("boot: chip revision: v0.4", console);
         Assert.Contains("boot: efuse block revision: v1.3", console);
         Assert.Contains("cpu_start: cpu freq: 160000000 Hz", console);
         Assert.Contains("This is esp32c3 chip with 1 CPU core(s), WiFi/BLE, silicon revision v0.4", console);
         Assert.Contains("Restarting now.", console);
-        Assert.Contains("rst:0xc (RTC_SW_CPU_RST),boot:0xd (SPI_FAST_FLASH_BOOT)", console);
+        Assert.Contains("rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)", console);
         Assert.Equal(1, chip.Resets);
         Assert.Equal(2, console.Split("Hello world!").Length - 1);
         // ESP-IDF's secondary console: the ROM and the program print the same text on USB Serial/JTAG, which sends it
@@ -131,10 +131,10 @@ public class Esp32C3Tests
         // ROM1 (0x40040000) is also at 0x3FF00000.
         chip.Bus.Load(0x4004_0000, [0x11, 0x22]);
         Assert.Equal(0x2211, chip.Bus.Read16(0x3FF0_0000));
-        // The peripherals take byte accesses: a byte write merges into the register.
+        // The peripherals ignore byte writes outside the UART FIFOs, as on the XIAO ESP32C3, and take byte reads.
         chip.Bus.Write32(0x600C_0010, 0x1234_5678);
         chip.Bus.Write8(0x600C_0011, 0xAB);
-        Assert.Equal(0x1234_AB78u, chip.Bus.Read32(0x600C_0010));
+        Assert.Equal(0x1234_5678u, chip.Bus.Read32(0x600C_0010));
         Assert.Equal(0x12, chip.Bus.Read8(0x600C_0013));
     }
 

@@ -197,14 +197,13 @@ public sealed class Esp32C3Bus : IRiscVBus
         GdmaTransfers.Service(Peripherals.Gdma, Peripherals.Spi2, this);
     }
 
-    /// <summary>A narrow write to a peripheral register: merged into the register's value, except at a UART FIFO.
-    /// </summary>
+    /// <summary>A narrow write to a peripheral register: dropped, as a XIAO ESP32C3 dropped byte and halfword writes to
+    /// RTC_CNTL_STORE0 (tools/measurements/c3_audit; taken for every peripheral), except at a UART FIFO, which takes
+    /// the byte (unverified).</summary>
     void PeripheralWriteNarrow(uint address, uint value, uint mask)
     {
         uint word = address & ~3u;
-        int shift = (int)(8 * (address & 3));
-        uint merged = IsUartFifo(word) ? value : (PeripheralRead(word) & ~(mask << shift)) | ((value & mask) << shift);
-        PeripheralWrite(word, merged);
+        if (IsUartFifo(word)) PeripheralWrite(word, value & mask);
     }
 
     public byte Read8(uint address)

@@ -19,6 +19,7 @@ public class Esp32C3PeripheralTests
 {
     const string RomVariable = "UBOARDSIM_ESP32C3_ROM_ELF";
     const string ProgramVariable = "UBOARDSIM_ESP32C3_PERIPHERALS";
+    const string AuditVariable = "UBOARDSIM_ESP32C3_AUDIT";
 
     /// <summary>IN_SUC_EOF and OUT_TOTAL_EOF in the halves' own interrupt bits (the ESP32-S3's layout).</summary>
     const uint InSuccessEof = 1u << 1, OutTotalEof = 1u << 3;
@@ -235,6 +236,36 @@ public class Esp32C3PeripheralTests
 
         // ADC: 1.25 V on A0 (GPIO2, ADC1 channel 2) at 12 dB.
         Assert.Equal(3, console.Split("adc: raw 2048 (ESP_OK)").Length - 1);
+    }
+
+    [Fact(DisplayName = "C3 audit matches the XIAO ESP32C3")]
+    public void Audit()
+    {
+        string? rom = Environment.GetEnvironmentVariable(RomVariable);
+        string? folder = Environment.GetEnvironmentVariable(AuditVariable);
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{RomVariable} does not name the ROM ELF.");
+        Assert.SkipUnless(null != folder && File.Exists(Path.Combine(folder, "c3_audit.bin")),
+            $"{AuditVariable} does not name a folder with bootloader.bin, partition-table.bin and c3_audit.bin.");
+        var board = new XiaoEsp32C3(File.ReadAllBytes(rom));
+        board.LoadFlash(Esp32C3.BootloaderOffset, File.ReadAllBytes(Path.Combine(folder, "bootloader.bin")));
+        board.LoadFlash(Esp32C3.PartitionTableOffset, File.ReadAllBytes(Path.Combine(folder, "partition-table.bin")));
+        board.LoadFlash(Esp32C3.ApplicationOffset, File.ReadAllBytes(Path.Combine(folder, "c3_audit.bin")));
+        RunUntil(board.Chip, "done", 15);
+        string console = board.Chip.Console.ToString();
+        // tools/measurements/c3_audit/measured_c3.txt has the XIAO's printout.
+        Assert.Contains("mpcer 0x00000001/0x00000001 mpcmr 0x00000001/0x00000001", console);
+        Assert.Contains("nop 100; add 100; mul 100; div+li 3300;", console);
+        Assert.Contains("beq taken 300; bne not taken 100; jal 200;", console);
+        Assert.Contains("RTC_CNTL_STORE0 0x11223344, byte 0xAA at +1: 0x11223344; halfword 0xBBCC at +2: 0x11223344; byte at +2 0x22, halfword at +2 0x1122", console);
+        Assert.Contains("GPIO_STRAP 0x00000008", console);
+        var ledc = System.Text.RegularExpressions.Regex.Match(console, @"100 rises, 99000 us from first to last, (\d+) us high");
+        Assert.True(ledc.Success, console);
+        Assert.InRange(int.Parse(ledc.Groups[1].Value), 24700, 24800);
+        var sleep = System.Text.RegularExpressions.Regex.Match(console, @"light sleep 100000 us: result 0, (\d+) us of esp_timer, wakeup cause 4");
+        Assert.True(sleep.Success, console);
+        // The board measured 100086 us; GAPS.md E2 records the difference.
+        Assert.InRange(int.Parse(sleep.Groups[1].Value), 99500, 100200);
+        Assert.Contains("eFuse MAC words at 0x6001A044: 0x00000000 0x00000000", console);
     }
 
     /// <summary>Runs <paramref name="chip"/> until its console holds <paramref name="text"/>, at most

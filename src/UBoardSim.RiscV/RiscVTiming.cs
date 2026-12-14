@@ -94,8 +94,25 @@ public sealed record RiscVTiming
     };
 
     /// <summary>
-    /// Estimates for a core whose manual gives no instruction timing, such as the ESP32-C3's and ESP32-C6's (their
-    /// Technical Reference Manuals do not list cycle counts): one cycle per instruction, 2 for loads, taken branches,
+    /// The ESP32-C3's core as a XIAO ESP32C3 ran 100-instruction sequences from IRAM with interrupts off, timed by the
+    /// mpccr cycle counter (tools/measurements/c3_audit): 1 cycle for NOP, ADD, and MUL, 33 for DIV followed by LI (so
+    /// 32 for DIV with positive operands), 2 for JAL, 3 for a taken branch and 1 for one not taken. A load from DRAM
+    /// averaged 1.25 cycles and a store 1.25; a load followed by an instruction that uses its result averaged 3.49 for
+    /// the pair. The model takes 1 cycle for loads and stores and 1 stall cycle for a load's use (3 for the pair), so
+    /// it runs those sequences up to 0.5 cycle an instruction faster. Signed division, MULH, AMOs, and trap entry are
+    /// unmeasured and take the estimates below.
+    /// </summary>
+    public static RiscVTiming Esp32C3 { get; } = new()
+    {
+        LoadUseStall = 1,
+        BranchTaken = 3,
+        Divide = 32,
+        DivideSigned = 32,
+    };
+
+    /// <summary>
+    /// Estimates for a core whose manual gives no instruction timing, such as the ESP32-C6's (its Technical Reference
+    /// Manual does not list cycle counts): one cycle per instruction, 2 for loads, taken branches,
     /// and jumps, 18 for division, 2 for AMOs, and 3 for trap entry. None of these is measured.
     /// </summary>
     public static RiscVTiming Estimated { get; } = new()

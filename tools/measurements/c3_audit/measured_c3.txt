@@ -1,0 +1,12 @@
+Seeed Studio XIAO ESP32C3, ESP-IDF v6.0.1, c3_audit flashed with esptool, one repetition of the output (three consecutive repetitions were identical):
+
+ESP32-C3 audit
+E1 counters: mpcer 0x00000001/0x00000001 mpcmr 0x00000001/0x00000001 mpccr 41606145 41606177 41606209
+E1 cycles per 100 from IRAM (empty 1): nop 100; add 100; mul 100; div+li 3300; lw 125; lw+add 349; sw 125; beq taken 300; bne not taken 100; jal 200;
+E1 RTC_CNTL_STORE0 0x11223344, byte 0xAA at +1: 0x11223344; halfword 0xBBCC at +2: 0x11223344; byte at +2 0x22, halfword at +2 0x1122
+E1 GPIO_STRAP 0x00000008
+E1 eFuse MAC words at 0x60008844: 0x6efb3708 0x0000ac27
+E1 LEDC 1 kHz, duty 2048 of 8192 on GPIO 2 read back: 100 rises, 99000 us from first to last, 24750 us high
+E1 light sleep 100000 us: result 0, 100086 us of esp_timer, wakeup cause 4
+E1 eFuse MAC words at 0x6001A044: 0x00000000 0x00000000
+done

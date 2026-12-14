@@ -1336,14 +1336,20 @@ them reach the classes.
     SPI2; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds) is storage.
   - The peripherals' pins: a pin shows GPIO_OUT whatever signal the matrix routes to it, so an LEDC wave is reported
     by `Ledc.Output` and RMT and SPI traffic reach the board's parts whichever pins carry them; IO_MUX's function
-    selection and OEN_SEL are not read.
-  - Download boot mode (the strapping register keeps 0x0D whatever BOOT does at a reset); the triggers (tselect to
+    selection and OEN_SEL are not read. A read of GPIO_IN sees an LEDC channel's level on the pins the matrix routes
+    it to, as the XIAO read its own LEDC output back, but that level does not raise GPIO interrupts.
+  - Download boot mode (the strapping register keeps 0x08, the XIAO's value in SPI boot, whatever BOOT does at a
+    reset); the triggers (tselect to
     tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; the performance counter's events other
     than CYCLE; and cache and flash timing.
-  - Unchecked against the C3: sleep and its wakeup sources (the ESP32-S3's model), the RTC_CNTL bits the S3's model
-    reads at the C3's offsets, whether 0x800 to 0x802 are the same registers as mpcer, mpcmr, and mpccr (the mask ROM
-    uses them; the manual does not list them), how the hardware takes 8 and 16-bit peripheral accesses, the eFuse
-    controller's address (0x60008800, where the ROM and ESP-IDF reach it, against 0x6001A000 in Table 3.3-3); the ADC's
+  - Measured on the XIAO ESP32C3 (`tools/measurements/c3_audit`, checked by the C3 audit test): 0x800 to 0x802 read
+    the same values as mpcer, mpcmr, and mpccr; the peripheral bus ignores 8 and 16-bit writes outside the UART
+    FIFOs; the eFuse controller answers at 0x60008800 and 0x6001A000 reads 0; GPIO_STRAP; LEDC's duty read back on its
+    pin; and a 100 ms light sleep on the RTC timer wakes with cause 4 (the timer). Two differences remain: the light
+    sleep lasts 99612 us of esp_timer in the simulator and 100086 us on the XIAO, and a load or store from IRAM takes
+    1.25 cycles on average on the XIAO (lw 125, lw+add 349, sw 125 per 100) and 1 in the simulator.
+  - Unchecked against the C3: sleep's other wakeup sources and the RTC_CNTL bits the S3's model reads at the C3's
+    offsets beyond the wakeup and reject causes; the ADC's
     codes, which rise linearly to the top of ESP-IDF's documented range for each attenuation (the transfer curve and
     eFuse calibration are not modeled); the LEDC, I2C, and RMT models' timing, which takes the APB clock as 80 MHz (true
     on the PLL only); and the RMT's group clock divider, which the transmit channels do not use.
@@ -1352,7 +1358,8 @@ them reach the classes.
     ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's riscv32-esp-elf-gdb against
     `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF file for the C3 declares chip
     revision v1.99 as its highest, which is not checked against ESP-IDF.
-  - The ESP32-C3's instruction timing is estimated, since its manual does not give it. The ESP32-S3's ULP-RISC-V
+  - The ESP32-C3's instruction timing (`RiscVTiming.Esp32C3`) is measured on the XIAO for nop, add, mul, div, lw,
+    sw, taken and untaken branches, and jal; the other instructions take the estimated timing. The ESP32-S3's ULP-RISC-V
     coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
 - **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip. The
   chip runs on E1's core (`Esp32C6`; see the README's "The ESP32-C6 chip"), with the HP core's settings taken from the
