@@ -98,14 +98,18 @@ public sealed partial class CircuitSimulation
     /// </param>
     /// <param name="binaryPrograms">UF2 files by Raspberry Pi board part id, used in place of reading the part's
     /// program file.</param>
+    /// <param name="espFirmware">The mask ROM files of the ESP32 boards' chips, or null where one is not available.
+    /// </param>
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
         int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null,
-        Func<UBoardSim.Circuit.Boards.PicoModel, byte[]?>? picoRom = null, IReadOnlyDictionary<string, byte[]>? binaryPrograms = null)
+        Func<UBoardSim.Circuit.Boards.PicoModel, byte[]?>? picoRom = null, IReadOnlyDictionary<string, byte[]>? binaryPrograms = null,
+        Func<UBoardSim.Esp32.Firmware.FirmwareFile, byte[]?>? espFirmware = null)
     {
         this.library = library;
         this.programDirectory = programDirectory;
         this.picoRom = picoRom;
         this.binaryPrograms = binaryPrograms;
+        this.espFirmware = espFirmware;
         // Packaged parts run as the parts inside them.
         Packages.PartPackages.Register(library, project);
         project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);
@@ -116,6 +120,7 @@ public sealed partial class CircuitSimulation
         Network.Clock = () => Time;
         FixSupplies();
         FixPicoSupplies();
+        FixEspSupplies();
         FixBenchSupplies();
         // The Arduino boards first, so the first of them is Board.
         foreach (var part in project.Parts.Where(part => BoardKinds.IsBoard(part.Type))
@@ -126,6 +131,10 @@ public sealed partial class CircuitSimulation
         foreach (var part in project.Parts.Where(part => UBoardSim.Circuit.Boards.PicoParts.IsPico(part.Type)))
         {
             AddPico(part);
+        }
+        foreach (var part in project.Parts.Where(part => UBoardSim.Circuit.Boards.EspParts.IsEsp(part.Type)))
+        {
+            AddEsp(part);
         }
         foreach (var part in project.Parts)
         {
@@ -184,9 +193,9 @@ public sealed partial class CircuitSimulation
         {
             board.PowerOn();
         }
-        foreach (var pico in picos.Values)
+        foreach (var round in roundBoards)
         {
-            pico.PowerOn();
+            round.PowerOn();
         }
         ownTime = 0;
         lastNetworkStep = 0;
@@ -258,9 +267,9 @@ public sealed partial class CircuitSimulation
         timers.Enqueue(action, Time + Math.Max(0, seconds));
         // A microcontroller running (alone, or furthest behind) runs a whole span at once: its clock stops it when
         // the timer is due.
-        if (null != runningPico)
+        if (null != runningRound)
         {
-            runningPico.Limit = Math.Min(runningPico.Limit, Time + Math.Max(0, seconds));
+            runningRound.Limit = Math.Min(runningRound.Limit, Time + Math.Max(0, seconds));
             return;
         }
         var running = InTurns ? runningBoard : Board;
@@ -278,7 +287,7 @@ public sealed partial class CircuitSimulation
         while (timers.TryPeek(out var action, out double at) && at <= time + 1e-9)
         {
             timers.Dequeue();
-            if (InTurns && null == runningBoard && null == runningPico)
+            if (InTurns && null == runningBoard && null == runningRound)
             {
                 double now = ownTime;
                 ownTime = at;
@@ -345,7 +354,7 @@ public sealed partial class CircuitSimulation
         while (true)
         {
             AvrBoard? behind = null;
-            PicoInCircuit? behindPico = null;
+            RoundBoard? behindRound = null;
             double first = double.MaxValue, second = double.MaxValue;
             foreach (var board in boards.Values)
             {
@@ -361,22 +370,22 @@ public sealed partial class CircuitSimulation
                     second = time;
                 }
             }
-            foreach (var pico in picos.Values)
+            foreach (var round in roundBoards)
             {
-                double time = pico.TimeSeconds;
+                double time = round.TimeSeconds;
                 if (time < first)
                 {
                     second = first;
                     first = time;
                     behind = null;
-                    behindPico = pico;
+                    behindRound = round;
                 }
                 else if (time < second)
                 {
                     second = time;
                 }
             }
-            if (null == behind && null == behindPico)
+            if (null == behind && null == behindRound)
             {
                 ownTime = end; // no microcontroller runs (a board without its boot ROM)
                 RunTimers(ownTime);
@@ -410,18 +419,18 @@ public sealed partial class CircuitSimulation
             {
                 limit = Math.Min(limit, lastNetworkStep + StepSeconds);
             }
-            if (null != behindPico)
+            if (null != behindRound)
             {
-                runningPico = behindPico;
+                runningRound = behindRound;
                 try
                 {
-                    behindPico.RunTo(limit);
+                    behindRound.RunTo(limit);
                 }
                 finally
                 {
-                    runningPico = null;
+                    runningRound = null;
                 }
-                if (behindPico.Board.Halted)
+                if (behindRound.Halted)
                 {
                     return;
                 }
@@ -446,7 +455,7 @@ public sealed partial class CircuitSimulation
 
     /// <summary>True while a debugger holds a microcontroller halted: the design does not run.</summary>
     public bool Halted => boards.Values.Any(board => board.Execution.Halted) ||
-        picos.Values.Any(pico => pico.Board.Halted);
+        roundBoards.Any(round => round.Halted);
 
     /// <summary>The microcontroller running now, with more than one: the design's time is its time.</summary>
     private AvrBoard? runningBoard;
@@ -463,7 +472,7 @@ public sealed partial class CircuitSimulation
     /// <summary>The design's time: the board's with one microcontroller; with more, the running one's, else the
     /// design's own.</summary>
     public double Time => !InTurns && 1 == boards.Count ? Board!.TimeSeconds
-        : runningBoard?.TimeSeconds ?? runningPico?.TimeSeconds ?? ownTime;
+        : runningBoard?.TimeSeconds ?? runningRound?.TimeSeconds ?? ownTime;
 
     private double ownTime;
     private bool dynamics;

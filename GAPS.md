@@ -1292,17 +1292,29 @@ ESP32-S3 TFT, the Nano ESP32, and the MKS DLC32 open from the Boards menu in win
 program loader and run loop, and their pins reach no net. A lab built on one of them cannot be simulated with its
 circuit.
 
-- **B1. The ESP32 boards on the breadboard.** Each needs a part definition with its pins, a `CircuitSimulation`
-  adapter that loads its program (ESP-IDF's .bin or flasher_args.json, Arduino's merged image, CircuitPython) and
-  joins its GPIO to the nets, and its turns with the design's other microcontrollers, as the Pico's are
-  (`CircuitSimulation.Pico.cs`). The Fio is simulated but not in the parts list either. The ESP32-C3 needs two
-  things first: its IO_MUX pad registers are storage, so FUN_WPU and FUN_WPD (bits 8 and 7) never reach
-  `Gpio.SetPad` as the C6's do, and INPUT_PULLUP pulls nothing; and an output signal the GPIO matrix routes to a pin
-  (LEDC, UART TX, I2C, SPI, RMT) reaches only GPIO_IN's reads (`Gpio.ConnectSignal`), not the pin's level, so on a
-  breadboard analogWrite and Serial1 would drive nothing. The other ESP32 chips are to be checked for the same.
+- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 is on the breadboard (`CircuitSimulation.Esp.cs`).
+  The Feather ESP32-S3 TFT, the Nano ESP32, and the MKS DLC32 are not: each needs a part definition with its pins, an
+  adapter that loads its program and joins its GPIO to the nets, and its turns with the design's other
+  microcontrollers, as the XIAO's are, and their chips are to be checked for what the C3 needed first (pads starting
+  as the silicon's, and matrix output signals driving the pins). The Fio is simulated but not in the parts list
+  either. On the XIAO:
+  - Of the output signals the GPIO matrix routes to a pin, only GPIO_OUT and the LEDC channels drive it. UART0's and
+    UART1's TX, I2C0's SDA and SCL, SPI2's, and the RMT's signals leave the pin undriven, so Serial1 to another board
+    and an I2C or SPI part wired on the breadboard do not work: the XIAO's I2C and SPI reach only devices attached in
+    code (`XiaoEsp32C3.AddI2cDevice`, `SpiDevice`), as in its window. A net's level does not reach the UART's RX or
+    the I2C controller either.
+  - A routed signal's level is sampled when GPIO_IN is read and after each round; its edges raise no GPIO interrupt.
+  - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
+    19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
+  - The BOOT and RESET buttons are not on the drawing (Run > Press Reset presses RESET), and the board is always
+    powered from USB.
+  - analogReadMilliVolts reads 1123 mV for 1.00 V on A0: the ADC is linear (see the ESP32-C3's ADC under E1) and its
+    eFuse calibration is not modeled, so the calibrated reading is not the pin's voltage. Not checked on the XIAO.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
   real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
-  A sketch that waits in delay() sleeps its cores, which the simulator skips ahead.
+  A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its
+  blinking sketch at 9% of real time in the app's Debug build; its idle rounds last at most 3.2 µs, so a sketch in
+  delay() is not skipped ahead as the Pico's is.
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
@@ -1471,7 +1483,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. B1, so the labs can run with their circuits: the XIAO ESP32C3 and the ESP32-S3 boards; then B2.
+1. B1, so the labs can run with their circuits: the XIAO's UART and I2C on the pins, then the ESP32-S3 boards; then B2.
 2. Debugging: D2.
 3. G12 and G6 once the ATmega48 is measured.
 4. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.

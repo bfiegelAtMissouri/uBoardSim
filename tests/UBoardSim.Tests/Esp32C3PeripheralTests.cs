@@ -67,6 +67,30 @@ public class Esp32C3PeripheralTests
         Assert.Equal(0u, peripherals.Read32(Gpio + 0x3C) & (1u << 4));
     }
 
+    [Fact(DisplayName = "ESP32-C3: the pads start as a XIAO ESP32C3's did, GPIO9, 12 to 17, 20, and 21 pulled up; a free pin floats low; IO_MUX's pulls reach the pin")]
+    public void PadsAtStart()
+    {
+        var peripherals = new Esp32C3Peripherals([0, 0, 0, 0, 0, 1]);
+        var gpio = peripherals.Gpio;
+        uint pulledUp = 0;
+        for (int pin = 0; 22 > pin; ++pin)
+        {
+            if (gpio.Level(pin)) pulledUp |= 1u << pin;
+        }
+        Assert.Equal(1u << 9 | 0x3Fu << 12 | 3u << 20, pulledUp);
+        Assert.Equal(0x0A02u, peripherals.Read32(0x6000_9004 + 4 * 4));
+        Assert.Equal(20, peripherals.DriveMilliamps(4));
+        Assert.Equal(40, peripherals.DriveMilliamps(18));
+        // pinMode(4, INPUT_PULLUP), INPUT_PULLDOWN, and INPUT as the Arduino core writes IO_MUX_GPIO4.
+        peripherals.Write32(0x6000_9004 + 4 * 4, 0x1B02);
+        Assert.True(gpio.Level(4));
+        peripherals.Write32(0x6000_9004 + 4 * 4, 0x1A82);
+        Assert.False(gpio.Level(4));
+        peripherals.Write32(0x6000_9004 + 4 * 4, 0x1A02);
+        Assert.False(gpio.Level(4));
+        Assert.Null(gpio.DrivenLevel(4));
+    }
+
     [Fact(DisplayName = "ESP32-C3: LEDC channel 5, the last of six, makes a 5 kHz, 25 percent wave on the pin the matrix routes it to")]
     public void LedcWave()
     {

@@ -66,6 +66,8 @@ public static partial class PartArt
                 return Boards[definition.Type].Body;
             case var type when PicoParts.IsPico(type):
                 return PicoBody;
+            case EspParts.XiaoEsp32C3:
+                return XiaoBody;
             case "keypad-4x4":
                 return new Rect(new Point(-9, -30), new Point(16, 0.4));
             case "st7789-240x320":
@@ -119,6 +121,9 @@ public static partial class PartArt
                 return;
             case var type when PicoParts.IsPico(type):
                 DrawPico(context, part, definition, run);
+                return;
+            case EspParts.XiaoEsp32C3:
+                DrawXiao(context, definition);
                 return;
             case "keypad-4x4":
                 DrawKeypad(context, part, definition, run);
@@ -284,6 +289,28 @@ public static partial class PartArt
             string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND" : pin.Name;
             bool lower = 0 < pin.Y;
             Vertical(context, name, new Point(pin.X - 0.2, lower ? pin.Y - 0.5 : pin.Y + 0.5), 0.36, !lower);
+        }
+    }
+
+    /// <summary>The XIAO's board, 21 by 17.5 mm, in its own coordinates: the legs run from x = 0 (D0 and 5V, at the USB
+    /// end) to x = 6, in rows at y = 0 and y = 6.</summary>
+    private static readonly Rect XiaoBody = new(new Point(-1.4, -0.45), new Point(6.87, 6.45));
+
+    private static readonly IBrush XiaoBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A));
+
+    private static void DrawXiao(DrawingContext context, PartDefinition definition)
+    {
+        context.DrawRectangle(XiaoBrush, Outline, XiaoBody, 0.4, 0.4);
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(-1.9, 1.9, 2.9, 2.2), 0.4, 0.4);
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(1.6, 1.0, 4.4, 4.0), 0.1, 0.1);
+        Label(context, "ESP32-C3", new Point(2.2, 2.6), 0.5, Brushes.DimGray);
+        Label(context, "XIAO", new Point(2.6, 1.3), 0.55, Brushes.DimGray);
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawEllipse(Brushes.Goldenrod, null, new Point(pin.X, pin.Y), 0.32, 0.32);
+            context.DrawEllipse(XiaoBrush, null, new Point(pin.X, pin.Y), 0.14, 0.14);
+            bool lower = 0 < pin.Y;
+            Vertical(context, pin.Name, new Point(pin.X - 0.2, lower ? pin.Y - 0.5 : pin.Y + 0.5), 0.36, !lower);
         }
     }
 

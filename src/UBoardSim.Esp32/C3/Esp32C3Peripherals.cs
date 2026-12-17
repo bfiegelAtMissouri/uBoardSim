@@ -75,14 +75,31 @@ public sealed class Esp32C3Peripherals
         [new() { Timers = 1, RtcSlowHz = RtcSlowHz }, new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (17, 8) }];
     public readonly Esp32C3InterruptController Interrupts = new();
     /// <summary>The GPIO matrix, with GPIO_STRAP as a XIAO ESP32C3 read it after a normal boot from flash (0x08;
-    /// tools/measurements/c3_audit).</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { Strap = 0x08 };
+    /// tools/measurements/c3_audit). A floating pin reads low, as the XIAO's free pins did with no pull
+    /// (tools/measurements/c3_pads).</summary>
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { Strap = 0x08, FloatingHigh = false };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32C3SystemRegisters System = new();
     public readonly Esp32C3Extmem Extmem = new();
     public readonly Esp32C3Syscon Syscon = new();
+    /// <summary>IO_MUX_GPIOn (at 0x04 + 4n): FUN_WPD (bit 7) and FUN_WPU (bit 8) reach the pins' pulls, FUN_DRV (bits
+    /// 10 and 11) gives the drive strength (<see cref="DriveMilliamps"/>); the rest is storage.</summary>
     public readonly RegRam IoMux = new();
+
+    /// <summary>IO_MUX_GPIO0 to IO_MUX_GPIO21 as a XIAO ESP32C3 read them at the start of an Arduino sketch's setup()
+    /// (tools/measurements/c3_pads): GPIO9, the SPI flash pins GPIO12 to 17, and GPIO20 and 21 pulled up, the USB
+    /// pins GPIO18 and 19 at drive strength 3, the others at 2 with no pull.</summary>
+    public static readonly uint[] IoMuxAtStart =
+    [
+        0x0802, 0x0802, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0A02, 0x0B02, 0x0A02,
+        0x0802, 0x0702, 0x0702, 0x0700, 0x0702, 0x0702, 0x0702, 0x0C02, 0x0C02, 0x0B00, 0x0B00,
+    ];
+
+    /// <summary>The current a pad's output is rated for at FUN_DRV 0 to 3: about 5, 10, 20, and 40 mA (ESP32-C3
+    /// datasheet, DC characteristics).</summary>
+    public int DriveMilliamps(int pin) => 5 << (int)((IoMux.Read(0x04 + 4 * (uint)pin) >> 10) & 3);
+
     public readonly SpiMemory Spi0 = new(false);
     public readonly SpiMemory Spi1 = new(true);
     public readonly I2cMaster I2cMaster = new();
@@ -160,6 +177,11 @@ public sealed class Esp32C3Peripherals
     {
         Efuse = efuse ?? NewEfuse(mac);
         Rtc = rtc ?? new RtcControl();
+        for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
+        {
+            IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
+            Gpio.SetPad(pin, IoMuxAtStart[pin]);
+        }
         // GPIO_IN reads the LEDC channels' waves on the pins the matrix routes them to, as a XIAO ESP32C3 read its
         // own LEDC output back (tools/measurements/c3_audit).
         for (int channel = 0; Ledc.Layout.Channels > channel; ++channel)

@@ -55,6 +55,7 @@ public sealed class PartLibrary
         library.Add(Categorized(ArduinoNano(), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico"), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2"), "Boards"));
+        library.Add(Categorized(XiaoEsp32C3(), "Boards"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
         // are joined inside.
         // The ATmega168PA, ATmega88PA, ATmega48PA, and the original ATmega48 have the same pins.
@@ -360,6 +361,13 @@ public sealed class PartLibrary
             InternalConnections = [["GND", "GND2", "GND3", "GND4", "GND5", "GND6", "GND7", "AGND"]],
         };
     }
+
+    /// <summary>
+    /// The Seeed Studio XIAO ESP32C3: two rows of seven pins 0.6 in apart, numbered around the board from D0 (the
+    /// USB connector's end) as Seeed's pin map gives them.
+    /// </summary>
+    private static PartDefinition XiaoEsp32C3() => Dip(Boards.EspParts.XiaoEsp32C3, "Seeed XIAO ESP32C3", 6,
+        ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "3V3", "GND", "5V"]);
 
     /// <summary>
     /// The Arduino Uno R3's header sockets, named as the board's pins. The positions are on the 0.1 in grid; the

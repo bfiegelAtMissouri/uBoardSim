@@ -231,7 +231,7 @@ public class MainViewTests
         string folder = Path.Combine(Path.GetTempPath(), "uboardsim-firmware-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         File.Copy(rom!, Path.Combine(folder, UBoardSim.Circuit.Boards.PicoBoard.Rp2040RomName));
-        view.PicoFirmware = new UBoardSim.Esp32.Firmware.FirmwareStore(folder, "");
+        view.Firmware = new UBoardSim.Esp32.Firmware.FirmwareStore(folder, "");
         // The Pico across the gap with VBUS (pin 40) at c11 and GP0 (pin 1) at h11, so GP15 (pin 20) is h30 and GND
         // (pin 18) is h28. GP15 drives the LED through 330 Ω; the LED's cathode returns to GND.
         var project = Project.FromJson("""
@@ -268,6 +268,58 @@ public class MainViewTests
         Assert.True(sawOn && sawOff);
         Gui.Settle();
         Gui.Screenshot(window, "pico-breadboard");
+        view.Stop();
+    });
+
+    [Fact(DisplayName = "App: a XIAO ESP32C3 on the breadboard runs its sketch and lights an LED in the breadboard")]
+    public void XiaoOnBreadboard() => Gui.Run(window =>
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32C3_ROM_ELF");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32C3_ROM_ELF does not name the mask ROM.");
+        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_XIAO_SKETCH");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_XIAO_SKETCH does not name a built sketch.");
+        var view = window.View;
+        string folder = Path.Combine(Path.GetTempPath(), "uboardsim-firmware-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.Copy(rom!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32C3Rom.Name));
+        view.Firmware = new UBoardSim.Esp32.Firmware.FirmwareStore(folder, "");
+        // The XIAO across the gap with 5V at d11 and D0 at h11, so D10 is d14 and GND d12. D10 drives the LED through
+        // 330 Ω; the LED's cathode returns to GND.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "xiao", "type": "seeed-xiao-esp32c3", "x": 10, "y": 3 },
+                { "id": "r1", "type": "resistor", "x": 13, "y": 1, "legs": { "1": { "x": 13, "y": 1 }, "2": { "x": 19, "y": 1 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 19, "y": 0, "legs": { "A": { "x": 19, "y": 0 }, "K": { "x": 20, "y": 0 } } }
+              ],
+              "wires": [
+                { "from": "bb.b21", "to": "bb.b12", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "xiao.ubsim", null);
+        Assert.True(view.SetEspProgram(project.Part("xiao"), "XiaoCheck.ino.merged.bin", program!));
+        Assert.True(view.Board.Nets!.Connected(new PinRef("bb", "d14"), new PinRef("xiao", "D10")));
+        Assert.True(view.Board.Nets!.Connected(new PinRef("bb", "a21"), new PinRef("xiao", "GND")));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        Assert.Empty(view.Runner!.Simulation.Warnings);
+        var led = view.Runner.Simulation.Part<UBoardSim.Circuit.Simulation.LedState>("led1");
+        bool sawOn = false, sawOff = false;
+        for (int step = 0; 40 > step && !(sawOn && sawOff); ++step)
+        {
+            view.Runner.Advance(25);
+            if (0.6 < view.Runner.Simulation.Time)
+            {
+                sawOn |= led.IsOn;
+                sawOff |= !led.IsOn;
+            }
+        }
+        Assert.True(sawOn && sawOff);
+        Gui.Settle();
+        Gui.Screenshot(window, "xiao-breadboard");
         view.Stop();
     });
 

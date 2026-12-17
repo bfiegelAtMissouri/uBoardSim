@@ -38,21 +38,16 @@ public sealed partial class CircuitSimulation
 
     private readonly Dictionary<string, PicoInCircuit> picos = [];
 
-    /// <summary>The Raspberry Pi board running now, in turns with others: the design's time is its time.</summary>
-    private PicoInCircuit? runningPico;
-
     private readonly Func<PicoModel, byte[]?>? picoRom;
     private readonly IReadOnlyDictionary<string, byte[]>? binaryPrograms;
 
-    /// <summary>Whether the microcontrollers run in turns: more than one, or a Raspberry Pi board, which runs in
-    /// rounds of its chip rather than in AVR clock cycles.</summary>
-    private bool InTurns => 1 < boards.Count || 0 < picos.Count;
+    /// <summary>Whether the microcontrollers run in turns: more than one, or a board that runs in rounds of its chip
+    /// rather than in AVR clock cycles.</summary>
+    private bool InTurns => 1 < boards.Count || 0 < roundBoards.Count;
 
     /// <summary>A Raspberry Pi board in the design, and its time.</summary>
-    private sealed class PicoInCircuit(string id, PicoBoard board)
+    private sealed class PicoInCircuit(string id, PicoBoard board) : RoundBoard(id)
     {
-        public string Id { get; } = id;
-
         public PicoBoard Board { get; } = board;
 
         /// <summary>The header GPIOs wired to something, each with its driver on its net.</summary>
@@ -63,13 +58,11 @@ public sealed partial class CircuitSimulation
         private double heldSeconds;
         private bool held;
 
-        /// <summary>Where the running turn ends; a timer set while it runs can bring it closer.</summary>
-        public double Limit { get; set; }
+        public override double TimeSeconds => (Board.Picoseconds - origin) / 1e12 + heldSeconds;
 
-        /// <summary>The board's time since the design powered on, in seconds.</summary>
-        public double TimeSeconds => (Board.Picoseconds - origin) / 1e12 + heldSeconds;
+        public override bool Halted => Board.Halted;
 
-        public void PowerOn()
+        public override void PowerOn()
         {
             Board.Reset();
             origin = Board.Picoseconds;
@@ -91,9 +84,7 @@ public sealed partial class CircuitSimulation
             }
         }
 
-        /// <summary>Runs rounds of the chip until <paramref name="limit"/> (or <see cref="Limit"/>, if a timer brings
-        /// it closer), at least one.</summary>
-        public void RunTo(double limit)
+        public override void RunTo(double limit)
         {
             Limit = limit;
             do
@@ -219,6 +210,7 @@ public sealed partial class CircuitSimulation
         }
         var pico = new PicoInCircuit(part.Id, board);
         picos[part.Id] = pico;
+        roundBoards.Add(pico);
         behaviors[part.Id] = board;
         foreach (int gpio in PicoParts.HeaderGpios)
         {

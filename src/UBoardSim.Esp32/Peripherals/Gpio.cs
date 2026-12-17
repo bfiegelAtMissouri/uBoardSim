@@ -45,8 +45,8 @@ public sealed record GpioMatrixLayout(int PinCount, int InputPinBits, uint Const
 /// The GPIO matrix of up to 49 pins (the ESP32-S3's; the chip's <see cref="GpioMatrixLayout"/> gives its own count and
 /// field widths): the output, enable, and input words, each pin's configuration and interrupt type, the function
 /// selection tables, and the strapping register (SPI boot: 0x0F on the S3). A pin's input level is the level a host
-/// drives on it, else its own output if it is enabled, else its pulls (a floating pin, or one with both pulls, reads
-/// high).
+/// drives on it, else its own output if it is enabled, else its pulls (a pin with both pulls reads high, and a floating
+/// pin reads <see cref="FloatingHigh"/>).
 /// </summary>
 public sealed class Gpio : IEspDevice
 {
@@ -63,6 +63,10 @@ public sealed class Gpio : IEspDevice
 
     /// <summary>Where the chip keeps the matrix's fields.</summary>
     public GpioMatrixLayout Matrix { get; }
+
+    /// <summary>The level a pin with no pull, no output, and nothing outside driving it reads: high unless the chip
+    /// says otherwise (the ESP32-C3's read low on a XIAO ESP32C3, tools/measurements/c3_pads).</summary>
+    public bool FloatingHigh { get; init; } = true;
 
     readonly RegRam ram = new();
     /// <summary>The levels and output enables the pins are driven with: the GPIO registers', with the RTC GPIO
@@ -151,9 +155,24 @@ public sealed class Gpio : IEspDevice
     readonly Dictionary<uint, Func<bool>> signalSources = [];
 
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
-    /// routes it to, with its output enabled and nothing outside driving it, reads that level in GPIO_IN (inverted as
-    /// GPIO_FUNCn_OUT_INV_SEL says). Only GPIO_IN's reads see it: the pin's edges and interrupts do not.</summary>
+    /// routes it to, with its output enabled, drives that level (inverted as GPIO_FUNCn_OUT_INV_SEL says; see
+    /// <see cref="DrivenLevel"/>), and GPIO_IN reads it while nothing outside drives the pin. The signal is sampled when
+    /// it is read: the pin's edges and interrupts do not see it.</summary>
     public void ConnectSignal(uint signal, Func<bool> level) => signalSources[signal] = level;
+
+    /// <summary>The level <paramref name="pin"/>'s pad drives, or null if its output is not enabled or the matrix
+    /// routes it an output signal that is not modeled as a level: GPIO_OUT's bit for SIG_GPIO_OUT_IDX, else the
+    /// connected signal's level (see <see cref="ConnectSignal"/>).</summary>
+    public bool? DrivenLevel(int pin)
+    {
+        if (0 > pin || Matrix.PinCount <= pin) return null;
+        ulong bit = 1ul << pin;
+        if (0 == (Enable & bit)) return null;
+        uint signal = OutputSignal(pin);
+        if (Matrix.SimpleOutput == signal) return 0 != (Output & bit);
+        if (!signalSources.TryGetValue(signal, out var source)) return null;
+        return source() != OutputInverted(pin);
+    }
 
     /// <summary>GPIO_IN's pins with the levels of the connected output signals routed to them.</summary>
     ulong InputWithSignals()
@@ -164,8 +183,7 @@ public sealed class Gpio : IEspDevice
         {
             ulong bit = 1ul << pin;
             if (0 == (Enable & bit) || 0 != (externalMask & bit)) continue;
-            if (!signalSources.TryGetValue(OutputSignal(pin), out var source)) continue;
-            bool level = source() != OutputInverted(pin);
+            if (Matrix.SimpleOutput == OutputSignal(pin) || DrivenLevel(pin) is not bool level) continue;
             input = level ? input | bit : input & ~bit;
         }
         return input;
@@ -174,7 +192,7 @@ public sealed class Gpio : IEspDevice
     bool Resolve(ulong mask)
     {
         mask &= PinMask;
-        ulong passive = pullUp | ~pullDown;
+        ulong passive = pullUp | (FloatingHigh ? ~pullDown : 0);
         ulong driven = (Output & Enable) | (passive & ~Enable);
         ulong levels = (externalLevels & externalMask) | (driven & ~externalMask);
         ulong changed = (Input ^ levels) & mask;

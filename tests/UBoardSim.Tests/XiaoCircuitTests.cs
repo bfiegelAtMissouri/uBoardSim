@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
+using UBoardSim.Circuit.Simulation;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The Seeed XIAO ESP32C3 on the breadboard, running tests/Sketches/XiaoCheck built with the Arduino-ESP32 core
+/// (arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3 --output-dir ...): UBOARDSIM_XIAO_SKETCH names its
+/// .ino.merged.bin, and UBOARDSIM_ESP32C3_ROM_ELF the chip's mask ROM. Without them the sketch test is skipped.
+/// Reference: Seeed's XIAO ESP32C3 pin map.
+/// </summary>
+public class XiaoCircuitTests
+{
+    private static readonly PartLibrary Library = PartLibrary.Builtin();
+
+    [Fact(DisplayName = "XIAO ESP32C3 part: 14 legs in two rows 0.6 in apart, D0 to D6 down one side and D7 to D10, 3V3, GND, and 5V back up the other")]
+    public void Pins()
+    {
+        var definition = Library.Definition(EspParts.XiaoEsp32C3);
+        Assert.Equal("Boards", definition.Category);
+        Assert.Equal(14, definition.Pins.Count);
+        Assert.Equal((0, 6), (definition.Pin("D0").X, definition.Pin("D0").Y));
+        Assert.Equal((6, 6), (definition.Pin("D6").X, definition.Pin("D6").Y));
+        Assert.Equal((6, 0), (definition.Pin("D7").X, definition.Pin("D7").Y));
+        Assert.Equal((0, 0), (definition.Pin("5V").X, definition.Pin("5V").Y));
+    }
+
+    [Fact(DisplayName = "XIAO ESP32C3 part: without the mask ROM the board does nothing, and the design still runs")]
+    public void NoRom()
+    {
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0 });
+        var simulation = new CircuitSimulation(project, Library);
+        Assert.Contains(simulation.Warnings, warning => warning.Contains("mask ROM", StringComparison.Ordinal));
+        simulation.PowerOn();
+        simulation.RunMilliseconds(5);
+        Assert.Equal(0.005, simulation.Time, 9);
+    }
+
+    /// <summary>The board with an LED behind 330 Ω on D10, a pushbutton from D6 to GND, 100 kΩ from D7 and from D5 to
+    /// GND, and 1.00 V from a bench supply on D0 (A0).</summary>
+    private static CircuitSimulation Bench()
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32C3_ROM_ELF");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32C3_ROM_ELF does not name the mask ROM.");
+        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_XIAO_SKETCH");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_XIAO_SKETCH does not name a built sketch.");
+        var project = new Project();
+        void Add(string id, string partType, (int X, int Y) at, params (string Name, object Value)[] settings)
+        {
+            var part = new PartInstance { Id = id, Type = partType, X = at.X, Y = at.Y };
+            if (Library.Definition(partType).FlexibleLeads)
+            {
+                var pins = Library.Definition(partType).Pins;
+                part.Legs = new() { [pins[0].Name] = new(at.X, at.Y), [pins[1].Name] = new(at.X + 10, at.Y) };
+            }
+            if (0 < settings.Length)
+            {
+                part.Params = settings.ToDictionary(setting => setting.Name, setting => setting.Value is string text
+                    ? Project.Value(text)
+                    : Project.Value(Convert.ToDouble(setting.Value)));
+            }
+            project.Parts.Add(part);
+        }
+        Add("xiao", EspParts.XiaoEsp32C3, (0, 0));
+        project.Part("xiao").Program = program;
+        Add("r1", "resistor", (100, 0), ("ohms", 330));
+        Add("led1", "led", (200, 0), ("color", "red"));
+        Add("btn", "pushbutton", (300, 0));
+        Add("load", "resistor", (400, 0), ("ohms", 100_000));
+        Add("pwmload", "resistor", (450, 0), ("ohms", 100_000));
+        Add("supply", "dc-supply", (500, 0), ("volts", 1.0));
+        foreach (var (from, to) in new[]
+                 {
+                     ("xiao.D10", "r1.1"), ("r1.2", "led1.A"), ("led1.K", "xiao.GND"), ("xiao.D6", "btn.1"),
+                     ("btn.3", "xiao.GND"), ("xiao.D7", "load.1"), ("load.2", "xiao.GND"), ("xiao.D5", "pwmload.1"),
+                     ("pwmload.2", "xiao.GND"), ("supply.+", "xiao.D0"), ("supply.-", "xiao.GND"),
+                 })
+        {
+            project.Wires.Add(new Wire { From = from, To = to });
+        }
+        byte[] romImage = File.ReadAllBytes(rom!);
+        return new CircuitSimulation(project, Library, espFirmware: _ => romImage);
+    }
+
+    [Fact(DisplayName = "XIAO ESP32C3 sketch: digitalWrite lights an LED on the breadboard on time, INPUT_PULLUP reads a pushbutton, analogWrite drives PWM on the net, analogRead reads the net, and Serial answers")]
+    public void Sketch()
+    {
+        var simulation = Bench();
+        Assert.Empty(simulation.Warnings);
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.PowerOn();
+        simulation.RunMilliseconds(600); // the boot loader, the core's start-up, and the USB host's enumeration
+        var led = simulation.Part<LedState>("led1");
+        var changes = new List<double>();
+        bool was = led.IsOn;
+        for (int step = 0; 400 > step; ++step)
+        {
+            simulation.RunMilliseconds(1);
+            if (led.IsOn != was)
+            {
+                was = led.IsOn;
+                changes.Add(simulation.Time);
+            }
+        }
+        Assert.InRange(changes.Count, 7, 9);
+        foreach (var (earlier, later) in changes.Zip(changes.Skip(1)))
+        {
+            Assert.InRange(later - earlier, 0.049, 0.051);
+        }
+        // D7 follows the button: low with D6 pulled up, high while the button pulls D6 to GND.
+        Assert.InRange(simulation.Volts(PinRef.Parse("xiao.D7")), 0, 0.05);
+        simulation.Part<PushbuttonState>("btn").Press();
+        simulation.RunMilliseconds(5);
+        Assert.InRange(simulation.Volts(PinRef.Parse("xiao.D7")), 3.25, 3.3);
+        simulation.Part<PushbuttonState>("btn").Release();
+        simulation.RunMilliseconds(5);
+        Assert.InRange(simulation.Volts(PinRef.Parse("xiao.D7")), 0, 0.05);
+        // D5: 1 kHz at 64 of 256, so high a quarter of the time, sampled every 37 us over 10 periods.
+        int high = 0, samples = 270;
+        for (int sample = 0; samples > sample; ++sample)
+        {
+            simulation.RunMilliseconds(0.037);
+            if (1.65 < simulation.Volts(PinRef.Parse("xiao.D5")))
+            {
+                ++high;
+            }
+        }
+        Assert.InRange(high, samples / 4 - 8, samples / 4 + 8);
+        // 1.00 V on A0 at the core's 11 dB attenuation reads 1.00 / 2.5 * 4095 = 1638 at 12 bits (the simulator's
+        // linear ADC; see GAPS.md). millis() keeps time: two readings 200 ms apart.
+        lines.Clear();
+        simulation.Terminal.Send("r");
+        simulation.RunMilliseconds(200);
+        simulation.Terminal.Send("r");
+        simulation.RunMilliseconds(20);
+        Assert.Equal(2, lines.Count);
+        string[] first = lines[0].Split(','), second = lines[1].Split(',');
+        Assert.InRange(int.Parse(first[0]), 1633, 1643);
+        Assert.InRange(long.Parse(second[1]) - long.Parse(first[1]), 199, 201);
+    }
+}

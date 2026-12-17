@@ -24,6 +24,8 @@ using UBoardSim.Core.Assembler;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Loading;
 using UBoardSim.Core.Peripherals;
+using UBoardSim.Esp32;
+using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.App;
@@ -228,6 +230,7 @@ public partial class MainView : UserControl
         versionNotes = project.Notes ?? [];
         programs.Clear();
         uf2Programs.Clear();
+        espPrograms.Clear();
         programNames.Clear();
         UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
         PartArt.Remember(project);
@@ -340,6 +343,10 @@ public partial class MainView : UserControl
             if (File.Exists(path) && PicoParts.IsPico(part.Type))
             {
                 SetUf2Program(part, Path.GetFileName(path), File.ReadAllBytes(path), null);
+            }
+            else if (File.Exists(path) && EspParts.IsEsp(part.Type))
+            {
+                SetEspProgram(part, Path.GetFileName(path), path, false);
             }
             else if (File.Exists(path))
             {
@@ -621,23 +628,63 @@ public partial class MainView : UserControl
     private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && Programmable(selected.Type)
         ? selected
         : Canvas.Project.Parts.Where(part => Programmable(part.Type))
-            .OrderBy(part => PicoParts.IsPico(part.Type) || BoardKinds.SuppliesPower(part.Type) ? 0 : 1)
+            .OrderBy(part => PicoParts.IsPico(part.Type) || EspParts.IsEsp(part.Type) || BoardKinds.SuppliesPower(part.Type) ? 0 : 1)
             .FirstOrDefault();
 
-    /// <summary>Whether a part runs a program: an Arduino board, a microcontroller chip, or a Raspberry Pi board.
-    /// </summary>
-    private static bool Programmable(string type) => BoardKinds.IsBoard(type) || PicoParts.IsPico(type);
+    /// <summary>Whether a part runs a program: an Arduino board, a microcontroller chip, a Raspberry Pi board, or an
+    /// ESP32 board.</summary>
+    private static bool Programmable(string type) =>
+        BoardKinds.IsBoard(type) || PicoParts.IsPico(type) || EspParts.IsEsp(type);
 
-    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX, assembly, or UF2)")
+    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX, assembly, UF2, or ESP32 images)")
     {
-        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm", "*.uf2"],
+        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm", "*.uf2", "*.bin", "*.elf", "flasher_args.json"],
     };
+
+    /// <summary>The program files of the ESP32 boards on this computer, by part id: the simulation reads them, with
+    /// the boot loader and partition table beside them.</summary>
+    private readonly Dictionary<string, string> espPrograms = [];
+
+    /// <summary>
+    /// Sets an ESP32 board's program from a file compiled for it (Arduino's .ino.merged.bin, .ino.bin, or .ino.elf;
+    /// ESP-IDF's application .bin or flasher_args.json). The project records the file's path as
+    /// <see cref="SetProgram"/> does. Returns false when the file does not load.
+    /// </summary>
+    public bool SetEspProgram(PartInstance board, string name, string localPath, bool record = true)
+    {
+        try
+        {
+            FlashLoader.FromFile(localPath, EspChip.Esp32C3, XiaoEsp32C3.FlashSize);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException)
+        {
+            Message($"{name}: {exception.Message}");
+            BottomTabs.SelectedIndex = 1;
+            return false;
+        }
+        extraMessages.RemoveAll(message => message.StartsWith(name + ":", StringComparison.Ordinal));
+        UpdateMessages();
+        espPrograms[board.Id] = localPath;
+        programNames[board.Id] = name;
+        if (record)
+        {
+            RecordProgramPath(board, name, localPath);
+        }
+        UpdateProgramText();
+        StatusText.Text = $"Loaded {name}.";
+        if (null != runner)
+        {
+            Run();
+        }
+        return true;
+    }
 
     /// <summary>The UF2 files of the Raspberry Pi boards, by part id.</summary>
     private readonly Dictionary<string, byte[]> uf2Programs = [];
 
-    /// <summary>Where the Raspberry Pi boards' boot ROMs are kept, as the Pico window keeps them.</summary>
-    public FirmwareStore PicoFirmware { get; set; } = new();
+    /// <summary>Where the Raspberry Pi boards' boot ROMs and the ESP32 chips' mask ROMs are kept, as the boards'
+    /// windows keep them.</summary>
+    public FirmwareStore Firmware { get; set; } = new();
 
     /// <summary>
     /// Sets a Raspberry Pi board's program from a UF2 file. The project records the file's path as
@@ -703,6 +750,19 @@ public partial class MainView : UserControl
         {
             return;
         }
+        if (EspParts.IsEsp(board.Type))
+        {
+            if (files[0].TryGetLocalPath() is not { } local)
+            {
+                Message($"{files[0].Name}: an ESP32 board's program must be a file on this computer.");
+                return;
+            }
+            if (SetEspProgram(board, files[0].Name, local))
+            {
+                lastProgram = files[0];
+            }
+            return;
+        }
         await using var stream = await files[0].OpenReadAsync();
         bool loaded;
         if (PicoParts.IsPico(board.Type))
@@ -729,6 +789,14 @@ public partial class MainView : UserControl
         if (null == lastProgram || BoardPart is not { } board)
         {
             Message("Load a program first.");
+            return;
+        }
+        if (EspParts.IsEsp(board.Type))
+        {
+            if (lastProgram.TryGetLocalPath() is { } local)
+            {
+                SetEspProgram(board, lastProgram.Name, local);
+            }
             return;
         }
         await using var stream = await lastProgram.OpenReadAsync();
@@ -840,6 +908,10 @@ public partial class MainView : UserControl
         {
             pico.Reset();
         }
+        else if (simulation.EspBoards.Values.FirstOrDefault() is { } esp)
+        {
+            esp.PressReset();
+        }
     }
 
     /// <summary>Builds the design's circuit from its nets, powers the board on, and runs it at real time.</summary>
@@ -850,9 +922,18 @@ public partial class MainView : UserControl
         CircuitSimulation simulation;
         try
         {
-            simulation = new CircuitSimulation(Project.FromJson(Canvas.Project.ToJson()), Canvas.Library,
+            var project = Project.FromJson(Canvas.Project.ToJson());
+            foreach (var (id, path) in espPrograms)
+            {
+                if (project.TryPart(id) is { } part)
+                {
+                    part.Program = path;
+                }
+            }
+            simulation = new CircuitSimulation(project, Canvas.Library,
                 serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs,
-                picoRom: model => PicoView.LoadStoredRom(PicoFirmware, model), binaryPrograms: uf2Programs);
+                picoRom: model => PicoView.LoadStoredRom(Firmware, model), binaryPrograms: uf2Programs,
+                espFirmware: Firmware.TryLoad);
         }
         catch (Exception exception) when (exception is FormatException or NotSupportedException or ArgumentException)
         {
@@ -1845,6 +1926,10 @@ public partial class MainView : UserControl
         if (uf2Programs.Remove(old, out byte[]? uf2))
         {
             uf2Programs[name] = uf2;
+        }
+        if (espPrograms.Remove(old, out string? espPath))
+        {
+            espPrograms[name] = espPath;
         }
         if (programNames.Remove(old, out string? programName))
         {

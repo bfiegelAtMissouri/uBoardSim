@@ -32,13 +32,12 @@ public sealed class XiaoEsp32C3
 
         public PinDrive Drive
         {
-            get
+            get => board.Chip.Bus.Peripherals.Gpio.DrivenLevel(number) switch
             {
-                var gpio = board.Chip.Bus.Peripherals.Gpio;
-                ulong bit = 1ul << number;
-                if (0 == (gpio.Enable & bit)) return PinDrive.Input;
-                return 0 != (gpio.Output & bit) ? PinDrive.High : PinDrive.Low;
-            }
+                true => PinDrive.High,
+                false => PinDrive.Low,
+                null => PinDrive.Input,
+            };
         }
 
         public event Action<IDigitalPin>? DriveChanged;
