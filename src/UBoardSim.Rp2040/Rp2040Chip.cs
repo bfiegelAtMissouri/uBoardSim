@@ -37,6 +37,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
 
     /// <summary>RESETS's RTC bit.</summary>
     const int ResetRtc = 15;
+    const int ResetTimer = 21;
 
     public Rp2040Bus Bus { get; private set; } = null!;
     public CortexM0Plus[] Cores { get; private set; } = null!;
@@ -94,8 +95,13 @@ public sealed class Rp2040Chip : IArmDebugTarget
 
     bool resetRequested;
 
-    /// <summary>A core's SYSRESETREQ: the cores restart, the rest of the chip keeps its state.</summary>
-    bool coreResetRequested;
+    /// <summary>The cores whose SYSRESETREQ is pending (bit n for core n): each restarts alone, and the rest of the
+    /// chip keeps its state.</summary>
+    uint coreResetRequests;
+
+    /// <summary>Core 1 held in reset by PSM FRCE_OFF.PROC1: it runs nothing, and starts again from the boot ROM when
+    /// released.</summary>
+    bool core1Held;
 
     void Build()
     {
@@ -128,7 +134,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.RegisterAccess = SynchronizeRegisters;
         Bus.Map(0x4000_8000, Clocks);
         Bus.Map(0x4000_C000, Resets);
-        Bus.Map(0x4001_0000, new Psm());
+        core1Held = false;
+        Bus.Map(0x4001_0000, new Psm { Core1Held = HoldCore1 });
         Bus.Map(0x4001_4000, new IoBank0(Gpio));
         Bus.Map(0x4001_8000, IoQspi);
         Bus.Map(0x4001_C000, new PadsBank0(Gpio));
@@ -147,6 +154,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         {
             Peripherals.Rebuild(blocks);
             if (0 != (blocks & (1u << ResetRtc))) Rtc.Reset();
+            if (0 != (blocks & (1u << ResetTimer))) Timer.Reset();
         };
         Bus.Map(0x4003_C000, Peripherals.SpiSlot(0));
         Bus.Map(0x4004_0000, Peripherals.SpiSlot(1));
@@ -175,7 +183,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
             {
                 SysTickCalibration = 0x270F, IoPortMask = 0xF000_0000, IoPortBase = 0xD000_0000,
             };
-            cores[c].SystemResetRequested = () => coreResetRequested = true;
+            int requester = c;
+            cores[c].SystemResetRequested = () => coreResetRequests |= 1u << requester;
         }
         cores[0].SentEvent = () => cores[1].SignalEvent();
         cores[1].SentEvent = () => cores[0].SignalEvent();
@@ -233,24 +242,44 @@ public sealed class Rp2040Chip : IArmDebugTarget
     {
         if (resetRequested)
         {
-            resetRequested = coreResetRequested = false;
+            resetRequested = false;
+            coreResetRequests = 0;
             Reset();
         }
-        else if (coreResetRequested)
+        else if (0 != coreResetRequests)
         {
-            coreResetRequested = false;
-            RestartCores();
+            uint cores = coreResetRequests;
+            coreResetRequests = 0;
+            RestartCores(cores);
         }
     }
 
-    /// <summary>SYSRESETREQ from either core: both cores restart from the boot ROM, as at power-on, and every other
-    /// block (SRAM, SIO, the peripherals, the clocks, the PLLs, RESETS, SYSCFG, the watchdog, and CHIP_RESET) keeps its
-    /// state.</summary>
-    public void RestartCores()
+    /// <summary>
+    /// SYSRESETREQ: the cores in <paramref name="cores"/> (bit n for core n) restart from the boot ROM, as at power-on,
+    /// with their NVIC settings cleared, and every other block (the other core, SRAM, SIO, the peripherals, the clocks,
+    /// the PLLs, RESETS, SYSCFG, the watchdog, and CHIP_RESET) keeps its state. A Pico kept core 1 counting in SRAM
+    /// through core 0's SYSRESETREQ and kept the marked registers of every block (tools/measurements/rp_reset); the
+    /// timer it found reset was reset by the boot ROM through RESETS.
+    /// </summary>
+    public void RestartCores(uint cores = 3)
     {
-        Array.Clear(overrunCycles);
-        foreach (var core in Cores) core.Reset();
+        for (int c = 0; 2 > c; ++c)
+        {
+            if (0 == (cores & (1u << c))) continue;
+            overrunCycles[c] = 0;
+            Cores[c].Reset();
+        }
         ++ResetCount;
+    }
+
+    void HoldCore1(bool held)
+    {
+        if (core1Held && !held)
+        {
+            overrunCycles[1] = 0;
+            Cores[1].Reset();
+        }
+        core1Held = held;
     }
 
     /// <summary>The interrupt lines both cores see.</summary>
@@ -337,8 +366,8 @@ public sealed class Rp2040Chip : IArmDebugTarget
         ulong sysHz = Math.Max(1, Clocks.SysHz);
         UpdateInterruptLines();
         bool allAsleep = true;
-        foreach (var core in Cores)
-            if (!core.Sleeping || core.InterruptPending) allAsleep = false;
+        for (int c = 0; 2 > c; ++c)
+            if (!(1 == c && core1Held) && (!Cores[c].Sleeping || Cores[c].InterruptPending)) allAsleep = false;
         ulong elapsed;
         if (allAsleep)
         {
@@ -353,6 +382,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
             bool debugging = Execution.Attached;
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
+                if (1 == c && core1Held) continue;
                 var core = Cores[c];
                 int used = overrunCycles[c];
                 while (Quantum > used)

@@ -1,0 +1,32 @@
+Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, rp_xip.bin loaded with picotool, two repetitions of the output (the ways lines differ between them):
+
+RP-1 XIP cache
+data: CTR_HIT 512 CTR_ACC 1024
+audit2 after a flush: CTR_HIT 3576 CTR_ACC 4102
+fetch cold: CTR_HIT 2999 CTR_ACC 3008; warm: CTR_HIT 3003 CTR_ACC 3008
+ways AB: 00 (0 hits)
+ways ABA: 000 (0 hits)
+ways ABC: 000 (0 hits)
+ways ABCA: 0001 (1 hits)
+ways ABCB: 0001 (1 hits)
+ways ABAC: 0000 (0 hits)
+ways ABACB: 00100 (1 hits)
+ways ABACA: 00001 (1 hits)
+ways ABCAB: 00010 (1 hits)
+ways ABCCBA: 000100 (1 hits)
+== end
+RP-1 XIP cache
+data: CTR_HIT 512 CTR_ACC 1024
+audit2 after a flush: CTR_HIT 3575 CTR_ACC 4102
+fetch cold: CTR_HIT 2999 CTR_ACC 3008; warm: CTR_HIT 3003 CTR_ACC 3008
+ways AB: 00 (0 hits)
+ways ABA: 001 (1 hits)
+ways ABC: 000 (0 hits)
+ways ABCA: 0000 (0 hits)
+ways ABCB: 0000 (0 hits)
+ways ABAC: 0010 (1 hits)
+ways ABACB: 00100 (1 hits)
+ways ABACA: 00001 (1 hits)
+ways ABCAB: 00000 (0 hits)
+ways ABCCBA: 000110 (2 hits)
+== end

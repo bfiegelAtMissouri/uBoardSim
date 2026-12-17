@@ -9,8 +9,10 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// bits 3 to 12. Each access through the XIP window counts in CTR_ACC, and a cache hit also in CTR_HIT (both saturate
 /// at 0xFFFFFFFF; a write clears them). The window's aliases follow the datasheet: 0x10000000 looks up and allocates,
 /// 0x11000000 looks up only, 0x12000000 allocates without looking up, and 0x13000000 bypasses the cache; with CTRL.EN
-/// clear nothing is looked up or allocated. A miss fills the way not used last in its set (the hardware's replacement
-/// policy is unverified). Only the tags are kept: data always comes from the flash. A core's access that reads the
+/// clear nothing is looked up or allocated. A miss fills a way chosen at random, even when the other way of its set is
+/// empty: on a Pico, after a flush, line A, then line B of the same set, then A again missed in about half the trials
+/// (tools/measurements/rp_xip). The hardware's source of the choice is unknown; here it is a 16-bit linear feedback
+/// shift register stepped at each fill. Only the tags are kept: data always comes from the flash. A core's access that reads the
 /// flash stalls it <see cref="MissCycles"/> cycles of clk_sys, whatever the SSI's settings.
 /// FLUSH invalidates every line at once, so STAT reads FIFO_EMPTY and FLUSH_READY (0x3), as measured on a Pico idle.
 /// </summary>
@@ -22,7 +24,7 @@ public sealed class XipCache : IRpDevice
     const int Sets = 1024, Ways = 2;
     const uint Valid = 0x8000_0000;
     readonly uint[] tags = new uint[Sets * Ways];
-    readonly bool[] secondWayUsedLast = new bool[Sets];
+    ushort replacement = 0xACE1;
     uint control = 3, hits, accesses, streamAddress, streamCount;
 
     public uint Hits => hits;
@@ -48,15 +50,14 @@ public sealed class XipCache : IRpDevice
             {
                 if (tag != tags[first + way]) continue;
                 if (uint.MaxValue != hits) ++hits;
-                secondWayUsedLast[set] = 1 == way;
                 return false;
             }
             if (1 == alias) return true;
         }
-        // Allocate: an invalid way, else the way not used last.
-        int victim = 0 == (tags[first] & Valid) ? 0 : 0 == (tags[first + 1] & Valid) ? 1 : secondWayUsedLast[set] ? 0 : 1;
+        // Allocate into a way chosen at random (a Galois LFSR, taps 16, 14, 13, and 11).
+        int victim = replacement & 1;
+        replacement = (ushort)(replacement >> 1 ^ (0 != victim ? 0xB400 : 0));
         tags[first + victim] = tag;
-        secondWayUsedLast[set] = 1 == victim;
         return true;
     }
 
@@ -64,7 +65,6 @@ public sealed class XipCache : IRpDevice
     public void Flush()
     {
         Array.Clear(tags);
-        Array.Clear(secondWayUsedLast);
     }
 
     public uint Read(uint offset) => offset switch

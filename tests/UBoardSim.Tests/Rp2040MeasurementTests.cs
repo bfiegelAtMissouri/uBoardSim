@@ -90,7 +90,7 @@ public class Rp2040MeasurementTests
         Assert.Equal(0x56u, sio.Read(0, 0x074));
     }
 
-    [Fact(DisplayName = "RP2040: SYSRESETREQ restarts both cores from the boot ROM and keeps SYSCFG, the watchdog, and CHIP_RESET")]
+    [Fact(DisplayName = "RP2040: core 0's SYSRESETREQ restarts core 0 from the boot ROM, leaves core 1 running, and keeps SYSCFG, the watchdog, and CHIP_RESET")]
     public void SystemResetRequest()
     {
         var chip = new Rp2040Chip();
@@ -109,15 +109,86 @@ public class Rp2040MeasurementTests
         chip.Cores[1].SetRegister(15, Sram + 2);
         chip.RunRound();
         Assert.Equal(1, chip.ResetCount);
-        // The boot ROM here is empty, so both cores start at its reset vector, 0.
+        // The boot ROM here is empty, so core 0 starts at its reset vector, 0; core 1 is still in its loop.
         Assert.Equal(0u, chip.Cores[0].Pc);
-        Assert.Equal(0u, chip.Cores[1].Pc);
+        Assert.Equal(Sram + 2, chip.Cores[1].Pc);
         Assert.Equal(1u << 28, bus.Read32(0, 0x4000_400C));
         Assert.Equal(0x1234_5678u, bus.Read32(0, 0x4005_8010));
         Assert.Equal(0x100u, bus.Read32(0, 0x4006_4008));      // CHIP_RESET: HAD_POR
         Assert.Equal(0u, bus.Read32(0, 0x4005_8008));          // REASON
         Assert.Equal(12_000_000ul, chip.Clocks.RefHz);
         Assert.Equal(0x5555_AAAAu, bus.Read32(0, Sram + 0x100));
+    }
+
+    [Fact(DisplayName = "RP2040: PSM FRCE_OFF.PROC1 holds core 1, which starts from the boot ROM when released, and DONE drops PROC1 meanwhile")]
+    public void ForceCore1Off()
+    {
+        var chip = new Rp2040Chip();
+        Code(chip, Sram, 0xE7FE);                             // b .
+        chip.Cores[1].SetRegister(15, Sram);
+        chip.Cores[0].SetRegister(15, Sram);
+        chip.Bus.Write32(0, 0x4001_0004, 1u << 16);
+        Assert.Equal(0x1_FFFFu & ~(1u << 16), chip.Bus.Read32(0, 0x4001_000C));
+        chip.RunRound();
+        Assert.Equal(Sram, chip.Cores[1].Pc);
+        chip.Bus.Write32(0, 0x4001_0004, 0);
+        Assert.Equal(0x1_FFFFu, chip.Bus.Read32(0, 0x4001_000C));
+        Assert.Equal(0u, chip.Cores[1].Pc);
+    }
+
+    [Fact(DisplayName = "RP2040: the timer held in reset returns its count, alarms, and DBGPAUSE to their reset values")]
+    public void TimerReset()
+    {
+        var chip = new Rp2040Chip();
+        var bus = chip.Bus;
+        bus.Write32(0, 0x4000_C000, 0);                       // every block out of reset
+        bus.Write32(0, 0x4005_402C, 2);                       // DBGPAUSE
+        bus.Write32(0, 0x4005_4010, 1000);                    // ALARM0, armed
+        chip.Timer.Count(500);
+        Assert.Equal(500u, bus.Read32(0, 0x4005_4028));
+        bus.Write32(0, 0x4000_C000, 1u << 21);
+        bus.Write32(0, 0x4000_C000, 0);
+        Assert.Equal(0u, bus.Read32(0, 0x4005_4028));
+        Assert.Equal(0u, bus.Read32(0, 0x4005_4020));
+        Assert.Equal(7u, bus.Read32(0, 0x4005_402C));
+    }
+
+    [Fact(DisplayName = "RP2040: tools/measurements/rp_reset reads back after SYSRESETREQ what a Pico read: every block's mark, core 1 still counting, the timer reset by the boot ROM, and SIO's GPIO_OUT cleared")]
+    public void ResetMeasurement()
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_RP2040_ROM does not name the boot ROM image.");
+        string path = Path.Combine(Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_PROGRAMS") ?? "", "rp_reset.uf2");
+        Assert.SkipUnless(File.Exists(path), "UBOARDSIM_RP2040_PROGRAMS does not name a folder with rp_reset.uf2.");
+        var board = new UBoardSim.Circuit.Boards.PicoBoard(UBoardSim.Circuit.Boards.PicoModel.Pico, File.ReadAllBytes(rom!));
+        var text = new System.Text.StringBuilder();
+        board.UsbWritten += data => text.Append(System.Text.Encoding.Latin1.GetString(data));
+        board.LoadUf2(File.ReadAllBytes(path));
+        board.Reset();
+        board.Run(3.5);
+        string printout = text.ToString();
+        int start = printout.IndexOf("RP-3", StringComparison.Ordinal);
+        Assert.True(0 <= start, printout);
+        string[] lines = printout[start..].Split('\n');
+        string Line(string prefix) => lines.First(line => line.StartsWith(prefix, StringComparison.Ordinal)).TrimEnd('\r');
+        Assert.Equal("RESETS RESET 0x00000000 RESET_DONE 0x01ffffff", Line("RESETS"));
+        Assert.Equal("SRAM mark 0x52535431 (written 0x52535431)", Line("SRAM"));
+        Assert.Equal("SIO GPIO_OE 0x00000080 GPIO_OUT 0x00000000 SPINLOCK_ST 0x80000000 FIFO_ST 0x00000002 VTOR 0x10000100", Line("SIO GPIO_OE"));
+        // Every marked register kept its mark but DBGPAUSE (the timer reset by the boot ROM) and the NVIC's (core 0's).
+        foreach (string line in lines.Where(line => line.Contains("(written", StringComparison.Ordinal) && !line.StartsWith("SRAM", StringComparison.Ordinal)))
+        {
+            string value = line[(line.IndexOf(": ", StringComparison.Ordinal) + 2)..line.IndexOf(" (", StringComparison.Ordinal)];
+            string expected = line.StartsWith("TIMER", StringComparison.Ordinal) ? "0x00000007"
+                : line.StartsWith("NVIC", StringComparison.Ordinal) ? "0x00000000"
+                : line[(line.IndexOf("written ", StringComparison.Ordinal) + 8)..line.IndexOf(',')];
+            Assert.True(expected == value, line);
+        }
+        // The timer counted from the boot ROM's reset (2528 us on the Pico); core 1 kept counting.
+        var timer = System.Text.RegularExpressions.Regex.Match(Line("TIMERAWL"), @"snapshot (\d+)");
+        Assert.InRange(int.Parse(timer.Groups[1].Value), 2000, 3000);
+        var counts = System.Text.RegularExpressions.Regex.Match(Line("core 1"), @"reset (\d+); at the snapshot (\d+), then (\d+)");
+        long before = long.Parse(counts.Groups[1].Value), first = long.Parse(counts.Groups[2].Value), then = long.Parse(counts.Groups[3].Value);
+        Assert.True(before < first && first < then, Line("core 1"));
     }
 
     [Fact(DisplayName = "RP2040: SYSINFO reads a B2's CHIP_ID and the measured GITREF_RP2040")]
@@ -159,7 +230,7 @@ public class Rp2040MeasurementTests
         Assert.Equal(0ul, rosc.OutputHz);
     }
 
-    [Fact(DisplayName = "RP2040: the XIP cache counts accesses and hits by alias, allocates in two ways, and flushes")]
+    [Fact(DisplayName = "RP2040: the XIP cache counts accesses and hits by alias, fills a way chosen at random, and flushes")]
     public void XipCacheCounts()
     {
         var cache = new Rp2040Chip().Bus.XipCache;
@@ -179,12 +250,18 @@ public class Rp2040MeasurementTests
         // Bypass: neither.
         Assert.True(cache.Access(0x1300_0000));
         Assert.Equal((3u, 9u), (cache.Read(0x0C), cache.Read(0x10)));
-        // Two ways a set (1024 sets of 8 bytes, so 8 KB apart): a third line evicts the one not used last.
-        Assert.True(cache.Access(0x1000_2000));
-        Assert.False(cache.Access(0x1000_0000));
-        Assert.True(cache.Access(0x1000_4000));
-        Assert.False(cache.Access(0x1000_0000));
-        Assert.True(cache.Access(0x1000_2000));
+        // Two ways a set (1024 sets of 8 bytes, so 8 KB apart), filled at random even when the other way is empty: as
+        // on a Pico, after a flush, A, then B of the same set, then A hits about half the time.
+        int hits = 0;
+        for (int trial = 0; 64 > trial; ++trial)
+        {
+            cache.Write(0x04, 1);
+            cache.Access(0x1000_0000);
+            cache.Access(0x1000_2000);
+            if (!cache.Access(0x1000_0000)) ++hits;
+        }
+        Assert.InRange(hits, 16, 48);
+        cache.Write(0x04, 1);
         // A write clears a counter; FLUSH empties the cache; with EN clear nothing is looked up.
         cache.Write(0x0C, 0);
         cache.Write(0x10, 0);
@@ -196,7 +273,7 @@ public class Rp2040MeasurementTests
         Assert.Equal((0u, 2u), (cache.Read(0x0C), cache.Read(0x10)));
     }
 
-    [Fact(DisplayName = "RP2040: a core's XIP fetches count once a word and stall it on a miss")]
+    [Fact(DisplayName = "RP2040: a core's XIP fetches count once a word, and once more for the word after a branch that ends a word, and stall it on a miss")]
     public void XipFetchesAndStalls()
     {
         var chip = new Rp2040Chip();
@@ -213,6 +290,13 @@ public class Rp2040MeasurementTests
         // Debugger reads through the shared bus count nothing.
         chip.Bus.Read32(0, 0x1000_0300);
         Assert.Equal(3u, cache.Accesses);
+        // A branch in a word's upper halfword: the core has fetched the next word too. In the lower halfword: not.
+        bus.Fetch16(0x1000_0106);                              // the word of 0x104: no new access
+        bus.Fetch16(0x1000_0100);                              // 0x108, then 0x100
+        Assert.Equal(5u, cache.Accesses);
+        bus.Fetch16(0x1000_0104);                              // a branch at 0x100 to 0x104: 0x104 alone
+        bus.Fetch16(0x1000_0100);                              // a branch at 0x104 to 0x100: 0x100 alone
+        Assert.Equal(7u, cache.Accesses);
     }
 
     [Fact(DisplayName = "RP2040: an I2C write to an absent address aborts after the address's 9 SCL periods, then STOPs")]

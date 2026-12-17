@@ -109,6 +109,19 @@ public sealed class Timer : IRpDevice
 
     public ulong Time => time;
 
+    /// <summary>The block held in reset through RESETS: the count, the alarms, the interrupt registers, and DBGPAUSE
+    /// return to their reset values, as a Pico's timer did after the boot ROM reset it (tools/measurements/rp_reset).
+    /// </summary>
+    public void Reset()
+    {
+        time = 0;
+        latchedHigh = pendingLow = 0;
+        Array.Clear(alarm);
+        armed = raw = enable = force = 0;
+        debugPause = 7;
+        paused = false;
+    }
+
     /// <summary>Whether the timer pauses while the cores are halted by a debugger (DBGPAUSE.DBG0 or DBG1; the cores
     /// halt together).</summary>
     public bool PausesForDebug => 0 != (debugPause & 6);

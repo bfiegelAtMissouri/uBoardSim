@@ -194,11 +194,16 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   also count the loop's instruction fetches), and STAT read 0x3 (FIFO_EMPTY and FLUSH_READY). The simulator keeps the
   cache's tags as the datasheet describes the cache: 16 KB, two-way set associative, 8-byte lines, with the alias at
   0x10000000 looking up and allocating, 0x11000000 looking up only, 0x12000000 allocating only, and 0x13000000 bypassing
-  the cache; with CTRL.EN clear nothing is looked up or allocated. CTR_ACC counts each data access and each instruction
-  word a core fetches (a halfword in the word fetched just before takes no new access), CTR_HIT counts the hits, and
-  STAT reads 0x3. For the measured code the simulator reads CTR_HIT 3582 and CTR_ACC 4102: the accesses match, and the
-  hardware missed 7 more times, which the core's instruction prefetch or the replacement policy may explain (the
-  simulator replaces the way not used last; the hardware's policy is unverified). A core's access that reads the flash
+  the cache; with CTRL.EN clear nothing is looked up or allocated. tools/measurements/rp_xip split that loop: data reads
+  alone from code in SRAM gave exactly one miss a line (CTR_HIT 512 of 1024); a miss fills a way chosen at random, even
+  when the other way is empty (after a flush, A, then B of the same set, then A hit in about half the trials), which
+  the simulator gives with a 16-bit LFSR (the hardware's source is unknown); and the core fetches the word after a
+  taken branch that ends a word (a loop of two words cost 3 accesses an iteration, and rp_audit2's loop of three words,
+  whose branch starts its third, cost 3). CTR_ACC counts each data access and each instruction word fetched that way,
+  and CTR_HIT the hits. The simulator now reads CTR_ACC 4102 and CTR_HIT 3580 for rp_audit2's loop (the Pico 4102 and
+  3575 to 3577 from run to run), and 3007 accesses for rp_xip's fetch loop (the Pico 3006 to 3008), but the Pico misses
+  4 or 5 more times in cold code with the same accesses (rp_xip's cold fetch loop: 9 misses, the simulator 5); why is
+  unknown. A core's access that reads the flash
   (a miss, or an access that does not look up the cache) stalls the core 73 cycles of clk_sys, whatever the SSI's
   settings. The 73 cycles are the about 4900 cycles the hardware took for RP-13's 100 kHz write beyond the warm 400 kHz
   fit, divided by that write's 67 cold misses; in the simulator the stalls add only 3541 cycles to that write, since the
@@ -228,22 +233,21 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   header gives 0. XIP reads ignore the SSI's configuration, so a program that breaks boot2's setup still runs from the
   flash.
 - **RP-3. Resets, the power-on state machine, and the watchdog.** SYSRESETREQ was measured on a Raspberry Pi Pico
-  (tools/measurements/rp_audit2): after the program set SYSCFG.PROC_IN_SYNC_BYPASS bit 28 and watchdog SCRATCH1 and
-  wrote AIRCR.SYSRESETREQ, it started again through the boot ROM and read PROC_IN_SYNC_BYPASS 0x10000000, SCRATCH1,
-  CHIP_RESET (0x00000100, HAD_POR), and the watchdog's REASON (0x1, from the boot ROM's watchdog reboot after the UF2
-  copy) unchanged. Either core's SYSRESETREQ restarts both cores from the boot ROM in the simulator, and every other
-  block keeps its state: SRAM, SIO, the oscillators, PLLs, and clocks, RESETS and the peripherals, SYSCFG, the watchdog,
-  and VREG_AND_CHIP_RESET. The datasheet says the NVIC's SYSRESETREQ resets the Cortex-M0+ core but not its debug logic,
-  and that the processor complex has its own reset control. Beyond SYSCFG, the watchdog's scratch registers and REASON,
-  and CHIP_RESET, which blocks keep their state is taken from that and is unverified, and so is whether core 1 restarts
-  (the measured core 1 waited in the boot ROM, where either way reads the same). pico-sdk's runtime resets the
-  peripherals it uses at startup. RESETS rebuilds only PWM, the ADC, SPI, I2C, DMA, PIO, and USB in their reset state.
-  The timer held in reset stops counting but keeps its count, alarms, and interrupt registers; the UARTs, IO_BANK0,
-  PADS_BANK0, IO_QSPI, PADS_QSPI, the PLLs, the RTC, SYSCFG, and BUSCTRL keep their registers; and a block held in reset
-  still answers its registers. RESET_DONE follows RESET at once. PSM's FRCE_ON, FRCE_OFF, and WDSEL are storage and DONE
-  always reads 0x1FFFF, so FRCE_OFF's PROC1 bit, which pico-sdk's `multicore_reset_core1` sets and clears, leaves core 1
-  running. A watchdog reset restarts the whole chip, where the headers have it reset the blocks that RESETS.WDSEL and
-  PSM.WDSEL select. WATCHDOG TICK's COUNT field reads 0, and CTRL.PAUSE_JTAG is ignored.
+  (tools/measurements/rp_audit2 and rp_reset): after core 0 wrote it, core 1 went on counting in SRAM, and a pre-init
+  function that ran before pico-sdk's runtime read back the marks written before the reset in every block (CLOCKS,
+  IO_BANK0, PADS_BANK0, BUSCTRL, UART1, SPI1, I2C1, the ADC, PWM, the RTC, SYSCFG, DMA, PIO1, SIO's interpolator,
+  spinlock 31, and GPIO_OE), in SRAM, in the watchdog's scratch registers and REASON, and in CHIP_RESET (HAD_POR);
+  RESETS held no block in reset. Core 0's NVIC enables and priorities were cleared. The timer had restarted its count
+  and DBGPAUSE read its reset value 7, because the boot ROM resets the timer through RESETS after a SYSRESETREQ.
+  SIO's GPIO_OUT read 0 where 0x80 was written, which the simulator also gives (the boot ROM clears it). The simulator
+  restarts only the core that writes SYSRESETREQ, and the rest of the chip keeps its state; core 1's SYSRESETREQ is
+  unmeasured and restarts core 1 alone. A block put in reset through RESETS: PWM, the ADC, SPI, I2C, DMA, PIO, USB,
+  the RTC, and the timer return to their reset state; the UARTs, IO_BANK0, PADS_BANK0, IO_QSPI, PADS_QSPI, the PLLs,
+  SYSCFG, and BUSCTRL keep their registers (unverified), and a block held in reset still answers its registers.
+  RESET_DONE follows RESET at once. PSM's FRCE_OFF PROC1 bit holds core 1 in reset (DONE drops the bit meanwhile), and
+  releasing it starts core 1 from the boot ROM; the other FRCE_OFF bits, FRCE_ON, and WDSEL are storage. A watchdog
+  reset restarts the whole chip, where the headers have it reset the blocks that RESETS.WDSEL and PSM.WDSEL select.
+  WATCHDOG TICK's COUNT field reads 0, and CTRL.PAUSE_JTAG is ignored.
 - **RP-4. Oscillators, PLLs, and clock generators.** The ring oscillator was measured on a Raspberry Pi Pico
   (tools/measurements/rp_audit2): CTRL read 0x00FAB000, FREQA and FREQB 0, DIV 0xAB0 (divide by 16), and PHASE 0x8, and
   FC0 measured ROSC_CLKSRC at 5337 kHz, so the ring ran at about 85.4 MHz. FREQ_RANGE 0x000 is none of the header's
@@ -365,8 +369,8 @@ and RP-1, RP-3, RP-4, RP-6, RP-8, RP-9, and RP-13 by a second program (tools/mea
   datasheet), and a STOP as one more period and a rise. An address that no target acknowledges aborts the transfer after
   its 9 periods (TX_ABRT), and the STOP follows. The rise, 500 ns, is fitted to the 400 kHz write, for which the
   simulator gives 4438 cycles (the controller's progress is seen once each 64-cycle round), and every bus is taken to
-  have only the pads' pull-ups. At 100 kHz the simulator gives 18103 cycles: the first write runs on a cold XIP cache
-  (67 misses, RP-1), and the remaining 1327 cycles are unexplained; APB wait states (RP-7) are one candidate. The SDA
+  have only the pads' pull-ups. At 100 kHz the simulator gives 18150 cycles: the first write runs on a cold XIP cache
+  (67 misses, RP-1), and the remaining 1280 cycles are unexplained; APB wait states (RP-7) are one candidate. The SDA
   and SCL pins are not driven (the README's I2C entry); 10-bit addressing, general calls, IC_SLV_DATA_NACK_ONLY,
   MASTER_ON_HOLD, spike suppression, and SDA_HOLD and SDA_SETUP timing are not modeled. After an abort the transmit FIFO
   accepts commands again at once, where the hardware holds it flushed until IC_CLR_TX_ABRT is read. IC_TAR and the SCL
@@ -1324,9 +1328,9 @@ circuit.
 ## Parts planned but not built
 
 - **P1. 2.9 in e-paper display.**
-- **P2. PAL composite video display** (TVout).
-- **P3. Lab cabinet chips.** The list of cabinet chips missing from the catalog was lost; it must be rebuilt from the
-  cabinet inventory.
+- **P3. Lab cabinet chips.** Of the 33 chips in the lab cabinet's pinout reference (74LS00, 02, 04, 08, 10, 20, 30,
+  32, 47, 74, 75, 85, 86, 90, 112, 122, 123, 125, 138, 139, 151, 173, 175, 221, 245, and 273; CD4015, CD4017, CD4029,
+  CD4051, CD4511, and CD4538; and the NE555), the catalog lacks only the CD4538 dual precision monostable.
 - **P4. Newer AVR chips.** The tinyAVR 0/1/2-series, the megaAVR 0-series (the ATmega4809 of the Arduino Nano Every),
   and the AVR DA/DB/DD families are not simulated. They are programmed and debugged through UPDI, have Configurable
   Custom Logic (CCL) and an event system, and use a different register model (`PORTA.DIR`, `TCA0.SINGLE.CTRLA`), so
@@ -1488,11 +1492,10 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 3. G12 and G6 once the ATmega48 is measured.
 4. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
 5. D4, then D6.
-6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
-   decision on P4, then the rest.
+6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
 7. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
    becomes worth its cost.
-8. The RP2040: what RP-3 leaves unverified; then RP-13's unexplained 100 kHz time and RP-1's 7 extra hits, against the
+8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
 9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
@@ -1505,3 +1508,5 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
 13. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.
+14. P4: the decision on the newer AVR chips, and the work if they are added.
+15. P1: the e-paper display.

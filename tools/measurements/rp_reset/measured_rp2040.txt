@@ -1,0 +1,28 @@
+Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, rp_reset.bin loaded with picotool (whose reboot set WDSEL and REASON), one repetition of the output:
+
+RP-3 SYSRESETREQ, read before pico-sdk's runtime resets
+RESETS RESET 0x00000000 RESET_DONE 0x01ffffff
+PSM FRCE_ON 0x00000000 FRCE_OFF 0x00000000 WDSEL 0x0001fffc DONE 0x0001ffff
+CHIP_RESET 0x00000100 WATCHDOG REASON 0x00000001 SCRATCH0..3 52535431 0002b9eb 00002d19 00000000
+TIMERAWL before the reset 11545, at the snapshot 2528
+core 1 count before the reset 178667; at the snapshot 194649, then 223280
+SRAM mark 0x52535431 (written 0x52535431)
+SIO GPIO_OE 0x00000080 GPIO_OUT 0x00000000 SPINLOCK_ST 0x80000000 FIFO_ST 0x00000002 VTOR 0x10000100
+CLOCKS CLK_GPOUT0_DIV: 0x00000300 (written 0x00000300, mask 0xffffffff)
+IO_BANK0 GPIO7_CTRL: 0x00000005 (written 0x00000005, mask 0xffffffff)
+PADS_BANK0 GPIO7: 0x0000007b (written 0x0000007b, mask 0xffffffff)
+BUSCTRL BUS_PRIORITY: 0x00000001 (written 0x00000001, mask 0xffffffff)
+UART1 IBRD: 0x00000055 (written 0x00000055, mask 0xffffffff)
+SPI1 SSPCPSR: 0x00000042 (written 0x00000042, mask 0xffffffff)
+I2C1 IC_SS_SCL_HCNT: 0x00000123 (written 0x00000123, mask 0xffffffff)
+ADC DIV: 0x00050000 (written 0x00050000, mask 0xffffffff)
+PWM CH7_TOP: 0x00001234 (written 0x00001234, mask 0xffffffff)
+TIMER DBGPAUSE: 0x00000007 (written 0x00000002, mask 0xffffffff)
+RTC CLKDIV_M1: 0x00001111 (written 0x00001111, mask 0xffffffff)
+SYSCFG PROC_IN_SYNC_BYPASS: 0x10000000 (written 0x10000000, mask 0xffffffff)
+DMA CH11_READ_ADDR: 0x20001234 (written 0x20001234, mask 0xffffffff)
+PIO1 SM0_CLKDIV: 0x00030000 (written 0x00030000, mask 0xffffffff)
+SIO INTERP0_ACCUM0: 0x0000cafe (written 0x0000cafe, mask 0xffffffff)
+NVIC ISER: 0x00000000 (written 0x80000000, mask 0x80000000)
+NVIC IPR7: 0x00000000 (written 0xc0000000, mask 0xc0000000)
+== end

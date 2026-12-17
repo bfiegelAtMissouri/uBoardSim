@@ -283,11 +283,19 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
         bus.Write32(core, address, value);
     }
 
-    /// <summary>An instruction fetch. The Cortex-M0+ fetches a word at a time, so a halfword that follows the last one
-    /// in the same word takes no new access; any other fetch reads its word, which the XIP cache counts.</summary>
+    /// <summary>
+    /// An instruction fetch. The Cortex-M0+ fetches a word at a time, so a halfword that follows the last one in the
+    /// same word takes no new access; any other fetch reads its word, which the XIP cache counts. When the flow leaves
+    /// a word whose upper halfword was the last fetched (a taken branch in it), the core has already fetched the next
+    /// word, which counts (and stalls on a miss) too: a Pico counted 3 accesses an iteration for a loop of two words
+    /// whose branch ends the second, and 3 for a loop of three words whose branch starts the third
+    /// (tools/measurements/rp_xip and rp_audit2).
+    /// </summary>
     public ushort Fetch16(uint address)
     {
-        bool sameWord = lastFetch + 2 == address && 0 != (address & 2);
+        bool sequential = lastFetch + 2 == address;
+        bool sameWord = sequential && 0 != (address & 2);
+        if (!sequential && 0 != (lastFetch & 2)) CountXip(lastFetch + 2);
         lastFetch = address;
         if (!sameWord) CountXip(address);
         return bus.Read16(core, address);
