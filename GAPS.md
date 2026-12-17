@@ -81,12 +81,11 @@ measurement may program RSTDISBL or DWEN.
   table gives its power-down start-up as 14 CK, 1K or 16K CK, and 4 or 64 ms, and its additional delay from reset as
   4 ms; the simulator times the reset time-out as 14 CK and 4 ms, as for the other sources, and the ATtiny85 can
   measure it.
-- **G6. OSCCAL.** Stored; writing it does not change the clock frequency. The datasheets give only typical curves
-  of the RC oscillator's frequency against OSCCAL, so the model waits for the ATmega48's measured frequency at each
-  OSCCAL value.
-
-### Fuses, reset, and lock bits
-
+- **G6. OSCCAL.** Stored; writing it does not change the clock frequency. Measured on an ATmega328P in the STK500
+  (tools/measurements/g6_osccal, measured_atmega328p.txt) at 5.1 V: every even OSCCAL value's frequency, 4.13 MHz at 0
+  rising to 8.23 MHz at 126, then 6.17 MHz at 128 rising to 13.42 MHz at 254 (bit 7 selects the upper of two
+  overlapping ranges); the factory value 0xB5 gives about 8.03 MHz. The simulator is to take the curve; the ATmega48
+  and the ATtiny parts are not measured.
 - **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
   PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
   pins.
@@ -96,9 +95,11 @@ measurement may program RSTDISBL or DWEN.
 
 ### Programming and debugging
 
-- **G12. Serial programming's lock bits.** Lock bit mode 3 should also stop reading the flash and EEPROM; the
-  simulator stops only writing. To be measured on the ATmega48 with the programmer (a chip erase clears the lock bits
-  afterward). The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
+- **G12. Serial programming's lock bits.** Measured on an ATmega328P with the STK500
+  (tools/measurements/g6_osccal, measured_atmega328p_lockbits.txt): in mode 2 (0xFE) the programmer reads the flash
+  and EEPROM and cannot write the EEPROM; in mode 3 (0xFC) the flash and EEPROM read back all 0xFF and the EEPROM cannot
+  be written; a chip erase clears the lock bits. The simulator stops only writing, so mode 3's reads are to be made to
+  return 0xFF. The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
   (4.5 ms).
 - **G13. DWDR.** With DWEN programmed, RESET is the debugWIRE line, pulled up, which neither resets the chip nor works
   as a port pin. DWDR (I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, 0x27 on the ATtiny24/44/84)
@@ -137,10 +138,11 @@ which a simulator can provide in place of a hardware debugger.
 
 ## ATmega328P family and ATmega2560
 
-- **M2. Read-while-write.** The datasheet leaves undefined what happens when the CPU reads the RWW section (an
-  instruction fetch, LPM, or an interrupt vector) while RWWSB is set; it says only that the software may end up in an
-  unknown state. The simulator reads the flash as it is. Measuring it needs a chip with a boot loader section (the
-  ATmega88 and up), such as the ATmega328P of the validation hardware; the ATmega48 has none.
+- **M2. Read-while-write.** Measured on an ATmega328P in the STK500 (tools/measurements/m2_rww): while RWWSB is set,
+  LPM from any address of the RWW section (the page being erased and another page) reads 0xFF, during the page erase
+  and after it until RWWSRE; LPM from the boot section reads normally. The page erase took 4274 cycles at 1 MHz
+  (4.27 ms). The simulator reads the flash as it is, so LPM is to be made to read 0xFF there. Instruction fetches and
+  interrupt vectors in the RWW section while RWWSB is set are not measured.
 - **M4. Timer2 asynchronous wake-up timing.** The cycle-exact start of a wake-up from power-save on the timer clock.
 - **M5. ADC clock phase.** An Arduino Uno and Mega measured it (`tools/measurements/m5_adc`): the ADC prescaler starts
   when ADEN is set, a conversion the program starts waits for the next ADC clock edge, so its end moves in steps of
@@ -1489,7 +1491,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 1. B1, so the labs can run with their circuits: the XIAO's UART and I2C on the pins, then the ESP32-S3 boards; then B2.
 2. Debugging: D2.
-3. G12 and G6 once the ATmega48 is measured.
+3. G12, G6, and M2 into the simulator, as the ATmega328P measured them.
 4. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.

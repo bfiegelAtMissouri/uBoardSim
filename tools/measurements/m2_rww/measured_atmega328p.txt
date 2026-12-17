@@ -1,0 +1,12 @@
+ATmega328P in the STK500's SCKT3200A2 (internal RC, CKDIV8: 1 MHz), high fuse 0xD8 for the run (restored to 0xD9).
+EEPROM decoded (t in CPU cycles from the page erase's SPM):
+
+before: page 0x1000 a55a other 0x0800 11
+busy read 0: SPMCSR 43 page ff other ff boot 0c t 4
+busy read 1: SPMCSR 43 page ff other ff boot 94 t 160
+busy read 2: SPMCSR 43 page ff other ff boot 34 t 316
+busy read 3: SPMCSR 43 page ff other ff boot 38 t 472
+busy read 4: SPMCSR 43 page ff other ff boot 0c t 628
+busy read 5: SPMCSR 43 page ff other ff boot 94 t 784
+erase done after 4274 cycles; SPMCSR 0x40 page 0xff other 0xff
+after RWWSRE: SPMCSR 0x0 page ffff other 0x11 boot 0xc

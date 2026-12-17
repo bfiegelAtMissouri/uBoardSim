@@ -1,0 +1,8 @@
+ATmega328P in the STK500's SCKT3200A2, Vtarget 5.1 V, avrdude 8.0 (stk500v2, -B 50), with g6_osccal in flash and its
+results in EEPROM. Each comparison was made within one programming session.
+
+Lock bits 0xFE (mode 2): flash read back identical to the unlocked read; EEPROM read back data (148 distinct values).
+  Writing 0x5A to EEPROM address 0: verification read 0xE6 (the old byte): not written.
+Lock bits 0xFC (mode 3): flash read back all 0xFF; EEPROM read back all 0xFF (1024 bytes).
+  Writing 0x5A to EEPROM address 0: verification read 0xFF: not written.
+Chip erase: lock bits read 0xFF again; the EEPROM erased (EESAVE unprogrammed).
