@@ -122,8 +122,9 @@ which a simulator can provide in place of a hardware debugger.
   rp2040:rp2040, and esp32:esp32 platforms) that point a debugger at the GDB server. avr-gdb's command line and its
   machine interface (which VS Code's C/C++ extension uses), gdb-multiarch on the RP2040 and RP2350 (pico-examples'
   hello_serial) and on the ESP32-C3 (a short program in SRAM, with no ELF file), and Espressif's GDB on the ESP32-S2
-  (ESP-IDF's hello_world) and the ESP32-S3 (CircuitPython) were tried against the server; riscv32-esp-elf-gdb, VS Code
-  itself, and the Arduino IDE 2 were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb
+  (ESP-IDF's hello_world) and the ESP32-S3 (CircuitPython), and riscv32-esp-elf-gdb 17.1 on the ESP32-C3 (registers
+  with the CSRs, stepi, memory, a breakpoint hit twice by continue, monitor reset, and detach), were tried against
+  the server; VS Code itself and the Arduino IDE 2 were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb
   must be tried on the desktop.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
