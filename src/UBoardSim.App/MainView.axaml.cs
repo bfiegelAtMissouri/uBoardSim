@@ -16,6 +16,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using UBoardSim.App.Drawing;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Core.Debugging;
@@ -23,6 +24,7 @@ using UBoardSim.Core.Assembler;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Loading;
 using UBoardSim.Core.Peripherals;
+using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.App;
 
@@ -225,6 +227,7 @@ public partial class MainView : UserControl
         projectName = name;
         versionNotes = project.Notes ?? [];
         programs.Clear();
+        uf2Programs.Clear();
         programNames.Clear();
         UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
         PartArt.Remember(project);
@@ -334,7 +337,11 @@ public partial class MainView : UserControl
             string path = Path.IsPathRooted(program) || string.IsNullOrEmpty(directory)
                 ? program
                 : Path.Combine(directory, program);
-            if (File.Exists(path))
+            if (File.Exists(path) && PicoParts.IsPico(part.Type))
+            {
+                SetUf2Program(part, Path.GetFileName(path), File.ReadAllBytes(path), null);
+            }
+            else if (File.Exists(path))
             {
                 SetProgram(part, Path.GetFileName(path), File.ReadAllText(path), null);
             }
@@ -611,15 +618,69 @@ public partial class MainView : UserControl
 
     /// <summary>The microcontroller a program goes to: the selected one, else the first board, else the first
     /// chip.</summary>
-    private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && BoardKinds.IsBoard(selected.Type)
+    private PartInstance? BoardPart => Canvas.SelectedPart is { } selected && Programmable(selected.Type)
         ? selected
-        : Canvas.Project.Parts.Where(part => BoardKinds.IsBoard(part.Type))
-            .OrderBy(part => BoardKinds.SuppliesPower(part.Type) ? 0 : 1).FirstOrDefault();
+        : Canvas.Project.Parts.Where(part => Programmable(part.Type))
+            .OrderBy(part => PicoParts.IsPico(part.Type) || BoardKinds.SuppliesPower(part.Type) ? 0 : 1)
+            .FirstOrDefault();
 
-    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX or assembly)")
+    /// <summary>Whether a part runs a program: an Arduino board, a microcontroller chip, or a Raspberry Pi board.
+    /// </summary>
+    private static bool Programmable(string type) => BoardKinds.IsBoard(type) || PicoParts.IsPico(type);
+
+    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX, assembly, or UF2)")
     {
-        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm"],
+        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm", "*.uf2"],
     };
+
+    /// <summary>The UF2 files of the Raspberry Pi boards, by part id.</summary>
+    private readonly Dictionary<string, byte[]> uf2Programs = [];
+
+    /// <summary>Where the Raspberry Pi boards' boot ROMs are kept, as the Pico window keeps them.</summary>
+    public FirmwareStore PicoFirmware { get; set; } = new();
+
+    /// <summary>
+    /// Sets a Raspberry Pi board's program from a UF2 file. The project records the file's path as
+    /// <see cref="SetProgram"/> does. Returns false when the file is not a UF2 file.
+    /// </summary>
+    public bool SetUf2Program(PartInstance board, string name, byte[] file, string? localPath)
+    {
+        // A UF2 block starts with the magic numbers 0x0A324655 ("UF2\n") and 0x9E5D5157.
+        if (512 > file.Length || 0x0A324655 != BitConverter.ToUInt32(file, 0) || 0x9E5D5157 != BitConverter.ToUInt32(file, 4))
+        {
+            Message($"{name} is not a UF2 file. Build the program for the {board.Type} board and load its .uf2 file.");
+            BottomTabs.SelectedIndex = 1;
+            return false;
+        }
+        extraMessages.RemoveAll(message => message.StartsWith(name + ":", StringComparison.Ordinal));
+        UpdateMessages();
+        uf2Programs[board.Id] = file;
+        programNames[board.Id] = name;
+        RecordProgramPath(board, name, localPath);
+        UpdateProgramText();
+        StatusText.Text = $"Loaded {name}.";
+        if (null != runner)
+        {
+            Run();
+        }
+        return true;
+    }
+
+    /// <summary>Records a board's program file in the project, relative to the project file when both are on this
+    /// computer.</summary>
+    private void RecordProgramPath(PartInstance board, string name, string? localPath)
+    {
+        string? projectDirectory = Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "");
+        // Recorded with forward slashes, which Windows, macOS, and Linux all read.
+        string recorded = (null != localPath && !string.IsNullOrEmpty(projectDirectory)
+            ? Path.GetRelativePath(projectDirectory, localPath)
+            : localPath ?? name).Replace('\\', '/');
+        if (board.Program != recorded)
+        {
+            board.Program = recorded;
+            OnEdited();
+        }
+    }
 
     private async void OnLoadProgram(object? sender, RoutedEventArgs e)
     {
@@ -643,9 +704,19 @@ public partial class MainView : UserControl
             return;
         }
         await using var stream = await files[0].OpenReadAsync();
-        using var reader = new StreamReader(stream);
-        string text = await reader.ReadToEndAsync();
-        if (SetProgram(board, files[0].Name, text, files[0].TryGetLocalPath()))
+        bool loaded;
+        if (PicoParts.IsPico(board.Type))
+        {
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes);
+            loaded = SetUf2Program(board, files[0].Name, bytes.ToArray(), files[0].TryGetLocalPath());
+        }
+        else
+        {
+            using var reader = new StreamReader(stream);
+            loaded = SetProgram(board, files[0].Name, await reader.ReadToEndAsync(), files[0].TryGetLocalPath());
+        }
+        if (loaded)
         {
             lastProgram = files[0];
         }
@@ -661,6 +732,13 @@ public partial class MainView : UserControl
             return;
         }
         await using var stream = await lastProgram.OpenReadAsync();
+        if (PicoParts.IsPico(board.Type))
+        {
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes);
+            SetUf2Program(board, lastProgram.Name, bytes.ToArray(), lastProgram.TryGetLocalPath());
+            return;
+        }
         using var reader = new StreamReader(stream);
         SetProgram(board, lastProgram.Name, await reader.ReadToEndAsync(), lastProgram.TryGetLocalPath());
     }
@@ -712,16 +790,7 @@ public partial class MainView : UserControl
         UpdateMessages();
         programs[board.Id] = hex;
         programNames[board.Id] = name;
-        string? projectDirectory = Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "");
-        // Recorded with forward slashes, which Windows, macOS, and Linux all read.
-        string recorded = (null != localPath && !string.IsNullOrEmpty(projectDirectory)
-            ? Path.GetRelativePath(projectDirectory, localPath)
-            : localPath ?? name).Replace('\\', '/');
-        if (board.Program != recorded)
-        {
-            board.Program = recorded;
-            OnEdited();
-        }
+        RecordProgramPath(board, name, localPath);
         UpdateProgramText();
         StatusText.Text = assembly ? $"Assembled {name}." : $"Loaded {name}.";
         if (null != runner)
@@ -757,7 +826,21 @@ public partial class MainView : UserControl
 
     private void OnStop(object? sender, RoutedEventArgs e) => Stop();
 
-    private void OnReset(object? sender, RoutedEventArgs e) => runner?.Simulation.Board?.PressReset();
+    private void OnReset(object? sender, RoutedEventArgs e)
+    {
+        if (runner?.Simulation is not { } simulation)
+        {
+            return;
+        }
+        if (null != simulation.Board)
+        {
+            simulation.Board.PressReset();
+        }
+        else if (simulation.Picos.Values.FirstOrDefault() is { } pico)
+        {
+            pico.Reset();
+        }
+    }
 
     /// <summary>Builds the design's circuit from its nets, powers the board on, and runs it at real time.</summary>
     public void Run()
@@ -768,7 +851,8 @@ public partial class MainView : UserControl
         try
         {
             simulation = new CircuitSimulation(Project.FromJson(Canvas.Project.ToJson()), Canvas.Library,
-                serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs);
+                serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs,
+                picoRom: model => PicoView.LoadStoredRom(PicoFirmware, model), binaryPrograms: uf2Programs);
         }
         catch (Exception exception) when (exception is FormatException or NotSupportedException or ArgumentException)
         {
@@ -1757,6 +1841,10 @@ public partial class MainView : UserControl
         if (programs.Remove(old, out string? hex))
         {
             programs[name] = hex;
+        }
+        if (uf2Programs.Remove(old, out byte[]? uf2))
+        {
+            uf2Programs[name] = uf2;
         }
         if (programNames.Remove(old, out string? programName))
         {

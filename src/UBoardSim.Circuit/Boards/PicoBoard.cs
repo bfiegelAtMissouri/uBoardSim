@@ -7,7 +7,7 @@ using UBoardSim.Rp2040;
 using UBoardSim.Rp2040.Peripherals;
 using UBoardSim.Rp2350;
 
-namespace UBoardSim.App;
+namespace UBoardSim.Circuit.Boards;
 
 /// <summary>The two Raspberry Pi boards the Pico window shows.</summary>
 public enum PicoModel
@@ -74,6 +74,23 @@ public sealed class PicoBoard
     /// </summary>
     public event Action<byte>? Gp0Decoded;
 
+    /// <summary>Called when the level of a pin in <see cref="WatchedPins"/> changes, with the pin and its level.
+    /// </summary>
+    public event Action<int, bool>? PinChanged;
+
+    ulong watchedPins;
+
+    /// <summary>The pins (bit n for GPn) whose level changes <see cref="PinChanged"/> reports.</summary>
+    public ulong WatchedPins
+    {
+        get => watchedPins;
+        set
+        {
+            watchedPins = value;
+            Restore();
+        }
+    }
+
     /// <param name="model">The board.</param>
     /// <param name="rom">The chip's boot ROM image.</param>
     public PicoBoard(PicoModel model, byte[] rom)
@@ -134,6 +151,33 @@ public sealed class PicoBoard
     /// peripherals go on.</summary>
     public bool Halted => DebugTarget.Execution.Halted;
 
+    /// <summary>Emulated time since power-on, in picoseconds.</summary>
+    public ulong Picoseconds => null != rp2040 ? rp2040.TimePicoseconds : rp2350!.TimePicoseconds;
+
+    /// <summary>The time, in picoseconds since power-on, by which a round in which every core sleeps must end; null for
+    /// none.</summary>
+    public ulong? OutsideDeadlinePicoseconds
+    {
+        get => null != rp2040 ? rp2040.OutsideDeadlinePicoseconds : rp2350!.OutsideDeadlinePicoseconds;
+        set
+        {
+            if (null != rp2040) rp2040.OutsideDeadlinePicoseconds = value;
+            else rp2350!.OutsideDeadlinePicoseconds = value;
+        }
+    }
+
+    /// <summary>Runs one round of the chip (each core for a turn of up to <c>Quantum</c> cycles, or every core asleep
+    /// until its next event, <see cref="OutsideDeadlinePicoseconds"/> at the latest).</summary>
+    public void RunRound()
+    {
+        if (ResetCount != resetsSeen) Restore();
+        if (0 < typed.Count) Feed();
+        if (null != rp2040) rp2040.RunRound();
+        else rp2350!.RunRound();
+        if (ResetCount != resetsSeen) Restore();
+        gp0Decoder.Advance(null != rp2040 ? rp2040.SystemCycles : rp2350!.SystemCycles, SystemHz);
+    }
+
     /// <summary>Runs at least <paramref name="seconds"/> of emulated time.</summary>
     public void Run(double seconds)
     {
@@ -167,6 +211,20 @@ public sealed class PicoBoard
 
     /// <summary>The pin's level: what the chip drives, else what is driven from outside, else its pull.</summary>
     public bool Level(int pin) => Pins.Level(pin);
+
+    /// <summary>How a pad drives its pin: its output and output enable (after the overrides, the pad's output disable,
+    /// and on the RP2350 its isolation latch), its pull-up and pull-down, and its drive strength in mA.</summary>
+    public readonly record struct PadDrive(bool Enable, bool Output, bool PullUp, bool PullDown, int Milliamps);
+
+    /// <summary>How pad <paramref name="pin"/> drives its pin.</summary>
+    public PadDrive Pad(int pin)
+    {
+        var (output, enable) = null != rp2040 ? rp2040.Gpio.PadOutput(pin) : rp2350!.Gpio.PadOutput(pin);
+        uint pad = null != rp2040 ? rp2040.Gpio.Pad[pin] : rp2350!.Gpio.Pad[pin];
+        // PADS_BANK0 GPIO DRIVE (bits 5:4): 2, 4, 8, or 12 mA.
+        int milliamps = ((pad >> 4) & 3) switch { 0 => 2, 1 => 4, 2 => 8, _ => 12 };
+        return new PadDrive(enable, output, 0 != (pad & 8), 0 != (pad & 4), milliamps);
+    }
 
     /// <summary>Whether the chip drives the pin.</summary>
     public bool IsOutput(int pin) => null != rp2040 ? rp2040.Gpio.PadOutput(pin).Enable : rp2350!.Gpio.PadOutput(pin).Enable;
@@ -236,18 +294,19 @@ public sealed class PicoBoard
         Peripherals.Adc.TemperatureCelsius = Connections.TemperatureCelsius;
         Action<int, bool> watch = (pin, level) =>
         {
+            if (0 != (watchedPins & (1UL << pin))) PinChanged?.Invoke(pin, level);
             if (0 != pin) return;
             uint function = Pins.Function(0);
             if (6 <= function && 8 >= function) gp0Decoder.Level(level, Pins.CycleCount, SystemHz);
         };
         if (null != rp2040)
         {
-            rp2040.Gpio.PinWatchMask = 1;
+            rp2040.Gpio.PinWatchMask = 1 | watchedPins;
             rp2040.Gpio.PinChanged = watch;
         }
         else
         {
-            rp2350!.Gpio.PinWatchMask = 1;
+            rp2350!.Gpio.PinWatchMask = 1 | watchedPins;
             rp2350.Gpio.PinChanged = watch;
         }
     }

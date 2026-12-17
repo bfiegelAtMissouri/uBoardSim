@@ -58,14 +58,14 @@ public sealed partial class CircuitSimulation
     private readonly Dictionary<string, AvrBoard> boards = [];
 
     /// <summary>The Serial Monitor on the board's USB serial connection.</summary>
-    public SerialTerminal? Terminal { get; private set; }
+    public ISerialConnection? Terminal { get; private set; }
 
     /// <summary>Every Serial Monitor connection, by part id: an Arduino board's USB serial, and each bare chip whose
     /// Serial Monitor pins are set (<see cref="BoardKinds.SerialTxParam"/>). <see cref="Terminal"/> is the first
     /// board's, else the first chip's.</summary>
-    public IReadOnlyDictionary<string, SerialTerminal> Terminals => terminals;
+    public IReadOnlyDictionary<string, ISerialConnection> Terminals => terminals;
 
-    private readonly Dictionary<string, SerialTerminal> terminals = [];
+    private readonly Dictionary<string, ISerialConnection> terminals = [];
 
     /// <summary>Problems found while connecting the parts: a chip without power, a short between supplies.</summary>
     public List<string> Warnings { get; } = [];
@@ -94,11 +94,18 @@ public sealed partial class CircuitSimulation
     /// <param name="programDirectory">The folder a relative program path starts from: the project file's.</param>
     /// <param name="programs">Intel HEX text by board part id, used in place of reading the part's program file
     /// (the app reads the files itself; the browser has no file paths).</param>
+    /// <param name="picoRom">The boot ROM image of a Raspberry Pi board's chip, or null where it is not available.
+    /// </param>
+    /// <param name="binaryPrograms">UF2 files by Raspberry Pi board part id, used in place of reading the part's
+    /// program file.</param>
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
-        int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null)
+        int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null,
+        Func<UBoardSim.Circuit.Boards.PicoModel, byte[]?>? picoRom = null, IReadOnlyDictionary<string, byte[]>? binaryPrograms = null)
     {
         this.library = library;
         this.programDirectory = programDirectory;
+        this.picoRom = picoRom;
+        this.binaryPrograms = binaryPrograms;
         // Packaged parts run as the parts inside them.
         Packages.PartPackages.Register(library, project);
         project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);
@@ -108,12 +115,17 @@ public sealed partial class CircuitSimulation
         nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();
         Network.Clock = () => Time;
         FixSupplies();
+        FixPicoSupplies();
         FixBenchSupplies();
         // The Arduino boards first, so the first of them is Board.
         foreach (var part in project.Parts.Where(part => BoardKinds.IsBoard(part.Type))
                      .OrderBy(part => BoardKinds.SuppliesPower(part.Type) ? 0 : 1))
         {
             AddBoard(part);
+        }
+        foreach (var part in project.Parts.Where(part => UBoardSim.Circuit.Boards.PicoParts.IsPico(part.Type)))
+        {
+            AddPico(part);
         }
         foreach (var part in project.Parts)
         {
@@ -171,6 +183,10 @@ public sealed partial class CircuitSimulation
         foreach (var board in boards.Values)
         {
             board.PowerOn();
+        }
+        foreach (var pico in picos.Values)
+        {
+            pico.PowerOn();
         }
         ownTime = 0;
         lastNetworkStep = 0;
@@ -242,7 +258,12 @@ public sealed partial class CircuitSimulation
         timers.Enqueue(action, Time + Math.Max(0, seconds));
         // A microcontroller running (alone, or furthest behind) runs a whole span at once: its clock stops it when
         // the timer is due.
-        var running = 1 == boards.Count ? Board : runningBoard;
+        if (null != runningPico)
+        {
+            runningPico.Limit = Math.Min(runningPico.Limit, Time + Math.Max(0, seconds));
+            return;
+        }
+        var running = InTurns ? runningBoard : Board;
         if (null != running)
         {
             running.Cpu.AddClockEvent(() => RunTimers(Time),
@@ -257,7 +278,7 @@ public sealed partial class CircuitSimulation
         while (timers.TryPeek(out var action, out double at) && at <= time + 1e-9)
         {
             timers.Dequeue();
-            if (1 < boards.Count && null == runningBoard)
+            if (InTurns && null == runningBoard && null == runningPico)
             {
                 double now = ownTime;
                 ownTime = at;
@@ -273,7 +294,7 @@ public sealed partial class CircuitSimulation
 
     private void RunSpan(double milliseconds)
     {
-        if (1 < boards.Count)
+        if (InTurns)
         {
             RunInTurns(milliseconds);
             return;
@@ -324,6 +345,7 @@ public sealed partial class CircuitSimulation
         while (true)
         {
             AvrBoard? behind = null;
+            PicoInCircuit? behindPico = null;
             double first = double.MaxValue, second = double.MaxValue;
             foreach (var board in boards.Values)
             {
@@ -338,6 +360,27 @@ public sealed partial class CircuitSimulation
                 {
                     second = time;
                 }
+            }
+            foreach (var pico in picos.Values)
+            {
+                double time = pico.TimeSeconds;
+                if (time < first)
+                {
+                    second = first;
+                    first = time;
+                    behind = null;
+                    behindPico = pico;
+                }
+                else if (time < second)
+                {
+                    second = time;
+                }
+            }
+            if (null == behind && null == behindPico)
+            {
+                ownTime = end; // no microcontroller runs (a board without its boot ROM)
+                RunTimers(ownTime);
+                return;
             }
             ownTime = Math.Max(ownTime, first);
             if (dynamics)
@@ -367,6 +410,23 @@ public sealed partial class CircuitSimulation
             {
                 limit = Math.Min(limit, lastNetworkStep + StepSeconds);
             }
+            if (null != behindPico)
+            {
+                runningPico = behindPico;
+                try
+                {
+                    behindPico.RunTo(limit);
+                }
+                finally
+                {
+                    runningPico = null;
+                }
+                if (behindPico.Board.Halted)
+                {
+                    return;
+                }
+                continue;
+            }
             long cycles = Math.Max(1, (long)Math.Ceiling((limit - first) * behind!.Clock.Frequency - 1e-6));
             runningBoard = behind;
             try
@@ -385,7 +445,8 @@ public sealed partial class CircuitSimulation
     }
 
     /// <summary>True while a debugger holds a microcontroller halted: the design does not run.</summary>
-    public bool Halted => boards.Values.Any(board => board.Execution.Halted);
+    public bool Halted => boards.Values.Any(board => board.Execution.Halted) ||
+        picos.Values.Any(pico => pico.Board.Halted);
 
     /// <summary>The microcontroller running now, with more than one: the design's time is its time.</summary>
     private AvrBoard? runningBoard;
@@ -401,7 +462,8 @@ public sealed partial class CircuitSimulation
 
     /// <summary>The design's time: the board's with one microcontroller; with more, the running one's, else the
     /// design's own.</summary>
-    public double Time => 1 == boards.Count ? Board!.TimeSeconds : runningBoard?.TimeSeconds ?? ownTime;
+    public double Time => !InTurns && 1 == boards.Count ? Board!.TimeSeconds
+        : runningBoard?.TimeSeconds ?? runningPico?.TimeSeconds ?? ownTime;
 
     private double ownTime;
     private bool dynamics;

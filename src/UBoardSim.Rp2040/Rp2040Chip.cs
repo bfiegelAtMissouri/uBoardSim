@@ -398,7 +398,20 @@ public sealed class Rp2040Chip : IArmDebugTarget
 
     /// <summary>Picoseconds until the timer's next alarm or, with RTC_IRQ enabled, the RTC's next second, or null.
     /// </summary>
+    /// <summary>The time, in picoseconds since power-on, by which a round in which every core sleeps must end, for
+    /// something outside the chip that acts then (a part of the circuit the board is wired into); null for none.
+    /// </summary>
+    public ulong? OutsideDeadlinePicoseconds { get; set; }
+
     ulong? TimerDeadlinePicoseconds()
+    {
+        ulong? chip = ChipDeadlinePicoseconds();
+        if (OutsideDeadlinePicoseconds is not ulong outside) return chip;
+        ulong after = outside > TimePicoseconds ? outside - TimePicoseconds : 1;
+        return chip is ulong c ? Math.Min(c, after) : after;
+    }
+
+    ulong? ChipDeadlinePicoseconds()
     {
         ulong? timer = TimerAlarmPicoseconds();
         ulong rtcHz = Clocks.RtcHz;

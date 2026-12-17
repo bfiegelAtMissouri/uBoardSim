@@ -439,7 +439,20 @@ public sealed class Rp2350Chip : IArmDebugTarget
 
     /// <summary>Picoseconds until a timer's next alarm (the always-on timer's too, with its interrupt enabled), or
     /// null.</summary>
+    /// <summary>The time, in picoseconds since power-on, by which a round in which every core sleeps must end, for
+    /// something outside the chip that acts then (a part of the circuit the board is wired into); null for none.
+    /// </summary>
+    public ulong? OutsideDeadlinePicoseconds { get; set; }
+
     ulong? TimerDeadlinePicoseconds()
+    {
+        ulong? chip = ChipDeadlinePicoseconds();
+        if (OutsideDeadlinePicoseconds is not ulong outside) return chip;
+        ulong after = outside > TimePicoseconds ? outside - TimePicoseconds : 1;
+        return chip is ulong c ? Math.Min(c, after) : after;
+    }
+
+    ulong? ChipDeadlinePicoseconds()
     {
         ulong refHz = Clocks.ReferenceHz;
         if (0 == refHz) return null;

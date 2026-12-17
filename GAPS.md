@@ -1284,6 +1284,26 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   own instructions late (at most 5 cycles, for CALL). Exact would mean undoing that instruction, or running all of them
   one cycle at a time.
 
+## Boards outside the breadboard
+
+The parts list's boards are the Arduino boards and the Raspberry Pi Pico and Pico 2. The XIAO ESP32C3, the Feather
+ESP32-S3 TFT, the Nano ESP32, and the MKS DLC32 open from the Boards menu in windows of their own, each with its own
+program loader and run loop, and their pins reach no net. A lab built on one of them cannot be simulated with its
+circuit.
+
+- **B1. The ESP32 boards on the breadboard.** Each needs a part definition with its pins, a `CircuitSimulation`
+  adapter that loads its program (ESP-IDF's .bin or flasher_args.json, Arduino's merged image, CircuitPython) and
+  joins its GPIO to the nets, and its turns with the design's other microcontrollers, as the Pico's are
+  (`CircuitSimulation.Pico.cs`). The Fio is simulated but not in the parts list either.
+- **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
+  real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
+  A sketch that waits in delay() sleeps its cores, which the simulator skips ahead.
+- **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
+  the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
+- **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
+  so a supply wired to VSYS is reported as a short, and 3V3_EN held low does not turn off 3V3. BOOTSEL cannot be
+  pressed on the breadboard (the Pico window has it). The Pico W and Pico 2 W are not offered.
+
 ## Parts planned but not built
 
 - **P1. 2.9 in e-paper display.**
@@ -1446,25 +1466,25 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. Debugging: D2.
-2. G12 and G6 once the ATmega48 is measured.
-3. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
-4. D4, then D6.
-5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
+1. B1, so the labs can run with their circuits: the XIAO ESP32C3 and the ESP32-S3 boards; then B2.
+2. Debugging: D2.
+3. G12 and G6 once the ATmega48 is measured.
+4. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
+5. D4, then D6.
+6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P1, P2, P3, and the
    decision on P4, then the rest.
-6. The RP2040: what RP-3 leaves unverified; then RP-13's unexplained 100 kHz time and RP-1's 7 extra hits, against
-   the Pico; then the other RP entries.
-7. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+7. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
+   becomes worth its cost.
+8. The RP2040: what RP-3 leaves unverified; then RP-13's unexplained 100 kHz time and RP-1's 7 extra hits, against the
+   Pico; then the other RP entries.
+9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-8. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
-   S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
-   TFT; then the other S3 entries.
-9. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
-   becomes worth its cost.
-10. The ESP32: ESP32-3, ESP32-11,
-    ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17 measured on the DevKit; then the
-    other ESP32 entries.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
+10. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+    S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
+    TFT; then the other S3 entries.
+11. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+    measured on the DevKit; then the other ESP32 entries.
+12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
+13. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.

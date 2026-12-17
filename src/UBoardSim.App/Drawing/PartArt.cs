@@ -5,6 +5,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.App.Drawing;
@@ -63,6 +64,8 @@ public static partial class PartArt
         {
             case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
                 return Boards[definition.Type].Body;
+            case var type when PicoParts.IsPico(type):
+                return PicoBody;
             case "keypad-4x4":
                 return new Rect(new Point(-9, -30), new Point(16, 0.4));
             case "st7789-240x320":
@@ -113,6 +116,9 @@ public static partial class PartArt
         {
             case "arduino-uno-r3" or "arduino-mega-2560" or "arduino-nano":
                 DrawBoard(context, part, definition, Boards[definition.Type], run);
+                return;
+            case var type when PicoParts.IsPico(type):
+                DrawPico(context, part, definition, run);
                 return;
             case "keypad-4x4":
                 DrawKeypad(context, part, definition, run);
@@ -249,6 +255,36 @@ public static partial class PartArt
         Label(context, "L", new Point(look.LedL.X + 0.6, look.LedL.Y - 0.35), 0.5, Brushes.White);
         Led(context, look.LedOn, null != run ? Colors.LimeGreen : Color.FromRgb(0x30, 0x60, 0x30), null != run);
         Label(context, "ON", new Point(look.LedOn.X + 0.6, look.LedOn.Y - 0.35), 0.5, Brushes.White);
+    }
+
+    /// <summary>The Pico's board, 51 by 21 mm, in its own coordinates: the legs run from x = 0 (pin 1 and pin 40, at the
+    /// USB end) to x = 19, in rows at y = 0 and y = 7.</summary>
+    private static readonly Rect PicoBody = new(new Point(-1.5, -0.65), new Point(20.5, 7.65));
+
+    private static readonly IBrush PicoBrush = new SolidColorBrush(Color.FromRgb(0x1E, 0x6B, 0x35));
+
+    private static void DrawPico(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        context.DrawRectangle(PicoBrush, Outline, PicoBody, 0.4, 0.4);
+        context.DrawRectangle(Brushes.Silver, Outline, new Rect(-2.1, 2.5, 2.4, 2.6), 0.1, 0.1);
+        context.DrawRectangle(ChipBrush, null, new Rect(8.6, 2.1, 2.8, 2.8), 0.1, 0.1);
+        bool pico2 = PicoParts.Pico2 == definition.Type;
+        Label(context, pico2 ? "RP2350" : "RP2040", new Point(8.75, 3.15), 0.5, Brushes.LightGray);
+        Label(context, pico2 ? "Pico 2" : "Pico", new Point(13.2, 3.0), 1.0, Brushes.White);
+        // BOOTSEL, and the LED on GP25.
+        context.DrawRectangle(Brushes.WhiteSmoke, Outline, new Rect(3.0, 4.3, 1.4, 1.2), 0.15, 0.15);
+        Label(context, "BOOTSEL", new Point(2.6, 5.6), 0.35, Brushes.White);
+        double brightness = run?.Part<PicoBoard>(part.Id)?.LedBrightness ?? 0;
+        var ledColor = Color.FromRgb((byte)(0x30 + 0xCF * brightness), (byte)(0x60 + 0x9F * brightness), 0x30);
+        Led(context, new Point(1.4, 2.0), ledColor, 0.5 <= brightness);
+        foreach (var pin in definition.Pins)
+        {
+            context.DrawEllipse(Brushes.Goldenrod, null, new Point(pin.X, pin.Y), 0.32, 0.32);
+            context.DrawEllipse(PicoBrush, null, new Point(pin.X, pin.Y), 0.14, 0.14);
+            string name = pin.Name.StartsWith("GND", StringComparison.Ordinal) ? "GND" : pin.Name;
+            bool lower = 0 < pin.Y;
+            Vertical(context, name, new Point(pin.X - 0.2, lower ? pin.Y - 0.5 : pin.Y + 0.5), 0.36, !lower);
+        }
     }
 
     private static void Led(DrawingContext context, Point center, Color color, bool lit)

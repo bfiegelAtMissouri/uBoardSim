@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.App;
+using UBoardSim.Circuit.Boards;
 using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.App.Tests;

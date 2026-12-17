@@ -127,7 +127,7 @@ public class TicTacToeSketchTests
             Player1LedOn = () => player1.IsOn,
             Player2LedOn = () => player2.IsOn,
             Screen = circuit.Part<St7789Display>("screen"),
-            Terminal = circuit.Terminal!,
+            Terminal = (SerialTerminal)circuit.Terminal!,
         });
     }
 

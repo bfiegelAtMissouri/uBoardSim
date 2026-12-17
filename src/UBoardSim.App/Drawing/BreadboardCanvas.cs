@@ -470,6 +470,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "arduino-uno-r3" => "uno",
             "arduino-mega-2560" => "mega",
             "arduino-nano" => "nano",
+            "raspberry-pi-pico" or "raspberry-pi-pico-2" => "pico",
             "keypad-4x4" => "keypad",
             "potentiometer" => "pot",
             "pushbutton" => "sw",

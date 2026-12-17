@@ -53,6 +53,8 @@ public sealed class PartLibrary
         library.Add(Categorized(ArduinoUno(), "Boards"));
         library.Add(Categorized(ArduinoMega2560(), "Boards"));
         library.Add(Categorized(ArduinoNano(), "Boards"));
+        library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico"), "Boards"));
+        library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2"), "Boards"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
         // are joined inside.
         // The ATmega168PA, ATmega88PA, ATmega48PA, and the original ATmega48 have the same pins.
@@ -334,6 +336,28 @@ public sealed class PartLibrary
             Title = dip.Title,
             Pins = dip.Pins,
             InternalConnections = [["GND1", "GND2"], ["RESET", "RESET2"]],
+        };
+    }
+
+    /// <summary>
+    /// The Raspberry Pi Pico's or Pico 2's 40 legs, two rows 0.7 in apart that straddle the breadboard's center gap,
+    /// pin 1 (GP0) first, as the Pico and Pico 2 datasheets' pinouts give them. The eight ground pins (AGND among them,
+    /// which the board joins to its ground) are connected.
+    /// </summary>
+    private static PartDefinition RaspberryPiPico(string type, string title)
+    {
+        var dip = Dip(type, title, 7,
+        [
+            "GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND2", "GP6", "GP7", "GP8", "GP9", "GND3", "GP10", "GP11",
+            "GP12", "GP13", "GND4", "GP14", "GP15", "GP16", "GP17", "GND5", "GP18", "GP19", "GP20", "GP21", "GND6",
+            "GP22", "RUN", "GP26", "GP27", "AGND", "GP28", "ADC_VREF", "3V3", "3V3_EN", "GND7", "VSYS", "VBUS",
+        ]);
+        return new PartDefinition
+        {
+            Type = dip.Type,
+            Title = dip.Title,
+            Pins = dip.Pins,
+            InternalConnections = [["GND", "GND2", "GND3", "GND4", "GND5", "GND6", "GND7", "AGND"]],
         };
     }
 

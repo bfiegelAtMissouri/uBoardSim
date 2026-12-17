@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using UBoardSim.Circuit.Boards;
 using Avalonia.Threading;
 using UBoardSim.Core.Debugging;
 using UBoardSim.Esp32.Firmware;
@@ -261,15 +262,21 @@ public sealed class PicoView : UserControl
         (PicoModel.Pico == model ? PicoBoard.Rp2040RomSize : 32 << 10) == image.Length
         && (byte)'M' == image[0x10] && (byte)'u' == image[0x11] && (PicoModel.Pico == model ? 1 : 2) == image[0x12];
 
-    private string ChosenRomPath(PicoModel model) =>
+    private string ChosenRomPath(PicoModel model) => ChosenRomPath(store, model);
+
+    private static string ChosenRomPath(FirmwareStore store, PicoModel model) =>
         System.IO.Path.Combine(store.Folder, PicoModel.Pico == model ? PicoBoard.Rp2040RomName : "rp2350_rom.bin");
 
-    private byte[]? LoadStoredRom(PicoModel model)
+    private byte[]? LoadStoredRom(PicoModel model) => LoadStoredRom(store, model);
+
+    /// <summary>The board's boot ROM from <paramref name="store"/>: for the Pico 2 the downloaded release, else the
+    /// image chosen in the Pico window; null if there is none.</summary>
+    public static byte[]? LoadStoredRom(FirmwareStore store, PicoModel model)
     {
         if (PicoModel.Pico2 == model && store.TryLoad(PicoBoard.Rp2350Rom) is { } official) return official;
         try
         {
-            string path = ChosenRomPath(model);
+            string path = ChosenRomPath(store, model);
             if (!File.Exists(path)) return null;
             byte[] image = File.ReadAllBytes(path);
             return IsRom(model, image) ? image : null;

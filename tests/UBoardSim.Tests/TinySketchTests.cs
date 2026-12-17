@@ -65,7 +65,7 @@ public class TinySketchTests
         var simulation = new CircuitSimulation(project, Library);
         Assert.Empty(simulation.Warnings);
         simulation.Boards["t"].LoadHex(hex);
-        var terminal = simulation.Terminals["t"];
+        var terminal = (SerialTerminal)simulation.Terminals["t"];
         var lines = new List<string>();
         var arrivals = new List<double>();
         terminal.LineReceived += line =>

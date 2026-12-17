@@ -14,7 +14,7 @@ public enum SerialParity { None, Even, Odd }
 /// bit at the baud rate. Each frame is a start bit (low), the data bits least significant first, an optional parity
 /// bit, and one or two stop bits (high). The line idles high.
 /// </summary>
-public sealed class SerialTerminal
+public sealed class SerialTerminal : ISerialConnection
 {
     private readonly IBoard board;
     private readonly IDigitalPin boardTx;

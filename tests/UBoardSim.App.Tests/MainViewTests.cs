@@ -220,6 +220,57 @@ public class MainViewTests
         Gui.Screenshot(window, "atmega328p-chip");
     });
 
+    [Fact(DisplayName = "App: a Raspberry Pi Pico on the breadboard runs its UF2 program and lights an LED behind a resistor on GP15")]
+    public void PicoOnBreadboard() => Gui.Run(window =>
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_RP2040_ROM does not name the boot ROM image.");
+        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_PICO_SKETCH_UF2");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_PICO_SKETCH_UF2 does not name a built UF2 file.");
+        var view = window.View;
+        string folder = Path.Combine(Path.GetTempPath(), "uboardsim-firmware-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.Copy(rom!, Path.Combine(folder, UBoardSim.Circuit.Boards.PicoBoard.Rp2040RomName));
+        view.PicoFirmware = new UBoardSim.Esp32.Firmware.FirmwareStore(folder, "");
+        // The Pico across the gap with VBUS (pin 40) at c11 and GP0 (pin 1) at h11, so GP15 (pin 20) is h30 and GND
+        // (pin 18) is h28. GP15 drives the LED through 330 Ω; the LED's cathode returns to GND.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "pico", "type": "raspberry-pi-pico", "x": 10, "y": 2 },
+                { "id": "r1", "type": "resistor", "x": 29, "y": 11, "legs": { "1": { "x": 29, "y": 11 }, "2": { "x": 33, "y": 11 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 33, "y": 10, "legs": { "A": { "x": 33, "y": 10 }, "K": { "x": 34, "y": 10 } } }
+              ],
+              "wires": [
+                { "from": "bb.j35", "to": "bb.j28", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "pico.ubsim", null);
+        Assert.True(view.SetUf2Program(project.Part("pico"), "PicoCheck.ino.uf2", File.ReadAllBytes(program!), null));
+        Assert.True(view.Board.Nets!.Connected(new PinRef("bb", "j30"), new PinRef("pico", "GP15")));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        Assert.Empty(view.Runner!.Simulation.Warnings);
+        var led = view.Runner.Simulation.Part<UBoardSim.Circuit.Simulation.LedState>("led1");
+        bool sawOn = false, sawOff = false;
+        for (int step = 0; 40 > step && !(sawOn && sawOff); ++step)
+        {
+            view.Runner.Advance(25);
+            if (0.6 < view.Runner.Simulation.Time)
+            {
+                sawOn |= led.IsOn;
+                sawOff |= !led.IsOn;
+            }
+        }
+        Assert.True(sawOn && sawOff);
+        Gui.Settle();
+        Gui.Screenshot(window, "pico-breadboard");
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: a bare ATtiny85 on the breadboard, powered by the Uno, runs its program at 8 MHz and lights its LED")]
     public void TinyChipRuns() => Gui.Run(window =>
     {
