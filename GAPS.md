@@ -1295,7 +1295,11 @@ circuit.
 - **B1. The ESP32 boards on the breadboard.** Each needs a part definition with its pins, a `CircuitSimulation`
   adapter that loads its program (ESP-IDF's .bin or flasher_args.json, Arduino's merged image, CircuitPython) and
   joins its GPIO to the nets, and its turns with the design's other microcontrollers, as the Pico's are
-  (`CircuitSimulation.Pico.cs`). The Fio is simulated but not in the parts list either.
+  (`CircuitSimulation.Pico.cs`). The Fio is simulated but not in the parts list either. The ESP32-C3 needs two
+  things first: its IO_MUX pad registers are storage, so FUN_WPU and FUN_WPD (bits 8 and 7) never reach
+  `Gpio.SetPad` as the C6's do, and INPUT_PULLUP pulls nothing; and an output signal the GPIO matrix routes to a pin
+  (LEDC, UART TX, I2C, SPI, RMT) reaches only GPIO_IN's reads (`Gpio.ConnectSignal`), not the pin's level, so on a
+  breadboard analogWrite and Serial1 would drive nothing. The other ESP32 chips are to be checked for the same.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
   real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead.
