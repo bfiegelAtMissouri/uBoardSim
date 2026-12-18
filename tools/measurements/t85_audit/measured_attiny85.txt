@@ -1,0 +1,27 @@
+ATtiny85 in the STK500 (SCKT3400D1), factory fuses (internal 8 MHz RC, CKDIV8), t85_audit.c.
+PINB bits: PB0 = DI, PB1 = DO, PB2 = USCK. PB0 and PB3 read 1 throughout.
+
+T85-11, USI three-wire mode, external positive-edge clock
+  three-wire mode, USIDR 0, USCK low:  PINB 0x09 (DO 0)
+  USIDR 0x80, then each USCK edge (4 PINB reads in successive cycles after the OUT):
+  edge  USCK   PB2 reads  DO reads
+  0     rise   0 1 1 1    1 1 1 1
+  1     fall   1 0 0 0    1 0 0 0
+  2     rise   0 1 1 1    0 0 0 0
+  3     fall   1 0 0 0    0 0 0 0
+  4     rise   0 1 1 1    0 0 0 0
+  5     fall   1 0 0 0    0 0 0 0
+
+T85-4, Timer/Counter1 at CK (8 MHz, CLKPR 0)
+  TCNT1 after OUT TCCR1, 1:            00 00 00 00 01
+  TCNT1 after OUT TCNT1, 0x80:         0d 0e 0f 80
+  TIFR every 3 cycles, OCR1A 3, OCR1B 0, OCR1C 0xFF
+  from TCNT1 0:                         00 00 00 40 40 40 40 40 40 40
+  from TCNT1 0xFD:                      00 00 04 24 64 64 64 64 64 64
+
+V4, DWDR (I/O 0x22), DWEN unprogrammed
+  at reset 0xFF; after writing 0x5A 0xFF
+
+G11, SPM with RFLB | SPMEN, R0 = 0xFE
+  SPMCSR after SPM 0x09; LPM with RFLB of the lock bits 0xFC
+  programmer read of lock after the program ran: 0xFE (lock mode 2); a chip erase restored 0xFF

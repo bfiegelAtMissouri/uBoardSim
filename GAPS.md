@@ -53,9 +53,10 @@ measurement may program RSTDISBL or DWEN.
   power-down and power-save, where the oscillator stops, and keeps it running in the others. The ATmega48, with CKOUT
   programmed, can show it.
 
-- **V4. DWDR without a debugger.** On the ATmega328P with DWEN unprogrammed, DWDR reads 0xFF and ignores writes, as
-  an Arduino Uno measured (`tools/measurements/v2_timers`), and the simulator does the same. The ATmega48 to 168 and
-  the ATtiny25/45/85 and 24/44/84 are not measured, and keep DWDR as plain storage.
+- **V4. DWDR without a debugger.** With DWEN unprogrammed, DWDR reads 0xFF and ignores writes on the ATmega328P (an
+  Arduino Uno, `tools/measurements/v2_timers`) and on the ATtiny85 (`tools/measurements/t85_audit`). The simulator
+  does this on the ATmega328P only; the ATtiny25/45/85 still keep DWDR as plain storage. The ATmega48 to 168 and the
+  ATtiny24/44/84 are not measured.
 - **V5. ATtiny2313A DWDR.** The ATtiny2313A/4313 datasheet describes DWDR but gives it no address, and its register
   summary lists 0x1F as reserved. The ATtiny2313A can show whether any I/O address behaves as DWDR.
 
@@ -89,9 +90,10 @@ measurement may program RSTDISBL or DWEN.
 - **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
   PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
   pins.
-- **G11. Lock bits by SPM on the ATtiny chips.** The ATtiny datasheets list writing the lock bits by SPM among the
-  flash write times but describe only reading them with RFLB; the simulator lets RFLB only read. An ATtiny can show
-  whether SPM with RFLB writes the lock bits.
+- **G11. Lock bits by SPM on the ATtiny chips.** SPM with RFLB and SPMEN writes the lock bits on the ATtiny85: with R0
+  = 0xFE, a programmer then read lock 0xFE (mode 2), and SPMCSR read 0x09 two cycles after the SPM. An LPM with RFLB
+  read the lock bits as 0xFC, not the 0xFE the programmer read (`tools/measurements/t85_audit`). The simulator lets
+  RFLB only read. The ATtiny24/44/84 and 2313A are not measured.
 
 ### Programming and debugging
 
@@ -155,15 +157,20 @@ G14 covers the ATmega2560's JTAG.
 
 ## ATtiny25/45/85
 
-- **T85-11. USI output latch (all three ATtiny families).** With an external clock, DO (or SDA) changes one CPU cycle
-  after the USCK edge that opens the output latch, and the latch holds 1 after a reset; the datasheet gives neither
-  the delay nor the reset value. The reset value is the one AVR310's start condition needs. Both can be measured on
-  a chip.
-- **T85-4. Timer/Counter1 flag and read-back synchronization.** The datasheet says TCNT1 and the flags OCF1A, OCF1B,
-  and TOV1 read back after a synchronization delay, and its synchronization figure gives "1 PCK", "~1 CK", and "1..2
-  PCK" delays without saying clearly which signal has which. The simulator reads them without delay. A TCNT1 write is
-  simulated: it reaches the counter a cycle later, or two in asynchronous mode (the datasheet's most). Only an ATtiny85
-  can settle this.
+- **T85-11. USI output latch (all three ATtiny families).** On the ATtiny85 in three-wire mode with an external
+  positive-edge clock, DO follows bit 7 of USIDR while USCK is low and holds while it is high: DO read 0 with USIDR 0
+  after the mode was set, went to 1 as soon as USIDR became 0x80, stayed 1 through the rising edge, and fell with the
+  falling edge in the same cycle as the USCK pin itself (`tools/measurements/t85_audit`). So the latch does not hold 1
+  after a reset while USCK is low. The simulator changes DO one cycle after the opening edge and starts the latch at
+  1, the value AVR310's start condition needs; both need changing to the measured behavior, and the latch with USCK
+  high at reset is not measured.
+- **T85-4. Timer/Counter1 flag and read-back synchronization.** Measured on the ATtiny85 at CK (8 MHz,
+  `tools/measurements/t85_audit`): after OUT TCCR1 starts the timer from 0, TCNT1 reads 0 for four cycles and 1 on
+  the fifth; after OUT TCNT1, 0x80 with the timer running, reads give 0x0D, 0x0E, 0x0F, then 0x80, so the write
+  shows three cycles later. With TIFR read every three cycles, OCR1A 3 from 0 sets OCF1A on the fourth read; from
+  0xFD with OCR1C 0xFF, TOV1 shows on the third read, OCF1B (OCR1B 0) on the fourth, and OCF1A on the fifth. The
+  simulator reads TCNT1 and the flags without delay and puts a TCNT1 write on the counter one cycle later; it needs
+  the measured delays. Asynchronous (PCK) mode is not measured.
 - **T85-9. debugWIRE.** See G13.
 
 ## ATtiny24/44/84
@@ -1495,8 +1502,8 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 4. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-7. G11, M4, T85-4, T85-11, and M2, measured on the validation hardware; MC3 if exact multi-microcontroller timing
-   becomes worth its cost.
+7. G11, T85-4, and T85-11 into the simulator, as the ATtiny85 measured them; M4 on the validation hardware; MC3 if
+   exact multi-microcontroller timing becomes worth its cost.
 8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
 9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
