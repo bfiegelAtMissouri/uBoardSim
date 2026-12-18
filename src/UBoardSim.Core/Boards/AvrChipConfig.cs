@@ -82,6 +82,10 @@ public sealed record AvrChipConfig
     /// <summary>CLKPR, the clock prescaler register.</summary>
     public AvrClockConfig Clock { get; init; } = AvrClockConfigs.Clock;
 
+    /// <summary>OSCCAL, which a reset loads with the calibration byte, and the calibrated RC oscillator's frequency at
+    /// each value where it was measured; null where OSCCAL is not simulated (the ATtiny parts: plain storage).</summary>
+    public AvrOscillatorCalibrationConfig? OscillatorCalibration { get; init; }
+
     /// <summary>The external memory interface, or null for a chip without one.</summary>
     public AvrExternalMemoryConfig? ExternalMemory { get; init; }
 
@@ -162,7 +166,9 @@ public static class AvrChipConfigs
             Mosi = new(AvrPortConfigs.PortB.PORT, 3), Miso = new(AvrPortConfigs.PortB.PORT, 4),
             Sck = new(AvrPortConfigs.PortB.PORT, 5), FlashPageWords = 64,
         },
-        DefaultFuses = new AvrFuses(),
+        OscillatorCalibration = AvrOscillatorCalibrationConfigs.Atmega328P,
+        // The calibration byte of the ATmega328P that measured OSCCAL (tools/measurements/g6_osccal).
+        DefaultFuses = new AvrFuses { Calibration = 0xB5 },
         UndefinedOpcodesAsMeasured = true,
         DebugWireDataRegister = 0x51,
         PowerOnRisingVolts = 1.5,
@@ -210,6 +216,7 @@ public static class AvrChipConfigs
             HalveVectorAddresses = 16 * 1024 > flashBytes,
             UndefinedOpcodesAsMeasured = false, // measured on the ATmega328P only
             DebugWireDataRegister = 0,
+            OscillatorCalibration = AvrOscillatorCalibrationConfigs.Unmeasured,
             Instructions = 16 * 1024 > flashBytes ? AvrInstructionGroups.Avr4 : AvrInstructionGroups.Avr5,
             McuControl = tiny ? AvrMcuControlConfigs.Atmega328 with { HasIvsel = false } : AvrMcuControlConfigs.Atmega328,
             // The ATmega48PA has no boot loader section: SPM runs from anywhere and halts the CPU.
@@ -254,6 +261,7 @@ public static class AvrChipConfigs
         ExternalMemory = Atmega2560Configs.ExternalMemory,
         ClockSources = fuses => AvrClockSource.Atmega2560(fuses.Low),
         Ocdr = 0x51,
+        OscillatorCalibration = AvrOscillatorCalibrationConfigs.Unmeasured,
         // The 100-pin package's serial programming pins: PDI is PB2, PDO PB3, and SCK PB1.
         SerialProgramming = new()
         {

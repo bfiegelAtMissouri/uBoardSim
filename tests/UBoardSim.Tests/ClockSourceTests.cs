@@ -214,6 +214,51 @@ public class ClockSourceTests
         Assert.Equal(16 * 1024 / 4, chip.PowerManagement.PowerDownStartupCycles); // 16K CK of the crystal
     }
 
+    [Fact(DisplayName = "OSCCAL: a reset loads the calibration byte, and a write moves the RC oscillator along the curve an ATmega328P measured")]
+    public void OscillatorCalibration()
+    {
+        const int OSCCAL = 0x66;
+        var chip = new Atmega328pChip(16_000_000, fuses: new AvrFuses { Low = 0xE2, Calibration = 0xB5 });
+        Assert.Equal(0xB5, chip.Cpu.ReadData(OSCCAL));
+        Assert.Equal(8e6, chip.Clock.Frequency);
+        chip.Cpu.WriteData(OSCCAL, 0x00);
+        Assert.Equal(0x00, chip.Cpu.ReadData(OSCCAL));
+        Assert.Equal(4_113_492, chip.Clock.Frequency); // 4.1301 MHz at 0 against 8.0323 MHz at 0xB5
+        Assert.Equal(4_113_492, chip.SourceFrequencyHz);
+        chip.Cpu.WriteData(OSCCAL, 0xFE);
+        Assert.Equal(13_366_831, chip.Clock.Frequency);
+        chip.Cpu.WriteData(OSCCAL, 0xFF); // the top of the upper range continues the slope below it
+        Assert.Equal(13_497_255, chip.Clock.Frequency);
+        chip.Cpu.WriteData(CLKPR, 0x80);
+        chip.Cpu.WriteData(CLKPR, 0x01); // CLKPR divides the tuned oscillator
+        Assert.Equal(13_497_255 / 2.0, chip.Clock.Frequency);
+        chip.PowerOn();
+        Assert.Equal(0xB5, chip.Cpu.ReadData(OSCCAL));
+        Assert.Equal(8e6, chip.Clock.Frequency);
+
+        // Another chip's calibration byte gives 8 MHz on the same curve's shape.
+        var other = new Atmega328pChip(16_000_000, fuses: new AvrFuses { Low = 0xE2, Calibration = 0x80 });
+        Assert.Equal(8e6, other.Clock.Frequency);
+        other.Cpu.WriteData(OSCCAL, 0x7E);
+        Assert.Equal(12_111_637, other.Clock.Frequency); // 9.3411 MHz at 0x7E against 6.1700 MHz at 0x80
+        other.Cpu.WriteData(OSCCAL, 0x7F);
+        Assert.Equal(12_239_417, other.Clock.Frequency);
+
+        // With a crystal, OSCCAL is stored and the clock does not change.
+        var crystal = Chip(0xFF);
+        Assert.Equal(0x80, crystal.Cpu.ReadData(OSCCAL));
+        crystal.Cpu.WriteData(OSCCAL, 0x00);
+        Assert.Equal(0x00, crystal.Cpu.ReadData(OSCCAL));
+        Assert.Equal(16e6, crystal.Clock.Frequency);
+
+        // The ATmega48PA's curve was not measured: OSCCAL loads and stores without changing the clock.
+        var atmega48 = new Atmega328pChip(16_000_000, AvrChipConfigs.Atmega48,
+            AvrChipConfigs.Atmega48.DefaultFuses with { Low = 0xE2 });
+        Assert.Equal(atmega48.Fuses.Calibration, atmega48.Cpu.ReadData(OSCCAL));
+        atmega48.Cpu.WriteData(OSCCAL, 0x00);
+        Assert.Equal(8e6, atmega48.Clock.Frequency);
+    }
+
     [Fact(DisplayName = "debugWIRE: with DWEN programmed, RESET is the debugWIRE line: it does not reset the chip and is not a port pin")]
     public void DebugWireEnabled()
     {

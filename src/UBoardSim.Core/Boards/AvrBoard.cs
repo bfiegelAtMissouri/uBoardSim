@@ -275,6 +275,15 @@ public abstract class AvrBoard : IBoard
             PrescalerDisabled = AvrClockSourceKind.Attiny15Compatibility == ClockSource?.Kind,
         };
         Clock.Reset();
+        if (chip.OscillatorCalibration is { } calibration)
+        {
+            Cpu.WriteHooks[calibration.OSCCAL] = (value, _, _, _) =>
+            {
+                Cpu.Data[calibration.OSCCAL] = value;
+                TuneRcOscillator();
+                return true;
+            };
+        }
         if (null != ClockSource)
         {
             SetPowerDownStartup();
@@ -697,6 +706,26 @@ public abstract class AvrBoard : IBoard
         return initialPrescaler;
     }
 
+    /// <summary>
+    /// Sets the calibrated RC oscillator's frequency from OSCCAL, on a chip whose OSCCAL frequencies were measured and
+    /// whose fuses select that oscillator: the measured curve, scaled so that the calibration byte gives the
+    /// oscillator's nominal frequency. The CPU clock follows at once.
+    /// </summary>
+    private void TuneRcOscillator()
+    {
+        if (Chip.OscillatorCalibration is not { EvenValueMegahertz: not null } calibration
+            || ClockSource is not { Kind: AvrClockSourceKind.CalibratedRc, OscillatorHz: { } nominalHz })
+        {
+            return;
+        }
+        long hz = (long)Math.Round(calibration.FrequencyHz(Cpu.Data[calibration.OSCCAL], Fuses.Calibration, nominalHz));
+        if (hz != SourceFrequencyHz)
+        {
+            SourceFrequencyHz = hz;
+            Clock.SetSourceFrequency(hz);
+        }
+    }
+
     /// <summary>The oscillator's start-up after power-down or power-save, in CPU cycles: its clocks divided by CLKPR's
     /// division, and its delay at the CPU clock.</summary>
     private void SetPowerDownStartup()
@@ -824,6 +853,11 @@ public abstract class AvrBoard : IBoard
             Cpu.Data[Chip.Twi!.TWAR] = TWAR_RESET;
         }
         Eeprom.Reset();
+        if (Chip.OscillatorCalibration is { } calibration)
+        {
+            Cpu.Data[calibration.OSCCAL] = Fuses.Calibration;
+            TuneRcOscillator();
+        }
         Clock.Reset();
         Watchdog.Reset();
     }

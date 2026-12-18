@@ -133,6 +133,33 @@ public class SerialProgrammingTests
         Assert.Equal(0x00, saved.EepromBackend.ReadMemory(0));
     }
 
+    [Fact(DisplayName = "Serial programming: lock bit mode 2 still reads the flash and EEPROM; mode 3 reads them as 0xFF until a chip erase, as an ATmega328P measured")]
+    public void LockModeReads()
+    {
+        var chip = Enter();
+        chip.Cpu.ProgramMemory[3] = 0x1234;
+        chip.EepromBackend.WriteMemory(5, 0xA5);
+        Instruction(chip, Atmega, 0xAC, 0xE0, 0, 0xFE); // mode 2
+        WaitReady(chip, Atmega);
+        Assert.Equal(0x34, Instruction(chip, Atmega, 0x20, 0, 3, 0)[3]);
+        Assert.Equal(0x12, Instruction(chip, Atmega, 0x28, 0, 3, 0)[3]);
+        Assert.Equal(0xA5, Instruction(chip, Atmega, 0xA0, 0, 5, 0)[3]);
+
+        Instruction(chip, Atmega, 0xAC, 0xE0, 0, 0xFC); // mode 3
+        WaitReady(chip, Atmega);
+        Assert.Equal(0xFF, Instruction(chip, Atmega, 0x20, 0, 3, 0)[3]);
+        Assert.Equal(0xFF, Instruction(chip, Atmega, 0x28, 0, 3, 0)[3]);
+        Assert.Equal(0xFF, Instruction(chip, Atmega, 0xA0, 0, 5, 0)[3]);
+        Assert.Equal(0x1234, chip.Cpu.ProgramMemory[3]); // the memories keep their contents
+        Assert.Equal(0xA5, chip.EepromBackend.ReadMemory(5));
+        Assert.Equal(0x1E, Instruction(chip, Atmega, 0x30, 0, 0, 0)[3]); // the signature still reads
+
+        Instruction(chip, Atmega, 0xAC, 0x80, 0, 0); // chip erase
+        WaitReady(chip, Atmega);
+        chip.Cpu.ProgramMemory[3] = 0x1234;
+        Assert.Equal(0x34, Instruction(chip, Atmega, 0x20, 0, 3, 0)[3]);
+    }
+
     [Fact(DisplayName = "Serial programming: a fuse write reads back and raises FusesWritten while the chip keeps its fuses until programming ends; lock bit mode 2 stops writes")]
     public void FusesAndLocks()
     {

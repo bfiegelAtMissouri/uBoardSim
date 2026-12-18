@@ -105,6 +105,42 @@ public class SelfProgrammingTests
         Assert.InRange(ProgramCycles(uno), 2 * 54_400, 2 * 54_400 + 2000);
     }
 
+    [Fact(DisplayName = "SPM: while RWWSB is set, LPM reads the RWW section as 0xFF, during the erase and until RWWSRE, and reads the boot section, as an ATmega328P measured")]
+    public void RwwSectionReadsFfWhileBusy()
+    {
+        var uno = Load("""
+              .org 0x7E00
+        boot: ldi r30, 0x00
+              ldi r31, 0x02       ; the page at byte address 0x0200
+              ldi r20, 0x03       ; PGERS | SPMEN
+              out 0x37, r20
+              spm
+              lpm r2, Z           ; the page being erased
+              ldi r31, 0x08
+              lpm r3, Z           ; another page of the RWW section
+              ldi r31, 0x7E
+              lpm r4, Z           ; the boot section: the first byte of ldi r30, 0x00
+        wait: in r16, 0x37
+              sbrc r16, 0         ; SPMEN
+              rjmp wait
+              ldi r31, 0x08
+              lpm r5, Z           ; the erase is over, RWWSB still set
+              ldi r20, 0x11       ; RWWSRE | SPMEN
+              rcall spm_do
+              lpm r6, Z
+              break
+        """ + "\n" + SpmRoutine);
+        uno.Cpu.ProgramMemory[0x100] = 0xA55A;
+        uno.Cpu.ProgramMemory[0x400] = 0x0011;
+        Run(uno);
+        Assert.Equal(0xFF, uno.Cpu.Data[2]);
+        Assert.Equal(0xFF, uno.Cpu.Data[3]);
+        Assert.Equal(0xE0, uno.Cpu.Data[4]);
+        Assert.Equal(0xFF, uno.Cpu.Data[5]);
+        Assert.Equal(0x11, uno.Cpu.Data[6]);
+        Assert.Equal(0xFFFF, uno.Cpu.ProgramMemory[0x100]);
+    }
+
     [Fact(DisplayName = "SPM: without an erase, a page write can only clear bits")]
     public void WriteWithoutErase()
     {

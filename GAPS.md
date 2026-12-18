@@ -82,11 +82,14 @@ measurement may program RSTDISBL or DWEN.
   table gives its power-down start-up as 14 CK, 1K or 16K CK, and 4 or 64 ms, and its additional delay from reset as
   4 ms; the simulator times the reset time-out as 14 CK and 4 ms, as for the other sources, and the ATtiny85 can
   measure it.
-- **G6. OSCCAL.** Stored; writing it does not change the clock frequency. Measured on an ATmega328P in the STK500
-  (tools/measurements/g6_osccal, measured_atmega328p.txt) at 5.1 V: every even OSCCAL value's frequency, 4.13 MHz at 0
-  rising to 8.23 MHz at 126, then 6.17 MHz at 128 rising to 13.42 MHz at 254 (bit 7 selects the upper of two
-  overlapping ranges); the factory value 0xB5 gives about 8.03 MHz. The simulator is to take the curve; the ATmega48
-  and the ATtiny parts are not measured.
+- **G6. OSCCAL.** Measured on an ATmega328P in the STK500 (tools/measurements/g6_osccal, measured_atmega328p.txt) at
+  5.1 V and simulated to match: every even OSCCAL value's frequency, 4.13 MHz at 0 rising to 9.34 MHz at 126, then
+  6.17 MHz at 128 rising to 13.42 MHz at 254 (bit 7 selects the upper of two overlapping ranges); the factory value
+  0xB5 gives about 8.03 MHz. A reset loads the calibration byte into OSCCAL, and with the internal oscillator a write
+  sets the clock from the curve, scaled so that the calibration byte gives 8 MHz; odd values lie halfway between their
+  neighbors. Open: the odd values, other supply voltages and temperatures, and the gradual change of a real
+  oscillator; the ATmega48PA, 88PA, 168PA, and 2560 load OSCCAL without a curve, and the ATtiny parts' OSCCAL is plain
+  storage that a reset clears.
 - **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
   PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
   pins.
@@ -111,8 +114,8 @@ measurement may program RSTDISBL or DWEN.
 - **G12. Serial programming's lock bits.** Measured on an ATmega328P with the STK500
   (tools/measurements/g6_osccal, measured_atmega328p_lockbits.txt): in mode 2 (0xFE) the programmer reads the flash
   and EEPROM and cannot write the EEPROM; in mode 3 (0xFC) the flash and EEPROM read back all 0xFF and the EEPROM cannot
-  be written; a chip erase clears the lock bits. The simulator stops only writing, so mode 3's reads are to be made to
-  return 0xFF. The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
+  be written; a chip erase clears the lock bits. The simulator does the same on every chip (mode 3 is LB2 programmed);
+  only the ATmega328P was measured. The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
   (4.5 ms).
 - **G13. DWDR.** With DWEN programmed, RESET is the debugWIRE line, pulled up, which neither resets the chip nor works
   as a port pin. DWDR (I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, 0x27 on the ATtiny24/44/84)
@@ -154,8 +157,8 @@ which a simulator can provide in place of a hardware debugger.
 - **M2. Read-while-write.** Measured on an ATmega328P in the STK500 (tools/measurements/m2_rww): while RWWSB is set,
   LPM from any address of the RWW section (the page being erased and another page) reads 0xFF, during the page erase
   and after it until RWWSRE; LPM from the boot section reads normally. The page erase took 4274 cycles at 1 MHz
-  (4.27 ms). The simulator reads the flash as it is, so LPM is to be made to read 0xFF there. Instruction fetches and
-  interrupt vectors in the RWW section while RWWSB is set are not measured.
+  (4.27 ms). The simulator does the same on every chip with a boot loader section. Instruction fetches and interrupt
+  vectors in the RWW section while RWWSB is set are not measured; the simulator reads the flash as it is.
 - **M4. Timer2 asynchronous wake-up timing.** The cycle-exact start of a wake-up from power-save on the timer clock.
 - **M5. ADC clock phase.** An Arduino Uno and Mega measured it (`tools/measurements/m5_adc`): the ADC prescaler starts
   when ADEN is set, a conversion the program starts waits for the next ADC clock edge, so its end moves in steps of
@@ -1530,25 +1533,24 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 1. B1, so the labs can run with their circuits: the XIAO's UART and I2C on the pins, then the ESP32-S3 boards; then B2.
 2. Debugging: D2.
-3. G12, G6, and M2 into the simulator, as the ATmega328P measured them.
-4. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
-5. D4, then D6.
-6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-7. A1, the missed pushbutton; M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
-8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
+3. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
+4. D4, then D6.
+5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
+6. A1, the missed pushbutton; M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+7. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
-9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+8. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-10. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+9. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
     S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
-11. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+10. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
     measured on the DevKit; then the other ESP32 entries.
-12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-13. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
+12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.
-14. P4: the decision on the newer AVR chips, and the work if they are added.
-15. P1: the e-paper display.
-16. U1, uCSim: the shared processor interface and the AVR first, then the ESP32-C3's RISC-V core, then the
+13. P4: the decision on the newer AVR chips, and the work if they are added.
+14. P1: the e-paper display.
+15. U1, uCSim: the shared processor interface and the AVR first, then the ESP32-C3's RISC-V core, then the
     Cortex-M0+.

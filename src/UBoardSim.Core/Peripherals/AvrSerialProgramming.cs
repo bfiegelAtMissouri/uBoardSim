@@ -55,7 +55,8 @@ public sealed record AvrSerialProgrammingConfig
 /// RDY/BSY, the extended address, loading and writing flash and EEPROM pages, reading flash and EEPROM, writing EEPROM
 /// bytes (with the serial mode's automatic erase), and reading and writing the fuses and lock bits, and reading the
 /// signature and calibration bytes. Each write keeps the chip busy for its minimum wait delay. Lock bit mode 2 or 3
-/// (LB1 programmed) stops flash, EEPROM, and fuse writes. SCK's high and low periods must be longer than 2 CPU clocks
+/// (LB1 programmed) stops flash, EEPROM, and fuse writes, and mode 3 (LB2 programmed too) makes the flash and EEPROM
+/// read as 0xFF. SCK's high and low periods must be longer than 2 CPU clocks
 /// (3 at 12 MHz and above); an edge after a shorter period is lost.
 /// </summary>
 public sealed class AvrSerialProgramming
@@ -241,12 +242,16 @@ public sealed class AvrSerialProgramming
             case 0x20: // Read program memory, low byte
             case 0x28: // high byte
             {
+                if (ReadsLocked)
+                {
+                    return 0xFF;
+                }
                 int word = WordAddress % cpu.ProgramMemory.Length;
                 ushort value = cpu.ProgramMemory[word];
                 return 0x20 == frame[0] ? (byte)value : (byte)(value >> 8);
             }
             case 0xA0: // Read EEPROM
-                return eeprom.ReadMemory(((frame[1] << 8) | frame[2]) % eepromSize);
+                return ReadsLocked ? (byte)0xFF : eeprom.ReadMemory(((frame[1] << 8) | frame[2]) % eepromSize);
             case 0x58 when 0x00 == frame[1]: // Read lock bits
                 return Fuses.Lock;
             case 0x58 when 0x08 == frame[1]: // Read high fuse
@@ -266,6 +271,10 @@ public sealed class AvrSerialProgramming
 
     /// <summary>True when lock bit mode 2 or 3 (LB1 programmed) stops writes to the flash, EEPROM, and fuses.</summary>
     private bool WritesLocked => 0 == (Fuses.Lock & 0x01);
+
+    /// <summary>True when lock bit mode 3 (LB2 programmed as well) makes the flash and EEPROM read as 0xFF, as an
+    /// ATmega328P with lock bits 0xFC read back every byte (tools/measurements/g6_osccal).</summary>
+    private bool ReadsLocked => 0 == (Fuses.Lock & 0x02);
 
     private void Execute()
     {

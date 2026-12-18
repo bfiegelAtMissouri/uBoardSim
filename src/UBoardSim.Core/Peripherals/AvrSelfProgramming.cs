@@ -108,7 +108,9 @@ public static class AvrSelfProgrammingConfigs
 /// Lock modes 3 and 4 also forbid LPM and ELPM executing in the application section to read the boot loader section
 /// (BLB12:11), or executing in the boot loader section to read the application section (BLB02:01); the datasheet does
 /// not say what a forbidden read returns, and the simulator returns <see cref="ForbiddenReadValue"/>, measured on an
-/// ATmega2560. Not modeled: reading the read-while-write section while RWWSB is set (it reads the flash as it is).
+/// ATmega2560. While RWWSB is set, LPM and ELPM read the read-while-write section as <see cref="RwwBusyReadValue"/>.
+/// Not modeled: instruction fetches and interrupt vectors in the read-while-write section while RWWSB is set (they
+/// read the flash as it is).
 /// A part without a boot loader section (the ATmega48PA and the ATtiny chips) runs SPM from anywhere, and every page
 /// erase or write halts the CPU; its bit 3 (BLBSET, or RFLB on the ATtiny chips) only reads the fuses and lock bits
 /// with LPM, and the ATtiny chips have no SPM ready interrupt.
@@ -377,7 +379,8 @@ public sealed class AvrSelfProgramming
         return (!fromBoot && toBoot && bootProtected) || (fromBoot && !toBoot && applicationProtected);
     }
 
-    /// <summary>LPM after BLBSET or SIGRD: the fuse and lock bytes, or the signature row; and a forbidden read.</summary>
+    /// <summary>LPM after BLBSET or SIGRD: the fuse and lock bytes, or the signature row; a forbidden read; and a read
+    /// of the read-while-write section while RWWSB is set.</summary>
     private byte? Lpm(int byteAddress)
     {
         byte? value = null;
@@ -409,8 +412,17 @@ public sealed class AvrSelfProgramming
             Disarm();
             return value;
         }
-        return ReadForbidden(byteAddress) ? ForbiddenReadValue : null;
+        if (ReadForbidden(byteAddress))
+        {
+            return ForbiddenReadValue;
+        }
+        return 0 != (cpu.Data[spmcsr] & RWWSB) && config.NrwwStartWord > byteAddress >> 1 ? RwwBusyReadValue : null;
     }
+
+    /// <summary>What LPM and ELPM read from the read-while-write section while RWWSB is set, during a page erase or
+    /// write there and after it until RWWSRE: 0xFF, from the page being erased and from another page, on an ATmega328P
+    /// (tools/measurements/m2_rww).</summary>
+    public const byte RwwBusyReadValue = 0xFF;
 
     /// <summary>Clears SPMCSR and the page buffer after a reset; a flash operation in progress is abandoned.</summary>
     public void Reset()
