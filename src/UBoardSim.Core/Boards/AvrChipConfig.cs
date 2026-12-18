@@ -106,7 +106,8 @@ public sealed record AvrChipConfig
     /// <summary>
     /// The data address of DWDR, the debugWIRE data register, on a chip where it was measured without a debugger (the
     /// ATmega328P, I/O 0x31): it reads 0xFF and ignores writes, as the datasheet's "can not be used as a general purpose
-    /// register" implies and an Arduino Uno measured (tools/measurements/v2_timers); 0 leaves it plain storage.
+    /// register" implies and an Arduino Uno measured (tools/measurements/v2_timers); the ATtiny85, I/O 0x22, does the same
+    /// (tools/measurements/t85_audit); 0 leaves it plain storage.
     /// </summary>
     public int DebugWireDataRegister { get; init; }
 
@@ -269,7 +270,16 @@ public static class AvrChipConfigs
     };
 
     /// <summary>The ATtiny85: 8 KB of flash, 512 bytes of SRAM, 512 bytes of EEPROM, port B (PB0 to PB5).</summary>
-    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, [0x1E, 0x93, 0x0B]);
+    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, [0x1E, 0x93, 0x0B]) with
+    {
+        DebugWireDataRegister = 0x42, // I/O 0x22, measured (tools/measurements/t85_audit)
+        // Measured (tools/measurements/g11_lockbits): SPM with RFLB writes the lock bits.
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(32, secondCalibration: true) with
+        {
+            LockBitsWritable = true,
+            LpmReadsLb2WithLb1 = true,
+        },
+    };
 
     /// <summary>The ATtiny45: 4 KB of flash, 256 bytes of SRAM, 256 bytes of EEPROM.</summary>
     public static readonly AvrChipConfig Attiny45 = AttinyX5("ATtiny45", 4 * 1024, 256, [0x1E, 0x92, 0x06]);

@@ -40,8 +40,9 @@ public sealed record AvrUsiConfig
 /// </para>
 /// <para>
 /// DO takes USIDR bit 7 through a latch, open the whole time with an internal clock and with an external one during
-/// the half cycle before the shift edge (USCK low for 10, high for 11), so DO changes on the other edge, one CPU cycle
-/// after it (so a two-wire receiver sees SCL fall before SDA changes). In three-wire
+/// the half cycle before the shift edge (USCK low for 10, high for 11), so DO changes on the other edge, in the same
+/// cycle, as an ATtiny85 measured in three-wire mode (tools/measurements/t85_audit); in two-wire mode SDA changes a
+/// cycle after SCL, so a receiver sees SCL fall first. In three-wire
 /// mode DO overrides PORTx and DDRx sets its direction. In two-wire mode SDA and SCL are open drain, with no pull-ups:
 /// with its DDRx bit set, SDA is pulled low while PORTx or the latch is 0, and SCL while PORTx is 0 or the clock is held.
 /// A start (SDA falling while SCL is high) sets USISIF, and from SCL's next falling edge holds SCL low until USISIF is
@@ -75,7 +76,9 @@ public sealed class AvrUsi
     /// AVR310's start condition needs, since it pulls SDA low while SCL has stayed high since the reset.</summary>
     private bool latched = true;
 
-    /// <summary>The latch opens one cycle after its USCK edge, so DO (or SDA) changes after the clock does.</summary>
+    /// <summary>In two-wire mode the latch opens one cycle after its SCL edge, so a receiver sees SCL fall before SDA
+    /// changes. On the chip SDA follows within the cycle, after SCL; in three-wire mode, as measured, DO changes in the
+    /// same cycle as USCK.</summary>
     private bool latchOpening;
 
     /// <summary>USICLK as last written: with an external clock it selects the USITC strobe as the counter's clock. It
@@ -307,7 +310,7 @@ public sealed class AvrUsi
         {
             latched = 0 != (cpu.Data[config.USIDR] & 0x80); // the latch closes, then the register shifts
         }
-        else if (ExternalClock && !latchOpening)
+        else if (ExternalClock && IsTwoWire && !latchOpening)
         {
             latchOpening = true;
             cpu.AddClockEvent(() =>

@@ -140,7 +140,7 @@ public class AttinyClockSourceTests
             var chip = Chip(low);
             chip.Port('B').SetPin(3, true);
             chip.Port('B').SetPin(4, true);
-            Assert.Equal((pb3Port ? 0x08 : 0) | (pb4Port ? 0x10 : 0), chip.Cpu.ReadData(PINB) & 0x18);
+            Assert.Equal((pb3Port ? 0x08 : 0) | (pb4Port ? 0x10 : 0), chip.Cpu.Data[PINB] & 0x18);
         }
     }
 

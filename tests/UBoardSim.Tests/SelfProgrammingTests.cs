@@ -613,5 +613,41 @@ public class SelfProgrammingTests
         Assert.Equal(0x92, chip.Cpu.Data[24]);
         Assert.Equal(0xFF, chip.SelfProgramming!.LockBits);
     }
-}
 
+    [Fact(DisplayName = "SPM with RFLB on the ATtiny85 writes the lock bits as measured: the CPU runs on, SPMEN stays set for the write, and LPM then reads LB2 with LB1")]
+    public void Attiny85LockBits()
+    {
+        var tiny = new AttinyX5Chip();
+        var result = AvrAssembler.Assemble("""
+              ldi r30, 0x01
+              ldi r31, 0x00
+              ldi r20, 0x09       ; RFLB | SPMEN
+              out 0x37, r20
+              lpm r21, Z          ; the lock bits before
+              ldi r16, 0xFE       ; LB1 programmed: lock mode 2
+              mov r0, r16
+              out 0x37, r20
+              spm
+              in r22, 0x37        ; SPMCSR right after
+            wait:
+              in r16, 0x37
+              sbrc r16, 0
+              rjmp wait
+              out 0x37, r20
+              lpm r23, Z          ; the lock bits after
+              break
+            """);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        tiny.LoadProgram(result.ToBinary());
+        long start = tiny.Cpu.Cycles;
+        while (TestUtilities.BreakOpcode != tiny.Cpu.ProgramWord(tiny.Cpu.PC) && tiny.Cpu.Cycles < start + 100_000)
+        {
+            tiny.Step();
+        }
+        Assert.Equal(TestUtilities.BreakOpcode, tiny.Cpu.ProgramWord(tiny.Cpu.PC));
+        Assert.Equal(0xFF, tiny.Cpu.Data[21]);
+        Assert.Equal(0x09, tiny.Cpu.Data[22]);
+        Assert.Equal(0xFC, tiny.Cpu.Data[23]);
+        Assert.Equal(0xFE, tiny.SelfProgramming!.LockBits); // what a programmer reads
+    }
+}

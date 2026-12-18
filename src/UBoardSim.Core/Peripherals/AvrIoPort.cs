@@ -193,6 +193,15 @@ public sealed class AvrIoPort
     private byte lastDdr;
     private byte lastPin;
 
+    /// <summary>PINx as the CPU reads it until <see cref="pinSyncedCycle"/>: the input synchronizer holds a change back,
+    /// so an IN right after an OUT that changes a pin reads the old level, as the datasheet's "nop" example says and an
+    /// ATtiny85 measured (tools/measurements/t85_audit).</summary>
+    private byte syncPin;
+
+    /// <summary>The changes of PINx not yet through the synchronizer, oldest first: each value and the cycle from which
+    /// the CPU reads it.</summary>
+    private readonly Queue<(long Cycle, byte Value)> pinChanges = new();
+
     public AvrIoPort(AvrCpu cpu, AvrPortConfig portConfig)
     {
         this.cpu = cpu;
@@ -220,6 +229,7 @@ public sealed class AvrIoPort
             UpdatePinRegister(EffectiveDdr);
             return true;
         };
+        cpu.ReadHooks[portConfig.PIN] = _ => SynchronizedPin;
         cpu.WriteHooks[portConfig.PIN] = (value, _, _, mask) =>
         {
             // Writing 1 to a PIN bit toggles the PORT bit.
@@ -561,6 +571,24 @@ public sealed class AvrIoPort
     private byte PullUps => (byte)(((cpu.PullUpsDisabled ? 0 : cpu.Data[PortConfig.PORT]) & ~functionNoPullUps)
         | functionPullUps);
 
+    /// <summary>The cycles after a pin changes before an IN or SBIS reads the change.</summary>
+    private const int PinSyncCycles = 2;
+
+    /// <summary>PINx as the CPU reads it, through the input synchronizer.</summary>
+    private byte SynchronizedPin
+    {
+        get
+        {
+            // A change from before the cycle count restarted (a reset or power-on) is through as well.
+            while (0 < pinChanges.Count
+                   && (cpu.Cycles >= pinChanges.Peek().Cycle || pinChanges.Peek().Cycle > cpu.Cycles + PinSyncCycles))
+            {
+                syncPin = pinChanges.Dequeue().Value;
+            }
+            return 0 == pinChanges.Count ? cpu.Data[PortConfig.PIN] : syncPin;
+        }
+    }
+
     private void UpdatePinRegister(byte ddr)
     {
         // An input pin reads the level applied to it, or, if nothing is applied, its pull-up (PORTx set, PUD clear).
@@ -568,6 +596,14 @@ public sealed class AvrIoPort
         byte inputLevels = (byte)((pinValue & appliedPins) | (pullUps & ~appliedPins));
         byte newPin = (byte)(((inputLevels & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
             & ~functionDisconnected & Implemented);
+        if (newPin != cpu.Data[PortConfig.PIN])
+        {
+            if (0 == pinChanges.Count)
+            {
+                syncPin = cpu.Data[PortConfig.PIN];
+            }
+            pinChanges.Enqueue((cpu.Cycles + PinSyncCycles, newPin));
+        }
         cpu.Data[PortConfig.PIN] = newPin;
         byte changed = (byte)(lastPin ^ newPin);
         // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode

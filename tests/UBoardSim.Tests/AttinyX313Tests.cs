@@ -105,15 +105,15 @@ public class AttinyX313Tests
         chip.Cpu.WriteData(PORTB, 0x80);
         Assert.Equal(PinState.InputPullUp, chip.GetPinState(16)); // D16: PB7
         chip.SetPin(8, true); // D8: PD6
-        Assert.Equal(0x40, chip.Cpu.ReadData(PIND) & 0x40);
+        Assert.Equal(0x40, chip.Cpu.Data[PIND] & 0x40);
         chip.Cpu.WriteData(MCUCR, 0xFF);
         Assert.Equal(0xFF, chip.Cpu.Data[MCUCR]);
         Assert.Equal(PinState.Input, chip.GetPinState(16));
         chip.Cpu.WriteData(MCUCR, 0x7F);
         Assert.Equal(0x7F, chip.Cpu.Data[MCUCR]);
         Assert.Equal(PinState.InputPullUp, chip.GetPinState(16));
-        Assert.Equal(0x02, chip.Cpu.ReadData(PINA) & 0x02);
-        Assert.Equal(0x80, chip.Cpu.ReadData(PINB) & 0x80);
+        Assert.Equal(0x02, chip.Cpu.Data[PINA] & 0x02);
+        Assert.Equal(0x80, chip.Cpu.Data[PINB] & 0x80);
     }
 
     [Fact(DisplayName = "ATtiny4313: Timer/Counter0 and Timer/Counter1 share TIMSK and TIFR, each with its own bits and vectors")]
@@ -290,9 +290,9 @@ public class AttinyX313Tests
         chip.RunCycles(4); // the comparator output synchronizer
         Assert.Equal(0, chip.Cpu.Data[ACSR] & 0x20);
         chip.SetPin(9, true);
-        Assert.Equal(0x01, chip.Cpu.ReadData(PINB) & 0x01);
+        Assert.Equal(0x01, chip.Cpu.Data[PINB] & 0x01);
         chip.Cpu.WriteData(DIDR, 0x01); // AIN0D
-        Assert.Equal(0, chip.Cpu.ReadData(PINB) & 0x01);
+        Assert.Equal(0, chip.Cpu.Data[PINB] & 0x01);
 
         chip.Cpu.Data[0] = 0xFF; // r0: not part of the address
         chip.Cpu.WriteData(EEAR, 0xFF);

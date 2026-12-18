@@ -28,9 +28,15 @@ public sealed record AvrSelfProgrammingConfig
     /// section, CTPB on the ATtiny chips; false where the bit has no function (the ATmega48PA).</summary>
     public bool ClearsBuffer { get; init; } = true;
 
-    /// <summary>True when BLBSET with SPM writes the lock bits (the boot lock bits); false where bit 3 only reads the
-    /// fuses and lock bits with LPM (the ATmega48PA and the ATtiny chips' RFLB).</summary>
+    /// <summary>True when BLBSET with SPM writes the lock bits (the boot lock bits), and on the ATtiny85, as measured
+    /// (tools/measurements/g11_lockbits), RFLB with SPM: the CPU runs on and SPMEN stays set until the write ends. False
+    /// where bit 3 only reads the fuses and lock bits with LPM (the ATmega48PA and the other ATtiny chips, not
+    /// measured).</summary>
     public bool LockBitsWritable { get; init; } = true;
+
+    /// <summary>True where LPM with RFLB reads LB2 as programmed while LB1 is: an ATtiny85 with lock 0xFE, as a
+    /// programmer read it, read 0xFC this way (tools/measurements/g11_lockbits). Only that one value was measured.</summary>
+    public bool LpmReadsLb2WithLb1 { get; init; }
 
     /// <summary>True when the signature row's byte 3 is a second calibration byte (the ATtiny25/45/85's for the
     /// oscillator at 6.4 MHz, the ATtiny2313A/4313's at 4 MHz), read as <see cref="AvrFuses.Calibration"/>; otherwise
@@ -380,7 +386,8 @@ public sealed class AvrSelfProgramming
             value = (byteAddress & 0x03) switch
             {
                 0 => fuses.Low,
-                1 => (byte)(LockBits | 0xC0), // bits 7:6 are unused and read 1
+                1 => (byte)((config.LpmReadsLb2WithLb1 && 0 == (LockBits & 0x01) ? LockBits & ~0x02 : LockBits)
+                    | 0xC0), // bits 7:6 are unused and read 1
                 2 => fuses.Extended,
                 _ => fuses.High,
             };

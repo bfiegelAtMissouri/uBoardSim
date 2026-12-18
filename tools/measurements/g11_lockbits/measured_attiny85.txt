@@ -1,0 +1,10 @@
+ATtiny85 in the STK500 (SCKT3400D1), factory fuses, run at 8 MHz (CLKPR 0), g11_lockbits.c. EEPROM:
+62 ff ff df 00 01 09 09 09 09 09 09 09 09 1e 0c 00 62 fc ff df
+
+LPM with RFLB before the SPM, Z = 0..3:   62 ff ff df  (low fuse, lock, extended fuse, high fuse)
+TCNT0 (CK/8) before and after the SPM:    00 01        (the CPU did not halt)
+SPMCSR in 8 cycles after the SPM:         09 09 09 09 09 09 09 09
+polls until SPMEN cleared:                0x0C1E = 3102, 11 cycles each: about 34100 cycles, 4.27 ms
+SPMCSR after:                             00
+LPM with RFLB after, Z = 0..3:            62 fc ff df
+programmer read of lock after the run:    0xfe; a chip erase restored 0xff

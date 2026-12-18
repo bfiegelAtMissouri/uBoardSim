@@ -122,7 +122,7 @@ public class AttinyX5Tests
         Assert.Equal(PinState.InputPullUp, chip.GetPinState(3));
         Assert.Equal(PinState.Input, chip.GetPinState(4));
         chip.SetPin(4, true);
-        Assert.Equal(0x1D, chip.Cpu.ReadData(PINB) & 0x1F); // PB0 and PB2 driven high, PB3 pulled up, PB4 applied
+        Assert.Equal(0x1D, chip.Cpu.Data[PINB] & 0x1F); // PB0 and PB2 driven high, PB3 pulled up, PB4 applied
         chip.Cpu.WriteData(MCUCR, 0x40); // PUD
         Assert.Equal(0x40, chip.Cpu.Data[MCUCR]);
         Assert.Equal(PinState.Input, chip.GetPinState(3));
@@ -188,7 +188,8 @@ public class AttinyX5Tests
         long start = chip.Cpu.Cycles;
         chip.Cpu.WriteData(TCCR1, 0x04); // CS13:0 = 0100: CK/8
         chip.RunCycles(1000);
-        Assert.Equal((int)((chip.Cpu.Cycles - start) / 8 % 256), timer.Count);
+        // The start takes 4 cycles to pass the synchronization registers, as an ATtiny85 measured at CK.
+        Assert.Equal((int)((chip.Cpu.Cycles - start - 4) / 8 % 256), timer.Count);
         Assert.Equal(8, timer.Divider);
         chip.RunCycles(1100); // past 256 counts
         Assert.Equal(TOV1, chip.Cpu.Data[TIFR] & TOV1);
@@ -207,7 +208,7 @@ public class AttinyX5Tests
         long start = chip.Cpu.Cycles;
         chip.Cpu.WriteData(TCCR1, 0x91); // CTC1, COM1A0 (toggle), CK
         chip.RunCycles(250);
-        Assert.Equal((int)((chip.Cpu.Cycles - start) % 100), timer.Count);
+        Assert.Equal((int)((chip.Cpu.Cycles - start - 4) % 100), timer.Count); // the first count comes 5 cycles in
         Assert.Equal(OCF1A, chip.Cpu.Data[TIFR] & OCF1A);
         Assert.Equal(0, chip.Cpu.Data[TIFR] & TOV1); // the counter never passes 0xFF
         // OC1A toggles every 100 cycles: high half the time.
@@ -271,7 +272,7 @@ public class AttinyX5Tests
         Assert.InRange(HighFraction(chip, 3, 2000), 0.74, 0.76);
     }
 
-    [Fact(DisplayName = "ATtiny85: a TCNT1 write reaches the counter a cycle later")]
+    [Fact(DisplayName = "ATtiny85: a TCNT1 write reaches the counter four cycles later, as measured")]
     public void Timer1WriteDelay()
     {
         const int TCNT1 = 0x4F;
@@ -280,7 +281,88 @@ public class AttinyX5Tests
         chip.Cpu.WriteData(TCNT1, 100);
         Assert.Equal(0, chip.Cpu.ReadData(TCNT1));
         chip.RunCycles(2);
+        Assert.Equal(0, chip.Cpu.ReadData(TCNT1));
+        chip.RunCycles(2);
         Assert.Equal(100, chip.Cpu.ReadData(TCNT1));
+    }
+
+    [Fact(DisplayName = "PINx reads a pin's change from the second cycle after it: an IN right after an OUT reads the old level, as an ATtiny85 measured")]
+    public void PinSynchronizer()
+    {
+        var chip = Chip("""
+            ldi r16, 1
+            out 0x17, r16
+            out 0x18, r16
+            in r1, 0x16
+            in r2, 0x16
+            ldi r16, 0
+            out 0x18, r16
+            sbic 0x16, 0
+            ldi r17, 1
+            loop: rjmp loop
+            """);
+        chip.RunCycles(20);
+        Assert.Equal(0, chip.Cpu.Data[1] & 1);
+        Assert.Equal(1, chip.Cpu.Data[2] & 1);
+        Assert.Equal(1, chip.Cpu.Data[17]); // SBIC right after the OUT still sees PB0 high
+    }
+
+    [Fact(DisplayName = "ATtiny85: TCNT1 and the Timer/Counter1 flags read back as an ATtiny85 measured at CK (tools/measurements/t85_audit)")]
+    public void Timer1MeasuredSynchronization()
+    {
+        // TCNT1 read in successive cycles after the start, then after a write while counting (the chip, with more code
+        // between, read 0x0D, 0x0E, 0x0F, 0x80).
+        var counts = Chip("""
+            ldi r20, 1
+            out 0x30, r20
+            in r1, 0x2F
+            in r2, 0x2F
+            in r3, 0x2F
+            in r4, 0x2F
+            in r5, 0x2F
+            ldi r20, 0x80
+            out 0x2F, r20
+            in r6, 0x2F
+            in r7, 0x2F
+            in r8, 0x2F
+            in r9, 0x2F
+            loop: rjmp loop
+            """);
+        counts.RunCycles(40);
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 1, 4, 5, 6, 0x80 }, counts.Cpu.Data[1..10].ToArray());
+
+        // TIFR read every 3 cycles after the timer starts from 0xFD with OCR1A 3, OCR1B 0, and OCR1C 0xFF.
+        var flags = Chip("""
+            ldi r20, 0xFF
+            out 0x2D, r20
+            out 0x38, r20
+            ldi r20, 3
+            out 0x2E, r20
+            ldi r20, 0xFD
+            out 0x2F, r20
+            nop
+            nop
+            nop
+            nop
+            ldi r20, 1
+            out 0x30, r20
+            in r1, 0x38
+            nop
+            nop
+            in r2, 0x38
+            nop
+            nop
+            in r3, 0x38
+            nop
+            nop
+            in r4, 0x38
+            nop
+            nop
+            in r5, 0x38
+            loop: rjmp loop
+            """);
+        flags.RunCycles(60);
+        Assert.Equal(new byte[] { 0x00, 0x00, 0x04, 0x24, 0x64 }, flags.Cpu.Data[1..6].ToArray());
     }
 
     [Fact(DisplayName = "ATtiny85: the PLL locks 100 µs after PLLE, and with PCKE Timer/Counter1 counts its 64 MHz clock (32 MHz with LSM)")]
@@ -440,9 +522,9 @@ public class AttinyX5Tests
         chip.Cpu.WriteData(DDRB, 0x04);
         chip.Cpu.WriteData(PORTB, 0x04);
         Assert.Equal(1023, Convert(chip, 0x01));
-        Assert.Equal(0x04, chip.Cpu.ReadData(PINB) & 0x04);
+        Assert.Equal(0x04, chip.Cpu.Data[PINB] & 0x04);
         chip.Cpu.WriteData(DIDR0, 0x04); // ADC1D
-        Assert.Equal(0, chip.Cpu.ReadData(PINB) & 0x04);
+        Assert.Equal(0, chip.Cpu.Data[PINB] & 0x04);
     }
 
     [Fact(DisplayName = "ATtiny85: the analog comparator compares AIN0 (PB0) with AIN1 (PB1), or with ADC0 to ADC3 by ACME and MUX1:0")]
@@ -570,5 +652,18 @@ public class AttinyX5Tests
         held.RunMilliseconds(80);
         Assert.True(heldChip.HeldInReset);
         Assert.Equal(0, held.Volts(pb0), 3);
+    }
+
+    [Fact(DisplayName = "DWDR without a debugger: reads 0xFF and ignores writes on the ATtiny85, as measured; plain storage on the ATtiny45")]
+    public void DebugWireDataRegister()
+    {
+        const int DWDR = 0x42;
+        var chip = Chip();
+        Assert.Equal(0xFF, chip.Cpu.ReadData(DWDR));
+        chip.Cpu.WriteData(DWDR, 0x5A);
+        Assert.Equal(0xFF, chip.Cpu.ReadData(DWDR));
+        var tiny45 = Chip(config: AvrChipConfigs.Attiny45);
+        tiny45.Cpu.WriteData(DWDR, 0x5A);
+        Assert.Equal(0x5A, tiny45.Cpu.ReadData(DWDR));
     }
 }

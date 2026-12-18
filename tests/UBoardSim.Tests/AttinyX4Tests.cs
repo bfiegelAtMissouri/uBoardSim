@@ -101,7 +101,7 @@ public class AttinyX4Tests
         Assert.Equal(PinState.Low, chip.GetPinState(6));
         Assert.Equal(PinState.InputPullUp, chip.GetPinState(0));
         chip.SetPin(1, true);
-        Assert.Equal(0xA7, chip.Cpu.ReadData(PINA)); // PA0 and PA2 pulled up, PA1 applied
+        Assert.Equal(0xA7, chip.Cpu.Data[PINA]); // PA0 and PA2 pulled up, PA1 applied
         chip.Cpu.WriteData(DDRB, 0xFF);
         chip.Cpu.WriteData(PORTB, 0xFF);
         Assert.Equal(0x07, chip.Cpu.ReadData(DDRB)); // DDB3 reads 0: PB3 is RESET

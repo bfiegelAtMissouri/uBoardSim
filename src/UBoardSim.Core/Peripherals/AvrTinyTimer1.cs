@@ -77,7 +77,7 @@ public static class AvrTinyTimer1Configs
 /// <list type="bullet">
 /// <item>The counter clears after it reaches OCR1C with CTC1 set, or in PWM mode (PWM1A or PWM1B); otherwise it counts
 /// to 0xFF. TOV1 is set as the counter passes 0xFF to 0 outside PWM mode, and as it reaches OCR1C in PWM mode. OCF1A
-/// and OCF1B are set as it reaches OCR1A and OCR1B.</item>
+/// and OCF1B are set at the timer clock after it reaches OCR1A and OCR1B.</item>
 /// <item>Outside PWM mode, COM1x1:0 toggles, clears, or sets OC1x on a compare match, and FOC1x forces that change
 /// without a flag. In PWM mode, OC1x is set as the counter clears and cleared on a compare match: low with OCR1x 0, and
 /// high with OCR1x at or above OCR1C. COM1x1:0 = 01 drives /OC1x as its complement too, 10 drives OC1x only, and 11
@@ -86,9 +86,12 @@ public static class AvrTinyTimer1Configs
 /// <item>PSR1 resets the prescaler. PLLE starts the PLL and PLOCK is set 100 µs later, the datasheet's time to
 /// lock; PCKE can be set only with PLLE set; LSM halves PCK to 32 MHz.</item>
 /// <item>In PWM mode the dead time generator (DTPS1, DT1A, DT1B) delays the rising edge of each output pin.</item>
-/// <item>A TCNT1 write reaches the counter a CPU cycle later, or two in asynchronous mode (the datasheet's most).</item>
-/// </list>
-/// Not simulated: the synchronization delays with which the flags and TCNT1 read back. GTCCR TSM and PSR0 belong to
+/// <item>In synchronous mode, as an ATtiny85 measured (tools/measurements/t85_audit): a TCNT1 write reaches the
+/// counter four CPU cycles later, a TCCR1 write that starts the timer gives its first count five cycles later, and
+/// OCF1A and OCF1B (with the compare outputs outside PWM mode) are set at the timer clock after the counter reaches
+/// OCR1A or OCR1B. A TCNT1 write takes two cycles in asynchronous mode (the datasheet's most), which is not measured.
+/// </item>
+/// </list> GTCCR TSM and PSR0 belong to
 /// Timer/Counter0's prescaler (<see cref="AvrPrescalerReset"/>).
 /// </summary>
 public sealed class AvrTinyTimer1
@@ -153,6 +156,15 @@ public sealed class AvrTinyTimer1
     private int ocrA, ocrB;
     private long lastCycle;
 
+    /// <summary>The counter reached OCR1A (or OCR1B) at its last count: the flag and the output change at the next
+    /// timer clock.</summary>
+    private bool matchPendingA, matchPendingB;
+
+    /// <summary>In synchronous mode, the CPU cycles a TCNT1 write takes to reach the counter, and the cycles after the
+    /// TCCR1 write that starts a stopped timer before it counts (its first count comes a cycle later), as an ATtiny85
+    /// measured (tools/measurements/t85_audit).</summary>
+    private const int SynchronousDelay = 4;
+
     /// <summary>The prescaler's count of source clock cycles, modulo its period.</summary>
     private double prescaler;
 
@@ -200,13 +212,18 @@ public sealed class AvrTinyTimer1
                 tcnt = value;
                 UpdateOutputs();
                 Schedule();
-            }, Asynchronous ? 2 : 1, ClockDomain.Timer1);
+            }, Asynchronous ? 2 : SynchronousDelay, ClockDomain.Timer1);
             return false;
         };
         cpu.WriteHooks[config.TCCR1] = (value, _, _, _) =>
         {
             Advance();
+            bool starting = 0 == Divider && 0 != (value & CS_MASK);
             cpu.Data[config.TCCR1] = value;
+            if (starting && !Asynchronous)
+            {
+                lastCycle = cpu.Cycles + SynchronousDelay; // the start passes through the synchronization registers
+            }
             if (!PwmA)
             {
                 ocrA = cpu.Data[config.OCR1A];
@@ -354,6 +371,8 @@ public sealed class AvrTinyTimer1
         tcnt = 0;
         ocrA = 0;
         ocrB = 0;
+        matchPendingA = false;
+        matchPendingB = false;
         prescaler = 0;
         lastCycle = cpu.Cycles;
         pllRunning = false;
@@ -468,6 +487,10 @@ public sealed class AvrTinyTimer1
     /// OCR1C (in PWM mode), or 0 after it clears or overflows.</summary>
     private int TicksToNextEvent()
     {
+        if (matchPendingA || matchPendingB)
+        {
+            return 1;
+        }
         int top = Top;
         int wrap = tcnt <= top ? top : 0xFF; // a counter above OCR1C counts on to 0xFF
         int toZero = wrap - tcnt + 1;
@@ -491,6 +514,9 @@ public sealed class AvrTinyTimer1
         int top = Top;
         bool pwm = PwmA || PwmB;
         int wrap = tcnt <= top ? top : 0xFF;
+        bool matchedA = matchPendingA, matchedB = matchPendingB;
+        matchPendingA = false;
+        matchPendingB = false;
         if (tcnt + step > wrap)
         {
             bool overflow = 0xFF == wrap;
@@ -517,7 +543,7 @@ public sealed class AvrTinyTimer1
                 ocrB = cpu.Data[config.OCR1B];
             }
         }
-        if (ocrA == tcnt)
+        if (matchedA)
         {
             cpu.SetInterruptFlag(ocfA);
             if (!PwmA)
@@ -525,7 +551,7 @@ public sealed class AvrTinyTimer1
                 CompareMatchOutput('A');
             }
         }
-        if (ocrB == tcnt)
+        if (matchedB)
         {
             cpu.SetInterruptFlag(ocfB);
             if (!PwmB)
@@ -533,6 +559,8 @@ public sealed class AvrTinyTimer1
                 CompareMatchOutput('B');
             }
         }
+        matchPendingA = ocrA == tcnt;
+        matchPendingB = ocrB == tcnt;
         UpdateOutputs();
     }
 

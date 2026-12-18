@@ -91,7 +91,7 @@ public class ClockSourceTests
             var port = chip.Port('B');
             port.SetPin(6, true);
             port.SetPin(7, true);
-            Assert.Equal((pb6Port ? 0x40 : 0) | (pb7Port ? 0x80 : 0), chip.Cpu.ReadData(PINB) & 0xC0);
+            Assert.Equal((pb6Port ? 0x40 : 0) | (pb7Port ? 0x80 : 0), chip.Cpu.Data[PINB] & 0xC0);
             port.SetPin(6, false);
             port.SetPin(7, false);
             chip.Cpu.WriteData(DDRB, 0xC0);
@@ -110,7 +110,7 @@ public class ClockSourceTests
         normal.Port('C').SetPin(6, true);
         Assert.Equal(0, normal.Cpu.ReadData(DDRC) & 0x40);
         Assert.Equal(0, normal.Cpu.ReadData(PORTC) & 0x40);
-        Assert.Equal(0, normal.Cpu.ReadData(PINC) & 0x40);
+        Assert.Equal(0, normal.Cpu.Data[PINC] & 0x40);
         normal.HoldResetPin(true);
         Assert.True(normal.HeldInReset);
 
