@@ -1317,6 +1317,19 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   turning off tiered JIT or PGO does not change it, so the timing of the runner's wall-clock ticks against the click
   is the likeliest difference. A design opened after others in one session may hit it.
 
+## uCSim, the assembly programming app
+
+- **U1. uCSim is not built.** A second app in this repository, for assembly programming without a board, in the
+  manner of HC11Sim: an editor with a listing, step and step back, register, memory, stack, and watch panels,
+  run-time checks, instruction help with an explanation of each step, and an exercise checker. The student chooses
+  the processor: the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), or the Cortex-M0+ of the RP2040.
+  It shares uBoardSim's CPU cores through project references, so a fix to a core reaches both apps, and puts the
+  processors behind one interface (assemble, list, step, read and write registers and memory, save and restore
+  state, explain an instruction) that the app is written against. What exists: the AVR assembler, the AVR and RISC-V
+  disassemblers, and all three cores. What is missing: a RISC-V assembler, an ARM Thumb assembler and disassembler
+  (each checked against the GNU tools, as the AVR's are), step back, the teaching features, and help text for each
+  instruction set.
+
 ## Boards outside the breadboard
 
 The parts list's boards are the Arduino boards and the Raspberry Pi Pico and Pico 2. The XIAO ESP32C3, the Feather
@@ -1537,3 +1550,5 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
     E2.
 14. P4: the decision on the newer AVR chips, and the work if they are added.
 15. P1: the e-paper display.
+16. U1, uCSim: the shared processor interface and the AVR first, then the ESP32-C3's RISC-V core, then the
+    Cortex-M0+.
