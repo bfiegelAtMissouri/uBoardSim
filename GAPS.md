@@ -1343,6 +1343,12 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   uCSim has the desktop and browser heads only. `tools/make_release.sh` builds uCSim's zips with uBoardSim's, so the
   Release workflow publishes them, but the workflow's release notes name only uBoardSim. The browser version is not
   hosted anywhere yet.
+- **U4. Two probes' Motorola-spec results are the simulator's own.** The Wookie golden tests run every program in both
+  behaviors, and `tools/measurements/wookie/goldens/gen_spec.py` works out the Motorola documents' results for the
+  instruction programs and the interrupt-latency probes from Wookie's results and the manual's rules, without the
+  simulator. `P_rti_pseudo` and `P_prio` time interrupts against a polling loop that its timing model does not cover,
+  so their `.spec` files hold the simulator's values (checked only in size: one RTI period plus 11 E cycles, and 8 E
+  cycles). The default behavior has not been compared with real 68HC11 silicon; there is none at hand.
 
 ## Boards outside the breadboard
 

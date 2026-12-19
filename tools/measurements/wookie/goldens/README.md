@@ -15,6 +15,22 @@ record new results. Running the tests needs only .NET (Visual Studio's Test Expl
 A `.wookie` file holds what Wookie showed after a run (`Hc11WookieGoldenTests.cs` documents the format). The `.asm` next
 to it is the exact program that was run.
 
+## What the 68HC11 does in the same programs
+
+The tests also run every golden with the Motorola spec behavior (the default). There the results must be Wookie's,
+except where a `NAME.spec` file next to the golden gives what the Motorola documents give. A `NAME.spec` starts with
+`#` lines naming the quirks in `tools/measurements/wookie/WookieQuirks.md` that explain it, then has the lines that
+replace Wookie's: for a run, `stop`, `register`, `memory`, and `display` lines in the `.wookie` format; for an
+assembler golden, `error line N` (the Motorola syntax reports an error there), `Wookie line N` (no counterpart in the
+source), and `assembles yes` or `assembles no`.
+
+`gen_spec.py` writes the `.spec` files for the instruction programs (`cpu`) and the interrupt-latency probes
+(`P_lat_*`, `P_irqlat_*`) without the simulator: it reads each program's inputs from its text, applies the manual's
+rules and the guide's cycle counts, and first checks each rule against Wookie's results (every bit a quirk does not
+explain must match Wookie). The other `.spec` files are written by hand; the ones for `P_rti_pseudo` and `P_prio`
+hold the simulator's values and say so. After changing a golden in `cpu` or a latency probe, run
+`python3 tools/measurements/wookie/goldens/gen_spec.py` from the repository root.
+
 ## How a program was run in Wookie
 
 Wookie ran under Wine on a virtual X display in a Linux workspace, driven by the scripts in `tools/wookie` of the HC11Sim repository (kept there with their glyph tables):

@@ -10,7 +10,9 @@ The 68HC11 simulator (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`) has two behavio
 Every difference below was found by running test programs in Wookie 2.3.6 and comparing the results with the Motorola
 documents. Each one has a small program in `tests/Hc11Quirks` with notes on what the manual says, what Wookie does,
 and how to see it in Wookie; the tests in `tests/UBoardSim.Tests` (Hc11WookieQuirkTests) check each program in both
-behaviors. "Observed for all 256 values" means a test program ran the instruction on every value of the operand, with
+behaviors. The Wookie golden tests (Hc11WookieGoldenTests) also run every recorded program in both behaviors, and
+in the Motorola spec behavior a program may differ from Wookie only where its `.spec` file names one of the differences
+below (tools/measurements/wookie/goldens/README.md). "Observed for all 256 values" means a test program ran the instruction on every value of the operand, with
 8 combinations of the condition codes, and Wookie's results were read back (`tools/measurements/wookie/goldens/gen_exhaustive.py`).
 
 ## Instructions

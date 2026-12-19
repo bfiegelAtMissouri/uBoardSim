@@ -13,6 +13,12 @@ namespace UBoardSim.Tests;
 /// Each program was assembled and run in Wookie, and Wookie's listing, S-records, and memory were saved. These tests
 /// assemble and run the same programs in the simulator and require the same results. tools/measurements/wookie/goldens/README.md says how the
 /// golden files were made and how to add more.
+/// <para>
+/// Each golden runs twice. With Hc11Behavior.Wookie the simulator must give Wookie's results. With
+/// Hc11Behavior.Specification (the default) it must give Wookie's results too, except where NAME.spec gives the Motorola
+/// documents' result instead; each NAME.spec names the differences in tools/measurements/wookie/WookieQuirks.md that
+/// explain it. So a program differs from Wookie in the default behavior only where a documented Wookie quirk says it should.
+/// </para>
 /// </summary>
 public class Hc11WookieGoldenTests
 {
@@ -31,7 +37,19 @@ public class Hc11WookieGoldenTests
     /// </summary>
     [Theory(DisplayName = "Wookie assembler golden")]
     [MemberData(nameof(AssemblerCases))]
-    public void Assembler(string name)
+    public void Assembler(string name) => CheckAssembler(name, Hc11Behavior.Wookie);
+
+    /// <summary>
+    /// The same programs with Hc11Behavior.Specification. NAME.spec, when present, lists where the Motorola syntax gives a
+    /// different listing than Wookie, one per line after "#" comments that name the quirk:
+    /// "error line N" (the simulator reports an error on its line N, and that line's bytes are not compared),
+    /// "Wookie line N" (Wookie's listing line N has no counterpart), and "assembles yes" or "assembles no".
+    /// </summary>
+    [Theory(DisplayName = "Wookie assembler golden, Motorola spec behavior")]
+    [MemberData(nameof(AssemblerCases))]
+    public void AssemblerSpecification(string name) => CheckAssembler(name, Hc11Behavior.Specification);
+
+    private static void CheckAssembler(string name, Hc11Behavior behavior)
     {
         string folder = Path.Combine(GoldenFolder, "asm");
         string source = File.ReadAllText(Path.Combine(folder, name + ".asm"), Encoding.Latin1);
@@ -41,8 +59,24 @@ public class Hc11WookieGoldenTests
         string differences = File.Exists(differencesPath) ? File.ReadAllText(differencesPath) : "";
         var accepted = Regex.Matches(differences, @"^line (\d+):", RegexOptions.Multiline).Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
         var acceptedWookieLines = Regex.Matches(differences, @"^Wookie line (\d+):", RegexOptions.Multiline).Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
-        var result = new Hc11Assembler { Behavior = Hc11Behavior.Wookie }.Assemble(source);
+        var result = new Hc11Assembler { Behavior = behavior }.Assemble(source);
         var problems = new List<string>();
+
+        string specPath = Path.Combine(folder, name + ".spec");
+        var errorLines = new HashSet<int>();
+        bool assembles = wookie.Assembled;
+        if (Hc11Behavior.Specification == behavior && File.Exists(specPath))
+        {
+            string spec = File.ReadAllText(specPath);
+            Assert.Matches(new Regex(@"^# W\d\d", RegexOptions.Multiline), spec);
+            errorLines = Regex.Matches(spec, @"^error line (\d+)", RegexOptions.Multiline).Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
+            acceptedWookieLines.UnionWith(Regex.Matches(spec, @"^Wookie line (\d+)", RegexOptions.Multiline).Select(m => int.Parse(m.Groups[1].Value)));
+            if (Regex.Match(spec, @"^assembles (yes|no)", RegexOptions.Multiline) is { Success: true } a) assembles = "yes" == a.Groups[1].Value;
+            foreach (int n in errorLines)
+                if (!result.Lines.Any(l => l.LineNumber == n && l.Messages.Any(m => Hc11MessageKind.Error == m.Kind)))
+                    problems.Add($"line {n}: the Motorola spec behavior should report an error here");
+            accepted.UnionWith(errorLines);
+        }
 
         // Match each Wookie listing line to a source line by its text.
         var map = new Dictionary<int, Hc11ListingLine>();      // Wookie line number -> the simulator's line
@@ -62,9 +96,9 @@ public class Hc11WookieGoldenTests
             }
         }
 
-        bool acceptedFailure = wookie.Assembled != result.Success && 0 < accepted.Count;
-        if (wookie.Assembled != result.Success && !acceptedFailure)
-            problems.Add($"Wookie {(wookie.Assembled ? "assembled" : "did not assemble")} the program; the simulator {(result.Success ? "assembled" : "did not")}" +
+        bool acceptedFailure = assembles != result.Success && 0 < accepted.Count;
+        if (assembles != result.Success && !acceptedFailure)
+            problems.Add($"{(assembles == wookie.Assembled ? "Wookie" : "The .spec file says the Motorola syntax")} {(assembles ? "assembled" : "did not assemble")} the program; the simulator {(result.Success ? "assembled" : "did not")}" +
                          $" (simulator messages: {string.Join("; ", result.Messages.Select(m => $"line {m.LineNumber}: {m.Text}"))})");
 
         foreach (var entry in wookie.Lines)
@@ -89,7 +123,7 @@ public class Hc11WookieGoldenTests
                 problems.Add($"line {line.LineNumber}: Wookie {entry.Address} {Shorten(entry.Bytes)} | simulator {myAddress} {Shorten(myBytes)}   ({line.Source.Trim()})");
         }
 
-        if (wookie.Assembled && result.Success && File.Exists(s19Path) && 0 == accepted.Count)
+        if (wookie.Assembled && result.Success && File.Exists(s19Path) && 0 == accepted.Count && 0 == acceptedWookieLines.Count)
         {
             string expected = File.ReadAllText(s19Path).Replace("\r", "").Trim();
             string actual = Hc11S19Writer.Write(result).Replace("\r", "").Trim();
@@ -114,7 +148,11 @@ public class Hc11WookieGoldenTests
     /// </summary>
     [Theory(DisplayName = "Wookie instruction golden")]
     [MemberData(nameof(CpuCases))]
-    public void Instructions(string name) => RunGolden("cpu", name);
+    public void Instructions(string name) => RunGolden("cpu", name, Hc11Behavior.Wookie);
+
+    [Theory(DisplayName = "Wookie instruction golden, Motorola spec behavior")]
+    [MemberData(nameof(CpuCases))]
+    public void InstructionsSpecification(string name) => RunGolden("cpu", name, Hc11Behavior.Specification);
 
     public static TheoryData<string> ProbeCases() => Cases("probes", ".wookie");
 
@@ -125,24 +163,39 @@ public class Hc11WookieGoldenTests
     /// </summary>
     [Theory(DisplayName = "Wookie probe golden")]
     [MemberData(nameof(ProbeCases))]
-    public void Probes(string name) => RunGolden("probes", name);
+    public void Probes(string name) => RunGolden("probes", name, Hc11Behavior.Wookie);
+
+    [Theory(DisplayName = "Wookie probe golden, Motorola spec behavior")]
+    [MemberData(nameof(ProbeCases))]
+    public void ProbesSpecification(string name) => RunGolden("probes", name, Hc11Behavior.Specification);
 
     public static TheoryData<string> ProgramCases() => Cases("programs", ".wookie");
 
     /// <summary>tests/Hc11Golden/programs: the example programs in tests/Hc11Programs, run to STOP in Wookie.</summary>
     [Theory(DisplayName = "Wookie program golden")]
     [MemberData(nameof(ProgramCases))]
-    public void Programs(string name) => RunGolden("programs", name);
+    public void Programs(string name) => RunGolden("programs", name, Hc11Behavior.Wookie);
 
-    private static void RunGolden(string suite, string name)
+    [Theory(DisplayName = "Wookie program golden, Motorola spec behavior")]
+    [MemberData(nameof(ProgramCases))]
+    public void ProgramsSpecification(string name) => RunGolden("programs", name, Hc11Behavior.Specification);
+
+    private static void RunGolden(string suite, string name, Hc11Behavior behavior)
     {
         string folder = Path.Combine(GoldenFolder, suite);
         string source = File.ReadAllText(Path.Combine(folder, name + ".asm"), Encoding.Latin1);
         var golden = GoldenRun.Parse(File.ReadAllText(Path.Combine(folder, name + ".wookie")));
+        string specPath = Path.Combine(folder, name + ".spec");
+        if (Hc11Behavior.Specification == behavior && File.Exists(specPath))
+        {
+            string spec = File.ReadAllText(specPath);
+            Assert.Matches(new Regex(@"^# W\d\d", RegexOptions.Multiline), spec);
+            golden.Apply(GoldenRun.Parse(spec));
+        }
 
-        var result = new Hc11Assembler { Behavior = Hc11Behavior.Wookie }.Assemble(source);
+        var result = new Hc11Assembler { Behavior = behavior }.Assemble(source);
         Assert.True(result.Success, $"{name} does not assemble: " + string.Join("; ", result.Messages.Select(m => $"line {m.LineNumber}: {m.Text}")));
-        var sim = new Simulator { Mode = golden.Mode, Behavior = Hc11Behavior.Wookie };
+        var sim = new Simulator { Mode = golden.Mode, Behavior = behavior };
         sim.Load(result);
         foreach (var (address, value) in golden.Inputs) sim.Poke(address, value);
         var reason = sim.Run(golden.MaxInstructions);
@@ -151,7 +204,7 @@ public class Hc11WookieGoldenTests
         if (null != golden.Stop)
         {
             string stop = StopReason.Error == reason ? "Error " + sim.LastError : reason.ToString();
-            if (stop != golden.Stop) problems.Add($"stop: Wookie \"{golden.Stop}\", the simulator \"{stop}\"");
+            if (stop != golden.Stop) problems.Add($"stop: expected \"{golden.Stop}\", the simulator \"{stop}\"");
         }
         else if (StopReason.Stopped != reason)
             problems.Add($"simulator did not reach STOP: {reason} {sim.LastError}");
@@ -173,10 +226,10 @@ public class Hc11WookieGoldenTests
                     string actual = Convert.ToHexString(Enumerable.Range(address - k % 16, 16).Select(a => sim.Memory[a]).ToArray());
                     problems.Add($"vector {row} ({vectorNames.GetValueOrDefault(row, "?")}):\n" +
                                  $"    fields   CC A B XXXX YYYY SPSP MMMM CYCL S0S1S2\n" +
-                                 $"    Wookie    {Fields(expected)}\n    simulator {Fields(actual)}");
+                                 $"    expected  {Fields(expected)}\n    simulator {Fields(actual)}");
                 }
                 else
-                    problems.Add($"${address:X4}: Wookie ${block.Bytes[k]:X2}, simulator ${mine:X2}");
+                    problems.Add($"${address:X4}: expected ${block.Bytes[k]:X2}, simulator ${mine:X2}");
             }
         }
 
@@ -187,14 +240,14 @@ public class Hc11WookieGoldenTests
                 "A" => sim.Cpu.A, "B" => sim.Cpu.B, "X" => sim.Cpu.X, "Y" => sim.Cpu.Y, "SP" => sim.Cpu.SP, "PC" => sim.Cpu.PC,
                 "CCR" => sim.Cpu.CCR, _ => throw new InvalidDataException("unknown register " + register),
             };
-            if (actual != expected) problems.Add($"{register}: Wookie ${expected:X}, simulator ${actual:X}");
+            if (actual != expected) problems.Add($"{register}: expected ${expected:X}, simulator ${actual:X}");
         }
 
         if (null != golden.Display)
         {
             // As Wookie draws it: bit 7 is ignored, and only $20-$5F have a character (lowercase shows nothing).
             string shown = new(sim.Ports.Display.Select(b => (b & 0x7F) is >= 0x20 and <= 0x5F and var c ? (char)c : ' ').ToArray());
-            if (shown != golden.Display) problems.Add($"display: Wookie \"{golden.Display}\", the simulator \"{shown}\"");
+            if (shown != golden.Display) problems.Add($"display: expected \"{golden.Display}\", the simulator \"{shown}\"");
         }
         if (golden.DisplayWarning is bool warning && warning != sim.Ports.DisplayPiocIncorrect)
             problems.Add($"Incorrect PIOC Setup: Wookie {(warning ? "shows" : "does not show")} it, the simulator {(warning ? "does not" : "does")}");
@@ -212,6 +265,16 @@ public class Hc11WookieGoldenTests
         foreach (Match m in Regex.Matches(source, @"^\* vector (\d+): (.*?)\r?$", RegexOptions.Multiline))
             names[int.Parse(m.Groups[1].Value)] = m.Groups[2].Value;
         return names;
+    }
+
+    /// <summary>Every NAME.spec sits next to the NAME.wookie or NAME.lst it changes, so none is silently unused.</summary>
+    [Fact(DisplayName = "Every .spec file belongs to a Wookie golden")]
+    public void SpecFilesHaveGoldens()
+    {
+        var orphans = Directory.GetFiles(GoldenFolder, "*.spec", SearchOption.AllDirectories)
+            .Where(p => !File.Exists(Path.ChangeExtension(p, ".wookie")) && !File.Exists(Path.ChangeExtension(p, ".lst")))
+            .Select(p => Path.GetRelativePath(GoldenFolder, p)).ToList();
+        Assert.True(0 == orphans.Count, "no golden for " + string.Join(", ", orphans));
     }
 
     // ------------------------------------------------------------------ files
@@ -306,6 +369,30 @@ internal sealed class GoldenRun
     public List<(int Start, byte[] Bytes)> Memory { get; } = new();
     public string? Display { get; private set; }
     public bool? DisplayWarning { get; private set; }
+
+    /// <summary>
+    /// Replaces what <paramref name="other"/> records: its stop, registers, display, and memory bytes take the place of
+    /// this run's (a NAME.spec over a NAME.wookie).
+    /// </summary>
+    public void Apply(GoldenRun other)
+    {
+        Stop = other.Stop ?? Stop;
+        Display = other.Display ?? Display;
+        DisplayWarning = other.DisplayWarning ?? DisplayWarning;
+        foreach (var (register, value) in other.Registers)
+        {
+            Registers.RemoveAll(r => r.Register == register);
+            Registers.Add((register, value));
+        }
+        foreach (var (start, bytes) in other.Memory)
+            for (int k = 0; k < bytes.Length; ++k)
+            {
+                int address = start + k;
+                int block = Memory.FindIndex(b => b.Start <= address && address < b.Start + b.Bytes.Length);
+                if (0 <= block) Memory[block].Bytes[address - Memory[block].Start] = bytes[k];
+                else Memory.Add((address, new[] { bytes[k] }));
+            }
+    }
 
     public static GoldenRun Parse(string text)
     {

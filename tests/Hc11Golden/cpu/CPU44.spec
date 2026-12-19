@@ -1,0 +1,59 @@
+# CPU44: where the Motorola documents give a different result than Wookie 2.3.6
+# (tools/measurements/wookie/WookieQuirks.md). Written by tools/measurements/wookie/goldens/gen_spec.py.
+# W07: LSR and LSRD set V = N xor C (that is, V = C).
+# W13: E-clock cycles from the guide.
+# W14: a 16-bit read of TCNT returns both bytes from the same moment.
+memory 1250
+03 20 20 8F 68 5E 80 0F F0 6A 9E 00 78 00 00 20
+memory 1260
+33 18 7E 00 00 E1 FE 0F F0 84 B0 00 78 00 00 18
+memory 1270
+2A DD C8 74 4C 25 0A 0F F0 80 85 00 78 00 00 DD
+memory 1280
+39 C3 90 80 01 52 73 0F F0 81 99 00 78 00 00 C3
+memory 1290
+13 21 72 F9 90 76 A0 0F F0 01 E7 00 78 00 00 21
+memory 12A0
+30 06 AA EC 39 C7 E9 0F F0 7E 10 00 78 00 00 06
+memory 12B0
+39 FD E6 09 55 80 12 0F F0 F0 2F 00 78 00 00 FD
+memory 12C0
+33 43 D2 E9 CF 0B 66 0F F0 00 AA 00 78 00 00 43
+memory 12D0
+13 28 AE 00 01 0A 2B 0F F0 6B 5E 00 78 00 00 28
+memory 12E0
+03 25 5E 00 01 7F FF 0F F0 11 FA 00 78 00 00 25
+memory 1310
+33 A1 5B BF 29 ED 74 0F F0 23 36 00 7B 00 00 A1
+memory 1330
+30 57 85 F9 C2 AA 63 0F F0 55 2D 00 7B 00 00 57
+memory 1350
+10 01 7E 54 49 40 93 0F F0 48 0F 00 7B 00 00 01
+memory 1360
+23 10 00 00 25 FA 36 0F F0 32 5E 00 7B 00 00 10
+memory 1370
+00 28 E3 12 34 00 00 0F F0 5C CB 00 7B 00 00 28
+memory 1380
+03 C2 A6 80 01 6D 5D 0F F0 1E A0 00 7B 00 00 C2
+memory 13B0
+23 55 5B 05 FA 0F AF 0F F0 1B 00 00 7B 00 00 55
+memory 13C0
+37 AA EB 0A 1E 80 01 0F F0 00 7D 00 7B 00 00 AA
+memory 13D0
+33 10 10 0C C4 9F 3F 0F F0 19 64 00 7B 00 00 10
+memory 13F0
+10 53 42 02 6B 00 00 0F F0 55 D2 00 7B 00 00 53
+memory 1400
+20 01 01 0B A9 DD 1B 0F F0 4D 09 00 7B 00 00 01
+memory 1410
+27 F0 5A 0B BC FF 10 0F F0 00 81 00 7B 00 00 F0
+memory 1440
+30 9A DA 00 01 01 FD 0F F0 40 02 00 7C 00 00 9A
+memory 1450
+00 72 60 83 C4 03 D3 0F F0 55 BE 00 7C 00 00 72
+memory 1460
+13 54 53 FF FE 01 08 0F F0 26 0F 00 7C 00 00 54
+memory 1480
+03 BF 34 FF FF 04 4C 0F F0 4C D3 00 7C 00 00 BF
+memory 1490
+17 07 0F 00 01 0B B5 0F F0 00 17 00 7C 00 00 07

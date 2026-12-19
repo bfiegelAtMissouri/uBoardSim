@@ -1,0 +1,35 @@
+# CPU27: where the Motorola documents give a different result than Wookie 2.3.6
+# (tools/measurements/wookie/WookieQuirks.md). Written by tools/measurements/wookie/goldens/gen_spec.py.
+# W13: E-clock cycles from the guide.
+memory 1360
+39 84 FE F1 AE 7F FF 0F F0 94 00 00 79 00 00 84
+memory 1370
+38 F0 D0 FF FE E3 5C 0F F0 20 02 00 79 00 00 F0
+memory 1380
+30 0B E1 81 7F 07 FB 0F F0 09 C6 00 79 00 00 0B
+memory 1390
+32 CD 99 FD 8E 12 34 0F F0 5C 1A 00 79 00 00 CD
+memory 13A0
+20 29 4D 12 34 1F 6B 0F F0 01 A6 00 79 00 00 29
+memory 13B0
+20 62 09 17 40 F0 0F 0F F0 5B 7F 00 79 00 00 62
+memory 13C0
+10 DC 35 00 01 80 00 0F F0 AA DC 00 79 00 00 DC
+memory 13D0
+10 2F 93 61 7A 01 28 0F F0 00 10 00 79 00 00 2F
+memory 13E0
+21 1A AA 13 00 B9 28 0F F0 B2 80 00 79 00 00 1A
+memory 13F0
+02 B5 B9 7F FF DD 95 0F F0 7F 00 00 79 00 00 B5
+memory 1400
+20 01 0F 55 FF 01 00 0F F0 00 C6 00 79 00 00 01
+memory 1410
+10 E5 5F 54 E8 7F FF 0F F0 90 BA 00 79 00 00 E5
+memory 1420
+09 10 93 4C 45 E4 AA 0F F0 6A 9D 00 79 00 00 10
+memory 1430
+0B 55 8E 51 FC 00 01 0F F0 9E 90 00 79 00 00 55
+memory 1440
+20 55 E6 2E 03 FF FE 0F F0 55 0C 00 79 00 00 55
+memory 1450
+30 C0 E6 01 00 8C 36 0F F0 94 64 00 79 00 00 C0
