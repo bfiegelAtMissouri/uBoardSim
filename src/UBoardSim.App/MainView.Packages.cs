@@ -227,8 +227,8 @@ public partial class MainView
         for (int i = 0; info.Pins.Count > i; ++i)
         {
             var pin = info.Pins[i];
-            var name = new TextBox { Text = pin.Name, Watermark = "Name", IsEnabled = editing, Width = 70 };
-            var net = new TextBox { Text = pin.Net, Watermark = "part.pin", IsEnabled = editing, Width = 100 };
+            var name = new TextBox { Text = pin.Name, PlaceholderText = "Name", IsEnabled = editing, Width = 70 };
+            var net = new TextBox { Text = pin.Net, PlaceholderText = "part.pin", IsEnabled = editing, Width = 100 };
             var remove = new Button { Content = "×", IsEnabled = editing };
             name.LostFocus += (_, _) => ChangePart(() => pin.Name = (name.Text ?? "").Trim());
             net.LostFocus += (_, _) => ChangePart(() => pin.Net = (net.Text ?? "").Trim());

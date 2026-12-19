@@ -103,14 +103,14 @@ public sealed class FeatherView : UserControl
     private readonly TabControl tabs = new() { Padding = new Thickness(4) };
     private readonly TabItem driveTab = new() { Header = "CIRCUITPY" };
     private readonly TabItem serialTab = new() { Header = "Serial" };
-    private readonly TextBox sendBox = new() { Watermark = "Text to type at the console (Enter sends it with a return)" };
+    private readonly TextBox sendBox = new() { PlaceholderText = "Text to type at the console (Enter sends it with a return)" };
     private readonly StringBuilder serialText = new();
     private readonly Border firmwarePanel = new();
     private readonly TextBlock firmwareText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button downloadButton = new() { Content = "Download" };
     private readonly ListBox driveList = new();
     private readonly TextBlock driveText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-    private readonly TextBox folderName = new() { Watermark = "Folder name", Width = 140 };
+    private readonly TextBox folderName = new() { PlaceholderText = "Folder name", Width = 140 };
     private IReadOnlyList<DriveItem> driveItems = [];
 
     // Sensor and pin settings, applied to each new board.

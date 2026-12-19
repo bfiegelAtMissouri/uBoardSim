@@ -4,6 +4,7 @@
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using UBoardSim.App;
 
@@ -180,7 +181,7 @@ public static class Gui
         if (!string.IsNullOrEmpty(folder))
         {
             Directory.CreateDirectory(folder);
-            frame.Save(Path.Combine(folder, name + ".png"));
+            frame.Save(Path.Combine(folder, name + ".png"), PngBitmapEncoderOptions.Default);
         }
     }
 }

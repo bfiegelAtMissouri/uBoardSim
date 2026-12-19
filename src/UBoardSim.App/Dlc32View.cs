@@ -93,7 +93,7 @@ public sealed class Dlc32View : UserControl
         IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
         FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace"), FontSize = 12,
     };
-    private readonly TextBox sendBox = new() { Watermark = "G-code or a $ command (Enter sends it with a return)" };
+    private readonly TextBox sendBox = new() { PlaceholderText = "G-code or a $ command (Enter sends it with a return)" };
     private readonly StringBuilder serialText = new();
     private readonly StringBuilder serialPending = new();
 

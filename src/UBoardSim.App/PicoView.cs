@@ -68,7 +68,7 @@ public sealed class PicoView : UserControl
         IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
         FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace"), FontSize = 12,
     };
-    private readonly TextBox sendBox = new() { Watermark = "Text to send (Enter sends it with a carriage return)" };
+    private readonly TextBox sendBox = new() { PlaceholderText = "Text to send (Enter sends it with a carriage return)" };
     private readonly Ellipse led = new() { Width = 14, Height = 14, Stroke = Brushes.Gray, StrokeThickness = 1, Fill = LedOffBrush };
     private readonly Dictionary<int, (Ellipse Dot, TextBlock State)> pinViews = [];
     private readonly StringBuilder consoleText = new();
@@ -582,7 +582,7 @@ public sealed class PicoView : UserControl
             var box = new NumericUpDown
             {
                 Minimum = 0, Maximum = 3.3m, Increment = 0.1m, FormatString = "0.00", Width = 120,
-                Watermark = "logic", Value = null,
+                PlaceholderText = "logic", Value = null,
             };
             box.ValueChanged += (_, _) =>
             {

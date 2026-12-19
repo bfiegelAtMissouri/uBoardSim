@@ -79,7 +79,7 @@
         <Button DockPanel.Dock="Right" Content="Cancel" Click="OnSaveNoteCancel" Margin="6,0,0,0" />
         <Button DockPanel.Dock="Right" x:Name="SaveNoteButton" Content="Save" Click="OnSaveNoteConfirm" Margin="6,0,0,0" />
         <TextBlock DockPanel.Dock="Left" Text="Note for this version (optional):" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBox x:Name="SaveNoteText" Watermark="What changed" KeyDown="OnSaveNoteKey" />
+        <TextBox x:Name="SaveNoteText" PlaceholderText="What changed" KeyDown="OnSaveNoteKey" />
       </DockPanel>
     </Border>
 
@@ -93,7 +93,7 @@
     <Grid ColumnDefinitions="210,4,*,4,270">
       <DockPanel Grid.Column="0">
         <TextBlock DockPanel.Dock="Top" Text="Parts" FontWeight="SemiBold" Margin="8,6" />
-        <TextBox DockPanel.Dock="Top" x:Name="PaletteFilter" Watermark="Search parts" Margin="6,0,6,4"
+        <TextBox DockPanel.Dock="Top" x:Name="PaletteFilter" PlaceholderText="Search parts" Margin="6,0,6,4"
                  TextChanged="OnPaletteFilter" />
         <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8" Foreground="#666" FontSize="12"
                    Text="Click a part, then click the breadboard to place it." />
@@ -118,7 +118,7 @@
                 <ComboBox x:Name="LineEndingBox" DockPanel.Dock="Right" MinWidth="130" Margin="4,0,0,0" />
                 <Button DockPanel.Dock="Right" Content="Clear" Click="OnClearSerial" Margin="4,0,0,0" />
                 <Button DockPanel.Dock="Right" Content="Send" Click="OnSend" Margin="4,0,0,0" />
-                <TextBox x:Name="SendBox" Watermark="Text to send to the board" KeyDown="OnSendKey" />
+                <TextBox x:Name="SendBox" PlaceholderText="Text to send to the board" KeyDown="OnSendKey" />
               </DockPanel>
               <TextBox x:Name="SerialOutput" IsReadOnly="True" TextWrapping="NoWrap" AcceptsReturn="True"
                        FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12" />

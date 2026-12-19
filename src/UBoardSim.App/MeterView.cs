@@ -25,8 +25,8 @@ public sealed class MeterView : UserControl
     private readonly Func<CircuitSimulation?> source;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(333) };
     private readonly ComboBox modeBox = new() { ItemsSource = new[] { "DC volts", "DC current" }, SelectedIndex = 0, MinWidth = 120 };
-    private readonly AutoCompleteBox redBox = new() { Watermark = "Red lead: a pin, such as uno.D13", MinWidth = 220, FilterMode = AutoCompleteFilterMode.Contains };
-    private readonly AutoCompleteBox blackBox = new() { Watermark = "Black lead: a pin, such as uno.GND1", MinWidth = 220, FilterMode = AutoCompleteFilterMode.Contains };
+    private readonly AutoCompleteBox redBox = new() { PlaceholderText = "Red lead: a pin, such as uno.D13", MinWidth = 220, FilterMode = AutoCompleteFilterMode.Contains };
+    private readonly AutoCompleteBox blackBox = new() { PlaceholderText = "Black lead: a pin, such as uno.GND1", MinWidth = 220, FilterMode = AutoCompleteFilterMode.Contains };
     private readonly ComboBox partBox = new() { MinWidth = 160 };
     private readonly TextBlock readingText = new() { FontSize = 34, FontFamily = new FontFamily("Cascadia Mono,Consolas,Menlo,monospace") };
     private readonly TextBlock detailText = new() { Foreground = Brushes.DimGray };

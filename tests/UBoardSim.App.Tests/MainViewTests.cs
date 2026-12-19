@@ -1179,7 +1179,7 @@ public class MainViewTests
         var asked = view.AskVersionNote();
         Gui.Settle();
         Assert.True(bar.IsVisible);
-        Assert.Contains("Week 2: added the button", box.Watermark);
+        Assert.Contains("Week 2: added the button", box.PlaceholderText);
         box.Text = "Week 3: the buzzer";
         Gui.Screenshot(window, "version-note");
         box.Focus();

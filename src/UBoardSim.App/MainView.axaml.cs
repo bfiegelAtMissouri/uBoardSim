@@ -443,7 +443,7 @@ public partial class MainView : UserControl
         pendingNote?.TrySetResult(null);
         pendingNote = new TaskCompletionSource<string?>();
         SaveNoteText.Text = "";
-        SaveNoteText.Watermark = 0 < versionNotes.Count
+        SaveNoteText.PlaceholderText = 0 < versionNotes.Count
             ? $"What changed (last note, {Stamp(versionNotes[^1])}: {versionNotes[^1].Text})"
             : "What changed";
         SaveNoteBar.IsVisible = true;

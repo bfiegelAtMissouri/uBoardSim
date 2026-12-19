@@ -8,5 +8,9 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Release builds carry no .pdb debug files, so a published folder holds only what users run. -->
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- One Avalonia version for both apps, uBoardSim and uCSim, and their tests. -->
+    <AvaloniaVersion>12.1.4</AvaloniaVersion>
+    <!-- uCSim's Source editor (line numbers, syntax coloring); the release built for this Avalonia version. -->
+    <AvaloniaEditVersion>12.0.0</AvaloniaEditVersion>
   </PropertyGroup>
 </Project>

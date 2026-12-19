@@ -54,7 +54,7 @@ public sealed class NanoEsp32View : UserControl
     private readonly Button downloadButton = new() { Content = "Download" };
     private readonly TextBox usbBox = NewConsole();
     private readonly TextBox uartBox = NewConsole();
-    private readonly TextBox sendBox = new() { Watermark = "Text to send to the USB port (Enter sends it with a carriage return)" };
+    private readonly TextBox sendBox = new() { PlaceholderText = "Text to send to the USB port (Enter sends it with a carriage return)" };
     private readonly StringBuilder usbText = new(), uartText = new();
     private bool consoleDirty;
     private readonly List<(ArduinoNanoEsp32.HeaderPin Pin, Ellipse Dot, TextBlock State)> pinViews = [];

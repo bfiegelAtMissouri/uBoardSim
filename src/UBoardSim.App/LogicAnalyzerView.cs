@@ -33,7 +33,7 @@ public sealed class LogicAnalyzerView : UserControl
     private ILogicProbe? probe, recordingProbe;
     private LogicCapture? capture;
 
-    private readonly TextBox filterBox = new() { Watermark = "Filter channels" };
+    private readonly TextBox filterBox = new() { PlaceholderText = "Filter channels" };
     private readonly StackPanel channelPanel = new() { Spacing = 0 };
     private readonly Button recordButton = new() { Content = "Record" };
     private readonly Button fitButton = new() { Content = "Fit" };

@@ -41,7 +41,7 @@ public sealed class SimulatorApp : Application
         }
         // macOS sends a file opened from Finder (or dropped on the Dock icon) as an activation, both at launch and
         // while uCSim is running.
-        if (this.TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
+        if (this.TryGetFeature<IActivatableLifetime>() is { } activatable)
             activatable.Activated += (_, e) =>
             {
                 if (e is FileActivatedEventArgs opened)

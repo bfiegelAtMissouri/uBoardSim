@@ -282,7 +282,7 @@ or the datasheet; see [Differences from avr8js](#differences-from-avr8js).
 ## The app
 
 The app edits a design on a breadboard and runs it. It runs on Windows, macOS, and Linux (`src/UBoardSim.Desktop`)
-and in a web browser (`src/UBoardSim.Browser`), with one user interface (`src/UBoardSim.App`, Avalonia 11).
+and in a web browser (`src/UBoardSim.Browser`), with one user interface (`src/UBoardSim.App`, Avalonia 12).
 
 ```
 dotnet run --project src/UBoardSim.Desktop
