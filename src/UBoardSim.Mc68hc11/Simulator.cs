@@ -527,10 +527,26 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     bool IHc11ExecutionObserver.TrapVectorSet(ushort vector) =>
         Memory.IsMapped(vector) && Memory.IsInitialized(vector) && Memory.IsMapped(vector + 1) && Memory.IsInitialized(vector + 1);
 
+    /// <summary>The source of the byte the CPU is about to push (set by Pushing, used by the write that follows), or
+    /// null when the next write is not a push.</summary>
+    private string? pushTag;
+
+    /// <summary>True between Pulling and the read of the pull.</summary>
+    private bool pulling;
+
+    /// <summary>
+    /// Whether a push or pull at an address goes to the control registers. On the chip it does, as any access to
+    /// $1000-$103F does. With Wookie behavior it does not: the byte is stored in or read from memory, as HC11Sim did
+    /// (not checked against Wookie; GAPS.md U4).
+    /// </summary>
+    private bool StackReachesIo(ushort address) => IsIo(address) && Hc11Behavior.Wookie != Behavior;
+
     byte IHc11Bus.Read8(ushort address)
     {
         AccessObserver?.Invoke(CurrentInstructionAddress, address, false);
-        if (IsIo(address))
+        bool pull = pulling;
+        pulling = false;
+        if (pull ? StackReachesIo(address) : IsIo(address))
         {
             byte io = Ports.Read(address);
             reads.Add((address, io));
@@ -549,7 +565,14 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     void IHc11Bus.Write8(ushort address, byte value)
     {
         AccessObserver?.Invoke(CurrentInstructionAddress, address, true);
-        if (IsIo(address)) { Ports.Write(address, value); return; }
+        string? tag = pushTag;
+        pushTag = null;
+        if (null == tag ? IsIo(address) : StackReachesIo(address))
+        {
+            Ports.Write(address, value);
+            if (null != tag && Memory.IsMapped(address)) stackTags[address] = tag;
+            return;
+        }
         if (!Memory.IsMapped(address))
         {
             Fault($"Trying to access memory at {address:x}, but no memory mapped there");
@@ -557,22 +580,17 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
         }
         Record(address);
         Memory[address] = value;
-        stackTags[address] = null; // a store into the stack replaces whatever was pushed there
+        stackTags[address] = tag; // a store into the stack replaces whatever was pushed there
     }
 
-    void IHc11ExecutionObserver.Pushed(ushort address, string tag)
-    {
-        if (Memory.IsMapped(address))
-        {
-            stackTags[address] = tag;
-        }
-    }
+    void IHc11ExecutionObserver.Pushing(ushort address, string tag) => pushTag = tag;
 
     void IHc11ExecutionObserver.Pulling(ushort address)
     {
         // Wookie checks for underflow only once the stack is defined (an RTI with no stack defined reports the
         // uninitialized bytes it pulls instead).
         if (address > StackBase && (StackDefined || Hc11Behavior.Specification == Behavior)) Fault("Stack underflow");
+        pulling = true;
     }
 
     void IHc11ExecutionObserver.StackInstruction(ushort instructionAddress)

@@ -1343,6 +1343,10 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   uCSim has the desktop and browser heads only. `tools/make_release.sh` builds uCSim's zips with uBoardSim's, so the
   Release workflow publishes them, but the workflow's release notes name only uBoardSim. The browser version is not
   hosted anywhere yet.
+- **U4. A stack in the 68HC11's control registers, under Wookie behavior.** With SP in $1000-$103F, a push writes the
+  register and a pull reads it, as on the chip; with Wookie behavior the bytes go to memory instead, as HC11Sim did.
+  Whether Wookie 2.3.6 does that has not been checked: a program that pushes and pulls with SP at $1003, run in
+  Wookie, would settle it.
 
 ## Boards outside the breadboard
 

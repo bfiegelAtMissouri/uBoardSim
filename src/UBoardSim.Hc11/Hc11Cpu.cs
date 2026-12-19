@@ -269,8 +269,8 @@ public sealed partial class Hc11Cpu
 
     private void Push8(byte v, string tag)
     {
+        Observer?.Pushing(SP, tag);
         Bus.Write8(SP, v);
-        Observer?.Pushed(SP, tag);
         --SP;
     }
 

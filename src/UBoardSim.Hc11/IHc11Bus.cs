@@ -31,9 +31,9 @@ public interface IHc11ExecutionObserver
     /// <summary>Called before an instruction (or interrupt entry) that uses the stack executes.</summary>
     void StackInstruction(ushort instructionAddress);
 
-    /// <summary>Called after a push wrote <paramref name="address"/>; <paramref name="tag"/> names the byte's source,
-    /// such as "A", "XH", or "RetL".</summary>
-    void Pushed(ushort address, string tag);
+    /// <summary>Called before a push writes <paramref name="address"/>, so the bus write that follows is known to be a
+    /// push; <paramref name="tag"/> names the byte's source, such as "A", "XH", or "RetL".</summary>
+    void Pushing(ushort address, string tag);
 
     /// <summary>Called before a pull reads <paramref name="address"/> (SP after its increment).</summary>
     void Pulling(ushort address);

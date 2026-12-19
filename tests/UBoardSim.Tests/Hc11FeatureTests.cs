@@ -809,6 +809,27 @@ public class Hc11FeatureTests
         Eq("Illegal opcode fetched at d000", t.LastError, "illegal opcode message");
     }
 
+    /// <summary>
+    /// A stack in the control registers: on the chip a push writes the register and a pull reads it, as any access to
+    /// $1000-$103F does; with Wookie behavior the bytes are stored in memory, as HC11Sim did.
+    /// </summary>
+    [Fact(DisplayName = "Run: pushes and pulls in $1000-$103F reach the registers, or memory with Wookie behavior")]
+    public void StackInControlRegisters()
+    {
+        const string program = "\tORG\t$C000\n\tLDS\t#$1003\n\tLDAA\t#$5A\n\tPSHA\n\tLDAB\t#$0F\n\tSTAB\t$1007\n" +
+                               "\tPSHB\n\tPULA\n\tPULB\n\tSTOP\n";
+        foreach (var behavior in new[] { Hc11Behavior.Specification, Hc11Behavior.Wookie })
+        {
+            var sim = new Simulator { Behavior = behavior };
+            sim.Load(AsmOk(program));
+            Eq(StopReason.Stopped, sim.Run(100), $"{behavior}: reaches STOP");
+            // PSHB wrote $0F to PIOC ($1002), which reads back $0F either way. PSHA wrote $5A to PORTC ($1003): in Full
+            // Memory mode port C is the external bus and reads 0, while memory keeps $5A.
+            Eq((byte)0x0F, sim.Cpu.A, $"{behavior}: PULA");
+            Eq(Hc11Behavior.Wookie == behavior ? (byte)0x5A : (byte)0x00, sim.Cpu.B, $"{behavior}: PULB");
+        }
+    }
+
     [Fact(DisplayName = "Run: stack window labels")]
     public void StackLabels()
     {
