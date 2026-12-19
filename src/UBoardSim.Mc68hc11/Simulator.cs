@@ -531,22 +531,12 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     /// null when the next write is not a push.</summary>
     private string? pushTag;
 
-    /// <summary>True between Pulling and the read of the pull.</summary>
-    private bool pulling;
-
-    /// <summary>
-    /// Whether a push or pull at an address goes to the control registers. On the chip it does, as any access to
-    /// $1000-$103F does. With Wookie behavior it does not: the byte is stored in or read from memory, as HC11Sim did
-    /// (not checked against Wookie; GAPS.md U4).
-    /// </summary>
-    private bool StackReachesIo(ushort address) => IsIo(address) && Hc11Behavior.Wookie != Behavior;
-
     byte IHc11Bus.Read8(ushort address)
     {
         AccessObserver?.Invoke(CurrentInstructionAddress, address, false);
-        bool pull = pulling;
-        pulling = false;
-        if (pull ? StackReachesIo(address) : IsIo(address))
+        // A pull from $1000-$103F reads the register, as any read there does, on the chip and in Wookie
+        // (tests/Hc11Golden/probes/P_stack_in_registers).
+        if (IsIo(address))
         {
             byte io = Ports.Read(address);
             reads.Add((address, io));
@@ -567,7 +557,8 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
         AccessObserver?.Invoke(CurrentInstructionAddress, address, true);
         string? tag = pushTag;
         pushTag = null;
-        if (null == tag ? IsIo(address) : StackReachesIo(address))
+        // A push to $1000-$103F writes the register, as any write there does, on the chip and in Wookie.
+        if (IsIo(address))
         {
             Ports.Write(address, value);
             if (null != tag && Memory.IsMapped(address)) stackTags[address] = tag;
@@ -590,7 +581,6 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
         // Wookie checks for underflow only once the stack is defined (an RTI with no stack defined reports the
         // uninitialized bytes it pulls instead).
         if (address > StackBase && (StackDefined || Hc11Behavior.Specification == Behavior)) Fault("Stack underflow");
-        pulling = true;
     }
 
     void IHc11ExecutionObserver.StackInstruction(ushort instructionAddress)

@@ -1,0 +1,9 @@
+# Stack in the control registers, Full Memory mode: PSHA writes PORTC ($1003) and PSHB writes PIOC ($1002); PULA reads PIOC back ($0F) and PULB reads PORTC as the external bus ($00). The Memory window showed $1002 = 0F, $1003 = 00, and $1007 = 0F.
+# Recorded from Wookie 2.3.6 (freshly started); registers from the MCU window (its CCR row was cut off, so CCR is not recorded).
+mode FullMemory
+register A F
+register B 0
+register X 0
+register Y 0
+register SP 1003
+register PC C00E

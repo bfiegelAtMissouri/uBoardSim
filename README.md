@@ -1412,9 +1412,6 @@ Deliberate:
   to the first instruction, so the two agree unless the program sets the reset vector itself (ORG $FFFE / FDB START).
   See WookieQuirks.md. In Rug Warrior Bootstrap mode the program starts at $0000.
 - In Briefcase mode, program bytes at unmapped addresses are not loaded, and the status bar says so.
-- A stack in the control registers: a push to $1000-$103F writes the register and a pull reads it, as on the chip.
-  With Wookie behavior the bytes are stored in and read from memory instead, as HC11Sim did; what Wookie itself does
-  has not been checked (`GAPS.md`, U4).
 
 Wookie behavior not reproduced (rare cases):
 
