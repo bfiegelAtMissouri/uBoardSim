@@ -1,0 +1,40 @@
+* oc2 interrupt timing: 16 interrupts; each records TCNT (first instruction of the routine) and the return address
+	ORG	$FFE6
+	FDB	ISR
+	ORG	$0000
+PTR	FDB	TAB
+N	FCB	0
+	ORG	$0100
+TAB	RMB	64
+	ORG	$C000
+	LDS	#$01FF
+	LDD	#$1000
+	STD	$1018
+	LDAA	#$40
+	STAA	$1023
+	STAA	$1022
+	CLI
+LOOP	WAI
+	BRA	LOOP
+ISR	LDD	$100E
+	LDX	PTR
+	STD	0,X
+	TSY
+	LDD	7,Y
+	STD	2,X
+	INX
+	INX
+	INX
+	INX
+	STX	PTR
+	LDD	$1018
+	ADDD	#1234
+	STD	$1018
+	LDAA	#$40
+	STAA	$1023
+	INC	N
+	LDAA	N
+	CMPA	#16
+	BNE	OUT
+	STOP
+OUT	RTI

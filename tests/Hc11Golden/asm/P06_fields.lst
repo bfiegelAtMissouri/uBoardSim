@@ -1,0 +1,18 @@
+0001                         * P06 field separators and comments
+0002 c000                    	ORG	$C000
+0003 c000 86 01                      LDAA    #1          spaces only
+0004 c002 86 02              	LDAA	#2	tab separated comment
+0005 c004 86 03              	LDAA	#3 ; semicolon comment
+0006 c006 86 04              	LDAA	#4 * star comment
+0007 c008 86 05              	LDAA	#5
+0008 c00a 01                 	NOP	comment after inherent
+0009 c00b 01                 	NOP
+0010                         ;	full line semicolon comment
+0011                         * full line star comment
+0012                         
+0013                         	   
+0014 c00c 86 06              LBL	LDAA	#6	labeled
+0015 c00e cf                 	STOP
+0016                         	END
+
+LBL        c00c

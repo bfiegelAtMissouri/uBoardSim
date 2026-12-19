@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The 68HC11 processor core (instruction decoding, execution, interrupts, and the Wookie 2.3.6 and Motorola
+       behaviors where they differ), with its assembler, disassembler, and instruction reference. The chip around it
+       (memory map, I/O registers, timer) is a separate layer, UBoardSim.Mc68hc11. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Hc11</RootNamespace>
+  </PropertyGroup>
+
+</Project>

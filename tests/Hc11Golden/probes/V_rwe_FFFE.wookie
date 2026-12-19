@@ -1,0 +1,12 @@
+# Rug Warrior Expanded mode: the reset vector holds the program's start address
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode RugWarriorExpanded
+register A C1
+register B 0
+register X 0
+register Y 0
+register SP 0
+register PC C105
+register CCR 58
+memory 0000
+C1 00

@@ -1,0 +1,64 @@
+0001                         * T16  Keypad (Briefcase mode): what does a key press change?
+0002                         *	Run. Open the Keypad and the port windows, press a few keys (note which), then Stop
+0003                         *	and record the Variable Watch values and anything that changed in the port windows.
+0004                         
+0005 1000                    PORTA	EQU	$1000
+0006 1002                    PIOC	EQU	$1002
+0007 1003                    PORTC	EQU	$1003
+0008 1005                    PORTCL	EQU	$1005
+0009 1008                    PORTD	EQU	$1008
+0010 100a                    PORTE	EQU	$100A
+0011                         
+0012 d000                    	ORG	$D000
+0013 d000                    VA	RMB	1
+0014 d001                    VPIOC	RMB	1
+0015 d002                    VC	RMB	1
+0016 d003                    VCL	RMB	1
+0017 d004                    VD	RMB	1
+0018 d005                    VE	RMB	1
+0019 d006                    IRQS	RMB	2		count of IRQ interrupts
+0020                         
+0021 c000                    	ORG	$C000
+0022 c000 8e 01 ff           	LDS	#$01FF
+0023 c003 7f d0 06           	CLR	IRQS
+0024 c006 7f d0 07           	CLR	IRQS+1
+0025 c009 0e                 	CLI
+0026 c00a b6 10 00           WHILE	LDAA	PORTA
+0027 c00d b7 d0 00           	STAA	VA
+0028 c010 b6 10 02           	LDAA	PIOC
+0029 c013 b7 d0 01           	STAA	VPIOC
+0030 c016 b6 10 03           	LDAA	PORTC
+0031 c019 b7 d0 02           	STAA	VC
+0032 c01c b6 10 05           	LDAA	PORTCL
+0033 c01f b7 d0 03           	STAA	VCL
+0034 c022 b6 10 08           	LDAA	PORTD
+0035 c025 b7 d0 04           	STAA	VD
+0036 c028 b6 10 0a           	LDAA	PORTE
+0037 c02b b7 d0 05           	STAA	VE
+0038 c02e 20 da              	BRA	WHILE
+0039                         
+0040 e000                    	ORG	$E000
+0041 e000 fc d0 06           ISR	LDD	IRQS
+0042 e003 c3 00 01           	ADDD	#1
+0043 e006 fd d0 06           	STD	IRQS
+0044 e009 3b                 	RTI
+0045                         
+0046 fff2                    	ORG	$FFF2
+0047 fff2 e0 00              	FDB	ISR
+0048                         	END
+
+IRQS       d006
+ISR        e000
+PIOC       1002
+PORTA      1000
+PORTC      1003
+PORTCL     1005
+PORTD      1008
+PORTE      100a
+VA         d000
+VC         d002
+VCL        d003
+VD         d004
+VE         d005
+VPIOC      d001
+WHILE      c00a

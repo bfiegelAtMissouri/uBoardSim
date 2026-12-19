@@ -1,0 +1,14 @@
+# SWI with its vector set: the stacked registers and the I bit
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+register A 11
+register B 22
+register X 3344
+register Y 5566
+register SP 1FF
+register PC C012
+register CCR 53
+memory 0000
+53 22 11 33 44 55 66 C0 11 00 55 00 01 F7
+memory 01F7
+53 22 11 33 44 55 66 C0 11

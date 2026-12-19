@@ -1,0 +1,36 @@
+0001                         * T01b  Full Memory mode: are $1000-$103F I/O registers, ordinary memory, or ignored?
+0002                         *       Run, then record the four Variable Watch values and any lit LEDs in the Port B and C windows.
+0003                         *       Ordinary memory gives RC $5A, RB $A5, RAD $3C3C, RA $FF.
+0004                         
+0005 0000                    	ORG	$0000
+0006 0000                    RC	RMB	1		PORTC read back
+0007 0001                    RB	RMB	1		PORTB read back
+0008 0002                    RAD	RMB	2		$1030-$1031 read back
+0009 0004                    RA	RMB	1		PORTA read back
+0010                         
+0011 c000                    	ORG	$C000
+0012 c000 86 ff              	LDAA	#$FF
+0013 c002 b7 10 07           	STAA	$1007		DDRC: all port C bits outputs
+0014 c005 86 5a              	LDAA	#$5A
+0015 c007 b7 10 03           	STAA	$1003		PORTC
+0016 c00a b6 10 03           	LDAA	$1003
+0017 c00d 97 00              	STAA	RC
+0018 c00f 86 a5              	LDAA	#$A5
+0019 c011 b7 10 04           	STAA	$1004		PORTB (output only on a real 68HC11)
+0020 c014 b6 10 04           	LDAA	$1004
+0021 c017 97 01              	STAA	RB
+0022 c019 18 ce 3c 3c        	LDY	#$3C3C
+0023 c01d 18 ff 10 30        	STY	$1030		$1030-$1031 are ADCTL and ADR1 on a real 68HC11
+0024 c021 18 fe 10 30        	LDY	$1030
+0025 c025 18 df 02           	STY	RAD
+0026 c028 86 ff              	LDAA	#$FF
+0027 c02a b7 10 00           	STAA	$1000		PORTA: bits 0-2 input only, 3-6 output only
+0028 c02d b6 10 00           	LDAA	$1000
+0029 c030 97 04              	STAA	RA
+0030 c032 cf                 	STOP
+0031                         	END
+
+RA         0004
+RAD        0002
+RB         0001
+RC         0000

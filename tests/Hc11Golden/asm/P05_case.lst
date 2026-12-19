@@ -1,0 +1,20 @@
+0001                         * P05 mnemonic and register case
+0002 c000                    	ORG	$C000
+0003 c000 86 01              	ldaa	#1
+0004 c002 86 02              	LdAa	#2
+0005 c004 a6 00              	ldaa	0,x
+0006 c006 a6 00              	LDAA	0,x
+0007 c008 a6 00              	ldaa	0,X
+0008 c00a a6 00              	LDAA	,X
+  line no. 9: Symbol undefined Pass 2
+0009 c00c b6 00 00           	LDAA	X
+0010 c00f 18 a6 00           	LDAA	0,Y
+0011 c100                    	org	$C100
+0012 c100 01                 	nop
+0013 c101 cf                 	stop
+0014                         	end
+
+
+
+DID NOT ASSEMBLE!!! 
+1 Error encountered

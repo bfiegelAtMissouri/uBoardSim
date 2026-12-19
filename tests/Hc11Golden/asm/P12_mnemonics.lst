@@ -1,0 +1,132 @@
+0001                         * P12 candidate alternate mnemonics (one per line)
+0002 c000                    	ORG	$C000
+  line no. 3: Unrecognized Mnemonic: "clrd"
+0003                         	CLRD
+  line no. 4: Unrecognized Mnemonic: "tstd"
+0004                         	TSTD
+  line no. 5: Unrecognized Mnemonic: "negd"
+0005                         	NEGD
+  line no. 6: Unrecognized Mnemonic: "comd"
+0006                         	COMD
+  line no. 7: Unrecognized Mnemonic: "incd"
+0007                         	INCD
+  line no. 8: Unrecognized Mnemonic: "decd"
+0008                         	DECD
+  line no. 9: Unrecognized Mnemonic: "asrd"
+0009                         	ASRD
+  line no. 10: Unrecognized Mnemonic: "rold"
+0010                         	ROLD
+  line no. 11: Unrecognized Mnemonic: "rord"
+0011                         	RORD
+  line no. 12: Unrecognized Mnemonic: "pshd"
+0012                         	PSHD
+  line no. 13: Unrecognized Mnemonic: "puld"
+0013                         	PULD
+0014 c000 21 fe              LBRN	BRN	LBRN
+  line no. 15: Unrecognized Mnemonic: "bnc"
+0015                         LBNC	BNC	LBNC
+0016 c002 25 fe              LBCS	BCS	LBCS
+0017 c004 24 fe              LBCC	BCC	LBCC
+  line no. 18: Unrecognized Mnemonic: "add"
+0018                         	ADD	$12
+  line no. 19: Unrecognized Mnemonic: "sub"
+0019                         	SUB	$12
+  line no. 20: Unrecognized Mnemonic: "and"
+0020                         	AND	$12
+  line no. 21: Unrecognized Mnemonic: "eor"
+0021                         	EOR	$12
+  line no. 22: Unrecognized Mnemonic: "cmp"
+0022                         	CMP	$12
+  line no. 23: Unrecognized Mnemonic: "or"
+0023                         	OR	$12
+  line no. 24: Unrecognized Mnemonic: "bit"
+0024                         	BIT	$12
+0025 c006 dc 12              	LDD	$12
+0026 c008 dd 12              	STD	$12
+0027 c00a 99 12              	ADCA	$12
+0028 c00c 92 12              	SBCA	$12
+0029 c00e 94 12              	ANDA	$12
+0030 c010 98 12              	EORA	$12
+0031 c012 d6 12              	LDAB	$12
+0032 c014 4d                 	TSTA
+0033 c015 4f                 	CLRA
+0034 c016 40                 	NEGA
+0035 c017 3f                 	SWI
+0036 c018 3e                 	WAI
+  line no. 37: Unrecognized Mnemonic: "test"
+0037                         	TEST
+0038 c019 18 8f              	XGDY
+0039 c01b 05                 	ASLD
+0040 c01c 05                 	LSLD
+0041 c01d d3 12              	ADDD	$12
+0042 c01f 93 12              	SUBD	$12
+0043 c021 18 3a              	ABY
+0044 c023 3a                 	ABX
+0045 c024 08                 	INX
+0046 c025 09                 	DEX
+0047 c026 18 08              	INY
+0048 c028 18 09              	DEY
+0049 c02a 35                 	TXS
+0050 c02b 30                 	TSX
+0051 c02c 18 35              	TYS
+0052 c02e 18 30              	TSY
+0053 c030 de 12              	LDX	$12
+0054 c032 18 de 12           	LDY	$12
+0055 c035 9e 12              	LDS	$12
+0056 c037 df 12              	STX	$12
+0057 c039 18 df 12           	STY	$12
+0058 c03c 9f 12              	STS	$12
+0059 c03e 9c 12              	CPX	$12
+0060 c040 18 9c 12           	CPY	$12
+0061 c043 1a 93 12           	CPD	$12
+0062 c046 0f                 	SEI
+0063 c047 0e                 	CLI
+0064 c048 0b                 	SEV
+0065 c049 0a                 	CLV
+0066 c04a 0d                 	SEC
+0067 c04b 0c                 	CLC
+0068 c04c 06                 	TAP
+0069 c04d 07                 	TPA
+0070 c04e 16                 	TAB
+0071 c04f 17                 	TBA
+0072 c050 10                 	SBA
+0073 c051 11                 	CBA
+0074 c052 19                 	DAA
+0075 c053 1b                 	ABA
+0076 c054 3d                 	MUL
+0077 c055 02                 	IDIV
+0078 c056 03                 	FDIV
+0079 c057 3b                 	RTI
+0080 c058 39                 	RTS
+0081 c059 cf                 	STOP
+0082 c05a 01                 	NOP
+0083 c05b d8 12              	EORB	$12
+0084 c05d da 12              	ORAB	$12
+0085 c05f 9a 12              	ORAA	$12
+0086 c061 d4 12              	ANDB	$12
+0087 c063 90 12              	SUBA	$12
+0088 c065 d0 12              	SUBB	$12
+0089 c067 9b 12              	ADDA	$12
+0090 c069 db 12              	ADDB	$12
+0091 c06b 91 12              	CMPA	$12
+0092 c06d d1 12              	CMPB	$12
+0093 c06f 96 12              	LDAA	$12
+0094 c071 97 12              	STAA	$12
+0095 c073 d7 12              	STAB	$12
+0096 c075 d9 12              	ADCB	$12
+0097 c077 d2 12              	SBCB	$12
+0098 c079 95 12              	BITA	$12
+0099 c07b d5 12              	BITB	$12
+0100 c07d 7e 12 34           	JMP	$1234
+0101 c080 bd 12 34           	JSR	$1234
+0102 c083 8d fe              LBSR	BSR	LBSR
+0103                         	END
+
+LBCC       c004
+LBCS       c002
+LBRN       c000
+LBSR       c083
+
+
+DID NOT ASSEMBLE!!! 
+20 Errors encountered

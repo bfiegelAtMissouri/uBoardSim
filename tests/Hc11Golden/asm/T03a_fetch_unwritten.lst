@@ -1,0 +1,6 @@
+0001                         * T03a  Jump to memory that was never written (Full Memory mode)
+0002                         
+0003 c000                    	ORG	$C000
+0004 c000 7e d0 00           	JMP	$D000
+0005                         	END
+

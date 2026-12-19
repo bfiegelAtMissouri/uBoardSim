@@ -1,0 +1,21 @@
+0001                         * T09  Expressions, number formats, and forward references
+0002                         *	Record the symbol table at the end of the List View, and the bytes of the two LDAA lines
+0003                         
+0004 0005                    A1	EQU	2+3*4
+0005 000a                    A3	EQU	%1010
+0006 000f                    A4	EQU	@17
+0007 0041                    A5	EQU	'A
+0008 003f                    A6	EQU	$FF&$0F|$30
+0009 c000                    	ORG	$C000
+0010 c000 b6 00 10           	LDAA	FWD		forward reference
+0011 c003 96 0a              	LDAA	A3		backward reference
+0012 0010                    FWD	EQU	$10
+0013 c005 cf                 	STOP
+0014                         	END
+
+A1         0005
+A3         000a
+A4         000f
+A5         0041
+A6         003f
+FWD        0010

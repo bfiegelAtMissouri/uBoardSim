@@ -1,0 +1,38 @@
+0001                         * P08 directive variants
+0002 b000                    	ORG	$B000
+0003 b000 41 42              S1	FCC	"AB"
+0004 b002 41 20 42           S2	FCC	/A B/
+0005 b005 43 44              S3	FCC	'CD'
+0006 b007 45 46              S4	FCC	#EF#
+0007 b009 00 01 00 02 03 04  F1	FDB	1,2,$0304
+0008 b00f                    R1	RMB	2+2
+0009 b013 00 00 00           Z1	ZMB	3
+0010 b016 00 00              B1	BSZ	2
+0011 b018 aa aa aa           FL	FILL	$AA,3
+0012 0000                    E1	EQU	*
+0013 0010                    E2	EQU	$10
+  line no. 14: Unrecognized Mnemonic: "set"
+0014                         E3	SET	$20
+0015 b040                    	ORG	$B000+$40
+0016 b040 01                 AFTER	FCB	1
+0017                         	END	$C000
+0018 b041 01                 	NOP
+0019 b042 02                 TAIL	FCB	2
+
+AFTER      b040
+B1         b016
+E1         0000
+E2         0010
+F1         b009
+FL         b018
+R1         b00f
+S1         b000
+S2         b002
+S3         b005
+S4         b007
+TAIL       b042
+Z1         b013
+
+
+DID NOT ASSEMBLE!!! 
+1 Error encountered

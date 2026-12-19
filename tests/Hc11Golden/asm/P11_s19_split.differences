@@ -1,0 +1,4 @@
+line 41: This source line ends with two carriage returns and a line feed (CR CR LF). Wookie does not end a line at a carriage return by itself, so it reads the next line (ORG $C100) as part of this one and ignores the ORG; the FCB and STOP then follow the NOPs at $C038. HC11Sim ends a line at each carriage return, so the FCB is at $C100. See WookieQuirks.md, "Assembler".
+Wookie line 42: Wookie's listing line for the merged lines 41 and 42.
+line 45: (follows from line 41)
+line 46: (follows from line 41)

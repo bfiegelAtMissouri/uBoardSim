@@ -1,0 +1,24 @@
+0001                         * T06  FCB lists with and without spaces; Variable Watch sizes
+0002                         
+0003 b000                    	ORG	$B000
+0004 b000 02 04 06 09 0b ff  N	FCB	2, 4, 6, 9, 11, $FF
+0005 b006 01 02 03           M	FCB	1,2,3
+0006 b009 12 34              W	FDB	$1234
+0007 b00b 41 42              S	FCC	/AB/
+0008                         
+0009 b010                    	ORG	$B010
+0010 b010                    R1	RMB	1
+0011 b011                    R2	RMB	2
+0012 b013                    R10	RMB	10
+0013                         
+0014 c000                    	ORG	$C000
+0015 c000 cf                 	STOP
+0016                         	END
+
+M          b006
+N          b000
+R1         b010
+R10        b013
+R2         b011
+S          b00b
+W          b009

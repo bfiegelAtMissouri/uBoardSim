@@ -1,0 +1,8 @@
+# 16 RTI interrupts during a loop with IDIV: TCNT at the start of each interrupt routine and the return address
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+memory 0100
+20 18 C0 0D 40 10 C0 0D 60 0A C0 0E 80 2E C0 0D
+A0 26 C0 0D C0 1E C0 0D E0 16 C0 0D 00 0E C0 0D
+20 0B C0 0C 40 2C C0 0D 60 24 C0 0D 80 1C C0 0D
+A0 14 C0 0D C0 0C C0 0D E0 32 C0 0D 00 2A C0 0D

@@ -1,0 +1,70 @@
+0001                         * T13  Ports (Briefcase mode)
+0002                         *	Before Run: click input LEDs PC0, PC1, PA0, and PE0 to light them
+0003                         
+0004 1000                    PORTA	EQU	$1000
+0005 1003                    PORTC	EQU	$1003
+0006 1004                    PORTB	EQU	$1004
+0007 1007                    DDRC	EQU	$1007
+0008 1008                    PORTD	EQU	$1008
+0009 1009                    DDRD	EQU	$1009
+0010 100a                    PORTE	EQU	$100A
+0011 1026                    PACTL	EQU	$1026
+0012                         
+0013 d000                    	ORG	$D000
+0014 d000                    VC	RMB	1		port C read
+0015 d001                    VA1	RMB	1		port A read, PACTL = 0
+0016 d002                    VA2	RMB	1		port A read, PACTL = $80
+0017 d003                    VA3	RMB	1		port A read, PACTL = $88
+0018 d004                    VD	RMB	1		port D read
+0019 d005                    VE	RMB	1		port E read
+0020 d006                    VB	RMB	1		port B read
+0021                         
+0022 c000                    	ORG	$C000
+0023 c000 86 f0              	LDAA	#$F0
+0024 c002 b7 10 07           	STAA	DDRC
+0025 c005 86 60              	LDAA	#$60
+0026 c007 b7 10 03           	STAA	PORTC
+0027 c00a b6 10 03           	LDAA	PORTC
+0028 c00d b7 d0 00           	STAA	VC
+0029 c010 86 ff              	LDAA	#$FF
+0030 c012 b7 10 00           	STAA	PORTA
+0031 c015 b6 10 00           	LDAA	PORTA
+0032 c018 b7 d0 01           	STAA	VA1
+0033 c01b 86 80              	LDAA	#$80
+0034 c01d b7 10 26           	STAA	PACTL
+0035 c020 b6 10 00           	LDAA	PORTA
+0036 c023 b7 d0 02           	STAA	VA2
+0037 c026 86 88              	LDAA	#$88
+0038 c028 b7 10 26           	STAA	PACTL
+0039 c02b b6 10 00           	LDAA	PORTA
+0040 c02e b7 d0 03           	STAA	VA3
+0041 c031 86 3f              	LDAA	#$3F
+0042 c033 b7 10 09           	STAA	DDRD
+0043 c036 86 ff              	LDAA	#$FF
+0044 c038 b7 10 08           	STAA	PORTD
+0045 c03b b6 10 08           	LDAA	PORTD
+0046 c03e b7 d0 04           	STAA	VD
+0047 c041 b6 10 0a           	LDAA	PORTE
+0048 c044 b7 d0 05           	STAA	VE
+0049 c047 86 a5              	LDAA	#$A5
+0050 c049 b7 10 04           	STAA	PORTB
+0051 c04c b6 10 04           	LDAA	PORTB
+0052 c04f b7 d0 06           	STAA	VB
+0053 c052 cf                 	STOP
+0054                         	END
+
+DDRC       1007
+DDRD       1009
+PACTL      1026
+PORTA      1000
+PORTB      1004
+PORTC      1003
+PORTD      1008
+PORTE      100a
+VA1        d001
+VA2        d002
+VA3        d003
+VB         d006
+VC         d000
+VD         d004
+VE         d005

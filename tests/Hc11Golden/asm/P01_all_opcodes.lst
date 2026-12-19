@@ -1,0 +1,370 @@
+0001                         * P01  every opcode in every addressing mode
+0002 c000                    	ORG	$C000
+0003 c000 1b                 	ABA
+0004 c001 3a                 	ABX
+0005 c002 18 3a              	ABY
+0006 c004 89 12              	ADCA	#$12
+0007 c006 99 12              	ADCA	$12
+0008 c008 b9 12 34           	ADCA	$1234
+0009 c00b a9 12              	ADCA	$12,X
+0010 c00d 18 a9 12           	ADCA	$12,Y
+0011 c010 c9 12              	ADCB	#$12
+0012 c012 d9 12              	ADCB	$12
+0013 c014 f9 12 34           	ADCB	$1234
+0014 c017 e9 12              	ADCB	$12,X
+0015 c019 18 e9 12           	ADCB	$12,Y
+0016 c01c 8b 12              	ADDA	#$12
+0017 c01e 9b 12              	ADDA	$12
+0018 c020 bb 12 34           	ADDA	$1234
+0019 c023 ab 12              	ADDA	$12,X
+0020 c025 18 ab 12           	ADDA	$12,Y
+0021 c028 cb 12              	ADDB	#$12
+0022 c02a db 12              	ADDB	$12
+0023 c02c fb 12 34           	ADDB	$1234
+0024 c02f eb 12              	ADDB	$12,X
+0025 c031 18 eb 12           	ADDB	$12,Y
+0026 c034 c3 12 34           	ADDD	#$1234
+0027 c037 d3 12              	ADDD	$12
+0028 c039 f3 12 34           	ADDD	$1234
+0029 c03c e3 12              	ADDD	$12,X
+0030 c03e 18 e3 12           	ADDD	$12,Y
+0031 c041 84 12              	ANDA	#$12
+0032 c043 94 12              	ANDA	$12
+0033 c045 b4 12 34           	ANDA	$1234
+0034 c048 a4 12              	ANDA	$12,X
+0035 c04a 18 a4 12           	ANDA	$12,Y
+0036 c04d c4 12              	ANDB	#$12
+0037 c04f d4 12              	ANDB	$12
+0038 c051 f4 12 34           	ANDB	$1234
+0039 c054 e4 12              	ANDB	$12,X
+0040 c056 18 e4 12           	ANDB	$12,Y
+0041 c059 78 12 34           	ASL	$1234
+0042 c05c 68 12              	ASL	$12,X
+0043 c05e 18 68 12           	ASL	$12,Y
+0044 c061 48                 	ASLA
+0045 c062 58                 	ASLB
+0046 c063 05                 	ASLD
+0047 c064 77 12 34           	ASR	$1234
+0048 c067 67 12              	ASR	$12,X
+0049 c069 18 67 12           	ASR	$12,Y
+0050 c06c 47                 	ASRA
+0051 c06d 57                 	ASRB
+0052 c06e 01                 T1	NOP
+0053 c06f 24 fd              	BCC	T1
+0054 c071 15 12 34           	BCLR	$12 $34
+0055 c074 1d 12 34           	BCLR	$12,X $34
+0056 c077 18 1d 12 34        	BCLR	$12,Y $34
+0057 c07b 01                 T2	NOP
+0058 c07c 25 fd              	BCS	T2
+0059 c07e 01                 T3	NOP
+0060 c07f 27 fd              	BEQ	T3
+0061 c081 01                 T4	NOP
+0062 c082 2c fd              	BGE	T4
+0063 c084 01                 T5	NOP
+0064 c085 2e fd              	BGT	T5
+0065 c087 01                 T6	NOP
+0066 c088 22 fd              	BHI	T6
+0067 c08a 01                 T7	NOP
+0068 c08b 24 fd              	BHS	T7
+0069 c08d 85 12              	BITA	#$12
+0070 c08f 95 12              	BITA	$12
+0071 c091 b5 12 34           	BITA	$1234
+0072 c094 a5 12              	BITA	$12,X
+0073 c096 18 a5 12           	BITA	$12,Y
+0074 c099 c5 12              	BITB	#$12
+0075 c09b d5 12              	BITB	$12
+0076 c09d f5 12 34           	BITB	$1234
+0077 c0a0 e5 12              	BITB	$12,X
+0078 c0a2 18 e5 12           	BITB	$12,Y
+0079 c0a5 01                 T8	NOP
+0080 c0a6 2f fd              	BLE	T8
+0081 c0a8 01                 T9	NOP
+0082 c0a9 25 fd              	BLO	T9
+0083 c0ab 01                 T10	NOP
+0084 c0ac 23 fd              	BLS	T10
+0085 c0ae 01                 T11	NOP
+0086 c0af 2d fd              	BLT	T11
+0087 c0b1 01                 T12	NOP
+0088 c0b2 2b fd              	BMI	T12
+0089 c0b4 01                 T13	NOP
+0090 c0b5 26 fd              	BNE	T13
+0091 c0b7 01                 T14	NOP
+0092 c0b8 2a fd              	BPL	T14
+0093 c0ba 01                 T15	NOP
+0094 c0bb 20 fd              	BRA	T15
+0095 c0bd 01                 T16	NOP
+0096 c0be 13 12 34 fb        	BRCLR	$12 $34 T16
+0097 c0c2 01                 T17	NOP
+0098 c0c3 1f 12 34 fb        	BRCLR	$12,X $34 T17
+0099 c0c7 01                 T18	NOP
+0100 c0c8 18 1f 12 34 fa     	BRCLR	$12,Y $34 T18
+0101 c0cd 01                 T19	NOP
+0102 c0ce 21 fd              	BRN	T19
+0103 c0d0 01                 T20	NOP
+0104 c0d1 12 12 34 fb        	BRSET	$12 $34 T20
+0105 c0d5 01                 T21	NOP
+0106 c0d6 1e 12 34 fb        	BRSET	$12,X $34 T21
+0107 c0da 01                 T22	NOP
+0108 c0db 18 1e 12 34 fa     	BRSET	$12,Y $34 T22
+0109 c0e0 14 12 34           	BSET	$12 $34
+0110 c0e3 1c 12 34           	BSET	$12,X $34
+0111 c0e6 18 1c 12 34        	BSET	$12,Y $34
+0112 c0ea 01                 T23	NOP
+0113 c0eb 8d fd              	BSR	T23
+0114 c0ed 01                 T24	NOP
+0115 c0ee 28 fd              	BVC	T24
+0116 c0f0 01                 T25	NOP
+0117 c0f1 29 fd              	BVS	T25
+0118 c0f3 11                 	CBA
+0119 c0f4 0c                 	CLC
+0120 c0f5 0e                 	CLI
+0121 c0f6 7f 12 34           	CLR	$1234
+0122 c0f9 6f 12              	CLR	$12,X
+0123 c0fb 18 6f 12           	CLR	$12,Y
+0124 c0fe 4f                 	CLRA
+0125 c0ff 5f                 	CLRB
+0126 c100 0a                 	CLV
+0127 c101 81 12              	CMPA	#$12
+0128 c103 91 12              	CMPA	$12
+0129 c105 b1 12 34           	CMPA	$1234
+0130 c108 a1 12              	CMPA	$12,X
+0131 c10a 18 a1 12           	CMPA	$12,Y
+0132 c10d c1 12              	CMPB	#$12
+0133 c10f d1 12              	CMPB	$12
+0134 c111 f1 12 34           	CMPB	$1234
+0135 c114 e1 12              	CMPB	$12,X
+0136 c116 18 e1 12           	CMPB	$12,Y
+0137 c119 73 12 34           	COM	$1234
+0138 c11c 63 12              	COM	$12,X
+0139 c11e 18 63 12           	COM	$12,Y
+0140 c121 43                 	COMA
+0141 c122 53                 	COMB
+0142 c123 1a 83 12 34        	CPD	#$1234
+0143 c127 1a 93 12           	CPD	$12
+0144 c12a 1a b3 12 34        	CPD	$1234
+0145 c12e 1a a3 12           	CPD	$12,X
+0146 c131 cd a3 12           	CPD	$12,Y
+0147 c134 8c 12 34           	CPX	#$1234
+0148 c137 9c 12              	CPX	$12
+0149 c139 bc 12 34           	CPX	$1234
+0150 c13c ac 12              	CPX	$12,X
+0151 c13e cd ac 12           	CPX	$12,Y
+0152 c141 18 8c 12 34        	CPY	#$1234
+0153 c145 18 9c 12           	CPY	$12
+0154 c148 18 bc 12 34        	CPY	$1234
+0155 c14c 1a ac 12           	CPY	$12,X
+0156 c14f 18 ac 12           	CPY	$12,Y
+0157 c152 19                 	DAA
+0158 c153 7a 12 34           	DEC	$1234
+0159 c156 6a 12              	DEC	$12,X
+0160 c158 18 6a 12           	DEC	$12,Y
+0161 c15b 4a                 	DECA
+0162 c15c 5a                 	DECB
+0163 c15d 34                 	DES
+0164 c15e 09                 	DEX
+0165 c15f 18 09              	DEY
+0166 c161 88 12              	EORA	#$12
+0167 c163 98 12              	EORA	$12
+0168 c165 b8 12 34           	EORA	$1234
+0169 c168 a8 12              	EORA	$12,X
+0170 c16a 18 a8 12           	EORA	$12,Y
+0171 c16d c8 12              	EORB	#$12
+0172 c16f d8 12              	EORB	$12
+0173 c171 f8 12 34           	EORB	$1234
+0174 c174 e8 12              	EORB	$12,X
+0175 c176 18 e8 12           	EORB	$12,Y
+0176 c179 03                 	FDIV
+0177 c17a 02                 	IDIV
+0178 c17b 7c 12 34           	INC	$1234
+0179 c17e 6c 12              	INC	$12,X
+0180 c180 18 6c 12           	INC	$12,Y
+0181 c183 4c                 	INCA
+0182 c184 5c                 	INCB
+0183 c185 31                 	INS
+0184 c186 08                 	INX
+0185 c187 18 08              	INY
+0186 c189 7e 12 34           	JMP	$1234
+0187 c18c 6e 12              	JMP	$12,X
+0188 c18e 18 6e 12           	JMP	$12,Y
+0189 c191 9d 12              	JSR	$12
+0190 c193 bd 12 34           	JSR	$1234
+0191 c196 ad 12              	JSR	$12,X
+0192 c198 18 ad 12           	JSR	$12,Y
+0193 c19b 86 12              	LDAA	#$12
+0194 c19d 96 12              	LDAA	$12
+0195 c19f b6 12 34           	LDAA	$1234
+0196 c1a2 a6 12              	LDAA	$12,X
+0197 c1a4 18 a6 12           	LDAA	$12,Y
+0198 c1a7 c6 12              	LDAB	#$12
+0199 c1a9 d6 12              	LDAB	$12
+0200 c1ab f6 12 34           	LDAB	$1234
+0201 c1ae e6 12              	LDAB	$12,X
+0202 c1b0 18 e6 12           	LDAB	$12,Y
+0203 c1b3 cc 12 34           	LDD	#$1234
+0204 c1b6 dc 12              	LDD	$12
+0205 c1b8 fc 12 34           	LDD	$1234
+0206 c1bb ec 12              	LDD	$12,X
+0207 c1bd 18 ec 12           	LDD	$12,Y
+0208 c1c0 8e 12 34           	LDS	#$1234
+0209 c1c3 9e 12              	LDS	$12
+0210 c1c5 be 12 34           	LDS	$1234
+0211 c1c8 ae 12              	LDS	$12,X
+0212 c1ca 18 ae 12           	LDS	$12,Y
+0213 c1cd ce 12 34           	LDX	#$1234
+0214 c1d0 de 12              	LDX	$12
+0215 c1d2 fe 12 34           	LDX	$1234
+0216 c1d5 ee 12              	LDX	$12,X
+0217 c1d7 cd ee 12           	LDX	$12,Y
+0218 c1da 18 ce 12 34        	LDY	#$1234
+0219 c1de 18 de 12           	LDY	$12
+0220 c1e1 18 fe 12 34        	LDY	$1234
+0221 c1e5 1a ee 12           	LDY	$12,X
+0222 c1e8 18 ee 12           	LDY	$12,Y
+0223 c1eb 78 12 34           	LSL	$1234
+0224 c1ee 68 12              	LSL	$12,X
+0225 c1f0 18 68 12           	LSL	$12,Y
+0226 c1f3 48                 	LSLA
+0227 c1f4 58                 	LSLB
+0228 c1f5 05                 	LSLD
+0229 c1f6 74 12 34           	LSR	$1234
+0230 c1f9 64 12              	LSR	$12,X
+0231 c1fb 18 64 12           	LSR	$12,Y
+0232 c1fe 44                 	LSRA
+0233 c1ff 54                 	LSRB
+0234 c200 04                 	LSRD
+0235 c201 3d                 	MUL
+0236 c202 70 12 34           	NEG	$1234
+0237 c205 60 12              	NEG	$12,X
+0238 c207 18 60 12           	NEG	$12,Y
+0239 c20a 40                 	NEGA
+0240 c20b 50                 	NEGB
+0241 c20c 01                 	NOP
+0242 c20d 8a 12              	ORAA	#$12
+0243 c20f 9a 12              	ORAA	$12
+0244 c211 ba 12 34           	ORAA	$1234
+0245 c214 aa 12              	ORAA	$12,X
+0246 c216 18 aa 12           	ORAA	$12,Y
+0247 c219 ca 12              	ORAB	#$12
+0248 c21b da 12              	ORAB	$12
+0249 c21d fa 12 34           	ORAB	$1234
+0250 c220 ea 12              	ORAB	$12,X
+0251 c222 18 ea 12           	ORAB	$12,Y
+0252 c225 36                 	PSHA
+0253 c226 37                 	PSHB
+0254 c227 3c                 	PSHX
+0255 c228 18 3c              	PSHY
+0256 c22a 32                 	PULA
+0257 c22b 33                 	PULB
+0258 c22c 38                 	PULX
+0259 c22d 18 38              	PULY
+0260 c22f 79 12 34           	ROL	$1234
+0261 c232 69 12              	ROL	$12,X
+0262 c234 18 69 12           	ROL	$12,Y
+0263 c237 49                 	ROLA
+0264 c238 59                 	ROLB
+0265 c239 76 12 34           	ROR	$1234
+0266 c23c 66 12              	ROR	$12,X
+0267 c23e 18 66 12           	ROR	$12,Y
+0268 c241 46                 	RORA
+0269 c242 56                 	RORB
+0270 c243 3b                 	RTI
+0271 c244 39                 	RTS
+0272 c245 10                 	SBA
+0273 c246 82 12              	SBCA	#$12
+0274 c248 92 12              	SBCA	$12
+0275 c24a b2 12 34           	SBCA	$1234
+0276 c24d a2 12              	SBCA	$12,X
+0277 c24f 18 a2 12           	SBCA	$12,Y
+0278 c252 c2 12              	SBCB	#$12
+0279 c254 d2 12              	SBCB	$12
+0280 c256 f2 12 34           	SBCB	$1234
+0281 c259 e2 12              	SBCB	$12,X
+0282 c25b 18 e2 12           	SBCB	$12,Y
+0283 c25e 0d                 	SEC
+0284 c25f 0f                 	SEI
+0285 c260 0b                 	SEV
+0286 c261 97 12              	STAA	$12
+0287 c263 b7 12 34           	STAA	$1234
+0288 c266 a7 12              	STAA	$12,X
+0289 c268 18 a7 12           	STAA	$12,Y
+0290 c26b d7 12              	STAB	$12
+0291 c26d f7 12 34           	STAB	$1234
+0292 c270 e7 12              	STAB	$12,X
+0293 c272 18 e7 12           	STAB	$12,Y
+0294 c275 dd 12              	STD	$12
+0295 c277 fd 12 34           	STD	$1234
+0296 c27a ed 12              	STD	$12,X
+0297 c27c 18 ed 12           	STD	$12,Y
+0298 c27f cf                 	STOP
+0299 c280 9f 12              	STS	$12
+0300 c282 bf 12 34           	STS	$1234
+0301 c285 af 12              	STS	$12,X
+0302 c287 18 af 12           	STS	$12,Y
+0303 c28a df 12              	STX	$12
+0304 c28c ff 12 34           	STX	$1234
+0305 c28f ef 12              	STX	$12,X
+0306 c291 cd ef 12           	STX	$12,Y
+0307 c294 18 df 12           	STY	$12
+0308 c297 18 ff 12 34        	STY	$1234
+0309 c29b 1a ef 12           	STY	$12,X
+0310 c29e 18 ef 12           	STY	$12,Y
+0311 c2a1 80 12              	SUBA	#$12
+0312 c2a3 90 12              	SUBA	$12
+0313 c2a5 b0 12 34           	SUBA	$1234
+0314 c2a8 a0 12              	SUBA	$12,X
+0315 c2aa 18 a0 12           	SUBA	$12,Y
+0316 c2ad c0 12              	SUBB	#$12
+0317 c2af d0 12              	SUBB	$12
+0318 c2b1 f0 12 34           	SUBB	$1234
+0319 c2b4 e0 12              	SUBB	$12,X
+0320 c2b6 18 e0 12           	SUBB	$12,Y
+0321 c2b9 83 12 34           	SUBD	#$1234
+0322 c2bc 93 12              	SUBD	$12
+0323 c2be b3 12 34           	SUBD	$1234
+0324 c2c1 a3 12              	SUBD	$12,X
+0325 c2c3 18 a3 12           	SUBD	$12,Y
+0326 c2c6 3f                 	SWI
+0327 c2c7 16                 	TAB
+0328 c2c8 06                 	TAP
+0329 c2c9 17                 	TBA
+0330 c2ca 07                 	TPA
+0331 c2cb 7d 12 34           	TST	$1234
+0332 c2ce 6d 12              	TST	$12,X
+0333 c2d0 18 6d 12           	TST	$12,Y
+0334 c2d3 4d                 	TSTA
+0335 c2d4 5d                 	TSTB
+0336 c2d5 30                 	TSX
+0337 c2d6 18 30              	TSY
+0338 c2d8 35                 	TXS
+0339 c2d9 18 35              	TYS
+0340 c2db 3e                 	WAI
+0341 c2dc 8f                 	XGDX
+0342 c2dd 18 8f              	XGDY
+0343 c2df cf                 	STOP
+0344                         	END
+
+T1         c06e
+T10        c0ab
+T11        c0ae
+T12        c0b1
+T13        c0b4
+T14        c0b7
+T15        c0ba
+T16        c0bd
+T17        c0c2
+T18        c0c7
+T19        c0cd
+T2         c07b
+T20        c0d0
+T21        c0d5
+T22        c0da
+T23        c0ea
+T24        c0ed
+T25        c0f0
+T3         c07e
+T4         c081
+T5         c084
+T6         c087
+T7         c08a
+T8         c0a5
+T9         c0a8

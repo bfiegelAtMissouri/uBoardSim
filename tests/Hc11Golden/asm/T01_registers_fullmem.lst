@@ -1,0 +1,13 @@
+0001                         * T01  Full Memory mode: registers after Assemble, and the memory map
+0002                         *	PORTC address $1003 is used here as ordinary memory
+0003                         
+0004 c000                    	ORG	$C000
+0005 c000 01                 	NOP
+0006 c001 86 11              	LDAA	#$11
+0007 c003 b7 03 00           	STAA	$0300		outside $0000-$01FF
+0008 c006 b7 80 00           	STAA	$8000
+0009 c009 b7 10 03           	STAA	$1003		register area in Full Memory mode
+0010 c00c f6 10 03           	LDAB	$1003
+0011 c00f cf                 	STOP
+0012                         	END
+

@@ -1,0 +1,35 @@
+0001                         * T15  Display (Briefcase mode): how do port B and port C drive it?
+0002                         *	Open the Display window and Step through, noting the display after each STAA PORTB
+0003                         
+0004 1003                    PORTC	EQU	$1003
+0005 1004                    PORTB	EQU	$1004
+0006 1007                    DDRC	EQU	$1007
+0007                         
+0008 c000                    	ORG	$C000
+0009 c000 86 ff              	LDAA	#$FF
+0010 c002 b7 10 07           	STAA	DDRC
+0011 c005 7f 10 03           	CLR	PORTC
+0012 c008 86 41              	LDAA	#'A
+0013 c00a b7 10 04           	STAA	PORTB		PORTC = 0
+0014 c00d 7c 10 03           	INC	PORTC
+0015 c010 86 42              	LDAA	#'B
+0016 c012 b7 10 04           	STAA	PORTB		PORTC = 1
+0017 c015 7c 10 03           	INC	PORTC
+0018 c018 86 43              	LDAA	#'C
+0019 c01a b7 10 04           	STAA	PORTB		PORTC = 2
+0020 c01d 7c 10 03           	INC	PORTC
+0021 c020 86 44              	LDAA	#'D
+0022 c022 b7 10 04           	STAA	PORTB		PORTC = 3
+0023 c025 7c 10 03           	INC	PORTC
+0024 c028 86 45              	LDAA	#'E
+0025 c02a b7 10 04           	STAA	PORTB		PORTC = 4
+0026 c02d 86 80              	LDAA	#$80
+0027 c02f b7 10 03           	STAA	PORTC
+0028 c032 86 46              	LDAA	#'F
+0029 c034 b7 10 04           	STAA	PORTB		PORTC = $80
+0030 c037 cf                 	STOP
+0031                         	END
+
+DDRC       1007
+PORTB      1004
+PORTC      1003

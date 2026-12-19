@@ -1,0 +1,22 @@
+0001                         * T20  Does the timer counter TCNT count? (Briefcase mode)
+0002                         
+0003 100e                    TCNT	EQU	$100E
+0004                         
+0005 d000                    	ORG	$D000
+0006 d000                    T1	RMB	2
+0007 d002                    T2	RMB	2
+0008                         
+0009 c000                    	ORG	$C000
+0010 c000 fc 10 0e           	LDD	TCNT
+0011 c003 fd d0 00           	STD	T1
+0012 c006 01                 	NOP
+0013 c007 01                 	NOP
+0014 c008 01                 	NOP
+0015 c009 fc 10 0e           	LDD	TCNT
+0016 c00c fd d0 02           	STD	T2
+0017 c00f cf                 	STOP
+0018                         	END
+
+T1         d000
+T2         d002
+TCNT       100e

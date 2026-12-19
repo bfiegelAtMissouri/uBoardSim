@@ -1,0 +1,24 @@
+0001                         * T17b  XIRQ after clearing the X bit with TAP
+0002                         
+0003 d000                    	ORG	$D000
+0004 d000                    COUNT	RMB	1
+0005                         
+0006 c000                    	ORG	$C000
+0007 c000 8e 01 ff           	LDS	#$01FF
+0008 c003 7f d0 00           	CLR	COUNT
+0009 c006 07                 	TPA
+0010 c007 84 bf              	ANDA	#$BF		clear X
+0011 c009 06                 	TAP
+0012 c00a 20 fe              WHILE	BRA	WHILE
+0013                         
+0014 e000                    	ORG	$E000
+0015 e000 7c d0 00           XISR	INC	COUNT
+0016 e003 3b                 	RTI
+0017                         
+0018 fff4                    	ORG	$FFF4
+0019 fff4 e0 00              	FDB	XISR
+0020                         	END
+
+COUNT      d000
+WHILE      c00a
+XISR       e000

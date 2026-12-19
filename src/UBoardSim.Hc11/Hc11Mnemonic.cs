@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace UBoardSim.Hc11;
+
+/// <summary>Canonical 68HC11 mnemonics, used to dispatch execution without string comparison.</summary>
+public enum Hc11Mnemonic
+{
+    ABA, ABX, ABY, ADCA, ADCB, ADDA, ADDB, ADDD, ANDA, ANDB, ASL, ASLA, ASLB, ASLD, ASR, ASRA, ASRB,
+    BCC, BCLR, BCS, BEQ, BGE, BGT, BHI, BHS, BITA, BITB, BLE, BLO, BLS, BLT, BMI, BNE, BPL, BRA,
+    BRCLR, BRN, BRSET, BSET, BSR, BVC, BVS, CBA, CLC, CLI, CLR, CLRA, CLRB, CLV, CMPA, CMPB, COM,
+    COMA, COMB, CPD, CPX, CPY, DAA, DEC, DECA, DECB, DES, DEX, DEY, EORA, EORB, FDIV, IDIV, INC,
+    INCA, INCB, INS, INX, INY, JMP, JSR, LDAA, LDAB, LDD, LDS, LDX, LDY, LSL, LSLA, LSLB, LSLD, LSR,
+    LSRA, LSRB, LSRD, MUL, NEG, NEGA, NEGB, NOP, ORAA, ORAB, PSHA, PSHB, PSHX, PSHY, PULA, PULB,
+    PULX, PULY, ROL, ROLA, ROLB, ROR, RORA, RORB, RTI, RTS, SBA, SBCA, SBCB, SEC, SEI, SEV, STAA,
+    STAB, STD, STOP, STS, STX, STY, SUBA, SUBB, SUBD, SWI, TAB, TAP, TBA, TPA, TST, TSTA, TSTB,
+    TSX, TSY, TXS, TYS, WAI, XGDX, XGDY,
+}

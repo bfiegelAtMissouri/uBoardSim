@@ -1,0 +1,33 @@
+0001                         * P07 direct versus extended and immediate sizes
+0002 c000                    	ORG	$C000
+0003 c000 96 ff              	LDAA	$FF
+0004 c002 b6 01 00           	LDAA	$100
+0005 c005 96 00              	LDAA	$0
+0006 c007 96 00              	LDAA	<$100
+0007 c009 b6 00 10           	LDAA	>$10
+0008 c00c 86 ff              	LDAA	#$FF
+0009 c00e 86 00              	LDAA	#$100
+0010 c010 86 ff              	LDAA	#-1
+0011 c012 cc 00 00           	LDD	#$10000
+0012 c015 ce ff ff           	LDX	#-1
+0013 c018 7e 00 10           	JMP	$10
+0014 c01b 9d 10              	JSR	$10
+0015 c01d a6 ff              	LDAA	255,X
+  line no. 16: Offset out-of-range
+0016 c01f a6 00              	LDAA	256,X
+  line no. 17: Offset out-of-range
+0017 c021 a6 ff              	LDAA	-1,X
+0018 c023 1c 10 01           	BSET	$10,X $01
+0019 c026 1c 10 00           	BSET	$10,X,$01
+0020 c029 14 10 01           	BSET	$10 #$01
+0021 c02c 12 10 01 00        	BRSET	$10 $01 HERE
+  line no. 22: Branch out of Range
+0022 c030 1f 10 01 fc        HERE	BRCLR	$10,$01,HERE
+0023 c034 cf                 	STOP
+0024                         	END
+
+HERE       c030
+
+
+DID NOT ASSEMBLE!!! 
+3 Errors encountered

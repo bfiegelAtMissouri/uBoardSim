@@ -1,0 +1,8 @@
+# 16 OC2 interrupts during a NOP loop: TCNT at the start of each interrupt routine and the return address
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+memory 0100
+10 11 C0 14 14 E3 C0 13 19 B5 C0 12 1E 86 C0 15
+23 58 C0 14 28 2A C0 13 2C FC C0 12 31 D0 C0 12
+36 A1 C0 15 3B 73 C0 14 40 45 C0 13 45 17 C0 12
+49 E8 C0 15 4E BA C0 14 53 8C C0 13 58 5E C0 12

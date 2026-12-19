@@ -1,0 +1,9 @@
+# Display: the write made while PIOC is $03 is lost; after PIOC is cleared, the next write shows
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, display from the 4 Character Display window.
+mode Briefcase
+register A 2
+register B 59
+register PC C01A
+register CCR 50
+display "   Y"
+display-warning no

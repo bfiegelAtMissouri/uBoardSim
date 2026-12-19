@@ -1,0 +1,39 @@
+0001                         * P02 number formats
+0002 b000                    	ORG	$B000
+0003 b000 0a                 D1	FCB	10
+0004 b001 1f                 H1	FCB	$1F
+0005 b002 1f                 H2	FCB	$1f
+0006 b003 0a                 B1	FCB	%1010
+0007 b004 0f                 O1	FCB	@17
+0008 b005 41                 C1	FCB	'A
+0009 b006 ff                 N1	FCB	-1
+0010 b007 ff                 N2	FCB	255
+  line no. 11: Value truncated
+0011 b008 00                 N3	FCB	256
+0012 b009 00                 X1	FCB	0x1F
+0013 b00a 01                 X2	FCB	1FH
+0014 b00b 00                 X3	FCB	$
+0015 b00c ff fe              Q1	FDB	-2
+0016 b00e ff ff              Q2	FDB	65535
+0017 b010 00 00              Q3	FDB	65536
+0018                         	END
+
+B1         b003
+C1         b005
+D1         b000
+H1         b001
+H2         b002
+N1         b006
+N2         b007
+N3         b008
+O1         b004
+Q1         b00c
+Q2         b00e
+Q3         b010
+X1         b009
+X2         b00a
+X3         b00b
+
+
+DID NOT ASSEMBLE!!! 
+1 Error encountered

@@ -1,0 +1,26 @@
+0001                         * T14  Strobe A (Briefcase mode): STRA, STAF, PORTCL
+0002                         *	Run. While it runs, set port C input LEDs to some pattern, then apply STRA if the Port C window has a way to
+0003                         *	do so. The loop ends when STAF is set.
+0004                         
+0005 1002                    PIOC	EQU	$1002
+0006 1005                    PORTCL	EQU	$1005
+0007                         
+0008 d000                    	ORG	$D000
+0009 d000                    LATCH	RMB	1
+0010 d001                    AFTER	RMB	1
+0011                         
+0012 c000                    	ORG	$C000
+0013 c000 b6 10 02           WHILE	LDAA	PIOC		while (STAF == 0)
+0014 c003 2a fb              	BPL	WHILE
+0015 c005 b6 10 05           	LDAA	PORTCL
+0016 c008 b7 d0 00           	STAA	LATCH
+0017 c00b b6 10 02           	LDAA	PIOC
+0018 c00e b7 d0 01           	STAA	AFTER		STAF should now be 0
+0019 c011 cf                 	STOP
+0020                         	END
+
+AFTER      d001
+LATCH      d000
+PIOC       1002
+PORTCL     1005
+WHILE      c000

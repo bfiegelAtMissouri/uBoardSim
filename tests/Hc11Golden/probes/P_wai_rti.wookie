@@ -1,0 +1,12 @@
+# WAI woken by the RTI interrupt (RTIF already set when the program starts)
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+register A 20
+register B 19
+register X 0
+register Y 0
+register SP 1FF
+register PC C015
+register CCR 50
+memory 0000
+02 00 10 20 19

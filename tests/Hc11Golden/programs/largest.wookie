@@ -1,0 +1,14 @@
+# largest.asm run in Wookie 2.3.6 (FullMemory mode); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+register A 5B
+register B 0
+register X B005
+register Y 0
+register SP 0
+register PC C013
+register CCR 50
+memory B000
+17 07 5B 2A 40 5B 00 00 00 00 00 00 00 00 00 00
+memory C000
+CE B0 00 C6 05 4F A1 00 24 02 A6 00 08 5A 26 F6
+B7 B0 05 CF 00 00 00 00 00 00 00 00 00 00 00 00

@@ -1,0 +1,9 @@
+0001                         * T11  STOP: what happens when you press Step after STOP?
+0002                         
+0003 c000                    	ORG	$C000
+0004 c000 86 01              	LDAA	#1
+0005 c002 cf                 	STOP
+0006 c003 86 02              	LDAA	#2
+0007 c005 cf                 	STOP
+0008                         	END
+

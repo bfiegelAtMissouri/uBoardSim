@@ -1,0 +1,23 @@
+0001                         * T17  XIRQ (Briefcase mode): is the X bit set after Assemble, and can TAP clear it?
+0002                         *	Run, press XIRQ twice (on, off), Stop, and record COUNT. Then see the checklist.
+0003                         
+0004 d000                    	ORG	$D000
+0005 d000                    COUNT	RMB	1
+0006                         
+0007 c000                    	ORG	$C000
+0008 c000 8e 01 ff           	LDS	#$01FF
+0009 c003 7f d0 00           	CLR	COUNT
+0010 c006 0e                 	CLI
+0011 c007 20 fe              WHILE	BRA	WHILE
+0012                         
+0013 e000                    	ORG	$E000
+0014 e000 7c d0 00           XISR	INC	COUNT
+0015 e003 3b                 	RTI
+0016                         
+0017 fff4                    	ORG	$FFF4
+0018 fff4 e0 00              	FDB	XISR
+0019                         	END
+
+COUNT      d000
+WHILE      c007
+XISR       e000

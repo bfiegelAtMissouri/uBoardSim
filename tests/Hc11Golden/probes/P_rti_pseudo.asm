@@ -1,0 +1,25 @@
+* RTI interrupt through Wookie's Briefcase pseudo-vector at $00EB
+	ORG	$0000
+CNT	FCB	0
+T0	FDB	0
+T1	FDB	0
+	ORG	$C000
+	LDS	#$01FF
+	LDD	$100E
+	STD	T0
+	LDAA	#$40
+	STAA	$1024		TMSK2: RTII
+	CLI
+WAIT	LDAA	CNT
+	CMPA	#3
+	BLO	WAIT
+	SEI
+	LDD	$100E
+	STD	T1
+	STOP
+ISR	LDAA	#$40
+	STAA	$1025		clear RTIF
+	INC	CNT
+	RTI
+	ORG	$00EB
+	JMP	ISR

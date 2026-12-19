@@ -1,0 +1,12 @@
+0001                         * T03b  Read a variable that was never written (Full Memory mode)
+0002                         
+0003 b000                    	ORG	$B000
+0004 b000                    VAR	RMB	1
+0005                         
+0006 c000                    	ORG	$C000
+0007 c000 86 55              	LDAA	#$55
+0008 c002 b6 b0 00           	LDAA	VAR
+0009 c005 cf                 	STOP
+0010                         	END
+
+VAR        b000

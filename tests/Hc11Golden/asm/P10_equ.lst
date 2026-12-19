@@ -1,0 +1,29 @@
+0001                         * P10 EQU and forward references
+0002 c000                    	ORG	$C000
+0003 c000 b6 00 30           	LDAA	FWD
+0004 c003 b6 10 30           	LDAA	FWD2
+0005 c006 b6 00 20           	LDAA	BACK
+0006 0020                    BACK	EQU	$20
+0007 0030                    FWD	EQU	$30
+0008 1030                    FWD2	EQU	$1030
+0009 c009 86 30              	LDAA	#FWD
+  line no. 10: Phasing Error
+0010 0006                    X1	EQU	Y1+1
+0011 0005                    Y1	EQU	5
+0012 c00b 86 01              	LDAA	#X1
+0013 0000                    NOEXERCISE	EQU
+  line no. 14: EQU requires label
+0014 c00d                    	EQU	5
+0015 c00d cf                 	STOP
+0016                         	END
+
+BACK       0020
+FWD        0030
+FWD2       1030
+NOEXERCISE      0000
+X1         0001
+Y1         0005
+
+
+DID NOT ASSEMBLE!!! 
+2 Errors encountered

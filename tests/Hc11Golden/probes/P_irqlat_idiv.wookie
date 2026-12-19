@@ -1,0 +1,12 @@
+# When the RTI interrupt is taken during a loop with IDIV
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+register A C0
+register B 0D
+register X 1F7
+register Y 0
+register SP 1F6
+register PC C01B
+register CCR 59
+memory 0000
+20 2A C0 0D

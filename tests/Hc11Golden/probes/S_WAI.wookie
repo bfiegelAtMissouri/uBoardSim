@@ -1,0 +1,9 @@
+# WAI before any LDS: not checked; it stacks the registers and waits
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+stop Waiting
+register A 0
+register B 0
+register X 0
+register Y 0
+register SP FFF7

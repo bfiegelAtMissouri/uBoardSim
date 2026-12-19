@@ -1,0 +1,33 @@
+0001                         * T10  Labels, comments, bit instructions, and forced addressing
+0002                         *	Record which line numbers show an error, and the bytes for each line
+0003                         
+0004 c000                    	ORG	$C000
+0005 c000 01                 loop	NOP
+0006 c001 01                 LOOP	NOP
+0007 c002 01                 COLON:	NOP
+0008                         ALONE
+0009 c003 01                 ABCDEFGHIJKLMNOPQRST	NOP
+0010 c004 01                 	NOP		; semicolon comment
+0011                         ; semicolon in column 1
+0012 c005 14 10 80           	BSET	$10 $80
+0013 c008 1c 10 50           	BSET	$10,$80
+0014 c00b 1c 10 80           	BSET	$10,#$80
+0015 c00e 1e 00 80 ef        	BRSET	0,X $80 LOOP
+  line no. 16: Branch out of Range
+0016 c012 1e 00 00 fc        	BRSET	0,X,#$80,LOOP
+0017 c016 96 10              	LDAA	<$10
+0018 c018 b6 00 10           	LDAA	>$10
+0019 c01b a6 00              	LDAA	,X
+0020 c01d b6 c0 03           	LDAA	ALONE
+0021 c020 cf                 	STOP
+0022                         	END
+
+ABCDEFGHIJKLMNOPQRST c003
+ALONE      c003
+COLON      c002
+LOOP       c001
+loop       c000
+
+
+DID NOT ASSEMBLE!!! 
+1 Error encountered

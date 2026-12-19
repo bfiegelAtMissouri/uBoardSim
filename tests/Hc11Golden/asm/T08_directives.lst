@@ -1,0 +1,27 @@
+0001                         * T08  Which directives does Wookie accept?
+0002                         *	Record which line numbers show an error, and the bytes listed for each line
+0003                         
+0004 c000                    	ORG	$C000
+0005 c000 00 00              Z1	BSZ	2
+0006 c002 00 00              Z2	ZMB	2
+0007 c004 aa aa              F1	FILL	$AA,2
+0008                         	OPT	l
+Z:\tmp\claude-0\-home-claude\526946c6-ca01-5ed7-8826-fc09db115ecc\scratchpad\wookie\tests\~tmp.asm                                   page   2
+0010                         	NAM	TEST
+0011                         	TTL	TEST
+0012                         	SPC	1
+  line no. 13: Unrecognized Mnemonic: "ifd"
+0013                         	IFD	Z1
+0014 c006 01                 	NOP
+  line no. 15: Unrecognized Mnemonic: "endif"
+0015                         	ENDIF
+0016 c007 cf                 	STOP
+0017                         	END
+
+F1         c004
+Z1         c000
+Z2         c002
+
+
+DID NOT ASSEMBLE!!! 
+2 Errors encountered

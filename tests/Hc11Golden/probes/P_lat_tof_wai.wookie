@@ -1,0 +1,8 @@
+# 16 TOF interrupts ending WAI: TCNT at the start of each routine and the return address
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+memory 0100
+00 07 C0 0D 00 07 C0 0D 00 07 C0 0D 00 07 C0 0D
+00 07 C0 0D 00 07 C0 0D 00 07 C0 0D 00 07 C0 0D
+00 07 C0 0D 00 07 C0 0D 00 07 C0 0D 00 07 C0 0D
+00 07 C0 0D 00 07 C0 0D 00 07 C0 0D 00 07 C0 0D

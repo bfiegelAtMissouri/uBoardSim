@@ -1,0 +1,12 @@
+# A/D registers: Wookie keeps ADCTL as written, never sets CCF, and the results read 0
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode Briefcase
+register A C
+register B 0
+register X 0
+register Y 0
+register SP 0
+register PC C037
+register CCR 50
+memory 0000
+00 30 00 00 00 00 80 0C

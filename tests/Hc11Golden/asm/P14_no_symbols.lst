@@ -1,0 +1,5 @@
+0001                         * P14 no labels at all
+0002 c000                    	ORG	$C000
+0003 c000 01                 	NOP
+0004                         	END
+

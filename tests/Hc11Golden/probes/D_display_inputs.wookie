@@ -1,0 +1,9 @@
+# Display: with PC1-PC0 as inputs (level 0), the character goes to position 0
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, display from the 4 Character Display window.
+mode Briefcase
+register A 3
+register B 51
+register PC C00D
+register CCR 50
+display "   Q"
+display-warning no

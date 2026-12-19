@@ -1,0 +1,5 @@
+* WAI with no LDS
+	ORG	$C000
+	WAI
+	NOP
+	STOP

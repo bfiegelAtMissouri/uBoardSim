@@ -32,11 +32,11 @@ the part sources, and from the planned part batches checked against the catalog.
 
 ## Validation hardware
 
-An ATmega48-20PU, the original ATmega48, programmed with a USB ISP programmer. The simulator offers it as a chip of
-its own: the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE in MCUCR. DIP parts of the
-ATtiny85, ATtiny84A, ATtiny2313A, and ATmega328P are to join it, and an Arduino Mega 2560 can run measurement sketches
-on the ATmega2560 with no programmer. The programmer has no debugWIRE, JTAG, or high-voltage programming, so no
-measurement may program RSTDISBL or DWEN.
+DIP parts of the ATtiny85, ATtiny84A, ATtiny2313A, and ATmega328P, programmed with an STK500 (the ATtiny85) or an
+MPLAB PICkit 5 (the others), and an Arduino Uno R3 and an Arduino Mega 2560, which run measurement sketches on the
+ATmega328P and ATmega2560 with no programmer. No original ATmega48 is at hand; the simulator offers it as a chip of
+its own (the ATmega48PA with the signature 0x1E 0x92 0x05 and without BODS and BODSE in MCUCR), unmeasured. No
+measurement may program RSTDISBL or DWEN, so every part stays programmable over ISP.
 
 - **V2. Timer timing.** An Arduino Uno and an Arduino Mega measured it (`tools/measurements/v2_timers`), and the
   simulator follows: the prescaler starts from 0 one cycle after a PSRSYNC write, so a prescaled timer first counts
@@ -50,8 +50,8 @@ measurement may program RSTDISBL or DWEN.
   does. Open: Timer2's prescaler and the ATtiny parts' comparators, which take the same delays unmeasured.
 
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
-  power-down and power-save, where the oscillator stops, and keeps it running in the others. The ATmega48, with CKOUT
-  programmed, can show it.
+  power-down and power-save, where the oscillator stops, and keeps it running in the others. A DIP ATmega328P, with
+  CKOUT programmed, can show it on a logic analyzer or oscilloscope.
 
 - **V4. DWDR without a debugger.** With DWEN unprogrammed, DWDR reads 0xFF and ignores writes on the ATmega328P (an
   Arduino Uno, `tools/measurements/v2_timers`) and on the ATtiny85 (`tools/measurements/t85_audit`), and the
@@ -68,7 +68,7 @@ measurement may program RSTDISBL or DWEN.
   and an Arduino Mega measured the ATmega328P's and ATmega2560's reserved opcodes and the instructions of other AVR
   cores (`tools/measurements/g19_opcodes`), with Timer1 cycle counts, and the simulator runs them as measured. Still
   open: the ATmega48PA, 88PA, and 168PA and the ATtiny parts, which run reserved opcodes as NOP and stop at
-  instructions they lack (the ATmega48 can be measured with the programmer setup); ELPM Rd, Z and ELPM Rd, Z+ on the
+  instructions they lack (the ATtiny84A and ATtiny2313A can be measured on the PICkit 5); ELPM Rd, Z and ELPM Rd, Z+ on the
   ATmega328P, which stop; whether 0x95B8 resets the watchdog, as WDR (0x95A8) does; and SPM's 4 cycles on the ATtiny
   parts, which take the ATmega parts' measured count.
 
@@ -1325,13 +1325,22 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 - **U1. uCSim is not built.** A second app in this repository, for assembly programming without a board, in the
   manner of HC11Sim: an editor with a listing, step and step back, register, memory, stack, and watch panels,
   run-time checks, instruction help with an explanation of each step, and an exercise checker. The student chooses
-  the processor: the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), or the Cortex-M0+ of the RP2040.
-  It shares uBoardSim's CPU cores through project references, so a fix to a core reaches both apps, and puts the
-  processors behind one interface (assemble, list, step, read and write registers and memory, save and restore
-  state, explain an instruction) that the app is written against. What exists: the AVR assembler, the AVR and RISC-V
-  disassemblers, and all three cores. What is missing: a RISC-V assembler, an ARM Thumb assembler and disassembler
-  (each checked against the GNU tools, as the AVR's are), step back, the teaching features, and help text for each
-  instruction set.
+  the processor: the 68HC11 first, then the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), and the
+  Cortex-M0+ of the RP2040. It shares uBoardSim's CPU cores through project references, so a fix to a core reaches
+  both apps, and puts the processors behind one interface (assemble, list, step, read and write registers and memory,
+  save and restore state, explain an instruction) that the app is written against. What exists: the 68HC11 core,
+  assembler, disassembler, and simulator with step back and the teaching features (`UBoardSim.Hc11` and
+  `UBoardSim.Mc68hc11`, from HC11Sim), the AVR assembler, the AVR and RISC-V disassemblers, and the AVR, RISC-V, and
+  Cortex-M0+ cores. What is missing, in order: the processor interface, with the 68HC11's debug target, and the
+  processor-neutral parts of HC11Sim on it (the exercise checker, the guide, and the number converter, with their
+  tests); the app, from HC11Sim's interface; then for each further processor its adapter, assembler, and help text: a
+  RISC-V assembler, an ARM Thumb assembler and disassembler (each checked against the GNU tools, as the AVR's are).
+- **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
+  the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core is in `UBoardSim.Core` with the boards rather than in
+  a core project of its own, reaches memory and I/O through read and write hooks rather than a bus interface, runs
+  the clock's events inside the CPU, and has its own debugger rather than a debug target over
+  `CoreExecutionControl`. uCSim's AVR adapter needs the core separable from the boards, so the AVR moves to the
+  pattern with that step of U1.
 
 ## Boards outside the breadboard
 
@@ -1533,24 +1542,24 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 1. B1, so the labs can run with their circuits: the XIAO's UART and I2C on the pins, then the ESP32-S3 boards; then B2.
 2. Debugging: D2.
-3. The rest of G19 and V4, and V5, on the ATmega48 and the ATtiny parts; V3 on the ATmega48.
-4. D4, then D6.
-5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-6. A1, the missed pushbutton; M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
-7. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
+3. U1, uCSim: the processor interface and the 68HC11's adapter, then the app; then the AVR (with U2), the ESP32-C3's
+   RISC-V core, and the Cortex-M0+.
+4. The rest of G19 and V4, and V5, on the ATtiny84A and ATtiny2313A once the PICkit 5 arrives; V3 on a DIP ATmega328P.
+5. D4, then D6.
+6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
+7. A1, the missed pushbutton; M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
-8. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-9. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+10. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
     S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
-10. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+11. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
     measured on the DevKit; then the other ESP32 entries.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
+12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
+13. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.
-13. P4: the decision on the newer AVR chips, and the work if they are added.
-14. P1: the e-paper display.
-15. U1, uCSim: the shared processor interface and the AVR first, then the ESP32-C3's RISC-V core, then the
-    Cortex-M0+.
+14. P4: the decision on the newer AVR chips, and the work if they are added.
+15. P1: the e-paper display.

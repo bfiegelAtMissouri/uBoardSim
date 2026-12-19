@@ -1,0 +1,11 @@
+0001                         * T05a  Second LDS: which SP value counts as the bottom of the stack?
+0002                         
+0003 c000                    	ORG	$C000
+0004 c000 8e 01 ff           	LDS	#$01FF
+0005 c003 8e 01 f0           	LDS	#$01F0
+0006 c006 36                 	PSHA
+0007 c007 32                 	PULA
+0008 c008 32                 	PULA			pulls from $01F1
+0009 c009 cf                 	STOP
+0010                         	END
+

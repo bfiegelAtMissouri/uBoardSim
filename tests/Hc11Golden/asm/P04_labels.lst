@@ -1,0 +1,37 @@
+0001                         * P04 labels
+0002 c000                    	ORG	$C000
+0003 c000 01                 L1:	NOP
+0004                         L2
+0005 c001 01                 	NOP
+0006 c002 01                 lower	NOP
+0007 c003 01                 LOWER	NOP
+0008 c004 01                 L_UND	NOP
+0009 c005 01                 L.DOT	NOP
+0010 c006 01                 L$DOL	NOP
+0011 c007 01                 _START	NOP
+0012 c008 01                 A1234567890123456789012345678901	NOP
+  line no. 13: Phasing Error
+0013 c009 01                 L1	NOP
+0014 c00a 20 f6              	BRA	lower
+0015 c00c 20 f5              	BRA	LOWER
+  line no. 16: Symbol undefined Pass 2
+  line no. 16: Branch out of Range
+0016 c00e 20 fe              	BRA	NOWHERE
+  line no. 17: Illegal Symbol Name
+0017 c010 01                 1ABC	NOP
+0018 c011 cf                 	STOP
+0019                         	END
+
+A1234567890123456789012345678901nop c008
+L$DOL      c006
+L.DOT      c005
+L1         c000
+L2         c001
+LOWER      c003
+L_UND      c004
+_START     c007
+lower      c002
+
+
+DID NOT ASSEMBLE!!! 
+4 Errors encountered

@@ -1,0 +1,9 @@
+0001                         * T04  State after a run-time error: is the failing instruction undone?
+0002                         
+0003 c000                    	ORG	$C000
+0004 c000 8e 01 ff           	LDS	#$01FF
+0005 c003 ce 12 34           	LDX	#$1234
+0006 c006 38                 	PULX			first byte is above the stack base
+0007 c007 cf                 	STOP
+0008                         	END
+

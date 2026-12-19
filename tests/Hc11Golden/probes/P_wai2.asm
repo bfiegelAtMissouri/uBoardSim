@@ -1,0 +1,27 @@
+* WAI woken by the RTI interrupt, flags cleared first
+	ORG	$FFF0
+	FDB	ISR
+	ORG	$0000
+CNT	FCB	0
+T0	FDB	0
+T1	FDB	0
+T2	FDB	0
+	ORG	$C000
+	LDS	#$01FF
+	LDAA	#$40
+	STAA	$1025
+	STAA	$1024
+	LDD	$100E
+	STD	T0
+	CLI
+	WAI
+	LDD	$100E
+	STD	T1
+	SEI
+	STOP
+ISR	LDD	$100E
+	STD	T2
+	LDAA	#$40
+	STAA	$1025
+	INC	CNT
+	RTI

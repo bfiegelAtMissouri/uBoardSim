@@ -1,0 +1,22 @@
+* TCNT read timing probe
+	ORG	$8000
+	LDS	#$0FFF
+	LDY	#$2000
+L	LDD	$100E
+	STD	0,Y
+	BRN	L
+	INY
+	INY
+	CPY	#$2800
+	BNE	L
+	LDX	#$2800
+M	LDAA	$100F
+	STAA	0,X
+	LDAA	$100E
+	STAA	1,X
+	BRN	M
+	INX
+	INX
+	CPX	#$3000
+	BNE	M
+	STOP

@@ -1,0 +1,13 @@
+0001 c000                    	ORG	$C000
+0002 c000 01                 	NOP
+0003                         	* comment after a tab
+0004                         LOOP	* comment after a label
+0005 c001 01                 	NOP	* comment after an instruction
+0006                         NEXT	*no space
+0007                           * after spaces
+0008 c002 ce c0 01           	LDX	#LOOP
+0009 c005 18 ce c0 02        	LDY	#NEXT
+0010 c009 20 f6              	BRA	LOOP
+
+LOOP       c001
+NEXT       c002

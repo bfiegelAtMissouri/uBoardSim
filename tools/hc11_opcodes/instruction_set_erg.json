@@ -1,0 +1,2846 @@
+[
+ {
+  "mn": "ABA",
+  "mode": "INH",
+  "pre": null,
+  "op": "1B",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2206\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ABX",
+  "mode": "INH",
+  "pre": null,
+  "op": "3A",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "ABY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "3A",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "ADCA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "89",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2206\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ADCA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "99",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ADCA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B9",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADCA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A9",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADCA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A9",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ADCB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C9",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2206\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ADCB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D9",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ADCB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F9",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADCB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E9",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADCB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E9",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ADDA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "8B",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2206\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ADDA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "9B",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ADDA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "BB",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADDA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "AB",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADDA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "AB",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ADDB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "CB",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2206\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ADDB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "DB",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ADDB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "FB",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADDB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "EB",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ADDB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "EB",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ADDD",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C3",
+  "operand": "jj kk",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ADDD",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D3",
+  "operand": "dd",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ADDD",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F3",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "ADDD",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E3",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "ADDD",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E3",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "ANDA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "84",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "ANDA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "94",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ANDA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B4",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ANDA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A4",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ANDA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A4",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ANDB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C4",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "ANDB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D4",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ANDB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F4",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ANDB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E4",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ANDB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E4",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ASL",
+  "mode": "EXT",
+  "pre": null,
+  "op": "78",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ASL",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "68",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "ASL",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "68",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "ASLA",
+  "mode": "INH",
+  "pre": null,
+  "op": "48",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ASLB",
+  "mode": "INH",
+  "pre": null,
+  "op": "58",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ASLD",
+  "mode": "INH",
+  "pre": null,
+  "op": "05",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ASR",
+  "mode": "EXT",
+  "pre": null,
+  "op": "77",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ASR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "67",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "ASR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "67",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "ASRA",
+  "mode": "INH",
+  "pre": null,
+  "op": "47",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ASRB",
+  "mode": "INH",
+  "pre": null,
+  "op": "57",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "BCC",
+  "mode": "REL",
+  "pre": null,
+  "op": "24",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BCLR",
+  "mode": "DIR",
+  "pre": null,
+  "op": "15",
+  "operand": "dd mm",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "BCLR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "1D",
+  "operand": "ff mm",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "BCLR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "1D",
+  "operand": "ff mm",
+  "cycles": "8",
+  "flags": ""
+ },
+ {
+  "mn": "BCS",
+  "mode": "REL",
+  "pre": null,
+  "op": "25",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BEQ",
+  "mode": "REL",
+  "pre": null,
+  "op": "27",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BGE",
+  "mode": "REL",
+  "pre": null,
+  "op": "2C",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BGT",
+  "mode": "REL",
+  "pre": null,
+  "op": "2E",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BHI",
+  "mode": "REL",
+  "pre": null,
+  "op": "22",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BHS",
+  "mode": "REL",
+  "pre": null,
+  "op": "24",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BITA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "85",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "BITA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "95",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "BITA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B5",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "BITA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A5",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "BITA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A5",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "BITB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C5",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "BITB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D5",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "BITB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F5",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "BITB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E5",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "BITB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E5",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "BLE",
+  "mode": "REL",
+  "pre": null,
+  "op": "2F",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BLO",
+  "mode": "REL",
+  "pre": null,
+  "op": "25",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BLS",
+  "mode": "REL",
+  "pre": null,
+  "op": "23",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BLT",
+  "mode": "REL",
+  "pre": null,
+  "op": "2D",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BMI",
+  "mode": "REL",
+  "pre": null,
+  "op": "2B",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BNE",
+  "mode": "REL",
+  "pre": null,
+  "op": "26",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BPL",
+  "mode": "REL",
+  "pre": null,
+  "op": "2A",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BRA",
+  "mode": "REL",
+  "pre": null,
+  "op": "20",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BRCLR",
+  "mode": "DIR",
+  "pre": null,
+  "op": "13",
+  "operand": "dd mm rr",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BRCLR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "1F",
+  "operand": "ff mm rr",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "BRCLR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "1F",
+  "operand": "ff mm rr",
+  "cycles": "8",
+  "flags": ""
+ },
+ {
+  "mn": "BRN",
+  "mode": "REL",
+  "pre": null,
+  "op": "21",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BRSET",
+  "mode": "DIR",
+  "pre": null,
+  "op": "12",
+  "operand": "dd mm rr",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BRSET",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "1E",
+  "operand": "ff mm rr",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "BRSET",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "1E",
+  "operand": "ff mm rr",
+  "cycles": "8",
+  "flags": ""
+ },
+ {
+  "mn": "BSET",
+  "mode": "DIR",
+  "pre": null,
+  "op": "14",
+  "operand": "dd mm",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "BSET",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "1C",
+  "operand": "ff mm",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "BSET",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "1C",
+  "operand": "ff mm",
+  "cycles": "8",
+  "flags": ""
+ },
+ {
+  "mn": "BSR",
+  "mode": "REL",
+  "pre": null,
+  "op": "8D",
+  "operand": "rr",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BVC",
+  "mode": "REL",
+  "pre": null,
+  "op": "28",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "BVS",
+  "mode": "REL",
+  "pre": null,
+  "op": "29",
+  "operand": "rr",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "CBA",
+  "mode": "INH",
+  "pre": null,
+  "op": "11",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "CLC",
+  "mode": "INH",
+  "pre": null,
+  "op": "0C",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u20140"
+ },
+ {
+  "mn": "CLI",
+  "mode": "INH",
+  "pre": null,
+  "op": "0E",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u20140\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "CLR",
+  "mode": "EXT",
+  "pre": null,
+  "op": "7F",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u20140100"
+ },
+ {
+  "mn": "CLR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "6F",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "CLR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "6F",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CLRA",
+  "mode": "INH",
+  "pre": null,
+  "op": "4F",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u20140100"
+ },
+ {
+  "mn": "CLRB",
+  "mode": "INH",
+  "pre": null,
+  "op": "5F",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u20140100"
+ },
+ {
+  "mn": "CLV",
+  "mode": "INH",
+  "pre": null,
+  "op": "0A",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u20140\u2014"
+ },
+ {
+  "mn": "CMPA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "81",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "CMPA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "91",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "CMPA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B1",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "CMPA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A1",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "CMPA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A1",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "CMPB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C1",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "CMPB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D1",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "CMPB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F1",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "CMPB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E1",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "CMPB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E1",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "COM",
+  "mode": "EXT",
+  "pre": null,
+  "op": "73",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u220601"
+ },
+ {
+  "mn": "COM",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "63",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "COM",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "63",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "COMA",
+  "mode": "INH",
+  "pre": null,
+  "op": "43",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u220601"
+ },
+ {
+  "mn": "COMB",
+  "mode": "INH",
+  "pre": null,
+  "op": "53",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u220601"
+ },
+ {
+  "mn": "CPD",
+  "mode": "IMM",
+  "pre": "1A",
+  "op": "83",
+  "operand": "jj kk",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "CPD",
+  "mode": "DIR",
+  "pre": "1A",
+  "op": "93",
+  "operand": "dd",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "CPD",
+  "mode": "EXT",
+  "pre": "1A",
+  "op": "B3",
+  "operand": "hh ll",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CPD",
+  "mode": "IND,X",
+  "pre": "1A",
+  "op": "A3",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CPD",
+  "mode": "IND,Y",
+  "pre": "CD",
+  "op": "A3",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CPX",
+  "mode": "IMM",
+  "pre": null,
+  "op": "8C",
+  "operand": "jj kk",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "CPX",
+  "mode": "DIR",
+  "pre": null,
+  "op": "9C",
+  "operand": "dd",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "CPX",
+  "mode": "EXT",
+  "pre": null,
+  "op": "BC",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "CPX",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "AC",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "CPX",
+  "mode": "IND,Y",
+  "pre": "CD",
+  "op": "AC",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CPY",
+  "mode": "IMM",
+  "pre": "18",
+  "op": "8C",
+  "operand": "jj kk",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "CPY",
+  "mode": "DIR",
+  "pre": "18",
+  "op": "9C",
+  "operand": "dd",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "CPY",
+  "mode": "EXT",
+  "pre": "18",
+  "op": "BC",
+  "operand": "hh ll",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CPY",
+  "mode": "IND,X",
+  "pre": "1A",
+  "op": "AC",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "CPY",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "AC",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "DAA",
+  "mode": "INH",
+  "pre": null,
+  "op": "19",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "DEC",
+  "mode": "EXT",
+  "pre": null,
+  "op": "7A",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2014"
+ },
+ {
+  "mn": "DEC",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "6A",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "DEC",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "6A",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "DECA",
+  "mode": "INH",
+  "pre": null,
+  "op": "4A",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2014"
+ },
+ {
+  "mn": "DECB",
+  "mode": "INH",
+  "pre": null,
+  "op": "5A",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2014"
+ },
+ {
+  "mn": "DES",
+  "mode": "INH",
+  "pre": null,
+  "op": "34",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "DEX",
+  "mode": "INH",
+  "pre": null,
+  "op": "09",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2206\u2014\u2014"
+ },
+ {
+  "mn": "DEY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "09",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2206\u2014\u2014"
+ },
+ {
+  "mn": "EORA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "88",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "EORA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "98",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "EORA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B8",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "EORA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A8",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "EORA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A8",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "EORB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C8",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "EORB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D8",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "EORB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F8",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "EORB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E8",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "EORB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E8",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "FDIV",
+  "mode": "INH",
+  "pre": null,
+  "op": "03",
+  "operand": "\u2014",
+  "cycles": "41",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2206\u2206\u2206"
+ },
+ {
+  "mn": "IDIV",
+  "mode": "INH",
+  "pre": null,
+  "op": "02",
+  "operand": "\u2014",
+  "cycles": "41",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u22060\u2206"
+ },
+ {
+  "mn": "INC",
+  "mode": "EXT",
+  "pre": null,
+  "op": "7C",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2014"
+ },
+ {
+  "mn": "INC",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "6C",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "INC",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "6C",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "INCA",
+  "mode": "INH",
+  "pre": null,
+  "op": "4C",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2014"
+ },
+ {
+  "mn": "INCB",
+  "mode": "INH",
+  "pre": null,
+  "op": "5C",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2014"
+ },
+ {
+  "mn": "INS",
+  "mode": "INH",
+  "pre": null,
+  "op": "31",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "INX",
+  "mode": "INH",
+  "pre": null,
+  "op": "08",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2206\u2014\u2014"
+ },
+ {
+  "mn": "INY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "08",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2206\u2014\u2014"
+ },
+ {
+  "mn": "JMP",
+  "mode": "EXT",
+  "pre": null,
+  "op": "7E",
+  "operand": "hh ll",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "JMP",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "6E",
+  "operand": "ff",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "JMP",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "6E",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "JSR",
+  "mode": "DIR",
+  "pre": null,
+  "op": "9D",
+  "operand": "dd",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "JSR",
+  "mode": "EXT",
+  "pre": null,
+  "op": "BD",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "JSR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "AD",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "JSR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "AD",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "LDAA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "86",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "LDAA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "96",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "LDAA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B6",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDAA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A6",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDAA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A6",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDAB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C6",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "LDAB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D6",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "LDAB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F6",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDAB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E6",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDAB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E6",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDD",
+  "mode": "IMM",
+  "pre": null,
+  "op": "CC",
+  "operand": "jj kk",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "LDD",
+  "mode": "DIR",
+  "pre": null,
+  "op": "DC",
+  "operand": "dd",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDD",
+  "mode": "EXT",
+  "pre": null,
+  "op": "FC",
+  "operand": "hh ll",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDD",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "EC",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDD",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "EC",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LDS",
+  "mode": "IMM",
+  "pre": null,
+  "op": "8E",
+  "operand": "jj kk",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "LDS",
+  "mode": "DIR",
+  "pre": null,
+  "op": "9E",
+  "operand": "dd",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDS",
+  "mode": "EXT",
+  "pre": null,
+  "op": "BE",
+  "operand": "hh ll",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDS",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "AE",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDS",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "AE",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LDX",
+  "mode": "IMM",
+  "pre": null,
+  "op": "CE",
+  "operand": "jj kk",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "LDX",
+  "mode": "DIR",
+  "pre": null,
+  "op": "DE",
+  "operand": "dd",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "LDX",
+  "mode": "EXT",
+  "pre": null,
+  "op": "FE",
+  "operand": "hh ll",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDX",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "EE",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDX",
+  "mode": "IND,Y",
+  "pre": "CD",
+  "op": "EE",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LDY",
+  "mode": "IMM",
+  "pre": "18",
+  "op": "CE",
+  "operand": "jj kk",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "LDY",
+  "mode": "DIR",
+  "pre": "18",
+  "op": "DE",
+  "operand": "dd",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "LDY",
+  "mode": "EXT",
+  "pre": "18",
+  "op": "FE",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LDY",
+  "mode": "IND,X",
+  "pre": "1A",
+  "op": "EE",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LDY",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "EE",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LSL",
+  "mode": "EXT",
+  "pre": null,
+  "op": "78",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSL",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "68",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LSL",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "68",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "LSLA",
+  "mode": "INH",
+  "pre": null,
+  "op": "48",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSLB",
+  "mode": "INH",
+  "pre": null,
+  "op": "58",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSLD",
+  "mode": "INH",
+  "pre": null,
+  "op": "05",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSR",
+  "mode": "EXT",
+  "pre": null,
+  "op": "74",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u20140\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "64",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "LSR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "64",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "LSRA",
+  "mode": "INH",
+  "pre": null,
+  "op": "44",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u20140\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSRB",
+  "mode": "INH",
+  "pre": null,
+  "op": "54",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u20140\u2206\u2206\u2206"
+ },
+ {
+  "mn": "LSRD",
+  "mode": "INH",
+  "pre": null,
+  "op": "04",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u20140\u2206\u2206\u2206"
+ },
+ {
+  "mn": "MUL",
+  "mode": "INH",
+  "pre": null,
+  "op": "3D",
+  "operand": "\u2014",
+  "cycles": "10",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2206"
+ },
+ {
+  "mn": "NEG",
+  "mode": "EXT",
+  "pre": null,
+  "op": "70",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "NEG",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "60",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "NEG",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "60",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "NEGA",
+  "mode": "INH",
+  "pre": null,
+  "op": "40",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "NEGB",
+  "mode": "INH",
+  "pre": null,
+  "op": "50",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "NOP",
+  "mode": "INH",
+  "pre": null,
+  "op": "01",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "ORAA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "8A",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "ORAA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "9A",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ORAA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "BA",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ORAA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "AA",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ORAA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "AA",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "ORAB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "CA",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "ORAB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "DA",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "ORAB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "FA",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ORAB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "EA",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "ORAB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "EA",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "PSHA",
+  "mode": "INH",
+  "pre": null,
+  "op": "36",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PSHB",
+  "mode": "INH",
+  "pre": null,
+  "op": "37",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PSHX",
+  "mode": "INH",
+  "pre": null,
+  "op": "3C",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PSHY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "3C",
+  "operand": "\u2014",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PULA",
+  "mode": "INH",
+  "pre": null,
+  "op": "32",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PULB",
+  "mode": "INH",
+  "pre": null,
+  "op": "33",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PULX",
+  "mode": "INH",
+  "pre": null,
+  "op": "38",
+  "operand": "\u2014",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "PULY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "38",
+  "operand": "\u2014",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "ROL",
+  "mode": "EXT",
+  "pre": null,
+  "op": "79",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ROL",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "69",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "ROL",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "69",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "ROLA",
+  "mode": "INH",
+  "pre": null,
+  "op": "49",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ROLB",
+  "mode": "INH",
+  "pre": null,
+  "op": "59",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ROR",
+  "mode": "EXT",
+  "pre": null,
+  "op": "76",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "ROR",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "66",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "ROR",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "66",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "RORA",
+  "mode": "INH",
+  "pre": null,
+  "op": "46",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "RORB",
+  "mode": "INH",
+  "pre": null,
+  "op": "56",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "RTI",
+  "mode": "INH",
+  "pre": null,
+  "op": "3B",
+  "operand": "\u2014",
+  "cycles": "12",
+  "flags": "\u2206\u2193\u2206\u2206\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "RTS",
+  "mode": "INH",
+  "pre": null,
+  "op": "39",
+  "operand": "\u2014",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "SBA",
+  "mode": "INH",
+  "pre": null,
+  "op": "10",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "SBCA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "82",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "SBCA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "92",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "SBCA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B2",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SBCA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A2",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SBCA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A2",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "SBCB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C2",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "SBCB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D2",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "SBCB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F2",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SBCB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E2",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SBCB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E2",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "SEC",
+  "mode": "INH",
+  "pre": null,
+  "op": "0D",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u20141"
+ },
+ {
+  "mn": "SEI",
+  "mode": "INH",
+  "pre": null,
+  "op": "0F",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u20141\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "SEV",
+  "mode": "INH",
+  "pre": null,
+  "op": "0B",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u20141\u2014"
+ },
+ {
+  "mn": "STAA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "97",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "STAA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B7",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "STAA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A7",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "STAA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A7",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STAB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D7",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "STAB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F7",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "STAB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E7",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "STAB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E7",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STD",
+  "mode": "DIR",
+  "pre": null,
+  "op": "DD",
+  "operand": "dd",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "STD",
+  "mode": "EXT",
+  "pre": null,
+  "op": "FD",
+  "operand": "hh ll",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STD",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "ED",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STD",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "ED",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "STOP",
+  "mode": "INH",
+  "pre": null,
+  "op": "CF",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "STS",
+  "mode": "DIR",
+  "pre": null,
+  "op": "9F",
+  "operand": "dd",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "STS",
+  "mode": "EXT",
+  "pre": null,
+  "op": "BF",
+  "operand": "hh ll",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STS",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "AF",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STS",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "AF",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "STX",
+  "mode": "DIR",
+  "pre": null,
+  "op": "DF",
+  "operand": "dd",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "STX",
+  "mode": "EXT",
+  "pre": null,
+  "op": "FF",
+  "operand": "hh ll",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STX",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "EF",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "STX",
+  "mode": "IND,Y",
+  "pre": "CD",
+  "op": "EF",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "STY",
+  "mode": "DIR",
+  "pre": "18",
+  "op": "DF",
+  "operand": "dd",
+  "cycles": "5",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "STY",
+  "mode": "EXT",
+  "pre": "18",
+  "op": "FF",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "STY",
+  "mode": "IND,X",
+  "pre": "1A",
+  "op": "EF",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "STY",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "EF",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "SUBA",
+  "mode": "IMM",
+  "pre": null,
+  "op": "80",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "SUBA",
+  "mode": "DIR",
+  "pre": null,
+  "op": "90",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "SUBA",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B0",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SUBA",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A0",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SUBA",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A0",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "SUBB",
+  "mode": "IMM",
+  "pre": null,
+  "op": "C0",
+  "operand": "ii",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "SUBB",
+  "mode": "DIR",
+  "pre": null,
+  "op": "D0",
+  "operand": "dd",
+  "cycles": "3",
+  "flags": ""
+ },
+ {
+  "mn": "SUBB",
+  "mode": "EXT",
+  "pre": null,
+  "op": "F0",
+  "operand": "hh ll",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SUBB",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "E0",
+  "operand": "ff",
+  "cycles": "4",
+  "flags": ""
+ },
+ {
+  "mn": "SUBB",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "E0",
+  "operand": "ff",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "SUBD",
+  "mode": "IMM",
+  "pre": null,
+  "op": "83",
+  "operand": "jj kk",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "SUBD",
+  "mode": "DIR",
+  "pre": null,
+  "op": "93",
+  "operand": "dd",
+  "cycles": "5",
+  "flags": ""
+ },
+ {
+  "mn": "SUBD",
+  "mode": "EXT",
+  "pre": null,
+  "op": "B3",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "SUBD",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "A3",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "SUBD",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "A3",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "SWI",
+  "mode": "INH",
+  "pre": null,
+  "op": "3F",
+  "operand": "\u2014",
+  "cycles": "14",
+  "flags": "\u2014\u2014\u20141\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "TAB",
+  "mode": "INH",
+  "pre": null,
+  "op": "16",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "TAP",
+  "mode": "INH",
+  "pre": null,
+  "op": "06",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2206\u2193\u2206\u2206\u2206\u2206\u2206\u2206"
+ },
+ {
+  "mn": "TBA",
+  "mode": "INH",
+  "pre": null,
+  "op": "17",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u22060\u2014"
+ },
+ {
+  "mn": "TEST",
+  "mode": "INH",
+  "pre": null,
+  "op": "00",
+  "operand": "\u2014 * \u2014 \u2014 \u2014 \u2014 \u2014 \u2014 \u2014 \u2014",
+  "cycles": null,
+  "flags": ""
+ },
+ {
+  "mn": "TPA",
+  "mode": "INH",
+  "pre": null,
+  "op": "07",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "TST",
+  "mode": "EXT",
+  "pre": null,
+  "op": "7D",
+  "operand": "hh ll",
+  "cycles": "6",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u220600"
+ },
+ {
+  "mn": "TST",
+  "mode": "IND,X",
+  "pre": null,
+  "op": "6D",
+  "operand": "ff",
+  "cycles": "6",
+  "flags": ""
+ },
+ {
+  "mn": "TST",
+  "mode": "IND,Y",
+  "pre": "18",
+  "op": "6D",
+  "operand": "ff",
+  "cycles": "7",
+  "flags": ""
+ },
+ {
+  "mn": "TSTA",
+  "mode": "INH",
+  "pre": null,
+  "op": "4D",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u220600"
+ },
+ {
+  "mn": "TSTB",
+  "mode": "INH",
+  "pre": null,
+  "op": "5D",
+  "operand": "\u2014",
+  "cycles": "2",
+  "flags": "\u2014\u2014\u2014\u2014\u2206\u220600"
+ },
+ {
+  "mn": "TSX",
+  "mode": "INH",
+  "pre": null,
+  "op": "30",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "TSY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "30",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "TXS",
+  "mode": "INH",
+  "pre": null,
+  "op": "35",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "TYS",
+  "mode": "INH",
+  "pre": "18",
+  "op": "35",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "WAI",
+  "mode": "INH",
+  "pre": null,
+  "op": "3E",
+  "operand": "\u2014 ** \u2014 \u2014 \u2014 \u2014 \u2014 \u2014 \u2014 \u2014",
+  "cycles": null,
+  "flags": ""
+ },
+ {
+  "mn": "XGDX",
+  "mode": "INH",
+  "pre": null,
+  "op": "8F",
+  "operand": "\u2014",
+  "cycles": "3",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ },
+ {
+  "mn": "XGDY",
+  "mode": "INH",
+  "pre": "18",
+  "op": "8F",
+  "operand": "\u2014",
+  "cycles": "4",
+  "flags": "\u2014\u2014\u2014\u2014\u2014\u2014\u2014\u2014"
+ }
+]

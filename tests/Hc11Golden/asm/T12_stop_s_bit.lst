@@ -1,0 +1,12 @@
+0001                         * T12  STOP with the S bit cleared (on a real 68HC11 STOP is a NOP when S = 1)
+0002                         
+0003 c000                    	ORG	$C000
+0004 c000 07                 	TPA
+0005 c001 84 7f              	ANDA	#$7F		clear S
+0006 c003 06                 	TAP
+0007 c004 86 01              	LDAA	#1
+0008 c006 cf                 	STOP
+0009 c007 86 02              	LDAA	#2
+0010 c009 cf                 	STOP
+0011                         	END
+

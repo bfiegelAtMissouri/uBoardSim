@@ -1,0 +1,23 @@
+* WAI woken by the RTI interrupt (vector set directly)
+	ORG	$FFF0
+	FDB	ISR
+	ORG	$0000
+CNT	FCB	0
+T0	FDB	0
+T1	FDB	0
+	ORG	$C000
+	LDS	#$01FF
+	LDAA	#$40
+	STAA	$1024
+	LDD	$100E
+	STD	T0
+	CLI
+	WAI
+	LDD	$100E
+	STD	T1
+	SEI
+	STOP
+ISR	LDAA	#$40
+	STAA	$1025
+	INC	CNT
+	RTI

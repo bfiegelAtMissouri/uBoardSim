@@ -1,0 +1,7 @@
+0001                         * T02  Briefcase mode memory map (no program behavior to test)
+0002                         *	Assemble in Briefcase mode, then use the Memory window
+0003                         
+0004 c000                    	ORG	$C000
+0005 c000 cf                 	STOP
+0006                         	END
+

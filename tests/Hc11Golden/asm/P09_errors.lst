@@ -1,0 +1,29 @@
+0001                         * P09 one error per line
+0002 c000                    	ORG	$C000
+0003 c000 96 00              	LDAA
+  line no. 4: Unrecognized Mnemonic: "bogus"
+0004                         	BOGUS	#1
+0005 c002 86 00              	LDAA	#
+  line no. 6: Symbol undefined Pass 2
+0006 c004 b6 00 00           	LDAA	UNDEF
+0007 c007 01                 DUP	NOP
+  line no. 8: Phasing Error
+0008 c008 01                 DUP	NOP
+  line no. 9: Immediate Addressing Illegal
+0009                         	STAA	#1
+  line no. 10: Branch out of Range
+0010 c009 20 fe              	BRA
+0011 c00b 86 01              	LDAA	#1 2
+0012 c00d 96 00              	LDAA	$G0
+0013 c00f 00                 	FCB
+0014 0000                    	ORG
+  line no. 15: Invalid Addressing Mode
+0015 0000 a6 01              	LDAA	1,Z
+0016 0002 cf                 	STOP
+0017                         	END
+
+DUP        c007
+
+
+DID NOT ASSEMBLE!!! 
+6 Errors encountered

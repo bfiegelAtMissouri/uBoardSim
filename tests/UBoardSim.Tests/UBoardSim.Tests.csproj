@@ -35,6 +35,9 @@
     <None Include="..\ArmPrograms\**" LinkBase="ArmPrograms" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Esp32Golden\**" LinkBase="Esp32Golden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\RiscVGolden\**" LinkBase="RiscVGolden" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Hc11Golden\**" LinkBase="Hc11Golden" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Hc11Programs\**" LinkBase="Hc11Programs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Hc11Quirks\**" LinkBase="Hc11Quirks" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -47,6 +50,8 @@
     <ProjectReference Include="..\..\src\UBoardSim.Rp2040\UBoardSim.Rp2040.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Rp2350\UBoardSim.Rp2350.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Esp32\UBoardSim.Esp32.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.Hc11\UBoardSim.Hc11.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.Mc68hc11\UBoardSim.Mc68hc11.csproj" />
   </ItemGroup>
 
 </Project>

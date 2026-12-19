@@ -1,0 +1,11 @@
+# SWI before any LDS: not checked; the vector at $FFF6 is not set
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+stop Error Instruction at c000: Reading from uninitialized memory at fff7
+register A 0
+register B 0
+register X 0
+register Y 0
+register SP FFF7
+register PC 0
+register CCR 50

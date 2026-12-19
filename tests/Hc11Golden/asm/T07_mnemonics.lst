@@ -1,0 +1,28 @@
+0001                         * T07  Which alternate mnemonics does Wookie accept?
+0002                         *	Record which line numbers show an error
+0003                         
+0004 c000                    	ORG	$C000
+0005 c000 86 01              	LDA	#1
+0006 c002 c6 01              	LDB	#1
+0007 c004 97 10              	STA	$10
+0008 c006 d7 10              	STB	$10
+0009 c008 1a 83 00 01        	CMPD	#1
+0010 c00c 8c 00 01           	CMPX	#1
+0011 c00f 18 8c 00 01        	CMPY	#1
+0012 c013 8a 01              	ORA	#1
+0013 c015 ca 01              	ORB	#1
+0014 c017 cc 00 01           	LDAD	#1
+0015 c01a dd 10              	STAD	$10
+0016 c01c 78 00 10           	LSL	$10
+0017 c01f 05                 	LSLD
+  line no. 18: Branch out of Range
+0018 c020 24 fe              	BHS	*
+  line no. 19: Branch out of Range
+0019 c022 25 fe              	BLO	*
+0020 c024 cf                 	STOP
+0021                         	END
+
+
+
+DID NOT ASSEMBLE!!! 
+2 Errors encountered

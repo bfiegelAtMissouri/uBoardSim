@@ -1,0 +1,5 @@
+* TSY with no LDS
+	ORG	$C000
+	TSY
+	NOP
+	STOP

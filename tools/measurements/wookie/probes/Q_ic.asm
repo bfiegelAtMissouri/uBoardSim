@@ -1,0 +1,17 @@
+* Input capture 1 on PA2 (Briefcase): click PA2 while running
+	ORG	$0000
+V_FLG	RMB	1
+V_TIC	RMB	2
+	ORG	$C000
+	LDAA	#$30
+	STAA	$1021
+	LDAA	#$04
+	STAA	$1023
+A1	LDAA	$1023
+	ANDA	#$04
+	BEQ	A1
+	STAA	V_FLG
+	LDD	$1010
+	STD	V_TIC
+	STOP
+	END

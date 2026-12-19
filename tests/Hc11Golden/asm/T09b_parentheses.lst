@@ -1,0 +1,8 @@
+0001                         * T09b  Are parentheses allowed in expressions?
+0002                         
+0003 0000                    A2	EQU	(2+3)*4
+0004 c000                    	ORG	$C000
+0005 c000 cf                 	STOP
+0006                         	END
+
+A2         0000

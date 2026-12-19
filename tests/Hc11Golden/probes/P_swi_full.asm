@@ -1,0 +1,30 @@
+* SWI in Full Memory mode with the vector set: the handler saves the stacked registers
+	ORG	$FFF6
+	FDB	HANDLER
+	ORG	$0000
+SAVE	RMB	12
+SPV	RMB	2
+	ORG	$C000
+	LDS	#$01FF
+	LDAA	#$11
+	LDAB	#$22
+	LDX	#$3344
+	LDY	#$5566
+	SEC
+	SEV
+	SWI
+	NOP
+BACK	STOP
+HANDLER	TSX
+	STX	SPV
+	LDAB	#9
+	LDY	#SAVE
+COPY	LDAA	0,X
+	STAA	0,Y
+	INX
+	INY
+	DECB
+	BNE	COPY
+	TPA
+	STAA	SAVE+10
+	RTI

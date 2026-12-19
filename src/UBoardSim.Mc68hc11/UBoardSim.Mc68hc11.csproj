@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The MC68HC11 chip as Wookie 2.3.6 presents it: the memory map of each processor mode (Briefcase, Full Memory,
+       and the Rug Warrior modes), the I/O registers and parallel ports, the timer, the pin scope, and the simulator
+       that runs programs with Wookie's run-time checks and steps back. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Mc68hc11</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Hc11\UBoardSim.Hc11.csproj" />
+  </ItemGroup>
+
+</Project>

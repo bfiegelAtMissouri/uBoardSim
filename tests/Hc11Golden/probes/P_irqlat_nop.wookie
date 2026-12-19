@@ -1,0 +1,12 @@
+# When the RTI interrupt is taken during a NOP loop
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+register A C0
+register B 0F
+register X 1F7
+register Y 0
+register SP 1F6
+register PC C01B
+register CCR 58
+memory 0000
+20 0A C0 0F

@@ -1,0 +1,8 @@
+# 16 RTI interrupts during a NOP loop: TCNT at the start of each interrupt routine and the return address
+# Recorded from Wookie 2.3.6 (freshly started for each program); registers from the MCU window, memory from the Memory window.
+mode FullMemory
+memory 0100
+20 0A C0 0F 40 0B C0 0D 60 0B C0 0F 80 0A C0 0C
+A0 0A C0 0E C0 0B C0 0C E0 0B C0 0E 00 0C C0 0C
+20 0A C0 0D 40 0A C0 0F 60 0B C0 0D 80 0B C0 0F
+A0 0A C0 0C C0 0A C0 0E E0 0B C0 0C 00 0B C0 0E
