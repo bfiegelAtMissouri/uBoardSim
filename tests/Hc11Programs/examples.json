@@ -1,0 +1,99 @@
+// Example exercise file for HC11Sim's Check Exercise tab. It holds two exercises; the reference programs are in
+// tests/Programs (largest.asm and bitcount.asm). The format is described on the app's "Exercise file" tab.
+{
+  "title": "Example exercises",
+  "exercises": [
+    {
+      "id": "largest",
+      "title": "Largest value in a table",
+      "detect": "^\\s*\\*\\s*Largest\\b",
+      "header": {
+        "fields": [ { "name": "Author", "pattern": "^\\s*Author\\s*:\\s*\\S" } ],
+        "nameField": "Author",
+        "requireDescription": true,
+        "requirePseudocode": true,
+        "forbiddenInPseudocode": [ "\\bgo\\s*to\\b" ]
+      },
+      "minCommentPercent": 75,
+      "branchLabelPattern": "^(NEXT|KEEP|DONE)\\d*$",
+      "requiredMnemonics": [ "CMPA" ],
+      "forbiddenMnemonics": [ "MUL" ],
+      "maxStop": 1,
+      "noHardcodedAddresses": true,
+      "requiredLines": [ { "pattern": "^TABLE:?\\s+FCB\\s", "description": "TABLE FCB" } ],
+      "inputs": [ "TABLE" ],
+      "outputs": [ { "label": "BIGGEST" } ],
+      "cases": [
+        { "name": "A: example table", "set": { "TABLE": "23,7,91,42,64" }, "expect": { "BIGGEST": "91" } },
+        { "name": "B: largest first", "set": { "TABLE": "200,7,91,42,64" }, "expect": { "BIGGEST": "200" } },
+        { "name": "C: largest last", "set": { "TABLE": "1,2,3,4,$FF" }, "expect": { "BIGGEST": "$FF" } },
+        { "name": "D: all zero", "set": { "TABLE": "0,0,0,0,0" }, "expect": { "BIGGEST": "0" } },
+        { "name": "E: unsigned compare", "set": { "TABLE": "$7F,$80,1,2,3" }, "expect": { "BIGGEST": "$80" } },
+        { "name": "F: equal values", "set": { "TABLE": "9,9,9,9,9" }, "expect": { "BIGGEST": "9" } },
+        { "name": "random", "repeat": 4, "set": { "TABLE": "randlist(5,0,255)" } }
+      ],
+      "notChecked": "whether the program matches the pseudocode, and the quality of the comments.",
+      "checks": {
+        "header": { "title": "Header has the author" },
+        "branchLabels": { "hint": "Name branch targets NEXT, KEEP, or DONE." },
+        "forbiddenMnemonics": { "hint": "MUL is not needed here." },
+        "results": { "hint": "Compare as unsigned numbers (BHS, BLO), so $80 is larger than $7F." }
+      }
+    },
+    {
+      "id": "bitcount",
+      "title": "Count the one bits with a subroutine",
+      "detect": "^\\s*\\*\\s*Bit\\s+count\\b",
+      "header": {
+        "fields": [ { "name": "Author", "pattern": "^\\s*Author\\s*:\\s*\\S" } ],
+        "nameField": "Author",
+        "requirePseudocode": true
+      },
+      "maxStop": 1,
+      "noHardcodedAddresses": true,
+      "requiredMnemonics": [ "JSR" ],
+      "inputs": [ "VALS" ],
+      "outputs": [ { "label": "BITS", "countFrom": "VALS", "countOffset": -1 } ],
+      "stackBalanced": true,
+      "subroutine": {
+        "orgPattern": "^\\s+ORG\\s+\\$E000\\b",
+        "maxRts": 1,
+        "mainDataLabels": [ "VALS", "BITS" ],
+        "noStaticVariables": true,
+        "insDesOnlyInSubroutine": true
+      },
+      "cases": [
+        { "name": "A: example table", "set": { "VALS": "5,255,128,$AA,1,0" }, "expect": { "BITS": "2,8,1,4,1" } },
+        { "name": "B: empty table", "set": { "VALS": "0" }, "expect": {} },
+        { "name": "C: one value", "set": { "VALS": "$0F,0" }, "expect": { "BITS": "4" } },
+        { "name": "random", "repeat": 3, "set": { "VALS": "randlist(6,1,255),0" } },
+        {
+          "name": "data moved",
+          "set": { "VALS": "3,7,0" },
+          "replace": [
+            { "find": "ORG(\\s+)\\$B000\\b", "with": "ORG${1}$$A000" },
+            { "find": "ORG(\\s+)\\$B100\\b", "with": "ORG${1}$$A800" }
+          ],
+          "expect": { "BITS": "2,3" },
+          "group": "moved"
+        },
+        {
+          "name": "400 values",
+          "set": { "VALS": "rep(400,$81),0" },
+          "replace": [
+            { "find": "ORG(\\s+)\\$B100\\b", "with": "ORG${1}$$B400" },
+            { "find": "^(BITS:?\\s+RMB\\s+)\\S+", "with": "${1}400" }
+          ],
+          "expect": { "BITS": "rep(400,2)" },
+          "group": "long"
+        }
+      ],
+      "notChecked": "the comments and whether the program matches the pseudocode.",
+      "checks": {
+        "moved": { "title": "Works with the data moved" },
+        "long": { "title": "Works with more than 255 values" },
+        "staticVariables": { "hint": "Keep the subroutine's working values on the stack." }
+      }
+    }
+  ]
+}

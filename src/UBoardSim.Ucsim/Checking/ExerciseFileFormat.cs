@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+namespace UBoardSim.Ucsim.Checking;
+
+/// <summary>The exercise file format reference and a starter exercise, shown in the app's Exercise file tab.</summary>
+public static class ExerciseFileFormat
+{
+    /// <summary>A small exercise to start from: checks the end values of registers and memory.</summary>
+    public const string Starter = """
+        // An exercise file for the uCSim checker. Lines starting with // are comments.
+        {
+          "id": "add",
+          "title": "Add FIRST and SECOND",
+          "notChecked": "the header, the comments, and the program structure",
+
+          // What the program leaves at STOP: registers (@A @B @D @X @Y @SP @CCR) and memory labels.
+          "outputs": [
+            { "label": "@A" },
+            { "label": "SUM", "bytes": 1 }
+          ],
+
+          // Each case gives labeled data lines new values, runs the program to STOP,
+          // and compares the outputs with the expected values.
+          "cases": [
+            { "name": "2 + 3", "set": { "FIRST": "2", "SECOND": "3" }, "expect": { "@A": "5", "SUM": "5" } },
+            { "name": "carry", "set": { "FIRST": "$FF", "SECOND": "1" }, "expect": { "@A": "$00", "SUM": "$00" } }
+          ]
+        }
+        """;
+
+    /// <summary>The format reference, as plain text.</summary>
+    public const string Reference = """
+        EXERCISE FILE FORMAT
+
+        An exercise file is JSON text. Comments (// to the end of the line) and a trailing comma are allowed.
+        A misspelled field name is an error, so a typo does not silently turn a check off.
+
+        The file holds one exercise:   { "id": "largest", "title": "...", ... }
+        or a set of exercises:         { "title": "Tables", "exercises": [ { exercise }, { exercise } ] }
+
+        Every field except "id" is optional. A check runs only when its field is set. The checker reports
+        what passes; passing every check does not mean an exercise is complete or correct.
+
+
+        IDENTIFYING THE EXERCISE
+
+        id               short name, for example "largest"
+        title            shown in the exercise list and in results
+        detect           regular expression; when it matches a line of the program, the app selects this exercise
+                         (for example "^\\s*\\*\\s*Largest\\b" matches a header line "* Largest value")
+        notChecked       text shown with every result: what the exercise requires that this file does not check
+
+
+        RUNNING THE PROGRAM
+
+        mode             "FullMemory" (default; all 64K is memory), "Briefcase" (Wookie's Briefcase map with I/O),
+                         "RugWarriorBootstrap", or "RugWarriorExpanded"
+        maxInstructions  a run longer than this counts as "did not reach STOP" (default 5000000)
+
+
+        RESULTS AT STOP
+
+        outputs          what each test case compares, a list of:
+                           { "label": "@A" }                 a register: @A @B @D @X @Y @SP @CCR
+                           { "label": "SUM", "bytes": 2 }    memory at a label, "bytes" per value (default 1)
+                           { "label": "SQUARES", "bytes": 2, "countFrom": "VALS", "countOffset": -1 }
+                                                              one value per value on the VALS line, less one
+                                                              (for a table that ends with a sentinel)
+        inputs           labels whose bytes the program must not change, for example [ "FIRST", "SECOND" ]
+        stackBalanced    true: SP must be back at the value the program loaded with LDS
+
+
+        TEST CASES
+
+        cases            a list of test cases; each runs the program once (or "repeat" times):
+          name           shown in the results
+          set            new values for labeled FCB, FDB, EQU, or RMB lines, for example
+                           "set": { "FIRST": "255", "VALS": "3,9,$FF" }
+          replace        regular-expression edits applied to every line before the run, for example
+                           "replace": [ { "find": "ORG(\\s+)\\$B000", "with": "ORG${1}$$A000" } ]
+                         ("$$" writes a "$"; "${1}" inserts the first group)
+          expect         expected values per output, for example "expect": { "@A": "5", "SUM": "$0105" }
+                         Values are decimal, $hex, or %binary. A list of several values is separated by
+                         commas, one value per item ("bytes" each).
+          repeat         run this many times (with new random values each time)
+          group          the check this case belongs to (default "results"); give a set of related cases a
+                         group, such as "moved", and a title in "checks"
+
+        Values in "set" and "expect" can use:
+          rand(lo,hi)              one random number, for example "rand(0,255)"
+          randlist(count,lo,hi)    a list of random numbers, for example "randlist(5,0,12),$FF"
+          rep(count,value)         a value repeated, for example "rep(400,2),$FF"
+        A case with random values has no fixed "expect"; it runs only when a reference solution is loaded
+        (Check many programs), and the outputs are compared with the reference's.
+
+
+        SOURCE CHECKS
+
+        header           the comment block at the top of the program:
+          fields                 list of { "name": "Name", "pattern": "^\\s*Name\\s*:\\s*\\S" }; each pattern
+                                 must match a header line
+          nameField, idField     field names whose text (after ':') is shown as the run's name and ID
+                                 (default "Name" and "ID")
+          requireDescription     true: text under the description heading
+          descriptionHeading     regular expression (default "program\\s+description")
+          minDescriptionWords    default 4
+          requirePseudocode      true: lines under the pseudocode heading
+          pseudocodeHeading      regular expression (default "pseudo\\s*-?\\s*code")
+          minPseudocodeLines     default 3
+          forbiddenInPseudocode  regular expressions that must not match a pseudocode line, for example "\\bgoto\\b"
+        minCommentPercent        share of instructions that must have a comment
+        countGroupComments       true: a comment on the instruction line just above or below also counts
+        branchLabelPattern       regular expression every branch and JMP target must match (JSR and BSR targets
+                                 are not checked), for example "^(LOOP|SKIP|DONE)\\d*$"
+        forbiddenMnemonics       instructions the program must not use, for example [ "IDIV" ]
+        requiredMnemonics        instructions the program must use, for example [ "JSR" ]
+        maxStop                  at most this many STOP instructions (and at least one)
+        noHardcodedAddresses     true: no number as a direct or extended operand (LDAA $B000), and no number
+                                 of $0100 or more loaded into X or Y
+        requiredLines            lines that must stay as provided: list of { "pattern": "...", "description": "..." }
+        subroutine               rules for the code after an ORG line:
+          orgPattern             regular expression for that ORG line, for example "^\\s+ORG\\s+\\$E000\\b"
+          maxRts                 exactly this many RTS instructions in the subroutine
+          mainDataLabels         labels the subroutine must not read or write
+          noStaticVariables      true: the subroutine writes only to the stack
+          insDesOnlyInSubroutine true: INS and DES appear only in the subroutine
+
+
+        TITLES AND HINTS
+
+        checks           per check id: { "title": "...", "hint": "..." }
+                         title replaces the default title; hint is shown when the check does not pass.
+        Check ids:       assemblerErrors, simulatorErrors, results, inputsChanged, stackBalanced, header,
+                         description, pseudocode, pseudocodeWords, comments, branchLabels, forbiddenMnemonics,
+                         requiredMnemonics, multipleStop, hardcodedAddresses, requiredLines, multipleRts,
+                         mainDataInSubroutine, staticVariables, insDesInMain, and each case group.
+
+        """;
+}

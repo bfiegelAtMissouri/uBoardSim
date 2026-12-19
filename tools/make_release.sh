@@ -1,9 +1,11 @@
 #!/bin/bash
-# Publishes the desktop app for Windows, macOS, and Linux and zips each build into a folder, as the Release workflow
-# (.github/workflows/release.yml) does; it also runs on a computer with the .NET SDK. Each build is self-contained, so
-# the computer that runs it needs no .NET. The macOS builds are app bundles (uBoardSim.app); they are not signed.
+# Publishes the desktop apps, uBoardSim and uCSim, for Windows, macOS, and Linux and zips each build into a folder, as
+# the Release workflow (.github/workflows/release.yml) does; it also runs on a computer with the .NET SDK. Each build is
+# self-contained, so the computer that runs it needs no .NET. The macOS builds are app bundles (uBoardSim.app and
+# uCSim.app); they are not signed.
 #
 # Usage: make_release.sh <version, YYYY.MMDD.HHMM> <output folder>
+# RIDS, when set, names the runtimes to build (for example RIDS=osx-arm64); the default builds all four.
 set -e
 VERSION="${1:?usage: make_release.sh <version> <output folder>}"
 OUT="${2:?usage: make_release.sh <version> <output folder>}"
@@ -15,38 +17,71 @@ OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-for rid in win-x64 osx-arm64 osx-x64 linux-x64; do
-  dotnet publish "$ROOT/src/UBoardSim.Desktop" -c Release -r "$rid" --self-contained true \
-    -p:Version="$VERSION" -p:InformationalVersion="$INFO" -o "$WORK/$rid/uBoardSim" -v quiet -nologo
-  case "$rid" in
-    osx-*)
-      app="$WORK/$rid/uBoardSim.app"
-      mkdir -p "$app/Contents"
-      mv "$WORK/$rid/uBoardSim" "$app/Contents/MacOS"
-      cat > "$app/Contents/Info.plist" <<PLIST
+# publish <app name> <project folder> <bundle identifier> <extra Info.plist keys>
+publish() {
+  local name="$1" project="$2" identifier="$3" extra="$4"
+  for rid in ${RIDS:-win-x64 osx-arm64 osx-x64 linux-x64}; do
+    dotnet publish "$ROOT/src/$project" -c Release -r "$rid" --self-contained true \
+      -p:Version="$VERSION" -p:InformationalVersion="$INFO" -o "$WORK/$rid/$name" -v quiet -nologo
+    case "$rid" in
+      osx-*)
+        app="$WORK/$rid/$name.app"
+        mkdir -p "$app/Contents/Resources"
+        mv "$WORK/$rid/$name" "$app/Contents/MacOS"
+        icon=""
+        if [ -f "$ROOT/src/$project/Assets/$name.icns" ]; then
+          cp "$ROOT/src/$project/Assets/$name.icns" "$app/Contents/Resources/"
+          icon="  <key>CFBundleIconFile</key><string>$name.icns</string>"
+        fi
+        cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>uBoardSim</string>
-  <key>CFBundleDisplayName</key><string>uBoardSim</string>
-  <key>CFBundleIdentifier</key><string>io.github.bfiegelatmissouri.uboardsim</string>
+  <key>CFBundleName</key><string>$name</string>
+  <key>CFBundleDisplayName</key><string>$name</string>
+  <key>CFBundleIdentifier</key><string>$identifier</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleExecutable</key><string>uBoardSim</string>
+  <key>CFBundleExecutable</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+$icon
+$extra
 </dict>
 </plist>
 PLIST
-      chmod +x "$app/Contents/MacOS/uBoardSim"
-      (cd "$WORK/$rid" && zip -qry "$OUT/uBoardSim-$VERSION-$rid.zip" uBoardSim.app)
-      ;;
-    *)
-      [ -f "$WORK/$rid/uBoardSim/uBoardSim" ] && chmod +x "$WORK/$rid/uBoardSim/uBoardSim"
-      (cd "$WORK/$rid" && zip -qry "$OUT/uBoardSim-$VERSION-$rid.zip" uBoardSim)
-      ;;
-  esac
-  echo "uBoardSim-$VERSION-$rid.zip"
-done
+        chmod +x "$app/Contents/MacOS/$name"
+        (cd "$WORK/$rid" && zip -qry "$OUT/$name-$VERSION-$rid.zip" "$name.app")
+        ;;
+      *)
+        [ -f "$WORK/$rid/$name/$name" ] && chmod +x "$WORK/$rid/$name/$name"
+        (cd "$WORK/$rid" && zip -qry "$OUT/$name-$VERSION-$rid.zip" "$name")
+        ;;
+    esac
+    echo "$name-$VERSION-$rid.zip"
+  done
+}
+
+publish uBoardSim UBoardSim.Desktop io.github.bfiegelatmissouri.uboardsim ""
+
+# uCSim opens .asm files from Finder: it is listed under Open With, and opens them when no other app is their default.
+publish uCSim UBoardSim.Ucsim.Desktop io.github.bfiegelatmissouri.ucsim '  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>68HC11 assembly source</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Default</string>
+      <key>LSItemContentTypes</key><array><string>io.github.bfiegelatmissouri.ucsim.asm</string></array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.bfiegelatmissouri.ucsim.asm</string>
+      <key>UTTypeDescription</key><string>68HC11 assembly source</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string><string>public.source-code</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>asm</string><string>ASM</string></array></dict>
+    </dict>
+  </array>'

@@ -1322,25 +1322,27 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 
 ## uCSim, the assembly programming app
 
-- **U1. uCSim is not built.** A second app in this repository, for assembly programming without a board, in the
-  manner of HC11Sim: an editor with a listing, step and step back, register, memory, stack, and watch panels,
-  run-time checks, instruction help with an explanation of each step, and an exercise checker. The student chooses
-  the processor: the 68HC11 first, then the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), and the
-  Cortex-M0+ of the RP2040. It shares uBoardSim's CPU cores through project references, so a fix to a core reaches
-  both apps, and puts the processors behind one interface (assemble, list, step, read and write registers and memory,
-  save and restore state, explain an instruction) that the app is written against. What exists: the 68HC11 core,
-  assembler, disassembler, and simulator with step back and the teaching features (`UBoardSim.Hc11` and
-  `UBoardSim.Mc68hc11`, from HC11Sim), the AVR assembler, the AVR and RISC-V disassemblers, and the AVR, RISC-V, and
-  Cortex-M0+ cores. What is missing, in order: the processor interface, with the 68HC11's debug target, and the
-  processor-neutral parts of HC11Sim on it (the exercise checker, the guide, and the number converter, with their
-  tests); the app, from HC11Sim's interface; then for each further processor its adapter, assembler, and help text: a
-  RISC-V assembler, an ARM Thumb assembler and disassembler (each checked against the GNU tools, as the AVR's are).
+- **U1. uCSim has only the 68HC11.** uCSim is a second app in this repository, for assembly programming without a
+  board (see the README's "uCSim"): an editor with a listing, step and step back, register, memory, stack, and watch
+  panels, run-time checks, instruction help with an explanation of each step, and an exercise checker. It runs the
+  68HC11 (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). It is to
+  let the student choose the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC),
+  and the Cortex-M0+ of the RP2040, sharing uBoardSim's CPU cores so a fix to a core reaches both apps. What is
+  missing, in order: one interface for the processors (assemble, list, step, read and write registers and memory,
+  save and restore state, explain an instruction), with the 68HC11's debug target, that the app and the checker are
+  written against in place of the 68HC11's types; the processor choice in the app (its icon says HC11); then for each
+  further processor its adapter, assembler, and help text: a RISC-V assembler, an ARM Thumb assembler and
+  disassembler (each checked against the GNU tools, as the AVR's are).
 - **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
   the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core is in `UBoardSim.Core` with the boards rather than in
   a core project of its own, reaches memory and I/O through read and write hooks rather than a bus interface, runs
   the clock's events inside the CPU, and has its own debugger rather than a debug target over
   `CoreExecutionControl`. uCSim's AVR adapter needs the core separable from the boards, so the AVR moves to the
   pattern with that step of U1.
+- **U3. uCSim has no Android app, and the releases do not describe it.** HC11Sim also built an Android app (APK);
+  uCSim has the desktop and browser heads only. `tools/make_release.sh` builds uCSim's zips with uBoardSim's, so the
+  Release workflow publishes them, but the workflow's release notes name only uBoardSim. The browser version is not
+  hosted anywhere yet.
 
 ## Boards outside the breadboard
 
@@ -1542,8 +1544,8 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 1. B1, so the labs can run with their circuits: the XIAO's UART and I2C on the pins, then the ESP32-S3 boards; then B2.
 2. Debugging: D2.
-3. U1, uCSim: the processor interface and the 68HC11's adapter, then the app; then the AVR (with U2), the ESP32-C3's
-   RISC-V core, and the Cortex-M0+.
+3. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice; then the AVR (with U2),
+   the ESP32-C3's RISC-V core, and the Cortex-M0+; U3 when it is wanted.
 4. The rest of G19 and V4, and V5, on the ATtiny84A and ATtiny2313A once the PICkit 5 arrives; V3 on a DIP ATmega328P.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.

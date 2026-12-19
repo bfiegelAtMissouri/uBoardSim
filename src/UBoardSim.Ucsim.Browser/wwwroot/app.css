@@ -1,0 +1,34 @@
+:root {
+    --splash-background: #ffffff;
+    --splash-text: #333333;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --splash-background: #1e1e1e;
+        --splash-text: #dddddd;
+    }
+}
+
+#out {
+    height: 100vh;
+    overflow: hidden;
+}
+
+.avalonia-splash {
+    position: absolute;
+    height: 100%;
+    width: 100%;
+    background: var(--splash-background);
+    color: var(--splash-text);
+    font-family: system-ui, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.avalonia-splash.splash-close {
+    transition: opacity 200ms, display 200ms;
+    display: none;
+    opacity: 0;
+}

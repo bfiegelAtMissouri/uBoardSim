@@ -1,0 +1,10 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:UBoardSim.Ucsim.App.ViewModels"
+        xmlns:views="using:UBoardSim.Ucsim.App.Views"
+        x:Class="UBoardSim.Ucsim.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="{Binding WindowTitle}"
+        Width="1360" Height="860" MinWidth="900" MinHeight="600">
+  <views:MainView />
+</Window>

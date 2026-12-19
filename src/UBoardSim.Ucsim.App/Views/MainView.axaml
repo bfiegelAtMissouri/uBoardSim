@@ -1,0 +1,1097 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UBoardSim.Ucsim.App.ViewModels"
+             xmlns:views="using:UBoardSim.Ucsim.App.Views"
+             xmlns:ae="using:AvaloniaEdit"
+             xmlns:help="using:UBoardSim.Ucsim"
+             x:Class="UBoardSim.Ucsim.App.Views.MainView"
+             x:DataType="vm:MainViewModel"
+             Focusable="True">
+
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="F7" Command="{Binding AssembleCommand}" />
+    <KeyBinding Gesture="F5" Command="{Binding RunStopCommand}" />
+    <KeyBinding Gesture="Ctrl+OemPlus" Command="{Binding LargerFontCommand}" />
+    <KeyBinding Gesture="Ctrl+OemMinus" Command="{Binding SmallerFontCommand}" />
+  </UserControl.KeyBindings>
+
+  <UserControl.Styles>
+    <!-- Narrow screens (phones): smaller tab headers, so the tabs fit on one or two lines. -->
+    <Style Selector="TabControl.compact > TabItem">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="6,0" />
+    </Style>
+    <!-- Beside two panel columns: tab headers between the full size and the phone size, so they fit on one line. -->
+    <Style Selector="TabControl.medium > TabItem">
+      <Setter Property="FontSize" Value="18" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="Border.panel">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="TextBlock.panelTitle">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style Selector="TextBlock.problem">
+      <Setter Property="Foreground" Value="#C62828" />
+    </Style>
+    <Style Selector="TextBlock.mono">
+      <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+    <Style Selector="SelectableTextBlock.mono">
+      <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+    <Style Selector="TextBox.mono">
+      <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+    <Style Selector="ToggleButton.mono">
+      <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+    <Style Selector="TabControl.inner > TabItem">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="Border.note">
+      <Setter Property="BorderBrush" Value="#B58900" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="8,4" />
+    </Style>
+    <Style Selector="TextBlock.fail">
+      <Setter Property="Foreground" Value="#C62828" />
+    </Style>
+    <Style Selector="TextBlock.pass">
+      <Setter Property="Foreground" Value="#2E7D32" />
+    </Style>
+    <Style Selector="TextBlock.strong">
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="TextBlock.header">
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+    <Style Selector="WrapPanel.toolbar > :is(Control)">
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- List View rows -->
+    <Style Selector="TextBlock.listing">
+      <Setter Property="Padding" Value="6,1" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBlock.listing.current">
+      <Setter Property="Background" Value="#663399FF" />
+    </Style>
+    <Style Selector="TextBlock.listing.bkpt">
+      <Setter Property="Foreground" Value="#D13438" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="TextBlock.listing.message">
+      <Setter Property="Foreground" Value="#D13438" />
+    </Style>
+
+    <!-- Memory cells -->
+    <Style Selector="TextBlock.cell">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="TextAlignment" Value="Left" />
+    </Style>
+    <Style Selector="TextBlock.cell.dec">
+      <Setter Property="Width" Value="30" />
+    </Style>
+    <Style Selector="TextBlock.cell.uninit">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="TextBlock.cell.unmapped">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="TextBlock.cell.changed">
+      <Setter Property="Foreground" Value="#D13438" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <!-- Port LEDs -->
+    <Style Selector="Button.led">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Margin" Value="1,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Ellipse.led">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Fill" Value="#4A1010" />
+      <Setter Property="Stroke" Value="#802020" />
+      <Setter Property="StrokeThickness" Value="1" />
+    </Style>
+    <Style Selector="Ellipse.led.lit">
+      <Setter Property="Fill" Value="#FF3B30" />
+      <Setter Property="Stroke" Value="#FF8A80" />
+    </Style>
+    <Style Selector="TextBlock.pinlabel">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Polyline.trace">
+      <Setter Property="Stroke" Value="#2E7D32" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+
+    <Style Selector="TextBlock.status.error">
+      <Setter Property="Foreground" Value="#D13438" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ToggleButton.flag">
+      <Setter Property="MinWidth" Value="30" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="Margin" Value="0,0,3,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Right-column sections: each one collapses, its ▲ ▼ buttons move it (MainView.MoveSection), and ◀ or ▶ moves it to
+         the other column (MainView.MoveSectionToOtherColumn). -->
+    <Style Selector="Expander.panel">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Expander.panel /template/ ToggleButton">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="10,2,10,2" />
+    </Style>
+    <Style Selector="Expander.panel">
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <!-- The Program panel: its tabs fill the panel. -->
+    <Style Selector="Expander.panel.code">
+      <!-- The window's own background (white, or black in dark mode), as before the tabs were a panel. -->
+      <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAltHighBrush}" />
+      <Setter Property="Padding" Value="4,0,4,4" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="Button.move">
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Margin" Value="2,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+  <DockPanel>
+
+    <!-- Toolbar -->
+    <Border DockPanel.Dock="Top" Padding="8,8,8,2"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,0,0,1">
+      <!-- On a narrow screen the toolbar rows become single rows that scroll sideways (see MainView.ApplyLayout). -->
+      <ScrollViewer x:Name="ToolbarScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="ToolbarRows">
+        <WrapPanel Classes="toolbar">
+          <Button Content="New" Click="OnNewClick" ToolTip.Tip="Start a new, empty program (Ctrl+N)" />
+          <Button Content="Open..." Click="OnOpenClick" ToolTip.Tip="Open an .asm file (Ctrl+L)" />
+          <Button x:Name="RecentButton" Content="Recent" Click="OnRecentClick"
+                  ToolTip.Tip="Open a file opened or saved recently" />
+          <Button Content="Save" Click="OnSaveClick" ToolTip.Tip="Save the source code (Ctrl+S)" />
+          <Button Content="Save As..." Click="OnSaveAsClick" ToolTip.Tip="Save the source code under a new name (Ctrl+A when not typing, or Ctrl+Shift+S)" />
+          <Button Content="Save LST..." Click="OnSaveListingClick" IsEnabled="{Binding HasProgram}"
+                  ToolTip.Tip="Save the assembler listing (.lst) (Ctrl+P or Ctrl+T)" />
+          <Rectangle Width="1" Height="24" Fill="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+          <Button Content="Assemble" Command="{Binding AssembleCommand}" ToolTip.Tip="Assemble (F7)" />
+          <Button Content="Step" Command="{Binding StepCommand}" ToolTip.Tip="Execute one instruction (Space or F11)" />
+          <Button Content="Back" Command="{Binding StepBackCommand}"
+                  ToolTip.Tip="Step back: undo the last instruction (Shift+F11). Up to 10,000 instructions; editing a register or memory starts the history again." />
+          <Button Content="{Binding RunButtonText}" Command="{Binding RunStopCommand}" MinWidth="64"
+                  ToolTip.Tip="Run until STOP, a breakpoint, or an error; press again to stop (F10 or F5)" />
+          <Button Content="Reset" Command="{Binding ResetCommand}"
+                  ToolTip.Tip="Reload the program into memory and reset the CPU" />
+          <Rectangle Width="1" Height="24" Fill="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+          <Button Content="Settings..." Click="OnSettingsClick"
+                  ToolTip.Tip="Processor mode, Run speed, Wookie or Motorola behavior, strict syntax, code text size, showing tabs, and the panel order" />
+          <Button Content="About" Click="OnAboutClick" ToolTip.Tip="The program's name and version (Help, About)" />
+        </WrapPanel>
+      </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Status bar -->
+    <Border DockPanel.Dock="Bottom" Padding="8,4"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,1,0,0">
+      <Grid x:Name="StatusGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+        <TextBlock Classes="status" Classes.error="{Binding StatusIsError}" Text="{Binding StatusText}"
+                   TextWrapping="Wrap" VerticalAlignment="Center" />
+        <TextBlock x:Name="CountersBlock" Grid.Column="1" Classes="mono header" Text="{Binding CountersText}" Margin="12,0,0,0"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- The panels, in columns that MainView.BuildLayout makes from the saved layout. -->
+    <Grid x:Name="MainColumns" Margin="8,4,8,8">
+      <StackPanel x:Name="SectionHolder">
+
+      <!-- Program: Source, List View, Help, Check Exercise -->
+      <Expander x:Name="CodeSection" Classes="panel code" Tag="Code">
+        <Expander.Header>
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+            <TextBlock Text="Program" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+            <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+            <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+            <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+          </Grid>
+        </Expander.Header>
+      <TabControl x:Name="MainTabs" Classes="medium" SelectedIndex="{Binding SelectedTab}" Padding="0" Margin="0">
+        <TabItem Header="Source">
+          <ae:TextEditor x:Name="SourceEditor" FontFamily="{StaticResource MonoFont}" FontSize="{Binding CodeFontSize}"
+                         ShowLineNumbers="True" WordWrap="False"
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                         BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1" />
+        </TabItem>
+        <TabItem Header="List View">
+          <Border BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1" CornerRadius="4">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" Padding="6,4"
+                      BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,0,0,1">
+                <WrapPanel Classes="toolbar">
+                  <TextBlock Text="Break when" ToolTip.Tip="Register/variable breakpoint: Run stops when the condition becomes true" />
+                  <ComboBox ItemsSource="{Binding BreakSources}" SelectedIndex="{Binding BreakSourceIndex}" MinWidth="110" />
+                  <ComboBox ItemsSource="{Binding BreakConditions}" SelectedIndex="{Binding BreakConditionIndex}" MinWidth="64" />
+                  <TextBox Classes="mono" Text="{Binding BreakValueText}" Width="80" Watermark="hex" />
+                  <CheckBox Content="Enabled" IsChecked="{Binding BreakEnabled}" />
+                  <Rectangle Width="1" Height="24" Fill="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+                  <ToggleButton Content="IRQ" IsChecked="{Binding IrqActive}"
+                                ToolTip.Tip="Pull the IRQ pin low (level-sensitive) until pressed again" />
+                  <ToggleButton Content="XIRQ" IsChecked="{Binding XirqActive}"
+                                ToolTip.Tip="Pull the XIRQ pin low until pressed again" />
+                </WrapPanel>
+              </Border>
+              <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="6,4">
+                <TextBlock Classes="header" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Text="Double-click (or double-tap) an instruction to set or delete a breakpoint, or an error or warning to show its line in Source." />
+                <CheckBox Grid.Column="1" Content="Cycles" IsChecked="{Binding ShowCycles}" Margin="8,0,0,0"
+                          ToolTip.Tip="Show each instruction's E-clock cycles after its bytes (4~). At 2 MHz, one cycle is 0.5 µs." />
+              </Grid>
+              <Border DockPanel.Dock="Bottom" Padding="6,4" IsVisible="{Binding NextInstructionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                      BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,1,0,0">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding NextInstructionText}" FontFamily="{StaticResource HelpFont}"
+                             TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Content="Explain" Command="{Binding ExplainNextCommand}" Margin="8,0,0,0"
+                          ToolTip.Tip="Open this instruction in the Help tab" />
+                </Grid>
+              </Border>
+              <Border DockPanel.Dock="Bottom" Padding="6,4" IsVisible="{Binding LastInstructionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                      BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,1,0,0">
+                <SelectableTextBlock Text="{Binding LastInstructionText}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
+              </Border>
+              <ScrollViewer x:Name="ListingScroller" HorizontalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="ListingItems" ItemsSource="{Binding Listing}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ListingRowViewModel">
+                      <TextBlock Classes="mono listing"
+                                 Classes.current="{Binding IsCurrent}"
+                                 Classes.bkpt="{Binding IsBreakpoint}"
+                                 Classes.message="{Binding IsMessage}"
+                                 FontSize="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).CodeFontSize}"
+                                 Text="{Binding Display}"
+                                 DoubleTapped="OnListingRowDoubleTapped" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+        </TabItem>
+        <TabItem Header="Help">
+          <Grid ColumnDefinitions="250,*" DataContext="{Binding Help}" x:DataType="vm:HelpViewModel">
+            <DockPanel Margin="0,0,8,0">
+              <TextBox DockPanel.Dock="Top" Text="{Binding Query}" Watermark="Search: LDAA, ORG, branch, stack..." Margin="0,0,0,4" />
+              <TextBlock DockPanel.Dock="Top" Classes="header" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" Margin="2,0,0,6"
+                         Text="How to use uCSim (Guide), the assembler directives (ORG to SPC), then the instructions." />
+              <ListBox ItemsSource="{Binding Results}" SelectedIndex="{Binding SelectedIndex}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock Classes="mono" Text="{Binding}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+            <ScrollViewer Grid.Column="1">
+              <StackPanel Spacing="8" Margin="0,0,8,8">
+                <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Operation}" FontSize="16" Classes="mono" TextWrapping="Wrap"
+                           IsVisible="{Binding Operation, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding Notes}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding AliasText}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" Classes="header" />
+
+                <StackPanel Spacing="8" IsVisible="{Binding IsInstruction}">
+                <TextBlock Text="Addressing modes" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <Grid ColumnDefinitions="110,200,80,60,60">
+                  <TextBlock Classes="header" Text="Mode" />
+                  <TextBlock Grid.Column="1" Classes="header" Text="Example" />
+                  <TextBlock Grid.Column="2" Classes="header" Text="Opcode" />
+                  <TextBlock Grid.Column="3" Classes="header" Text="Bytes" />
+                  <TextBlock Grid.Column="4" Classes="header" Text="Cycles" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Modes}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ModeRow">
+                      <Grid ColumnDefinitions="110,200,80,60,60" Margin="0,1">
+                        <TextBlock Text="{Binding Mode}" />
+                        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Example}" />
+                        <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Opcode}" />
+                        <TextBlock Grid.Column="3" Classes="mono" Text="{Binding Bytes}" />
+                        <TextBlock Grid.Column="4" Classes="mono" Text="{Binding Cycles}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="Condition codes" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <ItemsControl ItemsSource="{Binding Flags}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FlagEffect">
+                      <Border BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
+                              CornerRadius="3" Width="34" Padding="0,2" ToolTip.Tip="{Binding Meaning}">
+                        <StackPanel>
+                          <TextBlock Classes="mono" Text="{Binding Name}" HorizontalAlignment="Center" />
+                          <TextBlock Classes="mono" Text="{Binding Symbol}" HorizontalAlignment="Center" FontWeight="Bold" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="header" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap"
+                           Text="↕ set or cleared by the result.  0 always cleared.  1 always set.  – not changed.  ↓ can be cleared, cannot be set." />
+                </StackPanel>
+
+                <Expander Header="How to write each addressing mode" HorizontalAlignment="Stretch" Margin="0,8,0,0">
+                  <ItemsControl ItemsSource="{Binding ModeEntries}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SyntaxEntry">
+                        <StackPanel Margin="0,0,0,6">
+                          <TextBlock Classes="mono" Text="{Binding Topic}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Text}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Expander>
+                <Expander Header="Source format, numbers, and expressions" HorizontalAlignment="Stretch">
+                  <ItemsControl ItemsSource="{Binding SyntaxEntries}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SyntaxEntry">
+                        <StackPanel Margin="0,0,0,6">
+                          <TextBlock Text="{Binding Topic}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Text}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Expander>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Check Exercise">
+          <DockPanel Margin="0,4,0,0">
+            <StackPanel DockPanel.Dock="Top" Spacing="6" DataContext="{Binding ExerciseCheck}" x:DataType="vm:ExerciseCheckViewModel">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Open exercise file..." Click="OnOpenExerciseFileClick"
+                        ToolTip.Tip="Open an exercise file (.json)" />
+                <TextBlock Text="{Binding FileText}" VerticalAlignment="Center" FontFamily="{StaticResource HelpFont}" />
+              </StackPanel>
+              <ComboBox ItemsSource="{Binding Exercises}" SelectedIndex="{Binding SelectedExerciseIndex}" MinWidth="300"
+                        PlaceholderText="Choose an exercise" />
+            </StackPanel>
+            <TabControl Margin="0,6,0,0" Padding="0" Classes="inner">
+              <TabItem Header="Check my program">
+                <DockPanel DataContext="{Binding ExerciseCheck}" x:DataType="vm:ExerciseCheckViewModel">
+                  <StackPanel DockPanel.Dock="Top" Spacing="6">
+                    <Button Content="Check" Command="{Binding CheckCommand}" Classes="accent"
+                            ToolTip.Tip="Check the program in the Source tab against the chosen exercise" />
+                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}" />
+                    <Border Classes="note">
+                      <TextBlock Text="{Binding Disclaimer}" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}" />
+                    </Border>
+                  </StackPanel>
+                  <ScrollViewer Margin="0,8,0,0">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:CheckRowViewModel">
+                            <Grid ColumnDefinitions="24,*" Margin="0,2">
+                              <TextBlock Text="{Binding Mark}" FontFamily="{StaticResource HelpFont}" FontWeight="Bold"
+                                         Classes.fail="{Binding IsFail}" Classes.pass="{Binding IsPass}" />
+                              <StackPanel Grid.Column="1">
+                                <TextBlock Text="{Binding Title}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap"
+                                           Classes.strong="{Binding IsFail}" />
+                                <TextBlock Text="{Binding Details}" IsVisible="{Binding HasDetails}" Classes="mono"
+                                           FontSize="12" TextWrapping="Wrap" Opacity="0.8" Margin="0,2,0,4" />
+                              </StackPanel>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="Test cases" Classes="header" Margin="0,10,0,2" IsVisible="{Binding HasCases}" />
+                      <ItemsControl ItemsSource="{Binding CaseRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:CheckRowViewModel">
+                            <Grid ColumnDefinitions="24,*" Margin="0,1">
+                              <TextBlock Text="{Binding Mark}" FontFamily="{StaticResource HelpFont}" FontWeight="Bold"
+                                         Classes.fail="{Binding IsFail}" Classes.pass="{Binding IsPass}" />
+                              <TextBlock Grid.Column="1" Classes="mono" FontSize="12" TextWrapping="Wrap">
+                                <Run Text="{Binding Title}" FontWeight="Bold" /><Run Text=": " /><Run Text="{Binding Details}" />
+                              </TextBlock>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </ScrollViewer>
+                </DockPanel>
+              </TabItem>
+              <TabItem Header="Exercise file">
+                <Grid ColumnDefinitions="*,6,*" DataContext="{Binding ExerciseCheck}" x:DataType="vm:ExerciseCheckViewModel">
+                  <DockPanel>
+                    <WrapPanel DockPanel.Dock="Top" Classes="toolbar">
+                      <Button Content="New exercise" Command="{Binding NewExerciseFileCommand}"
+                              ToolTip.Tip="Put a small starter exercise in the editor" />
+                      <Button Content="Apply" Command="{Binding ApplyExerciseFileCommand}" Classes="accent"
+                              ToolTip.Tip="Use the text in the editor as the open exercise file" />
+                      <Button Content="Save exercise file..." Click="OnSaveExerciseFileClick" />
+                    </WrapPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding ExerciseFileStatus}" TextWrapping="Wrap" Margin="0,4"
+                               FontFamily="{StaticResource HelpFont}" />
+                    <TextBox Classes="mono" Text="{Binding ExerciseFileText}" FontSize="12" AcceptsReturn="True" AcceptsTab="True"
+                             TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                  </DockPanel>
+                  <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+                  <Border Grid.Column="2" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
+                          CornerRadius="4">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto">
+                      <SelectableTextBlock Text="{Binding FormatReference}" Classes="mono" FontSize="12" Margin="8" />
+                    </ScrollViewer>
+                  </Border>
+                </Grid>
+              </TabItem>
+              <TabItem Header="Check many programs">
+                <Grid RowDefinitions="Auto,*,6,*" DataContext="{Binding Batch}" x:DataType="vm:BatchCheckViewModel">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding ExerciseText}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="Open programs..." Click="OnOpenSubmissionsClick"
+                              ToolTip.Tip="A .zip of programs (for example, all submissions downloaded from a learning management system), or one or more .asm files" />
+                      <TextBlock Text="{Binding SubmissionsText}" VerticalAlignment="Center" FontFamily="{StaticResource HelpFont}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="Open reference solution..." Click="OnOpenReferenceClick"
+                              ToolTip.Tip="Optional: supplies the expected outputs for cases without expected values (such as random cases)" />
+                      <Button Content="Clear" Command="{Binding ClearReferenceCommand}" />
+                      <TextBlock Text="{Binding ReferenceText}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560"
+                                 FontFamily="{StaticResource HelpFont}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="Random seed" VerticalAlignment="Center" FontFamily="{StaticResource HelpFont}" />
+                      <TextBox Text="{Binding Seed}" Width="90" VerticalAlignment="Center"
+                               ToolTip.Tip="The same seed gives every program the same random values" />
+                      <Button Content="{Binding CheckButtonText}" Command="{Binding CheckAllCommand}" Classes="accent" />
+                      <Button Content="Save results (.csv)..." Click="OnSaveResultsClick" IsEnabled="{Binding HasResults}" />
+                      <Button Content="Save all reports (.zip)..." Click="OnSaveReportsClick" IsEnabled="{Binding HasResults}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}"
+                               IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Grid ColumnDefinitions="2*,110,80,3*" Margin="6,6,0,0">
+                      <TextBlock Classes="header" Text="Program" />
+                      <TextBlock Classes="header" Grid.Column="1" Text="Checks passed" />
+                      <TextBlock Classes="header" Grid.Column="2" Text="Cases" />
+                      <TextBlock Classes="header" Grid.Column="3" Text="Checks not passed" />
+                    </Grid>
+                  </StackPanel>
+                  <ListBox Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:BatchRowViewModel">
+                        <Grid ColumnDefinitions="2*,110,80,3*">
+                          <TextBlock Text="{Binding Submitter}" TextTrimming="CharacterEllipsis" FontFamily="{StaticResource HelpFont}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Checks}" Classes="mono" />
+                          <TextBlock Grid.Column="2" Text="{Binding Cases}" Classes="mono" />
+                          <TextBlock Grid.Column="3" Text="{Binding Failed}" TextTrimming="CharacterEllipsis" Classes="mono" FontSize="12" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <GridSplitter Grid.Row="2" ResizeDirection="Rows" />
+                  <TextBox Grid.Row="3" Classes="mono" Text="{Binding ReportText}" IsReadOnly="True" FontSize="12"
+                           TextWrapping="NoWrap" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                           ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                </Grid>
+              </TabItem>
+            </TabControl>
+          </DockPanel>
+        </TabItem>
+      </TabControl>
+      </Expander>
+
+          <!-- CPU -->
+          <Expander x:Name="CpuSection" Classes="panel" Tag="Cpu">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <WrapPanel VerticalAlignment="Center" ItemSpacing="12">
+                  <TextBlock Text="M68HC11 CPU" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding ProcessorModeName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProcessorModeName}" />
+                </WrapPanel>
+                <Button Grid.Column="1" Content="{Binding RegisterBaseLabel}" Command="{Binding CycleRegisterBaseCommand}" Padding="8,0" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip.Tip="Show the registers in hex, decimal, or binary (cycles). A leading $ or % enters hex or binary in any base." />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding Registers}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RegisterColumns}" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RegisterViewModel">
+                    <Grid ColumnDefinitions="48,*" Margin="0,0,8,4">
+                      <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
+                               ToolTip.Tip="Type a value and press Tab or click elsewhere. A leading $ means hex and % means binary." />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <TextBlock Classes="mono" Text="CCR" Width="48" VerticalAlignment="Center" />
+                <ItemsControl ItemsSource="{Binding Flags}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FlagViewModel">
+                      <ToggleButton Classes="flag mono" Content="{Binding Name}" IsChecked="{Binding IsSet}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+
+          <!-- Variable Watch -->
+          <Expander x:Name="WatchSection" Classes="panel" Tag="Watch">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Variable Watch" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel>
+              <Grid ColumnDefinitions="110,70,*,Auto" Margin="0,0,0,4">
+                <TextBlock Classes="header" Text="name" />
+                <TextBlock Grid.Column="1" Classes="header" Text="addr" />
+                <TextBlock Grid.Column="2" Classes="header" Text="{Binding WatchValueHeader}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Variables}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:VariableViewModel">
+                    <Grid ColumnDefinitions="110,70,*,Auto" Margin="0,0,0,2">
+                      <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Classes="mono" Text="{Binding AddressText}" VerticalAlignment="Center" />
+                      <TextBox Grid.Column="2" Classes="mono" Text="{Binding ValueText, UpdateSourceTrigger=LostFocus}"
+                               Margin="0,0,6,0" MinHeight="28" Padding="4,2"
+                               ToolTip.Tip="Type a new value, then Tab. A leading $ means hex and % means binary." />
+                      <Button Grid.Column="3" Content="Delete" Command="{Binding RemoveCommand}" Padding="8,2"
+                              ToolTip.Tip="Delete this row (assembling again restores the program's rows)" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,6,0,0">
+                <TextBox Classes="mono" Text="{Binding NewWatchName}" Watermark="name" Width="90" />
+                <TextBox Classes="mono" Text="{Binding NewWatchAddress}" Watermark="hex address" Width="110" />
+                <ToggleButton Content="Word" IsChecked="{Binding NewWatchIsWord}"
+                              ToolTip.Tip="On: watch 2 bytes (a word). Off: 1 byte." />
+                <Button Content="Add" Command="{Binding AddWatchCommand}"
+                        ToolTip.Tip="Watch a byte or word at any address, until the program is assembled again" />
+                <Button Content="{Binding WatchBaseLabel}" Command="{Binding CycleWatchBaseCommand}"
+                        ToolTip.Tip="Show the values in hex, decimal, or binary (cycles)" />
+              </WrapPanel>
+              <TextBlock Classes="header" Margin="0,4,0,0" TextWrapping="Wrap"
+                         Text="Variables declared with RMB, FCB, or FDB. An FCB or FDB table shows one row per element (up to 8). Edit a value in place; Add watches any address." />
+            </StackPanel>
+          </Expander>
+
+          <!-- Stack -->
+          <Expander x:Name="StackSection" Classes="panel" Tag="Stack">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Stack" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel>
+              <TextBlock Classes="mono" Text="{Binding StackHeader}" Margin="0,0,0,4" />
+              <ItemsControl ItemsSource="{Binding StackRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock Classes="mono" Text="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Expander>
+
+          <!-- Memory -->
+          <Expander x:Name="MemorySection" Classes="panel" Tag="Memory">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Memory" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+                <TextBlock Text="Jump to address" VerticalAlignment="Center" />
+                <TextBox Classes="mono" Text="{Binding MemoryAddressText}" Width="72" />
+                <Button Content="Go" Command="{Binding GoToMemoryCommand}" />
+                <Button Content="▲" Command="{Binding MemoryPageUpCommand}" ToolTip.Tip="Previous 256 bytes" />
+                <Button Content="▼" Command="{Binding MemoryPageDownCommand}" ToolTip.Tip="Next 256 bytes" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,6">
+                <CheckBox Content="Decimal" IsChecked="{Binding MemoryDecimal}"
+                          ToolTip.Tip="Show the bytes in decimal (0-255) instead of hex. The addresses and the column headings stay in hex. Set takes a decimal value too ($ or % for hex or binary)." />
+                <CheckBox Content="Show ASCII" IsChecked="{Binding ShowMemoryAscii}"
+                          ToolTip.Tip="Also show each row as characters ($20-$7E; other bytes as .). Scroll right, or drag the divider to widen this column." />
+                <Button Content="Clear" Command="{Binding ClearMemoryCommand}"
+                        ToolTip.Tip="Set every byte of memory to $00. Unlike Reset, this does not load the program's code and data again. The registers and the I/O registers ($1000-$103F) keep their values." />
+              </StackPanel>
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                    <TextBlock Classes="mono header" Text="addr" Width="40" />
+                    <ItemsControl ItemsSource="{Binding MemoryOffsets}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <TextBlock Classes="mono header cell" Text="{Binding}"
+                                     Classes.dec="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MemoryDecimal}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Classes="mono header" Text=" ASCII" Margin="8,0,0,0" IsVisible="{Binding ShowMemoryAscii}" />
+                  </StackPanel>
+                  <ItemsControl ItemsSource="{Binding MemoryRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MemoryRowViewModel">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Classes="mono header" Text="{Binding AddressText}" Width="40" />
+                          <ItemsControl ItemsSource="{Binding Cells}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:MemoryCellViewModel">
+                                <TextBlock Classes="mono cell"
+                                           Classes.dec="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MemoryDecimal}"
+                                           Classes.uninit="{Binding IsUninitialized}"
+                                           Classes.unmapped="{Binding IsUnmapped}"
+                                           Classes.changed="{Binding IsChanged}"
+                                           Text="{Binding Text}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <TextBlock Classes="mono" Text="{Binding AsciiText}" Margin="8,0,0,0"
+                                     IsVisible="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ShowMemoryAscii}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </ScrollViewer>
+              <TextBlock Classes="header" Margin="0,6,0,6" TextWrapping="Wrap"
+                         Text="X = no memory mapped. Faded = never written. Red = changed by the last step or run." />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="Set address" VerticalAlignment="Center" />
+                <TextBox Classes="mono" Text="{Binding PokeAddressText}" Width="72" Watermark="C000" />
+                <TextBlock Text="to" VerticalAlignment="Center" />
+                <TextBox Classes="mono" Text="{Binding PokeValueText}" Width="50" Watermark="00"
+                         ToolTip.Tip="The value in hex (in decimal with Decimal checked); a leading $ or % enters hex or binary" />
+                <Button Content="Set" Command="{Binding PokeCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+
+          <!-- Control registers -->
+          <Expander x:Name="ControlRegistersSection" Classes="panel" Tag="ControlRegisters" IsExpanded="{Binding RegistersExpanded}">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Control Registers ($1000-$103F)" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding ControlRegisters}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ControlRegisterViewModel">
+                    <Grid ColumnDefinitions="64,96,72,*" Margin="0,0,0,1">
+                      <TextBlock Classes="mono header" Text="{Binding AddressText}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBox Grid.Column="2" Classes="mono" Text="{Binding HexText, UpdateSourceTrigger=LostFocus}"
+                               Margin="0,0,8,0" MinHeight="26" Padding="4,1"
+                               ToolTip.Tip="Type a new value in hex, then Tab" />
+                      <TextBlock Grid.Column="3" Classes="mono" Text="{Binding BinaryText}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="header" TextWrapping="Wrap" Margin="0,4,0,0"
+                         Text="The ports, PIOC, DDRC, DDRD, PACTL, and the main timer (TCNT, output compares, input captures, RTI, TOF, and their interrupts) behave as on the 68HC11. The SCI, SPI, and A/D registers store values only, as in Wookie. Type a new value in a register's hex box, then Tab, to change it." />
+            </StackPanel>
+          </Expander>
+
+          <!-- I/O ports -->
+          <Expander x:Name="IoPortsSection" Classes="panel" Tag="IoPorts">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="I/O Ports" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel>
+              <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding !PortsBAndCWork}"
+                         Text="In this mode, ports B and C are the external bus: they read 0, and the display does not change. Choose Briefcase mode in Settings to use them." />
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+                <TextBlock Text="Display" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <ItemsControl ItemsSource="{Binding DisplayCodes}" IsVisible="{Binding DisplaySegments}"
+                              ToolTip.Tip="A write to PORTB shows that character in the position given by port C bits 1-0 (0 = rightmost)">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="3" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:Int32">
+                      <views:SegmentCharacter Code="{Binding}" Width="30" Height="38" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding DisplayChars}" IsVisible="{Binding DisplayAscii}"
+                              ToolTip.Tip="A write to PORTB shows that ASCII character in the position given by port C bits 1-0 (0 = rightmost)">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="3" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Border Background="#1B1B1B" CornerRadius="3" Width="30" Height="38">
+                        <TextBlock Classes="mono" Text="{Binding}" FontSize="26" Foreground="#FF5A3C"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ToggleButton Content="Segments" IsChecked="{Binding DisplaySegments}" VerticalAlignment="Center"
+                              ToolTip.Tip="On: 14-segment characters, as Wookie draws them. Off: plain ASCII characters." />
+                <TextBlock Text="Incorrect PIOC Setup" Foreground="#C62828" VerticalAlignment="Center"
+                           IsVisible="{Binding DisplayPiocIncorrect}"
+                           ToolTip.Tip="As in Wookie: PIOC bits HNDS, OIN, PLS, and INVB must be 0 for the display; until then, writes to PORTB are ignored" />
+              </StackPanel>
+              <TextBlock Classes="header" Margin="0,-6,0,10" TextWrapping="Wrap"
+                         Text="Display: a write to PORTB shows that ASCII character at the position in port C bits 1-0 (0 = rightmost). PIOC must be $00 or $02." />
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                <ToggleButton Content="Keypad" IsChecked="{Binding Keypad.IsAttached}" VerticalAlignment="Center"
+                              ToolTip.Tip="Attach a 16-key keypad to port C, as Wookie's Keypad window does" />
+                <TextBlock Text="DDRC is not set properly!" Foreground="#C62828" VerticalAlignment="Center"
+                           IsVisible="{Binding Keypad.DdrcIncorrect}"
+                           ToolTip.Tip="As in Wookie: the keypad works only when DDRC is $0F" />
+              </StackPanel>
+              <StackPanel IsVisible="{Binding Keypad.IsAttached}" Margin="0,0,0,10">
+                <ItemsControl ItemsSource="{Binding Keypad.Keys}" HorizontalAlignment="Left">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:KeypadKeyViewModel">
+                      <views:KeypadButton Classes="mono" Content="{Binding Label}" IsHeld="{Binding IsDown}"
+                                          Width="40" Height="34" Margin="2" HorizontalContentAlignment="Center"
+                                          VerticalContentAlignment="Center" ToolTip.Tip="{Binding Tip}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="header" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Text="Keypad: set DDRC to $0F, drive one row (PC3-PC0) low, and read the columns (PC7-PC4). A held key reads 0 in its column while its row is low; the other columns read 1. A key is down only while the mouse button holds it." />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Ports}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PortViewModel">
+                    <StackPanel Margin="0,0,0,10">
+                      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,2">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Classes="mono" Text="{Binding ValueText}" VerticalAlignment="Center" />
+                        <Button Content="{Binding PolarityText}" Command="{Binding TogglePolarityCommand}" Padding="6,2"
+                                ToolTip.Tip="Active High: a lit LED is a 1. Active Low: a lit LED is a 0." />
+                        <Button Content="STRA" Command="{Binding StrobeCommand}" IsVisible="{Binding IsPortC}" Padding="6,2"
+                                ToolTip.Tip="Apply one active edge to the STRA input: latches port C into PORTCL and sets STAF" />
+                        <TextBlock Classes="mono" Text="{Binding LatchText}" IsVisible="{Binding IsPortC}" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <ItemsControl ItemsSource="{Binding Pins}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:PinViewModel">
+                            <StackPanel>
+                              <TextBlock Classes="mono pinlabel" Text="{Binding Direction}" />
+                              <Button Classes="led" Command="{Binding ToggleCommand}" IsEnabled="{Binding Exists}"
+                                      ToolTip.Tip="Click an input (I) bit to toggle the level applied to it">
+                                <Ellipse Classes="led" Classes.lit="{Binding IsLit}" />
+                              </Button>
+                              <TextBlock Classes="mono pinlabel header" Text="{Binding BitText}" />
+                            </StackPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Expander>
+
+          <!-- Pin Scope -->
+          <Expander x:Name="ScopeSection" Classes="panel" Tag="Scope" IsExpanded="{Binding ScopeExpanded}">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Pin Scope" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="Time span" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding ScopeSpans}" SelectedIndex="{Binding ScopeSpanIndex}" MinWidth="150" />
+              </StackPanel>
+              <TextBlock Classes="mono header" Text="{Binding ScopeSpanText}" />
+              <ItemsControl ItemsSource="{Binding ScopeChannels}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ScopeChannelViewModel">
+                    <StackPanel Margin="0,0,0,8">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox ItemsSource="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ScopePinNames}"
+                                  SelectedIndex="{Binding PinIndex}" MinWidth="90" />
+                        <Border BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
+                                Width="364" Height="26" VerticalAlignment="Center">
+                          <Polyline Classes="trace" Points="{Binding Trace}" Margin="1" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Classes="mono" Text="{Binding MeasurementText}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="header" TextWrapping="Wrap"
+                         Text="Measurements use the last complete period (rising edge to rising edge) and an E clock of 2 MHz." />
+            </StackPanel>
+          </Expander>
+
+          <!-- Memory map -->
+          <Expander x:Name="MemoryMapSection" Classes="panel" Tag="MemoryMap">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Memory Map" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding MemoryMapWarning}" Foreground="#C62828" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}"
+                         IsVisible="{Binding MemoryMapWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <ItemsControl ItemsSource="{Binding MemoryMapRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MemoryMapRowViewModel">
+                    <Grid ColumnDefinitions="8,*" Margin="0,0,0,6">
+                      <Border Background="{Binding Color}" CornerRadius="2" />
+                      <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                        <TextBlock Classes="mono" FontWeight="SemiBold">
+                          <Run Text="{Binding RangeText}" /><Run Text="  " /><Run Text="{Binding Name}" />
+                        </TextBlock>
+                        <TextBlock Classes="header" Text="{Binding Notes}" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}" />
+                        <ItemsControl ItemsSource="{Binding Blocks}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:MemoryMapBlockViewModel">
+                              <TextBlock Classes="mono" Text="{Binding Text}" TextWrapping="Wrap" Classes.problem="{Binding Problem}" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="header" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}"
+                         Text="The processor mode (Settings) sets the map. Assemble to see where the program's code and data are." />
+            </StackPanel>
+          </Expander>
+
+          <!-- Number converter -->
+          <Expander x:Name="ConverterSection" Classes="panel" Tag="Converter">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Number Converter" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel Spacing="4">
+              <TextBox Classes="mono" Text="{Binding ConverterInput}" Watermark="$7F, %01111111, 'A, 127, or -1"
+                       ToolTip.Tip="Type a number as the assembler writes it: $ for hex, % for binary, @ for octal, ' for a character" />
+              <TextBlock Text="{Binding ConverterError}" Foreground="#C62828" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}"
+                         IsVisible="{Binding ConverterError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <ItemsControl ItemsSource="{Binding ConverterForms}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="help:NumberForm">
+                    <Grid ColumnDefinitions="150,*" Margin="0,1">
+                      <TextBlock Text="{Binding Name}" FontFamily="{StaticResource HelpFont}" />
+                      <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding Text}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Expander>
+
+      </StackPanel>
+    </Grid>
+  </DockPanel>
+
+  <!-- Settings page: drawn over the whole view, like the message box below. Escape or Close closes it. -->
+  <Border x:Name="SettingsOverlay" IsVisible="False" Background="#80000000" PointerPressed="OnSettingsBackgroundPressed">
+    <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}" BorderThickness="1"
+            CornerRadius="6" Padding="20,16" MaxWidth="560" Margin="16"
+            HorizontalAlignment="Center" VerticalAlignment="Center" PointerPressed="OnSettingsPagePressed">
+      <DockPanel>
+      <Button DockPanel.Dock="Bottom" Content="Close" Click="OnSettingsCloseClick" HorizontalAlignment="Right" MinWidth="72"
+              HorizontalContentAlignment="Center" Margin="0,12,0,0" />
+      <ScrollViewer>
+        <StackPanel Spacing="10" Margin="0,0,14,0">
+          <TextBlock Text="Settings" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="Kept between runs. The CPU panel's title shows the processor mode." />
+
+          <TextBlock Text="Processor mode" FontWeight="SemiBold" Margin="0,6,0,0" />
+          <ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex}" MinWidth="200" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="Use Briefcase for programs that use ports B and C, the display, or the keypad." />
+
+          <TextBlock Text="Run speed" FontWeight="SemiBold" Margin="0,6,0,0" />
+          <ComboBox ItemsSource="{Binding RunSpeeds}" SelectedIndex="{Binding RunSpeedIndex}" MinWidth="200" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="At 100 per second or slower the List View follows the program; at 10 per second or slower the Last line explains each instruction." />
+
+          <!-- Hidden while MainViewModel.BehaviorChoiceVisible is false: uCSim then follows the Motorola manual. -->
+          <StackPanel Spacing="10" IsVisible="{Binding BehaviorChoiceVisible}">
+            <TextBlock Text="Behavior" FontWeight="SemiBold" Margin="0,6,0,0" />
+            <ComboBox ItemsSource="{Binding Behaviors}" SelectedIndex="{Binding BehaviorIndex}" MinWidth="200" />
+            <TextBlock Classes="header" TextWrapping="Wrap" Text="Motorola spec (default): follow the Motorola M68HC11 reference manual. Wookie behavior: the same results as Wookie 2.3.6, including the places where Wookie differs from the Motorola manual (some flags, DAA, cycle counts, the stack checks, where the program starts after Assemble)." />
+          </StackPanel>
+
+          <CheckBox Content="Strict Motorola syntax" IsChecked="{Binding StrictSyntax}" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="Off (default): also accept alternate mnemonics (CMPD, LDA, STA, ...) and spaces after commas in FCB lists. On: only official Motorola mnemonics (CMPD, LDA, STA, ... are errors) and no spaces inside an operand field (FCB 0, 1 is an error)." />
+
+          <TextBlock Text="Code text size" FontWeight="SemiBold" Margin="0,6,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="Smaller text" Command="{Binding SmallerFontCommand}" ToolTip.Tip="F1 or Ctrl -" />
+            <Button Content="Larger text" Command="{Binding LargerFontCommand}" ToolTip.Tip="F2 or Ctrl +" />
+            <TextBlock Text="{Binding CodeFontSizeText}" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="The size of the text in the Source editor and the List View. F1 and F2 (or Ctrl - and Ctrl +) also change it." />
+
+          <TextBlock Text="Tab width" FontWeight="SemiBold" Margin="0,6,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ComboBox ItemsSource="{Binding TabWidths}" SelectedIndex="{Binding TabWidthIndex}" MinWidth="80" />
+            <TextBlock Text="spaces" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="How many spaces a tab takes up in the Source editor and the List View: a tab moves to the next multiple of this column. Wookie uses 8 (the default). The file and the .LST file keep the tabs as written." />
+
+          <CheckBox Content="Show tabs" IsChecked="{Binding ShowWhitespace}" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="Show tabs (→) and spaces (·) in the Source editor, to see where a space stands in for a tab." />
+
+          <TextBlock Text="Panels" FontWeight="SemiBold" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="Click a panel's title to collapse or expand it. In the title, ▲ and ▼ move the panel up or down, and ◀ and ▶ move it to the column on the left or right; moving a panel past the outermost column adds a column, and a column with no panels disappears. Drag the dividers between columns, and below the Program panel, to resize them. uCSim keeps the layout." />
+          <Button Content="Restore the default panel layout" Click="OnResetPanelsClick" />
+        </StackPanel>
+      </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Border>
+
+  <!-- Message box (breakpoint question, About): drawn over the whole view, so it also works on Android and in the
+       browser, where there are no separate windows. Enter or Y answers Yes; Escape or N answers No. -->
+  <Border x:Name="DialogOverlay" IsVisible="False" Background="#80000000">
+    <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}" BorderThickness="1"
+            CornerRadius="6" Padding="20,16" MaxWidth="520" Margin="16"
+            HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="16">
+        <SelectableTextBlock x:Name="DialogText" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button x:Name="DialogYes" Content="Yes" MinWidth="72" HorizontalContentAlignment="Center" Click="OnDialogYesClick" />
+          <Button x:Name="DialogNo" Content="No" MinWidth="72" HorizontalContentAlignment="Center" Click="OnDialogNoClick" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Border>
+  </Panel>
+</UserControl>

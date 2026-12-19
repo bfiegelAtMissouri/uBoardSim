@@ -1,0 +1,15 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UBoardSim.Ucsim.App.SimulatorApp"
+             RequestedThemeVariant="Default">
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+  </Application.Styles>
+  <Application.Resources>
+    <!-- Bundled so the code font is identical on every platform, including the browser. -->
+    <FontFamily x:Key="MonoFont">avares://UBoardSim.Ucsim.App/Assets/Fonts#DejaVu Sans Mono</FontFamily>
+    <!-- Proportional face for help text; covers the arrows and math symbols the reference uses. -->
+    <FontFamily x:Key="HelpFont">avares://UBoardSim.Ucsim.App/Assets/Fonts#DejaVu Sans</FontFamily>
+  </Application.Resources>
+</Application>
