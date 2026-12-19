@@ -1,14 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Developer command-line tool: assembles and runs 68HC11 programs, writes an exercise's test cases, and is the
-       C# side of tools/hc11_opcodes/difftest.py. Not needed to use uCSim. -->
+  <!-- uCSim's developer command-line tool, ucsim: assembles and runs programs for the processor that its processor flag
+       names, writes an exercise's test cases, and is the C# side of tools/hc11_opcodes/difftest.py. Not needed to use
+       uCSim's app. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>hc11</AssemblyName>
+    <AssemblyName>ucsim</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

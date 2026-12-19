@@ -957,7 +957,7 @@ or endorsed by the authors of Wookie, or by Motorola, Freescale, or NXP.
 | `src/UBoardSim.Ucsim.App/` | The user interface (Avalonia): the editor, List View, Help, Check Exercise, and the panels |
 | `src/UBoardSim.Ucsim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Ucsim.Browser/` | The browser app (WebAssembly) |
-| `src/UBoardSim.Ucsim.Cli/` | A developer command-line tool, `hc11`: `asm`, `run`, `labcases`, and the `difftest` harness (not needed to use the app) |
+| `src/UBoardSim.Ucsim.Cli/` | A developer command-line tool, `ucsim`: `asm`, `run`, `labcases`, and the `difftest` harness, for the processor `--processor` names (not needed to use the app) |
 
 ### Running uCSim
 
@@ -1003,11 +1003,12 @@ to Source and List View, and the toolbar becomes one row that scrolls sideways.
 The command-line tool assembles and runs programs:
 
 ```
-dotnet run --project src/UBoardSim.Ucsim.Cli -- run tests/Hc11Programs/largest.asm    # assemble and run
-dotnet run --project src/UBoardSim.Ucsim.Cli -- asm myprog.asm --strict                # writes myprog.lst and myprog.s19
+dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 run tests/Hc11Programs/largest.asm   # assemble and run
+dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 asm myprog.asm --strict               # writes myprog.lst and myprog.s19
 ```
 
-`--wookie` gives Wookie's results where Wookie and the Motorola documents disagree.
+`--processor` (or `-p`) names the processor; `hc11`, the 68HC11, is the default and for now the only one. `--wookie`
+gives Wookie's results where Wookie and the Motorola documents disagree.
 
 ### Which 68HC11
 
@@ -1529,7 +1530,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Ucsim.App/` | uCSim's user interface (Avalonia), shared by its desktop and browser heads |
 | `src/UBoardSim.Ucsim.Desktop/` | uCSim's desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Ucsim.Browser/` | uCSim's browser app (WebAssembly) |
-| `src/UBoardSim.Ucsim.Cli/` | `hc11`, a developer command-line tool that assembles and runs 68HC11 programs and is the C# side of `tools/hc11_opcodes/difftest.py` |
+| `src/UBoardSim.Ucsim.Cli/` | `ucsim`, uCSim's developer command-line tool: assembles and runs programs for the processor `--processor` names (`hc11`, the default), and is the C# side of `tools/hc11_opcodes/difftest.py` |
 | `tests/UBoardSim.Ucsim.App.Tests/` | Tests of uCSim's user interface, run without a screen (Avalonia's headless platform) |
 | `tests/RiscVGolden/` | llvm-objdump's text for a sample of RV32 encodings (`disassembly.txt`) |
 | `tools/gen_riscv_golden.py` | Writes `tests/RiscVGolden` with llvm-objdump |

@@ -6,16 +6,39 @@ using UBoardSim.Hc11;
 using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim.Checking;
 
-// Developer tool. Most people use the uCSim app; checking programs against an exercise file is on its Check Exercise tab.
-// hc11 asm  <file.asm> [--strict] [--wookie]          assemble; write <file>.lst and <file>.s19 next to the source
-// hc11 run  <file.asm> [--strict] [--briefcase] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]
-//                                            assemble and run until STOP, an error, or N instructions
-// --wookie: give Wookie 2.3.6's results where Wookie and the Motorola documents disagree (tools/measurements/wookie/WookieQuirks.md); without it,
-//           follow the Motorola documents. --spec (the default) is accepted and changes nothing.
+// Developer tool for uCSim. Most people use the uCSim app; checking programs against an exercise file is on its Check
+// Exercise tab. Every command takes the processor as --processor NAME (or -p NAME); hc11, the 68HC11, is the default
+// and, for now, the only one.
+// ucsim asm  <file.asm> [--strict] [--wookie]          assemble; write <file>.lst and <file>.s19 next to the source
+// ucsim run  <file.asm> [--strict] [--briefcase] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]
+//                                             assemble and run until STOP, an error, or N instructions
+// --wookie: give Wookie 2.3.6's results where Wookie and the Motorola documents disagree
+//           (tools/measurements/wookie/WookieQuirks.md); without it, follow the Motorola documents. --spec (the
+//           default) is accepted and changes nothing.
 // --strict: strict Motorola syntax (official mnemonics only; no spaces inside an operand field)
-// hc11 difftest                              read test cases (JSON lines) on stdin, write results on stdout
-// hc11 labcases <exercises.json> <exercise id> <file.asm> <folder>   write the program once per test case of the exercise, with the
-//                                            case's data applied (used to make the Wookie comparison tests)
+// ucsim difftest                              read test cases (JSON lines) on stdin, write results on stdout
+// ucsim labcases <exercises.json> <exercise id> <file.asm> <folder>   write the program once per test case of the
+//                                             exercise, with the case's data applied (used to make the Wookie
+//                                             comparison tests)
+
+string[] processors = ["hc11"];
+string processor = processors[0];
+var rest = new List<string>();
+for (int i = 0; args.Length > i; ++i)
+{
+    if (args[i] is "--processor" or "-p")
+    {
+        if (args.Length == i + 1) return Usage();
+        processor = args[++i].ToLowerInvariant();
+    }
+    else rest.Add(args[i]);
+}
+if (!processors.Contains(processor))
+{
+    Console.Error.WriteLine($"ucsim: unknown processor \"{processor}\"; the processors are {string.Join(", ", processors)}");
+    return 2;
+}
+args = rest.ToArray();
 
 return 0 == args.Length ? Usage() : args[0] switch
 {
@@ -28,9 +51,10 @@ return 0 == args.Length ? Usage() : args[0] switch
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: hc11 asm <file.asm> [--strict] [--wookie]\n" +
-                            "       hc11 run <file.asm> [--strict] [--briefcase] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
-                            "       hc11 difftest");
+    Console.Error.WriteLine("usage: ucsim [--processor hc11] asm <file.asm> [--strict] [--wookie]\n" +
+                            "       ucsim [--processor hc11] run <file.asm> [--strict] [--briefcase] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
+                            "       ucsim [--processor hc11] difftest\n" +
+                            "       ucsim [--processor hc11] labcases <exercises.json> <exercise id> <file.asm> <folder>");
     return 2;
 }
 

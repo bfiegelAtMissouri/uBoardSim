@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brian Fiegel.
 """Differential test: run every 68HC11 opcode from many random starting states through both the
-C# CPU (via `hc11 difftest`) and the independent Python emulator `m68hc11` (PyPI, Apache-2.0),
+C# CPU (via `ucsim --processor hc11 difftest`) and the independent Python emulator `m68hc11` (PyPI, Apache-2.0),
 and report any disagreement in registers, flags, memory writes, or cycle counts.
 
-usage: python3 difftest.py <path-to-m68hc11.py-dir> <hc11 executable> [cases-per-opcode]
+usage: python3 difftest.py <path-to-m68hc11.py-dir> <ucsim executable> [cases-per-opcode]
 """
 import json, random, subprocess, sys, importlib
 
 sys.path.insert(0, sys.argv[1])
 m68hc11 = importlib.import_module('m68hc11')
-HC11_EXE = sys.argv[2]
+UCSIM_EXE = sys.argv[2]
 PER_OP = int(sys.argv[3]) if len(sys.argv) > 3 else 200
 
 def pattern(seed):
@@ -66,7 +66,7 @@ def main():
             if rng.random() < 0.2: tc['a'], tc['b'] = rng.choice([(0, 0), (0xFF, 0xFF), (0x80, 0), (0x7F, 0xFF)])
             cases.append((mn, tc))
 
-    proc = subprocess.run([HC11_EXE, 'difftest'], input='\n'.join(json.dumps(tc) for _, tc in cases),
+    proc = subprocess.run([UCSIM_EXE, '--processor', 'hc11', 'difftest'], input='\n'.join(json.dumps(tc) for _, tc in cases),
                           capture_output=True, text=True, check=True)
     results = [json.loads(l) for l in proc.stdout.splitlines()]
     assert len(results) == len(cases)
