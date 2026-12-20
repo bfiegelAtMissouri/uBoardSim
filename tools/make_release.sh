@@ -2,10 +2,14 @@
 # Publishes the desktop apps, uBoardSim and uCSim, for Windows, macOS, and Linux and zips each build into a folder, as
 # the Release workflow (.github/workflows/release.yml) does; it also runs on a computer with the .NET SDK. Each build is
 # self-contained, so the computer that runs it needs no .NET. The macOS builds are app bundles (uBoardSim.app and
-# uCSim.app); they are not signed.
+# uCSim.app); they are not signed. It also zips each app's browser version (a static website for any web server) as
+# uBoardSim-<version>-browser.zip and uCSim-<version>-browser.zip; both need the wasm-tools workload (it
+# links SkiaSharp's native code into the WebAssembly, and compiles uBoardSim's ahead of time), installed here if it is
+# missing.
 #
 # Usage: make_release.sh <version, YYYY.MMDD.HHMM> <output folder>
 # RIDS, when set, names the runtimes to build (for example RIDS=osx-arm64); the default builds all four.
+# BROWSERS, when set, names the browser versions to build (uBoardSim, uCSim, or both); BROWSERS= builds none.
 set -e
 VERSION="${1:?usage: make_release.sh <version> <output folder>}"
 OUT="${2:?usage: make_release.sh <version> <output folder>}"
@@ -85,3 +89,23 @@ publish uCSim UBoardSim.Ucsim.Desktop io.github.bfiegelatmissouri.ucsim '  <key>
       <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>asm</string><string>ASM</string></array></dict>
     </dict>
   </array>'
+
+# publish_browser <app name> <project folder>: the published wwwroot folder, zipped.
+publish_browser() {
+  local name="$1" project="$2"
+  if ! dotnet workload list 2>/dev/null | grep -q '^wasm-tools'; then
+    dotnet workload install wasm-tools
+  fi
+  dotnet publish "$ROOT/src/$project" -c Release -p:Version="$VERSION" -p:InformationalVersion="$INFO" \
+    -o "$WORK/browser/$name" -v quiet -nologo
+  (cd "$WORK/browser/$name/wwwroot" && zip -qr "$OUT/$name-$VERSION-browser.zip" .)
+  echo "$name-$VERSION-browser.zip"
+}
+
+for name in ${BROWSERS-uBoardSim uCSim}; do
+  case "$name" in
+    uBoardSim) publish_browser uBoardSim UBoardSim.Browser ;;
+    uCSim) publish_browser uCSim UBoardSim.Ucsim.Browser ;;
+    *) echo "make_release.sh: no browser version named $name" >&2; exit 1 ;;
+  esac
+done

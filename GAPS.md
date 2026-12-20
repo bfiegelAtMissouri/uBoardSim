@@ -1330,10 +1330,10 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   the clock's events inside the CPU, and has its own debugger rather than a debug target over
   `CoreExecutionControl`. uCSim's AVR adapter needs the core separable from the boards, so the AVR moves to the
   pattern with that step of U1.
-- **U3. uCSim has no Android app, and the releases do not describe it.** HC11Sim also built an Android app (APK);
-  uCSim has the desktop and browser heads only. `tools/make_release.sh` builds uCSim's zips with uBoardSim's, so the
-  Release workflow publishes them, but the workflow's release notes name only uBoardSim. The browser version is not
-  hosted anywhere yet.
+- **U3. uCSim has no Android app.** HC11Sim also built an Android app (APK); uCSim has the desktop and browser
+  versions only, and an Android app is not planned for now. The browser versions are on GitHub Pages once the Pages
+  workflow (`.github/workflows/pages.yml`, started by hand) has run, with the repository's Pages source set to GitHub
+  Actions.
 - **U4. Two probes' Motorola-spec results are the simulator's own.** The Wookie golden tests run every program in both
   behaviors, and `tools/measurements/wookie/goldens/gen_spec.py` works out the Motorola documents' results for the
   instruction programs and the interrupt-latency probes from Wookie's results and the manual's rules, without the

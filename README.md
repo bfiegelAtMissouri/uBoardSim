@@ -380,9 +380,12 @@ output reads as its average, as on a real meter, with the value now and the leas
 were placed. Resistance is not measured.
 
 **The browser version.** `dotnet publish src/UBoardSim.Browser -c Release` builds a static site (the `wwwroot`
-folder of the published output) that any web server can host, such as GitHub Pages. Release builds are compiled
-ahead of time to WebAssembly, which needs the wasm-tools workload (`dotnet workload install wasm-tools`); the
-interpreter runs the simulator far below real time. The page's address can open a design: `?example=tic-tac-toe`
+folder of the published output) that any web server can host, such as GitHub Pages. It needs the wasm-tools workload
+(`dotnet workload install wasm-tools`), which links SkiaSharp's native code into the WebAssembly (without it the page
+stops at its loading message) and compiles Release builds ahead of time; the interpreter runs the simulator far below
+real time. `tools/make_pages.sh FOLDER` builds uBoardSim's and uCSim's browser versions into one site, with a landing
+page, uBoardSim in `uboardsim/`, and uCSim in `ucsim/`, and the releases carry each as a zip
+(`tools/make_release.sh`). The page's address can open a design: `?example=tic-tac-toe`
 opens the example, `?project=URL` opens a project file, `?hex=URL` loads the board's program (a HEX file or
 assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
@@ -997,7 +1000,9 @@ python3 -m http.server 8000
 ```
 
 Then open `http://localhost:8000`, or `http://<the computer's IP address>:8000` on a tablet on the same network. The
-page must be served over HTTP; opening `index.html` directly from the file system shows only the loading page.
+page must be served over HTTP; opening `index.html` directly from the file system shows only the loading page, as does
+a build made without the wasm-tools workload. `tools/make_pages.sh` builds it together with uBoardSim's browser
+version (see "The browser version").
 Browsers that support a save dialog (Chrome, Edge) save files normally; Safari does not let web pages save files, so
 on an iPad, copy the source text out of the editor instead. Opening files works everywhere. On a screen narrower than
 900 pixels or shorter than 600 (a phone, or a tablet in portrait), the side panels move into a **Simulator** tab next
