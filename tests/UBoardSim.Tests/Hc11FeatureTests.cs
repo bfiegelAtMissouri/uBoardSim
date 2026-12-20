@@ -595,6 +595,14 @@ public class Hc11FeatureTests
         // The example programs follow strict syntax.
         foreach (var f in new[] { "largest.asm", "bitcount.asm" })
             Check(Strict(File.ReadAllText(Path.Combine(ProgramsDir, f))).Success, $"{f} is strict-clean");
+        // Commas between bit-instruction operands are not Motorola syntax: strict syntax rejects them in either behavior.
+        // Without it, Wookie behavior assembles Wookie's bytes with a warning, and the Motorola spec rejects them.
+        const string bitOp = "\tORG $C000\n\tBSET $10,$80\n";
+        foreach (var behavior in new[] { Hc11Behavior.Wookie, Hc11Behavior.Specification })
+            Eq(1, new Hc11Assembler { Behavior = behavior, Strict = true }.Assemble(bitOp).ErrorCount, $"{behavior}, strict: bit operands with commas are an error");
+        var wookie = new Hc11Assembler { Behavior = Hc11Behavior.Wookie }.Assemble(bitOp);
+        Check(wookie.Success && 1 == wookie.Lines[1].Messages.Count, "Wookie behavior: Wookie's bytes and a warning");
+        Eq(1, new Hc11Assembler().Assemble(bitOp).ErrorCount, "Motorola spec: an error");
     }
 
     [Fact(DisplayName = "Help: every mnemonic and alias has a reference entry; suggestions")]

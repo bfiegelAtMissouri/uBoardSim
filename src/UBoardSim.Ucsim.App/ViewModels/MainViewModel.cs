@@ -38,7 +38,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private const int MemoryRowCount = 16;
 
-    private readonly Simulator sim = new();
+    private readonly Simulator sim = new() { Mode = ProcessorMode.RugWarriorExpanded };
     private readonly DispatcherTimer runTimer;
     private readonly Dictionary<int, ListingRowViewModel> rowOfAddress = new();
     private readonly byte?[] shownMemory = new byte?[MemoryRowCount * 16];
@@ -266,7 +266,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The processor modes, in the order of <see cref="ProcessorMode"/>.</summary>
     public string[] Modes { get; } = ["Full Memory", "Briefcase", "Rug Warrior Bootstrap", "Rug Warrior Expanded"];
 
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ProcessorModeName))] private int modeIndex;
+    /// <summary>The processor mode, an index into <see cref="Modes"/>. Rug Warrior Expanded by default.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ProcessorModeName))] private int modeIndex = (int)ProcessorMode.RugWarriorExpanded;
 
     /// <summary>The processor mode's name, shown in the CPU panel's title.</summary>
     public string ProcessorModeName => Modes[Math.Clamp(ModeIndex, 0, Modes.Length - 1)];

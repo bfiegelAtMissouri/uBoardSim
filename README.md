@@ -1016,8 +1016,11 @@ dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 run tests/Hc11P
 dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 asm myprog.asm --strict               # writes myprog.lst and myprog.s19
 ```
 
-`--processor` (or `-p`) names the processor; `hc11`, the 68HC11, is the default and for now the only one. `--wookie`
-gives Wookie's results where Wookie and the Motorola documents disagree.
+`--processor` (or `-p`) names the processor; `hc11`, the 68HC11, is the default and for now the only one. `--mode`
+picks the processor mode as Settings does in the app: `expanded` (Rug Warrior Expanded, the default), `bootstrap`
+(Rug Warrior Bootstrap), `briefcase`, or `full` (Full Memory); both commands warn about code or data where the mode
+has no memory. `--strict` turns on strict Motorola syntax. `--wookie` gives Wookie's results where Wookie and the
+Motorola documents disagree.
 
 ### Which 68HC11
 
@@ -1040,7 +1043,7 @@ Toolbar: New, Open, Recent (the 8 files opened or saved most recently; desktop v
 uCSim simulates).
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
-Bootstrap, or Rug Warrior Expanded), the Run speed, **Strict Motorola syntax**, the code text size (Smaller text and Larger text; also F1 and F2), the **Tab width** (2 to 16 spaces; 8, as in Wookie, by default), **Show tabs**, and a button that restores the default panel layout. Escape, Close, or a click outside the
+Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, the code text size (Smaller text and Larger text; also F1 and F2), the **Tab width** (2 to 16 spaces; 8, as in Wookie, by default), **Show tabs**, and a button that restores the default panel layout. Escape, Close, or a click outside the
 page closes it.
 
 **Panels**: the window is columns of panels. The **Program** panel holds the Source, List View, Help, and Check
@@ -1327,7 +1330,9 @@ on the command line) adds two checks:
    `FCB 0, 1, 5` is an error; write `FCB 0,1,5`.
 
 With the switch off, uCSim also accepts those alternate mnemonics and spaces after the commas in FCB and FDB
-lists (`FCB 3, 9, 27`).
+lists (`FCB 3, 9, 27`). The switch changes only how the assembler reads the source; it does not change how
+instructions run. With Wookie behavior it also makes commas between bit-instruction operands (`BSET $10,$80`) an
+error rather than Wookie's bytes and a warning; with the Motorola spec they are always an error.
 
 ### Where the behavior comes from
 

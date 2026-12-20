@@ -9,9 +9,12 @@ using UBoardSim.Ucsim.Checking;
 // Developer tool for uCSim. Most people use the uCSim app; checking programs against an exercise file is on its Check
 // Exercise tab. Every command takes the processor as --processor NAME (or -p NAME); hc11, the 68HC11, is the default
 // and, for now, the only one.
-// ucsim asm  <file.asm> [--strict] [--wookie]          assemble; write <file>.lst and <file>.s19 next to the source
-// ucsim run  <file.asm> [--strict] [--briefcase] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]
+// ucsim asm  <file.asm> [--mode MODE] [--strict] [--wookie]   assemble; write <file>.lst and <file>.s19 next to the
+//                                             source, and warn about code or data where MODE has no memory
+// ucsim run  <file.asm> [--mode MODE] [--strict] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]
 //                                             assemble and run until STOP, an error, or N instructions
+// --mode: the processor mode, as in the app's Settings: expanded (Rug Warrior Expanded, the default), bootstrap
+//         (Rug Warrior Bootstrap), briefcase, or full (Full Memory)
 // --wookie: give Wookie 2.3.6's results where Wookie and the Motorola documents disagree
 //           (tools/measurements/wookie/WookieQuirks.md); without it, follow the Motorola documents. --spec (the
 //           default) is accepted and changes nothing.
@@ -42,8 +45,9 @@ args = rest.ToArray();
 
 return 0 == args.Length ? Usage() : args[0] switch
 {
-    "asm" when args.Length >= 2 => Asm(args[1], args.Contains("--strict"), args.Contains("--wookie")),
-    "run" when args.Length >= 2 => Run(args[1], args.Skip(2).ToArray()),
+    "asm" or "run" when args.Length >= 2 && null == ModeOption(args) => Usage(),
+    "asm" when args.Length >= 2 => Asm(args[1], ModeOption(args)!.Value, args.Contains("--strict"), args.Contains("--wookie")),
+    "run" when args.Length >= 2 => Run(args[1], ModeOption(args)!.Value, args.Skip(2).ToArray()),
     "difftest" => DiffTest(),
     "labcases" when args.Length == 5 => ExerciseCases(args[1], args[2], args[3], args[4]),
     _ => Usage(),
@@ -51,11 +55,47 @@ return 0 == args.Length ? Usage() : args[0] switch
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: ucsim [--processor hc11] asm <file.asm> [--strict] [--wookie]\n" +
-                            "       ucsim [--processor hc11] run <file.asm> [--strict] [--briefcase] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
+    Console.Error.WriteLine("usage: ucsim [--processor hc11] asm <file.asm> [--mode MODE] [--strict] [--wookie]\n" +
+                            "       ucsim [--processor hc11] run <file.asm> [--mode MODE] [--strict] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
                             "       ucsim [--processor hc11] difftest\n" +
-                            "       ucsim [--processor hc11] labcases <exercises.json> <exercise id> <file.asm> <folder>");
+                            "       ucsim [--processor hc11] labcases <exercises.json> <exercise id> <file.asm> <folder>\n" +
+                            "MODE: expanded (Rug Warrior Expanded, the default), bootstrap (Rug Warrior Bootstrap), briefcase, or full (Full Memory)");
     return 2;
+}
+
+// The mode --mode names (Rug Warrior Expanded without it), or null for a mode that is not one of them.
+static ProcessorMode? ModeOption(string[] opts)
+{
+    int i = Array.IndexOf(opts, "--mode");
+    if (0 > i) return ProcessorMode.RugWarriorExpanded;
+    if (opts.Length == i + 1) return null;
+    ProcessorMode? mode = opts[i + 1].ToLowerInvariant() switch
+    {
+        "expanded" or "rugwarriorexpanded" => ProcessorMode.RugWarriorExpanded,
+        "bootstrap" or "rugwarriorbootstrap" => ProcessorMode.RugWarriorBootstrap,
+        "briefcase" => ProcessorMode.Briefcase,
+        "full" or "fullmemory" => ProcessorMode.FullMemory,
+        _ => null,
+    };
+    if (null == mode) Console.Error.WriteLine($"ucsim: unknown mode \"{opts[i + 1]}\"");
+    return mode;
+}
+
+// Warns about each block of code or data where the mode has no memory, as the app's Memory Map panel does.
+static void WarnUnmapped(Hc11AssemblyResult result, ProcessorMode mode, string path)
+{
+    string name = mode switch
+    {
+        ProcessorMode.FullMemory => "Full Memory",
+        ProcessorMode.Briefcase => "Briefcase",
+        ProcessorMode.RugWarriorBootstrap => "Rug Warrior Bootstrap",
+        _ => "Rug Warrior Expanded",
+    };
+    foreach (var b in MemoryLayout.Blocks(result, mode).Where(b => !b.Mapped))
+    {
+        string range = b.Start == b.End ? $"${b.Start:X4}" : $"${b.Start:X4}-${b.End:X4}";
+        Console.WriteLine($"{path}:{b.FirstLine}: warning: {range} has no memory in {name} mode; move it with ORG");
+    }
 }
 
 static int ExerciseCases(string exerciseFile, string exerciseId, string path, string folder)
@@ -73,7 +113,7 @@ static int ExerciseCases(string exerciseFile, string exerciseId, string path, st
     return 0;
 }
 
-static int Asm(string path, bool strict, bool wookie)
+static int Asm(string path, ProcessorMode mode, bool strict, bool wookie)
 {
     var result = new Hc11Assembler { Strict = strict, Behavior = wookie ? Hc11Behavior.Wookie : Hc11Behavior.Specification }.Assemble(File.ReadAllText(path));
     string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path));
@@ -81,26 +121,26 @@ static int Asm(string path, bool strict, bool wookie)
     if (result.Success) File.WriteAllText(stem + ".s19", Hc11S19Writer.Write(result));
     foreach (var m in result.Messages)
         Console.WriteLine($"{path}:{m.LineNumber}: {(Hc11MessageKind.Error == m.Kind ? "error" : "warning")}: {m.Text}");
+    if (result.Success) WarnUnmapped(result, mode, path);
     Console.WriteLine(result.Success ? $"assembled ({result.Image.Count} bytes)" : $"DID NOT ASSEMBLE ({result.ErrorCount} errors)");
     return result.Success ? 0 : 1;
 }
 
-static int Run(string path, string[] opts)
+static int Run(string path, ProcessorMode mode, string[] opts)
 {
     var result = new Hc11Assembler { Strict = opts.Contains("--strict"), Behavior = opts.Contains("--wookie") ? Hc11Behavior.Wookie : Hc11Behavior.Specification }.Assemble(File.ReadAllText(path));
     foreach (var m in result.Messages)
         Console.WriteLine($"{path}:{m.LineNumber}: {(Hc11MessageKind.Error == m.Kind ? "error" : "warning")}: {m.Text}");
     if (!result.Success) { Console.WriteLine("DID NOT ASSEMBLE"); return 1; }
+    WarnUnmapped(result, mode, path);
 
-    var sim = new Simulator();
-
-    if (opts.Contains("--briefcase")) sim.Mode = ProcessorMode.Briefcase;
+    var sim = new Simulator { Mode = mode };
     if (opts.Contains("--wookie")) sim.Behavior = Hc11Behavior.Wookie;
     int max = 10_000_000;
     int i = Array.IndexOf(opts, "--max");
     if (0 <= i && i + 1 < opts.Length) max = int.Parse(opts[i + 1]);
     sim.Load(result);
-    // --input C=03 sets the levels applied to port C's input pins (Briefcase mode); repeatable.
+    // --input C=03 sets the levels applied to port C's input pins (--mode briefcase); repeatable.
     for (int k = 0; k < opts.Length - 1; ++k)
     {
         if ("--input" != opts[k]) continue;

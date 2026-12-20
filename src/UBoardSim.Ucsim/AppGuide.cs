@@ -16,8 +16,8 @@ public static class AppGuide
     {
         new("Getting started",
             "1. Type a program in the Source tab, or open one with Open (Ctrl+L). New (Ctrl+N) starts an empty program.\n" +
-            "2. Choose the processor mode in Settings (the Settings button in the toolbar): Full Memory for programs that do not use the I/O ports, Briefcase " +
-            "for programs that use the ports and the display.\n" +
+            "2. Choose the processor mode in Settings (the Settings button in the toolbar): Rug Warrior Expanded (the default) for the " +
+            "Rug Warrior board, Full Memory for programs that do not use the I/O ports, Briefcase for programs that use the ports and the display.\n" +
             "3. Press Assemble (F7). If the program has an error, the List View shows it under its line and the status bar " +
             "names the first one; fix it in the Source tab and assemble again.\n" +
             "4. Press Step (Space or F11) to run one instruction, or Run (F10) to run until STOP, a breakpoint, or an error. " +
@@ -69,8 +69,8 @@ public static class AppGuide
             "Many messages say what to do: \"Did you mean LDAA?\" for a misspelled mnemonic, \"Did you mean ONES? Labels are " +
             "case-sensitive\" for a label written in the wrong case, \"start the line with a tab\" for an instruction in " +
             "column 1, and \"remove the spaces inside the operand\" for LDAA # 5.\n" +
-            "Strict Motorola syntax (Settings) accepts only Motorola's mnemonics and makes the warnings about operands " +
-            "Wookie misreads into errors."),
+            "Strict Motorola syntax (Settings) changes only how the program is read: it accepts only Motorola's mnemonics " +
+            "(CMPD, LDA, and STA are errors) and no spaces inside an operand field (FCB 0, 1 is an error)."),
 
         new("Step, Back, Run, and Reset",
             "Step (Space or F11) runs one instruction. Back (Shift+F11) undoes the last instruction: the registers, memory, " +
@@ -132,7 +132,7 @@ public static class AppGuide
             "• Briefcase: internal RAM at $0000-$01FF, the control registers at $1000-$103F, and RAM at $C000-$FFFF. Ports " +
             "B and C and the display work only in this mode. ORG $B000, for example, has no memory here.\n" +
             "• Rug Warrior Bootstrap and Expanded: for the Rug Warrior robot board, with RAM at $0000-$01FF and $8000-$FFFF. " +
-            "In Bootstrap mode the program starts at $0000.\n" +
+            "In Bootstrap mode the program starts at $0000. Rug Warrior Expanded is the default.\n" +
             "The Memory Map panel shows the current mode's regions and, after Assemble, where the program's code, data, and " +
             "RMB variables are. A block where the mode has no memory is red: move it with ORG."),
 

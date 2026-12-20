@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using UBoardSim.Hc11;
+using UBoardSim.Mc68hc11;
 
 namespace UBoardSim.Ucsim.App;
 
@@ -23,7 +24,7 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
-    public int ModeIndex { get; set; }
+    public int ModeIndex { get; set; } = (int)ProcessorMode.RugWarriorExpanded;
     public int BehaviorIndex { get; set; } = (int)Hc11Behavior.Specification;
     public bool StrictSyntax { get; set; }
     public double CodeFontSize { get; set; } = 14;
