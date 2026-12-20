@@ -385,7 +385,8 @@ folder of the published output) that any web server can host, such as GitHub Pag
 stops at its loading message) and compiles Release builds ahead of time; the interpreter runs the simulator far below
 real time. `tools/make_pages.sh FOLDER` builds uBoardSim's and uCSim's browser versions into one site, with a landing
 page, uBoardSim in `uboardsim/`, and uCSim in `ucsim/`, and the releases carry each as a zip
-(`tools/make_release.sh`). The page's address can open a design: `?example=tic-tac-toe`
+(`tools/make_release.sh`). The Pages workflow (Actions > Pages > Run workflow) publishes that site at
+https://bfiegelatmissouri.github.io/uBoardSim/. The page's address can open a design: `?example=tic-tac-toe`
 opens the example, `?project=URL` opens a project file, `?hex=URL` loads the board's program (a HEX file or
 assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
