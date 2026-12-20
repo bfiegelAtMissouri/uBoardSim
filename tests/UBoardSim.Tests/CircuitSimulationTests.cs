@@ -110,6 +110,64 @@ public class CircuitSimulationTests
         Assert.InRange(simulation.NodeOf(new PinRef("uno", "D6")).Volts, 4.9, 5.0);
     }
 
+    /// <summary>The LED on D13 as above, a pushbutton from D2 to GND, and D2 wired straight to GND when
+    /// <paramref name="grounded"/>.</summary>
+    private static string ButtonOnD2(bool grounded) => $$"""
+        {
+          "format": 1,
+          "parts": [
+            { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+            { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+            { "id": "r1", "type": "resistor", "x": 4, "y": 0, "legs": { "1": { "x": 4, "y": 0 }, "2": { "x": 8, "y": 0 } }, "params": { "ohms": 330 } },
+            { "id": "led1", "type": "led", "x": 8, "y": 1, "legs": { "A": { "x": 8, "y": 1 }, "K": { "x": 9, "y": 1 } } },
+            { "id": "sw1", "type": "pushbutton", "x": 19, "y": 4 }
+          ],
+          "wires": [
+            { "from": "uno.D13", "to": "bb.a5" },
+            { "from": "uno.GND3", "to": "bb.tn6" },
+            { "from": "bb.c10", "to": "bb.tn9" },
+            { "from": "uno.D2", "to": "bb.a20" },
+            { "from": "bb.a22", "to": "bb.tn20" }{{(grounded ? ",\n    { \"from\": \"bb.c20\", \"to\": \"bb.tn18\" }" : "")}}
+          ]
+        }
+        """;
+
+    /// <summary>D2 an input with its pull-up; D13 lights while D2 reads 0.</summary>
+    private const string LedFollowsButton = """
+        sbi 0x04, 5
+        sbi 0x0B, 2
+        loop:
+        sbis 0x09, 2
+        rjmp pressed
+        cbi 0x05, 5
+        rjmp loop
+        pressed:
+        sbi 0x05, 5
+        rjmp loop
+        """;
+
+    [Fact(DisplayName = "Circuit: a pin whose net is low from the start reads 0 when its pull-up turns on (D2 wired to GND, or a button held through reset)")]
+    public void PinLowFromStart()
+    {
+        // D2 on the GND net: the net never changes, so its level must reach the pin at the start.
+        var grounded = Run(ButtonOnD2(true), LedFollowsButton);
+        Assert.True(grounded.Part<LedState>("led1").IsOn);
+
+        // The button pressed during the Uno's start-up delay, before the program turns on D2's pull-up: the net is
+        // already at 0 V, so the pull-up does not move it.
+        var held = new CircuitSimulation(Project.FromJson(ButtonOnD2(false)), Library);
+        var assembled = TestAssembler.Assemble(LedFollowsButton);
+        Assert.Empty(assembled.Errors);
+        held.Board!.LoadProgram(assembled.Bytes);
+        held.PowerOn();
+        held.Part<PushbuttonState>("sw1").Press();
+        held.Board.RunCycles(held.Board.ResetTimeout + 1000);
+        Assert.True(held.Part<LedState>("led1").IsOn);
+        held.Part<PushbuttonState>("sw1").Release();
+        held.Board.RunCycles(100);
+        Assert.False(held.Part<LedState>("led1").IsOn);
+    }
+
     [Fact(DisplayName = "Circuit: a CMOS chip without VDD or VSS does nothing and is reported")]
     public void UnpoweredChip()
     {

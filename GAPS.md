@@ -1311,15 +1311,6 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   own instructions late (at most 5 cycles, for CALL). Exact would mean undoing that instruction, or running all of them
   one cycle at a time.
 
-## The app
-
-- **A1. A pushbutton the program misses.** MainViewTests' pushbutton test fails when it runs after LabExampleTests in
-  the same process, and passes alone, after any one lab example test, and with listeners added to D2's node: the
-  click presses the button and D2's node falls to 0 V, but the Uno's PIND bit 2 stays 1, so the program never sees
-  the press. It fails the same way without the PINx synchronizer (G20). The simulation is single-threaded, and
-  turning off tiered JIT or PGO does not change it, so the timing of the runner's wall-clock ticks against the click
-  is the likeliest difference. A design opened after others in one session may hit it.
-
 ## uCSim, the assembly programming app
 
 - **U1. uCSim has only the 68HC11.** uCSim is a second app in this repository, for assembly programming without a
@@ -1561,7 +1552,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 4. The rest of G19 and V4, and V5, on the ATtiny84A and ATtiny2313A once the PICkit 5 arrives; V3 on a DIP ATmega328P.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-7. A1, the missed pushbutton; M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+7. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
 8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
 9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and

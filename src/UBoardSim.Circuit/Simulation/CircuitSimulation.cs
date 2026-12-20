@@ -668,6 +668,9 @@ public sealed partial class CircuitSimulation
             Update();
             var level = family.Input(node);
             level.Changed += signal => pin.Apply(signal.Level);
+            // The signal reports changes only, so a net that is low from the start (a pin wired to GND, or a button
+            // held through reset) would never reach the pin, which would read its own pull-up instead.
+            pin.Apply(level.Level);
             // An ADC input or an analog comparator input reads the net's voltage.
             if (uno.AnalogInputOf(name) is { } analogInput)
             {
