@@ -6,11 +6,25 @@
     <Version>$([System.DateTime]::Now.ToString('yyyy.MMdd.HHmm'))</Version>
     <InformationalVersion>$([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <!-- Release builds carry no .pdb debug files, so a published folder holds only what users run. -->
-    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- Release builds carry their debug information inside each program file, so a crash report's stack trace names
+         the source file and line, and a published folder holds no .pdb files. -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
     <!-- One Avalonia version for both apps, uBoardSim and uCSim, and their tests. -->
     <AvaloniaVersion>12.2.2</AvaloniaVersion>
     <!-- uCSim's Source editor (line numbers, syntax coloring); the release built for this Avalonia version. -->
     <AvaloniaEditVersion>12.0.0</AvaloniaEditVersion>
   </PropertyGroup>
+
+  <!-- The commit a build comes from (the SDK reads it from git), as the assembly's SourceRevision metadata; crash
+       reports and About give it, so a report leads to the exact source. -->
+  <Target Name="AddSourceRevisionMetadata" BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="InitializeSourceControlInformation"
+          Condition="'$(SourceControlInformationFeatureSupported)' == 'true'">
+    <ItemGroup Condition="'$(SourceRevisionId)' != ''">
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>SourceRevision</_Parameter1>
+        <_Parameter2>$(SourceRevisionId)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 </Project>

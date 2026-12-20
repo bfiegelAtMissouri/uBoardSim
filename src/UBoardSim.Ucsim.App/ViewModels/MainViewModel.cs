@@ -661,6 +661,7 @@ public sealed partial class MainViewModel : ObservableObject
         "Authorship: uCSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).\n\n" +
         "License: MIT. Copyright (c) 2026 Brian Fiegel. The Help tab's \"Licenses\" topic has the full text and the " +
         "licenses of the components uCSim includes.\n\n" +
+        $"Build {CrashLog.Build}. " +
         $"{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, " +
         $"Avalonia {typeof(Avalonia.Application).Assembly.GetName().Version?.ToString(3)}, " +
         $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
@@ -1091,6 +1092,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void SetStatus(string text, bool isError)
     {
+        // The status line names each action's result, so it is the action list a crash report shows.
+        if (text != StatusText) CrashLog.Note((isError ? "error: " : "") + text);
         StatusText = text;
         StatusIsError = isError;
     }

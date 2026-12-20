@@ -10,8 +10,8 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        UBoardSim.App.CrashLog.Start();
-        UBoardSim.App.CrashLog.Note($"start, arguments: {string.Join(' ', args)}");
+        UBoardSim.Reporting.CrashLog.Start("uBoardSim");
+        UBoardSim.Reporting.CrashLog.Note($"start, arguments: {string.Join(' ', args)}");
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

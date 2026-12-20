@@ -26,6 +26,7 @@ internal static class Program
 {
     private static async Task Main(string[] args)
     {
+        UBoardSim.Reporting.CrashLog.Start("uBoardSim");
         await AppBuilder.Configure<UBoardSim.App.App>()
             .WithInterFont()
             .With(new FontManagerOptions { DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter" })

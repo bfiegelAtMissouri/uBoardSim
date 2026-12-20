@@ -576,10 +576,11 @@ public partial class MainView : UserControl
     private Task<bool> AskAsync(string question) => ShowDialog(question, yesNo: true);
 
     /// <summary>Shows a message with an OK button.</summary>
-    private Task ShowMessageBoxAsync(string message) => ShowDialog(message, yesNo: false);
+    private Task ShowMessageBoxAsync(string message, bool reportButton = false) => ShowDialog(message, yesNo: false, reportButton);
 
-    private Task<bool> ShowDialog(string text, bool yesNo)
+    private Task<bool> ShowDialog(string text, bool yesNo, bool reportButton = false)
     {
+        DialogReport.IsVisible = reportButton;
         dialogAnswer?.TrySetResult(false);
         dialogAnswer = new TaskCompletionSource<bool>();
         DialogText.Text = text;
@@ -605,7 +606,9 @@ public partial class MainView : UserControl
 
     private void OnDialogNoClick(object? sender, RoutedEventArgs e) => CloseDialog(false);
 
-    private async void OnAboutClick(object? sender, RoutedEventArgs e) => await ShowMessageBoxAsync(MainViewModel.AboutText);
+    private async void OnAboutClick(object? sender, RoutedEventArgs e) => await ShowMessageBoxAsync(MainViewModel.AboutText, reportButton: true);
+
+    private async void OnDialogReportClick(object? sender, RoutedEventArgs e) => await CrashReportPanel.ReportProblemAsync(this);
 
     // ------------------------------------------------------------------ recent files
 

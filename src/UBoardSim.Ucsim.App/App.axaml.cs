@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using UBoardSim.Ucsim.App.ViewModels;
 using UBoardSim.Ucsim.App.Views;
 
@@ -24,6 +25,17 @@ public sealed class SimulatorApp : Application
     {
         var vm = new MainViewModel();
         ApplySettings(vm);
+        // An exception thrown on the user interface thread is reported and uCSim goes on, so the program is not lost;
+        // a failure that repeats ten times in five seconds ends it instead. A report saves the source beside it and
+        // shows in a panel that offers to send it; a crash that ended the last run shows once the window is open.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+            e.Handled = CrashLog.Report(e.Exception, "the user interface thread").MayContinue;
+        CrashLog.Recovery = () => (".asm", vm.SourceText);
+        Visual? shown = null;
+        CrashLog.Reported += (report, mayContinue) => Dispatcher.UIThread.Post(() =>
+        {
+            if (null != shown) CrashReportPanel.Show(shown, report, previousRun: false, mayContinue);
+        });
         _ = vm.ExerciseCheck.LoadDefaultAsync(ExerciseFiles);
         switch (ApplicationLifetime)
         {
@@ -31,14 +43,22 @@ public sealed class SimulatorApp : Application
                 var window = new MainWindow { DataContext = vm };
                 window.RestorePlacement(Settings);
                 desktop.MainWindow = window;
+                shown = window;
                 // Windows and Linux pass a file opened from Explorer or the file manager on the command line.
                 foreach (string arg in desktop.Args ?? [])
                     if (File.Exists(arg)) RequestOpen(Path.GetFullPath(arg));
                 break;
             case ISingleViewApplicationLifetime single:             // browser, iPad, Android
                 single.MainView = new MainView { DataContext = vm };
+                shown = single.MainView;
                 break;
         }
+        if (null != shown)
+            shown.AttachedToVisualTree += (_, _) =>
+            {
+                if (CrashLog.TakePreviousCrash() is { } previous)
+                    Dispatcher.UIThread.Post(() => CrashReportPanel.Show(shown, previous, previousRun: true));
+            };
         // macOS sends a file opened from Finder (or dropped on the Dock icon) as an activation, both at launch and
         // while uCSim is running.
         if (this.TryGetFeature<IActivatableLifetime>() is { } activatable)

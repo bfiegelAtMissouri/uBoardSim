@@ -1087,6 +1087,8 @@
       <StackPanel Spacing="16">
         <SelectableTextBlock x:Name="DialogText" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <!-- About only: opens a new issue on GitHub with the build and platform. -->
+          <Button x:Name="DialogReport" Content="Report a problem" IsVisible="False" Click="OnDialogReportClick" />
           <Button x:Name="DialogYes" Content="Yes" MinWidth="72" HorizontalContentAlignment="Center" Click="OnDialogYesClick" />
           <Button x:Name="DialogNo" Content="No" MinWidth="72" HorizontalContentAlignment="Center" Click="OnDialogNoClick" />
         </StackPanel>

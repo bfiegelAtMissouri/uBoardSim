@@ -53,6 +53,7 @@
     <ProjectReference Include="..\..\src\UBoardSim.Hc11\UBoardSim.Hc11.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Mc68hc11\UBoardSim.Mc68hc11.csproj" />
     <ProjectReference Include="..\..\src\UBoardSim.Ucsim\UBoardSim.Ucsim.csproj" />
+    <ProjectReference Include="..\..\src\UBoardSim.Reporting\UBoardSim.Reporting.csproj" />
   </ItemGroup>
 
 </Project>

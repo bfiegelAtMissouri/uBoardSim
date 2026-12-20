@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using Avalonia.VisualTree;
+
 namespace UBoardSim.Ucsim.App.Tests;
 
 /// <summary>uCSim's main window: assembling, stepping, running to STOP, stepping back, help, the number converter,
@@ -81,6 +83,27 @@ public class MainViewTests
             Assert.DoesNotContain(vm.ExerciseCheck.Rows, r => r.IsFail);
             Assert.Contains(vm.ExerciseCheck.Rows, r => r.IsPass);
             Gui.Screenshot(window, "ucsim-check");
+        });
+    }
+
+    [Fact(DisplayName = "uCSim: a crash report shows in a panel over the window that offers to send it")]
+    public void CrashPanel()
+    {
+        Gui.Run((window, vm) =>
+        {
+            var report = new UBoardSim.Reporting.CrashReport("~/Library/Application Support/uCSim/logs/crash-20261220-130000-000.txt",
+                "uCSim crash report, 2026-12-20 13:00:00.000\nBuild: 2026-12-20 13:00\nPlatform: test\nThrown on: the test\n\n" +
+                "System.InvalidOperationException: the test's failure\n   at UBoardSim.Example.Method() in Example.cs:line 12\n");
+            var panel = UBoardSim.Reporting.CrashReportPanel.Show(window, report, previousRun: false);
+            Assert.NotNull(panel);
+            Gui.Settle();
+            Assert.True(panel!.IsEffectivelyVisible);
+            Assert.Contains(panel.GetVisualDescendants().OfType<Avalonia.Controls.Button>(), b => "Report on GitHub" == b.Content as string);
+            Gui.Screenshot(window, "ucsim-crash-panel");
+            var close = panel.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => "Close" == b.Content as string);
+            close.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Gui.Settle();
+            Assert.Null(panel.Parent);
         });
     }
 }

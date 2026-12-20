@@ -24,6 +24,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.Ucsim\UBoardSim.Ucsim.csproj" />
+    <ProjectReference Include="..\UBoardSim.Reporting\UBoardSim.Reporting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="UBoardSim.Reporting" />
   </ItemGroup>
 
 </Project>

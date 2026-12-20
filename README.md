@@ -299,6 +299,18 @@ default) and to run the tests first (about 15 more minutes). One Linux runner bu
 (uBoardSim's folder also holds the CircuitPython image in `firmware/`). The macOS builds are app bundles that are not signed, so macOS asks before opening them the first
 time; the release notes say how to open them.
 
+**Crash reports.** uBoardSim and uCSim (`src/UBoardSim.Reporting`) keep a session log of each run's actions in
+`<app>/logs` under the user's local application data (Help > Open log folder in uBoardSim). An exception nothing
+catches writes a crash report there: the build (its date and time and the commit it was built from), the platform,
+the exception with the source file and line of each frame (release builds carry their debug information inside the
+program files), and the last 300 actions; the open design or program is saved beside it as a recovery file. The
+user's home folder is written as `~`. A panel then shows the report and offers **Report on GitHub**, which copies
+the report and opens a new issue on this repository with as much of it as fits in the address, **Copy report**, and
+**Open log folder**. A crash that ends the app shows the same panel the next time it starts. Help > Report a problem
+in uBoardSim, and Report a problem in uCSim's About box, open a new issue with the build and platform. In the
+browser versions the log and reports last only while the page is open, so a crash that ends the page is not shown
+again; the panel still offers to send the report while the page is open.
+
 **Editing.** Click a part in the parts list, then click the breadboard to place it. Drag a part to move it; a leg
 that lands on a breadboard hole or a board socket is in that hole. Drag one leg of a resistor, LED, or capacitor to
 move that leg alone. Drag from a hole or a pin to another hole or pin to add a wire, in the color chosen on the
@@ -1040,8 +1052,8 @@ About (toolbar) gives the same summary.
 ### The screen
 
 Toolbar: New, Open, Recent (the 8 files opened or saved most recently; desktop version), Save, Save As, Save LST,
-**Assemble**, **Step**, **Back**, **Run/Stop**, **Reset**, **Settings**, and About (the version, and which 68HC11
-uCSim simulates).
+**Assemble**, **Step**, **Back**, **Run/Stop**, **Reset**, **Settings**, and About (the build, which 68HC11 uCSim
+simulates, and Report a problem; crash reports are described under [The app](#the-app)).
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, the code text size (Smaller text and Larger text; also F1 and F2), the **Tab width** (2 to 16 spaces; 8, as in Wookie, by default), **Show tabs**, and a button that restores the default panel layout. Escape, Close, or a click outside the
@@ -1546,6 +1558,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tools/hc11_opcodes/` | Writes `src/UBoardSim.Hc11/Hc11OpcodeTable.g.cs` from the instruction table of the M68HC11 Programming Reference Guide (`instruction_set_erg.json`, parsed by `parse_erg.py`); `difftest.py` runs every opcode from random states through the core and through an independent Python emulator |
 | `src/UBoardSim.Ucsim/` | uCSim's layer under the app: the exercise checker (`Checking/`), the guide (`AppGuide`), and the number converter. Depends on `UBoardSim.Mc68hc11`. |
 | `src/UBoardSim.Ucsim.App/` | uCSim's user interface (Avalonia), shared by its desktop and browser heads |
+| `src/UBoardSim.Reporting/` | Crash reports for both apps: the session log, the report and recovery files, and the panel that offers to send a report as a GitHub issue |
 | `src/UBoardSim.Ucsim.Desktop/` | uCSim's desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Ucsim.Browser/` | uCSim's browser app (WebAssembly) |
 | `src/UBoardSim.Ucsim.Cli/` | `ucsim`, uCSim's developer command-line tool: assembles and runs programs for the processor `--processor` names (`hc11`, the default), and is the C# side of `tools/hc11_opcodes/difftest.py` |
@@ -2423,6 +2436,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `RiscVTests` | The RV32 core: the riscv-tests cases of RV32I, M, Zba, Zbb, Zbs, and Zbkb (`RiscVTestVectors`); the disassembler against llvm-objdump (`tests/RiscVGolden`); the core and the disassembler agreeing, for the ESP32-C3's, ESP32-C6's, and Hazard3's extensions and for RV32I alone, on which encodings are illegal (every 16-bit encoding and 100,000 32-bit ones); each extension's instructions refused without it; the compressed instructions, Zcb, Zcmp's pushes, pops, and moves, LR.W and SC.W, the AMOs, exceptions and MRET, user mode, misaligned and refused accesses, interrupts in direct and vectored mode, WFI, the CSR access rules and fields, the counters, a chip's CSRs, Hazard3's cycle counts, and the debugger's support |
 | `Hc11FeatureTests` | The 68HC11 core, assembler, and chip: the opcode table, every opcode assembled, listing rows and S19 output, aliases, forward references and forced addressing, expressions, bit operations, data directives, strict syntax and the assembler's messages, the disassembler giving text that assembles to the same bytes for every opcode, flag masks and arithmetic spot checks, two example programs (`tests/Hc11Programs`), step back, step explanations, breakpoints and data breakpoints, stack labels, underflow, and uninitialized reads, illegal opcodes, unmapped addresses in each processor mode, interrupts, the ports and STAF in polling and interrupt use, the keypad and display, and the timer |
 | `Hc11WookieGoldenTests` | The assembler against Wookie's listings and S19 files, and the core against Wookie's register traces, for every instruction, the memory map probes, and whole programs (`tests/Hc11Golden`), with `Hc11Behavior.Wookie`; and the same programs with `Hc11Behavior.Specification`, giving Wookie's results except where each golden's `.spec` file gives the Motorola documents' (worked out from Wookie's results, the program's inputs, and the manual's rules by `tools/measurements/wookie/goldens/gen_spec.py` for the instructions and interrupt timing) |
+| `CrashLogTests` | Crash reports: the build with its commit, the platform, the exception with its source lines, the recent actions with the home folder written as ~, and the recovery file; a crash that ended the app shown once at the next start; and the GitHub issue address naming the exception and cut to a length a browser opens |
 | `UcsimTests` | uCSim's layer under the app: the example exercise file's reference programs passing every check, and faulty variants of them (MUL, a wrong branch label, a changed input, a hard-coded address, two STOPs, a missing header field, goto in the pseudocode, a subroutine reading main-program data or writing a variable, a byte left on the stack, two RTS, and others) each failing the check meant to catch it; an exercise in a file of its own; test-case patching; checking many programs from a .zip; misspelled fields refused and the starter exercise; the guide's topics, the Licenses topic, and the number converter |
 | `Hc11WookieQuirkTests` | Each program in `tests/Hc11Quirks` giving Wookie's results with `Hc11Behavior.Wookie` and the Motorola documents' with `Hc11Behavior.Specification` |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
@@ -2486,7 +2500,8 @@ reserved opcodes |
 uCSim's tests (`tests/UBoardSim.Ucsim.App.Tests`, `dotnet test --project tests/UBoardSim.Ucsim.App.Tests`) run its
 main window the same way: `MainViewTests` assembles `tests/Hc11Programs/largest.asm`, steps it to STOP with BIGGEST
 holding $5B, and steps back; reports an assembly error in the status bar; shows the guide, an instruction's help, and
-the number converter's forms; and checks `largest.asm` against the example exercise file with every check passing.
+the number converter's forms; checks `largest.asm` against the example exercise file with every check passing; and
+shows a crash report's panel over the window and closes it.
 
 Set `UBOARDSIM_SCREENSHOTS` to a folder to save a picture of each view the tests show.
 

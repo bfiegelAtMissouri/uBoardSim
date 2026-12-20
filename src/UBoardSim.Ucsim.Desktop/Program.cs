@@ -4,6 +4,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
+using UBoardSim.Reporting;
 using UBoardSim.Ucsim.App;
 using Microsoft.Win32;
 
@@ -14,6 +15,8 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        CrashLog.Start("uCSim");
+        CrashLog.Note($"start, arguments: {string.Join(' ', args)}");
         if (OperatingSystem.IsWindows()) WindowsFileTypes.RegisterAsm();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

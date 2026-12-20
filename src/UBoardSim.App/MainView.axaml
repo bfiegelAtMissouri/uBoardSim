@@ -49,6 +49,7 @@
         <MenuItem Header="Zoom _out" InputGesture="Ctrl+OemMinus" Click="OnZoomOut" />
       </MenuItem>
       <MenuItem Header="_Help">
+        <MenuItem Header="_Report a problem" Click="OnReportProblem" />
         <MenuItem Header="Open _log folder" Click="OnOpenLogFolder" />
         <MenuItem Header="_About uBoardSim" Click="OnAbout" />
       </MenuItem>

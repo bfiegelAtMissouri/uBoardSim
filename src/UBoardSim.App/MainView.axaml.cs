@@ -99,14 +99,21 @@ public partial class MainView : UserControl
         ViewTabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
         Meter = new MeterView(() => runner?.Simulation);
         BottomTabs.Items.Add(new TabItem { Header = "Meter", Content = Meter });
-        // A crash report saves the open design, and the report's path shows in Messages.
-        CrashLog.DesignJson = () => Canvas.Project.ToJson();
-        CrashLog.Reported += (path, exception) => Dispatcher.UIThread.Post(() =>
+        // A crash report saves the open design; the report shows in a panel that offers to send it, and its path in
+        // Messages. A crash that ended the last run shows once the window is open.
+        CrashLog.Recovery = () => (".ubsim", Canvas.Project.ToJson());
+        CrashLog.Reported += (report, mayContinue) => Dispatcher.UIThread.Post(() =>
         {
-            Message($"uBoardSim hit an error ({exception.GetType().Name}: {exception.Message}). A report and a copy of " +
-                $"the design were saved in {CrashLog.Folder} ({Path.GetFileName(path)}); Help > Open log folder shows them.");
+            Message($"uBoardSim hit an error. The report was saved as {report.Path ?? "(not saved)"}, with a copy of " +
+                "the design beside it; Help > Open log folder shows them.");
             BottomTabs.SelectedIndex = 1;
+            CrashReportPanel.Show(this, report, previousRun: false, mayContinue);
         });
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (CrashLog.TakePreviousCrash() is { } previous)
+                Dispatcher.UIThread.Post(() => CrashReportPanel.Show(this, previous, previousRun: true));
+        };
         LoadMyParts();
         FillPalette("");
         foreach (string color in BreadboardCanvas.WireColorNames)
@@ -2025,6 +2032,8 @@ public partial class MainView : UserControl
     /// <summary>The reverse voltage across an LED that draws a warning while running.</summary>
     private const double ReverseWarningVolts = 1.0;
 
+    private async void OnReportProblem(object? sender, RoutedEventArgs e) => await CrashReportPanel.ReportProblemAsync(this);
+
     private void OnOpenLogFolder(object? sender, RoutedEventArgs e)
     {
         try
@@ -2052,9 +2061,7 @@ public partial class MainView : UserControl
 
     private void OnAbout(object? sender, RoutedEventArgs e)
     {
-        string version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
-        Message($"uBoardSim {version}. A board and circuit simulator, written in collaboration with the generative AI model Claude Opus 5.5. MIT License.");
+        Message($"uBoardSim {CrashLog.Build}. A board and circuit simulator, written in collaboration with the generative AI model Claude Opus 5.5. MIT License.");
         BottomTabs.SelectedIndex = 1;
     }
 }
