@@ -420,7 +420,10 @@ board does nothing and the Messages say so. The board is powered from USB: 3V3 i
 something is wired to drives its net as its pad does: an output through 0.66 V over its rated current (33 Ω at the
 20 mA the pins start with: the datasheet's VOH of at least 0.8 VDD at 40 mA, scaled by FUN_DRV), a pull-up or
 pull-down through the datasheet's 45 kΩ. An output is GPIO_OUT's bit or an output signal the GPIO matrix routes to the
-pin that the simulator has as a level, which is the LEDC channels' (analogWrite's PWM switches the net high and low).
+pin that the simulator has as a level: the LEDC channels' (analogWrite's PWM switches the net high and low), UART0's
+and UART1's TX (UART0's also on D6 through its IO MUX function), and I2C0's SCL and SDA, which the Arduino core makes
+open drain, so a part's pull-ups hold the lines high. The UARTs receive from their RX pins, and I2C0 reads the
+acknowledge and the bits a part sends on SDA, so Serial1 to another board and an I2C part such as a BME280 work.
 While the pin is not an output, the net reaches it through the datasheet's thresholds (low at or below 0.825 V, high
 at or above 2.475 V) and reaches the ADC as a voltage. The pads start as a XIAO's did at the start of an Arduino
 sketch (tools/measurements/c3_pads): GPIO9, 20, and 21 (D9, D7, and D6) pulled up, the other header pins with no pull,
@@ -1847,15 +1850,16 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
 - Student peripherals: the GPIO matrix with the C3's fields (`GpioMatrixLayout.Esp32C3`: a 5-bit pin field, constants
   0x1E and 0x1F, and an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 5), so peripherals read pins
   through it; LEDC (TRM chapter 32), the S3's model with six channels (`LedcLayout.Esp32C3`), whose wave a pin shows
-  through `Ledc.Output` and a read of GPIO_IN shows on the pins the matrix routes it to; I2C0 (chapter 28), the S3's model, against the parts on the board's bus; SPI2 (chapter 27),
+  through `Ledc.Output` and a read of GPIO_IN shows on the pins the matrix routes it to; I2C0 (chapter 28), the S3's model, against the parts on the board's bus and, bit by bit, on its SCL and SDA
+  signals; SPI2 (chapter 27),
   the S3's model, whose INT_RAW also takes writes on the C3 (ESP-IDF sets TRANS_DONE through it); the GDMA (chapter
   2), the S3's model with three channels, one interrupt per channel, and its registers from 0x70
   (`GdmaLayout.Esp32C3`), moving SPI2's data (`GdmaTransfers`); the RMT (chapter 33), two transmit and two receive
   channels mapped onto the S3's model (`CompactRmt`); and the ADC controller's one-time sampling (chapter 34,
   `SarAdcController`), with codes linear from 0 V to the top of ESP-IDF's documented range for the attenuation (not
   checked against the chip's transfer curve). ESP-IDF's GPIO, LEDC, I2C master, SPI master (with and without DMA), RMT
-  TX, and ADC one-shot drivers run on them. The LEDC, I2C, and RMT models count the APB clock as 80 MHz, which it is
-  only on the PLL.
+  TX, and ADC one-shot drivers run on them. The LEDC and RMT models count the APB clock as 80 MHz, which it is only
+  on the PLL. UART0 and UART1 send and receive bit by bit at their baud rate on their TX and RX signals.
 - Reset: a software or watchdog reset, or `Esp32C3.Reset`, resets the core, its CSRs, and the peripherals and boots
   the ROM again; memory keeps its contents, and resets other than power-on keep the RTC domain and the eFuses. The
   strapping register reads 0x08, the XIAO's SPI boot value; download mode is not modeled. Sleep and its wakeup sources
@@ -2377,7 +2381,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `AtmegaX8Tests` | The original ATmega48's signature and its brown-out detector staying on in sleep; the ATmega168PA's, ATmega88PA's, and ATmega48PA's memory sizes, signatures, BODLEVEL in the high fuse, boot section sizes and BOOTRST from the extended fuse, and page sizes; an interrupt reaching its vector, two words apart on the ATmega168PA and one word apart on the ATmega88PA and ATmega48PA; IVSEL moving the vectors on the ATmega88PA and staying clear on the ATmega48PA; and the ATmega168PA's DIP running on the breadboard |
 | `AttinyX313Tests` | The ATtiny4313's and ATtiny2313A's memory sizes, signatures, reset time-out, pins, missing ADC, BODCR turning the brown-out detector off for a sleep, and BODLEVEL in high fuse bits 3:1; ports A, B, and D, and MCUCR PUD set and cleared; Timer/Counter0 and Timer/Counter1 sharing TIMSK and TIFR, with their own vectors and flags; the USART sending and receiving, and PRUSART stopping it; INT0, INT1, and the three pin change interrupts with their own vectors, and GIFR clearing one flag; the sleep modes from SM1 and SM0; the analog comparator with DIDR; the EEPROM addressed by EEAR alone; and the chip on the breadboard driving PB0 |
 | `MicrocontrollerChipTests` | The ATmega328P's 28 pins with the datasheet's names; its fuses making XTAL1 and RESET port pins on the breadboard, and CKOUT's clock on CLKO in a logic analyzer and a voltmeter; the chip without VCC doing nothing; at 8 MHz, its program toggling PB5 at 4 kHz beside an Uno; RESET wired to GND holding it in reset; and as an I2C slave at 0x42, wired to an Uno's A4 and A5 with 4.7 kΩ pull-up resistors, receiving a byte and answering a read with a repeated START (each side's TWI statuses) |
-| `XiaoCircuitTests` | The XIAO ESP32C3's 14 legs; a board without the mask ROM doing nothing while the design runs; and, with `UBOARDSIM_ESP32C3_ROM_ELF` and `UBOARDSIM_XIAO_SKETCH` naming tests/Sketches/XiaoCheck's `.ino.merged.bin` built with the Arduino-ESP32 core, the sketch on the breadboard: an LED behind 330 Ω on D10 changing every 50 ms, INPUT_PULLUP on D6 reading a pushbutton to GND and D7 following it, analogWrite's 1 kHz PWM on D5 high a quarter of the time, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
+| `XiaoCircuitTests` | The XIAO ESP32C3's 14 legs; a board without the mask ROM doing nothing while the design runs; and, with `UBOARDSIM_ESP32C3_ROM_ELF` and `UBOARDSIM_XIAO_SKETCH` naming tests/Sketches/XiaoCheck's `.ino.merged.bin` built with the Arduino-ESP32 core, the sketch on the breadboard: an LED behind 330 Ω on D10 changing every 50 ms, INPUT_PULLUP on D6 reading a pushbutton to GND and D7 following it, analogWrite's 1 kHz PWM on D5 high a quarter of the time, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time; and, with `UBOARDSIM_XIAO_BUS_SKETCH` naming tests/Sketches/XiaoBus's, Serial0 and Serial1 receiving what they send over a wire from TX to RX, Wire reading a BME280's chip ID on D4 and D5, and, with nothing wired, the line a XIAO printed (tools/measurements/xiao_bus) |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |

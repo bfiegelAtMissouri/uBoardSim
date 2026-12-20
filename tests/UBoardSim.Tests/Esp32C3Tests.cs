@@ -61,7 +61,8 @@ public class Esp32C3Tests
         {
             if ('\n' == b && chip.Console.ToString().TrimEnd().EndsWith("seconds...")) lineEnds.Add(chip.Cycles);
         };
-        chip.RunSeconds(11.5);
+        // UART0 sends at 115200 baud, so each boot's log takes about 0.22 s before "Hello world!".
+        chip.RunSeconds(12);
         string console = chip.Console.ToString();
         Assert.StartsWith("ESP-ROM:esp32c3-api1-20210207", console);
         Assert.Contains("rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)", console);
@@ -74,13 +75,15 @@ public class Esp32C3Tests
         Assert.Equal(1, chip.Resets);
         Assert.Equal(2, console.Split("Hello world!").Length - 1);
         // ESP-IDF's secondary console: the ROM and the program print the same text on USB Serial/JTAG, which sends it
-        // in packets, so it may lag behind UART0.
+        // in packets while UART0 sends a character at a time, so either may be ahead of the other.
         string usb = chip.UsbConsole.ToString();
         Assert.Contains("Hello world!", usb);
-        Assert.StartsWith(usb, console);
-        // The countdown waits one second between lines (vTaskDelay, timed by the system timer's tick interrupt).
+        Assert.True(console.StartsWith(usb, StringComparison.Ordinal) || usb.StartsWith(console, StringComparison.Ordinal));
+        // The countdown waits one second between lines (vTaskDelay, timed by the system timer's tick interrupt). Each
+        // line's end is when its last byte leaves UART0; the first line waits behind the chip information still in the
+        // transmit FIFO, so the intervals are compared from the second on.
         Assert.True(10 <= lineEnds.Count, $"{lineEnds.Count} countdown lines");
-        for (int i = 1; 10 > i; ++i)
+        for (int i = 2; 10 > i; ++i)
         {
             double seconds = (double)(lineEnds[i] - lineEnds[i - 1]) / Esp32C3Peripherals.ReferenceHz;
             Assert.InRange(seconds, 0.99, 1.01);
@@ -101,7 +104,10 @@ public class Esp32C3Tests
         chip.LoadFlash(Esp32C3.ApplicationOffset, File.ReadAllBytes(Path.Combine(folder, "c3-hello_world.bin")));
         chip.RunSeconds(3);
         string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Esp32Golden", "hello-c3.console.txt"));
-        Assert.Equal(expected, chip.Console.ToString());
+        // The log's millisecond timestamps are not compared: esp32sim sent each UART byte at once, and the simulator
+        // takes a character time for each (87 us at 115200 baud), as the chip does.
+        static string WithoutTimes(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\b([IWE]) \(\d+\)", "$1 (t)");
+        Assert.Equal(WithoutTimes(expected), WithoutTimes(chip.Console.ToString()));
     }
 
     [Fact(DisplayName = "ESP32-C3: one MMU table maps flash pages into both cache buses; SRAM1 and ROM1 appear on both buses")]

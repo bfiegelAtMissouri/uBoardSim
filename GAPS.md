@@ -1363,11 +1363,16 @@ circuit.
   microcontrollers, as the XIAO's are, and their chips are to be checked for what the C3 needed first (pads starting
   as the silicon's, and matrix output signals driving the pins). The Fio is simulated but not in the parts list
   either. On the XIAO:
-  - Of the output signals the GPIO matrix routes to a pin, only GPIO_OUT and the LEDC channels drive it. UART0's and
-    UART1's TX, I2C0's SDA and SCL, SPI2's, and the RMT's signals leave the pin undriven, so Serial1 to another board
-    and an I2C or SPI part wired on the breadboard do not work: the XIAO's I2C and SPI reach only devices attached in
-    code (`XiaoEsp32C3.AddI2cDevice`, `SpiDevice`), as in its window. A net's level does not reach the UART's RX or
-    the I2C controller either.
+  - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, and
+    I2C0's SDA and SCL drive it; SPI2's and the RMT's signals leave the pin undriven, so an SPI part wired on the
+    breadboard does not work: SPI reaches only devices attached in code (`XiaoEsp32C3.SpiDevice`), as in its window.
+  - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; not modeled:
+    TX_IDLE_NUM's gap between frames, the RX glitch filter, hardware flow control, and sending a break. On the other
+    ESP chips a UART still sends its bytes at once and reaches no pin.
+  - I2C0 drives SCL and SDA bit by bit from its timing registers and reads the acknowledge and the bits read from SDA;
+    not modeled: clock stretching (SCL is not read back), arbitration, and the bus clear. A loopback and a BME280 on
+    the breadboard answer as on a XIAO (tests/Sketches/XiaoBus), but only the unwired case was measured
+    (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
   - A routed signal's level is sampled when GPIO_IN is read and after each round; its edges raise no GPIO interrupt.
   - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
     19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
@@ -1548,7 +1553,8 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. B1, so the labs can run with their circuits: the XIAO's UART and I2C on the pins, then the ESP32-S3 boards; then B2.
+1. B1, so the labs can run with their circuits: the ESP32-S3 boards on the breadboard (their UARTs and I2C on the pins,
+   as the XIAO's are); then B2.
 2. Debugging: D2.
 3. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice; then the AVR (with U2),
    the ESP32-C3's RISC-V core, and the Cortex-M0+; U3 when it is wanted.

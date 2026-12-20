@@ -144,4 +144,55 @@ public class XiaoCircuitTests
         Assert.InRange(int.Parse(first[0]), 1633, 1643);
         Assert.InRange(long.Parse(second[1]) - long.Parse(first[1]), 199, 201);
     }
+
+    /// <summary>The board running tests/Sketches/XiaoBus (UBOARDSIM_XIAO_BUS_SKETCH), alone or with D6 wired to D7,
+    /// D2 to D3, and a BME280 module on D4 (SDA) and D5 (SCL), powered from 3V3.</summary>
+    private static CircuitSimulation BusBench(bool wired)
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32C3_ROM_ELF");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32C3_ROM_ELF does not name the mask ROM.");
+        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_XIAO_BUS_SKETCH");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_XIAO_BUS_SKETCH does not name a built sketch.");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0, Program = program });
+        if (wired)
+        {
+            project.Parts.Add(new PartInstance { Id = "bme", Type = "bme280", X = 100, Y = 0 });
+            foreach (var (from, to) in new[]
+                     {
+                         ("xiao.D6", "xiao.D7"), ("xiao.D2", "xiao.D3"), ("xiao.D4", "bme.SDA"), ("xiao.D5", "bme.SCL"),
+                         ("xiao.3V3", "bme.VIN"), ("xiao.GND", "bme.GND"),
+                     })
+            {
+                project.Wires.Add(new Wire { From = from, To = to });
+            }
+        }
+        byte[] romImage = File.ReadAllBytes(rom!);
+        return new CircuitSimulation(project, Library, espFirmware: _ => romImage);
+    }
+
+    private static string BusReport(CircuitSimulation simulation)
+    {
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += lines.Add;
+        simulation.PowerOn();
+        simulation.RunMilliseconds(600);
+        lines.Clear(); // the boot messages
+        simulation.Terminal.Send("b");
+        simulation.RunMilliseconds(50);
+        return Assert.Single(lines);
+    }
+
+    [Fact(DisplayName = "XIAO ESP32C3 sketch: with nothing wired, the UARTs receive nothing and I2C gets no acknowledge, as on a XIAO")]
+    public void BusUnwired()
+    {
+        // tools/measurements/xiao_bus: the same line from a XIAO ESP32C3 with nothing on its pins.
+        Assert.Equal("u0=,u1=,id=FFFFFFFF,write=0,none=2", BusReport(BusBench(false)));
+    }
+
+    [Fact(DisplayName = "XIAO ESP32C3 sketch: Serial0 through the IO MUX and Serial1 through the GPIO matrix loop back over wires, and Wire reads a BME280 module on the breadboard")]
+    public void BusWired()
+    {
+        Assert.Equal("u0=uart0,u1=uart1,id=60,write=0,none=2", BusReport(BusBench(true)));
+    }
 }

@@ -16,6 +16,18 @@ namespace UBoardSim.Esp32.Peripherals;
 /// the older opcodes (RSTART 0, WRITE 1, READ 2, STOP 3, END 4), and SCL periods counted in APB clock cycles (or in
 /// 1 MHz REF_TICK cycles when CTR's REF_ALWAYS_ON is clear). <see cref="ForEsp32"/> makes the classic ESP32's, the
 /// S2's layout with SCL periods always counted in APB clock cycles and no SCL_WAIT_HIGH_PERIOD.
+/// <para>
+/// With <see cref="OnLines"/> (the ESP32-C3's), the controller also drives its SCL and SDA lines (<see cref="SclOut"/>
+/// and <see cref="SdaOut"/>, high meaning released, for open-drain pins) bit by bit (ESP32-C3 TRM chapter 28, "I2C
+/// Timing"): each bit holds SCL low for SCL_LOW_PERIOD + 1 cycles, with SDA changing SDA_HOLD_TIME cycles after SCL
+/// falls, then high for SCL_HIGH_PERIOD + SCL_WAIT_HIGH_PERIOD cycles, with SDA sampled SDA_SAMPLE_TIME cycles after
+/// SCL rises. A byte written is 8 bits from the highest and a ninth with SDA released, whose sample is the
+/// acknowledge; a byte read is 8 samples with SDA released and a ninth bit driving ACK_VALUE. RSTART releases SDA, raises
+/// SCL, and after SCL_RSTART_SETUP_TIME pulls SDA low, then SCL after SCL_START_HOLD_TIME; STOP raises SCL with SDA
+/// low, then SDA after SCL_STOP_SETUP_TIME, and holds the bus for SCL_STOP_HOLD_TIME. The acknowledge and the bits read
+/// are the line's (<see cref="SdaLine"/>) combined with the answers of <see cref="Devices"/>, so a device on either
+/// answers. Not modeled on the lines: clock stretching (SCL is not read back), arbitration, and the bus clear.
+/// </para>
 /// </summary>
 public sealed class I2c : IEspDevice
 {
@@ -38,6 +50,29 @@ public sealed class I2c : IEspDevice
 
     /// <summary>The devices on the bus.</summary>
     public List<II2cDevice> Devices { get; } = [];
+
+    /// <summary>Whether the controller drives its lines bit by bit (see the class summary).</summary>
+    public bool OnLines { get; init; }
+
+    /// <summary>The level of the SDA input signal, for <see cref="OnLines"/>; null reads a released (high) line.
+    /// </summary>
+    public Func<bool>? SdaLine { get; set; }
+
+    /// <summary>The APB clock's frequency, which <see cref="Tick"/> counts; null for 80 MHz.</summary>
+    public Func<double>? ApbHz { get; set; }
+
+    /// <summary>The level the controller puts on SCL, for <see cref="OnLines"/>: true releases it.</summary>
+    public bool SclOut { get; private set; } = true;
+
+    /// <summary>The level the controller puts on SDA, for <see cref="OnLines"/>: true releases it.</summary>
+    public bool SdaOut { get; private set; } = true;
+
+    // The steps of the command or byte on the lines, at APB ticks; the last one ends it.
+    readonly Queue<(ulong At, Action Step)> lineSteps = new();
+    // APB ticks at the end of the last Tick.
+    ulong now;
+    byte lineByte;
+    bool lineAck;
 
     public ulong Transactions { get; private set; }
 
@@ -88,7 +123,8 @@ public sealed class I2c : IEspDevice
 
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
-    public ulong? NextDeadline => remaining;
+    public ulong? NextDeadline =>
+        !OnLines ? remaining : 0 < lineSteps.Count ? Math.Max(1, lineSteps.Peek().At - now) : null;
 
     public uint Read(uint offset) => offset switch
     {
@@ -118,6 +154,8 @@ public sealed class I2c : IEspDevice
                     addressed.Clear();
                     expectAddress = false;
                     nacked = false;
+                    lineSteps.Clear();
+                    SclOut = SdaOut = true;
                 }
                 if (0 != (value & (1u << 5))) Start();
                 break;
@@ -152,12 +190,18 @@ public sealed class I2c : IEspDevice
         ulong denominator = Math.Max(1, a);
         ulong divisor = ((c & 255) + 1) * denominator + (0 < a ? b : 0);
         ulong hz = 0 != (c & (1u << 20)) ? 17_500_000u : 40_000_000u;
-        return Math.Max(1, (cycles * divisor * 80_000_000 + hz * denominator - 1) / (hz * denominator));
+        ulong apb = (ulong)(ApbHz?.Invoke() ?? 80_000_000);
+        return Math.Max(1, (cycles * divisor * apb + hz * denominator - 1) / (hz * denominator));
     }
 
     void Schedule()
     {
         if (Commands <= commandIndex) { remaining = null; return; }
+        if (OnLines)
+        {
+            ScheduleLines();
+            return;
+        }
         // The S3's period fields are 9 bits, with SCL_WAIT_HIGH_PERIOD in bits 9 to 15 of SCL_HIGH_PERIOD; the S2's are
         // 14 bits (10 for the start and setup times), with SCL_WAIT_HIGH_PERIOD in bits 14 to 27; the classic ESP32's
         // are the S2's without SCL_WAIT_HIGH_PERIOD.
@@ -188,8 +232,96 @@ public sealed class I2c : IEspDevice
         Schedule();
     }
 
+    /// <summary>The steps of the current command (or of its next byte) on the lines, from now.</summary>
+    void ScheduleLines()
+    {
+        remaining = 0;
+        uint mask = olderLayout ? 0x3FFFu : 0x1FFu;
+        ulong low = (registers.Read(0x00) & mask) + 1;
+        uint highRegister = registers.Read(0x38);
+        ulong high = (highRegister & mask) + (olderLayout ? (highRegister >> 14) & 0x3FFF : (highRegister >> 9) & 127);
+        ulong hold = Math.Min(registers.Read(0x30) & mask, low - 1), sample = Math.Min(registers.Read(0x34) & mask, high);
+        ulong start = now;
+        void At(ulong cycles, Action step) => lineSteps.Enqueue((start + ClockTicks(cycles), step));
+        void Bit(ulong at, bool level, Action<bool>? sampled)
+        {
+            At(at + hold, () => SdaOut = level);
+            At(at + low, () => SclOut = true);
+            At(at + low + sample, () => sampled?.Invoke(SdaLine?.Invoke() ?? SdaOut));
+            At(at + low + high, () => SclOut = false);
+        }
+        uint c = command[commandIndex];
+        ulong end = 0;
+        switch (Op)
+        {
+            case OpWrite when byteIndex < (c & 255):
+            {
+                lineByte = 0 < transmit.Count ? transmit.Dequeue() : (byte)0;
+                byte value = lineByte;
+                for (int bit = 0; 8 > bit; ++bit) Bit((ulong)bit * (low + high), 0 != (value & (0x80 >> bit)), null);
+                Bit(8 * (low + high), true, level => lineAck = !level);
+                end = 9 * (low + high);
+                break;
+            }
+            case OpRead when byteIndex < (c & 255):
+            {
+                lineByte = 0;
+                for (int bit = 0; 8 > bit; ++bit)
+                {
+                    int shift = 7 - bit;
+                    Bit((ulong)bit * (low + high), true, level => { if (level) lineByte |= (byte)(1 << shift); });
+                }
+                // ACK_VALUE (bit 10): 0 acknowledges.
+                Bit(8 * (low + high), 0 != (c & (1u << 10)), null);
+                end = 9 * (low + high);
+                break;
+            }
+            case OpRestart:
+            {
+                ulong setup = registers.Read(0x44) & mask, startHold = registers.Read(0x40) & mask;
+                ulong at = 0;
+                if (!SclOut)
+                {
+                    At(hold, () => SdaOut = true);
+                    At(low, () => SclOut = true);
+                    at = low;
+                }
+                At(at + setup, () => SdaOut = false);
+                end = at + setup + startHold;
+                At(end, () => SclOut = false);
+                break;
+            }
+            case OpStop:
+            {
+                ulong setup = registers.Read(0x4C) & mask, stopHold = registers.Read(0x48) & mask;
+                At(hold, () => SdaOut = false);
+                At(low, () => SclOut = true);
+                At(low + setup, () => SdaOut = true);
+                end = low + setup + stopHold;
+                break;
+            }
+        }
+        At(end, () =>
+        {
+            Step();
+            if (Active) Schedule();
+        });
+    }
+
     public void Tick(ulong ticks)
     {
+        if (OnLines)
+        {
+            ulong end = now + ticks;
+            while (0 < lineSteps.Count && lineSteps.Peek().At <= end)
+            {
+                var (at, step) = lineSteps.Dequeue();
+                now = Math.Max(now, at);
+                step();
+            }
+            now = end;
+            return;
+        }
         while (remaining is ulong left)
         {
             if (ticks < left)
@@ -214,8 +346,8 @@ public sealed class I2c : IEspDevice
                 break;
             case OpWrite when byteIndex < count:
             {
-                byte b = 0 < transmit.Count ? transmit.Dequeue() : (byte)0;
-                bool ack = false;
+                byte b = OnLines ? lineByte : 0 < transmit.Count ? transmit.Dequeue() : (byte)0;
+                bool ack = OnLines && lineAck;
                 if (expectAddress)
                 {
                     expectAddress = false;
@@ -224,7 +356,7 @@ public sealed class I2c : IEspDevice
                     addressed.Clear();
                     foreach (var device in Devices)
                         if (address == device.Address && device.Connect(read)) addressed.Add(device);
-                    ack = 0 < addressed.Count;
+                    ack |= 0 < addressed.Count;
                 }
                 else
                     foreach (var device in addressed) ack |= device.Write(b);
@@ -245,7 +377,7 @@ public sealed class I2c : IEspDevice
             {
                 // ACK_VALUE (bit 10): 0 acknowledges, asking for another byte.
                 bool more = 0 == (c & (1u << 10));
-                byte b = 0xFF;
+                byte b = OnLines ? lineByte : (byte)0xFF;
                 foreach (var device in addressed) b &= device.Read(more);
                 if (32 > receive.Count) receive.Enqueue(b);
                 if (++byteIndex < count) return;

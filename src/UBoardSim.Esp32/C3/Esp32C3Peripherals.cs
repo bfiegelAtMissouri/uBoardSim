@@ -57,6 +57,13 @@ public sealed class Esp32C3Peripherals
     /// </summary>
     public const int RmtSignal0 = 51;
 
+    /// <summary>U0TXD_OUT_IDX and U1TXD_OUT_IDX; U0RXD_IN_IDX and U1RXD_IN_IDX have the same numbers.</summary>
+    public const uint Uart0Signal = 6, Uart1Signal = 9;
+
+    /// <summary>GPIO20 and GPIO21: their IO MUX function 0 (MCU_SEL, bits 12 to 14) is U0RXD and U0TXD, function 1
+    /// GPIO.</summary>
+    public const int Uart0RxPin = 20, Uart0TxPin = 21;
+
     /// <summary>I2CEXT0_SCL_OUT_IDX and I2CEXT0_SDA_OUT_IDX (the inputs have the same numbers).</summary>
     public const uint I2cSclSignal = 53, I2cSdaSignal = 54;
 
@@ -68,7 +75,9 @@ public sealed class Esp32C3Peripherals
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
-    public readonly Uart[] Uart = [new(), new()];
+    /// <summary>UART0 and UART1, working on their lines in time, with RXFIFO_FULL_THRHD and TXFIFO_EMPTY_THRHD 9 bits
+    /// wide (ESP-IDF soc/esp32c3/register/soc/uart_reg.h).</summary>
+    public readonly Uart[] Uart = [new() { Timed = true, ReceiveThresholdMask = 0x1FF }, new() { Timed = true, ReceiveThresholdMask = 0x1FF }];
     public readonly UsbSerialJtag UsbSerialJtag = new(160_000_000);
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup =
@@ -100,12 +109,15 @@ public sealed class Esp32C3Peripherals
     /// datasheet, DC characteristics).</summary>
     public int DriveMilliamps(int pin) => 5 << (int)((IoMux.Read(0x04 + 4 * (uint)pin) >> 10) & 3);
 
+    /// <summary>A pin's IO MUX function: MCU_SEL, bits 12 to 14 of IO_MUX_GPIOn.</summary>
+    public uint MuxFunction(int pin) => (IoMux.Read(0x04 + 4 * (uint)pin) >> 12) & 7;
+
     public readonly SpiMemory Spi0 = new(false);
     public readonly SpiMemory Spi1 = new(true);
     public readonly I2cMaster I2cMaster = new();
     public readonly Sha Sha = new();
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
-    public readonly I2c I2c = new();
+    public readonly I2c I2c = new() { OnLines = true };
     public readonly GpSpi Spi2 = new() { RawWritable = true };
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
     public readonly CompactRmt Rmt = new(RmtSignal0);
@@ -189,6 +201,21 @@ public sealed class Esp32C3Peripherals
             int ledcChannel = channel;
             Gpio.ConnectSignal(Ledc.Layout.Signal0 + (uint)channel, () => Ledc.ChannelLevel(ledcChannel));
         }
+        // The UARTs' lines: TX through the matrix, or UART0's through GPIO21's IO MUX function 0; RX through the matrix,
+        // or UART0's from GPIO20's IO MUX function 0 when U0RXD does not come through the matrix.
+        Gpio.ConnectSignal(Uart0Signal, () => Uart[0].TxLevel);
+        Gpio.ConnectSignal(Uart1Signal, () => Uart[1].TxLevel);
+        foreach (var uart in Uart) uart.ApbHz = () => ApbHz;
+        Uart[0].RxLine = () => Gpio.InputSignal(Uart0Signal);
+        Uart[1].RxLine = () => Gpio.InputSignal(Uart1Signal);
+        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal : null;
+        Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : null;
+        // The I2C controller's lines, through the matrix (open drain when the program sets PAD_DRIVER, as the Arduino
+        // core and ESP-IDF do).
+        Gpio.ConnectSignal(I2cSclSignal, () => I2c.SclOut);
+        Gpio.ConnectSignal(I2cSdaSignal, () => I2c.SdaOut);
+        I2c.SdaLine = () => Gpio.InputSignal(I2cSdaSignal, I2c.SdaOut);
+        I2c.ApbHz = () => ApbHz;
         Entry[] entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),

@@ -1,0 +1,2 @@
+== xiao_bus: tests/Sketches/XiaoBus on a Seeed XIAO ESP32C3 with nothing on its pins, after 'b' on the USB serial port
+u0=,u1=,id=FFFFFFFF,write=0,none=2
