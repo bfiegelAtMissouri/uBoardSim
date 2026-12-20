@@ -9,7 +9,7 @@
     <RootNamespace>UBoardSim.Ucsim.Desktop</RootNamespace>
     <AssemblyName>uCSim</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- The Windows program's icon, which Explorer also shows on .asm files opened with uCSim; made from uCSim.icns. -->
+    <!-- The Windows program's icon, which Explorer also shows on .asm files opened with uCSim; tools/make_release.sh puts uCSim.icns in the macOS app. -->
     <ApplicationIcon>Assets\uCSim.ico</ApplicationIcon>
   </PropertyGroup>
 

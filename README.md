@@ -295,7 +295,8 @@ requests and a link to the changes since the last release). It runs only when st
 by hand: on GitHub, Actions > Release > Run workflow, which also offers to mark the release a pre-release (the
 default) and to run the tests first (about 15 more minutes). One Linux runner builds all four, with
 `tools/make_release.sh`, which also runs on a computer with the .NET SDK and `zip`. Each build is self-contained
-(.NET included). The macOS builds are app bundles that are not signed, so macOS asks before opening them the first
+(.NET included). The Windows and Linux builds are each one program file with the runtime and libraries inside
+(uBoardSim's folder also holds the CircuitPython image in `firmware/`). The macOS builds are app bundles that are not signed, so macOS asks before opening them the first
 time; the release notes say how to open them.
 
 **Editing.** Click a part in the parts list, then click the breadboard to place it. Drag a part to move it; a leg

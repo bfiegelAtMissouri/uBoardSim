@@ -4,5 +4,9 @@
              RequestedThemeVariant="Light">
   <Application.Styles>
     <FluentTheme />
+    <!-- Every window (the main one and each board's) shows the app's icon in its title bar and the taskbar. -->
+    <Style Selector="Window">
+      <Setter Property="Icon" Value="/Assets/uBoardSim.png" />
+    </Style>
   </Application.Styles>
 </Application>

@@ -18,15 +18,16 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 links=""
+favicon=""
 for app in ${APPS:-uboardsim ucsim}; do
   case "$app" in
     uboardsim)
       project=UBoardSim.Browser
-      link='<li><a href="uboardsim/">uBoardSim</a>: microcontroller boards and circuits on a breadboard</li>'
+      link='<li><a href="uboardsim/"><img src="uboardsim/icon.png" alt="" width="48" height="48">uBoardSim</a>: microcontroller boards and circuits on a breadboard</li>'
       ;;
     ucsim)
       project=UBoardSim.Ucsim.Browser
-      link='<li><a href="ucsim/">uCSim</a>: 68HC11 assembly programming, with an exercise checker</li>'
+      link='<li><a href="ucsim/"><img src="ucsim/icon.png" alt="" width="48" height="48">uCSim</a>: 68HC11 assembly programming, with an exercise checker</li>'
       ;;
     *) echo "make_pages.sh: no app named $app" >&2; exit 1 ;;
   esac
@@ -38,6 +39,7 @@ for app in ${APPS:-uboardsim ucsim}; do
   cp -R "$WORK/$app/wwwroot" "$OUT/$app"
   links="$links
     $link"
+  favicon="<link rel=\"icon\" type=\"image/png\" href=\"$app/icon.png\">"
 done
 
 # GitHub Pages runs Jekyll on a site published from a branch, which drops folders whose names start with an
@@ -50,7 +52,13 @@ cat > "$OUT/index.html" <<HTML
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>uBoardSim and uCSim</title>
-  <style>body { font-family: system-ui, sans-serif; margin: 2em; max-width: 40em; line-height: 1.5; }</style>
+  $favicon
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2em; max-width: 40em; line-height: 1.5; }
+    ul { list-style: none; padding: 0; }
+    li { margin: 0.75em 0; }
+    img { vertical-align: middle; margin-right: 0.5em; }
+  </style>
 </head>
 <body>
   <h1>uBoardSim and uCSim</h1>

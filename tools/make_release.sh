@@ -25,8 +25,19 @@ trap 'rm -rf "$WORK"' EXIT
 publish() {
   local name="$1" project="$2" identifier="$3" extra="$4"
   for rid in ${RIDS:-win-x64 osx-arm64 osx-x64 linux-x64}; do
-    dotnet publish "$ROOT/src/$project" -c Release -r "$rid" --self-contained true \
+    # On Windows and Linux the program is one file: the runtime, the libraries, and their native code are inside it,
+    # so the folder holds the program and its data files (the CircuitPython image) and nothing else. The macOS app
+    # bundle already hides its files.
+    local single=""
+    case "$rid" in
+      win-*|linux-*) single="-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=embedded" ;;
+    esac
+    # shellcheck disable=SC2086
+    dotnet publish "$ROOT/src/$project" -c Release -r "$rid" --self-contained true $single \
       -p:Version="$VERSION" -p:InformationalVersion="$INFO" -o "$WORK/$rid/$name" -v quiet -nologo
+    # SkiaSharp's and HarfBuzzSharp's packages add their native debug symbols (about 100 MB), which no one running the
+    # app needs.
+    rm -f "$WORK/$rid/$name"/*.pdb
     case "$rid" in
       osx-*)
         app="$WORK/$rid/$name.app"

@@ -5,6 +5,10 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+    <!-- Every window shows the app's icon in its title bar and the taskbar. -->
+    <Style Selector="Window">
+      <Setter Property="Icon" Value="/Assets/uCSim.png" />
+    </Style>
   </Application.Styles>
   <Application.Resources>
     <!-- Bundled so the code font is identical on every platform, including the browser. -->

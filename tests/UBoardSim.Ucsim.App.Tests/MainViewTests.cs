@@ -11,12 +11,13 @@ public class MainViewTests
 
     private static string Program(string name) => File.ReadAllText(Path.Combine(ProgramsDir, name)).Replace("\r", "");
 
-    [Fact(DisplayName = "uCSim: the window starts in Rug Warrior Expanded, assembles largest.asm, steps it to STOP, shows BIGGEST, and steps back")]
+    [Fact(DisplayName = "uCSim: the window has the app's icon, starts in Rug Warrior Expanded, assembles largest.asm, steps it to STOP, shows BIGGEST, and steps back")]
     public void AssembleStepAndStepBack()
     {
         Gui.Run((window, vm) =>
         {
             Assert.Equal("Rug Warrior Expanded", vm.ProcessorModeName);
+            Assert.NotNull(window.Icon);
             Assert.Equal((int)UBoardSim.Mc68hc11.ProcessorMode.RugWarriorExpanded, new AppSettings().ModeIndex);
             vm.SourceText = Program("largest.asm");
             vm.AssembleCommand.Execute(null);

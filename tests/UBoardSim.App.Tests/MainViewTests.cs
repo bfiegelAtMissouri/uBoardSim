@@ -32,13 +32,14 @@ public class MainViewTests
         Gui.Settle();
     }
 
-    [Fact(DisplayName = "App: a new project is an Uno beside an 830-point breadboard, with every part in the list")]
+    [Fact(DisplayName = "App: a new project is an Uno beside an 830-point breadboard, with every part in the list, in a window with the app's icon")]
     public void NewProject() => Gui.Run(window =>
     {
         var project = window.View.Board.Project;
         Assert.Equal(["breadboard-830", "arduino-uno-r3"], project.Parts.Select(part => part.Type));
         Assert.Empty(project.Wires);
         Assert.Equal("Untitled - uBoardSim", window.Title);
+        Assert.NotNull(window.Icon);
         Gui.Screenshot(window, "new-project");
     });
 

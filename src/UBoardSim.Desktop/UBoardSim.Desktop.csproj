@@ -9,6 +9,8 @@
     <RootNamespace>UBoardSim.Desktop</RootNamespace>
     <AssemblyName>uBoardSim</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The Windows program's icon; tools/make_release.sh puts uBoardSim.icns in the macOS app. -->
+    <ApplicationIcon>Assets\uBoardSim.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
