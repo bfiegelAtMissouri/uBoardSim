@@ -169,6 +169,7 @@ public partial class MainView : UserControl
             ExamplesMenu.Items.Add(item);
         }
         NewProject();
+        RestoreWork();
         AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.FitToView,
             Avalonia.Threading.DispatcherPriority.Loaded);
     }
@@ -501,6 +502,67 @@ public partial class MainView : UserControl
     }
 
     private void OnShowNotes(object? sender, RoutedEventArgs e) => ShowVersionNotes();
+
+    // ---- Work kept between visits (the browser version) ----------------------------------------------------
+
+    /// <summary>The design as last kept in the work store, with its name, to skip keeping it again unchanged.</summary>
+    private string? keptWork;
+
+    private DispatcherTimer? keepTimer;
+
+    /// <summary>The host's work store when the view was made, or null (the desktop).</summary>
+    private IWorkStore? workStore;
+
+    /// <summary>The store refused the design; said once until it takes one again.</summary>
+    private bool keepRefused;
+
+    /// <summary>
+    /// Opens the design kept from the last visit, when the host keeps work (the browser version), and keeps the design
+    /// as it changes from then on. A kept design that no longer opens is left alone, and the new design stays.
+    /// </summary>
+    private void RestoreWork()
+    {
+        if (WorkKeeping.Store is not { } store) return;
+        workStore = store;
+        if (store.Load() is { } kept)
+        {
+            try
+            {
+                Show(Project.FromJson(kept.Text), kept.FileName, null);
+                keptWork = kept.FileName + "\n" + kept.Text;
+                Message($"Your design from your last visit ({kept.FileName}) is open again; this browser keeps it as " +
+                    "you work. Save keeps a copy on your computer, and New starts over.");
+            }
+            catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException
+                                                  or InvalidOperationException or KeyNotFoundException)
+            {
+                Message($"The design kept from your last visit could not be opened ({exception.Message}).");
+            }
+        }
+        keepTimer = new DispatcherTimer { Interval = WorkKeeping.Interval };
+        keepTimer.Tick += (_, _) => KeepWork();
+        keepTimer.Start();
+    }
+
+    /// <summary>Keeps the design in the work store when it has changed since it was last kept (every
+    /// <see cref="WorkKeeping.Interval"/>).</summary>
+    public void KeepWork()
+    {
+        if (workStore is not { } store) return;
+        string json = ProjectJson("");
+        string work = projectName + "\n" + json;
+        if (work == keptWork) return;
+        if (store.Save(json, projectName))
+        {
+            keptWork = work;
+            keepRefused = false;
+        }
+        else if (!keepRefused)
+        {
+            keepRefused = true;
+            Message("This browser would not keep the design (its storage is full or blocked); use Save to keep a copy.");
+        }
+    }
 
     private void OnEdited()
     {

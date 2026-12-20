@@ -25,4 +25,9 @@
     <StaticWebAssetFingerprintPattern Include="JS" Pattern="*.js" Expression="#[.{fingerprint}]!" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Keeps the open work and a crash's report in the browser's local storage. -->
+    <Compile Include="..\UBoardSim.Reporting\Browser\BrowserWorkStore.cs" Link="BrowserWorkStore.cs" />
+  </ItemGroup>
+
 </Project>

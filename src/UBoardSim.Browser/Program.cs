@@ -26,6 +26,8 @@ internal static class Program
 {
     private static async Task Main(string[] args)
     {
+        // The store first: CrashLog.Start reads the report of a crash that ended the last visit from it.
+        UBoardSim.Reporting.WorkKeeping.Store = new UBoardSim.Reporting.BrowserWorkStore("uBoardSim");
         UBoardSim.Reporting.CrashLog.Start("uBoardSim");
         await AppBuilder.Configure<UBoardSim.App.App>()
             .WithInterFont()

@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The browser hosts compile this themselves (it calls their main.js). -->
+    <Compile Remove="Browser\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="UBoardSim.Tests" />
   </ItemGroup>
 

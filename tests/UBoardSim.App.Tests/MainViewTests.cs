@@ -1508,4 +1508,40 @@ public class MainViewTests
             "runs it as ICALL.",
             MainView.ReservedOpcodeText("uno", "ATmega328P", true, new(0x10, 0x9519, 0x9509), cpu));
     }
+
+    /// <summary>A work store in memory, standing in for the browser's local storage.</summary>
+    private sealed class MemoryWorkStore : UBoardSim.Reporting.IWorkStore
+    {
+        public (string Text, string FileName)? Kept { get; set; }
+        public (string Text, string FileName)? Load() => Kept;
+        public bool Save(string text, string fileName)
+        {
+            Kept = (text, fileName);
+            return true;
+        }
+        public void KeepPendingCrash(string report) { }
+        public string? TakePendingCrash() => null;
+    }
+
+    [Fact(DisplayName = "App: with a work store, as in the browser, the design kept from the last visit opens again, and an edit is kept")]
+    public void KeepsWork()
+    {
+        var store = new MemoryWorkStore();
+        Gui.Run(window =>
+        {
+            window.View.OpenExample("lab2-binary-counter");
+            window.View.KeepWork();
+            Assert.Equal("lab2-binary-counter.ubsim", store.Kept?.FileName);
+        }, store);
+        int parts = UBoardSim.Circuit.Project.FromJson(store.Kept!.Value.Text).Parts.Count;
+        Gui.Run(window =>
+        {
+            Assert.Equal("lab2-binary-counter.ubsim - uBoardSim", window.Title);
+            Assert.Equal(parts, window.View.Board.Project.Parts.Count);
+            window.View.NewProject();
+            window.View.KeepWork();
+            Assert.Equal("Untitled", store.Kept?.FileName);
+        }, store);
+        Gui.Run(window => Assert.Equal("Untitled - uBoardSim", window.Title));
+    }
 }

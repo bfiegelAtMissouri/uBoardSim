@@ -38,6 +38,15 @@ jobs:
         if: ${{ inputs.run_tests }}
         run: dotnet test
 
+      - name: Install rcodesign (ad hoc signing of the macOS app bundles)
+        run: |
+          name=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -sSfL -o rcodesign.tar.gz \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$name.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz" | sha256sum -c -
+          tar xzf rcodesign.tar.gz
+          sudo install "$name/rcodesign" /usr/local/bin/rcodesign
+
       - name: Build
         run: tools/make_release.sh "${{ steps.version.outputs.version }}" out
 
@@ -52,7 +61,7 @@ jobs:
           uBoardSim simulates microcontroller boards and circuits on a breadboard; uCSim is the 68HC11 assembly programming app, with an exercise checker. Download the zip for your computer, unzip it, and run the app. Each build includes .NET, so nothing else needs to be installed.
 
           - Windows: uBoardSim-$VERSION-win-x64.zip or uCSim-$VERSION-win-x64.zip, then uBoardSim.exe or uCSim.exe. Windows SmartScreen may warn about an unrecognized app: choose More info, then Run anyway.
-          - Mac with Apple silicon (M1 and later): the -osx-arm64.zip; Intel Mac: the -osx-x64.zip. The apps are not signed: the first time, Control-click the app and choose Open; if macOS still refuses, open System Settings > Privacy & Security and choose Open Anyway.
+          - Mac with Apple silicon (M1 and later): the -osx-arm64.zip; Intel Mac: the -osx-x64.zip. The apps are not signed by an identified developer, so the first time macOS refuses to open one: open System Settings > Privacy & Security, choose Open Anyway next to the app's message, and confirm.
           - Linux: the -linux-x64.zip, then ./uBoardSim or ./uCSim.
           - Browser: uBoardSim-$VERSION-browser.zip and uCSim-$VERSION-browser.zip are static websites for any web server; both also run on the project's GitHub Pages site.
           NOTES

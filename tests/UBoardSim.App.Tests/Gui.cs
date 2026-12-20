@@ -25,10 +25,21 @@ public static class Gui
     /// <summary>Runs <paramref name="test"/> with a shown window holding the main view, laid out at 1400 x 900, and
     /// closes the window afterward (the mouse is shared by all windows). My parts starts empty, in a new temporary
     /// folder, so a test never touches the parts the app keeps.</summary>
-    public static void Run(Action<MainWindow> test) => Session.Value.Dispatch(() =>
+    /// <param name="store">The work store the window keeps the design in, as the browser version's does; null for
+    /// none, as on the desktop.</param>
+    public static void Run(Action<MainWindow> test, UBoardSim.Reporting.IWorkStore? store = null) => Session.Value.Dispatch(() =>
     {
         PartStore.Folder = Path.Combine(Path.GetTempPath(), "uboardsim-parts-" + Guid.NewGuid().ToString("N"));
-        var window = new MainWindow { Width = 1400, Height = 900 };
+        UBoardSim.Reporting.WorkKeeping.Store = store;
+        MainWindow window;
+        try
+        {
+            window = new MainWindow { Width = 1400, Height = 900 };
+        }
+        finally
+        {
+            UBoardSim.Reporting.WorkKeeping.Store = null;
+        }
         window.Show();
         Settle();
         try

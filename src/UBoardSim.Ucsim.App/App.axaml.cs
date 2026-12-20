@@ -37,6 +37,8 @@ public sealed class SimulatorApp : Application
             if (null != shown) CrashReportPanel.Show(shown, report, previousRun: false, mayContinue);
         });
         _ = vm.ExerciseCheck.LoadDefaultAsync(ExerciseFiles);
+        // The browser version keeps the program between visits.
+        if (WorkKeeping.Store is { } store) new SourceKeeper(vm, store).Start();
         switch (ApplicationLifetime)
         {
             case IClassicDesktopStyleApplicationLifetime desktop:   // Windows, macOS, Linux

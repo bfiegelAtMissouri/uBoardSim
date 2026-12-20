@@ -16,8 +16,10 @@ public sealed record CrashReport(string? Path, string Text);
 /// framework's warnings) to <see cref="Folder"/>; an exception that nothing caught writes a crash report there with
 /// the build, the platform, the exception with its source lines, and the last <see cref="RecentLimit"/> actions, and
 /// saves the open work beside it as a recovery file. A crash that ends the app is shown the next time it starts
-/// (<see cref="PreviousCrash"/>). The folder keeps the newest <see cref="KeptFiles"/> files of each kind. The user's
-/// home folder is written as ~ in reports, so a report can be posted without naming the user.
+/// (<see cref="PreviousCrash"/>). The folder keeps the newest <see cref="KeptFiles"/> files of each kind. In the
+/// browser, which has no files that outlast the page, nothing is written to files: the open work is kept by the work
+/// store (<see cref="WorkKeeping"/>), and the report of a crash that ends the page is kept there for the next visit.
+/// The user's home folder is written as ~ in reports, so a report can be posted without naming the user.
 /// </summary>
 public static class CrashLog
 {
@@ -40,6 +42,7 @@ public static class CrashLog
     private static readonly Queue<string> Recent = new();
     private static readonly List<DateTime> ReportTimes = [];
     private static StreamWriter? session;
+    private static bool catching;
 
     /// <summary>The app's name, as reports and the log folder give it.</summary>
     public static string AppName { get; private set; } = "uBoardSim";
@@ -84,6 +87,9 @@ public static class CrashLog
     public static string Platform =>
         $"{RuntimeInformation.OSDescription} ({RuntimeInformation.ProcessArchitecture}), .NET {Environment.Version}";
 
+    /// <summary>Whether logs and reports go to files: everywhere but the browser (tests set it).</summary>
+    internal static bool Files { get; set; } = !OperatingSystem.IsBrowser();
+
     private static string DefaultFolder(string appName) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appName, "logs");
 
@@ -95,29 +101,39 @@ public static class CrashLog
     {
         AppName = appName;
         Folder = folder ?? DefaultFolder(appName);
-        try
+        PreviousCrash = null;
+        if (Files)
         {
-            Directory.CreateDirectory(Folder);
-            Prune("session-*.log");
-            Prune("crash-*.txt");
-            Prune("recovery-*.*");
-            string pending = Path.Combine(Folder, PendingFile);
-            if (File.Exists(pending))
+            try
             {
-                string reportPath = File.ReadAllText(pending).Trim();
-                File.Delete(pending);
-                if (File.Exists(reportPath)) PreviousCrash = new CrashReport(reportPath, File.ReadAllText(reportPath));
+                Directory.CreateDirectory(Folder);
+                Prune("session-*.log");
+                Prune("crash-*.txt");
+                Prune("recovery-*.*");
+                string pending = Path.Combine(Folder, PendingFile);
+                if (File.Exists(pending))
+                {
+                    string reportPath = File.ReadAllText(pending).Trim();
+                    File.Delete(pending);
+                    if (File.Exists(reportPath)) PreviousCrash = new CrashReport(reportPath, File.ReadAllText(reportPath));
+                }
+                SessionPath = Path.Combine(Folder, $"session-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+                session = new StreamWriter(SessionPath, false, Encoding.UTF8) { AutoFlush = true };
+                session.WriteLine($"{AppName} {Build} on {Platform}");
+                // The framework logs its warnings to Trace (LogToTrace); they go to the session log too.
+                Trace.Listeners.Add(new TextWriterTraceListener(session));
             }
-            SessionPath = Path.Combine(Folder, $"session-{DateTime.Now:yyyyMMdd-HHmmss}.log");
-            session = new StreamWriter(SessionPath, false, Encoding.UTF8) { AutoFlush = true };
-            session.WriteLine($"{AppName} {Build} on {Platform}");
-            // The framework logs its warnings to Trace (LogToTrace); they go to the session log too.
-            Trace.Listeners.Add(new TextWriterTraceListener(session));
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                session = null;
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        else if (WorkKeeping.Store?.TakePendingCrash() is { Length: > 0 } text)
         {
-            session = null;
+            PreviousCrash = new CrashReport(null, text);
         }
+        if (catching) return;
+        catching = true;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             if (e.ExceptionObject is Exception exception) Report(exception, "a background thread (the app ends)", fatal: true);
@@ -169,7 +185,7 @@ public static class CrashLog
         string? recoveryPath = null;
         try
         {
-            if (Recovery?.Invoke() is { } work)
+            if (Files && Recovery?.Invoke() is { } work)
             {
                 Directory.CreateDirectory(Folder);
                 recoveryPath = Path.Combine(Folder, $"recovery-{stamp}{work.Extension}");
@@ -185,24 +201,38 @@ public static class CrashLog
         text.AppendLine($"Build: {Build}");
         text.AppendLine($"Platform: {Platform}");
         text.AppendLine($"Thrown on: {where}");
-        text.AppendLine($"Work saved as: {recoveryPath ?? "(nothing open)"}");
+        text.AppendLine($"Work saved as: {recoveryPath ?? (Files ? "(nothing open)" : "(kept by the browser for the next visit)")}");
         text.AppendLine();
         text.AppendLine(exception.ToString());
         text.AppendLine();
         text.AppendLine($"The last {recent.Length} actions, oldest first:");
         foreach (string line in recent) text.AppendLine(line);
         string? path = null;
-        try
+        // The app ends after a report that may not continue, so the next run shows it.
+        if (Files)
         {
-            Directory.CreateDirectory(Folder);
-            path = Path.Combine(Folder, $"crash-{stamp}.txt");
-            File.WriteAllText(path, Anonymize(text.ToString()));
-            // The app ends after this report, so the next run shows it.
-            if (!mayContinue) File.WriteAllText(Path.Combine(Folder, PendingFile), path);
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                path = Path.Combine(Folder, $"crash-{stamp}.txt");
+                File.WriteAllText(path, Anonymize(text.ToString()));
+                if (!mayContinue) File.WriteAllText(Path.Combine(Folder, PendingFile), path);
+            }
+            catch (Exception writeFailure) when (writeFailure is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                path = null;
+            }
         }
-        catch (Exception writeFailure) when (writeFailure is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        else if (!mayContinue)
         {
-            path = null;
+            try
+            {
+                WorkKeeping.Store?.KeepPendingCrash(Anonymize(text.ToString()));
+            }
+            catch (Exception)
+            {
+                // The report is still shown now; only the next visit's copy is lost.
+            }
         }
         Note($"CRASH on {where}: {exception.GetType().Name}: {exception.Message} (report {path ?? "not written"})");
         var report = new CrashReport(path, Anonymize(text.ToString()));

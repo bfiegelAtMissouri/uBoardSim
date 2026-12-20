@@ -87,4 +87,45 @@ public class CrashLogTests
         Assert.Contains("Build: ", problem);
         Assert.Contains("Platform: ", problem);
     }
+
+    private sealed class MemoryWorkStore : IWorkStore
+    {
+        public string? Pending { get; private set; }
+        public (string Text, string FileName)? Load() => null;
+        public bool Save(string text, string fileName) => true;
+        public void KeepPendingCrash(string report) => Pending = report;
+        public string? TakePendingCrash()
+        {
+            string? report = Pending;
+            Pending = null;
+            return report;
+        }
+    }
+
+    [Fact(DisplayName = "Crash log: in the browser, nothing is written to files, and a crash that ends the page is kept by the work store for the next visit")]
+    public void BrowserKeepsCrash()
+    {
+        string folder = NewFolder();
+        var store = new MemoryWorkStore();
+        CrashLog.Files = false;
+        WorkKeeping.Store = store;
+        try
+        {
+            CrashLog.Start("uBoardSim", folder);
+            var (report, mayContinue) = CrashLog.Report(Thrown(), "the user interface thread", fatal: true);
+            Assert.False(mayContinue);
+            Assert.Null(report.Path);
+            Assert.False(Directory.Exists(folder));
+            Assert.Equal(report.Text, store.Pending);
+            Assert.Contains("Work saved as: (kept by the browser for the next visit)", report.Text);
+            CrashLog.Start("uBoardSim", folder);
+            Assert.Equal(report.Text, CrashLog.TakePreviousCrash()?.Text);
+            Assert.Null(store.Pending);
+        }
+        finally
+        {
+            CrashLog.Files = true;
+            WorkKeeping.Store = null;
+        }
+    }
 }

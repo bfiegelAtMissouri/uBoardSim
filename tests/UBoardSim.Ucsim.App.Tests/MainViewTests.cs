@@ -106,4 +106,34 @@ public class MainViewTests
             Assert.Null(panel.Parent);
         });
     }
+
+    private sealed class MemoryWorkStore : UBoardSim.Reporting.IWorkStore
+    {
+        public (string Text, string FileName)? Kept { get; set; }
+        public (string Text, string FileName)? Load() => Kept;
+        public bool Save(string text, string fileName)
+        {
+            Kept = (text, fileName);
+            return true;
+        }
+        public void KeepPendingCrash(string report) { }
+        public string? TakePendingCrash() => null;
+    }
+
+    [Fact(DisplayName = "uCSim: with a work store, as in the browser, the program kept from the last visit opens again, and an edit is kept")]
+    public void KeepsWork()
+    {
+        var store = new MemoryWorkStore { Kept = ("\tORG $C000\n\tSTOP\n", "lab1.asm") };
+        Gui.Run((window, vm) =>
+        {
+            var keeper = new SourceKeeper(vm, store);
+            keeper.Start();
+            Assert.Equal("lab1.asm", vm.FileName);
+            Assert.Equal("\tORG $C000\n\tSTOP\n", vm.SourceText);
+            Assert.StartsWith("Your program from your last visit (lab1.asm)", vm.StatusText);
+            vm.SourceText = "\tORG $C000\n\tNOP\n\tSTOP\n";
+            keeper.Keep();
+            Assert.Equal(("\tORG $C000\n\tNOP\n\tSTOP\n", "lab1.asm"), store.Kept);
+        });
+    }
 }

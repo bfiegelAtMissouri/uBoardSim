@@ -59,8 +59,19 @@ public sealed class FirmwareStore
     public static string DefaultFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uBoardSim", "firmware");
 
-    /// <summary>The firmware folder next to the app.</summary>
-    public static string BundledFolder => Path.Combine(AppContext.BaseDirectory, "firmware");
+    /// <summary>
+    /// The firmware folder next to the app, or in a macOS app bundle, Contents/Resources/firmware (the release keeps
+    /// only signed programs and libraries in Contents/MacOS, where the app is).
+    /// </summary>
+    public static string BundledFolder
+    {
+        get
+        {
+            string beside = Path.Combine(AppContext.BaseDirectory, "firmware");
+            string resources = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", "firmware"));
+            return !Directory.Exists(beside) && Directory.Exists(resources) ? resources : beside;
+        }
+    }
 
     public string Folder { get; }
 

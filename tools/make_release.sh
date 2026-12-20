@@ -2,7 +2,10 @@
 # Publishes the desktop apps, uBoardSim and uCSim, for Windows, macOS, and Linux and zips each build into a folder, as
 # the Release workflow (.github/workflows/release.yml) does; it also runs on a computer with the .NET SDK. Each build is
 # self-contained, so the computer that runs it needs no .NET. The macOS builds are app bundles (uBoardSim.app and
-# uCSim.app); they are not signed. It also zips each app's browser version (a static website for any web server) as
+# uCSim.app) with an ad hoc signature over the whole bundle: without one, macOS reports a downloaded app as damaged
+# and offers no way to open it. The signing uses codesign on a Mac and rcodesign (Apple Codesign,
+# github.com/indygreg/apple-platform-rs) elsewhere; an ad hoc signature does not identify a developer, so macOS still
+# asks the user to allow the app once. It also zips each app's browser version (a static website for any web server) as
 # uBoardSim-<version>-browser.zip and uCSim-<version>-browser.zip; both need the wasm-tools workload (it
 # links SkiaSharp's native code into the WebAssembly, and compiles uBoardSim's ahead of time), installed here if it is
 # missing.
@@ -21,16 +24,31 @@ OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# Signs an app bundle ad hoc, so that its signature covers Info.plist and every file in the bundle.
+sign_bundle() {
+  if command -v codesign > /dev/null; then
+    codesign --force --deep --sign - "$1"
+  elif command -v rcodesign > /dev/null; then
+    rcodesign sign "$1"
+  else
+    echo "make_release.sh: neither codesign nor rcodesign is installed; the macOS builds must be signed" >&2
+    exit 1
+  fi
+}
+
 # publish <app name> <project folder> <bundle identifier> <extra Info.plist keys>
 publish() {
   local name="$1" project="$2" identifier="$3" extra="$4"
   for rid in ${RIDS:-win-x64 osx-arm64 osx-x64 linux-x64}; do
     # On Windows and Linux the program is one file: the runtime, the libraries, and their native code are inside it,
-    # so the folder holds the program and its data files (the CircuitPython image) and nothing else. The macOS app
-    # bundle already hides its files.
-    local single=""
+    # so the folder holds the program and its data files (the CircuitPython image) and nothing else. On macOS the
+    # program is one file too, with the native libraries beside it, so that the bundle's Contents/MacOS holds only
+    # Mach-O files, whose signatures are inside the files: codesign keeps the signature of any other file there in
+    # extended attributes, which a zip loses, and macOS then reports the app as damaged. Data files go to
+    # Contents/Resources.
+    local single="-p:PublishSingleFile=true -p:DebugType=embedded"
     case "$rid" in
-      win-*|linux-*) single="-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=embedded" ;;
+      win-*|linux-*) single="$single -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true" ;;
     esac
     # shellcheck disable=SC2086
     dotnet publish "$ROOT/src/$project" -c Release -r "$rid" --self-contained true $single \
@@ -43,6 +61,9 @@ publish() {
         app="$WORK/$rid/$name.app"
         mkdir -p "$app/Contents/Resources"
         mv "$WORK/$rid/$name" "$app/Contents/MacOS"
+        if [ -d "$app/Contents/MacOS/firmware" ]; then
+          mv "$app/Contents/MacOS/firmware" "$app/Contents/Resources/"
+        fi
         icon=""
         if [ -f "$ROOT/src/$project/Assets/$name.icns" ]; then
           cp "$ROOT/src/$project/Assets/$name.icns" "$app/Contents/Resources/"
@@ -68,6 +89,7 @@ $extra
 </plist>
 PLIST
         chmod +x "$app/Contents/MacOS/$name"
+        sign_bundle "$app"
         (cd "$WORK/$rid" && zip -qry "$OUT/$name-$VERSION-$rid.zip" "$name.app")
         ;;
       *)
