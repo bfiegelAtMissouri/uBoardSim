@@ -650,10 +650,14 @@ public class SelfProgrammingTests
         Assert.Equal(0xFF, chip.SelfProgramming!.LockBits);
     }
 
-    [Fact(DisplayName = "SPM with RFLB on the ATtiny85 writes the lock bits as measured: the CPU runs on, SPMEN stays set for the write, and LPM then reads LB2 with LB1")]
-    public void Attiny85LockBits()
+    [Theory(DisplayName = "SPM with RFLB on the ATtiny25/45/85 writes the lock bits as the ATtiny85 measured: the CPU runs on, SPMEN stays set for the write, and LPM then reads LB2 with LB1")]
+    [InlineData(nameof(AvrChipConfigs.Attiny85))]
+    [InlineData(nameof(AvrChipConfigs.Attiny45))]
+    [InlineData(nameof(AvrChipConfigs.Attiny25))]
+    public void AttinyX5LockBits(string chipName)
     {
-        var tiny = new AttinyX5Chip();
+        var config = (AvrChipConfig)typeof(AvrChipConfigs).GetField(chipName)!.GetValue(null)!;
+        var tiny = new AttinyX5Chip(config);
         var result = AvrAssembler.Assemble("""
               ldi r30, 0x01
               ldi r31, 0x00

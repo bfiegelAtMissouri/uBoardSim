@@ -103,8 +103,8 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   `g11_lockbits`) and simulated to match: SPM with RFLB and SPMEN writes the lock bits from R0 (0xFE gave lock mode
   2, as a programmer then read it); the CPU runs on, and SPMEN and RFLB stay set until the write ends, about 4.27 ms
   at 8 MHz (the simulator uses the 4.5 ms of a page write). An LPM with RFLB then read the lock bits as 0xFC, LB2
-  programmed with LB1, which the simulator repeats; only R0 = 0xFE was measured. The ATtiny25 and 45, the
-  ATtiny24/44/84, and the 2313A are not measured, and their RFLB only reads.
+  programmed with LB1, which the simulator repeats; only R0 = 0xFE was measured. The ATtiny25 and 45 do the same, as
+  members of the ATtiny85's family. The ATtiny24/44/84 and the 2313A are not measured, and their RFLB only reads.
 
 ### I/O ports
 

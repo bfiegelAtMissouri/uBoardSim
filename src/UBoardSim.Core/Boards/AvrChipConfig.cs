@@ -279,15 +279,7 @@ public static class AvrChipConfigs
     };
 
     /// <summary>The ATtiny85: 8 KB of flash, 512 bytes of SRAM, 512 bytes of EEPROM, port B (PB0 to PB5).</summary>
-    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, [0x1E, 0x93, 0x0B]) with
-    {
-        // Measured (tools/measurements/g11_lockbits): SPM with RFLB writes the lock bits.
-        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(32, secondCalibration: true) with
-        {
-            LockBitsWritable = true,
-            LpmReadsLb2WithLb1 = true,
-        },
-    };
+    public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, [0x1E, 0x93, 0x0B]);
 
     /// <summary>The ATtiny45: 4 KB of flash, 256 bytes of SRAM, 256 bytes of EEPROM.</summary>
     public static readonly AvrChipConfig Attiny45 = AttinyX5("ATtiny45", 4 * 1024, 256, [0x1E, 0x92, 0x06]);
@@ -299,7 +291,8 @@ public static class AvrChipConfigs
     /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The fuses
     /// choose the clock (<see cref="AvrClockSource.AttinyX5"/>): XTAL1 is PB3, and XTAL2 and CLKO are PB4. The power-on
     /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). DWDR is as
-    /// an ATtiny85 measured it (tools/measurements/t85_audit).
+    /// an ATtiny85 measured it (tools/measurements/t85_audit), and so is SPM with RFLB, which writes the lock bits
+    /// (tools/measurements/g11_lockbits).
     /// </summary>
     private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
     {
@@ -328,7 +321,11 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX5Configs.PortB.PORT, 3), new(AttinyX5Configs.PortB.PORT, 4),
             new(AttinyX5Configs.PortB.PORT, 4)),
         ResetPin = new(AttinyX5Configs.PortB.PORT, 5),
-        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32, secondCalibration: true),
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32, secondCalibration: true) with
+        {
+            LockBitsWritable = true,
+            LpmReadsLb2WithLb1 = true,
+        },
         SerialProgramming = new()
         {
             Mosi = new(AttinyX5Configs.PortB.PORT, 0), Miso = new(AttinyX5Configs.PortB.PORT, 1),
