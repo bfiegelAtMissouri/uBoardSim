@@ -105,9 +105,9 @@ public static class AvrInstruction
         }
         byte[] data = cpu.Data;
         int opcode = cpu.ProgramWord(cpu.PC);
-        if (cpu.UndefinedOpcodesAsMeasured)
+        if (AvrUndefinedOpcodes.Unmeasured != cpu.UndefinedOpcodes)
         {
-            int ranAs = DecodeMissingAsMeasured(DecodeReservedAsNeighbor(opcode), cpu.Instructions);
+            int ranAs = DecodeMissingAsMeasured(DecodeReservedAsNeighbor(opcode), cpu.Instructions, cpu.UndefinedOpcodes);
             if (ranAs != opcode)
             {
                 cpu.ReportReservedOpcode((ushort)opcode, (ushort)ranAs);
@@ -1089,11 +1089,26 @@ public static class AvrInstruction
     /// The instruction that an instruction of another AVR core runs as on a chip without it, as an Arduino Uno R3
     /// (ATmega328P) and an Arduino Mega 2560 measured it (tools/measurements/g19_opcodes): XCH, LAS, LAC, LAT, and
     /// DES run as NOP (one cycle); SPM Z+ runs as SPM; and, without the extended program memory group, ELPM (r0) runs
-    /// as LPM (r0), EIJMP as IJMP, and EICALL as ICALL. Other opcodes, including ELPM Rd, Z and ELPM Rd, Z+, which were
-    /// not measured, are returned as they are.
+    /// as LPM (r0), EIJMP as IJMP, and EICALL as ICALL. As an ATtiny84A measured it (tools/measurements/g19_attiny,
+    /// <see cref="AvrUndefinedOpcodes.AsAttiny"/>), also: without the multiply group, MUL, MULS, MULSU, FMUL, FMULS,
+    /// and FMULSU run as NOP; and ELPM Rd, Z and ELPM Rd, Z+ run as LPM Rd, Z and LPM Rd, Z+. Other opcodes are
+    /// returned as they are.
     /// </summary>
-    public static int DecodeMissingAsMeasured(int opcode, AvrInstructionGroups instructions)
+    public static int DecodeMissingAsMeasured(int opcode, AvrInstructionGroups instructions,
+        AvrUndefinedOpcodes undefinedOpcodes = AvrUndefinedOpcodes.AsAtmega)
     {
+        if (AvrUndefinedOpcodes.AsAttiny == undefinedOpcodes)
+        {
+            if (0 == (instructions & AvrInstructionGroups.Multiply)
+                && (0x9C00 == (opcode & 0xFC00) || 0x0200 == (opcode & 0xFE00)))
+            {
+                return 0x0000;
+            }
+            if (0 == (instructions & AvrInstructionGroups.ExtendedProgramMemory) && 0x9006 == (opcode & 0xFE0E))
+            {
+                return opcode & ~0x0002;
+            }
+        }
         if (0 == (instructions & AvrInstructionGroups.ReadModifyWrite) && 0x9204 == (opcode & 0xFE0C))
         {
             return 0x0000;
@@ -1116,11 +1131,18 @@ public static class AvrInstruction
 
     /// <summary>
     /// True when the chip lacks <paramref name="group"/>: then the CPU stops at the instruction, which does not run.
+    /// JMP and CALL run, reported, on a chip that runs them as the ATtiny84A does (<see
+    /// cref="AvrUndefinedOpcodes.AsAttiny"/>).
     /// </summary>
     private static bool Missing(AvrCpu cpu, AvrInstructionGroups group, int opcode, string mnemonic)
     {
         if (0 != (cpu.Instructions & group))
         {
+            return false;
+        }
+        if (AvrInstructionGroups.LongJump == group && AvrUndefinedOpcodes.AsAttiny == cpu.UndefinedOpcodes)
+        {
+            cpu.ReportReservedOpcode((ushort)opcode, (ushort)opcode);
             return false;
         }
         cpu.StopAtUnsupportedInstruction((ushort)opcode, mnemonic);

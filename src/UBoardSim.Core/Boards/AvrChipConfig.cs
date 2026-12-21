@@ -103,15 +103,16 @@ public sealed record AvrChipConfig
     /// ATmega88PA); see <see cref="Cpu.AvrCpu.HalveVectorAddresses"/>.</summary>
     public bool HalveVectorAddresses { get; init; }
 
-    /// <summary>True for a chip whose undefined opcodes were measured (the ATmega328P and ATmega2560); see
-    /// <see cref="Cpu.AvrCpu.UndefinedOpcodesAsMeasured"/>.</summary>
-    public bool UndefinedOpcodesAsMeasured { get; init; }
+    /// <summary>What the chip does with reserved opcodes and the instructions of other cores, where it was measured (the
+    /// ATmega328P and ATmega2560, and the ATtiny24/44/84 from an ATtiny84A); see <see cref="Cpu.AvrUndefinedOpcodes"/>.</summary>
+    public AvrUndefinedOpcodes UndefinedOpcodes { get; init; }
 
     /// <summary>
     /// The data address of DWDR, the debugWIRE data register, on a chip where it was measured without a debugger (the
     /// ATmega328P, I/O 0x31): it reads 0xFF and ignores writes, as the datasheet's "can not be used as a general purpose
     /// register" implies and an Arduino Uno measured (tools/measurements/v2_timers); the ATtiny85, I/O 0x22, does the same
-    /// (tools/measurements/t85_audit); 0 leaves it plain storage.
+    /// (tools/measurements/t85_audit) and is taken for the ATtiny25 and 45, and the ATtiny84A, I/O 0x27, does the same
+    /// (tools/measurements/g19_attiny) and is taken for the ATtiny24 and 44; 0 leaves it plain storage.
     /// </summary>
     public int DebugWireDataRegister { get; init; }
 
@@ -169,7 +170,7 @@ public static class AvrChipConfigs
         OscillatorCalibration = AvrOscillatorCalibrationConfigs.Atmega328P,
         // The calibration byte of the ATmega328P that measured OSCCAL (tools/measurements/g6_osccal).
         DefaultFuses = new AvrFuses { Calibration = 0xB5 },
-        UndefinedOpcodesAsMeasured = true,
+        UndefinedOpcodes = AvrUndefinedOpcodes.AsAtmega,
         DebugWireDataRegister = 0x51,
         PowerOnRisingVolts = 1.5,
         PowerOnFallingVolts = 1.0,
@@ -214,7 +215,7 @@ public static class AvrChipConfigs
             SramBytes = sramBytes,
             Eeprom = AvrEepromConfigs.Eeprom with { Size = eepromBytes },
             HalveVectorAddresses = 16 * 1024 > flashBytes,
-            UndefinedOpcodesAsMeasured = false, // measured on the ATmega328P only
+            UndefinedOpcodes = AvrUndefinedOpcodes.Unmeasured, // measured on the ATmega328P only
             DebugWireDataRegister = 0,
             OscillatorCalibration = AvrOscillatorCalibrationConfigs.Unmeasured,
             Instructions = 16 * 1024 > flashBytes ? AvrInstructionGroups.Avr4 : AvrInstructionGroups.Avr5,
@@ -272,7 +273,7 @@ public static class AvrChipConfigs
         ClockPins = new(null, null, new(Atmega2560Configs.PortE.PORT, 7)),
         DefaultFuses = AvrFuses.Atmega2560,
         Instructions = AvrInstructionGroups.Avr6,
-        UndefinedOpcodesAsMeasured = true,
+        UndefinedOpcodes = AvrUndefinedOpcodes.AsAtmega,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,
     };
@@ -280,7 +281,6 @@ public static class AvrChipConfigs
     /// <summary>The ATtiny85: 8 KB of flash, 512 bytes of SRAM, 512 bytes of EEPROM, port B (PB0 to PB5).</summary>
     public static readonly AvrChipConfig Attiny85 = AttinyX5("ATtiny85", 8 * 1024, 512, [0x1E, 0x93, 0x0B]) with
     {
-        DebugWireDataRegister = 0x42, // I/O 0x22, measured (tools/measurements/t85_audit)
         // Measured (tools/measurements/g11_lockbits): SPM with RFLB writes the lock bits.
         SelfProgramming = AvrSelfProgrammingConfigs.Attiny(32, secondCalibration: true) with
         {
@@ -298,12 +298,14 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The fuses
     /// choose the clock (<see cref="AvrClockSource.AttinyX5"/>): XTAL1 is PB3, and XTAL2 and CLKO are PB4. The power-on
-    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling).
+    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). DWDR is as
+    /// an ATtiny85 measured it (tools/measurements/t85_audit).
     /// </summary>
     private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
     {
         Name = name,
         Instructions = AvrInstructionGroups.None,
+        DebugWireDataRegister = 0x42, // I/O 0x22
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
@@ -354,13 +356,16 @@ public static class AvrChipConfigs
     /// An ATtiny24, ATtiny44, or ATtiny84 (or an A version, with the same registers), which differ only in their memory
     /// sizes. SRAM starts at 0x60. The fuses choose the clock (<see cref="AvrClockSource.AttinyX4"/>): XTAL1 is PB0,
     /// XTAL2 PB1, and CLKO PB2. The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
-    /// (1.4 V rising, 1.3 V falling).
+    /// (1.4 V rising, 1.3 V falling). The undefined opcodes and DWDR are as an ATtiny84A measured them
+    /// (tools/measurements/g19_attiny): the three share a core and differ only in memory.
     /// </summary>
     private static AvrChipConfig AttinyX4(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
     {
         Name = name,
         Instructions = AvrInstructionGroups.None,
+        UndefinedOpcodes = AvrUndefinedOpcodes.AsAttiny,
+        DebugWireDataRegister = 0x47, // I/O 0x27
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,

@@ -1037,7 +1037,7 @@ public partial class MainView : UserControl
                     $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
                 BottomTabs.SelectedIndex = 1;
             };
-            bool measured = avr.Chip.UndefinedOpcodesAsMeasured;
+            bool measured = UBoardSim.Core.Cpu.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes;
             int reservedReports = 0;
             avr.Cpu.ReservedOpcodeRun += reserved =>
             {

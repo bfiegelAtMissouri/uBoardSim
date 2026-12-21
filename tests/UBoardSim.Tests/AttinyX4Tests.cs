@@ -309,4 +309,17 @@ public class AttinyX4Tests
         int adc = chip.Cpu.ReadData(ADCL) | (chip.Cpu.ReadData(ADCH) << 8);
         Assert.Equal((int)(3.3 / 5 * 1024), adc);
     }
+
+    [Fact(DisplayName = "DWDR without a debugger: reads 0xFF and ignores writes on the ATtiny84 and ATtiny24, as an ATtiny84A measured")]
+    public void DebugWireDataRegister()
+    {
+        const int DWDR = 0x47;
+        var chip = Chip();
+        Assert.Equal(0xFF, chip.Cpu.ReadData(DWDR));
+        chip.Cpu.WriteData(DWDR, 0x5A);
+        Assert.Equal(0xFF, chip.Cpu.ReadData(DWDR));
+        var tiny24 = Chip(config: AvrChipConfigs.Attiny24);
+        tiny24.Cpu.WriteData(DWDR, 0x5A);
+        Assert.Equal(0xFF, tiny24.Cpu.ReadData(DWDR));
+    }
 }

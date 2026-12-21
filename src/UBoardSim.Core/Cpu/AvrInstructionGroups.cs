@@ -46,6 +46,29 @@ public enum AvrInstructionGroups
     All = Multiply | LongJump | ExtendedProgramMemory | SpmPostIncrement | ReadModifyWrite,
 }
 
+/// <summary>What a chip does with reserved opcodes and with the instructions of other AVR cores, which the datasheets
+/// leave undefined.</summary>
+public enum AvrUndefinedOpcodes
+{
+    /// <summary>Not measured: reserved opcodes run as NOP, and the CPU stops at an instruction the chip lacks.</summary>
+    Unmeasured,
+
+    /// <summary>
+    /// As an Arduino Uno R3 (ATmega328P) and an Arduino Mega 2560 measured them (tools/measurements/g19_opcodes):
+    /// reserved opcodes run as their neighbors (<see cref="AvrInstruction.DecodeReservedAsNeighbor"/>) and the
+    /// instructions of other cores as <see cref="AvrInstruction.DecodeMissingAsMeasured"/> gives, each reported. ELPM
+    /// Rd, Z and ELPM Rd, Z+ were not measured, and the CPU stops at them on a chip without ELPM.
+    /// </summary>
+    AsAtmega,
+
+    /// <summary>
+    /// As an ATtiny84A measured them (tools/measurements/g19_attiny): as <see cref="AsAtmega"/>, and also MUL, MULS,
+    /// MULSU, FMUL, FMULS, and FMULSU run as NOP (one cycle), JMP and CALL run as on a chip that has them, and ELPM
+    /// Rd, Z and ELPM Rd, Z+ run as LPM Rd, Z and LPM Rd, Z+, each reported.
+    /// </summary>
+    AsAttiny,
+}
+
 /// <summary>Where and why the CPU stopped: an instruction the chip does not have.</summary>
 /// <param name="ByteAddress">The flash byte address of the instruction.</param>
 /// <param name="Opcode">Its first word.</param>

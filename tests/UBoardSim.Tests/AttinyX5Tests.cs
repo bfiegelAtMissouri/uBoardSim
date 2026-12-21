@@ -654,7 +654,7 @@ public class AttinyX5Tests
         Assert.Equal(0, held.Volts(pb0), 3);
     }
 
-    [Fact(DisplayName = "DWDR without a debugger: reads 0xFF and ignores writes on the ATtiny85, as measured; plain storage on the ATtiny45")]
+    [Fact(DisplayName = "DWDR without a debugger: reads 0xFF and ignores writes on the ATtiny85, as measured, and on the ATtiny45")]
     public void DebugWireDataRegister()
     {
         const int DWDR = 0x42;
@@ -664,6 +664,6 @@ public class AttinyX5Tests
         Assert.Equal(0xFF, chip.Cpu.ReadData(DWDR));
         var tiny45 = Chip(config: AvrChipConfigs.Attiny45);
         tiny45.Cpu.WriteData(DWDR, 0x5A);
-        Assert.Equal(0x5A, tiny45.Cpu.ReadData(DWDR));
+        Assert.Equal(0xFF, tiny45.Cpu.ReadData(DWDR));
     }
 }

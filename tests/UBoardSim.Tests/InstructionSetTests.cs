@@ -61,20 +61,23 @@ public class InstructionSetTests
         return board;
     }
 
-    [Theory(DisplayName = "Each chip runs the multiply, long jump, and extended program memory instructions it has and stops at the rest")]
+    [Theory(DisplayName = "Each chip runs the multiply, long jump, and extended program memory instructions it has and stops at the rest, unless it was measured to run them")]
     [MemberData(nameof(Chips))]
     public void Availability(string type, bool multiply, bool longJump, bool extended)
     {
+        var undefinedOpcodes = BoardKinds.Create(type).Chip.UndefinedOpcodes;
+        bool measured = AvrUndefinedOpcodes.Unmeasured != undefinedOpcodes;
+        bool attiny = AvrUndefinedOpcodes.AsAttiny == undefinedOpcodes;
         (string Source, string Mnemonic, bool Has)[] cases =
         [
-            ("mul r0, r1", "MUL", multiply),
-            ("muls r16, r17", "MULS", multiply),
-            ("mulsu r16, r17", "MULSU", multiply),
-            ("fmul r16, r17", "FMUL", multiply),
-            ("fmuls r16, r17", "FMULS", multiply),
-            ("fmulsu r16, r17", "FMULSU", multiply),
-            ("jmp 0x100", "JMP", longJump),
-            ("call 0x100", "CALL", longJump),
+            ("mul r0, r1", "MUL", multiply || attiny),
+            ("muls r16, r17", "MULS", multiply || attiny),
+            ("mulsu r16, r17", "MULSU", multiply || attiny),
+            ("fmul r16, r17", "FMUL", multiply || attiny),
+            ("fmuls r16, r17", "FMULS", multiply || attiny),
+            ("fmulsu r16, r17", "FMULSU", multiply || attiny),
+            ("jmp 0x100", "JMP", longJump || attiny),
+            ("call 0x100", "CALL", longJump || attiny),
         ];
         foreach (var (source, mnemonic, has) in cases)
         {
@@ -89,14 +92,14 @@ public class InstructionSetTests
                 Assert.Equal(0, board.Cpu.PC);
             }
         }
-        // A measured chip runs ELPM (r0), EIJMP, and EICALL as LPM (r0), IJMP, and ICALL; ELPM Rd, Z was not measured.
-        bool measured = BoardKinds.Create(type).Chip.UndefinedOpcodesAsMeasured;
+        // A measured chip runs ELPM (r0), EIJMP, and EICALL as LPM (r0), IJMP, and ICALL; ELPM Rd, Z was measured on
+        // the ATtiny84A only.
         foreach (var (opcode, mnemonic, ranMeasured) in new (ushort, string, bool)[]
                  { (0x95D8, "ELPM", true), (0x9056, "ELPM", false), (0x9057, "ELPM", false), (0x9419, "EIJMP", true),
                    (0x9519, "EICALL", true) })
         {
             var board = RunOne(type, [opcode]);
-            bool runs = extended || (measured && ranMeasured);
+            bool runs = extended || attiny || (measured && ranMeasured);
             Assert.Equal(runs ? null : new AvrUnsupportedInstruction(0, opcode, mnemonic), board.Cpu.Unsupported);
         }
         // XCH, LAS, LAC, LAT, and SPM Z+ are on no simulated chip; a measured chip runs them.
@@ -108,9 +111,11 @@ public class InstructionSetTests
         }
     }
 
-    [Theory(DisplayName = "ATmega328P and ATmega2560: the instructions of other cores run as an Arduino Uno and Mega measured them, each reported: XCH, LAS, LAC, LAT, and DES as NOP, SPM Z+ as SPM, and on the ATmega328P ELPM, EIJMP, and EICALL as LPM, IJMP, and ICALL")]
+    [Theory(DisplayName = "ATmega328P, ATmega2560, ATtiny84, and ATtiny24: the instructions of other cores run as an Arduino Uno and Mega and an ATtiny84A measured them, each reported: XCH, LAS, LAC, LAT, and DES as NOP, SPM Z+ as SPM, and without ELPM, ELPM, EIJMP, and EICALL as LPM, IJMP, and ICALL")]
     [InlineData(BoardKinds.Atmega328p)]
     [InlineData("arduino-mega-2560")]
+    [InlineData(BoardKinds.Attiny84)]
+    [InlineData(BoardKinds.Attiny24)]
     public void MissingInstructionsAsMeasured(string type)
     {
         bool mega = "arduino-mega-2560" == type;
@@ -148,7 +153,7 @@ public class InstructionSetTests
         Assert.Equal(0x40, RunReserved(type, 0x9419).Cpu.PC); // EIJMP as IJMP
         var call = RunReserved(type, 0x9519); // EICALL as ICALL
         Assert.Equal(0x40, call.Cpu.PC);
-        Assert.Equal(sp - 4, call.Cpu.SP);
+        Assert.Equal(sp - 4, call.Cpu.SP); // RunReserved's return address and ICALL's
         var elpm = BoardKinds.Create(type); // ELPM as LPM: Z = 0 reads the opcode's own low byte
         elpm.LoadProgram([0xD8, 0x95, 0, 0]);
         elpm.Cpu.PC = 0;
@@ -158,9 +163,10 @@ public class InstructionSetTests
         Assert.Equal(3, elpm.Cpu.Cycles - elpmStart);
     }
 
-    [Theory(DisplayName = "SPM takes 4 cycles, as an Arduino Uno and Mega measured it outside the boot section")]
+    [Theory(DisplayName = "SPM takes 4 cycles, as an Arduino Uno and Mega measured it outside the boot section and an ATtiny84A measured it")]
     [InlineData(BoardKinds.Atmega328p)]
     [InlineData("arduino-mega-2560")]
+    [InlineData(BoardKinds.Attiny84)]
     public void SpmCycles(string type)
     {
         var board = BoardKinds.Create(type);
@@ -170,6 +176,64 @@ public class InstructionSetTests
         board.Step();
         Assert.Equal(4, board.Cpu.Cycles - start);
         Assert.Equal(1, board.Cpu.PC);
+    }
+
+    [Theory(DisplayName = "ATtiny84, ATtiny44, and ATtiny24: as an ATtiny84A measured them, MUL, MULS, MULSU, FMUL, FMULS, and FMULSU run as NOP, JMP and CALL run, and ELPM Rd, Z and ELPM Rd, Z+ run as LPM Rd, Z and LPM Rd, Z+, each reported")]
+    [InlineData(BoardKinds.Attiny84)]
+    [InlineData(BoardKinds.Attiny44)]
+    [InlineData(BoardKinds.Attiny24)]
+    public void AttinyMissingInstructions(string type)
+    {
+        foreach (string source in new[] { "mul r20, r21", "muls r20, r21", "mulsu r20, r21", "fmul r20, r21", "fmuls r20, r21", "fmulsu r20, r21" })
+        {
+            ushort opcode = Words(source)[0];
+            var (board, reports, cycles) = RunReported(type, Words(source));
+            Assert.Equal(1, board.Cpu.PC);
+            Assert.Equal(1, cycles);
+            Assert.Equal(0, board.Cpu.Data[0]);
+            Assert.Equal(0, board.Cpu.Data[1]);
+            Assert.Equal([new AvrReservedOpcode(0, opcode, 0x0000)], reports);
+        }
+        int sp = BoardKinds.Create(type).Cpu.SP;
+        var (jmp, jmpReports, jmpCycles) = RunReported(type, Words("jmp 0x100"));
+        Assert.Equal(0x80, jmp.Cpu.PC);
+        Assert.Equal(3, jmpCycles);
+        Assert.Equal([new AvrReservedOpcode(0, 0x940C, 0x940C)], jmpReports);
+        var (call, callReports, callCycles) = RunReported(type, Words("call 0x100"));
+        Assert.Equal(0x80, call.Cpu.PC);
+        Assert.Equal(4, callCycles);
+        Assert.Equal(sp - 2, call.Cpu.SP);
+        Assert.Equal([new AvrReservedOpcode(0, 0x940E, 0x940E)], callReports);
+        // Z = 0 reads the opcode's own low byte.
+        var (elpm, elpmReports, elpmCycles) = RunReported(type, [0x9146]); // ELPM r20, Z
+        Assert.Equal(0x46, elpm.Cpu.Data[20]);
+        Assert.Equal(0, elpm.Cpu.Data[30]);
+        Assert.Equal(3, elpmCycles);
+        Assert.Equal([new AvrReservedOpcode(0, 0x9146, 0x9144)], elpmReports);
+        var (elpmPlus, _, _) = RunReported(type, [0x9147]); // ELPM r20, Z+
+        Assert.Equal(0x47, elpmPlus.Cpu.Data[20]);
+        Assert.Equal(1, elpmPlus.Cpu.Data[30]);
+    }
+
+    /// <summary>Runs <paramref name="words"/> at address 0 of a fresh <paramref name="type"/> with Z = 0 and returns the
+    /// chip, the reserved opcodes reported, and the cycles taken.</summary>
+    private static (AvrBoard Board, List<AvrReservedOpcode> Reports, long Cycles) RunReported(string type, ushort[] words)
+    {
+        var board = BoardKinds.Create(type);
+        var reports = new List<AvrReservedOpcode>();
+        board.Cpu.ReservedOpcodeRun += reports.Add;
+        var image = new byte[2 * words.Length + 4];
+        for (int i = 0; words.Length > i; ++i)
+        {
+            image[2 * i] = (byte)words[i];
+            image[2 * i + 1] = (byte)(words[i] >> 8);
+        }
+        board.LoadProgram(image);
+        board.Cpu.PC = 0;
+        long start = board.Cpu.Cycles;
+        board.Step();
+        Assert.Null(board.Cpu.Unsupported);
+        return (board, reports, board.Cpu.Cycles - start);
     }
 
     [Fact(DisplayName = "A CPU with no chip runs every instruction it knows, as the instruction tests expect")]
@@ -329,34 +393,36 @@ public class InstructionSetTests
         return board;
     }
 
-    [Theory(DisplayName = "ATmega328P and ATmega2560: reserved opcodes run as the neighbors an Arduino Uno and Mega measured: RET and RETI, IJMP and ICALL, BLD, BST, SBRC, and SBRS without bit 3, and erased flash as SBRS r31, 7")]
+    [Theory(DisplayName = "ATmega328P, ATmega2560, ATtiny84, and ATtiny24: reserved opcodes run as the neighbors an Arduino Uno and Mega and an ATtiny84A measured: RET and RETI, IJMP and ICALL, BLD, BST, SBRC, and SBRS without bit 3, and erased flash as SBRS r31, 7")]
     [InlineData(BoardKinds.Atmega328p)]
     [InlineData("arduino-mega-2560")]
-    public void MeasuredReservedOpcodes(string Mega)
+    [InlineData(BoardKinds.Attiny84)]
+    [InlineData(BoardKinds.Attiny24)]
+    public void MeasuredReservedOpcodes(string type)
     {
-        int sp = BoardKinds.Create(Mega).Cpu.SP;
-        int bytes = BoardKinds.Create(Mega).Cpu.Pc22Bits ? 3 : 2;
-        var ret = RunReserved(Mega, 0x9548);
+        int sp = BoardKinds.Create(type).Cpu.SP;
+        int bytes = BoardKinds.Create(type).Cpu.Pc22Bits ? 3 : 2;
+        var ret = RunReserved(type, 0x9548);
         Assert.Equal(0x20, ret.Cpu.PC);
         Assert.Equal(sp, ret.Cpu.SP);
-        var reti = RunReserved(Mega, 0x9578);
+        var reti = RunReserved(type, 0x9578);
         Assert.Equal(0x20, reti.Cpu.PC);
         Assert.Equal(0x80, reti.Cpu.SREG & 0x80);
-        Assert.Equal(0x40, RunReserved(Mega, 0x9469).Cpu.PC); // as IJMP
-        Assert.Equal(0x40, RunReserved(Mega, 0x9479).Cpu.PC); // as EIJMP, with EIND 0 (on the ATmega328P, as IJMP)
-        var call = RunReserved(Mega, 0x9559); // as EICALL (on the ATmega328P, as ICALL)
+        Assert.Equal(0x40, RunReserved(type, 0x9469).Cpu.PC); // as IJMP
+        Assert.Equal(0x40, RunReserved(type, 0x9479).Cpu.PC); // as EIJMP, with EIND 0 (on the ATmega328P, as IJMP)
+        var call = RunReserved(type, 0x9559); // as EICALL (on the ATmega328P, as ICALL)
         Assert.Equal(0x40, call.Cpu.PC);
         Assert.Equal(sp - 2 * bytes, call.Cpu.SP);
-        Assert.Equal(0x10, RunReserved(Mega, 0xF94A).Cpu.Data[20]); // BLD r20, 2 with T clear
-        Assert.Equal(0x15, RunReserved(Mega, 0xF948, sreg: 0x40).Cpu.Data[20]); // BLD r20, 0 with T set
-        Assert.Equal(0x40, RunReserved(Mega, 0xFB4A).Cpu.SREG & 0x40); // BST r20, 2
-        Assert.Equal(2, RunReserved(Mega, 0xFD48).Cpu.PC); // SBRC r20, 0: bit 0 clear, skips
-        Assert.Equal(1, RunReserved(Mega, 0xFF48).Cpu.PC); // SBRS r20, 0: no skip
-        Assert.Equal(2, RunReserved(Mega, 0xFFFF, r31: 0x80).Cpu.PC);
-        Assert.Equal(1, RunReserved(Mega, 0xFFFF, r31: 0x7F).Cpu.PC);
+        Assert.Equal(0x10, RunReserved(type, 0xF94A).Cpu.Data[20]); // BLD r20, 2 with T clear
+        Assert.Equal(0x15, RunReserved(type, 0xF948, sreg: 0x40).Cpu.Data[20]); // BLD r20, 0 with T set
+        Assert.Equal(0x40, RunReserved(type, 0xFB4A).Cpu.SREG & 0x40); // BST r20, 2
+        Assert.Equal(2, RunReserved(type, 0xFD48).Cpu.PC); // SBRC r20, 0: bit 0 clear, skips
+        Assert.Equal(1, RunReserved(type, 0xFF48).Cpu.PC); // SBRS r20, 0: no skip
+        Assert.Equal(2, RunReserved(type, 0xFFFF, r31: 0x80).Cpu.PC);
+        Assert.Equal(1, RunReserved(type, 0xFFFF, r31: 0x7F).Cpu.PC);
         foreach (ushort opcode in new ushort[] { 0x0001, 0x00FF, 0x9143, 0x9148, 0x914B, 0x9343, 0x9348, 0x934B, 0x9544, 0x954B, 0x95B8 })
         {
-            var board = RunReserved(Mega, opcode);
+            var board = RunReserved(type, opcode);
             Assert.Equal(1, board.Cpu.PC);
             Assert.Equal(0x14, board.Cpu.Data[20]);
             Assert.Equal(sp - bytes, board.Cpu.SP);
