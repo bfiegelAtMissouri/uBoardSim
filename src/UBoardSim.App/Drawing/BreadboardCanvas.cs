@@ -130,6 +130,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private void Changed()
     {
         RebuildNets();
+        UpdateHover();
         Edited?.Invoke();
         InvalidateVisual();
     }
@@ -220,9 +221,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             context.DrawRectangle(null, new Pen(Brushes.DodgerBlue, 0.12, new DashStyle([2, 2], 0)),
                 PartBounds(SelectedPart).Inflate(0.3), 0.3, 0.3);
         }
-        if (null != hoverPin && null != netlist)
+        if (null != hoverPin && netlist?.FindNet(hoverPin.Value) is { } hoverNet)
         {
-            foreach (var pin in netlist.NetOf(hoverPin.Value).Pins)
+            foreach (var pin in hoverNet.Pins)
             {
                 if (PinPoint(pin) is { } point)
                 {
@@ -243,6 +244,9 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
     }
 
+    private static readonly IBrush PinBrush = Brushes.LimeGreen;
+    private static readonly IPen PinOutline = new Pen(new SolidColorBrush(Color.FromRgb(0x20, 0x50, 0x20)), 0.05);
+
     private void DrawPart(DrawingContext context, PartInstance part)
     {
         var definition = Library.Definition(part.Type);
@@ -250,11 +254,29 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             var (a, b) = LegPoints(part, definition);
             PartArt.DrawTwoLead(context, part, definition, a, b, Run);
+        }
+        else
+        {
+            using (context.PushTransform(PartMatrix(part)))
+            {
+                PartArt.Draw(context, part, definition, Run);
+            }
+        }
+        DrawPins(context, part, definition);
+    }
+
+    /// <summary>Marks each of a part's pins in lime green so the places a wire or a hole connects stand out. A
+    /// breadboard's holes are not marked: they are where pins go, not pins.</summary>
+    private static void DrawPins(DrawingContext context, PartInstance part, PartDefinition definition)
+    {
+        if (definition.Type.StartsWith("breadboard", StringComparison.Ordinal))
+        {
             return;
         }
-        using (context.PushTransform(PartMatrix(part)))
+        foreach (var pin in definition.Pins)
         {
-            PartArt.Draw(context, part, definition, Run);
+            var point = At(Netlist.PinPosition(part, pin));
+            context.DrawRectangle(PinBrush, PinOutline, new Rect(point.X - 0.18, point.Y - 0.18, 0.36, 0.36));
         }
     }
 

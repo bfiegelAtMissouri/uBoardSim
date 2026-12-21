@@ -93,6 +93,29 @@ public class MainViewTests
         Assert.Null(canvas.Project.TryPart("led1"));
     });
 
+    [Fact(DisplayName = "App: deleting a part while the mouse is over one of its pins leaves the canvas drawing")]
+    public void DeleteUnderMouse() => Gui.Run(window =>
+    {
+        var canvas = window.View.Board;
+        canvas.BeginPlacing("led");
+        var at = WindowPoint(window, new Point(40, 2));
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Gui.Settle();
+        var led = canvas.Project.Part("led1");
+        window.MouseMove(WindowPoint(window, new Point(40, 2)));
+        Gui.Settle();
+        var status = window.View.FindControl<TextBlock>("StatusText")!;
+        Assert.StartsWith("led1.A", status.Text);
+        canvas.Select(led);
+        canvas.DeleteSelection();
+        Assert.Null(canvas.Project.TryPart("led1"));
+        Assert.DoesNotContain("led1", status.Text);
+        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(200, 200));
+        bitmap.Render(canvas); // a render that throws froze the window
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe example opens with its parts, wires, and nets")]
     public void OpenExample() => Gui.Run(window =>
     {

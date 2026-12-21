@@ -1608,6 +1608,12 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 | C34 | PMSA003I air quality sensor | The sensor's correction between standard-particle (CF=1) and environment concentrations (both read the values set), its once-a-second frame update, the counts' relation to the concentrations (each is set on its own), the version and error byte (0), the SET and RESET pins, the fan, and the warm-up time after power-up |
 | C35 | LTR-390UV light and UV sensor | Noise; the window factor; the light sensor's spectral response (lux and UV index are set directly); the interrupt pin and thresholds (stored only); the measurement timing beyond the datasheet's conversion times and rates; the software reset's missing acknowledge comes from Adafruit's Arduino driver's note, not the datasheet |
 
+## The breadboard editor
+
+- **ED1. No cut, copy, or paste.** The breadboard canvas handles Delete, R, the arrow keys, and Ctrl+Z and Ctrl+Y;
+  Ctrl+X, Ctrl+C, and Ctrl+V do nothing. A student moving a part between designs, or duplicating one, has to place
+  it again from the parts list and set its settings by hand.
+
 ## Order of work
 
 1. B1, so the labs can run with their circuits: the ESP32-S3 boards on the breadboard (their UARTs and I2C on the pins,
@@ -1635,3 +1641,4 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 14. P4: the decision on the newer AVR chips, and the work if they are added.
 15. P1: the e-paper display.
 16. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.
+17. ED1: cut, copy, and paste on the breadboard.

@@ -60,6 +60,9 @@ public sealed class Netlist
         ? net
         : throw new ArgumentException($"{pin} is not a pin of the project.", nameof(pin));
 
+    /// <summary>The net of <paramref name="pin"/>, or null when the project has no such pin (its part was removed).</summary>
+    public Net? FindNet(PinRef pin) => netOf.GetValueOrDefault(pin);
+
     public bool Connected(PinRef a, PinRef b) => NetOf(a) == NetOf(b);
 
     /// <summary>Where <paramref name="pin"/> of <paramref name="part"/> is on the grid.</summary>
