@@ -395,7 +395,7 @@ public sealed partial class Hc11Cpu
                 Waiting = true;
                 return Hc11StepOutcome.Waiting;
             case Hc11Mnemonic.STOP:
-                if (StopAlwaysHalts || !Flag(Hc11Ccr.S)) return Hc11StepOutcome.Stopped;
+                if (StopEndsProgram || !Flag(Hc11Ccr.S)) return Hc11StepOutcome.Stopped;
                 break;
             case Hc11Mnemonic.NOP: break;
 

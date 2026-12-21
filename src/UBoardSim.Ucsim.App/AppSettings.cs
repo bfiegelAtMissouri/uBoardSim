@@ -27,6 +27,7 @@ public sealed class AppSettings
     public int ModeIndex { get; set; } = (int)ProcessorMode.RugWarriorExpanded;
     public int BehaviorIndex { get; set; } = (int)Hc11Behavior.Specification;
     public bool StrictSyntax { get; set; }
+    public bool StopEndsProgram { get; set; } = true;
     public double CodeFontSize { get; set; } = 14;
     public bool ShowWhitespace { get; set; }
     public int TabWidth { get; set; } = 8;

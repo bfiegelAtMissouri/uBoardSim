@@ -115,6 +115,20 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     }
 
     /// <summary>
+    /// True (the default, as in Wookie): STOP ends the program. False: as on the chip, reset sets the S bit and STOP
+    /// does nothing until the program clears S (<see cref="Hc11Cpu.StopEndsProgram"/>). Takes effect at the next
+    /// <see cref="Reset"/>.
+    /// </summary>
+    public bool StopEndsProgram
+    {
+        get => Cpu.StopEndsProgram;
+        set => Cpu.StopEndsProgram = value;
+    }
+
+    /// <summary>The address of the first STOP since reset that did nothing because S was set, or null.</summary>
+    public ushort? SkippedStopAddress { get; private set; }
+
+    /// <summary>
     /// The stack base Wookie uses: the value in the last "LDS #value" line of the program, or null when there is none.
     /// Wookie takes it from the program text, not from the LDS instructions that run (see tools/measurements/wookie/WookieQuirks.md, "Stack").
     /// </summary>
@@ -230,6 +244,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
         LastError = null;
         LastErrorAddress = null;
         LastInstructionAddress = null;
+        SkippedStopAddress = null;
         InstructionCount = 0;
         Array.Clear(stackTags);
         Ports.Reset(0);
@@ -367,6 +382,8 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
             Cpu.PC = info.Address;           // as in Wookie, PC stays on the STOP instruction
             return StopReason.Stopped;
         }
+        if (null == SkippedStopAddress && null == info.Interrupt && "STOP" == info.Instruction?.Mnemonic)
+            SkippedStopAddress = info.Address;
         if (null != info.Instruction && Breakpoints.Contains(info.Address)) return StopReason.Breakpoint;
         if (DataBreakpointHit()) return StopReason.DataBreakpoint;
         if (Hc11StepOutcome.Waiting == info.Outcome) return StopReason.Waiting;

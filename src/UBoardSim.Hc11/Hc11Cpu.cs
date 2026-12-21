@@ -63,8 +63,12 @@ public sealed partial class Hc11Cpu
 
     private bool WookieMode => Hc11Behavior.Wookie == Behavior;
 
-    /// <summary>When true (Wookie's behavior), STOP halts the simulation regardless of the S bit.</summary>
-    public bool StopAlwaysHalts = true;
+    /// <summary>
+    /// True (the default, as in Wookie): STOP ends the program whatever the S bit, and reset leaves S clear. False: as
+    /// on the chip, reset sets S and STOP does nothing while S is set; it halts once the program clears S. Takes effect
+    /// for the reset at the next <see cref="Reset"/>.
+    /// </summary>
+    public bool StopEndsProgram { get; set; } = true;
 
     public IHc11Bus Bus { get; set; }
 
@@ -88,14 +92,14 @@ public sealed partial class Hc11Cpu
     }
 
     /// <summary>
-    /// Register state after reset as Wookie 2.3.6 sets it: X and I set, S clear (CCR = $50), other registers cleared.
-    /// (A real 68HC11 also sets S at reset; Wookie does not, so STOP halts without clearing S first.)
+    /// Register state after reset: X and I set and the other registers cleared. With <see cref="StopEndsProgram"/>
+    /// (the default), S is clear as in Wookie 2.3.6 (CCR = $50); without it, S is set as on the chip (CCR = $D0).
     /// </summary>
     public void Reset()
     {
         A = B = 0;
         X = Y = SP = PC = 0;
-        CCR = (byte)(Hc11Ccr.X | Hc11Ccr.I);
+        CCR = (byte)(Hc11Ccr.X | Hc11Ccr.I | (StopEndsProgram ? 0 : Hc11Ccr.S));
         Cycles = 0;
         Waiting = false;
     }

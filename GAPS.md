@@ -1311,6 +1311,22 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   own instructions late (at most 5 cycles, for CALL). Exact would mean undoing that instruction, or running all of them
   one cycle at a time.
 
+## The circuit simulation
+
+- **N1. Circuits the solver cannot settle.** Op-amps, transistors, and diodes are piecewise models; the solver moves
+  each to the region its voltages call for and solves again, up to 30 times. Parts that switch each other back and
+  forth instantly (an op-amp whose output turns on a transistor that pulls down its own + input) never agree; the
+  solver keeps its last try, which can be far off (that example leaves -4090 V on the + input), and Messages names
+  the nets. Real parts settle such a loop by their delays or oscillate; the models have no delays (C19, C27).
+- **N2. Board families are wired in by hand.** `CircuitSimulation` adds Arduino and bare AVR chips (through
+  `BoardKinds`), Picos, and ESP32 boards each by its own method (`AddBoard`, `AddPico`, `AddEsp`), so another family
+  means another method and more references in `UBoardSim.Circuit`. A small interface that a family implements would
+  keep that in one place; it is worth doing when the next family comes to the breadboard, not before.
+- **N3. `CircuitSimulation` does everything.** Its nine partial files build the netlist and the boards, connect pins
+  to the electrical network, interleave the microcontrollers, and run the timed parts, SPI and I2C, and the analog
+  steps. Separating the scheduler from the network management is possible, but the two are tied by their timing;
+  revisit with N2.
+
 ## uCSim, the assembly programming app
 
 - **U1. uCSim has only the 68HC11.** uCSim is a second app in this repository, for assembly programming without a
@@ -1338,6 +1354,9 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   simulator. `P_rti_pseudo` and `P_prio` time interrupts against a polling loop that its timing model does not cover,
   so their `.spec` files hold the simulator's values (checked only in size: one RTI period plus 11 E cycles, and 8 E
   cycles). The default behavior has not been compared with real 68HC11 silicon; there is none at hand.
+- **U5. STOP ends the program by default.** On a 68HC11, reset sets S and STOP does nothing while S is set. The labs
+  end programs with STOP, so uCSim's default (Settings' **STOP ends the program**) halts at any STOP and leaves S clear
+  at reset, as Wookie does; with the setting off it follows the chip. The exercise checker always uses the default.
 
 ## Boards outside the breadboard
 
@@ -1547,7 +1566,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 2. Debugging: D2.
 3. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice; then the AVR (with U2),
    the ESP32-C3's RISC-V core, and the Cortex-M0+; U3 when it is wanted.
-4. The rest of G19 and V4, and V5, on the ATtiny84A and ATtiny2313A once the PICkit 5 arrives; V3 on a DIP ATmega328P.
+4. The rest of G19 and V4, and V5, on the ATtiny84A and ATtiny2313A with the PICkit 5; V3 on a DIP ATmega328P.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
 7. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
@@ -1566,3 +1585,4 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
     E2.
 14. P4: the decision on the newer AVR chips, and the work if they are added.
 15. P1: the e-paper display.
+16. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.

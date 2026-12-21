@@ -187,6 +187,39 @@ public class Hc11FeatureTests
         Eq((byte)0x6F, Tflg1(new Simulator { Behavior = Hc11Behavior.Wookie }), "TFLG1 with Wookie behavior");
     }
 
+    [Fact(DisplayName = "STOP: ends the program by default (S clear at reset); with StopEndsProgram off, reset sets S, STOP does nothing while S is set, and halts once the program clears S")]
+    public void StopAndSBit()
+    {
+        const string bare = "\tORG\t$C000\n\tLDAA\t#1\n\tSTOP\n\tLDAA\t#2\n\tSTOP\n";
+        const string clearsS = "\tORG\t$C000\n\tTPA\n\tANDA\t#$7F\n\tTAP\n\tLDAA\t#1\n\tSTOP\n\tLDAA\t#2\n\tSTOP\n";
+        foreach (var behavior in new[] { Hc11Behavior.Specification, Hc11Behavior.Wookie })
+        {
+            StopReason Run(string src, bool stopEnds, out Simulator sim)
+            {
+                sim = new Simulator { Mode = ProcessorMode.FullMemory, Behavior = behavior, StopEndsProgram = stopEnds };
+                sim.Load(AsmOk(src));
+                return sim.Run(100);
+            }
+
+            Eq(true, new Simulator().StopEndsProgram, "default");
+            Eq(StopReason.Stopped, Run(bare, true, out var sim), $"{behavior}: default, bare STOP");
+            Eq((byte)1, sim.Cpu.A, $"{behavior}: default, A at the first STOP");
+            Eq((ushort)0xC002, sim.Cpu.PC, $"{behavior}: default, PC on the first STOP");
+            Eq((ushort?)null, sim.SkippedStopAddress, $"{behavior}: default, no STOP skipped");
+
+            Run(bare, false, out sim);
+            sim.Reset();
+            Eq((byte)0xD0, sim.Cpu.CCR, $"{behavior}: chip STOP, CCR after reset");
+            var reason = sim.Run(100);
+            Check(StopReason.Stopped != reason, $"{behavior}: chip STOP, a STOP with S set does not halt");
+            Eq((ushort?)0xC002, sim.SkippedStopAddress, $"{behavior}: chip STOP, the skipped STOP's address");
+
+            Eq(StopReason.Stopped, Run(clearsS, false, out sim), $"{behavior}: chip STOP, after the program clears S");
+            Eq((ushort)0xC006, sim.Cpu.PC, $"{behavior}: chip STOP, PC on the first STOP after clearing S");
+            Eq((ushort?)null, sim.SkippedStopAddress, $"{behavior}: chip STOP, no STOP skipped once S is clear");
+        }
+    }
+
     [Fact(DisplayName = "Simulator: start address: first instruction after Assemble (Wookie behavior), reset vector after Reset or with Motorola spec")]
     public void ResetVectorStart()
     {

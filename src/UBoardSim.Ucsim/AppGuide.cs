@@ -84,7 +84,9 @@ public static class AppGuide
             "($FFFE-$FFFF), as the 68HC11 does. Assemble puts the first instruction's address in $FFFE unless the program " +
             "sets it (ORG $FFFE / FDB START). After Assemble, the program also starts at the reset vector; Wookie starts " +
             "at the first instruction, which is the same address unless the program sets $FFFE itself. After " +
-            "STOP, Reset is the way to run the program again."),
+            "STOP, Reset is the way to run the program again.\n" +
+            "STOP ends the program (Settings, on by default). On a real 68HC11, reset sets the S bit and STOP does nothing " +
+            "while S is set; turn the setting off to run that way, and clear S (TPA, ANDA #$7F, TAP) before STOP."),
 
         new("The Last and Next lines",
             "Under the List View, Next says what the next instruction does; Explain opens it in the Help tab.\n" +

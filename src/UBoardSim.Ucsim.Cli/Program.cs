@@ -11,14 +11,16 @@ using UBoardSim.Ucsim.Checking;
 // and, for now, the only one.
 // ucsim asm  <file.asm> [--mode MODE] [--strict] [--wookie]   assemble; write <file>.lst and <file>.s19 next to the
 //                                             source, and warn about code or data where MODE has no memory
-// ucsim run  <file.asm> [--mode MODE] [--strict] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]
-//                                             assemble and run until STOP, an error, or N instructions
+// ucsim run  <file.asm> [--mode MODE] [--strict] [--wookie] [--chip-stop] [--max N] [--input C=03 ...] [--dump AAAA:N]
+//            [--used]                         assemble and run until STOP, an error, or N instructions
 // --mode: the processor mode, as in the app's Settings: expanded (Rug Warrior Expanded, the default), bootstrap
 //         (Rug Warrior Bootstrap), briefcase, or full (Full Memory)
 // --wookie: give Wookie 2.3.6's results where Wookie and the Motorola documents disagree
 //           (tools/measurements/wookie/WookieQuirks.md); without it, follow the Motorola documents. --spec (the
 //           default) is accepted and changes nothing.
 // --strict: strict Motorola syntax (official mnemonics only; no spaces inside an operand field)
+// --chip-stop: STOP acts as on a 68HC11, as when the app's "STOP ends the program" is off: reset sets S, and STOP
+//              does nothing until the program clears S. Without it, STOP ends the program.
 // ucsim difftest                              read test cases (JSON lines) on stdin, write results on stdout
 // ucsim labcases <exercises.json> <exercise id> <file.asm> <folder>   write the program once per test case of the
 //                                             exercise, with the case's data applied (used to make the Wookie
@@ -56,7 +58,7 @@ return 0 == args.Length ? Usage() : args[0] switch
 static int Usage()
 {
     Console.Error.WriteLine("usage: ucsim [--processor hc11] asm <file.asm> [--mode MODE] [--strict] [--wookie]\n" +
-                            "       ucsim [--processor hc11] run <file.asm> [--mode MODE] [--strict] [--wookie] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
+                            "       ucsim [--processor hc11] run <file.asm> [--mode MODE] [--strict] [--wookie] [--chip-stop] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
                             "       ucsim [--processor hc11] difftest\n" +
                             "       ucsim [--processor hc11] labcases <exercises.json> <exercise id> <file.asm> <folder>\n" +
                             "MODE: expanded (Rug Warrior Expanded, the default), bootstrap (Rug Warrior Bootstrap), briefcase, or full (Full Memory)");
@@ -134,7 +136,7 @@ static int Run(string path, ProcessorMode mode, string[] opts)
     if (!result.Success) { Console.WriteLine("DID NOT ASSEMBLE"); return 1; }
     WarnUnmapped(result, mode, path);
 
-    var sim = new Simulator { Mode = mode };
+    var sim = new Simulator { Mode = mode, StopEndsProgram = !opts.Contains("--chip-stop") };
     if (opts.Contains("--wookie")) sim.Behavior = Hc11Behavior.Wookie;
     int max = 10_000_000;
     int i = Array.IndexOf(opts, "--max");
@@ -168,6 +170,8 @@ static int Run(string path, ProcessorMode mode, string[] opts)
 
     var c = sim.Cpu;
     Console.WriteLine($"stop: {reason}{(null != sim.LastError ? " - " + sim.LastError : "")}");
+    if (sim.SkippedStopAddress is ushort skipped)
+        Console.WriteLine($"note: the STOP at ${skipped:X4} did nothing because the S bit is set; clear S (TPA, ANDA #$7F, TAP) to stop there");
     Console.WriteLine($"A=${c.A:X2} B=${c.B:X2} D=${c.D:X4} X=${c.X:X4} Y=${c.Y:X4} SP=${c.SP:X4} PC=${c.PC:X4} CCR={Convert.ToString(c.CCR, 2).PadLeft(8, '0')} (SXHINZVC)");
     Console.WriteLine($"instructions={sim.InstructionCount} cycles={c.Cycles}");
     // --used prints the ranges of memory that hold a value (loaded or written), outside $1000-$103F.
@@ -212,7 +216,7 @@ static int DiffTest()
         for (int k = 0; k < code.Length; ++k) bus.Mem[(tc.Pc + k) & 0xFFFF] = code[k];
         var initial = (byte[])bus.Mem.Clone();
 
-        var cpu = new Hc11Cpu(bus) { StopAlwaysHalts = false };
+        var cpu = new Hc11Cpu(bus) { StopEndsProgram = false };
         cpu.A = (byte)tc.A; cpu.B = (byte)tc.B; cpu.X = (ushort)tc.X; cpu.Y = (ushort)tc.Y;
         cpu.SP = (ushort)tc.Sp; cpu.PC = (ushort)tc.Pc; cpu.CCR = (byte)tc.Ccr;
         string? error = null;

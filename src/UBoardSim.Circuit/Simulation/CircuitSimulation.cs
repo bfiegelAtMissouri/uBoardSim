@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Globalization;
 using UBoardSim.Circuit.Electrical;
 using UBoardSim.Components;
 using UBoardSim.Core.Boards;
@@ -70,6 +71,13 @@ public sealed partial class CircuitSimulation
     /// <summary>Problems found while connecting the parts: a chip without power, a short between supplies.</summary>
     public List<string> Warnings { get; } = [];
 
+    /// <summary>A message for each part of the circuit whose op-amps, transistors, or diodes the solver could not
+    /// settle (<see cref="ElectricalNetwork.NotConverged"/>), once per run, in the order they happened.</summary>
+    public IReadOnlyList<string> SolverWarnings => solverWarnings;
+
+    private readonly List<string> solverWarnings = [];
+    private readonly HashSet<string> unsettledNets = [];
+
     private readonly Node[] nodeOfNet;
     private readonly string? programDirectory;
     private readonly PartLibrary library;
@@ -118,6 +126,7 @@ public sealed partial class CircuitSimulation
         Netlist = Netlist.Build(project, library);
         nodeOfNet = Netlist.Nets.Select(net => Network.AddNode(string.Join(" ", net.Pins.Take(3)))).ToArray();
         Network.Clock = () => Time;
+        Network.NotConverged += ReportNotConverged;
         FixSupplies();
         FixPicoSupplies();
         FixEspSupplies();
@@ -468,6 +477,19 @@ public sealed partial class CircuitSimulation
 
     /// <summary>The time step for capacitors.</summary>
     public double StepSeconds { get; set; } = 10e-6;
+
+    private void ReportNotConverged(IReadOnlyList<Node> nodes)
+    {
+        string nets = string.Join("; ", nodes.Take(3).Select(node => node.Name));
+        if (unsettledNets.Add(nets))
+        {
+            string at = Time.ToString("0.000", CultureInfo.InvariantCulture);
+            solverWarnings.Add(
+                $"At {at} s the op-amps, transistors, or diodes on the nets {nets} found no consistent state in " +
+                $"{ElectricalNetwork.MaxIterations} tries, so the voltages there may be wrong. A circuit whose parts " +
+                "switch each other back and forth instantly (with no resistor or capacitor to slow them) does this.");
+        }
+    }
 
     /// <summary>The design's time: the board's with one microcontroller; with more, the running one's, else the
     /// design's own.</summary>

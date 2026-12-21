@@ -1,7 +1,7 @@
 # Builds uBoardSim and uCSim for Windows, macOS, Linux, and the browser and publishes the builds as a GitHub release.
 # It runs only when started by hand (Actions > Release > Run workflow), so that it uses Actions minutes only when a
-# release is wanted. One Linux runner builds them all (tools/make_release.sh); running the tests is optional because
-# they take about 15 minutes.
+# release is wanted. One Linux runner builds them all (tools/make_release.sh) after running the tests (about 15
+# minutes), unless run_tests is cleared.
 name: Release
 
 on:
@@ -14,7 +14,7 @@ on:
       run_tests:
         description: Run the test suite before publishing (about 15 more minutes)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write

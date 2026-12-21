@@ -21,6 +21,8 @@ public class MainViewTests
             Assert.Equal("Rug Warrior Expanded", vm.ProcessorModeName);
             Assert.NotNull(window.Icon);
             Assert.Equal((int)UBoardSim.Mc68hc11.ProcessorMode.RugWarriorExpanded, new AppSettings().ModeIndex);
+            Assert.True(vm.StopEndsProgram);
+            Assert.True(new AppSettings().StopEndsProgram);
             vm.SourceText = Program("largest.asm");
             vm.AssembleCommand.Execute(null);
             Gui.Settle();

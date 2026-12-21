@@ -400,6 +400,34 @@ public sealed partial class MainViewModel : ObservableObject
             : "Strict Motorola syntax off. Assemble again.", false);
     }
 
+    // ---- STOP
+
+    /// <summary>
+    /// On (default): STOP ends the program, as in Wookie. Off: as on a 68HC11, reset sets the S bit and STOP does
+    /// nothing while S is set, so a program clears S (TPA, ANDA #$7F, TAP) before its STOP.
+    /// </summary>
+    [ObservableProperty] private bool stopEndsProgram = true;
+
+    partial void OnStopEndsProgramChanged(bool value)
+    {
+        StopRunning();
+        sim.StopEndsProgram = value;
+        if (program is { Success: true })
+        {
+            sim.Load(program);
+            halted = false;
+        }
+        RefreshAll(markChanges: false);
+        SetStatus(value
+            ? "STOP ends the program. The program starts again."
+            : "STOP acts as on a 68HC11: reset sets S, and STOP does nothing until the program clears S. The program starts again.", false);
+    }
+
+    /// <summary>What to add to a status message when a STOP did nothing because S was set; empty otherwise.</summary>
+    private string SkippedStopText => sim.SkippedStopAddress is ushort address
+        ? $" The STOP at ${address:X4} did nothing because the S bit is set (a 68HC11 sets S at reset). To stop there, clear S first: TPA, ANDA #$7F, TAP."
+        : "";
+
     // ---- interrupts
 
     [ObservableProperty] private bool irqActive;
@@ -723,13 +751,13 @@ public sealed partial class MainViewModel : ObservableObject
                 SetStatus($"Register/variable breakpoint: {BreakSources[BreakSourceIndex]} {BreakConditions[BreakConditionIndex]} ${BreakValueText}.", false);
                 break;
             case StopReason.Error:
-                SetStatus(sim.LastError ?? "Simulation error.", true);
+                SetStatus((sim.LastError ?? "Simulation error.") + SkippedStopText, true);
                 break;
             case StopReason.Waiting:
-                SetStatus("WAI: waiting for an interrupt (IRQ or XIRQ).", false);
+                SetStatus("WAI: waiting for an interrupt (IRQ or XIRQ)." + SkippedStopText, false);
                 break;
             case StopReason.None:
-                SetStatus($"Next instruction at ${sim.Cpu.PC:X4}.", false);
+                SetStatus($"Next instruction at ${sim.Cpu.PC:X4}." + SkippedStopText, false);
                 break;
         }
     }

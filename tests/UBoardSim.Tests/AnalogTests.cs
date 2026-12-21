@@ -95,6 +95,28 @@ public class AnalogTests
         Assert.InRange(V(simulation, "c1.+"), 4.99, 5.0);
     }
 
+    [Fact(DisplayName = "Analog: a capacitor that finished charging long ago discharges from its full voltage along its RC curve when a button connects a resistor across it")]
+    public void SettledCapacitorDischarges()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("r1", "resistor", ("ohms", 10_000))
+            .Part("r2", "resistor", ("ohms", 10_000))
+            .Part("c1", "capacitor-electrolytic", ("farads", 100e-6))
+            .Part("sw", "pushbutton")
+            .Wire("supply.+", "r1.1").Wire("r1.2", "c1.+", "sw.1").Wire("sw.3", "r2.1").Wire("supply.-", "c1.-", "r2.2")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        simulation.RunMilliseconds(15_000); // settled after about 10 s; idle for the last 5
+        Assert.InRange(V(simulation, "c1.+"), 4.999, 5.0);
+        simulation.Part<PushbuttonState>("sw").Press();
+        simulation.RunMilliseconds(1);
+        // The Thevenin source is 2.5 V behind 5 kOhm, so RC = 0.5 s: 1 ms moves the capacitor 0.2 % of the way.
+        Assert.Equal(2.5 + 2.5 * Math.Exp(-0.001 / 0.5), V(simulation, "c1.+"), 0.001);
+        simulation.RunMilliseconds(499);
+        Assert.Equal(2.5 + 2.5 * Math.Exp(-1), V(simulation, "c1.+"), 0.01);
+    }
+
     [Fact(DisplayName = "Analog: a potentiometer divides its supply at the wiper's position, and turning it moves the wiper's voltage")]
     public void PotentiometerDivides()
     {
@@ -186,6 +208,39 @@ public class AnalogTests
         Assert.Equal(2.0, V(linear, "u1.1IN-"), 3);
         var saturated = Amplifier(6).Build();
         Assert.InRange(V(saturated, "u1.1OUT"), 10.45, 10.5); // 10.5 V behind 50 Ω, into the 20 kΩ feedback path
+    }
+
+    [Fact(DisplayName = "Analog: an op-amp whose output turns on a transistor that pulls down its own + input never settles, and the run says so once")]
+    public void SolverWarnsWhenUnsettled()
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("u1", "lm358")
+            .Part("q1", "2n3904")
+            .Part("rp", "resistor", ("ohms", 10_000))
+            .Part("ra", "resistor", ("ohms", 10_000))
+            .Part("rb", "resistor", ("ohms", 10_000))
+            .Wire("supply.+", "u1.V+", "rp.1", "ra.1").Wire("supply.-", "u1.V-", "q1.E", "rb.2")
+            .Wire("ra.2", "rb.1", "u1.1IN-").Wire("rp.2", "u1.1IN+", "q1.C").Wire("u1.1OUT", "q1.B")
+            .Build();
+        Assert.Empty(simulation.Warnings);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(5);
+        var warning = Assert.Single(simulation.SolverWarnings);
+        Assert.Contains("u1.1IN+", warning);
+        Assert.Contains("may be wrong", warning);
+
+        var settled = new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("u1", "lm358")
+            .Part("rf", "resistor", ("ohms", 10_000))
+            .Part("rg", "resistor", ("ohms", 10_000))
+            .Wire("supply.+", "u1.V+", "u1.1IN+").Wire("supply.-", "u1.V-", "rg.2")
+            .Wire("u1.1OUT", "rf.1").Wire("rf.2", "u1.1IN-", "rg.1")
+            .Build();
+        settled.PowerOn();
+        settled.RunMilliseconds(5);
+        Assert.Empty(settled.SolverWarnings);
     }
 
     [Fact(DisplayName = "Analog: an LM393 comparator's open-collector output: pulled up while + is above −, low otherwise")]

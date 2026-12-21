@@ -514,13 +514,22 @@ public sealed class ElectricalNetwork
         }
         if (island.Settled)
         {
-            // A settled motor held its speed and current until now: the step starts here, not at its last solve.
+            // A settled capacitor held its voltage, and a settled motor its speed and current, until now: the step
+            // starts here, not at the last solve.
+            foreach (var capacitor in island.Capacitors)
+            {
+                if (!double.IsNaN(capacitor.SolvedAt) && now > capacitor.SolvedAt)
+                {
+                    capacitor.SolvedAt = now;
+                }
+            }
             foreach (var motor in island.Motors)
             {
                 motor.Rest(now);
             }
         }
-        for (int iteration = 0; 30 > iteration; ++iteration)
+        bool converged = false;
+        for (int iteration = 0; MaxIterations > iteration; ++iteration)
         {
             Array.Clear(island.G);
             Array.Clear(island.Current);
@@ -631,8 +640,13 @@ public sealed class ElectricalNetwork
             }
             if (consistent)
             {
+                converged = true;
                 break;
             }
+        }
+        if (!converged)
+        {
+            NotConverged?.Invoke(members);
         }
         bool settled = true;
         foreach (var capacitor in island.Capacitors)
@@ -660,6 +674,14 @@ public sealed class ElectricalNetwork
             }
         }
     }
+
+    /// <summary>How many times a solve may move its op-amps, transistors, and diodes to new regions before it gives
+    /// up and keeps its last try.</summary>
+    public const int MaxIterations = 30;
+
+    /// <summary>Raised with an island's nodes when its op-amps, transistors, and diodes found no regions that agree
+    /// with the voltages in <see cref="MaxIterations"/> tries: the island keeps its last try, which may be wrong.</summary>
+    public event Action<IReadOnlyList<Node>>? NotConverged;
 
     /// <summary>A capacitor whose current is below this has finished charging.</summary>
     private const double SettledAmps = 1e-9;

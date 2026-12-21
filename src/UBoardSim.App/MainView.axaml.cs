@@ -1071,8 +1071,14 @@ public partial class MainView : UserControl
         var leds = Canvas.Project.Parts.Where(part => "led" == part.Type)
             .Select(part => (part.Id, State: run.Led(part.Id))).Where(led => null != led.State).ToList();
         var reversedReported = new HashSet<string>();
+        int solverReported = 0;
         runner.Ticked += () =>
         {
+            for (; solverReported < simulation.SolverWarnings.Count; ++solverReported)
+            {
+                Message(simulation.SolverWarnings[solverReported]);
+                BottomTabs.SelectedIndex = 1;
+            }
             foreach (var (id, state) in leds)
             {
                 var diode = state!.Diode;

@@ -1050,6 +1050,9 @@
           <CheckBox Content="Strict Motorola syntax" IsChecked="{Binding StrictSyntax}" Margin="0,6,0,0" />
           <TextBlock Classes="header" TextWrapping="Wrap" Text="Off (default): also accept alternate mnemonics (CMPD, LDA, STA, ...) and spaces after commas in FCB lists. On: only official Motorola mnemonics (CMPD, LDA, STA, ... are errors) and no spaces inside an operand field (FCB 0, 1 is an error)." />
 
+          <CheckBox Content="STOP ends the program" IsChecked="{Binding StopEndsProgram}" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="On (default): STOP ends the program, as in Wookie. Off: as on a 68HC11, reset sets the S bit (CCR = $D0) and STOP does nothing while S is set, so the program must clear S (TPA, ANDA #$7F, TAP) before STOP stops it." />
+
           <TextBlock Text="Code text size" FontWeight="SemiBold" Margin="0,6,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Content="Smaller text" Command="{Binding SmallerFontCommand}" ToolTip.Tip="F1 or Ctrl -" />
