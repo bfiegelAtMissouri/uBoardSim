@@ -43,7 +43,20 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
-        protected override void RunRound() => Chip.RunRound();
+        // The access point's and its clients' timers (DHCP, TCP), in the board's time.
+        private const ulong WifiPollCycles = Esp32S3Peripherals.CpuHz / 1000;
+
+        private ulong nextWifiPoll;
+
+        protected override void RunRound()
+        {
+            Chip.RunRound();
+            if (Session.Wifi is { } wifi && nextWifiPoll <= Chip.Cycles)
+            {
+                nextWifiPoll = Chip.Cycles + WifiPollCycles;
+                wifi.Poll();
+            }
+        }
 
         /// <summary>The board's 10 kΩ pull-ups on SCL and SDA, where those pins are wired: powered by the regulator that
         /// TFT_I2C_POWER switches on (Adafruit's schematics).</summary>
@@ -146,6 +159,16 @@ public sealed partial class CircuitSimulation
         }
         // With no program, the chip runs its ROM over an erased flash, as a blank board does.
         session ??= new FirmwareFeather(rom, new FlashPlan([], "an erased flash"), layout, false);
+        // The board's Wi-Fi: an access point that takes any network name and password and leads to this computer's
+        // network. A compiled program needs its symbol table beside it (sketch.ino.elf).
+        if (session is CircuitPythonFeather python)
+        {
+            python.EnableWifi();
+        }
+        else if (null != part.Program && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
+        {
+            session.EnableWifi(symbols);
+        }
         var board = session.Board;
         var esp = new FeatherInCircuit(part.Id, session);
         esps[part.Id] = esp;
@@ -184,13 +207,20 @@ public sealed partial class CircuitSimulation
     }
 
     /// <summary>
-    /// The CIRCUITPY drive's files for a CircuitPython program: the program as code.py, and the files of the lib folder
-    /// beside it, as a student's copy of the drive holds them.
+    /// The CIRCUITPY drive's files for a CircuitPython program: the program as code.py, and settings.toml (the Wi-Fi
+    /// network's name and password, among others) and the files of the lib folder beside it, as a student's copy of the
+    /// drive holds them.
     /// </summary>
     private static Dictionary<string, byte[]> DriveFiles(string program)
     {
         var files = new Dictionary<string, byte[]> { ["code.py"] = File.ReadAllBytes(program) };
-        string lib = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(program)) ?? "", "lib");
+        string folder = Path.GetDirectoryName(Path.GetFullPath(program)) ?? "";
+        string settings = Path.Combine(folder, "settings.toml");
+        if (File.Exists(settings))
+        {
+            files["settings.toml"] = File.ReadAllBytes(settings);
+        }
+        string lib = Path.Combine(folder, "lib");
         if (Directory.Exists(lib))
         {
             foreach (string path in Directory.EnumerateFiles(lib, "*", SearchOption.AllDirectories))

@@ -66,10 +66,16 @@ public sealed class FirmwareSymbols
     /// <summary>The symbols of <see cref="FirmwareStore.CircuitPythonFeatherS3Tft"/>, which the release does not
     /// publish: taken from a build of the same source and checked, function by function, against the release's
     /// image.</summary>
-    public static FirmwareSymbols CircuitPythonFeatherS3Tft()
+    public static FirmwareSymbols CircuitPythonFeatherS3Tft() => Kept("CircuitPython-10.3.2-feather_esp32s3_tft.addrinfo");
+
+    /// <summary>The symbols of <see cref="FirmwareStore.CircuitPythonFeatherS3ReverseTft"/>: the Feather ESP32-S3 TFT's,
+    /// each function found byte for byte in the Reverse TFT's image (tools/match_circuitpython_symbols.py).</summary>
+    public static FirmwareSymbols CircuitPythonFeatherS3ReverseTft() =>
+        Kept("CircuitPython-10.3.2-feather_esp32s3_reverse_tft.addrinfo");
+
+    private static FirmwareSymbols Kept(string resource)
     {
-        using var stream = typeof(FirmwareSymbols).Assembly.GetManifestResourceStream(
-            "CircuitPython-10.3.2-feather_esp32s3_tft.addrinfo")!;
+        using var stream = typeof(FirmwareSymbols).Assembly.GetManifestResourceStream(resource)!;
         using var memory = new MemoryStream();
         stream.CopyTo(memory);
         return FromAddrInfo(memory.ToArray());

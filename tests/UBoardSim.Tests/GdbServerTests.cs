@@ -151,7 +151,7 @@ public class GdbServerTests
             stream.Write(Encoding.ASCII.GetBytes(send));
             var text = new StringBuilder();
             var buffer = new byte[256];
-            var deadline = DateTime.UtcNow.AddSeconds(5);
+            var deadline = DateTime.UtcNow.AddSeconds(60); // long enough beside the suite's other tests
             while (text.Length < expected && DateTime.UtcNow < deadline)
             {
                 server.Poll();

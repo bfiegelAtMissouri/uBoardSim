@@ -21,12 +21,12 @@ public class EspIdfWifiTests
         string? path = Environment.GetEnvironmentVariable(ProgramVariable);
         Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
         Assert.SkipUnless(null != path && File.Exists(path), $"{ProgramVariable} does not name the program's flasher_args.json.");
+        var symbols = FirmwareSymbols.Beside(path);
+        Assert.SkipUnless(null != symbols, $"The program's symbol table (wifi_station.elf) is not beside {path}: tools/build_esp_idf_programs.sh builds both.");
         var plan = FlashLoader.FromFile(path, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize, null);
         var feather = new FirmwareFeather(File.ReadAllBytes(rom), plan);
-        var symbols = FirmwareSymbols.Beside(path);
-        Assert.NotNull(symbols);
         var accessPoint = new VirtualAccessPoint { Ssid = "ClassroomNet", Password = "secret123" };
-        Assert.Empty(feather.EnableWifi(symbols, accessPoint));
+        Assert.Empty(feather.EnableWifi(symbols!, accessPoint));
         var console = new StringBuilder();
         feather.UartReceived += text => console.Append(text);
         for (double t = 0; 30 > t && !console.ToString().Contains("listening"); t += 0.05) feather.Run(0.05);

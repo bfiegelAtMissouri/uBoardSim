@@ -47,18 +47,26 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// <param name="sensors">Whether the sensors are on the STEMMA QT connector.</param>
     public CircuitPythonFeather(byte[] romElf, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files = null,
         byte[]? drive = null, FeatherLayout? layout = null, bool sensors = true)
-        : base(romElf, board => Prepare(board, firmware, files, drive), false, layout, sensors) =>
-        KnownRelease = string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(firmware)),
-            Firmware.FirmwareStore.CircuitPythonFeatherS3Tft.Sha256, StringComparison.OrdinalIgnoreCase);
+        : base(romElf, board => Prepare(board, firmware, files, drive), false, layout, sensors)
+    {
+        string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(firmware));
+        bool Is(Firmware.FirmwareFile release) => string.Equals(digest, release.Sha256, StringComparison.OrdinalIgnoreCase);
+        symbols = Is(Firmware.FirmwareStore.CircuitPythonFeatherS3Tft) ? Firmware.FirmwareSymbols.CircuitPythonFeatherS3Tft
+            : Is(Firmware.FirmwareStore.CircuitPythonFeatherS3ReverseTft) ? Firmware.FirmwareSymbols.CircuitPythonFeatherS3ReverseTft
+            : null;
+    }
 
-    /// <summary>Whether the firmware is <see cref="Firmware.FirmwareStore.CircuitPythonFeatherS3Tft"/>, whose symbol
-    /// table the simulator keeps, so that it can have Wi-Fi.</summary>
-    public bool KnownRelease { get; }
+    readonly Func<Firmware.FirmwareSymbols>? symbols;
+
+    /// <summary>Whether the firmware is <see cref="Firmware.FirmwareStore.CircuitPythonFeatherS3Tft"/> or
+    /// <see cref="Firmware.FirmwareStore.CircuitPythonFeatherS3ReverseTft"/>, whose symbol tables the simulator keeps, so
+    /// that it can have Wi-Fi.</summary>
+    public bool KnownRelease => null != symbols;
 
     /// <summary>Puts up an access point for CircuitPython to join (see <see cref="FeatherSession.EnableWifi"/>).
     /// Returns false, doing nothing, unless the firmware is <see cref="KnownRelease"/>.</summary>
     public bool EnableWifi(Network.VirtualAccessPoint? accessPoint = null) =>
-        KnownRelease && 0 == EnableWifi(Firmware.FirmwareSymbols.CircuitPythonFeatherS3Tft(), accessPoint).Count;
+        null != symbols && 0 == EnableWifi(symbols(), accessPoint).Count;
 
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {

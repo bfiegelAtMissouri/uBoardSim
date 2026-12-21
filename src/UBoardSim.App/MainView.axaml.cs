@@ -1150,6 +1150,7 @@ public partial class MainView : UserControl
             Stop();
         };
         StartGdbServers(simulation);
+        StartWifi(simulation);
         runner.Polling += () =>
         {
             foreach (var (_, server) in gdbServers)
@@ -1212,6 +1213,7 @@ public partial class MainView : UserControl
         }
         runner.Stop();
         StopGdbServers();
+        StopWifi();
         KeepSerialProgramming(runner.Simulation);
         FlushSerial();
         runner = null;
@@ -1281,6 +1283,54 @@ public partial class MainView : UserControl
             }
             ++port;
         }
+    }
+
+    private readonly List<IDisposable> wifi = [];
+
+    /// <summary>
+    /// Shows in the Messages what the Feather boards' Wi-Fi does, and forwards port 80 of each to this computer, so a
+    /// browser reaches a web server a program runs (not in the browser version, which has no TCP server).
+    /// </summary>
+    private void StartWifi(CircuitSimulation simulation)
+    {
+        foreach (var (id, session) in simulation.Feathers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (session is not { Wifi: not null, AccessPoint: { } accessPoint, Station: { } station })
+            {
+                continue;
+            }
+            string address = "";
+            if (!OperatingSystem.IsBrowser())
+            {
+                var forwarder = new UBoardSim.Esp32.Network.PortForwarder(session.ConnectToBoard, WebServerPort);
+                wifi.Add(forwarder);
+                if (forwarder.LocalPorts.TryGetValue(WebServerPort, out int port))
+                {
+                    address = $" A web server on it is at http://localhost{(WebServerPort == port ? "" : $":{port}")}/.";
+                }
+            }
+            wifi.Add(accessPoint);
+            void Show(string text) => Dispatcher.UIThread.Post(() =>
+            {
+                if (simulation == runner?.Simulation)
+                {
+                    Message($"{id}: {text}{address}");
+                }
+            });
+            accessPoint.Log += Show;
+            station.Log += Show;
+        }
+    }
+
+    private const ushort WebServerPort = 80;
+
+    private void StopWifi()
+    {
+        foreach (var connection in wifi)
+        {
+            connection.Dispose();
+        }
+        wifi.Clear();
     }
 
     private void StopGdbServers()

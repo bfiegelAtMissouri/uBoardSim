@@ -484,6 +484,12 @@ buttons (BOOT on the TFT; D0, D1, and D2 on the Reverse TFT, D0 pulling GPIO0 lo
 to 3.3 V) are held while the mouse button is down. The Serial Monitor is the board's USB serial port. Nothing is on
 the STEMMA QT connector.
 
+A Feather on the breadboard has the Wi-Fi its window has: it joins any network name with any password and reaches this
+computer's network through it. CircuitPython takes the name and password from its code or from a `settings.toml` beside
+`code.py`, which is copied to the CIRCUITPY drive; a compiled program needs its .elf file beside it. The Messages show
+when the board joins and its address, and where a web server it runs is on this computer (http://localhost, or port 8080
+when 80 is taken). Two boards in a design each have a network of their own and do not reach each other.
+
 **Microcontroller chips.** The ATmega328P (under Microcontrollers in the parts list) is the Uno's chip on its own,
 in the 28-pin DIP, for a circuit built around it: it sits across the breadboard's center gap, and its pins have the
 datasheet's names (PD0 to PD7, PB0 to PB5, PC0 to PC5, RESET, VCC, AVCC, AREF, the two GND pins, XTAL1, and XTAL2).
@@ -1836,7 +1842,8 @@ repository.
   ships, taken from a build of the same source whose code lies at the same addresses as the release's: each function
   in the table begins with the same bytes in both images (compared up to 24 bytes; `tools/gen_circuitpython_symbols.py`
   writes the table from such a build). `CircuitPythonFeather.EnableWifi`
-  uses it only for that image, which it recognizes by its SHA-256.
+  uses it only for that image, which it recognizes by its SHA-256, and for the Reverse TFT's image a table made from
+  this one by finding each function's bytes in that image (`tools/match_circuitpython_symbols.py`).
 - Storage: `FatVolume` formats, lists, reads, writes, and deletes files on a FAT12, FAT16, or FAT32 file system in
   memory, with long file names, at the start of a disk or in the first partition of its master boot record. It formats
   FAT12 and FAT16 with the layout FatFs gives CircuitPython's drive, and FAT32 (`FormatFat32`) with 32 reserved
@@ -2517,6 +2524,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `XiaoCircuitTests` | The XIAO ESP32C3's 14 legs; a board without the mask ROM doing nothing while the design runs; and, with `UBOARDSIM_ESP32C3_ROM_ELF` and `UBOARDSIM_XIAO_SKETCH` naming tests/Sketches/XiaoCheck's `.ino.merged.bin` built with the Arduino-ESP32 core, the sketch on the breadboard: an LED behind 330 Ω on D10 changing every 50 ms, INPUT_PULLUP on D6 reading a pushbutton to GND and D7 following it, analogWrite's 1 kHz PWM on D5 high a quarter of the time, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time; and, with `UBOARDSIM_XIAO_BUS_SKETCH` naming tests/Sketches/XiaoBus's, Serial0 and Serial1 receiving what they send over a wire from TX to RX, Wire reading a BME280's chip ID on D4 and D5, and, with nothing wired, the line a XIAO printed (tools/measurements/xiao_bus) |
 | `FeatherCircuitTests`, `FeatherTftCircuitTests`, `FeatherReverseTftCircuitTests` | The Feather ESP32-S3 parts' 28 legs in their two headers; a board without the mask ROM doing nothing while the design runs; and, with the ROM (`UBOARDSIM_ESP32S3_ROM_ELF`, or the app's firmware cache), CircuitPython's code.py on the breadboard: D5 blinking every 50 ms, D9 following a pushbutton on D6 read with the pull-up, and A0 reading 1.00 V from a bench supply; on the Reverse TFT (with `UBOARDSIM_ESP32S3_REVERSE_CIRCUITPYTHON` naming its CircuitPython image, or the cache holding it), also its D0 button reading low and its D1 and D2 buttons high while pressed |
 | `FeatherBusTests` | With the ESP32-S3 mask ROM and tests/Sketches/FeatherBus's `.ino.merged.bin` built with the Arduino-ESP32 core for each Feather (`UBOARDSIM_FEATHER_BUS_SKETCH` and `UBOARDSIM_FEATHER_REVERSE_BUS_SKETCH`): on both boards, Serial1 from TX to RX and Serial2 from D6 to D5 receiving what they send over wires, and Wire reading a BME280's chip ID on SCL and SDA; and, with nothing wired, the pins, registers, and data a Feather ESP32-S3 TFT printed for UART1 and I2C0 (tools/measurements/feather_bus), with the times within 45 us of the board's |
+| `FeatherWifiCircuitTests` | On the breadboard with a pushbutton on D6: CircuitPython on both Feathers joining Wi-Fi from settings.toml, and an Arduino sketch (tests/Sketches/FeatherWifi's `.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_FEATHER_WIFI_SKETCH`) by its symbols, each telling a server on this computer the button's level and driving D5 as it answers |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |
