@@ -610,10 +610,10 @@ public class SelfProgrammingTests
               break
         """;
 
-    [Fact(DisplayName = "SPM on the ATtiny85: SPM runs from address 0, a page erase and write halt the CPU for up to 4.5 ms, and RFLB and RSIG read the fuses and signature")]
+    [Fact(DisplayName = "SPM on the ATtiny85 with SELFPRGEN programmed: SPM runs from address 0, a page erase and write halt the CPU for up to 4.5 ms, and RFLB and RSIG read the fuses and signature")]
     public void Attiny85()
     {
-        var tiny = new AttinyX5Chip();
+        var tiny = new AttinyX5Chip(fuses: AvrChipConfigs.Attiny85.DefaultFuses with { Low = 0xE2, Extended = 0xFE });
         var result = AvrAssembler.Assemble(NoBootSectionProgram + "\n" + SpmRoutine);
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         tiny.LoadProgram(result.ToBinary());
@@ -631,10 +631,11 @@ public class SelfProgrammingTests
         Assert.Equal(0, tiny.Cpu.Data[0x57] & 0x80); // no SPMIE: bit 7 is reserved
     }
 
-    [Fact(DisplayName = "SPM on the ATmega48PA: with no boot loader section, SPM runs from address 0 and halts the CPU; BLBSET only reads")]
+    [Fact(DisplayName = "SPM on the ATmega48PA with SELFPRGEN programmed: with no boot loader section, SPM runs from address 0 and halts the CPU; BLBSET only reads")]
     public void Atmega48pa()
     {
-        var chip = new Atmega328pChip(16_000_000, AvrChipConfigs.Atmega48);
+        var chip = new Atmega328pChip(16_000_000, AvrChipConfigs.Atmega48,
+            AvrChipConfigs.Atmega48.DefaultFuses with { Extended = 0xFE });
         var result = AvrAssembler.Assemble(NoBootSectionProgram + "\n" + SpmRoutine);
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         chip.LoadProgram(result.ToBinary());
@@ -657,7 +658,22 @@ public class SelfProgrammingTests
     public void AttinyX5LockBits(string chipName)
     {
         var config = (AvrChipConfig)typeof(AvrChipConfigs).GetField(chipName)!.GetValue(null)!;
-        var tiny = new AttinyX5Chip(config);
+        RunLockBits(new AttinyX5Chip(config));
+    }
+
+    [Theory(DisplayName = "SPM with RFLB on the ATtiny2313A and ATtiny4313 writes the lock bits as an ATtiny2313A measured, with SELFPRGEN unprogrammed: the CPU runs on, SPMEN stays set for the write, and LPM then reads LB2 with LB1")]
+    [InlineData(nameof(AvrChipConfigs.Attiny2313))]
+    [InlineData(nameof(AvrChipConfigs.Attiny4313))]
+    public void AttinyX313LockBits(string chipName)
+    {
+        var config = (AvrChipConfig)typeof(AvrChipConfigs).GetField(chipName)!.GetValue(null)!;
+        RunLockBits(new AttinyX313Chip(config));
+    }
+
+    /// <summary>Writes lock mode 2 with SPM and RFLB on <paramref name="tiny"/>, and checks the lock bits before and
+    /// after, and SPMCSR right after the SPM.</summary>
+    private static void RunLockBits(AvrBoard tiny)
+    {
         var result = AvrAssembler.Assemble("""
               ldi r30, 0x01
               ldi r31, 0x00
@@ -689,5 +705,73 @@ public class SelfProgrammingTests
         Assert.Equal(0x09, tiny.Cpu.Data[22]);
         Assert.Equal(0xFC, tiny.Cpu.Data[23]);
         Assert.Equal(0xFE, tiny.SelfProgramming!.LockBits); // what a programmer reads
+    }
+
+    /// <summary>Erases the page at byte address 0x0780 of an ATtiny2313A whose first word holds 0x2211, loads 0xA5F0
+    /// into the buffer, and writes the page, timing each step in r18:r17 (erase) and r20:r19 (write) with
+    /// Timer/Counter1 at the CPU clock / 8.</summary>
+    private const string Attiny2313aPageProgram = """
+              ldi r16, 0x02
+              out 0x2E, r16       ; TCCR1B: CK/8
+              ldi r30, 0x80
+              ldi r31, 0x07       ; Z: byte address 0x0780
+              in r21, 0x2C        ; TCNT1L
+              in r22, 0x2D
+              ldi r20, 0x03       ; PGERS | SPMEN
+              out 0x37, r20
+              spm
+              in r17, 0x2C
+              in r18, 0x2D
+              sub r17, r21
+              sbc r18, r22
+              ldi r16, 0xF0
+              mov r0, r16
+              ldi r16, 0xA5
+              mov r1, r16
+              ldi r20, 0x01       ; SPMEN: load the buffer
+              out 0x37, r20
+              spm
+              in r21, 0x2C
+              in r22, 0x2D
+              ldi r20, 0x05       ; PGWRT | SPMEN
+              out 0x37, r20
+              spm
+              in r19, 0x2C
+              in r20, 0x2D
+              sub r19, r21
+              sbc r20, r22
+              break
+        """;
+
+    [Theory(DisplayName = "SPM on the ATtiny2313A, as measured: with SELFPRGEN unprogrammed a page erase and write do nothing and the CPU runs on; programmed, each halts the CPU for 34168 cycles at 8 MHz (4.271 ms)")]
+    [InlineData(0xFF)]
+    [InlineData(0xFE)]
+    public void Attiny2313aPageTimes(int extended)
+    {
+        var config = AvrChipConfigs.Attiny2313;
+        var tiny = new AttinyX313Chip(config, 8_000_000, config.DefaultFuses with { Extended = (byte)extended });
+        var result = AvrAssembler.Assemble(Attiny2313aPageProgram);
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        tiny.LoadProgram(result.ToBinary());
+        tiny.Cpu.ProgramMemory[0x3C0] = 0x2211;
+        long end = tiny.Cpu.Cycles + 200_000;
+        while (TestUtilities.BreakOpcode != tiny.Cpu.ProgramWord(tiny.Cpu.PC) && tiny.Cpu.Cycles < end)
+        {
+            tiny.Step();
+        }
+        Assert.Equal(TestUtilities.BreakOpcode, tiny.Cpu.ProgramWord(tiny.Cpu.PC));
+        int erase = tiny.Cpu.Data[17] | (tiny.Cpu.Data[18] << 8);
+        int write = tiny.Cpu.Data[19] | (tiny.Cpu.Data[20] << 8);
+        if (0xFF == extended)
+        {
+            Assert.Equal(0x2211, tiny.Cpu.ProgramMemory[0x3C0]);
+            Assert.True(10 > erase && 10 > write, $"erase {erase}, write {write}");
+        }
+        else
+        {
+            Assert.Equal(0xA5F0, tiny.Cpu.ProgramMemory[0x3C0]);
+            Assert.InRange(erase, 34168 / 8, 34168 / 8 + 2);
+            Assert.InRange(write, 34168 / 8, 34168 / 8 + 2);
+        }
     }
 }

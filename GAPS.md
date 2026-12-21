@@ -47,7 +47,10 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   16 MHz (an analog delay before the 2-cycle synchronizer, which the simulator gives in nanoseconds and ignores the
   input difference for). A follow-up (`tools/measurements/v2b_flags`) showed that clearing a timer flag in the cycle
   a match sets it leaves it clear, and that a timer released from TSM at clk/1 or clk/8 counts as the simulator now
-  does. Open: Timer2's prescaler and the ATtiny parts' comparators, which take the same delays unmeasured.
+  does. An ATtiny2313A at 8 MHz (`tools/measurements/t2313_audit`) read ACO changed 4 cycles after AIN1 fell below the
+  bandgap and 3 after it rose, which the simulator's delays (the analog delay in nanoseconds, then the synchronizer)
+  give at 8 MHz. Open: Timer2's prescaler and the ATtiny25/45/85's and 24/44/84's comparators, which take the same
+  delays unmeasured.
 
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
   power-down and power-save, where the oscillator stops, and keeps it running in the others. A DIP ATmega328P, with
@@ -61,8 +64,8 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 - **V5. ATtiny2313A DWDR.** The ATtiny2313A/4313 datasheet describes DWDR but gives it no address, and its register
   summary lists 0x1F and 0x27 as reserved. Measured on an ATtiny2313A (`tools/measurements/g19_attiny2313a`): I/O
   0x27, DWDR's address on the ATtiny24/44/84, reads 0xFF and ignores writes, as DWDR does there, and the simulator
-  makes it DWDR on the ATtiny2313A and 4313. Open: I/O 0x1F read 0x01 at reset and 0x00 after writing 0x5A, which
-  no documented register explains; the simulator keeps it as a reserved address.
+  makes it DWDR on the ATtiny2313A and 4313. I/O 0x1F, which no documented register explains, reads 0x01 after any
+  reset (power-on or watchdog) and 0x00 after any write (`tools/measurements/t2313_audit`); see T313-9.
 
 ## Every AVR chip
 
@@ -98,9 +101,17 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   6.17 MHz at 128 rising to 13.42 MHz at 254 (bit 7 selects the upper of two overlapping ranges); the factory value
   0xB5 gives about 8.03 MHz. A reset loads the calibration byte into OSCCAL, and with the internal oscillator a write
   sets the clock from the curve, scaled so that the calibration byte gives 8 MHz; odd values lie halfway between their
-  neighbors. Open: the odd values, other supply voltages and temperatures, and the gradual change of a real
-  oscillator; the ATmega48PA, 88PA, 168PA, and 2560 load OSCCAL without a curve, and the ATtiny parts' OSCCAL is plain
-  storage that a reset clears.
+  neighbors. An ATtiny2313A (`tools/measurements/t2313_audit`, calibration bytes 0x61 and 0x64) measured every OSCCAL
+  value against its watchdog oscillator at 5.0 V, for the 8 MHz oscillator and the 4 MHz one, and the simulator
+  follows on the ATtiny2313A and 4313: bit 7 reads 0; the 8 MHz oscillator runs 3.27 MHz at 0 to 13.54 MHz at 0x7F
+  and the 4 MHz one 1.47 to 6.57 MHz, each a little slower at a multiple of 8 than at the value before; a reset loads
+  the 8 MHz calibration byte whichever oscillator the fuses select, so the 4 MHz oscillator starts at 3.79 MHz until a
+  program loads the second byte. The calibrated oscillator also times EEPROM writes: with OSCCAL 0x20 below the
+  calibration byte a write took the same CPU cycles, and the simulator does the same on the chips with a measured
+  curve. One watchdog period was 129920 cycles of the calibrated 8 MHz clock, 16.24 ms if that clock is exact; the
+  simulator's watchdog takes 16 ms. Open: the odd values on the ATmega328P, other supply voltages and temperatures,
+  and the gradual change of a real oscillator; the ATmega48PA, 88PA, 168PA, and 2560 load OSCCAL without a curve, and
+  the ATtiny25/45/85's and 24/44/84's OSCCAL is plain storage that a reset clears.
 - **G9. RESET as a weak port pin.** RSTDISBL makes RESET a port pin on every chip that has it (PC6, PB5, PB3, and
   PA2). The ATtiny25/45/85 datasheet calls that pin a weak I/O pin; the simulator drives it as strongly as the other
   pins.
@@ -109,7 +120,9 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   2, as a programmer then read it); the CPU runs on, and SPMEN and RFLB stay set until the write ends, about 4.27 ms
   at 8 MHz (the simulator uses the 4.5 ms of a page write). An LPM with RFLB then read the lock bits as 0xFC, LB2
   programmed with LB1, which the simulator repeats; only R0 = 0xFE was measured. The ATtiny25 and 45 do the same, as
-  members of the ATtiny85's family. The ATtiny24/44/84 and the 2313A are not measured, and their RFLB only reads.
+  members of the ATtiny85's family. An ATtiny2313A measured the same (`tools/measurements/t2313_audit`, SPMEN clear
+  34176 cycles after the SPM), with SELFPRGEN unprogrammed, and the simulator runs the ATtiny2313A and 4313 so. The
+  ATtiny24/44/84 are not measured, and their RFLB only reads.
 
 ### I/O ports
 
@@ -125,8 +138,8 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 - **G12. Serial programming's lock bits.** Measured on an ATmega328P with the STK500
   (tools/measurements/g6_osccal, measured_atmega328p_lockbits.txt): in mode 2 (0xFE) the programmer reads the flash
   and EEPROM and cannot write the EEPROM; in mode 3 (0xFC) the flash and EEPROM read back all 0xFF and the EEPROM cannot
-  be written; a chip erase clears the lock bits. The simulator does the same on every chip (mode 3 is LB2 programmed);
-  only the ATmega328P was measured. The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
+  be written; a chip erase clears the lock bits. An ATtiny2313A on the PICkit 5 (`tools/measurements/t2313_audit`)
+  did the same. The simulator does the same on every chip (mode 3 is LB2 programmed). The ATmega328P family's and the ATmega2560's datasheets give no tWD_FUSE; the simulator uses tWD_FLASH
   (4.5 ms).
 - **G13. DWDR.** With DWEN programmed, RESET is the debugWIRE line, pulled up, which neither resets the chip nor works
   as a port pin. DWDR (I/O 0x31 on the ATmega328P family, 0x22 on the ATtiny25/45/85, 0x27 on the ATtiny24/44/84)
@@ -139,6 +152,20 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   Mega's standard high fuse, 0xD8, which leaves OCDEN and JTAGEN unprogrammed); with no debugger to clear it, IDRD
   stays set until a reset. The JTAG protocol (boundary scan, programming, and on-chip debugging) is out of scope: a
   debugger connects to the simulator's GDB server instead.
+
+- **G21. SELFPRGEN.** On the parts without a boot loader section (the ATtiny chips and the ATmega48PA), extended fuse
+  bit 0 enables self-programming. Measured on an ATtiny2313A (`tools/measurements/t2313_audit`): unprogrammed, SPM
+  erased and wrote no page and the CPU ran on; programmed, a page erase and a page write each halted the CPU for 34168
+  and 34176 cycles at 8 MHz (4.27 ms). SPM with RFLB still wrote the lock bits (G11). The simulator does the same on
+  every such part, and times the ATtiny2313A's and 4313's page operations at 4.271 ms; the others use the datasheet's
+  4.5 ms.
+- **G22. EEPROM write times.** Measured on an ATtiny2313A at 8 MHz (`tools/measurements/t2313_audit`): an erase or a
+  write alone took 14176 cycles and both 27248 (1.772 and 3.406 ms), and the simulator uses these on the ATtiny2313A
+  and 4313. The other chips use the datasheets' typical times.
+- **G23. The data space past its end.** Measured on an ATtiny2313A (`tools/measurements/t2313_audit`): 0xE0 to 0xFF
+  repeat SRAM from 0x60, and 0x100 and up repeat the first 256 bytes, registers and I/O included, for reads and
+  writes; the simulator does the same on the ATtiny2313A. Not measured on the other chips, where the simulator reads
+  0 past the end and writes nothing.
 
 ## Debugging
 
@@ -205,6 +232,16 @@ G14 covers the ATmega2560's JTAG.
 ## ATtiny2313A/4313
 
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
+- **T313-9. Register bits.** An ATtiny2313A measured every I/O register's value at power-on and which bits a write
+  sets (`tools/measurements/t2313_audit`, measured_attiny2313a.txt and measured_bits.txt). Where the simulator
+  differs: unimplemented bits read 0 (DIDR 0x03, UBRRH 0x0F, PCMSK1 0x07, PCMSK2 0x7F, PRR 0x0F, TCCR0A and TCCR1A
+  0xF3, TCCR1B 0xDF, TCCR0B 0x0F, TIMSK 0xEF, GIMSK 0xF8), where the simulator stores them; TCCR1C's FOC1A and FOC1B
+  read 0; USIBR takes a write; SPMCSR bit 7 is a plain bit; WDTCR sets WDE and changes WDP3:0 without WDCE and keeps
+  WDE set without it (the datasheet's safety level 1); USICR's USICLK reads 0 with USICS1:0 = 00 and is stored with
+  USICS1 set; OCR1AH written alone reads back the old high byte (the write goes to TEMP); I/O 0x1F reads 0x01 after a
+  reset and 0x00 after any write. Unexplained: UCSRB read 0xFF after a write of 0xFF, though RXB8 alone is not
+  written. Matching: the reset values the simulator gives, the 16-bit registers (ICR1 is written in normal mode too),
+  SPH reading 0 and ignoring writes, and PINx toggling PORTx.
 
 ## RP2040
 
@@ -1578,7 +1615,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 2. Debugging: D2.
 3. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice; then the AVR (with U2),
    the ESP32-C3's RISC-V core, and the Cortex-M0+; U3 when it is wanted.
-4. V5's I/O 0x1F on the ATtiny2313A with the PICkit 5; V3 on a DIP ATmega328P.
+4. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
 7. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.

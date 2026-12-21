@@ -107,6 +107,10 @@ public sealed record AvrChipConfig
     /// ATmega328P and ATmega2560, and the ATtiny24/44/84 from an ATtiny84A); see <see cref="Cpu.AvrUndefinedOpcodes"/>.</summary>
     public AvrUndefinedOpcodes UndefinedOpcodes { get; init; }
 
+    /// <summary>The period at which the data space repeats past its end, as measured (the ATtiny2313A: 0x100), or 0
+    /// where that was not measured; see <see cref="Cpu.AvrCpu.DataSpaceRepeat"/>.</summary>
+    public int DataSpaceRepeat { get; init; }
+
     /// <summary>
     /// The data address of DWDR, the debugWIRE data register, on a chip where it was measured without a debugger (the
     /// ATmega328P, I/O 0x31): it reads 0xFF and ignores writes, as the datasheet's "can not be used as a general purpose
@@ -226,6 +230,7 @@ public static class AvrChipConfigs
                 PageWords = pageWords,
                 NrwwStartWord = tiny ? 0 : flashBytes / 2 - 1024,
                 HasBootSection = !tiny,
+                RequiresSelfprgen = tiny,
                 ClearsBuffer = !tiny,
                 LockBitsWritable = !tiny,
             },
@@ -401,15 +406,21 @@ public static class AvrChipConfigs
     /// PB7), and D (PD0 to PD6).</summary>
     public static readonly AvrChipConfig Attiny4313 = AttinyX313("ATtiny4313", 4 * 1024, 256, [0x1E, 0x92, 0x0D]);
 
-    /// <summary>The ATtiny2313A: 2 KB of flash, 128 bytes of SRAM, 128 bytes of EEPROM.</summary>
-    public static readonly AvrChipConfig Attiny2313 = AttinyX313("ATtiny2313A", 2 * 1024, 128, [0x1E, 0x91, 0x0A]);
+    /// <summary>The ATtiny2313A: 2 KB of flash, 128 bytes of SRAM, 128 bytes of EEPROM. Past the data space's end
+    /// (0xDF), 0xE0 to 0xFF repeat SRAM from 0x60, and the whole 256 bytes repeat from 0x100, as an ATtiny2313A
+    /// measured (tools/measurements/t2313_audit).</summary>
+    public static readonly AvrChipConfig Attiny2313 = AttinyX313("ATtiny2313A", 2 * 1024, 128, [0x1E, 0x91, 0x0A]) with
+    {
+        DataSpaceRepeat = 0x100,
+    };
 
     /// <summary>
     /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The fuses choose the
     /// clock (<see cref="AvrClockSource.AttinyX313"/>): XTAL1 is PA0, XTAL2 PA1, and CLKO PD2. The power-on reset
     /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Undefined opcodes
     /// and DWDR, which the datasheet gives no address, are as an ATtiny2313A measured them
-    /// (tools/measurements/g19_attiny2313a).
+    /// (tools/measurements/g19_attiny2313a), and so are OSCCAL, the calibration bytes (that chip's), the EEPROM and
+    /// SPM programming times, and SPM with RFLB, which writes the lock bits (tools/measurements/t2313_audit).
     /// </summary>
     private static AvrChipConfig AttinyX313(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
@@ -437,7 +448,13 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX313Configs.PortA.PORT, 0), new(AttinyX313Configs.PortA.PORT, 1),
             new(AttinyX313Configs.PortD.PORT, 2)),
         ResetPin = new(AttinyX313Configs.PortA.PORT, 2),
-        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32, secondCalibration: true),
+        OscillatorCalibration = AvrOscillatorCalibrationConfigs.AttinyX313,
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32, secondCalibration: true) with
+        {
+            ProgrammingSeconds = 4.271e-3, // 34168 cycles of the 8 MHz oscillator
+            LockBitsWritable = true,
+            LpmReadsLb2WithLb1 = true,
+        },
         SerialProgramming = new()
         {
             Mosi = new(AttinyX313Configs.PortB.PORT, 5), Miso = new(AttinyX313Configs.PortB.PORT, 6),
@@ -445,7 +462,11 @@ public static class AvrChipConfigs
             EepromSeconds = 4.0e-3, EesaveBit = 6,
         },
         ClockOutputInReset = false,
-        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0, 7),
+        DefaultFuses = AvrFuses.Attiny(flashBytes, signature, 0xE4, 1, 0, 7) with
+        {
+            Calibration = 0x61,
+            SecondCalibration = 0x64,
+        },
         ResetDelayMilliseconds = 64,
         PowerOnRisingVolts = 1.4,
         PowerOnFallingVolts = 1.3,

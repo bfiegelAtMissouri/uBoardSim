@@ -1,0 +1,28 @@
+ATtiny2313A register audit (MPLAB PICkit 5, 5.0 V, internal 8 MHz RC, CLKPR 0)
+Factory fuses (L 0x64, H 0xDF, E 0xFF, lock 0xFF); no wiring but the PICkit's ISP lines. The register dump is from
+the start of .init0 after the power-on at the start of a PICkit session (PIN registers read floating pins). The
+last four lines are from a second run of those records: the first wrote past RAMEND onto the program's own variables.
+I/O at start: USIBR 00, DIDR 00, UBRRH 00, UCSRC 06, PCMSK1 00, PCMSK2 00, PRR 00, BODCR 00
+I/O at start: ACSR 00, UBRRL 00, UCSRB 00, UCSRA 20, UDR 00, USICR 00, USISR 00, USIDR 00
+I/O at start: PIND 1F, DDRD 00, PORTD 00, GPIOR0 00, GPIOR1 00, GPIOR2 00, PINB 3F, DDRB 00
+I/O at start: PORTB 00, PINA 03, DDRA 00, PORTA 00, EECR 00, EEDR 00, EEAR 07, (0x1F) 01
+I/O at start: PCMSK 00, WDTCR 00, TCCR1C 00, GTCCR 00, ICR1L 00, ICR1H 00, CLKPR 03, DWDR FF
+I/O at start: OCR1BL 00, OCR1BH 00, OCR1AL 00, OCR1AH 00, TCNT1L 00, TCNT1H 00, TCCR1B 00, TCCR1A 00
+I/O at start: TCCR0A 00, OSCCAL 61, TCNT0 00, TCCR0B 00, MCUSR 01, MCUCR 00, OCR0A 00, SPMCSR 00
+I/O at start: TIFR 00, TIMSK 00, EIFR 00, GIMSK 00, OCR0B 00, SPL DF, SPH (0x3E) 00, SREG 00
+RFLB: low fuse 64, lock FF, extended fuse FF, high fuse DF; SPMCSR 0x21 (RSIG | SPMEN) at Z = 0 to 5: 1E 61 91 64 0A FF
+Writable bits: USIBR after mask FF, after 0 00; DIDR after mask 03, after 0 00; UBRRH after mask 0F, after 0 00; UCSRC after mask FF, after 0 00; PCMSK1 after mask 07, after 0 00
+Writable bits: PCMSK2 after mask 7F, after 0 00; PRR after mask 0F, after 0 00; BODCR after mask 00, after 0 00; ACSR after mask CF, after 0 00; UBRRL after mask FF, after 0 00
+Writable bits: UCSRB after mask FF, after 0 00; UCSRA after mask 23, after 0 20; USICR after mask FE, after 0 00; USISR after mask 0F, after 0 00; USIDR after mask FF, after 0 00
+Writable bits: GPIOR0 after mask FF, after 0 00; GPIOR1 after mask FF, after 0 00; GPIOR2 after mask FF, after 0 00; EECR after mask 38, after 0 00; EEDR after mask FF, after 0 00
+Writable bits: EEAR after mask FF, after 0 00; (0x1F) after mask 00, after 0 00; PCMSK after mask FF, after 0 00; WDTCR after mask 6F, after 0 08; TCCR1C after mask 00, after 0 00
+Writable bits: GTCCR after mask 00, after 0 00; CLKPR after mask 00, after 0 00; TCCR1B after mask DF, after 0 00; TCCR1A after mask F3, after 0 00; TCCR0A after mask F3, after 0 00
+Writable bits: OSCCAL after mask 7F, after 0 00; TCNT0 after mask FF, after 0 00; TCCR0B after mask 0F, after 0 00; MCUSR after mask 00, after 0 00; MCUCR after mask FF, after 0 00
+Writable bits: OCR0A after mask FF, after 0 00; SPMCSR after mask 80, after 0 00; TIFR after mask 00, after 0 00; TIMSK after mask EF, after 0 00; EIFR after mask 00, after 0 00
+Writable bits: GIMSK after mask F8, after 0 00; OCR0B after mask FF, after 0 00
+16-bit: TCNT1 0xFFFF reads FFFF; OCR1A 0xFFFF reads FFFF; OCR1B 0xFFFF reads FFFF; ICR1 0xFFFF reads FFFF; OCR1AH alone 0x12 (OCR1A 0): OCR1AH reads 00, OCR1AL 00; ICR1 0x3456 in mode 14 reads 3456
+SPH (0x3E) 00, after writing 0x01 00 (SPL DD); PIND = 0x40: PORTD 40, again 00
+Data space: buffer B at 0x7C holding A0, A1, ... read at B + 0x80 A0 A1, B + 0x100 A0 A1, B + 0x200 A0 A1; 0xE0, 0xE1 read 00 00; after writing 0x5A to B + 8 + 0x100 and 0xC3 to B + 9 + 0x200, B[8] reads 5A and B[9] C3
+ACO in cycles 1 to 8 after AIN1 falls: 00011111 00011111 00011111; after it rises: 11000000 11000000 11000000
+EEPROM busy (CPU clock / 8 counts): erase only 1772, write only 1771, erase and write 3406
+EEPROM erase and write with OSCCAL 0x41: 3407 counts

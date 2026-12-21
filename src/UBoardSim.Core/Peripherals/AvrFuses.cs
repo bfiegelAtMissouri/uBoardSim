@@ -30,6 +30,12 @@ public sealed record AvrFuses
     /// </summary>
     public byte Calibration { get; init; } = 0x80;
 
+    /// <summary>
+    /// The second calibration byte, at signature row address 3 on the parts that have one (the ATtiny25/45/85's for
+    /// the oscillator at 6.4 MHz, the ATtiny2313A/4313's for the oscillator at 4 MHz). 0x80 stands in for it.
+    /// </summary>
+    public byte SecondCalibration { get; init; } = 0x80;
+
     /// <summary>The flash size in words: 0x4000 (32 KB) on the ATmega328P.</summary>
     public int FlashWords { get; init; } = 0x4000;
 

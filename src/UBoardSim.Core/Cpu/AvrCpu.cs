@@ -426,6 +426,28 @@ public sealed class AvrCpu
     public (int Address, bool Write)? WatchHit { get; set; }
 
     /// <summary>
+    /// The period at which the data space repeats past its end, or 0 where accesses past the end read 0 and write
+    /// nothing. With a period, an address past the end is taken modulo the period, and one past the end of SRAM within
+    /// the period repeats SRAM from <see cref="SramStart"/> (the ATtiny2313A: 0x100 repeats 0x00, and 0xE0 repeats
+    /// 0x60).
+    /// </summary>
+    public int DataSpaceRepeat { get; set; }
+
+    /// <summary>The first data address of internal SRAM, for <see cref="DataSpaceRepeat"/>.</summary>
+    public int SramStart { get; set; } = 0x100;
+
+    /// <summary>The address <paramref name="address"/> reaches, with <see cref="DataSpaceRepeat"/>.</summary>
+    private int Repeated(int address)
+    {
+        if (0 == DataSpaceRepeat || (uint)address < (uint)Data.Length || 0 > address)
+        {
+            return address;
+        }
+        int inPeriod = address % DataSpaceRepeat;
+        return inPeriod < SramStart ? inPeriod : SramStart + (inPeriod - SramStart) % (Data.Length - SramStart);
+    }
+
+    /// <summary>
     /// Reads a data-space byte the way an instruction does: through a read hook if one is set, or from external memory
     /// (adding the access's extra cycles) above internal SRAM.
     /// </summary>
@@ -435,6 +457,7 @@ public sealed class AvrCpu
         {
             WatchHit = (address, false);
         }
+        address = Repeated(address);
         if (IsExternal(address))
         {
             Cycles += ExternalData!.ByteAccessCycles(address);
@@ -461,6 +484,7 @@ public sealed class AvrCpu
         {
             WatchHit = (address, true);
         }
+        address = Repeated(address);
         if (IsExternal(address))
         {
             Cycles += ExternalData!.ByteAccessCycles(address);

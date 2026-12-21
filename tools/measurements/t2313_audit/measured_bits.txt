@@ -1,0 +1,11 @@
+ATtiny2313A, t2313_bits.c (MPLAB PICkit 5, 5.0 V, internal 8 MHz RC, CLKPR 0). EEPROM:
+00 00 10 80 00 09 09 00 0a 01 00
+
+UCSRB after writing 0x02 (RXB8 alone):          00
+UCSRB after writing 0x12 (RXEN, RXB8):          10   (RXB8 is not written)
+SPMCSR after writing 0x80, then 0x00:           80, 00
+WDTCR after writing 0x09 (WDE, WDP0) alone:     09   (no WDCE needed to set WDE or change WDP)
+WDTCR after writing 0x01 (WDP0) alone:          09   (WDE stays set without WDCE)
+USICR after writing 0x02 (USICLK, USICS 00):    00   (a strobe)
+USICR after writing 0x0A (USICS1, USICLK):      0a   (stored)
+I/O 0x1F at start, after writing 0x00:          01, 00

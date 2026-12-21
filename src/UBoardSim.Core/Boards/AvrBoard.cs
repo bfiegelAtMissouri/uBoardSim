@@ -49,6 +49,26 @@ public abstract class AvrBoard : IBoard
     /// <summary>The CPU clock frequency now, after CLKPR: what the peripherals time themselves by.</summary>
     private double CurrentClockHz() => Clock.Frequency;
 
+    /// <summary>
+    /// The CPU clock as the EEPROM's write timer counts it: the calibrated RC oscillator times EEPROM writes, so on a
+    /// chip whose OSCCAL curve was measured, an OSCCAL away from the calibration byte changes a write's time by the
+    /// oscillator's change, and not by the CPU clock's. An ATtiny2313A took the same CPU cycles for a write with OSCCAL
+    /// 0x20 below its calibration byte (tools/measurements/t2313_audit).
+    /// </summary>
+    private double EepromClockHz()
+    {
+        if (Chip.OscillatorCalibration is not { } calibration)
+        {
+            return Clock.Frequency;
+        }
+        double nominalHz = ClockSource is { Kind: AvrClockSourceKind.CalibratedRc, OscillatorHz: { } rcHz } ? rcHz : 8e6;
+        if (!calibration.Measured(nominalHz))
+        {
+            return Clock.Frequency;
+        }
+        return Clock.Frequency * nominalHz / calibration.FrequencyHz(Cpu.Data[calibration.OSCCAL], Fuses, nominalHz);
+    }
+
     /// <summary>The frequency of the clock source (the oscillator, crystal, or external clock), in hertz.</summary>
     public long SourceFrequencyHz { get; private set; }
 
@@ -208,6 +228,8 @@ public abstract class AvrBoard : IBoard
             HalveVectorAddresses = chip.HalveVectorAddresses,
             Instructions = chip.Instructions,
             UndefinedOpcodes = chip.UndefinedOpcodes,
+            DataSpaceRepeat = chip.DataSpaceRepeat,
+            SramStart = chip.RegisterSpace,
             StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
         Execution = new Debugging.AvrExecutionControl(Cpu);
@@ -262,7 +284,7 @@ public abstract class AvrBoard : IBoard
             ClockHz = CurrentClockHz,
         };
         EepromBackend = eepromBackend ?? new EepromMemoryBackend(chip.Eeprom.Size);
-        Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz) { ClockHz = CurrentClockHz };
+        Eeprom = new AvrEeprom(Cpu, EepromBackend, chip.Eeprom, frequencyHz) { ClockHz = EepromClockHz };
         if (null != chip.SerialProgramming)
         {
             SerialProgramming = new AvrSerialProgramming(Cpu, chip.SerialProgramming, Cpu.GpioByPort, EepromBackend,
@@ -279,7 +301,7 @@ public abstract class AvrBoard : IBoard
         {
             Cpu.WriteHooks[calibration.OSCCAL] = (value, _, _, _) =>
             {
-                Cpu.Data[calibration.OSCCAL] = value;
+                Cpu.Data[calibration.OSCCAL] = (byte)(value & calibration.WritableBits);
                 TuneRcOscillator();
                 return true;
             };
@@ -713,12 +735,13 @@ public abstract class AvrBoard : IBoard
     /// </summary>
     private void TuneRcOscillator()
     {
-        if (Chip.OscillatorCalibration is not { EvenValueMegahertz: not null } calibration
-            || ClockSource is not { Kind: AvrClockSourceKind.CalibratedRc, OscillatorHz: { } nominalHz })
+        if (Chip.OscillatorCalibration is not { } calibration
+            || ClockSource is not { Kind: AvrClockSourceKind.CalibratedRc, OscillatorHz: { } nominalHz }
+            || !calibration.Measured(nominalHz))
         {
             return;
         }
-        long hz = (long)Math.Round(calibration.FrequencyHz(Cpu.Data[calibration.OSCCAL], Fuses.Calibration, nominalHz));
+        long hz = (long)Math.Round(calibration.FrequencyHz(Cpu.Data[calibration.OSCCAL], Fuses, nominalHz));
         if (hz != SourceFrequencyHz)
         {
             SourceFrequencyHz = hz;
@@ -855,7 +878,7 @@ public abstract class AvrBoard : IBoard
         Eeprom.Reset();
         if (Chip.OscillatorCalibration is { } calibration)
         {
-            Cpu.Data[calibration.OSCCAL] = Fuses.Calibration;
+            Cpu.Data[calibration.OSCCAL] = (byte)(Fuses.Calibration & calibration.WritableBits);
             TuneRcOscillator();
         }
         Clock.Reset();

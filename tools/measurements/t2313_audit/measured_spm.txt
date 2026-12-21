@@ -1,0 +1,13 @@
+ATtiny2313A SPM page erase and page write, t2313_spm.c (MPLAB PICkit 5, 5.0 V, internal 8 MHz RC, CLKPR 0). EEPROM:
+extended fuse 0xFF: 00 ff 02 00 00 11 22 29 00 02 00 00 11 22
+extended fuse 0xFE: 00 fe af 10 00 ff ff 2c 00 b0 10 00 f0 a5
+
+                                         SELFPRGEN unprogrammed (0xFF)    programmed (0xFE)
+page erase, Timer/Counter1 CK/8 counts   2 (the CPU ran on)               0x10AF = 4271 (34168 cycles, 4.271 ms)
+SPMCSR right after the erase             00                               00
+page bytes 0 and 1 after the erase       11 22 (not erased)               ff ff
+16 buffer loads, counts                  0x29 = 41                        0x2C = 44
+page write, counts                       2 (the CPU ran on)               0x10B0 = 4272 (34176 cycles)
+SPMCSR right after the write             00                               00
+page bytes 0 and 1 after the write       11 22 (not written)              f0 a5
+The extended fuse was set back to 0xFF.

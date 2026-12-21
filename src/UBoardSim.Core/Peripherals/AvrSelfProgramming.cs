@@ -39,9 +39,15 @@ public sealed record AvrSelfProgrammingConfig
     public bool LpmReadsLb2WithLb1 { get; init; }
 
     /// <summary>True when the signature row's byte 3 is a second calibration byte (the ATtiny25/45/85's for the
-    /// oscillator at 6.4 MHz, the ATtiny2313A/4313's at 4 MHz), read as <see cref="AvrFuses.Calibration"/>; otherwise
-    /// it is reserved and reads 0xFF.</summary>
+    /// oscillator at 6.4 MHz, the ATtiny2313A/4313's at 4 MHz), read as <see cref="AvrFuses.SecondCalibration"/>;
+    /// otherwise it is reserved and reads 0xFF.</summary>
     public bool SecondCalibrationByte { get; init; }
+
+    /// <summary>True on the parts without a boot loader section, whose extended fuse bit 0 is SELFPRGEN: while it is
+    /// unprogrammed, SPM loads no buffer word and erases and writes no page, and the CPU runs on, as an ATtiny2313A
+    /// measured (tools/measurements/t2313_audit); RFLB still writes the lock bits where
+    /// <see cref="LockBitsWritable"/>, as the ATtiny85 and the ATtiny2313A measured.</summary>
+    public bool RequiresSelfprgen { get; init; }
 
     /// <summary>The words in a flash page: 64 on the ATmega328P, 128 on the ATmega2560.</summary>
     public required int PageWords { get; init; }
@@ -87,6 +93,7 @@ public static class AvrSelfProgrammingConfigs
         NrwwStartWord = 0,
         ProgrammingSeconds = 4.5e-3,
         HasBootSection = false,
+        RequiresSelfprgen = true,
         LockBitsWritable = false,
         SecondCalibrationByte = secondCalibration,
         EECR = 0x3C,
@@ -276,6 +283,11 @@ public sealed class AvrSelfProgramming
         {
             return;
         }
+        if (config.RequiresSelfprgen && 0 != (fuses.Extended & 0x01) && (BLBSET | SPMEN) != operation)
+        {
+            Disarm(); // SELFPRGEN unprogrammed
+            return;
+        }
         int z = Z;
         switch (operation)
         {
@@ -402,7 +414,7 @@ public sealed class AvrSelfProgramming
                 0 => fuses.Signature[0],
                 1 => fuses.Calibration,
                 2 => fuses.Signature[1],
-                3 when config.SecondCalibrationByte => fuses.Calibration,
+                3 when config.SecondCalibrationByte => fuses.SecondCalibration,
                 4 => fuses.Signature[2],
                 _ => 0xFF,
             };

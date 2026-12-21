@@ -1,0 +1,16 @@
+ATtiny2313A, t2313_lockbits.c (MPLAB PICkit 5, 5.0 V), factory fuses, run at 8 MHz (CLKPR 0). EEPROM:
+64 ff ff df 01 02 09 09 09 09 09 09 09 09 b0 10 00 64 fc ff df
+
+LPM with RFLB before the SPM, Z = 0..3:   64 ff ff df  (low fuse, lock, extended fuse, high fuse)
+TCNT0 (CK/8) before and after the SPM:    01 02        (the CPU did not halt)
+SPMCSR in 8 cycles after the SPM:         09 09 09 09 09 09 09 09
+Timer/Counter1 (CK/8) until SPMEN clear:  0x10B0 = 4272 counts, 34176 cycles, 4.27 ms
+SPMCSR after:                             00
+LPM with RFLB after, Z = 0..3:            64 fc ff df
+programmer read of lock after the run:    0xfe
+
+Serial programming (GAPS.md G12), with avrdude 8.3 on the PICkit 5:
+lock 0xFE (mode 2): the flash and EEPROM read back as written; an EEPROM write failed verification (byte 100 still 0xff)
+lock 0xFC (mode 3): the flash and EEPROM read all 0xff; an EEPROM write failed verification; the fuses and signature
+                    read normally
+chip erase: lock 0xff; the fuses stayed L 0x64, H 0xDF, E 0xFF

@@ -179,10 +179,13 @@ public static class AttinyX313Configs
         Ain1Pin = 1,
     };
 
-    /// <summary>The EEPROM of <paramref name="size"/> bytes (128 or 256), addressed by EEAR alone.</summary>
+    /// <summary>The EEPROM of <paramref name="size"/> bytes (128 or 256), addressed by EEAR alone. An erase or a write
+    /// alone takes 1.772 ms and both 3.406 ms (14176 and 27248 cycles of the 8 MHz oscillator), as an ATtiny2313A
+    /// measured (tools/measurements/t2313_audit).</summary>
     public static AvrEepromConfig Eeprom(int size) => AttinyX5Configs.Eeprom(size) with
     {
         EepromReadyInterrupt = 17, EEARH = 0,
+        AtomicSeconds = 3.406e-3, EraseOnlySeconds = 1.772e-3, WriteOnlySeconds = 1.772e-3,
     };
 
     /// <summary>The watchdog: WDTCSR at the other ATtiny chips' address.</summary>

@@ -303,6 +303,79 @@ public class AttinyX313Tests
         Assert.Equal(0x3C, chip.EepromBackend.ReadMemory(0xFF));
     }
 
+    [Fact(DisplayName = "ATtiny2313A/4313 OSCCAL, as an ATtiny2313A measured: a reset loads the 8 MHz calibration byte, bit 7 reads 0, and a write moves the 8 MHz oscillator along its measured curve")]
+    public void OscillatorCalibration()
+    {
+        const int OSCCAL = 0x51;
+        var chip = Chip(config: AvrChipConfigs.Attiny2313);
+        Assert.Equal(0x61, chip.Cpu.ReadData(OSCCAL));
+        Assert.Equal(8_000_000, chip.Clock.Frequency);
+        chip.Cpu.WriteData(OSCCAL, 0xFF);
+        Assert.Equal(0x7F, chip.Cpu.ReadData(OSCCAL));
+        Assert.InRange(chip.Clock.Frequency, 13_530_000, 13_550_000); // 27487 / 16240 of 8 MHz
+        chip.Cpu.WriteData(OSCCAL, 0x00);
+        Assert.InRange(chip.Clock.Frequency, 3_265_000, 3_275_000); // 6638 / 16240
+        chip.PowerOn();
+        Assert.Equal(0x61, chip.Cpu.ReadData(OSCCAL));
+        Assert.Equal(8_000_000, chip.Clock.Frequency);
+    }
+
+    [Fact(DisplayName = "ATtiny2313A/4313 OSCCAL with the 4 MHz oscillator (low fuse 0x62, CKDIV8 cleared): a reset loads the 8 MHz calibration byte, so the oscillator runs at 3.79 MHz until the program loads the second calibration byte (signature row byte 3), as an ATtiny2313A measured")]
+    public void OscillatorCalibrationFourMegahertz()
+    {
+        const int OSCCAL = 0x51, CLKPR = 0x46;
+        var config = AvrChipConfigs.Attiny2313;
+        var chip = new AttinyX313Chip(config, 4_000_000, config.DefaultFuses with { Low = 0x62 });
+        chip.Cpu.WriteData(CLKPR, 0x80);
+        chip.Cpu.WriteData(CLKPR, 0x00);
+        Assert.Equal(0x61, chip.Cpu.ReadData(OSCCAL));
+        Assert.InRange(chip.Clock.Frequency, 3_785_000, 3_792_000); // 7745 / 8176 of 4 MHz
+        chip.Cpu.WriteData(OSCCAL, 0x64);
+        Assert.Equal(4_000_000, chip.Clock.Frequency);
+    }
+
+    [Fact(DisplayName = "ATtiny2313A data space past its end, as measured: 0xE0 to 0xFF repeat SRAM from 0x60, and 0x100 and up repeat the first 256 bytes, registers and I/O included")]
+    public void DataSpaceRepeats()
+    {
+        var chip = Chip(config: AvrChipConfigs.Attiny2313);
+        chip.Cpu.WriteData(0x7C, 0xA0);
+        Assert.Equal(0xA0, chip.Cpu.ReadData(0xFC));
+        Assert.Equal(0xA0, chip.Cpu.ReadData(0x17C));
+        Assert.Equal(0xA0, chip.Cpu.ReadData(0x27C));
+        chip.Cpu.WriteData(0xE0, 0x5A);
+        Assert.Equal(0x5A, chip.Cpu.ReadData(0x60));
+        chip.Cpu.WriteData(0x33, 0x3C); // GPIOR0
+        chip.Cpu.WriteData(0xB3, 0x96);
+        Assert.Equal(0x3C, chip.Cpu.ReadData(0x133));
+        chip.Cpu.WriteData(0x185, 0xC3);
+        Assert.Equal(0xC3, chip.Cpu.ReadData(0x85));
+    }
+
+    [Fact(DisplayName = "ATtiny2313A EEPROM times, as measured at 8 MHz: an erase or a write alone takes 14176 cycles and both 27248, and with OSCCAL 0x20 below the calibration byte a write takes the same cycles, since the calibrated oscillator times it")]
+    public void EepromTimes()
+    {
+        const int OSCCAL = 0x51;
+        long Time(AttinyX313Chip chip, int eepm)
+        {
+            chip.Cpu.WriteData(EEAR, 5);
+            chip.Cpu.WriteData(EEDR, 0x55);
+            chip.Cpu.WriteData(EECR, (byte)((eepm << 4) | 0x04)); // EEMPE
+            chip.Cpu.WriteData(EECR, (byte)((eepm << 4) | 0x06)); // EEPE
+            long start = chip.Cpu.Cycles;
+            while (0 != (chip.Cpu.ReadData(EECR) & 0x02))
+            {
+                chip.Step();
+            }
+            return chip.Cpu.Cycles - start;
+        }
+        var tiny = Chip(config: AvrChipConfigs.Attiny2313);
+        Assert.InRange(Time(tiny, 1), 14_170, 14_185); // erase only
+        Assert.InRange(Time(tiny, 2), 14_170, 14_185); // write only
+        Assert.InRange(Time(tiny, 0), 27_240, 27_255); // erase and write
+        tiny.Cpu.WriteData(OSCCAL, 0x41);
+        Assert.InRange(Time(tiny, 0), 27_240, 27_255);
+    }
+
     [Fact(DisplayName = "DWDR without a debugger: I/O 0x27 reads 0xFF and ignores writes on the ATtiny2313A and ATtiny4313, as an ATtiny2313A measured")]
     public void DebugWireDataRegister()
     {
