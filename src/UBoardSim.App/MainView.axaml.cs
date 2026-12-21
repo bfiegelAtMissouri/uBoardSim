@@ -95,7 +95,7 @@ public partial class MainView : UserControl
                 simulationProbe = simulation?.CreateLogicProbe();
             }
             return simulationProbe;
-        });
+        }, () => CircuitSimulation.ProbePoints(Canvas.Project, Canvas.Library).Select(pin => pin.ToString()).ToArray());
         ViewTabs.Items.Add(new TabItem { Header = "Logic analyzer", Content = Analyzer });
         Meter = new MeterView(() => runner?.Simulation);
         BottomTabs.Items.Add(new TabItem { Header = "Meter", Content = Meter });
@@ -1118,6 +1118,7 @@ public partial class MainView : UserControl
         };
         Canvas.SetRun(run);
         Schematic.Run = run;
+        Analyzer.Poll(); // a recording armed before the run starts here, before the first step
         runner.Start();
         RunButton.IsEnabled = false;
         StopButton.IsEnabled = true;
@@ -1139,6 +1140,7 @@ public partial class MainView : UserControl
         KeepSerialProgramming(runner.Simulation);
         FlushSerial();
         runner = null;
+        Analyzer.Poll(); // the stopped run's probe goes now, so Record arms for the next run
         Canvas.SetRun(null);
         Schematic.Run = null;
         Schematic.InvalidateVisual();

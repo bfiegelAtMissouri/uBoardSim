@@ -15,10 +15,14 @@ public sealed partial class CircuitSimulation
     /// is on its strip's net, which a part's pin in it already reaches), the board's first, in the order of the
     /// project's parts.
     /// </summary>
-    public IReadOnlyList<PinRef> ProbePoints()
+    public IReadOnlyList<PinRef> ProbePoints() => ProbePoints(Project, library, BoardId);
+
+    /// <summary>The probe points of <paramref name="project"/> before it runs, as <see cref="ProbePoints()"/> gives
+    /// them while it runs, with <paramref name="firstPart"/>'s pins first.</summary>
+    public static IReadOnlyList<PinRef> ProbePoints(Project project, PartLibrary library, string? firstPart = null)
     {
         var points = new List<PinRef>();
-        foreach (var part in Project.Parts.OrderBy(p => BoardId == p.Id ? 0 : 1))
+        foreach (var part in project.Parts.OrderBy(p => firstPart == p.Id ? 0 : 1))
         {
             if (part.Type.StartsWith("breadboard", StringComparison.Ordinal)) continue;
             var definition = library.Definition(part.Type);

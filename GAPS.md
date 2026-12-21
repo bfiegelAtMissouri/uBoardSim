@@ -54,7 +54,9 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
   power-down and power-save, where the oscillator stops, and keeps it running in the others. A DIP ATmega328P, with
-  CKOUT programmed, can show it on a logic analyzer or oscilloscope.
+  CKOUT programmed, can show it on a logic analyzer or oscilloscope. Planned: the ATmega328P in the STK500 at a
+  3.3 V VTARGET (the Pico's inputs are not 5 V tolerant), stepping through the sleep modes with a marker pin, and the
+  Pico counting CLKO's edges in each mode with a PIO program.
 
 - **V4. DWDR without a debugger.** With DWEN unprogrammed, DWDR reads 0xFF and ignores writes on the ATmega328P (an
   Arduino Uno, `tools/measurements/v2_timers`), on the ATtiny85 (`tools/measurements/t85_audit`), and on the
@@ -1419,7 +1421,9 @@ circuit.
   adapter that loads its program and joins its GPIO to the nets, and its turns with the design's other
   microcontrollers, as the XIAO's are, and their chips are to be checked for what the C3 needed first (pads starting
   as the silicon's, and matrix output signals driving the pins). The Fio is simulated but not in the parts list
-  either. On the XIAO:
+  either. The Feather ESP32-S3 Reverse TFT (Adafruit 5691: the same chip, the TFT on the other side of the board, and
+  three user buttons on D0, D1, and D2) is not simulated at all; the digital electronics labs have both Feathers.
+  On the XIAO:
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, and
     I2C0's SDA and SCL drive it; SPI2's and the RMT's signals leave the pin undriven, so an SPI part wired on the
     breadboard does not work: SPI reaches only devices attached in code (`XiaoEsp32C3.SpiDevice`), as in its window.
@@ -1610,11 +1614,13 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. B1, so the labs can run with their circuits: the ESP32-S3 boards on the breadboard (their UARTs and I2C on the pins,
-   as the XIAO's are); then B2.
-2. Debugging: D2.
-3. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice; then the AVR (with U2),
-   the ESP32-C3's RISC-V core, and the Cortex-M0+; U3 when it is wanted.
+1. B1, so the labs can run with their circuits: the Feather ESP32-S3 TFT and the Feather ESP32-S3 Reverse TFT, with
+   its three buttons, on the breadboard (their UARTs and I2C on the pins, as the XIAO's are); then the other ESP32
+   boards and B2.
+2. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice, so the app's layout is
+   settled before manuals describe it; then the AVR (with U2), the ESP32-C3's RISC-V core, and the Cortex-M0+; U3
+   when it is wanted.
+3. Debugging: D2.
 4. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.

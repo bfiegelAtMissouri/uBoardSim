@@ -18,7 +18,8 @@ namespace UBoardSim.App;
 /// and read the waveforms with protocol decoders (UART, SPI, I2C, I2S) drawn under them and listed beside them. The
 /// wheel zooms about the pointer and dragging pans. A recording can be saved as a Value Change Dump (.vcd) file for
 /// PulseView or GTKWave. The probe comes from <c>source</c>, asked again a few times a second: a new probe (a new run
-/// or a new board) ends the recording and lists its channels.
+/// or a new board) ends the recording and lists its channels. With <c>idleChannels</c>, the channels are listed before a
+/// run too, and Record then arms the analyzer: the recording starts with the next run, from its first step.
 /// </summary>
 public sealed class LogicAnalyzerView : UserControl
 {
@@ -26,6 +27,9 @@ public sealed class LogicAnalyzerView : UserControl
     private const double DefaultSpanSeconds = 0.01;
 
     private readonly Func<ILogicProbe?> source;
+    private readonly Func<IReadOnlyList<string>>? idleChannels;
+    private IReadOnlyList<string> idleNames = [];
+    private bool armed;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly HashSet<string> selected = [];
     private readonly List<DecoderSpec> decoders = [];
@@ -60,9 +64,12 @@ public sealed class LogicAnalyzerView : UserControl
 
     /// <param name="source">The probe of the running simulation, or null when nothing runs. It should return the same
     /// object while the same simulation runs.</param>
-    public LogicAnalyzerView(Func<ILogicProbe?> source)
+    /// <param name="idleChannels">The channels the next run's probe will offer, listed while nothing runs; null when
+    /// they are known only from a running probe.</param>
+    public LogicAnalyzerView(Func<ILogicProbe?> source, Func<IReadOnlyList<string>>? idleChannels = null)
     {
         this.source = source;
+        this.idleChannels = idleChannels;
         timer.Tick += (_, _) => Poll();
         AttachedToVisualTree += (_, _) => timer.Start();
         DetachedFromVisualTree += (_, _) =>
@@ -73,10 +80,13 @@ public sealed class LogicAnalyzerView : UserControl
 
         recordButton.Click += (_, _) =>
         {
-            if (null == recordingProbe) StartRecording();
-            else StopRecording();
+            if (null != recordingProbe) StopRecording();
+            else if (armed) Disarm();
+            else StartRecording();
         };
-        ToolTip.SetTip(recordButton, "Record the checked channels from now on, while the simulation runs");
+        ToolTip.SetTip(recordButton, null == idleChannels
+            ? "Record the checked channels from now on, while the simulation runs"
+            : "Record the checked channels from now on; before a run, record from the run's start");
         fitButton.Click += (_, _) => waves.Fit();
         zoomInButton.Click += (_, _) => waves.Zoom(0.5, 0.5);
         zoomOutButton.Click += (_, _) => waves.Zoom(2, 0.5);
@@ -153,6 +163,9 @@ public sealed class LogicAnalyzerView : UserControl
 
     public bool Recording => null != recordingProbe;
 
+    /// <summary>Whether the next run starts a recording.</summary>
+    public bool Armed => armed;
+
     /// <summary>The decoders' results, in the order of the decoders and then of time.</summary>
     public IReadOnlyList<DecodedItem> Decoded => decodedItems;
 
@@ -178,7 +191,17 @@ public sealed class LogicAnalyzerView : UserControl
             }
             probe = current;
             ListChannels();
-            if (null == probe && null == capture) Status("Run the simulation to record its signals.");
+            if (null != probe && armed)
+            {
+                armed = false;
+                StartRecording();
+            }
+            else if (null == probe && null == capture) Status(IdleText);
+        }
+        else if (null == probe && null != idleChannels)
+        {
+            var names = idleChannels();
+            if (!names.SequenceEqual(idleNames)) ListChannels();
         }
         if (null != recordingProbe && null != capture)
         {
@@ -191,7 +214,20 @@ public sealed class LogicAnalyzerView : UserControl
     {
         if (null == probe)
         {
-            Status("Run the simulation first.");
+            if (null == idleChannels)
+            {
+                Status("Run the simulation first.");
+            }
+            else if (!idleNames.Any(selected.Contains))
+            {
+                Status("Check the channels to record.");
+            }
+            else
+            {
+                armed = true;
+                recordButton.Content = "Cancel";
+                Status("Armed: the recording starts when the simulation runs.");
+            }
             return;
         }
         var indices = new List<int>();
@@ -213,6 +249,19 @@ public sealed class LogicAnalyzerView : UserControl
         BuildDecoderFields();
     }
 
+    /// <summary>Takes back a recording armed for the next run.</summary>
+    public void Disarm()
+    {
+        if (!armed) return;
+        armed = false;
+        recordButton.Content = "Record";
+        Status(IdleText);
+    }
+
+    private string IdleText => null == idleChannels
+        ? "Run the simulation to record its signals."
+        : "Check channels and press Record to record from the start of the next run.";
+
     public void StopRecording()
     {
         if (null == recordingProbe || null == capture) return;
@@ -231,6 +280,7 @@ public sealed class LogicAnalyzerView : UserControl
     /// channels starts from now.</summary>
     public void Clear()
     {
+        armed = false;
         if (null != recordingProbe)
         {
             recordingProbe.Stop();
@@ -246,7 +296,7 @@ public sealed class LogicAnalyzerView : UserControl
         recordButton.Content = "Record";
         exportButton.IsEnabled = false;
         ListChannels();
-        Status(null == probe ? "Run the simulation to record its signals." : "Cleared. Check channels and press Record.");
+        Status(null == probe ? IdleText : "Cleared. Check channels and press Record.");
     }
 
     private static string FormatChanges(LogicCapture recording) =>
@@ -257,12 +307,14 @@ public sealed class LogicAnalyzerView : UserControl
     private void ListChannels()
     {
         channelPanel.Children.Clear();
-        var names = probe?.ChannelNames ?? (IReadOnlyList<string>?)capture?.Channels ?? [];
+        if (null == probe && null != idleChannels) idleNames = idleChannels();
+        var names = probe?.ChannelNames ?? (null != idleChannels ? idleNames : capture?.Channels) ?? [];
         string filter = filterBox.Text ?? "";
         foreach (string name in names)
         {
             if (0 < filter.Length && !name.Contains(filter, StringComparison.OrdinalIgnoreCase) && !selected.Contains(name)) continue;
-            var box = new CheckBox { Content = name, IsChecked = selected.Contains(name), IsEnabled = null == recordingProbe };
+            // A TextBlock, not the string: a check box takes "_" in a string as an access key and hides it.
+            var box = new CheckBox { Content = new TextBlock { Text = name }, IsChecked = selected.Contains(name), IsEnabled = null == recordingProbe };
             box.IsCheckedChanged += (_, _) =>
             {
                 if (true == box.IsChecked) selected.Add(name);
@@ -275,7 +327,7 @@ public sealed class LogicAnalyzerView : UserControl
 
     /// <summary>The channels a decoder can read: the recording's, or the checked ones before a recording.</summary>
     private IReadOnlyList<string> DecoderChannels() =>
-        capture?.Channels ?? (probe?.ChannelNames.Where(selected.Contains).ToArray() ?? []);
+        capture?.Channels ?? (probe?.ChannelNames ?? idleNames).Where(selected.Contains).ToArray();
 
     private void BuildDecoderFields()
     {

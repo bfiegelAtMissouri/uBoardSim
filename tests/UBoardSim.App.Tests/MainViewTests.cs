@@ -1454,6 +1454,35 @@ public class MainViewTests
         view.Stop();
         analyzer.Poll();
         Assert.Same(capture, analyzer.Capture);
+
+        // Stopped, the design's pins are listed, and Record arms the analyzer: the next run records from its start.
+        analyzer.Poll();
+        analyzer.StartRecording();
+        Assert.True(analyzer.Armed);
+        Assert.False(analyzer.Recording);
+        view.Run();
+        Assert.False(analyzer.Armed);
+        Assert.True(analyzer.Recording);
+        Assert.Equal(0, analyzer.Capture!.StartSeconds);
+        view.Runner!.Advance(102);
+        analyzer.Poll();
+        analyzer.StopRecording();
+        Assert.Equal(["uno.D13"], analyzer.Capture!.Channels);
+        // The board's start-up delay, then D13's first rise, all in the recording.
+        var (firstSeconds, firstLevel) = analyzer.Capture.EdgesOf(0)[0];
+        Assert.InRange(firstSeconds, 0.06, 0.07);
+        Assert.True(firstLevel);
+        Assert.InRange(analyzer.Capture.EdgesOf(0).Count, 550, 630);
+        view.Stop();
+
+        // Record again arms; pressed once more, it takes the arming back.
+        analyzer.StartRecording();
+        Assert.True(analyzer.Armed);
+        analyzer.Disarm();
+        Assert.False(analyzer.Armed);
+        view.Run();
+        Assert.False(analyzer.Recording);
+        view.Stop();
     });
 
     [Fact(DisplayName = "App: a 555 blinker on the breadboard, powered by a bench supply with no board, runs and blinks its LED")]
