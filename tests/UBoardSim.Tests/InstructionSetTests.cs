@@ -111,11 +111,13 @@ public class InstructionSetTests
         }
     }
 
-    [Theory(DisplayName = "ATmega328P, ATmega2560, ATtiny84, and ATtiny24: the instructions of other cores run as an Arduino Uno and Mega and an ATtiny84A measured them, each reported: XCH, LAS, LAC, LAT, and DES as NOP, SPM Z+ as SPM, and without ELPM, ELPM, EIJMP, and EICALL as LPM, IJMP, and ICALL")]
+    [Theory(DisplayName = "ATmega328P, ATmega2560, ATtiny84, ATtiny24, ATtiny2313A, and ATtiny4313: the instructions of other cores run as an Arduino Uno and Mega, an ATtiny84A, and an ATtiny2313A measured them, each reported: XCH, LAS, LAC, LAT, and DES as NOP, SPM Z+ as SPM, and without ELPM, ELPM, EIJMP, and EICALL as LPM, IJMP, and ICALL")]
     [InlineData(BoardKinds.Atmega328p)]
     [InlineData("arduino-mega-2560")]
     [InlineData(BoardKinds.Attiny84)]
     [InlineData(BoardKinds.Attiny24)]
+    [InlineData(BoardKinds.Attiny2313)]
+    [InlineData(BoardKinds.Attiny4313)]
     public void MissingInstructionsAsMeasured(string type)
     {
         bool mega = "arduino-mega-2560" == type;
@@ -163,10 +165,11 @@ public class InstructionSetTests
         Assert.Equal(3, elpm.Cpu.Cycles - elpmStart);
     }
 
-    [Theory(DisplayName = "SPM takes 4 cycles, as an Arduino Uno and Mega measured it outside the boot section and an ATtiny84A measured it")]
+    [Theory(DisplayName = "SPM takes 4 cycles, as an Arduino Uno and Mega measured it outside the boot section and an ATtiny84A and ATtiny2313A measured it")]
     [InlineData(BoardKinds.Atmega328p)]
     [InlineData("arduino-mega-2560")]
     [InlineData(BoardKinds.Attiny84)]
+    [InlineData(BoardKinds.Attiny2313)]
     public void SpmCycles(string type)
     {
         var board = BoardKinds.Create(type);
@@ -178,10 +181,12 @@ public class InstructionSetTests
         Assert.Equal(1, board.Cpu.PC);
     }
 
-    [Theory(DisplayName = "ATtiny84, ATtiny44, and ATtiny24: as an ATtiny84A measured them, MUL, MULS, MULSU, FMUL, FMULS, and FMULSU run as NOP, JMP and CALL run, and ELPM Rd, Z and ELPM Rd, Z+ run as LPM Rd, Z and LPM Rd, Z+, each reported")]
+    [Theory(DisplayName = "ATtiny84, ATtiny44, ATtiny24, ATtiny4313, and ATtiny2313A: as an ATtiny84A and an ATtiny2313A measured them, MUL, MULS, MULSU, FMUL, FMULS, and FMULSU run as NOP, JMP and CALL run (past the end of the flash, wrapping), and ELPM Rd, Z and ELPM Rd, Z+ run as LPM Rd, Z and LPM Rd, Z+, each reported")]
     [InlineData(BoardKinds.Attiny84)]
     [InlineData(BoardKinds.Attiny44)]
     [InlineData(BoardKinds.Attiny24)]
+    [InlineData(BoardKinds.Attiny4313)]
+    [InlineData(BoardKinds.Attiny2313)]
     public void AttinyMissingInstructions(string type)
     {
         foreach (string source in new[] { "mul r20, r21", "muls r20, r21", "mulsu r20, r21", "fmul r20, r21", "fmuls r20, r21", "fmulsu r20, r21" })
@@ -204,6 +209,10 @@ public class InstructionSetTests
         Assert.Equal(4, callCycles);
         Assert.Equal(sp - 2, call.Cpu.SP);
         Assert.Equal([new AvrReservedOpcode(0, 0x940E, 0x940E)], callReports);
+        // Past the end of the flash, the PC wraps, as the ATtiny2313A's JMP and CALL to 0x0FFE landed at 0x3FE.
+        int flashWords = jmp.Cpu.ProgramMemory.Length;
+        Assert.Equal(0x80, RunReported(type, Words($"jmp 0x{2 * flashWords + 0x100:X}")).Board.Cpu.PC);
+        Assert.Equal(0x80, RunReported(type, Words($"call 0x{2 * flashWords + 0x100:X}")).Board.Cpu.PC);
         // Z = 0 reads the opcode's own low byte.
         var (elpm, elpmReports, elpmCycles) = RunReported(type, [0x9146]); // ELPM r20, Z
         Assert.Equal(0x46, elpm.Cpu.Data[20]);
@@ -393,11 +402,13 @@ public class InstructionSetTests
         return board;
     }
 
-    [Theory(DisplayName = "ATmega328P, ATmega2560, ATtiny84, and ATtiny24: reserved opcodes run as the neighbors an Arduino Uno and Mega and an ATtiny84A measured: RET and RETI, IJMP and ICALL, BLD, BST, SBRC, and SBRS without bit 3, and erased flash as SBRS r31, 7")]
+    [Theory(DisplayName = "ATmega328P, ATmega2560, ATtiny84, ATtiny24, ATtiny2313A, and ATtiny4313: reserved opcodes run as the neighbors an Arduino Uno and Mega, an ATtiny84A, and an ATtiny2313A measured: RET and RETI, IJMP and ICALL, BLD, BST, SBRC, and SBRS without bit 3, and erased flash as SBRS r31, 7")]
     [InlineData(BoardKinds.Atmega328p)]
     [InlineData("arduino-mega-2560")]
     [InlineData(BoardKinds.Attiny84)]
     [InlineData(BoardKinds.Attiny24)]
+    [InlineData(BoardKinds.Attiny2313)]
+    [InlineData(BoardKinds.Attiny4313)]
     public void MeasuredReservedOpcodes(string type)
     {
         int sp = BoardKinds.Create(type).Cpu.SP;

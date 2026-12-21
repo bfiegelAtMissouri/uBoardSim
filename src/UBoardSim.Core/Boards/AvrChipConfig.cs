@@ -407,13 +407,17 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny2313A or ATtiny4313, which differ only in their memory sizes. SRAM starts at 0x60. The fuses choose the
     /// clock (<see cref="AvrClockSource.AttinyX313"/>): XTAL1 is PA0, XTAL2 PA1, and CLKO PD2. The power-on reset
-    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling).
+    /// thresholds are taken as the other ATtiny chips' typical values (1.4 V rising, 1.3 V falling). Undefined opcodes
+    /// and DWDR, which the datasheet gives no address, are as an ATtiny2313A measured them
+    /// (tools/measurements/g19_attiny2313a).
     /// </summary>
     private static AvrChipConfig AttinyX313(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
     {
         Name = name,
         Instructions = AvrInstructionGroups.None,
+        UndefinedOpcodes = AvrUndefinedOpcodes.AsAttiny,
+        DebugWireDataRegister = 0x47, // I/O 0x27
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,

@@ -59,7 +59,10 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   family (the ATtiny25 and 45, and the ATtiny24 and 44), which share a datasheet and core and differ only in memory.
   The ATmega48 to 168 are not measured and keep DWDR as plain storage.
 - **V5. ATtiny2313A DWDR.** The ATtiny2313A/4313 datasheet describes DWDR but gives it no address, and its register
-  summary lists 0x1F as reserved. The ATtiny2313A can show whether any I/O address behaves as DWDR.
+  summary lists 0x1F and 0x27 as reserved. Measured on an ATtiny2313A (`tools/measurements/g19_attiny2313a`): I/O
+  0x27, DWDR's address on the ATtiny24/44/84, reads 0xFF and ignores writes, as DWDR does there, and the simulator
+  makes it DWDR on the ATtiny2313A and 4313. Open: I/O 0x1F read 0x01 at reset and 0x00 after writing 0x5A, which
+  no documented register explains; the simulator keeps it as a reserved address.
 
 ## Every AVR chip
 
@@ -73,9 +76,11 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   MUL, MULS, MULSU, FMUL, FMULS, and FMULSU run as NOP (one cycle); JMP and CALL run, in 3 and 4 cycles; ELPM Rd, Z
   and ELPM Rd, Z+ run as LPM Rd, Z and LPM Rd, Z+; SPM takes 4 cycles; and 0x95B8 does not reset the watchdog (a
   16 ms watchdog reset the chip during a loop of it, and not during a loop of WDR). The simulator runs the ATtiny24,
-  44, and 84 as measured: they differ only in memory. Still open: the ATmega48PA, 88PA, and 168PA, the ATtiny25/45/85,
-  and the ATtiny2313A/4313, which run reserved opcodes as NOP and stop at instructions they lack (the ATtiny2313A can
-  be measured on the PICkit 5); ELPM Rd, Z and ELPM Rd, Z+ on the ATmega328P, which stop; and whether 0x95B8 resets
+  44, and 84 as measured: they differ only in memory. An ATtiny2313A measured the same cases
+  (`tools/measurements/g19_attiny2313a`) with the same results, and JMP and CALL to 0x0FFE, past its 1K words of
+  flash, landed at 0x3FE, so its PC wraps; the simulator runs the ATtiny2313A and 4313 as measured. Still open: the
+  ATmega48PA, 88PA, and 168PA and the ATtiny25/45/85, which run reserved opcodes as NOP and stop at instructions they
+  lack; ELPM Rd, Z and ELPM Rd, Z+ on the ATmega328P, which stop; and whether 0x95B8 resets
   the ATmega parts' watchdog.
 
 ### Clocks
@@ -1573,7 +1578,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 2. Debugging: D2.
 3. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice; then the AVR (with U2),
    the ESP32-C3's RISC-V core, and the Cortex-M0+; U3 when it is wanted.
-4. The rest of G19, and V5, on the ATtiny2313A with the PICkit 5; V3 on a DIP ATmega328P.
+4. V5's I/O 0x1F on the ATtiny2313A with the PICkit 5; V3 on a DIP ATmega328P.
 5. D4, then D6.
 6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
 7. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.

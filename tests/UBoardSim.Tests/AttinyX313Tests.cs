@@ -303,6 +303,19 @@ public class AttinyX313Tests
         Assert.Equal(0x3C, chip.EepromBackend.ReadMemory(0xFF));
     }
 
+    [Fact(DisplayName = "DWDR without a debugger: I/O 0x27 reads 0xFF and ignores writes on the ATtiny2313A and ATtiny4313, as an ATtiny2313A measured")]
+    public void DebugWireDataRegister()
+    {
+        const int DWDR = 0x47;
+        var tiny2313 = Chip(config: AvrChipConfigs.Attiny2313);
+        Assert.Equal(0xFF, tiny2313.Cpu.ReadData(DWDR));
+        tiny2313.Cpu.WriteData(DWDR, 0x5A);
+        Assert.Equal(0xFF, tiny2313.Cpu.ReadData(DWDR));
+        var tiny4313 = Chip();
+        tiny4313.Cpu.WriteData(DWDR, 0x5A);
+        Assert.Equal(0xFF, tiny4313.Cpu.ReadData(DWDR));
+    }
+
     [Fact(DisplayName = "ATtiny4313 chip: its pins are the 20-pin DIP's; on the breadboard it runs and drives PB0")]
     public void OnTheBreadboard()
     {
