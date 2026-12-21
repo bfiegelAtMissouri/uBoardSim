@@ -1,0 +1,22 @@
+# tests/Sketches/FeatherBus on an Adafruit Feather ESP32-S3 TFT with nothing on its headers, Arduino-ESP32 3.3.12
+# (USBMode=hwcdc, CDCOnBoot=cdc), command 'm' sent twice.
+== feather_bus
+uart 9600: rx IO_MUX=0x0B00 level=1 bytes=0, tx IO_MUX=0x1800 OUT_SEL=0x00F, IN_SEL=0x85
+uart 9600: ten bytes sent in 10457 us, back=0123456789
+uart 115200: rx IO_MUX=0x1B00 level=1 bytes=0, tx IO_MUX=0x1A00 OUT_SEL=0x00F, IN_SEL=0x85
+uart 115200: ten bytes sent in 903 us, back=0123456789
+i2c 100000: write=0 in 254 us, read=2 (00 12) in 348 us, none=2 in 147 us
+i2c 100000: SDA IO_MUX=0x1B00 PIN=0x4, LOW=199 HIGH=0xC466 HOLD=49 SAMPLE=99 START=199,199 STOP=199,199 CLK=0x200000
+i2c 400000: write=0 in 105 us, read=2 (00 12) in 132 us, none=2 in 146 us
+i2c 400000: SDA IO_MUX=0x1B00 PIN=0x4, LOW=199 HIGH=0xC466 HOLD=49 SAMPLE=99 START=199,199 STOP=199,199 CLK=0x200000
+== end
+== feather_bus
+uart 9600: rx IO_MUX=0x1B00 level=1 bytes=0, tx IO_MUX=0x1A00 OUT_SEL=0x00F, IN_SEL=0x85
+uart 9600: ten bytes sent in 10458 us, back=0123456789
+uart 115200: rx IO_MUX=0x1B00 level=1 bytes=0, tx IO_MUX=0x1A00 OUT_SEL=0x00F, IN_SEL=0x85
+uart 115200: ten bytes sent in 908 us, back=0123456789
+i2c 100000: write=0 in 253 us, read=2 (00 12) in 348 us, none=2 in 146 us
+i2c 100000: SDA IO_MUX=0x1B00 PIN=0x4, LOW=199 HIGH=0xC466 HOLD=49 SAMPLE=99 START=199,199 STOP=199,199 CLK=0x200000
+i2c 400000: write=0 in 105 us, read=2 (00 12) in 131 us, none=2 in 147 us
+i2c 400000: SDA IO_MUX=0x1B00 PIN=0x4, LOW=199 HIGH=0xC466 HOLD=49 SAMPLE=99 START=199,199 STOP=199,199 CLK=0x200000
+== end

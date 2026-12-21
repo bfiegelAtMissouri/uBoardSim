@@ -29,7 +29,8 @@ public sealed class Esp32S3Peripherals
 
     sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
-    public readonly Uart[] Uart = [new(), new(), new()];
+    /// <summary>UART0 to UART2, working on their lines in time.</summary>
+    public readonly Uart[] Uart = [new() { Timed = true }, new() { Timed = true }, new() { Timed = true }];
     public readonly UsbSerialJtag UsbSerialJtag = new(CpuHz);
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
@@ -75,6 +76,10 @@ public sealed class Esp32S3Peripherals
     /// UnRXD_IN_IDX share a number).</summary>
     public static readonly uint[] UartSignals = [12, 15, 18];
 
+    /// <summary>GPIO matrix signals of I2C0's and I2C1's SCL and SDA (ESP-IDF soc/gpio_sig_map.h: I2CEXTn_SCL_OUT_IDX
+    /// and I2CEXTn_SDA_OUT_IDX; the inputs have the same numbers).</summary>
+    public static readonly (uint Scl, uint Sda)[] I2cSignals = [(89, 90), (91, 92)];
+
     /// <summary>U0TXD's and U0RXD's pins, whose IO MUX function 0 is UART0.</summary>
     public const int Uart0TxPin = 43, Uart0RxPin = 44;
 
@@ -88,7 +93,8 @@ public sealed class Esp32S3Peripherals
     public readonly Rmt Rmt = new();
     public readonly GpSpi[] GpSpi = [new(), new()];
     public readonly Gdma Gdma = new();
-    public readonly I2c[] I2c = [new(), new()];
+    /// <summary>I2C0 and I2C1, driving SCL and SDA bit by bit.</summary>
+    public readonly I2c[] I2c = [new() { OnLines = true }, new() { OnLines = true }];
     public readonly Ledc Ledc = new();
     public readonly Pcnt Pcnt = new();
     public readonly I2s[] I2s = [new(), new()];
@@ -139,8 +145,8 @@ public sealed class Esp32S3Peripherals
             IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
             Gpio.SetPad(pin, IoMuxAtStart[pin]);
         }
-        // A pin the matrix routes an LEDC channel to carries the channel's wave, and a UART's TXD its line (high while
-        // idle); U0TXD also reaches GPIO43 through its IO MUX function 0.
+        // A pin the matrix routes an LEDC channel to carries the channel's wave, and a UART's TXD its frames, with RXD
+        // read from its pin; U0TXD and U0RXD also reach GPIO43 and 44 through their IO MUX function 0.
         for (int channel = 0; Ledc.Layout.Channels > channel; ++channel)
         {
             int ledcChannel = channel;
@@ -149,7 +155,18 @@ public sealed class Esp32S3Peripherals
         for (int n = 0; Uart.Length > n; ++n)
         {
             var uart = Uart[n];
-            Gpio.ConnectSignal(UartSignals[n], () => uart.TxLevel);
+            uint signal = UartSignals[n];
+            Gpio.ConnectSignal(signal, () => uart.TxLevel);
+            uart.RxLine = () => Gpio.InputSignal(signal);
+        }
+        // The I2C controllers' lines, open drain when the program sets PAD_DRIVER, as ESP-IDF does.
+        for (int n = 0; I2c.Length > n; ++n)
+        {
+            var i2c = I2c[n];
+            var (scl, sda) = I2cSignals[n];
+            Gpio.ConnectSignal(scl, () => i2c.SclOut);
+            Gpio.ConnectSignal(sda, () => i2c.SdaOut);
+            i2c.SdaLine = () => Gpio.InputSignal(sda, i2c.SdaOut);
         }
         Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : null;
         Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : null;

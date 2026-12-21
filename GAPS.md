@@ -731,7 +731,7 @@ returns 0.
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
 and no measurement below needs wiring. Every entry changes what some program can see. S3-3, S3-6, S3-7, S3-9, and
 S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
-S3-2, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-14, S3-15, S3-16, and S3-21, each with a proposed
+S3-2, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-15, S3-16, and S3-21, each with a proposed
 measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** Each core executes one instruction per CPU cycle, and CCOUNT counts instructions. The manual's
@@ -804,13 +804,15 @@ measurement; the others follow from the manual and the headers.
   SYSTEM_CPU_PER_CONF (CPUPERIOD_SEL and PLL_FREQ_SEL) select. Table 7.2-2 gives 80, 160, or 240 MHz from the PLL and
   XTAL_CLK or RC_FAST_CLK over PRE_DIV_CNT + 1, with XTAL_CLK / 2 (20 MHz) after reset (section 7.2.4.1), and Table
   7.2-4 makes the APB clock the CPU clock when the CPU does not run from the PLL. So the ROM and the second-stage
-  bootloader run at 240 MHz here, and a program that lowers the CPU frequency runs as fast as before. RC_SLOW_CLK is 136
-  kHz by default (section 7.2.3), and RTC_CNTL's choice of slow clock (the 32 kHz crystal or RC_FAST_CLK / 256) is not
-  read. The timer groups' RTC calibration (TIMG_RTCCALICFG) finishes at once and reports the slow clock's count whatever
-  RTC_CALI_CLK_SEL selects. SYSTEM_PERIP_CLK_EN0 and 1 read 0xFFFFFFFF at reset (the header: 0xF9C1E06F and 0x600) and
-  SYSTEM_SYSCLK_CONF 0x000A8001 (the header: 0x1), and a peripheral whose clock is gated keeps running and answering. To
-  measure: after `setCpuFrequencyMhz(80)`, print the change in `ESP.getCycleCount()` across `delay(1000)`: 80 million by
-  Table 7.2-2, 240 million in the simulator.
+  bootloader run at 240 MHz here, and a program that lowers the CPU frequency runs as fast as before. ESP-IDF's log
+  times until the application starts are too large for the same reason: the bootloader divides the cycle count by the
+  frequency it was told, so the 22 ms the ROM's messages take on UART0 at 115200 baud print as 264 ms (at 20 MHz, as the
+  ROM starts, 22). RC_SLOW_CLK is 136 kHz by default (section 7.2.3), and RTC_CNTL's choice of slow clock (the 32 kHz
+  crystal or RC_FAST_CLK / 256) is not read. The timer groups' RTC calibration (TIMG_RTCCALICFG) finishes at once and
+  reports the slow clock's count whatever RTC_CALI_CLK_SEL selects. SYSTEM_PERIP_CLK_EN0 and 1 read 0xFFFFFFFF at reset
+  (the header: 0xF9C1E06F and 0x600) and SYSTEM_SYSCLK_CONF 0x000A8001 (the header: 0x1), and a peripheral whose clock
+  is gated keeps running and answering. To measure: after `setCpuFrequencyMhz(80)`, print the change in
+  `ESP.getCycleCount()` across `delay(1000)`: 80 million by Table 7.2-2, 240 million in the simulator.
 - **S3-7. Resets, SYSTEM, and the boot mode.** Section 7.1.3's CPU reset resets only its core. Here a software CPU reset
   (RTC_CNTL_SW_PROCPU_RST) and the CPU reset stage of a timer group watchdog or of the RTC watchdog reset both cores and
   every peripheral and run the ROM again, as a core reset does, whatever RTC_CNTL_WDT_PROCPU_RESET_EN and
@@ -883,33 +885,32 @@ measurement; the others follow from the manual and the headers.
   SYSTIMER_CONF's stall enables do not stop a unit while a core is halted (D6). To measure: run an ESP-IDF `gptimer`
   with GPTIMER_CLK_SRC_XTAL at 1 MHz resolution for 1 s of `delay()` and print its count: 1,000,000 on the chip, and
   2,000,000 in the simulator, which divides the 80 MHz APB clock by the 40 the driver sets for the crystal.
-- **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the
-  RTC IO output), the LEDC channels, and the UARTs' TXD drive it, and U0TXD also reaches GPIO43 through its IO MUX
-  function 0 (U0RXD is read from GPIO44 the same way); but the UARTs send their bytes at once (S3-14), so their TXD
-  stays idle high. The other peripherals' outputs (the RMT, MCPWM, the sigma-delta modulator, SPI, I2C, and I2S) never
-  change a pin's level, so GPIO_IN and the peripherals that read pins (PCNT, the RMT receivers, MCPWM capture) do not
-  see them; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT, GPIO_IN read LEDC's
-  wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's did at the start of
-  an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no driver, and no
-  outside level reads low, as its header pins did. IO_MUX is storage apart from FUN_WPU, FUN_WPD, FUN_DRV (the
-  breadboard's output resistance), and MCU_SEL on GPIO43 and 44: FUN_IE (input enable), the other pins' MCU_SEL, the
-  sleep fields, and FILTER_EN do nothing. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's
-  GPIO_LL_INTR_ENA) acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0.
-  GPIO_FUNCn_IN_SEL_CFG reads 0x3C (constant low) at reset where the header gives 0 (which the chip holds is
-  unverified). To measure: drive a 1 kHz wave on the red LED's pin (GPIO13) with `ledcAttach` and count its rising edges
-  with an ESP-IDF PCNT channel on the same pin (its `io_loop_back` flag set); the chip counts about 1,000 a second, and
-  the simulator 0.
-- **S3-14. UART.** A byte written to UART_FIFO leaves at once, so the transmit FIFO always reads empty (TXFIFO_CNT 0)
-  and TXFIFO_EMPTY and TX_DONE stay raised, TX_DONE even at reset (the header's INT_RAW reset value is 0x2). RXFIFO_TOUT
-  rises as soon as the receive FIFO holds a byte, where section 26.4.4 waits for UART_RX_TOUT_THRHD idle bit times, and
-  the receive FIFO holds 128 bytes whatever UART_MEM_CONF's RX_SIZE (section 26.2: 1024 bytes of RAM shared by the three
-  UARTs' FIFOs). Received bytes arrive at the host's pace, not the baud rate's. Parity, frame, and break errors from the
-  line, hardware and software flow control, RS485, IrDA, AT command detection, the receive filter (RX_FILT), and wakeup
-  from light sleep are not modeled. 23 registers read other values at reset than the header gives: CLKDIV, CONF0, CONF1,
-  CLK_CONF, MEM_CONF, ID, DATE, and 11 others read 0 (CLKDIV 0x2B6, CONF0 0x1000001C, and CLK_CONF 0x03701000 in the
-  header), and LOWPULSE, HIGHPULSE, POSPULSE, and NEGPULSE read 0 where the header gives 0xFFF. To measure: time
-  `Serial1.write()` of 64 bytes and `Serial1.flush()` at 9600 baud with `micros()`; the line needs about 67 ms (640 bit
-  periods), and the simulator returns at once.
+- **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the RTC IO
+  output), the LEDC channels, the UARTs' TXD, and I2C0's and I2C1's SCL and SDA drive it, and U0TXD also reaches GPIO43
+  through its IO MUX function 0 (U0RXD is read from GPIO44 the same way). GPIO_IN and a peripheral's input signal read
+  these levels, but their edges raise no GPIO interrupt and do not reach the peripherals that count edges (PCNT, the RMT
+  receivers, MCPWM capture). The other peripherals' outputs (the RMT, MCPWM, the sigma-delta modulator, SPI, and I2S)
+  never change a pin's level; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT,
+  GPIO_IN read LEDC's wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's
+  did at the start of an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no
+  driver, and no outside level reads low, as its header pins did. IO_MUX is storage apart from FUN_WPU, FUN_WPD, FUN_DRV
+  (the breadboard's output resistance), and MCU_SEL on GPIO43 and 44: FUN_IE (input enable), the other pins' MCU_SEL,
+  the sleep fields, and FILTER_EN do nothing. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's GPIO_LL_INTR_ENA)
+  acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0. GPIO_FUNCn_IN_SEL_CFG
+  reads 0x3C (constant low) at reset where the header gives 0 (which the chip holds is unverified). To measure: drive a
+  1 kHz wave on the red LED's pin (GPIO13) with `ledcAttach` and count its rising edges with an ESP-IDF PCNT channel on
+  the same pin (its `io_loop_back` flag set); the chip counts about 1,000 a second, and the simulator 0.
+- **S3-14. UART.** The UARTs send and receive bit by bit at their baud rate, through the GPIO matrix or UART0's IO MUX
+  pins, with parity, frame, and break errors from the line. A Feather ESP32-S3 TFT and the simulator gave the same
+  pins, registers, and data for UART1 at 9600 and 115200 baud reading its own TX back (tools/measurements/feather_bus);
+  ten bytes and a flush took 35 us longer on the board at both rates, time the program spends outside the UART. Bytes a
+  board's window sends (`SendSerial`) still arrive at once. The receive and transmit FIFOs hold 128 bytes whatever
+  UART_MEM_CONF's RX_SIZE and TX_SIZE (section 26.2: 1024 bytes of RAM shared by the three UARTs' FIFOs). TX_IDLE_NUM's
+  gap between frames, sending a break, baud rate detection from the line (only a host's bytes count), hardware and
+  software flow control, RS485, IrDA, AT command detection, the receive filter (RX_FILT), and wakeup from light sleep
+  are not modeled. 23 registers read other values at reset than the header gives: CLKDIV, CONF0, CONF1, CLK_CONF,
+  MEM_CONF, ID, DATE, and 11 others read 0 (CLKDIV 0x2B6, CONF0 0x1000001C, and CLK_CONF 0x03701000 in the header), and
+  LOWPULSE, HIGHPULSE, POSPULSE, and NEGPULSE read 0 where the header gives 0xFFF.
 - **S3-15. USB Serial/JTAG.** The start-of-frame interrupt (SOF_INT) rises every 1/4000 s of CPU time, where a
   full-speed USB host sends one start of frame each 1 ms frame (the manual gives no period), and
   USB_SERIAL_JTAG_FRAM_NUM (Register 33.12) reads 0. A packet the program flushes reaches the host at once, as if a
@@ -928,16 +929,19 @@ measurement; the others follow from the manual and the headers.
   (0x02101190). To measure: time `SPI.transferBytes()` of 1,000 bytes at 1 MHz with `micros()`; the bus needs 8 ms, and
   the simulator takes only the CPU's time.
 - **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** I2C0 and I2C1 work only as masters: slave mode, 10-bit
-  addressing, a device stretching SCL, the SCL and SDA filters (FILTER_CFG), and the SCL timeouts (TO, SCL_ST_TIME_OUT,
-  and SCL_MAIN_ST_TIME_OUT) are not modeled, the pins are not driven, and a device on the board's bus sees every
-  transaction whatever pins the program routes; 14 I2C registers read other values at reset than the header gives (CTR
-  0, where the header gives 0x20B, and FIFO_CONF 0, where it gives 0x408B, for example). The I2S controllers drive no
-  bit clock, word select, or data pin, and in slave mode move no frames; 15 of their registers read other values at
-  reset than the header gives (RX_CONF and TX_CONF 0, where the header gives 0x9600 and 0xB200, for example). TWAI never
-  loses arbitration and does not count stuff bits. LCD_CAM's YUV and RGB converters, delay modes, and line interrupt are
-  not modeled, and LCD_MISC reads 0 where the header gives 0x22. The SD/MMC host transfers at once, and its clock
-  dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT, VERID, and HCON read the model's values where the
-  header gives 0 (which the chip reads is unverified).
+  addressing, a device stretching SCL (it is not read back), arbitration, the bus clear, the SCL and SDA filters
+  (FILTER_CFG), and the SCL timeouts (TO, SCL_ST_TIME_OUT, and SCL_MAIN_ST_TIME_OUT) are not modeled. SCL and SDA are
+  driven and SDA read bit by bit through the GPIO matrix, but a device the board model attaches (`AddI2cDevice`: the
+  fuel gauge and the window's sensors) sees every transaction whatever pins the program routes. Reads of the fuel gauge
+  at 100 and 400 kHz had the same timing registers and data on a Feather ESP32-S3 TFT, and took 12 to 24 us longer there
+  (tools/measurements/feather_bus), time the program spends outside the controller; 14 I2C registers read other values
+  at reset than the header gives (CTR 0, where the header gives 0x20B, and FIFO_CONF 0, where it gives 0x408B, for
+  example). The I2S controllers drive no bit clock, word select, or data pin, and in slave mode move no frames; 15 of
+  their registers read other values at reset than the header gives (RX_CONF and TX_CONF 0, where the header gives 0x9600
+  and 0xB200, for example). TWAI never loses arbitration and does not count stuff bits. LCD_CAM's YUV and RGB
+  converters, delay modes, and line interrupt are not modeled, and LCD_MISC reads 0 where the header gives 0x22. The
+  SD/MMC host transfers at once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT,
+  VERID, and HCON read the model's values where the header gives 0 (which the chip reads is unverified).
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** Their outputs are not pin levels (S3-13): LEDC and
   the sigma-delta modulator report a frequency and a duty cycle, and the RMT reports a finished frame as WS2812 bits, so
   another waveform a transmit channel plays (an infrared code, for example) reaches no part, and the carrier
@@ -1436,9 +1440,10 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
   classic ESP32 is to be checked for what the C3 and S3 needed first (pads starting as the silicon's, and matrix output
   signals driving the pins). The Fio is simulated but not in the parts list either.
   On the Feathers:
-  - The UARTs and I2C do not reach the pins: the S3's UARTs send at once (S3-14), so TX and DB stay high and RX is not
-    read, and I2C's SCL and SDA are not driven; Serial1 to another board and an I2C part wired to SCL and SDA do not
-    work. The C3's timed UART and bit-level I2C (below) are the model for the S3's.
+  - SPI's and the RMT's signals leave the pin undriven, so an SPI part or a NeoPixel wired on the breadboard does not
+    work.
+  - The UARTs and I2C drive and read the pins (S3-14, S3-17), as tests/Sketches/FeatherBus checks on both boards with
+    wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
   - The STEMMA QT sensors the Feather window adds are not on the breadboard part.
   - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).
   - A wired Feather runs about 4 times slower than one with nothing wired (B2).
@@ -1447,8 +1452,8 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
     I2C0's SDA and SCL drive it; SPI2's and the RMT's signals leave the pin undriven, so an SPI part wired on the
     breadboard does not work: SPI reaches only devices attached in code (`XiaoEsp32C3.SpiDevice`), as in its window.
   - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; not modeled:
-    TX_IDLE_NUM's gap between frames, the RX glitch filter, hardware flow control, and sending a break. On the other
-    ESP chips a UART still sends its bytes at once and reaches no pin.
+    TX_IDLE_NUM's gap between frames, the RX glitch filter, hardware flow control, and sending a break. On the ESP32-S2,
+    the ESP32-C6, and the classic ESP32 a UART still sends its bytes at once and reaches no pin.
   - I2C0 drives SCL and SDA bit by bit from its timing registers and reads the acknowledge and the bits read from SDA;
     not modeled: clock stretching (SCL is not read back), arbitration, and the bus clear. A loopback and a BME280 on
     the breadboard answer as on a XIAO (tests/Sketches/XiaoBus), but only the unwired case was measured
@@ -1633,10 +1638,14 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. B1, so the labs can run with their circuits: the Feathers' UARTs and I2C on the pins, as the XIAO's are (S3-14's
-   timed UART first); then the other ESP32 boards and B2.
-2. U1, uCSim: the ATmega328P (with U2's move of the AVR core to the processor pattern) behind the processor
-   interface, then the ESP32-C3's RISC-V core and the Cortex-M0+; U3 when it is wanted.
+1. U1, uCSim: the ATmega328P (with U2's move of the AVR core to the processor pattern) behind the processor
+   interface.
+2. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
+   Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
+   RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
+   peripherals keep the chip's proportions at every CPU frequency. Then the other ESP32 boards, U1's ESP32-C3 RISC-V
+   core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
+   keep time with one another, not with the clock on the wall.
 3. Debugging: D2.
 4. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
 5. D4, then D6.

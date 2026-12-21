@@ -566,6 +566,8 @@ public class Esp32S3InterruptAndBridgeTests
         bus.Write32(Descriptors + 8, 0);
         bus.Write32(Gdma + 0xA8, 2);                        // OUT_PERI_SEL: UHCI0
         bus.Write32(Gdma + 0x80, (Descriptors & 0xF_FFFF) | 1u << 21); // OUTLINK_START
+        Assert.Empty(uart.Transmitted);
+        uart.Tick(80_000_000 / 1_000);                       // 1 ms: nine frames at 115200 baud
         Assert.Equal(new byte[] { 0xC0, 1, 0xDB, 0xDC, 2, 0xDB, 0xDD, 3, 0xC0 }, uart.Transmitted.ToArray());
         Assert.Equal(1u, bus.Read32(Uhci + 0x04) & 1);      // RX_START: a separator was sent
         Assert.Equal(1u << 1, bus.Read32(Gdma + 0x68) & (1u << 1)); // OUT_EOF

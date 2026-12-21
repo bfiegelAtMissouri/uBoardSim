@@ -108,9 +108,14 @@ public sealed class Gpio : IEspDevice
         if (0 == (select & Matrix.InputThroughMatrix)) return null;
         uint field = select & Matrix.InputPinMask;
         bool invert = 0 != (select & Matrix.InputInvert);
-        if (Matrix.PinCount > field) return ((int)field, Level((int)field) != invert);
+        if (Matrix.PinCount > field) return ((int)field, PadLevel((int)field) != invert);
         return (-1, (Matrix.ConstantHigh == field) != invert);
     }
+
+    /// <summary>A pin's level as a peripheral input reads it: what is outside drives it to, else the level of a connected
+    /// output signal the pad carries (so a UART receives its own TX pin), else its pulls'.</summary>
+    bool PadLevel(int pin) => 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
+        ? driven : Level(pin);
 
     /// <summary>The pin whose level input signal <paramref name="index"/> takes through the matrix, or -1.</summary>
     public int SignalPin(int index) => Signal(index) is (int pin, _) ? pin : -1;
@@ -130,7 +135,7 @@ public sealed class Gpio : IEspDevice
     public bool InputSignal(uint index, bool unconnected = true)
     {
         if (Signal((int)index) is (_, bool level)) return level;
-        if (DirectInput?.Invoke(index) is int pin) return Level(pin);
+        if (DirectInput?.Invoke(index) is int pin) return PadLevel(pin);
         return unconnected;
     }
 

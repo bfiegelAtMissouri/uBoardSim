@@ -13,8 +13,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// delay). The register map is the ESP32-S3's; the ESP32-S2 reaches it through an offset map, and its autobaud enable
 /// is elsewhere (<see cref="AutobaudControl"/>).
 /// <para>
-/// With <see cref="Timed"/> (the ESP32-C3's), the UART works on its TX and RX lines in time instead. Bytes written to
-/// the FIFO register wait in the 128-byte transmit FIFO and go out one frame at a time on <see cref="TxLevel"/>: a
+/// With <see cref="Timed"/> (the ESP32-C3's and the ESP32-S3's), the UART works on its TX and RX lines in time instead.
+/// Bytes written to the FIFO register wait in the 128-byte transmit FIFO and go out one frame at a time on <see cref="TxLevel"/>: a
 /// start bit, BIT_NUM + 5 data bits from the lowest, a parity bit with PARITY_EN (odd with PARITY set), and 1, 1.5, or
 /// 2 stop bits (STOP_BIT_NUM 1, 2, 3), each bit lasting the clock CLK_CONF selects divided by SCLK_DIV_NUM + 1 and by
 /// CLKDIV + CLKDIV_FRAG / 16 (TXD_INV inverts the line). <see cref="Transmit"/> receives each byte when its stop bit
@@ -84,6 +84,8 @@ public sealed class Uart : IEspDevice
     int rxBitsSampled;
     uint rxShift;
     ulong? rxIdleSince;
+    // When the line will have been idle for a character's time, for the bridge (see Received).
+    ulong? bridgeIdleAt;
 
     readonly RegRam ram = new();
     readonly Queue<byte> receive = new();
@@ -98,9 +100,10 @@ public sealed class Uart : IEspDevice
     /// <summary>Called with each byte the program sends.</summary>
     public Action<byte>? Transmit;
 
-    /// <summary>Called after the host has sent bytes or a break (true), for a bridge that takes the received bytes.
-    /// </summary>
-    public Action<bool>? Received;
+    /// <summary>Called with (lineBreak, idle) for a bridge that takes the received bytes: after the host has sent bytes
+    /// or a break, and with <see cref="Timed"/> after each byte from the line (idle false) and once the line has then been
+    /// idle for a character's time (idle true).</summary>
+    public Action<bool, bool>? Received;
 
     /// <summary>Sends a byte, as a write to the FIFO register does: at once, or with <see cref="Timed"/> into the
     /// transmit FIFO (a full FIFO drops it).</summary>
@@ -114,6 +117,17 @@ public sealed class Uart : IEspDevice
         }
         Transmitted.Add(value);
         Transmit?.Invoke(value);
+    }
+
+    /// <summary>Sends bytes a DMA bridge feeds as the transmit FIFO drains: with <see cref="Timed"/> all of them queue,
+    /// and go out one after another.</summary>
+    public void SendStream(ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte value in bytes)
+        {
+            if (Timed) transmitFifo.Enqueue(value);
+            else Send(value);
+        }
     }
 
     uint Conf0 => ram.Read(0x20);
@@ -180,15 +194,20 @@ public sealed class Uart : IEspDevice
     bool RxLevel => 0 != (Conf0 & (1u << 14)) ? TxLevel : (RxLine?.Invoke() ?? true) != (0 != (Conf0 & (1u << 19)));
 
     /// <summary>TXFIFO_EMPTY_THRHD: the bits of CONF1 above RXFIFO_FULL_THRHD.</summary>
-    int TransmitThreshold => (int)((ram.Read(0x24) >> System.Numerics.BitOperations.PopCount(ReceiveThresholdMask)) & ReceiveThresholdMask);
+    int TransmitThreshold => (int)((ram.Read(0x24) >> ThresholdBits) & ReceiveThresholdMask);
 
     void RefreshTransmit()
     {
         if (Timed && transmitFifo.Count < TransmitThreshold) InterruptRaw |= TxFifoEmpty;
     }
 
-    /// <summary>RX_TOUT_THRHD (MEM_CONF bits 16 to 25) bit times, with RX_TOUT_EN (CONF1 bit 21) set.</summary>
-    int? TimeoutBits => 0 != (ram.Read(0x24) & (1u << 21)) ? (int)((ram.Read(0x60) >> 16) & 0x3FF) : null;
+    /// <summary>The width of the FIFO threshold fields: 10 bits on the ESP32-S3, 9 on the ESP32-C3.</summary>
+    int ThresholdBits => System.Numerics.BitOperations.PopCount(ReceiveThresholdMask);
+
+    /// <summary>RX_TOUT_THRHD bit times, with RX_TOUT_EN set. Both sit above threshold fields: RX_TOUT_EN is CONF1 bit
+    /// 23 on the ESP32-S3 and 21 on the ESP32-C3, and RX_TOUT_THRHD starts at MEM_CONF bit 17 and 16.</summary>
+    int? TimeoutBits => 0 != (ram.Read(0x24) & (1u << (2 * ThresholdBits + 3)))
+        ? (int)((ram.Read(0x60) >> (ThresholdBits + 7)) & 0x3FF) : null;
 
     public void Tick(ulong ticks)
     {
@@ -239,6 +258,11 @@ public sealed class Uart : IEspDevice
             InterruptRaw |= RxFifoTimeout;
             rxIdleSince = null;
         }
+        if (bridgeIdleAt is ulong idleAt && !receiving && end >= idleAt)
+        {
+            bridgeIdleAt = null;
+            Received?.Invoke(false, true);
+        }
         now = end;
     }
 
@@ -263,15 +287,19 @@ public sealed class Uart : IEspDevice
         }
         // The stop bit.
         receiving = false;
+        bool lineBreak = !high && 0 == rxShift;
         if (!high)
         {
             InterruptRaw |= FrameError;
-            if (0 == rxShift) InterruptRaw |= BreakDetected;
+            if (lineBreak) InterruptRaw |= BreakDetected;
         }
         if (ReceiveFifoSize <= receive.Count) InterruptRaw |= RxFifoOverflow;
         else receive.Enqueue((byte)rxShift);
         rxIdleSince = at;
         if (receive.Count >= Threshold) InterruptRaw |= RxFifoFull;
+        if (null == Received) return;
+        bridgeIdleAt = at + (ulong)(10 * rxBitTicks);
+        Received(lineBreak, false);
     }
 
     public ulong? NextDeadline
@@ -289,6 +317,7 @@ public sealed class Uart : IEspDevice
             else if (0 < transmitFifo.Count) Consider(now + 1);
             if (receiving) Consider(rxStart + (ulong)((rxBitsSampled + 0.5) * rxBitTicks) + 1);
             if (TimeoutBits is int bits && rxIdleSince is ulong idle && 0 < receive.Count) Consider(idle + (ulong)(bits * rxBitTicks));
+            if (bridgeIdleAt is ulong idleAt && !receiving) Consider(idleAt);
             return best;
         }
     }
@@ -306,7 +335,7 @@ public sealed class Uart : IEspDevice
     public void HostBreak()
     {
         InterruptRaw |= BreakDetected;
-        Received?.Invoke(true);
+        Received?.Invoke(true, true);
     }
 
     /// <summary>Bytes from the host into the receive FIFO; what does not fit is dropped and flagged RXFIFO_OVF.</summary>
@@ -322,8 +351,13 @@ public sealed class Uart : IEspDevice
             }
             receive.Enqueue(b);
         }
+        if (Timed && 0 < data.Length)
+        {
+            rxBitTicks = BitTicks;
+            rxIdleSince = now;
+        }
         RefreshReceive();
-        Received?.Invoke(false);
+        Received?.Invoke(false, true);
     }
 
     bool AutobaudOn => 0 != (ram.Read(AutobaudControl.Offset) & AutobaudControl.Mask);
@@ -390,7 +424,7 @@ public sealed class Uart : IEspDevice
                 // RXFIFO_CNT (bits 0 to 9), DSRN and CTSN (13, 14), RXD (15), TXFIFO_CNT (16 to 25), DTRN and RTSN
                 // (29, 30), TXD (31).
                 return 0x6000_6000 | ((uint)receive.Count & 0x3FF) | (RxLevel ? 1u << 15 : 0) |
-                    ((uint)transmitFifo.Count & 0x3FF) << 16 | (TxLevel ? 1u << 31 : 0);
+                    (uint)Math.Min(TransmitFifoSize, transmitFifo.Count) << 16 | (TxLevel ? 1u << 31 : 0);
             case 0x6C when Timed: return MachineStates;
             default: return ram.Read(offset);
         }

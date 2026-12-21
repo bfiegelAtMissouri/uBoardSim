@@ -19,7 +19,7 @@ public class Esp32S3Tests
     const string RomVariable = "UBOARDSIM_ESP32S3_ROM_ELF";
     const string HelloVariable = "UBOARDSIM_ESP32S3_HELLO";
 
-    [Fact(DisplayName = "ESP32-S3: hello_world boots from the mask ROM and prints what esp32sim prints")]
+    [Fact(DisplayName = "ESP32-S3: hello_world boots from the mask ROM and prints what esp32sim prints, log times aside")]
     public void HelloWorldBoots()
     {
         string? rom = Environment.GetEnvironmentVariable(RomVariable);
@@ -34,7 +34,10 @@ public class Esp32S3Tests
         chip.LoadFlash(Esp32S3.ApplicationOffset, File.ReadAllBytes(Path.Combine(folder, "hello_world.bin")));
         chip.RunSeconds(3);
         string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Esp32Golden", "hello-s3.console.txt"));
-        Assert.Equal(expected, chip.Console.ToString());
+        // esp32sim's log times are not compared: it sends the ROM's messages at once, and here they take their time at
+        // 115200 baud (GAPS.md, S3-6, for the times' scale).
+        static string WithoutTimes(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?m)^([EWID]) \(\d+\)", "$1 ()");
+        Assert.Equal(WithoutTimes(expected), WithoutTimes(chip.Console.ToString()));
     }
 
     [Fact(DisplayName = "ESP32-S3: an RMT channel plays its symbols, reports them as WS2812 bits, and raises TX_END")]

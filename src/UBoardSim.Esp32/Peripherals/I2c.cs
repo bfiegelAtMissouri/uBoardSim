@@ -17,7 +17,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// 1 MHz REF_TICK cycles when CTR's REF_ALWAYS_ON is clear). <see cref="ForEsp32"/> makes the classic ESP32's, the
 /// S2's layout with SCL periods always counted in APB clock cycles and no SCL_WAIT_HIGH_PERIOD.
 /// <para>
-/// With <see cref="OnLines"/> (the ESP32-C3's), the controller also drives its SCL and SDA lines (<see cref="SclOut"/>
+/// With <see cref="OnLines"/> (the ESP32-C3's and the ESP32-S3's), the controller also drives its SCL and SDA lines (<see cref="SclOut"/>
 /// and <see cref="SdaOut"/>, high meaning released, for open-drain pins) bit by bit (ESP32-C3 TRM chapter 28, "I2C
 /// Timing"): each bit holds SCL low for SCL_LOW_PERIOD + 1 cycles, with SDA changing SDA_HOLD_TIME cycles after SCL
 /// falls, then high for SCL_HIGH_PERIOD + SCL_WAIT_HIGH_PERIOD cycles, with SDA sampled SDA_SAMPLE_TIME cycles after

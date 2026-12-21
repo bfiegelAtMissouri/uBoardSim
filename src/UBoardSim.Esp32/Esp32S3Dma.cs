@@ -93,7 +93,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             if (GatherOut(shaOut, shaBytes, data)) sha.RunDma(data.ToArray());
             InterruptsDirty = true;
         }
-        ServiceUhci(false);
+        ServiceUhci(false, true);
         var aes = Peripherals.Aes;
         if (aes.DmaBlocksPending is int blocks && gdma.OutFor(DmaTriggerAes) is { } aesOut
             && gdma.InFor(DmaTriggerAes) is { } aesIn)
@@ -117,9 +117,9 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// <summary>
     /// Moves UHCI0's data: frames from its OUT channel, encoded, out through the linked UART; and the bytes the UART
     /// has received, when an IN channel is running, decoded into it. <paramref name="lineBreak"/>: the UART has just
-    /// received a break.
+    /// received a break. <paramref name="idle"/>: no byte is following on the line.
     /// </summary>
-    void ServiceUhci(bool lineBreak)
+    void ServiceUhci(bool lineBreak, bool idle)
     {
         var uhci = Peripherals.Uhci;
         int linked = uhci.LinkedUart;
@@ -130,14 +130,14 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
         {
             byte[] data = GatherStream(output, 4096, true, out bool endOfFrame);
             if (0 == data.Length && !endOfFrame) break;
-            foreach (byte b in uhci.Encode(data, endOfFrame)) uart.Send(b);
+            uart.SendStream(uhci.Encode(data, endOfFrame));
             InterruptsDirty = true;
         }
         if (gdma.InFor(DmaTriggerUhci) is { } input)
         {
             byte[] received = uart.TakeReceived();
-            if (0 == received.Length && !lineBreak) return;
-            foreach (var frame in uhci.Decode(received, true, lineBreak))
+            if (0 == received.Length && !lineBreak && !idle) return;
+            foreach (var frame in uhci.Decode(received, idle, lineBreak))
                 ScatterFrame(input, frame.Data, frame.EndOfFrame, frame.Error);
             InterruptsDirty = true;
         }
@@ -157,11 +157,11 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     void ConnectStreams()
     {
         Peripherals.Rtc.Ulp.Memory = RtcSlow;
-        foreach (var uart in Peripherals.Uart) uart.Received = lineBreak => ServiceUhci(lineBreak);
+        foreach (var uart in Peripherals.Uart) uart.Received = ServiceUhci;
         Peripherals.Uhci.Transmit = bytes =>
         {
             int linked = Peripherals.Uhci.LinkedUart;
-            if (0 <= linked) foreach (byte b in bytes) Peripherals.Uart[linked].Send(b);
+            if (0 <= linked) Peripherals.Uart[linked].SendStream(bytes);
         };
         Peripherals.Uhci.CharacterSeconds = () =>
             Peripherals.Uart[Math.Max(0, Peripherals.Uhci.LinkedUart)].CharacterSeconds;
