@@ -22,6 +22,10 @@
         <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Click="OnUndo" />
         <MenuItem Header="_Redo" InputGesture="Ctrl+Y" Click="OnRedo" />
         <Separator />
+        <MenuItem Header="Cu_t" InputGesture="Ctrl+X" Click="OnCut" />
+        <MenuItem Header="_Copy" InputGesture="Ctrl+C" Click="OnCopy" />
+        <MenuItem Header="_Paste" InputGesture="Ctrl+V" Click="OnPaste" />
+        <Separator />
         <MenuItem Header="R_otate" InputGesture="R" Click="OnRotate" />
         <MenuItem Header="_Delete" InputGesture="Delete" Click="OnDelete" />
       </MenuItem>

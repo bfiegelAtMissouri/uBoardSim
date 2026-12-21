@@ -116,6 +116,65 @@ public class MainViewTests
         bitmap.Render(canvas); // a render that throws froze the window
     });
 
+    [Fact(DisplayName = "App: Ctrl+C and Ctrl+V place a copy of a part with its settings; Ctrl+X cuts it, and Paste puts it in a new design")]
+    public void CutCopyPaste() => Gui.Run(window =>
+    {
+        var canvas = window.View.Board;
+        void Click(Point grid)
+        {
+            var at = WindowPoint(window, grid);
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            Gui.Settle();
+        }
+        void Control(Key key, PhysicalKey physical)
+        {
+            window.KeyPress(key, RawInputModifiers.Control, physical, null);
+            Gui.Settle();
+        }
+
+        canvas.BeginPlacing("resistor");
+        Click(new Point(10, 2));
+        var resistor = canvas.Project.Part("r1");
+        resistor.Params!["ohms"] = Project.Value(4700);
+        canvas.Focus();
+        Control(Key.C, PhysicalKey.C);
+        Control(Key.V, PhysicalKey.V);
+        Assert.Equal("resistor", canvas.Placing);
+        Click(new Point(20, 7));
+        var copy = canvas.Project.Part("r2");
+        Assert.Equal(new GridPoint(20, 7), copy.Legs!["1"]);
+        Assert.Equal(new GridPoint(24, 7), copy.Legs!["2"]);
+        Assert.Equal(4700, copy.Params!["ohms"].GetDouble());
+        Assert.Null(canvas.Placing);
+        Assert.True(canvas.Nets!.Connected(new PinRef("r2", "1"), new PinRef("bb", "f21")));
+
+        // Cut removes the part, undo brings it back, and the cut part pastes into another design.
+        canvas.Select(copy);
+        Control(Key.X, PhysicalKey.X);
+        Assert.Null(canvas.Project.TryPart("r2"));
+        window.View.Undo();
+        Assert.NotNull(canvas.Project.TryPart("r2"));
+        window.View.NewProject();
+        Gui.Settle();
+        Assert.Null(canvas.Project.TryPart("r1"));
+        canvas.Paste();
+        Click(new Point(30, 2));
+        var pasted = canvas.Project.Part("r1");
+        Assert.Equal(4700, pasted.Params!["ohms"].GetDouble());
+        Assert.Equal(new GridPoint(34, 2), pasted.Legs!["2"]);
+
+        // Esc cancels a paste; with nothing selected, Copy keeps the last part.
+        canvas.Select(null);
+        Control(Key.C, PhysicalKey.C);
+        canvas.Paste();
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Gui.Settle();
+        Assert.Null(canvas.Placing);
+        Assert.Single(canvas.Project.Parts, part => "resistor" == part.Type);
+    });
+
     [Fact(DisplayName = "App: the Tic-Tac-Toe example opens with its parts, wires, and nets")]
     public void OpenExample() => Gui.Run(window =>
     {

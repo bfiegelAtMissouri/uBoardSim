@@ -72,6 +72,16 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     /// <summary>A part type to drop at the next click, or null.</summary>
     public string? Placing { get; private set; }
 
+    /// <summary>The part being pasted: the next click drops a copy of it. Null when <see cref="Placing"/> is a new
+    /// part from the list.</summary>
+    private PartInstance? pasting;
+
+    /// <summary>The part Cut or Copy took, kept for the app's whole run so Paste can put it in another design.</summary>
+    private static PartInstance? clipboardPart;
+
+    /// <summary>The design a copied packaged part was made from, for a design that does not have it yet.</summary>
+    private static Project? clipboardPackage;
+
     /// <summary>Raised after an edit is finished (a drop, a new wire, a deletion), for undo and saving.</summary>
     public event Action? Edited;
 
@@ -239,7 +249,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             using (context.PushOpacity(0.55))
             {
-                DrawPart(context, NewPart(Placing, Snap(mouseGrid)));
+                DrawPart(context, PlacedPart(Snap(mouseGrid)));
             }
         }
     }
@@ -476,6 +486,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             return;
         }
         Placing = type;
+        pasting = null;
         Focus();
         InvalidateVisual();
     }
@@ -614,6 +625,87 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         Changed();
     }
 
+    /// <summary>Copies the selected part, with its settings, turn, legs, and program, for <see cref="Paste"/>. Wires
+    /// are not copied: they belong to the places they join.</summary>
+    public bool CopySelection()
+    {
+        CrashLog.Note($"copy part {SelectedPart?.Id ?? "none"}");
+        if (null == SelectedPart)
+        {
+            Status?.Invoke("Select a part to copy.");
+            return false;
+        }
+        clipboardPart = CopyOf(SelectedPart, SelectedPart.Id, 0, 0);
+        clipboardPackage = (Project.Packages ?? []).FirstOrDefault(design => design.Package?.Type == SelectedPart.Type)
+            is { } design ? Project.FromJson(design.ToJson()) : null;
+        Status?.Invoke($"Copied {SelectedPart.Id}.");
+        return true;
+    }
+
+    /// <summary>Copies the selected part, then deletes it with the wires to its pins.</summary>
+    public void CutSelection()
+    {
+        if (null != Run)
+        {
+            Status?.Invoke("Stop the simulation to change the design.");
+            return;
+        }
+        string? id = SelectedPart?.Id;
+        if (CopySelection())
+        {
+            DeleteSelection();
+            Status?.Invoke($"Cut {id}.");
+        }
+    }
+
+    /// <summary>Starts placing a copy of the part Cut or Copy took: it follows the mouse until a click drops it, with
+    /// an id not yet used.</summary>
+    public void Paste()
+    {
+        CrashLog.Note($"paste part {clipboardPart?.Id ?? "none"}");
+        if (null == clipboardPart)
+        {
+            Status?.Invoke("Nothing to paste: copy or cut a part first.");
+            return;
+        }
+        if (null != Run)
+        {
+            Status?.Invoke("Stop the simulation to change the design.");
+            return;
+        }
+        Placing = clipboardPart.Type;
+        pasting = clipboardPart;
+        Focus();
+        Status?.Invoke($"Click to place the copy of {clipboardPart.Id}; Esc cancels.");
+        InvalidateVisual();
+    }
+
+    /// <summary>The part the next click drops at <paramref name="at"/>: a copy of the pasted part, or a new part of
+    /// <see cref="Placing"/>'s type.</summary>
+    private PartInstance PlacedPart(Point at)
+    {
+        if (null == pasting)
+        {
+            return NewPart(Placing!, at);
+        }
+        string id = NewPart(pasting.Type, at).Id;
+        return CopyOf(pasting, id, (int)at.X - pasting.X, (int)at.Y - pasting.Y);
+    }
+
+    /// <summary>A copy of <paramref name="part"/> named <paramref name="id"/>, moved by (<paramref name="dx"/>,
+    /// <paramref name="dy"/>) grid steps, legs and all.</summary>
+    private static PartInstance CopyOf(PartInstance part, string id, int dx, int dy) => new()
+    {
+        Id = id,
+        Type = part.Type,
+        X = part.X + dx,
+        Y = part.Y + dy,
+        Rotation = part.Rotation,
+        Legs = part.Legs?.ToDictionary(leg => leg.Key, leg => new GridPoint(leg.Value.X + dx, leg.Value.Y + dy)),
+        Params = null == part.Params ? null : new Dictionary<string, JsonElement>(part.Params),
+        Program = part.Program,
+    };
+
     /// <summary>Turns the selected part 90° clockwise about its first pin. Two-lead parts are turned by moving a leg.</summary>
     public void RotateSelection()
     {
@@ -712,16 +804,17 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         if (null != Placing)
         {
-            var part = NewPart(Placing, Snap(pressGrid));
+            var part = PlacedPart(Snap(pressGrid));
             CrashLog.Note($"place part {part.Id} ({part.Type}) at ({part.X}, {part.Y})");
             Project.Parts.Add(part);
             Placing = null;
             // A packaged part brings a copy of its design, so the file opens anywhere.
-            if (PackageSource?.Invoke(part.Type) is { } design &&
+            if ((PackageSource?.Invoke(part.Type) ?? (null != pasting ? clipboardPackage : null)) is { } design &&
                 !(Project.Packages ?? []).Any(other => other.Package?.Type == part.Type))
             {
                 (Project.Packages ??= []).Add(Project.FromJson(design.ToJson()));
             }
+            pasting = null;
             Select(part);
             Changed();
             return;
@@ -1211,6 +1304,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                 break;
             case Key.Escape:
                 Placing = null;
+                pasting = null;
                 CancelGesture();
                 InvalidateVisual();
                 e.Handled = true;

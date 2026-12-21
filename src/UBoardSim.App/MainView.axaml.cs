@@ -604,6 +604,12 @@ public partial class MainView : UserControl
 
     private void OnDelete(object? sender, RoutedEventArgs e) => Canvas.DeleteSelection();
 
+    private void OnCut(object? sender, RoutedEventArgs e) => Canvas.CutSelection();
+
+    private void OnCopy(object? sender, RoutedEventArgs e) => Canvas.CopySelection();
+
+    private void OnPaste(object? sender, RoutedEventArgs e) => Canvas.Paste();
+
     private void OnFit(object? sender, RoutedEventArgs e) => FitVisibleView();
 
     /// <summary>Whether the schematic tab is showing rather than the breadboard.</summary>
@@ -665,6 +671,15 @@ public partial class MainView : UserControl
                 break;
             case Key.Y when control && !inText:
                 Redo();
+                break;
+            case Key.X when control && !inText:
+                Canvas.CutSelection();
+                break;
+            case Key.C when control && !inText:
+                Canvas.CopySelection();
+                break;
+            case Key.V when control && !inText:
+                Canvas.Paste();
                 break;
             case Key.S when control:
                 _ = Save(false);
