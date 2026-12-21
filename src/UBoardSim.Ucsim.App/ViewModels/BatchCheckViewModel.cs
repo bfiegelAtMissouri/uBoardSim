@@ -81,7 +81,7 @@ public sealed partial class BatchCheckViewModel : ObservableObject
         ReferenceText = $"Reference: {name}";
         if (exerciseCheck.SelectedExercise is { } exercise)
         {
-            var problems = BatchChecker.ReferenceProblems(exercise, text, Seed);
+            var problems = BatchChecker.ReferenceProblems(exercise, text, Seed, exerciseCheck.NewProcessor);
             if (0 < problems.Count)
                 ReferenceText += $" (it fails {problems.Count} case(s) of this exercise: " +
                                  string.Join("; ", problems.Take(3).Select(p => $"{p.Name}: {p.Detail}")) + ")";
@@ -115,7 +115,7 @@ public sealed partial class BatchCheckViewModel : ObservableObject
         var progress = new Progress<int>(n => StatusText = $"Checked {n} of {total}...");
         try
         {
-            results = await BatchChecker.CheckAsync(exercise, submissions.ToList(), reference, Seed, progress, cancel.Token);
+            results = await BatchChecker.CheckAsync(exercise, submissions.ToList(), reference, Seed, progress, cancel.Token, exerciseCheck.NewProcessor);
             checkedExercise = exercise;
             foreach (var g in results)
             {

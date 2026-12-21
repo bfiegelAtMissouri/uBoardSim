@@ -253,3 +253,19 @@ public sealed record MemoryMapRowViewModel(string RangeText, string Name, string
 /// <summary>A block of the program in a memory-map region; <see cref="Problem"/> when the mode has no memory there.</summary>
 public sealed record MemoryMapBlockViewModel(string Text, bool Problem);
 
+
+/// <summary>One processor in the toolbar's selector: its name, and for one not available yet, when it comes.</summary>
+public sealed class ProcessorChoiceViewModel(UBoardSim.Ucsim.Processors.ProcessorInfo info, string note)
+{
+    public UBoardSim.Ucsim.Processors.ProcessorInfo Info { get; } = info;
+
+    /// <summary>The selector's text, such as "68HC11" or "ATmega328P (AVR), coming next".</summary>
+    public string Text { get; } = 0 == note.Length ? info.Name : $"{info.Name}, {note}";
+
+    /// <summary>False for a processor that cannot be chosen yet.</summary>
+    public bool IsEnabled => Info.Available;
+
+    public string Tip => Info.Available ? Info.Summary : $"{Info.Summary} Not available yet.";
+
+    public override string ToString() => Text;
+}

@@ -3,28 +3,38 @@
 
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
-using UBoardSim.Hc11;
 using UBoardSim.Ucsim;
+using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Ucsim.App.ViewModels;
 
-/// <summary>One addressing mode of the selected instruction.</summary>
-public sealed record ModeRow(string Mode, string Example, string Opcode, string Bytes, string Cycles);
-
-/// <summary>One condition-code bit and how the selected instruction affects it.</summary>
-public sealed record FlagEffect(string Name, string Symbol, string Meaning);
-
-/// <summary>The searchable instruction reference on the Help tab.</summary>
+/// <summary>The searchable reference on the Help tab: "Using uCSim", then the processor's directives and instructions
+/// from its <see cref="IInstructionReference"/>.</summary>
 public sealed partial class HelpViewModel : ObservableObject
 {
-    private static readonly string[] AllMnemonics = Hc11OpcodeTable.ByMnemonic.Keys
-        .Where(m => !m.Equals("TEST", StringComparison.OrdinalIgnoreCase))
-        .Select(m => m.ToUpperInvariant()).OrderBy(m => m, StringComparer.Ordinal).ToArray();
+    private IInstructionReference reference;
 
-    public HelpViewModel()
+    public HelpViewModel(IInstructionReference reference)
     {
+        this.reference = reference;
         Filter();
         ShowGuide(0);                                   // "Using uCSim: Getting started", at the top of the list
+    }
+
+    /// <summary>The chosen processor's reference; setting it lists its directives and instructions.</summary>
+    public IInstructionReference Reference
+    {
+        get => reference;
+        set
+        {
+            reference = value;
+            OnPropertyChanged(nameof(SyntaxEntries));
+            OnPropertyChanged(nameof(ModeEntries));
+            OnPropertyChanged(nameof(FlagsTitle));
+            OnPropertyChanged(nameof(SearchHint));
+            Filter();
+            ShowGuide(0);
+        }
     }
 
     [ObservableProperty] private string query = "";
@@ -35,17 +45,22 @@ public sealed partial class HelpViewModel : ObservableObject
     [ObservableProperty] private string notes = "";
     [ObservableProperty] private string aliasText = "";
 
-    /// <summary>False when a directive is shown; the addressing-mode and condition-code sections are then hidden.</summary>
+    /// <summary>False when a directive is shown; the addressing-mode and flag sections are then hidden.</summary>
     [ObservableProperty] private bool isInstruction = true;
 
     public ObservableCollection<string> Results { get; } = new();
-    public ObservableCollection<ModeRow> Modes { get; } = new();
+    public ObservableCollection<InstructionForm> Modes { get; } = new();
     public ObservableCollection<FlagEffect> Flags { get; } = new();
 
-    public IEnumerable<SyntaxEntry> SyntaxEntries => Hc11InstructionHelp.Syntax.Select(s => new SyntaxEntry(s.Topic, s.Text));
+    public IEnumerable<SyntaxEntry> SyntaxEntries => reference.Syntax.Select(s => new SyntaxEntry(s.Topic, s.Text));
 
-    public IEnumerable<SyntaxEntry> ModeEntries =>
-        Hc11InstructionHelp.AddressingModes.Select(m => new SyntaxEntry($"{m.Mode}   {m.Example}", m.Meaning));
+    public IEnumerable<SyntaxEntry> ModeEntries => reference.AddressingModes.Select(m => new SyntaxEntry(m.Topic, m.Text));
+
+    /// <summary>The title over an instruction's flags, such as "Condition codes".</summary>
+    public string FlagsTitle => reference.FlagsTitle;
+
+    /// <summary>The search box's hint.</summary>
+    public string SearchHint => reference.SearchHint;
 
     private readonly List<string> resultMnemonics = new();
 
@@ -73,40 +88,34 @@ public sealed partial class HelpViewModel : ObservableObject
             resultMnemonics.Add(GuideKey(k));
             Results.Add($"{"Guide",-6} {t.Title}");
         }
-        foreach (var d in Hc11InstructionHelp.Directives)
+        foreach (var d in reference.Directives)
         {
             bool match = 0 == q.Length
-                || d.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)
+                || d.Key.StartsWith(q, StringComparison.OrdinalIgnoreCase)
                 || d.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || "directive".StartsWith(q, StringComparison.OrdinalIgnoreCase) && 3 <= q.Length;
             if (!match) continue;
-            resultMnemonics.Add(d.Name);
-            Results.Add($"{d.Name,-6} {d.Title}");
+            resultMnemonics.Add(d.Key);
+            Results.Add($"{d.Key,-6} {d.Title}");
         }
-        foreach (var mn in AllMnemonics)
+        foreach (var instruction in reference.Instructions)
         {
-            var doc = Hc11InstructionHelp.Docs[mn];
             bool match = 0 == q.Length
-                || mn.StartsWith(q, StringComparison.OrdinalIgnoreCase)
-                || doc.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
+                || instruction.Key.StartsWith(q, StringComparison.OrdinalIgnoreCase)
+                || instruction.Title.Contains(q, StringComparison.OrdinalIgnoreCase);
             if (!match) continue;
-            resultMnemonics.Add(mn);
-            Results.Add($"{mn,-6} {doc.Name}");
+            resultMnemonics.Add(instruction.Key);
+            Results.Add($"{instruction.Key,-6} {instruction.Title}");
         }
         // A typed alias (CMPD) or a typo (STAZ) still finds the instruction.
-        if (0 == resultMnemonics.Count && 2 <= q.Length)
+        if (0 == resultMnemonics.Count && 2 <= q.Length && reference.Closest(q) is { } target
+            && reference.Instruction(target) is { } entry)
         {
-            string? target = Hc11OpcodeTable.Aliases.TryGetValue(q, out var official) ? official : Hc11InstructionHelp.Suggest(q);
-            if (null != target && Hc11OpcodeTable.Aliases.TryGetValue(target, out var off2)) target = off2;
-            if (null != target && Hc11InstructionHelp.Docs.TryGetValue(target, out var doc))
-            {
-                resultMnemonics.Add(target.ToUpperInvariant());
-                Results.Add($"{target.ToUpperInvariant(),-6} {doc.Name}  (closest match for \"{q}\")");
-            }
+            resultMnemonics.Add(entry.Mnemonic);
+            Results.Add($"{entry.Mnemonic,-6} {entry.Name}  (closest match for \"{q}\")");
         }
     }
 
-    /// <summary>Shows the reference entry for a mnemonic (an alias shows its official instruction).</summary>
     private static string GuideKey(int index) => $"guide:{index}";
 
     /// <summary>Shows a "Using uCSim" topic.</summary>
@@ -120,15 +129,11 @@ public sealed partial class HelpViewModel : ObservableObject
         AliasText = "";
         Modes.Clear();
         Flags.Clear();
-        if (updateSelection)
-        {
-            string key = GuideKey(index);
-            int idx = resultMnemonics.IndexOf(key);
-            if (0 > idx && 0 < Query.Length) { Query = ""; idx = resultMnemonics.IndexOf(key); }
-            SelectedIndex = idx;
-        }
+        if (updateSelection) Select(GuideKey(index));
     }
 
+    /// <summary>Shows the reference entry for a mnemonic (an alias shows its official instruction), a directive, or a
+    /// guide topic.</summary>
     public void Show(string mnemonic, bool updateSelection = true)
     {
         if (mnemonic.StartsWith("guide:", StringComparison.Ordinal) && int.TryParse(mnemonic[6..], out int topic))
@@ -136,107 +141,37 @@ public sealed partial class HelpViewModel : ObservableObject
             ShowGuide(topic, updateSelection);
             return;
         }
-        if (Hc11InstructionHelp.Directive(mnemonic) is { } directive)
+        if (reference.Directive(mnemonic) is { } directive)
         {
-            ShowDirective(directive, updateSelection);
+            IsInstruction = false;
+            Title = $"{directive.Name}: {directive.Title} (directive)";
+            Operation = directive.Syntax;
+            Notes = directive.Notes + " A directive tells the assembler what to do; it is not a processor instruction.";
+            AliasText = "";
+            Modes.Clear();
+            Flags.Clear();
+            if (updateSelection) Select(directive.Name);
             return;
         }
-        string mn = mnemonic.ToUpperInvariant();
-        if (Hc11OpcodeTable.Aliases.TryGetValue(mn, out var official)) mn = official.ToUpperInvariant();
-        var variants = Hc11OpcodeTable.Lookup(mn);
-        if (null == variants || !Hc11InstructionHelp.Docs.TryGetValue(mn, out var doc)) return;
-
+        if (reference.Instruction(mnemonic) is not { } entry) return;
         IsInstruction = true;
-        Title = $"{mn}: {doc.Name}";
-        Operation = doc.Operation;
-        Notes = doc.Notes;
-        var aliases = Hc11OpcodeTable.Aliases.Where(kv => kv.Value.Equals(mn, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key.ToUpperInvariant()).ToList();
-        AliasText = 0 == aliases.Count ? "" : $"Also written {string.Join(", ", aliases)} (not an official Motorola mnemonic).";
-
+        Title = $"{entry.Mnemonic}: {entry.Name}";
+        Operation = entry.Operation;
+        Notes = entry.Notes;
+        AliasText = entry.AliasText;
         Modes.Clear();
-        foreach (var v in variants)
-        {
-            string opcode = v.HasPrebyte ? $"{v.Prebyte:X2} {v.Opcode:X2}" : $"{v.Opcode:X2}";
-            Modes.Add(new ModeRow(ModeName(v.Mode), Example(mn, v), opcode, v.Bytes.ToString(),
-                UBoardSim.Hc11.Hc11Cpu.WookieCycles(v) is int w && w != v.Cycles ? $"{v.Cycles} (Wookie {w})" : v.Cycles.ToString()));
-        }
-
+        foreach (var form in entry.Forms) Modes.Add(form);
         Flags.Clear();
-        string names = "SXHINZVC";
-        for (int i = 0; i < 8; ++i)
-        {
-            (string sym, string meaning) = variants[0].Flags[i] switch
-            {
-                '*' => ("↕", "set or cleared by the result"),
-                '0' => ("0", "always cleared"),
-                '1' => ("1", "always set"),
-                'v' => ("↓", "can be cleared, cannot be set"),
-                _ => ("–", "not changed"),
-            };
-            Flags.Add(new FlagEffect(names[i].ToString(), sym, meaning));
-        }
-
-        if (updateSelection)
-        {
-            int idx = resultMnemonics.IndexOf(mn);
-            if (0 > idx && 0 < Query.Length) { Query = ""; idx = resultMnemonics.IndexOf(mn); }
-            SelectedIndex = idx;
-        }
+        foreach (var flag in entry.Flags) Flags.Add(flag);
+        if (updateSelection) Select(entry.Mnemonic);
     }
 
-    private void ShowDirective(Hc11InstructionHelp.DirectiveDoc d, bool updateSelection)
+    /// <summary>Selects an entry in the list, clearing the search when it hides the entry.</summary>
+    private void Select(string key)
     {
-        IsInstruction = false;
-        Title = $"{d.Name}: {d.Title} (directive)";
-        Operation = d.Syntax;
-        Notes = d.Notes + " A directive tells the assembler what to do; it is not a processor instruction.";
-        AliasText = "";
-        Modes.Clear();
-        Flags.Clear();
-        if (updateSelection)
-        {
-            int idx = resultMnemonics.IndexOf(d.Name);
-            if (0 > idx && 0 < Query.Length) { Query = ""; idx = resultMnemonics.IndexOf(d.Name); }
-            SelectedIndex = idx;
-        }
-    }
-
-    /// <summary>One-line description used by the strip under the List View.</summary>
-    public static string Describe(Hc11Opcode info)
-    {
-        string mn = info.Mnemonic.ToUpperInvariant();
-        return Hc11InstructionHelp.Docs.TryGetValue(mn, out var doc) ? $"{mn}: {doc.Name}.  {doc.Operation}" : mn;
-    }
-
-    private static string ModeName(Hc11AddressingMode m) => m switch
-    {
-        Hc11AddressingMode.Inherent => "Inherent",
-        Hc11AddressingMode.Immediate => "Immediate",
-        Hc11AddressingMode.Direct => "Direct",
-        Hc11AddressingMode.Extended => "Extended",
-        Hc11AddressingMode.IndexedX => "Indexed X",
-        Hc11AddressingMode.IndexedY => "Indexed Y",
-        Hc11AddressingMode.Relative => "Relative",
-        _ => m.ToString(),
-    };
-
-    private static string Example(string mn, Hc11Opcode v)
-    {
-        if (Hc11BitOperand.Bit == v.Bit)
-            return v.Mode switch { Hc11AddressingMode.Direct => $"{mn} $10 $80", Hc11AddressingMode.IndexedX => $"{mn} 0,X $80", _ => $"{mn} 0,Y $80" };
-        if (Hc11BitOperand.BitBranch == v.Bit)
-            return v.Mode switch { Hc11AddressingMode.Direct => $"{mn} $10 $80 THEN", Hc11AddressingMode.IndexedX => $"{mn} 0,X $80 THEN", _ => $"{mn} 0,Y $80 THEN" };
-        return v.Mode switch
-        {
-            Hc11AddressingMode.Inherent => mn,
-            Hc11AddressingMode.Immediate => v.Immediate16 ? $"{mn} #$1234" : $"{mn} #$12",
-            Hc11AddressingMode.Direct => $"{mn} $10",
-            Hc11AddressingMode.Extended => $"{mn} $B000",
-            Hc11AddressingMode.IndexedX => $"{mn} 2,X",
-            Hc11AddressingMode.IndexedY => $"{mn} 2,Y",
-            Hc11AddressingMode.Relative => $"{mn} WHILE",
-            _ => mn,
-        };
+        int idx = resultMnemonics.IndexOf(key);
+        if (0 > idx && 0 < Query.Length) { Query = ""; idx = resultMnemonics.IndexOf(key); }
+        SelectedIndex = idx;
     }
 }
 

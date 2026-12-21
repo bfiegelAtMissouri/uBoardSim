@@ -56,6 +56,8 @@ public sealed class PartLibrary
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico"), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2"), "Boards"));
         library.Add(Categorized(XiaoEsp32C3(), "Boards"));
+        library.Add(Feather(Boards.EspParts.FeatherS3Tft, "Adafruit Feather ESP32-S3 TFT"));
+        library.Add(Feather(Boards.EspParts.FeatherS3ReverseTft, "Adafruit Feather ESP32-S3 Reverse TFT"));
         // The ATmega328P in its 28-pin DIP, pin 1 first (datasheet "Pin Configurations"). Its two GND pins (8 and 22)
         // are joined inside.
         // The ATmega168PA, ATmega88PA, ATmega48PA, and the original ATmega48 have the same pins.
@@ -368,6 +370,35 @@ public sealed class PartLibrary
     /// </summary>
     private static PartDefinition XiaoEsp32C3() => Dip(Boards.EspParts.XiaoEsp32C3, "Seeed XIAO ESP32C3", 6,
         ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "3V3", "GND", "5V"]);
+
+    /// <summary>
+    /// A Feather ESP32-S3 board's legs, its headers 0.8 in apart across the breadboard's center gap, seen from above
+    /// with the USB connector at the left (x = 0, the RST end): the long header's 16 pins (RST, 3V, 3V, GND, A0 to A5,
+    /// SCK, MOSI, MISO, RX, TX, DB) and the short header's 12 (BAT, EN, USB, D13 to D5, SCL, SDA), which starts four
+    /// places in from the USB end, as Adafruit's board files place them. Seen from the display's side, which faces up,
+    /// the long header is at the top on both boards (the Reverse TFT's display is on the side away from its parts, and
+    /// its board files mirror the TFT's). The 3V pins are joined.
+    /// </summary>
+    private static PartDefinition Feather(string type, string title)
+    {
+        string[] longHeader = ["RST", "3V", "3V_2", "GND", "A0", "A1", "A2", "A3", "A4", "A5", "SCK", "MOSI", "MISO", "RX",
+            "TX", "DB"];
+        string[] shortHeader = ["BAT", "EN", "USB", "D13", "D12", "D11", "D10", "D9", "D6", "D5", "SCL", "SDA"];
+        const int longRow = 0, shortRow = 8;
+        var pins = new List<PinDefinition>();
+        for (int i = 0; longHeader.Length > i; ++i)
+        {
+            pins.Add(new PinDefinition(longHeader[i], i, longRow, PinContact.Leg));
+        }
+        for (int i = 0; shortHeader.Length > i; ++i)
+        {
+            pins.Add(new PinDefinition(shortHeader[i], 4 + i, shortRow, PinContact.Leg));
+        }
+        return new PartDefinition
+        {
+            Type = type, Title = title, Pins = pins, Category = "Boards", InternalConnections = [["3V", "3V_2"]],
+        };
+    }
 
     /// <summary>
     /// The Arduino Uno R3's header sockets, named as the board's pins. The positions are on the 0.1 in grid; the

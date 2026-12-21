@@ -48,6 +48,7 @@ public sealed class FeatherView : UserControl
     private readonly FirmwareStore store;
     private readonly DriveStore drives;
     private readonly FeatherMode mode;
+    private readonly FeatherLayout layout;
 
     /// <summary>The file in the drive store's folder that names the last compiled program a compiled-program window
     /// loaded, which the next one loads.</summary>
@@ -187,10 +188,14 @@ public sealed class FeatherView : UserControl
     /// <param name="drives">Where the CIRCUITPY drive is kept between sessions; null for
     /// <see cref="DriveStore.DefaultFolder"/>.</param>
     /// <param name="mode">CircuitPython, or compiled programs only.</param>
-    public FeatherView(FirmwareStore? store = null, DriveStore? drives = null, FeatherMode mode = FeatherMode.CircuitPython)
+    /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT. The Reverse TFT keeps its CIRCUITPY drive
+    /// in a folder of its own (<see cref="ReverseTftDrives"/>) and has a button for each of D0, D1, and D2.</param>
+    public FeatherView(FirmwareStore? store = null, DriveStore? drives = null, FeatherMode mode = FeatherMode.CircuitPython,
+        FeatherLayout? layout = null)
     {
+        this.layout = layout ?? FeatherLayout.Tft;
         this.store = store ?? new FirmwareStore();
-        this.drives = drives ?? new DriveStore();
+        this.drives = drives ?? (FeatherLayout.ReverseTft == this.layout ? ReverseTftDrives() : new DriveStore());
         this.mode = mode;
         bool compiled = FeatherMode.Compiled == mode;
         timer.Tick += (_, _) => Tick();
@@ -204,13 +209,22 @@ public sealed class FeatherView : UserControl
 
         runButton.Click += (_, _) => ToggleRun();
         resetButton.Click += (_, _) => feather?.Board.PressReset();
-        bootButton.AddHandler(PointerPressedEvent, (_, _) => feather?.Board.SetBootButton(true), handledEventsToo: true);
-        bootButton.AddHandler(PointerReleasedEvent, (_, _) => feather?.Board.SetBootButton(false), handledEventsToo: true);
-        ToolTip.SetTip(bootButton, "Hold to press the BOOT button (GPIO0, board.BUTTON)");
+        var boardButtons = new List<Control>();
+        foreach (var button in this.layout.Buttons)
+        {
+            var control = FeatherLayout.Tft == this.layout ? bootButton : new Button { Content = button.Label, IsEnabled = false };
+            control.AddHandler(PointerPressedEvent, (_, _) => feather?.Board.SetButton(button, true), handledEventsToo: true);
+            control.AddHandler(PointerReleasedEvent, (_, _) => feather?.Board.SetButton(button, false), handledEventsToo: true);
+            ToolTip.SetTip(control, 0 == button.Gpio
+                ? $"Hold to press the {button.Label} button (GPIO0, board.BUTTON): it reads low while pressed"
+                : $"Hold to press the {button.Label} button (GPIO{button.Gpio}, board.{button.Label}): it connects the pin to 3.3 V, so it reads high while pressed only with the pin's pull-down on");
+            boardButtons.Add(control);
+            userButtons.Add(control);
+        }
         ToolTip.SetTip(resetButton, "Press the RESET button");
         downloadButton.Click += async (_, _) => await DownloadFirmware();
         loadButton.Click += async (_, _) => await PickProgram();
-        ToolTip.SetTip(loadButton, "Run a program compiled for the Feather ESP32-S3 TFT: Arduino's .ino.merged.bin, .ino.bin, or .ino.elf, PlatformIO's firmware.bin or firmware.elf, or ESP-IDF's application .bin or flasher_args.json");
+        ToolTip.SetTip(loadButton, $"Run a program compiled for the {this.layout.Name}: Arduino's .ino.merged.bin, .ino.bin, or .ino.elf, PlatformIO's firmware.bin or firmware.elf, or ESP-IDF's application .bin or flasher_args.json");
         reloadButton.Click += (_, _) => ReloadProgram();
         ToolTip.SetTip(reloadButton, "Load the program's files again, as after compiling it again, and restart the board");
         pythonButton.Click += (_, _) => UseCircuitPython();
@@ -232,7 +246,7 @@ public sealed class FeatherView : UserControl
         ToolTip.SetTip(portsBox, "The board's TCP ports to forward to this computer, separated by commas, so a server on the board can be reached at localhost (a port this computer will not give is 8000 more)");
         var portsLabel = new TextBlock { Text = "Ports", VerticalAlignment = VerticalAlignment.Center };
 
-        foreach (var control in new Control[] { runButton, resetButton, bootButton, loadButton, reloadButton, pythonButton, portsLabel, portsBox, webButton, statusText })
+        foreach (var control in new Control[] { runButton, resetButton }.Concat(boardButtons).Concat(new Control[] { loadButton, reloadButton, pythonButton, portsLabel, portsBox, webButton, statusText }))
         {
             if (compiled && pythonButton == control) continue;
             toolbar.Children.Add(control);
@@ -276,18 +290,30 @@ public sealed class FeatherView : UserControl
         Content = root;
 
         rom = this.store.TryLoad(FirmwareStore.Esp32S3Rom);
-        firmware = this.store.TryLoad(FirmwareStore.CircuitPythonFeatherS3Tft);
+        firmware = this.store.TryLoad(CircuitPythonFile);
         UpdateFirmwarePanel();
         DrawIdle();
         if (compiled)
         {
-            Status("Load a program compiled for the Feather ESP32-S3 TFT.");
+            Status($"Load a program compiled for the {this.layout.Name}.");
             if (LastProgram() is { } last && null != rom) LoadProgram(last);
             return;
         }
         savedDrive = this.drives.Load();
         ShowSavedProgram();
     }
+
+    /// <summary>The CircuitPython release for this board.</summary>
+    private FirmwareFile CircuitPythonFile => FeatherLayout.ReverseTft == layout
+        ? FirmwareStore.CircuitPythonFeatherS3ReverseTft
+        : FirmwareStore.CircuitPythonFeatherS3Tft;
+
+    /// <summary>Where the Reverse TFT's CIRCUITPY drive is kept: a folder of its own beside the TFT's, since its
+    /// CircuitPython build and its programs' pins differ.</summary>
+    public static DriveStore ReverseTftDrives() => new(System.IO.Path.Combine(DriveStore.DefaultFolder, "reverse-tft"));
+
+    /// <summary>The board's own buttons, enabled while it runs.</summary>
+    private readonly List<Control> userButtons = [];
 
     /// <summary>The program the last compiled-program window loaded, if its file is still there.</summary>
     private string? LastProgram()
@@ -362,7 +388,7 @@ public sealed class FeatherView : UserControl
         };
         var title = new TextBlock
         {
-            Text = "Adafruit Feather ESP32-S3 TFT", Foreground = Brushes.White, FontWeight = FontWeight.SemiBold,
+            Text = "Adafruit " + layout.Name, Foreground = Brushes.White, FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 0, 0, 8),
         };
         return new Border
@@ -527,7 +553,7 @@ public sealed class FeatherView : UserControl
     {
         var missing = new List<FirmwareFile>();
         if (null == rom) missing.Add(FirmwareStore.Esp32S3Rom);
-        if (null == firmware && FeatherMode.CircuitPython == mode) missing.Add(FirmwareStore.CircuitPythonFeatherS3Tft);
+        if (null == firmware && FeatherMode.CircuitPython == mode) missing.Add(CircuitPythonFile);
         firmwarePanel.IsVisible = 0 < missing.Count;
         runButton.IsEnabled = 0 == missing.Count && (FeatherMode.CircuitPython == mode || null != program);
         if (0 < missing.Count)
@@ -546,8 +572,8 @@ public sealed class FeatherView : UserControl
             rom ??= await store.GetAsync(FirmwareStore.Esp32S3Rom, client);
             if (FeatherMode.CircuitPython == mode)
             {
-                firmwareText.Text = "Downloading " + FirmwareStore.CircuitPythonFeatherS3Tft.Description + "...";
-                firmware ??= await store.GetAsync(FirmwareStore.CircuitPythonFeatherS3Tft, client);
+                firmwareText.Text = "Downloading " + CircuitPythonFile.Description + "...";
+                firmware ??= await store.GetAsync(CircuitPythonFile, client);
             }
             UpdateFirmwarePanel();
             Status(FeatherMode.CircuitPython == mode ? "The firmware is ready. Press Run." : "The ROM is ready. Load a program.");
@@ -578,7 +604,8 @@ public sealed class FeatherView : UserControl
         owedSeconds = 0;
         timer.Start();
         runButton.Content = "Stop";
-        resetButton.IsEnabled = bootButton.IsEnabled = true;
+        resetButton.IsEnabled = true;
+        foreach (var control in userButtons) control.IsEnabled = true;
         Status(null == program ? "Running. CircuitPython takes a few seconds of emulated time to start." : "Running.");
     }
 
@@ -589,9 +616,9 @@ public sealed class FeatherView : UserControl
         if (null != feather) return feather;
         if (null == rom || (null == program && (null == firmware || FeatherMode.Compiled == mode))) return null;
         feather = null != program
-            ? new FirmwareFeather(rom, program)
+            ? new FirmwareFeather(rom, program, layout)
             : new CircuitPythonFeather(rom, firmware,
-                new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive);
+                new Dictionary<string, byte[]> { [EditedFile] = Encoding.UTF8.GetBytes(codeBox.Text ?? "") }, savedDrive, layout);
         feather.SerialReceived += AppendSerial;
         feather.UartReceived += AppendUart;
         JoinWifi(feather);
@@ -604,7 +631,8 @@ public sealed class FeatherView : UserControl
     {
         timer.Stop();
         runButton.Content = "Run";
-        resetButton.IsEnabled = bootButton.IsEnabled = false;
+        resetButton.IsEnabled = false;
+        foreach (var control in userButtons) control.IsEnabled = false;
         if (null == feather) return;
         SaveDrive();
         Status($"Paused at {feather.Seconds:0.0} s of emulated time.");
@@ -1010,7 +1038,8 @@ public sealed class FeatherView : UserControl
         if (null != program) return;
         timer.Stop();
         runButton.Content = "Run";
-        resetButton.IsEnabled = bootButton.IsEnabled = false;
+        resetButton.IsEnabled = false;
+        foreach (var control in userButtons) control.IsEnabled = false;
         feather = null;
         DropWifi();
         savedDrive = null;
@@ -1105,7 +1134,7 @@ public sealed class FeatherView : UserControl
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
         var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Load a program compiled for the Feather ESP32-S3 TFT",
+            Title = $"Load a program compiled for the {layout.Name}",
             FileTypeFilter =
             [
                 new FilePickerFileType("Compiled programs") { Patterns = ["*.bin", "*.elf", "flasher_args.json"] },

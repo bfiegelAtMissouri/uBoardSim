@@ -11,7 +11,7 @@ using Avalonia.Threading;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
-using UBoardSim.Hc11;
+using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Ucsim.App.Views;
 
@@ -26,15 +26,16 @@ namespace UBoardSim.Ucsim.App.Views;
 internal sealed class SourceHighlighter
 {
     private readonly TextEditor editor;
-    private readonly Func<Hc11Assembler> newAssembler;
+    private readonly Func<IProcessor> processor;
     private readonly DispatcherTimer timer;
-    private Dictionary<int, Hc11ListingLine> lines = new();
+    private Dictionary<int, ProgramLine> lines = new();
     private string? tipText;
 
-    public SourceHighlighter(TextEditor editor, Func<Hc11Assembler> newAssembler)
+    /// <param name="processor">The chosen processor, which assembles the text with its current options.</param>
+    public SourceHighlighter(TextEditor editor, Func<IProcessor> processor)
     {
         this.editor = editor;
-        this.newAssembler = newAssembler;
+        this.processor = processor;
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         timer.Tick += (_, _) => { timer.Stop(); Analyze(); };
         editor.TextChanged += (_, _) => { timer.Stop(); timer.Start(); };
@@ -50,39 +51,39 @@ internal sealed class SourceHighlighter
     public void Analyze()
     {
         timer.Stop();
-        Hc11AssemblyResult result;
+        AssembledProgram result;
         try
         {
-            result = newAssembler().Assemble(editor.Text ?? "");
+            result = processor().Assemble(editor.Text ?? "");
         }
         catch (Exception)
         {
             return;   // coloring is a convenience; the Assemble button reports any problem
         }
-        var byNumber = new Dictionary<int, Hc11ListingLine>();
+        var byNumber = new Dictionary<int, ProgramLine>();
         foreach (var line in result.Lines) byNumber.TryAdd(line.LineNumber, line);   // a long line can split in two
         lines = byNumber;
         editor.TextArea.TextView.Redraw();
     }
 
     /// <summary>The assembled line, if it still matches the text shown (it may be a moment behind while typing).</summary>
-    private Hc11ListingLine? LineFor(DocumentLine line, TextDocument document) =>
+    private ProgramLine? LineFor(DocumentLine line, TextDocument document) =>
         lines.TryGetValue(line.LineNumber, out var asm) && asm.Source == document.GetText(line) ? asm : null;
 
     private bool Dark => ThemeVariant.Dark == editor.ActualThemeVariant;
 
-    private IBrush BrushFor(Hc11FieldKind kind) => (kind, Dark) switch
+    private IBrush BrushFor(SourceFieldKind kind) => (kind, Dark) switch
     {
-        (Hc11FieldKind.Label, false) => Brush("#0B5CAD"),
-        (Hc11FieldKind.Label, true) => Brush("#6CB6FF"),
-        (Hc11FieldKind.Instruction, false) => Brush("#7B1FA2"),
-        (Hc11FieldKind.Instruction, true) => Brush("#D2A8FF"),
-        (Hc11FieldKind.Directive, false) => Brush("#00796B"),
-        (Hc11FieldKind.Directive, true) => Brush("#4FD1C1"),
-        (Hc11FieldKind.Unknown, false) => Brush("#C62828"),
-        (Hc11FieldKind.Unknown, true) => Brush("#FF7B72"),
-        (Hc11FieldKind.Operand, false) => Brush("#8A4B08"),
-        (Hc11FieldKind.Operand, true) => Brush("#E3A869"),
+        (SourceFieldKind.Label, false) => Brush("#0B5CAD"),
+        (SourceFieldKind.Label, true) => Brush("#6CB6FF"),
+        (SourceFieldKind.Instruction, false) => Brush("#7B1FA2"),
+        (SourceFieldKind.Instruction, true) => Brush("#D2A8FF"),
+        (SourceFieldKind.Directive, false) => Brush("#00796B"),
+        (SourceFieldKind.Directive, true) => Brush("#4FD1C1"),
+        (SourceFieldKind.Unknown, false) => Brush("#C62828"),
+        (SourceFieldKind.Unknown, true) => Brush("#FF7B72"),
+        (SourceFieldKind.Operand, false) => Brush("#8A4B08"),
+        (SourceFieldKind.Operand, true) => Brush("#E3A869"),
         (_, false) => Brush("#5B7F5B"),                                   // comments
         (_, true) => Brush("#8FB38F"),
     };
@@ -100,12 +101,12 @@ internal sealed class SourceHighlighter
         protected override void ColorizeLine(DocumentLine line)
         {
             if (owner.LineFor(line, CurrentContext.Document) is not { } asm) return;
-            foreach (var field in Hc11SourceFields.Of(asm))
+            foreach (var field in asm.Fields)
             {
                 int start = line.Offset + field.Start, end = Math.Min(start + field.Length, line.EndOffset);
                 if (end <= start) continue;
                 var brush = owner.BrushFor(field.Kind);
-                bool bold = field.Kind is Hc11FieldKind.Instruction or Hc11FieldKind.Directive or Hc11FieldKind.Unknown;
+                bool bold = field.Kind is SourceFieldKind.Instruction or SourceFieldKind.Directive or SourceFieldKind.Unknown;
                 var problem = field.Problem;
                 ChangeLinePart(start, end, element =>
                 {
@@ -117,7 +118,7 @@ internal sealed class SourceHighlighter
                     }
                     if (null != problem)
                     {
-                        var color = Hc11MessageKind.Error == problem.Kind ? Colors.Red : Color.Parse("#E08A00");
+                        var color = !problem.IsWarning ? Colors.Red : Color.Parse("#E08A00");
                         element.TextRunProperties.SetTextDecorations(new TextDecorationCollection
                         {
                             new TextDecoration
@@ -144,7 +145,7 @@ internal sealed class SourceHighlighter
             foreach (var visual in textView.VisualLines)
             {
                 if (owner.LineFor(visual.FirstDocumentLine, document) is not { Messages.Count: > 0 } asm) continue;
-                bool error = asm.Messages.Any(m => Hc11MessageKind.Error == m.Kind);
+                bool error = asm.Messages.Any(m => !m.IsWarning);
                 var brush = Brush(error ? (owner.Dark ? "#40FF5050" : "#30FF0000") : (owner.Dark ? "#38FFB000" : "#30FFB000"));
                 double top = visual.VisualTop - textView.ScrollOffset.Y;
                 drawingContext.FillRectangle(brush, new Rect(0, top, textView.Bounds.Width, visual.Height));
@@ -165,31 +166,20 @@ internal sealed class SourceHighlighter
             var parts = new List<string>();
             // Pointing at an instruction or directive shows its Help entry.
             int column = p.Column - 1;
-            foreach (var field in Hc11SourceFields.Of(asm))
+            foreach (var field in asm.Fields)
             {
                 if (column < field.Start || column >= field.Start + field.Length) continue;
                 string word = asm.Source.Substring(field.Start, field.Length);
-                if (Hc11FieldKind.Instruction == field.Kind && HelpFor(word) is { } help) parts.Add(help);
-                if (Hc11FieldKind.Directive == field.Kind && Hc11InstructionHelp.Directive(word) is { } d)
+                var reference = processor().Reference;
+                if (SourceFieldKind.Instruction == field.Kind && reference.Tip(word) is { } help) parts.Add(help);
+                if (SourceFieldKind.Directive == field.Kind && reference.Directive(word) is { } d)
                     parts.Add($"{d.Name}: {d.Title} (directive)\n{d.Syntax}\n{d.Notes}");
             }
             parts.AddRange(asm.Messages.Select(m =>
-                $"{(Hc11MessageKind.Error == m.Kind ? "Error" : "Warning")}: {m.Text}{(m.Text.EndsWith('?') ? "" : ".")}"));
+                $"{(m.IsWarning ? "Warning" : "Error")}: {m.Text}{(m.Text.EndsWith('?') ? "" : ".")}"));
             if (0 < parts.Count) text = string.Join("\n\n", parts);
         }
         ShowTip(text);
-    }
-
-    /// <summary>The Help tab's entry for a mnemonic: its name, operation, and notes (an alias shows its instruction).</summary>
-    private static string? HelpFor(string mnemonic)
-    {
-        string mn = mnemonic.ToUpperInvariant();
-        string? alias = null;
-        if (Hc11OpcodeTable.Aliases.TryGetValue(mn, out var official)) { alias = mn; mn = official.ToUpperInvariant(); }
-        if (!Hc11InstructionHelp.Docs.TryGetValue(mn, out var doc)) return null;
-        string text = $"{mn}: {doc.Name}{(null != alias ? $" (written {alias})" : "")}\n{doc.Operation}";
-        if (0 < doc.Notes.Length) text += $"\n{doc.Notes}";
-        return text + "\nThe Help tab has its addressing modes and cycles.";
     }
 
     private void ShowTip(string? text)

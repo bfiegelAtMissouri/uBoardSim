@@ -59,11 +59,12 @@ public static class Gui
     /// <param name="drives">Where the window keeps the CIRCUITPY drive; null for a new temporary folder, so a test
     /// never touches the drive the app keeps.</param>
     public static void RunFeather(UBoardSim.Esp32.Firmware.FirmwareStore store, Action<FeatherWindow> test,
-        DriveStore? drives = null, FeatherMode mode = FeatherMode.CircuitPython) =>
+        DriveStore? drives = null, FeatherMode mode = FeatherMode.CircuitPython,
+        UBoardSim.Esp32.Boards.FeatherLayout? layout = null) =>
         Session.Value.Dispatch(() =>
         {
             drives ??= new DriveStore(Path.Combine(Path.GetTempPath(), "uboardsim-drive-" + Guid.NewGuid().ToString("N")));
-            var window = new FeatherWindow(store, drives, mode) { Width = 1200, Height = 760 };
+            var window = new FeatherWindow(store, drives, mode, layout) { Width = 1200, Height = 760 };
             window.Show();
             Settle();
             try

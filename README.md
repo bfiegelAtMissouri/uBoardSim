@@ -421,7 +421,7 @@ assembly), and `&run=1` starts it; URLs may be relative to the page. For example
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
 
 **Boards.** The boards are the Uno R3, the Mega 2560 R3, the Nano, the Raspberry Pi Pico, the Raspberry Pi Pico 2,
-and the Seeed XIAO ESP32C3.
+the Seeed XIAO ESP32C3, and the Adafruit Feather ESP32-S3 TFT and Reverse TFT.
 The Mega's headers are in the Uno's places, with the communication header, A8 to A15, and the double header (D22 to
 D53) added; its SPI is on D50 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap;
 A6 and A7 are analog inputs only. The Fio is simulated but not yet in the parts list.
@@ -464,6 +464,23 @@ and a pin with no pull and nothing driving it reads low. The Serial Monitor show
 port (Arduino's Serial, and the ROM's and bootloader's messages) and sends to it; Run > Press Reset presses RESET.
 The board runs a round of its chip at a time (64 instructions, or 3.2 µs while the core waits) in turns with the
 design's other microcontrollers. See GAPS.md, B1, for what does not reach the pins yet.
+
+The Feather ESP32-S3 TFT and Reverse TFT have Adafruit's Feather headers seen from the display side, USB at the left:
+the long one RST, 3V (twice, joined), GND, A0 to A5 (GPIO18, 17, 16, 15, 14, and 8), SCK, MOSI, MISO, RX, TX, and DB
+(GPIO43, UART0's TX); the short one BAT, EN, USB, D13, D12, D11, D10, D9, D6, D5, SCL, and SDA. RX, TX, SCL, and SDA
+are GPIO2, 1, 41, and 42 on the TFT and GPIO38, 39, 4, and 3 on the Reverse TFT. Program > Load program gives one a
+CircuitPython file (`code.py`, copied to the CIRCUITPY drive with a `lib` folder beside it), which runs on
+CircuitPython 10.3.2 for the board, or a program compiled for it in the forms its window takes. Running the design
+downloads what is missing first: the ESP32-S3 mask ROM, and for the Reverse TFT its CircuitPython image (the TFT's
+ships with the app). The board is powered from USB: 3V is 3.3 V and USB 5 V. Its pins drive and read their nets as the
+XIAO's do, with the ESP32-S3 datasheet's 45 kΩ pulls and thresholds, and its pads start as a Feather ESP32-S3 TFT's
+did at the start of an Arduino sketch (tools/measurements/s3_pads); a pin with no pull and nothing driving it reads
+low. GPIO_OUT and the LEDC channels drive the pins; the UARTs and I2C do not yet (GAPS.md, B1). The board's 10 kΩ
+pull-ups on SCL and SDA hold those nets high while TFT_I2C_POWER is on, as CircuitPython and the Arduino core turn it
+on. The drawing shows the TFT's screen, the NeoPixel, and the red LED; a click on Reset resets the chip, and the
+buttons (BOOT on the TFT; D0, D1, and D2 on the Reverse TFT, D0 pulling GPIO0 low and D1 and D2 pulling their pins
+to 3.3 V) are held while the mouse button is down. The Serial Monitor is the board's USB serial port. Nothing is on
+the STEMMA QT connector.
 
 **Microcontroller chips.** The ATmega328P (under Microcontrollers in the parts list) is the Uno's chip on its own,
 in the 28-pin DIP, for a circuit built around it: it sits across the breadboard's center gap, and its pins have the
@@ -869,6 +886,11 @@ table beside it (or a merged image): this window never borrows CircuitPython's. 
 the last program it loaded and loads it again, paused, in the next window, so a student compiles, presses Reload, and
 starts where they left off.
 
+Boards > Feather ESP32-S3 Reverse TFT (CircuitPython) and (Arduino, PlatformIO, ESP-IDF) open the same windows for the
+Reverse TFT (Adafruit 5691): its TFT is on GPIO42 (CS), 40 (DC), and 41 (RST), its NeoPixel's power on GPIO21, and
+in place of BOOT it has the D0, D1, and D2 buttons. Its CircuitPython 10.3.2 image is downloaded the first time, as
+the ROM is, and its CIRCUITPY drive is kept apart from the TFT's.
+
 **MKS DLC32 V2.1.** Boards > MKS DLC32 V2.1 opens a window for the Makerbase laser and CNC controller. The first time, it
 asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept as the ESP32-S3 ROM is.
 
@@ -997,12 +1019,14 @@ microcontroller chip runs only once each has a program.
 uCSim is a second app in this repository, for assembly programming without a board: a 68HC11 assembler and
 simulator compatible with Wookie 2.3.6, on uBoardSim's 68HC11 core (see [The 68HC11 core](#the-68hc11-core)). It
 includes an instruction reference (Help tab) and an exercise checker driven by exercise files (Check Exercise tab).
-Other processors are to follow on the same cores as uBoardSim's boards (`GAPS.md`, U1). uCSim is not affiliated with
+The app, the checker, and the command-line tool reach the processor through one interface, so other processors can
+follow on the same cores as uBoardSim's boards; the toolbar's **Processor** selector lists them (`GAPS.md`, U1). The
+ATmega328P is next. uCSim is not affiliated with
 or endorsed by the authors of Wookie, or by Motorola, Freescale, or NXP.
 
 | Path | Contents |
 |:--|:--|
-| `src/UBoardSim.Ucsim/` | The layer under the app: the exercise checker (`Checking/`), the guide, and the number converter |
+| `src/UBoardSim.Ucsim/` | The layer under the app: the processor interface (`Processors/`), the exercise checker (`Checking/`), the guide, and the number converter |
 | `src/UBoardSim.Ucsim.App/` | The user interface (Avalonia): the editor, List View, Help, Check Exercise, and the panels |
 | `src/UBoardSim.Ucsim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Ucsim.Browser/` | The browser app (WebAssembly) |
@@ -1058,7 +1082,8 @@ dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 run tests/Hc11P
 dotnet run --project src/UBoardSim.Ucsim.Cli -- --processor hc11 asm myprog.asm --strict               # writes myprog.lst and myprog.s19
 ```
 
-`--processor` (or `-p`) names the processor; `hc11`, the 68HC11, is the default and for now the only one. `--mode`
+`--processor` (or `-p`) names the processor; `hc11`, the 68HC11, is the default and for now the only one (a
+processor the selector lists as not yet available, such as `avr`, is refused). `--mode`
 picks the processor mode as Settings does in the app: `expanded` (Rug Warrior Expanded, the default), `bootstrap`
 (Rug Warrior Bootstrap), `briefcase`, or `full` (Full Memory); both commands warn about code or data where the mode
 has no memory. `--strict` turns on strict Motorola syntax. `--wookie` gives Wookie's results where Wookie and the
@@ -1082,8 +1107,17 @@ About (toolbar) gives the same summary.
 ### The screen
 
 Toolbar: New, Open, Recent (the 8 files opened or saved most recently; desktop version), Save, Save As, Save LST,
-**Assemble**, **Step**, **Back**, **Run/Stop**, **Reset**, **Settings**, and About (the build, which 68HC11 uCSim
-simulates, and Report a problem; crash reports are described under [The app](#the-app)).
+**Assemble**, **Step**, **Back**, **Run/Stop**, **Reset**, **Processor**, **Settings**, and About (the build, the
+chosen processor and which part of it uCSim simulates, and Report a problem; crash reports are described under
+[The app](#the-app)).
+
+**Processor** (toolbar) chooses the processor the program is written for. The 68HC11 is the only one available now;
+the list also shows the ATmega328P (AVR) as coming next and the ESP32-C3's RISC-V core and the RP2040's Cortex-M0+
+as planned, grayed out so they cannot be chosen. The window title names the chosen processor ("untitled.asm - uCSim
+(68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
+registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
+directives, and syntax, the Source editor's coloring and tips, and the panels of its peripherals (for the 68HC11,
+Control Registers, I/O Ports, and Pin Scope). The rest of the window stays as it is.
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, **STOP ends the program**
@@ -1104,7 +1138,7 @@ uCSim keeps the layout. The CPU panel's title shows the processor mode.
 The Register/Variable breakpoint and IRQ and XIRQ (held low until pressed again) are at the top of the List View. Wookie sets breakpoints only in its List View (its
 Source Code View has none), and uCSim does the same.
 
-uCSim remembers the window's place and size, the processor mode, the behavior, strict syntax, the code font size,
+uCSim remembers the window's place and size, the processor, the processor mode, the behavior, strict syntax, the code font size,
 the tab width, Show tabs, Cycles, the run speed, the register and Variable Watch bases, decimal memory, the panel layout (columns, order, widths, the Program panel's height, and which
 panels are expanded), and the recent files between runs (Wookie's Window, Load/Save Settings, done automatically). They are kept in
 `settings.json` in the application-data folder (on Windows, `%APPDATA%\uCSim`; on a Mac, `~/Library/Application Support/uCSim`); deleting that file restores the
@@ -1405,6 +1439,28 @@ checker always runs with STOP ending the program.
 - Nothing was taken from the Wookie program file, and no code from Wookie, AS11, or any other simulator is used.
   Wookie was used only as a black box: test programs were assembled and run in it, and its listings, S-records,
   windows, and messages were compared with uCSim's.
+
+### The processor interface
+
+`UBoardSim.Ucsim.Processors.IProcessor` is what the app, the exercise checker, and `ucsim --processor` use of a
+processor, so a second processor needs an adapter, not changes to the app:
+
+- assembling (`Assemble` gives an `AssembledProgram` of `ProgramLine`s with their messages, the coloring's fields, and
+  what the checker needs: the official mnemonic, a branch's target label, calls, and addresses written as numbers),
+  the List View's rows (`Listing`), the listing and object files, and the mode's memory map;
+- loading, `Step`, `Run`, `StepBack`, instruction and register or variable breakpoints, and the interrupt lines;
+- the registers as `ProcessorRegister`s (name, short name, width, role, and the flags register's named bits), memory
+  in one or more `MemorySpace`s (the 68HC11 has one; the AVR will have data and program spaces, the program space
+  counting words), Variable Watch, and the stack;
+- `SaveState` and `RestoreState`;
+- the instruction reference (`IInstructionReference`: the Help tab's entries, the Source editor's tips, and the line
+  under the List View) and the explanation of the last step;
+- the modes and on or off options Settings shows, and the panels of the processor's peripherals;
+- the debug target: `Execution` (`CoreExecutionControl`, halting before an instruction, as GDB's breakpoints do) and
+  the core family's `I<Prefix>DebugTarget`.
+
+`ProcessorCatalog` lists the processors in the selector's order and makes the available ones. `Hc11Processor` is the
+68HC11's adapter over `Hc11Assembler` and `UBoardSim.Mc68hc11`'s `Simulator`.
 
 ### Verification
 
@@ -1737,6 +1793,12 @@ repository.
   running, so that a course starts every student from the same files. `AddI2cDevice` connects a part to the STEMMA QT
   connector; both I2C controllers reach it, whatever pins the program routes them to. `SetVoltage` applies a voltage to
   a pin for the ADC, `SetTouch` touches a touch pad, and `DieTemperature` sets what the temperature sensor measures.
+- Layouts: `FeatherLayout` gives a Feather's board pins: the TFT's (`FeatherLayout.Tft`, the default) and the Reverse
+  TFT's (`FeatherLayout.ReverseTft`), each with its TFT, NeoPixel power, TFT_I2C_POWER, serial, and I2C pins, its
+  header pins (`HeaderPins`), and its buttons (`Buttons`: BOOT on the TFT; D0, D1, and D2 on the Reverse TFT).
+  `FeatherEsp32S3Tft`, `FeatherSession`, `CircuitPythonFeather`, and `FirmwareFeather` take one, and `SetButton`
+  presses and releases a button (`SetBootButton` presses the first). The board's 10 kΩ pull-ups hold SCL and SDA high
+  while TFT_I2C_POWER drives high (`Gpio.SetBoardPullUp`), as CircuitPython's check for pull-ups expects.
 - Board: `ArduinoNanoEsp32` is the Arduino Nano ESP32 (ABX00083): the chip as the u-blox NORA-W106-10B module carries
   it (the ESP32-S3R8, with 8 MB of octal PSRAM inside) with 16 MB of flash, the Nano's headers (`AnalogHeader` and
   `DigitalHeader`, with Arduino's labels and their GPIOs), the core's Arduino pin numbers (`ArduinoPins`, `GpioOf`, and
@@ -2335,7 +2397,8 @@ core the same way:
 
 The AVR does not yet follow the pattern: its core is in `UBoardSim.Core` with the boards, reaches memory through
 read and write hooks rather than a bus interface, and runs its clock events inside the CPU (`GAPS.md`, U2). The
-68HC11 core has no debug target yet; it gets one with uCSim's processor interface.
+68HC11's debug target is `IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements; uCSim's processor
+interface (`IProcessor`, in `UBoardSim.Ucsim`) gives it with each processor.
 
 ## The 68HC11 core
 
@@ -2449,6 +2512,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `AttinyX313Tests` | The ATtiny4313's and ATtiny2313A's memory sizes, signatures, reset time-out, pins, missing ADC, BODCR turning the brown-out detector off for a sleep, and BODLEVEL in high fuse bits 3:1; ports A, B, and D, and MCUCR PUD set and cleared; Timer/Counter0 and Timer/Counter1 sharing TIMSK and TIFR, with their own vectors and flags; the USART sending and receiving, and PRUSART stopping it; INT0, INT1, and the three pin change interrupts with their own vectors, and GIFR clearing one flag; the sleep modes from SM1 and SM0; the analog comparator with DIDR; the EEPROM addressed by EEAR alone; DWDR (I/O 0x27) reading 0xFF and ignoring writes; OSCCAL loaded from the 8 MHz calibration byte at reset with either oscillator, bit 7 reading 0, and the measured curves; the ATtiny2313A's data space repeating past its end; the EEPROM's measured times, unchanged in CPU cycles by OSCCAL; and the chip on the breadboard driving PB0 |
 | `MicrocontrollerChipTests` | The ATmega328P's 28 pins with the datasheet's names; its fuses making XTAL1 and RESET port pins on the breadboard, and CKOUT's clock on CLKO in a logic analyzer and a voltmeter; the chip without VCC doing nothing; at 8 MHz, its program toggling PB5 at 4 kHz beside an Uno; RESET wired to GND holding it in reset; and as an I2C slave at 0x42, wired to an Uno's A4 and A5 with 4.7 kΩ pull-up resistors, receiving a byte and answering a read with a repeated START (each side's TWI statuses) |
 | `XiaoCircuitTests` | The XIAO ESP32C3's 14 legs; a board without the mask ROM doing nothing while the design runs; and, with `UBOARDSIM_ESP32C3_ROM_ELF` and `UBOARDSIM_XIAO_SKETCH` naming tests/Sketches/XiaoCheck's `.ino.merged.bin` built with the Arduino-ESP32 core, the sketch on the breadboard: an LED behind 330 Ω on D10 changing every 50 ms, INPUT_PULLUP on D6 reading a pushbutton to GND and D7 following it, analogWrite's 1 kHz PWM on D5 high a quarter of the time, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time; and, with `UBOARDSIM_XIAO_BUS_SKETCH` naming tests/Sketches/XiaoBus's, Serial0 and Serial1 receiving what they send over a wire from TX to RX, Wire reading a BME280's chip ID on D4 and D5, and, with nothing wired, the line a XIAO printed (tools/measurements/xiao_bus) |
+| `FeatherCircuitTests`, `FeatherTftCircuitTests`, `FeatherReverseTftCircuitTests` | The Feather ESP32-S3 parts' 28 legs in their two headers; a board without the mask ROM doing nothing while the design runs; and, with the ROM (`UBOARDSIM_ESP32S3_ROM_ELF`, or the app's firmware cache), CircuitPython's code.py on the breadboard: D5 blinking every 50 ms, D9 following a pushbutton on D6 read with the pull-up, and A0 reading 1.00 V from a bench supply; on the Reverse TFT (with `UBOARDSIM_ESP32S3_REVERSE_CIRCUITPYTHON` naming its CircuitPython image, or the cache holding it), also its D0 button reading low and its D1 and D2 buttons high while pressed |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |
@@ -2529,7 +2593,7 @@ dotnet test --project tests/UBoardSim.App.Tests
 | `NanoEsp32ViewTests` | The Arduino Nano ESP32 window without its ROM not loading a program; and, with the ROM and hello_world as for `Esp32S3Tests`, a file that is not a program refused, and hello_world run from Arduino-named files (`.ino.bin` with `.ino.bootloader.bin` and `.ino.partitions.bin`) at 0x0, 0x8000, and 0x10000 with its UART0 output shown and 16 MB of flash |
 | `XiaoViewTests` | The XIAO ESP32C3 window without its ROM not loading a program; and, with the ROM and hello_world as for `Esp32C3Tests` (laid out as ESP-IDF's build folder), a file that is not a program refused, hello_world placed at 0x0, 0x8000, and 0x10000 and printing on the USB Serial/JTAG and UART0 consoles, and the window's GDB server answering '?' with the halted core |
 | `PicoViewTests` | The Pico window refusing a file that is not a boot ROM or a UF2 file, and not running without them; with the boot ROMs and pico-examples programs as for `Rp2040Tests` and `Rp2350Tests`, hello_serial printing in each board's serial console, an RP2040 UF2 file refused by the Pico 2, blink toggling the LED, a GPIO driven high and low from outside and kept through a reset, hello_usb printing over the USB serial port, pwm_led_fade dimming the LED, and the ROM kept for the next window |
-| `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
+| `FeatherViewTests` | The drive store saving, replacing, and deleting a drive image, and a sparse store keeping only the chunks that are not zeros; the Feather window without its firmware asking to download it; the Reverse TFT's window with its D0, D1, and D2 buttons, no BOOT button, and its own CircuitPython image to download; the compiled-program window with only the ROM, its tabs, an application refused without its bootloader and run with it, and the next window loading it again; and with it, CircuitPython running, its console and screen shown, and code.py saved and run again; a library added to lib and imported by code.py, the drive and program restored in a second window, and the drive erased; and a text file refused, ESP-IDF's hello_world run from Arduino-named files with its UART0 output shown, and CircuitPython run again (each window keeps its drive in a temporary folder; skipped without the ROM ELF file: `UBOARDSIM_ESP32S3_ROM_ELF` names it, or the app's firmware cache holds it) |
 
 uCSim's tests (`tests/UBoardSim.Ucsim.App.Tests`, `dotnet test --project tests/UBoardSim.Ucsim.App.Tests`) run its
 main window the same way: `MainViewTests` assembles `tests/Hc11Programs/largest.asm`, steps it to STOP with BIGGEST

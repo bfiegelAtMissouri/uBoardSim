@@ -75,6 +75,27 @@ public sealed class RunState(CircuitSimulation simulation)
 
     private Screen? NewScreen(string id)
     {
+        if (Behavior<UBoardSim.Esp32.Boards.FeatherSession>(id) is { } feather)
+        {
+            // The backlight's PWM follows the run, so the picture is painted at every refresh.
+            var board = feather.Board;
+            int width = UBoardSim.Esp32.Boards.FeatherEsp32S3Tft.ScreenWidth;
+            int height = UBoardSim.Esp32.Boards.FeatherEsp32S3Tft.ScreenHeight;
+            return new Screen(width, height, pixels =>
+            {
+                double light = board.Backlight;
+                for (int y = 0; height > y; ++y)
+                {
+                    for (int x = 0; width > x; ++x)
+                    {
+                        int color = board.GetScreenPixel(x, y);
+                        int r = (int)((color >> 16 & 0xFF) * light), g = (int)((color >> 8 & 0xFF) * light);
+                        int b = (int)((color & 0xFF) * light);
+                        pixels[y * width + x] = unchecked((int)0xFF000000) | r << 16 | g << 8 | b;
+                    }
+                }
+            }, true);
+        }
         if (Behavior<St7789Display>(id) is { } tft)
         {
             var screen = new Screen(tft.Width, tft.Height, pixels =>

@@ -54,7 +54,7 @@ public partial class MainView : UserControl
         SourceEditor.TextArea.TextView.ElementGenerators.Insert(0, tabStops);
         SourceEditor.Options.EnableHyperlinks = false;
         SourceEditor.Options.EnableEmailHyperlinks = false;
-        highlighter = new SourceHighlighter(SourceEditor, () => Vm?.NewAssembler() ?? new UBoardSim.Hc11.Hc11Assembler());
+        highlighter = new SourceHighlighter(SourceEditor, () => Vm?.Processor ?? FallbackProcessor);
         SourceEditor.TextChanged += (_, _) =>
         {
             if (null != Vm && SourceEditor.Text != Vm.SourceText) Vm.SourceText = SourceEditor.Text;
@@ -66,6 +66,10 @@ public partial class MainView : UserControl
         InitSections();
         Loaded += (_, _) => SimulatorApp.SetFileOpener(path => Dispatcher.UIThread.InvokeAsync(() => OpenExternalFileAsync(path)));
     }
+
+    /// <summary>The processor the Source editor's coloring uses before the view has its view model.</summary>
+    private static readonly UBoardSim.Ucsim.Processors.IProcessor FallbackProcessor =
+        UBoardSim.Ucsim.Processors.ProcessorCatalog.Create(UBoardSim.Ucsim.Processors.ProcessorCatalog.DefaultId)!;
 
     // ------------------------------------------------------------------ panels and columns
 
@@ -520,6 +524,7 @@ public partial class MainView : UserControl
                 return;
             case nameof(MainViewModel.StrictSyntax):
             case nameof(MainViewModel.BehaviorIndex):
+            case nameof(MainViewModel.Processor):
                 highlighter.Analyze();          // the coloring follows the assembler settings
                 return;
         }
@@ -606,7 +611,7 @@ public partial class MainView : UserControl
 
     private void OnDialogNoClick(object? sender, RoutedEventArgs e) => CloseDialog(false);
 
-    private async void OnAboutClick(object? sender, RoutedEventArgs e) => await ShowMessageBoxAsync(MainViewModel.AboutText, reportButton: true);
+    private async void OnAboutClick(object? sender, RoutedEventArgs e) => await ShowMessageBoxAsync(Vm?.AboutText ?? "", reportButton: true);
 
     private async void OnDialogReportClick(object? sender, RoutedEventArgs e) => await CrashReportPanel.ReportProblemAsync(this);
 

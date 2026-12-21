@@ -55,6 +55,16 @@ public sealed class FirmwareStore
         null,
         "9edaf5a59343d6f5539e54c7d45d6066a3a5f640c7401dc6f7c1c17c509d0357");
 
+    /// <summary>CircuitPython 10.3.2 for the Adafruit Feather ESP32-S3 Reverse TFT, the full flash image (US English).
+    /// </summary>
+    public static readonly FirmwareFile CircuitPythonFeatherS3ReverseTft = new(
+        "adafruit-circuitpython-adafruit_feather_esp32s3_reverse_tft-en_US-10.3.2.bin",
+        "CircuitPython 10.3.2 for the Feather ESP32-S3 Reverse TFT",
+        new Uri("https://downloads.circuitpython.org/bin/adafruit_feather_esp32s3_reverse_tft/en_US/"
+            + "adafruit-circuitpython-adafruit_feather_esp32s3_reverse_tft-en_US-10.3.2.bin"),
+        null,
+        "61fcde1314e4f54be5dd3a4dd467d93a39dcee3c1a2c32241b64849ed69623a2");
+
     /// <summary>The cache folder: a uBoardSim/firmware folder in the user's local application data.</summary>
     public static string DefaultFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uBoardSim", "firmware");

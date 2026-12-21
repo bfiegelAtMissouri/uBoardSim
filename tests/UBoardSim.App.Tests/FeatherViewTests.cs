@@ -28,6 +28,21 @@ public class FeatherViewTests
         Gui.Screenshot(window, "feather-no-firmware");
     });
 
+    [Fact(DisplayName = "App: the Reverse TFT's window names the board, asks for its own CircuitPython, and has its D0, D1, and D2 buttons")]
+    public void ReverseTftWindow() => Gui.RunFeather(new FirmwareStore(NewFolder(), ""), window =>
+    {
+        Assert.StartsWith("Feather ESP32-S3 Reverse TFT (CircuitPython)", window.Title);
+        Assert.False(window.View.FirmwareReady);
+        var labels = window.GetVisualDescendants().OfType<Button>().Select(button => button.Content as string).ToList();
+        Assert.Contains("D0", labels);
+        Assert.Contains("D1", labels);
+        Assert.Contains("D2", labels);
+        Assert.DoesNotContain("BOOT", labels);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            text => (text.Text ?? "").Contains(FirmwareStore.CircuitPythonFeatherS3ReverseTft.Description, StringComparison.Ordinal));
+        Gui.Screenshot(window, "feather-reverse-no-firmware");
+    }, layout: FeatherLayout.ReverseTft);
+
     [Fact(DisplayName = "App: the CIRCUITPY drive store saves, loads, replaces, and deletes the drive image")]
     public void DriveStoreRoundTrip()
     {

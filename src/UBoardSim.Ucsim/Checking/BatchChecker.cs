@@ -49,9 +49,10 @@ public static class BatchChecker
         return 0 < underscore ? name[..underscore] : "";
     }
 
-    /// <summary>The test cases with expected values that the reference solution fails; empty when it passes them all.</summary>
-    public static List<CaseResult> ReferenceProblems(ExerciseSpec spec, string reference, int seed) =>
-        new ExerciseChecker(spec, reference, seed).Check(reference, "reference").Cases.Where(c => !c.Passed).ToList();
+    /// <summary>The test cases with expected values that the reference solution fails; empty when it passes them all.
+    /// <paramref name="newProcessor"/> makes the processor (the 68HC11 when null), as for <see cref="ExerciseChecker"/>.</summary>
+    public static List<CaseResult> ReferenceProblems(ExerciseSpec spec, string reference, int seed, Func<Processors.IProcessor>? newProcessor = null) =>
+        new ExerciseChecker(spec, reference, seed, newProcessor).Check(reference, "reference").Cases.Where(c => !c.Passed).ToList();
 
     /// <summary>
     /// Checks every program. The same seed gives every program the same random values. Progress reports the
@@ -59,13 +60,13 @@ public static class BatchChecker
     /// browser, which has one thread).
     /// </summary>
     public static async Task<List<CheckedSubmission>> CheckAsync(ExerciseSpec spec, IReadOnlyList<Submission> submissions, string? reference,
-        int seed = 1, IProgress<int>? progress = null, CancellationToken cancel = default)
+        int seed = 1, IProgress<int>? progress = null, CancellationToken cancel = default, Func<Processors.IProcessor>? newProcessor = null)
     {
         var done = new List<CheckedSubmission>();
         foreach (var sub in submissions)
         {
             cancel.ThrowIfCancellationRequested();
-            var report = await Task.Run(() => new ExerciseChecker(spec, reference, seed).Check(DecodeSource(sub.Bytes), sub.FileName), cancel);
+            var report = await Task.Run(() => new ExerciseChecker(spec, reference, seed, newProcessor).Check(DecodeSource(sub.Bytes), sub.FileName), cancel);
             done.Add(new CheckedSubmission(sub, report, SubmitterName(sub.FileName)));
             progress?.Report(done.Count);
             await Task.Yield();

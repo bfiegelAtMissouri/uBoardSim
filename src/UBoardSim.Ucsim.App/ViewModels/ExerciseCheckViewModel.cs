@@ -42,6 +42,9 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
 
     public ExerciseCheckViewModel(Func<string> source) => this.source = source;
 
+    /// <summary>Makes the processor programs are checked on: the one chosen in the app (the 68HC11 when null).</summary>
+    public Func<UBoardSim.Ucsim.Processors.IProcessor>? NewProcessor { get; set; }
+
     /// <summary>Exercise titles for the picker.</summary>
     public ObservableCollection<string> Exercises { get; } = new();
 
@@ -200,7 +203,7 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
         {
             var spec = exercises[SelectedExerciseIndex];
             string text = source();
-            var report = await Task.Run(() => new ExerciseChecker(spec).Check(text, "editor"));
+            var report = await Task.Run(() => new ExerciseChecker(spec, newProcessor: NewProcessor).Check(text, "editor"));
 
             foreach (var c in report.Checks)
             {

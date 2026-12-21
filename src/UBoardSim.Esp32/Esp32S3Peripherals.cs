@@ -34,12 +34,50 @@ public sealed class Esp32S3Peripherals
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
     public readonly InterruptMatrix InterruptMatrix = new();
-    public readonly Gpio Gpio = new();
+    /// <summary>The GPIO matrix. A pin with no pull, no output, and nothing driving it reads low, as the Feather
+    /// ESP32-S3 TFT's header pins did with INPUT (tools/measurements/s3_pads).</summary>
+    public readonly Gpio Gpio = new() { FloatingHigh = false };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly SystemRegisters System = new();
     public readonly Extmem Extmem = new();
+    /// <summary>The IO MUX: IO_MUX_GPIOn (0x04 + 4n) holds pin n's pull-up (FUN_WPU, bit 8), pull-down (FUN_WPD, bit 7),
+    /// input enable (FUN_IE, bit 9), drive strength (FUN_DRV, bits 10 and 11; see <see cref="DriveMilliamps"/>), and
+    /// function (MCU_SEL, bits 12 to 14); the rest is storage.</summary>
     public readonly RegRam IoMux = new();
+
+    /// <summary>
+    /// IO_MUX_GPIO0 to IO_MUX_GPIO48 as a Feather ESP32-S3 TFT read them at the start of an Arduino sketch's setup()
+    /// (tools/measurements/s3_pads), with function 0 and the datasheet's settings (v2.2, Table 2-1) on the pins the
+    /// Arduino core had already made GPIOs (GPIO0, 13, 21, 33, 34, 38, 47, and 48): drive strength 2 (20 mA), the SPI
+    /// flash pins GPIO27 to 32 at 1 as the bootloader leaves them and the USB pins GPIO19 and 20 at 3; the pull-up on
+    /// GPIO0, the flash pins GPIO26 to 32, and U0TXD and U0RXD (GPIO43 and 44); the pull-down on GPIO45 and 46; input
+    /// enabled except on GPIO4 to 8, 15, 16, 19, 20, and 21. The datasheet's 10 mA for GPIO17 and 18 and the pull-up on
+    /// MTCK (GPIO39) were not on the board. GPIO22 to 25 do not exist.
+    /// </summary>
+    public static readonly uint[] IoMuxAtStart =
+    [
+        0x0B00, 0x0A00, 0x0A00, 0x0A00, 0x0800, 0x0800, 0x0800, 0x0800, 0x0800, 0x0A00, // GPIO0 to 9
+        0x0A00, 0x0A00, 0x0A00, 0x0A00, 0x0A00, 0x0800, 0x0800, 0x0A00, 0x0A00, 0x0C00, // GPIO10 to 19
+        0x0C00, 0x0800, 0x0000, 0x0000, 0x0000, 0x0000, 0x0B00, 0x0700, 0x0700, 0x0700, // GPIO20 to 29
+        0x0700, 0x0700, 0x0700, 0x0A00, 0x0A00, 0x0A00, 0x0A00, 0x0A00, 0x0A00, 0x0A00, // GPIO30 to 39
+        0x0A00, 0x0A00, 0x0A00, 0x0B00, 0x0B00, 0x0A80, 0x0A80, 0x0A00, 0x0A00,         // GPIO40 to 48
+    ];
+
+    /// <summary>The current a pad's output is rated for at FUN_DRV 0 to 3: about 5, 10, 20, and 40 mA (ESP32-S3
+    /// datasheet, DC characteristics: 40 mA at PAD_DRIVER 3).</summary>
+    public int DriveMilliamps(int pin) => 5 << (int)((IoMux.Read(0x04 + 4 * (uint)pin) >> 10) & 3);
+
+    /// <summary>A pin's IO MUX function: MCU_SEL, bits 12 to 14 of IO_MUX_GPIOn.</summary>
+    public uint MuxFunction(int pin) => (IoMux.Read(0x04 + 4 * (uint)pin) >> 12) & 7;
+
+    /// <summary>GPIO matrix signals of UART0 to UART2's TXD and RXD (ESP-IDF soc/gpio_sig_map.h: UnTXD_OUT_IDX and
+    /// UnRXD_IN_IDX share a number).</summary>
+    public static readonly uint[] UartSignals = [12, 15, 18];
+
+    /// <summary>U0TXD's and U0RXD's pins, whose IO MUX function 0 is UART0.</summary>
+    public const int Uart0TxPin = 43, Uart0RxPin = 44;
+
     public readonly SpiMemory Spi0 = new(false);
     public readonly SpiMemory Spi1 = new(true);
     public readonly Sha Sha = new();
@@ -96,6 +134,25 @@ public sealed class Esp32S3Peripherals
         DigitalSignature = new DigitalSignature(Hmac);
         UsbOtg = usbOtg ?? new UsbOtg();
         Rtc = rtc ?? new RtcControl();
+        for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
+        {
+            IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
+            Gpio.SetPad(pin, IoMuxAtStart[pin]);
+        }
+        // A pin the matrix routes an LEDC channel to carries the channel's wave, and a UART's TXD its line (high while
+        // idle); U0TXD also reaches GPIO43 through its IO MUX function 0.
+        for (int channel = 0; Ledc.Layout.Channels > channel; ++channel)
+        {
+            int ledcChannel = channel;
+            Gpio.ConnectSignal(Ledc.Layout.Signal0 + (uint)channel, () => Ledc.ChannelLevel(ledcChannel));
+        }
+        for (int n = 0; Uart.Length > n; ++n)
+        {
+            var uart = Uart[n];
+            Gpio.ConnectSignal(UartSignals[n], () => uart.TxLevel);
+        }
+        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : null;
+        Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : null;
         entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),

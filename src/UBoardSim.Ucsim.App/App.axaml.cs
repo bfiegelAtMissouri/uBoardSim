@@ -101,6 +101,7 @@ public sealed class SimulatorApp : Application
     /// <summary>Restores the Settings and toolbar choices from the last run and saves them whenever they change.</summary>
     private static void ApplySettings(MainViewModel vm)
     {
+        vm.SelectProcessor(Settings.Processor);           // an id that is not available keeps the default
         if (0 <= Settings.ModeIndex && Settings.ModeIndex < vm.Modes.Length) vm.ModeIndex = Settings.ModeIndex;
         if (vm.BehaviorChoiceVisible && 0 <= Settings.BehaviorIndex && Settings.BehaviorIndex < vm.Behaviors.Length)
             vm.BehaviorIndex = Settings.BehaviorIndex;
@@ -118,6 +119,7 @@ public sealed class SimulatorApp : Application
         {
             switch (e.PropertyName)
             {
+                case nameof(MainViewModel.ProcessorId): Settings.Processor = vm.ProcessorId; break;
                 case nameof(MainViewModel.ModeIndex): Settings.ModeIndex = vm.ModeIndex; break;
                 case nameof(MainViewModel.BehaviorIndex): Settings.BehaviorIndex = vm.BehaviorIndex; break;
                 case nameof(MainViewModel.StrictSyntax): Settings.StrictSyntax = vm.StrictSyntax; break;

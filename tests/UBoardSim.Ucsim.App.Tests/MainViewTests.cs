@@ -43,6 +43,45 @@ public class MainViewTests
         });
     }
 
+    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P as coming next, and names the processor in the title and About")]
+    public void ProcessorSelector()
+    {
+        Gui.Run((window, vm) =>
+        {
+            var selector = window.GetVisualDescendants().OfType<Avalonia.Controls.ComboBox>().Single(c => "ProcessorSelector" == c.Name);
+            Assert.True(selector.IsEffectivelyVisible);
+            Assert.Equal(0, selector.SelectedIndex);
+            Assert.Equal("68HC11", vm.ProcessorName);
+            Assert.Equal(["68HC11", "ATmega328P (AVR), coming next", "ESP32-C3 (RISC-V), planned", "RP2040 (Cortex-M0+), planned"],
+                vm.ProcessorChoices.Select(c => c.Text));
+            Assert.Contains("(68HC11)", vm.WindowTitle);
+            Assert.Contains("(68HC11)", window.Title);
+            Assert.Contains("Processor: 68HC11.", vm.AboutText);
+            Assert.Equal("M68HC11 CPU", vm.CpuTitle);
+            Assert.Equal("CCR", vm.FlagsName);
+            Assert.True(vm.ShowsIoPorts);
+            Assert.Equal("hc11", new AppSettings().Processor);
+
+            selector.IsDropDownOpen = true;
+            Gui.Settle();
+            var items = Enumerable.Range(0, vm.ProcessorChoices.Count).Select(k => selector.ContainerFromIndex(k)).ToList();
+            Assert.All(items, Assert.NotNull);
+            Assert.True(items[0]!.IsEnabled);
+            Assert.All(items.Skip(1), item => Assert.False(item!.IsEnabled));
+            Gui.Screenshot(window, "ucsim-processor-selector");
+            selector.IsDropDownOpen = false;
+            Gui.Settle();
+
+            // A processor that is not available cannot be chosen: the selector goes back to the 68HC11.
+            vm.SelectedProcessorIndex = 1;
+            Gui.Settle();
+            Assert.Equal(0, vm.SelectedProcessorIndex);
+            Assert.StartsWith("ATmega328P (AVR) is not available yet", vm.StatusText);
+            Assert.False(vm.SelectProcessor("hc11"));
+            Assert.Equal("68HC11", vm.ProcessorName);
+        });
+    }
+
     [Fact(DisplayName = "uCSim: an assembly error is reported in the status bar")]
     public void AssemblyError()
     {

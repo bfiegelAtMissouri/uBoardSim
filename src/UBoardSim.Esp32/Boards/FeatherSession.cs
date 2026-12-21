@@ -48,16 +48,23 @@ public abstract class FeatherSession
     /// <param name="prepare">Fills the flash before the board starts.</param>
     /// <param name="serialJtag">Whether <see cref="SerialReceived"/> includes what the USB Serial/JTAG port sends.
     /// CircuitPython does not use it; the USB port is its own serial device.</param>
-    protected FeatherSession(byte[] romElf, Action<FeatherEsp32S3Tft> prepare, bool serialJtag)
+    /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT.</param>
+    /// <param name="sensors">Whether the sensors are on the STEMMA QT connector; on a breadboard, the parts placed
+    /// there are the board's company instead.</param>
+    protected FeatherSession(byte[] romElf, Action<FeatherEsp32S3Tft> prepare, bool serialJtag,
+        FeatherLayout? layout = null, bool sensors = true)
     {
-        Board = new FeatherEsp32S3Tft(romElf);
+        Board = new FeatherEsp32S3Tft(romElf, null, layout);
         Light = new Ltr390(() => (double)Board.Chip.Cycles / Esp32S3Peripherals.CpuHz);
         prepare(Board);
-        Board.AddI2cDevice(Environment);
-        Board.AddI2cDevice(Distance);
-        Board.AddI2cDevice(Motion);
-        Board.AddI2cDevice(AirQuality);
-        Board.AddI2cDevice(Light);
+        if (sensors)
+        {
+            Board.AddI2cDevice(Environment);
+            Board.AddI2cDevice(Distance);
+            Board.AddI2cDevice(Motion);
+            Board.AddI2cDevice(AirQuality);
+            Board.AddI2cDevice(Light);
+        }
         Board.Chip.ConsoleWritten += b => UartReceived?.Invoke(((char)b).ToString());
         if (serialJtag) Board.Chip.UsbConsoleWritten += packet => Decode(jtagDecoder, packet);
         Computer = new UsbComputer { Received = bytes => Decode(usbDecoder, bytes) };
@@ -123,8 +130,10 @@ public sealed class FirmwareFeather : FeatherSession
 {
     public FlashPlan Plan { get; }
 
-    public FirmwareFeather(byte[] romElf, FlashPlan plan) : base(romElf, board =>
+    /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT.</param>
+    /// <param name="sensors">Whether the sensors are on the STEMMA QT connector.</param>
+    public FirmwareFeather(byte[] romElf, FlashPlan plan, FeatherLayout? layout = null, bool sensors = true) : base(romElf, board =>
     {
         foreach (var part in plan.Parts) board.LoadFlash(part.Offset, part.Data);
-    }, true) => Plan = plan;
+    }, true, layout, sensors) => Plan = plan;
 }

@@ -76,6 +76,20 @@ public sealed class MemoryMap
         initialized[address & 0xFFFF] = wasInitialized;
     }
 
+    /// <summary>Copies every byte and its initialized mark out, for a saved state.</summary>
+    internal void Save(byte[] bytes, bool[] marks)
+    {
+        Array.Copy(data, bytes, data.Length);
+        Array.Copy(initialized, marks, initialized.Length);
+    }
+
+    /// <summary>Puts back the bytes and marks from <see cref="Save"/>.</summary>
+    internal void Load(byte[] bytes, bool[] marks)
+    {
+        Array.Copy(bytes, data, data.Length);
+        Array.Copy(marks, initialized, initialized.Length);
+    }
+
     /// <summary>Clears all memory to $00 and marks every byte uninitialized.</summary>
     public void Clear()
     {

@@ -10,7 +10,7 @@ namespace UBoardSim.Ucsim.App;
 
 /// <summary>
 /// Settings kept between runs (Wookie's Window, Load/Save Settings, done automatically): the window's place and size,
-/// the processor mode, the behavior, strict syntax, the code font size, the tab width, showing tabs and spaces, the columns of panels, their widths and order, the Program panel's height, which panels are expanded, and the recently opened files. They are kept
+/// the processor, the processor mode, the behavior, strict syntax, the code font size, the tab width, showing tabs and spaces, the columns of panels, their widths and order, the Program panel's height, which panels are expanded, and the recently opened files. They are kept
 /// in settings.json in the user's application-data folder (on Windows, %APPDATA%\uCSim). Reading or writing never
 /// stops the program: a missing or damaged file gives the defaults.
 /// </summary>
@@ -24,6 +24,9 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    /// <summary>The chosen processor's id (<see cref="UBoardSim.Ucsim.Processors.ProcessorInfo.Id"/>).</summary>
+    public string Processor { get; set; } = UBoardSim.Ucsim.Processors.ProcessorCatalog.DefaultId;
+
     public int ModeIndex { get; set; } = (int)ProcessorMode.RugWarriorExpanded;
     public int BehaviorIndex { get; set; } = (int)Hc11Behavior.Specification;
     public bool StrictSyntax { get; set; }

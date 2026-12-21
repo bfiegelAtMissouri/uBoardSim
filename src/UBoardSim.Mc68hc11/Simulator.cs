@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Debug;
 using UBoardSim.Hc11;
 
 namespace UBoardSim.Mc68hc11;
@@ -14,6 +15,7 @@ public enum StopReason
     Error,             // run-time error (see Simulator.LastError)
     Waiting,           // WAI executed and no interrupt is pending
     NotLoaded,
+    Halted,            // a debugger halted it before the next instruction (Simulator.Execution)
 }
 
 public enum DataBreakSource { RegisterA, RegisterB, RegisterD, RegisterX, RegisterY, RegisterSP, Variable }
@@ -36,6 +38,31 @@ public sealed record LastStep(ushort Address, Hc11Opcode Instruction, CpuState B
 public sealed record StackEntry(int Index, ushort Address, byte Value, string Tag);
 
 /// <summary>
+/// Everything a <see cref="Simulator"/> holds at one moment except its settings (the processor mode, the behavior,
+/// STOP ends the program) and its breakpoints: the registers, memory with each byte's initialized mark, the stack and
+/// its labels, the ports, and the counts. <see cref="Simulator.SaveState"/> makes one and
+/// <see cref="Simulator.RestoreState"/> puts it back.
+/// </summary>
+public sealed class SimulatorState
+{
+    internal (byte A, byte B, ushort X, ushort Y, ushort SP, ushort PC, byte CCR, ulong Cycles, bool Waiting) Regs;
+    internal bool IrqAsserted, XirqAsserted;
+    internal readonly byte[] Memory = new byte[0x10000];
+    internal readonly bool[] Initialized = new bool[0x10000];
+    internal readonly string?[] StackTags = new string?[0x10000];
+    internal Hc11AssemblyResult? Program;
+    internal bool StackDefined;
+    internal ushort StackBase;
+    internal ushort? WookieStackBase, LastErrorAddress, LastInstructionAddress, SkippedStopAddress;
+    internal string? LastError;
+    internal long InstructionCount;
+    internal LastStep? Last;
+    internal readonly List<int> UnmappedProgramBytes = new();
+    internal readonly IoPorts.State Ports = new();
+    internal readonly List<PinEvent> PinLog = new();
+}
+
+/// <summary>
 /// Runs assembled programs on <see cref="Hc11Cpu"/> and reproduces Wookie's run-time checks:
 /// "Trying to access memory at xxxx, but no memory mapped there", "Reading from uninitialized memory at xxxx",
 /// "Illegal opcode fetched at xxxx", "Stack underflow", and "Stack-related instruction fetched at xxxx, but stack undefined"
@@ -45,7 +72,7 @@ public sealed record StackEntry(int Index, ushort Address, byte Value, string Ta
 /// again continues from there. Addresses in messages are hex without leading zeros, as Wookie writes them.
 /// An illegal opcode, or a stack instruction before the stack is defined, stops before the instruction.
 /// </summary>
-public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
+public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver, IHc11DebugTarget
 {
     private readonly string?[] stackTags = new string?[0x10000];
     private readonly List<(int Address, byte Value, bool Init, string? Tag)> journal = new();
@@ -101,6 +128,95 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
         };
         Ports.Cycles = () => (long)Cpu.Cycles + Cpu.InstructionCycles + Cpu.ReadCycleAdjust;
         Ports.ExpandedMode = Memory.Mode != ProcessorMode.Briefcase;
+        // The 68HC11 has no break instruction (SWI is an ordinary interrupt), so none halts the chip.
+        Execution = new CoreExecutionControl(1, _ => false);
+    }
+
+    // ------------------------------------------------------------------ debug target
+
+    /// <summary>
+    /// A debugger's breakpoints, watchpoints, steps, and halts. They halt before an instruction, as a debugger's do,
+    /// unlike <see cref="Breakpoints"/>, Wookie's, which stop after the instruction. <see cref="Step"/> returns
+    /// <see cref="StopReason.Halted"/> while the chip is halted.
+    /// </summary>
+    public CoreExecutionControl Execution { get; }
+
+    Hc11Cpu IHc11DebugTarget.DebugCpu => Cpu;
+
+    byte? IHc11DebugTarget.DebugRead(uint address) =>
+        0xFFFF < address || !Memory.IsMapped((int)address) ? null : Peek((int)address, out _);
+
+    bool IHc11DebugTarget.DebugWrite(uint address, byte value)
+    {
+        if (0xFFFF < address || !Memory.IsMapped((int)address)) return false;
+        Poke((int)address, value);
+        return true;
+    }
+
+    void IHc11DebugTarget.DebugReset()
+    {
+        Reset();
+        int vector = Cpu.VectorAddress(Hc11Cpu.VectorReset);
+        Cpu.PC = (ushort)((Memory[vector] << 8) | Memory[vector + 1]);
+    }
+
+    /// <summary>True while the debugger has something to do before or after an instruction.</summary>
+    private bool Debugging => Execution.Attached || Execution.Halted || Execution.HasWatches || 0 < Execution.Breakpoints.Count;
+
+    // ------------------------------------------------------------------ saving and restoring
+
+    /// <summary>Everything the simulator holds now except its settings and breakpoints (see <see cref="SimulatorState"/>).</summary>
+    public SimulatorState SaveState()
+    {
+        var state = new SimulatorState
+        {
+            Regs = (Cpu.A, Cpu.B, Cpu.X, Cpu.Y, Cpu.SP, Cpu.PC, Cpu.CCR, Cpu.Cycles, Cpu.Waiting),
+            IrqAsserted = Cpu.IrqAsserted,
+            XirqAsserted = Cpu.XirqAsserted,
+            Program = Program,
+            StackDefined = StackDefined,
+            StackBase = StackBase,
+            WookieStackBase = WookieStackBase,
+            LastError = LastError,
+            LastErrorAddress = LastErrorAddress,
+            LastInstructionAddress = LastInstructionAddress,
+            SkippedStopAddress = SkippedStopAddress,
+            InstructionCount = InstructionCount,
+            Last = Last,
+        };
+        Memory.Save(state.Memory, state.Initialized);
+        Array.Copy(stackTags, state.StackTags, stackTags.Length);
+        state.UnmappedProgramBytes.AddRange(UnmappedProgramBytes);
+        Ports.Save(state.Ports);
+        state.PinLog.AddRange(Ports.PinLog);
+        return state;
+    }
+
+    /// <summary>Puts back a state from <see cref="SaveState"/>. Step Back's history starts again.</summary>
+    public void RestoreState(SimulatorState state)
+    {
+        (Cpu.A, Cpu.B, Cpu.X, Cpu.Y, Cpu.SP, Cpu.PC, Cpu.CCR, Cpu.Cycles, Cpu.Waiting) = state.Regs;
+        Cpu.IrqAsserted = state.IrqAsserted;
+        Cpu.XirqAsserted = state.XirqAsserted;
+        Program = state.Program;
+        StackDefined = state.StackDefined;
+        StackBase = state.StackBase;
+        WookieStackBase = state.WookieStackBase;
+        LastError = state.LastError;
+        LastErrorAddress = state.LastErrorAddress;
+        LastInstructionAddress = state.LastInstructionAddress;
+        SkippedStopAddress = state.SkippedStopAddress;
+        InstructionCount = state.InstructionCount;
+        Last = state.Last;
+        Memory.Load(state.Memory, state.Initialized);
+        Array.Copy(state.StackTags, stackTags, stackTags.Length);
+        UnmappedProgramBytes.Clear();
+        UnmappedProgramBytes.AddRange(state.UnmappedProgramBytes);
+        Ports.Restore(state.Ports);
+        Ports.PinLog.Clear();
+        Ports.PinLog.AddRange(state.PinLog);
+        pendingError = null;
+        ClearHistory();
     }
 
     /// <summary>Follow the Motorola documents (the default) or Wookie 2.3.6 where they disagree.</summary>
@@ -318,6 +434,15 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     public StopReason Step()
     {
         if (null == Program) return StopReason.NotLoaded;
+        if (!Debugging) return StepInstruction();
+        if (Execution.HaltBefore(0, Cpu.PC)) return StopReason.Halted;
+        var reason = StepInstruction();
+        Execution.AfterStep(0);
+        return StopReason.None == reason && Execution.Halted ? StopReason.Halted : reason;
+    }
+
+    private StopReason StepInstruction()
+    {
         Last = null;
         reads.Clear();
 
@@ -551,6 +676,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     byte IHc11Bus.Read8(ushort address)
     {
         AccessObserver?.Invoke(CurrentInstructionAddress, address, false);
+        if (Execution.HasWatches) Execution.Accessed(0, address, 1, false);
         // A pull from $1000-$103F reads the register, as any read there does, on the chip and in Wookie
         // (tests/Hc11Golden/probes/P_stack_in_registers).
         if (IsIo(address))
@@ -572,6 +698,7 @@ public sealed class Simulator : IHc11Bus, IHc11ExecutionObserver
     void IHc11Bus.Write8(ushort address, byte value)
     {
         AccessObserver?.Invoke(CurrentInstructionAddress, address, true);
+        if (Execution.HasWatches) Execution.Accessed(0, address, 1, true);
         string? tag = pushTag;
         pushTag = null;
         // A push to $1000-$103F writes the register, as any write there does, on the chip and in Wookie.

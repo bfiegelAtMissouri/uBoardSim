@@ -185,6 +185,18 @@ public sealed class Gpio : IEspDevice
 
     public bool Level(int pin) => Pins > pin && 0 != (Input & (1ul << pin));
 
+    ulong boardPullUps;
+
+    /// <summary>Turns on or off a pull-up resistor the board puts on a pin outside the chip, stronger than the pad's
+    /// pull-down: the pin reads high while nothing drives it, whatever its pulls.</summary>
+    public void SetBoardPullUp(int pin, bool on)
+    {
+        if (Pins <= pin) return;
+        ulong bit = 1ul << pin;
+        boardPullUps = on ? boardPullUps | bit : boardPullUps & ~bit;
+        Resolve(bit);
+    }
+
     readonly Dictionary<uint, Func<bool>> signalSources = [];
 
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
@@ -243,7 +255,7 @@ public sealed class Gpio : IEspDevice
     bool Resolve(ulong mask)
     {
         mask &= PinMask;
-        ulong passive = pullUp | (FloatingHigh ? ~pullDown : 0);
+        ulong passive = pullUp | boardPullUps | (FloatingHigh ? ~pullDown : 0);
         // An open-drain pin releases the pin for high.
         ulong enabled = Enable & ~(openDrainPins & Output);
         ulong driven = (Output & enabled) | (passive & ~enabled);

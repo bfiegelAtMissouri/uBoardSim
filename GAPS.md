@@ -54,9 +54,9 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 
 - **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
   power-down and power-save, where the oscillator stops, and keeps it running in the others. A DIP ATmega328P, with
-  CKOUT programmed, can show it on a logic analyzer or oscilloscope. Planned: the ATmega328P in the STK500 at a
-  3.3 V VTARGET (the Pico's inputs are not 5 V tolerant), stepping through the sleep modes with a marker pin, and the
-  Pico counting CLKO's edges in each mode with a PIO program.
+  CKOUT programmed, can show it on a logic analyzer or oscilloscope. Planned and wired: the ATmega328P in the STK500
+  at 5 V, CLKO (PB0) to an Uno's D5 (Timer1's T1 input) and a marker on PB1 to the Uno's D2, the Uno counting CLKO's
+  edges in each sleep mode the marker announces.
 
 - **V4. DWDR without a debugger.** With DWEN unprogrammed, DWDR reads 0xFF and ignores writes on the ATmega328P (an
   Arduino Uno, `tools/measurements/v2_timers`), on the ATtiny85 (`tools/measurements/t85_audit`), and on the
@@ -883,13 +883,17 @@ measurement; the others follow from the manual and the headers.
   SYSTIMER_CONF's stall enables do not stop a unit while a core is halted (D6). To measure: run an ESP-IDF `gptimer`
   with GPTIMER_CLK_SRC_XTAL at 1 MHz resolution for 1 s of `delay()` and print its count: 1,000,000 on the chip, and
   2,000,000 in the simulator, which divides the 80 MHz APB clock by the 40 the driver sets for the crystal.
-- **S3-13. GPIO, IO_MUX, and RTC IO.** A pin shows GPIO_OUT (or the RTC IO output) whatever signal GPIO_FUNCn_OUT_SEL
-  routes to it, and its output enable is GPIO_ENABLE whatever OEN_SEL says. The peripherals' outputs (LEDC, the RMT,
-  MCPWM, the sigma-delta modulator, the UARTs, SPI, I2C, and I2S) never change a pin's level, so GPIO_IN and the
-  peripherals that read pins (PCNT, the RMT receivers, MCPWM capture) do not see them; the board takes them from the
-  peripheral models instead. IO_MUX is storage apart from each pad's FUN_WPU and FUN_WPD: MCU_SEL (the IO_MUX function),
-  FUN_IE (input enable), FUN_DRV, the sleep fields, and FILTER_EN do nothing. A pin with no pull, no driver, and no
-  outside level reads high, as does one with both pulls. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's
+- **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the
+  RTC IO output), the LEDC channels, and the UARTs' TXD drive it, and U0TXD also reaches GPIO43 through its IO MUX
+  function 0 (U0RXD is read from GPIO44 the same way); but the UARTs send their bytes at once (S3-14), so their TXD
+  stays idle high. The other peripherals' outputs (the RMT, MCPWM, the sigma-delta modulator, SPI, I2C, and I2S) never
+  change a pin's level, so GPIO_IN and the peripherals that read pins (PCNT, the RMT receivers, MCPWM capture) do not
+  see them; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT, GPIO_IN read LEDC's
+  wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's did at the start of
+  an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no driver, and no
+  outside level reads low, as its header pins did. IO_MUX is storage apart from FUN_WPU, FUN_WPD, FUN_DRV (the
+  breadboard's output resistance), and MCU_SEL on GPIO43 and 44: FUN_IE (input enable), the other pins' MCU_SEL, the
+  sleep fields, and FILTER_EN do nothing. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's
   GPIO_LL_INTR_ENA) acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0.
   GPIO_FUNCn_IN_SEL_CFG reads 0x3C (constant low) at reset where the header gives 0 (which the chip holds is
   unverified). To measure: drive a 1 kHz wave on the red LED's pin (GPIO13) with `ledcAttach` and count its rising edges
@@ -1268,8 +1272,9 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   and the Wi-Fi MAC apart from the random number register (S2-14). Their interrupt sources never rise (S2-10). Their
   registers read 0 at reset where the header's values are not: 6 PCNT, 13 UHCI, 9 sigma-delta, 18 APB_SARADC, and 28
   SYSCON registers.
-- **S2-4. GPIO, IO_MUX, and RTC IO.** As S3-13: the shared `Gpio` model shows GPIO_OUT on a pad whatever its
-  FUNCn_OUT_SEL_CFG routes, peripherals' outputs are not pin levels, IO_MUX is storage apart from the pulls, and
+- **S2-4. GPIO, IO_MUX, and RTC IO.** The shared `Gpio` model shows GPIO_OUT on a pad whatever its
+  FUNCn_OUT_SEL_CFG routes (the S3's LEDC and UART signals are not wired on the S2), peripherals' outputs are not pin
+  levels, IO_MUX is storage apart from the pulls, a free pin reads high, and
   FUNCn_IN_SEL_CFG reads 0x3C at reset where the header gives 0. The S2 has 47 pads, GPIO0 to GPIO46 (`soc_caps.h`
   SOC_GPIO_PIN_COUNT), and the model the S3's 49: GPIO_IN1 reads its bits 15 and 16 (GPIO47 and GPIO48) high, and
   GPIO_FUNC49_OUT_SEL_CFG to FUNC53 read 0 where the header gives 0x100. GPIO_CLOCK_GATE reads 0 where it gives 1.
@@ -1385,12 +1390,21 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   panels, run-time checks, instruction help with an explanation of each step, and an exercise checker. It runs the
   68HC11 (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). It is to
   let the student choose the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC),
-  and the Cortex-M0+ of the RP2040, sharing uBoardSim's CPU cores so a fix to a core reaches both apps. What is
-  missing, in order: one interface for the processors (assemble, list, step, read and write registers and memory,
-  save and restore state, explain an instruction), with the 68HC11's debug target, that the app and the checker are
-  written against in place of the 68HC11's types; the processor choice in the app (its icon says HC11); then for each
-  further processor its adapter, assembler, and help text: a RISC-V assembler, an ARM Thumb assembler and
-  disassembler (each checked against the GNU tools, as the AVR's are).
+  and the Cortex-M0+ of the RP2040, sharing uBoardSim's CPU cores so a fix to a core reaches both apps. The app, the
+  exercise checker, and `ucsim --processor` are written against one processor interface (`IProcessor` in
+  `UBoardSim.Ucsim/Processors`: assemble, list, step, step back, run, registers described by name, width, role, and
+  named flag bits, one or more memory spaces, the stack, saved states, the instruction reference and step
+  explanations, and the debug target), with the 68HC11 behind an adapter (`Hc11Processor`) and its debug target
+  (`IHc11DebugTarget`, which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector
+  lists the 68HC11, the ATmega328P as coming next, and the other two as planned; the window title, About, the CPU
+  panel, Settings' processor choices, Help, and the peripheral panels follow the chosen processor. What is missing, in
+  order: the ATmega328P's adapter, which needs U2 first, with its assembler (the AVR assembler and disassembler
+  exist), its help text, and its panels (the I/O registers); then for the ESP32-C3's RV32IMC and the RP2040's
+  Cortex-M0+ each its adapter and help text, a RISC-V assembler, and an ARM Thumb assembler and disassembler (each
+  checked against the GNU tools, as the AVR's are). The 68HC11's I/O Ports, Control Registers, and Pin Scope panels
+  are its own view models, shown only for a processor that offers them; another processor's peripherals need panels
+  of their own. The exercise file format names the 68HC11's processor modes and its register names, and has no field
+  for the processor.
 - **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
   the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core is in `UBoardSim.Core` with the boards rather than in
   a core project of its own, reaches memory and I/O through read and write hooks rather than a bus interface, runs
@@ -1412,17 +1426,22 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 ## Boards outside the breadboard
 
 The parts list's boards are the Arduino boards and the Raspberry Pi Pico and Pico 2. The XIAO ESP32C3, the Feather
-ESP32-S3 TFT, the Nano ESP32, and the MKS DLC32 open from the Boards menu in windows of their own, each with its own
-program loader and run loop, and their pins reach no net. A lab built on one of them cannot be simulated with its
-circuit.
+ESP32-S3 TFT and Reverse TFT, the Nano ESP32, and the MKS DLC32 open from the Boards menu in windows of their own,
+each with its own program loader and run loop, and their pins reach no net. The XIAO ESP32C3 and both Feathers are
+also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot be simulated with its circuit.
 
-- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 is on the breadboard (`CircuitSimulation.Esp.cs`).
-  The Feather ESP32-S3 TFT, the Nano ESP32, and the MKS DLC32 are not: each needs a part definition with its pins, an
-  adapter that loads its program and joins its GPIO to the nets, and its turns with the design's other
-  microcontrollers, as the XIAO's are, and their chips are to be checked for what the C3 needed first (pads starting
-  as the silicon's, and matrix output signals driving the pins). The Fio is simulated but not in the parts list
-  either. The Feather ESP32-S3 Reverse TFT (Adafruit 5691: the same chip, the TFT on the other side of the board, and
-  three user buttons on D0, D1, and D2) is not simulated at all; the digital electronics labs have both Feathers.
+- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 (`CircuitSimulation.Esp.cs`) and the Feather ESP32-S3
+  TFT and Reverse TFT (`CircuitSimulation.Feather.cs`) are on the breadboard. The Nano ESP32 and the MKS DLC32 are
+  not: each needs a part definition with its pins and an adapter as the Feathers' (`EspInCircuit`), and the DLC32's
+  classic ESP32 is to be checked for what the C3 and S3 needed first (pads starting as the silicon's, and matrix output
+  signals driving the pins). The Fio is simulated but not in the parts list either.
+  On the Feathers:
+  - The UARTs and I2C do not reach the pins: the S3's UARTs send at once (S3-14), so TX and DB stay high and RX is not
+    read, and I2C's SCL and SDA are not driven; Serial1 to another board and an I2C part wired to SCL and SDA do not
+    work. The C3's timed UART and bit-level I2C (below) are the model for the S3's.
+  - The STEMMA QT sensors the Feather window adds are not on the breadboard part.
+  - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).
+  - A wired Feather runs about 4 times slower than one with nothing wired (B2).
   On the XIAO:
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, and
     I2C0's SDA and SCL drive it; SPI2's and the RMT's signals leave the pin undriven, so an SPI part wired on the
@@ -1614,12 +1633,10 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. B1, so the labs can run with their circuits: the Feather ESP32-S3 TFT and the Feather ESP32-S3 Reverse TFT, with
-   its three buttons, on the breadboard (their UARTs and I2C on the pins, as the XIAO's are); then the other ESP32
-   boards and B2.
-2. U1, uCSim: the processor interface with the 68HC11 behind it, then the processor choice, so the app's layout is
-   settled before manuals describe it; then the AVR (with U2), the ESP32-C3's RISC-V core, and the Cortex-M0+; U3
-   when it is wanted.
+1. B1, so the labs can run with their circuits: the Feathers' UARTs and I2C on the pins, as the XIAO's are (S3-14's
+   timed UART first); then the other ESP32 boards and B2.
+2. U1, uCSim: the ATmega328P (with U2's move of the AVR core to the processor pattern) behind the processor
+   interface, then the ESP32-C3's RISC-V core and the Cortex-M0+; U3 when it is wanted.
 3. Debugging: D2.
 4. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
 5. D4, then D6.

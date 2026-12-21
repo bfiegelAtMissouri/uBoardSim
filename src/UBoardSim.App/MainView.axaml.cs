@@ -720,9 +720,9 @@ public partial class MainView : UserControl
     private static bool Programmable(string type) =>
         BoardKinds.IsBoard(type) || PicoParts.IsPico(type) || EspParts.IsEsp(type);
 
-    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX, assembly, UF2, or ESP32 images)")
+    private static readonly FilePickerFileType ProgramFiles = new("Programs (HEX, assembly, UF2, ESP32 images, or CircuitPython code)")
     {
-        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm", "*.uf2", "*.bin", "*.elf", "flasher_args.json"],
+        Patterns = ["*.hex", "*.ihex", "*.S", "*.s", "*.asm", "*.uf2", "*.bin", "*.elf", "flasher_args.json", "*.py"],
     };
 
     /// <summary>The program files of the ESP32 boards on this computer, by part id: the simulation reads them, with
@@ -738,7 +738,18 @@ public partial class MainView : UserControl
     {
         try
         {
-            FlashLoader.FromFile(localPath, EspChip.Esp32C3, XiaoEsp32C3.FlashSize);
+            if (null != EspParts.FeatherLayout(board.Type))
+            {
+                // A Feather runs CircuitPython code as it is, or a program compiled for the ESP32-S3.
+                if (!CircuitSimulation.IsCircuitPythonCode(localPath))
+                {
+                    FlashLoader.FromFile(localPath, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize);
+                }
+            }
+            else
+            {
+                FlashLoader.FromFile(localPath, EspChip.Esp32C3, XiaoEsp32C3.FlashSize);
+            }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException)
         {
@@ -996,6 +1007,65 @@ public partial class MainView : UserControl
         {
             esp.PressReset();
         }
+        else if (simulation.Feathers.Values.FirstOrDefault() is { } feather)
+        {
+            feather.Board.PressReset();
+        }
+    }
+
+    /// <summary>The firmware the design's Feather boards need that is not on this computer yet: the ESP32-S3's mask
+    /// ROM, and CircuitPython for a board whose program is CircuitPython code.</summary>
+    private List<FirmwareFile> MissingFeatherFirmware()
+    {
+        var missing = new List<FirmwareFile>();
+        foreach (var part in Canvas.Project.Parts)
+        {
+            if (EspParts.FeatherLayout(part.Type) is not { } layout)
+            {
+                continue;
+            }
+            var needed = new List<FirmwareFile> { FirmwareStore.Esp32S3Rom };
+            if (null != part.Program && CircuitSimulation.IsCircuitPythonCode(part.Program))
+            {
+                needed.Add(CircuitSimulation.CircuitPythonFor(layout));
+            }
+            missing.AddRange(needed.Where(file => !missing.Contains(file) && null == Firmware.TryLoad(file)));
+        }
+        return missing;
+    }
+
+    private bool downloadingFirmware;
+
+    /// <summary>Downloads the firmware files the Feather boards need, then runs the design.</summary>
+    private async void DownloadFeatherFirmware(List<FirmwareFile> missing)
+    {
+        if (downloadingFirmware)
+        {
+            return;
+        }
+        downloadingFirmware = true;
+        try
+        {
+            using var client = new System.Net.Http.HttpClient();
+            foreach (var file in missing)
+            {
+                StatusText.Text = $"Downloading {file.Description}...";
+                await Firmware.GetAsync(file, client);
+            }
+            StatusText.Text = "Downloaded the firmware.";
+        }
+        catch (Exception exception) when (exception is System.Net.Http.HttpRequestException or InvalidDataException
+            or IOException or TaskCanceledException)
+        {
+            Message($"The Feather's firmware could not be downloaded: {exception.Message}");
+            BottomTabs.SelectedIndex = 1;
+            return;
+        }
+        finally
+        {
+            downloadingFirmware = false;
+        }
+        Run();
     }
 
     /// <summary>Builds the design's circuit from its nets, powers the board on, and runs it at real time.</summary>
@@ -1003,6 +1073,11 @@ public partial class MainView : UserControl
     {
         CrashLog.Note($"run, {Canvas.Project.Parts.Count} parts and {Canvas.Project.Wires.Count} wires");
         Stop();
+        if (MissingFeatherFirmware() is { Count: > 0 } missing)
+        {
+            DownloadFeatherFirmware(missing);
+            return;
+        }
         CircuitSimulation simulation;
         try
         {
@@ -2068,6 +2143,24 @@ public partial class MainView : UserControl
         // In a browser there is one view: the Feather takes the page.
         if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
             single.MainView = new FeatherView();
+    }
+
+    private void OnOpenReverseFeather(object? sender, RoutedEventArgs e) =>
+        OpenFeather(FeatherMode.CircuitPython, FeatherLayout.ReverseTft);
+
+    private void OnOpenCompiledReverseFeather(object? sender, RoutedEventArgs e) =>
+        OpenFeather(FeatherMode.Compiled, FeatherLayout.ReverseTft);
+
+    /// <summary>Opens a Feather's window, or in a browser, gives it the page.</summary>
+    private void OpenFeather(FeatherMode mode, FeatherLayout layout)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            new FeatherWindow(mode: mode, layout: layout).Show(owner);
+            return;
+        }
+        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = new FeatherView(mode: mode, layout: layout);
     }
 
     private void OnOpenCompiledFeather(object? sender, RoutedEventArgs e)

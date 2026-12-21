@@ -43,8 +43,11 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// <paramref name="drive"/>, files written over the saved drive's.</param>
     /// <param name="drive">A CIRCUITPY drive saved with <see cref="DriveImage"/>; ignored unless it is the partition's
     /// size.</param>
+    /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT. The firmware must be built for it.</param>
+    /// <param name="sensors">Whether the sensors are on the STEMMA QT connector.</param>
     public CircuitPythonFeather(byte[] romElf, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files = null,
-        byte[]? drive = null) : base(romElf, board => Prepare(board, firmware, files, drive), false) =>
+        byte[]? drive = null, FeatherLayout? layout = null, bool sensors = true)
+        : base(romElf, board => Prepare(board, firmware, files, drive), false, layout, sensors) =>
         KnownRelease = string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(firmware)),
             Firmware.FirmwareStore.CircuitPythonFeatherS3Tft.Sha256, StringComparison.OrdinalIgnoreCase);
 

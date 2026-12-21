@@ -4,6 +4,7 @@
              xmlns:views="using:UBoardSim.Ucsim.App.Views"
              xmlns:ae="using:AvaloniaEdit"
              xmlns:help="using:UBoardSim.Ucsim"
+             xmlns:proc="using:UBoardSim.Ucsim.Processors"
              x:Class="UBoardSim.Ucsim.App.Views.MainView"
              x:DataType="vm:MainViewModel"
              Focusable="True">
@@ -216,6 +217,22 @@
           <Button Content="Reset" Command="{Binding ResetCommand}"
                   ToolTip.Tip="Reload the program into memory and reset the CPU" />
           <Rectangle Width="1" Height="24" Fill="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+          <TextBlock Text="Processor" VerticalAlignment="Center" Margin="4,0,2,0" />
+          <ComboBox x:Name="ProcessorSelector" ItemsSource="{Binding ProcessorChoices}"
+                    SelectedIndex="{Binding SelectedProcessorIndex}" MinWidth="110"
+                    ToolTip.Tip="The processor the program is written for. More processors are to come.">
+            <ComboBox.Styles>
+              <Style Selector="ComboBoxItem" x:DataType="vm:ProcessorChoiceViewModel">
+                <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+                <Setter Property="ToolTip.Tip" Value="{Binding Tip}" />
+              </Style>
+            </ComboBox.Styles>
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProcessorChoiceViewModel">
+                <TextBlock Text="{Binding Text}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
           <Button Content="Settings..." Click="OnSettingsClick"
                   ToolTip.Tip="Processor mode, Run speed, Wookie or Motorola behavior, strict syntax, code text size, showing tabs, and the panel order" />
           <Button Content="About" Click="OnAboutClick" ToolTip.Tip="The program's name and version (Help, About)" />
@@ -315,7 +332,7 @@
         <TabItem Header="Help">
           <Grid ColumnDefinitions="250,*" DataContext="{Binding Help}" x:DataType="vm:HelpViewModel">
             <DockPanel Margin="0,0,8,0">
-              <TextBox DockPanel.Dock="Top" Text="{Binding Query}" PlaceholderText="Search: LDAA, ORG, branch, stack..." Margin="0,0,0,4" />
+              <TextBox DockPanel.Dock="Top" Text="{Binding Query}" PlaceholderText="{Binding SearchHint}" Margin="0,0,0,4" />
               <TextBlock DockPanel.Dock="Top" Classes="header" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" Margin="2,0,0,6"
                          Text="How to use uCSim (Guide), the assembler directives (ORG to SPC), then the instructions." />
               <ListBox ItemsSource="{Binding Results}" SelectedIndex="{Binding SelectedIndex}">
@@ -345,7 +362,7 @@
                 </Grid>
                 <ItemsControl ItemsSource="{Binding Modes}">
                   <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ModeRow">
+                    <DataTemplate x:DataType="proc:InstructionForm">
                       <Grid ColumnDefinitions="110,200,80,60,60" Margin="0,1">
                         <TextBlock Text="{Binding Mode}" />
                         <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Example}" />
@@ -357,7 +374,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <TextBlock Text="Condition codes" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Text="{Binding FlagsTitle}" FontWeight="SemiBold" Margin="0,6,0,0" />
                 <ItemsControl ItemsSource="{Binding Flags}">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -365,7 +382,7 @@
                     </ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:FlagEffect">
+                    <DataTemplate x:DataType="proc:FlagEffect">
                       <Border BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
                               CornerRadius="3" Width="34" Padding="0,2" ToolTip.Tip="{Binding Meaning}">
                         <StackPanel>
@@ -553,7 +570,7 @@
             <Expander.Header>
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <WrapPanel VerticalAlignment="Center" ItemSpacing="12">
-                  <TextBlock Text="M68HC11 CPU" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding CpuTitle}" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding ProcessorModeName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProcessorModeName}" />
                 </WrapPanel>
                 <Button Grid.Column="1" Content="{Binding RegisterBaseLabel}" Command="{Binding CycleRegisterBaseCommand}" Padding="8,0" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip.Tip="Show the registers in hex, decimal, or binary (cycles). A leading $ or % enters hex or binary in any base." />
@@ -581,7 +598,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Classes="mono" Text="CCR" Width="48" VerticalAlignment="Center" />
+                <TextBlock Classes="mono" Text="{Binding FlagsName}" Width="48" VerticalAlignment="Center" />
                 <ItemsControl ItemsSource="{Binding Flags}">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -758,7 +775,7 @@
           </Expander>
 
           <!-- Control registers -->
-          <Expander x:Name="ControlRegistersSection" Classes="panel" Tag="ControlRegisters" IsExpanded="{Binding RegistersExpanded}">
+          <Expander x:Name="ControlRegistersSection" Classes="panel" Tag="ControlRegisters" IsVisible="{Binding ShowsControlRegisters}" IsExpanded="{Binding RegistersExpanded}">
             <Expander.Header>
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <TextBlock Text="Control Registers ($1000-$103F)" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -789,7 +806,7 @@
           </Expander>
 
           <!-- I/O ports -->
-          <Expander x:Name="IoPortsSection" Classes="panel" Tag="IoPorts">
+          <Expander x:Name="IoPortsSection" Classes="panel" Tag="IoPorts" IsVisible="{Binding ShowsIoPorts}">
             <Expander.Header>
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <TextBlock Text="I/O Ports" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -906,7 +923,7 @@
           </Expander>
 
           <!-- Pin Scope -->
-          <Expander x:Name="ScopeSection" Classes="panel" Tag="Scope" IsExpanded="{Binding ScopeExpanded}">
+          <Expander x:Name="ScopeSection" Classes="panel" Tag="Scope" IsVisible="{Binding ShowsScope}" IsExpanded="{Binding ScopeExpanded}">
             <Expander.Header>
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <TextBlock Text="Pin Scope" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -1047,11 +1064,11 @@
             <TextBlock Classes="header" TextWrapping="Wrap" Text="Motorola spec (default): follow the Motorola M68HC11 reference manual. Wookie behavior: the same results as Wookie 2.3.6, including the places where Wookie differs from the Motorola manual (some flags, DAA, cycle counts, the stack checks, where the program starts after Assemble)." />
           </StackPanel>
 
-          <CheckBox Content="Strict Motorola syntax" IsChecked="{Binding StrictSyntax}" Margin="0,6,0,0" />
-          <TextBlock Classes="header" TextWrapping="Wrap" Text="Off (default): also accept alternate mnemonics (CMPD, LDA, STA, ...) and spaces after commas in FCB lists. On: only official Motorola mnemonics (CMPD, LDA, STA, ... are errors) and no spaces inside an operand field (FCB 0, 1 is an error)." />
+          <CheckBox Content="Strict Motorola syntax" IsChecked="{Binding StrictSyntax}" IsVisible="{Binding HasStrictSyntaxOption}" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasStrictSyntaxOption}" Text="Off (default): also accept alternate mnemonics (CMPD, LDA, STA, ...) and spaces after commas in FCB lists. On: only official Motorola mnemonics (CMPD, LDA, STA, ... are errors) and no spaces inside an operand field (FCB 0, 1 is an error)." />
 
-          <CheckBox Content="STOP ends the program" IsChecked="{Binding StopEndsProgram}" Margin="0,6,0,0" />
-          <TextBlock Classes="header" TextWrapping="Wrap" Text="On (default): STOP ends the program, as in Wookie. Off: as on a 68HC11, reset sets the S bit (CCR = $D0) and STOP does nothing while S is set, so the program must clear S (TPA, ANDA #$7F, TAP) before STOP stops it." />
+          <CheckBox Content="STOP ends the program" IsChecked="{Binding StopEndsProgram}" IsVisible="{Binding HasStopEndsProgramOption}" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasStopEndsProgramOption}" Text="On (default): STOP ends the program, as in Wookie. Off: as on a 68HC11, reset sets the S bit (CCR = $D0) and STOP does nothing while S is set, so the program must clear S (TPA, ANDA #$7F, TAP) before STOP stops it." />
 
           <TextBlock Text="Code text size" FontWeight="SemiBold" Margin="0,6,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="8">

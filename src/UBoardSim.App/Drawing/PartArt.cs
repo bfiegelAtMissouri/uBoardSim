@@ -68,6 +68,8 @@ public static partial class PartArt
                 return PicoBody;
             case EspParts.XiaoEsp32C3:
                 return XiaoBody;
+            case var type when null != EspParts.FeatherLayout(type):
+                return FeatherBody;
             case "keypad-4x4":
                 return new Rect(new Point(-9, -30), new Point(16, 0.4));
             case "st7789-240x320":
@@ -124,6 +126,9 @@ public static partial class PartArt
                 return;
             case EspParts.XiaoEsp32C3:
                 DrawXiao(context, definition);
+                return;
+            case var type when null != EspParts.FeatherLayout(type):
+                DrawFeather(context, part, definition, run);
                 return;
             case "keypad-4x4":
                 DrawKeypad(context, part, definition, run);

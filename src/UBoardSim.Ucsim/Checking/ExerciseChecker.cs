@@ -4,8 +4,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using UBoardSim.Hc11;
-using UBoardSim.Mc68hc11;
+using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Ucsim.Checking;
 
@@ -42,31 +41,43 @@ public sealed class ExerciseChecker
         "Passing these checks does not mean the exercise is complete or correct. The checker tests only what this exercise " +
         "file lists; the exercise's other requirements still apply.";
 
-    private static readonly char[] OperandSeparators = [' ', '\t', ','];
     private static readonly Regex RandList = new(@"randlist\((\d+),(\d+),(\d+)\)", RegexOptions.IgnoreCase);
     private static readonly Regex Rand = new(@"rand\((\d+),(\d+)\)", RegexOptions.IgnoreCase);
 
     private readonly ExerciseSpec spec;
     private readonly string? referenceSource;
     private readonly Random random;
+    private readonly Func<IProcessor> newProcessor;
 
-    public ExerciseChecker(ExerciseSpec spec, string? referenceSource = null, int seed = 1)
+    /// <param name="newProcessor">Makes the processor each program assembles and runs on, with its default options;
+    /// the 68HC11 when null.</param>
+    public ExerciseChecker(ExerciseSpec spec, string? referenceSource = null, int seed = 1, Func<IProcessor>? newProcessor = null)
     {
         this.spec = spec;
         this.referenceSource = referenceSource;
         random = new Random(seed);
+        this.newProcessor = newProcessor ?? (() => new Hc11Processor());
+    }
+
+    /// <summary>A processor in the exercise file's mode (its first mode when the file names none it has).</summary>
+    private IProcessor NewProcessor()
+    {
+        var processor = newProcessor();
+        int mode = processor.Modes.ToList().FindIndex(m => m.Id.Equals(spec.Mode, StringComparison.OrdinalIgnoreCase));
+        processor.ModeIndex = Math.Max(0, mode);
+        return processor;
     }
 
     public ExerciseReport Check(string source, string fileName)
     {
         var report = new ExerciseReport { FileName = fileName };
-        var asm = new Hc11Assembler().Assemble(source);
+        var asm = NewProcessor().Assemble(source);
         report.Assembled = asm.Success;
 
         if (null != spec.Header) ReadHeaderIdentity(source, report);
 
         // ---- assembler
-        var asmMessages = asm.Messages.Select(m => $"line {m.LineNumber}: {(Hc11MessageKind.Warning == m.Kind ? "warning: " : "")}{m.Text}").ToList();
+        var asmMessages = asm.Messages.Select(m => $"line {m.LineNumber}: {(m.IsWarning ? "warning: " : "")}{m.Text}").ToList();
         Add(report, CheckIds.AssemblerErrors, "Assembles without errors or warnings", 0 == asmMessages.Count, asmMessages);
 
         // ---- header and comments
@@ -215,13 +226,13 @@ public sealed class ExerciseChecker
 
     // ------------------------------------------------------------------ source rules
 
-    private void CheckComments(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckComments(AssembledProgram asm, ExerciseReport report)
     {
         var instr = asm.Lines.Where(l => l.IsInstruction).ToList();
         if (0 == instr.Count) return;
         var commentedLines = instr.Where(l => 0 < l.Comment.Length).Select(l => l.LineNumber).ToHashSet();
         // A comment can describe a short group of instructions, so with CountGroupComments an instruction also counts when the instruction on the line just above or below it has a comment.
-        bool Covered(Hc11ListingLine l) => commentedLines.Contains(l.LineNumber) ||
+        bool Covered(ProgramLine l) => commentedLines.Contains(l.LineNumber) ||
                                    (spec.CountGroupComments && (commentedLines.Contains(l.LineNumber - 1) || commentedLines.Contains(l.LineNumber + 1)));
         var bare = instr.Where(l => !Covered(l)).ToList();
         int own = (int)Math.Floor(100.0 * commentedLines.Count / instr.Count);
@@ -236,28 +247,12 @@ public sealed class ExerciseChecker
         Add(report, CheckIds.Comments, $"At least {spec.MinCommentPercent}% of instructions are commented", percent >= spec.MinCommentPercent, details);
     }
 
-    private static string? TargetSymbol(Hc11ListingLine l)
-    {
-        if (null == l.Instruction) return null;
-        string operand = l.OperandText.Trim();
-        if (Hc11BitOperand.BitBranch == l.Instruction.Bit)
-        {
-            var parts = operand.Split(OperandSeparators, StringSplitOptions.RemoveEmptyEntries);
-            operand = 0 < parts.Length ? parts[^1] : "";
-        }
-        else if (Hc11AddressingMode.Relative != l.Instruction.Mode && !l.Instruction.Mnemonic.Equals("JMP", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-        return Regex.IsMatch(operand, @"^[A-Za-z_.][A-Za-z0-9_.$]*$") ? operand : null;
-    }
-
-    private void CheckBranchLabels(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckBranchLabels(AssembledProgram asm, ExerciseReport report)
     {
         var pattern = new Regex(spec.BranchLabelPattern!);
-        var targets = asm.Lines.Select(TargetSymbol).Where(t => null != t).Select(t => t!).ToHashSet(StringComparer.Ordinal);
+        var targets = asm.Lines.Select(l => l.JumpTarget).Where(t => null != t).Select(t => t!).ToHashSet(StringComparer.Ordinal);
         var calls = asm.Lines
-            .Where(l => null != l.Instruction && (l.Instruction.Mnemonic is "JSR" or "BSR"))
+            .Where(l => l.IsCall)
             .Select(l => l.OperandText.Trim())
             .ToHashSet(StringComparer.Ordinal);
         var bad = targets.Where(t => !calls.Contains(t) && !pattern.IsMatch(t)).OrderBy(t => t).ToList();
@@ -265,50 +260,34 @@ public sealed class ExerciseChecker
             bad.Select(b => $"label \"{b}\" does not follow the naming rule").ToList());
     }
 
-    private void CheckForbidden(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckForbidden(AssembledProgram asm, ExerciseReport report)
     {
         var hits = asm.Lines.Where(l => null != l.Instruction &&
-                                        spec.ForbiddenMnemonics.Contains(l.Instruction.Mnemonic, StringComparer.OrdinalIgnoreCase))
+                                        spec.ForbiddenMnemonics.Contains(l.Instruction, StringComparer.OrdinalIgnoreCase))
             .Select(l => $"line {l.LineNumber}: {l.Source.Trim()}").ToList();
         Add(report, CheckIds.Forbidden, $"Does not use {string.Join(", ", spec.ForbiddenMnemonics)}", 0 == hits.Count, hits);
     }
 
-    private void CheckRequired(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckRequired(AssembledProgram asm, ExerciseReport report)
     {
-        var used = asm.Lines.Where(l => null != l.Instruction).Select(l => l.Instruction!.Mnemonic).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var used = asm.Lines.Where(l => null != l.Instruction).Select(l => l.Instruction!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = spec.RequiredMnemonics.Where(m => !used.Contains(m)).Select(m => $"no {m.ToUpperInvariant()} instruction").ToList();
         Add(report, CheckIds.Required, $"Uses {string.Join(", ", spec.RequiredMnemonics)}", 0 == missing.Count, missing);
     }
 
-    private void CheckStopCount(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckStopCount(AssembledProgram asm, ExerciseReport report)
     {
-        var stops = asm.Lines.Where(l => "STOP" == l.Instruction?.Mnemonic).ToList();
+        var stops = asm.Lines.Where(l => "STOP" == l.Instruction).ToList();
         Add(report, CheckIds.MultipleStop, "Exactly one STOP", 1 <= stops.Count && stops.Count <= spec.MaxStop,
             0 == stops.Count ? ["no STOP instruction"] : stops.Count > spec.MaxStop
                 ? stops.Select(l => $"line {l.LineNumber}: STOP").ToList() : []);
     }
 
-    private static readonly Regex Numeric = new(@"^[<>]?(\$[0-9A-Fa-f]+|%[01]+|@[0-7]+|\d+)$", RegexOptions.Compiled);
-
-    private void CheckHardcoded(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckHardcoded(AssembledProgram asm, ExerciseReport report)
     {
-        var hits = new List<string>();
-        foreach (var l in asm.Lines.Where(l => null != l.Instruction))
-        {
-            var mode = l.Instruction!.Mode;
-            if (Hc11AddressingMode.Immediate == mode && l.Instruction.Mnemonic is "LDX" or "LDY" or "CPX" or "CPY")
-            {
-                // A 16-bit pointer register loaded with a number of $0100 or more is most likely a table address.
-                string imm = l.OperandText.Trim().TrimStart('#');
-                if (Numeric.IsMatch(imm) && 0x100 <= ParseNumberOrZero(imm)) hits.Add($"line {l.LineNumber}: {l.Source.Trim()} (address loaded as a number)");
-                continue;
-            }
-            if (mode is not (Hc11AddressingMode.Direct or Hc11AddressingMode.Extended)) continue;
-            string operand = l.OperandText.Trim();
-            if (Hc11BitOperand.None != l.Instruction.Bit)
-                operand = operand.Split(OperandSeparators, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-            if (Numeric.IsMatch(operand)) hits.Add($"line {l.LineNumber}: {l.Source.Trim()}");
-        }
+        var hits = asm.Lines.Where(l => NumericAddress.None != l.NumericAddress)
+            .Select(l => $"line {l.LineNumber}: {l.Source.Trim()}" + (NumericAddress.Pointer == l.NumericAddress ? " (address loaded as a number)" : ""))
+            .ToList();
         Add(report, CheckIds.HardcodedAddresses, "No hard-coded addresses in instructions (use labels)", 0 == hits.Count, hits);
     }
 
@@ -321,10 +300,10 @@ public sealed class ExerciseChecker
     }
 
     /// <summary>Addresses of the instructions in the subroutine section (from the subroutine ORG to the next ORG or END).</summary>
-    private (int Lo, int Hi)? SubroutineRange(Hc11AssemblyResult asm)
+    private (int Lo, int Hi)? SubroutineRange(AssembledProgram asm)
     {
         var rule = spec.Subroutine!;
-        int start = asm.Lines.FindIndex(l => Regex.IsMatch(l.Source, rule.OrgPattern, RegexOptions.IgnoreCase));
+        int start = asm.Lines.ToList().FindIndex(l => Regex.IsMatch(l.Source, rule.OrgPattern, RegexOptions.IgnoreCase));
         if (0 > start) return null;
         int lo = int.MaxValue, hi = -1;
         for (int i = start + 1; i < asm.Lines.Count; ++i)
@@ -340,15 +319,15 @@ public sealed class ExerciseChecker
         return 0 > hi ? null : (lo, hi);
     }
 
-    private void CheckSubroutineStatic(Hc11AssemblyResult asm, ExerciseReport report)
+    private void CheckSubroutineStatic(AssembledProgram asm, ExerciseReport report)
     {
         var rule = spec.Subroutine!;
         var range = SubroutineRange(asm);
-        bool InSub(Hc11ListingLine l) => range is { } r && l.Address is int a && a >= r.Lo && a <= r.Hi;
+        bool InSub(ProgramLine l) => range is { } r && l.Address is int a && a >= r.Lo && a <= r.Hi;
 
         if (0 < rule.MaxRts)
         {
-            var rts = asm.Lines.Where(l => "RTS" == l.Instruction?.Mnemonic && InSub(l)).ToList();
+            var rts = asm.Lines.Where(l => "RTS" == l.Instruction && InSub(l)).ToList();
             Add(report, CheckIds.MultipleRts, "Subroutine has a single RTS", null != range && rts.Count == rule.MaxRts,
                 null == range ? ["no subroutine section found (ORG for the subroutine missing?)"]
                 : 0 == rts.Count ? ["no RTS in the subroutine"]
@@ -356,7 +335,7 @@ public sealed class ExerciseChecker
         }
         if (rule.InsDesOnlyInSubroutine)
         {
-            var hits = asm.Lines.Where(l => l.Instruction?.Mnemonic is "INS" or "DES" && !InSub(l))
+            var hits = asm.Lines.Where(l => l.Instruction is "INS" or "DES" && !InSub(l))
                 .Select(l => $"line {l.LineNumber}: {l.Source.Trim()}").ToList();
             Add(report, CheckIds.InsDesInMain, "INS and DES are used only in the subroutine", 0 == hits.Count, hits);
         }
@@ -364,13 +343,13 @@ public sealed class ExerciseChecker
 
     // ------------------------------------------------------------------ runs
 
-    private sealed class RunOutcome
+    private sealed class CaseRun
     {
-        public Hc11AssemblyResult? Program;
+        public AssembledProgram? Program;
         public string? AssemblyError;
-        public StopReason Reason;
+        public RunOutcome Reason;
         public string? Error;
-        public Simulator? Sim;
+        public IProcessor? Processor;
         public Dictionary<string, byte[]> Outputs = new();
         public List<string> InputChanges = new();
         public List<string> MainDataAccesses = new();
@@ -406,9 +385,9 @@ public sealed class ExerciseChecker
                 }
                 mainAccess.AddRange(outcome.MainDataAccesses.Take(3).Select(s => $"{name}: {s}"));
                 staticWrites.AddRange(outcome.StaticWrites.Take(3).Select(s => $"{name}: {s}"));
-                if (StopReason.Stopped != outcome.Reason)
+                if (RunOutcome.Stopped != outcome.Reason)
                 {
-                    string why = StopReason.Error == outcome.Reason ? outcome.Error! : $"did not reach STOP within {spec.MaxInstructions:N0} instructions";
+                    string why = RunOutcome.Error == outcome.Reason ? outcome.Error! : $"did not reach STOP within {spec.MaxInstructions:N0} instructions";
                     if (CheckIds.Results == group) simErrors.Add($"{name}: {why}");
                     Fail(report, caseFailuresByGroup, name, group, why);
                     continue;
@@ -418,11 +397,11 @@ public sealed class ExerciseChecker
                 if (null != outcome.StackImbalance) stack.Add($"{name}: {outcome.StackImbalance}");
 
                 Dictionary<string, byte[]> expected;
-                if (!needsReference) expected = ExpectedFromSpec(tc, outcome);
+                if (!needsReference) expected = ExpectedFromSpec(tc, outcome.Processor!);
                 else
                 {
                     var reference = RunOne(Patch(referenceSource!, values, tc.Replace));
-                    if (null != reference.AssemblyError || StopReason.Stopped != reference.Reason)
+                    if (null != reference.AssemblyError || RunOutcome.Stopped != reference.Reason)
                     {
                         report.Cases.Add(new CaseResult(name, true, "skipped: the reference solution did not run on this case (" +
                             (reference.AssemblyError ?? reference.Error ?? "no STOP") + ")", group));
@@ -435,8 +414,8 @@ public sealed class ExerciseChecker
                 foreach (var (label, want) in expected)
                 {
                     byte[] got;
-                    if (RegisterBytes(outcome.Sim!, label) is { } regBytes) got = regBytes;
-                    else if (outcome.Program!.Symbols.TryGetValue(label, out int at)) got = Snapshot(outcome.Sim!, (at, at + want.Length - 1));
+                    if (RegisterBytes(outcome.Processor!, label) is { } regBytes) got = regBytes;
+                    else if (outcome.Program!.Symbols.TryGetValue(label, out int at)) got = Snapshot(outcome.Processor!, (at, at + want.Length - 1));
                     else { diffs.Add($"{label}: label not found"); continue; }
                     if (!want.SequenceEqual(got)) diffs.Add(Difference(label, want, got));
                 }
@@ -475,12 +454,12 @@ public sealed class ExerciseChecker
         list.Add($"{name}: {why}");
     }
 
-    private Dictionary<string, byte[]> ExpectedFromSpec(TestCase tc, RunOutcome run)
+    private Dictionary<string, byte[]> ExpectedFromSpec(TestCase tc, IProcessor processor)
     {
         var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var (label, text) in tc.Expect)
         {
-            int size = RegisterSize(label) ?? spec.Outputs.FirstOrDefault(o => o.Label == label)?.Bytes ?? 1;
+            int size = RegisterOf(processor, label)?.Bytes ?? spec.Outputs.FirstOrDefault(o => o.Label == label)?.Bytes ?? 1;
             var bytes = new List<byte>();
             foreach (var item in ExpandRepeat(text).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
@@ -492,24 +471,21 @@ public sealed class ExerciseChecker
         return result;
     }
 
-    private RunOutcome RunOne(string source)
+    private CaseRun RunOne(string source)
     {
-        var outcome = new RunOutcome();
-        var program = new Hc11Assembler().Assemble(source);
+        var outcome = new CaseRun();
+        var sim = NewProcessor();
+        var program = sim.Assemble(source);
         outcome.Program = program;
         if (!program.Success)
         {
-            var m = program.Messages.First(x => Hc11MessageKind.Error == x.Kind);
+            var m = program.Messages.First(x => !x.IsWarning);
             outcome.AssemblyError = $"line {m.LineNumber}: {m.Text}";
             return outcome;
         }
 
-        var sim = new Simulator
-        {
-            Mode = Enum.TryParse<ProcessorMode>(spec.Mode, ignoreCase: true, out var mode) ? mode : ProcessorMode.FullMemory,
-        };
         sim.Load(program);
-        outcome.Sim = sim;
+        outcome.Processor = sim;
 
         // Input bytes before the run.
         var inputs = spec.Inputs.Select(label => (label, range: LabelRange(program, label))).Where(x => null != x.range).ToList();
@@ -527,16 +503,16 @@ public sealed class ExerciseChecker
                 foreach (var (label, r) in mainRanges)
                     if (addr >= r!.Value.Lo && addr <= r.Value.Hi && 20 > outcome.MainDataAccesses.Count)
                         outcome.MainDataAccesses.Add($"instruction at ${pc:X4} ({LineText(program, pc)}) {(write ? "writes" : "reads")} {label} at ${addr:X4}");
-                if (rule.NoStaticVariables && write && sim.StackDefined && !(addr > sim.Cpu.SP && addr <= sim.StackBase)
-                    && !(addr == sim.Cpu.SP) && 20 > outcome.StaticWrites.Count)
+                if (rule.NoStaticVariables && write && sim.StackDefined && !(addr > sim.StackPointer && addr <= sim.StackBase)
+                    && !(addr == sim.StackPointer) && 20 > outcome.StaticWrites.Count)
                     outcome.StaticWrites.Add($"instruction at ${pc:X4} ({LineText(program, pc)}) writes ${addr:X4}, outside the stack");
             };
         }
 
         outcome.Reason = sim.Run(spec.MaxInstructions);
-        if (StopReason.None == outcome.Reason) outcome.Reason = StopReason.NotLoaded; // ran out of instructions
+        if (RunOutcome.Running == outcome.Reason) outcome.Reason = RunOutcome.NotLoaded; // ran out of instructions
         outcome.Error = sim.LastError;
-        if (StopReason.Stopped != outcome.Reason) return outcome;
+        if (RunOutcome.Stopped != outcome.Reason) return outcome;
 
         foreach (var o in spec.Outputs)
         {
@@ -557,41 +533,30 @@ public sealed class ExerciseChecker
             if (!after.SequenceEqual(before[label])) outcome.InputChanges.Add($"{label} changed from {Hex(before[label])} to {Hex(after)}");
         }
 
-        if (spec.StackBalanced && sim.StackDefined && sim.Cpu.SP != sim.StackBase)
-            outcome.StackImbalance = $"SP = ${sim.Cpu.SP:X4} at STOP, but the stack started at ${sim.StackBase:X4} ({sim.StackBase - sim.Cpu.SP} byte(s) left)";
+        if (spec.StackBalanced && sim.StackDefined && sim.StackPointer != sim.StackBase)
+            outcome.StackImbalance = $"SP = ${sim.StackPointer:X4} at STOP, but the stack started at ${sim.StackBase:X4} ({sim.StackBase - sim.StackPointer} byte(s) left)";
         return outcome;
     }
 
-    /// <summary>Size of a register output ("@A", "@B", "@CCR" one byte; "@D", "@X", "@Y", "@SP" two bytes), or null for a label.</summary>
-    private static int? RegisterSize(string label) => label.ToUpperInvariant() switch
-    {
-        "@A" or "@B" or "@CCR" => 1,
-        "@D" or "@X" or "@Y" or "@SP" => 2,
-        _ => null,
-    };
+    /// <summary>The register an output such as "@A" or "@SP" names (by its short name), or null for a label.</summary>
+    private static ProcessorRegister? RegisterOf(IProcessor processor, string label) =>
+        label.StartsWith('@') ? processor.Registers.FirstOrDefault(r => r.ShortName.Equals(label[1..], StringComparison.OrdinalIgnoreCase)) : null;
 
     /// <summary>A register's value at STOP, high byte first, for an output named "@A", "@D", "@X", and so on.</summary>
-    private static byte[]? RegisterBytes(Simulator sim, string label)
+    private static byte[]? RegisterBytes(IProcessor processor, string label)
     {
-        var cpu = sim.Cpu;
-        return label.ToUpperInvariant() switch
-        {
-            "@A" => [cpu.A],
-            "@B" => [cpu.B],
-            "@CCR" => [cpu.CCR],
-            "@D" => [(byte)(cpu.D >> 8), (byte)cpu.D],
-            "@X" => [(byte)(cpu.X >> 8), (byte)cpu.X],
-            "@Y" => [(byte)(cpu.Y >> 8), (byte)cpu.Y],
-            "@SP" => [(byte)(cpu.SP >> 8), (byte)cpu.SP],
-            _ => null,
-        };
+        if (RegisterOf(processor, label) is not { } register) return null;
+        long value = processor.ReadRegister(processor.Registers.ToList().IndexOf(register));
+        var bytes = new byte[register.Bytes];
+        for (int k = 0; bytes.Length > k; ++k) bytes[k] = (byte)(value >> (8 * (bytes.Length - 1 - k)));
+        return bytes;
     }
 
-    private static string LineText(Hc11AssemblyResult program, int pc) =>
+    private static string LineText(AssembledProgram program, int pc) =>
         program.LineOfAddress.TryGetValue(pc, out int n) ? $"line {n}: {program.Lines.First(l => l.LineNumber == n).Source.Trim()}" : "?";
 
     /// <summary>Address range of the bytes defined on a label's line (FCB/FDB/FCC bytes, or the RMB count).</summary>
-    private static (int Lo, int Hi)? LabelRange(Hc11AssemblyResult program, string label)
+    private static (int Lo, int Hi)? LabelRange(AssembledProgram program, string label)
     {
         var line = program.Lines.FirstOrDefault(l => l.Label == label);
         if (line?.Address is not int a) return null;
@@ -605,7 +570,7 @@ public sealed class ExerciseChecker
         return 0 == size ? null : (a, a + size - 1);
     }
 
-    private static byte[] Snapshot(Simulator sim, (int Lo, int Hi) r)
+    private static byte[] Snapshot(IProcessor sim, (int Lo, int Hi) r)
     {
         var bytes = new byte[Math.Max(0, r.Hi - r.Lo + 1)];
         for (int i = 0; i < bytes.Length; ++i) bytes[i] = sim.Peek(r.Lo + i, out _);
@@ -631,14 +596,6 @@ public sealed class ExerciseChecker
     private static string ShortHex(byte[] bytes) => 16 >= bytes.Length ? Hex(bytes) : Hex(bytes[..8]) + $"... ({bytes.Length} bytes)";
 
     private static string Hex(byte[] bytes) => 0 == bytes.Length ? "(none)" : "$" + string.Concat(bytes.Select(b => b.ToString("X2")));
-
-    private static int ParseNumberOrZero(string s)
-    {
-        s = s.TrimStart('<', '>');
-        try { return s.StartsWith('@') ? Convert.ToInt32(s[1..], 8) : ParseNumber(s); }
-        catch (FormatException) { return 0; }
-        catch (OverflowException) { return 0; }
-    }
 
     private static int ParseNumber(string s)
     {

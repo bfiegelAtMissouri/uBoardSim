@@ -47,6 +47,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private PushbuttonState? pressedButton;
     private (IPartControls Controls, int Index)? heldControl;
     private Ft6206? heldTouch;
+    private (UBoardSim.Esp32.Boards.FeatherEsp32S3Tft Board, UBoardSim.Esp32.Boards.FeatherButton Button)? heldFeatherButton;
     private PinRef? hoverPin;
     private Netlist? netlist;
     private bool moved;
@@ -771,6 +772,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             heldTouch.Touch = null;
             heldTouch = null;
         }
+        if (null != heldFeatherButton)
+        {
+            heldFeatherButton.Value.Board.SetButton(heldFeatherButton.Value.Button, false);
+            heldFeatherButton = null;
+        }
         gesture = Gesture.None;
         wireStart = null;
         dragPart = null;
@@ -997,6 +1003,26 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             heldTouch = touch;
             gesture = Gesture.PressKey;
             return true;
+        }
+        if (Run?.Part<UBoardSim.Esp32.Boards.FeatherSession>(part.Id) is { } feather)
+        {
+            if (PartArt.FeatherReset(part.Type).Contains(local))
+            {
+                feather.Board.PressReset();
+                Status?.Invoke("Reset.");
+                return true;
+            }
+            var buttons = feather.Board.Layout.Buttons;
+            for (int index = 0; buttons.Count > index; ++index)
+            {
+                if (PartArt.FeatherButton(part.Type, index).Contains(local))
+                {
+                    feather.Board.SetButton(buttons[index], true);
+                    heldFeatherButton = (feather.Board, buttons[index]);
+                    gesture = Gesture.PressKey;
+                    return true;
+                }
+            }
         }
         if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
         {

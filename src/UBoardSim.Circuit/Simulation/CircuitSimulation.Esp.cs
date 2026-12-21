@@ -12,8 +12,9 @@ using UBoardSim.Esp32.Firmware;
 namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
-/// The Seeed Studio XIAO ESP32C3 in a design. It runs with the other microcontrollers in turns (see the class summary),
-/// a round of its chip at a time. After each round the pads of the header pins that something is wired to drive their
+/// The ESP32 boards in a design: the Seeed Studio XIAO ESP32C3 here, the Feather ESP32-S3 boards in
+/// CircuitSimulation.Feather.cs. Each runs with the other microcontrollers in turns (see the class summary), a round
+/// of its chip at a time. After each round the pads of the header pins that something is wired to drive their
 /// nets: an output (GPIO_OUT, or an output signal the GPIO matrix routes there that is modeled as a level, such as an
 /// LEDC channel) through the resistance of its drive strength, a pull-up or pull-down through its resistor. Each net's
 /// voltage reaches its pin through the input thresholds while the pin is not an output, and reaches the ADC. The
@@ -32,42 +33,45 @@ public sealed partial class CircuitSimulation
     /// 40 mA (FUN_DRV 3), so 0.66 V over the rated current.</summary>
     public static double Esp32C3OutputOhms(int milliamps) => 660.0 / milliamps;
 
-    /// <summary>The XIAO's 3V3 pin: its regulator's output.</summary>
+    /// <summary>The 3V3 pin of an ESP32 board: its regulator's output. The ESP32-S3's pads share the ESP32-C3's
+    /// thresholds, pull resistors, and drive (ESP32-S3 datasheet v2.2, DC characteristics).</summary>
     public const double Xiao3V3Volts = 3.3;
 
-    /// <summary>Every ESP32 board that runs, by part id.</summary>
-    public IReadOnlyDictionary<string, XiaoEsp32C3> EspBoards => esps.ToDictionary(entry => entry.Key, entry => entry.Value.Board);
+    /// <summary>Every XIAO ESP32C3 that runs, by part id.</summary>
+    public IReadOnlyDictionary<string, XiaoEsp32C3> EspBoards => esps.Values.OfType<XiaoInCircuit>()
+        .ToDictionary(esp => esp.Id, esp => esp.Board);
+
+    /// <summary>Every Feather ESP32-S3 board that runs, by part id.</summary>
+    public IReadOnlyDictionary<string, FeatherSession> Feathers => esps.Values.OfType<FeatherInCircuit>()
+        .ToDictionary(esp => esp.Id, esp => esp.Session);
 
     private readonly Dictionary<string, EspInCircuit> esps = [];
 
     private readonly Func<FirmwareFile, byte[]?>? espFirmware;
 
-    /// <summary>An ESP32 board in the design, and its time.</summary>
-    private sealed class EspInCircuit(string id, XiaoEsp32C3 board) : RoundBoard(id)
+    /// <summary>An ESP32 board in the design, and its time: its chip's header pads drive their nets and read them.
+    /// </summary>
+    private abstract class EspInCircuit(string id) : RoundBoard(id)
     {
-        public XiaoEsp32C3 Board { get; } = board;
-
         /// <summary>The header GPIOs wired to something, each with its driver on its net and the input level the net
         /// gives it.</summary>
         public readonly List<(int Gpio, Driver Driver, DigitalSignal Level)> WiredPins = [];
 
         private readonly (bool? Output, bool PullUp, bool PullDown, int Milliamps)?[] applied =
-            new (bool?, bool, bool, int)?[Esp32C3Peripherals.IoMuxAtStart.Length];
+            new (bool?, bool, bool, int)?[UBoardSim.Esp32.Peripherals.Gpio.Pins];
 
-        private ulong origin;
+        protected abstract UBoardSim.Esp32.Peripherals.Gpio Gpio { get; }
 
-        private Esp32C3 Chip => Board.Chip;
+        /// <summary>IO_MUX_GPIOn of <paramref name="gpio"/>.</summary>
+        protected abstract uint Pad(int gpio);
 
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz;
+        protected abstract int DriveMilliamps(int gpio);
 
-        public override bool Halted => Chip.Execution.Halted;
+        /// <summary>Tells the chip that its interrupt inputs may have changed.</summary>
+        protected abstract void MarkInterrupts();
 
-        public override void PowerOn()
-        {
-            Board.PressReset();
-            origin = Chip.Cycles;
-            Reconnect();
-        }
+        /// <summary>Runs one round of the chip.</summary>
+        protected abstract void RunRound();
 
         /// <summary>Gives the chip's new GPIO the nets' levels again after a chip reset.</summary>
         public void Reconnect()
@@ -81,7 +85,7 @@ public sealed partial class CircuitSimulation
             Limit = limit;
             do
             {
-                Chip.RunRound();
+                RunRound();
                 UpdatePins();
                 if (Halted)
                 {
@@ -95,24 +99,21 @@ public sealed partial class CircuitSimulation
         /// level back.</summary>
         public void Apply(int gpio, bool level)
         {
-            var peripherals = Chip.Bus.Peripherals;
-            if (null != peripherals.Gpio.DrivenLevel(gpio))
+            if (null != Gpio.DrivenLevel(gpio))
             {
                 return;
             }
-            peripherals.Gpio.SetInput(gpio, level);
-            Chip.Bus.InterruptsDirty = true;
+            Gpio.SetInput(gpio, level);
+            MarkInterrupts();
         }
 
         /// <summary>Drives each wired pin's net as its pad drives the pin, where that changed.</summary>
         public void UpdatePins()
         {
-            var peripherals = Chip.Bus.Peripherals;
             foreach (var (gpio, driver, level) in WiredPins)
             {
-                uint pad = peripherals.IoMux.Read(0x04 + 4 * (uint)gpio);
-                var state = (peripherals.Gpio.DrivenLevel(gpio), 0 != (pad & (1u << 8)), 0 != (pad & (1u << 7)),
-                    peripherals.DriveMilliamps(gpio));
+                uint pad = Pad(gpio);
+                var state = (Gpio.DrivenLevel(gpio), 0 != (pad & (1u << 8)), 0 != (pad & (1u << 7)), DriveMilliamps(gpio));
                 if (applied[gpio] == state)
                 {
                     continue;
@@ -124,7 +125,7 @@ public sealed partial class CircuitSimulation
                 {
                     if (!wasOutput)
                     {
-                        peripherals.Gpio.ReleaseInput(gpio);
+                        Gpio.ReleaseInput(gpio);
                     }
                     driver.Drive(high ? Xiao3V3Volts : 0, Esp32C3OutputOhms(milliamps));
                     continue;
@@ -146,9 +147,46 @@ public sealed partial class CircuitSimulation
                 {
                     driver.Release();
                 }
-                peripherals.Gpio.SetInput(gpio, level.Level);
-                Chip.Bus.InterruptsDirty = true;
+                Gpio.SetInput(gpio, level.Level);
+                MarkInterrupts();
             }
+            UpdateBoardParts();
+        }
+
+        /// <summary>Updates what the board's own parts put on the nets after the pads have.</summary>
+        protected virtual void UpdateBoardParts()
+        {
+        }
+    }
+
+    /// <summary>A XIAO ESP32C3 in the design.</summary>
+    private sealed class XiaoInCircuit(string id, XiaoEsp32C3 board) : EspInCircuit(id)
+    {
+        public XiaoEsp32C3 Board { get; } = board;
+
+        private ulong origin;
+
+        private Esp32C3 Chip => Board.Chip;
+
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz;
+
+        public override bool Halted => Chip.Execution.Halted;
+
+        protected override UBoardSim.Esp32.Peripherals.Gpio Gpio => Chip.Bus.Peripherals.Gpio;
+
+        protected override uint Pad(int gpio) => Chip.Bus.Peripherals.IoMux.Read(0x04 + 4 * (uint)gpio);
+
+        protected override int DriveMilliamps(int gpio) => Chip.Bus.Peripherals.DriveMilliamps(gpio);
+
+        protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
+
+        protected override void RunRound() => Chip.RunRound();
+
+        public override void PowerOn()
+        {
+            Board.PressReset();
+            origin = Chip.Cycles;
+            Reconnect();
         }
     }
 
@@ -158,7 +196,7 @@ public sealed partial class CircuitSimulation
     {
         foreach (var part in Project.Parts.Where(part => EspParts.IsEsp(part.Type)))
         {
-            foreach (var (pin, volts) in new[] { ("3V3", Xiao3V3Volts), ("5V", 5.0), ("GND", 0.0) })
+            foreach (var (pin, volts) in EspParts.Supplies(part.Type))
             {
                 var node = NodeOf(new PinRef(part.Id, pin));
                 if (null != node.FixedVolts && volts != node.FixedVolts)
@@ -173,6 +211,11 @@ public sealed partial class CircuitSimulation
 
     private void AddEsp(PartInstance part)
     {
+        if (EspParts.FeatherLayout(part.Type) is { } layout)
+        {
+            AddFeather(part, layout);
+            return;
+        }
         if (espFirmware?.Invoke(FirmwareStore.Esp32C3Rom) is not { } rom)
         {
             Warnings.Add($"{part.Id}: the ESP32-C3's mask ROM is not available, so the board does nothing. The XIAO " +
@@ -204,7 +247,7 @@ public sealed partial class CircuitSimulation
                 Warnings.Add($"{part.Id}'s program {part.Program} cannot be loaded: {e.Message}");
             }
         }
-        var esp = new EspInCircuit(part.Id, board);
+        var esp = new XiaoInCircuit(part.Id, board);
         esps[part.Id] = esp;
         roundBoards.Add(esp);
         behaviors[part.Id] = board;

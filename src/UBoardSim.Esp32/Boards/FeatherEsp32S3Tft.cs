@@ -8,11 +8,44 @@ using UBoardSim.Esp32.Usb;
 
 namespace UBoardSim.Esp32.Boards;
 
+/// <summary>A button on a Feather that is not on its headers: its label, its GPIO, and the level it gives the pin while
+/// pressed (a button to ground gives low; one to 3.3 V, high).</summary>
+public sealed record FeatherButton(string Label, int Gpio, bool PressedHigh);
+
 /// <summary>
-/// The Adafruit Feather ESP32-S3 TFT: an ESP32-S3 with 4 MB of flash and 2 MB of PSRAM, a 1.14 inch 240 x 135 TFT
-/// (an ST7789 on SPI with CS on GPIO7, DC on GPIO39, and RST on GPIO40), a NeoPixel on GPIO33, and the USB port of the
-/// chip's USB-OTG controller, which a <see cref="UsbComputer"/> can be plugged into. The TFT backlight is on GPIO45
-/// (<see cref="Backlight"/>).
+/// Where a Feather ESP32-S3 board with a 1.14 inch TFT puts its parts: the TFT's chip select, data/command, and reset;
+/// the power switch of the NeoPixel and of the TFT and STEMMA QT connector; the header's TX, RX, SCL, and SDA; and its
+/// buttons. Both boards are in Adafruit's schematics and CircuitPython's board definitions.
+/// </summary>
+public sealed record FeatherLayout(string Name, int TftChipSelect, int TftDataCommand, int TftReset, int NeoPixelPower,
+    int TftI2cPower, int SerialTx, int SerialRx, int Scl, int Sda, IReadOnlyList<FeatherButton> Buttons)
+{
+    /// <summary>The Adafruit Feather ESP32-S3 TFT (product 5483): the BOOT button on GPIO0.</summary>
+    public static readonly FeatherLayout Tft = new("Feather ESP32-S3 TFT", 7, 39, 40, 34, 21, 1, 2, 41, 42,
+        [new("BOOT", 0, false)]);
+
+    /// <summary>The Adafruit Feather ESP32-S3 Reverse TFT (product 5691), its TFT on the side away from the headers:
+    /// buttons D0 (GPIO0, BOOT) to ground, and D1 (GPIO1) and D2 (GPIO2) to 3.3 V with no resistor, so they read
+    /// high when pressed only with the pin's pull-down on.</summary>
+    public static readonly FeatherLayout ReverseTft = new("Feather ESP32-S3 Reverse TFT", 42, 40, 41, 21, 7, 39, 38, 4, 3,
+        [new("D0", 0, false), new("D1", 1, true), new("D2", 2, true)]);
+
+    /// <summary>The header pins that reach a GPIO, by their names on the board: the long header's A0 to A5, SCK, MOSI,
+    /// MISO, RX, TX, and DB (TXD0, GPIO43), and the short header's D13 to D5, SCL, and SDA.</summary>
+    public IReadOnlyList<(string Name, int Gpio)> HeaderPins =>
+    [
+        ("A0", 18), ("A1", 17), ("A2", 16), ("A3", 15), ("A4", 14), ("A5", 8), ("SCK", 36), ("MOSI", 35), ("MISO", 37),
+        ("RX", SerialRx), ("TX", SerialTx), ("DB", 43), ("D13", 13), ("D12", 12), ("D11", 11), ("D10", 10), ("D9", 9),
+        ("D6", 6), ("D5", 5), ("SCL", Scl), ("SDA", Sda),
+    ];
+}
+
+/// <summary>
+/// The Adafruit Feather ESP32-S3 TFT, or with <see cref="FeatherLayout.ReverseTft"/> the Feather ESP32-S3 Reverse TFT:
+/// an ESP32-S3 with 4 MB of flash and 2 MB of PSRAM, a 1.14 inch 240 x 135 TFT (an ST7789 on SPI; on the TFT board CS
+/// on GPIO7, DC on GPIO39, and RST on GPIO40), a NeoPixel on GPIO33, and the USB port of the chip's USB-OTG controller,
+/// which a <see cref="UsbComputer"/> can be plugged into. The TFT backlight is on GPIO45 (<see cref="Backlight"/>).
+/// The constants are the TFT board's; <see cref="Layout"/> gives the board's own.
 /// </summary>
 public sealed class FeatherEsp32S3Tft
 {
@@ -21,10 +54,13 @@ public sealed class FeatherEsp32S3Tft
     public const int TftChipSelect = 7, TftDataCommand = 39, TftReset = 40, TftBacklight = 45, NeoPixelData = 33,
         NeoPixelPower = 34, RedLed = 13, BootButton = 0, SerialTx = 1, SerialRx = 2;
     // The panel's window in the ST7789's 240 x 320 frame memory: CircuitPython sets MADCTL to 0x68 (row and column
-    // exchange, column mirror, BGR) and draws at column offset 40 and row offset 53.
+    // exchange, column mirror, BGR) and draws at column offset 40 and row offset 53, on both boards.
     const int ScreenMemoryRow = 40, ScreenMemoryColumn = 239 - 53;
     // GPIO matrix output signal of RMT channel 0 (ESP-IDF soc/gpio_sig_map.h: RMT_SIG_OUT0_IDX).
     const uint RmtSignal0 = 81;
+
+    /// <summary>Which Feather this is.</summary>
+    public FeatherLayout Layout { get; }
 
     sealed class Pin(FeatherEsp32S3Tft board, int number) : IDigitalPin
     {
@@ -87,18 +123,20 @@ public sealed class FeatherEsp32S3Tft
     int neoPixel;
 
     /// <summary>The NeoPixel's color as 0xRRGGBB, from the last frame the RMT sent to its pin; 0 (off) while
-    /// NEOPIXEL_POWER (GPIO34) does not drive high.</summary>
-    public int NeoPixel => OutputLevel(NeoPixelPower) is true ? neoPixel : 0;
+    /// NEOPIXEL_POWER (GPIO34; GPIO21 on the Reverse TFT) does not drive high.</summary>
+    public int NeoPixel => OutputLevel(Layout.NeoPixelPower) is true ? neoPixel : 0;
 
     /// <summary>The MAX17048 battery fuel gauge on the I2C bus at 0x36.</summary>
     public Max17048 Battery { get; } = new();
 
     /// <summary>Called with each byte a UART sends on a pin the GPIO matrix routes its TXD to (the pin, the byte):
-    /// TX is GPIO1.</summary>
+    /// TX is GPIO1 (GPIO39 on the Reverse TFT).</summary>
     public event Action<int, byte>? SerialTransmitted;
 
-    public FeatherEsp32S3Tft(byte[] romElf, byte[]? mac = null)
+    /// <param name="layout">Which Feather; null for <see cref="FeatherLayout.Tft"/>.</param>
+    public FeatherEsp32S3Tft(byte[] romElf, byte[]? mac = null, FeatherLayout? layout = null)
     {
+        Layout = layout ?? FeatherLayout.Tft;
         Chip = new Esp32S3(FlashSize, PsramSize, mac);
         Chip.LoadRom(romElf);
         Connect();
@@ -107,7 +145,7 @@ public sealed class FeatherEsp32S3Tft
             Connect();
             foreach (var pin in pins) pin?.Raise();
         };
-        Display = new St7789Display(spi, GetPin(TftChipSelect), GetPin(TftDataCommand), tftReset, 240, 320);
+        Display = new St7789Display(spi, GetPin(Layout.TftChipSelect), GetPin(Layout.TftDataCommand), tftReset, 240, 320);
         AddI2cDevice(Battery);
     }
 
@@ -118,7 +156,14 @@ public sealed class FeatherEsp32S3Tft
         peripherals.Gpio.OutputChanged = (pin, level) =>
         {
             pins[pin]?.Raise();
-            if (TftReset == pin) tftReset.Drive(level);
+            if (Layout.TftReset == pin) tftReset.Drive(level);
+            // TFT_I2C_POWER powers the board's 10 kΩ pull-ups on SCL and SDA (Adafruit's schematics): with it on, the
+            // lines read high even with the pads' pull-downs, as on a Feather ESP32-S3 TFT (tools/measurements/s3_pads).
+            if (Layout.TftI2cPower == pin)
+            {
+                peripherals.Gpio.SetBoardPullUp(Layout.Scl, level);
+                peripherals.Gpio.SetBoardPullUp(Layout.Sda, level);
+            }
         };
         foreach (var host in peripherals.GpSpi) host.Device = spi.Transfer;
         peripherals.Rmt.FrameSent = RmtFrameSent;
@@ -244,7 +289,7 @@ public sealed class FeatherEsp32S3Tft
     static readonly int[] UartRxSignals = [12, 15, 18];
 
     /// <summary>Sends bytes to a pin as a serial device would: the UART whose RXD the GPIO matrix takes from that pin
-    /// receives them (RX is GPIO2). Returns false if no UART listens on the pin.</summary>
+    /// receives them (RX is GPIO2; GPIO38 on the Reverse TFT). Returns false if no UART listens on the pin.</summary>
     public bool SendSerial(int pin, ReadOnlySpan<byte> data)
     {
         var peripherals = Chip.Bus.Peripherals;
@@ -261,10 +306,14 @@ public sealed class FeatherEsp32S3Tft
     }
 
     /// <summary>Presses (true) or releases the BOOT button on GPIO0, which pulls the pin low while pressed.</summary>
-    public void SetBootButton(bool pressed)
+    public void SetBootButton(bool pressed) => SetButton(Layout.Buttons[0], pressed);
+
+    /// <summary>Presses (true) or releases one of <see cref="FeatherLayout.Buttons"/>: while pressed it holds its pin
+    /// at its level; released, the pin's pulls and output decide it again.</summary>
+    public void SetButton(FeatherButton button, bool pressed)
     {
-        if (pressed) Chip.Bus.Peripherals.Gpio.SetInput(BootButton, false);
-        else Chip.Bus.Peripherals.Gpio.ReleaseInput(BootButton);
+        if (pressed) Chip.Bus.Peripherals.Gpio.SetInput(button.Gpio, button.PressedHigh);
+        else Chip.Bus.Peripherals.Gpio.ReleaseInput(button.Gpio);
         Chip.Bus.InterruptsDirty = true;
     }
 
@@ -305,7 +354,8 @@ public sealed class FeatherEsp32S3Tft
     }
 
     /// <summary>
-    /// Connects a device to the I2C bus of the STEMMA QT connector (SCL GPIO41, SDA GPIO42; Qwiic on SparkFun parts).
+    /// Connects a device to the I2C bus of the STEMMA QT connector (SCL GPIO41, SDA GPIO42; SCL GPIO4, SDA GPIO3 on the
+    /// Reverse TFT; Qwiic on SparkFun parts).
     /// Either I2C controller reaches it, whichever pins the program routes it to.
     /// </summary>
     public void AddI2cDevice(II2cDevice device)

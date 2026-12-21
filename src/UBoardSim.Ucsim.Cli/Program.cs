@@ -5,10 +5,11 @@ using System.Text.Json;
 using UBoardSim.Hc11;
 using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim.Checking;
+using UBoardSim.Ucsim.Processors;
 
 // Developer tool for uCSim. Most people use the uCSim app; checking programs against an exercise file is on its Check
-// Exercise tab. Every command takes the processor as --processor NAME (or -p NAME); hc11, the 68HC11, is the default
-// and, for now, the only one.
+// Exercise tab. Every command takes the processor as --processor NAME (or -p NAME), a processor ProcessorCatalog lists
+// as available; hc11, the 68HC11, is the default and, for now, the only one.
 // ucsim asm  <file.asm> [--mode MODE] [--strict] [--wookie]   assemble; write <file>.lst and <file>.s19 next to the
 //                                             source, and warn about code or data where MODE has no memory
 // ucsim run  <file.asm> [--mode MODE] [--strict] [--wookie] [--chip-stop] [--max N] [--input C=03 ...] [--dump AAAA:N]
@@ -26,8 +27,8 @@ using UBoardSim.Ucsim.Checking;
 //                                             exercise, with the case's data applied (used to make the Wookie
 //                                             comparison tests)
 
-string[] processors = ["hc11"];
-string processor = processors[0];
+string[] processors = ProcessorCatalog.Available.Select(p => p.Id).ToArray();
+string processor = ProcessorCatalog.DefaultId;
 var rest = new List<string>();
 for (int i = 0; args.Length > i; ++i)
 {
@@ -40,7 +41,8 @@ for (int i = 0; args.Length > i; ++i)
 }
 if (!processors.Contains(processor))
 {
-    Console.Error.WriteLine($"ucsim: unknown processor \"{processor}\"; the processors are {string.Join(", ", processors)}");
+    string notYet = ProcessorCatalog.Find(processor) is { Available: false } listed ? $"{listed.Name} is not available yet" : $"unknown processor \"{processor}\"";
+    Console.Error.WriteLine($"ucsim: {notYet}; the processors are {string.Join(", ", processors)}");
     return 2;
 }
 args = rest.ToArray();
