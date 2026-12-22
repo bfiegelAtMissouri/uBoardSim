@@ -2,7 +2,12 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- Windows's Bluetooth is reached through its own framework; a build for another system, or for the computer it is made on,
+         has none of it. -->
     <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="$(RuntimeIdentifier.StartsWith('win')) Or '$(OS)' == 'Windows_NT' And '$(RuntimeIdentifier)' == ''">net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('windows'))">10.0.17763.0</SupportedOSPlatformVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -19,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.App\UBoardSim.App.csproj" />
+    <ProjectReference Include="..\UBoardSim.Bluetooth.Mac\UBoardSim.Bluetooth.Mac.csproj" />
+    <ProjectReference Include="..\UBoardSim.Bluetooth.Windows\UBoardSim.Bluetooth.Windows.csproj" Condition="$(TargetFramework.Contains('windows'))" />
   </ItemGroup>
 
 </Project>

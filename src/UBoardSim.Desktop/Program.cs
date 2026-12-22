@@ -12,6 +12,14 @@ internal static class Program
     {
         UBoardSim.Reporting.CrashLog.Start("uBoardSim");
         UBoardSim.Reporting.CrashLog.Note($"start, arguments: {string.Join(' ', args)}");
+#if WINDOWS
+        UBoardSim.App.MainView.ComputerBluetooth = () => new UBoardSim.Bluetooth.Windows.WindowsBluetooth();
+#else
+        if (OperatingSystem.IsMacOS())
+        {
+            UBoardSim.App.MainView.ComputerBluetooth = () => new UBoardSim.Bluetooth.Mac.MacBluetooth();
+        }
+#endif
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

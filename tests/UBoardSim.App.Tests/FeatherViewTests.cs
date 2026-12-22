@@ -75,6 +75,30 @@ public class FeatherViewTests
         Assert.Equal([80, 5000], view.Board.Project.Wifi!.Ports!);
     });
 
+    [Fact(DisplayName = "App: where the computer's Bluetooth can be used, a Feather's properties offer it to phones, off until asked for")]
+    public void BluetoothPhones() => Gui.Run(window =>
+    {
+        var part = new UBoardSim.Circuit.PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 60, Y = 0 };
+        window.View.Board.Project.Parts.Add(part);
+        CheckBox? Box() => window.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(box => "BluetoothPhones" == box.Name);
+        window.View.Board.Select(part);
+        Gui.Settle();
+        Assert.Null(Box());
+        MainView.ComputerBluetooth = () => throw new InvalidOperationException("not in this test");
+        try
+        {
+            window.View.Board.Select(null);
+            window.View.Board.Select(part);
+            Gui.Settle();
+            Assert.False(Box()!.IsChecked);
+            Gui.Screenshot(window, "feather-bluetooth-properties");
+        }
+        finally
+        {
+            MainView.ComputerBluetooth = null;
+        }
+    });
+
     [Fact(DisplayName = "App: the CIRCUITPY drive store saves, loads, replaces, and deletes the drive image")]
     public void DriveStoreRoundTrip()
     {

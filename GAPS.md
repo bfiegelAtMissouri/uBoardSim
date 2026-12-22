@@ -1015,8 +1015,11 @@ measurement; the others follow from the manual and the headers.
     left; neither is checked against the board.
   - LED_BUILTIN lighting while GPIO48 drives high is Arduino's convention (Blink), not checked against the schematic;
     the boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
-- **S3-26. Bluetooth LE.** `BleController` stands in for Espressif's controller. Left: phones and computers cannot reach a board
-  (Order of work, item 1); the windows for one board (Feather, Nano ESP32) have no Bluetooth; the resolving list is kept but
+- **S3-26. Bluetooth LE.** `BleController` stands in for Espressif's controller. Phones reach a board through the
+  computer's own Bluetooth (`BluetoothGateway`), which on Windows has not been run. Left there: one board at a time; the
+  computer's limits on names, advertising data, and services (README); pairing with a passkey or a bond, and what needs
+  encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
+  that changes when it starts again. Left in the controller: the windows for one board (Feather, Nano ESP32) have no Bluetooth; the resolving list is kept but
   private addresses are not resolved, so a bonded peer that changes its address is not recognized; periodic advertising, the
   coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
@@ -1648,15 +1651,10 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. Bluetooth LE for the Feathers (S3-26), out of the simulator, so that students' own phone apps, of any kind, reach a board.
-   First through the computer's own Bluetooth, on Windows, which most students have, then on the Mac: the computer
-   offers the board's services as its own and passes on what the phone does. Its limits: Windows sends the computer's name
-   in place of the board's and refuses the Device Information service (Microsoft's documentation, not tried here); macOS
-   sends the board's name if it has 8 letters or fewer beside one 128-bit service (heard with a Feather), and refuses the
-   Battery, Device Information, Current Time, and HID services; neither sends a program's own advertising data. So an app has to look for a
-   service, not a name. Then through an ESP32 board on USB as the radio (`tools/bluetooth_radio`), which has none of these
-   limits: a team of three has one board. There is no simulated phone; an ESP32 board takes a phone's place in the
-   tests, and a real phone is the last check. Then the ESP32-C3 (XIAO).
+1. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
+   try a real phone with each. Then an ESP32 board on USB as the radio (`tools/bluetooth_radio`), which sends the board's own
+   name, advertisement, and pairing: a team of three has one board. There is no simulated phone; an ESP32 board takes a
+   phone's place in the tests. Then the ESP32-C3 (XIAO).
 2. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the

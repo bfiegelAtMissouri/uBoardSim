@@ -109,6 +109,25 @@ public sealed partial class CircuitSimulation
     /// <summary>The Bluetooth LE radio channel the design's boards share.</summary>
     public UBoardSim.Esp32.Bluetooth.BleAir BluetoothAir { get; } = new();
 
+    /// <summary>Offers a board's Bluetooth services through this computer's own Bluetooth, for as long as the design runs or
+    /// until the gateway is disposed.</summary>
+    public UBoardSim.Esp32.Bluetooth.BluetoothGateway OfferBluetooth(UBoardSim.Esp32.Bluetooth.IComputerBluetooth computer)
+    {
+        var gateway = new UBoardSim.Esp32.Bluetooth.BluetoothGateway(BluetoothAir, computer, address =>
+            Feathers.Values.FirstOrDefault(session => address == session.BluetoothAddress)?.Board.PressReset());
+        const double StepSeconds = 0.001;
+        void Step()
+        {
+            if (!gateway.Disposed)
+            {
+                gateway.Run(Time);
+                After(StepSeconds, Step);
+            }
+        }
+        After(StepSeconds, Step);
+        return gateway;
+    }
+
     /// <summary>The Feathers' pull-up resistors on SCL and SDA.</summary>
     public const double FeatherI2cPullUpOhms = 10_000;
 

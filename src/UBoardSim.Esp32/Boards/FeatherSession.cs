@@ -121,6 +121,9 @@ public abstract class FeatherSession
     /// <summary>The board's Bluetooth, once <see cref="EnableBluetooth"/> has given it a controller.</summary>
     public Bluetooth.BluetoothBridge? Bluetooth { get; private set; }
 
+    /// <summary>The board's Bluetooth address.</summary>
+    public Bluetooth.BleAddress? BluetoothAddress { get; private set; }
+
     /// <summary>Gives the board's program a Bluetooth LE controller on <paramref name="air"/>, which other boards may share,
     /// using the program's symbol table. Returns the names the table lacks, empty if the controller is in place.</summary>
     public IReadOnlyList<string> EnableBluetooth(FirmwareSymbols symbols, Bluetooth.BleAir air)
@@ -132,7 +135,9 @@ public abstract class FeatherSession
         address[5] += 2;
         Array.Reverse(address);
         var bridge = new Bluetooth.BluetoothBridge(chip, symbols, new Bluetooth.BleController(air, address));
-        if (0 == bridge.Missing.Count) Bluetooth = bridge;
+        if (0 < bridge.Missing.Count) return bridge.Missing;
+        Bluetooth = bridge;
+        BluetoothAddress = UBoardSim.Esp32.Bluetooth.BleAddress.From(address, false);
         return bridge.Missing;
     }
 

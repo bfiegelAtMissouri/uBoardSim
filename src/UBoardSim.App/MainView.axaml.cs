@@ -1187,6 +1187,7 @@ public partial class MainView : UserControl
         };
         StartGdbServers(simulation);
         StartWifi(simulation);
+        StartBluetooth(simulation);
         runner.PollDebuggers = () =>
         {
             bool active = false;
@@ -1252,6 +1253,8 @@ public partial class MainView : UserControl
         runner.Stop();
         StopGdbServers();
         StopWifi();
+        bluetooth?.Dispose();
+        bluetooth = null;
         KeepSerialProgramming(runner.Simulation);
         FlushSerial();
         runner = null;
@@ -1332,6 +1335,39 @@ public partial class MainView : UserControl
     /// <summary>Whether other devices on this computer's network may reach the boards' ports. It is not saved, so that
     /// opening a design never opens the computer to its network.</summary>
     private bool otherDevicesConnect;
+
+    /// <summary>This computer's Bluetooth, which the desktop program provides where it can; null where there is none.</summary>
+    public static Func<UBoardSim.Esp32.Bluetooth.IComputerBluetooth>? ComputerBluetooth { get; set; }
+
+    /// <summary>Whether phones nearby may use a board's Bluetooth services, through this computer's Bluetooth. Not saved,
+    /// as <see cref="otherDevicesConnect"/> is not.</summary>
+    private bool phonesConnect;
+
+    private UBoardSim.Esp32.Bluetooth.BluetoothGateway? bluetooth;
+
+    private void StartBluetooth(CircuitSimulation simulation)
+    {
+        if (!phonesConnect || ComputerBluetooth is not { } computer || simulation.Feathers.Values.All(session => null == session.Bluetooth))
+        {
+            return;
+        }
+        try
+        {
+            bluetooth = simulation.OfferBluetooth(computer());
+        }
+        catch (Exception problem) when (problem is not OutOfMemoryException)
+        {
+            Message($"This computer's Bluetooth cannot be used: {problem.Message}");
+            return;
+        }
+        bluetooth.Said += text => Dispatcher.UIThread.Post(() =>
+        {
+            if (simulation == runner?.Simulation)
+            {
+                Message($"Bluetooth: {text}");
+            }
+        });
+    }
 
     /// <summary>
     /// Shows in the Messages what the Feather boards' Wi-Fi does, and forwards <see cref="BoardPorts"/> of each to this
@@ -2232,6 +2268,16 @@ public partial class MainView : UserControl
         Note("Servers the boards run on these TCP ports are offered at localhost on this computer. With the box checked, " +
             "anyone on this computer's network can reach them too, so a phone app can; the Messages give the address when " +
             "the design runs, and the computer may ask whether to allow incoming connections. The box is not saved.");
+        if (null == ComputerBluetooth)
+        {
+            return;
+        }
+        var phones = new CheckBox { Name = "BluetoothPhones", Content = "Let phones nearby connect", IsChecked = phonesConnect, IsEnabled = editing };
+        phones.IsCheckedChanged += (_, _) => phonesConnect = true == phones.IsChecked;
+        Field("Bluetooth", phones);
+        Note("With the box checked, the first board that advertises is offered to phones through this computer's own Bluetooth, to anyone " +
+            "nearby. An app should look for the board's service, not its name: Windows shows phones the computer's name, and a Mac may leave " +
+            "out a long one. The Messages say what is offered. The box is not saved.");
     }
 
     private void SetParam(PartInstance part, string name, JsonElement value)

@@ -153,4 +153,91 @@ public class BleBoardsTests
             Directory.Delete(Path.GetDirectoryName(code)!, true);
         }
     }
+
+    /// <summary>Stands in for the computer's Bluetooth: keeps what the gateway offers and sends.</summary>
+    private sealed class PretendComputer : IComputerBluetooth
+    {
+        public event Action<string>? Said;
+
+        public string Name = "";
+        public IReadOnlyList<BleService> Services = [];
+        public IReadOnlyList<Guid> Advertised = [];
+        public IPhoneRequests? Board;
+        public readonly List<string> Sent = [];
+
+        public void Offer(string name, IReadOnlyList<BleService> services, IReadOnlyList<Guid> advertised, IPhoneRequests board)
+        {
+            (Name, Services, Advertised, Board) = (name, services, advertised, board);
+            Said?.Invoke("offered");
+        }
+
+        public void Withdraw() => Board = null;
+
+        public void Notify(BleCharacteristic characteristic, byte[] value) => Sent.Add($"{characteristic.Uuid.ToString()[7]} {Encoding.ASCII.GetString(value)}");
+
+        public void Dispose() => Board = null;
+    }
+
+    [Fact(DisplayName = "Bluetooth in a design: through the computer's Bluetooth a phone gets a board's services, reads 300 bytes, writes, is notified, reads what needs encryption, and leaves; the program sees it come and go")]
+    public void Phone()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, sketch = Environment.GetEnvironmentVariable("UBOARDSIM_BLE_BOARDS_SKETCH");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != sketch && File.Exists(sketch), "UBOARDSIM_BLE_BOARDS_SKETCH does not name a built sketch.");
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = sketch });
+        var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), espFirmware: _ => File.ReadAllBytes(rom!));
+        var printed = new StringBuilder();
+        simulation.Feathers["feather"].SerialReceived += text => printed.Append(text.Replace("\r", "").Replace("\n", ""));
+        var computer = new PretendComputer();
+        using var gateway = simulation.OfferBluetooth(computer);
+        T Until<T>(Task<T> task)
+        {
+            for (int t = 0; 1000 > t && !task.IsCompleted; ++t)
+            {
+                simulation.RunMilliseconds(5);
+                Thread.Yield();
+            }
+            Assert.True(task.IsCompleted);
+            return task.GetAwaiter().GetResult();
+        }
+        async Task<bool> Done(Task task)
+        {
+            await task;
+            return true;
+        }
+        simulation.PowerOn();
+        simulation.RunMilliseconds(1200);
+        Assert.Null(computer.Board);
+        simulation.Feathers["feather"].Type("serve uB one\n");
+        simulation.RunMilliseconds(3000);
+        Assert.Equal("uB one", computer.Name);
+        var own = new Guid("5b1d0001-7a3e-4c55-9e0b-1f2a3b4c5d6e");
+        Assert.Equal([own], computer.Advertised);
+        Assert.Equal([own], computer.Services.Select(service => service.Uuid));
+        Assert.False(gateway.PhoneConnected);
+        Assert.Contains("server disconnected", printed.ToString()); // the look at the services is over
+        printed.Clear();
+
+        var characteristics = computer.Services[0].Characteristics;
+        Assert.Equal([BleProperties.Read | BleProperties.Notify, BleProperties.Read | BleProperties.WriteWithoutResponse | BleProperties.Write | BleProperties.Notify,
+            BleProperties.Read, BleProperties.Read | BleProperties.Write], characteristics.Select(characteristic => characteristic.Properties));
+        Assert.Equal(300, Until(computer.Board!.Read(characteristics[2])).Length);
+        Assert.True(gateway.PhoneConnected);
+        Assert.Contains("server connected", printed.ToString());
+        computer.Board.Subscribe(characteristics[0], true);
+        computer.Board.Subscribe(characteristics[1], true);
+        simulation.RunMilliseconds(500);
+        Until(Done(computer.Board.Write(characteristics[1], "hello"u8.ToArray(), true)));
+        simulation.RunMilliseconds(500);
+        Assert.Contains("server got hello", printed.ToString());
+        Assert.Contains("3 HELLO", computer.Sent);
+        Assert.Contains(computer.Sent, sent => sent.StartsWith("2 "));
+        Assert.Equal("hidden", Encoding.ASCII.GetString(Until(computer.Board.Read(characteristics[3]))));
+        Assert.DoesNotContain("server disconnected", printed.ToString());
+        computer.Board.Left();
+        simulation.RunMilliseconds(500);
+        Assert.Contains("server disconnected", printed.ToString());
+        Assert.False(gateway.PhoneConnected);
+    }
 }
