@@ -1402,8 +1402,8 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11 and the
   ATmega328P (`AvrProcessor`, over uBoardSim's chip), and the other two as planned; the window follows the chosen
   processor. What is missing, in order: the 68HC11's registers in the I/O Registers panel (`IProcessor.Peripherals`,
-  which shows the ATmega328P's), in place of its I/O Ports, Control Registers, and Pin Scope panels, with what those do;
-  what the ATmega328P's serial port sends, which shows nowhere yet, and a pin view for it; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help
+  which shows the ATmega328P's), in place of its I/O Ports and Control Registers panels, with what those do (the Pin Scope
+  already shows either processor's pins); the 68HC11's serial port (SCI), whose registers only hold what is written; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help
   text, a RISC-V assembler, and an ARM Thumb assembler and disassembler (each checked against the GNU tools, as the
   AVR's are).
   Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
@@ -1651,12 +1651,12 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U1, uCSim: the ATmega328P's serial output and pin view, and the 68HC11 on the I/O Registers panel; then U2's move of the AVR core to the processor pattern.
+1. U1, uCSim: the 68HC11 on the I/O Registers panel; then U2's move of the AVR core to the processor pattern.
 2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
-   host stacks run against, and a simulated phone in the app that scans, connects, reads, writes, and gets
-   notifications; then real phones and phone emulators through the computer's own Bluetooth, since students write
-   phone apps of their own, of any kind, against the simulated board: standard scanning, connecting, services,
-   pairing, and notifications have to work without knowing the app.
+   host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
+   board. There is no simulated phone. Students write phone apps of their own, of any kind, so standard scanning,
+   connecting, services, pairing, and notifications have to work without knowing the app. An ESP32 board with a sketch
+   in a phone's place tests it; a real phone is the last check.
 3. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the

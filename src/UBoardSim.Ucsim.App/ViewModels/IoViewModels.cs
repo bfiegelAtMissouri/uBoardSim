@@ -200,6 +200,37 @@ public sealed partial class ScopeChannelViewModel : ObservableObject
     [ObservableProperty] private int pinIndex;
     [ObservableProperty] private Points trace = new();
     [ObservableProperty] private string measurementText = "";
+
+    /// <summary>The waveform from cycle <paramref name="start"/> for <paramref name="span"/> cycles, drawn up to
+    /// <paramref name="now"/>. Changes closer together than half a pixel are drawn as one vertical line.</summary>
+    public static Points TraceOf(IReadOnlyList<Edge> edges, long start, long span, long now)
+    {
+        const double High = 2, Low = TraceHeight - 2;
+        static double Y(bool level) => level ? High : Low;
+        double X(long cycle) => Math.Clamp((cycle - start) / (double)span, 0, 1) * TraceWidth;
+        int next = 0;
+        bool level = 0 < edges.Count && edges[0].Level;
+        for (; edges.Count > next && start >= edges[next].Cycle; ++next) level = edges[next].Level;
+        var points = new Points { new Point(0, Y(level)) };
+        while (edges.Count > next)
+        {
+            double x = X(edges[next].Cycle);
+            bool before = level;
+            int changes = 0;
+            for (; edges.Count > next && (0 == changes || 0.5 > X(edges[next].Cycle) - x); ++next)
+            {
+                if (level == edges[next].Level) continue;
+                level = edges[next].Level;
+                ++changes;
+            }
+            if (0 == changes) continue;
+            points.Add(new Point(x, Y(before)));
+            points.Add(new Point(x, Y(!before)));
+            if (before == level) points.Add(new Point(x, Y(level)));
+        }
+        points.Add(new Point(X(now), Y(level)));
+        return points;
+    }
 }
 
 /// <summary>A peripheral's registers in the I/O Registers panel, which can be folded away.</summary>

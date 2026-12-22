@@ -634,9 +634,15 @@ public sealed partial class AvrUsart
         get
         {
             int symbolsPerChar = 1 + BitsPerChar + StopBits + (ParityEnabled ? 1 : 0);
-            return (Ubrr + 1) * Multiplier * symbolsPerChar;
+            return CyclesPerBit * symbolsPerChar;
         }
     }
+
+    /// <summary>CPU cycles per bit at the baud rate set.</summary>
+    public int CyclesPerBit => (Ubrr + 1) * Multiplier;
+
+    /// <summary>True while a frame is on its way out of the TxD pin, or waits to follow one.</summary>
+    public bool Transmitting => cpu.Cycles < txLineFreeAt;
 
     private int Ubrr => (cpu.Data[config.UBRRH] << 8) | cpu.Data[config.UBRRL];
 

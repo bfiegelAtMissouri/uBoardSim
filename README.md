@@ -1059,7 +1059,8 @@ peripherals, at 16 MHz.
 
 - Numbers are written `0x`, and code addresses are flash byte addresses, as the GNU tools give them. A program starts at
   `main`, after its start-up code, with the cycle count at 0. It ends when `main` returns, or at a loop or a sleep that
-  nothing can interrupt.
+  nothing can interrupt, once no timer drives a pin, no byte is on its way out of the serial port, and the watchdog is not
+  about to reset the chip.
 - The Memory panel shows data (the registers, I/O registers, and SRAM), flash, or EEPROM. INT0 and INT1 hold PD2 and PD3
   low while pressed in.
 - The **I/O Registers** panel shows every I/O register by peripheral, with the ports open at first and the timers, the A/D
@@ -1159,7 +1160,7 @@ grayed out so they cannot be chosen. The window title names the chosen processor
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
 directives, and syntax, the Source editor's coloring and tips, and the panels of its peripherals (for the 68HC11,
-Control Registers, I/O Ports, and Pin Scope). The rest of the window stays as it is.
+Control Registers and I/O Ports; for the ATmega328P, I/O Registers and Serial Port). The rest of the window stays as it is.
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, **STOP ends the program**
@@ -1167,7 +1168,7 @@ Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motoro
 page closes it.
 
 **Panels**: the window is columns of panels. The **Program** panel holds the Source, List View, Help, and Check
-Exercise tabs; the others are CPU, Variable Watch, Stack, Memory, Control Registers, I/O Ports, Pin Scope, Memory Map,
+Exercise tabs; the others are CPU, Variable Watch, Stack, Memory, Control Registers, I/O Ports, Pin Scope, Serial Port, Memory Map,
 and Number Converter. At first there are three columns: CPU, Variable Watch, and Stack on the left; Program in the
 middle; the rest on the right. Click a panel's title to collapse or expand it. In the title, ▲ and ▼ move the panel up
 or down, and ◀ and ▶ move it to the column on that side, at the same height. Moving a panel past the outermost column
@@ -1267,10 +1268,14 @@ On a Mac, Cmd works in place of Ctrl.
   down only while the mouse button holds it, and a press does not set STAF or latch PORTCL. With any other DDRC value
   the keypad does nothing, and "DDRC is not set properly!" appears, as in Wookie. While the keypad drives PC7-PC4,
   their input LEDs cannot be clicked.
-- **Pin Scope**: up to four port pins as waveforms over the last 100 to 250,000 E-clock cycles, with frequency, duty
-  cycle, and period from the last complete period, at an E clock of 2 MHz. Wookie's Pin Scope shows one pin, chosen
+- **Pin Scope**: up to four port pins as waveforms over the last 100 to 10,000,000 cycles, with frequency, duty
+  cycle, and period from the last complete period, at the 68HC11's E clock of 2 MHz or the ATmega328P's CPU clock of 16 MHz. Wookie's Pin Scope shows one pin, chosen
   with Attach (port A-D, pin 0-7), with a window-size slider from 0 to 250,000 clocks and the period in seconds; for
   a loop that toggles a port C pin every 9 E cycles, both report 111111.111 Hz and 50.00% duty.
+- **Serial Port** (ATmega328P): what the program sends from USART0, as text or in hex, the baud rate and frame it has set,
+  and a box for text to send to it. The text arrives on PD0 (RXD) as frames at the program's baud rate, so the Pin Scope
+  shows them, and the program loses bytes that it does not read in time. A byte shows when the program writes it to UDR0,
+  a frame before its last bit leaves PD1. The 68HC11's serial port is not simulated.
 - **Memory Map**: the current processor mode's regions (RAM, the control registers, the vectors, and the addresses
   with no memory) and, after Assemble, where the program's code, data, and RMB variables are; a block where the mode
   has no memory is red.
@@ -2609,6 +2614,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `CrashLogTests` | Crash reports: the build with its commit, the platform, the exception with its source lines, the recent actions with the home folder written as ~, and the recovery file; a crash that ended the app shown once at the next start, and in the browser kept by the work store instead of files; and the GitHub issue address naming the exception and cut to a length a browser opens |
 | `UcsimTests` | uCSim's layer under the app: the example exercise file's reference programs passing every check, and faulty variants of them (MUL, a wrong branch label, a changed input, a hard-coded address, two STOPs, a missing header field, goto in the pseudocode, a subroutine reading main-program data or writing a variable, a byte left on the stack, two RTS, and others) each failing the check meant to catch it; an exercise in a file of its own; test-case patching; checking many programs from a .zip; misspelled fields refused and the starter exercise; the guide's topics, the Licenses topic, and the number converter |
 | `UcsimAvrExerciseTests` | The exercise checker with ATmega328P programs: a correct program passing, with a label beside its data or on the line above, and words low byte first; main ending in a loop; nine mistakes each failing its check; `.equ`, `=`, and `#define` constants set by a test case; the starter exercise; and an unknown processor or a 68HC11 rule for another processor refused |
+| `UcsimAvrPinsTests` | The ATmega328P's serial port and Pin Scope in uCSim: text sent and received at the program's baud rate, the frames on PD0 and PD1, both taken back by Step Back, a timer's PWM measured while the CPU stays in its last loop (where the exercise checker ends the program), and a program ending once its last byte is out |
 | `UcsimAvrTests` | The ATmega328P in uCSim: a program starting at main with its variables; 60 steps back through timer interrupts giving each earlier state, timers and cycles included; saved states; the message at each run-time error; how a program ends; breakpoints, a register breakpoint, a debugger's halt, and INT0; the explanation of a step; the source's parts for coloring; the help's example, flags, and cycles for each instruction against the assembler and the simulator; and a guide of its own; and the I/O registers: each listed once, written as the program would, a pin driven from outside, and none changed by being looked at |
 | `Hc11WookieQuirkTests` | Each program in `tests/Hc11Quirks` giving Wookie's results with `Hc11Behavior.Wookie` and the Motorola documents' with `Hc11Behavior.Specification` |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
@@ -2665,7 +2671,8 @@ uCSim's tests (`tests/UBoardSim.Ucsim.App.Tests`, `dotnet test --project tests/U
 main window the same way: `MainViewTests` assembles `tests/Hc11Programs/largest.asm`, steps it to STOP with BIGGEST
 holding $5B, and steps back; reports an assembly error in the status bar; shows the guide, an instruction's help, and
 the number converter's forms; checks `largest.asm` against the example exercise file with every check passing; with the ATmega328P chosen,
-converts 0x7F and checks the starter exercise, which the 68HC11 then refuses; and
+converts 0x7F and checks the starter exercise, which the 68HC11 then refuses; sends text to a program
+through the Serial Port panel and shows its answer and the frames in the Pin Scope; and
 shows a crash report's panel over the window and closes it; and with a work store, as in the browser, opens the
 program kept from the last visit and keeps an edit.
 

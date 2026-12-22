@@ -67,9 +67,7 @@ public sealed partial class MainViewModel : ObservableObject
             ch.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ScopeChannelViewModel.PinIndex)) RefreshScope(); };
             ScopeChannels.Add(ch);
         }
-        // Default channels: port C bits 0 and 1.
-        ScopeChannels[0].PinIndex = 1 + 16;
-        ScopeChannels[1].PinIndex = 1 + 17;
+        SetScopePins();
 
         ExerciseCheck = new ExerciseCheckViewModel(() => SourceText) { ChosenProcessor = () => ProcessorId };
         Batch = new BatchCheckViewModel(ExerciseCheck);
@@ -169,7 +167,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedProcessorIndex = ProcessorIndex(ProcessorId);
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(ShowsControlRegisters),
-                     nameof(ShowsIoPorts), nameof(ShowsScope), nameof(HasStrictSyntaxOption),
+                     nameof(ShowsIoPorts), nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialName), nameof(HasStrictSyntaxOption),
                      nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ShowsPeripherals), nameof(ConverterHint), nameof(ConverterTip),
                      nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip) })
             OnPropertyChanged(name);
@@ -187,7 +185,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool ShowsIoPorts => processor.Panels.Contains("IoPorts");
 
-    public bool ShowsScope => processor.Panels.Contains("Scope");
+    public string ScopeNote => $"Measurements use the last complete period (rising edge to rising edge) and {processor.ClockText}.";
 
     public bool HasStrictSyntaxOption => processor.Options.Any(o => Hc11Processor.StrictSyntaxOption == o.Id);
 
@@ -244,8 +242,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Ports.Clear();
         ControlRegisters.Clear();
-        ScopePinNames.Clear();
-        scopePins.Clear();
+        SetScopePins();
         Keypad = null;
         if (Hc11 is not { } hc11) return;
         var sim = hc11.Simulator;
@@ -258,13 +255,16 @@ public sealed partial class MainViewModel : ObservableObject
                 processor.Poke(IoPorts.Base + offset, value);
                 RefreshAll();
             }, Report));
+    }
+
+    /// <summary>Lists the processor's pins in the Pin Scope, with the first two of the port programs use first on it.</summary>
+    private void SetScopePins()
+    {
+        ScopePinNames.Clear();
         ScopePinNames.Add("(off)");
-        foreach (var port in Enum.GetValues<PortId>())
-            for (int bit = 0; bit < (PortId.D == port ? 6 : 8); ++bit)
-            {
-                ScopePinNames.Add($"P{port}{bit}");
-                scopePins.Add((port, bit));
-            }
+        foreach (string pin in processor.ScopePins) ScopePinNames.Add(pin);
+        string port = null != Hc11 ? "PC" : "PB";
+        for (int i = 0; ScopeChannels.Count > i; ++i) ScopeChannels[i].PinIndex = Math.Max(0, 2 > i ? ScopePinNames.IndexOf(port + i) : 0);
     }
 
     /// <summary>Raised when the current List View row changes and should be scrolled into view.</summary>
@@ -399,11 +399,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---- Pin Scope
 
-    private readonly List<(PortId Port, int Bit)> scopePins = new();
     public ObservableCollection<string> ScopePinNames { get; } = new();
     public ObservableCollection<ScopeChannelViewModel> ScopeChannels { get; } = new();
-    public string[] ScopeSpans { get; } = ["100 cycles", "1,000 cycles", "10,000 cycles", "100,000 cycles", "250,000 cycles"];
-    private static readonly long[] ScopeSpanCycles = [100, 1_000, 10_000, 100_000, 250_000];
+    public string[] ScopeSpans { get; } = ["100 cycles", "1,000 cycles", "10,000 cycles", "100,000 cycles", "250,000 cycles", "1,000,000 cycles", "10,000,000 cycles"];
+    private static readonly long[] ScopeSpanCycles = [100, 1_000, 10_000, 100_000, 250_000, 1_000_000, 10_000_000];
     [ObservableProperty] private int scopeSpanIndex = 1;
     [ObservableProperty] private bool scopeExpanded;
     [ObservableProperty] private bool registersExpanded;
@@ -994,8 +993,9 @@ public sealed partial class MainViewModel : ObservableObject
             DisplayPiocIncorrect = sim.Ports.DisplayPiocIncorrect;
             Keypad?.Refresh();
             RefreshControlRegisters();
-            RefreshScope();
         }
+        RefreshScope();
+        RefreshSerial();
         CountersText = $"Instructions: {processor.InstructionCount:N0}   Cycles: {processor.Cycles:N0}";
 
         if (program is { Success: true } && !sourceDirty)
@@ -1071,44 +1071,84 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void RefreshScope()
     {
-        if (!ScopeExpanded || Hc11 is not { } hc11) return;
-        var sim = hc11.Simulator;
+        if (!ScopeExpanded) return;
         long span = ScopeSpanCycles[Math.Clamp(ScopeSpanIndex, 0, ScopeSpanCycles.Length - 1)];
-        long end = Math.Max((long)sim.Cpu.Cycles, span);
+        long end = Math.Max(processor.Cycles, span);
         long start = end - span;
-        ScopeSpanText = $"cycles {start:N0} to {end:N0} ({span / PinScope.EClockHz * 1e6:N0} µs at E = 2 MHz)";
-        const double w = ScopeChannelViewModel.TraceWidth, h = ScopeChannelViewModel.TraceHeight;
+        ScopeSpanText = $"cycles {start:N0} to {end:N0} ({span / processor.ClockHz * 1e6:N0} µs with {processor.ClockText})";
         foreach (var ch in ScopeChannels)
         {
-            var points = new Avalonia.Points();
-            if (0 >= ch.PinIndex || ch.PinIndex > scopePins.Count)
+            if (0 >= ch.PinIndex || ch.PinIndex >= ScopePinNames.Count)
             {
-                ch.Trace = points;
+                ch.Trace = new Avalonia.Points();
                 ch.MeasurementText = "";
                 continue;
             }
-            var (port, bit) = scopePins[ch.PinIndex - 1];
-            var edges = PinScope.RecentEdges(sim.Ports.PinLog, port, bit, start);
-            double X(long c) => Math.Clamp((c - start) / (double)span, 0, 1) * w;
-            double Y(bool level) => level ? 2 : h - 2;
-            bool levelAtStart = 0 < edges.Count && edges[0].Level;
-            foreach (var e in edges) if (e.Cycle <= start) levelAtStart = e.Level;
-            points.Add(new Avalonia.Point(0, Y(levelAtStart)));
-            bool current = levelAtStart;
-            foreach (var e in edges)
-            {
-                if (e.Cycle <= start || e.Level == current) continue;
-                points.Add(new Avalonia.Point(X(e.Cycle), Y(current)));
-                points.Add(new Avalonia.Point(X(e.Cycle), Y(e.Level)));
-                current = e.Level;
-            }
-            points.Add(new Avalonia.Point(X((long)sim.Cpu.Cycles), Y(current)));
-            ch.Trace = points;
-            var m = PinScope.Measure(edges);
+            var edges = processor.PinEdges(ch.PinIndex - 1, start);
+            ch.Trace = ScopeChannelViewModel.TraceOf(edges, start, span, processor.Cycles);
+            var m = PinScope.Measure(edges, processor.ClockHz);
             ch.MeasurementText = null == m
-                ? (current ? "high" : "low") + ", no complete period"
-                : $"{FormatHz(m.FrequencyHz)}, {m.DutyPercent:F2}% duty, period {m.PeriodCycles:N0} cycles ({FormatSeconds(m.PeriodCycles / PinScope.EClockHz)})";
+                ? (0 < edges.Count && edges[^1].Level ? "high" : "low") + ", no complete period"
+                : $"{FormatHz(m.FrequencyHz)}, {m.DutyPercent:F2}% duty, period {m.PeriodCycles:N0} cycles ({FormatSeconds(m.PeriodCycles / processor.ClockHz)})";
         }
+    }
+
+    // ---- Serial Port
+
+    [ObservableProperty] private bool serialExpanded;
+    [ObservableProperty] private string serialText = "";
+    [ObservableProperty] private string serialSettings = "";
+    [ObservableProperty] private bool serialHex;
+    [ObservableProperty] private string serialInput = "";
+    [ObservableProperty] private int serialLineEndIndex = 1;
+
+    public string[] SerialLineEnds { get; } = ["Nothing after it", "Then LF (\\n)", "Then CR (\\r)", "Then CR LF"];
+
+    public bool ShowsSerial => null != processor.Serial;
+
+    public string SerialName => processor.Serial?.Name ?? "";
+
+    partial void OnSerialExpandedChanged(bool value) => RefreshSerial();
+    partial void OnSerialHexChanged(bool value) => RefreshSerial();
+
+    private void RefreshSerial()
+    {
+        if (!SerialExpanded || processor.Serial is not { } serial) return;
+        SerialSettings = serial.Settings;
+        SerialText = SerialHex ? string.Join(" ", serial.Sent.Select(value => value.ToString("X2"))) : TextOf(serial.Sent);
+    }
+
+    /// <summary>Bytes as a terminal shows them, and those that are not text as &lt;1B&gt;.</summary>
+    private static string TextOf(IReadOnlyList<byte> bytes)
+    {
+        var text = new System.Text.StringBuilder(bytes.Count);
+        for (int i = 0; bytes.Count > i; ++i)
+        {
+            byte value = bytes[i];
+            if ('\r' == value)
+            {
+                if (bytes.Count <= i + 1 || '\n' != bytes[i + 1]) text.Append('\n');
+            }
+            else if (value is (byte)'\n' or (byte)'\t' or >= 0x20 and < 0x7F) text.Append((char)value);
+            else text.Append($"<{value:X2}>");
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Sends the text typed in the Serial Port panel to the program.</summary>
+    [RelayCommand]
+    private void SendSerial()
+    {
+        if (processor.Serial is not { } serial) return;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(SerialInput + SerialLineEndIndex switch { 1 => "\n", 2 => "\r", 3 => "\r\n", _ => "" });
+        if (0 == bytes.Length) return;
+        if (serial.Send(bytes) is { } problem)
+        {
+            SetStatus(problem, true);
+            return;
+        }
+        SerialInput = "";
+        SetStatus($"Sending {bytes.Length} byte(s) to the program at its baud rate" + (IsRunning ? "." : ": they arrive as it runs."), false);
     }
 
     private static string FormatHz(double hz) =>

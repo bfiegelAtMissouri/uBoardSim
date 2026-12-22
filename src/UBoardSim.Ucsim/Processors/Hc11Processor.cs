@@ -63,7 +63,10 @@ public sealed class Hc11Processor : IProcessor
 
     private static readonly MemorySpace[] Spaces = [new("memory", "Memory", 0x10000)];
 
-    private static readonly IReadOnlySet<string> PanelSet = new HashSet<string> { "ControlRegisters", "IoPorts", "Scope" };
+    private static readonly IReadOnlySet<string> PanelSet = new HashSet<string> { "ControlRegisters", "IoPorts" };
+
+    private static readonly (PortId Port, int Bit)[] PinList = Enum.GetValues<PortId>()
+        .SelectMany(port => Enumerable.Range(0, PortId.D == port ? 6 : 8).Select(bit => (port, bit))).ToArray();
 
     private readonly HashSetOfInt breakpoints;
     private AssembledProgram? program;
@@ -85,6 +88,20 @@ public sealed class Hc11Processor : IProcessor
         "Which 68HC11: no single part. The instruction set is the M68HC11 CPU's, the same on every 68HC11 part. The " +
         "control registers ($1000-$103F) follow the MC68HC11A8 layout in the M68HC11 Reference Manual (Rev. 6.1). The " +
         "memory map comes from the processor mode, not from a part. The E clock is 2 MHz.";
+
+    public double ClockHz => PinScope.EClockHz;
+
+    public string ClockText => "an E clock of 2 MHz";
+
+    public IReadOnlyList<string> ScopePins { get; } = PinList.Select(pin => $"P{pin.Port}{pin.Bit}").ToArray();
+
+    public IReadOnlyList<Edge> PinEdges(int pin, long sinceCycle) =>
+        PinScope.RecentEdges(Simulator.Ports.PinLog, PinList[pin].Port, PinList[pin].Bit, sinceCycle);
+
+    /// <summary>The SCI is not simulated.</summary>
+    public ISerialPort? Serial => null;
+
+    public bool PeripheralsRunOn { get => false; set { } }
 
     public string HexPrefix => "$";
 

@@ -1013,7 +1013,7 @@
           </Expander>
 
           <!-- Pin Scope -->
-          <Expander x:Name="ScopeSection" Classes="panel" Tag="Scope" IsVisible="{Binding ShowsScope}" IsExpanded="{Binding ScopeExpanded}">
+          <Expander x:Name="ScopeSection" Classes="panel" Tag="Scope" IsExpanded="{Binding ScopeExpanded}">
             <Expander.Header>
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <TextBlock Text="Pin Scope" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -1028,7 +1028,7 @@
                 <TextBlock Text="Time span" VerticalAlignment="Center" />
                 <ComboBox ItemsSource="{Binding ScopeSpans}" SelectedIndex="{Binding ScopeSpanIndex}" MinWidth="150" />
               </StackPanel>
-              <TextBlock Classes="mono header" Text="{Binding ScopeSpanText}" />
+              <TextBlock Classes="mono header" Text="{Binding ScopeSpanText}" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding ScopeChannels}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ScopeChannelViewModel">
@@ -1047,7 +1047,38 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Classes="header" TextWrapping="Wrap"
-                         Text="Measurements use the last complete period (rising edge to rising edge) and an E clock of 2 MHz." />
+                         Text="{Binding ScopeNote}" />
+            </StackPanel>
+          </Expander>
+
+          <!-- Serial port -->
+          <Expander x:Name="SerialSection" Classes="panel" Tag="Serial" IsVisible="{Binding ShowsSerial}" IsExpanded="{Binding SerialExpanded}">
+            <Expander.Header>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Text="Serial Port" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
+                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
+                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
+                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
+              </Grid>
+            </Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="header" Text="{Binding SerialName}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SerialSettings}" TextWrapping="Wrap" />
+              <TextBox x:Name="SerialOutput" Classes="mono" Text="{Binding SerialText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                       Height="140" PlaceholderText="What the program sends shows here."
+                       ScrollViewer.VerticalScrollBarVisibility="Auto" />
+              <CheckBox Content="Show bytes in hex" IsChecked="{Binding SerialHex}" />
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBox Classes="mono" Text="{Binding SerialInput}" PlaceholderText="Text to send to the program">
+                  <TextBox.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding SendSerialCommand}" />
+                  </TextBox.KeyBindings>
+                </TextBox>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding SerialLineEnds}" SelectedIndex="{Binding SerialLineEndIndex}" Margin="6,0"
+                          ToolTip.Tip="What is sent after the text" />
+                <Button Grid.Column="2" Content="Send" Command="{Binding SendSerialCommand}" />
+              </Grid>
             </StackPanel>
           </Expander>
 

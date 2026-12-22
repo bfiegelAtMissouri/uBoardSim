@@ -50,7 +50,7 @@ public interface IProcessor
     void SetOption(string id, bool on);
 
     /// <summary>The panels of this processor's peripherals that the app shows (for the 68HC11: "ControlRegisters",
-    /// "IoPorts", "Scope"); the app hides the others.</summary>
+    /// "IoPorts"); the app hides the others.</summary>
     IReadOnlySet<string> Panels { get; }
 
     // ------------------------------------------------------------------ assembler
@@ -168,6 +168,28 @@ public interface IProcessor
     /// <summary>Writes an I/O register from the user interface as the program would (Step Back's history starts again). A
     /// register that reads the pins drives them from outside instead.</summary>
     void WritePeripheral(PeripheralRegister register, int value);
+
+    // ------------------------------------------------------------------ pins and the serial port
+
+    /// <summary>The frequency of the clock that <see cref="Cycles"/> counts, in hertz.</summary>
+    double ClockHz { get; }
+
+    /// <summary>The clock in words, such as "an E clock of 2 MHz".</summary>
+    string ClockText { get; }
+
+    /// <summary>The pins the Pin Scope can show, by the chip's names.</summary>
+    IReadOnlyList<string> ScopePins { get; }
+
+    /// <summary>The level changes of a pin (an index into <see cref="ScopePins"/>), oldest first: the level at
+    /// <paramref name="sinceCycle"/> and each change after it, and before it enough to measure a period.</summary>
+    IReadOnlyList<UBoardSim.Mc68hc11.Edge> PinEdges(int pin, long sinceCycle);
+
+    /// <summary>The serial port that the Serial Port panel shows, or null when none is simulated.</summary>
+    ISerialPort? Serial { get; }
+
+    /// <summary>Whether a program in its last loop goes on while the chip still does something on its pins, such as a timer
+    /// driving an output. The exercise checker turns it off: there the last loop is the program's end.</summary>
+    bool PeripheralsRunOn { get; set; }
 
     // ------------------------------------------------------------------ memory and the stack
 

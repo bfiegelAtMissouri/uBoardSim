@@ -58,9 +58,9 @@ public static class PinScope
 
     /// <summary>
     /// Measures the most recent complete period (rising edge to rising edge). Returns null if the pin has not
-    /// completed a full period.
+    /// completed a full period. <paramref name="clockHz"/> is the frequency of the clock the edges' cycles count.
     /// </summary>
-    public static PinMeasurement? Measure(IReadOnlyList<Edge> edges)
+    public static PinMeasurement? Measure(IReadOnlyList<Edge> edges, double clockHz = EClockHz)
     {
         // Find the last two rising edges with a falling edge between them.
         int lastRise = -1, prevRise = -1;
@@ -74,6 +74,6 @@ public static class PinScope
         long period = edges[lastRise].Cycle - edges[prevRise].Cycle;
         if (0 >= period) return null;
         long high = edges[prevRise + 1].Cycle - edges[prevRise].Cycle;   // next edge after a rise is a fall
-        return new PinMeasurement(period, high, EClockHz / period, 100.0 * high / period);
+        return new PinMeasurement(period, high, clockHz / period, 100.0 * high / period);
     }
 }

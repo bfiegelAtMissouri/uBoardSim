@@ -27,7 +27,8 @@ public static class AvrGuide
             "        ret                 ; the program ends\n" +
             "A label ends with a colon. Operands have commas between them. Everything after ; is a comment.\n" +
             "With .global main, the program starts at main, after start-up code that sets the stack pointer and that the listing " +
-            "does not show. The program ends when main returns (ret), or at a loop that nothing interrupts (done: rjmp done).\n" +
+            "does not show. The program ends when main returns (ret), or at a loop that nothing interrupts (done: rjmp done), unless a timer still " +
+            "drives a pin, a byte is still on its way out of the serial port, or the watchdog will reset the chip.\n" +
             "The editor colors each part of a line: labels, instructions, directives, operands, and comments, with a word it " +
             "does not know in red. Pointing at an instruction shows its Help entry."),
 
@@ -66,6 +67,18 @@ public static class AvrGuide
             "The program enables the interrupt in the peripheral (TOIE0 in TIMSK0) and interrupts altogether with sei. Without " +
             ".global the interrupt never runs the routine; the assembler warns. INT0 and INT1 above the List View hold those " +
             "pins (PD2 and PD3) low until pressed again, as a button to ground does."),
+
+        new("Serial Port",
+            "The Serial Port panel is a terminal on USART0: what the program writes to UDR0 shows there as text, or in hex. Under " +
+            "its title are the port's pins, whether the transmitter and receiver are on, the baud rate, and the frame (8N1 is 8 data " +
+            "bits, no parity, 1 stop bit). Type a text and press Send, and it arrives on PD0 (RXD) bit by bit, at the baud rate " +
+            "the program has set, as the program runs. As on the chip, the receiver must be on (RXEN0 in UCSR0B), and a program " +
+            "that does not read UDR0 in time loses bytes."),
+
+        new("Pin Scope",
+            "The Pin Scope panel draws up to four pins over time, with their frequency, duty cycle, and period: choose the pins " +
+            "and the time span. It shows a timer's wave on its OC pin (OC0A is PD6), a serial frame on PD1 (TXD), or a level that " +
+            "a program sets. PB6 and PB7 hold the crystal, and PC6 is RESET, so they are not listed."),
 
         new("The Last and Next lines",
             "Under the List View, Next says what the next instruction does; Explain opens it in the Help tab.\n" +

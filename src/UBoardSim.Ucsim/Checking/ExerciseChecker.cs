@@ -65,6 +65,7 @@ public sealed class ExerciseChecker
         var processor = newProcessor();
         int mode = processor.Modes.ToList().FindIndex(m => m.Id.Equals(spec.Mode, StringComparison.OrdinalIgnoreCase));
         processor.ModeIndex = Math.Max(0, mode);
+        processor.PeripheralsRunOn = false;
         return processor;
     }
 

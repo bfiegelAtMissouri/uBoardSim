@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using Avalonia.Controls;
 using Avalonia.VisualTree;
 
 namespace UBoardSim.Ucsim.App.Tests;
@@ -158,6 +159,55 @@ public class MainViewTests
         });
     }
 
+    [Fact(DisplayName = "uCSim: the ATmega328P's Serial Port shows what the program sends and sends what is typed, and its Pin Scope draws the frames")]
+    public void SerialAndScope()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.False(vm.ShowsSerial);
+            Assert.Equal(("PC0", "PC1"), (vm.ScopePinNames[vm.ScopeChannels[0].PinIndex], vm.ScopePinNames[vm.ScopeChannels[1].PinIndex]));
+            vm.SelectProcessor("avr");
+            Assert.True(vm.ShowsSerial);
+            vm.SourceText = """
+                #include <avr/io.h>
+                        .text
+                        .global main
+                main:   ldi  r16, _BV(RXEN0) | _BV(TXEN0)
+                        sts  UCSR0B, r16
+                loop:   lds  r17, UCSR0A
+                        sbrs r17, RXC0
+                        rjmp loop
+                        lds  r24, UDR0
+                        sts  UDR0, r24
+                        rjmp loop
+
+                """;
+            vm.AssembleCommand.Execute(null);
+            vm.SerialExpanded = true;
+            vm.ScopeExpanded = true;
+            vm.SerialInput = "Hello";
+            vm.SendSerialCommand.Execute(null);
+            Assert.True(vm.StatusIsError); // the receiver is still off
+            Assert.Equal("Hello", vm.SerialInput);
+            for (int step = 0; 3 > step; ++step) vm.StepCommand.Execute(null);
+            vm.SendSerialCommand.Execute(null);
+            Assert.False(vm.StatusIsError, vm.StatusText);
+            vm.ScopeChannels[0].PinIndex = vm.ScopePinNames.IndexOf("PD0");
+            vm.ScopeChannels[1].PinIndex = vm.ScopePinNames.IndexOf("PD1");
+            vm.ScopeSpanIndex = 1;
+            for (int step = 0; 1000 > step; ++step) vm.StepCommand.Execute(null);
+            Assert.Equal("Hello\n", vm.SerialText);
+            Assert.Contains("1,000,000 baud, 8N1", vm.SerialSettings);
+            Assert.True(10 < vm.ScopeChannels[1].Trace.Count);
+            vm.SerialHex = true;
+            Assert.Equal("48 65 6C 6C 6F 0A", vm.SerialText);
+            vm.SerialHex = false;
+            foreach (var section in window.GetVisualDescendants().OfType<Expander>().Where(x => x.Tag is "Peripherals" or "Memory")) section.IsExpanded = false;
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-avr-serial");
+        });
+    }
+
     [Fact(DisplayName = "uCSim: a crash report shows in a panel over the window that offers to send it")]
     public void CrashPanel()
     {
@@ -217,7 +267,7 @@ public class MainViewTests
             Assert.True(vm.SelectProcessor("avr"));
             Assert.Contains("#include <avr/io.h>", vm.SourceText);
             Assert.Contains("uCSim (ATmega328P (AVR))", vm.WindowTitle);
-            Assert.False(vm.ShowsControlRegisters || vm.ShowsIoPorts || vm.ShowsScope || vm.HasStrictSyntaxOption);
+            Assert.False(vm.ShowsControlRegisters || vm.ShowsIoPorts || vm.HasStrictSyntaxOption);
             vm.AssembleCommand.Execute(null);
             Assert.StartsWith("Assembled ", vm.StatusText);
             Assert.Contains("Program starts at 0x", vm.StatusText);

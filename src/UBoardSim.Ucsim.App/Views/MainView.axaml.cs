@@ -81,7 +81,7 @@ public partial class MainView : UserControl
     [
         ["Cpu", "Watch", "Stack"],
         [CodeKey],
-        ["Peripherals", "Memory", "ControlRegisters", "IoPorts", "Scope", "MemoryMap", "Converter"],
+        ["Peripherals", "Memory", "ControlRegisters", "IoPorts", "Scope", "Serial", "MemoryMap", "Converter"],
     ];
 
     /// <summary>The panels expanded the first time uCSim runs; the others start collapsed.</summary>

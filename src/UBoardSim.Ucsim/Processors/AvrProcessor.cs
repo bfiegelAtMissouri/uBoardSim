@@ -21,7 +21,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// past the program into erased flash, a stack that grows into the variables or the registers, and a return with
 /// nothing on the stack.
 /// </summary>
-public sealed class AvrProcessor : IProcessor
+public sealed partial class AvrProcessor : IProcessor
 {
     public const string Id = "avr";
 
@@ -85,7 +85,11 @@ public sealed class AvrProcessor : IProcessor
 
     private readonly List<(int Address, bool Write)> accesses = [];
 
-    public AvrProcessor() => Attach();
+    public AvrProcessor()
+    {
+        Attach();
+        Record();
+    }
 
     /// <summary>The chip with its peripherals, for the I/O registers' panel. <see cref="Load"/>, <see cref="StepBack"/>,
     /// and <see cref="RestoreState"/> make a new one.</summary>
@@ -369,6 +373,7 @@ public sealed class AvrProcessor : IProcessor
             pendingError = null;
         }
         startCycles = Cpu.Cycles;
+        Record();
     }
 
     private long startCycles;
@@ -460,7 +465,8 @@ public sealed class AvrProcessor : IProcessor
             return RunOutcome.Error;
         }
         // An endless loop with nothing to interrupt it, as after main returns, or a sleep nothing ends.
-        if (address == ProgramCounter && 0 == (Cpu.Data[AvrCpu.StatusRegisterAddress] & 0x80) && (slept || IsJumpToItself(address)))
+        if (address == ProgramCounter && 0 == (Cpu.Data[AvrCpu.StatusRegisterAddress] & 0x80) && (slept || IsJumpToItself(address))
+            && !(PeripheralsRunOn && PeripheralsActive))
         {
             ended = true;
             return RunOutcome.Stopped;
