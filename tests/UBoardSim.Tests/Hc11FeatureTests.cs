@@ -404,7 +404,7 @@ public class Hc11FeatureTests
         Eq(1, duplicate.Messages.Count(), "one message for a duplicate label");
         // Wookie assembles these; the simulator warns.
         Expect(org + "\tLDAA\t# 5\n", 2,
-            "Nothing follows #: the space after # ends the operand, so \"5\" is read as a comment; write #5 (Wookie uses 0)", true);
+            "Nothing follows #: the space after # ends the operand, so \"5\" is read as a comment; write #5 (0 is used)", true);
         Expect(org + "\tLDAA\tVALUE + 1\n\tSTOP\nVALUE\tFCB\t3\n", 2,
             "The operand ends at the space, so \"+ 1\" is read as a comment; remove the spaces inside the operand", true);
         Expect(org + "\tLDAA\t#5\n\tORG $C000\n\tLDAB\t#2\n", 4,

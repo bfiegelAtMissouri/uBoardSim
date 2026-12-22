@@ -26,7 +26,7 @@ public sealed class Hc11Processor : IProcessor
     public const string WookieBehaviorOption = "wookie";
 
     public static ProcessorInfo Description { get; } = new(Id, "68HC11", "M68HC11 CPU",
-        "The Motorola 68HC11, an 8-bit microcontroller, as Wookie 2.3.6 presents it.", Available: true);
+        "The Motorola 68HC11, an 8-bit microcontroller.", Available: true);
 
     private static readonly RegisterBit[] CcrBits =
     [
@@ -81,11 +81,10 @@ public sealed class Hc11Processor : IProcessor
     public ProcessorInfo Info => Description;
 
     public string AboutText =>
-        "A 68HC11 assembler and simulator compatible with Wookie 2.3.6. Where Wookie disagrees with the Motorola " +
-        "M68HC11 Reference Manual, uCSim follows the manual.\n\n" +
+        "A 68HC11 assembler and simulator that follows the Motorola M68HC11 Reference Manual.\n\n" +
         "Which 68HC11: no single part. The instruction set is the M68HC11 CPU's, the same on every 68HC11 part. The " +
         "control registers ($1000-$103F) follow the MC68HC11A8 layout in the M68HC11 Reference Manual (Rev. 6.1). The " +
-        "memory map comes from the processor mode, as in Wookie, not from a part. The E clock is 2 MHz.";
+        "memory map comes from the processor mode, not from a part. The E clock is 2 MHz.";
 
     // ------------------------------------------------------------------ choices
 

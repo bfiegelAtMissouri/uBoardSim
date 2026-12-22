@@ -206,7 +206,7 @@ public static class Hc11InstructionHelp
         ("Comments", "A * or ; in column 1 makes the whole line a comment. A * or ; where the mnemonic would start also begins a comment, after a tab or after a label (LOOP\t* top of the loop defines LOOP at the next instruction's address). Anything after the operand is a comment; no special character is needed. An instruction with no operand (INCA) treats everything after it as a comment."),
         ("Labels", "Start with a letter, '.', or '_'. Upper and lower case are different (LOOP and loop are two labels). Each label may be defined only once. Mnemonics and directives can be written in either case."),
         ("Numbers", "Decimal 25, hexadecimal $19, binary %00011001, octal @31, character 'A."),
-        ("Expressions", "+ - / % & | ^ are worked strictly left to right: 10-2/4 is 2. There is no * and no parentheses; as in Wookie, the operand ends where they start (the assembler warns)."),
+        ("Expressions", "+ - / % & | ^ are worked strictly left to right: 10-2/4 is 2. There is no * and no parentheses; the operand ends where they start (the assembler warns)."),
         ("Directives", "ORG, EQU, FCB, FDB, FCC, RMB, BSZ, ZMB, FILL, END, OPT, PAGE, NAM, TTL, and SPC are described at the top of the list on the left."),
     };
 
@@ -241,18 +241,18 @@ public static class Hc11InstructionHelp
         new("FILL", "Store a value several times", "[label]  FILL  value,count",
             "Stores the value count times: FILL $AA,4 stores four bytes of $AA."),
         new("END", "End of the program", "END",
-            "Marks the end of the source. As in Wookie, lines after END are still assembled; the assembler warns at the first one."),
+            "Marks the end of the source. Lines after END are still assembled; the assembler warns at the first one."),
         new("OPT", "Assembler options (ignored)", "OPT  option",
-            "Other Motorola assemblers use OPT to turn listing features on or off. Wookie and this assembler accept it and ignore it."),
+            "Other Motorola assemblers use OPT to turn listing features on or off. This assembler accepts it and ignores it."),
         new("PAGE", "Start a new listing page", "PAGE",
-            "Starts a new page in the listing (.lst file), with the file name and page number at the top, as Wookie does. " +
+            "Starts a new page in the listing (.lst file), with the file name and page number at the top. " +
             "It does not change the program."),
         new("NAM", "Program name (ignored)", "NAM  name",
-            "Other Motorola assemblers print the name at the top of the listing. Wookie and this assembler accept it and ignore it."),
+            "Other Motorola assemblers print the name at the top of the listing. This assembler accepts it and ignores it."),
         new("TTL", "Listing title (ignored)", "TTL  title",
-            "Other Motorola assemblers print the title at the top of each listing page. Wookie and this assembler accept it and ignore it."),
+            "Other Motorola assemblers print the title at the top of each listing page. This assembler accepts it and ignores it."),
         new("SPC", "Blank lines in the listing (ignored)", "SPC  count",
-            "Other Motorola assemblers skip lines in the listing. Wookie and this assembler accept it and ignore it."),
+            "Other Motorola assemblers skip lines in the listing. This assembler accepts it and ignores it."),
     };
 
     /// <summary>The directive with this name (any case), or null.</summary>

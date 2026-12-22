@@ -110,7 +110,7 @@ public sealed class Hc11Assembler
                 if (endSeen && !afterEndWarned)
                 {
                     afterEndWarned = true;
-                    Warn(line, "This line is after END; Wookie still assembles it");
+                    Warn(line, "This line is after END; it is still assembled");
                 }
                 AssembleLine(parsed, mnU, line, result);
             }
@@ -118,12 +118,12 @@ public sealed class Hc11Assembler
 
         CheckWholeProgram(result);
 
-        foreach (int n in longLines)
+        // Wookie reads the rest of a long line as another line; the line is read whole otherwise.
+        foreach (int n in Hc11Behavior.Wookie == Behavior ? longLines : [])
         {
             var first = result.Lines.First(l => l.LineNumber == n);
-            first.Messages.Add(new Hc11AssemblerMessage(n, Hc11MessageKind.Warning, Hc11Behavior.Wookie == Behavior
-                ? $"This line is longer than {WookieLineLength} characters; Wookie reads the rest of it as another line, which this listing shows under the same line number"
-                : $"This line is longer than {WookieLineLength} characters; Wookie would read the rest of it as another line"));
+            first.Messages.Add(new Hc11AssemblerMessage(n, Hc11MessageKind.Warning,
+                $"This line is longer than {WookieLineLength} characters; Wookie reads the rest of it as another line, which this listing shows under the same line number"));
         }
 
         foreach (var kv in symbols) result.Symbols[kv.Key] = kv.Value;
@@ -201,11 +201,11 @@ public sealed class Hc11Assembler
         string firstWord = comment.Split(' ', '\t')[0];
         if ("#" == operand)
         {
-            const string missing = "Missing operand; Wookie uses 0";
+            const string missing = "Missing operand; 0 is used";
             int i = line.Messages.FindIndex(m => m.Text.StartsWith(missing, StringComparison.Ordinal));
             var message = new Hc11AssemblerMessage(line.LineNumber, 0 <= i ? line.Messages[i].Kind : Hc11MessageKind.Warning,
                 $"Nothing follows #: the space after # ends the operand, so \"{firstWord}\" is read as a comment; write #{firstWord}" +
-                (0 <= i ? " (Wookie uses 0)" : ""));
+                (0 <= i ? " (0 is used)" : ""));
             if (0 <= i) line.Messages[i] = message;
             else line.Messages.Add(message);
         }
@@ -352,7 +352,7 @@ public sealed class Hc11Assembler
 
     private void Warn(Hc11ListingLine line, string text) { if (2 == pass) AddMessage(line, Hc11MessageKind.Warning, text); }
 
-    /// <summary>A warning normally; an error in strict mode (for operands Wookie reads differently than written).</summary>
+    /// <summary>A warning normally; an error in strict mode (for operands read differently than written, as Wookie reads them).</summary>
     private void WookieQuirk(Hc11ListingLine line, string text)
     {
         if (Strict) Error(line, text + " (strict Motorola syntax)");
@@ -372,13 +372,13 @@ public sealed class Hc11Assembler
         if (ev.DivideByZero) Warn(line, "Division by zero; that step gives 0");
         if (!ev.Undefined && null == ev.Ignored && (0xFFFF < ev.Unmasked || -0xFFFF > ev.Unmasked))
             Warn(line, $"\"{expr}\" does not fit in 16 bits; only the low 16 bits (${v:X4}) are used");
-        if (ev.Empty) WookieQuirk(line, "Missing operand; Wookie uses 0");
+        if (ev.Empty) WookieQuirk(line, "Missing operand; 0 is used");
         else if (null != ev.Ignored)
         {
             string read = expr[..(expr.Length - ev.Ignored.Length)];
             WookieQuirk(line, 0 == read.Length
-                ? $"Wookie cannot read \"{expr}\" and uses 0 (it supports + - / % & | ^, left to right, and no * ( ) < > ~)"
-                : $"Wookie stops reading at \"{ev.Ignored}\" and uses only \"{read}\" (it supports + - / % & | ^, left to right, and no * ( ) < > ~)");
+                ? $"\"{expr}\" cannot be read, and 0 is used (expressions take + - / % & | ^, left to right, and no * ( ) < > ~)"
+                : $"The operand ends at \"{ev.Ignored}\"; only \"{read}\" is used (expressions take + - / % & | ^, left to right, and no * ( ) < > ~)");
         }
         return v;
     }
@@ -771,7 +771,7 @@ public sealed class Hc11Assembler
 
         if (useDirect && null != dir)
         {
-            if (0xFF < value) WookieQuirk(line, "Address does not fit in direct addressing ($00 to $FF); Wookie uses the low byte");
+            if (0xFF < value) WookieQuirk(line, "Address does not fit in direct addressing ($00 to $FF); its low byte is used");
             EmitOpcode(line, dir);
             Emit(line, value);
         }
@@ -834,8 +834,7 @@ public sealed class Hc11Assembler
         }
         if (UsesCommaSeparators(s[..Math.Min(pos, s.Length)]))
             Error(line, $"Separate {p.Mnemonic.ToUpperInvariant()} operands with spaces, for example " +
-                        (branch ? "BRSET $10 $80 LABEL or BRSET 0,X $80 LABEL" : "BSET $10 $80 or BSET 0,X $80") +
-                        "; Wookie misreads commas here");
+                        (branch ? "BRSET $10 $80 LABEL or BRSET 0,X $80 LABEL" : "BSET $10 $80 or BSET 0,X $80"));
 
         Hc11AddressingMode mode = Hc11AddressingMode.Direct;
         int idxPos = items.FindIndex(IsIndexReg);

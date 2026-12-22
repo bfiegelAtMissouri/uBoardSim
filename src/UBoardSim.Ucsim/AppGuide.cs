@@ -34,7 +34,7 @@ public static class AppGuide
             "instructions purple, directives teal, operands brown, comments green, and an unknown mnemonic red. If a line's " +
             "colors are not what you meant, the assembler is not reading it the way you meant: an instruction typed in " +
             "column 1 turns blue like a label, and text after a stray space turns comment-green.\n" +
-            "Tabs line up at every 8 columns, as in Wookie; the Tab width in Settings changes this. Show tabs (Settings) draws each tab as → and each space as ·, to find a space " +
+            "Tabs line up at every 8 columns; the Tab width in Settings changes this. Show tabs (Settings) draws each tab as → and each space as ·, to find a space " +
             "where a tab belongs. Pointing at an instruction or directive shows its Help entry."),
 
         new("Addressing modes",
@@ -56,13 +56,13 @@ public static class AppGuide
             "-128 to +127 bytes. For a farther target, branch the other way around a JMP.\n" +
             "• Bit instructions (BSET, BCLR, BRSET, BRCLR): direct or indexed, followed by a mask, separated by spaces: " +
             "BSET $10 $80 sets bit 7 of $0010; BSET 2,X $01 sets bit 0 of X+2; BRSET $10 $80 HERE branches to HERE if bit 7 " +
-            "is 1. A comma before the mask (BSET $10,$80) is an error; Wookie reads such a line differently.\n" +
+            "is 1. A comma before the mask (BSET $10,$80) is an error.\n" +
             "With Cycles checked, the List View shows each instruction's cycles, and the Last line shows the address an " +
             "instruction read from."),
 
         new("Assembler messages",
             "Errors stop the program from assembling; warnings mark lines that assemble but probably do not do what was " +
-            "meant (Wookie accepts them without a message).\n" +
+            "meant.\n" +
             "In the Source editor, a line with an error has a red background and a line with a warning an amber one; the " +
             "word the message is about is underlined, and pointing at the line shows the message. After Assemble, the List " +
             "View shows each message under its line; double-click a message to select its line in the Source tab.\n" +
@@ -82,8 +82,7 @@ public static class AppGuide
             "each instruction as it runs.\n" +
             "Reset reloads the program into memory (restoring data the program changed) and sets PC from the reset vector " +
             "($FFFE-$FFFF), as the 68HC11 does. Assemble puts the first instruction's address in $FFFE unless the program " +
-            "sets it (ORG $FFFE / FDB START). After Assemble, the program also starts at the reset vector; Wookie starts " +
-            "at the first instruction, which is the same address unless the program sets $FFFE itself. After " +
+            "sets it (ORG $FFFE / FDB START). After Assemble, the program also starts at the reset vector. After " +
             "STOP, Reset is the way to run the program again.\n" +
             "STOP ends the program (Settings, on by default). On a real 68HC11, reset sets the S bit and STOP does nothing " +
             "while S is set; turn the setting off to run that way, and clear S (TPA, ANDA #$7F, TAP) before STOP."),
@@ -103,7 +102,7 @@ public static class AppGuide
             "Register B == 0000 stops when B reaches 0."),
 
         new("When the program stops with an error",
-            "Five errors can stop a running program, as in Wookie. The status bar names the instruction's address.\n" +
+            "Five errors can stop a running program. The status bar names the instruction's address.\n" +
             "• Reading from uninitialized memory at xxxx: the program read a byte it never wrote, usually a variable reserved " +
             "with RMB that was not given a value first (in the Memory panel, never-written bytes are faded).\n" +
             "• Illegal opcode fetched at xxxx: the program ran into memory that holds no instruction, usually because it " +
@@ -174,6 +173,9 @@ public static class AppGuide
             "• The timer flags (TFLG1 and TFLG2) are $00 after reset; in Wookie they start with other values.\n" +
             "• Commas between bit-instruction operands (BSET $10,$80) are an error; Wookie reads them as an indexed " +
             "instruction with a different mask.\n" +
+            "• After Assemble, a program starts at the reset vector; Wookie starts at the first instruction, which is the same " +
+            "address unless the program sets $FFFE itself.\n" +
+            "• Wookie gives no assembler warnings, and reads the part of a line past 510 characters as another line.\n" +
             "Most programs give the same results in both."),
 
         new("Number Converter",
@@ -184,8 +186,7 @@ public static class AppGuide
 
         new("Cycles and timing",
             "Cycles (under the List View) shows each instruction's E-clock cycles after its bytes, for example 4~, as the " +
-            "Motorola reference guide gives them (Wookie's counts differ for a few instructions; see Differences from " +
-            "Wookie). The status bar counts the instructions and cycles since Reset. At the EVB's 2 MHz E clock, one cycle is " +
+            "Motorola reference guide gives them. The status bar counts the instructions and cycles since Reset. At the EVB's 2 MHz E clock, one cycle is " +
             "0.5 µs, so a loop body of 6 cycles run 1,000 times takes about 3 ms."),
 
         new("Files",

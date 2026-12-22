@@ -217,4 +217,27 @@ public class UcsimProcessorTests
         Assert.True(0 < made);
         Assert.DoesNotContain(report.Checks, c => UBoardSim.Ucsim.Checking.CheckStatus.Fail == c.Status);
     }
+
+    [Fact(DisplayName = "uCSim: the guide, the 68HC11's help and About text, and the assembler's messages name Wookie only on the guide's page of differences")]
+    public void DifferencesPageOnly()
+    {
+        var processor = ProcessorCatalog.Create("hc11")!;
+        var reference = processor.Reference;
+        var texts = UBoardSim.Ucsim.AppGuide.Topics.Where(topic => "Differences from Wookie" != topic.Title)
+            .Select(topic => topic.Title + topic.Text).ToList();
+        texts.AddRange([processor.AboutText, processor.Info.Summary]);
+        texts.AddRange(reference.Syntax.Concat(reference.AddressingModes).Select(topic => topic.Topic + topic.Text));
+        texts.AddRange(reference.Directives.Select(item => reference.Directive(item.Key)!.ToString()));
+        foreach (var item in reference.Instructions)
+        {
+            var entry = reference.Instruction(item.Key)!;
+            texts.AddRange([entry.Operation, entry.Notes, entry.AliasText, reference.Describe(item.Key), reference.Tip(item.Key) ?? ""]);
+            texts.AddRange(entry.Forms.Select(form => form.ToString()));
+        }
+        var program = processor.Assemble("\tLDAA\t#\n\tLDAA\t#2*3\n\tLDAA\t#(1)\n\tLDAA\t# 5\n\tBSET\t$10,$80\n\tLDAA\t<$1234\n\tNOP\t" +
+            new string('x', 600) + "\n\tEND\n\tNOP\n");
+        Assert.True(5 < program.Messages.Count());
+        texts.AddRange(program.Messages.Select(message => message.Text));
+        Assert.DoesNotContain(texts, text => text.Contains("Wookie", StringComparison.OrdinalIgnoreCase));
+    }
 }

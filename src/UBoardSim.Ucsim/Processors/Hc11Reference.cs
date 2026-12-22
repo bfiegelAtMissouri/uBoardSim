@@ -48,7 +48,7 @@ public sealed class Hc11Reference : IInstructionReference
         string aliasText = 0 == aliases.Count ? "" : $"Also written {string.Join(", ", aliases)} (not an official Motorola mnemonic).";
         var forms = variants.Select(v => new InstructionForm(ModeName(v.Mode), Example(mn, v),
             v.HasPrebyte ? $"{v.Prebyte:X2} {v.Opcode:X2}" : $"{v.Opcode:X2}", v.Bytes.ToString(),
-            Hc11Cpu.WookieCycles(v) is int w && w != v.Cycles ? $"{v.Cycles} (Wookie {w})" : v.Cycles.ToString())).ToArray();
+            v.Cycles.ToString())).ToArray();
         var flags = new FlagEffect[FlagNames.Length];
         for (int i = 0; FlagNames.Length > i; ++i)
         {

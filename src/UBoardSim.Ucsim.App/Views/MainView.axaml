@@ -234,7 +234,7 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <Button Content="Settings..." Click="OnSettingsClick"
-                  ToolTip.Tip="Processor mode, Run speed, Wookie or Motorola behavior, strict syntax, code text size, showing tabs, and the panel order" />
+                  ToolTip.Tip="Processor mode, Run speed, strict syntax, code text size, showing tabs, and the panel order" />
           <Button Content="About" Click="OnAboutClick" ToolTip.Tip="The program's name and version (Help, About)" />
         </WrapPanel>
       </StackPanel>
@@ -801,7 +801,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Classes="header" TextWrapping="Wrap" Margin="0,4,0,0"
-                         Text="The ports, PIOC, DDRC, DDRD, PACTL, and the main timer (TCNT, output compares, input captures, RTI, TOF, and their interrupts) behave as on the 68HC11. The SCI, SPI, and A/D registers store values only, as in Wookie. Type a new value in a register's hex box, then Tab, to change it." />
+                         Text="The ports, PIOC, DDRC, DDRD, PACTL, and the main timer (TCNT, output compares, input captures, RTI, TOF, and their interrupts) behave as on the 68HC11. The SCI, SPI, and A/D registers store values only. Type a new value in a register's hex box, then Tab, to change it." />
             </StackPanel>
           </Expander>
 
@@ -851,19 +851,19 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <ToggleButton Content="Segments" IsChecked="{Binding DisplaySegments}" VerticalAlignment="Center"
-                              ToolTip.Tip="On: 14-segment characters, as Wookie draws them. Off: plain ASCII characters." />
+                              ToolTip.Tip="On: 14-segment characters. Off: plain ASCII characters." />
                 <TextBlock Text="Incorrect PIOC Setup" Foreground="#C62828" VerticalAlignment="Center"
                            IsVisible="{Binding DisplayPiocIncorrect}"
-                           ToolTip.Tip="As in Wookie: PIOC bits HNDS, OIN, PLS, and INVB must be 0 for the display; until then, writes to PORTB are ignored" />
+                           ToolTip.Tip="PIOC bits HNDS, OIN, PLS, and INVB must be 0 for the display; until then, writes to PORTB are ignored" />
               </StackPanel>
               <TextBlock Classes="header" Margin="0,-6,0,10" TextWrapping="Wrap"
                          Text="Display: a write to PORTB shows that ASCII character at the position in port C bits 1-0 (0 = rightmost). PIOC must be $00 or $02." />
               <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
                 <ToggleButton Content="Keypad" IsChecked="{Binding Keypad.IsAttached}" VerticalAlignment="Center"
-                              ToolTip.Tip="Attach a 16-key keypad to port C, as Wookie's Keypad window does" />
+                              ToolTip.Tip="Attach a 16-key keypad to port C" />
                 <TextBlock Text="DDRC is not set properly!" Foreground="#C62828" VerticalAlignment="Center"
                            IsVisible="{Binding Keypad.DdrcIncorrect}"
-                           ToolTip.Tip="As in Wookie: the keypad works only when DDRC is $0F" />
+                           ToolTip.Tip="The keypad works only when DDRC is $0F" />
               </StackPanel>
               <StackPanel IsVisible="{Binding Keypad.IsAttached}" Margin="0,0,0,10">
                 <ItemsControl ItemsSource="{Binding Keypad.Keys}" HorizontalAlignment="Left">
@@ -1068,7 +1068,7 @@
           <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasStrictSyntaxOption}" Text="Off (default): also accept alternate mnemonics (CMPD, LDA, STA, ...) and spaces after commas in FCB lists. On: only official Motorola mnemonics (CMPD, LDA, STA, ... are errors) and no spaces inside an operand field (FCB 0, 1 is an error)." />
 
           <CheckBox Content="STOP ends the program" IsChecked="{Binding StopEndsProgram}" IsVisible="{Binding HasStopEndsProgramOption}" Margin="0,6,0,0" />
-          <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasStopEndsProgramOption}" Text="On (default): STOP ends the program, as in Wookie. Off: as on a 68HC11, reset sets the S bit (CCR = $D0) and STOP does nothing while S is set, so the program must clear S (TPA, ANDA #$7F, TAP) before STOP stops it." />
+          <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasStopEndsProgramOption}" Text="On (default): STOP ends the program. Off: as on a 68HC11, reset sets the S bit (CCR = $D0) and STOP does nothing while S is set, so the program must clear S (TPA, ANDA #$7F, TAP) before STOP stops it." />
 
           <TextBlock Text="Code text size" FontWeight="SemiBold" Margin="0,6,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1083,7 +1083,7 @@
             <ComboBox ItemsSource="{Binding TabWidths}" SelectedIndex="{Binding TabWidthIndex}" MinWidth="80" />
             <TextBlock Text="spaces" VerticalAlignment="Center" />
           </StackPanel>
-          <TextBlock Classes="header" TextWrapping="Wrap" Text="How many spaces a tab takes up in the Source editor and the List View: a tab moves to the next multiple of this column. Wookie uses 8 (the default). The file and the .LST file keep the tabs as written." />
+          <TextBlock Classes="header" TextWrapping="Wrap" Text="How many spaces a tab takes up in the Source editor and the List View: a tab moves to the next multiple of this column (8 by default). The file and the .LST file keep the tabs as written." />
 
           <CheckBox Content="Show tabs" IsChecked="{Binding ShowWhitespace}" Margin="0,6,0,0" />
           <TextBlock Classes="header" TextWrapping="Wrap" Text="Show tabs (→) and spaces (·) in the Source editor, to see where a space stands in for a tab." />
