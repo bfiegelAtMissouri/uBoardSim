@@ -1389,26 +1389,24 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 
 ## uCSim, the assembly programming app
 
-- **U1. uCSim has only the 68HC11.** uCSim is a second app in this repository, for assembly programming without a
-  board (see the README's "uCSim"): an editor with a listing, step and step back, register, memory, stack, and watch
-  panels, run-time checks, instruction help with an explanation of each step, and an exercise checker. It runs the
-  68HC11 (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). It is to
-  let the student choose the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC),
-  and the Cortex-M0+ of the RP2040, sharing uBoardSim's CPU cores so a fix to a core reaches both apps. The app, the
-  exercise checker, and `ucsim --processor` are written against one processor interface (`IProcessor` in
+- **U1. uCSim has two of its processors.** uCSim is a second app in this repository, for assembly programming without a board
+  (see the README's "uCSim"): an editor with a listing, step and step back, register, memory, stack, and watch panels,
+  run-time checks, instruction help with an explanation of each step, and an exercise checker. It began with the 68HC11
+  (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). It is to let the
+  student choose the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), and the
+  Cortex-M0+ of the RP2040, sharing uBoardSim's CPU cores so a fix to a core reaches both apps. The app, the exercise
+  checker, and `ucsim --processor` are written against one processor interface (`IProcessor` in
   `UBoardSim.Ucsim/Processors`: assemble, list, step, step back, run, registers described by name, width, role, and
-  named flag bits, one or more memory spaces, the stack, saved states, the instruction reference and step
-  explanations, and the debug target), with the 68HC11 behind an adapter (`Hc11Processor`) and its debug target
-  (`IHc11DebugTarget`, which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector
-  lists the 68HC11, the ATmega328P as coming next, and the other two as planned; the window title, About, the CPU
-  panel, Settings' processor choices, Help, and the peripheral panels follow the chosen processor. What is missing, in
-  order: the ATmega328P's adapter, which needs U2 first, with its assembler (the AVR assembler and disassembler
-  exist), its help text, and its panels (the I/O registers); then for the ESP32-C3's RV32IMC and the RP2040's
-  Cortex-M0+ each its adapter and help text, a RISC-V assembler, and an ARM Thumb assembler and disassembler (each
-  checked against the GNU tools, as the AVR's are). The 68HC11's I/O Ports, Control Registers, and Pin Scope panels
-  are its own view models, shown only for a processor that offers them; another processor's peripherals need panels
-  of their own. The exercise file format names the 68HC11's processor modes and its register names, and has no field
-  for the processor.
+  named flag bits, one or more memory spaces, the stack, saved states, the instruction reference and step explanations,
+  and the debug target), with the 68HC11 behind an adapter (`Hc11Processor`) and its debug target (`IHc11DebugTarget`,
+  which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11 and the
+  ATmega328P (`AvrProcessor`, over uBoardSim's chip), and the other two as planned; the window follows the chosen
+  processor. What is missing, in order: for the ATmega328P the I/O register panel; the exercise file format's field for
+  the processor (the checker runs on the chosen one, but its files name the 68HC11's modes and registers); the Number
+  Converter's 0x and 0b; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help text, a
+  RISC-V assembler, and an ARM Thumb assembler and disassembler (each checked against the GNU tools, as the AVR's are).
+  The 68HC11's I/O Ports, Control Registers, and Pin Scope panels are its own view models until the I/O register panel
+  replaces them.
   Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
   carry the chip's names only (PB5, not an Uno's D13); a board's names belong to uBoardSim. The assemblers take the GNU
   assembler's syntax, and the help lists what differs from the maker's own (Microchip's AVR assembler, for one). The
@@ -1416,12 +1414,9 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   panel that draws the registers and named bits a processor lists, grouped by peripheral: first the ATmega328P's, then
   the 68HC11's in place of its own panels, keeping what those do and the names they use. The interrupt buttons and the
   pin view come from the processor's lists too.
-  The ATmega328P's adapter needs, beyond the core and the assembler (which takes a program as avr-gcc does): (1) Step
-  Back, for which the 68HC11 saves its state before each instruction: the AVR's peripherals and their scheduled events
-  cannot be saved, so the adapter is to run the program again from its start to one instruction earlier, with what the
-  user did at the same cycles (the simulation is deterministic); and (2) the I/O register panel's list, from the chip's
-  names (AvrChipConfig.DeviceNames). SRAM starts as 0 here, where a chip's holds anything at power-on, so a program that
-  does not clear its .bss may work here and not on the chip.
+  The ATmega328P's Step Back runs the program again, at most 20 million instructions, since the peripherals' state and
+  their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
+  program that does not clear its .bss may work there and not on the chip; uCSim stops such a program at the read.
 - **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
   the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core has a project of its own (`UBoardSim.Avr`),
   but reaches memory and I/O through read and write hooks rather than a bus interface, runs
@@ -1657,8 +1652,8 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U1, uCSim: the ATmega328P (with U2's move of the AVR core to the processor pattern) behind the processor
-   interface.
+1. U1, uCSim: the ATmega328P's I/O register panel, the exercise files' processor, and the Number Converter; then U2's
+   move of the AVR core to the processor pattern.
 2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, and a simulated phone in the app that scans, connects, reads, writes, and gets
    notifications; then real phones and phone emulators through the computer's own Bluetooth, since students write

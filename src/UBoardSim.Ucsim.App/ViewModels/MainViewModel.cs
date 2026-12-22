@@ -73,14 +73,18 @@ public sealed partial class MainViewModel : ObservableObject
 
         ExerciseCheck = new ExerciseCheckViewModel(() => SourceText) { NewProcessor = NewCheckProcessor };
         Batch = new BatchCheckViewModel(ExerciseCheck);
-        SourceText = SampleProgram;
-        savedSourceText = SampleProgram;
+        BuildInterruptLines();
+        SourceText = processor.SampleProgram;
+        savedSourceText = SourceText;
         sourceDirty = false;
         RefreshAll();
         StatusText = "Ready. Press Assemble (F7).";
     }
 
     // ------------------------------------------------------------------ the processor
+
+    /// <summary>A number in hexadecimal as the processor's assembler writes it ($C000, 0x0100).</summary>
+    private string Hx(int? value, int digits = 4) => processor.HexPrefix + (value ?? 0).ToString("X" + digits, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The chosen processor.</summary>
     public IProcessor Processor => processor;
@@ -143,6 +147,8 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
         StopRunning();
+        // The program that a new window starts with gives way to the new processor's.
+        bool sample = processor.SampleProgram == SourceText;
         processor = chosen;
         program = null;
         sourceDirty = false;
@@ -150,19 +156,23 @@ public sealed partial class MainViewModel : ObservableObject
         Listing.Clear();
         rowOfAddress.Clear();
         Variables.Clear();
+        BuildRegisters();
+        BuildInterruptLines();
         processor.SetOption(Hc11Processor.StrictSyntaxOption, StrictSyntax);
         processor.SetOption(Hc11Processor.StopEndsProgramOption, StopEndsProgram);
         OnPropertyChanged(nameof(Modes));
         ModeIndex = processor.ModeIndex;
         Help.Reference = processor.Reference;
-        BuildRegisters();
         BuildPeripherals();
         BuildMemoryMap();
+        MemorySpaceIndex = 0;
+        if (sample) LoadSource(processor.SampleProgram, FileName);
         SelectedProcessorIndex = ProcessorIndex(ProcessorId);
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(ShowsControlRegisters),
                      nameof(ShowsIoPorts), nameof(ShowsScope), nameof(HasStrictSyntaxOption),
-                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName) })
+                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote),
+                     nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip) })
             OnPropertyChanged(name);
         RefreshSimulationCommands();
         RefreshAll(markChanges: false);
@@ -216,7 +226,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             bool isPc = RegisterRole.ProgramCounter == register.Role;
             Registers.Add(new RegisterViewModel(register.Name, register.Digits, () => (int)processor.ReadRegister(index),
-                Edit(v => { processor.WriteRegister(index, v); if (isPc) halted = false; }), Report) { Base = RegisterBase });
+                Edit(v => { processor.WriteRegister(index, v); if (isPc) halted = false; }), Report) { HexPrefix = processor.HexPrefix, Base = RegisterBase });
             if (!isPc)
             {
                 breakRegisters.Add(register.ShortName);
@@ -224,6 +234,10 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
         BreakSourceIndex = Math.Min(2, BreakSources.Count - 1);
+        ByteRegisters.Clear();
+        OtherRegisters.Clear();
+        bool many = ManyRegisters < Registers.Count;
+        foreach (var register in Registers) (many && 2 == register.Digits ? ByteRegisters : OtherRegisters).Add(register);
     }
 
     /// <summary>Makes the panels of the 68HC11's peripherals (empty for another processor).</summary>
@@ -439,8 +453,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var inRegion = blocks.Where(b => b.Start >= region.Start && b.Start <= region.End).Select(b =>
             {
-                string what = b.IsCode ? "Your code" : b.Reserved ? "Reserved (RMB)" : "Your data";
-                string range = 1 == b.Size ? $"${b.Start:X4}" : $"${b.Start:X4}-${b.End:X4}";
+                string what = b.IsCode ? "Your code" : b.Reserved ? "$" == processor.HexPrefix ? "Reserved (RMB)" : "Reserved" : "Your data";
+                string range = 1 == b.Size ? $"{Hx(b.Start)}" : $"{Hx(b.Start)}-{Hx(b.End)}";
                 string text = $"{what}: {range} ({b.Size} byte{(1 == b.Size ? "" : "s")}{(0 < b.FirstLine ? $", from line {b.FirstLine}" : "")})";
                 if (!b.Mapped) text += ": no memory there in this mode. Move it with ORG.";
                 return new MemoryMapBlockViewModel(text, !b.Mapped);
@@ -452,7 +466,7 @@ public sealed partial class MainViewModel : ObservableObject
                 MapRegionKind.Vectors => "#8E5BC2",
                 _ => "#9A9A9A",
             };
-            MemoryMapRows.Add(new MemoryMapRowViewModel($"${region.Start:X4}-${region.End:X4}", region.Name,
+            MemoryMapRows.Add(new MemoryMapRowViewModel($"{Hx(region.Start)}-{Hx(region.End)}", region.Name,
                 $"{region.Size:N0} bytes. {region.Notes}", color, inRegion));
         }
         MemoryMapWarning = blocks.Any(b => !b.Mapped)
@@ -574,11 +588,20 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---- interrupts
 
-    [ObservableProperty] private bool irqActive;
-    [ObservableProperty] private bool xirqActive;
 
-    partial void OnIrqActiveChanged(bool value) => processor.SetInterruptLine("IRQ", value);
-    partial void OnXirqActiveChanged(bool value) => processor.SetInterruptLine("XIRQ", value);
+    /// <summary>The processor's interrupt lines, each a button that holds it active.</summary>
+    public ObservableCollection<InterruptLineViewModel> InterruptLines { get; } = new();
+
+    private void BuildInterruptLines()
+    {
+        InterruptLines.Clear();
+        foreach (string name in processor.InterruptLines)
+            InterruptLines.Add(new InterruptLineViewModel(name, active =>
+            {
+                processor.SetInterruptLine(name, active);
+                StepBackCommand.NotifyCanExecuteChanged();
+            }));
+    }
 
     // ---- data breakpoint
 
@@ -679,12 +702,13 @@ public sealed partial class MainViewModel : ObservableObject
         {
             processor.Load(result);
             ApplyDataBreakpoint();
-            memoryStart = (result.Variables.FirstOrDefault()?.Address ?? result.StartAddress ?? 0xC000) & 0xFFF0;
+            if (0 != MemorySpaceIndex) MemorySpaceIndex = 0;
+            memoryStart = (result.Variables.FirstOrDefault()?.Address ?? (0 == processor.CodeSpace ? result.StartAddress : null) ?? processor.StackPointer) & 0xFFF0;
             MemoryAddressText = memoryStart.ToString("X4");
             string warnings = 0 < result.WarningCount
                 ? $" {result.WarningCount} warning{(1 == result.WarningCount ? "" : "s")}; might not run correctly."
                 : "";
-            SetStatus($"Assembled {result.Image.Count} bytes. Program starts at ${processor.ProgramCounter:X4}.{warnings}", 0 < result.WarningCount);
+            SetStatus($"Assembled {result.Image.Count} bytes. Program starts at {Hx(processor.ProgramCounter)}.{warnings}", 0 < result.WarningCount);
             WarnUnmappedProgram();
         }
         RefreshAll(markChanges: false);
@@ -696,7 +720,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStep))]
     private void Step()
     {
-        if (halted) { SetStatus("The program executed STOP. Press Reset to run it again.", false); return; }
+        if (halted) { SetStatus(processor.EndedText + " Press Reset to run it again.", false); return; }
         var reason = processor.Step();
         ReportStop(reason);
         RefreshAll();
@@ -712,7 +736,7 @@ public sealed partial class MainViewModel : ObservableObject
         halted = false;
         RefreshAll();
         LastInstructionText = "";
-        SetStatus($"Stepped back: the instruction at ${processor.ProgramCounter:X4} is next. " +
+        SetStatus($"Stepped back: the instruction at {Hx(processor.ProgramCounter)} is next. " +
                   $"{processor.InstructionCount} instructions, {processor.Cycles} cycles.", false);
     }
 
@@ -724,11 +748,11 @@ public sealed partial class MainViewModel : ObservableObject
         if (IsRunning)
         {
             StopRunning();
-            SetStatus($"Stopped by user at ${processor.ProgramCounter:X4}.", false);
+            SetStatus($"Stopped by user at {Hx(processor.ProgramCounter)}.", false);
             RefreshAll();
             return;
         }
-        if (halted) { SetStatus("The program executed STOP. Press Reset to run it again.", false); return; }
+        if (halted) { SetStatus(processor.EndedText + " Press Reset to run it again.", false); return; }
         IsRunning = true;
         SetStatus(0 == RunSpeedIndex ? "Running... (press Stop to interrupt)" : $"Running at {Speed.Name}... (press Stop to interrupt)", false);
         runTimer.Interval = TimeSpan.FromMilliseconds(Speed.IntervalMs);
@@ -745,8 +769,8 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshAll(markChanges: false);
         string fromVector = processor.ProgramCounter != program.StartAddress && Hc11 is { } hc11
                             && ProcessorMode.RugWarriorBootstrap != hc11.Simulator.Mode
-            ? $" (from the reset vector at $FFFE; the first instruction is at ${program.StartAddress ?? 0:X4})" : "";
-        SetStatus($"Reset: program reloaded, PC = ${processor.ProgramCounter:X4}{fromVector}.", false);
+            ? $" (from the reset vector at $FFFE; the first instruction is at {Hx(program.StartAddress ?? 0)})" : "";
+        SetStatus($"Reset: program reloaded, PC = {Hx(processor.ProgramCounter)}{fromVector}.", false);
         WarnUnmappedProgram();
     }
 
@@ -759,7 +783,7 @@ public sealed partial class MainViewModel : ObservableObject
         processor.ClearMemory();
         RefreshAll(scroll: false, markChanges: false);
         StepBackCommand.NotifyCanExecuteChanged();
-        SetStatus("Memory cleared: every byte is $00. Reset or Assemble loads the program again.", false);
+        SetStatus($"Memory cleared: every byte is {Hx(0, 2)}. Reset or Assemble loads the program again.", false);
     }
 
     [RelayCommand]
@@ -783,7 +807,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void MemoryPageUp()
     {
-        memoryStart = (memoryStart - MemoryRowCount * 16) & AddressMask;
+        memoryStart = Wrapped(memoryStart - MemoryRowCount * 16);
         MemoryAddressText = memoryStart.ToString("X4");
         RefreshMemory(markChanges: false);
     }
@@ -791,7 +815,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void MemoryPageDown()
     {
-        memoryStart = (memoryStart + MemoryRowCount * 16) & AddressMask;
+        memoryStart = Wrapped(memoryStart + MemoryRowCount * 16);
         MemoryAddressText = memoryStart.ToString("X4");
         RefreshMemory(markChanges: false);
     }
@@ -803,10 +827,10 @@ public sealed partial class MainViewModel : ObservableObject
         if (!Hex.TryParse(PokeAddressText, 4, out int a)) { SetStatus("invalid address!", true); return; }
         if (!VariableViewModel.TryParse(PokeValueText, 1, MemoryDecimal ? NumberBase.Decimal : NumberBase.Hex, out int v))
         { SetStatus("invalid value!", true); return; }
-        if (!processor.IsMapped(a)) { SetStatus($"No memory is mapped at ${a:X4} in this processor mode.", true); return; }
-        processor.Poke(a, (byte)v);
+        if (!processor.IsMapped(a, ShownSpace)) { SetStatus($"No memory is mapped at {Hx(a)} in this processor mode.", true); return; }
+        processor.Poke(a, (byte)v, ShownSpace);
         RefreshAll();
-        SetStatus($"Memory ${a:X4} = ${v:X2}.", false);
+        SetStatus($"Memory {Hx(a)} = {Hx(v, 2)}.", false);
     }
 
     /// <summary>
@@ -817,8 +841,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (row.Address is not int a || sourceDirty || program is not { Success: true }) return null;
         return processor.Breakpoints.Contains(a)
-            ? $"Delete the breakpoint at ${a:X4}?"
-            : $"Set a breakpoint at ${a:X4}? The simulator stops after executing this instruction.";
+            ? $"Delete the breakpoint at {Hx(a)}?"
+            : $"Set a breakpoint at {Hx(a)}? The simulator stops after executing this instruction.";
     }
 
     /// <summary>The text of Help, About: the build, the chosen processor and what of it is simulated, the authorship,
@@ -842,13 +866,13 @@ public sealed partial class MainViewModel : ObservableObject
         if (processor.Breakpoints.Remove(addr))
         {
             row.IsBreakpoint = false;
-            SetStatus($"Breakpoint at ${addr:X4} deleted.", false);
+            SetStatus($"Breakpoint at {Hx(addr)} deleted.", false);
         }
         else
         {
             processor.Breakpoints.Add(addr);
             row.IsBreakpoint = true;
-            SetStatus($"Breakpoint set at ${addr:X4}. The simulator stops after executing this instruction.", false);
+            SetStatus($"Breakpoint set at {Hx(addr)}. The simulator stops after executing this instruction.", false);
         }
     }
 
@@ -881,14 +905,14 @@ public sealed partial class MainViewModel : ObservableObject
         {
             case RunOutcome.Stopped:
                 halted = true;
-                SetStatus($"STOP instruction reached at ${processor.LastInstructionAddress:X4}. " +
+                SetStatus($"{processor.EndedText.TrimEnd('.')} at {Hx(processor.LastInstructionAddress)}. " +
                           $"{processor.InstructionCount} instructions, {processor.Cycles} cycles.", false);
                 break;
             case RunOutcome.Breakpoint:
-                SetStatus($"Breakpoint: stopped after the instruction at ${processor.LastInstructionAddress:X4}.", false);
+                SetStatus($"Breakpoint: stopped after the instruction at {Hx(processor.LastInstructionAddress)}.", false);
                 break;
             case RunOutcome.DataBreakpoint:
-                SetStatus($"Register/variable breakpoint: {BreakSources[BreakSourceIndex]} {BreakConditions[BreakConditionIndex]} ${BreakValueText}.", false);
+                SetStatus($"Register/variable breakpoint: {BreakSources[BreakSourceIndex]} {BreakConditions[BreakConditionIndex]} {BreakValueText}.", false);
                 break;
             case RunOutcome.Error:
                 SetStatus((processor.LastError ?? "Simulation error.") + SkippedStopText, true);
@@ -897,10 +921,10 @@ public sealed partial class MainViewModel : ObservableObject
                 SetStatus("WAI: waiting for an interrupt (IRQ or XIRQ)." + SkippedStopText, false);
                 break;
             case RunOutcome.Halted:
-                SetStatus($"Halted by the debugger before the instruction at ${processor.ProgramCounter:X4}.", false);
+                SetStatus($"Halted by the debugger before the instruction at {Hx(processor.ProgramCounter)}.", false);
                 break;
             case RunOutcome.Running:
-                SetStatus($"Next instruction at ${processor.ProgramCounter:X4}." + SkippedStopText, false);
+                SetStatus($"Next instruction at {Hx(processor.ProgramCounter)}." + SkippedStopText, false);
                 break;
         }
     }
@@ -966,7 +990,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         var line = true == program?.LineOfAddress.TryGetValue(explanation.Address, out int number) ? program.Line(number) : null;
-        string where = null != line ? $"line {line.LineNumber}, {(line.Mnemonic + " " + line.OperandText).Trim()}" : $"${explanation.Address:X4}";
+        string where = null != line ? $"line {line.LineNumber}, {(line.Mnemonic + " " + line.OperandText).Trim()}" : $"{Hx(explanation.Address)}";
         LastInstructionText = $"Last ({where}): {explanation.Text}";
     }
 
@@ -975,12 +999,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (halted)
         {
             NextInstructionText = "The program has stopped. Press Reset to run it again.";
-            nextMnemonic = "STOP";
+            nextMnemonic = halted && "$" == processor.HexPrefix ? "STOP" : null;
             return;
         }
         if (processor.Next() is not { } next)
         {
-            NextInstructionText = $"Next: no instruction at ${processor.ProgramCounter:X4}.";
+            NextInstructionText = $"Next: no instruction at {Hx(processor.ProgramCounter)}.";
             nextMnemonic = null;
             return;
         }
@@ -1064,10 +1088,10 @@ public sealed partial class MainViewModel : ObservableObject
             StackHeader = "Undefined";
             return;
         }
-        StackHeader = $"SP points here: ${processor.StackPointer:X4}";
+        StackHeader = $"SP points here: {Hx(processor.StackPointer)}";
         // The values follow the registers' base (hex, decimal, or binary).
         foreach (var e in processor.StackContents())
-            StackRows.Add($"{e.Index}: ${e.Address:X4}: {VariableViewModel.Format(e.Value, 1, RegisterBase)}: {e.Tag}");
+            StackRows.Add($"{e.Index}: {Hx(e.Address)}: {VariableViewModel.Format(e.Value, 1, RegisterBase, processor.HexPrefix)}: {e.Tag}");
         if (0 == StackRows.Count) StackRows.Add("(empty)");
     }
 
@@ -1076,16 +1100,16 @@ public sealed partial class MainViewModel : ObservableObject
         Span<char> ascii = stackalloc char[16];
         for (int r = 0; r < MemoryRowCount; ++r)
         {
-            int rowAddr = (memoryStart + r * 16) & AddressMask;
+            int rowAddr = Wrapped(memoryStart + r * 16);
             var row = MemoryRows[r];
             row.AddressText = rowAddr.ToString("X4");
             ascii.Fill('.');
             for (int c = 0; c < 16; ++c)
             {
-                int a = (rowAddr + c) & AddressMask;
+                int a = Wrapped(rowAddr + c);
                 var cell = row.Cells[c];
                 int k = r * 16 + c;
-                if (!processor.IsMapped(a))
+                if (!processor.IsMapped(a, ShownSpace))
                 {
                     cell.Text = "X";
                     cell.IsUnmapped = true;
@@ -1094,7 +1118,7 @@ public sealed partial class MainViewModel : ObservableObject
                     if (!IsRunning) shownMemory[k] = null;
                     continue;
                 }
-                byte value = processor.Peek(a, out bool init);
+                byte value = processor.Peek(a, out bool init, ShownSpace);
                 cell.Text = MemoryDecimal ? value.ToString(System.Globalization.CultureInfo.InvariantCulture) : value.ToString("X2");
                 if (value is >= 0x20 and < 0x7F) ascii[c] = (char)value;
                 cell.IsUnmapped = false;
@@ -1112,8 +1136,31 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Shows each memory row as characters too (Wookie's "Show ASCII").</summary>
     [ObservableProperty] private bool showMemoryAscii;
 
-    /// <summary>The mask that wraps a data-space address.</summary>
-    private int AddressMask => processor.MemorySpaces[0].Size - 1;
+    /// <summary>The memory space the Memory panel shows, an index into the processor's.</summary>
+    [ObservableProperty] private int memorySpaceIndex;
+
+    public string[] MemorySpaceNames => processor.MemorySpaces.Select(space => space.Name).ToArray();
+
+    /// <summary>Whether there is a choice of spaces (a processor such as the AVR keeps its program apart from its data).</summary>
+    public bool HasMemorySpaces => 1 < processor.MemorySpaces.Count;
+
+    private int ShownSpace => Math.Clamp(MemorySpaceIndex, 0, processor.MemorySpaces.Count - 1);
+
+    partial void OnMemorySpaceIndexChanged(int value)
+    {
+        if (0 > value) return; // the list is being filled again
+        memoryStart = 0;
+        MemoryAddressText = memoryStart.ToString("X4");
+        Array.Clear(shownMemory);
+        RefreshMemory(markChanges: false);
+    }
+
+    /// <summary>An address of the shown space, wrapped at its end.</summary>
+    private int Wrapped(int address)
+    {
+        int size = processor.MemorySpaces[ShownSpace].Size;
+        return ((address % size) + size) % size;
+    }
 
     private void BuildListing(AssembledProgram result)
     {
@@ -1156,7 +1203,7 @@ public sealed partial class MainViewModel : ObservableObject
     private VariableViewModel NewWatchRow(WatchVariable info) =>
         new(info.Name, info.Address, info.Size, () => processor.ReadVariable(info),
             value => { processor.WriteVariable(info, value); RefreshAll(); }, Report, row => Variables.Remove(row))
-        { Base = WatchBase };
+        { HexPrefix = processor.HexPrefix, Base = WatchBase };
 
     /// <summary>The base of the Variable Watch values; Base cycles hex, decimal, binary, as in Wookie.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(WatchValueHeader), nameof(WatchBaseLabel))] private NumberBase watchBase;
@@ -1183,13 +1230,32 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>The base of the CPU registers; Base cycles hex, decimal, binary.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RegisterBaseLabel), nameof(RegisterColumns))]
+    [NotifyPropertyChangedFor(nameof(RegisterBaseLabel), nameof(RegisterColumns), nameof(ByteRegisterColumns))]
     private NumberBase registerBase;
 
     public string RegisterBaseLabel => BaseLabel(RegisterBase);
 
+    /// <summary>How to enter a number in another base than the one shown.</summary>
+    public string NumberTip => "Type a value and press Tab or click elsewhere. " + ("$" == processor.HexPrefix
+        ? "A leading $ means hex and % means binary." : "A leading 0x means hex and 0b means binary.");
+
     /// <summary>One column in binary, so a 16-bit register fits; two otherwise.</summary>
     public int RegisterColumns => NumberBase.Binary == RegisterBase ? 1 : 2;
+
+    /// <summary>The columns of <see cref="ByteRegisters"/>.</summary>
+    public int ByteRegisterColumns => 2 * RegisterColumns;
+
+    /// <summary>The 8-bit registers of a processor with many of them, as the AVR's 32, which the CPU panel shows in twice
+    /// the columns; empty for a processor with few.</summary>
+    public ObservableCollection<RegisterViewModel> ByteRegisters { get; } = new();
+
+    /// <summary>The registers <see cref="ByteRegisters"/> does not have.</summary>
+    public ObservableCollection<RegisterViewModel> OtherRegisters { get; } = new();
+
+    /// <summary>With more registers than this, the 8-bit ones are in <see cref="ByteRegisters"/>.</summary>
+    private const int ManyRegisters = 16;
+
+    public string VariablesNote => processor.VariablesNote;
 
     partial void OnRegisterBaseChanged(NumberBase value)
     {
@@ -1223,7 +1289,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!Hex.TryParse(NewWatchAddress, 4, out int address))
         {
-            Report($"Add watch: \"{NewWatchAddress}\" is not a hex address ($0000-$FFFF)");
+            Report($"Add watch: \"{NewWatchAddress}\" is not a hex address ({Hx(0)}-{Hx(0xFFFF)})");
             return;
         }
         var info = new WatchVariable(NewWatchName.Trim(), address, NewWatchIsWord ? 2 : 1, "watch");
@@ -1275,27 +1341,4 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ sample
 
-    /// <summary>The program shown when uCSim starts: finds the largest byte in a table.</summary>
-    private const string SampleProgram =
-        "* Example: find the largest byte in a table\n" +
-        "* Press Assemble (F7), then Run (F10), and look at BIGGEST.\n" +
-        "\n" +
-        "\tORG\t$B000\n" +
-        "TABLE\tFCB\t23,7,91,42,64\tthe values\n" +
-        "COUNT\tEQU\t5\t\tnumber of values\n" +
-        "BIGGEST\tRMB\t1\t\tthe result\n" +
-        "\n" +
-        "\tORG\t$C000\n" +
-        "\tLDX\t#TABLE\t\tX points at the first value\n" +
-        "\tLDAB\t#COUNT\t\tB counts the values left\n" +
-        "\tCLRA\t\t\tA holds the largest so far\n" +
-        "NEXT\tCMPA\t0,X\t\tis this value larger?\n" +
-        "\tBHS\tKEEP\n" +
-        "\tLDAA\t0,X\t\tyes: keep it\n" +
-        "KEEP\tINX\n" +
-        "\tDECB\n" +
-        "\tBNE\tNEXT\n" +
-        "\tSTAA\tBIGGEST\n" +
-        "\tSTOP\n" +
-        "\tEND\n";
 }

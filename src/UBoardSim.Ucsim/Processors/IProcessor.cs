@@ -22,6 +22,19 @@ public interface IProcessor
 
     // ------------------------------------------------------------------ choices
 
+    /// <summary>What the processor's assembler writes before a hexadecimal number: "$" for the 68HC11, "0x" for the
+    /// GNU assemblers. The app writes addresses and values the same way.</summary>
+    string HexPrefix { get; }
+
+    /// <summary>A short program to start with.</summary>
+    string SampleProgram { get; }
+
+    /// <summary>What Variable Watch says about where its rows come from.</summary>
+    string VariablesNote { get; }
+
+    /// <summary>What the app says when the program has ended (<see cref="RunOutcome.Stopped"/>).</summary>
+    string EndedText { get; }
+
     /// <summary>The processor modes (memory maps), in the order Settings lists them.</summary>
     IReadOnlyList<ProcessorModeChoice> Modes { get; }
 
@@ -140,7 +153,8 @@ public interface IProcessor
     /// <summary>Writes a register from the user interface (Step Back's history starts again).</summary>
     void WriteRegister(int index, long value);
 
-    /// <summary>The program counter, as an address of <see cref="CodeSpace"/> (on the AVR, a word address).</summary>
+    /// <summary>The program counter, as an address of <see cref="CodeSpace"/> (on the AVR a byte address, as the GNU
+    /// tools give it).</summary>
     int ProgramCounter { get; }
 
     // ------------------------------------------------------------------ memory and the stack
@@ -148,7 +162,7 @@ public interface IProcessor
     /// <summary>
     /// The processor's memory spaces. The first is the data space, which holds the variables and the stack; a
     /// processor with one address space (the 68HC11) has only it. A Harvard processor such as the AVR adds its
-    /// program space (flash), whose addresses count words.
+    /// program space (flash).
     /// </summary>
     IReadOnlyList<MemorySpace> MemorySpaces { get; }
 

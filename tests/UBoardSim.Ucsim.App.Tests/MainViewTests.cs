@@ -43,7 +43,7 @@ public class MainViewTests
         });
     }
 
-    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P as coming next, and names the processor in the title and About")]
+    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P, then the ESP32-C3 as coming next, and names the processor in the title and About")]
     public void ProcessorSelector()
     {
         Gui.Run((window, vm) =>
@@ -52,7 +52,7 @@ public class MainViewTests
             Assert.True(selector.IsEffectivelyVisible);
             Assert.Equal(0, selector.SelectedIndex);
             Assert.Equal("68HC11", vm.ProcessorName);
-            Assert.Equal(["68HC11", "ATmega328P (AVR), coming next", "ESP32-C3 (RISC-V), planned", "RP2040 (Cortex-M0+), planned"],
+            Assert.Equal(["68HC11", "ATmega328P (AVR)", "ESP32-C3 (RISC-V), coming next", "RP2040 (Cortex-M0+), planned"],
                 vm.ProcessorChoices.Select(c => c.Text));
             Assert.Contains("(68HC11)", vm.WindowTitle);
             Assert.Contains("(68HC11)", window.Title);
@@ -67,16 +67,16 @@ public class MainViewTests
             var items = Enumerable.Range(0, vm.ProcessorChoices.Count).Select(k => selector.ContainerFromIndex(k)).ToList();
             Assert.All(items, Assert.NotNull);
             Assert.True(items[0]!.IsEnabled);
-            Assert.All(items.Skip(1), item => Assert.False(item!.IsEnabled));
+            Assert.All(items.Skip(2), item => Assert.False(item!.IsEnabled));
             Gui.Screenshot(window, "ucsim-processor-selector");
             selector.IsDropDownOpen = false;
             Gui.Settle();
 
             // A processor that is not available cannot be chosen: the selector goes back to the 68HC11.
-            vm.SelectedProcessorIndex = 1;
+            vm.SelectedProcessorIndex = 2;
             Gui.Settle();
             Assert.Equal(0, vm.SelectedProcessorIndex);
-            Assert.StartsWith("ATmega328P (AVR) is not available yet", vm.StatusText);
+            Assert.StartsWith("ESP32-C3 (RISC-V) is not available yet", vm.StatusText);
             Assert.False(vm.SelectProcessor("hc11"));
             Assert.Equal("68HC11", vm.ProcessorName);
         });
@@ -175,6 +175,51 @@ public class MainViewTests
             vm.SourceText = "\tORG $C000\n\tNOP\n\tSTOP\n";
             keeper.Keep();
             Assert.Equal(("\tORG $C000\n\tNOP\n\tSTOP\n", "lab1.asm"), store.Kept);
+        });
+    }
+
+    [Fact(DisplayName = "uCSim: the ATmega328P is chosen in the selector; its sample assembles, runs, and steps back, with numbers written 0x, its registers, INT0 and INT1, and its three memories")]
+    public void Atmega328P()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.True(vm.SelectProcessor("avr"));
+            Assert.Contains("#include <avr/io.h>", vm.SourceText);
+            Assert.Contains("uCSim (ATmega328P (AVR))", vm.WindowTitle);
+            Assert.False(vm.ShowsControlRegisters || vm.ShowsIoPorts || vm.ShowsScope || vm.HasStrictSyntaxOption);
+            vm.AssembleCommand.Execute(null);
+            Assert.StartsWith("Assembled ", vm.StatusText);
+            Assert.Contains("Program starts at 0x", vm.StatusText);
+            Assert.Equal(37, vm.Registers.Count);
+            Assert.Equal(["I", "T", "H", "S", "V", "N", "Z", "C"], vm.Flags.Select(flag => flag.Name));
+            Assert.Equal(["INT0", "INT1"], vm.InterruptLines.Select(line => line.Name));
+            Assert.Equal("0x08FD", vm.Registers[35].Text);
+            Assert.Equal((32, 5), (vm.ByteRegisters.Count, vm.OtherRegisters.Count));
+            Assert.DoesNotContain(vm.Help.Results, result => result.Contains("Wookie") || result.Contains("LDAA"));
+            Assert.EndsWith("Cycles: 0", vm.CountersText);
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-avr-assembled");
+            for (int step = 0; 8 > step; ++step) vm.StepCommand.Execute(null);
+            Assert.Contains("BRNE", vm.LastInstructionText + vm.NextInstructionText);
+            string sum = vm.Registers[17].Text;
+            vm.StepBackCommand.Execute(null);
+            vm.StepCommand.Execute(null);
+            Assert.Equal(sum, vm.Registers[17].Text);
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-avr-stepping");
+            while (vm.StepCommand.CanExecute(null) && !vm.StatusText.StartsWith("The program ended", StringComparison.Ordinal))
+                vm.StepCommand.Execute(null);
+            Assert.Equal("0x43", vm.Variables.Single(variable => "sum" == variable.Name).ValueText);
+            Assert.Equal(["Data (registers and SRAM)", "Program (flash)", "EEPROM"], vm.MemorySpaceNames);
+            vm.MemorySpaceIndex = 1;
+            Assert.Equal("0C", vm.MemoryRows[0].Cells[0].Text); // the reset vector's JMP
+            vm.MemorySpaceIndex = 2;
+            vm.MemoryPageUpCommand.Execute(null);
+            Assert.Equal("FF", vm.MemoryRows[0].Cells[0].Text);
+            Assert.True(vm.SelectProcessor("hc11"));
+            Assert.Contains("ORG\t$B000", vm.SourceText);
+            Assert.Equal(["IRQ", "XIRQ"], vm.InterruptLines.Select(line => line.Name));
+            Assert.StartsWith("$", vm.Registers[0].Text);
         });
     }
 }

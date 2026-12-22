@@ -443,6 +443,10 @@ public sealed class AvrCpu
         return inPeriod < SramStart ? inPeriod : SramStart + (inPeriod - SramStart) % (Data.Length - SramStart);
     }
 
+    /// <summary>Called for each byte an instruction, a push or pop, a call or return, or an interrupt reads from or
+    /// writes to data space, with its address and whether it is a write; null when no one looks.</summary>
+    public Action<int, bool>? DataAccessed { get; set; }
+
     /// <summary>
     /// Reads a data-space byte the way an instruction does: through a read hook if one is set, or from external memory
     /// (adding the access's extra cycles) above internal SRAM.
@@ -454,6 +458,7 @@ public sealed class AvrCpu
             WatchHit = (address, false);
         }
         address = Repeated(address);
+        DataAccessed?.Invoke(address, false);
         if (IsExternal(address))
         {
             Cycles += ExternalData!.ByteAccessCycles(address);
@@ -481,6 +486,7 @@ public sealed class AvrCpu
             WatchHit = (address, true);
         }
         address = Repeated(address);
+        DataAccessed?.Invoke(address, true);
         if (IsExternal(address))
         {
             Cycles += ExternalData!.ByteAccessCycles(address);
@@ -540,6 +546,7 @@ public sealed class AvrCpu
     public byte ReadStack(int address, bool oneByte = false)
     {
         address &= StackPointerMask;
+        DataAccessed?.Invoke(address, false);
         if (!IsExternal(address))
         {
             return Peek(address);
@@ -555,6 +562,7 @@ public sealed class AvrCpu
     public void WriteStack(int address, int value, bool oneByte = false)
     {
         address &= StackPointerMask;
+        DataAccessed?.Invoke(address, true);
         if (!IsExternal(address))
         {
             Poke(address, value);

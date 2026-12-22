@@ -64,6 +64,9 @@ public sealed partial class RegisterViewModel(string name, int digits, Func<int>
     public string Name { get; } = name;
     public int Digits { get; } = digits;
 
+    /// <summary>What stands before a hexadecimal value.</summary>
+    public string HexPrefix { get; init; } = "$";
+
     [ObservableProperty]
     private string text = "";
 
@@ -81,7 +84,7 @@ public sealed partial class RegisterViewModel(string name, int digits, Func<int>
     public void Refresh()
     {
         refreshing = true;
-        Text = VariableViewModel.Format(read(), 2 == Digits ? 1 : 2, numberBase);
+        Text = VariableViewModel.Format(read(), 2 == Digits ? 1 : 2, numberBase, HexPrefix);
         refreshing = false;
     }
 
@@ -136,7 +139,10 @@ public sealed partial class VariableViewModel(string name, int address, int size
 
     public string Name { get; } = name;
     public int Address { get; } = address;
-    public string AddressText { get; } = "$" + address.ToString("X4");
+    public string AddressText => HexPrefix + Address.ToString("X4");
+
+    /// <summary>What stands before a hexadecimal value.</summary>
+    public string HexPrefix { get; init; } = "$";
     public int Size { get; } = size;
 
     /// <summary>The value in the current base; editable (a leading $ or % chooses hex or binary for the entry).</summary>
@@ -157,20 +163,22 @@ public sealed partial class VariableViewModel(string name, int address, int size
     public void Refresh()
     {
         refreshing = true;
-        ValueText = read() is int v ? Format(v, Size, numberBase) : "";
+        ValueText = read() is int v ? Format(v, Size, numberBase, HexPrefix) : "";
         refreshing = false;
     }
 
-    /// <summary>Formats a value as Wookie does: $12AB, 4779, or %00010010 10101011.</summary>
-    public static string Format(int value, int size, NumberBase numberBase) => numberBase switch
+    /// <summary>Formats a value: $12AB, 4779, or %00010010 10101011, or for a GNU assembler ("0x") 0x12AB and
+    /// 0b00010010 10101011.</summary>
+    public static string Format(int value, int size, NumberBase numberBase, string hexPrefix = "$") => numberBase switch
     {
         NumberBase.Decimal => value.ToString(CultureInfo.InvariantCulture),
-        NumberBase.Binary => "%" + string.Join(" ", Enumerable.Range(0, size).Reverse()
+        NumberBase.Binary => ("$" == hexPrefix ? "%" : "0b") + string.Join(" ", Enumerable.Range(0, size).Reverse()
             .Select(b => Convert.ToString((value >> (8 * b)) & 0xFF, 2).PadLeft(8, '0'))),
-        _ => "$" + value.ToString(2 == size ? "X4" : "X2"),
+        _ => hexPrefix + value.ToString(2 == size ? "X4" : "X2"),
     };
 
-    /// <summary>Parses an entered value in the given base; a leading $ means hex and % means binary.</summary>
+    /// <summary>Parses an entered value in the given base; a leading $ or 0x means hex, and % or 0b binary
+    /// (0b only where the base is not hex, in which it is a number).</summary>
     public static bool TryParse(string? text, int size, NumberBase numberBase, out int value)
     {
         value = 0;
@@ -179,6 +187,8 @@ public sealed partial class VariableViewModel(string name, int address, int size
         var b = numberBase;
         if (s.StartsWith('$')) { b = NumberBase.Hex; s = s[1..]; }
         else if (s.StartsWith('%')) { b = NumberBase.Binary; s = s[1..]; }
+        else if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) { b = NumberBase.Hex; s = s[2..]; }
+        else if (NumberBase.Hex != b && s.StartsWith("0b", StringComparison.OrdinalIgnoreCase)) { b = NumberBase.Binary; s = s[2..]; }
         if (0 == s.Length) return false;
         try
         {
@@ -268,4 +278,16 @@ public sealed class ProcessorChoiceViewModel(UBoardSim.Ucsim.Processors.Processo
     public string Tip => Info.Available ? Info.Summary : $"{Info.Summary} Not available yet.";
 
     public override string ToString() => Text;
+}
+
+/// <summary>An interrupt line's button, which holds the line active while it is pressed in.</summary>
+public sealed partial class InterruptLineViewModel(string name, Action<bool> set) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public string Tip { get; } = $"Pull the {name} pin low until pressed again";
+
+    [ObservableProperty] private bool isActive;
+
+    partial void OnIsActiveChanged(bool value) => set(value);
 }

@@ -213,7 +213,7 @@
           <Button Content="Back" Command="{Binding StepBackCommand}"
                   ToolTip.Tip="Step back: undo the last instruction (Shift+F11). Up to 10,000 instructions; editing a register or memory starts the history again." />
           <Button Content="{Binding RunButtonText}" Command="{Binding RunStopCommand}" MinWidth="64"
-                  ToolTip.Tip="Run until STOP, a breakpoint, or an error; press again to stop (F10 or F5)" />
+                  ToolTip.Tip="Run until the program ends, a breakpoint, or an error; press again to stop (F10 or F5)" />
           <Button Content="Reset" Command="{Binding ResetCommand}"
                   ToolTip.Tip="Reload the program into memory and reset the CPU" />
           <Rectangle Width="1" Height="24" Fill="{DynamicResource SystemControlForegroundBaseLowBrush}" />
@@ -286,10 +286,18 @@
                   <TextBox Classes="mono" Text="{Binding BreakValueText}" Width="80" PlaceholderText="hex" />
                   <CheckBox Content="Enabled" IsChecked="{Binding BreakEnabled}" />
                   <Rectangle Width="1" Height="24" Fill="{DynamicResource SystemControlForegroundBaseLowBrush}" />
-                  <ToggleButton Content="IRQ" IsChecked="{Binding IrqActive}"
-                                ToolTip.Tip="Pull the IRQ pin low (level-sensitive) until pressed again" />
-                  <ToggleButton Content="XIRQ" IsChecked="{Binding XirqActive}"
-                                ToolTip.Tip="Pull the XIRQ pin low until pressed again" />
+                  <ItemsControl ItemsSource="{Binding InterruptLines}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:InterruptLineViewModel">
+                        <ToggleButton Content="{Binding Name}" IsChecked="{Binding IsActive}" ToolTip.Tip="{Binding Tip}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                 </WrapPanel>
               </Border>
               <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="6,4">
@@ -334,7 +342,7 @@
             <DockPanel Margin="0,0,8,0">
               <TextBox DockPanel.Dock="Top" Text="{Binding Query}" PlaceholderText="{Binding SearchHint}" Margin="0,0,0,4" />
               <TextBlock DockPanel.Dock="Top" Classes="header" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" Margin="2,0,0,6"
-                         Text="How to use uCSim (Guide), the assembler directives (ORG to SPC), then the instructions." />
+                         Text="How to use uCSim (Guide), the assembler directives, then the instructions." />
               <ListBox ItemsSource="{Binding Results}" SelectedIndex="{Binding SelectedIndex}">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="x:String">
@@ -573,7 +581,7 @@
                   <TextBlock Text="{Binding CpuTitle}" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding ProcessorModeName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProcessorModeName}" />
                 </WrapPanel>
-                <Button Grid.Column="1" Content="{Binding RegisterBaseLabel}" Command="{Binding CycleRegisterBaseCommand}" Padding="8,0" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip.Tip="Show the registers in hex, decimal, or binary (cycles). A leading $ or % enters hex or binary in any base." />
+                <Button Grid.Column="1" Content="{Binding RegisterBaseLabel}" Command="{Binding CycleRegisterBaseCommand}" Padding="8,0" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip.Tip="Show the registers in hex, decimal, or binary (cycles). " />
                 <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
                 <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
                 <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
@@ -581,7 +589,23 @@
               </Grid>
             </Expander.Header>
             <StackPanel>
-              <ItemsControl ItemsSource="{Binding Registers}">
+              <ItemsControl ItemsSource="{Binding ByteRegisters}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).ByteRegisterColumns}" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RegisterViewModel">
+                    <Grid ColumnDefinitions="34,*" Margin="0,0,6,4">
+                      <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
+                               ToolTip.Tip="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).NumberTip}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl ItemsSource="{Binding OtherRegisters}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <UniformGrid Columns="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RegisterColumns}" />
@@ -592,7 +616,7 @@
                     <Grid ColumnDefinitions="48,*" Margin="0,0,8,4">
                       <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
                       <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
-                               ToolTip.Tip="Type a value and press Tab or click elsewhere. A leading $ means hex and % means binary." />
+                               ToolTip.Tip="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).NumberTip}" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -640,7 +664,7 @@
                       <TextBlock Grid.Column="1" Classes="mono" Text="{Binding AddressText}" VerticalAlignment="Center" />
                       <TextBox Grid.Column="2" Classes="mono" Text="{Binding ValueText, UpdateSourceTrigger=LostFocus}"
                                Margin="0,0,6,0" MinHeight="28" Padding="4,2"
-                               ToolTip.Tip="Type a new value, then Tab. A leading $ means hex and % means binary." />
+                               ToolTip.Tip="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).NumberTip}" />
                       <Button Grid.Column="3" Content="Delete" Command="{Binding RemoveCommand}" Padding="8,2"
                               ToolTip.Tip="Delete this row (assembling again restores the program's rows)" />
                     </Grid>
@@ -658,7 +682,7 @@
                         ToolTip.Tip="Show the values in hex, decimal, or binary (cycles)" />
               </WrapPanel>
               <TextBlock Classes="header" Margin="0,4,0,0" TextWrapping="Wrap"
-                         Text="Variables declared with RMB, FCB, or FDB. An FCB or FDB table shows one row per element (up to 8). Edit a value in place; Add watches any address." />
+                         Text="{Binding VariablesNote}" />
             </StackPanel>
           </Expander>
 
@@ -699,6 +723,8 @@
             <StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
                 <TextBlock Text="Jump to address" VerticalAlignment="Center" />
+                <ComboBox x:Name="MemorySpaceSelector" ItemsSource="{Binding MemorySpaceNames}" SelectedIndex="{Binding MemorySpaceIndex}"
+                          IsVisible="{Binding HasMemorySpaces}" ToolTip.Tip="Which of the processor's memories to show" />
                 <TextBox Classes="mono" Text="{Binding MemoryAddressText}" Width="72" />
                 <Button Content="Go" Command="{Binding GoToMemoryCommand}" />
                 <Button Content="▲" Command="{Binding MemoryPageUpCommand}" ToolTip.Tip="Previous 256 bytes" />
@@ -710,7 +736,7 @@
                 <CheckBox Content="Show ASCII" IsChecked="{Binding ShowMemoryAscii}"
                           ToolTip.Tip="Also show each row as characters ($20-$7E; other bytes as .). Scroll right, or drag the divider to widen this column." />
                 <Button Content="Clear" Command="{Binding ClearMemoryCommand}"
-                        ToolTip.Tip="Set every byte of memory to $00. Unlike Reset, this does not load the program's code and data again. The registers and the I/O registers ($1000-$103F) keep their values." />
+                        ToolTip.Tip="Set every byte of memory to 0. Unlike Reset, this does not load the program's code and data again. The registers and the I/O registers keep their values." />
               </StackPanel>
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel>
@@ -765,7 +791,7 @@
                          Text="X = no memory mapped. Faded = never written. Red = changed by the last step or run." />
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Text="Set address" VerticalAlignment="Center" />
-                <TextBox Classes="mono" Text="{Binding PokeAddressText}" Width="72" PlaceholderText="C000" />
+                <TextBox Classes="mono" Text="{Binding PokeAddressText}" Width="72" PlaceholderText="0100" />
                 <TextBlock Text="to" VerticalAlignment="Center" />
                 <TextBox Classes="mono" Text="{Binding PokeValueText}" Width="50" PlaceholderText="00"
                          ToolTip.Tip="The value in hex (in decimal with Decimal checked); a leading $ or % enters hex or binary" />

@@ -77,9 +77,9 @@ public sealed partial class HelpViewModel : ObservableObject
         Results.Clear();
         resultMnemonics.Clear();
         // "Using uCSim" first, then the directives, then the instructions.
-        for (int k = 0; k < AppGuide.Topics.Length; ++k)
+        for (int k = 0; k < reference.Guide.Count; ++k)
         {
-            var t = AppGuide.Topics[k];
+            var t = reference.Guide[k];
             bool match = 0 == q.Length
                 || t.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || (3 <= q.Length && t.Text.Contains(q, StringComparison.OrdinalIgnoreCase))
@@ -121,7 +121,7 @@ public sealed partial class HelpViewModel : ObservableObject
     /// <summary>Shows a "Using uCSim" topic.</summary>
     public void ShowGuide(int index, bool updateSelection = true)
     {
-        var t = AppGuide.Topics[Math.Clamp(index, 0, AppGuide.Topics.Length - 1)];
+        var t = reference.Guide[Math.Clamp(index, 0, reference.Guide.Count - 1)];
         IsInstruction = false;
         Title = $"Using uCSim: {t.Title}";
         Operation = "";

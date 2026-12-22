@@ -86,6 +86,35 @@ public sealed class Hc11Processor : IProcessor
         "control registers ($1000-$103F) follow the MC68HC11A8 layout in the M68HC11 Reference Manual (Rev. 6.1). The " +
         "memory map comes from the processor mode, not from a part. The E clock is 2 MHz.";
 
+    public string HexPrefix => "$";
+
+    public string VariablesNote => "Variables declared with RMB, FCB, or FDB. An FCB or FDB table shows one row per element (up to 8). Edit a value in place; Add watches any address.";
+
+    public string EndedText => "STOP instruction reached.";
+
+    public string SampleProgram =>
+        "* Example: find the largest byte in a table\n" +
+        "* Press Assemble (F7), then Run (F10), and look at BIGGEST.\n" +
+        "\n" +
+        "\tORG\t$B000\n" +
+        "TABLE\tFCB\t23,7,91,42,64\tthe values\n" +
+        "COUNT\tEQU\t5\t\tnumber of values\n" +
+        "BIGGEST\tRMB\t1\t\tthe result\n" +
+        "\n" +
+        "\tORG\t$C000\n" +
+        "\tLDX\t#TABLE\t\tX points at the first value\n" +
+        "\tLDAB\t#COUNT\t\tB counts the values left\n" +
+        "\tCLRA\t\t\tA holds the largest so far\n" +
+        "NEXT\tCMPA\t0,X\t\tis this value larger?\n" +
+        "\tBHS\tKEEP\n" +
+        "\tLDAA\t0,X\t\tyes: keep it\n" +
+        "KEEP\tINX\n" +
+        "\tDECB\n" +
+        "\tBNE\tNEXT\n" +
+        "\tSTAA\tBIGGEST\n" +
+        "\tSTOP\n" +
+        "\tEND\n";
+
     // ------------------------------------------------------------------ choices
 
     public IReadOnlyList<ProcessorModeChoice> Modes => ModeList;

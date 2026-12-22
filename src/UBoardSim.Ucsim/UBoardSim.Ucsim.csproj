@@ -18,6 +18,8 @@
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.Hc11\UBoardSim.Hc11.csproj" />
     <ProjectReference Include="..\UBoardSim.Mc68hc11\UBoardSim.Mc68hc11.csproj" />
+    <ProjectReference Include="..\UBoardSim.Avr\UBoardSim.Avr.csproj" />
+    <ProjectReference Include="..\UBoardSim.Core\UBoardSim.Core.csproj" />
     <ProjectReference Include="..\UBoardSim.Debug\UBoardSim.Debug.csproj" />
   </ItemGroup>
 

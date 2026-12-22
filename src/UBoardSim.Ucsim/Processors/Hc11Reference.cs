@@ -22,6 +22,8 @@ public sealed class Hc11Reference : IInstructionReference
         AddressingModes = Hc11InstructionHelp.AddressingModes.Select(m => new ReferenceTopic($"{m.Mode}   {m.Example}", m.Meaning)).ToArray();
     }
 
+    public IReadOnlyList<GuideTopic> Guide => AppGuide.Topics;
+
     public IReadOnlyList<ReferenceItem> Directives { get; }
 
     public IReadOnlyList<ReferenceItem> Instructions { get; }

@@ -33,6 +33,9 @@ public sealed record DirectiveEntry(string Name, string Title, string Syntax, st
 /// </summary>
 public interface IInstructionReference
 {
+    /// <summary>"Using uCSim" with this processor, which the Help tab lists first.</summary>
+    IReadOnlyList<GuideTopic> Guide { get; }
+
     /// <summary>The assembler's directives, in the Help list's order.</summary>
     IReadOnlyList<ReferenceItem> Directives { get; }
 

@@ -1035,12 +1035,11 @@ microcontroller chip runs only once each has a program.
 
 ## uCSim
 
-uCSim is a second app in this repository, for assembly programming without a board: a 68HC11 assembler and
-simulator compatible with Wookie 2.3.6, on uBoardSim's 68HC11 core (see [The 68HC11 core](#the-68hc11-core)). It
+uCSim is a second app in this repository, for assembly programming without a board: an assembler and simulator of the
+68HC11 (see [The 68HC11 core](#the-68hc11-core)) and of the ATmega328P (see [The ATmega328P](#the-atmega328p)). It
 includes an instruction reference (Help tab) and an exercise checker driven by exercise files (Check Exercise tab).
 The app, the checker, and the command-line tool reach the processor through one interface, so other processors can
-follow on the same cores as uBoardSim's boards; the toolbar's **Processor** selector lists them (`GAPS.md`, U1). The
-ATmega328P is next. uCSim is not affiliated with
+follow on the same cores as uBoardSim's boards; the toolbar's **Processor** selector lists them (`GAPS.md`, U1). uCSim is not affiliated with
 or endorsed by the authors of Wookie, or by Motorola, Freescale, or NXP.
 
 | Path | Contents |
@@ -1050,6 +1049,25 @@ or endorsed by the authors of Wookie, or by Motorola, Freescale, or NXP.
 | `src/UBoardSim.Ucsim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Ucsim.Browser/` | The browser app (WebAssembly) |
 | `src/UBoardSim.Ucsim.Cli/` | A developer command-line tool, `ucsim`: `asm`, `run`, `labcases`, and the `difftest` harness, for the processor `--processor` names (not needed to use the app) |
+
+### The ATmega328P
+
+Choosing **ATmega328P (AVR)** in the toolbar changes the assembler, the registers, the memory, the help, and the guide to
+the AVR's; everything else in the window works as it does for the 68HC11. The assembler is uBoardSim's (see
+[Assembler](#assembler)), so a program has the bytes avr-gcc gives it, and the simulator is uBoardSim's chip with its
+peripherals, at 16 MHz.
+
+- Numbers are written `0x`, and code addresses are flash byte addresses, as the GNU tools give them. A program starts at
+  `main`, after its start-up code, with the cycle count at 0. It ends when `main` returns, or at a loop or a sleep that
+  nothing can interrupt.
+- The Memory panel shows data (the registers, I/O registers, and SRAM), flash, or EEPROM. INT0 and INT1 hold PD2 and PD3
+  low while pressed in.
+- A program stops with a message at what a chip does without a sign: reading SRAM it never wrote, running past its end,
+  a stack that grows into the variables or out of SRAM, and a `pop` or `ret` from an empty stack.
+- Back runs the program again from its start to one instruction earlier, with the changes made by hand at their places,
+  since the peripherals' state cannot be saved. It is offered for the first 20 million instructions.
+- `ucsim -p avr asm FILE.S` writes the listing and an Intel HEX file; `ucsim -p avr run FILE.S` runs the program and prints
+  the registers and variables.
 
 ### Running uCSim
 
@@ -1130,9 +1148,9 @@ Toolbar: New, Open, Recent (the 8 files opened or saved most recently; desktop v
 chosen processor and which part of it uCSim simulates, and Report a problem; crash reports are described under
 [The app](#the-app)).
 
-**Processor** (toolbar) chooses the processor the program is written for. The 68HC11 is the only one available now;
-the list also shows the ATmega328P (AVR) as coming next and the ESP32-C3's RISC-V core and the RP2040's Cortex-M0+
-as planned, grayed out so they cannot be chosen. The window title names the chosen processor ("untitled.asm - uCSim
+**Processor** (toolbar) chooses the processor the program is written for: the 68HC11, with which uCSim starts, or
+the ATmega328P. The list also shows the ESP32-C3's RISC-V core as coming next and the RP2040's Cortex-M0+ as planned,
+grayed out so they cannot be chosen. The window title names the chosen processor ("untitled.asm - uCSim
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
 directives, and syntax, the Source editor's coloring and tips, and the panels of its peripherals (for the 68HC11,
@@ -2575,6 +2593,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `Hc11WookieGoldenTests` | The assembler against Wookie's listings and S19 files, and the core against Wookie's register traces, for every instruction, the memory map probes, and whole programs (`tests/Hc11Golden`), with `Hc11Behavior.Wookie`; and the same programs with `Hc11Behavior.Specification`, giving Wookie's results except where each golden's `.spec` file gives the Motorola documents' (worked out from Wookie's results, the program's inputs, and the manual's rules by `tools/measurements/wookie/goldens/gen_spec.py` for the instructions and interrupt timing) |
 | `CrashLogTests` | Crash reports: the build with its commit, the platform, the exception with its source lines, the recent actions with the home folder written as ~, and the recovery file; a crash that ended the app shown once at the next start, and in the browser kept by the work store instead of files; and the GitHub issue address naming the exception and cut to a length a browser opens |
 | `UcsimTests` | uCSim's layer under the app: the example exercise file's reference programs passing every check, and faulty variants of them (MUL, a wrong branch label, a changed input, a hard-coded address, two STOPs, a missing header field, goto in the pseudocode, a subroutine reading main-program data or writing a variable, a byte left on the stack, two RTS, and others) each failing the check meant to catch it; an exercise in a file of its own; test-case patching; checking many programs from a .zip; misspelled fields refused and the starter exercise; the guide's topics, the Licenses topic, and the number converter |
+| `UcsimAvrTests` | The ATmega328P in uCSim: a program starting at main with its variables; 60 steps back through timer interrupts giving each earlier state, timers and cycles included; saved states; the message at each run-time error; how a program ends; breakpoints, a register breakpoint, a debugger's halt, and INT0; the explanation of a step; the source's parts for coloring; the help's example, flags, and cycles for each instruction against the assembler and the simulator; and a guide of its own |
 | `Hc11WookieQuirkTests` | Each program in `tests/Hc11Quirks` giving Wookie's results with `Hc11Behavior.Wookie` and the Motorola documents' with `Hc11Behavior.Specification` |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `FirmwareLoadingTests` | An ELF file made into an application image whose flash segments line up with their addresses, with its checksum and digest; the plans for Arduino's merged image, sketch.ino.bin, and sketch.ino.elf, PlatformIO's firmware.bin, ESP-IDF's build folder and flasher_args.json, and an application with the board's bootloader and partition table; files refused for another chip, as a bootloader, as not a program, with a partition past the flash, and too large for their partition; and, with `UBOARDSIM_ESP32S3_HELLO` (and `UBOARDSIM_ESP32S3_ROM_ELF` for booting), ESP-IDF's hello_world image made again from its ELF byte for byte, and booting on the Feather from separate files, a merged image, and its ELF |

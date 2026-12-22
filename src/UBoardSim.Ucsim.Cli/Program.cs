@@ -9,7 +9,11 @@ using UBoardSim.Ucsim.Processors;
 
 // Developer tool for uCSim. Most people use the uCSim app; checking programs against an exercise file is on its Check
 // Exercise tab. Every command takes the processor as --processor NAME (or -p NAME), a processor ProcessorCatalog lists
-// as available; hc11, the 68HC11, is the default and, for now, the only one.
+// as available; hc11, the 68HC11, is the default.
+// With another processor, such as avr (the ATmega328P), the commands are these two:
+// ucsim -p avr asm <file.S>                   assemble; write <file>.lst and the object file (<file>.hex) next to it
+// ucsim -p avr run <file.S> [--max N]         assemble and run until the program ends, an error, or N instructions
+// With hc11:
 // ucsim asm  <file.asm> [--mode MODE] [--strict] [--wookie]   assemble; write <file>.lst and <file>.s19 next to the
 //                                             source, and warn about code or data where MODE has no memory
 // ucsim run  <file.asm> [--mode MODE] [--strict] [--wookie] [--chip-stop] [--max N] [--input C=03 ...] [--dump AAAA:N]
@@ -47,6 +51,11 @@ if (!processors.Contains(processor))
 }
 args = rest.ToArray();
 
+if (Hc11Processor.Id != processor)
+{
+    return 2 <= args.Length && (args[0] is "asm" or "run") ? Generic(ProcessorCatalog.Create(processor)!, args[0], args[1], args.Skip(2).ToArray()) : Usage();
+}
+
 return 0 == args.Length ? Usage() : args[0] switch
 {
     "asm" or "run" when args.Length >= 2 && null == ModeOption(args) => Usage(),
@@ -63,8 +72,37 @@ static int Usage()
                             "       ucsim [--processor hc11] run <file.asm> [--mode MODE] [--strict] [--wookie] [--chip-stop] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
                             "       ucsim [--processor hc11] difftest\n" +
                             "       ucsim [--processor hc11] labcases <exercises.json> <exercise id> <file.asm> <folder>\n" +
+                            "       ucsim --processor avr asm <file.S>\n" +
+                            "       ucsim --processor avr run <file.S> [--max N]\n" +
                             "MODE: expanded (Rug Warrior Expanded, the default), bootstrap (Rug Warrior Bootstrap), briefcase, or full (Full Memory)");
     return 2;
+}
+
+// asm and run for any processor, through its IProcessor.
+static int Generic(IProcessor processor, string command, string path, string[] opts)
+{
+    var program = processor.Assemble(File.ReadAllText(path));
+    foreach (var m in program.Messages)
+        Console.WriteLine($"{path}:{m.LineNumber}: {(m.IsWarning ? "warning" : "error")}: {m.Text}");
+    if ("asm" == command)
+    {
+        string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path));
+        File.WriteAllText(stem + ".lst", processor.ListingText(program, Path.GetFileName(path)));
+        if (processor.ObjectText(program) is { } text) File.WriteAllText(stem + processor.ObjectExtension, text);
+        Console.WriteLine(program.Success ? $"assembled ({program.Image.Count} bytes)" : $"DID NOT ASSEMBLE ({program.ErrorCount} errors)");
+        return program.Success ? 0 : 1;
+    }
+    if (!program.Success) { Console.WriteLine("DID NOT ASSEMBLE"); return 1; }
+    int i = Array.IndexOf(opts, "--max");
+    int max = 0 <= i && i + 1 < opts.Length ? int.Parse(opts[i + 1]) : 10_000_000;
+    processor.Load(program);
+    var outcome = processor.Run(max);
+    Console.WriteLine($"stop: {outcome}{(null != processor.LastError ? " - " + processor.LastError : "")}");
+    Console.WriteLine(string.Join(" ", processor.Registers.Select((r, k) => $"{r.ShortName}={processor.HexPrefix}{processor.ReadRegister(k).ToString("X" + r.Digits)}")));
+    Console.WriteLine($"instructions={processor.InstructionCount} cycles={processor.Cycles}");
+    foreach (var v in program.Variables)
+        Console.WriteLine($"  {v.Name,-10} {processor.HexPrefix}{v.Address:X4} {processor.HexPrefix}{processor.ReadVariable(v).ToString("X" + 2 * v.Size)}");
+    return RunOutcome.Error == outcome ? 3 : 0;
 }
 
 // The mode --mode names (Rug Warrior Expanded without it), or null for a mode that is not one of them.
