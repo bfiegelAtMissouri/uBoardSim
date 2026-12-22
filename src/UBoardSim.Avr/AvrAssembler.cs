@@ -11,8 +11,20 @@ public sealed record AssemblerMessage(int Line, string Text)
     public override string ToString() => $"Line {Line}: {Text}";
 }
 
-/// <summary>One source line of the listing: its line number, the address of its first byte, its bytes, and its text.</summary>
-public sealed record ListingLine(int Line, int Address, byte[] Bytes, string Source);
+/// <summary>The part of memory a line's bytes are in: the program in flash, variables in SRAM with values
+/// (<see cref="Data"/>), without (<see cref="Bss"/>), and those the start-up code never clears
+/// (<see cref="NoInit"/>).</summary>
+public enum AvrSection { Text, Data, Bss, NoInit }
+
+/// <summary>One source line of the listing: its line number, the address of its first byte (a data address in the
+/// sections in SRAM), its bytes, and its text.</summary>
+public sealed record ListingLine(int Line, int Address, byte[] Bytes, string Source)
+{
+    public AvrSection Section { get; init; }
+}
+
+/// <summary>A label in SRAM: its data address and the bytes up to the next one.</summary>
+public sealed record AvrVariable(string Name, int Address, int Size, AvrSection Section);
 
 /// <summary>The result of <see cref="AvrAssembler.Assemble"/>.</summary>
 public sealed class AssemblyResult
@@ -38,8 +50,19 @@ public sealed class AssemblyResult
     /// <summary>One entry for each source line, including blank and comment lines (with no bytes).</summary>
     public IReadOnlyList<ListingLine> Listing { get; }
 
-    /// <summary>Labels and .equ/.set symbols with their values (labels are byte addresses).</summary>
+    /// <summary>Labels and .equ/.set symbols with their values (a label in flash is a byte address; one in SRAM is
+    /// 0x800000 above its data address, as avr-ld has it).</summary>
     public IReadOnlyDictionary<string, long> Symbols { get; }
+
+    /// <summary>The variables in SRAM, by address.</summary>
+    public IReadOnlyList<AvrVariable> Variables { get; internal init; } = [];
+
+    /// <summary>Whether the start-up code and the interrupt vectors are around the program, which has a global main
+    /// (see <see cref="AvrStartup"/>).</summary>
+    public bool HasStartup { get; internal init; }
+
+    /// <summary>The flash address of the program's own first byte, after any start-up code.</summary>
+    public int TextStart { get; internal init; }
 
     public bool Succeeded => 0 == Errors.Count;
 
@@ -94,10 +117,34 @@ public static class AvrAssembler
         public readonly Dictionary<int, int> LineAddress = [];
         public bool SecondPass;
         public AvrPreprocessor? Preprocessor;
-        public long Location;
+        /// <summary>The start of each section and the current address in it; SRAM's are 0x800000 up, as avr-ld's.</summary>
+        public readonly long[] Base = new long[4];
+        public readonly long[] Locations = new long[4];
+        public readonly long[] Alignment = [2, 1, 1, 1];
+        public AvrSection Section;
+
+        public long Location
+        {
+            get => Locations[(int)Section];
+            set => Locations[(int)Section] = value;
+        }
+
+        /// <summary>The symbols named by .global and .globl.</summary>
+        public readonly HashSet<string> Globals = new(StringComparer.Ordinal);
+
+        /// <summary>The section and line of each label in the program.</summary>
+        public readonly Dictionary<string, (AvrSection Section, int Line)> LabelPlace = new(StringComparer.Ordinal);
+
+        /// <summary>The .comm symbols, which go after .bss (see <see cref="LinkerHash"/>).</summary>
+        public readonly List<(string Name, long Size, long Alignment)> Common = [];
+        public readonly Dictionary<string, long> CommonSize = new(StringComparer.Ordinal);
+        public readonly SortedDictionary<int, byte> DataBytes = [];
+
+        /// <summary>The end of .bss with the .comm symbols, once it is known.</summary>
+        public long BssEnd;
+        public readonly Dictionary<int, AvrSection> LineSection = [];
         public int StatementIndex;
         public bool Ended;
-        public bool InText = true;
 
         public void Error(int line, string text)
         {
@@ -129,10 +176,55 @@ public static class AvrAssembler
         var (lines, preprocessor) = AvrPreprocessor.Process(sourceLines, device, chipName,
             (line, text) => preprocessorErrors.Add(new AssemblerMessage(line, text)));
         var statements = SplitStatements(lines);
-        var state = new State(flashBytes, instructions, chipName) { Preprocessor = preprocessor };
+        long dataStart = SramOffset + (null == device ? 0x100 : AvrStartup.Number(device, "RAMSTART"));
 
-        // Pass 1: addresses of labels. Pass 2: values and bytes.
-        RunPass(state, statements);
+        // Pass 1: addresses of labels. Pass 2: values and bytes. Where the program and .bss start depends on what the
+        // program has, so pass 1 runs again once that is known.
+        var state = FirstPass(0, dataStart, dataStart);
+        bool hasMain = null != device && state.Globals.Contains("main") && state.LabelPlace.ContainsKey("main");
+        bool copyData = state.Globals.Contains(CopyDataSymbol) && !state.LabelPlace.ContainsKey(CopyDataSymbol);
+        bool clearBss = state.Globals.Contains(ClearBssSymbol) && !state.LabelPlace.ContainsKey(ClearBssSymbol);
+        var startup = hasMain ? new AvrStartup(device!, flashBytes, instructions, chipName, copyData, clearBss) : null;
+        long textStart = null == startup ? 0 : Aligned(startup.Length, state.Alignment[(int)AvrSection.Text]);
+        long dataEnd = Aligned(state.Locations[(int)AvrSection.Data], 2);
+        bool usesSram = dataStart != dataEnd || state.Locations[(int)AvrSection.Bss] != state.Base[(int)AvrSection.Bss]
+            || state.Locations[(int)AvrSection.NoInit] != state.Base[(int)AvrSection.NoInit];
+        if (0 != textStart || usesSram)
+        {
+            var known = state;
+            state = FirstPass(textStart, dataStart, dataEnd, known);
+        }
+
+        State FirstPass(long text, long data, long bss, State? known = null)
+        {
+            var pass = new State(flashBytes, instructions, chipName) { Preprocessor = preprocessor };
+            pass.Base[(int)AvrSection.Text] = text;
+            pass.Base[(int)AvrSection.Data] = Aligned(data, known?.Alignment[(int)AvrSection.Data] ?? 1);
+            pass.Base[(int)AvrSection.Bss] = Aligned(bss, known?.Alignment[(int)AvrSection.Bss] ?? 1);
+            pass.Base[(int)AvrSection.NoInit] = pass.Base[(int)AvrSection.Bss];
+            if (null != known)
+            {
+                // .bss's size, with the .comm symbols after it, is the same in every pass.
+                long end = pass.Base[(int)AvrSection.Bss] + known.Locations[(int)AvrSection.Bss] - known.Base[(int)AvrSection.Bss];
+                foreach (var (name, size, alignment) in known.Common.OrderBy(common => LinkerHash(common.Name)))
+                {
+                    end = Aligned(end, alignment);
+                    pass.Symbols[name] = end;
+                    end += size;
+                }
+                pass.Base[(int)AvrSection.NoInit] = Aligned(end, known.Alignment[(int)AvrSection.NoInit]);
+                pass.BssEnd = end;
+            }
+            RunPass(pass, statements);
+            return pass;
+        }
+
+        if (null != startup)
+        {
+            long exit = Aligned(state.Locations[(int)AvrSection.Text], state.Alignment[(int)AvrSection.Text]);
+            state.Symbols.TryAdd("exit", exit);
+            state.Symbols.TryAdd("_exit", exit);
+        }
         var firstPassErrors = state.Errors.ToList();
         state.Errors.Clear();
         state.Warnings.Clear();
@@ -146,6 +238,10 @@ public static class AvrAssembler
             }
         }
         state.Errors.AddRange(preprocessorErrors);
+        if (0 == state.Errors.Count)
+        {
+            Link(state, startup, dataStart, dataEnd, copyData);
+        }
         state.Errors.Sort((a, b) => a.Line.CompareTo(b.Line));
 
         var listing = new List<ListingLine>();
@@ -154,7 +250,7 @@ public static class AvrAssembler
             int line = i + 1;
             state.LineAddress.TryGetValue(line, out int address);
             byte[] bytes = state.LineBytes.TryGetValue(line, out var list) ? [.. list] : [];
-            listing.Add(new ListingLine(line, address, bytes, sourceLines[i]));
+            listing.Add(new ListingLine(line, address, bytes, sourceLines[i]) { Section = state.LineSection.GetValueOrDefault(line) });
         }
 
         var blocks = new List<IntelHexBlock>();
@@ -180,7 +276,120 @@ public static class AvrAssembler
                 blocks.Add(new IntelHexBlock(start!.Value, [.. run]));
             }
         }
-        return new AssemblyResult(blocks, state.Errors, state.Warnings, listing, state.Symbols);
+        return new AssemblyResult(blocks, state.Errors, state.Warnings, listing, state.Symbols)
+        {
+            Variables = VariablesOf(state),
+            HasStartup = hasMain,
+            TextStart = (int)textStart,
+        };
+    }
+
+    /// <summary>What avr-ld adds to a data address.</summary>
+    private const long SramOffset = 0x80_0000;
+
+    /// <summary>A symbol's place in avr-ld's hash table (bfd_hash_hash, over the table's 4051 entries), in whose order it
+    /// gives the .comm symbols their addresses.</summary>
+    private static uint LinkerHash(string name)
+    {
+        uint hash = 0;
+        foreach (byte value in Encoding.UTF8.GetBytes(name))
+        {
+            hash += value + ((uint)value << 17);
+            hash ^= hash >> 2;
+        }
+        uint length = (uint)Encoding.UTF8.GetByteCount(name);
+        hash += length + (length << 17);
+        hash ^= hash >> 2;
+        return hash % 4051;
+    }
+
+    private const string CopyDataSymbol = "__do_copy_data", ClearBssSymbol = "__do_clear_bss";
+
+    private static long Aligned(long address, long alignment) => (address + alignment - 1) / alignment * alignment;
+
+    /// <summary>Puts the start-up code before the program, its exit after it, and .data's values after that, where the
+    /// start-up code copies them from, and warns about what avr-gcc's linker would leave out without a word.</summary>
+    private static void Link(State state, AvrStartup? startup, long dataStart, long dataEnd, bool copyData)
+    {
+        int end = (int)state.Locations[(int)AvrSection.Text];
+        void Place(int address, byte value)
+        {
+            if (state.FlashBytes <= address)
+            {
+                throw new AssemblerException($"the program is larger than the {state.FlashBytes / 1024} KB flash");
+            }
+            state.Bytes[address] = value;
+        }
+        try
+        {
+            bool hasData = 0 < state.DataBytes.Count;
+            // GNU as fills a section up to its alignment.
+            while ((null != startup || hasData) && 0 != end % state.Alignment[(int)AvrSection.Text])
+            {
+                Place(end++, 0);
+            }
+            int exit = end;
+            if (null != startup)
+            {
+                foreach (byte value in new byte[] { 0xF8, 0x94, 0xFF, 0xCF })
+                {
+                    Place(end++, value);
+                }
+                int? Vector(int number) => state.Globals.Contains($"__vector_{number}") && state.LabelPlace.ContainsKey($"__vector_{number}")
+                    ? (int)state.Symbols[$"__vector_{number}"] : null;
+                byte[] code = startup.Code((int)state.Symbols["main"], exit, Vector, (int)(dataStart - SramOffset),
+                    (int)(dataEnd - SramOffset), end, (int)(dataEnd - SramOffset),
+                    (int)((0 == state.BssEnd ? dataEnd : state.BssEnd) - SramOffset));
+                for (int address = 0; state.Base[(int)AvrSection.Text] > address; ++address)
+                {
+                    Place(address, code.Length > address ? code[address] : (byte)0);
+                }
+                foreach (var (name, place) in state.LabelPlace)
+                {
+                    if (name.StartsWith("__vector_", StringComparison.Ordinal) && !state.Globals.Contains(name))
+                    {
+                        string written = state.Preprocessor?.NameOfVector(name) ?? name;
+                        state.Warnings.Add(new AssemblerMessage(place.Line, $"{written} is not .global, so the interrupt does not run it: add .global {written}"));
+                    }
+                }
+            }
+            if (hasData)
+            {
+                for (long address = dataStart; dataEnd > address; ++address)
+                {
+                    Place(end++, state.DataBytes.GetValueOrDefault((int)address));
+                }
+                if (null == startup || !copyData)
+                {
+                    int line = state.LineSection.Where(entry => AvrSection.Data == entry.Value).Min(entry => entry.Key);
+                    state.Warnings.Add(new AssemblerMessage(line, null == startup
+                        ? "nothing puts the values of .data into SRAM: that is done by the start-up code of a program with .global main and .global __do_copy_data"
+                        : "nothing puts the values of .data into SRAM: add .global __do_copy_data"));
+                }
+                state.Warnings.Sort((a, b) => a.Line.CompareTo(b.Line));
+            }
+        }
+        catch (AssemblerException exception)
+        {
+            state.Errors.Add(new AssemblerMessage(1, exception.Message));
+        }
+    }
+
+    private static List<AvrVariable> VariablesOf(State state)
+    {
+        var labels = state.LabelPlace.Where(label => AvrSection.Text != label.Value.Section)
+            .Select(label => (Name: label.Key, Address: state.Symbols[label.Key], label.Value.Section))
+            .Concat(state.CommonSize.Keys.Where(state.Symbols.ContainsKey).Select(name => (Name: name, Address: state.Symbols[name], Section: AvrSection.Bss)))
+            .OrderBy(label => label.Address).ToList();
+        var variables = new List<AvrVariable>();
+        foreach (var (name, address, section) in labels)
+        {
+            long end = state.CommonSize.TryGetValue(name, out long size) ? address + size
+                : labels.Where(label => section == label.Section && address < label.Address).Select(label => label.Address)
+                    .Append(state.Locations[(int)section]).Min();
+            variables.Add(new AvrVariable(name, (int)(address - SramOffset), (int)(end - address), section));
+        }
+        return variables;
     }
 
     /// <summary>
@@ -275,10 +484,13 @@ public static class AvrAssembler
 
     private static void RunPass(State state, List<Statement> statements)
     {
-        state.Location = 0;
+        state.Base.CopyTo(state.Locations, 0);
         state.Ended = false;
-        state.InText = true;
+        state.Section = AvrSection.Text;
         state.Bytes.Clear();
+        state.DataBytes.Clear();
+        state.LineSection.Clear();
+        state.Common.Clear();
         state.LineBytes.Clear();
         state.LineAddress.Clear();
         if (!state.SecondPass)
@@ -289,7 +501,10 @@ public static class AvrAssembler
         {
             state.StatementIndex = i;
             var statement = statements[i];
-            state.LineAddress.TryAdd(statement.Line, (int)state.Location);
+            if (state.LineAddress.TryAdd(statement.Line, (int)(state.Location & 0x7F_FFFF)))
+            {
+                state.LineSection[statement.Line] = state.Section;
+            }
             try
             {
                 AssembleStatement(state, statement);
@@ -417,6 +632,7 @@ public static class AvrAssembler
             }
             state.Labels.Add(name);
             state.LabelStatement[name] = state.StatementIndex;
+            state.LabelPlace[name] = (state.Section, line);
         }
         else if (!state.LabelStatement.TryGetValue(name, out int definingStatement)
             || definingStatement != state.StatementIndex)
@@ -573,7 +789,19 @@ public static class AvrAssembler
     private static void Emit(State state, int line, int value)
     {
         int address = (int)state.Location;
-        if (state.SecondPass)
+        if (state.SecondPass && AvrSection.Text != state.Section)
+        {
+            if (AvrSection.Data == state.Section)
+            {
+                state.DataBytes[address] = (byte)value;
+                LineBytes(state, line).Add((byte)value);
+            }
+            else if (0 != value)
+            {
+                throw new AssemblerException("a variable in .bss or .noinit has no value: use .space for its size, or .data for a variable with a value");
+            }
+        }
+        else if (state.SecondPass)
         {
             if (address < 0 || address >= state.FlashBytes)
             {
@@ -584,14 +812,22 @@ public static class AvrAssembler
                 throw new AssemblerException($"address 0x{address:X4} is already used by an earlier line");
             }
             state.Bytes[address] = (byte)value;
-            if (!state.LineBytes.TryGetValue(line, out var list))
-            {
-                state.LineBytes[line] = list = [];
-            }
-            list.Add((byte)value);
+            LineBytes(state, line).Add((byte)value);
         }
         ++state.Location;
     }
+
+    private static List<byte> LineBytes(State state, int line)
+    {
+        if (!state.LineBytes.TryGetValue(line, out var list))
+        {
+            state.LineBytes[line] = list = [];
+        }
+        return list;
+    }
+
+    /// <summary>A data address without what avr-ld adds to it; another value as it is.</summary>
+    private static long WithoutSramOffset(long value) => SramOffset <= value && SramOffset + 0xFFFF >= value ? value - SramOffset : value;
 
     private static void EmitWord(State state, int line, int word)
     {
@@ -601,9 +837,29 @@ public static class AvrAssembler
 
     private static void RequireText(State state)
     {
-        if (!state.InText)
+        if (AvrSection.Text != state.Section)
         {
-            throw new AssemblerException("only the .text section is supported; put code and data in .text");
+            throw new AssemblerException("an instruction belongs in .text: put .text before the program's code");
+        }
+    }
+
+    private static AvrSection SectionNamed(string name)
+    {
+        foreach (var (prefix, section) in new[] { (".text", AvrSection.Text), (".data", AvrSection.Data), (".bss", AvrSection.Bss), (".noinit", AvrSection.NoInit) })
+        {
+            if (prefix == name || name.StartsWith(prefix + ".", StringComparison.Ordinal))
+            {
+                return section;
+            }
+        }
+        throw new AssemblerException($"section {name} is not supported: use .text, .data, .bss, or .noinit");
+    }
+
+    private static void RequireSymbolName(string name)
+    {
+        if (0 == name.Length || !ExpressionEvaluator.IsSymbolStart(name[0]) || name.Any(c => !ExpressionEvaluator.IsSymbolChar(c)))
+        {
+            throw new AssemblerException($"\"{name}\" is not a valid symbol name");
         }
     }
 
@@ -613,7 +869,6 @@ public static class AvrAssembler
         switch (directive)
         {
             case ".byte":
-                RequireText(state);
                 foreach (string arg in args)
                 {
                     long value = Value(state, arg);
@@ -624,10 +879,9 @@ public static class AvrAssembler
             case ".word":
             case ".short":
             case ".2byte":
-                RequireText(state);
                 foreach (string arg in args)
                 {
-                    long value = Value(state, arg);
+                    long value = WithoutSramOffset(Value(state, arg));
                     CheckRange(state, line, value, -32768, 65535, "word value");
                     EmitWord(state, line, (int)(value & 0xFFFF));
                 }
@@ -635,7 +889,6 @@ public static class AvrAssembler
             case ".long":
             case ".int":
             case ".4byte":
-                RequireText(state);
                 foreach (string arg in args)
                 {
                     long value = Value(state, arg);
@@ -648,7 +901,6 @@ public static class AvrAssembler
             case ".ascii":
             case ".asciz":
             case ".string":
-                RequireText(state);
                 foreach (string arg in args)
                 {
                     foreach (int c in ParseString(arg))
@@ -664,7 +916,6 @@ public static class AvrAssembler
             case ".space":
             case ".skip":
             {
-                RequireText(state);
                 if (args.Count is < 1 or > 2)
                 {
                     throw new AssemblerException($"{directive} takes a size and an optional fill value");
@@ -683,11 +934,16 @@ public static class AvrAssembler
             }
             case ".org":
             {
-                long address = KnownValue(state, args.Count > 0 ? args[0] : "");
+                // An .org is from the start of the section.
+                long start = state.Base[(int)state.Section], address = start + KnownValue(state, args.Count > 0 ? args[0] : "");
+                if (address - start >= SramOffset)
+                {
+                    address -= start;
+                }
                 if (address < state.Location)
                 {
                     throw new AssemblerException(
-                        $".org 0x{address:X} would move backward from 0x{state.Location:X}; .org can only move forward");
+                        $".org 0x{address - start:X} would move backward from 0x{state.Location - start:X}; .org can only move forward");
                 }
                 // As in GNU as, .org pads the section up to the new address with the fill value (0 by default).
                 int fill = 2 == args.Count ? (int)(Value(state, args[1]) & 0xFF) : 0;
@@ -701,7 +957,6 @@ public static class AvrAssembler
             case ".p2align":
             case ".balign":
             {
-                RequireText(state);
                 long amount = KnownValue(state, args.Count > 0 ? args[0] : "");
                 long boundary = ".balign" == directive ? amount : 1L << (int)Math.Clamp(amount, 0, 30);
                 if (boundary <= 0 || 0 != (boundary & (boundary - 1)))
@@ -709,6 +964,7 @@ public static class AvrAssembler
                     throw new AssemblerException($"{directive} needs a power of 2");
                 }
                 int fill = args.Count > 1 && 0 < args[1].Length ? (int)(Value(state, args[1]) & 0xFF) : 0;
+                state.Alignment[(int)state.Section] = Math.Max(state.Alignment[(int)state.Section], boundary);
                 while (0 != state.Location % boundary)
                 {
                     Emit(state, line, fill);
@@ -725,17 +981,55 @@ public static class AvrAssembler
                 DefineSymbol(state, line, args[0], args[1], redefine: ".equiv" != directive);
                 break;
             case ".text":
-                state.InText = true;
+                state.Section = AvrSection.Text;
                 break;
             case ".section":
-                state.InText = 0 < args.Count && args[0].StartsWith(".text", StringComparison.Ordinal);
+                state.Section = SectionNamed(0 < args.Count ? args[0] : "");
                 break;
             case ".data":
-            case ".bss":
-                state.InText = false;
+                state.Section = AvrSection.Data;
                 break;
+            case ".bss":
+                throw new AssemblerException("GNU as has no .bss for the AVR: write .section .bss");
+            case ".comm":
+            case ".lcomm":
+            {
+                if (args.Count is < 2 or > 3)
+                {
+                    throw new AssemblerException($"{directive} takes a name and a size: {directive} name, size");
+                }
+                RequireSymbolName(args[0]);
+                long size = KnownValue(state, args[1]);
+                if (0 > size)
+                {
+                    throw new AssemblerException($"{directive} size cannot be negative");
+                }
+                if (".comm" == directive)
+                {
+                    // Aligned, unless it says how, to the largest power of 2 in its size, up to 16.
+                    long alignment = 3 == args.Count ? KnownValue(state, args[2]) : 1;
+                    while (2 == args.Count && 16 > alignment && 2 * alignment <= size)
+                    {
+                        alignment *= 2;
+                    }
+                    state.Common.Add((args[0], size, Math.Max(1, alignment)));
+                    state.CommonSize[args[0]] = size;
+                    break;
+                }
+                var section = state.Section;
+                state.Section = AvrSection.Bss;
+                DefineLabel(state, line, args[0]);
+                state.Location += size;
+                state.Section = section;
+                break;
+            }
             case ".global":
             case ".globl":
+                foreach (string name in args)
+                {
+                    state.Globals.Add(name);
+                }
+                break;
             case ".extern":
             case ".type":
             case ".size":
@@ -937,9 +1231,9 @@ public static class AvrAssembler
                 case OperandForm.SregBit:
                     return [(ushort)(op | (Range(0, 0, 7, "SREG bit") << 4))];
                 case OperandForm.RdAddress:
-                    return [(ushort)(op | DestinationBits(Register(0))), (ushort)Range(1, 0, 0xFFFF, "data address")];
+                    return [(ushort)(op | DestinationBits(Register(0))), (ushort)DataAddress(1)];
                 case OperandForm.AddressRr:
-                    return [(ushort)(op | DestinationBits(Register(1))), (ushort)Range(0, 0, 0xFFFF, "data address")];
+                    return [(ushort)(op | DestinationBits(Register(1))), (ushort)DataAddress(0)];
                 case OperandForm.Load:
                 {
                     int r = Register(0);
@@ -1042,6 +1336,17 @@ public static class AvrAssembler
             if (value < min || value > max)
             {
                 throw new AssemblerException($"{Name} {what} {value} is out of range ({min} to {max})");
+            }
+            return (int)value;
+        }
+
+        /// <summary>A data address, as a number or as a variable's label.</summary>
+        private int DataAddress(int index)
+        {
+            long value = WithoutSramOffset(Expression(index));
+            if (0 > value || 0xFFFF < value)
+            {
+                throw new AssemblerException($"{Name} data address {value} is out of range (0 to 65535)");
             }
             return (int)value;
         }

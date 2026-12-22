@@ -2511,8 +2511,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `PartsTests` | Each part wired to test pins and a test SPI bus that belong to no microcontroller: the CD4015, the CD4511 truth table, the 7-segment display, LEDs, the keypad (including pull-down scanning and ghosting), and the ST7789 commands, rotations, and colors |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
-| `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form; `names.S` and `sfr_offset.S` use `<avr/io.h>` and the preprocessor's directives, against avr-gcc |
-| `AssemblerNamesTests` | The message for a register's name without `<avr/io.h>`, errors about the preprocessor's directives on their lines, comments that start with `#`, and every AVR chip's registers with their addresses, sizes, and bits |
+| `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form; `names.S` and `sfr_offset.S` use `<avr/io.h>` and the preprocessor's directives, against avr-gcc; the programs in `linked` give the bytes avr-gcc links for each of the 14 AVR chips |
+| `AssemblerNamesTests` | The message for a register's name without `<avr/io.h>`, errors about the preprocessor's directives on their lines, comments that start with `#`, and every AVR chip's registers with their addresses, sizes, and bits; variables' addresses and sizes, the warnings about `.data` and interrupt routines, and a program with a variable and a timer interrupt running |
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
@@ -2660,8 +2660,17 @@ What it accepts, as GNU as does:
   current address in a data directive.
 - Directives: `.org` (forward only; pads with 0 or the fill value), `.byte`, `.word`/`.short`/`.2byte`,
   `.long`/`.int`/`.4byte`, `.ascii`, `.asciz`/`.string`, `.space`/`.skip`, `.align`/`.p2align`, `.balign`,
-  `.equ`/`.set`/`=`, `.equiv`, `.text`, `.end`, and, with no effect, `.global`, `.extern`, `.type`, `.size`, `.func`,
-  `.endfunc`, `.file`, and `.ident`.
+  `.equ`/`.set`/`=`, `.equiv`, `.text`, `.data`, `.section` (`.text`, `.data`, `.bss`, and `.noinit`), `.comm`, `.lcomm`,
+  `.global`, `.end`, and, with no effect, `.extern`, `.type`, `.size`, `.func`, `.endfunc`, `.file`, and `.ident`.
+- Variables in SRAM: `.data` (with values), `.section .bss`, `.section .noinit`, `.comm`, and `.lcomm`, at the addresses
+  avr-ld gives them. `AssemblyResult.Variables` lists them.
+- A program with `.global main` gets what avr-gcc links around it, byte for byte (`AvrStartup`): the interrupt vectors,
+  which run a `.global` routine such as `TIMER0_OVF_vect`; the code that sets the stack pointer and calls `main`; and an
+  endless loop after `main` returns. A program without a global `main` stays as it is, from address 0, as with
+  `-nostartfiles`.
+- As with avr-gcc, the values of `.data` are copied from flash only when the program has `.global __do_copy_data` (the C
+  compiler adds it to its own output), and `.bss` is cleared only with `.global __do_clear_bss`. The assembler warns, as
+  avr-gcc does not, when nothing copies `.data`, and when an interrupt routine is not `.global` and so never runs.
 
 Where it differs from avr-as 2.26:
 
@@ -2672,7 +2681,8 @@ Where it differs from avr-as 2.26:
   ATmega2560 has ELPM, EIJMP, and EICALL; and no simulated chip has DES, XCH, LAC, LAS, or LAT. The app assembles for
   the board's or bare chip's microcontroller.
 - It accepts the byte-select functions in data directives (`.byte lo8(x)`), which avr-as 2.26 does not.
-- One file only: no other `#include` and no `.include`, and no `.macro`, `.if`, `.data`, or `.bss` yet. An `#if`'s
+- One file only: no other `#include` and no `.include`, and no `.macro` or `.if`; no sections of other
+  names, among them `.eeprom` and `.progmem.data`. An `#if`'s
   expression has GNU as's operator precedence, not C's, and `#` before a macro's parameter does not make a string.
 
 It warns, as avr-as does, when LD, ST, or LPM uses half of the pointer register pair as the data register with

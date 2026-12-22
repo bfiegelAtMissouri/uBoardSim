@@ -50,7 +50,6 @@ public class AssemblerTests
     [InlineData("ldi r16, 1/0", 1, "division by zero")]
     [InlineData("ldi r16, (1+2", 1, "missing ')' in expression")]
     [InlineData("ldi r16, 0x1G", 1, "bad number \"0x1G\"")]
-    [InlineData(".data\n.byte 1", 2, "only the .text section is supported")]
     [InlineData(".include \"m328pdef.inc\"", 1, ".include is not supported")]
     [InlineData(".org 0x7FFE\nnop\nnop", 3, "address 0x8000 is outside the 32 KB flash")]
     [InlineData(".equ LABEL, 1\nLABEL: nop", 2, "symbol \"LABEL\" is already defined")]

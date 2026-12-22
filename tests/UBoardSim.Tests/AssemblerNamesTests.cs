@@ -65,4 +65,95 @@ public class AssemblerNamesTests
             control.Bits.OrderBy(bit => bit.Bit).Select(bit => $"{bit.Name}:{bit.Bit}"));
         Assert.Equal((0x84, 2), registers.Where(register => "TCNT1" == register.Name).Select(register => (register.Address, register.Size)).Single());
     }
+
+    [Fact(DisplayName = "Assembler: variables in SRAM have their addresses and sizes, and a listing line says which section it is in")]
+    public void Variables()
+    {
+        var result = AvrChipConfigs.Atmega328P.Assemble("""
+            #include <avr/io.h>
+                    .global __do_copy_data
+                    .data
+            count:  .word 5
+            table:  .byte 1, 2, 3
+                    .section .bss
+            total:  .space 2
+                    .comm buffer, 4
+                    .text
+                    .global main
+            main:   lds r24, count
+                    ret
+            """);
+        Assert.Empty(result.Errors);
+        Assert.Empty(result.Warnings);
+        Assert.Equal([new("count", 0x100, 2, AvrSection.Data), new("table", 0x102, 3, AvrSection.Data),
+            new("total", 0x106, 2, AvrSection.Bss), new("buffer", 0x108, 4, AvrSection.Bss)], result.Variables);
+        Assert.Equal((0x100, AvrSection.Data, "0500"), (result.Listing[3].Address, result.Listing[3].Section, Convert.ToHexString(result.Listing[3].Bytes)));
+        Assert.Equal((result.TextStart, AvrSection.Text), (result.Listing[10].Address, result.Listing[10].Section));
+    }
+
+    [Fact(DisplayName = "Assembler: .data that nothing copies, and an interrupt routine that is not .global, are warnings that say what to add")]
+    public void LinkWarnings()
+    {
+        var result = AvrChipConfigs.Atmega328P.Assemble("""
+            #include <avr/io.h>
+                    .global main
+                    .data
+            count:  .byte 5
+                    .text
+            main:   ret
+            TIMER0_OVF_vect:
+                    reti
+            """);
+        Assert.Empty(result.Errors);
+        Assert.Equal(["Line 4: nothing puts the values of .data into SRAM: add .global __do_copy_data",
+            "Line 7: TIMER0_OVF_vect is not .global, so the interrupt does not run it: add .global TIMER0_OVF_vect"],
+            result.Warnings.Select(warning => warning.ToString()));
+    }
+
+    [Fact(DisplayName = "Assembler: a program without a global main stays at address 0 with nothing around it; code outside .text, a value in .bss, and an unknown section are errors")]
+    public void Sections()
+    {
+        var bare = AvrChipConfigs.Atmega328P.Assemble("main: rjmp main\n");
+        Assert.False(bare.HasStartup);
+        Assert.Equal("FFCF", Convert.ToHexString(bare.ToBinary()));
+        Assert.Equal("Line 2: an instruction belongs in .text: put .text before the program's code", Error(" .data\n nop\n"));
+        Assert.StartsWith("Line 2: a variable in .bss or .noinit has no value", Error(" .section .bss\nx: .byte 1\n"));
+        Assert.Equal("Line 1: GNU as has no .bss for the AVR: write .section .bss", Error(" .bss\n"));
+        Assert.StartsWith("Line 1: section .eeprom is not supported", Error(" .section .eeprom\n"));
+    }
+
+    [Fact(DisplayName = "Assembler: a program with variables and a timer interrupt, as avr-gcc links it, counts its overflows in SRAM")]
+    public void Runs()
+    {
+        var uno = new ArduinoUno();
+        var result = uno.Chip.Assemble("""
+            #include <avr/io.h>
+                    .global __do_copy_data
+                    .data
+            count:  .byte 5
+                    .text
+                    .global main
+            main:   ldi  r16, _BV(CS00)
+                    out  _SFR_IO_ADDR(TCCR0B), r16
+                    ldi  r16, _BV(TOIE0)
+                    sts  TIMSK0, r16
+                    sei
+            loop:   rjmp loop
+                    .global TIMER0_OVF_vect
+            TIMER0_OVF_vect:
+                    lds  r24, count
+                    inc  r24
+                    sts  count, r24
+                    reti
+            """);
+        Assert.Empty(result.Errors);
+        uno.LoadProgram(result.ToBinary());
+        for (int step = 0; 100_000 > step && 5 != uno.Cpu.Peek(0x100); ++step)
+        {
+            uno.Step();
+        }
+        Assert.Equal(5, uno.Cpu.Peek(0x100)); // the start-up code's copy from flash
+        uno.RunCycles(256 * 10 + 100);
+        Assert.Equal(15, uno.Cpu.Peek(0x100));
+    }
 }

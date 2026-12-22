@@ -158,6 +158,25 @@ def build_hex(source_path):
             return f.read(), warning_lines
 
 
+CHIPS = ['atmega48', 'atmega48pa', 'atmega88pa', 'atmega168pa', 'atmega328p', 'atmega2560', 'attiny24', 'attiny44',
+         'attiny84', 'attiny25', 'attiny45', 'attiny85', 'attiny2313a', 'attiny4313']
+
+
+def build_linked():
+    """Programs with a global main, for every chip: avr-gcc links the vectors and the start-up code around them."""
+    folder = os.path.join(GOLDEN, 'linked')
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith('.S'):
+            continue
+        for chip in CHIPS:
+            with tempfile.TemporaryDirectory() as tmp:
+                run(['avr-gcc', '-mmcu=' + chip, '-o', 'out.elf', os.path.abspath(os.path.join(folder, name))], tmp)
+                run(['avr-objcopy', '-O', 'ihex', '-R', '.eeprom', 'out.elf', 'out.hex'], tmp)
+                with open(os.path.join(tmp, 'out.hex')) as f, open(os.path.join(folder, f'{name[:-2]}.{chip}.hex'), 'w') as out:
+                    out.write(f.read())
+        print('wrote', name[:-2], 'for', len(CHIPS), 'chips')
+
+
 def main():
     with open(os.path.join(GOLDEN, 'instructions.s'), 'w') as f:
         f.write(generate_instructions())
@@ -170,6 +189,7 @@ def main():
             with open(source[:-2] + '.warnings', 'w') as f:
                 f.write(''.join(f'{line}\n' for line in warning_lines))
             print('wrote', name[:-2] + '.hex and .warnings,', len(warning_lines), 'warning lines')
+    build_linked()
 
 
 if __name__ == '__main__':

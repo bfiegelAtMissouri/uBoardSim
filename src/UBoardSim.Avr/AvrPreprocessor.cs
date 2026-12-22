@@ -67,6 +67,11 @@ internal sealed class AvrPreprocessor
         return null;
     }
 
+    /// <summary>The chip's name for an interrupt vector's symbol, such as TIMER0_OVF_vect for __vector_16, or
+    /// null.</summary>
+    public string? NameOfVector(string symbol) =>
+        device?.Macros.FirstOrDefault(macro => $"_VECTOR({symbol["__vector_".Length..]})" == macro.Value).Key;
+
     private static bool IsStart(char c) => '_' == c || char.IsAsciiLetter(c);
 
     private static int NameEnd(string text, int start)

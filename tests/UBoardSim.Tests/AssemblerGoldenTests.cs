@@ -53,6 +53,32 @@ public class AssemblerGoldenTests
         Assert.Equal(expectedWarnings, result.Warnings.Select(w => w.Line).Distinct().Order().ToArray());
     }
 
+    public static TheoryData<string> LinkedFiles()
+    {
+        var data = new TheoryData<string>();
+        foreach (string path in Directory.GetFiles(Path.Combine(GoldenFolder, "linked"), "*.hex").Order(StringComparer.Ordinal))
+        {
+            data.Add(Path.GetFileNameWithoutExtension(path));
+        }
+        return data;
+    }
+
+    [Theory(DisplayName = "Assembler: a program with a global main has avr-gcc's vectors, start-up code, variables, and exit around it, on every AVR chip")]
+    [MemberData(nameof(LinkedFiles))]
+    public void MatchesAvrGcc(string name)
+    {
+        string[] parts = name.Split('.');
+        var chip = typeof(UBoardSim.Core.Boards.AvrChipConfigs).GetFields().Select(field => field.GetValue(null))
+            .Concat(typeof(UBoardSim.Core.Boards.AvrChipConfigs).GetProperties().Select(property => property.GetValue(null)))
+            .OfType<UBoardSim.Core.Boards.AvrChipConfig>().First(chip => parts[1] == chip.Name.ToLowerInvariant());
+        var result = chip.Assemble(File.ReadAllText(Path.Combine(GoldenFolder, "linked", parts[0] + ".S")));
+        Assert.Empty(result.Errors);
+        Assert.Empty(result.Warnings);
+        Assert.True(result.HasStartup);
+        byte[] expected = ToBinary(IntelHex.Parse(File.ReadAllText(Path.Combine(GoldenFolder, "linked", name + ".hex"))));
+        Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(result.ToBinary()));
+    }
+
     private static byte[] ToBinary(IReadOnlyList<IntelHexBlock> blocks)
     {
         int length = blocks.Count > 0 ? blocks.Max(b => b.Address + b.Bytes.Length) : 0;
