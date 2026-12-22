@@ -1417,11 +1417,10 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   the 68HC11's in place of its own panels, keeping what those do and the names they use. The interrupt buttons and the
   pin view come from the processor's lists too.
 - **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
-  the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core is in `UBoardSim.Core` with the boards rather than in
-  a core project of its own, reaches memory and I/O through read and write hooks rather than a bus interface, runs
+  the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core has a project of its own (`UBoardSim.Avr`),
+  but reaches memory and I/O through read and write hooks rather than a bus interface, runs
   the clock's events inside the CPU, and has its own debugger rather than a debug target over
-  `CoreExecutionControl`. uCSim's AVR adapter needs the core separable from the boards, so the AVR moves to the
-  pattern with that step of U1.
+  `CoreExecutionControl`. The AVR moves to the pattern with uCSim's AVR adapter (U1).
 - **U3. uCSim has no Android app.** HC11Sim also built an Android app (APK); uCSim has the desktop and browser
   versions only, and an Android app is not planned for now.
 - **U4. Two probes' Motorola-spec results are the simulator's own.** The Wookie golden tests run every program in both

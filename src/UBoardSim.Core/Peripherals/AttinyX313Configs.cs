@@ -4,7 +4,7 @@
 // and interrupt vectors), "External Interrupts", "Power Management and Sleep Modes", "8-bit Timer/Counter0 with PWM",
 // "16-bit Timer/Counter1", "USART", "Analog Comparator", and "EEPROM Data Memory".
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

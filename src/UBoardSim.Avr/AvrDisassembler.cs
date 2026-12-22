@@ -4,9 +4,8 @@
 // for the AVR, so a listing matches what avr-objdump -d prints.
 
 using System.Globalization;
-using UBoardSim.Core.Cpu;
 
-namespace UBoardSim.Core.Assembler;
+namespace UBoardSim.Avr;
 
 /// <summary>One disassembled instruction.</summary>
 /// <param name="Address">The flash byte address of the instruction.</param>

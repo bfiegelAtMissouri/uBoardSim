@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Components;
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Peripherals;
 
@@ -508,7 +508,7 @@ public class SelfProgrammingTests
         cpu.Data[0x5F] = 0x80; // SREG: I
         cpu.Data[0x6E] = 0x01; // TIMSK0: TOIE0
         cpu.Data[0x35] = 0x01; // TIFR0: TOV0
-        cpu.QueueInterrupt(new UBoardSim.Core.Cpu.AvrInterruptConfig
+        cpu.QueueInterrupt(new UBoardSim.Avr.AvrInterruptConfig
         {
             Address = 0x20, FlagRegister = 0x35, FlagMask = 0x01, EnableRegister = 0x6E, EnableMask = 0x01,
         }); // the Timer0 overflow interrupt, pending

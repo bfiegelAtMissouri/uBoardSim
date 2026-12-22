@@ -7,7 +7,7 @@
 
 using System.Runtime.CompilerServices;
 
-namespace UBoardSim.Core.Cpu;
+namespace UBoardSim.Avr;
 
 /// <summary>
 /// Executes one AVR instruction. The decoder is a chain of opcode-pattern tests in the same order as avr8js; some

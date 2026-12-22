@@ -3,7 +3,7 @@
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), section "PM - Power
 // Management and Sleep Modes".
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

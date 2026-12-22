@@ -4,7 +4,7 @@
 using UBoardSim.Circuit;
 using UBoardSim.Circuit.Packages;
 using UBoardSim.Circuit.Simulation;
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
 

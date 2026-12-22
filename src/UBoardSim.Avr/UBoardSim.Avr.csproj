@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The AVR processor core (the 8-bit AVR instruction set, its interrupts, and its clock events), its assembler and
+       disassembler, and Intel HEX files. The chips around it (I/O registers, peripherals, boards) are a separate
+       layer, UBoardSim.Core. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UBoardSim.Avr</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UBoardSim.Debug\UBoardSim.Debug.csproj" />
+  </ItemGroup>
+
+</Project>

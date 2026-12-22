@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel
 
 using System.Globalization;
-using UBoardSim.Core.Cpu;
 
-namespace UBoardSim.Core.Loading;
+namespace UBoardSim.Avr;
 
 /// <summary>An error in an Intel HEX file, with the 1-based line number where it was found.</summary>
 public sealed class IntelHexException(int lineNumber, string message)

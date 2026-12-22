@@ -5,7 +5,7 @@
 // digital Converter"; ATmega640/1280/1281/2560/2561 datasheet (Atmel document 2549Q), section "ADC - Analog to
 // Digital Converter" (MUX5, the differential inputs, and DIDR2).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

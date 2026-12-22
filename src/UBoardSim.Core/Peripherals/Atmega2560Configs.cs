@@ -4,7 +4,7 @@
 // "Register Summary", "Interrupts" (Table 14-1, Reset and Interrupt Vectors), "External Interrupts", "Power Management
 // and Sleep Modes", "Analog Comparator", "ADC", and "Boot Loader Support"; avr-libc iom2560.h.
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

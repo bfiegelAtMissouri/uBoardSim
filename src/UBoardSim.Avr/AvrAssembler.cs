@@ -2,11 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel
 
 using System.Text;
-using UBoardSim.Core.Boards;
-using UBoardSim.Core.Cpu;
-using UBoardSim.Core.Loading;
 
-namespace UBoardSim.Core.Assembler;
+namespace UBoardSim.Avr;
 
 /// <summary>An error or warning, with the 1-based source line it belongs to.</summary>
 public sealed record AssemblerMessage(int Line, string Text)
@@ -118,14 +115,11 @@ public static class AvrAssembler
             ? Assemble(source, flashBytes, AvrInstructionGroups.Avr6, "ATmega2560")
             : Assemble(source, flashBytes, AvrInstructionGroups.Avr5, "ATmega328P");
 
-    /// <summary>Assembles <paramref name="source"/> for <paramref name="chip"/>: its flash size and its instructions,
-    /// so an instruction the chip does not have is an error, as in avr-as.</summary>
-    public static AssemblyResult Assemble(string source, AvrChipConfig chip) =>
-        Assemble(source, chip.FlashBytes, chip.Instructions, chip.Name);
-
     private const int Atmega2560FlashBytes = 256 * 1024;
 
-    private static AssemblyResult Assemble(string source, int flashBytes, AvrInstructionGroups instructions, string chipName)
+    /// <summary>Assembles <paramref name="source"/> for a chip by its flash size and its instructions, so an instruction
+    /// the chip does not have is an error, as in avr-as; <paramref name="chipName"/> names it in the messages.</summary>
+    public static AssemblyResult Assemble(string source, int flashBytes, AvrInstructionGroups instructions, string chipName)
     {
         string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
         var statements = SplitStatements(sourceLines);

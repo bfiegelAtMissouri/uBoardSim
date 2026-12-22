@@ -4,7 +4,7 @@
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), sections "Watchdog
 // Timer" and "Resetting the AVR" (MCUSR), and the WDTCSR register description.
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

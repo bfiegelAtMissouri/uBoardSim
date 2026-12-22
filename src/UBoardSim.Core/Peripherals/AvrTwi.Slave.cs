@@ -4,7 +4,7 @@
 // Serial Interface" (slave receiver and slave transmitter modes, multi-master arbitration, the status code tables,
 // TWAR and TWAMR).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

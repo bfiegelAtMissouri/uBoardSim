@@ -2,8 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.IO.Compression;
-using UBoardSim.Core.Assembler;
-using UBoardSim.Core.Loading;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
 

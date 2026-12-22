@@ -3,7 +3,7 @@
 
 using System.Net.Sockets;
 using System.Text;
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Debugging;
 

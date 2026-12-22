@@ -6,7 +6,7 @@
 // (JTD, PUD, IVSEL, IVCE); ATtiny25/45/85 datasheet (Atmel document 2586Q), the MCUCR register description (BODS, PUD,
 // SE, SM1:0, BODSE, ISC01:00).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

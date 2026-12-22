@@ -7,6 +7,7 @@
 
 using System.Globalization;
 using System.Text;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
 
 namespace UBoardSim.Core.Debugging;
@@ -147,7 +148,7 @@ public sealed class AvrGdbStub : IGdbStub
         }
         if (32 < bytes.Length)
         {
-            board.Cpu.Data[Cpu.AvrCpu.StatusRegisterAddress] = bytes[32];
+            board.Cpu.Data[AvrCpu.StatusRegisterAddress] = bytes[32];
         }
         if (34 < bytes.Length)
         {
@@ -185,7 +186,7 @@ public sealed class AvrGdbStub : IGdbStub
                 board.Cpu.Data[register] = (byte)value;
                 break;
             case 32:
-                board.Cpu.Data[Cpu.AvrCpu.StatusRegisterAddress] = (byte)value;
+                board.Cpu.Data[AvrCpu.StatusRegisterAddress] = (byte)value;
                 break;
             case 33:
                 board.Cpu.SP = value;

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
-using UBoardSim.Core.Cpu;
 using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Tests;

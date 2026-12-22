@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel
 // Reference: AVR Instruction Set Manual (Atmel document 0856), the opcode of each instruction.
 
-using UBoardSim.Core.Cpu;
 
-namespace UBoardSim.Core.Assembler;
+namespace UBoardSim.Avr;
 
 /// <summary>The operands an instruction takes, which decide how it is encoded.</summary>
 internal enum OperandForm

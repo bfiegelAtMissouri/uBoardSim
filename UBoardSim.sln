@@ -55,6 +55,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UBoardSim.Ucsim.App.Tests",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UBoardSim.Reporting", "src\UBoardSim.Reporting\UBoardSim.Reporting.csproj", "{5B74F27F-857B-46BA-BC5C-518EA78AC890}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UBoardSim.Avr", "src\UBoardSim.Avr\UBoardSim.Avr.csproj", "{9BBAA394-E96F-448C-90DF-433310237311}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -353,6 +355,18 @@ Global
 		{5B74F27F-857B-46BA-BC5C-518EA78AC890}.Release|x64.Build.0 = Release|Any CPU
 		{5B74F27F-857B-46BA-BC5C-518EA78AC890}.Release|x86.ActiveCfg = Release|Any CPU
 		{5B74F27F-857B-46BA-BC5C-518EA78AC890}.Release|x86.Build.0 = Release|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Debug|x64.Build.0 = Debug|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Debug|x86.Build.0 = Debug|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Release|x64.ActiveCfg = Release|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Release|x64.Build.0 = Release|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Release|x86.ActiveCfg = Release|Any CPU
+		{9BBAA394-E96F-448C-90DF-433310237311}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

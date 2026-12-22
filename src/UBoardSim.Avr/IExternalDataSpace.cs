@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
-namespace UBoardSim.Core.Cpu;
+namespace UBoardSim.Avr;
 
 /// <summary>
 /// The data space above internal SRAM, up to 0xFFFF, when an external memory interface maps it: the CPU sends the

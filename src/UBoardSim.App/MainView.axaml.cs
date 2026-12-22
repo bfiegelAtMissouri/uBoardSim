@@ -20,9 +20,8 @@ using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Core.Debugging;
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
-using UBoardSim.Core.Loading;
 using UBoardSim.Core.Peripherals;
 using UBoardSim.Esp32;
 using UBoardSim.Esp32.Boards;
@@ -918,7 +917,7 @@ public partial class MainView : UserControl
             !name.EndsWith(".ihex", StringComparison.OrdinalIgnoreCase);
         if (assembly)
         {
-            var result = AvrAssembler.Assemble(text, BoardKinds.Chip(board.Type));
+            var result = BoardKinds.Chip(board.Type).Assemble(text);
             foreach (var warning in result.Warnings)
             {
                 Message($"{name}: {warning}");
@@ -1127,7 +1126,7 @@ public partial class MainView : UserControl
                     $"(at address 0x{stop.ByteAddress:X4}). Reset starts the program again.");
                 BottomTabs.SelectedIndex = 1;
             };
-            bool measured = UBoardSim.Core.Cpu.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes;
+            bool measured = UBoardSim.Avr.AvrUndefinedOpcodes.Unmeasured != avr.Chip.UndefinedOpcodes;
             int reservedReports = 0;
             avr.Cpu.ReservedOpcodeRun += reserved =>
             {
@@ -1243,7 +1242,7 @@ public partial class MainView : UserControl
             }
             if (isp.FlashWritten)
             {
-                programs[id] = UBoardSim.Core.Loading.IntelHex.WriteFlash(board.Cpu.ProgramMemory);
+                programs[id] = UBoardSim.Avr.IntelHex.WriteFlash(board.Cpu.ProgramMemory);
                 programNames[id] = "Programmed over ISP";
                 Message($"{id}: the flash a programmer wrote is now its program.");
             }
@@ -1378,10 +1377,10 @@ public partial class MainView : UserControl
     /// For a chip whose reserved opcodes have not been measured, the simulator runs them as NOP and says so.
     /// </summary>
     public static string ReservedOpcodeText(string id, string chipName, bool measured,
-        UBoardSim.Core.Cpu.AvrReservedOpcode reserved, UBoardSim.Core.Cpu.AvrCpu cpu)
+        UBoardSim.Avr.AvrReservedOpcode reserved, UBoardSim.Avr.AvrCpu cpu)
     {
         string erased = 0xFFFF == reserved.Opcode ? " (erased flash)" : "";
-        var ran = UBoardSim.Core.Assembler.AvrDisassembler.Disassemble([reserved.Opcode, 0], reserved.ByteAddress);
+        var ran = UBoardSim.Avr.AvrDisassembler.Disassemble([reserved.Opcode, 0], reserved.ByteAddress);
         string start = ".word" == ran.Mnemonic
             ? $"{id} ran 0x{reserved.Opcode:X4} at address 0x{reserved.ByteAddress:X4}, which is no instruction{erased}; "
             : $"{id} ran 0x{reserved.Opcode:X4} at address 0x{reserved.ByteAddress:X4}, " +
@@ -1396,7 +1395,7 @@ public partial class MainView : UserControl
         }
         int word = reserved.ByteAddress / 2;
         ushort next = word + 1 < cpu.ProgramMemory.Length ? cpu.ProgramMemory[word + 1] : (ushort)0;
-        var instruction = UBoardSim.Core.Assembler.AvrDisassembler.Disassemble([reserved.RanAs, next], reserved.ByteAddress);
+        var instruction = UBoardSim.Avr.AvrDisassembler.Disassemble([reserved.RanAs, next], reserved.ByteAddress);
         string text = 0 == instruction.Operands.Length
             ? instruction.Mnemonic.ToUpperInvariant()
             : $"{instruction.Mnemonic.ToUpperInvariant()} {instruction.Operands}";

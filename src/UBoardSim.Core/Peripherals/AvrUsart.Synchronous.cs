@@ -3,7 +3,7 @@
 // Reference: ATmega48A/PA/88A/PA/168A/PA/328/P datasheet (Microchip document DS40002061A), sections "USART0"
 // (synchronous operation, the XCK pin, UCPOL) and "USARTSPI - USART in SPI Mode" (MSPIM).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

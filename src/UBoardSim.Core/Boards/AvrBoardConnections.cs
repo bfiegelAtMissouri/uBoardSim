@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Components;
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Core.Boards;

@@ -4,7 +4,7 @@
 
 using System.Globalization;
 using UBoardSim.Core.Boards;
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Debugging;
 

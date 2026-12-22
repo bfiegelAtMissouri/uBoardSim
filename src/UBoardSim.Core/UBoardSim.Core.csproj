@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UBoardSim.Components\UBoardSim.Components.csproj" />
+    <ProjectReference Include="..\UBoardSim.Avr\UBoardSim.Avr.csproj" />
     <ProjectReference Include="..\UBoardSim.Arm\UBoardSim.Arm.csproj" />
     <ProjectReference Include="..\UBoardSim.Xtensa\UBoardSim.Xtensa.csproj" />
     <ProjectReference Include="..\UBoardSim.RiscV\UBoardSim.RiscV.csproj" />

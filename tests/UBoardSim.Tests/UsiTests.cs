@@ -4,7 +4,7 @@
 using UBoardSim.Circuit;
 using UBoardSim.Components;
 using UBoardSim.Circuit.Simulation;
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Peripherals;
 

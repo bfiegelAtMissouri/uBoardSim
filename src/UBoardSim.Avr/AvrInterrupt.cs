@@ -4,7 +4,7 @@
 // Reference: AVR Instruction Set Manual (Atmel document 0856), and the interrupt response time in the ATmega328P
 // datasheet (Microchip document DS40002061A), section "Interrupt Response Time".
 
-namespace UBoardSim.Core.Cpu;
+namespace UBoardSim.Avr;
 
 /// <summary>Taking an interrupt.</summary>
 public static class AvrInterrupt

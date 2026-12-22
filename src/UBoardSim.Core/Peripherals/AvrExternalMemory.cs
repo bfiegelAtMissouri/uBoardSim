@@ -5,7 +5,7 @@
 // release of port C pins).
 
 using UBoardSim.Components;
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

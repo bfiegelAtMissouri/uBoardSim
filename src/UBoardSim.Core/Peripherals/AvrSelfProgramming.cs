@@ -6,7 +6,7 @@
 // "Self-Programming the Flash" (SPMCSR's RSIG, CTPB, RFLB, PGWRT, PGERS, and SPMEN, and the 4.5 ms maximum of a flash
 // write).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

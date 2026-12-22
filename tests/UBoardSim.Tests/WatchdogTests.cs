@@ -3,7 +3,7 @@
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Core.Boards;
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Tests;

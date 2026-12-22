@@ -7,7 +7,7 @@
 // datasheets, for their pins, page sizes, and wait delays.
 
 using UBoardSim.Core.Boards;
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

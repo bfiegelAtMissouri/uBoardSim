@@ -7,7 +7,7 @@
 // (GTCCR PSR10); ATtiny25/45/85 datasheet (Atmel document 2586Q), section "Timer/Counter Prescaler" (GTCCR TSM and
 // PSR0).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

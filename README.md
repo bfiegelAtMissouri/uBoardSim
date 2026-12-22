@@ -1627,13 +1627,12 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 
 | Path | Contents |
 |:--|:--|
-| `src/UBoardSim.Core/Cpu/` | The CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), and interrupt entry (`AvrInterrupt`). No dependencies. |
+| `src/UBoardSim.Avr/` | The AVR core: the CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), interrupt entry (`AvrInterrupt`), the assembler (`AvrAssembler`) with its expression evaluator and instruction set, the disassembler (`AvrDisassembler`), and the Intel HEX reader and writer (`IntelHex`). It knows no chip and no board |
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the analog comparator (`AvrAnalogComparator`), the TWI (`AvrTwi`), sleep and PRR (`AvrPowerManagement`), MCUCR
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
 | `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, the bare ATmega328P (`Atmega328pChip`), and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal` and `ByteSerialConnection` (a USB serial port's whole bytes), both `ISerialConnection` for the Serial Monitor, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, `StaticRam`, `Vl53l1x`, `Lsm6dsox`, `Bme280`, `Max17048`, and `Drv2605` |
-| `src/UBoardSim.Core/Loading/` | The Intel HEX reader and writer (`IntelHex`) |
 | `src/UBoardSim.Circuit/Boards/` | The Raspberry Pi Pico and Pico 2 around their chips (`PicoBoard`: the LED, BOOTSEL, USB, UART0's console, the pads' drive and the pins driven from outside), shared by the Pico window and the breadboard, and the part types of the Raspberry Pi and ESP32 boards (`PicoParts`, `EspParts`) |
 | `src/UBoardSim.Circuit/Analog/` | The analog IC catalog (`AnalogCatalog`: timers, comparators, op-amps, Darlington arrays, regulators); `CircuitSimulation.Analog.cs` builds them in the circuit |
 | `src/UBoardSim.Circuit/Chips/` | The logic chip catalog (`ChipCatalog`: each chip's pins, family, and behavior) and the behaviors (`LogicChip`, with gates, flip-flops, counters, decoders, selectors, buffers, registers, and switches in `Behaviors.cs`); `ChipBinding` connects a chip's pins to the circuit |
@@ -1641,7 +1640,6 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.App/` | The app's user interface (Avalonia): the main view (`MainView`: menus, parts list, settings, Serial Monitor, messages, and nets), the breadboard view (`BreadboardCanvas`, with each part's drawing in `PartArt` and the running design's LEDs, digits, and screens in `RunState`), the schematic view (`SchematicCanvas`, laid out by `SchematicLayout`), undo (`EditHistory`), and the real-time loop (`SimulationRunner`) |
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
-| `src/UBoardSim.Core/Assembler/` | The assembler (`AvrAssembler`), its expression evaluator, the ATmega328P instruction set, and the disassembler (`AvrDisassembler`) |
 | `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`), for multicore chips (`MultiCoreGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`), and the ESP32-C3 and ESP32-C6 (`RiscVGdbStub`) |
 | `src/UBoardSim.Debug/` | A debugger's control of a multicore chip (`CoreExecutionControl`): breakpoints, watchpoints, single steps of one core, and halts, for the Arm, Xtensa, and RISC-V chips. No dependencies. |
 | `tests/UBoardSim.App.Tests/` | Tests of the app's user interface, run without a screen (Avalonia's headless platform) |
@@ -2422,8 +2420,9 @@ core the same way:
 - The chip (`UBoardSim.Rp2040`, `UBoardSim.Esp32`, `UBoardSim.Mc68hc11`) is a separate project with plain type names
   in its own namespace: the memory map, the peripherals, and the bus that connects them to the core.
 
-The AVR does not yet follow the pattern: its core is in `UBoardSim.Core` with the boards, reaches memory through
-read and write hooks rather than a bus interface, and runs its clock events inside the CPU (`GAPS.md`, U2). The
+The AVR's core, `UBoardSim.Avr`, does not yet follow the whole pattern: it reaches memory through read and write hooks
+rather than a bus interface, and runs its clock events inside the CPU (`GAPS.md`, U2). Its chips and boards are in
+`UBoardSim.Core`. The
 68HC11's debug target is `IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements; uCSim's processor
 interface (`IProcessor`, in `UBoardSim.Ucsim`) gives it with each processor.
 

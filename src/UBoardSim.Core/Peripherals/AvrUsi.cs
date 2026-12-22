@@ -5,7 +5,7 @@
 // between USIWM1:0 and the USI Operation" and "Relations between the USICS1:0 and USICLK Setting"; Atmel application
 // notes AVR310 (USI TWI master) and AVR312 (USI TWI slave).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

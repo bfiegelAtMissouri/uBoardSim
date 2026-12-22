@@ -3,7 +3,7 @@
 // Reference: AVR Instruction Set Manual (Atmel document 0856), "Instruction Set Summary" and each instruction's
 // availability; the Instruction Set Summary of each chip's datasheet.
 
-namespace UBoardSim.Core.Cpu;
+namespace UBoardSim.Avr;
 
 /// <summary>
 /// The AVR instructions that only some chips have. Every chip has the rest of the AVR instruction set, MOVW, LPM

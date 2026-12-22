@@ -2,9 +2,7 @@
 // Ported from avr8js, src/cpu/cpu.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
-using UBoardSim.Core.Peripherals;
-
-namespace UBoardSim.Core.Cpu;
+namespace UBoardSim.Avr;
 
 /// <summary>
 /// Called when an instruction writes a data-space address that has a hook. Return true to keep the CPU from storing
@@ -200,11 +198,9 @@ public sealed class AvrCpu
         UnsupportedInstruction?.Invoke(Unsupported);
     }
 
-    /// <summary>The GPIO ports attached to this CPU, in the order they were created.</summary>
-    public List<AvrIoPort> GpioPorts { get; } = [];
-
-    /// <summary>The GPIO ports by the data-space address of their PORTx register.</summary>
-    public Dictionary<int, AvrIoPort> GpioByPort { get; } = [];
+    /// <summary>What the chip around the core keeps with it, for its peripherals to find one another; the core does not
+    /// use it.</summary>
+    public object? ChipState { get; set; }
 
     /// <summary>Called by the WDR instruction. The watchdog peripheral attaches here to see watchdog resets.</summary>
     public Action OnWatchdogReset { get; set; } = () => { };

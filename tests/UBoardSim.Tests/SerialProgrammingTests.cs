@@ -250,8 +250,8 @@ public class SerialProgrammingTests
         WaitReady(chip, Atmega);
         Assert.True(chip.SerialProgramming.FlashWritten);
         Assert.True(chip.SerialProgramming.FusesChanged); // chip erase cleared the lock bits
-        string hex = UBoardSim.Core.Loading.IntelHex.WriteFlash(chip.Cpu.ProgramMemory);
+        string hex = UBoardSim.Avr.IntelHex.WriteFlash(chip.Cpu.ProgramMemory);
         Assert.Equal(":100000000C94FFFFFFFFFFFFFFFFFFFFFFFFFFFF5E\n:00000001FF\n", hex);
-        Assert.Equal(":00000001FF\n", UBoardSim.Core.Loading.IntelHex.WriteFlash(new ushort[64].Select(_ => (ushort)0xFFFF).ToArray()));
+        Assert.Equal(":00000001FF\n", UBoardSim.Avr.IntelHex.WriteFlash(new ushort[64].Select(_ => (ushort)0xFFFF).ToArray()));
     }
 }

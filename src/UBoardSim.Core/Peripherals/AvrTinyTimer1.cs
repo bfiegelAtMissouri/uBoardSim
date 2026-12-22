@@ -3,7 +3,7 @@
 // Reference: ATtiny25/45/85 datasheet (Atmel document 2586Q), sections "8-bit Timer/Counter1" (TCCR1, GTCCR, TCNT1,
 // OCR1A, OCR1B, OCR1C, TIMSK, TIFR, PLLCSR) and "System Clock and Clock Options" (the PLL).
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 

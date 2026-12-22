@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel
 
-namespace UBoardSim.Core.Assembler;
+namespace UBoardSim.Avr;
 
 /// <summary>An error in a source line, reported with its line number.</summary>
 public sealed class AssemblerException(string message) : Exception(message);

@@ -4,8 +4,7 @@
 // 2560/2561 datasheet (Atmel document 2549Q), sections "Resetting the AVR", "Register Summary", and "Sleep Modes".
 
 using UBoardSim.Components;
-using UBoardSim.Core.Cpu;
-using UBoardSim.Core.Loading;
+using UBoardSim.Avr;
 using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Core.Boards;

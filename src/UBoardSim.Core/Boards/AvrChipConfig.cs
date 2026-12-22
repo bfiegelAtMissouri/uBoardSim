@@ -4,7 +4,7 @@
 // 2560/2561 datasheet (Atmel document 2549Q): memory sizes, "System and Reset Characteristics", and the register
 // summaries; ATtiny25/45/85 datasheet (Atmel document 2586Q), the same sections.
 
-using UBoardSim.Core.Cpu;
+using UBoardSim.Avr;
 using UBoardSim.Core.Peripherals;
 
 namespace UBoardSim.Core.Boards;
@@ -12,6 +12,9 @@ namespace UBoardSim.Core.Boards;
 /// <summary>A microcontroller: its memory sizes, its peripherals' configurations, and its reset characteristics.</summary>
 public sealed record AvrChipConfig
 {
+    /// <summary>Assembles <paramref name="source"/> for this chip: its flash size and its instructions.</summary>
+    public AssemblyResult Assemble(string source) => AvrAssembler.Assemble(source, FlashBytes, Instructions, Name);
+
     /// <summary>The part name, such as "ATmega328P".</summary>
     public required string Name { get; init; }
 

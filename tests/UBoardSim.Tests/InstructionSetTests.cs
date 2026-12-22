@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Circuit.Simulation;
-using UBoardSim.Core.Assembler;
+using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
-using UBoardSim.Core.Cpu;
 using UBoardSim.Core.Debugging;
 
 namespace UBoardSim.Tests;
@@ -341,7 +340,7 @@ public class InstructionSetTests
         var chip = BoardKinds.Chip(type);
         void Check(string source, string mnemonic, bool has)
         {
-            var result = AvrAssembler.Assemble(source, chip);
+            var result = chip.Assemble(source);
             if (has)
             {
                 Assert.True(result.Succeeded, string.Join('\n', result.Errors));
@@ -369,11 +368,11 @@ public class InstructionSetTests
     [Fact(DisplayName = "ATmega2560: ELPM, EIJMP, and EICALL assemble to avr-as's encodings")]
     public void ExtendedEncodings()
     {
-        var result = AvrAssembler.Assemble("elpm\nelpm r5, Z\nelpm r5, Z+\neijmp\neicall\n", AvrChipConfigs.Atmega2560);
+        var result = AvrChipConfigs.Atmega2560.Assemble("elpm\nelpm r5, Z\nelpm r5, Z+\neijmp\neicall\n");
         Assert.True(result.Succeeded, string.Join('\n', result.Errors));
         Assert.Equal([0xD8, 0x95, 0x56, 0x90, 0x57, 0x90, 0x19, 0x94, 0x19, 0x95], result.ToBinary());
         Assert.Equal("Line 1: elpm reads through Z or Z+, not \"X\"",
-            Assert.Single(AvrAssembler.Assemble("elpm r5, X", AvrChipConfigs.Atmega2560).Errors).ToString());
+            Assert.Single(AvrChipConfigs.Atmega2560.Assemble("elpm r5, X").Errors).ToString());
     }
 
     /// <summary>Runs <paramref name="opcode"/> at word 0 of a fresh chip, followed by NOPs, with r20 = 0x14, r31:r30 =
