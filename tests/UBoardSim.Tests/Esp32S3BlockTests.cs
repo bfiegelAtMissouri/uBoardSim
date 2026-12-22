@@ -19,12 +19,12 @@ public class Esp32S3BlockTests
         return bytes;
     }
 
-    static void WriteBytes(IEspDevice device, uint offset, ReadOnlySpan<byte> bytes)
+    static void WriteBytes(EspDevice device, uint offset, ReadOnlySpan<byte> bytes)
     {
         for (int i = 0; bytes.Length > i; i += 4) device.Write(offset + (uint)i, BitConverter.ToUInt32(bytes[i..]));
     }
 
-    static byte[] ReadBytes(IEspDevice device, uint offset, int count)
+    static byte[] ReadBytes(EspDevice device, uint offset, int count)
     {
         var bytes = new byte[count];
         for (int i = 0; count > i; i += 4) BitConverter.TryWriteBytes(bytes.AsSpan(i), device.Read(offset + (uint)i));
@@ -173,7 +173,7 @@ public class Esp32S3BlockTests
     public void TwaiFrames()
     {
         var twai = new Twai();
-        IEspDevice device = twai;
+        EspDevice device = twai;
         var sent = new List<TwaiFrame>();
         twai.FrameSent = sent.Add;
         bool nodes = false;
@@ -389,7 +389,7 @@ public class Esp32S3MoreBlockTests
         for (int i = 0; program.Length > i; ++i) BitConverter.TryWriteBytes(memory.AsSpan(4 * i), program[i]);
         var gpio = new Gpio();
         rtc.RtcGpioDrive = gpio.SetRtcDrive;
-        IEspDevice device = rtc;
+        EspDevice device = rtc;
         rtc.Write(0x104, 1u << 23);                        // COCPU_SEL: the FSM
         rtc.Write(0x134, 1000u << 8);                      // 1000 slow cycles between runs
         rtc.Write(0xFC, 1u << 31);                         // ULP timer on, PC 0
@@ -419,7 +419,7 @@ public class Esp32S3MoreBlockTests
         var memory = new byte[0x2000];
         code.CopyTo(memory, 0);
         rtc.Ulp.Memory = memory;
-        IEspDevice device = rtc;
+        EspDevice device = rtc;
         rtc.Write(0xFC, 1u << 31);                         // ULP timer on; COCPU_SEL 0: RISC-V
         device.Tick(20);
         Assert.False(rtc.Ulp.Running);
@@ -476,7 +476,7 @@ public class Esp32S3MoreBlockTests
         adc.Write(0x04, 250u << 12 | 1u << 24);            // 5 MHz / 2 / 250 = 10 kHz
         adc.Write(0x6C, 8 | 1u << 31);                     // DMA, EOF every 8 conversions
         Assert.Equal(10_000, adc.SampleRate, 6);
-        ((IEspDevice)adc).Tick(80_000);                    // 1 ms
+        ((EspDevice)adc).Tick(80_000);                    // 1 ms
         Assert.Equal(10 * 4, conversions.Count);
         Assert.Equal(32, eof);
         uint word = BitConverter.ToUInt32(conversions.ToArray(), 0);
@@ -519,7 +519,7 @@ public class Esp32S3InterruptAndBridgeTests
         var memory = new byte[0x2000];
         code.CopyTo(memory, 0);
         rtc.Ulp.Memory = memory;
-        IEspDevice device = rtc;
+        EspDevice device = rtc;
         uint Word(int address) => BitConverter.ToUInt32(memory, address);
         rtc.Write(0xFC, 1u << 31);                         // ULP timer on; COCPU_SEL 0: RISC-V
         device.Tick(10);
@@ -732,7 +732,7 @@ public class Esp32S3InterruptAndBridgeTests
         uhci.Write(0x00, 0x0828);
         uhci.Write(0x58, 0x41414141);                      // Q4 WORD0
         uhci.Write(0x34, 1u << 7 | 4u << 4);               // ALWAYS_SEND_EN, Q4
-        ((IEspDevice)uhci).Tick(80_000);
+        ((EspDevice)uhci).Tick(80_000);
         Assert.Equal("C041C0C041C0C041C0", Convert.ToHexString(wire.ToArray()));
         Assert.Equal(Uhci.SendAlways, uhci.Read(0x04) & Uhci.SendAlways);
     }
@@ -768,7 +768,7 @@ public class Esp32S3InterruptAndBridgeTests
         var rtc = new RtcControl();
         bool touching = false;
         rtc.TouchReading = pad => 6 == pad && touching ? RtcControl.TouchUntouched + 5000 : RtcControl.TouchUntouched;
-        IEspDevice device = rtc;
+        EspDevice device = rtc;
         rtc.Write(0x110, 1u << (10 + 6));                   // TOUCH_SCAN_PAD_MAP: pad 6
         rtc.Write(0x108, 100);                              // TOUCH_SLEEP_CYCLES
         rtc.Write(0x864 + 4 * 5, 2000);                     // SENS_SAR_TOUCH_THRES6

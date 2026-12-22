@@ -57,7 +57,7 @@ public readonly record struct I2sFrame(ulong Data, ulong Ws, int Length)
 /// OUT_AUTO_WRBACK (bit 6) clears each used descriptor's owner bit. Descriptors in a ring (the ESP-IDF drivers' way)
 /// are read round and round.
 /// </summary>
-public sealed class ClassicI2s : IEspDevice
+public sealed class ClassicI2s : EspDevice
 {
     public const int FifoLength = 64;
     const uint PutDataBit = 1u << 1, EmptyBit = 1u << 5;
@@ -143,7 +143,7 @@ public sealed class ClassicI2s : IEspDevice
     /// <summary>The number of frames sent since reset, repeats included.</summary>
     public ulong FramesSent { get; private set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
     bool Started => 0 != (ram.Read(0x08) & (1u << 4));
     bool StopWhenEmpty => 0 != (ram.Read(0xA0) & (1u << 8));
@@ -190,16 +190,16 @@ public sealed class ClassicI2s : IEspDevice
         return raw;
     }
 
-    public ulong InterruptSources => 0 != (Raw() & ram.Read(0x14)) ? 1ul : 0;
+    public override ulong InterruptSources => 0 != (Raw() & ram.Read(0x14)) ? 1ul : 0;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x0C => Raw(),
         0x10 => Raw() & ram.Read(0x14),
         _ => ram.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -415,7 +415,7 @@ public sealed class ClassicI2s : IEspDevice
         return new I2sFrame(data, ws, length);
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (!Started) return;
         var (period, scale) = FrameTime();
@@ -438,7 +438,7 @@ public sealed class ClassicI2s : IEspDevice
         }
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {

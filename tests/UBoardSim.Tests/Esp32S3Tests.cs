@@ -46,7 +46,7 @@ public class Esp32S3Tests
         var rmt = new Rmt();
         var frames = new List<(int Channel, bool[] Bits)>();
         rmt.FrameSent = (channel, bits) => frames.Add((channel, bits));
-        IEspDevice device = rmt;
+        EspDevice device = rmt;
         // A WS2812 1 (long high, short low), a 0 (short high, long low), and the end marker.
         rmt.Write(0x800, 0x0010_8030);
         rmt.Write(0x804, 0x0030_8010);
@@ -67,7 +67,7 @@ public class Esp32S3Tests
     public void I2cRegisterRead()
     {
         var i2c = new I2c();
-        IEspDevice device = i2c;
+        EspDevice device = i2c;
         i2c.Devices.Add(new UBoardSim.Components.Lsm6dsox());
         i2c.Write(0x28, I2c.TransComplete | I2c.Nack);
         // RSTART; WRITE 2 (address and register, checking the acknowledge); RSTART; WRITE 1 (address, read);
@@ -98,7 +98,7 @@ public class Esp32S3Tests
     {
         var gpio = new Gpio();
         var ledc = new Ledc();
-        IEspDevice device = ledc;
+        EspDevice device = ledc;
         ledc.Write(0xD0, 1);                                   // LEDC_CONF: APB clock
         // Timer 0: 10-bit resolution, divider 80 (80 MHz / 80 / 1024 = 976.5625 Hz), PARA_UP.
         ledc.Write(0xA0, 10 | (80u * 256) << 4 | 1u << 25);
@@ -217,10 +217,10 @@ public class Esp32S3Tests
         const ulong ApbPerFrame = 80_000_000 / 8000;
         i2s.Tick(3 * ApbPerFrame);
         Assert.Equal([[100, -100], [2000, -2000], [30000, -30000]], frames);
-        Assert.Equal(0u, ((IEspDevice)i2s).InterruptSources);
+        Assert.Equal(0u, ((EspDevice)i2s).InterruptSources);
         i2s.Tick(ApbPerFrame);                            // the DMA has no more data
         Assert.Equal(4, frames.Count);
-        Assert.Equal(1u, ((IEspDevice)i2s).InterruptSources);
+        Assert.Equal(1u, ((EspDevice)i2s).InterruptSources);
     }
 
     [Fact(DisplayName = "ESP32-S3: an MCPWM generator's actions give its PWM, a timer raises TEZ, and a capture channel latches an edge")]
@@ -245,7 +245,7 @@ public class Esp32S3Tests
 
         pwm.Write(0x110, 1u << 3);                         // TIMER0_TEZ interrupt
         const ulong ApbPerTimerTick = 80;
-        IEspDevice device = pwm;
+        EspDevice device = pwm;
         device.Tick(500 * ApbPerTimerTick);
         Assert.Equal(500u, pwm.Read(0x10) & 0xFFFF);       // TIMER0_STATUS value
         Assert.Equal(0ul, device.InterruptSources);
@@ -337,12 +337,12 @@ public class Esp32S3Tests
         Assert.Equal(260u, pwm.Read(0x20) & 0xFFFF);
     }
 
-    static void WriteWords(IEspDevice device, uint offset, ReadOnlySpan<byte> bytes)
+    static void WriteWords(EspDevice device, uint offset, ReadOnlySpan<byte> bytes)
     {
         for (int i = 0; bytes.Length > i; i += 4) device.Write(offset + (uint)i, BitConverter.ToUInt32(bytes[i..]));
     }
 
-    static byte[] ReadWords(IEspDevice device, uint offset, int count)
+    static byte[] ReadWords(EspDevice device, uint offset, int count)
     {
         var bytes = new byte[count];
         for (int i = 0; count > i; i += 4) BitConverter.TryWriteBytes(bytes.AsSpan(i), device.Read(offset + (uint)i));
@@ -443,14 +443,14 @@ public class Esp32S3Tests
         Assert.Equal(0u, spi.Read(0x00) & (1u << 24));
         Assert.Equal(0x00C3_B2A1u, spi.Read(0x98) & 0x00FF_FFFF); // received into W0
         Assert.Equal(24u, spi.Read(0xE4) & 0x3FFFF);       // SLAVE1 DATA_BITLEN
-        Assert.Equal(1ul, ((IEspDevice)spi).InterruptSources);
+        Assert.Equal(1ul, ((EspDevice)spi).InterruptSources);
     }
 
     [Fact(DisplayName = "ESP32-S3: a timer group watchdog interrupts, then resets unless fed, and takes writes only when unlocked")]
     public void TimerGroupWatchdog()
     {
         var group = new TimerGroup();
-        IEspDevice device = group;
+        EspDevice device = group;
         var resets = new List<uint>();
         group.ResetRequested = resets.Add;
         // TIMG_WDTWPROTECT resets to the key (TRM register 12.17), so the watchdog is unlocked after a reset.
@@ -494,7 +494,7 @@ public class Esp32S3Tests
     public void RtcSleep()
     {
         var rtc = new RtcControl();
-        IEspDevice device = rtc;
+        EspDevice device = rtc;
         bool pin3 = false;
         rtc.PinLevel = pin => 3 == pin && pin3;
         // Light sleep with the timer: wake at slow clock tick 1000.
@@ -571,21 +571,21 @@ public class Esp32S3Tests
         var systimer = new Systimer();
         systimer.Write(0x0, 0x4100_0000);            // unit 0 and comparator 0 on
         systimer.Write(0x64, 1);                     // interrupt enable
-        ((IEspDevice)systimer).Tick(100);
+        ((EspDevice)systimer).Tick(100);
         systimer.Write(0x20, 50);                    // target 50, behind the counter
         systimer.Write(0x50, 1);                     // load: arm
-        Assert.Equal(0ul, ((IEspDevice)systimer).InterruptSources);
-        ((IEspDevice)systimer).Tick(1);
-        Assert.Equal(1ul, ((IEspDevice)systimer).InterruptSources);
+        Assert.Equal(0ul, ((EspDevice)systimer).InterruptSources);
+        ((EspDevice)systimer).Tick(1);
+        Assert.Equal(1ul, ((EspDevice)systimer).InterruptSources);
 
         var group = new TimerGroup();
         group.Write(0x0, (1u << 31) | (1u << 30) | (2u << 13) | (1u << 10));   // enabled, counting up, divider 2, alarm on
         group.Write(0x10, 10);                       // alarm at 10
         group.Write(0x70, 1);
-        ((IEspDevice)group).Tick(19);                // 9 counts
-        Assert.Equal(0ul, ((IEspDevice)group).InterruptSources);
-        ((IEspDevice)group).Tick(1);                 // 10
-        Assert.Equal(1ul, ((IEspDevice)group).InterruptSources);
+        ((EspDevice)group).Tick(19);                // 9 counts
+        Assert.Equal(0ul, ((EspDevice)group).InterruptSources);
+        ((EspDevice)group).Tick(1);                 // 10
+        Assert.Equal(1ul, ((EspDevice)group).InterruptSources);
     }
 
     [Fact(DisplayName = "ESP32-S3: SPI1 reads the flash's JEDEC ID and data with user commands")]

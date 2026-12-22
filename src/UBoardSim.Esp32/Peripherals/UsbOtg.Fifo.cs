@@ -28,13 +28,13 @@ public sealed partial class UsbOtg
 
     /// <summary>The blocks after the registers': the FIFO of endpoint <paramref name="endpoint"/>, at every address of its
     /// 4 KB.</summary>
-    public IEspDevice Fifo(int endpoint) => new FifoWindow(this, endpoint);
+    public EspDevice Fifo(int endpoint) => new FifoWindow(this, endpoint);
 
-    sealed class FifoWindow(UsbOtg core, int endpoint) : IEspDevice
+    sealed class FifoWindow(UsbOtg core, int endpoint) : EspDevice
     {
-        public uint Read(uint offset) => core.ReadFifo();
+        public override uint Read(uint offset) => core.ReadFifo();
 
-        public WriteEffect Write(uint offset, uint value)
+        public override WriteEffect Write(uint offset, uint value)
         {
             core.WriteFifo(endpoint, value);
             return WriteEffect.None;

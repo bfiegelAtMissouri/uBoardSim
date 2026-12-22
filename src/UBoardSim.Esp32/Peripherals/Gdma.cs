@@ -46,7 +46,7 @@ public sealed record GdmaLayout(int Channels, uint ChannelBase, GdmaInterrupts I
 /// <see cref="GdmaTransfers"/>); this class holds the channel state and interrupts. The C3's and C6's channel
 /// registers are the S3's in a different order, and they reach the same state.
 /// </summary>
-public sealed class Gdma : IEspDevice
+public sealed class Gdma : EspDevice
 {
     public const uint ChannelStride = 0xC0;
     /// <summary>The ESP32-S3's base for descriptor links, which hold the low 20 bits of an internal SRAM address.
@@ -105,7 +105,7 @@ public sealed class Gdma : IEspDevice
 
     /// <summary>Source bits 0 to n - 1: the OUT halves of channels 0 to n - 1; bits n to 2n - 1: the IN halves. With
     /// one interrupt per channel (<see cref="GdmaInterrupts.PerChannel"/>), bit i is channel i, either half.</summary>
-    public ulong InterruptSources
+    public override ulong InterruptSources
     {
         get
         {
@@ -173,7 +173,7 @@ public sealed class Gdma : IEspDevice
         return channel * ChannelStride + (output ? 0x68u : 0x08u) + relative % 0x10;
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0 == Layout.ChannelBase) return ReadS3(offset);
         if (Layout.ChannelBase <= offset && Layout.ChannelBase + Channels * ChannelStride > offset)
@@ -195,7 +195,7 @@ public sealed class Gdma : IEspDevice
         return other.Read(offset);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0 == Layout.ChannelBase) return WriteS3(offset, value);
         if (Layout.ChannelBase <= offset && Layout.ChannelBase + Channels * ChannelStride > offset)

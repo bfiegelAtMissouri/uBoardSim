@@ -16,7 +16,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// PLDMND; the end of the transfer raises RINTSTS data transfer over (and auto command done after SEND_AUTO_STOP)
 /// and IDSTS RI or TI. Transfers take no time; the clock dividers, bus width, and FIFO mode are not modeled.
 /// </summary>
-public sealed class SdHost : IEspDevice
+public sealed class SdHost : EspDevice
 {
     const uint Control = 0x00, CardDetect = 0x50, WriteProtect = 0x54, Command = 0x2C, Argument = 0x28;
     const uint Response0 = 0x30, IntMask = 0x24, MaskedStatus = 0x40, RawStatus = 0x44, Status = 0x48, ByteCount = 0x20;
@@ -45,11 +45,11 @@ public sealed class SdHost : IEspDevice
     SdCard? pendingCard;
     uint descriptor;
 
-    public ulong InterruptSources =>
+    public override ulong InterruptSources =>
         0 != (rawStatus & registers.Read(IntMask)) && 0 != (registers.Read(Control) & (1u << 4))
         || 0 != (dmaStatus & registers.Read(DmaInterruptEnable)) ? 1ul : 0ul;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -69,7 +69,7 @@ public sealed class SdHost : IEspDevice
         }
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

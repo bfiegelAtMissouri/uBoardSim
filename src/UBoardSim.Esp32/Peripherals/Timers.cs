@@ -9,7 +9,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// The system timer: two 52-bit units counting at 16 MHz and three comparators, each a one-shot alarm armed by its LOAD
 /// register (it fires once the unit reaches the target, also when armed behind it) or periodic.
 /// </summary>
-public sealed class Systimer : IEspDevice
+public sealed class Systimer : EspDevice
 {
     const ulong UnitMask = (1ul << 52) - 1;
     uint conf = 0x4600_0000;
@@ -23,9 +23,9 @@ public sealed class Systimer : IEspDevice
     uint interruptEnable;
     uint interruptRaw;
 
-    public ClockDomain? Clock => ClockDomain.Systimer;
+    public override ClockDomain? Clock => ClockDomain.Systimer;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         for (int u = 0; 2 > u; ++u)
             if (0 != (conf & (1u << (30 - u)))) unit[u] = (unit[u] + ticks) & UnitMask;
@@ -51,7 +51,7 @@ public sealed class Systimer : IEspDevice
         }
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -84,7 +84,7 @@ public sealed class Systimer : IEspDevice
 
     static ulong WithLow(ulong v, uint low) => (v & ~0xFFFF_FFFFul) | low;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x0 => conf,
         0x4 or 0x8 => 1u << 29,
@@ -104,7 +104,7 @@ public sealed class Systimer : IEspDevice
         _ => 0,
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -137,13 +137,13 @@ public sealed class Systimer : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => interruptRaw & interruptEnable & 7;
+    public override ulong InterruptSources => interruptRaw & interruptEnable & 7;
 }
 
 /// <summary>A timer group: two 54-bit timers on the APB clock with a prescaler and an alarm (one on the ESP32-C3, see
 /// <see cref="Timers"/>), the main system watchdog with its four stages (interrupt, CPU reset, or system reset; its
 /// flash boot mode is not modeled), and the RTC slow clock calibration register (always ready).</summary>
-public sealed class TimerGroup : IEspDevice
+public sealed class TimerGroup : EspDevice
 {
     const ulong WidthMask = (1ul << 54) - 1;
     const ulong XtalHz = 40_000_000;
@@ -272,7 +272,7 @@ public sealed class TimerGroup : IEspDevice
     /// <summary>Called with a reset cause when the watchdog resets the chip.</summary>
     public Action<uint>? ResetRequested { get; set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
     bool WatchdogOn => 0 != (watchdogConfig0 & (1u << 31));
 
@@ -282,7 +282,7 @@ public sealed class TimerGroup : IEspDevice
     /// USE_XTAL (WDTCONFIG0 bit 21) is set.</summary>
     ulong WatchdogTickLength => 0 != (watchdogConfig0 & (1u << 21)) ? WatchdogPrescale * 2 : WatchdogPrescale;
 
-    public void Tick(ulong apbTicks)
+    public override void Tick(ulong apbTicks)
     {
         for (int i = 0; Timers > i; ++i)
         {
@@ -308,7 +308,7 @@ public sealed class TimerGroup : IEspDevice
         }
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -324,7 +324,7 @@ public sealed class TimerGroup : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x24 > offset) return timers[0].Read(offset);
         if (0x48 > offset) return 1 < Timers ? timers[1].Read(offset - 0x24) : ram.Read(offset);
@@ -344,7 +344,7 @@ public sealed class TimerGroup : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x24 > offset) timers[0].Write(offset, value);
         else if (0x48 > offset)
@@ -379,7 +379,7 @@ public sealed class TimerGroup : IEspDevice
 
     /// <summary>The group's interrupt sources in the order of its INT registers: the timers', then the watchdog's.
     /// </summary>
-    public ulong InterruptSources => interruptRaw & interruptEnable & ((WatchdogInterrupt << 1) - 1);
+    public override ulong InterruptSources => interruptRaw & interruptEnable & ((WatchdogInterrupt << 1) - 1);
 }
 
 /// <summary>
@@ -407,7 +407,7 @@ public sealed class TimerGroup : IEspDevice
 /// RTC_GPIO_PINn INT_TYPE sets it: 1 rising edge, 2 falling edge, 3 either edge, 4 low level, 5 high level.
 /// </para>
 /// </summary>
-public sealed class RtcControl : IEspDevice
+public sealed class RtcControl : EspDevice
 {
     public const uint ResetPowerOn = 1, ResetSoftwareSystem = 3, ResetDeepSleep = 5, ResetRtcWatchdogSystem = 9,
         ResetSoftwareCpu = 12, ResetRtcWatchdogCpu = 13, ResetRtcWatchdogRtc = 16;
@@ -438,7 +438,7 @@ public sealed class RtcControl : IEspDevice
     ulong touchElapsed;
 
     /// <summary>The RTC_CORE interrupt: RTC_CNTL_INT_RAW and INT_ENA.</summary>
-    public ulong InterruptSources => 0 != (Ram.Read(0x44) & Ram.Read(0x40)) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (Ram.Read(0x44) & Ram.Read(0x40)) ? 1ul : 0ul;
 
     /// <summary>The ULP coprocessors.</summary>
     public readonly Ulp Ulp = new();
@@ -796,7 +796,7 @@ public sealed class RtcControl : IEspDevice
         Ram.Set(0x38, cause | cause << 6);
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -875,9 +875,9 @@ public sealed class RtcControl : IEspDevice
     /// <summary>Records a reset request; the first one stands until the chip carries it out.</summary>
     public void RequestReset(uint cause) => ResetRequest ??= cause;
 
-    public ClockDomain? Clock => ClockDomain.RtcSlow;
+    public override ClockDomain? Clock => ClockDomain.RtcSlow;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         slowTicks += ticks;
         if (Sleeping && null != wakeTime) CheckWake();
@@ -920,7 +920,7 @@ public sealed class RtcControl : IEspDevice
         if (4 <= watchdogStage) watchdogStage = 0;
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x10 => (uint)timeLatch,
         0x14 => (uint)(timeLatch >> 32),
@@ -955,7 +955,7 @@ public sealed class RtcControl : IEspDevice
         _ => Ram.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x18 == offset)
         {

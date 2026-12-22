@@ -26,7 +26,7 @@ public sealed class Esp32Peripherals
         SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
         SourceLedc = 43, SourceRtcCore = 46, SourceRmt = 47, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
 
-    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Offset = 0);
+    sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Offset = 0);
 
     public readonly Dport Dport = new();
     public readonly ClassicUart[] Uart = [new(), new(), new()];
@@ -53,7 +53,7 @@ public sealed class Esp32Peripherals
 
     readonly Entry?[] byBlock = new Entry?[128];
     readonly Dictionary<uint, RegRam> generic = [];
-    readonly IEspDevice[][] clocked;
+    readonly EspDevice[][] clocked;
     readonly Entry[] sources;
 
     static readonly ClockDomain[] Clocks = [ClockDomain.Apb, ClockDomain.RtcSlow];

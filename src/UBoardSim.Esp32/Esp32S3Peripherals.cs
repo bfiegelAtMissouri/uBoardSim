@@ -30,7 +30,7 @@ public sealed class Esp32S3Peripherals
         SourceSystimerT0 = 57, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77, SourceSha = 78,
         SourceFromCpu0 = 79, SourceUsbSerialJtag = 96;
 
-    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
+    sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
     /// <summary>UART0 to UART2, working on their lines in time.</summary>
     public readonly Uart[] Uart = [new() { Timed = true }, new() { Timed = true }, new() { Timed = true }];
@@ -140,7 +140,7 @@ public sealed class Esp32S3Peripherals
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
     // The devices each clock drives, and the devices with interrupt sources.
-    readonly IEspDevice[][] clocked;
+    readonly EspDevice[][] clocked;
     readonly Entry[] sources;
     readonly uint[] status = new uint[4];
 

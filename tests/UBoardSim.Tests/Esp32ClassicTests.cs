@@ -288,7 +288,7 @@ public class Esp32ClassicTests
     public void I2sFifo()
     {
         var i2s = new ClassicI2s();
-        IEspDevice device = i2s;
+        EspDevice device = i2s;
         var frames = new List<I2sFrame>();
         i2s.FrameSent = frames.Add;
         i2s.Write(0xAC, 5);                     // CLKM_DIV_NUM 5: 32 MHz
@@ -340,7 +340,7 @@ public class Esp32ClassicTests
         i2s.Write(0x20, 2u << 13);              // TX_FIFO_MOD 2: 32-bit, two channels
         foreach (uint word in new uint[] { 0x8000_0003, 0x0000_0001, 0x8000_0003, 0x0000_0001 }) i2s.Write(0, word);
         i2s.Write(0x08, 1u << 4 | 1u << 10);    // TX_START, TX_MSB_SHIFT
-        ((IEspDevice)i2s).Tick(2 * 320);      // a 64-period frame every 4 us: 320 APB ticks
+        ((EspDevice)i2s).Tick(2 * 320);      // a 64-period frame every 4 us: 320 APB ticks
         Assert.Equal(2, frames.Count);
         var first = frames[0];
         Assert.Equal(64, first.Length);
@@ -363,7 +363,7 @@ public class Esp32ClassicTests
             ReadMemory = address => memory[address - Dram],
             WriteMemory = (address, value) => memory[address - Dram] = value,
         };
-        IEspDevice device = i2s;
+        EspDevice device = i2s;
         void Put(uint address, uint value) => BitConverter.GetBytes(value).CopyTo(memory, address - Dram);
         void Descriptor(uint at, int length, uint buffer, uint next)
         {
@@ -730,10 +730,10 @@ public class Esp32ClassicTests
         spi.Write(0x38, 1u << 9);                   // TRANS_INTEN
         spi.Write(0x104, (Dram + 0x10) & 0xFFFFF | 1u << 29);
         spi.Write(0x108, (Dram + 0x30) & 0xFFFFF | 1u << 29);
-        Assert.Equal(0ul, ((IEspDevice)spi).InterruptSources);
+        Assert.Equal(0ul, ((EspDevice)spi).InterruptSources);
         spi.Write(0x00, 1u << 18);
         Assert.Equal(0u, spi.Read(0x00));
-        Assert.Equal(1ul, ((IEspDevice)spi).InterruptSources);
+        Assert.Equal(1ul, ((EspDevice)spi).InterruptSources);
         Assert.Equal(new byte[] { 2, 3, 4, 5, 6, 7 }, memory[0x200..0x206]);
         uint control = BitConverter.ToUInt32(memory, 0x30);
         Assert.Equal(6u, (control >> 12) & 0xFFF);
@@ -756,7 +756,7 @@ public class Esp32ClassicTests
         spi.Write(0x00, 1u << 18);
         Assert.Equal(new byte[] { 0x41, 0xFF, 0xFF }, sent);
         Assert.Equal(0xA2A1u, spi.Read(0x80));
-        Assert.Equal(0ul, ((IEspDevice)spi).InterruptSources);
+        Assert.Equal(0ul, ((EspDevice)spi).InterruptSources);
         Assert.Equal(2ul, spi.Transfers);
     }
 
@@ -831,7 +831,7 @@ public class Esp32ClassicTests
         i2s.Write(0xB0, 2 | 16u << 12);
         foreach (uint word in new uint[] { 0x00, 0x20, 0x00, 0x20, 0x08 | 0x10, 0x00 }) i2s.Write(0, word);
         i2s.Write(0x08, 1u << 4 | 1u << 16);
-        ((IEspDevice)i2s).Tick(6 * 160);
+        ((EspDevice)i2s).Tick(6 * 160);
         Assert.Equal([1L, -2L, 1L], board.Position);
         Assert.Equal(0, board.Outputs);
     }
@@ -856,7 +856,7 @@ public class Esp32ClassicTests
                 i2s.Write(0, 0);
             }
             i2s.Write(0x08, 1u << 4 | (philips ? 1u << 10 : 0));
-            ((IEspDevice)i2s).Tick(8 * 320);
+            ((EspDevice)i2s).Tick(8 * 320);
             return board.Outputs;
         }
         Assert.Equal(0x40, Outputs(true, 0x80));

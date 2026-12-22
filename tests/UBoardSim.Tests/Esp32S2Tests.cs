@@ -291,7 +291,7 @@ public class Esp32S2Tests
     public void SystimerCountsAndAlarms()
     {
         var systimer = new Esp32S2Systimer();
-        IEspDevice device = systimer;
+        EspDevice device = systimer;
         device.Tick(80);                               // 1 us of the 80 MHz APB clock, PLL_STEP 1
         systimer.Write(0x38, 1u << 31);                // UPDATE latches the counter
         Assert.Equal(80u, systimer.Read(0x40));

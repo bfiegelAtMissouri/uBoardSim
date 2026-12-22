@@ -14,15 +14,15 @@ namespace UBoardSim.Esp32.Classic;
 /// reset value; AES_ENDIAN's other byte and word orders are not modeled. An operation finishes at once, so AES_IDLE
 /// reads 1.
 /// </summary>
-public sealed class ClassicAes : IEspDevice
+public sealed class ClassicAes : EspDevice
 {
     const uint Start = 0x00, Idle = 0x04, Mode = 0x08, KeyBase = 0x10, TextBase = 0x30;
 
     readonly RegRam registers = new();
 
-    public uint Read(uint offset) => Idle == offset ? 1u : registers.Read(offset);
+    public override uint Read(uint offset) => Idle == offset ? 1u : registers.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (Start == offset)
         {
@@ -70,7 +70,7 @@ public sealed class ClassicAes : IEspDevice
 /// needed and is ignored. Operations finish at once: RSA_INTERRUPT reads 1 until a write of 1 clears it, which raises
 /// interrupt source 51, and RSA_CLEAN reads 1 (memory ready).
 /// </summary>
-public sealed class ClassicRsa : IEspDevice
+public sealed class ClassicRsa : EspDevice
 {
     const uint BlockM = 0x000, BlockZ = 0x200, BlockY = 0x400, BlockX = 0x600, BlockWords = 128;
     const uint ModExpMode = 0x804, ModExpStart = 0x808, MultMode = 0x80C, MultStart = 0x810, Interrupt = 0x814;
@@ -80,9 +80,9 @@ public sealed class ClassicRsa : IEspDevice
     readonly RegRam registers = new();
     bool done;
 
-    public ulong InterruptSources => done ? 1ul : 0ul;
+    public override ulong InterruptSources => done ? 1ul : 0ul;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x800 > offset) return memory[offset / 4];
         return offset switch
@@ -93,7 +93,7 @@ public sealed class ClassicRsa : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x800 > offset)
         {

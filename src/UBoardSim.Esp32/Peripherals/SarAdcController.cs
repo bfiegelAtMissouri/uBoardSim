@@ -18,7 +18,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// a calibrated reading in millivolts is not checked against the pin's voltage. The other registers (the digital
 /// controller's pattern tables, timer, DMA, filters, and thresholds) are storage.
 /// </summary>
-public sealed class SarAdcController : IEspDevice
+public sealed class SarAdcController : EspDevice
 {
     const uint OneTimeSample = 0x20, Unit1Data = 0x2C, Unit2Data = 0x30, InterruptEnable = 0x40, InterruptRaw = 0x44,
         InterruptStatus = 0x48, InterruptClear = 0x4C;
@@ -44,13 +44,13 @@ public sealed class SarAdcController : IEspDevice
     public static uint Code(double volts, uint attenuation) =>
         (uint)Math.Clamp(Math.Round(volts / FullScaleVolts[attenuation & 3] * 4095), 0, 4095);
 
-    public ulong InterruptSources => 0 != (registers.Read(InterruptRaw) & registers.Read(InterruptEnable)) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (registers.Read(InterruptRaw) & registers.Read(InterruptEnable)) ? 1ul : 0ul;
 
-    public uint Read(uint offset) => InterruptStatus == offset
+    public override uint Read(uint offset) => InterruptStatus == offset
         ? registers.Read(InterruptRaw) & registers.Read(InterruptEnable)
         : registers.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

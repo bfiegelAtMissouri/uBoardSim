@@ -40,7 +40,7 @@ public sealed record LedcLayout(int Channels, uint Signal0, int ResolutionBits, 
 /// gives the frequency and duty cycle of the wave on a pin, which is what a part on the pin (an LED, a servo, a
 /// speaker) responds to; Ledc.Lines.cs gives the single edges while something follows them. The model counts in ticks of an 80 MHz clock.
 /// </summary>
-public sealed partial class Ledc : IEspDevice
+public sealed partial class Ledc : EspDevice
 {
     const int Timers = 4, GammaEntries = 16;
     const ulong ApbHz = 80_000_000;
@@ -175,11 +175,11 @@ public sealed partial class Ledc : IEspDevice
         return count * 16 < Math.Min(duty[channel], period * 16);
     }
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (0 == active) return;
         uint watched = Watched?.Invoke() ?? 0;
@@ -205,7 +205,7 @@ public sealed partial class Ledc : IEspDevice
         }
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -300,7 +300,7 @@ public sealed partial class Ledc : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (channels * 0x14 > offset && 0x10 == offset % 0x14) return duty[offset / 0x14];
         if (Layout.GammaRam && 0x100 <= offset && 0x100 + channels * 0x10 > offset && 0xC == offset % 0x10)
@@ -324,7 +324,7 @@ public sealed partial class Ledc : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

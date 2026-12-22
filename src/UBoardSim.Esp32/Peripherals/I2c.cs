@@ -29,7 +29,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// answers. Not modeled on the lines: clock stretching (SCL is not read back), arbitration, and the bus clear.
 /// </para>
 /// </summary>
-public sealed class I2c : IEspDevice
+public sealed class I2c : EspDevice
 {
     public const uint EndDetect = 1u << 3, TransComplete = 1u << 7, Nack = 1u << 10;
     // Command opcodes (bits 11 to 13), in the ESP32-S3's numbering.
@@ -86,9 +86,9 @@ public sealed class I2c : IEspDevice
 
     bool Active => null != remaining;
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
     /// <summary>A controller in the ESP32-S3's layout.</summary>
     public I2c() : this(false) { }
@@ -126,10 +126,10 @@ public sealed class I2c : IEspDevice
 
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
-    public ulong? NextDeadline =>
+    public override ulong? NextDeadline =>
         !OnLines ? remaining : 0 < lineSteps.Count ? Math.Max(1, lineSteps.Peek().At - now) : null;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         // SR: RESP_REC (bit 0, set for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
         // 18 to 23).
@@ -143,7 +143,7 @@ public sealed class I2c : IEspDevice
         _ => registers.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -312,7 +312,7 @@ public sealed class I2c : IEspDevice
         });
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (OnLines)
         {

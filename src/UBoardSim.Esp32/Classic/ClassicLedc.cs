@@ -15,7 +15,7 @@ namespace UBoardSim.Esp32.Classic;
 /// point (bits 5 to 22), and TICK_SEL (bit 25: the 80 MHz APB clock, else the 1 MHz REF_TICK). A channel takes the
 /// duty written to DUTY at once when DUTY_START or PARA_UP is written, and the bit clears. Fades are not modeled.
 /// </summary>
-public sealed class ClassicLedc : IEspDevice
+public sealed class ClassicLedc : EspDevice
 {
     /// <summary>The GPIO matrix output signals of the high-speed channel 0 and the low-speed channel 0.</summary>
     public const int HighSpeedSignal0 = 71, LowSpeedSignal0 = 79;
@@ -78,9 +78,9 @@ public sealed class ClassicLedc : IEspDevice
     /// <summary>Called after each register write, when a channel's output may have changed.</summary>
     public Action? Written;
 
-    public uint Read(uint offset) => ram.Read(offset);
+    public override uint Read(uint offset) => ram.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         Apply(offset, value);
         Written?.Invoke();

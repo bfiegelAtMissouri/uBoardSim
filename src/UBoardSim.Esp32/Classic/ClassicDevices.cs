@@ -13,7 +13,7 @@ namespace UBoardSim.Esp32.Classic;
 /// cross-core interrupts (CPU_INTR_FROM_CPU_n at 0xDC to 0xE8, bit 0), the APP CPU's reset, clock gate, and stall
 /// (APPCPU_CTRL_A to C at 0x2C to 0x34, bit 0), and the cache controllers, whose invalidation finishes at once.
 /// </summary>
-public sealed class Dport : IEspDevice
+public sealed class Dport : EspDevice
 {
     public const int Sources = 69;
     readonly RegRam ram = new();
@@ -66,7 +66,7 @@ public sealed class Dport : IEspDevice
 
     public Action<uint>? PeripheralReset { get; set; }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x104 <= offset && 0x214 >= offset) return Map[0][(offset - 0x104) / 4];
         if (0x218 <= offset && 0x328 >= offset) return Map[1][(offset - 0x218) / 4];
@@ -77,7 +77,7 @@ public sealed class Dport : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x104 <= offset && 0x214 >= offset)
         {
@@ -99,7 +99,7 @@ public sealed class Dport : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources
+    public override ulong InterruptSources
     {
         get
         {
@@ -117,7 +117,7 @@ public sealed class Dport : IEspDevice
 /// MEM_RX_STATUS's write pointer. RXFIFO_FULL follows the count against the threshold,
 /// and RXFIFO_TOUT is raised while the FIFO holds bytes.
 /// </summary>
-public sealed class ClassicUart : IEspDevice
+public sealed class ClassicUart : EspDevice
 {
     const int ReceiveFifoSize = 128;
     const uint RxFifoFull = 1u << 0, TxFifoEmpty = 1u << 1, RxFifoOverflow = 1u << 4, RxFifoTimeout = 1u << 8,
@@ -175,9 +175,9 @@ public sealed class ClassicUart : IEspDevice
     /// <summary>APB ticks one 10-bit character takes at the programmed baud rate.</summary>
     ulong CharacterTicks => (ulong)Math.Max(1, 10 * 80_000_000 / Baud);
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (0 == incoming.Count)
         {
@@ -199,7 +199,7 @@ public sealed class ClassicUart : IEspDevice
         if (moved) Refresh();
     }
 
-    public ulong? NextDeadline => 0 == incoming.Count || ReceiveFifoSize <= receive.Count ? null
+    public override ulong? NextDeadline => 0 == incoming.Count || ReceiveFifoSize <= receive.Count ? null
         : CharacterTicks > lineTicks ? CharacterTicks - lineTicks : 0;
 
     int Threshold => Math.Max(1, (int)(ram.Read(0x24) & 0x7F));
@@ -223,7 +223,7 @@ public sealed class ClassicUart : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -242,7 +242,7 @@ public sealed class ClassicUart : IEspDevice
         }
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -270,7 +270,7 @@ public sealed class ClassicUart : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => 0 != (Raw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (Raw & interruptEnable) ? 1ul : 0ul;
 }
 
 /// <summary>
@@ -290,7 +290,7 @@ public sealed class ClassicUart : IEspDevice
 /// touch measurement that raises the touch interrupt during the sleep wakes either (touch). The touch sensor is modeled
 /// by its counts (see <see cref="TouchHz"/>). ULP and UART wakeups and sleep rejection are not modeled.
 /// </summary>
-public sealed class ClassicRtc : IEspDevice
+public sealed class ClassicRtc : EspDevice
 {
     const uint WatchdogBase = 0x8C;
     const uint WatchdogKey = 0x50D8_3AA1;
@@ -529,7 +529,7 @@ public sealed class ClassicRtc : IEspDevice
         else Ram.Set(IntRaw, Ram.Read(IntRaw) | 1);
     }
 
-    public ulong? NextDeadline => touchEndsAt is ulong end ? (end > slowTicks ? end - slowTicks : 1)
+    public override ulong? NextDeadline => touchEndsAt is ulong end ? (end > slowTicks ? end - slowTicks : 1)
         : TouchTimerMode ? (touchNextAt > slowTicks ? touchNextAt - slowTicks : 1)
         : !Sleeping ? null
         : null != waking ? (wakeAt > slowTicks ? wakeAt - slowTicks : 1)
@@ -548,9 +548,9 @@ public sealed class ClassicRtc : IEspDevice
         return ~crc;
     }
 
-    public ClockDomain? Clock => ClockDomain.RtcSlow;
+    public override ClockDomain? Clock => ClockDomain.RtcSlow;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         slowTicks += ticks;
         TickTouch();
@@ -584,7 +584,7 @@ public sealed class ClassicRtc : IEspDevice
         if (4 <= watchdogStage) watchdogStage = 0;
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x0C => Ram.Read(offset) | (1u << 30),
         0x10 => (uint)timeLatch,
@@ -593,7 +593,7 @@ public sealed class ClassicRtc : IEspDevice
         _ => Ram.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -675,7 +675,7 @@ public sealed class ClassicRtc : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => 0 != (Ram.Read(0x40) & Ram.Read(0x3C)) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (Ram.Read(0x40) & Ram.Read(0x3C)) ? 1ul : 0ul;
 }
 
 /// <summary>
@@ -685,7 +685,7 @@ public sealed class ClassicRtc : IEspDevice
 /// (INT_ENA 0x98, INT_RAW 0x9C, INT_ST 0xA0, INT_CLR 0xA4). As on the classic chip, a timer's interrupt lines follow
 /// its raw status and its CONFIG LEVEL_INT_EN (bit 11) and EDGE_INT_EN (bit 12), not INT_ENA.
 /// </summary>
-public sealed class ClassicTimerGroup : IEspDevice
+public sealed class ClassicTimerGroup : EspDevice
 {
     const ulong XtalHz = 40_000_000;
 
@@ -801,13 +801,13 @@ public sealed class ClassicTimerGroup : IEspDevice
 
     public Action<uint>? ResetRequested { get; set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
     bool WatchdogOn => 0 != (watchdogConfig0 & (1u << 31));
 
     ulong WatchdogTickLength => Math.Max(1, watchdogConfig1 >> 16);
 
-    public void Tick(ulong apbTicks)
+    public override void Tick(ulong apbTicks)
     {
         timers[0].Step(apbTicks, () => interruptRaw |= 1);
         timers[1].Step(apbTicks, () => interruptRaw |= 2);
@@ -827,7 +827,7 @@ public sealed class ClassicTimerGroup : IEspDevice
         }
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -844,7 +844,7 @@ public sealed class ClassicTimerGroup : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x24 > offset) return timers[0].Read(offset);
         if (0x48 > offset) return timers[1].Read(offset - 0x24);
@@ -867,7 +867,7 @@ public sealed class ClassicTimerGroup : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x24 > offset) timers[0].Write(offset, value);
         else if (0x48 > offset) timers[1].Write(offset - 0x24, value);
@@ -894,7 +894,7 @@ public sealed class ClassicTimerGroup : IEspDevice
     }
 
     /// <summary>Sources: T0, T1, WDT, LACT (level), then T0, T1, WDT, LACT (edge).</summary>
-    public ulong InterruptSources
+    public override ulong InterruptSources
     {
         get
         {
@@ -918,7 +918,7 @@ public sealed class ClassicTimerGroup : IEspDevice
 
 /// <summary>The classic ESP32's eFuses as read: the MAC address and its CRC, chip revision 3 (ECO3), and a
 /// package of ESP32-D0WD-V3. Reads and programming commands finish at once.</summary>
-public sealed class ClassicEfuse : IEspDevice
+public sealed class ClassicEfuse : EspDevice
 {
     readonly RegRam ram = new();
 
@@ -940,7 +940,7 @@ public sealed class ClassicEfuse : IEspDevice
     uint command;
 
     /// <summary>EFUSE_CMD reads back the command once (busy), then 0 (done).</summary>
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x104 != offset) return ram.Read(offset);
         uint value = command;
@@ -948,7 +948,7 @@ public sealed class ClassicEfuse : IEspDevice
         return value;
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x104 == offset) command = value;
         else ram.Set(offset, value);
@@ -958,17 +958,17 @@ public sealed class ClassicEfuse : IEspDevice
 
 /// <summary>The SDIO slave link controller, as far as the mask ROM's boot needs it: the link registers read as
 /// parked.</summary>
-public sealed class ClassicSlc : IEspDevice
+public sealed class ClassicSlc : EspDevice
 {
     readonly RegRam ram = new();
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint v = ram.Read(offset);
         return offset is 0x3C or 0x40 or 0x44 or 0x48 ? (v & ~(7u << 28)) | (1u << 31) : v;
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         ram.Set(offset, offset is 0x3C or 0x40 or 0x44 or 0x48 ? value & 0xF_FFFF : value);
         return WriteEffect.None;
@@ -977,12 +977,12 @@ public sealed class ClassicSlc : IEspDevice
 
 /// <summary>The analog I2C master the ROM and ESP-IDF set the PLL and bias through (hosts at 0x0 to 0x10): writes are
 /// kept and read back, and the RF PLL's calibration reads as done.</summary>
-public sealed class ClassicAnalog : IEspDevice
+public sealed class ClassicAnalog : EspDevice
 {
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> registers = [];
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint value = ram.Read(offset);
         if (offset is 0 or 4 or 8 or 12 or 16)
@@ -1002,7 +1002,7 @@ public sealed class ClassicAnalog : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (offset is 0 or 4 or 8 or 12 or 16 && 0 != (value & (1u << 24)))
             registers[(offset << 16) | (value & 0xFFFF)] = (byte)(value >> 16);
@@ -1015,7 +1015,7 @@ public sealed class ClassicAnalog : IEspDevice
 /// SPI0 or SPI1, the flash controllers, on the shared SPI memory engine (<see cref="SpiMemory"/>), whose registers
 /// are laid out as on the ESP32-S3: the classic offsets are translated, and the address register is MSB-aligned.
 /// </summary>
-public sealed class ClassicSpiFlash : IEspDevice
+public sealed class ClassicSpiFlash : EspDevice
 {
     readonly SpiMemory engine;
     readonly RegRam sram = new();
@@ -1033,9 +1033,9 @@ public sealed class ClassicSpiFlash : IEspDevice
         _ => offset,
     };
 
-    public uint Read(uint offset) => 0x54 <= offset && 0x7C >= offset ? sram.Read(offset) : engine.Read(Translate(offset));
+    public override uint Read(uint offset) => 0x54 <= offset && 0x7C >= offset ? sram.Read(offset) : engine.Read(Translate(offset));
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x54 <= offset && 0x7C >= offset) return sram.Write(offset, value);
         return engine.Write(Translate(offset), value);
@@ -1051,7 +1051,7 @@ public sealed class ClassicSpiFlash : IEspDevice
 /// LOAD copies the hash into SHA_TEXT, and BUSY reads 0. SHA-1, SHA-256, and SHA-384 with SHA-512 (which share one
 /// engine) keep their states apart. The 64-bit words of SHA-384 and SHA-512 are in SHA_TEXT high word first.
 /// </summary>
-public sealed class ClassicSha : IEspDevice
+public sealed class ClassicSha : EspDevice
 {
     readonly uint[] text = new uint[32];
     readonly uint[] sha1 = new uint[5];
@@ -1072,9 +1072,9 @@ public sealed class ClassicSha : IEspDevice
         0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179,
     ];
 
-    public uint Read(uint offset) => 0x80 > offset ? text[offset / 4] : 0;
+    public override uint Read(uint offset) => 0x80 > offset ? text[offset / 4] : 0;
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x80 > offset)
         {
@@ -1123,17 +1123,17 @@ public sealed class ClassicSha : IEspDevice
 /// <summary>The radio front end (FE, 0x3FF46000): kept as register memory, except that the IQ estimation the Wi-Fi
 /// PHY's calibration starts (bits 0 and 1 at 0x7C) reads as done (bit 31) at once. The calibration's arithmetic is
 /// not modeled.</summary>
-public sealed class ClassicFrontEnd : IEspDevice
+public sealed class ClassicFrontEnd : EspDevice
 {
     readonly RegRam ram = new();
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint value = ram.Read(offset);
         return 0x7C == offset && 3 == (value & 3) ? value | (1u << 31) : value;
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         ram.Set(offset, 0x7C == offset ? value & ~(1u << 31) : value);
         return WriteEffect.None;
@@ -1148,7 +1148,7 @@ public sealed class ClassicFrontEnd : IEspDevice
 /// interrupt (with 0xC40) reports. Nothing is received. The random number register WDEV_RND (0x3FF75144) gives a new
 /// 32-bit value at each read.
 /// </summary>
-public sealed class ClassicWifiMac : IEspDevice
+public sealed class ClassicWifiMac : EspDevice
 {
     const uint TransmitQueue0 = 0xD20;
     const uint TransmitEvent = 1u << 7;
@@ -1169,9 +1169,9 @@ public sealed class ClassicWifiMac : IEspDevice
         TransmitQueue0 >= offset && 0 == (TransmitQueue0 - offset) % 8 && 5 > (TransmitQueue0 - offset) / 8
             ? (int)((TransmitQueue0 - offset) / 8) : -1;
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         apbTicks += ticks;
         foreach (int queue in transmitting)
@@ -1185,7 +1185,7 @@ public sealed class ClassicWifiMac : IEspDevice
         transmitting.Clear();
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x2144 == offset)
         {
@@ -1211,7 +1211,7 @@ public sealed class ClassicWifiMac : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -1239,5 +1239,5 @@ public sealed class ClassicWifiMac : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => 0 != (events & Get(0xC40)) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (events & Get(0xC40)) ? 1ul : 0ul;
 }

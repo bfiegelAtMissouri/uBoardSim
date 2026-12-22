@@ -12,7 +12,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// 0x0000 and write 0x8080), with mode register 2's density following the PSRAM's size
 /// (<see cref="OctalDensityRegister"/>). Program and erase do not check the write-enable latch.
 /// </summary>
-public sealed class SpiMemory : IEspDevice
+public sealed class SpiMemory : EspDevice
 {
     public readonly RegRam Registers = new();
     readonly uint[] w = new uint[16];
@@ -40,7 +40,7 @@ public sealed class SpiMemory : IEspDevice
     /// <summary>Sets the flash size the JEDEC ID reports.</summary>
     public void SetFlashSize(int bytes) => Jedec = [0x20, 0x40, (byte)System.Numerics.BitOperations.TrailingZeroCount(bytes)];
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x58 <= offset && 0x94 >= offset) return w[(offset - 0x58) / 4];
         return offset switch
@@ -54,7 +54,7 @@ public sealed class SpiMemory : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0 == offset)
         {
@@ -243,7 +243,7 @@ public sealed class SpiMemory : IEspDevice
 /// DMA_START or DMA_CONTINUE hashes DMA_BLOCK_NUM blocks that the chip moves from the GDMA OUT channel bound to the
 /// SHA (trigger 7; see <see cref="Esp32S3Bus"/>) and raises the interrupt. SHA-512/t (MODE 7) is not modeled.
 /// </summary>
-public sealed class Sha : IEspDevice
+public sealed class Sha : EspDevice
 {
     readonly RegRam ram = new();
     uint mode = 2;
@@ -256,7 +256,7 @@ public sealed class Sha : IEspDevice
     /// <summary>Bytes a DMA-mode operation waits to read, or null.</summary>
     public int? DmaBytesPending { get; private set; }
 
-    public ulong InterruptSources => interrupt && 0 != (ram.Read(0x28) & 1) ? 1ul : 0ul;
+    public override ulong InterruptSources => interrupt && 0 != (ram.Read(0x28) & 1) ? 1ul : 0ul;
 
     int BlockBytes => 3 <= mode ? 128 : 64;
 
@@ -331,7 +331,7 @@ public sealed class Sha : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x40 <= offset && 0x7C >= offset) return System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(h[(offset - 0x40) / 4]);
         if (0x80 <= offset && 0xFC >= offset) return m[(offset - 0x80) / 4];
@@ -345,7 +345,7 @@ public sealed class Sha : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x40 <= offset && 0x7C >= offset) h[(offset - 0x40) / 4] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(value);
         else if (0x80 <= offset && 0xFC >= offset) m[(offset - 0x80) / 4] = value;

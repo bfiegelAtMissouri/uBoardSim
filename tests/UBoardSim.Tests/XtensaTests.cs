@@ -15,6 +15,21 @@ internal sealed class XtensaTestBus : IXtensaBus
     public readonly byte[] Ram = new byte[4 << 20];
     public readonly StringBuilder Output = new();
 
+    /// <summary>The core reaches the RAM directly, as it does a chip's.</summary>
+    public bool Mapped { get; init; }
+
+    public bool TryMapCode(uint address, out byte[] memory, out int offset, out uint start, out uint end)
+    {
+        (memory, offset, start, end) = (Ram, 0, RamStart, RamStart + (uint)Ram.Length);
+        return Mapped && address - start < Ram.Length;
+    }
+
+    public bool TryMapData(uint address, out byte[] memory, out int offset, out uint start, out uint end, out bool writable)
+    {
+        writable = true;
+        return TryMapCode(address, out memory, out offset, out start, out end);
+    }
+
     int Offset(uint address, int size)
     {
         uint offset = address - RamStart;
@@ -100,6 +115,83 @@ public class XtensaTests
         Assert.Null(failure);
         Assert.True(done, $"The program did not finish in {limit} steps (PC 0x{cpu.Pc:X8})");
         return (bus.Output.ToString(), cpu);
+    }
+
+    [Theory(DisplayName = "Xtensa: a program in directly mapped memory runs as it does step by step, in as many cycles")]
+    [InlineData("core_test")]
+    [InlineData("system_test")]
+    public void LongRunsMatchSteps(string name)
+    {
+        (string Output, long Cycles) Finish(bool mapped, int count)
+        {
+            var bus = new XtensaTestBus { Mapped = mapped };
+            File.ReadAllBytes(TestPath("XtensaPrograms", name + ".bin")).CopyTo(bus.Ram, 0);
+            var cpu = new XtensaCpu(bus);
+            long cycles = 0;
+            string output = "";
+            cpu.Break = (core, _, _) =>
+            {
+                if (0 == cycles) (cycles, output) = (core.Cycles, bus.Output.ToString());
+                return true;
+            };
+            for (long i = 0; 500_000_000 > i && 0 == cycles; i += count) cpu.Run(count, null);
+            return (output, cycles);
+        }
+
+        var stepped = Finish(false, 1);
+        Assert.Equal(File.ReadAllText(TestPath("XtensaPrograms", name + ".expected")), stepped.Output);
+        Assert.Equal(stepped, Finish(true, 1000));
+    }
+
+    [Theory(DisplayName = "Xtensa: a program that rewrites the code it runs through executes the new instruction after ISYNC")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RewrittenCode(bool mapped)
+    {
+        var bus = new XtensaTestBus { Mapped = mapped };
+        const uint start = XtensaCpu.ResetVector;
+        byte[] code =
+        [
+            0x0C, 0x14, 0x0C, 0x05, // movi.n a4, 1; movi.n a5, 0
+            0x39, 0x02,             // s32i.n a3, a2, 0
+            0x00, 0x20, 0x00,       // isync
+            0xC6, 0xFC, 0xFF,       // j start
+        ];
+        code.CopyTo(bus.Ram, (int)(start - XtensaTestBus.RamStart));
+        var cpu = new XtensaCpu(bus);
+        cpu.SetA(2, start);
+        cpu.SetA(3, 0x050C_240C); // movi.n a4, 2; movi.n a5, 0
+        cpu.Run(1, null);
+        Assert.Equal(1u, cpu.GetA(4));
+        cpu.Run(5, null);
+        Assert.Equal(start + 2, cpu.Pc);
+        Assert.Equal(2u, cpu.GetA(4));
+    }
+
+    [Fact(DisplayName = "Xtensa: a host hook runs before the instruction at its address, also in code the core already ran")]
+    public void HookInDecodedCode()
+    {
+        var bus = new XtensaTestBus { Mapped = true };
+        const uint start = XtensaCpu.ResetVector;
+        byte[] code = [0x0C, 0x14, 0x0C, 0x25, 0x06, 0xFE, 0xFF]; // movi.n a4, 1; movi.n a5, 2; j start
+        code.CopyTo(bus.Ram, (int)(start - XtensaTestBus.RamStart));
+        var cpu = new XtensaCpu(bus);
+        cpu.Run(6, null);
+        int calls = 0;
+        cpu.SetHook(start + 2, core =>
+        {
+            ++calls;
+            core.SetA(5, 7);
+            core.Pc += 2;
+            return true;
+        });
+        cpu.Run(6, null);
+        Assert.Equal(2, calls);
+        Assert.Equal(7u, cpu.GetA(5));
+        cpu.SetHook(start + 2, null);
+        cpu.Run(3, null);
+        Assert.Equal(2, calls);
+        Assert.Equal(2u, cpu.GetA(5));
     }
 
     [Theory(DisplayName = "Xtensa: a test program prints its expected output")]

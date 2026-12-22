@@ -31,7 +31,7 @@ public sealed class Esp32S2Peripherals
         SourceRtcCore = 49, SourceRmt = 50, SourceI2c0 = 52, SourceI2c1 = 53, SourceRsa = 54, SourceSha = 55, SourceAes = 56, SourceSystimerT0 = 71;
     public const int Sources = 95;
 
-    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources);
+    sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources);
 
     public readonly Uart[] Uart =
     [
@@ -69,7 +69,7 @@ public sealed class Esp32S2Peripherals
 
     readonly Entry?[] byBlock = new Entry?[256];
     readonly Dictionary<uint, RegRam> generic = [];
-    readonly IEspDevice[][] clocked;
+    readonly EspDevice[][] clocked;
     readonly Entry[] sources;
     readonly uint[] status = new uint[4];
 

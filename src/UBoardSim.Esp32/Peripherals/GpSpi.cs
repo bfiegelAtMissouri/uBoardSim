@@ -14,7 +14,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// full-duplex slave (SPI_SLAVE SLAVE_MODE), setting USR arms a transaction
 /// that the next <see cref="SlaveExchange"/> completes.
 /// </summary>
-public sealed partial class GpSpi : IEspDevice
+public sealed partial class GpSpi : EspDevice
 {
     const uint UpdateBit = 1u << 23;
     const uint UserBit = 1u << 24;
@@ -57,9 +57,9 @@ public sealed partial class GpSpi : IEspDevice
     /// SPI_DMA_INT_SET.</summary>
     public bool RawWritable { get; init; }
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         // UPDATE completes at once; USR stays set until the transaction completes.
         0x00 => (registers.Read(0) & ~(UpdateBit | UserBit)) | (null != pending || null != running || slaveArmed ? UserBit : 0),
@@ -71,7 +71,7 @@ public sealed partial class GpSpi : IEspDevice
         _ => registers.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -135,7 +135,7 @@ public sealed partial class GpSpi : IEspDevice
         transfer.FullDuplex = 0 != (user & 1);
         transfer.InBits = 0 < transfer.RxLength ? dataBits : 0;
         pending = transfer;
-        if (0 == dmaDataBits) Clock();
+        if (0 == dmaDataBits) StartClock();
     }
 
     /// <summary>The DMA controller supplies the MOSI data of the waiting transaction, which then completes.</summary>
@@ -144,7 +144,7 @@ public sealed partial class GpSpi : IEspDevice
         if (null == pending) return;
         dmaDataBits = 0;
         foreach (byte b in data[..Math.Min(data.Length, pending.DataLength)]) pending.Tx.Add(Sent(b));
-        Clock();
+        StartClock();
     }
 
     void Finish(Transfer transfer, byte[]? sampled)

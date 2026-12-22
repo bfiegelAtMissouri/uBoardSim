@@ -12,7 +12,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// lines. The four receive channels measure the
 /// levels on their input pins (see <see cref="Edge"/>).
 /// </summary>
-public sealed partial class Rmt : IEspDevice
+public sealed partial class Rmt : EspDevice
 {
     public const int MemoryWords = 48;
     const int Channels = 4;
@@ -60,11 +60,11 @@ public sealed partial class Rmt : IEspDevice
     /// still routes the channel to its pin.</summary>
     public Action<int, bool[]>? FrameSent { get; set; }
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -87,7 +87,7 @@ public sealed partial class Rmt : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -119,7 +119,7 @@ public sealed partial class Rmt : IEspDevice
         }
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -186,7 +186,7 @@ public sealed partial class Rmt : IEspDevice
         return WriteEffect.None;
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         now += ticks;
         for (int n = 0; Channels > n; ++n)

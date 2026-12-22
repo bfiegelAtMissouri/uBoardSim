@@ -45,7 +45,7 @@ namespace UBoardSim.Esp32.C6;
 /// Sleep, the PMU's power state machine, the LP core's wakeup through the PMU, and the RTC timer's alarms are not
 /// modeled.
 /// </summary>
-public sealed class Esp32C6LowPower : IEspDevice
+public sealed class Esp32C6LowPower : EspDevice
 {
     /// <summary>Reset causes (ESP-IDF's reset_reasons.h for the ESP32-C6).</summary>
     public const uint ResetPowerOn = 0x01, ResetSoftwareSystem = 0x03, ResetDeepSleep = 0x05, ResetTimerGroup0System = 0x07,
@@ -153,13 +153,13 @@ public sealed class Esp32C6LowPower : IEspDevice
 
     /// <summary>The RTC watchdog's interrupt (LP_WDT_INT_ST bit 1, source bit 0) and the PMU's interrupt to the HP
     /// core (PMU_INT_ST, source bit 1).</summary>
-    public ulong InterruptSources =>
+    public override ulong InterruptSources =>
         (0 != (Get(WatchdogInterruptRaw) & Get(WatchdogInterruptEnable) & WatchdogInterrupt) ? 1ul : 0ul)
         | (0 != (Get(PmuInterruptRaw) & Get(PmuInterruptEnable)) ? 2ul : 0ul);
 
-    public ClockDomain? Clock => ClockDomain.RtcSlow;
+    public override ClockDomain? Clock => ClockDomain.RtcSlow;
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -169,7 +169,7 @@ public sealed class Esp32C6LowPower : IEspDevice
         }
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         slowTicks += ticks;
         if (!WatchdogOn) return;
@@ -192,7 +192,7 @@ public sealed class Esp32C6LowPower : IEspDevice
         }
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         WatchdogInterruptStatus => Get(WatchdogInterruptRaw) & Get(WatchdogInterruptEnable),
         RandomData => NextRandom(),
@@ -212,7 +212,7 @@ public sealed class Esp32C6LowPower : IEspDevice
         return (uint)(x >> 16);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

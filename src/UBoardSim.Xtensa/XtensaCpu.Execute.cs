@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace UBoardSim.Xtensa;
 
@@ -22,8 +24,6 @@ public sealed partial class XtensaCpu
     static bool IsCoprocessor0(XtensaOp op) =>
         (XtensaOp.LSI <= op && XtensaOp.MOVT_S >= op);
 
-    /// <summary>Executes a decoded instruction at <paramref name="pc"/>. Sets Pc to the next instruction (or to an
-    /// exception vector).</summary>
     /// <summary>The instruction belongs to an option this core lacks, or reads or writes a register only such an
     /// option has.</summary>
     bool IsMissing(in XtensaInstruction i)
@@ -54,36 +54,38 @@ public sealed partial class XtensaCpu
         }
     }
 
+    static bool IsUserRegister(XtensaOp op) => XtensaOp.RUR == op || XtensaOp.WUR == op;
+
+    /// <summary>The instruction is one that <see cref="CanExecute"/> can refuse.</summary>
+    bool NeedsCheck(in XtensaInstruction i) => IsCoprocessor0(i.Op) || IsUserRegister(i.Op) || IsMissing(in i);
+
+    /// <summary>False if the instruction took an exception instead: the core lacks its option, or its coprocessor is off.
+    /// </summary>
+    bool CanExecute(in XtensaInstruction i)
+    {
+        int cause;
+        bool isUserRegister = IsUserRegister(i.Op);
+        bool isFloat = isUserRegister ? FCR == i.Imm || FSR == i.Imm : IsCoprocessor0(i.Op);
+        if (IsMissing(in i)) cause = IllegalInstructionCause;
+        else if (isFloat && 0 == (specialRegisters[CPENABLE] & 1)) cause = Coprocessor0DisabledCause;
+        else if (isUserRegister && HasPie && IsPieUserRegister(i.Imm) && 0 == (specialRegisters[CPENABLE] & 8)) cause = Coprocessor3DisabledCause;
+        else return true;
+        GeneralException(cause);
+        return false;
+    }
+
+    /// <summary>Executes a decoded instruction at <paramref name="pc"/>. Sets Pc to the next instruction (or to an
+    /// exception vector).</summary>
     void Execute(in XtensaInstruction i, uint pc)
     {
         uint next = pc + (uint)i.Length;
-        if (XtensaMissingOptions.None != Missing && IsMissing(in i))
-        {
-            GeneralException(IllegalInstructionCause);
-            return;
-        }
         uint target = pc + (uint)i.Imm;
         bool jumped = false;
-        bool isUserRegister = XtensaOp.RUR == i.Op || XtensaOp.WUR == i.Op;
-        if (IsCoprocessor0(i.Op) || (isUserRegister && (FCR == i.Imm || FSR == i.Imm)))
-        {
-            if (0 == (specialRegisters[CPENABLE] & 1))
-            {
-                GeneralException(Coprocessor0DisabledCause);
-                return;
-            }
-            if (!isUserRegister)
-            {
-                ExecuteFloat(in i, pc);
-                return;
-            }
-        }
-        if (isUserRegister && HasPie && IsPieUserRegister(i.Imm) &&
-            0 == (specialRegisters[CPENABLE] & 8))
-        {
-            GeneralException(Coprocessor3DisabledCause);
-            return;
-        }
+        // Every case shares these reads and the writes at WriteR, WriteS, and WriteT: with a register's own access in each case, the
+        // method is too large for the .NET compiler to optimize.
+        ref uint registers = ref MemoryMarshal.GetArrayDataReference(physical);
+        uint s = Unsafe.Add(ref registers, (window + i.S) & 63), t = Unsafe.Add(ref registers, (window + i.T) & 63);
+        uint value;
         switch (i.Op)
         {
             case XtensaOp.Pie:
@@ -101,34 +103,34 @@ public sealed partial class XtensaCpu
                 return;
 
             // Arithmetic and logic.
-            case XtensaOp.AND: SetAr(i.R, Ar(i.S) & Ar(i.T)); break;
-            case XtensaOp.OR: SetAr(i.R, Ar(i.S) | Ar(i.T)); break;
-            case XtensaOp.XOR: SetAr(i.R, Ar(i.S) ^ Ar(i.T)); break;
-            case XtensaOp.ADD: case XtensaOp.ADD_N: SetAr(i.R, Ar(i.S) + Ar(i.T)); break;
-            case XtensaOp.ADDX2: SetAr(i.R, (Ar(i.S) << 1) + Ar(i.T)); break;
-            case XtensaOp.ADDX4: SetAr(i.R, (Ar(i.S) << 2) + Ar(i.T)); break;
-            case XtensaOp.ADDX8: SetAr(i.R, (Ar(i.S) << 3) + Ar(i.T)); break;
-            case XtensaOp.SUB: SetAr(i.R, Ar(i.S) - Ar(i.T)); break;
-            case XtensaOp.SUBX2: SetAr(i.R, (Ar(i.S) << 1) - Ar(i.T)); break;
-            case XtensaOp.SUBX4: SetAr(i.R, (Ar(i.S) << 2) - Ar(i.T)); break;
-            case XtensaOp.SUBX8: SetAr(i.R, (Ar(i.S) << 3) - Ar(i.T)); break;
-            case XtensaOp.MULL: SetAr(i.R, Ar(i.S) * Ar(i.T)); break;
-            case XtensaOp.MULUH: SetAr(i.R, (uint)(((ulong)Ar(i.S) * Ar(i.T)) >> 32)); break;
-            case XtensaOp.MULSH: SetAr(i.R, (uint)(((long)(int)Ar(i.S) * (int)Ar(i.T)) >> 32)); break;
-            case XtensaOp.MUL16U: SetAr(i.R, (Ar(i.S) & 0xFFFF) * (Ar(i.T) & 0xFFFF)); break;
-            case XtensaOp.MUL16S: SetAr(i.R, (uint)((short)Ar(i.S) * (short)Ar(i.T))); break;
+            case XtensaOp.AND: value = s & t; goto WriteR;
+            case XtensaOp.OR: value = s | t; goto WriteR;
+            case XtensaOp.XOR: value = s ^ t; goto WriteR;
+            case XtensaOp.ADD: case XtensaOp.ADD_N: value = s + t; goto WriteR;
+            case XtensaOp.ADDX2: value = (s << 1) + t; goto WriteR;
+            case XtensaOp.ADDX4: value = (s << 2) + t; goto WriteR;
+            case XtensaOp.ADDX8: value = (s << 3) + t; goto WriteR;
+            case XtensaOp.SUB: value = s - t; goto WriteR;
+            case XtensaOp.SUBX2: value = (s << 1) - t; goto WriteR;
+            case XtensaOp.SUBX4: value = (s << 2) - t; goto WriteR;
+            case XtensaOp.SUBX8: value = (s << 3) - t; goto WriteR;
+            case XtensaOp.MULL: value = s * t; goto WriteR;
+            case XtensaOp.MULUH: value = (uint)(((ulong)s * t) >> 32); goto WriteR;
+            case XtensaOp.MULSH: value = (uint)(((long)(int)s * (int)t) >> 32); goto WriteR;
+            case XtensaOp.MUL16U: value = (s & 0xFFFF) * (t & 0xFFFF); goto WriteR;
+            case XtensaOp.MUL16S: value = (uint)((short)s * (short)t); goto WriteR;
             case XtensaOp.QUOU:
             case XtensaOp.QUOS:
             case XtensaOp.REMU:
             case XtensaOp.REMS:
             {
-                uint divisor = Ar(i.T);
+                uint divisor = t;
                 if (0 == divisor)
                 {
                     GeneralException(IntegerDivideByZeroCause);
                     return;
                 }
-                uint dividend = Ar(i.S);
+                uint dividend = s;
                 Divided(dividend, divisor, XtensaOp.QUOS == i.Op || XtensaOp.REMS == i.Op, XtensaOp.REMU == i.Op || XtensaOp.REMS == i.Op);
                 uint result;
                 if (XtensaOp.QUOU == i.Op) result = dividend / divisor;
@@ -136,64 +138,63 @@ public sealed partial class XtensaCpu
                 else if (0x8000_0000 == dividend && 0xFFFF_FFFF == divisor) result = XtensaOp.QUOS == i.Op ? dividend : 0;
                 else if (XtensaOp.QUOS == i.Op) result = (uint)((int)dividend / (int)divisor);
                 else result = (uint)((int)dividend % (int)divisor);
-                SetAr(i.R, result);
-                break;
+                value = result;
+                goto WriteR;
             }
-            case XtensaOp.MIN: SetAr(i.R, (uint)Math.Min((int)Ar(i.S), (int)Ar(i.T))); break;
-            case XtensaOp.MAX: SetAr(i.R, (uint)Math.Max((int)Ar(i.S), (int)Ar(i.T))); break;
-            case XtensaOp.MINU: SetAr(i.R, Math.Min(Ar(i.S), Ar(i.T))); break;
-            case XtensaOp.MAXU: SetAr(i.R, Math.Max(Ar(i.S), Ar(i.T))); break;
-            case XtensaOp.SALT: SetAr(i.R, (int)Ar(i.S) < (int)Ar(i.T) ? 1u : 0u); break;
-            case XtensaOp.SALTU: SetAr(i.R, Ar(i.S) < Ar(i.T) ? 1u : 0u); break;
-            case XtensaOp.MOVEQZ: if (0 == Ar(i.T)) SetAr(i.R, Ar(i.S)); break;
-            case XtensaOp.MOVNEZ: if (0 != Ar(i.T)) SetAr(i.R, Ar(i.S)); break;
-            case XtensaOp.MOVLTZ: if (0 > (int)Ar(i.T)) SetAr(i.R, Ar(i.S)); break;
-            case XtensaOp.MOVGEZ: if (0 <= (int)Ar(i.T)) SetAr(i.R, Ar(i.S)); break;
-            case XtensaOp.MOVF: if (!Bit(i.T)) SetAr(i.R, Ar(i.S)); break;
-            case XtensaOp.MOVT: if (Bit(i.T)) SetAr(i.R, Ar(i.S)); break;
-            case XtensaOp.NEG: SetAr(i.R, 0u - Ar(i.T)); break;
-            case XtensaOp.ABS: SetAr(i.R, 0 > (int)Ar(i.T) ? 0u - Ar(i.T) : Ar(i.T)); break;
+            case XtensaOp.MIN: value = (uint)Math.Min((int)s, (int)t); goto WriteR;
+            case XtensaOp.MAX: value = (uint)Math.Max((int)s, (int)t); goto WriteR;
+            case XtensaOp.MINU: value = Math.Min(s, t); goto WriteR;
+            case XtensaOp.MAXU: value = Math.Max(s, t); goto WriteR;
+            case XtensaOp.SALT: value = (int)s < (int)t ? 1u : 0u; goto WriteR;
+            case XtensaOp.SALTU: value = s < t ? 1u : 0u; goto WriteR;
+            case XtensaOp.MOVEQZ: value = s; if (0 == t) goto WriteR; break;
+            case XtensaOp.MOVNEZ: value = s; if (0 != t) goto WriteR; break;
+            case XtensaOp.MOVLTZ: value = s; if (0 > (int)t) goto WriteR; break;
+            case XtensaOp.MOVGEZ: value = s; if (0 <= (int)t) goto WriteR; break;
+            case XtensaOp.MOVF: value = s; if (!Bit(i.T)) goto WriteR; break;
+            case XtensaOp.MOVT: value = s; if (Bit(i.T)) goto WriteR; break;
+            case XtensaOp.NEG: value = 0u - t; goto WriteR;
+            case XtensaOp.ABS: value = 0 > (int)t ? 0u - t : t; goto WriteR;
             case XtensaOp.SRC:
             {
-                ulong pair = ((ulong)Ar(i.S) << 32) | Ar(i.T);
-                SetAr(i.R, (uint)(pair >> (int)specialRegisters[SAR]));
-                break;
+                ulong pair = ((ulong)s << 32) | t;
+                value = (uint)(pair >> (int)specialRegisters[SAR]);
+                goto WriteR;
             }
-            case XtensaOp.SRL: SetAr(i.R, (uint)((ulong)Ar(i.T) >> (int)specialRegisters[SAR])); break;
-            case XtensaOp.SLL: SetAr(i.R, (uint)(((ulong)Ar(i.S) << 32) >> (int)specialRegisters[SAR])); break;
-            case XtensaOp.SRA: SetAr(i.R, (uint)((long)(int)Ar(i.T) >> (int)specialRegisters[SAR])); break;
-            case XtensaOp.SLLI: SetAr(i.R, (uint)((ulong)Ar(i.S) << i.Imm)); break;
-            case XtensaOp.SRAI: SetAr(i.R, (uint)((int)Ar(i.T) >> i.Imm)); break;
-            case XtensaOp.SRLI: SetAr(i.R, Ar(i.T) >> i.Imm); break;
+            case XtensaOp.SRL: value = (uint)((ulong)t >> (int)specialRegisters[SAR]); goto WriteR;
+            case XtensaOp.SLL: value = (uint)(((ulong)s << 32) >> (int)specialRegisters[SAR]); goto WriteR;
+            case XtensaOp.SRA: value = (uint)((long)(int)t >> (int)specialRegisters[SAR]); goto WriteR;
+            case XtensaOp.SLLI: value = (uint)((ulong)s << i.Imm); goto WriteR;
+            case XtensaOp.SRAI: value = (uint)((int)t >> i.Imm); goto WriteR;
+            case XtensaOp.SRLI: value = t >> i.Imm; goto WriteR;
             case XtensaOp.EXTUI:
-                SetAr(i.R, (Ar(i.T) >> i.S) & (uint)((1ul << i.Imm) - 1));
-                break;
+                value = (t >> i.S) & (uint)((1ul << i.Imm) - 1);
+                goto WriteR;
             case XtensaOp.SEXT:
             {
                 int shift = 31 - i.Imm;
-                SetAr(i.R, (uint)(((int)Ar(i.S) << shift) >> shift));
-                break;
+                value = (uint)(((int)s << shift) >> shift);
+                goto WriteR;
             }
             case XtensaOp.CLAMPS:
             {
-                int value = (int)Ar(i.S);
+                int number = (int)s;
                 int high = (1 << i.Imm) - 1;
                 int low = -(1 << i.Imm);
-                SetAr(i.R, (uint)(value > high ? high : value < low ? low : value));
-                break;
+                value = (uint)(number > high ? high : number < low ? low : number);
+                goto WriteR;
             }
             case XtensaOp.NSA:
             {
-                uint value = Ar(i.S);
-                uint normalized = 0 != (value & 0x8000_0000) ? ~value : value;
-                SetAr(i.T, 0 == normalized ? 31u : (uint)BitOperations.LeadingZeroCount(normalized) - 1);
-                break;
+                uint normalized = 0 != (s & 0x8000_0000) ? ~s : s;
+                value = 0 == normalized ? 31u : (uint)BitOperations.LeadingZeroCount(normalized) - 1;
+                goto WriteT;
             }
-            case XtensaOp.NSAU: SetAr(i.T, (uint)BitOperations.LeadingZeroCount(Ar(i.S))); break;
-            case XtensaOp.SSR: specialRegisters[SAR] = Ar(i.S) & 0x1F; break;
-            case XtensaOp.SSL: specialRegisters[SAR] = 32 - (Ar(i.S) & 0x1F); break;
-            case XtensaOp.SSA8L: specialRegisters[SAR] = (Ar(i.S) & 3) * 8; break;
-            case XtensaOp.SSA8B: specialRegisters[SAR] = 32 - (Ar(i.S) & 3) * 8; break;
+            case XtensaOp.NSAU: value = (uint)BitOperations.LeadingZeroCount(s); goto WriteT;
+            case XtensaOp.SSR: specialRegisters[SAR] = s & 0x1F; break;
+            case XtensaOp.SSL: specialRegisters[SAR] = 32 - (s & 0x1F); break;
+            case XtensaOp.SSA8L: specialRegisters[SAR] = (s & 3) * 8; break;
+            case XtensaOp.SSA8B: specialRegisters[SAR] = 32 - (s & 3) * 8; break;
             case XtensaOp.SSAI: specialRegisters[SAR] = (uint)i.Imm; break;
 
             // Booleans.
@@ -212,18 +213,18 @@ public sealed partial class XtensaCpu
             }
 
             // Special registers and processor control.
-            case XtensaOp.RSR: SetAr(i.T, ReadSpecial(i.Imm)); break;
-            case XtensaOp.WSR: WriteSpecial(i.Imm, Ar(i.T)); break;
+            case XtensaOp.RSR: value = ReadSpecial(i.Imm); goto WriteT;
+            case XtensaOp.WSR: WriteSpecial(i.Imm, t); break;
             case XtensaOp.XSR:
             {
                 uint old = ReadSpecial(i.Imm);
-                WriteSpecial(i.Imm, Ar(i.T));
-                SetAr(i.T, old);
-                break;
+                WriteSpecial(i.Imm, t);
+                value = old;
+                goto WriteT;
             }
-            case XtensaOp.RUR: SetAr(i.R, ReadUser(i.Imm)); break;
-            case XtensaOp.WUR: WriteUser(i.Imm, Ar(i.T)); break;
-            case XtensaOp.RER: SetAr(i.T, 0); break;
+            case XtensaOp.RUR: value = ReadUser(i.Imm); goto WriteR;
+            case XtensaOp.WUR: WriteUser(i.Imm, t); break;
+            case XtensaOp.RER: value = 0; goto WriteT;
             case XtensaOp.WER: break;
             case XtensaOp.RSIL:
             {
@@ -274,8 +275,8 @@ public sealed partial class XtensaCpu
             {
                 uint ps = specialRegisters[PS];
                 uint bit = 1u << WindowBase;
-                if (XtensaOp.RFWO == i.Op) specialRegisters[WINDOWSTART] &= ~bit;
-                else specialRegisters[WINDOWSTART] |= bit;
+                if (XtensaOp.RFWO == i.Op) WindowStart &= ~bit;
+                else WindowStart |= bit;
                 WindowBase = (int)((ps & PsOwb) >> PsOwbShift);
                 specialRegisters[PS] = ps & ~PsExcm;
                 Pc = specialRegisters[EPC1];
@@ -292,14 +293,14 @@ public sealed partial class XtensaCpu
                 specialRegisters[PS] = specialRegisters[EPS2 + i.Imm - 2] & PsMask;
                 return;
             case XtensaOp.RITLB0: case XtensaOp.RITLB1: case XtensaOp.RDTLB0: case XtensaOp.RDTLB1:
-                SetAr(i.T, ReadTlb(Ar(i.S), XtensaOp.RITLB0 == i.Op || XtensaOp.RITLB1 == i.Op,
-                    XtensaOp.RITLB1 == i.Op || XtensaOp.RDTLB1 == i.Op));
-                break;
+                value = ReadTlb(s, XtensaOp.RITLB0 == i.Op || XtensaOp.RITLB1 == i.Op,
+                    XtensaOp.RITLB1 == i.Op || XtensaOp.RDTLB1 == i.Op);
+                goto WriteT;
             case XtensaOp.PITLB: case XtensaOp.PDTLB:
-                SetAr(i.T, (Ar(i.S) & 0xE000_0000) | 1);
-                break;
+                value = (s & 0xE000_0000) | 1;
+                goto WriteT;
             case XtensaOp.WITLB: case XtensaOp.WDTLB:
-                WriteTlb(Ar(i.S), Ar(i.T), XtensaOp.WITLB == i.Op);
+                WriteTlb(s, t, XtensaOp.WITLB == i.Op);
                 break;
             case XtensaOp.IITLB: case XtensaOp.IDTLB:
                 break;
@@ -314,8 +315,8 @@ public sealed partial class XtensaCpu
                     GeneralException(AllocaCause);
                     return;
                 }
-                SetAr(i.T, Ar(i.S));
-                break;
+                value = s;
+                goto WriteT;
             }
             case XtensaOp.ROTW:
                 WindowBase = (WindowBase + i.Imm) & 15;
@@ -324,11 +325,11 @@ public sealed partial class XtensaCpu
             {
                 uint ps = specialRegisters[PS];
                 int callInc = (int)((ps & PsCallInc) >> PsCallIncShift);
-                uint stack = Ar(i.S) - (uint)i.Imm;
+                uint stack = s - (uint)i.Imm;
                 SetAr((callInc << 2) | (i.S & 3), stack);
                 int windowBase = (WindowBase + callInc) & 15;
                 WindowBase = windowBase;
-                specialRegisters[WINDOWSTART] |= 1u << windowBase;
+                WindowStart |= 1u << windowBase;
                 break;
             }
             case XtensaOp.RETW:
@@ -347,7 +348,7 @@ public sealed partial class XtensaCpu
                 WindowBase = newBase;
                 if (WindowStartBit(newBase))
                 {
-                    specialRegisters[WINDOWSTART] &= ~(1u << oldBase);
+                    WindowStart &= ~(1u << oldBase);
                     Pc = (pc & 0xC000_0000) | (returnAddress & 0x3FFF_FFFF);
                     return;
                 }
@@ -364,7 +365,7 @@ public sealed partial class XtensaCpu
                 Pc = Ar(0);
                 return;
             case XtensaOp.JX:
-                Pc = Ar(i.S);
+                Pc = s;
                 return;
             case XtensaOp.J:
                 jumpTaken = true;
@@ -379,13 +380,13 @@ public sealed partial class XtensaCpu
                 return;
             case XtensaOp.CALLX0:
             {
-                uint destination = Ar(i.S);
+                uint destination = s;
                 SetAr(0, next);
                 Pc = destination;
                 return;
             }
             case XtensaOp.CALLX4: case XtensaOp.CALLX8: case XtensaOp.CALLX12:
-                Call(i.Op - XtensaOp.CALLX0, pc, Ar(i.S));
+                Call(i.Op - XtensaOp.CALLX0, pc, s);
                 return;
 
             // Loads and stores.
@@ -394,71 +395,71 @@ public sealed partial class XtensaCpu
                 uint address = 0 != (specialRegisters[LITBASE] & 1)
                     ? (specialRegisters[LITBASE] & 0xFFFF_F000) + (uint)i.Imm
                     : ((pc + 3) & ~3u) + (uint)i.Imm;
-                SetAr(i.T, LoadLiteral(address));
-                break;
+                value = LoadLiteral(address);
+                goto WriteT;
             }
-            case XtensaOp.L8UI: SetAr(i.T, Load8(Ar(i.S) + (uint)i.Imm)); break;
-            case XtensaOp.L16UI: SetAr(i.T, Load16(Ar(i.S) + (uint)i.Imm)); break;
-            case XtensaOp.L16SI: SetAr(i.T, (uint)(short)Load16(Ar(i.S) + (uint)i.Imm)); break;
+            case XtensaOp.L8UI: value = Load8(s + (uint)i.Imm); goto WriteT;
+            case XtensaOp.L16UI: value = Load16(s + (uint)i.Imm); goto WriteT;
+            case XtensaOp.L16SI: value = (uint)(short)Load16(s + (uint)i.Imm); goto WriteT;
             case XtensaOp.L32I: case XtensaOp.L32I_N: case XtensaOp.L32AI:
-                SetAr(i.T, Load32(Ar(i.S) + (uint)i.Imm));
-                break;
-            case XtensaOp.S8I: Store8(Ar(i.S) + (uint)i.Imm, (byte)Ar(i.T)); break;
-            case XtensaOp.S16I: Store16(Ar(i.S) + (uint)i.Imm, (ushort)Ar(i.T)); break;
+                value = Load32(s + (uint)i.Imm);
+                goto WriteT;
+            case XtensaOp.S8I: Store8(s + (uint)i.Imm, (byte)t); break;
+            case XtensaOp.S16I: Store16(s + (uint)i.Imm, (ushort)t); break;
             case XtensaOp.S32I: case XtensaOp.S32I_N: case XtensaOp.S32RI: case XtensaOp.S32NB:
-                Store32(Ar(i.S) + (uint)i.Imm, Ar(i.T));
+                Store32(s + (uint)i.Imm, t);
                 break;
             case XtensaOp.S32C1I:
             {
-                uint address = Ar(i.S) + (uint)i.Imm;
+                uint address = s + (uint)i.Imm;
                 uint old = Load32(address);
-                if (old == specialRegisters[SCOMPARE1]) Store32(address, Ar(i.T));
-                SetAr(i.T, old);
-                break;
+                if (old == specialRegisters[SCOMPARE1]) Store32(address, t);
+                value = old;
+                goto WriteT;
             }
-            case XtensaOp.L32E: SetAr(i.T, Load32(Ar(i.S) + (uint)i.Imm)); break;
-            case XtensaOp.S32E: Store32(Ar(i.S) + (uint)i.Imm, Ar(i.T)); break;
-            case XtensaOp.MOVI: SetAr(i.T, (uint)i.Imm); break;
-            case XtensaOp.MOVI_N: SetAr(i.S, (uint)i.Imm); break;
-            case XtensaOp.MOV_N: SetAr(i.T, Ar(i.S)); break;
-            case XtensaOp.ADDI: case XtensaOp.ADDMI: SetAr(i.T, Ar(i.S) + (uint)i.Imm); break;
-            case XtensaOp.ADDI_N: SetAr(i.R, Ar(i.S) + (uint)i.Imm); break;
+            case XtensaOp.L32E: value = Load32(s + (uint)i.Imm); goto WriteT;
+            case XtensaOp.S32E: Store32(s + (uint)i.Imm, t); break;
+            case XtensaOp.MOVI: value = (uint)i.Imm; goto WriteT;
+            case XtensaOp.MOVI_N: value = (uint)i.Imm; goto WriteS;
+            case XtensaOp.MOV_N: value = s; goto WriteT;
+            case XtensaOp.ADDI: case XtensaOp.ADDMI: value = s + (uint)i.Imm; goto WriteT;
+            case XtensaOp.ADDI_N: value = s + (uint)i.Imm; goto WriteR;
 
             // Branches.
-            case XtensaOp.BEQZ: case XtensaOp.BEQZ_N: jumped = 0 == Ar(i.S); break;
-            case XtensaOp.BNEZ: case XtensaOp.BNEZ_N: jumped = 0 != Ar(i.S); break;
-            case XtensaOp.BLTZ: jumped = 0 > (int)Ar(i.S); break;
-            case XtensaOp.BGEZ: jumped = 0 <= (int)Ar(i.S); break;
-            case XtensaOp.BEQI: jumped = i.Imm2 == (int)Ar(i.S); break;
-            case XtensaOp.BNEI: jumped = i.Imm2 != (int)Ar(i.S); break;
-            case XtensaOp.BLTI: jumped = (int)Ar(i.S) < i.Imm2; break;
-            case XtensaOp.BGEI: jumped = (int)Ar(i.S) >= i.Imm2; break;
-            case XtensaOp.BLTUI: jumped = Ar(i.S) < (uint)i.Imm2; break;
-            case XtensaOp.BGEUI: jumped = Ar(i.S) >= (uint)i.Imm2; break;
+            case XtensaOp.BEQZ: case XtensaOp.BEQZ_N: jumped = 0 == s; break;
+            case XtensaOp.BNEZ: case XtensaOp.BNEZ_N: jumped = 0 != s; break;
+            case XtensaOp.BLTZ: jumped = 0 > (int)s; break;
+            case XtensaOp.BGEZ: jumped = 0 <= (int)s; break;
+            case XtensaOp.BEQI: jumped = i.Imm2 == (int)s; break;
+            case XtensaOp.BNEI: jumped = i.Imm2 != (int)s; break;
+            case XtensaOp.BLTI: jumped = (int)s < i.Imm2; break;
+            case XtensaOp.BGEI: jumped = (int)s >= i.Imm2; break;
+            case XtensaOp.BLTUI: jumped = s < (uint)i.Imm2; break;
+            case XtensaOp.BGEUI: jumped = s >= (uint)i.Imm2; break;
             case XtensaOp.BF: jumped = !Bit(i.S); break;
             case XtensaOp.BT: jumped = Bit(i.S); break;
-            case XtensaOp.BNONE: jumped = 0 == (Ar(i.S) & Ar(i.T)); break;
-            case XtensaOp.BANY: jumped = 0 != (Ar(i.S) & Ar(i.T)); break;
-            case XtensaOp.BALL: jumped = 0 == (~Ar(i.S) & Ar(i.T)); break;
-            case XtensaOp.BNALL: jumped = 0 != (~Ar(i.S) & Ar(i.T)); break;
-            case XtensaOp.BEQ: jumped = Ar(i.S) == Ar(i.T); break;
-            case XtensaOp.BNE: jumped = Ar(i.S) != Ar(i.T); break;
-            case XtensaOp.BLT: jumped = (int)Ar(i.S) < (int)Ar(i.T); break;
-            case XtensaOp.BGE: jumped = (int)Ar(i.S) >= (int)Ar(i.T); break;
-            case XtensaOp.BLTU: jumped = Ar(i.S) < Ar(i.T); break;
-            case XtensaOp.BGEU: jumped = Ar(i.S) >= Ar(i.T); break;
-            case XtensaOp.BBC: jumped = 0 == (Ar(i.S) & (1u << (int)(Ar(i.T) & 31))); break;
-            case XtensaOp.BBS: jumped = 0 != (Ar(i.S) & (1u << (int)(Ar(i.T) & 31))); break;
-            case XtensaOp.BBCI: jumped = 0 == (Ar(i.S) & (1u << i.Imm2)); break;
-            case XtensaOp.BBSI: jumped = 0 != (Ar(i.S) & (1u << i.Imm2)); break;
+            case XtensaOp.BNONE: jumped = 0 == (s & t); break;
+            case XtensaOp.BANY: jumped = 0 != (s & t); break;
+            case XtensaOp.BALL: jumped = 0 == (~s & t); break;
+            case XtensaOp.BNALL: jumped = 0 != (~s & t); break;
+            case XtensaOp.BEQ: jumped = s == t; break;
+            case XtensaOp.BNE: jumped = s != t; break;
+            case XtensaOp.BLT: jumped = (int)s < (int)t; break;
+            case XtensaOp.BGE: jumped = (int)s >= (int)t; break;
+            case XtensaOp.BLTU: jumped = s < t; break;
+            case XtensaOp.BGEU: jumped = s >= t; break;
+            case XtensaOp.BBC: jumped = 0 == (s & (1u << (int)(t & 31))); break;
+            case XtensaOp.BBS: jumped = 0 != (s & (1u << (int)(t & 31))); break;
+            case XtensaOp.BBCI: jumped = 0 == (s & (1u << i.Imm2)); break;
+            case XtensaOp.BBSI: jumped = 0 != (s & (1u << i.Imm2)); break;
             case XtensaOp.LOOP:
             case XtensaOp.LOOPNEZ:
             case XtensaOp.LOOPGTZ:
             {
-                uint count = Ar(i.S);
+                uint count = s;
                 specialRegisters[LCOUNT] = count - 1;
                 specialRegisters[LBEG] = next;
-                specialRegisters[LEND] = target;
+                LoopEnd = target;
                 if (XtensaOp.LOOPNEZ == i.Op) jumped = 0 == count;
                 else if (XtensaOp.LOOPGTZ == i.Op) jumped = 0 >= (int)count;
                 break;
@@ -475,7 +476,7 @@ public sealed partial class XtensaCpu
                 uint x = specialRegisters[M0 + (i.Imm2 >> 4)];
                 uint y = dd ? specialRegisters[M0 + (i.Imm2 & 15)] : Ar(i.Imm2 & 15);
                 bool increment = XtensaOp.MULA_DA_LDINC == i.Op || XtensaOp.MULA_DD_LDINC == i.Op;
-                uint address = Ar(i.S) + (increment ? 4u : unchecked((uint)-4));
+                uint address = s + (increment ? 4u : unchecked((uint)-4));
                 uint loaded = Load32(address);
                 MultiplyAccumulate(in i, x, y);
                 specialRegisters[M0 + i.R] = loaded;
@@ -484,14 +485,28 @@ public sealed partial class XtensaCpu
             }
             case XtensaOp.LDINC: case XtensaOp.LDDEC:
             {
-                uint address = Ar(i.S) + (XtensaOp.LDINC == i.Op ? 4u : unchecked((uint)-4));
+                uint address = s + (XtensaOp.LDINC == i.Op ? 4u : unchecked((uint)-4));
                 specialRegisters[M0 + i.R] = Load32(address);
                 SetAr(i.S, address);
                 break;
             }
 
+            case >= XtensaOp.LSI and <= XtensaOp.MOVT_S:
+                ExecuteFloat(in i, pc);
+                return;
+
             default:
                 throw new InvalidOperationException("Not executed: " + i.Op);
+
+            WriteR:
+                Address(i.R) = value;
+                break;
+            WriteS:
+                Address(i.S) = value;
+                break;
+            WriteT:
+                Address(i.T) = value;
+                break;
         }
         if (jumped)
         {
@@ -499,7 +514,7 @@ public sealed partial class XtensaCpu
             Pc = target;
             return;
         }
-        if (next == specialRegisters[LEND] && 0 != specialRegisters[LCOUNT] && 0 == (specialRegisters[PS] & PsExcm))
+        if (next == loopEnd && 0 != specialRegisters[LCOUNT] && 0 == (specialRegisters[PS] & PsExcm))
         {
             --specialRegisters[LCOUNT];
             next = specialRegisters[LBEG];

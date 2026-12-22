@@ -76,7 +76,7 @@ public sealed class Esp32C3Peripherals
     /// <summary>The block that holds RTC_CNTL (0x60008000) and, from offset 0x800, the eFuse controller.</summary>
     const uint LowPowerBlock = 0x08;
 
-    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
+    sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
     /// <summary>UART0 and UART1, working on their lines in time, with RXFIFO_FULL_THRHD and TXFIFO_EMPTY_THRHD 9 bits
     /// wide (ESP-IDF soc/esp32c3/register/soc/uart_reg.h).</summary>
@@ -130,7 +130,7 @@ public sealed class Esp32C3Peripherals
 
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
-    readonly IEspDevice[][] clocked;
+    readonly EspDevice[][] clocked;
     readonly Entry[] sources;
     readonly uint[] status = new uint[2];
 

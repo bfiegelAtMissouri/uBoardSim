@@ -25,7 +25,7 @@ namespace UBoardSim.Esp32.C3;
 /// lowest number. Edges are seen when the chip derives the lines again (after any peripheral access or device tick), so
 /// a source that rises and falls between two derivations is not latched.
 /// </summary>
-public sealed class Esp32C3InterruptController : IEspDevice
+public sealed class Esp32C3InterruptController : EspDevice
 {
     /// <summary>The number of peripheral interrupt sources (Table 8.3-1; the map registers end at 0x0F4).</summary>
     public const int Sources = 62;
@@ -89,7 +89,7 @@ public sealed class Esp32C3InterruptController : IEspDevice
         return best;
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         < EnableOffset => Matrix.Read(offset),
         EnableOffset => enable,
@@ -101,7 +101,7 @@ public sealed class Esp32C3InterruptController : IEspDevice
         _ => ram.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -122,7 +122,7 @@ public sealed class Esp32C3InterruptController : IEspDevice
 /// SYSTEM_CPU_INTR_FROM_CPU_0 to 3 at 0x28 to 0x34, which are interrupt sources (bit 0 of each). SYSCLK_CONF (0x58) and
 /// CPU_PER_CONF (0x08) select the CPU clock (see <see cref="Esp32C3Peripherals"/>).
 /// </summary>
-public sealed class Esp32C3SystemRegisters : IEspDevice
+public sealed class Esp32C3SystemRegisters : EspDevice
 {
     public readonly RegRam Ram = new();
     const uint SoftwareInterruptOffset = 0x28;
@@ -144,13 +144,13 @@ public sealed class Esp32C3SystemRegisters : IEspDevice
     static int? SoftwareBit(uint offset) =>
         SoftwareInterruptOffset <= offset && SoftwareInterruptOffset + 16 > offset ? (int)((offset - SoftwareInterruptOffset) / 4) : null;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (SoftwareBit(offset) is int bit) return (softwareInterrupts >> bit) & 1;
         return 0xFFC == offset ? 0x0200_7150u : Ram.Read(offset);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
         {
@@ -161,7 +161,7 @@ public sealed class Esp32C3SystemRegisters : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => softwareInterrupts & 0xF;
+    public override ulong InterruptSources => softwareInterrupts & 0xF;
 }
 
 /// <summary>
@@ -170,11 +170,11 @@ public sealed class Esp32C3SystemRegisters : IEspDevice
 /// AUTOLOAD_DONE read 1, CACHE_STATE reads idle, and ICACHE_FREEZE's DONE follows its ENA bit. The MMU table at
 /// 0x600C5000 is in the bus. Cache timing is not modeled.
 /// </summary>
-public sealed class Esp32C3Extmem : IEspDevice
+public sealed class Esp32C3Extmem : EspDevice
 {
     public readonly RegRam Ram = new();
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint value = Ram.Read(offset);
         return offset switch
@@ -190,14 +190,14 @@ public sealed class Esp32C3Extmem : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
 }
 
 /// <summary>
 /// SYSCON (named APB_CTRL in older ESP-IDF headers, 0x60026000) with the reset values of apb_ctrl_reg.h, and the random
 /// number generator at 0xB0 (WDEV_RND_REG), which gives xorshift numbers rather than the radio's noise.
 /// </summary>
-public sealed class Esp32C3Syscon : IEspDevice
+public sealed class Esp32C3Syscon : EspDevice
 {
     const uint RandomOffset = 0xB0;
     readonly RegRam ram = new();
@@ -215,7 +215,7 @@ public sealed class Esp32C3Syscon : IEspDevice
         foreach (var (offset, value) in resets) ram.Set(offset, value);
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (RandomOffset != offset) return ram.Read(offset);
         ulong x = state;
@@ -226,7 +226,7 @@ public sealed class Esp32C3Syscon : IEspDevice
         return (uint)(x >> 16);
     }
 
-    public WriteEffect Write(uint offset, uint value) => ram.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => ram.Write(offset, value);
 }
 
 /// <summary>

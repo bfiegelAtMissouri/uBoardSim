@@ -13,7 +13,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// Arduino's uses instead. A host attached through <see cref="Host"/> sees the cable when the core has the internal PHY, VBUS is
 /// valid and the program has enabled the pull-up.
 /// </summary>
-public sealed partial class UsbOtg : IEspDevice, IUsbFunction
+public sealed partial class UsbOtg : EspDevice, IUsbFunction
 {
     const uint Gsnpsid = 0x4F54_400A;
     static readonly uint[] Ghwcfg = [0, 0x224D_D930, 0x00C8_04B5, 0xD3F0_A030];
@@ -236,7 +236,7 @@ public sealed partial class UsbOtg : IEspDevice, IUsbFunction
         return v;
     }
 
-    public ulong InterruptSources =>
+    public override ulong InterruptSources =>
         0 != (gahbcfg & GlobalInterruptEnable) && 0 != (GintstsNow() & gintmsk) ? 1ul : 0ul;
 
     uint Dsts()
@@ -527,7 +527,7 @@ public sealed partial class UsbOtg : IEspDevice, IUsbFunction
         _ => null,
     };
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (EndpointRegister(offset) is var (n, output, r))
         {
@@ -577,7 +577,7 @@ public sealed partial class UsbOtg : IEspDevice, IUsbFunction
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (held) return WriteEffect.None;
         if (EndpointRegister(offset) is var (n, output, r))
@@ -639,16 +639,16 @@ public sealed partial class UsbOtg : IEspDevice, IUsbFunction
 
     // Time.
 
-    public ClockDomain? Clock => ClockDomain.Cpu;
+    public override ClockDomain? Clock => ClockDomain.Cpu;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         now += ticks;
         if (Host?.Link is not { } link) return;
         if (link.TickTo(now) || Host.Due(now)) Pending = true;
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {

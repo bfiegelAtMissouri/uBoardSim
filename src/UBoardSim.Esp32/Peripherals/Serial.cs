@@ -30,7 +30,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// and breaks sent.
 /// </para>
 /// </summary>
-public sealed class Uart : IEspDevice
+public sealed class Uart : EspDevice
 {
     /// <summary>The register and bit that enable baud rate detection: the ESP32-S3's CONF0 AUTOBAUD_EN (bit 27) by
     /// default; the ESP32-S2's is AUTOBAUD_EN (bit 0) of its AUTOBAUD register.</summary>
@@ -72,7 +72,7 @@ public sealed class Uart : IEspDevice
     /// <summary>Called when the TX line may have changed its level, with how long ago, in seconds.</summary>
     public Action<double>? TxChanged { get; set; }
 
-    public ClockDomain? Clock => Timed ? ClockDomain.Apb : null;
+    public override ClockDomain? Clock => Timed ? ClockDomain.Apb : null;
 
     readonly Queue<byte> transmitFifo = new();
     // APB ticks since the UART was made, at the end of the last Tick.
@@ -234,7 +234,7 @@ public sealed class Uart : IEspDevice
     int? TimeoutBits => 0 != (ram.Read(0x24) & (1u << (2 * ThresholdBits + 3)))
         ? (int)((ram.Read(0x60) >> (ThresholdBits + 7)) & 0x3FF) : null;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (!Timed) return;
         ulong end = now + ticks;
@@ -332,7 +332,7 @@ public sealed class Uart : IEspDevice
         Received(lineBreak, false);
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -431,7 +431,7 @@ public sealed class Uart : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (AutobaudRegisters <= offset && AutobaudRegisters + 8 >= offset)
         {
@@ -460,7 +460,7 @@ public sealed class Uart : IEspDevice
         }
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (AutobaudControl.Offset == offset && 0 != (value & AutobaudControl.Mask) && !AutobaudOn) edges = 0;
         switch (offset)
@@ -490,7 +490,7 @@ public sealed class Uart : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => 0 != (InterruptRaw & InterruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (InterruptRaw & InterruptEnable) ? 1ul : 0ul;
 }
 
 /// <summary>
@@ -498,7 +498,7 @@ public sealed class Uart : IEspDevice
 /// transmit FIFO flushed to the host at 64 bytes or WR_DONE, and host bytes delivered as 64-byte packets, one
 /// SERIAL_OUT_RECV_PKT interrupt per packet.
 /// </summary>
-public sealed class UsbSerialJtag : IEspDevice
+public sealed class UsbSerialJtag : EspDevice
 {
     const int PacketSize = 64;
     readonly RegRam ram = new();
@@ -521,9 +521,9 @@ public sealed class UsbSerialJtag : IEspDevice
 
     public UsbSerialJtag(ulong cpuHz) => sofPeriod = cpuHz / 4000;
 
-    public ClockDomain? Clock => ClockDomain.Cpu;
+    public override ClockDomain? Clock => ClockDomain.Cpu;
 
-    public void Tick(ulong cycles)
+    public override void Tick(ulong cycles)
     {
         if (!Connected) return;
         sofCycles += cycles;
@@ -557,7 +557,7 @@ public sealed class UsbSerialJtag : IEspDevice
         Transmit?.Invoke(packet);
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -576,7 +576,7 @@ public sealed class UsbSerialJtag : IEspDevice
         }
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -595,5 +595,5 @@ public sealed class UsbSerialJtag : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 }

@@ -70,7 +70,7 @@ public sealed class Esp32C6Peripherals
     /// <summary>The block of PMU, LP_CLKRST, the eFuse controller, and the RTC timer (1 KB each).</summary>
     const uint LowPowerBlock0 = 0xB0;
 
-    sealed record Entry(uint Block, string Name, IEspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
+    sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
     public readonly Uart[] Uart = [new(), new()];
     public readonly UsbSerialJtag UsbSerialJtag = new(160_000_000);
@@ -117,7 +117,7 @@ public sealed class Esp32C6Peripherals
 
     readonly Entry?[][] byBlock = new Entry?[256][];
     readonly Dictionary<uint, RegRam> generic = [];
-    readonly IEspDevice[][] clocked;
+    readonly EspDevice[][] clocked;
     readonly Entry[] sources;
     readonly uint[] status = new uint[3];
     readonly RegRam userInterruptController = new();

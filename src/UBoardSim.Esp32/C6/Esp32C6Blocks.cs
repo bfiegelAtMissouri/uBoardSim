@@ -239,7 +239,7 @@ public sealed class Esp32C6Clint
 /// reach the state of <see cref="Esp32C6InterruptController"/>; that they are the same registers as those at 0x20001000
 /// is assumed, not verified. The other registers hold their values.
 /// </summary>
-public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controller) : IEspDevice
+public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controller) : EspDevice
 {
     const uint SoftwareInterruptOffset = 0x90;
     readonly RegRam ram = NewRam();
@@ -256,7 +256,7 @@ public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controll
     static int? SoftwareBit(uint offset) =>
         SoftwareInterruptOffset <= offset && SoftwareInterruptOffset + 16 > offset ? (int)((offset - SoftwareInterruptOffset) / 4) : null;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (SoftwareBit(offset) is int bit) return (softwareInterrupts >> bit) & 1;
         return offset switch
@@ -270,7 +270,7 @@ public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controll
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
         {
@@ -290,7 +290,7 @@ public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controll
         return WriteEffect.InterruptMap;
     }
 
-    public ulong InterruptSources => softwareInterrupts & 0xF;
+    public override ulong InterruptSources => softwareInterrupts & 0xF;
 }
 
 /// <summary>
@@ -305,7 +305,7 @@ public sealed class Esp32C6InterruptPriority(Esp32C6InterruptController controll
 /// output, 2 the fast RC oscillator; timer group 1 and the watchdogs count at the same clock here, whatever their own
 /// selections. Every other register holds what is written.
 /// </summary>
-public sealed class Esp32C6PowerClockReset : IEspDevice
+public sealed class Esp32C6PowerClockReset : EspDevice
 {
     const ulong CrystalHz = 40_000_000, PllHz = 480_000_000, RcFastHz = 17_500_000;
     const uint SysclkConf = 0x110, CpuFreqConf = 0x118, AhbFreqConf = 0x11C, ApbFreqConf = 0x120;
@@ -373,9 +373,9 @@ public sealed class Esp32C6PowerClockReset : IEspDevice
         _ => CrystalHz,
     };
 
-    public uint Read(uint offset) => Ram.Read(offset);
+    public override uint Read(uint offset) => Ram.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         // CLK_XTAL_FREQ (PCR_SYSCLK_CONF bits 24 to 30) is read-only.
         if (SysclkConf == offset) value = (value & ~(0x7Fu << 24)) | (Ram.Read(offset) & (0x7Fu << 24));
@@ -390,11 +390,11 @@ public sealed class Esp32C6PowerClockReset : IEspDevice
 /// L1_CACHE_AUTOLOAD_CTRL's AUTOLOAD_DONE read 1, and L1_CACHE_FREEZE_CTRL's FREEZE_DONE follows FREEZE_EN. Cache
 /// timing is not modeled.
 /// </summary>
-public sealed class Esp32C6CacheController : IEspDevice
+public sealed class Esp32C6CacheController : EspDevice
 {
     public readonly RegRam Ram = new();
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint value = Ram.Read(offset);
         return offset switch
@@ -408,7 +408,7 @@ public sealed class Esp32C6CacheController : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
 }
 
 /// <summary>
@@ -418,17 +418,17 @@ public sealed class Esp32C6CacheController : IEspDevice
 /// 0x88, the autobaud registers to 0x7C to 0x84, and AUTOBAUD_EN to CONF0 bit 19, which the S3's model does not
 /// reach, so its character time is that of its default clock and autobaud is not modeled.
 /// </summary>
-public sealed class Esp32C6Uart(Uart uart) : IEspDevice
+public sealed class Esp32C6Uart(Uart uart) : EspDevice
 {
     const uint RegisterUpdate = 0x98;
 
     public Uart Uart { get; } = uart;
 
-    public uint Read(uint offset) => RegisterUpdate == offset ? 0 : 0x8C == offset ? 0x0220_1260u : Uart.Read(offset);
+    public override uint Read(uint offset) => RegisterUpdate == offset ? 0 : 0x8C == offset ? 0x0220_1260u : Uart.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value) => RegisterUpdate == offset ? WriteEffect.None : Uart.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => RegisterUpdate == offset ? WriteEffect.None : Uart.Write(offset, value);
 
-    public ulong InterruptSources => Uart.InterruptSources;
+    public override ulong InterruptSources => Uart.InterruptSources;
 }
 
 /// <summary>
@@ -495,15 +495,15 @@ public sealed class Esp32C6CoreCsrs(Func<ulong> activeCycles) : IRiscVCustomCsrs
 /// command, address, user, data length, and data registers sit at the same offsets, with SPI_MEM_AXI_ERR_ADDR (0x170),
 /// whose FIFO-empty flags (bits 26 to 31, reset 1 in ESP-IDF's spi_mem_reg.h) read 1, since accesses complete at once.
 /// </summary>
-public sealed class Esp32C6SpiMemory(SpiMemory memory) : IEspDevice
+public sealed class Esp32C6SpiMemory(SpiMemory memory) : EspDevice
 {
     const uint AxiErrorAddress = 0x170, FifosEmpty = 0xFC00_0000;
 
     public SpiMemory Memory { get; } = memory;
 
-    public uint Read(uint offset) => AxiErrorAddress == offset ? FifosEmpty | (Memory.Read(offset) & 0x03FF_FFFF) : Memory.Read(offset);
+    public override uint Read(uint offset) => AxiErrorAddress == offset ? FifosEmpty | (Memory.Read(offset) & 0x03FF_FFFF) : Memory.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value) => Memory.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => Memory.Write(offset, value);
 }
 
 /// <summary>
@@ -515,9 +515,9 @@ public sealed class Esp32C6SpiMemory(SpiMemory memory) : IEspDevice
 /// calibration time. Register offsets and fields from ESP-IDF's i2c_ana_mst_reg.h; the analog registers themselves
 /// have no effect.
 /// </summary>
-public sealed class Esp32C6AnalogMaster : IEspDevice
+public sealed class Esp32C6AnalogMaster : EspDevice
 {
-    const uint Busy = 1u << 25, Write = 1u << 24, AnalogConf0 = 0x18, BbpllCalibrationDone = 1u << 24;
+    const uint Busy = 1u << 25, WriteBit = 1u << 24, AnalogConf0 = 0x18, BbpllCalibrationDone = 1u << 24;
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> analog = [];
 
@@ -533,21 +533,21 @@ public sealed class Esp32C6AnalogMaster : IEspDevice
     /// <paramref name="block"/>.</summary>
     public byte AnalogRegister(uint block, uint register) => analog.GetValueOrDefault((register & 0xFF) << 8 | (block & 0xFF));
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint value = ram.Read(offset);
         if (0x0 == offset || 0x4 == offset)
         {
-            if (0 != (value & Write)) return value & ~Busy;
+            if (0 != (value & WriteBit)) return value & ~Busy;
             uint data = analog.GetValueOrDefault(value & 0xFFFF);
             return (value & ~(0xFFu << 16) & ~Busy) | data << 16;
         }
         return AnalogConf0 == offset ? value | BbpllCalibrationDone : value;
     }
 
-    WriteEffect IEspDevice.Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
-        if ((0x0 == offset || 0x4 == offset) && 0 != (value & Write)) analog[value & 0xFFFF] = (byte)(value >> 16);
+        if ((0x0 == offset || 0x4 == offset) && 0 != (value & WriteBit)) analog[value & 0xFFFF] = (byte)(value >> 16);
         ram.Set(offset, value);
         return WriteEffect.None;
     }

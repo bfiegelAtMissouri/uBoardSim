@@ -33,55 +33,55 @@ public enum WriteEffect
 /// A peripheral: a 4 KB register block (or part of one), optionally clocked, optionally an interrupt source. The chip's
 /// table says where it sits and how its sources are numbered.
 /// </summary>
-public interface IEspDevice
+public abstract class EspDevice
 {
-    uint Read(uint offset);
-    WriteEffect Write(uint offset, uint value);
+    public abstract uint Read(uint offset);
+    public abstract WriteEffect Write(uint offset, uint value);
 
     /// <summary>Bit i set: the device's i-th interrupt source (in the order the chip's table lists them) is asserted.
     /// </summary>
-    ulong InterruptSources => 0;
+    public virtual ulong InterruptSources => 0;
 
     /// <summary>The clock whose ticks <see cref="Tick"/> receives, or null if the device keeps no time.</summary>
-    ClockDomain? Clock => null;
+    public virtual ClockDomain? Clock => null;
 
-    void Tick(ulong ticks) { }
+    public virtual void Tick(ulong ticks) { }
 
     /// <summary>Ticks of the device's clock until it could next raise an interrupt, or null if it cannot say.</summary>
-    ulong? NextDeadline => null;
+    public virtual ulong? NextDeadline => null;
 }
 
-/// <summary>A device counted on another clock than its own <see cref="IEspDevice.Clock"/>; everything else passes
+/// <summary>A device counted on another clock than its own <see cref="EspDevice.Clock"/>; everything else passes
 /// through.</summary>
-public sealed class ReclockedDevice(IEspDevice device, ClockDomain clock) : IEspDevice
+public sealed class ReclockedDevice(EspDevice device, ClockDomain clock) : EspDevice
 {
     /// <summary>The device.</summary>
-    public IEspDevice Device => device;
+    public EspDevice Device => device;
 
-    public uint Read(uint offset) => device.Read(offset);
+    public override uint Read(uint offset) => device.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value) => device.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => device.Write(offset, value);
 
-    public ulong InterruptSources => device.InterruptSources;
+    public override ulong InterruptSources => device.InterruptSources;
 
-    public ClockDomain? Clock => clock;
+    public override ClockDomain? Clock => clock;
 
-    public void Tick(ulong ticks) => device.Tick(ticks);
+    public override void Tick(ulong ticks) => device.Tick(ticks);
 
-    public ulong? NextDeadline => device.NextDeadline;
+    public override ulong? NextDeadline => device.NextDeadline;
 }
 
 /// <summary>A 4 KB register block backed by memory: the model of a block the chip only needs to accept, and the
 /// store behind the offsets a modeled device does not handle.</summary>
-public sealed class RegRam : IEspDevice
+public sealed class RegRam : EspDevice
 {
     readonly uint[] registers = new uint[1024];
 
-    public uint Read(uint offset) => registers[(offset & 0xFFF) >> 2];
+    public override uint Read(uint offset) => registers[(offset & 0xFFF) >> 2];
 
     public void Set(uint offset, uint value) => registers[(offset & 0xFFF) >> 2] = value;
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         Set(offset, value);
         return WriteEffect.None;

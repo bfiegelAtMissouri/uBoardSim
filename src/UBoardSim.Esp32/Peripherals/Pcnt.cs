@@ -12,7 +12,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// limits reset the count; the limits, the thresholds, and zero raise the unit's interrupt with its status. The glitch
 /// filter is not modeled.
 /// </summary>
-public sealed class Pcnt : IEspDevice
+public sealed class Pcnt : EspDevice
 {
     const int Units = 4;
 
@@ -25,9 +25,9 @@ public sealed class Pcnt : IEspDevice
     readonly RegRam other = new();
     uint interruptRaw, interruptEnable, control;
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         < 12 * Units => conf[offset / 12, offset % 12 / 4],
         < 16 * Units => (ushort)count[(offset - 12 * Units) / 4],
@@ -40,7 +40,7 @@ public sealed class Pcnt : IEspDevice
         _ => other.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

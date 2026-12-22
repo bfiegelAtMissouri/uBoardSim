@@ -12,7 +12,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// 0x5A5A) burns PGM_DATA's set bits into the block BLK_NUM names; bits only go from 0 to 1. The write-disable bits,
 /// the Reed-Solomon check values, and the timing registers are not enforced. BLOCK1 holds the MAC address.
 /// </summary>
-public sealed class Efuse : IEspDevice
+public sealed class Efuse : EspDevice
 {
     public readonly RegRam Ram = new();
     readonly uint[][] blocks = Enumerable.Range(0, 11).Select(b => new uint[2 > b ? 6 : 8]).ToArray();
@@ -70,7 +70,7 @@ public sealed class Efuse : IEspDevice
         Load();
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         for (int b = 0; BlockRead.Length > b; ++b)
             if (BlockRead[b] <= offset && BlockRead[b] + 4 * loaded[b].Length > offset)
@@ -86,7 +86,7 @@ public sealed class Efuse : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x20 > offset) programData[offset / 4] = value;
         else if (0x1D4 == offset)
@@ -113,7 +113,7 @@ public sealed class Efuse : IEspDevice
 
 /// <summary>The SYSTEM registers, including the four CPU-to-CPU software interrupt latches at 0x30 to 0x3C, which are
 /// interrupt sources.</summary>
-public sealed class SystemRegisters : IEspDevice
+public sealed class SystemRegisters : EspDevice
 {
     public readonly RegRam Ram = new();
     const uint SoftwareInterruptOffset = 0x30;
@@ -147,7 +147,7 @@ public sealed class SystemRegisters : IEspDevice
     static int? SoftwareBit(uint offset) =>
         SoftwareInterruptOffset <= offset && SoftwareInterruptOffset + 16 > offset ? (int)((offset - SoftwareInterruptOffset) / 4) : null;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (SoftwareBit(offset) is int bit) return (softwareInterrupts >> bit) & 1;
         return 0xFFC == offset ? 0x0210_1220u : Ram.Read(offset);
@@ -157,7 +157,7 @@ public sealed class SystemRegisters : IEspDevice
     /// </summary>
     public Action<uint>? PeripheralReset0 { get; set; }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
         {
@@ -169,7 +169,7 @@ public sealed class SystemRegisters : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => softwareInterrupts & 0xF;
+    public override ulong InterruptSources => softwareInterrupts & 0xF;
 
     /// <summary>SYSTEM_CORE_1_CONTROL_0: core 1's clock enable, reset, and run-stall bits.</summary>
     public (bool Clock, bool Reset, bool Stall) Core1Control
@@ -184,11 +184,11 @@ public sealed class SystemRegisters : IEspDevice
 
 /// <summary>EXTMEM, the cache controller: every operation reads as done at once. (The MMU table is in the bus.)
 /// </summary>
-public sealed class Extmem : IEspDevice
+public sealed class Extmem : EspDevice
 {
     public readonly RegRam Ram = new();
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         uint v = Ram.Read(offset);
         return offset switch
@@ -210,7 +210,7 @@ public sealed class Extmem : IEspDevice
     /// offset.</summary>
     public Action<uint>? CacheControlled { get; set; }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         var effect = Ram.Write(offset, value);
         if (offset is 0 or 0x28 or 0x60 or 0x88) CacheControlled?.Invoke(offset);
@@ -220,12 +220,12 @@ public sealed class Extmem : IEspDevice
 
 /// <summary>The WDEV (radio) block: only its random number register is modeled (xorshift64), at 0x7C on the
 /// ESP32-S3 and 0x110 on the ESP32-S2.</summary>
-public sealed class Wdev(uint randomOffset = 0x7C) : IEspDevice
+public sealed class Wdev(uint randomOffset = 0x7C) : EspDevice
 {
     readonly RegRam ram = new();
     ulong state = 0x9E37_79B9_7F4A_7C15;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (randomOffset != offset) return ram.Read(offset);
         ulong x = state;
@@ -236,7 +236,7 @@ public sealed class Wdev(uint randomOffset = 0x7C) : IEspDevice
         return (uint)(x >> 16);
     }
 
-    public WriteEffect Write(uint offset, uint value) => ram.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => ram.Write(offset, value);
 }
 
 /// <summary>I2C_MST, the master of the analog "regi2c" bus (PLL and ADC trim registers). Bits 23 to 16 of the control
@@ -244,12 +244,12 @@ public sealed class Wdev(uint randomOffset = 0x7C) : IEspDevice
 /// <paramref name="doneBits"/> gives, by the control word's low 16 bits (register in bits 8 to 15, block in bits 0 to 7),
 /// status bits of analog registers that always read 1, such as calibration done flags.
 /// </summary>
-public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) : IEspDevice
+public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) : EspDevice
 {
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> analog = [];
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0 == offset)
         {
@@ -262,7 +262,7 @@ public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) 
         return ram.Read(offset);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0 == offset && 0 != (value & (1u << 24))) analog[value & 0xFFFF] = (byte)(value >> 16);
         return ram.Write(offset, value);
@@ -271,13 +271,13 @@ public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) 
 
 /// <summary>The one register of the RF front end (FE) block that the WiFi library polls, at +0x174: bit 16 reads as
 /// done.</summary>
-public sealed class FrontEnd : IEspDevice
+public sealed class FrontEnd : EspDevice
 {
     uint word;
 
-    public uint Read(uint offset) => word | (1u << 16);
+    public override uint Read(uint offset) => word | (1u << 16);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         word = value;
         return WriteEffect.None;
@@ -288,14 +288,14 @@ public sealed class FrontEnd : IEspDevice
 /// registers of the live sources. The defaults are the ESP32-S3's: 99 sources, two cores (core 1's map at 0x800), and
 /// the status registers at 0x18C.</summary>
 public sealed class InterruptMatrix(int sources = 99, int cores = 2, uint statusOffset = 0x18C, uint uninitializedRoute = 6,
-    uint dateOffset = 0x7FC, uint date = 0x0200_7210) : IEspDevice
+    uint dateOffset = 0x7FC, uint date = 0x0200_7210) : EspDevice
 {
     public readonly int Sources = sources;
     public readonly uint[][] Map = Enumerable.Range(0, cores).Select(_ => Enumerable.Repeat(uninitializedRoute, sources).ToArray()).ToArray();
     readonly RegRam ram = new();
     public uint[] Status = new uint[4];
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         int core = 0x800 <= offset && 1 < Map.Length ? 1 : 0;
         uint o = offset - 0x800 * (uint)core;
@@ -305,7 +305,7 @@ public sealed class InterruptMatrix(int sources = 99, int cores = 2, uint status
         return dateOffset == o ? date : ram.Read(offset);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         int core = 0x800 <= offset && 1 < Map.Length ? 1 : 0;
         uint o = offset - 0x800 * (uint)core;
@@ -324,7 +324,7 @@ public sealed class WifiMac
 {
     readonly RegRam[] ram = [new(), new()];
 
-    public IEspDevice Page(int page) => new PageView(this, (uint)page << 12);
+    public EspDevice Page(int page) => new PageView(this, (uint)page << 12);
 
     uint Get(uint offset) => ram[offset >> 12].Read(offset);
 
@@ -338,11 +338,11 @@ public sealed class WifiMac
 
     public void Write(uint offset, uint value) => Set(offset, value);
 
-    sealed class PageView(WifiMac mac, uint start) : IEspDevice
+    sealed class PageView(WifiMac mac, uint start) : EspDevice
     {
-        public uint Read(uint offset) => mac.Read(start + (offset & 0xFFF));
+        public override uint Read(uint offset) => mac.Read(start + (offset & 0xFFF));
 
-        public WriteEffect Write(uint offset, uint value)
+        public override WriteEffect Write(uint offset, uint value)
         {
             mac.Write(start + (offset & 0xFFF), value);
             return WriteEffect.None;

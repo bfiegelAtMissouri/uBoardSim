@@ -11,7 +11,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// supplied as PCM. In the standard and TDM modes the bit clock, word select, and data are on the pins (I2s.Lines.cs);
 /// the PDM modes' lines and MCLK are not, and slave mode moves no frames.
 /// </summary>
-public sealed partial class I2s : IEspDevice
+public sealed partial class I2s : EspDevice
 {
     // Register offsets (ESP-IDF soc/esp32s3/include/soc/i2s_reg.h).
     const uint IntRaw = 0x0C, IntSt = 0x10, IntEna = 0x14, IntClr = 0x18;
@@ -51,15 +51,15 @@ public sealed partial class I2s : IEspDevice
     /// <summary>Whether <see cref="ReceiveSample"/> has something to give now; else the data pin's level counts.</summary>
     public Func<bool>? TakesSamples { get; set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1u : 0;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1u : 0;
 
     public bool TxRunning => 0 != (registers.Read(TxConf) & StartBit) && 0 == (registers.Read(TxConf) & SlaveBit);
 
     public bool RxRunning => 0 != (registers.Read(RxConf) & StartBit) && 0 == (registers.Read(RxConf) & SlaveBit);
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -140,7 +140,7 @@ public sealed partial class I2s : IEspDevice
         return source / divider / (((registers.Read(conf1) >> 7) & 0x3F) + 1);
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -153,7 +153,7 @@ public sealed partial class I2s : IEspDevice
         }
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -178,7 +178,7 @@ public sealed partial class I2s : IEspDevice
         return WriteEffect.None;
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         bool txLines = LinesFollowed(false), rxLines = LinesFollowed(true);
         MoveLines(ticks, txLines, rxLines);

@@ -36,7 +36,7 @@ public sealed partial class GpSpi
     /// <summary>The level on MISO, or null if the signal comes from no pin.</summary>
     public Func<bool?>? MisoLine { get; set; }
 
-    ClockDomain? IEspDevice.Clock => Timed ? ClockDomain.Apb : null;
+    public override ClockDomain? Clock => Timed ? ClockDomain.Apb : null;
 
     /// <summary>Puts the lines on the GPIO matrix, by its signal numbers.</summary>
     /// <param name="apbHz">The rate of the ticks the controller counts.</param>
@@ -96,7 +96,7 @@ public sealed partial class GpSpi
     static int Width(uint value, int quadBit, int dualBit) => 0 != (value & 1u << quadBit) ? 4 : 0 != (value & 1u << dualBit) ? 2 : 1;
 
     /// <summary>Starts clocking the waiting transaction.</summary>
-    void Clock()
+    void StartClock()
     {
         var transfer = pending!;
         pending = null;
@@ -182,7 +182,7 @@ public sealed partial class GpSpi
         return (selecting && 0 == (misc & 1u << n)) == (0 != (misc >> 7 & 1u << n));
     }
 
-    public void Tick(ulong elapsed)
+    public override void Tick(ulong elapsed)
     {
         ticks += elapsed;
         if (running is not { } transfer) return;
@@ -215,5 +215,5 @@ public sealed partial class GpSpi
         Finish(transfer, sampled);
     }
 
-    public ulong? NextDeadline => null == running ? null : (ulong)Math.Max(1, Math.Ceiling(endsAt - ticks));
+    public override ulong? NextDeadline => null == running ? null : (ulong)Math.Max(1, Math.Ceiling(endsAt - ticks));
 }

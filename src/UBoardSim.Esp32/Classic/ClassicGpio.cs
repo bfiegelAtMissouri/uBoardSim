@@ -19,7 +19,7 @@ namespace UBoardSim.Esp32.Classic;
 /// <see cref="SetSignal"/> (low until set); GPIO_PINn's PAD_DRIVER (bit 2) makes the pad open drain, releasing it
 /// instead of driving it high.
 /// </summary>
-public sealed class ClassicGpio : IEspDevice
+public sealed class ClassicGpio : EspDevice
 {
     public const int Pins = 40;
     public const uint IoMuxOffset = 0x1000;
@@ -238,7 +238,7 @@ public sealed class ClassicGpio : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (IoMuxOffset <= offset) return ioMux.Read(offset - IoMuxOffset);
         return offset switch
@@ -267,7 +267,7 @@ public sealed class ClassicGpio : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (IoMuxOffset <= offset)
         {

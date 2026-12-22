@@ -40,7 +40,7 @@ public readonly record struct UhciFrame(byte[] Data, bool EndOfFrame, bool Error
 /// not modeled.
 /// </para>
 /// </summary>
-public sealed class Uhci : IEspDevice
+public sealed class Uhci : EspDevice
 {
     // CONF0.
     const uint TxReset = 1u << 0, RxReset = 1u << 1, SeparatorEnable = 1u << 5, HeadEnable = 1u << 6, IdleEof = 1u << 8,
@@ -141,10 +141,10 @@ public sealed class Uhci : IEspDevice
         return EncodePackets(raw, true);
     }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
     /// <summary>always_send (QUICK_SENT ALWAYS_SEND_EN) sends its packet again each time the last has gone out.</summary>
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         uint quick = ram.Read(0x34);
         if (0 == (quick & (1u << 7)))
@@ -515,7 +515,7 @@ public sealed class Uhci : IEspDevice
         return frames;
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x04 => interruptRaw,
         0x1C => state0,
@@ -524,7 +524,7 @@ public sealed class Uhci : IEspDevice
         _ => ram.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -569,5 +569,5 @@ public sealed class Uhci : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 }

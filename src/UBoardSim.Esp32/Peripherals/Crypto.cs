@@ -14,7 +14,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// memory then holds the chained IV, STATE reads 2 (done) and the interrupt is raised until DMA_EXIT. Registers hold
 /// bytes in little-endian order. Operations finish at once; GCM is not modeled.
 /// </summary>
-public sealed class Aes : IEspDevice
+public sealed class Aes : EspDevice
 {
     const uint KeyBase = 0x00, TextIn = 0x20, TextOut = 0x30, Mode = 0x40, Trigger = 0x48, State = 0x4C;
     const uint IvBase = 0x50, DmaEnable = 0x90, BlockMode = 0x94, BlockNum = 0x98, IncSel = 0x9C;
@@ -29,16 +29,16 @@ public sealed class Aes : IEspDevice
     /// <summary>Blocks a DMA-mode operation waits to move, or null.</summary>
     public int? DmaBlocksPending { get; private set; }
 
-    public ulong InterruptSources => interrupt && 0 != (registers.Read(IntEna) & 1) ? 1ul : 0ul;
+    public override ulong InterruptSources => interrupt && 0 != (registers.Read(IntEna) & 1) ? 1ul : 0ul;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         State => state,
         Date => 0x2019_1210,
         _ => registers.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -193,7 +193,7 @@ public sealed class Aes : IEspDevice
 /// An even M has no Montgomery form, so Rinv is not applied. Operations finish at once: QUERY_INTERRUPT reads 1
 /// until CLEAR_INTERRUPT, and QUERY_CLEAN reads 1 (memory ready). M_PRIME is not needed and is ignored.
 /// </summary>
-public sealed class Rsa : IEspDevice
+public sealed class Rsa : EspDevice
 {
     const uint BlockM = 0x000, BlockZ = 0x200, BlockY = 0x400, BlockX = 0x600, BlockWords = 128;
     const uint Length = 0x804, QueryClean = 0x808, ModExpStart = 0x80C, ModMultStart = 0x810, MultStart = 0x814;
@@ -204,9 +204,9 @@ public sealed class Rsa : IEspDevice
     readonly RegRam registers = new();
     bool done;
 
-    public ulong InterruptSources => done && 0 != (registers.Read(InterruptEnable) & 1) ? 1ul : 0ul;
+    public override ulong InterruptSources => done && 0 != (registers.Read(InterruptEnable) & 1) ? 1ul : 0ul;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (0x800 > offset) return memory[offset / 4];
         return offset switch
@@ -218,7 +218,7 @@ public sealed class Rsa : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0x800 > offset)
         {
@@ -321,7 +321,7 @@ public sealed class Rsa : IEspDevice
 /// 0xFF), as ESP-IDF's configure_ds.py computes it, and stays available until SET_INVALIDATE_DS. Operations finish at
 /// once (QUERY_BUSY reads 0).
 /// </summary>
-public sealed class Hmac : IEspDevice
+public sealed class Hmac : EspDevice
 {
     const uint Start = 0x40, Purpose = 0x44, Key = 0x48, ParameterFinish = 0x4C, MessageOne = 0x50;
     const uint InvalidateJtag = 0x60, InvalidateDs = 0x64, QueryError = 0x68, QueryBusy = 0x6C, Message = 0x80, Result = 0xC0;
@@ -351,7 +351,7 @@ public sealed class Hmac : IEspDevice
         return w;
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         QueryError => error ? 1u : 0,
         QueryBusy => 0,
@@ -359,7 +359,7 @@ public sealed class Hmac : IEspDevice
         _ => registers.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -434,7 +434,7 @@ public sealed class Hmac : IEspDevice
 /// Montgomery form with Rb, as the RSA block computes) for X at 0x800, numbers of 32 (L + 1) bits. Operations finish
 /// at once.
 /// </summary>
-public sealed class DigitalSignature : IEspDevice
+public sealed class DigitalSignature : EspDevice
 {
     const uint IvBase = 0x630, XBase = 0x800, ZBase = 0xA00, Start = 0xE00, SignStart = 0xE04, Finish = 0xE08;
     const uint QueryBusy = 0xE0C, QueryKeyWrong = 0xE10, QueryCheck = 0xE14, Date = 0xE20;
@@ -448,7 +448,7 @@ public sealed class DigitalSignature : IEspDevice
 
     public DigitalSignature(Hmac hmac) => this.hmac = hmac;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         < 0xC00 => BitConverter.ToUInt32(memory, (int)offset),
         QueryBusy => started && null == key ? 1u : 0,
@@ -458,7 +458,7 @@ public sealed class DigitalSignature : IEspDevice
         _ => 0,
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

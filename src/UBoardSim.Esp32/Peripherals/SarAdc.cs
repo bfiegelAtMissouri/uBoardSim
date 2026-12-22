@@ -146,7 +146,7 @@ public static class Esp32S2SarAdc
 /// APB_ADC_EOF_NUM conversions. Codes are those <see cref="SarAdc.Code"/> gives for the pin's voltage. The filters
 /// and the threshold monitors are not modeled.
 /// </summary>
-public sealed class DigitalAdc : IEspDevice
+public sealed class DigitalAdc : EspDevice
 {
     const uint Control = 0x00, Control2 = 0x04, PatternTable1 = 0x18, PatternTable2 = 0x28, DmaConf = 0x6C, ClockConf = 0x70;
 
@@ -161,7 +161,7 @@ public sealed class DigitalAdc : IEspDevice
     /// <summary>Hands conversion results to the bound GDMA IN channel, with the EOF interval in bytes.</summary>
     public Action<byte[], int>? PushDma { get; set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
     bool Running => 0 != (registers.Read(Control2) & (1u << 24)) && 0 != (registers.Read(DmaConf) & (1u << 31));
 
@@ -179,11 +179,11 @@ public sealed class DigitalAdc : IEspDevice
         }
     }
 
-    public ulong? NextDeadline => Running && 0 < SampleRate ? (ulong)Math.Ceiling(80_000_000 / SampleRate) : null;
+    public override ulong? NextDeadline => Running && 0 < SampleRate ? (ulong)Math.Ceiling(80_000_000 / SampleRate) : null;
 
-    public uint Read(uint offset) => 0x3FC == offset ? 0x0201_0170 : registers.Read(offset);
+    public override uint Read(uint offset) => 0x3FC == offset ? 0x0201_0170 : registers.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         registers.Write(offset, value);
         if (Control == offset)
@@ -196,7 +196,7 @@ public sealed class DigitalAdc : IEspDevice
         return WriteEffect.None;
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (!Running || SampleRate is not (var rate and > 0)) return;
         owed += ticks * rate / 80_000_000;

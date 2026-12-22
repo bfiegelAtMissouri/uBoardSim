@@ -9,26 +9,26 @@ namespace UBoardSim.Esp32.Peripherals;
 /// A device whose registers sit at other offsets on this chip: <see cref="Translate"/> gives the device's offset for
 /// a chip offset, or null for a register the device does not have, which is then memory.
 /// </summary>
-public sealed class OffsetMappedDevice(IEspDevice device, Func<uint, uint?> translate) : IEspDevice
+public sealed class OffsetMappedDevice(EspDevice device, Func<uint, uint?> translate) : EspDevice
 {
     readonly RegRam own = new();
 
-    public IEspDevice Device => device;
+    public EspDevice Device => device;
 
     public Func<uint, uint?> Translate => translate;
 
-    public uint Read(uint offset) => translate(offset) is uint mapped ? device.Read(mapped) : own.Read(offset);
+    public override uint Read(uint offset) => translate(offset) is uint mapped ? device.Read(mapped) : own.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value) =>
+    public override WriteEffect Write(uint offset, uint value) =>
         translate(offset) is uint mapped ? device.Write(mapped, value) : own.Write(offset, value);
 
-    public ulong InterruptSources => device.InterruptSources;
+    public override ulong InterruptSources => device.InterruptSources;
 
-    public ClockDomain? Clock => device.Clock;
+    public override ClockDomain? Clock => device.Clock;
 
-    public void Tick(ulong ticks) => device.Tick(ticks);
+    public override void Tick(ulong ticks) => device.Tick(ticks);
 
-    public ulong? NextDeadline => device.NextDeadline;
+    public override ulong? NextDeadline => device.NextDeadline;
 }
 
 /// <summary>
@@ -37,7 +37,7 @@ public sealed class OffsetMappedDevice(IEspDevice device, Func<uint, uint?> tran
 /// counter runs at 80 counts a microsecond. Three comparators, each a one-shot alarm (it fires once the counter
 /// reaches the target, also when set behind it) or periodic.
 /// </summary>
-public sealed class Esp32S2Systimer : IEspDevice
+public sealed class Esp32S2Systimer : EspDevice
 {
     ulong counter;
     ulong latch;
@@ -51,7 +51,7 @@ public sealed class Esp32S2Systimer : IEspDevice
     uint interruptRaw;
     uint conf;
 
-    public ClockDomain? Clock => ClockDomain.Systimer;
+    public override ClockDomain? Clock => ClockDomain.Systimer;
 
     /// <summary>The CPU clock comes from the PLL: the counter gains TIMER_PLL_STEP a clock, else TIMER_XTAL_STEP.</summary>
     public Func<bool> OnPll { get; set; } = () => true;
@@ -64,7 +64,7 @@ public sealed class Esp32S2Systimer : IEspDevice
 
     ulong Period(int t) => targetConf[t] & 0x3FFF_FFFF;
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         counter += ticks * Step;
         for (int t = 0; 3 > t; ++t)
@@ -88,7 +88,7 @@ public sealed class Esp32S2Systimer : IEspDevice
         }
     }
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -113,7 +113,7 @@ public sealed class Esp32S2Systimer : IEspDevice
         }
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x00 => conf,
         0x08 => (uint)(load >> 32),
@@ -139,7 +139,7 @@ public sealed class Esp32S2Systimer : IEspDevice
         armed[t] = true;
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -176,12 +176,12 @@ public sealed class Esp32S2Systimer : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => interruptRaw & interruptEnable & 7;
+    public override ulong InterruptSources => interruptRaw & interruptEnable & 7;
 }
 
 /// <summary>The ESP32-S2 SYSTEM registers (named DPORT in ESP-IDF), with their reset values, including the four
 /// CPU-to-CPU software interrupt latches at 0x58 to 0x64, which are interrupt sources.</summary>
-public sealed class Esp32S2SystemRegisters : IEspDevice
+public sealed class Esp32S2SystemRegisters : EspDevice
 {
     public readonly RegRam Ram = new();
     const uint SoftwareInterruptOffset = 0x58;
@@ -216,13 +216,13 @@ public sealed class Esp32S2SystemRegisters : IEspDevice
     static int? SoftwareBit(uint offset) =>
         SoftwareInterruptOffset <= offset && SoftwareInterruptOffset + 16 > offset ? (int)((offset - SoftwareInterruptOffset) / 4) : null;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (SoftwareBit(offset) is int bit) return (softwareInterrupts >> bit) & 1;
         return 0xFFC == offset ? 0x0190_8020u : Ram.Read(offset);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
         {
@@ -233,7 +233,7 @@ public sealed class Esp32S2SystemRegisters : IEspDevice
         return WriteEffect.None;
     }
 
-    public ulong InterruptSources => softwareInterrupts & 0xF;
+    public override ulong InterruptSources => softwareInterrupts & 0xF;
 }
 
 /// <summary>
@@ -241,7 +241,7 @@ public sealed class Esp32S2SystemRegisters : IEspDevice
 /// PRO_DCACHE_CTRL (0x00) and PRO_ICACHE_CTRL (0x40) always read 1, and both caches report the idle state. (The MMU
 /// table is in the bus.)
 /// </summary>
-public sealed class Esp32S2Extmem : IEspDevice
+public sealed class Esp32S2Extmem : EspDevice
 {
     public readonly RegRam Ram = new();
 
@@ -267,7 +267,7 @@ public sealed class Esp32S2Extmem : IEspDevice
         Ram.Set(0x3FC, 0x0190_4180);
     }
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         0x00 => Ram.Read(offset) | 0x02A8_2A00,
         0x40 => Ram.Read(offset) | 0x02A8_0200,
@@ -276,5 +276,5 @@ public sealed class Esp32S2Extmem : IEspDevice
         _ => Ram.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
+    public override WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
 }

@@ -59,7 +59,7 @@ public sealed record GpioMatrixLayout(int PinCount, int InputPinBits, uint Const
 /// (<see cref="DirectOutput"/>), and a pin reaches a peripheral's input through the matrix or through the IO MUX
 /// (<see cref="DirectInput"/>).
 /// </summary>
-public sealed partial class Gpio : IEspDevice
+public sealed partial class Gpio : EspDevice
 {
     public const int Pins = 49;
     const ulong PinMask = (1ul << Pins) - 1;
@@ -219,9 +219,9 @@ public sealed partial class Gpio : IEspDevice
             heldUntil[BitOperations.TrailingZeroCount(released)] = slowTicks + (ulong)FloatingHold;
     }
 
-    public ClockDomain? Clock => 0 < FloatingHold ? ClockDomain.RtcSlow : null;
+    public override ClockDomain? Clock => 0 < FloatingHold ? ClockDomain.RtcSlow : null;
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -232,7 +232,7 @@ public sealed partial class Gpio : IEspDevice
         }
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         slowTicks += ticks;
         ulong ended = 0;
@@ -361,7 +361,7 @@ public sealed partial class Gpio : IEspDevice
         }
     }
 
-    public ulong InterruptSources
+    public override ulong InterruptSources
     {
         get
         {
@@ -378,7 +378,7 @@ public sealed partial class Gpio : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -418,7 +418,7 @@ public sealed partial class Gpio : IEspDevice
         return (80_000_000.0 / (((config >> 8) & 0xFF) + 1), (int)Math.Round((duty + 128) * 65535.0 / 256));
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         ulong oldOutput = Output, oldEnable = Enable;
         ulong v = value;

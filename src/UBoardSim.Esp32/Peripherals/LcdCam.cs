@@ -21,7 +21,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// CLKM_DIV_B / CLKM_DIV_A, over LCD_CLKCNT_N + 1 unless LCD_CLK_EQU_SYSCLK. The YUV and RGB converters, the delay
 /// modes, and the line interrupt are not modeled.
 /// </summary>
-public sealed class LcdCam : IEspDevice
+public sealed class LcdCam : EspDevice
 {
     const uint LcdClock = 0x00, CamControl = 0x04, CamControl1 = 0x08, LcdUser = 0x14, LcdMisc = 0x18, LcdControl = 0x1C;
     const uint LcdControl1 = 0x20, LcdCommand = 0x28, IntEna = 0x64, IntRaw = 0x68, IntSt = 0x6C, IntClr = 0x70, Date = 0xFC;
@@ -46,9 +46,9 @@ public sealed class LcdCam : IEspDevice
     /// <summary>An RGB frame: its bytes, width, and height in pixels.</summary>
     public Action<byte[], int, int>? FrameSent { get; set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public ulong InterruptSources => 0 != (interruptRaw & registers.Read(IntEna)) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & registers.Read(IntEna)) ? 1ul : 0ul;
 
     /// <summary>Pixel clocks a second.</summary>
     public double PixelClock
@@ -82,9 +82,9 @@ public sealed class LcdCam : IEspDevice
         }
     }
 
-    public ulong? NextDeadline => rgbRunning ? (ulong)Math.Max(1, Math.Ceiling(ticksToFrame)) : null;
+    public override ulong? NextDeadline => rgbRunning ? (ulong)Math.Max(1, Math.Ceiling(ticksToFrame)) : null;
 
-    public uint Read(uint offset) => offset switch
+    public override uint Read(uint offset) => offset switch
     {
         IntRaw => interruptRaw,
         IntSt => interruptRaw & registers.Read(IntEna),
@@ -94,7 +94,7 @@ public sealed class LcdCam : IEspDevice
         _ => registers.Read(offset),
     };
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -138,7 +138,7 @@ public sealed class LcdCam : IEspDevice
         interruptRaw |= LcdTransDone;
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (!rgbRunning) return;
         ticksToFrame -= ticks;

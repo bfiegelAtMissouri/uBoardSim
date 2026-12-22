@@ -16,7 +16,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// are rearranged on the way. The ESP32-C6 sets the group clock in the PCR (PCR_RMT_SCLK_CONF), which is not read: its
 /// receive channels count as if the group clock were 80 MHz. A transmit channel's timing does not depend on it.
 /// </summary>
-public sealed class CompactRmt : IEspDevice
+public sealed class CompactRmt : EspDevice
 {
     const uint RamBase = 0x400;
     const int BlockBytes = Rmt.MemoryWords * 4;
@@ -73,15 +73,15 @@ public sealed class CompactRmt : IEspDevice
 
     readonly RegRam other = new();
 
-    public ulong InterruptSources => Model.InterruptSources;
+    public override ulong InterruptSources => Model.InterruptSources;
 
-    public ClockDomain? Clock => Model.Clock;
+    public override ClockDomain? Clock => Model.Clock;
 
-    public void Tick(ulong ticks) => Model.Tick(ticks);
+    public override void Tick(ulong ticks) => Model.Tick(ticks);
 
-    public ulong? NextDeadline => Model.NextDeadline;
+    public override ulong? NextDeadline => Model.NextDeadline;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -112,7 +112,7 @@ public sealed class CompactRmt : IEspDevice
         return value;
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {

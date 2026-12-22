@@ -18,7 +18,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// when idle IDLE_OUT_LV if IDLE_OUT_EN is set and low if not. Reception, the carrier, and the TX_SIM synchronization
 /// are not modeled.
 /// </summary>
-public sealed class OlderRmt : IEspDevice
+public sealed class OlderRmt : EspDevice
 {
     public const int MemoryWords = 64;
     const int MaxFrameBits = 24 * 4096;
@@ -105,11 +105,11 @@ public sealed class OlderRmt : IEspDevice
         registers.Write(Date, date);
     }
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {
@@ -131,7 +131,7 @@ public sealed class OlderRmt : IEspDevice
     uint StatusEnd => layout.Status + 4 * (uint)(Channels - 1);
     uint AddressEnd => layout.Address + 4 * (uint)(Channels - 1);
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (layout.Status <= offset && StatusEnd >= offset)
         {
@@ -160,7 +160,7 @@ public sealed class OlderRmt : IEspDevice
         return registers.Read(offset);
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         uint confEnd = layout.Conf + 8 * (uint)(Channels - 1) + 4;
         uint limitEnd = layout.TxLimit + 4 * (uint)(Channels - 1);
@@ -231,7 +231,7 @@ public sealed class OlderRmt : IEspDevice
         return 0 != (conf1 & (1u << 19)) && 0 != (conf1 & (1u << 18));
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         for (int n = 0; Channels > n; ++n)
             if (channel[n].Running) TickChannel(n, (long)ticks);

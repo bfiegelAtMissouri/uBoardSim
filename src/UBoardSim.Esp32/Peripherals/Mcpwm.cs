@@ -12,7 +12,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// timer period (see <see cref="Output"/>). Capture channels latch the capture timer (the 80 MHz APB clock) on the edges
 /// of their input signals. The carrier and fault handling are not modeled.
 /// </summary>
-public sealed partial class Mcpwm : IEspDevice
+public sealed partial class Mcpwm : EspDevice
 {
     const uint ClkCfg = 0x00, TimerBase = 0x04, TimerStride = 0x10, OperatorTimerSel = 0x38;
     const uint OperatorBase = 0x3C, OperatorStride = 0x38;
@@ -78,9 +78,9 @@ public sealed partial class Mcpwm : IEspDevice
         for (int op = 0; 3 > op; ++op) Shape(op, now);
     }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
     uint TimerConfig0(int t) => registers.Read(TimerBase + (uint)t * TimerStride);
 
@@ -130,7 +130,7 @@ public sealed partial class Mcpwm : IEspDevice
         }
     }
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         if (TimerBase + 0x0C <= offset && TimerBase + 3 * TimerStride > offset && 0x0C == (offset - TimerBase) % TimerStride)
         {
@@ -151,7 +151,7 @@ public sealed partial class Mcpwm : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -195,7 +195,7 @@ public sealed partial class Mcpwm : IEspDevice
         }
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         MoveLines(ticks);
         if (0 != (registers.Read(CapTimerCfg) & 1))
@@ -214,7 +214,7 @@ public sealed partial class Mcpwm : IEspDevice
     /// <summary>OPERATORn_TIMERSEL: the timer an operator follows.</summary>
     int OperatorTimer(int op) => Math.Min(2, (int)((registers.Read(OperatorTimerSel) >> (2 * op)) & 3));
 
-    public ulong? NextDeadline
+    public override ulong? NextDeadline
     {
         get
         {

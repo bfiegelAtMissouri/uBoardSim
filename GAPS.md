@@ -1498,9 +1498,9 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its
   blinking sketch at 9% of real time in the app's Debug build; its idle rounds last at most 3.2 µs, so a sketch in
   delay() is not skipped ahead as the Pico's is.
-  A Feather's cores run about 120 million instructions a second on an Apple M1, of the chip's 480 million: a program that
-  computes without waiting runs at about a quarter of real time, and CircuitPython reading six I2C boards every half second at
-  about three quarters (measured with other work running on the computer).
+  On an Apple M1 with nothing else running, a Feather in a design runs CircuitPython that computes without waiting at 43% of
+  real time, and the example program with six I2C boards at real time on average: 30 s of it take 30 s, its seconds between
+  50% (reading the sensors and redrawing the display) and 280%. Not measured on a Windows computer.
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
@@ -1673,7 +1673,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
    show when they are written.
 2. Register simulation: G24's register bits on the chips not measured.
 3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
-4. B2 for those labs: the Feather's speed with the six boards, on the computers students have.
+4. B2 for those labs: the Feather's speed with the six boards, measured on a Windows computer as students have.
 5. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests. Then the ESP32-C3 (XIAO).

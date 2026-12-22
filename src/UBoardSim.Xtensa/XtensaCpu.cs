@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace UBoardSim.Xtensa;
 
@@ -109,6 +110,8 @@ public sealed partial class XtensaCpu
     readonly uint[] specialRegisters = new uint[256];
     readonly uint[] userRegisters = new uint[256];
     readonly uint[] floatRegisters = new uint[16];
+    // The interrupts that INTENABLE and the NMI let through, and LEND, kept beside the array for the check at each instruction.
+    uint enabledInterrupts, loopEnd;
     uint softwareInterrupts;
     uint edgeInterrupts;
     uint levelLines;
@@ -197,8 +200,10 @@ public sealed partial class XtensaCpu
         softwareInterrupts = edgeInterrupts = levelLines = timerInterrupts = 0;
         specialRegisters[PS] = PsExcm | PsIntLevel;
         specialRegisters[VECBASE] = ResetVecbase;
+        loopEnd = 0;
+        enabledInterrupts = NmiBit;
         WindowBase = 0;
-        specialRegisters[WINDOWSTART] = 1;
+        WindowStart = 1;
         specialRegisters[PRID] = 0 == prid ? 0xCDCD : prid;
         // Values read on ESP32-S3 silicon after reset (esp32sim, xtensa-lx7/src/state.rs): CPENABLE 0xFF, MEMCTL 1,
         // and the two configuration ID registers.
@@ -221,8 +226,33 @@ public sealed partial class XtensaCpu
     int WindowBase
     {
         get => window >> 2;
-        set => window = value << 2;
+        set
+        {
+            window = value << 2;
+            FindCallers();
+        }
     }
+
+    uint WindowStart
+    {
+        get => specialRegisters[WINDOWSTART];
+        set
+        {
+            specialRegisters[WINDOWSTART] = value;
+            FindCallers();
+        }
+    }
+
+    uint LoopEnd
+    {
+        set => specialRegisters[LEND] = loopEnd = value;
+    }
+
+    // The first address register of the current window that belongs to a caller's frame, or 16 if none does.
+    int callersFirst;
+
+    void FindCallers() =>
+        callersFirst = WindowStartBit(WindowBase + 1) ? 4 : WindowStartBit(WindowBase + 2) ? 8 : WindowStartBit(WindowBase + 3) ? 12 : 16;
 
     ref uint Address(int n) => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(physical), (window + n) & 63);
 
@@ -258,7 +288,7 @@ public sealed partial class XtensaCpu
     {
         switch (sr)
         {
-            case LCOUNT: case LBEG: case LEND: case LITBASE: case SCOMPARE1: case ACCLO:
+            case LCOUNT: case LBEG: case LITBASE: case SCOMPARE1: case ACCLO:
                 specialRegisters[sr] = value;
                 break;
             case SAR: specialRegisters[sr] = value & 0x3F; break;
@@ -266,14 +296,18 @@ public sealed partial class XtensaCpu
             case ACCHI: specialRegisters[sr] = value & 0xFF; break;
             case WINDOWBASE: WindowBase = (int)(value & 0xF); break;
             case CCOUNT: CycleCount = value; break;
-            case WINDOWSTART: specialRegisters[sr] = value & 0xFFFF; break;
+            case WINDOWSTART: WindowStart = value & 0xFFFF; break;
             case PS: specialRegisters[sr] = value & PsMask; break;
             case INTERRUPT: softwareInterrupts |= value & SoftwareMask; break;
             case INTCLEAR:
                 softwareInterrupts &= ~value;
                 edgeInterrupts &= ~(value & ~NmiBit);
                 break;
-            case INTENABLE: specialRegisters[sr] = value; break;
+            case LEND: LoopEnd = value; break;
+            case INTENABLE:
+                specialRegisters[sr] = value;
+                enabledInterrupts = value | NmiBit;
+                break;
             case CCOMPARE0: case CCOMPARE0 + 1: case CCOMPARE0 + 2:
                 specialRegisters[sr] = value;
                 timerInterrupts &= ~(1u << TimerInterrupts[sr - CCOMPARE0]);
@@ -332,7 +366,7 @@ public sealed partial class XtensaCpu
     {
         get
         {
-            uint enabled = Interrupts & (specialRegisters[INTENABLE] | NmiBit);
+            uint enabled = Interrupts & enabledInterrupts;
             if (0 == enabled) return false;
             if (0 != (enabled & NmiBit)) return true;
             uint ps = specialRegisters[PS];
@@ -389,7 +423,7 @@ public sealed partial class XtensaCpu
     bool TakeInterrupt()
     {
         uint requested = Interrupts;
-        uint enabled = requested & (specialRegisters[INTENABLE] | NmiBit);
+        uint enabled = requested & enabledInterrupts;
         if (0 == enabled) return false;
         uint ps = specialRegisters[PS];
         int current = (int)(ps & PsIntLevel);
@@ -469,14 +503,9 @@ public sealed partial class XtensaCpu
     bool WindowOverflowCheck(int highest)
     {
         uint ps = specialRegisters[PS];
-        if (4 > highest || 0 == (ps & PsWoe) || 0 != (ps & PsExcm)) return false;
+        if (callersFirst > highest || 0 == (ps & PsWoe) || 0 != (ps & PsExcm)) return false;
         int windowBase = WindowBase;
-        int n;
-        if (WindowStartBit(windowBase + 1)) n = 1;
-        else if (8 <= highest && WindowStartBit(windowBase + 2)) n = 2;
-        else if (12 <= highest && WindowStartBit(windowBase + 3)) n = 3;
-        else return false;
-        int m = (windowBase + n) & 15;
+        int m = (windowBase + (callersFirst >> 2)) & 15;
         int size = WindowStartBit(m + 1) ? 1 : WindowStartBit(m + 2) ? 2 : 3;
         specialRegisters[PS] = (ps & ~PsOwb) | ((uint)windowBase << PsOwbShift) | PsExcm;
         WindowBase = m;
@@ -496,48 +525,79 @@ public sealed partial class XtensaCpu
     /// </summary>
     public int Run(int count, XtensaAttention? attention)
     {
-        int done = 0;
-        uint pc = Pc;
+        long start = cycles, end = start + count;
         while (true)
         {
             try
             {
-                while (true)
-                {
-                    pc = Pc;
-                    int taken = 1;
-                    if ((0 == (Interrupts & (specialRegisters[INTENABLE] | NmiBit)) || !TakeInterrupt()) && !Waiting && !Hooked(pc))
-                    {
-                        uint word = pc - codeStart < codeSpan
-                            ? Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(codeMemory), codeOffset + (nint)(pc - codeStart)))
-                            : FetchSlow(pc);
-                        if (codeCached && (pc & lineMask) != fetchedLine)
-                        {
-                            fetchedLine = pc & lineMask;
-                            waited += Timing!.FetchLine(fetchedLine);
-                        }
-                        ref readonly var entry = ref Decoded(word);
-                        ref readonly var instruction = ref entry.Instruction;
-                        if (4 > instruction.HighestAr || !WindowOverflowCheck(instruction.HighestAr)) Execute(in instruction, pc);
-                        if (null != Timing) taken += ExtraCycles(in entry.Timing, pc, instruction.Length);
-                    }
-                    cycles += taken;
-                    if (cycles >= nextTimer) TimersReached((uint)taken);
-                    if ((done += taken) >= count || Waiting || true == attention?.Wanted) return done;
-                }
+                RunUntil(end, attention);
+                return (int)(cycles - start);
             }
             catch (XtensaBusException error)
             {
-                Pc = pc;
+                // The instruction did not get to change the PC.
                 GeneralException(fetching ? InstructionFetchErrorCause : error.Write ? StoreProhibitedCause : LoadProhibitedCause,
-                    fetching ? pc : error.Address);
+                    fetching ? Pc : error.Address);
                 fetching = false;
                 waited = 0;
             }
             if (++cycles >= nextTimer) TimersReached(1);
-            if (++done >= count || true == attention?.Wanted) return done;
+            if (cycles >= end || true == attention?.Wanted) return (int)(cycles - start);
         }
     }
+
+    // Apart from Run's exception handler, which would keep this loop's variables out of registers.
+    void RunUntil(long end, XtensaAttention? attention)
+    {
+        bool timed = null != Timing;
+        CodeLine line = scratch;
+        uint start = 0, span = 0;
+        while (true)
+        {
+            int taken = 1;
+            if ((0 != (Interrupts & enabledInterrupts) && TakeInterrupt()) || Waiting) ++cycles;
+            else
+            {
+                stopAt = Math.Min(end, nextTimer);
+                span = 0; // the line's bytes may have changed
+                do
+                {
+                    uint pc = Pc;
+                    if (pc - start >= span) line = EnterLine(pc, out start, out span);
+                    ref var entry = ref line.At(pc);
+                    var traits = entry.Traits;
+                    if (InstructionTraits.None != traits)
+                    {
+                        if (InstructionTraits.Undecoded == traits)
+                        {
+                            entry = ref DecodeInLine(line, pc);
+                            traits = entry.Traits;
+                        }
+                        if (0 != (traits & (InstructionTraits.Stops | InstructionTraits.Hooked))) stopAt = 0;
+                        if (0 != (traits & InstructionTraits.Hooked) && hooks!.TryGetValue(pc, out var hook) && hook(this))
+                        {
+                            taken = 1;
+                            ++cycles;
+                            break;
+                        }
+                    }
+                    ref readonly var instruction = ref entry.Instruction;
+                    if ((callersFirst > instruction.HighestAr || !WindowOverflowCheck(instruction.HighestAr))
+                        && (0 == (traits & InstructionTraits.Checked) || CanExecute(in instruction)))
+                        Execute(in instruction, pc);
+                    if (timed) taken = 1 + ExtraCycles(in entry.Timing, entry.WordFetch, pc + (uint)instruction.Length);
+                    cycles += taken;
+                }
+                while (cycles < stopAt);
+            }
+            if (cycles >= nextTimer) TimersReached((uint)taken);
+            if (cycles >= end || Waiting || true == attention?.Wanted) return;
+        }
+    }
+
+    // The number of cycles at which RunUntil looks again for interrupts, timers, and the end of its run. What can bring one of
+    // them sooner sets it to 0: an instruction with the Stops trait, a hook, and an access through the bus.
+    long stopAt;
 
     // CCOUNT has reached a CCOMPARE, or passed it, in the cycles just taken.
     void TimersReached(uint taken)
@@ -548,15 +608,9 @@ public sealed partial class XtensaCpu
         ScheduleTimers();
     }
 
-    bool Hooked(uint pc) =>
-        null != hooks && 0 != (hookFilter[(pc >> 6) & (HookFilterWords - 1)] & (1UL << (int)(pc & 63)))
-        && hooks.TryGetValue(pc, out var hook) && hook(this);
-
     // ------------------------------------------------------------------------------------------------ Host hooks
 
-    const int HookFilterWords = 1024;
     Dictionary<uint, Func<XtensaCpu, bool>>? hooks;
-    readonly ulong[] hookFilter = new ulong[HookFilterWords];
 
     /// <summary>
     /// Calls <paramref name="hook"/> each time the core is about to execute the instruction at
@@ -569,8 +623,8 @@ public sealed partial class XtensaCpu
         hooks ??= [];
         if (null == hook) hooks.Remove(address);
         else hooks[address] = hook;
-        Array.Clear(hookFilter);
-        foreach (uint hooked in hooks.Keys) hookFilter[(hooked >> 6) & (HookFilterWords - 1)] |= 1UL << (int)(hooked & 63);
+        Array.Clear(codeLines);
+        scratch.Start = NoLine;
     }
 
     /// <summary>
@@ -594,16 +648,33 @@ public sealed partial class XtensaCpu
         Pc = target;
     }
 
-    // The code region the core fetches from directly (see IXtensaBus.TryMapCode). codeSpan is the number of
-    // addresses from codeStart at which all 4 bytes of a fetch are inside the region (0: no region).
-    byte[] codeMemory = [];
-    int codeOffset;
-    uint codeStart, codeSpan;
-    bool codeCached;
+    // A range of memory the core reaches directly (see IXtensaBus.TryMapCode and TryMapData). Span is the number of addresses
+    // from Start at which all 4 bytes of a word are inside the range.
+    sealed class Region(byte[] memory, int offset, uint start, uint span, bool writable, bool cached)
+    {
+        public readonly byte[] Memory = memory;
+        public readonly int Offset = offset;
+        public readonly uint Start = start, Span = span;
+        public readonly bool Writable = writable, Cached = cached;
 
-    // Recently used code regions, so that moving between IRAM and flash code does not ask the bus each time.
-    readonly (byte[] Memory, int Offset, uint Start, uint Span, bool Cached)[] codeRegions = new (byte[], int, uint, uint, bool)[4];
-    int nextCodeRegion;
+        public ref byte At(uint address) => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Memory), Offset + (nint)(address - Start));
+    }
+
+    static readonly Region NoRegion = new([], 0, 0, 0, false, false);
+
+    // The regions used last, and those of each 64 KB of the address space, by the low bits of its number.
+    const int RegionSlots = 1024;
+    Region code = NoRegion, data = NoRegion;
+    readonly Region[] codeRegions = NewRegions(), dataRegions = NewRegions();
+
+    static Region[] NewRegions()
+    {
+        var regions = new Region[RegionSlots];
+        Array.Fill(regions, NoRegion);
+        return regions;
+    }
+
+    static ref Region Slot(Region[] regions, uint address) => ref regions[(int)(address >> 16) & (RegionSlots - 1)];
 
     /// <summary>
     /// The bus the core reads and writes data through. A debugger puts a bus in front of the chip's that reports the
@@ -622,49 +693,31 @@ public sealed partial class XtensaCpu
     /// <summary>The bus's mapping of code changed: the core stops fetching from the regions it holds.</summary>
     public void InvalidateCode()
     {
-        codeSpan = 0;
-        codeCached = false;
-        codeMemory = [];
-        Array.Clear(codeRegions);
+        code = NoRegion;
+        Array.Fill(codeRegions, NoRegion);
         ForgetData();
     }
 
-    // The regions of memory the core loads from and stores to directly (see IXtensaBus.TryMapData), the last used first.
-    struct DataRegion
-    {
-        public byte[] Memory;
-        public int Offset;
-        public uint Start, Span; // Span as codeSpan
-        public bool Writable, Cached;
-    }
-
-    DataRegion data = new() { Memory = [] };
-    readonly DataRegion[] dataRegions = new DataRegion[6];
-    int nextDataRegion;
-
     void ForgetData()
     {
-        data = new() { Memory = [] };
-        Array.Clear(dataRegions);
+        data = NoRegion;
+        Array.Fill(dataRegions, NoRegion);
     }
 
     /// <summary>Makes the region that holds <paramref name="address"/> the one in use; false if there is none.</summary>
     bool FindData(uint address)
     {
-        foreach (ref var region in dataRegions.AsSpan())
+        ref var slot = ref Slot(dataRegions, address);
+        if (address - slot.Start >= slot.Span)
         {
-            if (address - region.Start >= region.Span) continue;
-            data = region;
-            return true;
+            if (!bus.TryMapData(address, out var memory, out int offset, out uint start, out uint end, out bool writable) || 4 > end - start) return false;
+            slot = new(memory, offset, start, end - start - 3, writable, true == Timing?.IsCached(start));
         }
-        if (!bus.TryMapData(address, out var memory, out int offset, out uint start, out uint end, out bool writable) || 4 > end - start) return false;
-        data = new() { Memory = memory, Offset = offset, Start = start, Span = end - start - 3, Writable = writable, Cached = true == Timing?.IsCached(start) };
-        dataRegions[nextDataRegion] = data;
-        nextDataRegion = (nextDataRegion + 1) % dataRegions.Length;
-        return address - start < data.Span;
+        data = slot;
+        return address - data.Start < data.Span;
     }
 
-    ref byte Data(uint address) => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(data.Memory), data.Offset + (nint)(address - data.Start));
+    ref byte Data(uint address) => ref data.At(address);
 
     /// <summary>The address is in memory the core reaches directly, which <see cref="data"/> now holds; if not, or for a store
     /// if it is read-only, the bus takes the access.</summary>
@@ -675,6 +728,7 @@ public sealed partial class XtensaCpu
             if (data.Cached) UseDataLine(address, write);
             return true;
         }
+        stopAt = 0;
         if (write) SlowWrite(address);
         else SlowRead(address);
         return false;
@@ -689,7 +743,11 @@ public sealed partial class XtensaCpu
     // A literal of code in internal memory comes with the code's fetches.
     uint LoadLiteral(uint address)
     {
-        if (address - data.Start >= data.Span && !FindData(address)) return bus.Read32(address);
+        if (address - data.Start >= data.Span && !FindData(address))
+        {
+            stopAt = 0;
+            return bus.Read32(address);
+        }
         if (data.Cached) UseDataLine(address, false);
         return Unsafe.ReadUnaligned<uint>(ref Data(address));
     }
@@ -714,37 +772,51 @@ public sealed partial class XtensaCpu
 
     bool fetching; // the bus was asked for an instruction, and has not answered
 
-    uint FetchSlow(uint pc)
+    uint fetchedWord; // what the bus answered when no region holds the instruction
+
+    /// <summary>Makes the region that holds the instruction at <paramref name="pc"/> the one in use; without one, returns null
+    /// and leaves the instruction in <see cref="fetchedWord"/>.</summary>
+    Region? FindCode(uint pc)
     {
-        foreach (var region in codeRegions)
+        ref var slot = ref Slot(codeRegions, pc);
+        if (pc - slot.Start >= slot.Span)
         {
-            if (pc - region.Start < region.Span)
-            {
-                (codeMemory, codeOffset, codeStart, codeSpan, codeCached) = region;
-                return BinaryPrimitives.ReadUInt32LittleEndian(codeMemory.AsSpan(codeOffset + (int)(pc - codeStart)));
-            }
+            fetching = true;
+            fetchedWord = bus.Fetch(pc);
+            fetching = false;
+            if (!bus.TryMapCode(pc, out var memory, out int offset, out uint start, out uint end) || 4 > end - start) return null;
+            slot = new(memory, offset, start, end - start - 3, false, true == Timing?.IsCached(start));
         }
-        fetching = true;
-        uint word = bus.Fetch(pc);
-        fetching = false;
-        if (bus.TryMapCode(pc, out var memory, out int offset, out uint start, out uint end) && 4 <= end - start)
-        {
-            (codeMemory, codeOffset, codeStart, codeSpan, codeCached) = (memory, offset, start, end - start - 3, true == Timing?.IsCached(start));
-            codeRegions[nextCodeRegion] = (memory, offset, start, codeSpan, codeCached);
-            nextCodeRegion = (nextCodeRegion + 1) % codeRegions.Length;
-        }
-        return word;
+        code = slot;
+        return pc - code.Start < code.Span ? code : null;
     }
 
     // Decoded instructions by instruction word, two to a set: decoding depends only on the instruction's bytes, so the cache
     // needs no invalidation when memory changes.
     const int DecodeCacheBits = 14;
 
+    [Flags]
+    enum InstructionTraits : byte
+    {
+        None = 0,
+        /// <summary>CanExecute tells whether the core can execute it now.</summary>
+        Checked = 1,
+        /// <summary>It can let an interrupt in, move a timer, or make the core wait, or the program changed code before it (ISYNC).
+        /// </summary>
+        Stops = 2,
+        /// <summary>The host has a hook at its address.</summary>
+        Hooked = 4,
+        /// <summary>The line does not hold it decoded yet.</summary>
+        Undecoded = 8,
+    }
+
     struct DecodedInstruction
     {
         public XtensaInstruction Instruction;
         public InstructionTiming Timing;
         public uint Key;
+        public InstructionTraits Traits;
+        public FetchWait WordFetch; // set in a CodeLine, where its address is known
     }
 
     readonly DecodedInstruction[] decoded = NewDecodeCache();
@@ -778,9 +850,138 @@ public sealed partial class XtensaCpu
         {
             second = first;
             var instruction = XtensaDecoder.Decode(word, Lx6, HasPie);
-            first = new() { Key = key, Instruction = instruction, Timing = new(in instruction) };
+            first = new() { Key = key, Instruction = instruction, Timing = new(in instruction), Traits = TraitsOf(in instruction) };
         }
         return ref first;
+    }
+
+    InstructionTraits TraitsOf(in XtensaInstruction instruction)
+    {
+        var traits = NeedsCheck(in instruction) ? InstructionTraits.Checked : InstructionTraits.None;
+        if (instruction.Op is XtensaOp.WSR or XtensaOp.XSR or XtensaOp.RSIL or XtensaOp.WAITI or XtensaOp.RFE or XtensaOp.RFDE
+            or XtensaOp.RFWO or XtensaOp.RFWU or XtensaOp.RFI or XtensaOp.ISYNC or XtensaOp.BREAK or XtensaOp.BREAK_N or XtensaOp.SIMCALL)
+            traits |= InstructionTraits.Stops;
+        return traits;
+    }
+
+    // The instructions of a line of code, decoded, so that running through them asks neither for their memory nor for their
+    // meaning. The line's bytes are compared with the memory's each time the core enters it.
+    const int CodeLineSize = 32, CodeLineSlots = 1 << 13;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct CodeBytes
+    {
+        Vector128<byte> first, second;
+        uint rest; // of an instruction that begins in the line
+
+        public CodeBytes(ref byte memory)
+        {
+            first = Vector128.LoadUnsafe(ref memory);
+            second = Vector128.LoadUnsafe(ref memory, 16);
+            rest = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref memory, CodeLineSize));
+        }
+
+        public readonly bool Equal(ref byte memory) =>
+            first == Vector128.LoadUnsafe(ref memory) && second == Vector128.LoadUnsafe(ref memory, 16)
+            && rest == Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref memory, CodeLineSize));
+
+        public uint Word(int offset) => Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref Unsafe.As<CodeBytes, byte>(ref this), offset));
+    }
+
+    [InlineArray(CodeLineSize)]
+    struct EntryNumbers
+    {
+        byte first;
+    }
+
+    sealed class CodeLine
+    {
+        public uint Start = NoLine;
+        public CodeBytes Bytes;
+        // For each address in the line, the number of its instruction in the list, whose first is the Undecoded one.
+        EntryNumbers numbers;
+        DecodedInstruction[] entries = new DecodedInstruction[12];
+        int count = 1;
+        // The instruction cache's Changes when it last held the line.
+        public int HeldAt = -1;
+
+        public CodeLine() => entries[0].Traits = InstructionTraits.Undecoded;
+
+        public void Clear(uint start)
+        {
+            Start = start;
+            numbers = default;
+            count = 1;
+            HeldAt = -1;
+        }
+
+        public ref DecodedInstruction At(uint pc) =>
+            ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(entries), Unsafe.Add(ref Unsafe.As<EntryNumbers, byte>(ref numbers), pc & (CodeLineSize - 1)));
+
+        public ref DecodedInstruction Add(uint pc, in DecodedInstruction instruction)
+        {
+            if (entries.Length == count) Array.Resize(ref entries, CodeLineSize + 1);
+            entries[count] = instruction;
+            numbers[(int)(pc & (CodeLineSize - 1))] = (byte)count;
+            return ref entries[count++];
+        }
+    }
+
+    readonly CodeLine?[] codeLines = new CodeLine?[CodeLineSlots];
+    readonly CodeLine scratch = new(); // for an instruction that no region holds with its whole line
+
+    /// <summary>The decoded line that holds the instruction at <paramref name="pc"/>, and the addresses the core can run through
+    /// before it asks again.</summary>
+    CodeLine EnterLine(uint pc, out uint start, out uint span)
+    {
+        var region = code;
+        if (pc - region.Start >= region.Span) region = FindCode(pc);
+        start = pc & ~(CodeLineSize - 1u);
+        span = CodeLineSize;
+        CodeLine? line;
+        if (null == region || start < region.Start || start - region.Start + CodeLineSize > region.Span)
+        {
+            line = scratch;
+            line.Clear(pc);
+            AddDecoded(line, pc, null == region ? fetchedWord : Unsafe.ReadUnaligned<uint>(ref region.At(pc)));
+            (start, span) = (pc, 1);
+        }
+        else
+        {
+            ref var slot = ref codeLines[(int)((start >> 5) ^ (start >> 18)) & (CodeLineSlots - 1)];
+            line = slot ??= new();
+            ref byte memory = ref region.At(start);
+            if (start != line.Start || !line.Bytes.Equal(ref memory))
+            {
+                line.Clear(start);
+                line.Bytes = new(ref memory);
+            }
+        }
+        if (!code.Cached) return line;
+        if ((pc & lineMask) != fetchedLine)
+        {
+            fetchedLine = pc & lineMask;
+            if (Timing!.CodeCacheChanges != line.HeldAt)
+            {
+                waited += Timing.FetchLine(fetchedLine);
+                if (CodeLineSize <= Timing.LineSize && CodeLineSize == span) line.HeldAt = Timing.CodeCacheChanges;
+            }
+        }
+        // The core waits for each line of the cache, which can be shorter.
+        if (CodeLineSize == span && CodeLineSize > Timing!.LineSize) (start, span) = (fetchedLine, (uint)Timing.LineSize);
+        return line;
+    }
+
+    ref DecodedInstruction DecodeInLine(CodeLine line, uint pc) =>
+        ref AddDecoded(line, pc, line.Bytes.Word((int)(pc & (CodeLineSize - 1))));
+
+    ref DecodedInstruction AddDecoded(CodeLine line, uint pc, uint word)
+    {
+        ref var entry = ref line.Add(pc, in Decoded(word));
+        if (true == hooks?.ContainsKey(pc)) entry.Traits |= InstructionTraits.Hooked;
+        entry.WordFetch = 4 < (pc & 3) + (uint)entry.Instruction.Length ? FetchWait.AfterJump | FetchWait.AfterLiteral
+            : 0 == (pc & 3) ? FetchWait.AfterLiteral : FetchWait.None;
+        return ref entry;
     }
 
     /// <summary>Runs <paramref name="count"/> steps.</summary>

@@ -26,7 +26,7 @@ public sealed record TwaiFrame(uint Id, bool Extended, bool Remote, byte[] Data,
 /// filter into the 64-byte receive FIFO. Bus-off recovery takes 128 times 11 bit times after reset mode is left.
 /// Arbitration is not modeled (the controller never loses it).
 /// </summary>
-public sealed class Twai : IEspDevice
+public sealed class Twai : EspDevice
 {
     const uint Mode = 0x00, Command = 0x04, Status = 0x08, Interrupt = 0x0C, InterruptEnable = 0x10;
     const uint BusTiming0 = 0x18, BusTiming1 = 0x1C, ArbitrationLost = 0x2C, ErrorCode = 0x30, ErrorWarningLimit = 0x34;
@@ -58,9 +58,9 @@ public sealed class Twai : IEspDevice
     /// <summary>Whether another node on the bus acknowledges frames; null: none.</summary>
     public Func<bool>? Acknowledged { get; set; }
 
-    public ClockDomain? Clock => ClockDomain.Apb;
+    public override ClockDomain? Clock => ClockDomain.Apb;
 
-    public ulong InterruptSources => 0 != (interrupt & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (interrupt & interruptEnable) ? 1ul : 0ul;
 
     /// <summary>Seconds a bit lasts: a time quantum is 2 (BRP + 1) APB cycles, and a bit is 1 + (TSEG1 + 1) +
     /// (TSEG2 + 1) quanta.</summary>
@@ -69,9 +69,9 @@ public sealed class Twai : IEspDevice
 
     bool InReset => 0 != (mode & ResetMode);
 
-    public ulong? NextDeadline => null != transmitting || recovering ? (ulong)Math.Max(1, Math.Ceiling(ticksLeft)) : null;
+    public override ulong? NextDeadline => null != transmitting || recovering ? (ulong)Math.Max(1, Math.Ceiling(ticksLeft)) : null;
 
-    public uint Read(uint offset)
+    public override uint Read(uint offset)
     {
         switch (offset)
         {
@@ -119,7 +119,7 @@ public sealed class Twai : IEspDevice
         return status;
     }
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
@@ -192,7 +192,7 @@ public sealed class Twai : IEspDevice
         }
     }
 
-    public void Tick(ulong ticks)
+    public override void Tick(ulong ticks)
     {
         if (null != transmitting || recovering) ticksLeft -= ticks;
         if (0 < ticksLeft) return;

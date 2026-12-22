@@ -23,7 +23,7 @@ namespace UBoardSim.Esp32.Classic;
 /// ESP32-S2's SPI2 and SPI3 work the same way at other offsets and bits (<see cref="SpiLayout.Esp32S2"/>, from ESP-IDF
 /// soc/esp32s2/register/soc/spi_reg.h).
 /// </summary>
-public sealed class ClassicSpi(SpiLayout? layout = null) : IEspDevice
+public sealed class ClassicSpi(SpiLayout? layout = null) : EspDevice
 {
     const uint TransDone = 1u << 4, TransInten = 1u << 9;
     const uint DramBase = 0x3FF0_0000;
@@ -44,12 +44,12 @@ public sealed class ClassicSpi(SpiLayout? layout = null) : IEspDevice
 
     public ulong Transfers { get; private set; }
 
-    public ulong InterruptSources =>
+    public override ulong InterruptSources =>
         (TransDone | TransInten) == (ram.Read(layout.Slave) & (TransDone | TransInten)) ? 1ul : 0;
 
-    public uint Read(uint offset) => ram.Read(offset);
+    public override uint Read(uint offset) => ram.Read(offset);
 
-    public WriteEffect Write(uint offset, uint value)
+    public override WriteEffect Write(uint offset, uint value)
     {
         if (0 == offset)
         {

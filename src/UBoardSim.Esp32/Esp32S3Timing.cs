@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using System.Numerics;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32;
@@ -22,13 +23,17 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
         uint[] lines = [];
         bool[] written = [];
         byte[] oldest = [];
-        int ways = 8, sets;
+        int ways = 8, sets, lineShift = 5;
 
         public int LineSize { get; private set; } = 32;
+
+        /// <summary>Counts the lines that left the cache.</summary>
+        public int Changes { get; private set; }
 
         public void SetUp(int size, int wayCount, int lineSize)
         {
             (ways, LineSize, sets) = (wayCount, lineSize, size / wayCount / lineSize);
+            lineShift = BitOperations.Log2((uint)lineSize);
             lines = new uint[sets * ways];
             written = new bool[sets * ways];
             oldest = new byte[sets];
@@ -37,6 +42,7 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
 
         public void Clear()
         {
+            ++Changes;
             Array.Fill(lines, Empty);
             Array.Clear(written);
         }
@@ -47,8 +53,9 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
         /// <paramref name="writesBack"/> tells whether that one has to be written back.</summary>
         public bool Use(uint address, bool write, out bool writesBack)
         {
-            uint line = address / (uint)LineSize;
-            int set = (int)(line % (uint)sets), first = set * ways;
+            // The number of sets is a power of 2.
+            uint line = address >> lineShift;
+            int set = (int)line & (sets - 1), first = set * ways;
             writesBack = false;
             for (int way = first; first + ways > way; ++way)
             {
@@ -57,7 +64,8 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
                 return true;
             }
             int taken = first + oldest[set];
-            oldest[set] = (byte)((oldest[set] + 1) % ways);
+            oldest[set] = (byte)((oldest[set] + 1) & (ways - 1));
+            ++Changes;
             writesBack = written[taken];
             (lines[taken], written[taken]) = (line, write);
             return false;
@@ -111,6 +119,8 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
         }
         Changed?.Invoke();
     }
+
+    public int CodeCacheChanges => code.Changes;
 
     public int LineSize => Math.Min(code.LineSize, data.LineSize);
 

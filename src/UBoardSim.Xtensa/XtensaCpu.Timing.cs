@@ -119,9 +119,12 @@ public sealed partial class XtensaCpu
     readonly long[] floatReady = new long[16];
     // The last store ends at this cycle, and the last write to a peripheral.
     long storeEnds, slowWriteEnds;
-    // The next instruction waits for a fetch of its word: always after a jump, or, after a literal's load, unless the word
-    // before it holds it whole.
-    bool afterJump, afterLiteral;
+    // The next instruction waits for a fetch of its word: after a jump if it reaches into a second word, and after a literal's
+    // load also if it begins one.
+    [Flags]
+    enum FetchWait : byte { None = 0, AfterLiteral = 1, AfterJump = 2 }
+
+    FetchWait fetchWait;
     // What the instruction under way adds to its cycles: a division's steps, or an access's wait.
     int waited;
     // The instruction under way jumped, perhaps to the one after it.
@@ -132,36 +135,31 @@ public sealed partial class XtensaCpu
         lateRegisters = 0;
         lateReady = storeEnds = slowWriteEnds = 0;
         Array.Clear(floatReady);
-        afterJump = afterLiteral = jumpTaken = false;
+        fetchWait = FetchWait.None;
+        jumpTaken = false;
         waited = 0;
         dataLine = fetchedLine = NoLine;
     }
 
-    /// <summary>The cycles that the instruction just executed at <paramref name="pc"/> took beyond its first.</summary>
-    int ExtraCycles(in InstructionTiming timing, uint pc, int length)
+    /// <summary>The cycles that the instruction just executed took beyond its first. <paramref name="next"/> is the address of
+    /// the one behind it.</summary>
+    int ExtraCycles(in InstructionTiming timing, FetchWait wordFetch, uint next)
     {
         int extra = waited;
         waited = 0;
         if (0 != (timing.Needs & lateRegisters) && lateReady > cycles + extra) extra = (int)(lateReady - cycles);
         // The wait for a fetch is on top of that for a register.
-        uint within = pc & 3;
-        if (afterJump)
+        if (FetchWait.None != fetchWait)
         {
-            if (4 < within + (uint)length) ++extra;
-            afterJump = afterLiteral = false;
-        }
-        else if (afterLiteral)
-        {
-            if (0 == within || 4 < within + (uint)length) ++extra;
-            afterLiteral = false;
+            if (0 != (fetchWait & wordFetch)) ++extra;
+            fetchWait = FetchWait.None;
         }
         if (!timing.IsPlain) extra = SlowerCycles(in timing, extra);
-        uint next = pc + (uint)length;
-        if (jumpTaken || (Pc != next && next != specialRegisters[LEND]))
+        if (jumpTaken || (Pc != next && next != loopEnd))
         {
             jumpTaken = false;
             extra += JumpCycles;
-            afterJump = true;
+            fetchWait = FetchWait.AfterJump;
         }
         return extra;
     }
@@ -179,8 +177,8 @@ public sealed partial class XtensaCpu
             floatReady[System.Numerics.BitOperations.TrailingZeroCount((uint)timing.LateFloat)] = issued + 1 + timing.Latency;
         switch (timing.Class)
         {
-            case TimingClass.LoadLiteral: afterLiteral = true; break;
-            case TimingClass.Isync: extra += IsyncCycles; afterJump = true; break;
+            case TimingClass.LoadLiteral: fetchWait = FetchWait.AfterLiteral; break;
+            case TimingClass.Isync: extra += IsyncCycles; fetchWait = FetchWait.AfterJump; break;
             case TimingClass.Store: storeEnds = Math.Max(storeEnds, issued + StoreCycles); break;
             case TimingClass.Memw:
                 long ends = Math.Max(storeEnds, slowWriteEnds + SlowWriteAnswer);

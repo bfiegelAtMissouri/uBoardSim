@@ -27,4 +27,7 @@ public interface IXtensaTiming
     /// <summary>The core writes such an address. The write goes on after the instruction; <paramref name="busy"/> is how long.
     /// </summary>
     int SlowWrite(uint address, out int busy);
+
+    /// <summary>Changes whenever a line leaves the instruction cache: until then, a line it held is still there.</summary>
+    int CodeCacheChanges { get; }
 }

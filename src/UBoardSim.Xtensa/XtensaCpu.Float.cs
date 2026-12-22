@@ -229,7 +229,7 @@ public sealed partial class XtensaCpu
             default:
                 throw new InvalidOperationException("Not executed: " + i.Op);
         }
-        if (next == specialRegisters[LEND] && 0 != specialRegisters[LCOUNT] && 0 == (specialRegisters[PS] & PsExcm))
+        if (next == loopEnd && 0 != specialRegisters[LCOUNT] && 0 == (specialRegisters[PS] & PsExcm))
         {
             --specialRegisters[LCOUNT];
             next = specialRegisters[LBEG];
