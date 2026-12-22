@@ -1403,9 +1403,7 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   ATmega328P (`AvrProcessor`, over uBoardSim's chip), and the other two as planned; the window follows the chosen
   processor. What is missing, in order: the 68HC11's registers in the I/O Registers panel (`IProcessor.Peripherals`,
   which shows the ATmega328P's), in place of its I/O Ports, Control Registers, and Pin Scope panels, with what those do;
-  what the ATmega328P's serial port sends, which shows nowhere yet, and a pin view for it; the exercise file format's
-  field for the processor (the checker runs on the chosen one, but its files name the 68HC11's modes and registers); the
-  Number Converter's 0x and 0b; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help
+  what the ATmega328P's serial port sends, which shows nowhere yet, and a pin view for it; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help
   text, a RISC-V assembler, and an ARM Thumb assembler and disassembler (each checked against the GNU tools, as the
   AVR's are).
   Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
@@ -1653,8 +1651,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U1, uCSim: the exercise files' processor, the Number Converter, the ATmega328P's serial output, and the 68HC11 on the
-   I/O Registers panel; then U2's move of the AVR core to the processor pattern.
+1. U1, uCSim: the ATmega328P's serial output and pin view, and the 68HC11 on the I/O Registers panel; then U2's move of the AVR core to the processor pattern.
 2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, and a simulated phone in the app that scans, connects, reads, writes, and gets
    notifications; then real phones and phone emulators through the computer's own Bluetooth, since students write

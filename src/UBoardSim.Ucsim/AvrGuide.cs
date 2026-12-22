@@ -107,6 +107,12 @@ public static class AvrGuide
             "cycles are 1 ms. Cycles (under the List View) shows each instruction's cycles after its bytes, for example 2~; for a " +
             "branch it is the count when it is not taken, and 1 more when it is."),
 
+        new("Number Converter",
+            "The Number Converter panel shows a number in every form: hex, unsigned decimal, signed decimal (8-bit and " +
+            "16-bit), binary, and the ASCII character. Type it as the assembler writes numbers: 0x7F for hex, 0b01111111 for " +
+            "binary, 0177 for octal, 'A' for a character, or 127 or -1 for decimal. A value from -128 to 255 is shown as a " +
+            "byte, a larger one as a 16-bit word."),
+
         new("Files",
             "Open (Ctrl+L), Save (Ctrl+S), Save As (Ctrl+A or Ctrl+Shift+S), and Recent (the files used most recently). Save LST " +
             "(Ctrl+P or Ctrl+T) saves the listing."),

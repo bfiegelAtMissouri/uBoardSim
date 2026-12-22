@@ -50,13 +50,13 @@ public sealed class ExerciseChecker
     private readonly Func<IProcessor> newProcessor;
 
     /// <param name="newProcessor">Makes the processor each program assembles and runs on, with its default options;
-    /// the 68HC11 when null.</param>
+    /// the exercise's processor when null.</param>
     public ExerciseChecker(ExerciseSpec spec, string? referenceSource = null, int seed = 1, Func<IProcessor>? newProcessor = null)
     {
         this.spec = spec;
         this.referenceSource = referenceSource;
         random = new Random(seed);
-        this.newProcessor = newProcessor ?? (() => new Hc11Processor());
+        this.newProcessor = newProcessor ?? (() => ProcessorCatalog.Create(spec.Processor) ?? new Hc11Processor());
     }
 
     /// <summary>A processor in the exercise file's mode (its first mode when the file names none it has).</summary>
@@ -125,12 +125,15 @@ public sealed class ExerciseChecker
     private string Title(string id, string? fallback = null) =>
         TextFor(id)?.Title is { Length: > 0 } t ? t : fallback ?? DefaultTitle(id);
 
-    private static string DefaultTitle(string id) => id switch
+    /// <summary>What a program's end is called: STOP on the 68HC11.</summary>
+    private string End => spec.IsFor68HC11 ? "STOP" : "its end";
+
+    private string DefaultTitle(string id) => id switch
     {
         CheckIds.Results => "Correct results on the test cases",
-        CheckIds.SimulatorErrors => "Runs to STOP without simulator errors",
+        CheckIds.SimulatorErrors => $"Runs to {End} without simulator errors",
         CheckIds.InputsChanged => "Input variables are not changed",
-        CheckIds.StackBalanced => "No bytes left on the stack at STOP",
+        CheckIds.StackBalanced => $"No bytes left on the stack at {End}",
         CheckIds.MainDataInSubroutine => "Subroutine does not access main-program variables",
         CheckIds.StaticVariables => "Subroutine uses only stack (dynamic) variables",
         _ => id,
@@ -142,10 +145,29 @@ public sealed class ExerciseChecker
     private static readonly Regex HeaderLine = new(@"^\s*\*", RegexOptions.Compiled);
     private static readonly Regex Border = new(@"^\s*\*{5,}\s*$", RegexOptions.Compiled);
 
-    /// <summary>The leading block of comment and blank lines, without the leading '*'.</summary>
-    private static List<string> HeaderBlock(string source)
+    private static readonly Regex GnuHeaderLine = new(@"^\s*(;+|//+|/\*+|\*+/?)", RegexOptions.Compiled);
+    private static readonly Regex GnuBorder = new(@"^\s*[;/*=#-]{5,}\s*$", RegexOptions.Compiled);
+
+    /// <summary>The leading block of comment and blank lines, without what starts a comment: '*', or for a GNU assembler
+    /// ';' or "//", or a /* comment */ over several lines.</summary>
+    private List<string> HeaderBlock(string source)
     {
         var lines = new List<string>();
+        if (!spec.IsFor68HC11)
+        {
+            bool inside = false;
+            foreach (var raw in source.Replace("\r", "").Split('\n'))
+            {
+                if (0 == raw.Trim().Length) { lines.Add(""); continue; }
+                var start = GnuHeaderLine.Match(raw);
+                if (!inside && (!start.Success || start.Value.TrimStart().StartsWith('*'))) break;
+                bool opens = !inside && start.Value.TrimStart().StartsWith("/*", StringComparison.Ordinal);
+                int close = (inside || opens) ? raw.IndexOf("*/", opens ? start.Length : 0, StringComparison.Ordinal) : -1;
+                lines.Add(GnuBorder.IsMatch(raw) ? "\u0001" : raw[(start.Success ? start.Length : 0)..(0 <= close && close >= start.Length ? close : raw.Length)]);
+                inside = (inside || opens) && 0 > close;
+            }
+            return lines;
+        }
         foreach (var raw in source.Replace("\r", "").Split('\n'))
         {
             if (0 == raw.Trim().Length) { lines.Add(""); continue; }
@@ -306,10 +328,11 @@ public sealed class ExerciseChecker
         int start = asm.Lines.ToList().FindIndex(l => Regex.IsMatch(l.Source, rule.OrgPattern, RegexOptions.IgnoreCase));
         if (0 > start) return null;
         int lo = int.MaxValue, hi = -1;
-        for (int i = start + 1; i < asm.Lines.Count; ++i)
+        // An ORG line has no code of its own; a subroutine's label can have its first instruction beside it.
+        for (int i = spec.IsFor68HC11 ? start + 1 : start; i < asm.Lines.Count; ++i)
         {
             var l = asm.Lines[i];
-            if (l.Mnemonic is { } m && (m.Equals("ORG", StringComparison.OrdinalIgnoreCase) || m.Equals("END", StringComparison.OrdinalIgnoreCase))) break;
+            if (null != rule.EndPattern ? Regex.IsMatch(l.Source, rule.EndPattern, RegexOptions.IgnoreCase) : l.Mnemonic is { } m && EndsSection(m)) break;
             if (l.Address is int a && 0 < l.Bytes.Count)
             {
                 lo = Math.Min(lo, a);
@@ -319,6 +342,9 @@ public sealed class ExerciseChecker
         return 0 > hi ? null : (lo, hi);
     }
 
+    private bool EndsSection(string mnemonic) => spec.IsFor68HC11 ? mnemonic.ToUpperInvariant() is "ORG" or "END"
+        : mnemonic.ToLowerInvariant() is ".global" or ".globl" or ".text" or ".data" or ".section" or ".end";
+
     private void CheckSubroutineStatic(AssembledProgram asm, ExerciseReport report)
     {
         var rule = spec.Subroutine!;
@@ -327,11 +353,12 @@ public sealed class ExerciseChecker
 
         if (0 < rule.MaxRts)
         {
-            var rts = asm.Lines.Where(l => "RTS" == l.Instruction && InSub(l)).ToList();
-            Add(report, CheckIds.MultipleRts, "Subroutine has a single RTS", null != range && rts.Count == rule.MaxRts,
-                null == range ? ["no subroutine section found (ORG for the subroutine missing?)"]
-                : 0 == rts.Count ? ["no RTS in the subroutine"]
-                : rts.Count > rule.MaxRts ? rts.Select(l => $"line {l.LineNumber}: RTS").ToList() : []);
+            string ret = spec.IsFor68HC11 ? "RTS" : "RET";
+            var rts = asm.Lines.Where(l => ret == l.Instruction && InSub(l)).ToList();
+            Add(report, CheckIds.MultipleRts, $"Subroutine has a single {ret}", null != range && rts.Count == rule.MaxRts,
+                null == range ? [spec.IsFor68HC11 ? "no subroutine section found (ORG for the subroutine missing?)" : "no subroutine found (its label missing?)"]
+                : 0 == rts.Count ? [$"no {ret} in the subroutine"]
+                : rts.Count > rule.MaxRts ? rts.Select(l => $"line {l.LineNumber}: {ret}").ToList() : []);
         }
         if (rule.InsDesOnlyInSubroutine)
         {
@@ -377,7 +404,7 @@ public sealed class ExerciseChecker
                 if (0 < values.Count) name += " (" + string.Join(", ", values.Select(kv => $"{kv.Key} = {Shorten(kv.Value)}")) + ")";
                 string group = tc.Group ?? CheckIds.Results;
 
-                var outcome = RunOne(Patch(source, values, tc.Replace));
+                var outcome = RunOne(WithData(source, values, tc.Replace));
                 if (null != outcome.AssemblyError)
                 {
                     Fail(report, caseFailuresByGroup, name, group, $"could not set the test data: {outcome.AssemblyError}");
@@ -387,7 +414,7 @@ public sealed class ExerciseChecker
                 staticWrites.AddRange(outcome.StaticWrites.Take(3).Select(s => $"{name}: {s}"));
                 if (RunOutcome.Stopped != outcome.Reason)
                 {
-                    string why = RunOutcome.Error == outcome.Reason ? outcome.Error! : $"did not reach STOP within {spec.MaxInstructions:N0} instructions";
+                    string why = RunOutcome.Error == outcome.Reason ? outcome.Error! : $"did not reach {End} within {spec.MaxInstructions:N0} instructions";
                     if (CheckIds.Results == group) simErrors.Add($"{name}: {why}");
                     Fail(report, caseFailuresByGroup, name, group, why);
                     continue;
@@ -400,11 +427,11 @@ public sealed class ExerciseChecker
                 if (!needsReference) expected = ExpectedFromSpec(tc, outcome.Processor!);
                 else
                 {
-                    var reference = RunOne(Patch(referenceSource!, values, tc.Replace));
+                    var reference = RunOne(WithData(referenceSource!, values, tc.Replace));
                     if (null != reference.AssemblyError || RunOutcome.Stopped != reference.Reason)
                     {
                         report.Cases.Add(new CaseResult(name, true, "skipped: the reference solution did not run on this case (" +
-                            (reference.AssemblyError ?? reference.Error ?? "no STOP") + ")", group));
+                            (reference.AssemblyError ?? reference.Error ?? $"did not reach {End}") + ")", group));
                         continue;
                     }
                     expected = reference.Outputs;
@@ -415,7 +442,7 @@ public sealed class ExerciseChecker
                 {
                     byte[] got;
                     if (RegisterBytes(outcome.Processor!, label) is { } regBytes) got = regBytes;
-                    else if (outcome.Program!.Symbols.TryGetValue(label, out int at)) got = Snapshot(outcome.Processor!, (at, at + want.Length - 1));
+                    else if (outcome.Program!.Symbols.TryGetValue(label, out int at)) got = HighFirst(outcome.Processor!, Snapshot(outcome.Processor!, (at, at + want.Length - 1)), SizeOf(label));
                     else { diffs.Add($"{label}: label not found"); continue; }
                     if (!want.SequenceEqual(got)) diffs.Add(Difference(label, want, got));
                 }
@@ -454,12 +481,20 @@ public sealed class ExerciseChecker
         list.Add($"{name}: {why}");
     }
 
+    /// <summary>The bytes of each value of an output.</summary>
+    private int SizeOf(string label) => spec.Outputs.FirstOrDefault(o => o.Label == label)?.Bytes ?? 1;
+
+    /// <summary>Values of <paramref name="size"/> bytes from memory with the high byte first, as results are compared and
+    /// shown, whatever the processor's order.</summary>
+    private static byte[] HighFirst(IProcessor processor, byte[] bytes, int size) =>
+        processor.LittleEndian && 1 < size ? bytes.Chunk(size).SelectMany(value => value.Reverse()).ToArray() : bytes;
+
     private Dictionary<string, byte[]> ExpectedFromSpec(TestCase tc, IProcessor processor)
     {
         var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var (label, text) in tc.Expect)
         {
-            int size = RegisterOf(processor, label)?.Bytes ?? spec.Outputs.FirstOrDefault(o => o.Label == label)?.Bytes ?? 1;
+            int size = RegisterOf(processor, label)?.Bytes ?? SizeOf(label);
             var bytes = new List<byte>();
             foreach (var item in ExpandRepeat(text).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
@@ -486,6 +521,9 @@ public sealed class ExerciseChecker
 
         sim.Load(program);
         outcome.Processor = sim;
+        // The stack pointer a program starts with, where the processor or the start-up code sets it: main's return address
+        // may stay on the stack of a program that ends in a loop.
+        int? startPointer = sim.StackDefined ? sim.StackPointer : null;
 
         // Input bytes before the run.
         var inputs = spec.Inputs.Select(label => (label, range: LabelRange(program, label))).Where(x => null != x.range).ToList();
@@ -502,10 +540,10 @@ public sealed class ExerciseChecker
                 if (pc < sr.Lo || pc > sr.Hi) return;
                 foreach (var (label, r) in mainRanges)
                     if (addr >= r!.Value.Lo && addr <= r.Value.Hi && 20 > outcome.MainDataAccesses.Count)
-                        outcome.MainDataAccesses.Add($"instruction at ${pc:X4} ({LineText(program, pc)}) {(write ? "writes" : "reads")} {label} at ${addr:X4}");
+                        outcome.MainDataAccesses.Add($"instruction at {sim.HexPrefix}{pc:X4} ({LineText(program, pc)}) {(write ? "writes" : "reads")} {label} at {sim.HexPrefix}{addr:X4}");
                 if (rule.NoStaticVariables && write && sim.StackDefined && !(addr > sim.StackPointer && addr <= sim.StackBase)
                     && !(addr == sim.StackPointer) && 20 > outcome.StaticWrites.Count)
-                    outcome.StaticWrites.Add($"instruction at ${pc:X4} ({LineText(program, pc)}) writes ${addr:X4}, outside the stack");
+                    outcome.StaticWrites.Add($"instruction at {sim.HexPrefix}{pc:X4} ({LineText(program, pc)}) writes {sim.HexPrefix}{addr:X4}, outside the stack");
             };
         }
 
@@ -522,9 +560,10 @@ public sealed class ExerciseChecker
             if (null != o.CountFrom)
             {
                 var line = program.Lines.FirstOrDefault(l => l.Label == o.CountFrom);
-                count = Math.Max(0, (line?.Bytes.Count ?? 0) + o.CountOffset);
+                int bytes = true == program.DataSizes?.TryGetValue(o.CountFrom, out int size) ? size : line?.Bytes.Count ?? 0;
+                count = Math.Max(0, bytes + o.CountOffset);
             }
-            outcome.Outputs[o.Label] = Snapshot(sim, (addr, addr + o.Bytes * count - 1));
+            outcome.Outputs[o.Label] = HighFirst(sim, Snapshot(sim, (addr, addr + o.Bytes * count - 1)), o.Bytes);
         }
 
         foreach (var (label, range) in inputs)
@@ -533,8 +572,11 @@ public sealed class ExerciseChecker
             if (!after.SequenceEqual(before[label])) outcome.InputChanges.Add($"{label} changed from {Hex(before[label])} to {Hex(after)}");
         }
 
-        if (spec.StackBalanced && sim.StackDefined && sim.StackPointer != sim.StackBase)
-            outcome.StackImbalance = $"SP = ${sim.StackPointer:X4} at STOP, but the stack started at ${sim.StackBase:X4} ({sim.StackBase - sim.StackPointer} byte(s) left)";
+        if (spec.StackBalanced && sim.StackDefined && sim.StackPointer != sim.StackBase && sim.StackPointer != startPointer)
+        {
+            int from = startPointer ?? sim.StackBase;
+            outcome.StackImbalance = $"SP = {sim.HexPrefix}{sim.StackPointer:X4} at {End}, but the stack started at {sim.HexPrefix}{from:X4} ({from - sim.StackPointer} byte(s) left)";
+        }
         return outcome;
     }
 
@@ -558,6 +600,8 @@ public sealed class ExerciseChecker
     /// <summary>Address range of the bytes defined on a label's line (FCB/FDB/FCC bytes, or the RMB count).</summary>
     private static (int Lo, int Hi)? LabelRange(AssembledProgram program, string label)
     {
+        if (null != program.DataSizes)
+            return program.DataSizes.TryGetValue(label, out int bytes) && 0 < bytes ? (program.Symbols[label], program.Symbols[label] + bytes - 1) : null;
         var line = program.Lines.FirstOrDefault(l => l.Label == label);
         if (line?.Address is not int a) return null;
         int size = line.Bytes.Count;
@@ -578,7 +622,7 @@ public sealed class ExerciseChecker
     }
 
     /// <summary>Describes a wrong output; for long outputs, only the first differing position.</summary>
-    private static string Difference(string label, byte[] want, byte[] got)
+    private string Difference(string label, byte[] want, byte[] got)
     {
         if (16 >= want.Length) return $"{label}: expected {Hex(want)}, got {Hex(got)}";
         int i = 0;
@@ -593,15 +637,19 @@ public sealed class ExerciseChecker
         return 8 >= items.Length ? list : string.Join(",", items.Take(4)) + $",... ({items.Length} values)," + items[^1];
     }
 
-    private static string ShortHex(byte[] bytes) => 16 >= bytes.Length ? Hex(bytes) : Hex(bytes[..8]) + $"... ({bytes.Length} bytes)";
+    private string ShortHex(byte[] bytes) => 16 >= bytes.Length ? Hex(bytes) : Hex(bytes[..8]) + $"... ({bytes.Length} bytes)";
 
-    private static string Hex(byte[] bytes) => 0 == bytes.Length ? "(none)" : "$" + string.Concat(bytes.Select(b => b.ToString("X2")));
+    private string Prefix => spec.IsFor68HC11 ? "$" : "0x";
+
+    private string Hex(byte[] bytes) => 0 == bytes.Length ? "(none)" : Prefix + string.Concat(bytes.Select(b => b.ToString("X2")));
 
     private static int ParseNumber(string s)
     {
         s = s.Trim();
         if (s.StartsWith('$')) return int.Parse(s[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         if (s.StartsWith('%')) return Convert.ToInt32(s[1..], 2);
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return int.Parse(s[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        if (s.StartsWith("0b", StringComparison.OrdinalIgnoreCase)) return Convert.ToInt32(s[2..], 2);
         return int.Parse(s, CultureInfo.InvariantCulture);
     }
 
@@ -623,7 +671,7 @@ public sealed class ExerciseChecker
             for (int rep = 0; rep < Math.Max(1, tc.Repeat); ++rep)
             {
                 var values = tc.Set.ToDictionary(kv => kv.Key, kv => Expand(kv.Value));
-                yield return (1 < tc.Repeat ? $"{tc.Name} #{rep + 1}" : tc.Name, Patch(source, values, tc.Replace));
+                yield return (1 < tc.Repeat ? $"{tc.Name} #{rep + 1}" : tc.Name, WithData(source, values, tc.Replace));
             }
     }
 
@@ -642,6 +690,45 @@ public sealed class ExerciseChecker
     private static readonly Regex DataLine = new(
         @"^(?<label>[A-Za-z_.][A-Za-z0-9_.$]*):?(?<ws1>[ \t]+)(?<dir>FCB|FDB|EQU|RMB|FCC)(?<ws2>[ \t]+)(?<op>[^ \t,]+(?:,[ \t]*[^ \t,]+)*)(?<rest>.*)$",
         RegexOptions.IgnoreCase);
+
+    private const string GnuOperand = @"(?<op>(?:""[^""]*""|'.'?|(?!//|/\*)[^;""'])*?)(?<rest>\s*(?:(?:;|//|/\*).*)?)$";
+
+    /// <summary>A data line of a GNU assembler program, whose label can be on a line above: NAME: .byte 1, 2.</summary>
+    private static readonly Regex GnuDataLine = new(@"^(?<before>\s*(?:(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*:\s*)?\.(?:byte|word|short|hword|2byte|4byte|int|long|space|skip|zero|ascii|asciz|string)\s+)" + GnuOperand,
+        RegexOptions.IgnoreCase);
+
+    /// <summary>A constant of a GNU assembler program: .equ NAME, 1; NAME = 1; or #define NAME 1.</summary>
+    private static readonly Regex GnuConstant = new(@"^(?<before>\s*(?:\.(?:equ|set)\s+(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*,|(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*=(?!=)|#\s*define\s+(?<label>[A-Za-z_][A-Za-z0-9_]*)(?=\s))\s*)" + GnuOperand,
+        RegexOptions.IgnoreCase);
+
+    private static readonly Regex GnuLabelAlone = new(@"^\s*(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*:\s*(?:(?:;|//|/\*).*)?$");
+
+    private static readonly Regex GnuBlank = new(@"^\s*(?:(?:;|//|/\*).*)?$");
+
+    /// <summary>Applies a test case to a program for a GNU assembler, as <see cref="Patch"/> does.</summary>
+    private static string PatchGnu(string source, IReadOnlyDictionary<string, string> values, IReadOnlyList<Replacement> replacements)
+    {
+        var lines = source.Replace("\r", "").Split('\n');
+        string above = "";
+        for (int i = 0; lines.Length > i; ++i)
+        {
+            var data = GnuDataLine.Match(lines[i]);
+            var match = data.Success ? data : GnuConstant.Match(lines[i]);
+            string label = match.Groups["label"].Success ? match.Groups["label"].Value : data.Success ? above : "";
+            if (GnuLabelAlone.Match(lines[i]) is { Success: true } alone) above = alone.Groups["label"].Value;
+            else if (!GnuBlank.IsMatch(lines[i])) above = "";
+            if (match.Success && values.TryGetValue(label, out var value))
+            {
+                lines[i] = match.Groups["before"].Value + value + match.Groups["rest"].Value;
+            }
+            foreach (var r in replacements) lines[i] = Regex.Replace(lines[i], r.Find, r.With, RegexOptions.IgnoreCase);
+        }
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>The program with a test case's data, in the exercise's processor's syntax.</summary>
+    private string WithData(string source, IReadOnlyDictionary<string, string> values, List<Replacement> replacements) =>
+        spec.IsFor68HC11 ? Patch(source, values, replacements) : PatchGnu(source, values, replacements);
 
     /// <summary>Applies a test case: new operands for labeled data lines, then regular-expression replacements.</summary>
     public static string Patch(string source, IReadOnlyDictionary<string, string> values, IEnumerable<Replacement> replacements)

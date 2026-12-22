@@ -22,12 +22,12 @@ public static class BatchChecker
         catch (DecoderFallbackException) { return Encoding.Latin1.GetString(bytes); }
     }
 
-    /// <summary>The .asm files in a .zip (such as a download of all submissions from a learning management system), sorted by name.</summary>
+    /// <summary>The assembly files (.asm, .S, and .s) in a .zip (such as a download of all submissions from a learning management system), sorted by name.</summary>
     public static List<Submission> ReadZip(Stream zipStream)
     {
         var result = new List<Submission>();
         using var zip = new ZipArchive(zipStream, ZipArchiveMode.Read);
-        foreach (var entry in zip.Entries.Where(e => e.FullName.EndsWith(".asm", StringComparison.OrdinalIgnoreCase)))
+        foreach (var entry in zip.Entries.Where(e => Path.GetExtension(e.FullName).ToLowerInvariant() is ".asm" or ".s"))
         {
             using var s = entry.Open();
             using var ms = new MemoryStream();

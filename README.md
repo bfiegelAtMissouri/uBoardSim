@@ -1275,7 +1275,8 @@ On a Mac, Cmd works in place of Ctrl.
   with no memory) and, after Assemble, where the program's code, data, and RMB variables are; a block where the mode
   has no memory is red.
 - **Number Converter**: a number written as the assembler writes it (`$7F`, `%01111111`, `@177`, `'A`, `127`, `-1`)
-  in hex, unsigned decimal, signed 8-bit and 16-bit decimal, binary, and ASCII.
+  in hex, unsigned decimal, signed 8-bit and 16-bit decimal, binary, and ASCII. With the ATmega328P chosen it reads and
+  writes the GNU assembler's forms (`0x7F`, `0b01111111`, `0177`, `'A'`).
 - **Control Registers**: all of $1000-$103F by name, in hex and binary. Type a new value in a register's hex box to
   change it (Wookie's Register Watch, Modify).
 
@@ -1378,6 +1379,15 @@ complete or correct, and shows the exercise file's `notChecked` text (what the e
 check). No exercise is built into uCSim; the program supplies general checks, and each exercise file turns on the ones it
 needs.
 
+An exercise is for one processor, named by its `processor` field: `hc11` (the 68HC11, also when the field is missing) or
+`avr` (the ATmega328P). The app checks it with that processor chosen in the toolbar, and otherwise says which one to
+choose. For the ATmega328P, a program ends when main returns or at a loop that nothing interrupts, where the table below
+says STOP; `set` changes `.byte`, `.word`, `.space`, `.ascii`, `.equ`, `NAME =`, and `#define` lines; outputs can be
+`@R0` to `@R31`, `@X`, `@Y`, `@Z`, `@SP`, and `@SREG`; a value of two bytes has its low byte first in memory; the header
+is the leading `;`, `//`, or `/* */` comments; and a subroutine starts at its label, which `orgPattern` matches, and ends
+at the next `.global` or section, or at the line `endPattern` matches, with RET counted for RTS. `maxStop` and
+`insDesOnlyInSubroutine` are the 68HC11's alone, and an error in an exercise for another processor.
+
 The Check Exercise tab has three parts:
 
 - **Check my program**: checks the program in the Source tab against the chosen exercise. Each check shows pass or
@@ -1386,8 +1396,8 @@ The Check Exercise tab has three parts:
 - **Exercise file**: an editor for the open exercise file next to the full format reference. **New exercise** puts a starter exercise
   in the editor, **Apply** uses the edited text, and **Save exercise file...** saves it. Anyone can add test cases
   here.
-- **Check many programs**: checks a .zip of programs (every .asm file inside; for example, all submissions downloaded
-  from a learning management system) or several .asm files, and lists checks passed, cases passed, and the checks not passed for each program. Select a program to see
+- **Check many programs**: checks a .zip of programs (every .asm, .S, and .s file inside; for example, all submissions downloaded
+  from a learning management system) or several assembly files, and lists checks passed, cases passed, and the checks not passed for each program. Select a program to see
   its full report. An optional reference solution supplies the expected outputs for cases without expected values
   (random cases); the random seed (default 1) gives every program the same random values. When a file name has the
   form `name_..._file.asm`, the part before the first `_` is shown as the submitter's name. **Save results
@@ -2598,6 +2608,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `Hc11WookieGoldenTests` | The assembler against Wookie's listings and S19 files, and the core against Wookie's register traces, for every instruction, the memory map probes, and whole programs (`tests/Hc11Golden`), with `Hc11Behavior.Wookie`; and the same programs with `Hc11Behavior.Specification`, giving Wookie's results except where each golden's `.spec` file gives the Motorola documents' (worked out from Wookie's results, the program's inputs, and the manual's rules by `tools/measurements/wookie/goldens/gen_spec.py` for the instructions and interrupt timing) |
 | `CrashLogTests` | Crash reports: the build with its commit, the platform, the exception with its source lines, the recent actions with the home folder written as ~, and the recovery file; a crash that ended the app shown once at the next start, and in the browser kept by the work store instead of files; and the GitHub issue address naming the exception and cut to a length a browser opens |
 | `UcsimTests` | uCSim's layer under the app: the example exercise file's reference programs passing every check, and faulty variants of them (MUL, a wrong branch label, a changed input, a hard-coded address, two STOPs, a missing header field, goto in the pseudocode, a subroutine reading main-program data or writing a variable, a byte left on the stack, two RTS, and others) each failing the check meant to catch it; an exercise in a file of its own; test-case patching; checking many programs from a .zip; misspelled fields refused and the starter exercise; the guide's topics, the Licenses topic, and the number converter |
+| `UcsimAvrExerciseTests` | The exercise checker with ATmega328P programs: a correct program passing, with a label beside its data or on the line above, and words low byte first; main ending in a loop; nine mistakes each failing its check; `.equ`, `=`, and `#define` constants set by a test case; the starter exercise; and an unknown processor or a 68HC11 rule for another processor refused |
 | `UcsimAvrTests` | The ATmega328P in uCSim: a program starting at main with its variables; 60 steps back through timer interrupts giving each earlier state, timers and cycles included; saved states; the message at each run-time error; how a program ends; breakpoints, a register breakpoint, a debugger's halt, and INT0; the explanation of a step; the source's parts for coloring; the help's example, flags, and cycles for each instruction against the assembler and the simulator; and a guide of its own; and the I/O registers: each listed once, written as the program would, a pin driven from outside, and none changed by being looked at |
 | `Hc11WookieQuirkTests` | Each program in `tests/Hc11Quirks` giving Wookie's results with `Hc11Behavior.Wookie` and the Motorola documents' with `Hc11Behavior.Specification` |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
@@ -2653,7 +2664,8 @@ dotnet test --project tests/UBoardSim.App.Tests
 uCSim's tests (`tests/UBoardSim.Ucsim.App.Tests`, `dotnet test --project tests/UBoardSim.Ucsim.App.Tests`) run its
 main window the same way: `MainViewTests` assembles `tests/Hc11Programs/largest.asm`, steps it to STOP with BIGGEST
 holding $5B, and steps back; reports an assembly error in the status bar; shows the guide, an instruction's help, and
-the number converter's forms; checks `largest.asm` against the example exercise file with every check passing; and
+the number converter's forms; checks `largest.asm` against the example exercise file with every check passing; with the ATmega328P chosen,
+converts 0x7F and checks the starter exercise, which the 68HC11 then refuses; and
 shows a crash report's panel over the window and closes it; and with a work store, as in the browser, opens the
 program kept from the last visit and keeps an edit.
 

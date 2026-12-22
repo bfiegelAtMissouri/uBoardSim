@@ -196,7 +196,10 @@ public interface IProcessor
     /// <summary>Sets every byte of the data space to 0 without loading the program again.</summary>
     void ClearMemory();
 
-    /// <summary>A variable's value, big-endian, as Variable Watch shows it.</summary>
+    /// <summary>Whether a 16-bit value has its low byte first in memory.</summary>
+    bool LittleEndian { get; }
+
+    /// <summary>A variable's value, as Variable Watch shows it.</summary>
     int ReadVariable(WatchVariable variable);
 
     /// <summary>Writes a variable from the user interface (Step Back's history starts again).</summary>

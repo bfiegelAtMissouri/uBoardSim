@@ -212,7 +212,7 @@ public static class AppGuide
 
         new("Checking an exercise",
             "The Check Exercise tab checks a program against an exercise file (.json): open the file, choose " +
-            "the exercise, and press Check. It lists each check that passed or failed and runs the test cases. Passing every " +
+            "the exercise, and press Check. Each exercise is for one processor, the one to choose in the toolbar. It lists each check that passed or failed and runs the test cases. Passing every " +
             "check does not mean the program is complete or correct: the checker tests only what the file lists."),
 
         new("Licenses",

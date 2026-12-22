@@ -105,6 +105,8 @@ public sealed class AvrProcessor : IProcessor
 
     public string HexPrefix => "0x";
 
+    public bool LittleEndian => true;
+
     public string VariablesNote => $"The labels in .data and .bss. A table shows one row per element (up to {MostElements}). Edit a value in place; Add watches any address.";
 
     public string EndedText => "The program ended.";
@@ -213,6 +215,7 @@ public sealed class AvrProcessor : IProcessor
             Lines = lines,
             Symbols = result.Symbols.ToDictionary(symbol => symbol.Key, symbol => (int)(symbol.Value & 0x7F_FFFF)),
             Variables = Variables(result, lines),
+            DataSizes = result.Variables.GroupBy(variable => variable.Name).ToDictionary(group => group.Key, group => group.First().Size),
             Image = image,
             StartAddress = start,
             LineOfAddress = lineOfAddress,

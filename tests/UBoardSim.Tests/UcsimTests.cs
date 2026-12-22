@@ -303,6 +303,19 @@ public class UcsimTests
         Eq("The value must fit in 16 bits: -32,768 to 65,535 ($0000-$FFFF).", Show("70000"), "too large");
     }
 
+    /// <summary>For a GNU assembler's processor the converter reads and writes numbers as that assembler does.</summary>
+    [Fact(DisplayName = "Number Converter: 0x, 0b, and octal for the ATmega328P")]
+    public void NumberConverterGnuForms()
+    {
+        string Show(string input) => string.Join(" | ", NumberConverter.Convert(input, out string? error, "0x").Select(f => $"{f.Name}: {f.Text}")) + (error ?? "");
+        const string SixtyFive = "Hex: 0x41 | Decimal (unsigned): 65 | Signed, 8 bits: 65 | Signed, 16 bits: 65 | Binary: 0b0100 0001 | ASCII: 'A'";
+        foreach (string input in new[] { "0x41", "0X41", "0b01000001", "0101", "65", "'A'" }) Eq(SixtyFive, Show(input), input);
+        Eq("Hex: 0xFF38 | Decimal (unsigned): 65,336 | Signed, 16 bits: −200 | Binary: 0b1111 1111 0011 1000", Show("-200"), "-200");
+        Eq("The value must fit in 16 bits: -32,768 to 65,535 (0x0000-0xFFFF).", Show("70000"), "too large");
+        Eq("Digits must follow 0x.", Show("0x"), "0x alone");
+        Eq("Hex: 0x00", Show("0").Split(" | ")[0], "0");
+    }
+
     /// <summary>"Using uCSim" topics exist and have no dash in place of a comma.</summary>
     [Fact(DisplayName = "Help: Using uCSim topics")]
     public void AppGuideTopics()

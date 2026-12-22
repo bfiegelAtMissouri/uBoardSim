@@ -71,7 +71,7 @@ public sealed partial class MainViewModel : ObservableObject
         ScopeChannels[0].PinIndex = 1 + 16;
         ScopeChannels[1].PinIndex = 1 + 17;
 
-        ExerciseCheck = new ExerciseCheckViewModel(() => SourceText) { NewProcessor = NewCheckProcessor };
+        ExerciseCheck = new ExerciseCheckViewModel(() => SourceText) { ChosenProcessor = () => ProcessorId };
         Batch = new BatchCheckViewModel(ExerciseCheck);
         BuildInterruptLines();
         SourceText = processor.SampleProgram;
@@ -130,10 +130,6 @@ public sealed partial class MainViewModel : ObservableObject
         return index == firstComing ? "coming next" : "planned";
     }
 
-    /// <summary>A new processor of the chosen kind with the current settings, for the exercise checker (which uses
-    /// each processor's default options, as it always has).</summary>
-    private IProcessor NewCheckProcessor() => ProcessorCatalog.Create(ProcessorId) ?? new Hc11Processor();
-
     /// <summary>
     /// Chooses the processor with this id when it is available and not already chosen: the program must be assembled
     /// again, and the registers, the modes, the Help tab, and the processor's own panels change to the new
@@ -167,12 +163,14 @@ public sealed partial class MainViewModel : ObservableObject
         BuildPeripherals();
         BuildMemoryMap();
         MemorySpaceIndex = 0;
+        OnConverterInputChanged(ConverterInput);
+        ExerciseCheck.ProcessorChanged();
         if (sample) LoadSource(processor.SampleProgram, FileName);
         SelectedProcessorIndex = ProcessorIndex(ProcessorId);
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(ShowsControlRegisters),
                      nameof(ShowsIoPorts), nameof(ShowsScope), nameof(HasStrictSyntaxOption),
-                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ShowsPeripherals),
+                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ShowsPeripherals), nameof(ConverterHint), nameof(ConverterTip),
                      nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip) })
             OnPropertyChanged(name);
         RefreshSimulationCommands();
@@ -482,10 +480,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<UBoardSim.Ucsim.NumberForm> ConverterForms { get; } = new();
 
+    public string ConverterHint => "$" == processor.HexPrefix ? "$7F, %01111111, 'A, 127, or -1" : "0x7F, 0b01111111, 'A', 127, or -1";
+
+    public string ConverterTip => "Type a number as the assembler writes it: " + ("$" == processor.HexPrefix
+        ? "$ for hex, % for binary, @ for octal, ' for a character" : "0x for hex, 0b for binary, a 0 in front for octal, 'A' for a character");
+
     partial void OnConverterInputChanged(string value)
     {
         ConverterForms.Clear();
-        var forms = UBoardSim.Ucsim.NumberConverter.Convert(value, out string? error);
+        var forms = UBoardSim.Ucsim.NumberConverter.Convert(value, out string? error, processor.HexPrefix);
         foreach (var f in forms) ConverterForms.Add(f);
         ConverterError = error ?? "";
     }

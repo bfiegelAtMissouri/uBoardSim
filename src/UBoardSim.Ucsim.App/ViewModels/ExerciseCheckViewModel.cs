@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using UBoardSim.Ucsim.Checking;
+using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Ucsim.App.ViewModels;
 
@@ -42,8 +43,20 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
 
     public ExerciseCheckViewModel(Func<string> source) => this.source = source;
 
-    /// <summary>Makes the processor programs are checked on: the one chosen in the app (the 68HC11 when null).</summary>
-    public Func<UBoardSim.Ucsim.Processors.IProcessor>? NewProcessor { get; set; }
+    /// <summary>The id of the processor chosen in the app, for the starter exercise and to say when an exercise is for
+    /// another one (the 68HC11 when null).</summary>
+    public Func<string>? ChosenProcessor { get; set; }
+
+    private string ChosenId => ChosenProcessor?.Invoke() ?? ProcessorCatalog.DefaultId;
+
+    /// <summary>Clears results that belong to the program of the processor chosen before.</summary>
+    public void ProcessorChanged()
+    {
+        Rows.Clear();
+        CaseRows.Clear();
+        HasCases = false;
+        if (0 < exercises.Count) Summary = "Choose the exercise and select Check.";
+    }
 
     /// <summary>Exercise titles for the picker.</summary>
     public ObservableCollection<string> Exercises { get; } = new();
@@ -92,7 +105,7 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
     [RelayCommand]
     private void NewExerciseFile()
     {
-        ExerciseFileText = ExerciseFileFormat.Starter;
+        ExerciseFileText = ExerciseFileFormat.StarterFor(ChosenId);
         ExerciseFileName = "exercise.json";
         ExerciseFileStatus = "A starter exercise is in the editor. Change it, then select Apply.";
     }
@@ -194,6 +207,14 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
             Summary = "Choose the exercise first.";
             return;
         }
+        if (exercises[SelectedExerciseIndex].Processor is var id && !id.Equals(ChosenId, StringComparison.OrdinalIgnoreCase))
+        {
+            Rows.Clear();
+            CaseRows.Clear();
+            HasCases = false;
+            Summary = $"This exercise is for the {ProcessorCatalog.Find(id)?.Name ?? id}. Choose that processor first.";
+            return;
+        }
         IsChecking = true;
         Summary = "Checking...";
         Rows.Clear();
@@ -203,7 +224,7 @@ public sealed partial class ExerciseCheckViewModel : ObservableObject
         {
             var spec = exercises[SelectedExerciseIndex];
             string text = source();
-            var report = await Task.Run(() => new ExerciseChecker(spec, newProcessor: NewProcessor).Check(text, "editor"));
+            var report = await Task.Run(() => new ExerciseChecker(spec).Check(text, "editor"));
 
             foreach (var c in report.Checks)
             {

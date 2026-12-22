@@ -88,6 +88,8 @@ public sealed class Hc11Processor : IProcessor
 
     public string HexPrefix => "$";
 
+    public bool LittleEndian => false;
+
     public string VariablesNote => "Variables declared with RMB, FCB, or FDB. An FCB or FDB table shows one row per element (up to 8). Edit a value in place; Add watches any address.";
 
     public string EndedText => "STOP instruction reached.";

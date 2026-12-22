@@ -17,7 +17,7 @@ namespace UBoardSim.Ucsim.App.Views;
 
 public partial class MainView : UserControl
 {
-    private static readonly FilePickerFileType AsmFiles = new("Assembly source (*.asm)") { Patterns = ["*.asm", "*.ASM"] };
+    private static readonly FilePickerFileType AsmFiles = new("Assembly source (*.asm, *.S)") { Patterns = ["*.asm", "*.ASM", "*.S", "*.s"] };
     private static readonly FilePickerFileType ListingFiles = new("Listing (*.lst)") { Patterns = ["*.lst"] };
     private static readonly FilePickerFileType ExerciseFiles = new("Exercise file (*.json)") { Patterns = ["*.json"], MimeTypes = ["application/json"] };
     private static readonly FilePickerFileType AllFiles = new("All files") { Patterns = ["*"] };
@@ -728,7 +728,7 @@ public partial class MainView : UserControl
         if (Storage is not { CanOpen: true } storage || null == Vm) return;
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open programs (.zip or .asm)",
+            Title = "Open programs (.zip, .asm, or .S)",
             AllowMultiple = true,
             FileTypeFilter = [ZipFiles, AsmFiles, AllFiles],
         });

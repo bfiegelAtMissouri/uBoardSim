@@ -24,6 +24,10 @@ public sealed partial class ExerciseSpec
     /// <summary>What the exercise requires that the checker does not check, shown with every result (for example "the header and comments").</summary>
     public string? NotChecked { get; set; }
 
+    /// <summary>The processor the exercise is for: its id in <see cref="Processors.ProcessorCatalog"/>, "hc11" (the 68HC11,
+    /// the default) or "avr" (the ATmega328P).</summary>
+    public string Processor { get; set; } = Processors.ProcessorCatalog.DefaultId;
+
     /// <summary>"FullMemory", "Briefcase", "RugWarriorBootstrap", or "RugWarriorExpanded".</summary>
     public string Mode { get; set; } = "FullMemory";
 
@@ -81,13 +85,30 @@ public sealed partial class ExerciseSpec
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         if (JsonValueKind.Object == doc.RootElement.ValueKind && doc.RootElement.TryGetProperty("exercises", out _))
-            return JsonSerializer.Deserialize(json, ExerciseSpecJsonContext.Default.ExerciseFile) ?? throw new InvalidDataException("empty exercise file");
-        return new ExerciseFile { Exercises = [Load(json)] };
+            return Checked(JsonSerializer.Deserialize(json, ExerciseSpecJsonContext.Default.ExerciseFile) ?? throw new InvalidDataException("empty exercise file"));
+        return Checked(new ExerciseFile { Exercises = [Load(json)] });
+    }
+
+    /// <summary>The file, once each exercise names a processor there is and only the rules that fit it.</summary>
+    private static ExerciseFile Checked(ExerciseFile file)
+    {
+        foreach (var exercise in file.Exercises)
+        {
+            if (Processors.ProcessorCatalog.Find(exercise.Processor) is not { Available: true })
+                throw new InvalidDataException($"exercise \"{exercise.Id}\": there is no processor \"{exercise.Processor}\" ({string.Join(", ", Processors.ProcessorCatalog.Available.Select(p => p.Id))})");
+            if (exercise.IsFor68HC11) continue;
+            if (0 < exercise.MaxStop) throw new InvalidDataException($"exercise \"{exercise.Id}\": maxStop counts the 68HC11's STOP instructions");
+            if (exercise.Subroutine is { InsDesOnlyInSubroutine: true }) throw new InvalidDataException($"exercise \"{exercise.Id}\": insDesOnlyInSubroutine is about the 68HC11's INS and DES");
+        }
+        return file;
     }
 }
 
 public sealed partial class ExerciseSpec
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsFor68HC11 => Processors.Hc11Processor.Id.Equals(Processor, StringComparison.OrdinalIgnoreCase);
+
     private static readonly HashSet<string> KnownChecks = typeof(CheckIds).GetFields()
         .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToHashSet(StringComparer.Ordinal);
 }
@@ -168,7 +189,12 @@ public sealed class SubroutineRule
     /// <summary>Regular expression for the ORG line that starts the subroutine section, for example "ORG\\s+\\$E000".</summary>
     public string OrgPattern { get; set; } = "";
 
-    /// <summary>Maximum RTS instructions in the subroutine section (0 disables the check).</summary>
+    /// <summary>Regular expression for the line that ends the subroutine section, when it is not the next ORG or END; the
+    /// line is not part of it. For the ATmega328P without it, the section goes on to the next .global or section, or to the
+    /// end.</summary>
+    public string? EndPattern { get; set; }
+
+    /// <summary>Maximum RTS instructions (RET on the AVR) in the subroutine section (0 disables the check).</summary>
     public int MaxRts { get; set; }
 
     /// <summary>Main-program variables the subroutine must not read or write.</summary>

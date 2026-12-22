@@ -149,7 +149,7 @@ static int ExerciseCases(string exerciseFile, string exerciseId, string path, st
     foreach (var (name, source) in checker.CaseSources(File.ReadAllText(path)))
     {
         string file = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(path)}_{++n:D2}.asm");
-        File.WriteAllText(file, $"* Test case {name}\r\n" + source.Replace("\r", "").Replace("\n", "\r\n"));
+        File.WriteAllText(file, $"{(spec.IsFor68HC11 ? "*" : ";")} Test case {name}\r\n" + source.Replace("\r", "").Replace("\n", "\r\n"));
         Console.WriteLine($"{file}: {name}");
     }
     return 0;

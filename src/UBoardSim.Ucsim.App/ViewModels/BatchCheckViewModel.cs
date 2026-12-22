@@ -56,7 +56,7 @@ public sealed partial class BatchCheckViewModel : ObservableObject
     private void UpdateExerciseText() =>
         ExerciseText = exerciseCheck.SelectedExercise is { } exercise ? $"Exercise: {exercise.Title}" : "Choose an exercise above.";
 
-    /// <summary>Uses these programs: .zip files (every .asm file inside) and .asm files.</summary>
+    /// <summary>Uses these programs: .zip files (every assembly file inside) and assembly files (.asm, .S, or .s).</summary>
     public void SetSubmissions(IEnumerable<(string Name, byte[] Bytes)> files)
     {
         submissions.Clear();
@@ -81,7 +81,7 @@ public sealed partial class BatchCheckViewModel : ObservableObject
         ReferenceText = $"Reference: {name}";
         if (exerciseCheck.SelectedExercise is { } exercise)
         {
-            var problems = BatchChecker.ReferenceProblems(exercise, text, Seed, exerciseCheck.NewProcessor);
+            var problems = BatchChecker.ReferenceProblems(exercise, text, Seed);
             if (0 < problems.Count)
                 ReferenceText += $" (it fails {problems.Count} case(s) of this exercise: " +
                                  string.Join("; ", problems.Take(3).Select(p => $"{p.Name}: {p.Detail}")) + ")";
@@ -115,7 +115,7 @@ public sealed partial class BatchCheckViewModel : ObservableObject
         var progress = new Progress<int>(n => StatusText = $"Checked {n} of {total}...");
         try
         {
-            results = await BatchChecker.CheckAsync(exercise, submissions.ToList(), reference, Seed, progress, cancel.Token, exerciseCheck.NewProcessor);
+            results = await BatchChecker.CheckAsync(exercise, submissions.ToList(), reference, Seed, progress, cancel.Token);
             checkedExercise = exercise;
             foreach (var g in results)
             {

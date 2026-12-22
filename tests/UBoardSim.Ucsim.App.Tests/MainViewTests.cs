@@ -127,6 +127,37 @@ public class MainViewTests
         });
     }
 
+    [Fact(DisplayName = "uCSim: with the ATmega328P chosen, the converter takes 0x, New exercise gives its starter, and an exercise for the other processor is not checked")]
+    public void ExerciseAndConverterFollowProcessor()
+    {
+        Gui.Run((window, vm) =>
+        {
+            vm.ConverterInput = "0x7F";
+            Assert.NotEqual("", vm.ConverterError);
+            vm.SelectProcessor("avr");
+            Gui.Settle();
+            Assert.Equal("", vm.ConverterError);
+            Assert.Contains(vm.ConverterForms, f => "0b0111 1111" == f.Text);
+            Assert.StartsWith("0x7F", vm.ConverterHint);
+
+            vm.ExerciseCheck.NewExerciseFileCommand.Execute(null);
+            vm.ExerciseCheck.ApplyExerciseFileCommand.Execute(null);
+            Assert.Equal("avr", vm.ExerciseCheck.SelectedExercise?.Processor);
+            vm.SourceText = "\t.global __do_copy_data\n\t.data\nfirst:\t.byte 1\nsecond:\t.byte 1\nsum:\t.byte 0\n\t.text\n\t.global main\n"
+                + "main:\tlds r16, first\n\tlds r17, second\n\tadd r16, r17\n\tsts sum, r16\n\tret\n";
+            vm.ExerciseCheck.CheckCommand.Execute(null);
+            Gui.WaitUntil(() => !vm.ExerciseCheck.IsChecking && 0 < vm.ExerciseCheck.Rows.Count);
+            Assert.DoesNotContain(vm.ExerciseCheck.Rows, r => r.IsFail);
+
+            vm.SelectProcessor("hc11");
+            Assert.Empty(vm.ExerciseCheck.Rows);
+            vm.ExerciseCheck.CheckCommand.Execute(null);
+            Gui.Settle();
+            Assert.Contains("ATmega328P", vm.ExerciseCheck.Summary);
+            Assert.Empty(vm.ExerciseCheck.Rows);
+        });
+    }
+
     [Fact(DisplayName = "uCSim: a crash report shows in a panel over the window that offers to send it")]
     public void CrashPanel()
     {

@@ -204,7 +204,7 @@
       <StackPanel x:Name="ToolbarRows">
         <WrapPanel Classes="toolbar">
           <Button Content="New" Click="OnNewClick" ToolTip.Tip="Start a new, empty program (Ctrl+N)" />
-          <Button Content="Open..." Click="OnOpenClick" ToolTip.Tip="Open an .asm file (Ctrl+L)" />
+          <Button Content="Open..." Click="OnOpenClick" ToolTip.Tip="Open an .asm or .S file (Ctrl+L)" />
           <Button x:Name="RecentButton" Content="Recent" Click="OnRecentClick"
                   ToolTip.Tip="Open a file opened or saved recently" />
           <Button Content="Save" Click="OnSaveClick" ToolTip.Tip="Save the source code (Ctrl+S)" />
@@ -526,7 +526,7 @@
                     <TextBlock Text="{Binding ExerciseText}" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <Button Content="Open programs..." Click="OnOpenSubmissionsClick"
-                              ToolTip.Tip="A .zip of programs (for example, all submissions downloaded from a learning management system), or one or more .asm files" />
+                              ToolTip.Tip="A .zip of programs (for example, all submissions downloaded from a learning management system), or one or more .asm or .S files" />
                       <TextBlock Text="{Binding SubmissionsText}" VerticalAlignment="Center" FontFamily="{StaticResource HelpFont}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1104,8 +1104,8 @@
               </Grid>
             </Expander.Header>
             <StackPanel Spacing="4">
-              <TextBox Classes="mono" Text="{Binding ConverterInput}" PlaceholderText="$7F, %01111111, 'A, 127, or -1"
-                       ToolTip.Tip="Type a number as the assembler writes it: $ for hex, % for binary, @ for octal, ' for a character" />
+              <TextBox Classes="mono" Text="{Binding ConverterInput}" PlaceholderText="{Binding ConverterHint}"
+                       ToolTip.Tip="{Binding ConverterTip}" />
               <TextBlock Text="{Binding ConverterError}" Foreground="#C62828" TextWrapping="Wrap" FontFamily="{StaticResource HelpFont}"
                          IsVisible="{Binding ConverterError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <ItemsControl ItemsSource="{Binding ConverterForms}">

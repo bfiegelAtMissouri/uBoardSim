@@ -118,6 +118,10 @@ public sealed class AssembledProgram
     /// <summary>The variables, in the order Variable Watch lists them.</summary>
     public required IReadOnlyList<WatchVariable> Variables { get; init; }
 
+    /// <summary>The bytes of each data label, when the processor knows them all; else null, and they are worked out from
+    /// the lines.</summary>
+    public IReadOnlyDictionary<string, int>? DataSizes { get; init; }
+
     /// <summary>The assembled bytes by address.</summary>
     public required IReadOnlyDictionary<int, byte> Image { get; init; }
 
