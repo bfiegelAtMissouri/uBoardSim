@@ -263,6 +263,80 @@ public class Esp32S3Tests
         Assert.Equal(0u, pwm.Read(0x108) & 1);             // a rising edge
     }
 
+    // An MCPWM unit at 10 MHz, 8 APB ticks a count, whose generators' lines are all followed: each edge as (generator, level,
+    // APB ticks since the start).
+    static (Mcpwm Pwm, List<(int Line, bool Level, long At)> Edges, Action<ulong> Run) FollowedPwm()
+    {
+        var pwm = new Mcpwm(0);
+        var edges = new List<(int, bool, long)>();
+        ulong time = 0;
+        pwm.Watched = () => 0x3F;
+        pwm.LineChanged = (line, age) => edges.Add((line, pwm.Level(line), (long)Math.Round(time - age * 80_000_000)));
+        pwm.Write(0x00, 15);
+        return (pwm, edges, ticks =>
+        {
+            time += ticks;
+            pwm.Tick(ticks);
+        });
+    }
+
+    [Fact(DisplayName = "ESP32-S3: MCPWM's lines change at each action's time, a new compare value waits for zero, and a force holds the line")]
+    public void McpwmLines()
+    {
+        var (pwm, edges, run) = FollowedPwm();
+        pwm.Write(0x04, 999u << 8);                        // timer 0: 1000 counts
+        pwm.Write(0x3C, 1);                                // comparator A loads at TEZ
+        pwm.Write(0x10C, 0x55 | 2);                        // a toggle loads all shadow registers
+        pwm.Write(0x40, 250);
+        pwm.Write(0x10C, 0x55);
+        pwm.Write(0x50, 2 | 1u << 4);                      // A: high on UTEZ, low on UTEA
+        pwm.Write(0x08, 2 | 1u << 3);
+        run(20_000);
+        Assert.Equal([(0, true, 8000L), (0, false, 10_000L), (0, true, 16_000L), (0, false, 18_000L)], edges);
+        edges.Clear();
+        pwm.Write(0x40, 500);
+        Assert.NotEqual(0u, pwm.Read(0x3C) & 1u << 8);     // it waits
+        run(10_000);
+        Assert.Equal([(0, true, 24_000L), (0, false, 28_000L)], edges);
+        Assert.Equal(0u, pwm.Read(0x3C) & 1u << 8);
+        edges.Clear();
+        pwm.Write(0x4C, 2u << 6);                          // held high
+        run(16_000);
+        Assert.Equal([(0, true, 30_000L)], edges);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: MCPWM's dead time delays a half bridge's rising edges by RED + 1 and FED + 1 ticks")]
+    public void McpwmDeadTime()
+    {
+        var (pwm, edges, run) = FollowedPwm();
+        pwm.Write(0x04, 500u << 8);
+        pwm.Write(0x40, 100);
+        pwm.Write(0x50, 2u << 4 | 1u << 16);               // A: high on UTEA, low on DTEA
+        pwm.Write(0x58, 1u << 14);                         // A delayed rising, B the delayed falling edge inverted
+        pwm.Write(0x60, 9);                                // RED and FED, in ticks of the 10 MHz clock
+        pwm.Write(0x5C, 29);
+        pwm.Write(0x08, 2 | 3u << 3);                      // up and down, 1000 counts
+        edges.Clear();
+        run(8_000);
+        Assert.Equal([(1, false, 800L), (0, true, 880L), (0, false, 7200L), (1, true, 7440L)], edges);
+    }
+
+    [Fact(DisplayName = "ESP32-S3: an MCPWM timer takes its phase from another's TEZ")]
+    public void McpwmSync()
+    {
+        var (pwm, _, run) = FollowedPwm();
+        pwm.Write(0x04, 999u << 8);
+        pwm.Write(0x14, 999u << 8);
+        pwm.Write(0x0C, 1u << 2);                          // timer 0 sends TEZ
+        pwm.Write(0x34, 1u << 3);                          // timer 1 takes timer 0's sync
+        pwm.Write(0x1C, 1 | 250u << 4);
+        pwm.Write(0x18, 2 | 1u << 3);
+        pwm.Write(0x08, 2 | 1u << 3);
+        run(8_000 + 80);
+        Assert.Equal(10u, pwm.Read(0x10) & 0xFFFF);
+        Assert.Equal(260u, pwm.Read(0x20) & 0xFFFF);
+    }
+
     static void WriteWords(IEspDevice device, uint offset, ReadOnlySpan<byte> bytes)
     {
         for (int i = 0; bytes.Length > i; i += 4) device.Write(offset + (uint)i, BitConverter.ToUInt32(bytes[i..]));

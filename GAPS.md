@@ -881,7 +881,7 @@ measurement; the others follow from the manual and the headers.
   these levels, and while something listens to the pin their edges reach it, each at its own time: the pin's interrupt,
   PCNT, the RMT receivers, and MCPWM capture (`Gpio.Edges.cs`). A UART's RXD and I2C's SDA are read when the
   peripherals' time moves (every 64 to 512 CPU cycles, 2.1 us at most), so a UART above about 1 Mbaud can miss a start bit. GPIO_OUT's own edges reach the listeners at the time of the round in which the program made them.
-  SPI's and the RMT's transmitters' outputs drive their pins too. The other peripherals' (MCPWM, the sigma-delta
+  SPI's, MCPWM's, and the RMT's transmitters' outputs drive their pins too. The other peripherals' (the sigma-delta
   modulator, and I2S) never change a pin's level; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT,
   GPIO_IN read LEDC's wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's
   did at the start of an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no
@@ -939,16 +939,18 @@ measurement; the others follow from the manual and the headers.
   converters, delay modes, and line interrupt are not modeled, and LCD_MISC reads 0 where the header gives 0x22. The
   SD/MMC host transfers at once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT,
   VERID, and HCON read the model's values where the header gives 0 (which the chip reads is unverified).
-- **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** MCPWM's and the sigma-delta modulator's outputs are not pin levels
-  (S3-13): the latter and LEDC report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
+- **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator's outputs are not pin levels
+  (S3-13): it and LEDC report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
   symbols and the carrier (CARRIER_EFF_EN, which leaves the carrier on between frames, is not read), and report a finished
   frame as WS2812 bits to a board's own NeoPixel. The RMT's transmit channels count the APB clock over their
   DIV_CNT and ignore RMT_SYS_CONF's group clock (SCLK_SEL and SCLK_DIV_NUM), which the receive channels read; a DIV_CNT
   of 0 divides by 1 for transmit and by 256 for receive (the chip's meaning of 0 is unverified). The RMT's DMA
   connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) and its receive filter are not modeled, and 33 RMT registers read other
   values at reset than the header gives (CH0CONF0 to CH3CONF0 0, where the header gives 0x710200, and SYS_CONF 0, where
-  it gives 0x05000010, for example). MCPWM's shadow registers, dead time, carrier, fault handling, synchronization, and
-  one-time software force are not modeled, and TIMERn_CFG0 reads 0 where the header gives 0xFF00. PCNT's glitch filter
+  it gives 0x05000010, for example). MCPWM drives its pins
+  edge by edge, with its shadow registers, dead time, synchronization, and software forces, from the header's descriptions and
+  not yet compared with a chip: the first period after a start, the order of events at one count, and the dead time's output
+  swaps (S6 and S7) are the doubtful places. Its carrier and fault handling are not modeled. PCNT's glitch filter
   is not modeled, and UNITn_CONF0 reads 0 where the header gives 0x3C10 (a filter threshold of 16). LEDC's CHn_CONF1 and
   TIMERn_CONF read 0 where the header gives 0x40000000 and 0x800000, and the sigma-delta registers 0 where it gives
   0xFF00.
@@ -1664,7 +1666,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
    show when they are written.
 2. Register simulation: G24's register bits on the chips not measured.
-3. The peripherals the labs' ESP32 boards lack: S3-18's and S3-17's outputs on the pins, and S3-6's clocks, so the CPU and the
+3. The peripherals the labs' ESP32 boards lack: S3-17's I2S outputs on the pins, a comparison of MCPWM's with a Feather, and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency.
 4. B2 for those labs: the Feather's speed with the six boards, on the computers students have.
    With it, the cycles an ESP32-S3 instruction takes: every one takes one cycle here, with no wait for the flash cache, and

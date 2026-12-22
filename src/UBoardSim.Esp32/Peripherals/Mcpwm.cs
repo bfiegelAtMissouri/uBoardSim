@@ -6,13 +6,13 @@ namespace UBoardSim.Esp32.Peripherals;
 /// <summary>
 /// A motor control PWM unit: three timers, three operators with two comparators and two generators each, and three
 /// capture channels. Timers count the PWM clock (PLL_F160M over CLK_CFG's prescaler, over the timer's prescaler) up,
-/// down, or up and down, raising their TEZ, TEP, and stop interrupts and the operators' TEA and TEB interrupts. A
-/// generator's output is worked out from its actions on one timer period (see <see cref="Output"/>). Capture channels
-/// latch the capture timer (the 80 MHz APB clock) on the edges of their input signals. Shadow registers are not
-/// modeled (writes take effect at once), nor are dead time, the carrier, fault handling, synchronization, or the
-/// one-time software force.
+/// down, or up and down, raising their TEZ, TEP, and stop interrupts and the operators' TEA and TEB interrupts, and the
+/// generators' levels follow (Mcpwm.Lines.cs). The periods, comparators, actions, continuous forces, and dead times have
+/// shadow registers that load as their update methods say. A generator's PWM is also worked out from its actions on one
+/// timer period (see <see cref="Output"/>). Capture channels latch the capture timer (the 80 MHz APB clock) on the edges
+/// of their input signals. The carrier and fault handling are not modeled.
 /// </summary>
-public sealed class Mcpwm : IEspDevice
+public sealed partial class Mcpwm : IEspDevice
 {
     const uint ClkCfg = 0x00, TimerBase = 0x04, TimerStride = 0x10, OperatorTimerSel = 0x38;
     const uint OperatorBase = 0x3C, OperatorStride = 0x38;
@@ -35,9 +35,13 @@ public sealed class Mcpwm : IEspDevice
         public bool Running;
         /// <summary>Stop at the next zero (TEZ) or period (TEP) event, or not at all.</summary>
         public bool? StopAtPeriod;
-        /// <summary>Position in the counting cycle, in timer ticks, and the fraction of a tick owed.</summary>
+        /// <summary>A position in the counting cycle, in timer ticks, and when the count came to it, in APB ticks.</summary>
         public ulong Position;
-        public double Owed;
+        public double At;
+        /// <summary>The period's active register.</summary>
+        public uint Period = 0xFF;
+        /// <summary>What happens at which positions, or null to work it out again.</summary>
+        public Step[]? Steps;
     }
 
     readonly Timer[] timers = [new(), new(), new()];
@@ -51,6 +55,15 @@ public sealed class Mcpwm : IEspDevice
     {
         OutputSignal0 = 0 == unit ? 160u : 166u;
         CaptureSignal0 = 0 == unit ? 166 : 175;
+        SyncSignal0 = 0 == unit ? 160 : 169;
+        // The reset values that are not 0 (soc/mcpwm_reg.h).
+        registers.Set(UpdateConfig, 0x55);
+        for (uint t = 0; 3 > t; ++t) registers.Set(TimerBase + t * TimerStride, 0xFF00);
+        for (uint op = 0; 3 > op; ++op)
+        {
+            registers.Set(OperatorBase + op * OperatorStride + Force, 0x20);
+            registers.Set(OperatorBase + op * OperatorStride + DeadTime, BypassA | BypassB);
+        }
     }
 
     public ClockDomain? Clock => ClockDomain.Apb;
@@ -66,8 +79,8 @@ public sealed class Mcpwm : IEspDevice
     public double TimerHz(int t) =>
         PwmSourceHz / ((registers.Read(ClkCfg) & 0xFF) + 1) / ((TimerConfig0(t) & 0xFF) + 1);
 
-    /// <summary>TIMERn_PERIOD (bits 8 to 23 of CFG0).</summary>
-    uint Period(int t) => (TimerConfig0(t) >> 8) & 0xFFFF;
+    /// <summary>The active register of TIMERn_PERIOD (bits 8 to 23 of CFG0).</summary>
+    uint Period(int t) => timers[t].Period;
 
     /// <summary>TIMERn_MOD (bits 3 and 4 of CFG1): 0 frozen, 1 up, 2 down, 3 up and down.</summary>
     int Mode(int t) => (int)((TimerConfig1(t) >> 3) & 3);
@@ -111,7 +124,7 @@ public sealed class Mcpwm : IEspDevice
         {
             // TIMERn_STATUS: VALUE (bits 0 to 15) and DIRECTION (bit 16, 1 counting down).
             int t = (int)((offset - TimerBase) / TimerStride);
-            var (value, down) = CounterAt(t, timers[t].Position);
+            var (value, down) = CounterAt(t, PositionNow(t));
             return value | (down ? 1u << 16 : 0);
         }
         return offset switch
@@ -120,6 +133,8 @@ public sealed class Mcpwm : IEspDevice
             IntSt => interruptRaw & interruptEnable,
             IntEna => interruptEnable,
             Version => 0x0100_0000,
+            >= OperatorBase and < CapTimerCfg when 0 == (offset - OperatorBase) % OperatorStride =>
+                registers.Read(offset) | ShadowsFull((int)((offset - OperatorBase) / OperatorStride)),
             _ => registers.Read(offset),
         };
     }
@@ -137,11 +152,8 @@ public sealed class Mcpwm : IEspDevice
                 if (0 != (value & (1u << 12))) Capture((int)((offset - CapChannelCfg) / 4), false);
                 break;
             }
-            default:
-                registers.Write(offset, value);
-                if (TimerBase <= offset && TimerBase + 3 * TimerStride > offset && 4 == (offset - TimerBase) % TimerStride)
-                    StartCommand((int)((offset - TimerBase) / TimerStride), value & 7);
-                break;
+            case < CapTimerCfg or UpdateConfig: Configure(offset, value); break;
+            default: registers.Write(offset, value); break;
         }
         return WriteEffect.None;
     }
@@ -151,6 +163,7 @@ public sealed class Mcpwm : IEspDevice
     void StartCommand(int t, uint start)
     {
         var timer = timers[t];
+        if (!timer.Running) timer.At = now;
         switch (start)
         {
             case 0: timer.StopAtPeriod = false; break;
@@ -172,16 +185,7 @@ public sealed class Mcpwm : IEspDevice
 
     public void Tick(ulong ticks)
     {
-        for (int t = 0; 3 > t; ++t)
-        {
-            var timer = timers[t];
-            if (!timer.Running || 0 == Mode(t)) continue;
-            timer.Owed += ticks * TimerHz(t) / ApbHz;
-            ulong steps = (ulong)Math.Floor(timer.Owed);
-            if (0 == steps) continue;
-            timer.Owed -= steps;
-            Advance(t, steps);
-        }
+        MoveLines(ticks);
         if (0 != (registers.Read(CapTimerCfg) & 1))
         {
             captureOwed += ticks;
@@ -195,49 +199,6 @@ public sealed class Mcpwm : IEspDevice
     /// <paramref name="at"/>.</summary>
     static ulong Until(ulong from, ulong at, ulong cycle) => (at + cycle - from - 1) % cycle + 1;
 
-    void Advance(int t, ulong steps)
-    {
-        var timer = timers[t];
-        ulong cycle = CycleLength(t);
-        ulong from = timer.Position % cycle;
-        // Zero and period events: up counting reaches zero at 0 and the period at the last position; down counting
-        // the reverse; up and down counting starts at zero and turns at the period.
-        ulong zeroAt = 2 == Mode(t) ? cycle - 1 : 0;
-        ulong periodAt = Mode(t) switch { 1 => cycle - 1, 2 => 0, _ => Period(t) };
-        if (timer.StopAtPeriod is bool atPeriod)
-        {
-            ulong stop = Until(from, atPeriod ? periodAt : zeroAt, cycle);
-            if (stop <= steps)
-            {
-                Events(t, from, stop, cycle, zeroAt, periodAt);
-                timer.Position = (from + stop) % cycle;
-                timer.Running = false;
-                timer.StopAtPeriod = null;
-                interruptRaw |= 1u << t;
-                return;
-            }
-        }
-        Events(t, from, steps, cycle, zeroAt, periodAt);
-        timer.Position = (from + steps) % cycle;
-    }
-
-    /// <summary>Raises the TEZ, TEP, TEA, and TEB interrupts for events in the <paramref name="steps"/> ticks after
-    /// <paramref name="from"/>.</summary>
-    void Events(int t, ulong from, ulong steps, ulong cycle, ulong zeroAt, ulong periodAt)
-    {
-        if (Until(from, zeroAt, cycle) <= steps) interruptRaw |= 1u << (3 + t);
-        if (Until(from, periodAt, cycle) <= steps) interruptRaw |= 1u << (6 + t);
-        for (int op = 0; 3 > op; ++op)
-        {
-            if (t != OperatorTimer(op)) continue;
-            uint baseOffset = OperatorBase + (uint)op * OperatorStride;
-            if (PositionsOf(t, registers.Read(baseOffset + CompareA) & 0xFFFF).Any(p => Until(from, p.Position, cycle) <= steps))
-                interruptRaw |= 1u << (15 + op);
-            if (PositionsOf(t, registers.Read(baseOffset + CompareB) & 0xFFFF).Any(p => Until(from, p.Position, cycle) <= steps))
-                interruptRaw |= 1u << (18 + op);
-        }
-    }
-
     /// <summary>OPERATORn_TIMERSEL: the timer an operator follows.</summary>
     int OperatorTimer(int op) => Math.Min(2, (int)((registers.Read(OperatorTimerSel) >> (2 * op)) & 3));
 
@@ -248,15 +209,16 @@ public sealed class Mcpwm : IEspDevice
             ulong? best = null;
             for (int t = 0; 3 > t; ++t)
             {
-                var timer = timers[t];
-                // Only enabled timer events need a deadline; the comparator events are found when time passes.
-                uint wanted = (1u << t | 1u << (3 + t) | 1u << (6 + t)) & interruptEnable;
-                if (!timer.Running || 0 == Mode(t) || 0 == wanted) continue;
+                if (!timers[t].Running || 0 == Mode(t)) continue;
+                double length = TickLength(t);
                 ulong cycle = CycleLength(t);
-                ulong apbPerTick = (ulong)Math.Ceiling(ApbHz / TimerHz(t));
-                ulong ticks = Until(timer.Position % cycle, 0, cycle) * apbPerTick;
-                if (3 == Mode(t)) ticks = Math.Min(ticks, Until(timer.Position % cycle, Period(t), cycle) * apbPerTick);
-                best = null == best ? ticks : Math.Min(best.Value, ticks);
+                foreach (var step in StepsOf(t))
+                {
+                    if (0 == (step.Interrupts & interruptEnable) && (timers[t].StopAtPeriod is not bool atPeriod || 0 == (interruptEnable & 1u << t) || !(atPeriod ? step.Period : step.Zero)))
+                        continue;
+                    ulong wait = (ulong)Math.Max(1, Math.Ceiling(timers[t].At + Until(timers[t].Position % cycle, step.Position, cycle) * length - now));
+                    if (null == best || wait < best) best = wait;
+                }
             }
             return best;
         }
@@ -269,6 +231,12 @@ public sealed class Mcpwm : IEspDevice
     /// </summary>
     public void Edge(Gpio gpio, int pin, bool level)
     {
+        for (int n = 0; 3 > n; ++n)
+        {
+            // EXTERNAL_SYNCIn_INVERT (bits 9 to 11 of TIMER_SYNCI_CFG); a rising edge synchronizes.
+            if (gpio.Signal(SyncSignal0 + n) is var (syncPin, syncLevel) && pin == syncPin && syncLevel == (0 == (registers.Read(TimerSyncSelect) & 1u << (9 + n))))
+                Synchronize(4 + (uint)n, now - gpio.EdgeAge * ApbHz);
+        }
         for (int n = 0; 3 > n; ++n)
         {
             uint config = registers.Read(CapChannelCfg + (uint)n * 4);
@@ -291,36 +259,16 @@ public sealed class Mcpwm : IEspDevice
         interruptRaw |= 1u << (27 + n);
     }
 
-    /// <summary>
-    /// The PWM a pin carries if the GPIO matrix routes one of this unit's generators to it: the frequency and the
-    /// duty (0 to 65535, high time over the period). A continuous software force gives a steady low or high; a
-    /// stopped or frozen timer gives null. Otherwise the generator's actions (GENn_A and GENn_B: 0 none, 1 low, 2
-    /// high, 3 toggle, on UTEZ, UTEP, UTEA, UTEB, DTEZ, DTEP, DTEA, and DTEB) are played over the timer's cycle,
-    /// twice when toggles make the waveform repeat every second cycle; events at the same count apply in the order
-    /// zero, A, B, period, so the last one listed wins.
-    /// </summary>
-    public (double Hz, int Duty)? Output(Gpio gpio, int pin)
+    /// <summary>What a generator does over a cycle of its timer: its actions by position, in the order they take effect. Events
+    /// at the same count apply in the order zero, A, B, period, so the last one wins.</summary>
+    List<(ulong Position, int Order, uint Action)> EventsOf(int index)
     {
-        if (0 > pin || Gpio.Pins <= pin) return null;
-        uint signal = gpio.FunctionOutSelect[pin] & 0x1FF;
-        if (OutputSignal0 > signal || OutputSignal0 + 6 <= signal) return null;
-        int index = (int)(signal - OutputSignal0);
-        int op = index / 2;
-        bool b = 1 == index % 2;
-        uint baseOffset = OperatorBase + (uint)op * OperatorStride;
-        int t = OperatorTimer(op);
-        // GENn_FORCE: A_CNTUFORCE_MODE (bits 6 and 7), B_CNTUFORCE_MODE (bits 8 and 9): 1 low, 2 high.
-        uint forced = (registers.Read(baseOffset + Force) >> (b ? 8 : 6)) & 3;
-        double cycleHz = TimerHz(t) / CycleLength(t);
-        if (1 == forced) return (cycleHz, 0);
-        if (2 == forced) return (cycleHz, 65535);
-        if (!timers[t].Running || 0 == Mode(t)) return null;
-        uint actions = registers.Read(baseOffset + GeneratorA + (b ? 4u : 0));
+        int op = index / 2, t = OperatorTimer(op);
+        uint actions = activeActions[index];
         ulong cycle = CycleLength(t);
         var events = new List<(ulong Position, int Order, uint Action)>();
-        int Shift(bool down, int field) => (down ? 12 : 0) + 2 * field;
         void Add(ulong position, int order, bool down, int field) =>
-            events.Add((position, order, (actions >> Shift(down, field)) & 3));
+            events.Add((position, order, (actions >> ((down ? 12 : 0) + 2 * field)) & 3));
         // Fields: 0 TEZ, 1 TEP, 2 TEA, 3 TEB.
         switch (Mode(t))
         {
@@ -339,11 +287,35 @@ public sealed class Mcpwm : IEspDevice
                 Add(Period(t), 3, true, 1);
                 break;
         }
-        foreach (var (position, down) in PositionsOf(t, registers.Read(baseOffset + CompareA) & 0xFFFF))
-            Add(position, 1, down, 2);
-        foreach (var (position, down) in PositionsOf(t, registers.Read(baseOffset + CompareB) & 0xFFFF))
-            Add(position, 2, down, 3);
+        foreach (var (position, down) in PositionsOf(t, activeCompare[2 * op])) Add(position, 1, down, 2);
+        foreach (var (position, down) in PositionsOf(t, activeCompare[2 * op + 1])) Add(position, 2, down, 3);
         events.Sort((x, y) => 0 != x.Position.CompareTo(y.Position) ? x.Position.CompareTo(y.Position) : x.Order.CompareTo(y.Order));
+        return events;
+    }
+
+    /// <summary>
+    /// The PWM a pin carries if the GPIO matrix routes one of this unit's generators to it: the frequency and the
+    /// duty (0 to 65535, high time over the period). A continuous software force gives a steady low or high; a
+    /// stopped or frozen timer gives null. Otherwise the generator's actions (GENn_A and GENn_B: 0 none, 1 low, 2
+    /// high, 3 toggle, on UTEZ, UTEP, UTEA, UTEB, DTEZ, DTEP, DTEA, and DTEB) are played over the timer's cycle,
+    /// twice when toggles make the waveform repeat every second cycle; events at the same count apply in the order
+    /// zero, A, B, period, so the last one listed wins.
+    /// </summary>
+    public (double Hz, int Duty)? Output(Gpio gpio, int pin)
+    {
+        if (0 > pin || Gpio.Pins <= pin) return null;
+        uint signal = gpio.FunctionOutSelect[pin] & 0x1FF;
+        if (OutputSignal0 > signal || OutputSignal0 + 6 <= signal) return null;
+        int index = (int)(signal - OutputSignal0);
+        int op = index / 2;
+        int t = OperatorTimer(op);
+        uint forced = continuousForce[index];
+        double cycleHz = TimerHz(t) / CycleLength(t);
+        if (1 == forced) return (cycleHz, 0);
+        if (2 == forced) return (cycleHz, 65535);
+        if (!timers[t].Running || 0 == Mode(t)) return null;
+        ulong cycle = CycleLength(t);
+        var events = EventsOf(index);
         // Play two cycles from low; the second shows the steady waveform unless toggles flip it, in which case the
         // waveform spans both.
         bool level = false;

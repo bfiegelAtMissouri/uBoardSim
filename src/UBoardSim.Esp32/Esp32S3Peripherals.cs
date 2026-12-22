@@ -191,9 +191,9 @@ public sealed class Esp32S3Peripherals
             : SpiSignals[0].Miso == signal ? (4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null) : null;
         // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
         for (int n = 0; GpSpi.Length > n; ++n) GpSpi[n].Connect(Gpio, SpiSignals[n], 80_000_000);
-        // What counts and times edges: PCNT's pulse and control inputs, and MCPWM's capture channels.
+        // What counts and times edges: PCNT's pulse and control inputs, and MCPWM's capture and sync inputs.
         Gpio.ListenOn(Enumerable.Range(Peripherals.Pcnt.Signal0, 16));
-        foreach (var unit in Mcpwm) Gpio.ListenOn(Enumerable.Range(unit.CaptureSignal0, 3));
+        foreach (var unit in Mcpwm) unit.Connect(Gpio);
         Rmt.Connect(Gpio, UBoardSim.Esp32.Peripherals.Rmt.RxSignal0, 80_000_000, UBoardSim.Esp32.Peripherals.Rmt.TransmitChannels);
         entries =
         [
