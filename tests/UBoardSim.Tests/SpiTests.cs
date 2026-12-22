@@ -2,6 +2,8 @@
 // Ported from avr8js, src/peripherals/spi.spec.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Boards;
+using UBoardSim.Components;
 using UBoardSim.Avr;
 using UBoardSim.Core.Peripherals;
 
@@ -100,26 +102,54 @@ public class SpiTests
         Assert.True(spi.IsMaster);
     }
 
-    [Fact(DisplayName = "SPI: should call the `onByteTransfer` callback when initiating an SPI trasfer by writing to SPDR")]
+    /// <summary>A device that is always selected, on the pins of an SPI: it answers one byte and keeps what it gets.</summary>
+    private sealed class Device : ISpiDevice
+    {
+        public readonly List<byte> Received = [];
+
+        public byte Answer { get; init; } = 0x5B;
+
+        public bool Selected => true;
+
+        public byte? Outgoing => Answer;
+
+        public void Receive(byte mosi) => Received.Add(mosi);
+    }
+
+    /// <summary>Port B with SCK and MOSI as outputs and SS high, and a device on it.</summary>
+    private static Device Attach(AvrCpu cpu, Func<AvrSpi> spi, byte answer = 0x5B)
+    {
+        var port = new AvrIoPort(cpu, AvrPortConfigs.PortB);
+        port.SetPin(2, true); // SS high: a master with SS a low input leaves master mode
+        cpu.WriteData(0x24, 0x2C); // DDRB
+        var device = new Device { Answer = answer };
+        new AvrSpiBus(spi()).AddDevice(device);
+        return device;
+    }
+
+    [Fact(DisplayName = "SPI: writing SPDR sends the byte to a device on the pins and reads the one it answers")]
     public void OnByteCalled()
     {
         var (cpu, spi) = Create();
-        var bytes = new List<byte>();
-        spi.OnByte = bytes.Add;
+        var device = Attach(cpu, () => spi);
         cpu.WriteData(SPCR, SPE | MSTR);
         cpu.WriteData(SPDR, 0x8F);
-        Assert.Equal([0x8F], bytes);
+        cpu.Cycles += 32;
+        cpu.Tick();
+        Assert.Equal([0x8F], device.Received);
+        Assert.Equal(0x5B, cpu.ReadData(SPDR));
     }
 
     [Fact(DisplayName = "SPI: should ignore SPDR writes when the SPE bit in SPCR is clear")]
     public void IgnoredWhenDisabled()
     {
         var (cpu, spi) = Create();
-        var bytes = new List<byte>();
-        spi.OnByte = bytes.Add;
+        var device = Attach(cpu, () => spi);
         cpu.WriteData(SPCR, MSTR);
         cpu.WriteData(SPDR, 0x8F);
-        Assert.Empty(bytes);
+        cpu.Cycles += 1000;
+        cpu.Tick();
+        Assert.Empty(device.Received);
     }
 
     // Based on the code example in the datasheet section "SPI - Serial Peripheral Interface".
@@ -160,19 +190,14 @@ public class SpiTests
         var cpu = new AvrCpu(program, new AvrDataSpace());
         var spi = new AvrSpi(cpu, AvrSpiConfigs.Spi0, Freq16MHz);
 
-        int? byteReceivedFromAsmCode = null;
-        spi.OnByte = value =>
-        {
-            byteReceivedFromAsmCode = value;
-            cpu.Events.Add(() => spi.CompleteTransfer(0x5B), spi.TransferCycles);
-        };
+        var device = Attach(cpu, () => spi);
 
         var runner = new TestProgramRunner(cpu, _ => { });
         runner.RunToBreak();
 
         // 16 cycles per clock * 8 bits = 128
         Assert.True(cpu.Cycles >= 128);
-        Assert.Equal(0xB8, byteReceivedFromAsmCode);
+        Assert.Equal([0xB8], device.Received);
         Assert.Equal(0x5B, cpu.Data[R17]);
     }
 
@@ -235,7 +260,7 @@ public class SpiTests
     public void DoubleBuffering()
     {
         var (cpu, spi) = Create();
-        spi.OnByte = _ => cpu.Events.Add(() => spi.CompleteTransfer(0x88), spi.TransferCycles);
+        Attach(cpu, () => spi, 0x88);
 
         cpu.WriteData(SPCR, SPE | MSTR);
         cpu.WriteData(SPDR, 0x8F);
@@ -273,7 +298,8 @@ public class SpiTests
     {
         var (program, _, _, _) = TestUtilities.AsmProgram(MasterTransmitProgram);
         var cpu = new AvrCpu(program, new AvrDataSpace());
-        _ = new AvrSpi(cpu, AvrSpiConfigs.Spi0, Freq16MHz) { OnTransfer = _ => 0x5B };
+        var spi = new AvrSpi(cpu, AvrSpiConfigs.Spi0, Freq16MHz);
+        Attach(cpu, () => spi);
         new TestProgramRunner(cpu, _ => { }).RunToBreak();
         Assert.Equal(0x5B, cpu.Data[R17]);
         Assert.Equal(0, cpu.Data[SPSR] & SPIF);
@@ -283,7 +309,7 @@ public class SpiTests
     public void SpifKeptWithoutStatusRead()
     {
         var (cpu, spi) = Create();
-        spi.OnTransfer = _ => 0x5B;
+        Attach(cpu, () => spi);
         cpu.WriteData(SPCR, SPE | MSTR);
         cpu.WriteData(SPDR, 0x50);
         cpu.Cycles += 64;
@@ -300,12 +326,7 @@ public class SpiTests
     public void WcolClearedByStatusReadThenDataWrite()
     {
         var (cpu, spi) = Create();
-        var bytes = new List<byte>();
-        spi.OnByte = value =>
-        {
-            bytes.Add(value);
-            cpu.Events.Add(() => spi.CompleteTransfer(0), spi.TransferCycles);
-        };
+        var device = Attach(cpu, () => spi);
         cpu.WriteData(SPCR, SPE | MSTR);
         cpu.WriteData(SPDR, 0x50);
         cpu.WriteData(SPDR, 0x51); // collision: ignored, sets WCOL
@@ -314,6 +335,8 @@ public class SpiTests
         Assert.Equal(SPIF | WCOL, cpu.ReadData(SPSR));
         cpu.WriteData(SPDR, 0x52);
         Assert.Equal(0, cpu.Data[SPSR] & (SPIF | WCOL));
-        Assert.Equal([0x50, 0x52], bytes);
+        cpu.Cycles += 64;
+        cpu.Tick();
+        Assert.Equal([0x50, 0x52], device.Received);
     }
 }

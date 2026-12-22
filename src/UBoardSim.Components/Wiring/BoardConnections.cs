@@ -42,14 +42,39 @@ public interface IDigitalPin
     void Apply(bool high);
 }
 
-/// <summary>A device on an SPI bus. It watches its own chip select pin.</summary>
+/// <summary>
+/// A device on an SPI bus, a byte at a time. It watches its own chip select pin. SPI shifts both ways at once, so the byte
+/// a device answers with is settled before the one it receives with it: an answer to a command comes with a later byte.
+/// <see cref="SpiSlave"/> puts a device on wires.
+/// </summary>
 public interface ISpiDevice
 {
-    /// <summary>
-    /// Called for each byte the board's SPI controller sends, with the byte on MOSI (also called SDO or COPI).
-    /// Returns the byte the device puts on MISO, or null when the device is not selected.
-    /// </summary>
-    byte? Transfer(byte mosi);
+    /// <summary>True while the device's chip select has it take part.</summary>
+    bool Selected { get; }
+
+    /// <summary>The byte the device shifts out on MISO next, or null while it does not drive MISO. Reading it changes
+    /// nothing.</summary>
+    byte? Outgoing { get; }
+
+    /// <summary>Takes the byte shifted in on MOSI, while selected, as the last bit of <see cref="Outgoing"/> went out.</summary>
+    void Receive(byte mosi);
+}
+
+/// <summary>Whole bytes to and from a device, for a controller whose SPI is not on its pins.</summary>
+public static class SpiDeviceBytes
+{
+    /// <summary>Exchanges a byte with the device: the byte it answers, or null when it is not selected or does not drive
+    /// MISO.</summary>
+    public static byte? Transfer(this ISpiDevice device, byte mosi)
+    {
+        if (!device.Selected)
+        {
+            return null;
+        }
+        byte? answer = device.Outgoing;
+        device.Receive(mosi);
+        return answer;
+    }
 }
 
 /// <summary>A board's SPI bus, as the devices wired to it see it.</summary>

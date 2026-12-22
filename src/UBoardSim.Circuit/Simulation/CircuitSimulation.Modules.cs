@@ -270,26 +270,34 @@ public sealed partial class CircuitSimulation
             case "max7219-matrix":
             {
                 var chain = new Max7219Chain(Math.Clamp((int)S("chain"), 1, 8), InputPin(part, "CS"));
-                PartSpi(part, "DIN", "CLK", "CS", null).AddDevice(chain);
+                var din = InputSignal(part, "DIN");
+                InputSignal(part, "CLK").Changed += clock =>
+                {
+                    if (clock.Level)
+                    {
+                        chain.ShiftIn(din.Level);
+                    }
+                };
                 behaviors[part.Id] = chain;
                 break;
             }
             case "nokia5110":
             {
                 var lcd = new Pcd8544(InputPin(part, "CE"), InputPin(part, "DC"), InputSignal(part, "RST"));
-                PartSpi(part, "DIN", "CLK", "CE", null).AddDevice(lcd);
+                AddSpi(part, lcd, "DIN", "CLK", "CE", null);
                 var backlight = N("BL");
                 behaviors[part.Id] = new GlcdState(lcd, () => 2.0 <= backlight.Volts - N("GND").Volts);
                 break;
             }
             case "ili9341" or "ili9341-cap-touch":
             {
-                var spi = PartSpi(part, "MOSI", "SCK", "CS", "MISO");
-                behaviors[part.Id] = new St7789Display(spi, InputPin(part, "CS"), InputPin(part, "DC"),
+                var display = new St7789Display(null, InputPin(part, "CS"), InputPin(part, "DC"),
                     InputSignal(part, "RST"))
                 {
                     MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true,
                 };
+                AddSpi(part, display, "MOSI", "SCK", "CS", "MISO");
+                behaviors[part.Id] = display;
                 if ("ili9341-cap-touch" == part.Type)
                 {
                     var touch = new Ft6206();
@@ -304,7 +312,8 @@ public sealed partial class CircuitSimulation
                 new FatVolume(image, 0, image.Length).Format("SDCARD", 0x00);
                 // The socket's card-detect switch, closed with a card in.
                 Network.Add(new Conductance(N("CD"), N("GND"), ContactOhms));
-                var card = new SdCard(image, PartSpi(part, "DI", "SCK", "CS", "DO"), InputPin(part, "CS"));
+                var card = new SdCard(image, null, InputPin(part, "CS"));
+                AddSpi(part, card, "DI", "SCK", "CS", "DO");
                 behaviors[part.Id] = card;
                 break;
             }
@@ -314,7 +323,7 @@ public sealed partial class CircuitSimulation
                 {
                     Uid = ParseUid(TextSetting(part, spec, "uid")),
                 };
-                PartSpi(part, "MOSI", "SCK", "SDA", "MISO").AddDevice(reader);
+                AddSpi(part, reader, "MOSI", "SCK", "SDA", "MISO");
                 behaviors[part.Id] = new RfidControls(reader, S("card"));
                 break;
             }

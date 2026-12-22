@@ -51,12 +51,13 @@ public sealed class Pcd8544 : ISpiDevice
         Changed?.Invoke();
     }
 
-    public byte? Transfer(byte mosi)
+    public bool Selected => PinDrive.Low == chipEnable.Drive;
+
+    /// <summary>Null: the display has no MISO.</summary>
+    public byte? Outgoing => null;
+
+    public void Receive(byte mosi)
     {
-        if (PinDrive.Low != chipEnable.Drive)
-        {
-            return null;
-        }
         if (PinDrive.Low != dataCommand.Drive)
         {
             ram[y, x] = mosi;
@@ -79,7 +80,6 @@ public sealed class Pcd8544 : ISpiDevice
             Command(mosi);
         }
         Changed?.Invoke();
-        return null;
     }
 
     private void Command(byte value)

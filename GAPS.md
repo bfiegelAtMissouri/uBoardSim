@@ -1417,12 +1417,10 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   The ATmega328P's Step Back runs the program again, at most 20 million instructions, since the peripherals' state and
   their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
   program that does not clear its .bss may work there and not on the chip; uCSim stops such a program at the read.
-- **U2. SPI parts take whole bytes from an AVR's SPI.** The AVR's bus, registers, interrupts, clock events, and
-  instruction table follow the README's "Processor cores". I2C parts are on the wires, bit by bit. An SPI part (the
-  MAX7219, the Nokia 5110 and ILI9341 displays, the SD card, and the RC522 reader) wired to an AVR's SPI pins gets each byte at once from the
-  peripheral, whatever the SPI mode, and the clock edges that follow on its pins are skipped; from any other pins it takes
-  bits from its wires, in mode 0, but cannot answer on MISO. So a wrong SPI mode goes unnoticed, and a program that drives
-  the pins itself, a Pico, or a Feather cannot read an SD card or the RC522. The parts are to shift on their wires alone, and drive MISO.
+- **U2. SPI parts and a master in mode 2.** The SPI parts are on their wires, bit by bit, and take MOSI as SCK rises. An
+  AVR in SPI mode 2 changes MOSI at that same edge, so a real part's hold time is barely met or
+  not met, and whether it works is not measured; here it does. Mode 1 fails, as every bit is one late. The Feathers' and the DLC32's SPI
+  still hands whole bytes to the parts on those boards, until it is on their pins (B1, S3-16, ESP32-12).
 - **U3. uCSim has no Android app.** HC11Sim also built an Android app (APK); uCSim has the desktop and browser
   versions only, and an Android app is not planned for now.
 - **U4. Two probes' Motorola-spec results are the simulator's own.** The Wookie golden tests run every program in both
@@ -1653,36 +1651,35 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U2, the SPI parts on their wires alone.
-2. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
-3. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
+1. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
+2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
    board. There is no simulated phone. Students write phone apps of their own, of any kind, so standard scanning,
    connecting, services, pairing, and notifications have to work without knowing the app. An ESP32 board with a sketch
    in a phone's place tests it; a real phone is the last check.
-4. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
+3. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency. Then the other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
-5. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
-6. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
-7. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-8. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
-9. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
+4. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
+5. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
+6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
+7. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
-10. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-11. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+10. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
     S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
-12. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+11. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
     measured on the DevKit; then the other ESP32 entries.
-13. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-14. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
+12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
+13. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.
-15. P4: the decision on the newer AVR chips, and the work if they are added.
-16. P1: the e-paper display.
-17. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.
+14. P4: the decision on the newer AVR chips, and the work if they are added.
+15. P1: the e-paper display.
+16. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.

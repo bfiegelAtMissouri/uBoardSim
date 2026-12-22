@@ -232,7 +232,7 @@ public class SpiModuleTests
         Assert.Contains((byte)0x01, read[16..19]);
     }
 
-    [Fact(DisplayName = "SPI modules: the MFRC522 names its version over SPI; its MISO is lost when not wired")]
+    [Fact(DisplayName = "SPI modules: the MFRC522 names its version over SPI; with MISO not wired the pin floats and reads 0")]
     public void Mfrc522Version()
     {
         var wired = Bench("rfid-rc522", null, ("3.3V", "3V3"), ("GND", "GND1"), ("MOSI", "D11"), ("SCK", "D13"),
@@ -241,7 +241,113 @@ public class SpiModuleTests
         Assert.Equal(0x92, Run(wired, program)[1]);
         var unwired = Bench("rfid-rc522", null, ("3.3V", "3V3"), ("GND", "GND1"), ("MOSI", "D11"), ("SCK", "D13"),
             ("SDA", "D10"), ("RST", "5V"));
-        Assert.Equal(0xFF, Run(unwired, program)[1]);
+        Assert.Equal(0x00, Run(unwired, program)[1]);
+    }
+
+    [Fact(DisplayName = "SPI modules: a program that drives the pins itself reads the MFRC522's version on MISO")]
+    public void Mfrc522BitBang()
+    {
+        var simulation = Bench("rfid-rc522", null, ("3.3V", "3V3"), ("GND", "GND1"), ("MOSI", "D2"), ("SCK", "D3"),
+            ("SDA", "D4"), ("MISO", "D5"), ("RST", "5V"));
+        var assembled = TestAssembler.Assemble("""
+                  ldi r16, 0x1C       ; DDRD: PD2 to PD4 outputs
+                  out 0x0A, r16
+                  sbi 0x0B, 4
+                  cbi 0x0B, 4         ; select
+                  ldi r16, 0xEE       ; read VersionReg
+                  call bang
+                  ldi r16, 0x00
+                  call bang
+                  sts 0x0200, r17
+                  sbi 0x0B, 4
+            done: rjmp done
+            bang: ldi r18, 8
+            bit:  cbi 0x0B, 2
+                  sbrc r16, 7
+                  sbi 0x0B, 2
+                  lsl r16
+                  sbi 0x0B, 3         ; clock rises: both sides take their bit
+                  lsl r17
+                  sbic 0x09, 5
+                  ori r17, 1
+                  cbi 0x0B, 3
+                  dec r18
+                  brne bit
+                  ret
+            """);
+        Assert.Empty(assembled.Errors);
+        simulation.Board!.LoadProgram(assembled.Bytes);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(67);
+        Assert.Equal(0x92, simulation.Board.Cpu.Data[0x200]);
+    }
+
+    [Theory(DisplayName = "SPI modules: the MFRC522 answers in SPI modes 0 and 3, and not in mode 1, at the SPI's fastest clock")]
+    [InlineData(0x50, true)]
+    [InlineData(0x5C, true)]
+    [InlineData(0x54, false)]
+    public void Modes(int spcr, bool works)
+    {
+        var simulation = Bench("rfid-rc522", null, ("3.3V", "3V3"), ("GND", "GND1"), ("MOSI", "D11"), ("SCK", "D13"),
+            ("MISO", "D12"), ("SDA", "D10"), ("RST", "5V"));
+        string program = new Program().Select(true).Send(0x80 | 0x37 << 1, 0x00).Select(false).ToString()
+            .Replace("ldi r16, 0x50 ", $"ldi r16, 1\n      out 0x2D, r16       ; SPSR: f/2\n      ldi r16, {spcr} ");
+        Assert.Contains($"ldi r16, {spcr}", program);
+        var assembled = TestAssembler.Assemble(program);
+        Assert.Empty(assembled.Errors);
+        simulation.Board!.LoadProgram(assembled.Bytes);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(67);
+        Assert.Equal(works, 0x92 == simulation.Board.Cpu.Data[0x201]);
+    }
+
+    [Fact(DisplayName = "SPI: an Uno as master reads the byte another Uno answers as slave, over the wires")]
+    public void MasterReadsSlave()
+    {
+        var project = new Project();
+        foreach (string id in new[] { "master", "slave" })
+        {
+            project.Parts.Add(new PartInstance { Id = id, Type = "arduino-uno-r3", X = 0, Y = 20 });
+        }
+        project.Wires.AddRange(new[] { "D10", "D11", "D12", "D13", "GND1" }.Select(pin => new Wire { From = $"master.{pin}", To = $"slave.{pin}" }));
+        var simulation = new CircuitSimulation(project, Library);
+        void Load(string id, string text)
+        {
+            var assembled = TestAssembler.Assemble(text);
+            Assert.Empty(assembled.Errors);
+            simulation.Boards[id].LoadProgram(assembled.Bytes);
+        }
+        Load("slave", """
+                  sbi 0x04, 4         ; MISO an output
+                  ldi r16, 0x40       ; SPCR: SPI on, slave
+                  out 0x2C, r16
+                  ldi r16, 0xA7
+                  out 0x2E, r16
+            done: rjmp done
+            """);
+        Load("master", """
+                  ldi r16, 0x2C
+                  out 0x04, r16
+                  sbi 0x05, 2
+                  ldi r16, 0x51       ; SPCR: master, f/16
+                  out 0x2C, r16
+                  ldi r17, 0          ; while the slave starts
+            wait: dec r17
+                  brne wait
+                  cbi 0x05, 2
+                  out 0x2E, r16
+            busy: in r17, 0x2D
+                  sbrs r17, 7
+                  rjmp busy
+                  in r17, 0x2E
+                  sts 0x0200, r17
+                  sbi 0x05, 2
+            done: rjmp done
+            """);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(67);
+        Assert.Equal(0xA7, simulation.Boards["master"].Cpu.Data[0x200]);
+        Assert.Equal(0x51, simulation.Boards["slave"].Cpu.ReadData(0x4E)); // SPDR
     }
 
     /// <summary>A pin a test sets.</summary>

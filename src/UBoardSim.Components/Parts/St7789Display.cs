@@ -88,7 +88,7 @@ public sealed class St7789Display : ISpiDevice
     /// <param name="chipSelect">The pin wired to CS (active low).</param>
     /// <param name="dataCommand">The pin wired to DC: low for a command byte, high for data.</param>
     /// <param name="reset">The signal wired to RST (active low), or null when RST is tied high.</param>
-    public St7789Display(ISpiBus spi, IDigitalPin chipSelect, IDigitalPin dataCommand, DigitalSignal? reset = null,
+    public St7789Display(ISpiBus? spi, IDigitalPin chipSelect, IDigitalPin dataCommand, DigitalSignal? reset = null,
         int width = 240, int height = 320)
     {
         this.chipSelect = chipSelect;
@@ -118,10 +118,10 @@ public sealed class St7789Display : ISpiDevice
             };
         }
         Reset();
-        spi.AddDevice(this);
+        spi?.AddDevice(this);
     }
 
-    private bool Selected => PinDrive.Low == chipSelect.Drive;
+    public bool Selected => PinDrive.Low == chipSelect.Drive;
 
     /// <summary>The color of the pixel at (<paramref name="x"/>, <paramref name="y"/>) as the viewer sees it, as
     /// 0xRRGGBB: black while the display is off or asleep, and inverted when <see cref="Inverted"/> does not match
@@ -158,12 +158,11 @@ public sealed class St7789Display : ISpiDevice
         Changed?.Invoke(this);
     }
 
-    public byte? Transfer(byte mosi)
+    /// <summary>Null: write only here, so MISO is not driven.</summary>
+    public byte? Outgoing => null;
+
+    public void Receive(byte mosi)
     {
-        if (!Selected)
-        {
-            return null;
-        }
         if (PinDrive.High != dataCommand.Drive)
         {
             StartCommand(mosi);
@@ -172,7 +171,6 @@ public sealed class St7789Display : ISpiDevice
         {
             Data(mosi);
         }
-        return 0xFF; // write only: MISO is not driven
     }
 
     private void StartCommand(byte value)

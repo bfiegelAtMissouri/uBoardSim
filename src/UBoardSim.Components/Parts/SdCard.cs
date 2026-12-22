@@ -52,7 +52,7 @@ public sealed class SdCard : ISpiDevice
         {
             chipSelect.DriveChanged += _ =>
             {
-                if (!SpiSelected)
+                if (!Selected)
                 {
                     spiCommand.Clear();
                 }
@@ -310,7 +310,10 @@ public sealed class SdCard : ISpiDevice
     private readonly List<byte> spiWrite = [];
     private bool spiInitialized, spiReceiving, spiMultipleWrite;
 
-    private bool SpiSelected => null != chipSelect && PinDrive.Low == chipSelect.Drive;
+    /// <summary>True while the card is selected in SPI mode.</summary>
+    public bool Selected => null != chipSelect && PinDrive.Low == chipSelect.Drive;
+
+    public byte? Outgoing => !Selected ? null : 0 < spiReply.Count ? spiReply.Peek() : (byte)0xFF;
 
     /// <summary>
     /// SPI mode: commands are 6-byte frames (0x40 | index, the argument most significant byte first, CRC). Responses
@@ -319,19 +322,14 @@ public sealed class SdCard : ISpiDevice
     /// take the token 0xFE (0xFC for each block of CMD25, ended by 0xFD), 512 bytes, and 2 CRC bytes, and answer
     /// 0x05 (data accepted).
     /// </summary>
-    public byte? Transfer(byte mosi)
+    void ISpiDevice.Receive(byte mosi)
     {
-        if (!SpiSelected)
-        {
-            return null;
-        }
+        spiReply.TryDequeue(out _); // it went out as this byte came in
         if (spiReceiving)
         {
-            byte answer = spiReply.Count > 0 ? spiReply.Dequeue() : (byte)0xFF;
             ReceiveWriteByte(mosi);
-            return answer;
+            return;
         }
-        byte reply = spiReply.Count > 0 ? spiReply.Dequeue() : (byte)0xFF;
         if (0 == spiCommand.Count && 0x40 != (mosi & 0xC0))
         {
             // Between commands: a multiple-block read keeps sending blocks while the host clocks.
@@ -339,7 +337,7 @@ public sealed class SdCard : ISpiDevice
             {
                 QueueReadBlock();
             }
-            return reply;
+            return;
         }
         spiCommand.Add(mosi);
         if (6 == spiCommand.Count)
@@ -350,7 +348,6 @@ public sealed class SdCard : ISpiDevice
             spiReply.Clear();
             SpiCommand(index, argument);
         }
-        return reply;
     }
 
     private byte R1 => (byte)((spiInitialized ? 0 : 1) | (0 != (errors & IllegalCommand) ? 4 : 0) | (0 != (errors & OutOfRange) ? 0x40 : 0));

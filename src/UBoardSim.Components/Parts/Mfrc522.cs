@@ -90,28 +90,30 @@ public sealed class Mfrc522 : ISpiDevice
         registers[0x26] = 0x48; // RFCfgReg
         fifo.Clear();
         address = null;
+        answer = 0;
     }
 
-    public byte? Transfer(byte mosi)
+    public bool Selected => PinDrive.Low == select.Drive;
+
+    public byte? Outgoing => Selected ? answer : null;
+
+    /// <summary>The register read for the next byte, or 0.</summary>
+    private byte answer;
+
+    /// <summary>The first byte is an address and whether to read. Reading, each byte names the register that the next one
+    /// answers with; a 0 byte, which ends a read, names none.</summary>
+    public void Receive(byte mosi)
     {
-        if (PinDrive.Low != select.Drive)
-        {
-            return null;
-        }
         if (null == address)
         {
             address = mosi >> 1 & 0x3F;
             reading = 0 != (mosi & 0x80);
-            return 0;
         }
-        if (reading)
+        else if (!reading)
         {
-            byte value = ReadRegister(address.Value);
-            address = mosi >> 1 & 0x3F;
-            return value;
+            WriteRegister(address.Value, mosi);
         }
-        WriteRegister(address.Value, mosi);
-        return 0;
+        answer = reading && 0 != (mosi & 0x80) ? ReadRegister(mosi >> 1 & 0x3F) : (byte)0;
     }
 
     private byte ReadRegister(int register) => register switch

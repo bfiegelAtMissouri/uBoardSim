@@ -12,7 +12,7 @@ namespace UBoardSim.Components;
 /// shutdown register (shut down at power-up), scan limit, intensity, and display test. Decode mode is kept but does
 /// not change a matrix.
 /// </summary>
-public sealed class Max7219Chain : ISpiDevice
+public sealed class Max7219Chain
 {
     private readonly bool[] shift;
     private readonly byte[,] digits;
@@ -47,15 +47,11 @@ public sealed class Max7219Chain : ISpiDevice
     /// <summary>Raised after LOAD latches the drivers' words.</summary>
     public event Action? Changed;
 
-    /// <summary>A byte on DIN, as 8 rising edges of CLK; nothing comes back on MISO.</summary>
-    public byte? Transfer(byte mosi)
+    /// <summary>A rising edge of CLK: the level on DIN shifts in, whatever LOAD is.</summary>
+    public void ShiftIn(bool din)
     {
-        for (int bit = 7; 0 <= bit; --bit)
-        {
-            Array.Copy(shift, 0, shift, 1, shift.Length - 1);
-            shift[0] = 0 != (mosi >> bit & 1);
-        }
-        return null;
+        Array.Copy(shift, 0, shift, 1, shift.Length - 1);
+        shift[0] = din;
     }
 
     /// <summary>Each driver takes the 16 bits in its shift register: driver 0's are the last 16 shifted in.</summary>

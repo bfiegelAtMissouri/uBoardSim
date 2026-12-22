@@ -29,11 +29,12 @@ public class ArduinoUnoTests
         /// <summary>Records every SPI byte with the levels of CS and DC, as a logic analyzer on the bus would.</summary>
         private sealed class SpiRecorder(IBoard board, List<(bool, bool, byte)> bytes) : ISpiDevice
         {
-            public byte? Transfer(byte mosi)
-            {
+            public bool Selected => true;
+
+            public byte? Outgoing => null;
+
+            public void Receive(byte mosi) =>
                 bytes.Add((PinDrive.Low == board.Pin("D10").Drive, PinDrive.High == board.Pin("A0").Drive, mosi));
-                return null;
-            }
         }
 
         public TestBoard(string program = "board_test.hex")

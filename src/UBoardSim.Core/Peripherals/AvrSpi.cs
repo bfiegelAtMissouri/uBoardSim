@@ -138,15 +138,14 @@ public sealed class AvrSpi
     /// </summary>
     private byte flagsSeenInStatusRead;
 
-    /// <summary>
-    /// Called when the program starts a transfer, with the byte sent on MOSI. It must call
-    /// <see cref="CompleteTransfer"/> within <see cref="TransferCycles"/> CPU cycles. The default completes the transfer
-    /// after <see cref="TransferCycles"/> cycles with the byte that <see cref="OnTransfer"/> returns.
-    /// </summary>
-    public Action<byte> OnByte { get; set; }
+    /// <summary>The port and bit of SCK.</summary>
+    public (AvrIoPort? Port, int Pin) Sck => (Port(config.SckPort), config.SckPin);
 
-    /// <summary>Used by the default <see cref="OnByte"/>: returns the byte received on MISO for a byte sent on MOSI.</summary>
-    public Func<byte, byte> OnTransfer { get; set; } = _ => 0;
+    /// <summary>The port and bit of MOSI.</summary>
+    public (AvrIoPort? Port, int Pin) Mosi => (Port(config.MosiPort), config.MosiPin);
+
+    /// <summary>The port and bit of MISO.</summary>
+    public (AvrIoPort? Port, int Pin) Miso => (Port(config.MisoPort), config.MisoPin);
 
     public AvrSpi(AvrCpu cpu, AvrSpiConfig config, long freqHz)
     {
@@ -157,11 +156,6 @@ public sealed class AvrSpi
         SPDR = io[config.SPDR];
         SPCR = io[config.SPCR];
         ClockHz = () => freqHz;
-        OnByte = value =>
-        {
-            byte valueIn = OnTransfer(value);
-            AddClockEvent(() => CompleteTransfer(valueIn), TransferCycles);
-        };
         spiInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.SpiInterrupt, FlagRegister = (ushort)config.SPSR, FlagMask = SPIF,
@@ -212,7 +206,6 @@ public sealed class AvrSpi
             }
             transmissionActive = true;
             DriveTransfer(value);
-            OnByte(value);
         });
         SPCR.OnWrite(value =>
         {
@@ -427,7 +420,8 @@ public sealed class AvrSpi
     /// <summary>
     /// Schedules the 16 SCK edges of a transfer, half a bit apart, and the MOSI bit changes: with CPHA = 0 the first
     /// bit is on MOSI before the first edge and each next bit follows a trailing edge; with CPHA = 1 each bit follows
-    /// a leading edge.
+    /// a leading edge. The bits on MISO are sampled at the other edges, and the last edge ends the transfer: the byte
+    /// received is in SPDR, and SPIF is set.
     /// </summary>
     private void DriveTransfer(byte value)
     {
@@ -449,6 +443,8 @@ public sealed class AvrSpi
             SetMosi(Bit(0));
         }
         int halfBit = Math.Max(1, ClockDivider / 2);
+        var miso = Port(config.MisoPort);
+        int received = 0;
         for (int edge = 1; 16 >= edge; ++edge)
         {
             int edgeNumber = edge;
@@ -469,19 +465,18 @@ public sealed class AvrSpi
                 {
                     SetMosi(Bit(bitIndex + 1));
                 }
+                if (phase != leading && true == miso?.PinLevel(config.MisoPin))
+                {
+                    received |= 1 << (lsbFirst ? bitIndex : 7 - bitIndex);
+                }
+                if (2 * BitsPerByte == edgeNumber)
+                {
+                    SPDR.Value = (byte)received;
+                    cpu.Interrupts.Raise(spiInterrupt);
+                    transmissionActive = false;
+                }
             }, (long)edge * halfBit);
         }
-    }
-
-    /// <summary>
-    /// Ends the transfer that <see cref="OnByte"/> was called for: puts <paramref name="receivedByte"/> (the byte read
-    /// on MISO) in SPDR and sets SPIF.
-    /// </summary>
-    public void CompleteTransfer(byte receivedByte)
-    {
-        SPDR.Value = receivedByte;
-        cpu.Interrupts.Raise(spiInterrupt);
-        transmissionActive = false;
     }
 
     /// <summary>True while a transfer is in progress.</summary>

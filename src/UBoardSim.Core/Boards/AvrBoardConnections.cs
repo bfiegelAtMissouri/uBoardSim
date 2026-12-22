@@ -49,31 +49,63 @@ public sealed class AvrDigitalPin : IDigitalPin
     public void Apply(bool high) => Port.SetPin(Bit, high);
 }
 
-/// <summary>An AVR SPI peripheral as a bus: each byte the program sends goes to every device, and the selected one
-/// answers on MISO.</summary>
-public sealed class AvrSpiBus : ISpiBus
+/// <summary>An AVR's SCK, MOSI, and MISO pins as a bus, for devices outside a circuit: each is on the pins' wires
+/// (<see cref="SpiSlave"/>), and the first that drives MISO gives its level.</summary>
+public sealed class AvrSpiBus(AvrSpi spi) : ISpiBus
 {
-    /// <summary>The byte read when no device drives MISO.</summary>
-    public const byte IdleMiso = 0xFF;
+    private readonly List<(ISpiDevice Device, SpiSlave Slave)> slaves = [];
+    private readonly Dictionary<ISpiDevice, bool> driven = [];
+    private bool listening;
 
-    private readonly List<ISpiDevice> devices = [];
-
-    public AvrSpiBus(AvrSpi spi)
+    public void AddDevice(ISpiDevice device)
     {
-        spi.OnTransfer = mosi =>
+        if (!listening && spi.Sck.Port is { } port)
         {
-            byte? miso = null;
-            foreach (var device in devices.ToArray())
+            listening = true;
+            port.PinChanged += (pin, high) =>
             {
-                miso ??= device.Transfer(mosi);
+                if (spi.Sck.Pin == pin)
+                {
+                    for (int index = 0; slaves.Count > index; ++index)
+                    {
+                        slaves[index].Slave.ClockChanged(high);
+                    }
+                }
+            };
+        }
+        slaves.Add((device, new SpiSlave(device, () => true == spi.Mosi.Port?.PinLevel(spi.Mosi.Pin), level =>
+        {
+            if (level is { } high)
+            {
+                driven[device] = high;
             }
-            return miso ?? IdleMiso;
-        };
+            else
+            {
+                driven.Remove(device);
+            }
+            DriveMiso();
+        })));
     }
 
-    public void AddDevice(ISpiDevice device) => devices.Add(device);
+    public void RemoveDevice(ISpiDevice device)
+    {
+        slaves.RemoveAll(entry => device == entry.Device);
+        driven.Remove(device);
+        DriveMiso();
+    }
 
-    public void RemoveDevice(ISpiDevice device) => devices.Remove(device);
+    private void DriveMiso()
+    {
+        var (port, pin) = spi.Miso;
+        if (slaves.Select(entry => entry.Device).FirstOrDefault(driven.ContainsKey) is { } device)
+        {
+            port?.SetPin(pin, driven[device]);
+        }
+        else
+        {
+            port?.ReleasePin(pin);
+        }
+    }
 }
 
 /// <summary>

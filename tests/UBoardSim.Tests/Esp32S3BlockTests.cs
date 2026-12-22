@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Components;
 using System.Numerics;
 using System.Security.Cryptography;
 using UBoardSim.Esp32.Peripherals;
