@@ -8,12 +8,12 @@ using UBoardSim.Esp32.Usb;
 namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
-/// The USB-OTG controller (a Synopsys DWC2 core, full speed, 7 endpoints of which 5 IN) in device mode with internal
-/// DMA, which is how TinyUSB drives it: endpoint buffers move between the bus and SRAM by DMA, never through the FIFO
-/// registers. A host attached through <see cref="Host"/> sees the cable when the core has the internal PHY, VBUS is
+/// The USB-OTG controller (a Synopsys DWC2 core, full speed, 7 endpoints of which 5 IN) in device mode. With its internal
+/// DMA, as CircuitPython's TinyUSB drives it, endpoint buffers move between the bus and SRAM; UsbOtg.Fifo.cs has the FIFOs that
+/// Arduino's uses instead. A host attached through <see cref="Host"/> sees the cable when the core has the internal PHY, VBUS is
 /// valid and the program has enabled the pull-up.
 /// </summary>
-public sealed class UsbOtg : IEspDevice, IUsbFunction
+public sealed partial class UsbOtg : IEspDevice, IUsbFunction
 {
     const uint Gsnpsid = 0x4F54_400A;
     static readonly uint[] Ghwcfg = [0, 0x224D_D930, 0x00C8_04B5, 0xD3F0_A030];
@@ -132,6 +132,7 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
         epOut[0].Control = ActiveEndpoint;
         setupPhase = false;
         setupStash = null;
+        ClearFifos();
     }
 
     /// <summary>The SYSTEM reset line of the controller (PERIP_RST_EN0 bit 23).</summary>
@@ -215,7 +216,7 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
         for (int n = 0; Endpoints > n; ++n)
         {
             uint i = epIn[n].Interrupt;
-            if (0 != (i & diepmsk & 0x7F7F) || (0 != (i & TxFifoEmpty) && 0 != (diepempmsk & (1u << n)))) v |= 1u << n;
+            if (0 != (i & diepmsk & 0x7F7F) || (!UsesDma && 0 != (diepempmsk & (1u << n)) && TransmitFifoEmpty(n))) v |= 1u << n;
             if (0 != (epOut[n].Interrupt & doepmsk & 0xFFFF)) v |= 1u << (16 + n);
         }
         return v;
@@ -225,6 +226,7 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
     {
         uint v = gintsts & GintstsWriteOneToClear;
         if (0 != gotgint) v |= OtgInterrupt;
+        if (0 < received.Count) v |= ReceiveFifoNotEmpty;
         if (0 != (dctl & GlobalInNakStatus)) v |= GlobalInNakEffective;
         if (0 != (dctl & GlobalOutNakStatus)) v |= GlobalOutNakEffective;
         uint d = Daint() & daintmsk;
@@ -292,6 +294,7 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
             SoftReset();
             NotifyPullup();
         }
+        FlushFifos(v);
         grstctl = (v & TxFifoNumber) | AhbIdle;
     }
 
@@ -334,6 +337,14 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
     bool EndSetupPhase(IUsbDmaMemory memory)
     {
         if (!setupPhase) return true;
+        if (!UsesDma)
+        {
+            if (!ReceiveFifoHas(1)) return false;
+            setupPhase = false;
+            Receive(0, SetupComplete, false, []);
+            epOut[0].Control &= ~Enable;
+            return true;
+        }
         if (setupStash is { } packet)
         {
             if (0 == (epOut[0].Control & Enable)) return false;
@@ -405,6 +416,14 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
         epIn[0].Data1 = true;
         epOut[0].Data1 = true;
         setupPhase = true;
+        if (!UsesDma)
+        {
+            transmitting[0].Clear();
+            uint count = (epOut[0].TransferSize >> SetupCountShift) & 3;
+            epOut[0].TransferSize = (epOut[0].TransferSize & ~(3u << SetupCountShift)) | (0 < count ? count - 1 : 0) << SetupCountShift;
+            Receive(0, SetupData, false, packet);
+            return;
+        }
         if (0 != (epOut[0].Control & Enable)) DeliverSetup(memory, packet);
         else setupStash = packet;
     }
@@ -424,17 +443,30 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
             epIn[n].Interrupt |= NakInterrupt;
             return UsbInReply.Nak;
         }
-        int length = Math.Min(Math.Min((int)bytes, mps), max);
-        var data = new byte[length];
-        if (0 < length && !memory.Read(e.DmaAddress, data))
+        byte[] data;
+        if (UsesDma)
         {
-            epIn[n].Interrupt |= AhbError;
+            data = new byte[Math.Min(Math.Min((int)bytes, mps), max)];
+            if (0 < data.Length && !memory.Read(e.DmaAddress, data))
+            {
+                epIn[n].Interrupt |= AhbError;
+                return UsbInReply.Nak;
+            }
+            epIn[n].DmaAddress += (uint)data.Length;
+            bytes -= (uint)data.Length;
+        }
+        else if (TakeTransmitted(n, bytes, Math.Min(mps, max)) is { } written)
+        {
+            data = written;
+        }
+        else
+        {
+            epIn[n].Interrupt |= NakInterrupt;
             return UsbInReply.Nak;
         }
         bool pid = e.Data1;
-        epIn[n].DmaAddress += (uint)length;
         if (Isochronous != (epIn[n].Control & EndpointType)) epIn[n].Data1 = !epIn[n].Data1;
-        SetTransferSize(n, false, bytes - (uint)length, packets - 1);
+        SetTransferSize(n, false, bytes, packets - 1);
         if (1 == packets)
         {
             epIn[n].Interrupt |= TransferComplete;
@@ -461,7 +493,13 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
         if (Isochronous != (e.Control & EndpointType) && data1 != e.Data1) return UsbHandshake.Ack;
         int mps = MaxPacket(n, true);
         int length = Math.Min(data.Length, (int)bytes);
-        if (0 < length && !memory.Write(e.DmaAddress, data[..length]))
+        if (!UsesDma && !ReceiveFifoHas(2 + (length + 3) / 4))
+        {
+            epOut[n].Interrupt |= NakInterrupt;
+            return UsbHandshake.Nak;
+        }
+        if (!UsesDma) Receive(n, OutData, data1, data[..length].ToArray());
+        else if (0 < length && !memory.Write(e.DmaAddress, data[..length]))
         {
             epOut[n].Interrupt |= AhbError;
             return UsbHandshake.Nak;
@@ -473,7 +511,8 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
         SetTransferSize(n, true, bytes - (uint)length, packets - 1);
         if (1 == packets || data.Length < mps)
         {
-            epOut[n].Interrupt |= TransferComplete;
+            if (UsesDma) epOut[n].Interrupt |= TransferComplete;
+            else Receive(n, OutComplete, data1, []);
             epOut[n].Control = (epOut[n].Control & ~Enable) | NakStatus;
         }
         return UsbHandshake.Ack;
@@ -498,10 +537,10 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
             {
                 EPCTL when 0 == n && output => (e.Control & ~3u) | (epIn[0].Control & 3),
                 EPCTL => e.Control | (0 < n && e.Data1 ? 1u << 16 : 0),
-                EPINT => e.Interrupt | (output ? 0 : TxFifoEmpty),
+                EPINT => e.Interrupt | (!output && (UsesDma || TransmitFifoEmpty(n)) ? TxFifoEmpty : 0),
                 EPTSIZ => e.TransferSize,
                 EPDMA => e.DmaAddress,
-                DTXFSTS when !output => (uint)(TxFifoBytes(n) / 4),
+                DTXFSTS when !output => (uint)TransmitFifoSpace(n),
                 _ => 0,
             };
         }
@@ -515,7 +554,8 @@ public sealed class UsbOtg : IEspDevice, IUsbFunction
             GRSTCTL => grstctl,
             GINTSTS => GintstsNow(),
             GINTMSK => gintmsk,
-            GRXSTSR or GRXSTSP => 0,
+            GRXSTSR => PeekReceived(),
+            GRXSTSP => PopReceived(),
             GRXFSIZ => grxfsiz,
             GNPTXFSIZ => gnptxfsiz,
             GNPTXSTS => 4u << 16 | gnptxfsiz >> 16,

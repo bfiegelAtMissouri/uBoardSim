@@ -493,6 +493,15 @@ starts, and loses it when that stops. CircuitPython takes the name and password 
 `code.py`, which is copied to the CIRCUITPY drive; a compiled program needs its .elf file beside it. The Messages show
 when each board joins and its address, and where the servers it runs are on this computer.
 
+The Feathers in a design have Bluetooth LE too, among themselves: a board advertises, scans, connects as a client or a
+server, reads, writes, notifies, and pairs with another, with Arduino's BLE library or CircuitPython's `_bleio` (on which
+`adafruit_ble` is built). A compiled program needs its .elf file beside it, as for Wi-Fi. Phones and computers do not see the boards
+yet. Two things a real board does as well: a program with Arduino-ESP32 3.3.12's library cannot connect to a
+CircuitPython board, which asks for longer packets at once, and the library takes that for a failure (a real Feather and an
+ESP32-C6 did the same, 12 times of 12; `tools/measurements/ble_hci/measured_early_mtu.txt`); and CircuitPython as a client asks for
+up to 300 ms between exchanges, so finding a server's services takes some seconds. While CircuitPython scans or waits on a
+connection it keeps its processor busy, and the design runs at a fraction of real time.
+
 A Feather's properties also list the boards' TCP ports to offer on this computer (80 unless changed): a server on one
 is at localhost under the same port, or one from 8000 more when that is taken (http://localhost:8080). Checking "Let
 other devices connect" offers them to this computer's network too, so an app on a phone reaches the board; the
@@ -1812,7 +1821,7 @@ repository.
   the ULP timer, waking the chip, and taking interrupts from its exceptions and the RTC peripherals), UHCI0 (frames
   between DMA and a UART: plain, with SLIP separators and escapes, or as packets with a header, sequence and
   acknowledgment numbers, a header checksum, and a CRC; and the quick-send registers), the general DMA controller for
-  SPI, I2S, LCD_CAM, UHCI, the ADC, AES, and SHA, and the USB-OTG controller in device mode with internal DMA. The RTC
+  SPI, I2S, LCD_CAM, UHCI, the ADC, AES, and SHA, and the USB-OTG controller in device mode, with its internal DMA (as CircuitPython uses it) or through its FIFOs (as Arduino does). The RTC
   controller's interrupts reach the CPUs as the RTC_CORE source. Any scanned touch pad wakes the chip while the RTC
   peripheral power domain stays on in sleep (RTC_CNTL_PWC PD_EN clear), and only the sleep pad when it is powered
   down, as Espressif describes it. Espressif does not document UHCI's packet mode or the ULP-RISC-V's interrupt
@@ -1822,7 +1831,7 @@ repository.
   interrupt is a level that latches only outside a handler; its core timer counts but raises no interrupt; and its
   instruction times (4 cycles, 10 for loads and stores, 7 for taken branches and jumps) are fitted to two
   measurements, so they are approximate. Not modeled: the Wi-Fi radio (the MAC answers only what
-  ESP-IDF waits for during start-up; see Wi-Fi below) and Bluetooth; UHCI's FIFO timeouts (HUNG_CONF), beyond
+  ESP-IDF waits for during start-up; see Wi-Fi and Bluetooth below); UHCI's FIFO timeouts (HUNG_CONF), beyond
   the RX_HUNG an incomplete packet raises; and the STATE0 values the chip showed for packet headers giving lengths
   near 3000 bytes. Blocks not listed from 0x60000000 to 0x600CFFFF are register memory; the World Controller at
   0x600D0000 is not mapped, and an access to it takes a LoadProhibited or StoreProhibited exception.
@@ -1897,6 +1906,15 @@ repository.
   writes the table from such a build). `CircuitPythonFeather.EnableWifi`
   uses it only for that image, which it recognizes by its SHA-256, and for the Reverse TFT's image a table made from
   this one by finding each function's bytes in that image (`tools/match_circuitpython_symbols.py`).
+- Bluetooth LE: `BluetoothBridge` gives a program on the ESP32-S3 a controller in place of Espressif's, at the functions of
+  esp_bt.h through which every host stack talks to it (`esp_vhci_host_send_packet` and the rest), by hooking them as the
+  Wi-Fi bridge does. `BleController` is that controller: it takes the commands of the Host Controller Interface and answers
+  as the Feather's did, command by command (`tools/measurements/ble_hci`), advertises and scans with the legacy and the extended
+  commands, and holds up to nine connections (`BleLink`), whose events, packet lengths, and order of packets follow
+  measurements between a Feather and an ESP32-C6. Controllers on one `BleAir` hear one another; `CircuitSimulation.BluetoothAir`
+  is a design's. Its packets reach the program on a task of the controller's, as Espressif's do.
+  `tools/find_bluetooth_in_image.py` found the functions in CircuitPython's images. `tools/bluetooth_radio` is a sketch that makes an
+  ESP32-S3 or ESP32-C3 board a controller on USB, with which the measurements were made.
 - Wi-Fi between boards: `WirelessNetwork` is the room several boards share, with a router (`VirtualAccessPoint`) or
   none; `FeatherSession.EnableWifi` puts a board on one, and each needs a MAC address of its own (`mac` in the
   sessions' constructors). `WifiBridge.Log` tells what a board's Wi-Fi did. Joining, a refusal, a scan, and noticing a
@@ -2596,6 +2614,8 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `FeatherCircuitTests`, `FeatherTftCircuitTests`, `FeatherReverseTftCircuitTests` | The Feather ESP32-S3 parts' 28 legs in their two headers; a board without the mask ROM doing nothing while the design runs; and, with the ROM (`UBOARDSIM_ESP32S3_ROM_ELF`, or the app's firmware cache), CircuitPython's code.py on the breadboard: D5 blinking every 50 ms, D9 following a pushbutton on D6 read with the pull-up, and A0 reading 1.00 V from a bench supply; on the Reverse TFT (with `UBOARDSIM_ESP32S3_REVERSE_CIRCUITPYTHON` naming its CircuitPython image, or the cache holding it), also its D0 button reading low and its D1 and D2 buttons high while pressed |
 | `FeatherBusTests` | With the ESP32-S3 mask ROM and tests/Sketches/FeatherBus's `.ino.merged.bin` built with the Arduino-ESP32 core for each Feather (`UBOARDSIM_FEATHER_BUS_SKETCH` and `UBOARDSIM_FEATHER_REVERSE_BUS_SKETCH`): on both boards, Serial1 from TX to RX and Serial2 from D6 to D5 receiving what they send over wires, and Wire reading a BME280's chip ID on SCL and SDA; and, with nothing wired, the pins, registers, and data a Feather ESP32-S3 TFT printed for UART1 and I2C0 (tools/measurements/feather_bus), with the times within 45 us of the board's |
 | `FeatherWifiCircuitTests` | On the breadboard with a pushbutton on D6: CircuitPython on both Feathers joining Wi-Fi from settings.toml, and an Arduino sketch (tests/Sketches/FeatherWifi's `.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_FEATHER_WIFI_SKETCH`) by its symbols, each telling a server on this computer the button's level and driving D5 as it answers; and two Feathers in one design running tests/Sketches/WifiBoards, one not finding a name that is not the design's, then both on the design's network, reaching each other by TCP |
+| `BleControllerTests` | The simulated Bluetooth LE controller answering every command a Feather's controller was given as it did (tools/measurements/ble_hci) |
+| `BleBoardsTests` | With the ESP32-S3 mask ROM and tests/Sketches/BleBoards built with the Arduino-ESP32 core for the Feather with its default settings (`.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_BLE_BOARDS_SKETCH`): two boards finding each other, connecting, reading (300 bytes too), writing with and without a response, notifying, reading what needs encryption, leaving, and connecting again; and, in a design, CircuitPython on a Reverse TFT finding the sketch on a TFT and connecting. Its serial port is the USB-OTG controller through its FIFOs |
 | `WifiBoardsTests` | Three Feathers running tests/Sketches/WifiBoards (`UBOARDSIM_WIFI_BOARDS_SKETCH` names its `.ino.merged.bin`, with its `.elf` beside it), given the commands a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6 were given (tools/measurements/wifi_boards): an unknown name, a scan, joining a board's access point, TCP, UDP, and broadcasts between boards, a wrong password, losing the access point, and finding it again, with the same events and reasons at about the same times; and, on the router, boards under one name reaching one another, a board under another name not, and boards moving to an access point started later under their name |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |

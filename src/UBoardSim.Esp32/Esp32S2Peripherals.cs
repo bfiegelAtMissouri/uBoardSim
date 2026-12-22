@@ -168,6 +168,7 @@ public sealed class Esp32S2Peripherals
             new(0x3B, "SHA", Sha, [SourceSha]),
             new(0x3C, "RSA", Rsa, [SourceRsa]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsb]),
+            .. Enumerable.Range(0, 7).Select(n => new Entry(0x81 + (uint)n, "USB_OTG", UsbOtg.Fifo(n), [])),
             new(0x16, "RMT", Rmt, [SourceRmt]),
             new(0x19, "LEDC", Ledc, [SourceLedc]),
             new(0x0F, "I2S0", I2s0, [SourceI2s0]),

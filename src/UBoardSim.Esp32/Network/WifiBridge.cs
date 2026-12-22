@@ -64,7 +64,7 @@ public sealed class WifiBridge
         public uint Receive;
     }
 
-    private readonly WifiChip chip;
+    private readonly RadioChip chip;
     private readonly VirtualAccessPoint? accessPoint;
     private readonly Link? stationLink, accessPointLink;
     private readonly FirmwareHooks hooks;
@@ -135,25 +135,25 @@ public sealed class WifiBridge
     /// <summary>Joins <paramref name="station"/> to the access point of a program running on a classic ESP32, and, if
     /// given, the program's station to <paramref name="accessPoint"/>.</summary>
     public WifiBridge(Classic.Esp32 chip, FirmwareSymbols symbols, VirtualStation station,
-        VirtualAccessPoint? accessPoint = null) : this(WifiChip.Of(chip), symbols, accessPoint, station)
+        VirtualAccessPoint? accessPoint = null) : this(RadioChip.Of(chip), symbols, accessPoint, station)
     {
     }
 
     /// <summary>Joins a program running on an ESP32-S3, as a station, to <paramref name="accessPoint"/>, and, if given,
     /// <paramref name="station"/> to the program's access point.</summary>
     public WifiBridge(Esp32S3 chip, FirmwareSymbols symbols, VirtualAccessPoint accessPoint,
-        VirtualStation? station = null) : this(WifiChip.Of(chip), symbols, accessPoint, station)
+        VirtualStation? station = null) : this(RadioChip.Of(chip), symbols, accessPoint, station)
     {
     }
 
-    public WifiBridge(WifiChip chip, FirmwareSymbols symbols, VirtualAccessPoint? accessPoint, VirtualStation? station)
+    public WifiBridge(RadioChip chip, FirmwareSymbols symbols, VirtualAccessPoint? accessPoint, VirtualStation? station)
         : this(chip, symbols, new WirelessNetwork(accessPoint), station)
     {
     }
 
     /// <summary>Puts a program on <paramref name="network"/>, which other boards may share, and, if given,
     /// <paramref name="station"/> on the program's access point.</summary>
-    public WifiBridge(WifiChip chip, FirmwareSymbols symbols, WirelessNetwork network, VirtualStation? station)
+    public WifiBridge(RadioChip chip, FirmwareSymbols symbols, WirelessNetwork network, VirtualStation? station)
     {
         this.chip = chip;
         this.network = network;
@@ -165,13 +165,7 @@ public sealed class WifiBridge
         if (null != accessPoint) stationLink = new Link(accessPoint);
         if (null != station) accessPointLink = new Link(station);
         hooks = new FirmwareHooks(chip.Cores, chip.Read8);
-        // A small function's closing RETW.N returns for a hook: one in internal RAM if there is one (it can run while
-        // the flash cache is off), else one in flash.
-        foreach (bool internalRam in new[] { true, false })
-            foreach (var (address, size) in symbols.Sized)
-                if (8 <= size && 24 >= size &&
-                    internalRam == (chip.InstructionRamLow <= address && chip.InstructionRamHigh > address))
-                    hooks.AddReturnCandidate(address, size);
+        hooks.AddReturnCandidates(symbols, chip);
         var missing = new List<string>();
         uint Need(string name)
         {

@@ -1,0 +1,82 @@
+# uBoardSim Bluetooth radio 1; ESP32-C3 rev 4; ESP-IDF v5.5.5; controller running; lost 0
+0c03 Reset                                      -                        -> 0e0405030c00 427 us
+1001 Read Local Version                         -                        -> 0e0c0501100009160009e5021600 62 us
+1002 Read Local Supported Commands              -                        -> 0e44050210002000800000c000000000e40000002822000000000000040000f7ffff7f00000030f0ffffffffff07000000000000000000000000000000000000000000000000 61 us
+1003 Read Local Supported Features              -                        -> 0e0c050310000000000060000000 57 us
+1004 Read Local Extended Features               -                        -> 0e0405041001 45 us
+1005 Read Buffer Size                           -                        -> 0e0405051001 44 us
+2002 LE Read Buffer Size                        -                        -> 0e0705022000fb000c 56 us
+2003 LE Read Local Supported Features           -                        -> 0e0c05032000fff9010800000000 61 us
+2007 LE Read Advertising Channel Tx Power       -                        -> 0e050507200009 59 us
+200f LE Read Filter Accept List Size            -                        -> 0e05050f20000c 58 us
+201c LE Read Supported States                   -                        -> 0e0c051c2000ffffffffff030000 66 us
+2018 LE Rand                                    -                        -> 0e0c05182000ef5297eae55f5843 68 us
+2023 LE Read Suggested Default Data Length      -                        -> 0e08052320001b004801 67 us
+202a LE Read Resolving List Size                -                        -> 0e05052a20000a 62 us
+202f LE Read Maximum Data Length                -                        -> 0e0c052f2000fb009042fb009042 66 us
+203a LE Read Maximum Advertising Data Length    -                        -> 0e06053a200c7206 67 us
+203b LE Read Number of Advertising Sets         -                        -> 0e05053b200c00 68 us
+204a LE Read Periodic Advertiser List Size      -                        -> 0e05054a200c0c 70 us
+204b LE Read Transmit Power                     -                        -> 0e06054b2000e815 74 us
+204c LE Read RF Path Compensation               -                        -> 0e08054c200000000000 71 us
+2060 LE Read Buffer Size v2                     -                        -> 0e0405602001 54 us
+0c6c Read LE Host Support                       -                        -> 0e04056c0c01 44 us
+0c7b Read Authenticated Payload Timeout         -                        -> nothing None us
+# encryption: the zero key and block, and FIPS-197's example (both least significant octet first)
+2017 LE Encrypt                                 0000000000000000000000000000000000000000000000000000000000000000 -> 0e14051720002e2b34ca59fa4c883b2c8aefd44be966 172 us
+2017 LE Encrypt                                 0f0e0d0c0b0a09080706050403020100ffeeddccbbaa99887766554433221100 -> 0e14051720005ac5b47080b7cdd830047b6ad8e0c469 98 us
+# settings
+0c01 Set Event Mask                             908800020080003d         -> 0e0405010c00 60 us
+0c63 Set Event Mask Page 2                      0000800000000000         -> 0e0405630c00 58 us
+2001 LE Set Event Mask                          ffffff7f00000000         -> 0e0405012000 60 us
+0c33 Host Buffer Size                           ff000018000000           -> 0e0405330c00 60 us
+0c31 Set Controller To Host Flow Control        01                       -> 0e0405310c00 57 us
+2024 LE Write Suggested Default Data Length     fb004808                 -> 0e0405242000 67 us
+2031 LE Set Default PHY                         000303                   -> 0e0405312000 72 us
+202e LE Set Resolvable Private Address Timeout  8403                     -> 0e04052e2000 69 us
+202d LE Set Address Resolution Enable           01                       -> 0e04052d2000 67 us
+202d LE Set Address Resolution Enable           00                       -> 0e04052d2000 65 us
+204d LE Write RF Path Compensation              00000000                 -> 0e04054d2000 74 us
+2074 LE Set Host Feature                        2001                     -> 0e0405742001 54 us
+# wrong lengths, unknown commands, out of turn
+2005 LE Set Random Address, short               0102                     -> 0e0405052012 48 us
+20ff LE unknown                                 -                        -> 0e0405ff2001 54 us
+3801 unknown group                              -                        -> 0e0405013801 43 us
+0401 Inquiry                                    0000000000               -> 0e0405010401 44 us
+1405 Read RSSI, no connection                   0000                     -> 0e0705051402000000 48 us
+0406 Disconnect, no connection                  000013                   -> 0f0400050604 43 us
+     also evt 050400000013
+200e LE Create Connection Cancel, none          -                        -> 0e04050e2000 67 us
+2013 LE Connection Update, none                 0000180028000000900100000000 -> 0f0402051320 45 us
+2016 LE Read Remote Features, none              0000                     -> 0f0402051620 45 us
+2030 LE Read PHY, none                          0000                     -> 0e080530200200000000 55 us
+2006 LE Set Advertising Enable, random address not set a000a0000001000000000000000700 -> 0e0405062000 107 us
+200a   enable                                   01                       -> 0e04050a2012 71 us
+200a   disable                                  00                       -> 0e04050a2000 59 us
+2006 LE Set Advertising Parameters, interval too short 100010000000000000000000000700 -> 0e0405062000 66 us
+2006 LE Set Advertising Parameters, no channel  a000a0000000000000000000000000 -> 0e0405062012 63 us
+2006 LE Set Advertising Parameters, min above max c800a0000000000000000000000700 -> 0e0405062012 63 us
+2006 LE Set Advertising Parameters              a000a0000000000000000000000700 -> 0e0405062000 66 us
+2008 LE Set Advertising Data                    0302010600000000000000000000000000000000000000000000000000000000 -> 0e0405082000 82 us
+2008 LE Set Advertising Data, too long          2000000000000000000000000000000000000000000000000000000000000000 -> 0e0405082012 56 us
+200a LE Set Advertising Enable                  01                       -> 0e04050a2000 204 us
+200a   again                                    01                       -> 0e04050a200c 62 us
+2006   parameters meanwhile                     a000a0000000000000000000000700 -> 0e040506200c 63 us
+2005   random address meanwhile                 0102030405c6             -> 0e040505200c 76 us
+2039   an extended command                      0000                     -> 0e040539200c 63 us
+200a   disable                                  00                       -> 0e04050a2000 93 us
+200a   disable again                            00                       -> 0e04050a2000 58 us
+200b LE Set Scan Parameters, window above interval 01100020000000           -> 0e04050b2012 79 us
+200b LE Set Scan Parameters                     00a00010000000           -> 0e04050b2000 73 us
+200c LE Set Scan Enable                         0000                     -> 0e04050c2000 70 us
+2041   extended scan parameters after legacy ones 0000010060003000         -> 0e040541200c 78 us
+# extended commands after a reset
+0c03 Reset                                      -                        -> 0e0405030c00 468 us
+2036 LE Set Extended Advertising Parameters     001300a00000a00000070000000000000000007f0100010000 -> 0e050536200009 152 us
+2037 LE Set Extended Advertising Data           00030103020106           -> 0e0405372000 109 us
+2039 LE Set Extended Advertising Enable         010100000000             -> 0e0405392000 222 us
+200a   a legacy command                         00                       -> 0e04050a200c 68 us
+2039   disable                                  0000                     -> 0e0405392000 91 us
+203d   clear                                    -                        -> 0e04053d2000 88 us
+2041 LE Set Extended Scan Parameters            00000100a0001000         -> 0e0405412000 93 us
+0c03 Reset                                      -                        -> 0e0405030c00 417 us

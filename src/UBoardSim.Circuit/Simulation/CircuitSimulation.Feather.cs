@@ -43,18 +43,19 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
-        // The access point's and its clients' timers (DHCP, TCP), in the board's time.
-        private const ulong WifiPollCycles = Esp32S3Peripherals.CpuHz / 1000;
+        // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
+        private const ulong RadioPollCycles = Esp32S3Peripherals.CpuHz / 1000;
 
-        private ulong nextWifiPoll;
+        private ulong nextRadioPoll;
 
         protected override void RunRound()
         {
             Chip.RunRound();
-            if (Session.Wifi is { } wifi && nextWifiPoll <= Chip.Cycles)
+            if (nextRadioPoll <= Chip.Cycles)
             {
-                nextWifiPoll = Chip.Cycles + WifiPollCycles;
-                wifi.Poll();
+                nextRadioPoll = Chip.Cycles + RadioPollCycles;
+                Session.Wifi?.Poll();
+                Session.Bluetooth?.Poll();
             }
         }
 
@@ -104,6 +105,9 @@ public sealed partial class CircuitSimulation
         Project.Wifi is { Name.Length: > 0 } wifi
             ? new UBoardSim.Esp32.Network.VirtualAccessPoint { Ssid = wifi.Name, Password = 0 == wifi.Password.Length ? null : wifi.Password }
             : new UBoardSim.Esp32.Network.VirtualAccessPoint());
+
+    /// <summary>The Bluetooth LE radio channel the design's boards share.</summary>
+    public UBoardSim.Esp32.Bluetooth.BleAir BluetoothAir { get; } = new();
 
     /// <summary>The Feathers' pull-up resistors on SCL and SDA.</summary>
     public const double FeatherI2cPullUpOhms = 10_000;
@@ -170,14 +174,16 @@ public sealed partial class CircuitSimulation
         }
         // With no program, the chip runs its ROM over an erased flash, as a blank board does.
         session ??= new FirmwareFeather(rom, new FlashPlan([], "an erased flash"), layout, false, mac);
-        // The board's Wi-Fi, on the design's network. A compiled program needs its symbol table beside it (sketch.ino.elf).
+        // The board's Wi-Fi, on the design's network, and its Bluetooth. A compiled program needs its symbol table beside it (sketch.ino.elf).
         if (session is CircuitPythonFeather python)
         {
             python.EnableWifi(WifiNetwork);
+            python.EnableBluetooth(BluetoothAir);
         }
         else if (null != part.Program && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
         {
             session.EnableWifi(symbols, WifiNetwork);
+            session.EnableBluetooth(symbols, BluetoothAir);
         }
         var board = session.Board;
         var esp = new FeatherInCircuit(part.Id, session);

@@ -982,13 +982,12 @@ measurement; the others follow from the manual and the headers.
   0xC800. The RTC I2C controller's SCL timing registers and its command registers CMD0 to CMD13 read 0 at reset where
   the header's values are not (CMD0 0x903, for example); 21 of its registers in all.
 - **S3-24. Blocks with no model.** The Wi-Fi radio answers only what ESP-IDF's driver waits for at start-up (the
-  README's Wi-Fi entry), and Bluetooth is absent. These blocks are register memory: the SDIO slave (HINF at 0x6000B000,
+  README's Wi-Fi entry), and Bluetooth is modeled at the controller's functions (S3-26), not its radio. These blocks are register memory: the SDIO slave (HINF at 0x6000B000,
   SLC at 0x60018000, and SLCHOST at 0x60015000), APB_CTRL (SYSCON, 0x60026000: the flash and SRAM access attributes,
   CLK_OUT_EN, SPI_MEM_ECC_CTRL, and the retention controls; 31 registers read 0 at reset where the header's values are
   not), PERI_BACKUP (0x6002A000, which saves peripheral registers in light sleep), and Assist Debug (0x600CE000: the
   stack pointer and memory region monitors and PC logging). USB_WRAP (0x60039000) acts only through OTG_CONF's PHY_SEL,
-  and OTG_CONF reads 0 at reset where the header gives 0x1C0000. The USB-OTG controller has no host mode and moves data
-  only by its internal DMA, not through the FIFO registers. Table 4.3-3 lists the RTC slow memory at 0x60021000 to
+  and OTG_CONF reads 0 at reset where the header gives 0x1C0000. The USB-OTG controller has no host mode. Table 4.3-3 lists the RTC slow memory at 0x60021000 to
   0x60022FFF as well as at 0x50000000; here 0x60021000 to 0x60022FFF is register memory, separate from the memory at
   0x50000000, that takes only 32-bit accesses.
 - **S3-25. Arduino Nano ESP32.** `ArduinoNanoEsp32` takes its pin map from the arduino-esp32 core's variant (3.3.12:
@@ -1016,6 +1015,13 @@ measurement; the others follow from the manual and the headers.
     left; neither is checked against the board.
   - LED_BUILTIN lighting while GPIO48 drives high is Arduino's convention (Blink), not checked against the schematic;
     the boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
+- **S3-26. Bluetooth LE.** `BleController` stands in for Espressif's controller. Left: phones and computers cannot reach a board
+  (Order of work, item 1); the windows for one board (Feather, Nano ESP32) have no Bluetooth; the resolving list is kept but
+  private addresses are not resolved, so a bonded peer that changes its address is not recognized; periodic advertising, the
+  coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
+  the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
+  board); every board hears every other at -50 dBm and no packet is lost; and Bluetooth and Wi-Fi do not share the
+  radio's time. Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
 
 ## ESP32
 
@@ -1642,11 +1648,15 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
-   host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
-   board. There is no simulated phone. Students write phone apps of their own, of any kind, so standard scanning,
-   connecting, services, pairing, and notifications have to work without knowing the app. An ESP32 board with a sketch
-   in a phone's place tests it; a real phone is the last check.
+1. Bluetooth LE for the Feathers (S3-26), out of the simulator, so that students' own phone apps, of any kind, reach a board.
+   First through the computer's own Bluetooth, on Windows, which most students have, then on the Mac: the computer
+   offers the board's services as its own and passes on what the phone does. Its limits: Windows sends the computer's name
+   in place of the board's and refuses the Device Information service (Microsoft's documentation, not tried here); macOS
+   sends the board's name if it has 8 letters or fewer beside one 128-bit service (heard with a Feather), and refuses the
+   Battery, Device Information, Current Time, and HID services; neither sends a program's own advertising data. So an app has to look for a
+   service, not a name. Then through an ESP32 board on USB as the radio (`tools/bluetooth_radio`), which has none of these
+   limits: a team of three has one board. There is no simulated phone; an ESP32 board takes a phone's place in the
+   tests, and a real phone is the last check. Then the ESP32-C3 (XIAO).
 2. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the

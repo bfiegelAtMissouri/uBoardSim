@@ -84,6 +84,7 @@ public abstract class FeatherSession
         Board.RunSeconds(seconds);
         Seconds += seconds;
         Wifi?.Poll();
+        Bluetooth?.Poll();
     }
 
     /// <summary>The access point the program joins as a Wi-Fi station, once <see cref="EnableWifi"/> has put it
@@ -109,12 +110,30 @@ public abstract class FeatherSession
 
     private IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.WirelessNetwork network, Network.VirtualStation station)
     {
-        var bridge = new Network.WifiBridge(Network.WifiChip.Of(Board.Chip), symbols, network, station);
+        var bridge = new Network.WifiBridge(Network.RadioChip.Of(Board.Chip), symbols, network, station);
         if (0 < bridge.Missing.Count) return bridge.Missing;
         AccessPoint = network.Router;
         Station = station;
         Wifi = bridge;
         return [];
+    }
+
+    /// <summary>The board's Bluetooth, once <see cref="EnableBluetooth"/> has given it a controller.</summary>
+    public Bluetooth.BluetoothBridge? Bluetooth { get; private set; }
+
+    /// <summary>Gives the board's program a Bluetooth LE controller on <paramref name="air"/>, which other boards may share,
+    /// using the program's symbol table. Returns the names the table lacks, empty if the controller is in place.</summary>
+    public IReadOnlyList<string> EnableBluetooth(FirmwareSymbols symbols, Bluetooth.BleAir air)
+    {
+        if (!UBoardSim.Esp32.Bluetooth.BluetoothBridge.IsIn(symbols)) return ["esp_bt_controller_init"];
+        var chip = Network.RadioChip.Of(Board.Chip);
+        // ESP-IDF gives Bluetooth the third of the chip's four addresses.
+        byte[] address = [.. chip.Mac()];
+        address[5] += 2;
+        Array.Reverse(address);
+        var bridge = new Bluetooth.BluetoothBridge(chip, symbols, new Bluetooth.BleController(air, address));
+        if (0 == bridge.Missing.Count) Bluetooth = bridge;
+        return bridge.Missing;
     }
 
     /// <summary>Opens a TCP connection to the board's <paramref name="port"/>: from the access point the board joined,

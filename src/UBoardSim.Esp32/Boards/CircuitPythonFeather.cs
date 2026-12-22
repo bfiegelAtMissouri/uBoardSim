@@ -72,6 +72,10 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// <summary>Puts CircuitPython on <paramref name="network"/>, as the other overload does on one of its own.</summary>
     public bool EnableWifi(Network.WirelessNetwork network) => null != symbols && 0 == EnableWifi(symbols(), network).Count;
 
+    /// <summary>Gives CircuitPython a Bluetooth LE controller on <paramref name="air"/> (see
+    /// <see cref="FeatherSession.EnableBluetooth"/>). Returns whether it could: it needs a release the app ships.</summary>
+    public bool EnableBluetooth(Bluetooth.BleAir air) => null != symbols && 0 == EnableBluetooth(symbols(), air).Count;
+
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {
         board.LoadFlash(0, firmware);

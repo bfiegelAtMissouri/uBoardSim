@@ -1,0 +1,25 @@
+# uBoardSim Bluetooth radio 1; ESP32-S3 rev 2; ESP-IDF v5.5.5; controller running; lost 0
+asked after 0 ms: 2.9 request to the controller; 51.8 event 13050101000100; 101.2 data 03f700
+   board: 2238 connect failed
+asked after 0 ms: 0.8 request to the controller; 51.8 event 13050101000100; 101.2 data 03f700
+   board: 2354 connect failed
+asked after 5 ms: 8.1 request to the controller; 51.8 event 13050101000100; 101.2 data 03f700
+   board: 2264 connect failed
+asked after 5 ms: 8.5 request to the controller; 51.8 event 13050101000100; 101.2 data 03f700
+   board: 2235 connect failed
+asked after 20 ms: 30.9 request to the controller; 51.8 event 13050101000100; 101.2 data 03f700
+   board: 2230 connect failed
+asked after 20 ms: 30.2 request to the controller; 51.8 event 13050101000100; 101.2 data 03f700
+   board: 2249 connect failed
+asked after 40 ms: 46.4 request to the controller; 51.8 event 13050101000100; 101.3 data 03f700
+   board: 2264 connect failed
+asked after 40 ms: 51.6 request to the controller; 102.3 event 13050101000100; 151.8 data 03f700
+   board: 2306 connect failed
+asked after 60 ms: 64.2 request to the controller; 102.3 event 13050101000100; 151.8 data 03f700
+   board: 2218 connect failed
+asked after 60 ms: 70.8 request to the controller; 102.3 event 13050101000100; 151.8 data 03f700
+   board: 2310 connect failed
+asked after 100 ms: 109.8 request to the controller; 151.8 event 13050101000100; 201.3 data 03f700
+   board: 2352 connect failed
+asked after 100 ms: 107.7 request to the controller; 151.8 event 13050101000100; 201.3 data 03f700
+   board: 2257 connect failed

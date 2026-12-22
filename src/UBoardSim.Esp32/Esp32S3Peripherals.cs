@@ -198,6 +198,7 @@ public sealed class Esp32S3Peripherals
             new(0x24, "SPI2", GpSpi[0], [SourceSpi2]),
             new(0x25, "SPI3", GpSpi[1], [SourceSpi3]),
             new(0x80, "USB_OTG", UsbOtg, [SourceUsbOtg]),
+            .. Enumerable.Range(0, 7).Select(n => new Entry(0x81 + (uint)n, "USB_OTG", UsbOtg.Fifo(n), [])),
             new(0x19, "LEDC", Ledc, [SourceLedc]),
             new(0x17, "PCNT", Pcnt, [SourcePcnt]),
             new(0x0F, "I2S0", I2s[0], [SourceI2s0]),

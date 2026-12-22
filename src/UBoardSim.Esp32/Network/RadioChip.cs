@@ -5,9 +5,9 @@ using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Network;
 
-/// <summary>What <see cref="WifiBridge"/> needs of a chip: its cores, its memory a byte at a time, its time, its
-/// resets, and where its internal RAM's code is (where the bridge looks for a function to return through).</summary>
-public sealed class WifiChip
+/// <summary>What <see cref="WifiBridge"/> and <see cref="Bluetooth.BluetoothBridge"/> need of a chip: its cores, its memory a byte at a time, its time, its
+/// resets, and where its internal RAM's code is (where a bridge looks for a function to return through).</summary>
+public sealed class RadioChip
 {
     public required IReadOnlyList<XtensaCpu> Cores { get; init; }
 
@@ -44,7 +44,7 @@ public sealed class WifiChip
         return bytes;
     }
 
-    public static WifiChip Of(Classic.Esp32 chip) => new()
+    public static RadioChip Of(Classic.Esp32 chip) => new()
     {
         Cores = chip.Cores,
         Read8 = chip.Bus.Read8,
@@ -56,7 +56,7 @@ public sealed class WifiChip
         InstructionRamHigh = 0x400A_0000,
     };
 
-    public static WifiChip Of(Esp32S3 chip) => new()
+    public static RadioChip Of(Esp32S3 chip) => new()
     {
         Cores = chip.Cores,
         Read8 = chip.Bus.Read8,

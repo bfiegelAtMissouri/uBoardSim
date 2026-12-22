@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Esp32.Firmware;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Network;
@@ -63,6 +64,17 @@ public sealed class FirmwareHooks
     public void AddReturnCandidate(uint functionStart, uint size)
     {
         if (5 <= size) stubCandidates.Add(functionStart + size - 2);
+    }
+
+    /// <summary>Looks through a program's table for the small functions that <see cref="AddReturnCandidate"/> takes: one in
+    /// internal RAM if there is one (it can run while the flash cache is off), else one in flash.</summary>
+    public void AddReturnCandidates(FirmwareSymbols symbols, RadioChip chip)
+    {
+        foreach (bool internalRam in new[] { true, false })
+            foreach (var (address, size) in symbols.Sized)
+                if (8 <= size && 24 >= size &&
+                    internalRam == (chip.InstructionRamLow <= address && chip.InstructionRamHigh > address))
+                    AddReturnCandidate(address, size);
     }
 
     /// <summary>Forgets the routines in progress, as after the chip resets.</summary>
