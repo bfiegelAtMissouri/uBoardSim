@@ -82,6 +82,22 @@ public sealed class Netlist
         return new GridPoint(part.X + x, part.Y + y);
     }
 
+    /// <summary>The pins a wire joins: its two ends, or for a cable between two sockets each of its conductors' ends.</summary>
+    private static IEnumerable<(PinRef One, PinRef Other)> Conductors(Dictionary<string, PartDefinition> definitions, PinRef from, PinRef to)
+    {
+        var one = definitions.GetValueOrDefault(from.Part)?.Socket(from.Pin);
+        var other = definitions.GetValueOrDefault(to.Part)?.Socket(to.Pin);
+        if (null == one && null == other)
+        {
+            return [(from, to)];
+        }
+        if (null == one || null == other || one.Conductors.Count != other.Conductors.Count)
+        {
+            throw new FormatException($"A cable from {from} to {to} does not end at two sockets of one kind.");
+        }
+        return one.Conductors.Zip(other.Conductors, (a, b) => (new PinRef(from.Part, a), new PinRef(to.Part, b)));
+    }
+
     public static Netlist Build(Project project, PartLibrary library)
     {
         var pins = new List<PinRef>();
@@ -131,10 +147,13 @@ public sealed class Netlist
         }
         foreach (var wire in project.Wires)
         {
-            int from = IndexOf(PinRef.Parse(wire.From)), to = IndexOf(PinRef.Parse(wire.To));
-            Union(from, to);
-            touched[from] = true;
-            touched[to] = true;
+            foreach (var (one, other) in Conductors(definitions, PinRef.Parse(wire.From), PinRef.Parse(wire.To)))
+            {
+                int from = IndexOf(one), to = IndexOf(other);
+                Union(from, to);
+                touched[from] = true;
+                touched[to] = true;
+            }
         }
 
         var holes = new Dictionary<GridPoint, List<int>>();

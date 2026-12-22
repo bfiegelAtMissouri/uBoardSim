@@ -35,6 +35,19 @@ public static partial class PartArt
         ? new Rect(-0.1, 0.8 + 2.75 * index, 1.5, 1.0)
         : new Rect(2.35, 1.5, 1.1, 0.9);
 
+    /// <summary>The part's sockets for cables, which look like STEMMA QT's: black, with four contacts.</summary>
+    public static void DrawSockets(DrawingContext context, PartDefinition definition)
+    {
+        foreach (var socket in definition.Sockets)
+        {
+            context.DrawRectangle(Brushes.Black, new Pen(Brushes.LightGray, 0.06), new Rect(socket.X - 0.35, socket.Y - 0.85, 0.7, 1.7), 0.1, 0.1);
+            for (int i = 0; socket.Conductors.Count > i; ++i)
+            {
+                context.DrawRectangle(Brushes.Goldenrod, null, new Rect(socket.X - 0.2, socket.Y - 0.66 + 0.4 * i, 0.4, 0.12));
+            }
+        }
+    }
+
     private static void DrawFeather(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
     {
         var layout = EspParts.FeatherLayout(definition.Type)!;

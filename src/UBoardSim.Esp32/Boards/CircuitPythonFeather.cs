@@ -123,7 +123,7 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// </summary>
     public void UseDrive(Action<FatVolume> use, bool write, Action<bool>? done = null)
     {
-        if (0 == Seconds)
+        if (0 == Board.Chip.Cycles)
         {
             // Changes go to a copy, which replaces the partition only if they all worked.
             var (offset, size) = Board.FatPartition()!.Value;

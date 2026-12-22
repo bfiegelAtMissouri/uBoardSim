@@ -56,6 +56,21 @@ public static class ModuleCatalog
         return new PartDefinition { Type = type, Title = title, Pins = header.Pins, Category = category };
     }
 
+    /// <summary>An Adafruit I2C breakout with its header and a STEMMA QT socket at each side, so that boards chain.</summary>
+    private static PartDefinition StemmaRow(string type, string title, string category, params string[] pins) =>
+        StemmaRow(type, title, category, (-1, pins.Length, -3), pins);
+
+    private static PartDefinition StemmaRow(string type, string title, string category, (int Left, int Right, int Row) sockets, string[] pins)
+    {
+        string[] conductors = ["GND", "VIN", "SDA", "SCL"];
+        return new PartDefinition
+        {
+            Type = type, Title = title, Pins = PartLibrary.Header(type, title, pins).Pins, Category = category,
+            Sockets = [new CableSocket(CableSocket.Stemma, sockets.Left, sockets.Row, conductors),
+                new CableSocket(CableSocket.SecondStemma, sockets.Right, sockets.Row, conductors)],
+        };
+    }
+
     private static PartDefinition DipPart(string type, string title, string category, int width, string?[] pins,
         string? marking = null)
     {
@@ -253,7 +268,7 @@ public static class ModuleCatalog
                 ],
                 "I2C address 0x77. It reads the temperature to 0.1 °C and the pressure to 1 Pa, with the datasheet's " +
                 "example calibration." + I2cNote),
-            new(Row("bme280", "BME280 temperature, humidity, and pressure sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("bme280", "BME280 temperature, humidity, and pressure sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     Temperature(),
                     new ControlSpec("pressure", "Pressure", ControlKind.Slider, 1013.25)
@@ -262,7 +277,7 @@ public static class ModuleCatalog
                         { Minimum = 0, Maximum = 100, Unit = "%", Decimals = 0 },
                 ],
                 "I2C address 0x77 (as Adafruit's breakout), the sensor of the Feather projects." + I2cNote),
-            new(Row("lsm6dsox", "LSM6DSOX accelerometer and gyroscope", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("lsm6dsox", "LSM6DSOX accelerometer and gyroscope", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     Axis("ax", "Acceleration X", 0, 157, "m/s²", 2),
                     Axis("ay", "Acceleration Y", 0, 157, "m/s²", 2),
@@ -273,12 +288,12 @@ public static class ModuleCatalog
                     Temperature(25),
                 ],
                 "I2C address 0x6A (as Adafruit's breakout)." + I2cNote),
-            new(Row("vl53l1x", "VL53L1X time-of-flight distance sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("vl53l1x", "VL53L1X time-of-flight distance sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [new ControlSpec("distance", "Distance to the target", ControlKind.Slider, 500)
-                    { Minimum = 0, Maximum = 4000, Unit = "mm", Decimals = 0 }],
+                    { Minimum = 0, Maximum = 5000, Unit = "mm", Decimals = 0 }],
                 "I2C address 0x29. Past 1300 mm in short distance mode, or 4000 mm in long, it reports no target." +
                 I2cNote),
-            new(Row("pmsa003i", "PMSA003I air quality (particulate matter) sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("pmsa003i", "PMSA003I air quality (particulate matter) sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     Concentration("pm1", "PM1.0", 5),
                     Concentration("pm25", "PM2.5", 8),
@@ -293,7 +308,7 @@ public static class ModuleCatalog
                 "Adafruit's PMSA003I breakout (STEMMA QT). I2C address 0x12. A read returns the sensor's 32-byte frame " +
                 "with the concentrations (the standard-particle and environment values are both those set) and the " +
                 "particle counts per 0.1 L." + I2cNote),
-            new(Row("ltr390", "LTR-390UV ultraviolet and ambient light sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("ltr390", "LTR-390UV ultraviolet and ambient light sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     new ControlSpec("lux", "Illuminance", ControlKind.Slider, 300)
                         { Minimum = 0, Maximum = 100_000, Unit = "lx", Decimals = 0 },
@@ -399,8 +414,8 @@ public static class ModuleCatalog
                 "GND). Each rising edge of STEP moves a microstep (MS1 to MS3: full, 1/2, 1/4, 1/8, 1/16), forward " +
                 "with DIR high. Connect 1A, 1B, 2A, 2B to the stepper motor's A+, A-, B+, B-. GND and GND2 are " +
                 "joined."),
-            new(Row("drv2605l", "Haptic motor driver with vibration motor (DRV2605L)", Motors,
-                    "VIN", "GND", "SCL", "SDA", "IN", "OUT-", "OUT+"),
+            new(StemmaRow("drv2605l", "Haptic motor driver with vibration motor (DRV2605L)", Motors, (0, 6, -6),
+                    ["VIN", "GND", "SCL", "SDA", "IN", "OUT-", "OUT+"]),
                 [],
                 "Adafruit's DRV2605L breakout (STEMMA QT) with an ERM coin vibration motor on OUT+ and OUT-. I2C " +
                 "address 0x5A. It starts in standby; the Adafruit_DRV2605 library takes it out, selects a ROM " +

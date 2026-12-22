@@ -273,6 +273,7 @@ public partial class MainView : UserControl
     public static IReadOnlyList<(string Name, string Title)> Examples { get; } =
     [
         ("tic-tac-toe", "_Tic-Tac-Toe"),
+        ("feather-i2c-sensors", "_Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython"),
         ("lab1-555-clock", "Lab 1: 555 clock, too fast to see blink"),
         ("lab2-binary-counter", "Lab 2: Slow 555 clock counting in binary on four LEDs"),
         ("lab3-priority-encoder", "Lab 3: Priority encoder from gates, with a NAND-only A0"),
@@ -296,6 +297,53 @@ public partial class MainView : UserControl
             ?? throw new ArgumentException($"There is no example \"{name}\".", nameof(name));
         using var reader = new StreamReader(stream);
         Show(Project.FromJson(reader.ReadToEnd()), $"{name}.ubsim", null);
+        if (ExampleProgram(name) is { } program && Canvas.Project.Parts.Find(part => null != EspParts.FeatherLayout(part.Type)) is { } board
+            && SetEspProgram(board, Path.GetFileName(program), program, false))
+        {
+            board.Program = program.Replace('\\', '/');
+            Message($"This example's program is {program}, with its libraries in the lib folder beside it. Edit it with any editor; when you " +
+                "save it, the running board starts it anew. To go back to the program as it came, delete the file and open the example again.");
+        }
+    }
+
+    /// <summary>Where the examples' files go, for the user to edit; a folder in the user's documents.</summary>
+    public static string ExamplesFolder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "uBoardSim examples");
+
+    /// <summary>Puts an example's program and its libraries into a folder of its own, leaving files that are there already, and
+    /// returns the program's path; null if the example has none, or no folder can be written.</summary>
+    private string? ExampleProgram(string name)
+    {
+        string prefix = $"UBoardSim.App.ExampleFiles.{name}/";
+        var assembly = Assembly.GetExecutingAssembly();
+        var files = assembly.GetManifestResourceNames().Where(file => file.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        if (0 == files.Count || OperatingSystem.IsBrowser())
+        {
+            return null;
+        }
+        string folder = Path.Combine(ExamplesFolder, name);
+        try
+        {
+            foreach (string file in files)
+            {
+                // The folders inside are named with the building computer's separators.
+                string path = Path.Combine(folder, file[prefix.Length..].Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(path))
+                {
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                using var from = assembly.GetManifestResourceStream(file)!;
+                using var to = File.Create(path);
+                from.CopyTo(to);
+            }
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Message($"The example's program could not be written to {folder}: {problem.Message}");
+            return null;
+        }
+        return Path.Combine(folder, "code.py");
     }
 
     private void OnNew(object? sender, RoutedEventArgs e) => NewProject();
@@ -1202,8 +1250,10 @@ public partial class MainView : UserControl
             .Select(part => (part.Id, State: run.Led(part.Id))).Where(led => null != led.State).ToList();
         var reversedReported = new HashSet<string>();
         int solverReported = 0;
+        var saved = OperatingSystem.IsBrowser() ? null : new ProgramWatch(simulation, espPrograms, text => Dispatcher.UIThread.Post(() => Message(text)));
         runner.Ticked += () =>
         {
+            saved?.Look();
             for (; solverReported < simulation.SolverWarnings.Count; ++solverReported)
             {
                 Message(simulation.SolverWarnings[solverReported]);
@@ -1851,7 +1901,8 @@ public partial class MainView : UserControl
         }
         else if (Canvas.SelectedWire is { } wire)
         {
-            Heading("Wire");
+            bool cable = Canvas.IsCable(wire);
+            Heading(cable ? "STEMMA QT cable" : "Wire");
             Field("From", new TextBlock { Text = wire.From });
             Field("To", new TextBlock { Text = wire.To });
             var colors = new ComboBox { ItemsSource = BreadboardCanvas.WireColorNames, SelectedItem = wire.Color,
@@ -1865,7 +1916,14 @@ public partial class MainView : UserControl
                     OnEdited();
                 }
             };
-            Field("Color", colors);
+            if (cable)
+            {
+                Note("It joins the two boards' GND, power, SDA, and SCL.");
+            }
+            else
+            {
+                Field("Color", colors);
+            }
             Note("Drag the wire to add a bend there; drag a bend to move it; double-click a bend to remove it.");
             Note("Shift and drag the wire, or press the arrow keys, to move the whole wire; each end goes to the hole under it.");
         }

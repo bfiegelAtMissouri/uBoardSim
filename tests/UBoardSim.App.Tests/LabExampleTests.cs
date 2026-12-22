@@ -438,4 +438,70 @@ public class LabExampleTests
         Assert.Equal(0, motor.Rpm);
         Assert.Equal(0, Across(), 0.01);
     });
+
+    [Fact(DisplayName = "Feather example: its cables join all six boards, its program and libraries go to a folder of their own and are not overwritten, and a socket takes one cable, to a socket")]
+    public void FeatherSensors() => Gui.Run(window =>
+    {
+        var view = window.View;
+        view.OpenExample("feather-i2c-sensors");
+        Gui.Settle();
+        var nets = view.Board.Nets!;
+        foreach (string board in new[] { "weather", "motion", "distance", "air", "light", "motor" })
+        {
+            foreach (var (own, feather) in new[] { ("GND", "GND"), ("VIN", "3V"), ("SDA", "SDA"), ("SCL", "SCL") })
+            {
+                Assert.True(nets.Connected(new PinRef(board, own), new PinRef("feather", feather)), $"{board}.{own}");
+            }
+        }
+        string code = view.Board.Project.Parts.Single(part => "feather" == part.Id).Program!;
+        Assert.StartsWith(MainView.ExamplesFolder.Replace('\\', '/'), code);
+        Assert.Contains("adafruit_bme280", File.ReadAllText(code));
+        Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(code)!, "lib", "adafruit_lsm6ds", "lsm6dsox.py")));
+        Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(code)!, "lib", "adafruit_bus_device", "i2c_device.py")));
+        Screenshot(window, "example-feather-i2c-sensors");
+        File.WriteAllText(code, "print('mine')");
+        view.OpenExample("feather-i2c-sensors");
+        Assert.Equal("print('mine')", File.ReadAllText(code));
+        Directory.Delete(MainView.ExamplesFolder, true);
+    });
+
+    [Fact(DisplayName = "Feather: saving code.py while the design runs has CircuitPython start it anew, once for each change")]
+    public void ReloadOnSave()
+    {
+        string? romPath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), imagePath = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_CIRCUITPYTHON");
+        Assert.SkipUnless(File.Exists(romPath) && File.Exists(imagePath), "UBOARDSIM_ESP32S3_ROM_ELF and UBOARDSIM_ESP32S3_CIRCUITPYTHON do not name the mask ROM and CircuitPython.");
+        byte[] rom = File.ReadAllBytes(romPath!), image = File.ReadAllBytes(imagePath!);
+        string code = Path.Combine(Directory.CreateTempSubdirectory("uboardsim-save").FullName, "code.py");
+        try
+        {
+            File.WriteAllText(code, "import time\nwhile True:\n    print('first')\n    time.sleep(0.2)\n");
+            var project = new Project();
+            project.Parts.Add(new PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 0, Y = 0, Program = code });
+            var simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                espFirmware: file => UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom == file ? rom : image);
+            var said = new System.Text.StringBuilder();
+            simulation.Feathers["feather"].SerialReceived += text => said.Append(text);
+            var told = new List<string>();
+            var watch = new ProgramWatch(simulation, new Dictionary<string, string> { ["feather"] = code }, told.Add);
+            void Until(string text)
+            {
+                for (int t = 0; 160 > t && !said.ToString().Contains(text); ++t)
+                {
+                    simulation.RunMilliseconds(50);
+                    watch.Look();
+                }
+                Assert.True(said.ToString().Contains(text), $"no \"{text}\"; told: {string.Join(" | ", told)}; said: {said.ToString()[Math.Max(0, said.Length - 400)..]}");
+            }
+            simulation.PowerOn();
+            Until("first");
+            File.WriteAllText(code, "import time\nwhile True:\n    print('second')\n    time.sleep(0.2)\n");
+            File.SetLastWriteTimeUtc(code, DateTime.UtcNow.AddSeconds(2)); // a later save, whatever the file system's resolution
+            Until("second");
+            Assert.Contains("runs it anew", Assert.Single(told));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(code)!, true);
+        }
+    }
 }

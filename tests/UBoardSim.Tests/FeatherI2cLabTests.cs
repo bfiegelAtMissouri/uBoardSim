@@ -118,4 +118,73 @@ public class FeatherI2cLabTests
             Directory.Delete(folder, true);
         }
     }
+
+    [Fact(DisplayName = "Feather labs: the example design's program reads its boards over STEMMA QT cables, buzzes the motor when something is near, and says when nothing is in range")]
+    public void Example()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, image = CircuitPythonFirmware.ImagePath, libraries = CircuitPythonFirmware.LibrariesPath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != image && File.Exists(image), "CircuitPython for the board is not available.");
+        Assert.SkipUnless(null != libraries && File.Exists(Path.Combine(libraries, "adafruit_drv2605.py")), "Adafruit's libraries are not available.");
+        string projects = Path.Combine(AppContext.BaseDirectory, "Projects"), folder = Directory.CreateTempSubdirectory("uboardsim-example").FullName;
+        try
+        {
+            File.Copy(Path.Combine(projects, "feather-i2c-sensors", "code.py"), Path.Combine(folder, "code.py"));
+            foreach (string file in Directory.GetFiles(libraries, "*.py", SearchOption.AllDirectories))
+            {
+                string to = Path.Combine(folder, "lib", Path.GetRelativePath(libraries, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
+            var project = Project.FromJson(File.ReadAllText(Path.Combine(projects, "feather-i2c-sensors.ubsim")));
+            project.Parts.Single(part => "feather" == part.Id).Program = Path.Combine(folder, "code.py");
+            var simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                espFirmware: file => File.ReadAllBytes(FirmwareStore.Esp32S3Rom == file ? rom! : image!));
+            Assert.Empty(simulation.Warnings);
+            var said = new StringBuilder();
+            simulation.Feathers["feather"].SerialReceived += text => said.Append(text);
+            void Until(string text, double seconds)
+            {
+                for (double t = 0; seconds > t && !said.ToString().Contains(text); t += 0.05)
+                {
+                    simulation.RunMilliseconds(50);
+                }
+                Assert.Contains(text, said.ToString());
+            }
+            simulation.PowerOn();
+            Until("Distance: 50.0 cm", 15);
+            Assert.Contains("Temperature: 22.0 C   Humidity: 45 %   Pressure: 1013 hPa", said.ToString());
+            Assert.Contains("Acceleration: 0.0, 0.0, 9.8 m/s^2", said.ToString());
+            Assert.Contains("Light: 300 lux   UV index: 1.0", said.ToString());
+            Assert.Contains("Fine dust (PM2.5): 8 ug/m^3", said.ToString());
+            Assert.False(simulation.Part<HapticMotorDriver>("motor").Chip.Playing);
+            simulation.Part<SensorControls>("distance").Set(0, 100);
+            Until("Too close!", 4);
+            simulation.RunMilliseconds(20);
+            Assert.True(simulation.Part<HapticMotorDriver>("motor").Chip.Playing);
+            simulation.Part<SensorControls>("distance").Set(0, 5000);
+            Until("nothing in range", 4);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact(DisplayName = "STEMMA QT: a cable joins two boards' ground, power, SDA, and SCL; one from a socket to a header pin is refused")]
+    public void Cable()
+    {
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "a", Type = "bme280", X = 0, Y = 0 });
+        project.Parts.Add(new PartInstance { Id = "b", Type = EspParts.FeatherS3ReverseTft, X = 20, Y = 0 });
+        project.Wires.Add(new Wire { From = "b.QT", To = "a.QT2" });
+        var nets = Netlist.Build(project, PartLibrary.Builtin());
+        foreach (var (one, other) in new[] { ("a.GND", "b.GND"), ("a.VIN", "b.3V"), ("a.SDA", "b.SDA"), ("a.SCL", "b.SCL") })
+        {
+            Assert.True(nets.Connected(PinRef.Parse(one), PinRef.Parse(other)));
+        }
+        Assert.False(nets.Connected(PinRef.Parse("a.SDA"), PinRef.Parse("a.SCL")));
+        project.Wires.Add(new Wire { From = "a.QT", To = "b.SDA" });
+        Assert.Throws<FormatException>(() => Netlist.Build(project, PartLibrary.Builtin()));
+    }
 }

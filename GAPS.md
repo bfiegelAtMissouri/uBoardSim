@@ -1460,7 +1460,10 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
     own display's too, which is slower to simulate.
   - The UARTs and I2C drive and read the pins (S3-14, S3-17), as tests/Sketches/FeatherBus checks on both boards with
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
-  - The STEMMA QT sensors the Feather window adds are not on the breadboard part.
+  - The STEMMA QT socket is powered from 3V whatever TFT_I2C_POWER is; on the board that pin switches the socket's supply and the
+    pull-ups (which are simulated).
+  - Saving a CircuitPython program while the design runs reloads it; saving another file of its folder (settings.toml, or one in
+    lib) does not, as it would on a real CIRCUITPY drive.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
     about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
     weakens, Bluetooth LE, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
@@ -1662,8 +1665,8 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. The first Feather labs: CircuitPython with Adafruit's I2C boards. A design under File > Examples with the boards wired and a
-   starter program (`FeatherI2cLabTests` reads all six).
+1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
+   show when they are written.
 2. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
 3. The peripherals the labs' ESP32 boards lack: S3-18's and S3-17's outputs on the pins, and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency.

@@ -484,6 +484,17 @@ buttons (BOOT on the TFT; D0, D1, and D2 on the Reverse TFT, D0 pulling GPIO0 lo
 to 3.3 V) are held while the mouse button is down. The Serial Monitor is the board's USB serial port. Nothing is on
 the STEMMA QT connector.
 
+**File > Examples > Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython** opens a Feather with a BME280, LSM6DSOX,
+VL53L1X, PMSA003I, LTR-390UV, and DRV2605L chained to it. Its program goes to `uBoardSim examples/feather-i2c-sensors/code.py` in
+your documents, with Adafruit's libraries in the `lib` folder beside it, as on a CIRCUITPY drive: edit it with any editor. Files that are there already are left as they are.
+
+Saving a Feather's CircuitPython program while the design runs copies it to the board, which starts it anew, as saving to a real
+CIRCUITPY drive does. (Changed libraries need Run.)
+
+These boards and the Feathers have STEMMA QT sockets. Drag from one board's socket to another's for a cable, which joins their GND,
+power, SDA, and SCL; each socket takes one cable. The header pins work too, on the breadboard. (The Feather's socket is always
+powered here; on the board, TFT_I2C_POWER switches it.)
+
 A Feather on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
 network and the internet, and any access point a board starts. A Feather's properties hold the design's network name and
 password: with a name set, a board that asks for another does not find it, and a wrong password is refused, as on a real
@@ -2710,7 +2721,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB; and a drive image carried to a new board, with code.py importing a library from lib, after a file larger than the drive was refused without changing it |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280, and the PMSA003I and LTR-390UV, on the STEMMA QT bus |
-| `FeatherI2cLabTests` | The first Feather labs on the breadboard, with both Feathers: CircuitPython with Adafruit's own libraries (tests/CircuitPythonLibraries) finding a BME280, LSM6DSOX, VL53L1X, PMSA003I, LTR-390UV, and DRV2605L on one I2C bus, reading each, following a changed value, and running the vibration motor |
+| `FeatherI2cLabTests` | The first Feather labs on the breadboard, with both Feathers: CircuitPython with Adafruit's own libraries (tests/CircuitPythonLibraries) finding a BME280, LSM6DSOX, VL53L1X, PMSA003I, LTR-390UV, and DRV2605L on one I2C bus, reading each, following a changed value, and running the vibration motor; the example design's program over STEMMA QT cables; and what a cable joins |
 | `AirQualityUvTests` | The PMSA003I's frame and checksum, and the LTR-390UV's identification, conversion timing in each mode, status clearing, and unacknowledged software reset |
 | `CircuitPythonWifiTests` | CircuitPython refused a wrong password, then joining the access point, leasing 192.168.50.2, describing the network, looking up a name the router answers, pinging the router, and exchanging a UDP datagram and a TCP connection with servers on this computer through the router's address; with settings.toml, joining at startup and its web workflow answering `/cp/version.json` over a connection from the access point; and scanning and finding the access point on channel 6, starting its own access point, which a computer joins as 192.168.4.2, and serving TCP to that computer |
 | `EspIdfWifiTests` | With `UBOARDSIM_ESP32S3_WIFI_STATION` (`tests/EspIdfPrograms/wifi_station`'s build/flasher_args.json) and the ROM, an ESP-IDF program joining the access point through its .elf file's symbols, leasing 192.168.50.2, describing the network, and answering a TCP connection from the access point |

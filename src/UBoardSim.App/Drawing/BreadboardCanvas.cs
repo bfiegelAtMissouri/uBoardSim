@@ -271,6 +271,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             using (context.PushTransform(PartMatrix(part)))
             {
                 PartArt.Draw(context, part, definition, Run);
+                PartArt.DrawSockets(context, definition);
             }
         }
         DrawPins(context, part, definition);
@@ -311,7 +312,60 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         var points = new List<Point> { from };
         points.AddRange((wire.Bends ?? []).Select(At));
         points.Add(to);
-        DrawWireLine(context, points, wire.Color, selected);
+        if (IsCable(wire))
+        {
+            DrawCable(context, points, selected);
+        }
+        else
+        {
+            DrawWireLine(context, points, wire.Color, selected);
+        }
+    }
+
+    /// <summary>Whether a wire is a cable between two sockets.</summary>
+    public bool IsCable(Wire wire) => IsSocket(SafeParse(wire.From));
+
+    private bool IsSocket(PinRef pin) => null != SocketAt(pin);
+
+    private CableSocket? SocketAt(PinRef pin) =>
+        Project.TryPart(pin.Part) is { } part ? Library.Definition(part.Type).Socket(pin.Pin) : null;
+
+    // A STEMMA QT cable's strands: ground black, power red, SDA blue, SCL yellow.
+    private static readonly string[] CableColors = ["black", "red", "blue", "yellow"];
+
+    private static void DrawCable(DrawingContext context, IReadOnlyList<Point> points, bool selected)
+    {
+        if (selected)
+        {
+            DrawLine(context, points, new Pen(Brushes.DodgerBlue, 1.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round));
+        }
+        for (int strand = 0; CableColors.Length > strand; ++strand)
+        {
+            // Side by side, straight across each segment's direction.
+            double side = 0.19 * (strand - 1.5);
+            var shifted = points.Select((point, i) =>
+            {
+                Vector along = points[Math.Min(i + 1, points.Count - 1)] - points[Math.Max(i - 1, 0)];
+                double length = Math.Max(1e-6, along.Length);
+                return point + new Vector(-along.Y, along.X) / length * side;
+            }).ToList();
+            DrawLine(context, shifted, new Pen(new SolidColorBrush(WireColors[CableColors[strand]]), 0.17, lineJoin: PenLineJoin.Round));
+        }
+    }
+
+    private static void DrawLine(DrawingContext context, IReadOnlyList<Point> points, IPen pen)
+    {
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            path.BeginFigure(points[0], false);
+            foreach (var point in points.Skip(1))
+            {
+                path.LineTo(point);
+            }
+            path.EndFigure(false);
+        }
+        context.DrawGeometry(null, pen, geometry);
     }
 
     private static PinRef SafeParse(string text)
@@ -358,7 +412,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             return null;
         }
         var definition = Library.Definition(part.Type);
-        return definition.HasPin(pin.Pin) ? At(Netlist.PinPosition(part, definition.Pin(pin.Pin))) : null;
+        return definition.WireEnd(pin.Pin) is { } end ? At(Netlist.PinPosition(part, end)) : null;
     }
 
     private static Point Snap(Point grid) => new(Math.Round(grid.X), Math.Round(grid.Y));
@@ -373,6 +427,28 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         double lengthSquared = ab.X * ab.X + ab.Y * ab.Y;
         double t = 0 == lengthSquared ? 0 : Math.Clamp(((point - a).X * ab.X + (point - a).Y * ab.Y) / lengthSquared, 0, 1);
         return Distance(point, a + ab * t);
+    }
+
+    /// <summary>Why a wire cannot go from one place to another, or null if it can: a cable goes between two sockets, each of
+    /// which takes one, and a wire between two pins.</summary>
+    private string? WhyNotWire(PinRef from, PinRef to, Wire? moving = null)
+    {
+        bool cable = IsSocket(from);
+        if (cable != IsSocket(to))
+        {
+            return "A STEMMA QT cable goes from one QT socket to another. To wire a board by hand, use its header's pins.";
+        }
+        if (!cable)
+        {
+            return null;
+        }
+        if (from.Part == to.Part)
+        {
+            return "Both sockets are on one board, where they are joined already.";
+        }
+        string[] ends = [from.ToString(), to.ToString()];
+        return Project.Wires.Find(wire => moving != wire && (ends.Contains(wire.From) || ends.Contains(wire.To))) is null
+            ? null : "That QT socket has a cable in it already.";
     }
 
     private bool HitsBody(PartInstance part, Point grid)
@@ -390,7 +466,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
     private PinDefinition? PinNear(PartInstance part, Point grid)
     {
         var definition = Library.Definition(part.Type);
-        return definition.Pins
+        return definition.Pins.Concat(definition.Sockets.Select(socket => socket.Place))
             .Select(pin => (Pin: pin, Distance: Distance(grid, At(Netlist.PinPosition(part, pin)))))
             .Where(candidate => PickRadius > candidate.Distance)
             .OrderBy(candidate => candidate.Distance)
@@ -728,7 +804,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         if (0 == dx && 0 == dy) return true;
         if (PinPoint(SafeParse(wire.From)) is not { } from || PinPoint(SafeParse(wire.To)) is not { } to) return false;
         var offset = new Vector(dx, dy);
-        if (PinAt(from + offset) is not { } newFrom || PinAt(to + offset) is not { } newTo || newFrom == newTo) return false;
+        if (PinAt(from + offset) is not { } newFrom || PinAt(to + offset) is not { } newTo || newFrom == newTo || null != WhyNotWire(newFrom, newTo, wire)) return false;
         wire.From = newFrom.ToString();
         wire.To = newTo.ToString();
         wire.Bends = wire.Bends?.Select(bend => new GridPoint(bend.X + dx, bend.Y + dy)).ToList();
@@ -879,7 +955,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 BeginLegDrag(part, pin.Name);
             }
-            else if (null != pin && (PinContact.Hole == pin.Contact || !InHole(part, pin)))
+            else if (null != pin && (PinContact.Leg != pin.Contact || !InHole(part, pin)))
             {
                 BeginWire(new PinRef(part.Id, pin.Name));
             }
@@ -1196,6 +1272,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             return;
         }
         string text = pin.Value.ToString();
+        if (SocketAt(pin.Value) is { } socket)
+        {
+            Status?.Invoke($"{text}: a STEMMA QT socket ({string.Join(", ", socket.Conductors)}). Drag from it to another board's for a cable.");
+            return;
+        }
         if (null != Run)
         {
             text += $": {Run.Volts(pin.Value):0.00} V";
@@ -1232,7 +1313,11 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         {
             case Gesture.Wire when null != start:
                 var end = PinAt(ToGrid(e.GetPosition(this)));
-                if (null != end && end != start)
+                if (null != end && end != start && WhyNotWire(start.Value, end.Value) is { } why)
+                {
+                    Status?.Invoke(why);
+                }
+                else if (null != end && end != start)
                 {
                     var wire = new Wire { From = start.Value.ToString(), To = end.Value.ToString(), Color = WireColor };
                     CrashLog.Note($"add wire {wire.From} to {wire.To}");

@@ -59,6 +59,7 @@ public static partial class PartArt
             "ili9341" or "ili9341-cap-touch" => new Rect(new Point(-5.5, -33.5), new Point(14.2, 0.4)),
             "rfid-rc522" => new Rect(new Point(-4.4, -23.0), new Point(11.4, 0.4)),
             _ when TimedBody(definition, part) is { } timed => timed,
+            _ when 0 < definition.Sockets.Count => new Rect(new Point(-1.7, -4.8), new Point(count + 0.7, 0.4)),
             _ => new Rect(new Point(-0.6, -4.8), new Point(Math.Max(3, count) - 0.4, 0.4)),
         };
     }

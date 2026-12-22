@@ -30,6 +30,7 @@ public static class Gui
     public static void Run(Action<MainWindow> test, UBoardSim.Reporting.IWorkStore? store = null) => Session.Value.Dispatch(() =>
     {
         PartStore.Folder = Path.Combine(Path.GetTempPath(), "uboardsim-parts-" + Guid.NewGuid().ToString("N"));
+        MainView.ExamplesFolder = Path.Combine(Path.GetTempPath(), "uboardsim-examples-" + Guid.NewGuid().ToString("N"));
         UBoardSim.Reporting.WorkKeeping.Store = store;
         MainWindow window;
         try

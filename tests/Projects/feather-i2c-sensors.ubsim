@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "parts": [
+    {
+      "id": "feather",
+      "type": "adafruit-feather-esp32s3-tft",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "weather",
+      "type": "bme280",
+      "x": 2,
+      "y": 18
+    },
+    {
+      "id": "motion",
+      "type": "lsm6dsox",
+      "x": 12,
+      "y": 18
+    },
+    {
+      "id": "distance",
+      "type": "vl53l1x",
+      "x": 22,
+      "y": 18
+    },
+    {
+      "id": "air",
+      "type": "pmsa003i",
+      "x": 22,
+      "y": 29
+    },
+    {
+      "id": "light",
+      "type": "ltr390",
+      "x": 12,
+      "y": 29
+    },
+    {
+      "id": "motor",
+      "type": "drv2605l",
+      "x": -4,
+      "y": 33
+    }
+  ],
+  "wires": [
+    {
+      "from": "feather.QT",
+      "to": "weather.QT",
+      "color": "black"
+    },
+    {
+      "from": "weather.QT2",
+      "to": "motion.QT",
+      "color": "black"
+    },
+    {
+      "from": "motion.QT2",
+      "to": "distance.QT",
+      "color": "black"
+    },
+    {
+      "from": "distance.QT2",
+      "to": "air.QT2",
+      "color": "black"
+    },
+    {
+      "from": "air.QT",
+      "to": "light.QT2",
+      "color": "black"
+    },
+    {
+      "from": "light.QT",
+      "to": "motor.QT2",
+      "color": "black",
+      "bends": [
+        {
+          "x": 9,
+          "y": 26
+        },
+        {
+          "x": 9,
+          "y": 21
+        },
+        {
+          "x": 4,
+          "y": 21
+        },
+        {
+          "x": 4,
+          "y": 27
+        }
+      ]
+    }
+  ]
+}
