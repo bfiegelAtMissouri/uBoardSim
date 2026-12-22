@@ -4,24 +4,6 @@
 
 namespace UBoardSim.Avr;
 
-/// <summary>
-/// Called when an instruction writes a data-space address that has a hook. Return true to keep the CPU from storing
-/// <paramref name="value"/> itself (the peripheral stores what it needs). <paramref name="mask"/> holds the bits the
-/// instruction meant to change: 0xFF for a byte write, one bit for SBI and CBI.
-/// </summary>
-public delegate bool CpuMemoryHook(byte value, byte oldValue, ushort address, byte mask);
-
-/// <summary>
-/// A clock that the sleep modes and the Power Reduction Register can stop. <see cref="System"/> never stops (the
-/// watchdog oscillator, the EEPROM timing, and the world outside the chip); <see cref="Io"/> is the I/O clock as the
-/// external interrupt edge detection and the analog comparator use it; the others are the clocks of single
-/// peripherals.
-/// </summary>
-public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc, Timer3, Timer4, Timer5, Usart1, Usart2, Usart3, Usi }
-
-/// <summary>Called when an instruction reads a data-space address (32 or above) that has a read hook.</summary>
-public delegate byte CpuMemoryReadHook(ushort address);
-
 /// <summary>An interrupt source: its vector, and the enable and flag bits that control it.</summary>
 public sealed class AvrInterruptConfig
 {
@@ -71,17 +53,11 @@ public readonly record struct SleepControlBits(int Address, byte EnableMask, byt
 
 /// <summary>
 /// The AVR CPU state: program memory, data space (registers, I/O registers, and SRAM), the program counter, the
-/// cycle counter, pending interrupts, and scheduled clock events. <see cref="AvrInstruction.Execute"/> runs one
+/// cycle counter, and pending interrupts. <see cref="AvrInstruction.Execute"/> runs one
 /// instruction; <see cref="Tick"/> then runs any due clock event and takes a pending interrupt.
 /// </summary>
 public sealed class AvrCpu
 {
-    /// <summary>
-    /// Data-space bytes below SRAM: 32 registers, 64 I/O registers, and the extended I/O registers. 0x100 on the
-    /// ATmega328P (160 extended I/O registers) and 0x200 on the ATmega2560 (416).
-    /// </summary>
-    public int RegisterSpace { get; }
-
     /// <summary>Enough interrupt vectors for the ATmega2560.</summary>
     private const int MaxInterrupts = 128;
 
@@ -107,42 +83,28 @@ public sealed class AvrCpu
     public const int StatusRegisterAddress = 0x5F;
 
     private readonly AvrInterruptConfig?[] pendingInterrupts = new AvrInterruptConfig?[MaxInterrupts];
-    private ClockEventEntry? nextClockEvent;
-
-    /// <summary>Spent clock-event entries, reused to avoid allocating new ones.</summary>
-    private readonly Stack<ClockEventEntry> clockEventPool = new();
-
-    private sealed class ClockEventEntry(long cycles, Action callback)
-    {
-        public long Cycles = cycles;
-        public Action Callback = callback;
-        public ClockDomain Domain;
-        public ClockEventEntry? Next;
-    }
-
-    /// <summary>The events of frozen clock domains, each with the cycles it had left when its domain froze.</summary>
-    private readonly List<(ClockEventEntry Entry, long Remaining)> parkedEvents = [];
-
-    /// <summary>One bit for each frozen <see cref="ClockDomain"/>.</summary>
-    private int frozenDomains;
-
-    /// <summary>The cycle on which each domain last froze.</summary>
-    private readonly long[] frozenSince = new long[Enum.GetValues<ClockDomain>().Length];
-
-    /// <summary>The clock domain of each data-space address that belongs to a peripheral, for the PRR access rule.</summary>
-    private readonly ClockDomain[] addressDomains;
-
     /// <summary>Program memory (flash), one 16-bit word per element.</summary>
     public ushort[] ProgramMemory { get; }
 
-    /// <summary>Data space: registers at 0x00-0x1F, I/O registers from 0x20 up to <see cref="RegisterSpace"/>, then SRAM.</summary>
-    public byte[] Data { get; }
+    /// <summary>
+    /// What the core itself holds, by data address: R0 to R31 at 0x00 to 0x1F, RAMPZ and EIND where the chip has them, the
+    /// stack pointer, and SREG. The other places are not used: they are the <see cref="Bus"/>'s.
+    /// </summary>
+    internal byte[] Registers { get; } = new byte[StatusRegisterAddress + 1];
 
-    /// <summary>Read hooks by data-space address (consulted for addresses 32 and above).</summary>
-    public CpuMemoryReadHook?[] ReadHooks { get; }
+    /// <summary>The data space around the core.</summary>
+    public IAvrBus Bus { get; }
 
-    /// <summary>Write hooks by data-space address.</summary>
-    public CpuMemoryHook?[] WriteHooks { get; }
+    /// <summary>What the chip's clock has yet to do.</summary>
+    public AvrClockEvents Events { get; }
+
+    /// <summary>The whole data space as a debugger sees it, for tools and tests; a peripheral uses its own registers.
+    /// </summary>
+    public AvrDataView Data { get; }
+
+    /// <summary>Whether the core itself holds the byte at an address.</summary>
+    private bool IsCore(int address) => 32 > (uint)address || StackPointerAddress <= address && StatusRegisterAddress >= address
+        || hasExtendedPointers && (RampzAddress == address || EindAddress == address);
 
     /// <summary>True when the program counter has 22 bits (flash larger than 128 KB); otherwise it has 16.</summary>
     public bool Pc22Bits { get; }
@@ -151,7 +113,21 @@ public sealed class AvrCpu
     /// The instructions this chip has beyond the core set. An instruction of a group the chip lacks stops the CPU
     /// (<see cref="Unsupported"/>). The default, <see cref="AvrInstructionGroups.All"/>, is for a CPU with no chip.
     /// </summary>
-    public AvrInstructionGroups Instructions { get; set; } = AvrInstructionGroups.All;
+    public AvrInstructionGroups Instructions
+    {
+        get => instructions;
+        set
+        {
+            instructions = value;
+            hasExtendedPointers = 0 != (value & AvrInstructionGroups.ExtendedProgramMemory);
+        }
+    }
+
+    private AvrInstructionGroups instructions;
+
+    /// <summary>Whether the core has RAMPZ and EIND; at their addresses other chips have registers of their peripherals.
+    /// </summary>
+    private bool hasExtendedPointers;
 
     /// <summary>What the chip does with reserved opcodes and the instructions of other cores (<see
     /// cref="AvrUndefinedOpcodes"/>).</summary>
@@ -198,10 +174,6 @@ public sealed class AvrCpu
         UnsupportedInstruction?.Invoke(Unsupported);
     }
 
-    /// <summary>What the chip around the core keeps with it, for its peripherals to find one another; the core does not
-    /// use it.</summary>
-    public object? ChipState { get; set; }
-
     /// <summary>Called by the WDR instruction. The watchdog peripheral attaches here to see watchdog resets.</summary>
     public Action OnWatchdogReset { get; set; } = () => { };
 
@@ -219,7 +191,7 @@ public sealed class AvrCpu
 
     /// <summary>
     /// True after a SLEEP instruction with SMCR.SE set, until an interrupt wakes the CPU. While it is true, the CPU
-    /// executes no instructions; a run loop advances <see cref="Cycles"/> to <see cref="NextClockEventCycles"/>.
+    /// executes no instructions; a run loop advances <see cref="Cycles"/> to <see cref="AvrClockEvents.NextCycles"/>.
     /// </summary>
     public bool Sleeping
     {
@@ -256,9 +228,6 @@ public sealed class AvrCpu
     /// <summary>True while an interrupt is waking the CPU and the oscillator is starting.</summary>
     public bool WakingUp => null != wakeAt;
 
-    /// <summary>The cycle on which the next clock event is due, or null when none is scheduled.</summary>
-    public long? NextClockEventCycles => nextClockEvent?.Cycles;
-
     /// <summary>
     /// Set by RETI and SEI: the next <see cref="Tick"/> takes no interrupt, so one more instruction runs before a
     /// pending interrupt is served (datasheet, "Reset and Interrupt Handling").
@@ -269,17 +238,15 @@ public sealed class AvrCpu
     private const int SleepWakeUpCycles = 4;
 
     /// <param name="programMemory">Program memory, in 16-bit words.</param>
-    /// <param name="sramBytes">Size of the internal SRAM in bytes (avr8js uses 8192 when none is given).</param>
-    /// <param name="registerSpace">Data-space bytes below SRAM: 0x100 for the ATmega328P, 0x200 for the ATmega2560.</param>
-    public AvrCpu(ushort[] programMemory, int sramBytes = 8192, int registerSpace = 0x100)
+    /// <param name="bus">The data space around the core.</param>
+    public AvrCpu(ushort[] programMemory, IAvrBus bus)
     {
         ProgramMemory = programMemory;
-        RegisterSpace = registerSpace;
-        Data = new byte[sramBytes + RegisterSpace];
-        ReadHooks = new CpuMemoryReadHook?[Data.Length];
-        WriteHooks = new CpuMemoryHook?[Data.Length];
+        Bus = bus;
+        Events = new AvrClockEvents(this);
+        Data = new AvrDataView(this);
         Pc22Bits = ProgramBytesLength > 0x20000;
-        addressDomains = new ClockDomain[Data.Length];
+        Instructions = AvrInstructionGroups.All;
         Reset();
     }
 
@@ -292,263 +259,88 @@ public sealed class AvrCpu
     /// </summary>
     public void Reset()
     {
-        SP = Data.Length - 1;
+        SP = Bus.Size - 1;
         PC = 0;
         Array.Clear(pendingInterrupts);
         NextInterrupt = -1;
-        nextClockEvent = null;
+        Events.Clear();
         interruptDeferred = false;
         sleeping = false;
         wakeAt = null;
         InterruptVectorBase = 0;
         InterruptsBlockedUntil = long.MinValue;
         StalledUntil = long.MinValue;
-        parkedEvents.Clear();
-        frozenDomains = 0;
-        RegisterBlockMask = 0;
         Unsupported = null;
     }
-
-    /// <summary>True while the clock of <paramref name="domain"/> is stopped, by the sleep mode or by PRR.</summary>
-    public bool IsFrozen(ClockDomain domain) => 0 != (frozenDomains & (1 << (int)domain));
-
-    /// <summary>Raised when a domain's clock runs again, with the number of cycles it was stopped.</summary>
-    public event Action<ClockDomain, long>? DomainResumed;
-
-    /// <summary>
-    /// Stops and starts clock domains: <paramref name="mask"/> has bit (1 &lt;&lt; domain) set for each domain to stop.
-    /// The clock events of a stopping domain wait with the time they have left, and run that much later after it
-    /// starts again. <see cref="ClockDomain.System"/> never stops.
-    /// </summary>
-    public void SetFrozenDomains(int mask)
-    {
-        mask &= ~(1 << (int)ClockDomain.System);
-        int freezing = mask & ~frozenDomains;
-        int thawing = frozenDomains & ~mask;
-        frozenDomains = mask;
-        if (0 != freezing)
-        {
-            ClockEventEntry? previous = null;
-            for (var clockEvent = nextClockEvent; null != clockEvent;)
-            {
-                var following = clockEvent.Next;
-                if (0 != (freezing & (1 << (int)clockEvent.Domain)))
-                {
-                    if (null == previous)
-                    {
-                        nextClockEvent = following;
-                    }
-                    else
-                    {
-                        previous.Next = following;
-                    }
-                    clockEvent.Next = null;
-                    parkedEvents.Add((clockEvent, Math.Max(0, clockEvent.Cycles - Cycles)));
-                }
-                else
-                {
-                    previous = clockEvent;
-                }
-                clockEvent = following;
-            }
-            foreach (var domain in Enum.GetValues<ClockDomain>())
-            {
-                if (0 != (freezing & (1 << (int)domain)))
-                {
-                    frozenSince[(int)domain] = Cycles;
-                }
-            }
-        }
-        if (0 != thawing)
-        {
-            var resuming = parkedEvents.Where(parked => 0 != (thawing & (1 << (int)parked.Entry.Domain))).ToList();
-            parkedEvents.RemoveAll(parked => 0 != (thawing & (1 << (int)parked.Entry.Domain)));
-            foreach (var domain in Enum.GetValues<ClockDomain>())
-            {
-                if (0 != (thawing & (1 << (int)domain)))
-                {
-                    DomainResumed?.Invoke(domain, Cycles - frozenSince[(int)domain]);
-                }
-            }
-            foreach (var (entry, remaining) in resuming)
-            {
-                AddClockEvent(entry.Callback, remaining, entry.Domain);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Marks <paramref name="addresses"/> as registers of the peripheral clocked by <paramref name="domain"/>: while
-    /// PRR stops that clock, they read 0 and ignore writes (datasheet PRR description).
-    /// </summary>
-    public void SetRegisterDomain(ClockDomain domain, params int[] addresses)
-    {
-        foreach (int address in addresses)
-        {
-            if (0 < address && address < addressDomains.Length)
-            {
-                addressDomains[address] = domain;
-            }
-        }
-    }
-
-    /// <summary>
-    /// One bit for each <see cref="ClockDomain"/> whose registers PRR makes inaccessible. Sleep stops clocks without
-    /// this: the CPU does not run then, and a debugger can still read the registers.
-    /// </summary>
-    public int RegisterBlockMask { get; set; }
-
-    /// <summary>True when <paramref name="address"/> belongs to a peripheral that PRR has shut down.</summary>
-    private bool RegisterBlocked(int address) =>
-        (uint)address < (uint)addressDomains.Length && ClockDomain.System != addressDomains[address]
-        && 0 != (RegisterBlockMask & (1 << (int)addressDomains[address]));
-
-    /// <summary>The data space above internal SRAM when an external memory interface maps it, or null.</summary>
-    public IExternalDataSpace? ExternalData { get; set; }
-
-    /// <summary>True when <paramref name="address"/> is above internal SRAM and the external memory interface maps it.</summary>
-    private bool IsExternal(int address) =>
-        (uint)address >= (uint)Data.Length && 0xFFFF >= address && true == ExternalData?.Enabled;
 
     /// <summary>The debugger's control of the chip, which hears of each data address an instruction reads or writes while it
     /// watches any (a push, a pop, and a return address do not count); null for none.</summary>
     public UBoardSim.Debug.CoreExecutionControl? Execution { get; set; }
 
-    /// <summary>
-    /// The period at which the data space repeats past its end, or 0 where accesses past the end read 0 and write
-    /// nothing. With a period, an address past the end is taken modulo the period, and one past the end of SRAM within
-    /// the period repeats SRAM from <see cref="SramStart"/> (the ATtiny2313A: 0x100 repeats 0x00, and 0xE0 repeats
-    /// 0x60).
-    /// </summary>
-    public int DataSpaceRepeat { get; set; }
-
-    /// <summary>The first data address of internal SRAM, for <see cref="DataSpaceRepeat"/>.</summary>
-    public int SramStart { get; set; } = 0x100;
-
-    /// <summary>The address <paramref name="address"/> reaches, with <see cref="DataSpaceRepeat"/>.</summary>
-    private int Repeated(int address)
-    {
-        if (0 == DataSpaceRepeat || (uint)address < (uint)Data.Length || 0 > address)
-        {
-            return address;
-        }
-        int inPeriod = address % DataSpaceRepeat;
-        return inPeriod < SramStart ? inPeriod : SramStart + (inPeriod - SramStart) % (Data.Length - SramStart);
-    }
-
     /// <summary>Called for each byte an instruction, a push or pop, a call or return, or an interrupt reads from or
     /// writes to data space, with its address and whether it is a write; null when no one looks.</summary>
     public Action<int, bool>? DataAccessed { get; set; }
 
-    /// <summary>
-    /// Reads a data-space byte the way an instruction does: through a read hook if one is set, or from external memory
-    /// (adding the access's extra cycles) above internal SRAM.
-    /// </summary>
+    /// <summary>Reads a data-space byte the way an instruction does.</summary>
     public byte ReadData(int address)
     {
         if (null != Execution && Execution.HasWatches)
         {
             Execution.Accessed(0, IAvrDebugTarget.DataBase + (uint)address, 1, false);
         }
-        address = Repeated(address);
+        address = Bus.Decode(address);
         DataAccessed?.Invoke(address, false);
-        if (IsExternal(address))
-        {
-            Cycles += ExternalData!.ByteAccessCycles(address);
-            return ExternalData.Read(address);
-        }
-        if (RegisterBlocked(address))
-        {
-            return 0;
-        }
-        if (32 <= address && address < ReadHooks.Length && ReadHooks[address] is { } hook)
-        {
-            return hook((ushort)address);
-        }
-        return Peek(address);
+        return IsCore(address) ? Registers[address] : Bus.Read8(address, ref Cycles);
     }
 
-    /// <summary>
-    /// Writes a data-space byte the way an instruction does: through a write hook if one is set, or to external memory
-    /// (adding the access's extra cycles) above internal SRAM.
-    /// </summary>
+    /// <summary>Writes a data-space byte the way an instruction does. <paramref name="mask"/> has the bits it means to
+    /// change: 0xFF, or one bit for SBI and CBI.</summary>
     public void WriteData(int address, byte value, byte mask = 0xFF)
     {
         if (null != Execution && Execution.HasWatches)
         {
             Execution.Accessed(0, IAvrDebugTarget.DataBase + (uint)address, 1, true);
         }
-        address = Repeated(address);
+        address = Bus.Decode(address);
         DataAccessed?.Invoke(address, true);
-        if (IsExternal(address))
+        if (IsCore(address))
         {
-            Cycles += ExternalData!.ByteAccessCycles(address);
-            ExternalData.Write(address, value);
+            StoreCore(address, value);
             return;
         }
-        if (RegisterBlocked(address))
-        {
-            return;
-        }
-        if (0 <= address && address < WriteHooks.Length && WriteHooks[address] is { } hook)
-        {
-            if (hook(value, Data[address], (ushort)address, mask))
-            {
-                return;
-            }
-        }
-        Poke(address, value);
+        Bus.Write8(address, value, mask, ref Cycles);
     }
 
-    /// <summary>
-    /// Runs <paramref name="afterWrite"/> after each write to <paramref name="address"/>, once the write hook already
-    /// set there (if any) has run and the value is stored. For a peripheral that depends on another peripheral's
-    /// register, such as the analog comparator on ADCSRA.ADEN.
+    /// <summary>Stores a byte the core holds. A chip without SPH keeps it 0.</summary>
+    private void StoreCore(int address, byte value) =>
+        Registers[address] = StackPointerAddress + 1 == address ? (byte)(value & (StackPointerMask >> 8)) : value;
+
+    /// <summary>Reads a data-space byte without what an instruction's read does. Addresses outside data space read as 0.
     /// </summary>
-    public void AddWriteListener(int address, Action afterWrite)
-    {
-        var previous = WriteHooks[address];
-        WriteHooks[address] = (value, oldValue, hookAddress, mask) =>
-        {
-            if (!(previous?.Invoke(value, oldValue, hookAddress, mask) ?? false))
-            {
-                Poke(hookAddress, value);
-            }
-            afterWrite();
-            return true;
-        };
-    }
+    public byte Peek(int address) => IsCore(address) ? Registers[address] : Bus.Peek(address);
 
-    /// <summary>Reads a data-space byte directly (no hooks). Addresses outside data space read as 0.</summary>
-    public byte Peek(int address) => (uint)address < (uint)Data.Length ? Data[address] : (byte)0;
-
-    /// <summary>Writes a data-space byte directly (no hooks). Writes outside data space are ignored.</summary>
+    /// <summary>Writes a data-space byte without what an instruction's write does. Writes outside data space are ignored.
+    /// </summary>
     public void Poke(int address, int value)
     {
-        if ((uint)address < (uint)Data.Length)
+        if (IsCore(address))
         {
-            Data[address] = (byte)value;
+            Registers[address] = (byte)value;
+            return;
         }
+        Bus.Poke(address, (byte)value);
     }
 
     /// <summary>
-    /// Reads a stack byte for PUSH, POP, and the return addresses: without hooks (as <see cref="Peek"/>), or from
-    /// external memory above internal SRAM. A one-byte access (<paramref name="oneByte"/>) adds the external access's
-    /// extra cycles; a return address adds them once with <see cref="ChargeReturnAddress"/>.
+    /// Reads a stack byte for PUSH, POP, and the return addresses, which does not do what an I/O register's read does. A
+    /// one-byte access (<paramref name="oneByte"/>) to external memory adds its extra cycles; a return address adds them
+    /// once with <see cref="ChargeReturnAddress"/>.
     /// </summary>
     public byte ReadStack(int address, bool oneByte = false)
     {
         address &= StackPointerMask;
         DataAccessed?.Invoke(address, false);
-        if (!IsExternal(address))
-        {
-            return Peek(address);
-        }
-        if (oneByte)
-        {
-            Cycles += ExternalData!.ByteAccessCycles(address);
-        }
-        return ExternalData!.Read(address);
+        return IsCore(address) ? Registers[address] : Bus.ReadStack8(address, oneByte, ref Cycles);
     }
 
     /// <summary>Writes a stack byte; see <see cref="ReadStack"/>.</summary>
@@ -556,27 +348,29 @@ public sealed class AvrCpu
     {
         address &= StackPointerMask;
         DataAccessed?.Invoke(address, true);
-        if (!IsExternal(address))
+        if (IsCore(address))
         {
-            Poke(address, value);
+            Registers[address] = (byte)value;
             return;
         }
-        if (oneByte)
-        {
-            Cycles += ExternalData!.ByteAccessCycles(address);
-        }
-        ExternalData!.Write(address, (byte)value);
+        Bus.WriteStack8(address, (byte)value, oneByte, ref Cycles);
     }
 
     /// <summary>Adds the extra cycles of a three-byte return address pushed or popped at <paramref name="address"/>
     /// (its lowest byte), when that is external memory.</summary>
-    public void ChargeReturnAddress(int address)
+    public void ChargeReturnAddress(int address) => Cycles += Bus.ReturnAddressCycles(address);
+
+    /// <summary>A register pair or another 16-bit value the core holds, at its low byte's address.</summary>
+    internal ushort Pair(int address) => (ushort)(Registers[address] | (Registers[address + 1] << 8));
+
+    internal void SetPair(int address, int value)
     {
-        if (IsExternal(address))
-        {
-            Cycles += ExternalData!.ReturnAddressCycles(address);
-        }
+        Registers[address] = (byte)value;
+        Registers[address + 1] = (byte)(value >> 8);
     }
+
+    /// <summary>RAMPZ, the flash address's bits above Z's; 0 on a chip without it.</summary>
+    public byte RampZ => Registers[RampzAddress];
 
     /// <summary>Reads a little-endian 16-bit value from data space (no hooks), such as a register pair.</summary>
     public ushort PeekWord(int address) => (ushort)(Peek(address) | (Peek(address + 1) << 8));
@@ -610,9 +404,6 @@ public sealed class AvrCpu
     /// on the ATmega328P and ATmega2560; MCUCR's SE and SM1:0 on the ATtiny chips.
     /// </summary>
     public SleepControlBits SleepControl { get; set; } = new(0x53, 0x01, 0x0E);
-
-    /// <summary>True while MCUCR.PUD disables the pull-ups of every port.</summary>
-    public bool PullUpsDisabled { get; set; }
 
     /// <summary>The word address of the interrupt vector table: 0, or the boot loader section's start with IVSEL set.</summary>
     public int InterruptVectorBase { get; set; }
@@ -673,12 +464,12 @@ public sealed class AvrCpu
     /// <summary>Stack pointer (SPH:SPL).</summary>
     public int SP
     {
-        get => PeekWord(StackPointerAddress) & StackPointerMask;
-        set => PokeWord(StackPointerAddress, value & StackPointerMask);
+        get => Pair(StackPointerAddress) & StackPointerMask;
+        set => SetPair(StackPointerAddress, value & StackPointerMask);
     }
 
     /// <summary>Status register.</summary>
-    public byte SREG => Data[StatusRegisterAddress];
+    public byte SREG => Registers[StatusRegisterAddress];
 
     /// <summary>The I bit of SREG (global interrupt enable).</summary>
     public bool InterruptsEnabled => 0 != (SREG & 0x80);
@@ -686,22 +477,22 @@ public sealed class AvrCpu
     /// <summary>X register pair (R27:R26).</summary>
     public ushort X
     {
-        get => PeekWord(XAddress);
-        set => PokeWord(XAddress, value);
+        get => Pair(XAddress);
+        set => SetPair(XAddress, value);
     }
 
     /// <summary>Y register pair (R29:R28).</summary>
     public ushort Y
     {
-        get => PeekWord(YAddress);
-        set => PokeWord(YAddress, value);
+        get => Pair(YAddress);
+        set => SetPair(YAddress, value);
     }
 
     /// <summary>Z register pair (R31:R30).</summary>
     public ushort Z
     {
-        get => PeekWord(ZAddress);
-        set => PokeWord(ZAddress, value);
+        get => Pair(ZAddress);
+        set => SetPair(ZAddress, value);
     }
 
     /// <summary>
@@ -716,19 +507,19 @@ public sealed class AvrCpu
         bool wasSet;
         if (interrupt.InverseFlag)
         {
-            wasSet = 0 == (Data[interrupt.FlagRegister] & interrupt.FlagMask);
-            Data[interrupt.FlagRegister] &= (byte)~interrupt.FlagMask;
+            wasSet = 0 == (Bus.Peek(interrupt.FlagRegister) & interrupt.FlagMask);
+            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) & ~interrupt.FlagMask));
         }
         else
         {
-            wasSet = 0 != (Data[interrupt.FlagRegister] & interrupt.FlagMask);
-            Data[interrupt.FlagRegister] |= interrupt.FlagMask;
+            wasSet = 0 != (Bus.Peek(interrupt.FlagRegister) & interrupt.FlagMask);
+            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) | interrupt.FlagMask));
         }
         if (!wasSet)
         {
             InterruptFlagRaised?.Invoke(interrupt);
         }
-        if (0 != (Data[interrupt.EnableRegister] & interrupt.EnableMask))
+        if (0 != (Bus.Peek(interrupt.EnableRegister) & interrupt.EnableMask))
         {
             QueueInterrupt(interrupt);
         }
@@ -742,7 +533,7 @@ public sealed class AvrCpu
     {
         if (0 != (registerValue & interrupt.EnableMask))
         {
-            bool bitSet = 0 != (Data[interrupt.FlagRegister] & interrupt.FlagMask);
+            bool bitSet = 0 != (Bus.Peek(interrupt.FlagRegister) & interrupt.FlagMask);
             if (interrupt.InverseFlag ? !bitSet : bitSet)
             {
                 QueueInterrupt(interrupt);
@@ -778,7 +569,7 @@ public sealed class AvrCpu
         int address = interrupt.Address;
         if (clearFlag)
         {
-            Data[interrupt.FlagRegister] &= (byte)~interrupt.FlagMask;
+            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) & ~interrupt.FlagMask));
         }
         if (null == pendingInterrupts[address])
         {
@@ -807,115 +598,9 @@ public sealed class AvrCpu
     {
         if (0 != (registerValue & interrupt.FlagMask))
         {
-            Data[interrupt.FlagRegister] &= (byte)~interrupt.FlagMask;
+            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) & ~interrupt.FlagMask));
             ClearInterrupt(interrupt);
         }
-    }
-
-    /// <summary>
-    /// Schedules <paramref name="callback"/> to run from <see cref="Tick"/> once at least <paramref name="cycles"/>
-    /// cycles (minimum 1) have passed. Returns the callback, which identifies the event for
-    /// <see cref="UpdateClockEvent"/> and <see cref="ClearClockEvent"/>.
-    /// </summary>
-    public Action AddClockEvent(Action callback, long cycles) => AddClockEvent(callback, cycles, ClockDomain.System);
-
-    /// <summary>
-    /// Schedules <paramref name="callback"/> in the clock domain <paramref name="domain"/>: while the domain's clock is
-    /// stopped, the event waits, and the cycles it has left count only while the clock runs.
-    /// </summary>
-    public Action AddClockEvent(Action callback, long cycles, ClockDomain domain)
-    {
-        if (IsFrozen(domain))
-        {
-            parkedEvents.Add((new ClockEventEntry(0, callback) { Domain = domain }, Math.Max(1, cycles)));
-            return callback;
-        }
-        cycles = Cycles + Math.Max(1, cycles);
-        ClockEventEntry entry;
-        if (clockEventPool.TryPop(out var pooled))
-        {
-            entry = pooled;
-            entry.Cycles = cycles;
-            entry.Callback = callback;
-        }
-        else
-        {
-            entry = new ClockEventEntry(cycles, callback);
-        }
-        entry.Domain = domain;
-        var clockEvent = nextClockEvent;
-        ClockEventEntry? lastItem = null;
-        while (null != clockEvent && clockEvent.Cycles < cycles)
-        {
-            lastItem = clockEvent;
-            clockEvent = clockEvent.Next;
-        }
-        if (null != lastItem)
-        {
-            lastItem.Next = entry;
-            entry.Next = clockEvent;
-        }
-        else
-        {
-            nextClockEvent = entry;
-            entry.Next = clockEvent;
-        }
-        return callback;
-    }
-
-    /// <summary>Reschedules a pending clock event. Returns false when the event is not scheduled.</summary>
-    public bool UpdateClockEvent(Action callback, long cycles)
-    {
-        if (RemoveClockEvent(callback, out var domain))
-        {
-            AddClockEvent(callback, cycles, domain);
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>Removes a pending clock event. Returns false when the event is not scheduled.</summary>
-    public bool ClearClockEvent(Action callback) => RemoveClockEvent(callback, out _);
-
-    private bool RemoveClockEvent(Action callback, out ClockDomain domain)
-    {
-        int parked = parkedEvents.FindIndex(item => item.Entry.Callback == callback);
-        if (0 <= parked)
-        {
-            domain = parkedEvents[parked].Entry.Domain;
-            parkedEvents.RemoveAt(parked);
-            return true;
-        }
-        domain = ClockDomain.System;
-        var clockEvent = nextClockEvent;
-        if (null == clockEvent)
-        {
-            return false;
-        }
-        ClockEventEntry? lastItem = null;
-        while (null != clockEvent)
-        {
-            if (clockEvent.Callback == callback)
-            {
-                domain = clockEvent.Domain;
-                if (null != lastItem)
-                {
-                    lastItem.Next = clockEvent.Next;
-                }
-                else
-                {
-                    nextClockEvent = clockEvent.Next;
-                }
-                if (10 > clockEventPool.Count)
-                {
-                    clockEventPool.Push(clockEvent);
-                }
-                return true;
-            }
-            lastItem = clockEvent;
-            clockEvent = clockEvent.Next;
-        }
-        return false;
     }
 
     /// <summary>
@@ -924,18 +609,7 @@ public sealed class AvrCpu
     /// </summary>
     public void Tick()
     {
-        // Run every event that is due, in order. Remove each event before running it, so a callback that resets the
-        // CPU or schedules events changes the queue that remains.
-        for (var clockEvent = nextClockEvent; null != clockEvent && clockEvent.Cycles <= Cycles; clockEvent = nextClockEvent)
-        {
-            var callback = clockEvent.Callback;
-            nextClockEvent = clockEvent.Next;
-            if (10 > clockEventPool.Count)
-            {
-                clockEventPool.Push(clockEvent);
-            }
-            callback();
-        }
+        Events.RunDue();
 
         if (null != wakeAt && Cycles >= wakeAt)
         {
@@ -961,7 +635,7 @@ public sealed class AvrCpu
                     if (null == wakeAt)
                     {
                         wakeAt = Cycles + SleepStartupCycles;
-                        AddClockEvent(() => { }, SleepStartupCycles); // so a run loop advances to the wake-up
+                        Events.Add(() => { }, SleepStartupCycles); // so a run loop advances to the wake-up
                     }
                     return;
                 }

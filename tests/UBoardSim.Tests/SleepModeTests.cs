@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Components;
 using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
@@ -298,11 +299,11 @@ public class SleepModeTests
             uno.Cpu.WriteData(PRR, (byte)(1 << bit));
             foreach (var other in Enum.GetValues<ClockDomain>())
             {
-                Assert.Equal(other == domain, uno.Cpu.IsFrozen(other));
+                Assert.Equal(other == domain, uno.Cpu.Events.IsFrozen(other));
             }
         }
         uno.Cpu.WriteData(PRR, 0x10); // bit 4 is reserved
-        Assert.DoesNotContain(Enum.GetValues<ClockDomain>(), domain => uno.Cpu.IsFrozen(domain));
+        Assert.DoesNotContain(Enum.GetValues<ClockDomain>(), domain => uno.Cpu.Events.IsFrozen(domain));
     }
 
     [Fact(DisplayName = "PRR: with PRADC set, the analog comparator cannot use the ADC multiplexer")]
@@ -329,7 +330,7 @@ public class SleepModeTests
         uno.Cpu.WriteData(PRR, 0xFF);
         uno.PressReset();
         Assert.Equal(0, uno.Cpu.Data[PRR]);
-        Assert.False(uno.Cpu.IsFrozen(ClockDomain.Timer0));
+        Assert.False(uno.Cpu.Events.IsFrozen(ClockDomain.Timer0));
     }
 
     [Fact(DisplayName = "BODS: set only by the timed sequence with BODSE, and cleared 3 cycles later")]
@@ -394,20 +395,20 @@ public class SleepModeTests
     [Fact(DisplayName = "Clock domains: a frozen domain's events wait with the cycles they had left, and others run")]
     public void FrozenDomainEventsWait()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var ran = new List<(string Name, long Cycle)>();
-        cpu.AddClockEvent(() => ran.Add(("timer", cpu.Cycles)), 100, ClockDomain.Timer0);
-        cpu.AddClockEvent(() => ran.Add(("system", cpu.Cycles)), 200);
+        cpu.Events.Add(() => ran.Add(("timer", cpu.Cycles)), 100, ClockDomain.Timer0);
+        cpu.Events.Add(() => ran.Add(("system", cpu.Cycles)), 200);
         cpu.Cycles = 30;
         cpu.Tick();
-        cpu.SetFrozenDomains(1 << (int)ClockDomain.Timer0);
-        cpu.AddClockEvent(() => ran.Add(("late", cpu.Cycles)), 10, ClockDomain.Timer0); // scheduled while frozen
+        cpu.Events.SetFrozen(1 << (int)ClockDomain.Timer0);
+        cpu.Events.Add(() => ran.Add(("late", cpu.Cycles)), 10, ClockDomain.Timer0); // scheduled while frozen
         cpu.Cycles = 500;
         cpu.Tick();
         Assert.Equal([("system", 500L)], ran);
         long resumedFor = 0;
-        cpu.DomainResumed += (domain, cycles) => resumedFor = ClockDomain.Timer0 == domain ? cycles : -1;
-        cpu.SetFrozenDomains(0);
+        cpu.Events.Resumed += (domain, cycles) => resumedFor = ClockDomain.Timer0 == domain ? cycles : -1;
+        cpu.Events.SetFrozen(0);
         Assert.Equal(470, resumedFor);
         cpu.Cycles = 509;
         cpu.Tick();
@@ -426,12 +427,12 @@ public class SleepModeTests
     [Fact(DisplayName = "Clock domains: ClearClockEvent removes an event that waits in a frozen domain")]
     public void ClearParkedEvent()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         int runs = 0;
-        var callback = cpu.AddClockEvent(() => ++runs, 10, ClockDomain.Spi);
-        cpu.SetFrozenDomains(1 << (int)ClockDomain.Spi);
-        Assert.True(cpu.ClearClockEvent(callback));
-        cpu.SetFrozenDomains(0);
+        var callback = cpu.Events.Add(() => ++runs, 10, ClockDomain.Spi);
+        cpu.Events.SetFrozen(1 << (int)ClockDomain.Spi);
+        Assert.True(cpu.Events.Remove(callback));
+        cpu.Events.SetFrozen(0);
         cpu.Cycles = 100;
         cpu.Tick();
         Assert.Equal(0, runs);

@@ -130,7 +130,7 @@ public class AssemblerTests
         string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AssemblerGolden", "blink.s"));
         var result = AvrAssembler.Assemble(source);
         Assert.True(result.Succeeded);
-        var cpu = new AvrCpu(new ushort[0x4000], 0x800);
+        var cpu = new AvrCpu(new ushort[0x4000], new AvrDataSpace(0x800));
         foreach (var block in result.Blocks)
         {
             cpu.LoadProgramBytes(block.Bytes, block.Address);

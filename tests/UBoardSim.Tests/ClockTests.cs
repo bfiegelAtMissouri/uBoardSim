@@ -14,7 +14,7 @@ public class ClockTests
 
     private static (AvrCpu Cpu, AvrClock Clock) Create()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         return (cpu, new AvrClock(cpu, 16_000_000));
     }
 

@@ -173,6 +173,10 @@ public sealed class AvrIoPort
     public byte OpenCollector { get; set; }
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister? pcmsk;
+    private readonly AvrRegister ddrRegister;
+    private readonly AvrRegister portRegister;
+    private readonly AvrRegister pinRegister;
     private readonly AvrInterruptConfig?[] externalInts;
     private readonly AvrInterruptConfig? pcint;
     private readonly List<GpioListener> listeners = [];
@@ -206,41 +210,42 @@ public sealed class AvrIoPort
     {
         this.cpu = cpu;
         PortConfig = portConfig;
+        var io = cpu.Io;
+        ddrRegister = io[portConfig.DDR];
+        portRegister = io[portConfig.PORT];
+        pinRegister = io[portConfig.PIN];
         if (!cpu.GpioPorts.Contains(this))
         {
             cpu.GpioPorts.Add(this);
         }
         cpu.GpioByPort[portConfig.PORT] = this;
 
-        cpu.WriteHooks[portConfig.DDR] = (value, _, _, _) =>
+        ddrRegister.OnWrite(value =>
         {
-            byte portValue = cpu.Data[portConfig.PORT];
-            cpu.Data[portConfig.DDR] = (byte)(value & Implemented);
+            byte portValue = portRegister.Value;
+            ddrRegister.Value = (byte)(value & Implemented);
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
-            return true;
-        };
-        cpu.WriteHooks[portConfig.PORT] = (value, _, _, _) =>
+        });
+        portRegister.OnWrite(value =>
         {
             value &= Implemented;
-            cpu.Data[portConfig.PORT] = value;
+            portRegister.Value = value;
             UpdateModulatedPins();
             WriteGpio(value, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
-            return true;
-        };
-        cpu.ReadHooks[portConfig.PIN] = _ => SynchronizedPin;
-        cpu.WriteHooks[portConfig.PIN] = (value, _, _, mask) =>
+        });
+        pinRegister.OnRead(() => SynchronizedPin);
+        pinRegister.OnWrite((value, mask) =>
         {
             // Writing 1 to a PIN bit toggles the PORT bit.
-            byte oldPortValue = cpu.Data[portConfig.PORT];
+            byte oldPortValue = portRegister.Value;
             byte portValue = (byte)(oldPortValue ^ (value & mask & Implemented));
-            cpu.Data[portConfig.PORT] = portValue;
+            portRegister.Value = portValue;
             UpdateModulatedPins();
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
-            return true;
-        };
+        });
 
         // External interrupts
         var externalInterrupts = portConfig.ExternalInterrupts;
@@ -256,14 +261,33 @@ public sealed class AvrIoPort
                     EnableMask = (byte)(1 << externalConfig.Index),
                 })
             .ToArray();
-        foreach (int eicr in externalInterrupts.Select(item => item?.EICR ?? 0).Distinct())
+        foreach (int address in externalInterrupts.OfType<AvrExternalInterrupt>().Select(item => item.EICR).Distinct())
         {
-            AttachInterruptHook(eicr);
+            io[address].Written += _ => CheckExternalInterrupts();
         }
-        int eimsk = externalInterrupts.FirstOrDefault(item => null != item && 0 != item.EIMSK)?.EIMSK ?? 0;
-        AttachInterruptHook(eimsk, InterruptRegister.Mask);
-        int eifr = externalInterrupts.FirstOrDefault(item => null != item && 0 != item.EIFR)?.EIFR ?? 0;
-        AttachInterruptHook(eifr, InterruptRegister.Flag);
+        foreach (int address in externalInterrupts.OfType<AvrExternalInterrupt>().Select(item => item.EIMSK).Distinct())
+        {
+            io[address].Written += value =>
+            {
+                foreach (var external in externalInts.OfType<AvrInterruptConfig>())
+                {
+                    cpu.UpdateInterruptEnable(external, value);
+                }
+                CheckExternalInterrupts();
+            };
+        }
+        foreach (var external in externalInts.OfType<AvrInterruptConfig>())
+        {
+            var flags = io[external.FlagRegister];
+            flags.AddFlags(external.FlagMask);
+            flags.Written += value =>
+            {
+                if (!external.Constant)
+                {
+                    cpu.ClearInterruptByFlag(external, value);
+                }
+            };
+        }
 
         // Pin change interrupts
         var pinChange = portConfig.PinChange;
@@ -279,34 +303,10 @@ public sealed class AvrIoPort
             };
         if (null != pinChange)
         {
-            int pcifr = pinChange.PCIFR;
-            int pcmsk = pinChange.PCMSK;
-            // GIFR holds both INTF0 and PCIF on the ATtiny25/45/85: the external interrupt's hook runs too.
-            var sharedFlagHook = cpu.WriteHooks[pcifr];
-            cpu.WriteHooks[pcifr] = (value, oldValue, address, mask) =>
-            {
-                sharedFlagHook?.Invoke(value, oldValue, address, mask);
-                foreach (var gpio in cpu.GpioPorts)
-                {
-                    if (null != gpio.pcint)
-                    {
-                        cpu.ClearInterruptByFlag(gpio.pcint, value);
-                    }
-                }
-                return true;
-            };
-            cpu.WriteHooks[pcmsk] = (value, _, _, _) =>
-            {
-                cpu.Data[pcmsk] = value;
-                foreach (var gpio in cpu.GpioPorts)
-                {
-                    if (null != gpio.pcint)
-                    {
-                        cpu.UpdateInterruptEnable(gpio.pcint, value);
-                    }
-                }
-                return true;
-            };
+            pcmsk = io[pinChange.PCMSK];
+            io[pinChange.PCIFR].AddFlags(pcint!.FlagMask);
+            io[pinChange.PCIFR].Written += value => cpu.ClearInterruptByFlag(pcint, value);
+            io[pinChange.PCICR].Written += value => cpu.UpdateInterruptEnable(pcint, value);
         }
     }
 
@@ -330,8 +330,8 @@ public sealed class AvrIoPort
         peripheralMask = 0;
         peripheralValue = 0;
         digitalInputDisabled = 0;
-        cpu.Data[PortConfig.PORT] = 0;
-        cpu.Data[PortConfig.DDR] = 0;
+        portRegister.Value = 0;
+        ddrRegister.Value = 0;
         WriteGpio(0, 0);
         UpdatePinRegister(0);
     }
@@ -356,9 +356,9 @@ public sealed class AvrIoPort
         SetPortFunctionOverride(pin, unavailable ? PortFunctionOverride.Disconnected : PortFunctionOverride.None);
         if (unavailable)
         {
-            cpu.Data[PortConfig.DDR] &= (byte)~pinMask;
-            cpu.Data[PortConfig.PORT] &= (byte)~pinMask;
-            WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
+            ddrRegister.Clear(pinMask);
+            portRegister.Clear(pinMask);
+            WriteGpio(portRegister.Value, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
         }
     }
@@ -418,8 +418,18 @@ public sealed class AvrIoPort
         UpdatePinRegister(EffectiveDdr);
     }
 
+    /// <summary>The levels on the port's pins (PINx).</summary>
+    public byte Pins => pinRegister.Value;
+
+    /// <summary>The DDRx and PORTx registers, for a peripheral whose pins depend on them.</summary>
+    internal AvrRegister Direction => ddrRegister;
+
+    internal AvrRegister Output => portRegister;
+
+    internal AvrRegister Input => pinRegister;
+
     /// <summary>The level of pin <paramref name="index"/> as the PINx register reads it.</summary>
-    public bool PinLevel(int index) => 0 != (cpu.Data[PortConfig.PIN] & (1 << index));
+    public bool PinLevel(int index) => pinRegister.Has(1 << index);
 
     /// <summary>
     /// Raised when the level of a pin, as the PINx register reads it, changes: with the pin number and the new level.
@@ -439,7 +449,7 @@ public sealed class AvrIoPort
         forcedInput = (byte)(false == output ? forcedInput | pinMask : forcedInput & ~pinMask);
         peripheralMask = (byte)(null != level ? peripheralMask | pinMask : peripheralMask & ~pinMask);
         peripheralValue = (byte)(true == level ? peripheralValue | pinMask : peripheralValue & ~pinMask);
-        WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
+        WriteGpio(portRegister.Value, EffectiveDdr);
         UpdatePinRegister(EffectiveDdr);
     }
 
@@ -466,7 +476,7 @@ public sealed class AvrIoPort
     }
 
     /// <summary>DDRx with the peripheral direction overrides applied.</summary>
-    private byte EffectiveDdr => (byte)((cpu.Data[PortConfig.DDR] & ~forcedInput) | forcedOutput);
+    private byte EffectiveDdr => (byte)((ddrRegister.Value & ~forcedInput) | forcedOutput);
 
     /// <summary>
     /// Raised when a timer's compare output unit takes over, changes, or releases a pin, with the pin number and the
@@ -498,7 +508,7 @@ public sealed class AvrIoPort
                 outputs.Remove(source);
                 break;
             case PinOverrideMode.Enable:
-                outputs[source] = 0 != (cpu.Data[PortConfig.PORT] & pinMask);
+                outputs[source] = portRegister.Has(pinMask);
                 break;
             case PinOverrideMode.Set:
                 outputs[source] = true;
@@ -511,7 +521,7 @@ public sealed class AvrIoPort
                 break;
         }
         UpdateCompareOutputs(pin);
-        WriteGpio(cpu.Data[PortConfig.PORT], EffectiveDdr);
+        WriteGpio(portRegister.Value, EffectiveDdr);
         UpdatePinRegister(EffectiveDdr);
     }
 
@@ -532,7 +542,7 @@ public sealed class AvrIoPort
                 break;
             default:
                 // The output compare modulator: PORTx selects the modulation type.
-                level = 0 != (cpu.Data[PortConfig.PORT] & pinMask)
+                level = portRegister.Has(pinMask)
                     ? outputs.Values.Any(value => value)
                     : outputs.Values.All(value => value);
                 break;
@@ -568,7 +578,7 @@ public sealed class AvrIoPort
     }
 
     /// <summary>The pins whose pull-up is on: PORTx set with PUD clear, or forced on by another function.</summary>
-    private byte PullUps => (byte)(((cpu.PullUpsDisabled ? 0 : cpu.Data[PortConfig.PORT]) & ~functionNoPullUps)
+    private byte PullUps => (byte)(((cpu.Io.PullUpsDisabled ? 0 : portRegister.Value) & ~functionNoPullUps)
         | functionPullUps);
 
     /// <summary>The cycles after a pin changes before an IN or SBIS reads the change.</summary>
@@ -585,7 +595,7 @@ public sealed class AvrIoPort
             {
                 syncPin = pinChanges.Dequeue().Value;
             }
-            return 0 == pinChanges.Count ? cpu.Data[PortConfig.PIN] : syncPin;
+            return 0 == pinChanges.Count ? pinRegister.Value : syncPin;
         }
     }
 
@@ -596,15 +606,15 @@ public sealed class AvrIoPort
         byte inputLevels = (byte)((pinValue & appliedPins) | (pullUps & ~appliedPins));
         byte newPin = (byte)(((inputLevels & ~ddr) | (lastValue & ddr)) & ~digitalInputDisabled
             & ~functionDisconnected & Implemented);
-        if (newPin != cpu.Data[PortConfig.PIN])
+        if (newPin != pinRegister.Value)
         {
             if (0 == pinChanges.Count)
             {
-                syncPin = cpu.Data[PortConfig.PIN];
+                syncPin = pinRegister.Value;
             }
             pinChanges.Enqueue((cpu.Cycles + PinSyncCycles, newPin));
         }
-        cpu.Data[PortConfig.PIN] = newPin;
+        pinRegister.Value = newPin;
         byte changed = (byte)(lastPin ^ newPin);
         // Recorded before the listeners run, so a listener that changes another pin of this port (SPI slave mode
         // sets MISO when SS changes) is not told about this change again.
@@ -631,11 +641,11 @@ public sealed class AvrIoPort
         var external = pin < externalInts.Length ? externalInts[pin] : null;
         if (null != external && null != externalConfig)
         {
-            var configuration = (InterruptMode)((cpu.Data[externalConfig.EICR] >> externalConfig.IscOffset) & 0x3);
+            var configuration = (InterruptMode)((cpu.Io[externalConfig.EICR].Value >> externalConfig.IscOffset) & 0x3);
             if (InterruptMode.LowLevel == configuration)
             {
                 // The low level interrupt has no flag; it is requested while the pin is low and INTn is enabled.
-                if (0 != (cpu.Data[externalConfig.EIMSK] & (1 << externalConfig.Index)))
+                if (cpu.Io[externalConfig.EIMSK].Has(1 << externalConfig.Index))
                 {
                     external.Constant = true;
                     if (!risingEdge)
@@ -656,7 +666,7 @@ public sealed class AvrIoPort
                 external.Constant = false;
                 bool edge = InterruptMode.Change == configuration
                     || (InterruptMode.RisingEdge == configuration ? risingEdge : !risingEdge);
-                if (edge && (externalConfig.AsynchronousEdges || !cpu.IsFrozen(ClockDomain.Io)))
+                if (edge && (externalConfig.AsynchronousEdges || !cpu.Events.IsFrozen(ClockDomain.Io)))
                 {
                     cpu.SetInterruptFlag(external);
                 }
@@ -665,7 +675,7 @@ public sealed class AvrIoPort
 
         if (null != pinChange && null != pcint && 0 != (pinChange.Mask & (1 << pin)))
         {
-            if (0 != (cpu.Data[pinChange.PCMSK] & (1 << (pin + pinChange.Offset))))
+            if (pcmsk!.Has(1 << (pin + pinChange.Offset)))
             {
                 cpu.SetInterruptFlag(pcint);
             }
@@ -673,40 +683,6 @@ public sealed class AvrIoPort
     }
 
     private enum InterruptRegister { Other, Mask, Flag }
-
-    private void AttachInterruptHook(int register, InterruptRegister registerType = InterruptRegister.Other)
-    {
-        if (0 == register)
-        {
-            return;
-        }
-
-        cpu.WriteHooks[register] = (value, _, _, _) =>
-        {
-            if (InterruptRegister.Flag != registerType)
-            {
-                cpu.Data[register] = value;
-            }
-            foreach (var gpio in cpu.GpioPorts)
-            {
-                foreach (var external in gpio.externalInts)
-                {
-                    if (null != external && InterruptRegister.Mask == registerType)
-                    {
-                        cpu.UpdateInterruptEnable(external, value);
-                    }
-                    if (null != external && !external.Constant && InterruptRegister.Flag == registerType)
-                    {
-                        cpu.ClearInterruptByFlag(external, value);
-                    }
-                }
-
-                gpio.CheckExternalInterrupts();
-            }
-
-            return true;
-        };
-    }
 
     /// <summary>
     /// After a write to EICRx or EIMSK: requests each low level interrupt that is enabled while its pin is low, and
@@ -725,8 +701,8 @@ public sealed class AvrIoPort
                 continue;
             }
             bool pinLow = 0 == (lastPin & (1 << pin));
-            bool enabled = 0 != (cpu.Data[externalConfig.EIMSK] & (1 << externalConfig.Index));
-            var configuration = (InterruptMode)((cpu.Data[externalConfig.EICR] >> externalConfig.IscOffset) & 0x3);
+            bool enabled = cpu.Io[externalConfig.EIMSK].Has(1 << externalConfig.Index);
+            var configuration = (InterruptMode)((cpu.Io[externalConfig.EICR].Value >> externalConfig.IscOffset) & 0x3);
             if (InterruptMode.LowLevel == configuration && enabled && pinLow)
             {
                 external.Constant = true;

@@ -20,7 +20,7 @@ public class TimerInputSyncTests
 
     private static (AvrCpu Cpu, AvrIoPort PortD) Timer0()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         var portD = new AvrIoPort(cpu, AvrPortConfigs.PortD);
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         return (cpu, portD);

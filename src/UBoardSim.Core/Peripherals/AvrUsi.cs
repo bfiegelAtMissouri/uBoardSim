@@ -67,6 +67,11 @@ public sealed class AvrUsi
     private const int ThreeWire = 0x10, TwoWire = 0x20, TwoWireOverflowHold = 0x30;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister USICR;
+    private readonly AvrRegister Port;
+    private readonly AvrRegister USISR;
+    private readonly AvrRegister USIDR;
+    private readonly AvrRegister USIBR;
     private readonly AvrUsiConfig config;
     private readonly AvrIoPort port;
     private readonly AvrInterruptConfig startInterrupt;
@@ -105,6 +110,12 @@ public sealed class AvrUsi
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        USICR = io[config.USICR];
+        Port = io[config.Port];
+        USISR = io[config.USISR];
+        USIDR = io[config.USIDR];
+        USIBR = io[config.USIBR];
         this.port = port;
         startInterrupt = new AvrInterruptConfig
         {
@@ -116,12 +127,11 @@ public sealed class AvrUsi
             Address = config.OverflowInterrupt, FlagRegister = (ushort)config.USISR, FlagMask = USIOIF,
             EnableRegister = (ushort)config.USICR, EnableMask = USIOIE, Constant = true,
         };
-        cpu.SetRegisterDomain(ClockDomain.Usi, config.USICR, config.USISR, config.USIDR, config.USIBR);
+        cpu.Io.SetDomain(ClockDomain.Usi, config.USICR, config.USISR, config.USIDR, config.USIBR);
 
-        // Hooks that return false let the CPU store the written value too.
-        cpu.WriteHooks[config.USICR] = (value, _, _, _) =>
+        USICR.OnWrite(value =>
         {
-            cpu.Data[config.USICR] = (byte)(value & ~(USICLK | USITC));
+            USICR.Value = (byte)(value & ~(USICLK | USITC));
             strobeCounts = 0 != (value & USICLK);
             cpu.UpdateInterruptEnable(startInterrupt, value);
             cpu.UpdateInterruptEnable(overflowInterrupt, value);
@@ -133,18 +143,18 @@ public sealed class AvrUsi
                 {
                     Count();
                 }
-                cpu.WriteData(config.Port, (byte)(cpu.Data[config.Port] ^ (1 << config.UsckPin)));
+                cpu.WriteData(config.Port, (byte)(Port.Value ^ (1 << config.UsckPin)));
             }
             if (0 == (value & USICS1) && 0 == (value & USICS0) && 0 != (value & USICLK))
             {
                 Clock(true);
             }
-            return true;
-        };
-        cpu.WriteHooks[config.USISR] = (value, oldValue, _, _) =>
+        });
+        USISR.OnWrite(value =>
         {
+            byte oldValue = USISR.Value;
             byte flags = (byte)(oldValue & (USISIF | USIOIF | USIPF) & ~value);
-            cpu.Data[config.USISR] = (byte)(flags | (value & USICNT));
+            USISR.Value = (byte)(flags | (value & USICNT));
             if (0 != (value & USISIF))
             {
                 cpu.ClearInterrupt(startInterrupt, false);
@@ -156,45 +166,33 @@ public sealed class AvrUsi
                 cpu.ClearInterrupt(overflowInterrupt, false);
             }
             UpdatePins();
-            return true;
-        };
-        cpu.ReadHooks[config.USISR] = address =>
+        });
+        USISR.OnRead(() =>
         {
-            byte value = (byte)(cpu.Data[address] & ~USIDC);
-            if (IsTwoWire && (0 != (cpu.Data[config.USIDR] & 0x80)) != port.PinLevel(config.DiPin))
+            byte value = (byte)(USISR.Value & ~USIDC);
+            if (IsTwoWire && (USIDR.Has(0x80)) != port.PinLevel(config.DiPin))
             {
                 value |= USIDC;
             }
             return value;
-        };
-        cpu.WriteHooks[config.USIDR] = (value, _, _, _) =>
+        });
+        USIDR.OnWrite(value =>
         {
-            cpu.Data[config.USIDR] = value;
+            USIDR.Value = value;
             dataWriteCycle = cpu.Cycles;
             UpdatePins();
-            return true;
-        };
-        cpu.WriteHooks[config.USIBR] = (_, _, _, _) => true; // read only
+        });
+        USIBR.ReadOnly(); // read only
 
         // PORTx, DDRx, and PINx (which toggles PORTx bits) decide the two-wire drive and DO's direction.
-        foreach (int register in new[] { port.PortConfig.PORT, port.PortConfig.DDR, port.PortConfig.PIN })
+        foreach (var register in new[] { port.Output, port.Direction, port.Input })
         {
-            var portHook = cpu.WriteHooks[register];
-            cpu.WriteHooks[register] = (value, oldValue, address, mask) =>
-            {
-                bool handled = portHook?.Invoke(value, oldValue, address, mask) ?? false;
-                if (!handled)
-                {
-                    cpu.Data[address] = value;
-                }
-                UpdatePins();
-                return true;
-            };
+            register.Written += _ => UpdatePins();
         }
         port.PinChanged += PinChanged;
     }
 
-    private byte Control => cpu.Data[config.USICR];
+    private byte Control => USICR.Value;
 
     private int WireMode => Control & USIWM;
 
@@ -204,7 +202,7 @@ public sealed class AvrUsi
     private bool ExternalClock => 0 != (Control & USICS1);
 
     /// <summary>The level DO (or SDA) puts out: USIDR bit 7 through the latch.</summary>
-    private bool OutputLevel => LatchOpen ? 0 != (cpu.Data[config.USIDR] & 0x80) : latched;
+    private bool OutputLevel => LatchOpen ? USIDR.Has(0x80) : latched;
 
     /// <summary>The latch is open with an internal clock, and with an external one in the half cycle before the shift
     /// edge.</summary>
@@ -212,10 +210,10 @@ public sealed class AvrUsi
 
     public void Reset()
     {
-        cpu.Data[config.USICR] = 0;
-        cpu.Data[config.USISR] = 0;
-        cpu.Data[config.USIDR] = 0;
-        cpu.Data[config.USIBR] = 0;
+        USICR.Value = 0;
+        USISR.Value = 0;
+        USIDR.Value = 0;
+        USIBR.Value = 0;
         latched = true;
         latchOpening = false;
         strobeCounts = false;
@@ -234,7 +232,7 @@ public sealed class AvrUsi
     /// <summary>A Timer/Counter0 compare match A: with USICS1:0 = 01, shifts and counts.</summary>
     public void TimerCompareMatch()
     {
-        if (!ExternalClock && 0 != (Control & USICS0) && !cpu.IsFrozen(ClockDomain.Usi))
+        if (!ExternalClock && 0 != (Control & USICS0) && !cpu.Events.IsFrozen(ClockDomain.Usi))
         {
             Clock(true);
         }
@@ -244,7 +242,7 @@ public sealed class AvrUsi
     /// internal clock, counts.</summary>
     private void Clock(bool previousCycleSample)
     {
-        if (cpu.IsFrozen(ClockDomain.Usi))
+        if (cpu.Events.IsFrozen(ClockDomain.Usi))
         {
             return;
         }
@@ -258,22 +256,22 @@ public sealed class AvrUsi
         {
             return; // a write in the same cycle wins
         }
-        cpu.Data[config.USIDR] = (byte)((cpu.Data[config.USIDR] << 1) | (di ? 1 : 0));
+        USIDR.Value = (byte)((USIDR.Value << 1) | (di ? 1 : 0));
         UpdatePins();
     }
 
     private void Count()
     {
-        if (cpu.IsFrozen(ClockDomain.Usi))
+        if (cpu.Events.IsFrozen(ClockDomain.Usi))
         {
             return;
         }
-        byte status = cpu.Data[config.USISR];
+        byte status = USISR.Value;
         int count = (status + 1) & USICNT;
-        cpu.Data[config.USISR] = (byte)((status & ~USICNT) | count);
+        USISR.Value = (byte)((status & ~USICNT) | count);
         if (0 == count)
         {
-            cpu.Data[config.USIBR] = cpu.Data[config.USIDR];
+            USIBR.Value = USIDR.Value;
             cpu.SetInterruptFlag(overflowInterrupt);
             UpdatePins();
         }
@@ -296,7 +294,7 @@ public sealed class AvrUsi
                 }
                 else
                 {
-                    cpu.Data[config.USISR] |= USIPF;
+                    USISR.Set(USIPF);
                 }
             }
             return;
@@ -308,12 +306,12 @@ public sealed class AvrUsi
         bool shiftEdge = (0 == (Control & USICS0)) == level;
         if (ExternalClock && shiftEdge)
         {
-            latched = 0 != (cpu.Data[config.USIDR] & 0x80); // the latch closes, then the register shifts
+            latched = USIDR.Has(0x80); // the latch closes, then the register shifts
         }
         else if (ExternalClock && IsTwoWire && !latchOpening)
         {
             latchOpening = true;
-            cpu.AddClockEvent(() =>
+            cpu.Events.Add(() =>
             {
                 latchOpening = false;
                 UpdatePins();
@@ -324,7 +322,7 @@ public sealed class AvrUsi
         {
             startHold = true;
         }
-        if (ExternalClock && !cpu.IsFrozen(ClockDomain.Usi))
+        if (ExternalClock && !cpu.Events.IsFrozen(ClockDomain.Usi))
         {
             if (shiftEdge)
             {
@@ -350,9 +348,9 @@ public sealed class AvrUsi
         bool? sdaLow = null, sclLow = null;
         if (IsTwoWire)
         {
-            byte ddr = cpu.Data[port.PortConfig.DDR];
-            byte portValue = cpu.Data[port.PortConfig.PORT];
-            bool overflowHold = TwoWireOverflowHold == mode && 0 != (cpu.Data[config.USISR] & USIOIF);
+            byte ddr = port.Direction.Value;
+            byte portValue = port.Output.Value;
+            bool overflowHold = TwoWireOverflowHold == mode && USISR.Has(USIOIF);
             sdaLow = 0 != (ddr & (1 << config.DiPin))
                 && (0 == (portValue & (1 << config.DiPin)) || !OutputLevel);
             sclLow = 0 != (ddr & (1 << config.UsckPin))

@@ -92,7 +92,7 @@ public static class AvrTwiConfigs
 public sealed partial class AvrTwi
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Twi);
+    private void AddClockEvent(Action callback, long cycles) => cpu.Events.Add(callback, cycles, ClockDomain.Twi);
 
     // TWCR bits
     private const byte TWINT = 0x80; // TWI Interrupt Flag (cleared by writing 1)
@@ -121,6 +121,12 @@ public sealed partial class AvrTwi
     public const byte StatusDataReceivedNack = 0x58;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister TWCR;
+    private readonly AvrRegister TWDR;
+    private readonly AvrRegister TWSR;
+    private readonly AvrRegister TWBR;
+    private readonly AvrRegister TWAR;
+    private readonly AvrRegister TWAMR;
     private readonly AvrTwiConfig config;
 
     /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
@@ -138,7 +144,14 @@ public sealed partial class AvrTwi
     {
         this.cpu = cpu;
         this.config = config;
-        cpu.SetRegisterDomain(ClockDomain.Twi, config.TWBR, config.TWCR, config.TWSR, config.TWDR, config.TWAR,
+        var io = cpu.Io;
+        TWCR = io[config.TWCR];
+        TWDR = io[config.TWDR];
+        TWSR = io[config.TWSR];
+        TWBR = io[config.TWBR];
+        TWAR = io[config.TWAR];
+        TWAMR = io[config.TWAMR];
+        cpu.Io.SetDomain(ClockDomain.Twi, config.TWBR, config.TWCR, config.TWSR, config.TWDR, config.TWAR,
             config.TWAMR);
         ClockHz = () => freqHz;
         EventHandler = new NoopTwiEventHandler(this);
@@ -151,10 +164,11 @@ public sealed partial class AvrTwi
         Reset();
         AttachBusMonitor();
 
-        cpu.WriteHooks[config.TWCR] = (value, oldValue, _, _) =>
+        TWCR.OnWrite(value =>
         {
+            byte oldValue = TWCR.Value;
             // TWINT is cleared by writing 1 and kept by writing 0; TWWC is read only.
-            cpu.Data[config.TWCR] = (byte)((value & ~(TWINT | TWWC)) | (oldValue & (TWINT | TWWC)));
+            TWCR.Value = (byte)((value & ~(TWINT | TWWC)) | (oldValue & (TWINT | TWWC)));
             if ((value & TWEN) != (oldValue & TWEN))
             {
                 TakeOverPins(0 != (value & TWEN));
@@ -165,7 +179,7 @@ public sealed partial class AvrTwi
             byte status = Status;
             if (clearInt && 0 != (value & TWEN) && !busy)
             {
-                byte twdrValue = cpu.Data[config.TWDR];
+                byte twdrValue = TWDR.Value;
                 if (SlaveStatus(status))
                 {
                     SlaveTwintCleared(value);
@@ -208,27 +222,26 @@ public sealed partial class AvrTwi
                     }
                 }, 0);
             }
-            return true;
-        };
+        });
 
         // The status bits are read only; only the prescaler bits are written.
-        cpu.WriteHooks[config.TWSR] = (value, oldValue, _, _) =>
+        TWSR.OnWrite(value =>
         {
-            cpu.Data[config.TWSR] = (byte)((oldValue & TWS_MASK) | (value & TWPS_MASK));
-            return true;
-        };
+            byte oldValue = TWSR.Value;
+            TWSR.Value = (byte)((oldValue & TWS_MASK) | (value & TWPS_MASK));
+        });
 
         // TWDR can be written only while TWINT is set; a write at another time sets TWWC and is ignored.
-        cpu.WriteHooks[config.TWDR] = (_, _, _, _) =>
+        TWDR.OnWrite(value =>
         {
-            if (0 == (cpu.Data[config.TWCR] & TWINT) && 0 != (cpu.Data[config.TWCR] & TWEN))
+            if (!TWCR.Has(TWINT) && TWCR.Has(TWEN))
             {
-                cpu.Data[config.TWCR] |= TWWC;
-                return true;
+                TWCR.Set(TWWC);
+                return;
             }
-            cpu.Data[config.TWCR] &= unchecked((byte)~TWWC);
-            return false;
-        };
+            TWCR.Clear(TWWC);
+            TWDR.Value = value;
+        });
     }
 
     /// <summary>Sets the status to "no relevant state information" (0xF8) with TWINT clear, as after reset.</summary>
@@ -237,8 +250,8 @@ public sealed partial class AvrTwi
         busy = false;
         ResetSlave();
         TakeOverPins(false);
-        cpu.Data[config.TWSR] = StatusIdle;
-        cpu.Data[config.TWCR] = 0;
+        TWSR.Value = StatusIdle;
+        TWCR.Value = 0;
         WasReset?.Invoke();
     }
 
@@ -246,7 +259,7 @@ public sealed partial class AvrTwi
     public event Action? WasReset;
 
     /// <summary>The bit rate prescaler from TWPS1:0.</summary>
-    public int Prescaler => (cpu.Data[config.TWSR] & TWPS_MASK) switch
+    public int Prescaler => (TWSR.Value & TWPS_MASK) switch
     {
         0 => 1,
         1 => 4,
@@ -280,7 +293,7 @@ public sealed partial class AvrTwi
 
     private void DriveLine(AvrIoPort? port, int pin, bool low)
     {
-        if (0 != (cpu.Data[config.TWCR] & TWEN))
+        if (TWCR.Has(TWEN))
         {
             port?.PeripheralOverridePin(pin, low ? true : false, low ? false : null);
         }
@@ -295,7 +308,7 @@ public sealed partial class AvrTwi
     /// <summary>The SCL port and pin.</summary>
     public (AvrIoPort? Port, int Pin) Scl => (SclPort, config.SclPin);
 
-    public double SclFrequency => ClockHz() / (16.0 + 2 * cpu.Data[config.TWBR] * Prescaler);
+    public double SclFrequency => ClockHz() / (16.0 + 2 * TWBR.Value * Prescaler);
 
     /// <summary>True when the START in progress is a repeated START (the TWI is master of the bus already).</summary>
     private bool startRepeated;
@@ -311,14 +324,14 @@ public sealed partial class AvrTwi
     {
         busy = false;
         masterActive = false;
-        cpu.Data[config.TWCR] &= unchecked((byte)~TWSTO);
-        cpu.Data[config.TWSR] = (byte)((cpu.Data[config.TWSR] & ~TWS_MASK) | StatusIdle);
+        TWCR.Clear(TWSTO);
+        TWSR.Value = (byte)((TWSR.Value & ~TWS_MASK) | StatusIdle);
     }
 
     public void CompleteConnect(bool ack)
     {
         busy = false;
-        if (0 != (cpu.Data[config.TWDR] & 1))
+        if (TWDR.Has(1))
         {
             UpdateStatus(ack ? StatusSlarAck : StatusSlarNack);
         }
@@ -337,17 +350,17 @@ public sealed partial class AvrTwi
     public void CompleteRead(byte value)
     {
         busy = false;
-        bool ack = 0 != (cpu.Data[config.TWCR] & TWEA);
-        cpu.Data[config.TWDR] = value;
+        bool ack = TWCR.Has(TWEA);
+        TWDR.Value = value;
         UpdateStatus(ack ? StatusDataReceivedAck : StatusDataReceivedNack);
     }
 
     /// <summary>The status code in TWSR (TWS7:3).</summary>
-    public byte Status => (byte)(cpu.Data[config.TWSR] & TWS_MASK);
+    public byte Status => (byte)(TWSR.Value & TWS_MASK);
 
     private void UpdateStatus(byte value)
     {
-        cpu.Data[config.TWSR] = (byte)((cpu.Data[config.TWSR] & ~TWS_MASK) | value);
+        TWSR.Value = (byte)((TWSR.Value & ~TWS_MASK) | value);
         cpu.SetInterruptFlag(twiInterrupt);
     }
 }

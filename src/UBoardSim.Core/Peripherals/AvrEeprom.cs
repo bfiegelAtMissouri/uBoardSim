@@ -102,6 +102,10 @@ public sealed class AvrEeprom
     private const int ReadHaltCycles = 4, WriteHaltCycles = 2;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister EECR;
+    private readonly AvrRegister? EEARH;
+    private readonly AvrRegister EEARL;
+    private readonly AvrRegister EEDR;
     private readonly IEepromBackend backend;
     private readonly AvrEepromConfig config;
 
@@ -122,6 +126,11 @@ public sealed class AvrEeprom
         this.cpu = cpu;
         this.backend = backend;
         this.config = config ??= AvrEepromConfigs.Eeprom;
+        var io = cpu.Io;
+        EECR = io[config.EECR];
+        EEARH = io.Find(config.EEARH);
+        EEARL = io[config.EEARL];
+        EEDR = io[config.EEDR];
         ClockHz = () => freqHz;
         readyInterrupt = new AvrInterruptConfig
         {
@@ -129,18 +138,19 @@ public sealed class AvrEeprom
             EnableRegister = (ushort)config.EECR, EnableMask = EERIE, Constant = true, InverseFlag = true,
         };
 
-        cpu.WriteHooks[config.EECR] = (eecr, oldValue, _, _) =>
+        EECR.OnWrite(eecr =>
         {
-            int high = 0 == config.EEARH ? 0 : cpu.Data[config.EEARH];
-            int address = ((high << 8) | cpu.Data[config.EEARL]) & (config.Size - 1);
+            byte oldValue = EECR.Value;
+            int high = EEARH?.Value ?? 0;
+            int address = ((high << 8) | EEARL.Value) & (config.Size - 1);
             bool writing = WriteInProgress;
 
             // While a write is in progress (EEPE set), writes to EEPM are ignored.
             byte writeMask = writing ? (byte)(EECR_WRITE_MASK & ~EEPM_MASK) : EECR_WRITE_MASK;
-            cpu.Data[config.EECR] = (byte)((oldValue & ~writeMask) | (eecr & writeMask));
+            EECR.Value = (byte)((oldValue & ~writeMask) | (eecr & writeMask));
             if (writing)
             {
-                cpu.Data[config.EECR] |= EEPE;
+                EECR.Set(EEPE);
             }
             cpu.UpdateInterruptEnable(readyInterrupt, eecr);
 
@@ -150,23 +160,23 @@ public sealed class AvrEeprom
                 if (writing)
                 {
                     // While a write is in progress, the EEPROM cannot be read.
-                    cpu.Data[config.EECR] |= EEPE;
-                    return true;
+                    EECR.Set(EEPE);
+                    return;
                 }
             }
 
             if (0 != (eecr & EEMPE))
             {
                 writeEnabledCycles = cpu.Cycles + MasterWriteEnableCycles;
-                cpu.AddClockEvent(() => cpu.Data[config.EECR] &= unchecked((byte)~EEMPE), MasterWriteEnableCycles);
+                cpu.Events.Add(() => EECR.Clear(EEMPE), MasterWriteEnableCycles);
             }
 
             // Read
             if (0 != (eecr & EERE))
             {
-                cpu.Data[config.EEDR] = backend.ReadMemory(address);
+                EEDR.Value = backend.ReadMemory(address);
                 cpu.Cycles += ReadHaltCycles;
-                return true;
+                return;
             }
 
             // Write
@@ -177,17 +187,17 @@ public sealed class AvrEeprom
                 {
                     if (!writing)
                     {
-                        cpu.Data[config.EECR] &= unchecked((byte)~EEPE);
+                        EECR.Clear(EEPE);
                     }
-                    return true;
+                    return;
                 }
                 if (writing)
                 {
-                    return true;
+                    return;
                 }
 
-                byte eedr = cpu.Data[config.EEDR];
-                byte mode = (byte)(cpu.Data[config.EECR] & EEPM_MASK);
+                byte eedr = EEDR.Value;
+                byte mode = (byte)(EECR.Value & EEPM_MASK);
                 double seconds;
                 switch (mode)
                 {
@@ -206,17 +216,16 @@ public sealed class AvrEeprom
                         break;
                     default:
                         // EEPM = 3 is reserved: no operation.
-                        cpu.Data[config.EECR] &= unchecked((byte)~EEPE);
-                        return true;
+                        EECR.Clear(EEPE);
+                        return;
                 }
                 long programCycles = (long)Math.Round(seconds * ClockHz());
                 writeCompleteCycles = cpu.Cycles + programCycles;
-                cpu.Data[config.EECR] |= EEPE;
-                cpu.AddClockEvent(() => cpu.SetInterruptFlag(readyInterrupt), programCycles);
+                EECR.Set(EEPE);
+                cpu.Events.Add(() => cpu.SetInterruptFlag(readyInterrupt), programCycles);
                 cpu.Cycles += WriteHaltCycles;
             }
-            return true;
-        };
+        });
     }
 
     /// <summary>Clears the write sequence state, as a reset does.</summary>

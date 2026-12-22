@@ -87,7 +87,8 @@ public sealed class AvrMcuControl
     private readonly AvrMcuControlConfig config;
     private bool jtagFuseProgrammed;
     private int bootStartWord;
-    private readonly int mcucr;
+    private readonly AvrRegister MCUCR;
+    private readonly AvrRegister? bodsRegister;
     private long bodseUntil = long.MinValue;
     private long bodsUntil = long.MinValue;
     private long ivceUntil = long.MinValue;
@@ -107,17 +108,16 @@ public sealed class AvrMcuControl
         config ??= AvrMcuControlConfigs.Atmega328;
         this.config = config;
         this.jtagFuseProgrammed = jtagFuseProgrammed;
-        mcucr = config.MCUCR;
+        MCUCR = cpu.Io[config.MCUCR];
         PUD = config.PudMask;
         BODS = config.BodsMask;
         BODSE = config.BodseMask;
         bool hasBods = config.HasBods && 0 == config.BodsRegister;
         bool hasJtd = config.HasJtd;
         bool hasIvsel = config.HasIvsel;
-        // A hook already on MCUCR (the external interrupt sense control's, on the ATtiny25/45/85) sees the stored value.
-        var sharedHook = cpu.WriteHooks[mcucr];
-        cpu.WriteHooks[mcucr] = (value, oldValue, address, mask) =>
+        MCUCR.OnWrite(value =>
         {
+            byte oldValue = MCUCR.Value;
             byte kept = (byte)((hasIvsel ? IVSEL : 0) | (hasJtd ? JTD : 0));
             byte stored = (byte)((value & (PUD | config.SharedBits)) | (oldValue & kept));
 
@@ -140,14 +140,14 @@ public sealed class AvrMcuControl
             {
                 bodseUntil = cpu.Cycles + TimedWindowCycles;
                 stored |= BODSE;
-                cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~BODSE), TimedWindowCycles);
+                cpu.Events.Add(() => MCUCR.Clear(BODSE), TimedWindowCycles);
             }
             else if (hasBods && 0 != (value & BODS) && cpu.Cycles < bodseUntil)
             {
                 bodseUntil = long.MinValue;
                 bodsUntil = cpu.Cycles + BodsActiveCycles;
                 stored |= BODS;
-                cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~BODS), BodsActiveCycles);
+                cpu.Events.Add(() => MCUCR.Clear(BODS), BodsActiveCycles);
             }
             else if (BodsActive)
             {
@@ -159,7 +159,7 @@ public sealed class AvrMcuControl
                 ivceUntil = cpu.Cycles + TimedWindowCycles;
                 cpu.InterruptsBlockedUntil = ivceUntil;
                 stored |= IVCE;
-                cpu.AddClockEvent(() => cpu.Data[mcucr] &= unchecked((byte)~IVCE), TimedWindowCycles);
+                cpu.Events.Add(() => MCUCR.Clear(IVCE), TimedWindowCycles);
             }
             else if (hasIvsel && cpu.Cycles < ivceUntil)
             {
@@ -170,26 +170,25 @@ public sealed class AvrMcuControl
                 cpu.InterruptsBlockedUntil = cpu.Cycles + 2;
             }
 
-            cpu.Data[mcucr] = stored;
+            MCUCR.Value = stored;
             if (0 != ((oldValue ^ stored) & JTD))
             {
                 ApplyJtagPins();
             }
             bool pullUpsDisabled = 0 != (stored & PUD);
-            if (pullUpsDisabled != cpu.PullUpsDisabled)
+            if (pullUpsDisabled != cpu.Io.PullUpsDisabled)
             {
-                cpu.PullUpsDisabled = pullUpsDisabled;
+                cpu.Io.PullUpsDisabled = pullUpsDisabled;
                 foreach (var port in cpu.GpioPorts)
                 {
                     port.RefreshPullUps();
                 }
             }
-            sharedHook?.Invoke(stored, oldValue, address, mask);
-            return true;
-        };
-        if (config.HasBods && 0 != config.BodsRegister)
+        });
+        bodsRegister = cpu.Io.Find(config.BodsRegister);
+        if (config.HasBods && null != bodsRegister)
         {
-            AttachBodsRegister(config.BodsRegister);
+            AttachBodsRegister(bodsRegister);
         }
     }
 
@@ -201,35 +200,34 @@ public sealed class AvrMcuControl
         this.jtagFuseProgrammed = jtagFuseProgrammed;
     }
 
-    public bool JtagEnabled => jtagFuseProgrammed && 0 != config.JtagPort && 0 == (cpu.Data[mcucr] & JTD);
+    public bool JtagEnabled => jtagFuseProgrammed && 0 != config.JtagPort && !MCUCR.Has(JTD);
 
     /// <summary>BODS and BODSE in their own register (BODCR): the same timed sequence as in MCUCR, and the other bits
     /// read 0.</summary>
-    private void AttachBodsRegister(int register)
+    private void AttachBodsRegister(AvrRegister register)
     {
-        cpu.WriteHooks[register] = (value, _, _, _) =>
+        register.OnWrite(value =>
         {
             byte stored = 0;
             if (0 != (value & BODS) && 0 != (value & BODSE))
             {
                 bodseUntil = cpu.Cycles + TimedWindowCycles;
                 stored |= BODSE;
-                cpu.AddClockEvent(() => cpu.Data[register] &= unchecked((byte)~BODSE), TimedWindowCycles);
+                cpu.Events.Add(() => register.Clear(BODSE), TimedWindowCycles);
             }
             else if (0 != (value & BODS) && cpu.Cycles < bodseUntil)
             {
                 bodseUntil = long.MinValue;
                 bodsUntil = cpu.Cycles + BodsActiveCycles;
                 stored |= BODS;
-                cpu.AddClockEvent(() => cpu.Data[register] &= unchecked((byte)~BODS), BodsActiveCycles);
+                cpu.Events.Add(() => register.Clear(BODS), BodsActiveCycles);
             }
             else if (BodsActive)
             {
                 stored |= BODS;
             }
-            cpu.Data[register] = stored;
-            return true;
-        };
+            register.Value = stored;
+        });
     }
 
     /// <summary>Gives the JTAG pins to the JTAG interface or back to their port, as <see cref="JtagEnabled"/> says.
@@ -256,19 +254,19 @@ public sealed class AvrMcuControl
     /// <summary>Clears MCUCR after a reset: the pull-ups enabled, and the vectors at address 0.</summary>
     public void Reset()
     {
-        cpu.Data[mcucr] = 0;
-        if (0 != config.BodsRegister)
+        MCUCR.Value = 0;
+        if (null != bodsRegister)
         {
-            cpu.Data[config.BodsRegister] = 0;
+            bodsRegister.Value = 0;
         }
         jtdUntil = long.MinValue;
         bodseUntil = long.MinValue;
         bodsUntil = long.MinValue;
         ivceUntil = long.MinValue;
         cpu.InterruptVectorBase = 0;
-        if (cpu.PullUpsDisabled)
+        if (cpu.Io.PullUpsDisabled)
         {
-            cpu.PullUpsDisabled = false;
+            cpu.Io.PullUpsDisabled = false;
             foreach (var port in cpu.GpioPorts)
             {
                 port.RefreshPullUps();

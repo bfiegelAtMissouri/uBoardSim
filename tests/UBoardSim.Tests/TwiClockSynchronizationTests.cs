@@ -94,13 +94,13 @@ public class TwiClockSynchronizationTests
                 return;
             }
             uno.PortC.SetPin(5, false);
-            uno.Cpu.AddClockEvent(() => uno.PortC.ReleasePin(5), low);
+            uno.Cpu.Events.Add(() => uno.PortC.ReleasePin(5), low);
         }
 
         private void Rose()
         {
             int generation = ++riseGeneration;
-            uno.Cpu.AddClockEvent(() =>
+            uno.Cpu.Events.Add(() =>
             {
                 if (generation == riseGeneration && active)
                 {

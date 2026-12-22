@@ -20,7 +20,7 @@ public class InputCaptureTests
 
     private static (AvrCpu Cpu, AvrIoPort PortB, AvrTimer Timer1) Create()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var portB = new AvrIoPort(cpu, AvrPortConfigs.PortB);
         var timer1 = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         return (cpu, portB, timer1);
@@ -213,7 +213,7 @@ public class InputCaptureTests
     [Fact(DisplayName = "Input capture: Timer/Counter0 has no input capture unit")]
     public void Timer0HasNone()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var portB = new AvrIoPort(cpu, AvrPortConfigs.PortB);
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(0x45, CS10);

@@ -48,6 +48,8 @@ public sealed class AvrExternalMemory : IExternalDataSpace
     private const int XMM_MASK = 0x07;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister XMCRA;
+    private readonly AvrRegister XMCRB;
     private readonly AvrExternalMemoryConfig config;
 
     /// <summary>The last level on AD7:0, which the bus keeper holds.</summary>
@@ -61,18 +63,19 @@ public sealed class AvrExternalMemory : IExternalDataSpace
     {
         this.cpu = cpu;
         this.config = config;
-        cpu.WriteHooks[config.XMCRA] = (value, _, _, _) =>
+        var io = cpu.Io;
+        XMCRA = io[config.XMCRA];
+        XMCRB = io[config.XMCRB];
+        XMCRA.OnWrite(value =>
         {
-            cpu.Data[config.XMCRA] = value;
+            XMCRA.Value = value;
             ApplyPins();
-            return true;
-        };
-        cpu.WriteHooks[config.XMCRB] = (value, _, _, _) =>
+        });
+        XMCRB.OnWrite(value =>
         {
-            cpu.Data[config.XMCRB] = (byte)(value & (XMBK | XMM_MASK)); // bits 6:3 are reserved
+            XMCRB.Value = (byte)(value & (XMBK | XMM_MASK)); // bits 6:3 are reserved
             ApplyPins();
-            return true;
-        };
+        });
     }
 
     /// <summary>The memory on the bus, or null: a read then gets the level the bus keeper or the pull-ups leave on
@@ -84,12 +87,12 @@ public sealed class AvrExternalMemory : IExternalDataSpace
     private AvrIoPort? StrobePort => cpu.GpioByPort.GetValueOrDefault(config.StrobePort);
 
     /// <summary>True while SRE is set.</summary>
-    public bool Enabled => 0 != (cpu.Data[config.XMCRA] & SRE);
+    public bool Enabled => XMCRA.Has(SRE);
 
-    private bool BusKeeper => 0 != (cpu.Data[config.XMCRB] & XMBK);
+    private bool BusKeeper => XMCRB.Has(XMBK);
 
     /// <summary>The high address bits the interface drives, from XMM2:0: 8, 7 down to 2, or none.</summary>
-    public int HighAddressBits => (cpu.Data[config.XMCRB] & XMM_MASK) switch
+    public int HighAddressBits => (XMCRB.Value & XMM_MASK) switch
     {
         0 => 8,
         7 => 0,
@@ -101,8 +104,8 @@ public sealed class AvrExternalMemory : IExternalDataSpace
     /// <summary>XMCRA and XMCRB at 0 after a reset: the interface is off and the pins are the ports' again.</summary>
     public void Reset()
     {
-        cpu.Data[config.XMCRA] = 0;
-        cpu.Data[config.XMCRB] = 0;
+        XMCRA.Value = 0;
+        XMCRB.Value = 0;
         busLevel = 0;
         ApplyPins();
     }
@@ -175,7 +178,7 @@ public sealed class AvrExternalMemory : IExternalDataSpace
     /// sector or SRW01:00 for the lower one.</summary>
     public int WaitStates(int address)
     {
-        byte xmcra = cpu.Data[config.XMCRA];
+        byte xmcra = XMCRA.Value;
         int srl = (xmcra >> SRL_SHIFT) & 0x07;
         bool lower = 2 <= srl && address < srl * 0x2000;
         return lower ? xmcra & 0x03 : (xmcra >> 2) & 0x03;
@@ -207,7 +210,7 @@ public sealed class AvrExternalMemory : IExternalDataSpace
         else
         {
             // Nothing drives the lines: the bus keeper's level, the pull-ups, or a floating line (0).
-            value = ad is null ? (byte)0 : cpu.Data[ad.PortConfig.PIN];
+            value = ad is null ? (byte)0 : ad.Pins;
         }
         Strobe(config.RdPin, true);
         EndAccess(value);
@@ -240,7 +243,7 @@ public sealed class AvrExternalMemory : IExternalDataSpace
                 high?.PeripheralOverridePin(pin, true, 0 != (highByte & (1 << pin)));
             }
         }
-        byte releasedLevels = (byte)((high is null ? 0 : cpu.Data[high.PortConfig.PIN]) & ~driven);
+        byte releasedLevels = (byte)((high is null ? 0 : high.Pins) & ~driven);
         DriveAddressData((byte)address);
         Strobe(config.AlePin, true);
         Strobe(config.AlePin, false);

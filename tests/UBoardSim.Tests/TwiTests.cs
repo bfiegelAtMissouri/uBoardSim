@@ -81,7 +81,7 @@ public class TwiTests
 
     private static (AvrCpu Cpu, AvrTwi Twi) Create()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         return (cpu, new AvrTwi(cpu, AvrTwiConfigs.Twi, Freq16MHz));
     }
 
@@ -271,7 +271,7 @@ public class TwiTests
             brne error
             {StopAndFinish}
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var twi = new AvrTwi(cpu, AvrTwiConfigs.Twi, Freq16MHz);
         var runner = new TestProgramRunner(cpu);
         var handler = new RecordingHandler();
@@ -406,7 +406,7 @@ public class TwiTests
             brne error
             {StopAndFinish}
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var twi = new AvrTwi(cpu, AvrTwiConfigs.Twi, Freq16MHz);
         var runner = new TestProgramRunner(cpu);
         var handler = new RecordingHandler();

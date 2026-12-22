@@ -39,7 +39,7 @@ public class GpioTests
         }
     }
 
-    private static AvrCpu NewCpu() => new(new ushort[1024]);
+    private static AvrCpu NewCpu() => new(new ushort[1024], new AvrDataSpace());
 
     [Fact(DisplayName = "GPIO: should invoke the listeners when the port is written to")]
     public void ListenersOnPortWrite()
@@ -114,7 +114,7 @@ public class GpioTests
 
             break
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var portD = new AvrIoPort(cpu, AvrPortConfigs.PortD);
         var runner = new TestProgramRunner(cpu);
 
@@ -476,5 +476,23 @@ public class GpioTests
         Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
         cpu.WriteData(EIMSK, 0);
         Assert.Equal(-1, cpu.NextInterrupt);
+    }
+
+    [Fact(DisplayName = "GPIO Pin change interrupts (PCINT): a change seen while PCICR is 0 interrupts once PCICR enables it, and a write to PCMSK0 does not withdraw it")]
+    public void PinChangeEnabledLater()
+    {
+        var cpu = NewCpu();
+        var port = new AvrIoPort(cpu, AvrPortConfigs.PortB);
+        cpu.WriteData(PCMSK0, 1 << 3);
+        port.SetPin(3, true);
+        Assert.Equal(1, cpu.Data[PCIFR]);
+        cpu.Data[AvrCpu.StatusRegisterAddress] = 0x80;
+        cpu.Tick();
+        Assert.Equal(0, cpu.PC);
+        cpu.WriteData(PCICR, 1);
+        cpu.WriteData(PCMSK0, 0);
+        cpu.Tick();
+        Assert.Equal(AvrPortConfigs.PCINT0.PinChangeInterrupt, cpu.PC);
+        Assert.Equal(0, cpu.Data[PCIFR]);
     }
 }

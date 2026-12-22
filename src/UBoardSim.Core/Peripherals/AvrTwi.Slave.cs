@@ -105,7 +105,7 @@ public sealed partial class AvrTwi
                 {
                     return;
                 }
-                if (0 == (cpu.Data[config.TWCR] & TWEN))
+                if (!TWCR.Has(TWEN))
                 {
                     // Disabled: only follow the lines, so the levels are right when the TWI is enabled.
                     if (watchingSda)
@@ -230,7 +230,7 @@ public sealed partial class AvrTwi
     /// <summary>After the eighth bit: the acknowledge bit follows.</summary>
     private void AcknowledgeBit()
     {
-        bool twea = 0 != (cpu.Data[config.TWCR] & TWEA);
+        bool twea = TWCR.Has(TWEA);
         driveAck = false;
         switch (slaveState)
         {
@@ -238,8 +238,8 @@ public sealed partial class AvrTwi
             {
                 int address = shift >> 1;
                 bool read = 0 != (shift & 1);
-                byte twar = cpu.Data[config.TWAR];
-                int mask = cpu.Data[config.TWAMR] >> 1;
+                byte twar = TWAR.Value;
+                int mask = TWAMR.Value >> 1;
                 // Address 0 is the general call, never a slave's own address.
                 bool own = 0 != address && 0 == ((address ^ (twar >> 1)) & ~mask & 0x7F);
                 generalCall = 0 == address && !read && 0 != (twar & TWGCE);
@@ -288,7 +288,7 @@ public sealed partial class AvrTwi
                 break;
             case SlaveState.Receiving:
                 DriveSda(false);
-                cpu.Data[config.TWDR] = (byte)shift;
+                TWDR.Value = (byte)shift;
                 if (!driveAck)
                 {
                     slaveState = SlaveState.Idle; // not addressed after a NOT ACK
@@ -346,7 +346,7 @@ public sealed partial class AvrTwi
     {
         if (SlaveState.Transmitting == slaveState)
         {
-            transmitByte = cpu.Data[config.TWDR];
+            transmitByte = TWDR.Value;
             lastByte = 0 == (twcr & TWEA);
             DriveSda(0 == (transmitByte & 0x80));
         }

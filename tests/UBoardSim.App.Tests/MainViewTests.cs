@@ -1604,7 +1604,7 @@ public class MainViewTests
     [Fact(DisplayName = "App: a reserved opcode's message names the instruction the chip runs it as, or says the simulator runs it as NOP when unmeasured")]
     public void ReservedOpcodeMessages()
     {
-        var cpu = new UBoardSim.Avr.AvrCpu(new ushort[0x100]);
+        var cpu = new UBoardSim.Avr.AvrCpu(new ushort[0x100], new UBoardSim.Core.Peripherals.AvrDataSpace());
         Assert.Equal("U1 ran 0xFFFF at address 0x0010, which is no instruction (erased flash); the ATmega2560 runs it as " +
             "SBRS r31, 7.",
             MainView.ReservedOpcodeText("U1", "ATmega2560", true, new(0x10, 0xFFFF, 0xFFF7), cpu));

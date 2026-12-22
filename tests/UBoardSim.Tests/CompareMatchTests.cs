@@ -24,7 +24,7 @@ public class CompareMatchTests
 
     private static (AvrCpu Cpu, AvrTimer Timer) Timer0()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         var timer = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         return (cpu, timer);
     }

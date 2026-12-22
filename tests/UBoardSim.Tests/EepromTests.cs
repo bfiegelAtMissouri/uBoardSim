@@ -23,7 +23,7 @@ public class EepromTests
 
     private static (AvrCpu Cpu, EepromMemoryBackend Backend, AvrEeprom Eeprom) Create(ushort[]? program = null)
     {
-        var cpu = new AvrCpu(program ?? new ushort[0x1000]);
+        var cpu = new AvrCpu(program ?? new ushort[0x1000], new AvrDataSpace());
         var backend = new EepromMemoryBackend(1024);
         return (cpu, backend, new AvrEeprom(cpu, backend));
     }

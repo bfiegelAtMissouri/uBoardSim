@@ -71,7 +71,7 @@ public enum SpiDataOrder { MsbFirst, LsbFirst }
 public sealed class AvrSpi
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Spi);
+    private void AddClockEvent(Action callback, long cycles) => cpu.Events.Add(callback, cycles, ClockDomain.Spi);
 
     // SPCR bits
     private const byte SPIE = 0x80; // SPI Interrupt Enable
@@ -90,6 +90,9 @@ public sealed class AvrSpi
     private const int BitsPerByte = 8;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister SPSR;
+    private readonly AvrRegister SPDR;
+    private readonly AvrRegister SPCR;
     private readonly AvrSpiConfig config;
 
     /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
@@ -149,6 +152,10 @@ public sealed class AvrSpi
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        SPSR = io[config.SPSR];
+        SPDR = io[config.SPDR];
+        SPCR = io[config.SPCR];
         ClockHz = () => freqHz;
         OnByte = value =>
         {
@@ -161,68 +168,66 @@ public sealed class AvrSpi
             EnableRegister = (ushort)config.SPCR, EnableMask = SPIE,
         };
 
-        cpu.SetRegisterDomain(ClockDomain.Spi, config.SPCR, config.SPSR, config.SPDR);
+        cpu.Io.SetDomain(ClockDomain.Spi, config.SPCR, config.SPSR, config.SPDR);
 
-        cpu.ReadHooks[config.SPSR] = address =>
+        SPSR.OnRead(() =>
         {
-            byte value = cpu.Data[address];
+            byte value = SPSR.Value;
             flagsSeenInStatusRead = (byte)(value & (SPIF | WCOL));
             return value;
-        };
-        cpu.ReadHooks[config.SPDR] = address =>
+        });
+        SPDR.OnRead(() =>
         {
             ClearFlagsAfterStatusRead();
-            return cpu.Data[address];
-        };
+            return SPDR.Value;
+        });
 
-        // Hooks that return false let the CPU store the written value too.
-        cpu.WriteHooks[config.SPDR] = (value, _, _, _) =>
+        SPDR.OnWrite(value =>
         {
-            if (0 == (cpu.Data[config.SPCR] & SPE))
+            if (!SPCR.Has(SPE))
             {
                 // SPI not enabled: no transfer; the CPU stores the value in SPDR.
-                return false;
+                SPDR.Value = value;
+                return;
             }
             ClearFlagsAfterStatusRead();
             if (transmissionActive)
             {
-                cpu.Data[config.SPSR] |= WCOL;
-                return true;
+                SPSR.Set(WCOL);
+                return;
             }
             if (!IsMaster)
             {
                 if (0 < slaveBitCount)
                 {
-                    cpu.Data[config.SPSR] |= WCOL;
-                    return true;
+                    SPSR.Set(WCOL);
+                    return;
                 }
                 slaveTransmit = value;
                 if (slaveSelected)
                 {
                     SetMiso(SlaveBit(0));
                 }
-                return true;
+                return;
             }
             transmissionActive = true;
             DriveTransfer(value);
             OnByte(value);
-            return true;
-        };
-        cpu.WriteHooks[config.SPCR] = (value, _, _, _) =>
+        });
+        SPCR.OnWrite(value =>
         {
-            cpu.Data[config.SPCR] = value;
+            SPCR.Value = value;
             cpu.UpdateInterruptEnable(spiInterrupt, value);
             UpdatePins();
             CheckSlaveSelect();
-            return true;
-        };
+        });
 
         // SPIF and WCOL are read only; only SPI2X is written.
-        cpu.WriteHooks[config.SPSR] = (value, oldValue, _, _) =>
+        SPSR.OnWrite(value =>
         {
-            cpu.Data[config.SPSR] = (byte)((oldValue & (SPIF | WCOL)) | (value & SPI2X));
-            return true;
-        };
+            byte oldValue = SPSR.Value;
+            SPSR.Value = (byte)((oldValue & (SPIF | WCOL)) | (value & SPI2X));
+        });
     }
 
     public void Reset()
@@ -245,9 +250,9 @@ public sealed class AvrSpi
 
     private AvrIoPort? Port(int portAddress) => cpu.GpioByPort.GetValueOrDefault(portAddress);
 
-    private bool Enabled => 0 != (cpu.Data[config.SPCR] & SPE);
+    private bool Enabled => SPCR.Has(SPE);
 
-    private bool ClockPolarityHigh => 0 != (cpu.Data[config.SPCR] & CPOL);
+    private bool ClockPolarityHigh => SPCR.Has(CPOL);
 
     /// <summary>Sets the pin overrides for the mode in SPCR.</summary>
     private void UpdatePins()
@@ -350,7 +355,7 @@ public sealed class AvrSpi
     /// </summary>
     private void SlaveClockEdge(bool high)
     {
-        if (!slaveSelected || cpu.IsFrozen(ClockDomain.Spi))
+        if (!slaveSelected || cpu.Events.IsFrozen(ClockDomain.Spi))
         {
             return;
         }
@@ -368,7 +373,7 @@ public sealed class AvrSpi
         }
         slaveSckLevel = high;
         bool leading = high != ClockPolarityHigh;
-        bool phase = 0 != (cpu.Data[config.SPCR] & CPHA);
+        bool phase = SPCR.Has(CPHA);
         if (phase == leading)
         {
             SetMiso(SlaveBit(slaveBitCount));
@@ -386,7 +391,7 @@ public sealed class AvrSpi
             slaveBitCount = 0;
             slaveReceive = 0;
             slaveTransmit = received; // the shift register now holds the received byte
-            cpu.Data[config.SPDR] = received;
+            SPDR.Value = received;
             cpu.SetInterruptFlag(spiInterrupt);
         }
     }
@@ -413,7 +418,7 @@ public sealed class AvrSpi
         var state = ss.GetPinState(config.SsPin);
         if ((PinState.Input == state || PinState.InputPullUp == state) && !ss.PinLevel(config.SsPin))
         {
-            cpu.Data[config.SPCR] &= unchecked((byte)~MSTR);
+            SPCR.Clear(MSTR);
             transmissionActive = false;
             cpu.SetInterruptFlag(spiInterrupt);
             UpdatePins();
@@ -431,7 +436,7 @@ public sealed class AvrSpi
         var sck = Port(config.SckPort);
         int generation = ++transferGeneration;
         bool idle = ClockPolarityHigh;
-        bool phase = 0 != (cpu.Data[config.SPCR] & CPHA);
+        bool phase = SPCR.Has(CPHA);
         bool lsbFirst = SpiDataOrder.LsbFirst == DataOrder;
         bool Bit(int index) => 0 != (value & (1 << (lsbFirst ? index : 7 - index)));
         void SetMosi(bool level)
@@ -475,7 +480,7 @@ public sealed class AvrSpi
     /// </summary>
     public void CompleteTransfer(byte receivedByte)
     {
-        cpu.Data[config.SPDR] = receivedByte;
+        SPDR.Value = receivedByte;
         cpu.SetInterruptFlag(spiInterrupt);
         transmissionActive = false;
     }
@@ -483,16 +488,16 @@ public sealed class AvrSpi
     /// <summary>True while a transfer is in progress.</summary>
     public bool TransmissionActive => transmissionActive;
 
-    public bool IsMaster => 0 != (cpu.Data[config.SPCR] & MSTR);
+    public bool IsMaster => SPCR.Has(MSTR);
 
-    public SpiDataOrder DataOrder => 0 != (cpu.Data[config.SPCR] & DORD) ? SpiDataOrder.LsbFirst : SpiDataOrder.MsbFirst;
+    public SpiDataOrder DataOrder => SPCR.Has(DORD) ? SpiDataOrder.LsbFirst : SpiDataOrder.MsbFirst;
 
     /// <summary>The SPI mode, 0 to 3: CPOL is bit 1 and CPHA is bit 0 (datasheet table "CPOL and CPHA Functionality").</summary>
     public int SpiMode
     {
         get
         {
-            byte spcr = cpu.Data[config.SPCR];
+            byte spcr = SPCR.Value;
             return (0 != (spcr & CPOL) ? 2 : 0) | (0 != (spcr & CPHA) ? 1 : 0);
         }
     }
@@ -502,8 +507,8 @@ public sealed class AvrSpi
     {
         get
         {
-            int baseDivider = 0 != (cpu.Data[config.SPSR] & SPI2X) ? 2 : 4;
-            return (cpu.Data[config.SPCR] & SPR_MASK) switch
+            int baseDivider = SPSR.Has(SPI2X) ? 2 : 4;
+            return (SPCR.Value & SPR_MASK) switch
             {
                 0b00 => baseDivider,
                 0b01 => baseDivider * 4,
@@ -525,7 +530,7 @@ public sealed class AvrSpi
         if (0 != (flagsSeenInStatusRead & WCOL))
         {
             // Reading SPSR with WCOL set, then accessing SPDR, clears WCOL and SPIF.
-            cpu.Data[config.SPSR] &= unchecked((byte)~WCOL);
+            SPSR.Clear(WCOL);
             cpu.ClearInterrupt(spiInterrupt);
         }
         else if (0 != (flagsSeenInStatusRead & SPIF))

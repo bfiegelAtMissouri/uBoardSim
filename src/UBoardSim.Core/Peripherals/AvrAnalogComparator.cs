@@ -115,6 +115,11 @@ public sealed class AvrAnalogComparator
     private const byte AIN0D = 0x01, AIN1D = 0x02; // DIDR1
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister ACSR;
+    private readonly AvrRegister? DIDR1;
+    private readonly AvrRegister ADCSRA;
+    private readonly AvrRegister ADCSRB;
+    private readonly AvrRegister ADMUX;
     private readonly AvrAnalogComparatorConfig config;
     private readonly AvrAdc? adc;
     private readonly AvrTimer? captureTimer;
@@ -142,6 +147,12 @@ public sealed class AvrAnalogComparator
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        ACSR = io[config.ACSR];
+        DIDR1 = io.Find(config.DIDR1);
+        ADCSRA = io[config.ADCSRA];
+        ADCSRB = io[config.ADCSRB];
+        ADMUX = io[config.ADMUX];
         this.adc = adc;
         this.captureTimer = captureTimer;
         comparatorInterrupt = new AvrInterruptConfig
@@ -150,36 +161,35 @@ public sealed class AvrAnalogComparator
             EnableRegister = (ushort)config.ACSR, EnableMask = ACIE,
         };
 
-        cpu.WriteHooks[config.ACSR] = (value, oldValue, _, _) =>
+        ACSR.OnWrite(value =>
         {
+            byte oldValue = ACSR.Value;
             // ACO is read only; ACI is cleared by writing 1 to it.
             // ACIC exists only with an input capture unit to connect to (bit 2 is reserved on the ATtiny25/45/85).
             byte writable = (byte)~(ACO | ACI | (null == captureTimer ? ACIC : 0));
             byte stored = (byte)((value & writable) | (oldValue & ACO) | (oldValue & ACI & ~value));
-            cpu.Data[config.ACSR] = stored;
+            ACSR.Value = stored;
             cpu.ClearInterruptByFlag(comparatorInterrupt, value);
             cpu.UpdateInterruptEnable(comparatorInterrupt, stored);
             captureTimer?.SetCaptureSource(0 != (stored & ACIC));
             Update();
-            return true;
-        };
-        if (0 != config.DIDR1)
+        });
+        if (null != DIDR1)
         {
-            cpu.WriteHooks[config.DIDR1] = (value, _, _, _) =>
+            DIDR1.OnWrite(value =>
             {
-                cpu.Data[config.DIDR1] = value;
+                DIDR1.Value = value;
                 Port(config.Ain0Port)?.SetDigitalInputDisabled(config.Ain0Pin, 0 != (value & AIN0D));
                 Port(config.Ain1Port)?.SetDigitalInputDisabled(config.Ain1Pin, 0 != (value & AIN1D));
-                return true;
-            };
+            });
         }
         if (null != adc)
         {
-            cpu.AddWriteListener(config.ADCSRA, Update);
-            cpu.AddWriteListener(config.ADCSRB, Update);
-            cpu.AddWriteListener(config.ADMUX, Update);
+            ADCSRA.Written += _ => Update();
+            ADCSRB.Written += _ => Update();
+            ADMUX.Written += _ => Update();
         }
-        cpu.DomainResumed += (domain, _) =>
+        cpu.Events.Resumed += (domain, _) =>
         {
             if (ClockDomain.Io == domain || ClockDomain.Adc == domain)
             {
@@ -204,10 +214,10 @@ public sealed class AvrAnalogComparator
     /// </summary>
     public void Reset()
     {
-        cpu.Data[config.ACSR] = 0;
+        ACSR.Value = 0;
         cpu.ClearInterrupt(comparatorInterrupt);
         bool output = PositiveVolts > NegativeVolts;
-        cpu.Data[config.ACSR] = output ? ACO : (byte)0;
+        ACSR.Value = output ? ACO : (byte)0;
         pendingOutput = output;
         ++changeGeneration;
         captureTimer?.SetCaptureSource(false);
@@ -215,7 +225,7 @@ public sealed class AvrAnalogComparator
     }
 
     /// <summary>The positive input: the bandgap with ACBG set, otherwise AIN0.</summary>
-    public double PositiveVolts => 0 != (cpu.Data[config.ACSR] & ACBG)
+    public double PositiveVolts => ACSR.Has(ACBG)
         ? config.BandgapVolts
         : DrivenAin0Volts?.Invoke() ?? Ain0Volts;
 
@@ -225,14 +235,14 @@ public sealed class AvrAnalogComparator
         get
         {
             // The ADC multiplexer needs the ADC's clock: not with PRR.PRADC set.
-            bool multiplexed = null != adc && 0 != (cpu.Data[config.ADCSRB] & ACME) && 0 == (cpu.Data[config.ADCSRA] & ADEN)
-                && !cpu.IsFrozen(ClockDomain.Adc);
+            bool multiplexed = null != adc && ADCSRB.Has(ACME) && !ADCSRA.Has(ADEN)
+                && !cpu.Events.IsFrozen(ClockDomain.Adc);
             if (!multiplexed)
             {
                 return DrivenAin1Volts?.Invoke() ?? Ain1Volts;
             }
-            int channel = cpu.Data[config.ADMUX] & config.NegativeMuxMask;
-            if (config.HasMux5 && 0 != (cpu.Data[config.ADCSRB] & MUX5))
+            int channel = ADMUX.Value & config.NegativeMuxMask;
+            if (config.HasMux5 && ADCSRB.Has(MUX5))
             {
                 channel += 8;
             }
@@ -241,7 +251,7 @@ public sealed class AvrAnalogComparator
     }
 
     /// <summary>The comparator output, ACO.</summary>
-    public bool Output => 0 != (cpu.Data[config.ACSR] & ACO);
+    public bool Output => ACSR.Has(ACO);
 
     /// <summary>
     /// Compares the inputs again; call after an input voltage changes (the board does so for AIN0, AIN1, and the ADC
@@ -249,7 +259,7 @@ public sealed class AvrAnalogComparator
     /// </summary>
     public void Update()
     {
-        if (cpu.IsFrozen(ClockDomain.Io))
+        if (cpu.Events.IsFrozen(ClockDomain.Io))
         {
             // The output synchronizer has no clock (every sleep mode but idle).
             return;
@@ -265,7 +275,7 @@ public sealed class AvrAnalogComparator
         long propagationCycles =
             (long)Math.Ceiling((comparison ? RisingPropagationNs : FallingPropagationNs) * hz / 1e9 - 1e-9);
         // One event for the whole delay, scheduled from the change, so the time an instruction takes cannot add to it.
-        cpu.AddClockEvent(() =>
+        cpu.Events.Add(() =>
         {
             if (generation == changeGeneration)
             {
@@ -275,18 +285,18 @@ public sealed class AvrAnalogComparator
     }
 
     /// <summary>The comparison now, before the synchronizer: 0 while ACD turns the comparator off.</summary>
-    private bool Comparison => 0 == (cpu.Data[config.ACSR] & ACD) && PositiveVolts > NegativeVolts;
+    private bool Comparison => !ACSR.Has(ACD) && PositiveVolts > NegativeVolts;
 
     /// <summary>The synchronized output reaches ACO: a change sets ACI if ACIS1:0 selects that edge, and goes to the
     /// input capture unit.</summary>
     private void OutputChanged(bool output)
     {
-        byte acsr = cpu.Data[config.ACSR];
+        byte acsr = ACSR.Value;
         if (output == (0 != (acsr & ACO)))
         {
             return;
         }
-        cpu.Data[config.ACSR] = (byte)(output ? acsr | ACO : acsr & ~ACO);
+        ACSR.Value = (byte)(output ? acsr | ACO : acsr & ~ACO);
         bool interrupt = (acsr & ACIS_MASK) switch
         {
             0 => true, // output toggle

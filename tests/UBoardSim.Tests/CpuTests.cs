@@ -2,6 +2,7 @@
 // Ported from avr8js, src/cpu/cpu.spec.ts and src/cpu/interrupt.spec.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
@@ -14,17 +15,17 @@ public class CpuTests
     [Fact(DisplayName = "cpu: should set initial value of SP to the last byte of internal SRAM")]
     public void InitialStackPointer()
     {
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
         Assert.Equal(0x10FF, cpu.SP);
     }
 
     [Fact(DisplayName = "cpu events: should execute queued events after the given number of cycles has passed")]
     public void EventsRunInOrder()
     {
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
         foreach (int i in new[] { 1, 4, 10 })
         {
-            cpu.AddClockEvent(() => events.Add((i, cpu.Cycles)), i);
+            cpu.Events.Add(() => events.Add((i, cpu.Cycles)), i);
         }
         RunCycles(cpu, 10);
         Assert.Equal([(1, 1), (4, 4), (10, 10)], events);
@@ -33,10 +34,10 @@ public class CpuTests
     [Fact(DisplayName = "cpu events: should correctly sort the events when added in reverse order")]
     public void EventsAddedInReverseOrder()
     {
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
         foreach (int i in new[] { 10, 4, 1 })
         {
-            cpu.AddClockEvent(() => events.Add((i, cpu.Cycles)), i);
+            cpu.Events.Add(() => events.Add((i, cpu.Cycles)), i);
         }
         RunCycles(cpu, 10);
         Assert.Equal([(1, 1), (4, 4), (10, 10)], events);
@@ -45,14 +46,14 @@ public class CpuTests
     [Fact(DisplayName = "cpu events updateClockEvent: should update the number of cycles for the given clock event")]
     public void UpdateClockEvent()
     {
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
         var callbacks = new Dictionary<int, Action>();
         foreach (int i in new[] { 1, 4, 10 })
         {
-            callbacks[i] = cpu.AddClockEvent(() => events.Add((i, cpu.Cycles)), i);
+            callbacks[i] = cpu.Events.Add(() => events.Add((i, cpu.Cycles)), i);
         }
-        cpu.UpdateClockEvent(callbacks[4], 2);
-        cpu.UpdateClockEvent(callbacks[1], 12);
+        cpu.Events.Update(callbacks[4], 2);
+        cpu.Events.Update(callbacks[1], 12);
         RunCycles(cpu, 14);
         Assert.Equal([(4, 2), (10, 10), (1, 12)], events);
     }
@@ -60,13 +61,13 @@ public class CpuTests
     [Fact(DisplayName = "cpu events clearClockEvent: should remove the given clock event")]
     public void ClearClockEvent()
     {
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
         var callbacks = new Dictionary<int, Action>();
         foreach (int i in new[] { 1, 4, 10 })
         {
-            callbacks[i] = cpu.AddClockEvent(() => events.Add((i, cpu.Cycles)), i);
+            callbacks[i] = cpu.Events.Add(() => events.Add((i, cpu.Cycles)), i);
         }
-        cpu.ClearClockEvent(callbacks[4]);
+        cpu.Events.Remove(callbacks[4]);
         RunCycles(cpu, 10);
         Assert.Equal([(1, 1), (10, 10)], events);
     }
@@ -74,17 +75,17 @@ public class CpuTests
     [Fact(DisplayName = "cpu events clearClockEvent: should return false if the provided clock event is not scheduled")]
     public void ClearUnscheduledClockEvent()
     {
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
-        var event4 = cpu.AddClockEvent(() => { }, 4);
-        var event10 = cpu.AddClockEvent(() => { }, 10);
-        cpu.AddClockEvent(() => { }, 1);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
+        var event4 = cpu.Events.Add(() => { }, 4);
+        var event10 = cpu.Events.Add(() => { }, 10);
+        cpu.Events.Add(() => { }, 1);
 
         // Both events should be removed.
-        Assert.True(cpu.ClearClockEvent(event4));
-        Assert.True(cpu.ClearClockEvent(event10));
+        Assert.True(cpu.Events.Remove(event4));
+        Assert.True(cpu.Events.Remove(event10));
         // Now they are already removed, so the result is false.
-        Assert.False(cpu.ClearClockEvent(event4));
-        Assert.False(cpu.ClearClockEvent(event10));
+        Assert.False(cpu.Events.Remove(event4));
+        Assert.False(cpu.Events.Remove(event10));
     }
 
     [Fact(DisplayName = "cpu events: an event that resets the CPU and schedules a new event keeps the new event")]
@@ -92,13 +93,13 @@ public class CpuTests
     {
         // avr8js removes an event from the queue after running it, which drops events the callback adds after a
         // CPU reset (the watchdog's system reset does this).
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
-        cpu.AddClockEvent(() =>
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
+        cpu.Events.Add(() =>
         {
             cpu.Reset();
-            cpu.AddClockEvent(() => events.Add((2, cpu.Cycles)), 5);
+            cpu.Events.Add(() => events.Add((2, cpu.Cycles)), 5);
         }, 1);
-        cpu.AddClockEvent(() => events.Add((1, cpu.Cycles)), 3);
+        cpu.Events.Add(() => events.Add((1, cpu.Cycles)), 3);
         RunCycles(cpu, 10);
         Assert.Equal([(2, 6)], events);
     }
@@ -107,10 +108,10 @@ public class CpuTests
     public void TickRunsAllDueEvents()
     {
         // avr8js runs one event per tick, which delays the others by an instruction each.
-        var cpu = new AvrCpu(new ushort[1024], 0x1000);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace(0x1000));
         foreach (int i in new[] { 3, 1, 2, 9 })
         {
-            cpu.AddClockEvent(() => events.Add((i, cpu.Cycles)), i);
+            cpu.Events.Add(() => events.Add((i, cpu.Cycles)), i);
         }
         cpu.Cycles = 5;
         cpu.Tick();
@@ -120,7 +121,7 @@ public class CpuTests
     [Fact(DisplayName = "avrInterrupt: should execute interrupt handler")]
     public void InterruptHandler()
     {
-        var cpu = new AvrCpu(new ushort[0x8000]);
+        var cpu = new AvrCpu(new ushort[0x8000], new AvrDataSpace());
         cpu.PC = 0x520;
         cpu.Data[94] = 0;
         cpu.Data[93] = 0x80; // SP <- 0x80
@@ -137,7 +138,7 @@ public class CpuTests
     [Fact(DisplayName = "avrInterrupt: should push a 3-byte return address when running in 22-bit PC mode (issue #58)")]
     public void InterruptHandler22BitPc()
     {
-        var cpu = new AvrCpu(new ushort[0x80000]);
+        var cpu = new AvrCpu(new ushort[0x80000], new AvrDataSpace());
         Assert.True(cpu.Pc22Bits);
 
         cpu.PC = 0x10520;

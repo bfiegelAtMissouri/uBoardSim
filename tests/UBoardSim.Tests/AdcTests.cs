@@ -71,7 +71,7 @@ public class AdcTests
 
             break
           """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         var runner = new TestProgramRunner(cpu);
 
@@ -131,7 +131,7 @@ public class AdcTests
 
             break
           """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         var runner = new TestProgramRunner(cpu, _ => { });
 
@@ -169,7 +169,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): ADIF is set at the end of a conversion and cleared by writing 1 to it")]
     public void AdifWriteOneToClear()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         cpu.WriteData(ADMUX, REFS0);
         Convert(cpu, adc);
@@ -187,7 +187,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): writing 0 to ADSC during a conversion has no effect")]
     public void AdscWriteZeroIgnored()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         cpu.WriteData(ADMUX, REFS0);
         cpu.WriteData(ADCSRA, ADEN | ADSC | ADPS0 | ADPS1 | ADPS2);
@@ -202,7 +202,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): the first conversion takes 25 ADC clocks and later ones 13")]
     public void ConversionClocks()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         cpu.WriteData(ADCSRA, ADPS0 | ADPS1 | ADPS2);
         Assert.Equal(25 * 128, adc.SampleCycles);
@@ -213,7 +213,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): ADLAR left adjusts the result")]
     public void LeftAdjust()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         adc.ChannelValues[1] = 2.56; // 524 = 0b10_0000_1100
         cpu.WriteData(ADMUX, REFS0 | ADLAR | 1);
@@ -225,7 +225,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): reading ADCL locks ADCH:ADCL until ADCH is read, so a conversion that ends between the reads is lost")]
     public void DataRegisterLock()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         adc.ChannelValues[1] = 2.56; // 524
         cpu.WriteData(ADMUX, REFS0 | 1);
@@ -247,7 +247,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): reading ADCH alone does not lock the registers")]
     public void AdchAloneDoesNotLock()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         adc.ChannelValues[1] = 2.56; // 524
         cpu.WriteData(ADMUX, REFS0 | ADLAR | 1);
@@ -261,7 +261,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): changing ADLAR changes ADCH:ADCL at once, and ADCH and ADCL are read only")]
     public void AdlarChangeAndReadOnly()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         adc.ChannelValues[1] = 2.56; // 524 = 0b10_0000_1100
         cpu.WriteData(ADMUX, REFS0 | 1);
@@ -279,7 +279,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC (datasheet): the temperature sensor reads its typical +25 °C output, 314 mV, against 1.1 V")]
     public void TemperatureSensor()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc);
         cpu.WriteData(ADMUX, REFS1 | REFS0 | 8);
         Assert.Equal(AdcReference.Internal1V1, adc.ReferenceVoltageType);
@@ -292,7 +292,7 @@ public class AdcTests
     [Fact(DisplayName = "ADC: the 1.1 V bandgap input reads 1.1 V, and REFS = 0 uses AREF")]
     public void BandgapAgainstAref()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         var adc = new AvrAdc(cpu, AvrAdcConfigs.Adc) { Aref = 2.2 };
         cpu.WriteData(ADMUX, 14);
         Assert.Equal(AdcReference.Aref, adc.ReferenceVoltageType);

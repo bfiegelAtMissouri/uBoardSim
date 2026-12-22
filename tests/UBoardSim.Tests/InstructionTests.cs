@@ -2,6 +2,7 @@
 // Ported from avr8js, src/cpu/instruction.spec.ts (https://github.com/wokwi/avr8js).
 // Copyright (c) 2019-2025 Uri Shaked. C# port Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
@@ -19,7 +20,7 @@ public class InstructionTests
     private const int SREG_S = 0b00010000, SREG_H = 0b00100000, SREG_I = 0b10000000;
 
     /// <summary>A new CPU for each test (xUnit creates a new instance of this class for each test).</summary>
-    private AvrCpu cpu = new(new ushort[0x8000]);
+    private AvrCpu cpu = new(new ushort[0x8000], new AvrDataSpace());
 
     private void LoadProgram(params string[] instructions)
     {
@@ -194,7 +195,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should push 3-byte return address when executing `CALL` instruction on device with >128k flash")]
     public void ShouldPush3ByteReturnAddressWhenExecutingCallInstructionOnDeviceWith128KFlash()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("CALL 0xb8");
         SetData(SPH, 0);
         SetData(SP, 150);
@@ -288,7 +289,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `EICALL` instruction")]
     public void ShouldExecuteEicallInstruction()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("EICALL");
         SetData(SPH, 0);
         SetData(SP, 0x80);
@@ -304,7 +305,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `EIJMP` instruction")]
     public void ShouldExecuteEijmpInstruction()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("EIJMP");
         SetData(EIND, 1);
         cpu.PokeWord(Z, 0x1040);
@@ -316,7 +317,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `ELPM` instruction")]
     public void ShouldExecuteElpmInstruction()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("ELPM");
         SetData(Z, 0x50);
         SetData(RAMPZ, 0x2);
@@ -330,7 +331,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `ELPM r5, Z` instruction")]
     public void ShouldExecuteElpmR5ZInstruction()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("ELPM r5, Z");
         SetData(Z, 0x11);
         SetData(RAMPZ, 0x1);
@@ -344,7 +345,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `ELPM r6, Z+` instruction")]
     public void ShouldExecuteElpmR6ZInstruction()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("ELPM r6, Z+");
         cpu.PokeWord(Z, 0xffff);
         SetData(RAMPZ, 0x2);
@@ -360,7 +361,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should clamp RAMPZ when executing `ELPM r6, Z+` instruction")]
     public void ShouldClampRampzWhenExecutingElpmR6ZInstruction()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("ELPM r6, Z+");
         cpu.PokeWord(Z, 0xffff);
         SetData(RAMPZ, 0x3);
@@ -385,7 +386,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should push 3-byte return address when executing `ICALL` instruction on device with >128k flash")]
     public void ShouldPush3ByteReturnAddressWhenExecutingIcallInstructionOnDeviceWith128KFlash()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("ICALL");
         SetData(SPH, 0);
         SetData(SP, 0x80);
@@ -891,7 +892,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should push 3-byte return address when executing `RCALL` instruction on device with >128k flash")]
     public void ShouldPush3ByteReturnAddressWhenExecutingRcallInstructionOnDeviceWith128KFlash()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("RCALL 6");
         SetData(SPH, 0);
         SetData(SP, 0x80);
@@ -919,7 +920,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `RET` instruction on device with >128k flash")]
     public void ShouldExecuteRetInstructionOnDeviceWith128KFlash()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("RET");
         SetData(SPH, 0);
         SetData(SP, 0x90);
@@ -948,7 +949,7 @@ public class InstructionTests
     [Fact(DisplayName = "avrInstruction: should execute `RETI` instruction on device with >128k flash")]
     public void ShouldExecuteRetiInstructionOnDeviceWith128KFlash()
     {
-        cpu = new AvrCpu(new ushort[0x20000]);
+        cpu = new AvrCpu(new ushort[0x20000], new AvrDataSpace());
         LoadProgram("RETI");
         SetData(SPH, 0);
         SetData(SP, 0xc0);

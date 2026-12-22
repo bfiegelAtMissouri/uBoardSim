@@ -2463,11 +2463,16 @@ core the same way:
 - The chip (`UBoardSim.Rp2040`, `UBoardSim.Esp32`, `UBoardSim.Mc68hc11`) is a separate project with plain type names
   in its own namespace: the memory map, the peripherals, and the bus that connects them to the core.
 
-The AVR's core, `UBoardSim.Avr`, has the same debug target (`IAvrDebugTarget`) but does not yet follow the rest: it
-reaches memory and I/O through read and write hooks, as avr8js does, rather than a bus interface, its peripherals keep
-their registers in the core's data array, and it runs the clock's events itself (`GAPS.md`, U2). Its chips and boards are
-in `UBoardSim.Core`. The 68HC11's debug target is `IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements;
-uCSim's processor interface (`IProcessor`, in `UBoardSim.Ucsim`) gives each processor's.
+The AVR's core, `UBoardSim.Avr`, keeps R0 to R31, the stack pointer, SREG, and, where the chip has them, RAMPZ and EIND,
+which are also data addresses, and reaches the rest of the data space through `IAvrBus`. `AvrDataSpace`, in
+`UBoardSim.Core` with the AVR's chips and boards, is that bus: each I/O register is an `AvrRegister`, which holds what is
+written unless the peripheral it belongs to gives it a read or a write of its own. A second one is an error; bits that
+writing 1 clears are declared as flags, by each peripheral that has some in the register; and any other peripheral that
+depends on a register watches it. A peripheral does not use the whole data space (`AvrRegisterTests` checks), which is for
+tools and tests (`AvrCpu.Data`). What the chip's clock has yet to do is in `AvrClockEvents`, by clock domain, since the
+sleep modes and the Power Reduction Register stop clocks. The debug targets are `IAvrDebugTarget`, and for the 68HC11
+`IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements; uCSim's processor interface (`IProcessor`, in
+`UBoardSim.Ucsim`) gives each processor's.
 
 ## The 68HC11 core
 
@@ -2618,6 +2623,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `CrashLogTests` | Crash reports: the build with its commit, the platform, the exception with its source lines, the recent actions with the home folder written as ~, and the recovery file; a crash that ended the app shown once at the next start, and in the browser kept by the work store instead of files; and the GitHub issue address naming the exception and cut to a length a browser opens |
 | `UcsimTests` | uCSim's layer under the app: the example exercise file's reference programs passing every check, and faulty variants of them (MUL, a wrong branch label, a changed input, a hard-coded address, two STOPs, a missing header field, goto in the pseudocode, a subroutine reading main-program data or writing a variable, a byte left on the stack, two RTS, and others) each failing the check meant to catch it; an exercise in a file of its own; test-case patching; checking many programs from a .zip; misspelled fields refused and the starter exercise; the guide's topics, the Licenses topic, and the number converter |
 | `UcsimAvrExerciseTests` | The exercise checker with ATmega328P programs: a correct program passing, with a label beside its data or on the line above, and words low byte first; main ending in a loop; nine mistakes each failing its check; `.equ`, `=`, and `#define` constants set by a test case; the starter exercise; and an unknown processor or a 68HC11 rule for another processor refused |
+| `AvrRegisterTests` | The AVR's I/O registers: a second owner refused, flags cleared by writing 1, watchers told of each write; what the core keeps to itself; and no peripheral using the whole data space |
 | `UcsimAvrPinsTests` | The ATmega328P's serial port and Pin Scope in uCSim: text sent and received at the program's baud rate, the frames on PD0 and PD1, both taken back by Step Back, a timer's PWM measured while the CPU stays in its last loop (where the exercise checker ends the program), and a program ending once its last byte is out |
 | `UcsimAvrTests` | The ATmega328P in uCSim: a program starting at main with its variables; 60 steps back through timer interrupts giving each earlier state, timers and cycles included; saved states; the message at each run-time error; how a program ends; breakpoints, a register breakpoint, a debugger's halt, and INT0; the explanation of a step; the source's parts for coloring; the help's example, flags, and cycles for each instruction against the assembler and the simulator; and a guide of its own; and the I/O registers: each listed once, written as the program would, a pin driven from outside, and none changed by being looked at |
 | `Hc11WookieQuirkTests` | Each program in `tests/Hc11Quirks` giving Wookie's results with `Hc11Behavior.Wookie` and the Motorola documents' with `Hc11Behavior.Specification` |

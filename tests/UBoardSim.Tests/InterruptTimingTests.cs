@@ -3,6 +3,7 @@
 // Tests of interrupt timing from the ATmega328P datasheet (Microchip document DS40002061A), sections "Reset and
 // Interrupt Handling", "Interrupt Response Time", and "Sleep Modes", where uBoardSim differs from avr8js.
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
@@ -34,7 +35,7 @@ public class InterruptTimingTests
     {
         var program = new ushort[0x100];
         words.CopyTo(program, 0);
-        return new AvrCpu(program);
+        return new AvrCpu(program, new AvrDataSpace());
     }
 
     private static void Step(AvrCpu cpu)

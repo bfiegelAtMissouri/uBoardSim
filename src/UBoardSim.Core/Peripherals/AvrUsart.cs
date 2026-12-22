@@ -73,7 +73,7 @@ public static class AvrUsartConfigs
 public sealed partial class AvrUsart
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, config.Domain);
+    private void AddClockEvent(Action callback, long cycles) => cpu.Events.Add(callback, cycles, config.Domain);
 
     // UCSRA bits
     private const byte RXC = 0x80; // USART Receive Complete (read only)
@@ -106,6 +106,12 @@ public sealed partial class AvrUsart
     private const byte UCSZ0 = 0x02; // Character Size 0
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister UCSRA;
+    private readonly AvrRegister UCSRB;
+    private readonly AvrRegister UCSRC;
+    private readonly AvrRegister UDR;
+    private readonly AvrRegister UBRRH;
+    private readonly AvrRegister UBRRL;
     private readonly AvrUsartConfig config;
 
     /// <summary>The CPU clock frequency now, in hertz: the frequency given to the constructor unless the board sets it
@@ -163,6 +169,13 @@ public sealed partial class AvrUsart
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        UCSRA = io[config.UCSRA];
+        UCSRB = io[config.UCSRB];
+        UCSRC = io[config.UCSRC];
+        UDR = io[config.UDR];
+        UBRRH = io[config.UBRRH];
+        UBRRL = io[config.UBRRL];
         ClockHz = () => freqHz;
         rxcInterrupt = new AvrInterruptConfig
         {
@@ -180,23 +193,23 @@ public sealed partial class AvrUsart
             EnableRegister = (ushort)config.UCSRB, EnableMask = TXCIE,
         };
         Reset();
-        cpu.SetRegisterDomain(config.Domain, config.UCSRA, config.UCSRB, config.UCSRC, config.UBRRL, config.UBRRH,
+        cpu.Io.SetDomain(config.Domain, config.UCSRA, config.UCSRB, config.UCSRC, config.UBRRL, config.UBRRH,
             config.UDR);
 
-        // Hooks that return false let the CPU store the written value too.
-        cpu.WriteHooks[config.UCSRA] = (value, oldValue, _, _) =>
+        UCSRA.OnWrite(value =>
         {
+            byte oldValue = UCSRA.Value;
             // RXC, UDRE, FE, DOR, and UPE are read only; TXC is cleared by writing 1 to it; U2X and MPCM are written.
-            cpu.Data[config.UCSRA] = (byte)((oldValue & (UCSRA_READ_ONLY | TXC)) | (value & (U2X | MPCM)));
+            UCSRA.Value = (byte)((oldValue & (UCSRA_READ_ONLY | TXC)) | (value & (U2X | MPCM)));
             cpu.ClearInterruptByFlag(txcInterrupt, value);
             if ((value & UCSRA_CFG_MASK) != (oldValue & UCSRA_CFG_MASK))
             {
                 OnConfigurationChange?.Invoke();
             }
-            return true;
-        };
-        cpu.WriteHooks[config.UCSRB] = (value, oldValue, _, _) =>
+        });
+        UCSRB.OnWrite(value =>
         {
+            byte oldValue = UCSRB.Value;
             cpu.UpdateInterruptEnable(rxcInterrupt, value);
             cpu.UpdateInterruptEnable(udreInterrupt, value);
             cpu.UpdateInterruptEnable(txcInterrupt, value);
@@ -206,7 +219,7 @@ public sealed partial class AvrUsart
                 cpu.SetInterruptFlag(udreInterrupt);
             }
             // RXB8 is read only.
-            cpu.Data[config.UCSRB] = (byte)((value & ~RXB8) | (oldValue & RXB8));
+            UCSRB.Value = (byte)((value & ~RXB8) | (oldValue & RXB8));
             if (0 == (value & RXEN) && 0 != (oldValue & RXEN))
             {
                 FlushReceiver();
@@ -217,16 +230,14 @@ public sealed partial class AvrUsart
             {
                 OnConfigurationChange?.Invoke();
             }
-            return true;
-        };
-        cpu.WriteHooks[config.UCSRC] = (value, _, _, _) =>
+        });
+        UCSRC.OnWrite(value =>
         {
-            cpu.Data[config.UCSRC] = value;
+            UCSRC.Value = value;
             UpdateSynchronousClock();
             OnConfigurationChange?.Invoke();
-            return true;
-        };
-        cpu.ReadHooks[config.UDR] = _ =>
+        });
+        UDR.OnRead(() =>
         {
             if (0 == rxBuffer.Count)
             {
@@ -241,12 +252,12 @@ public sealed partial class AvrUsart
             }
             UpdateReceiveStatus();
             return result;
-        };
-        cpu.WriteHooks[config.UDR] = (value, _, _, _) =>
+        });
+        UDR.OnWrite(value =>
         {
-            if (TxEnable && 0 == Umsel && 0 == (cpu.Data[config.UCSRA] & UDRE))
+            if (TxEnable && 0 == Umsel && !UCSRA.Has(UDRE))
             {
-                return true; // the transmit buffer is full: the write is lost
+                return; // the transmit buffer is full: the write is lost
             }
             OnByteTransmit?.Invoke(value);
             if (null != OnLineTransmit)
@@ -264,7 +275,8 @@ public sealed partial class AvrUsart
             if (0 != Umsel)
             {
                 WriteSynchronous(value);
-                return false;
+                UDR.Value = value;
+                return;
             }
             if (!TxEnable)
             {
@@ -275,7 +287,8 @@ public sealed partial class AvrUsart
                     cpu.SetInterruptFlag(txcInterrupt);
                 }, CyclesPerChar);
                 cpu.ClearInterrupt(udreInterrupt);
-                return false;
+                UDR.Value = value;
+                return;
             }
             // The transmit buffer passes the byte to the shift register when the shift register is free: at once when
             // it is idle, else after the frame in progress. UDRE is set again then. TXC is set when the last frame
@@ -292,30 +305,28 @@ public sealed partial class AvrUsart
                     cpu.SetInterruptFlag(txcInterrupt);
                 }
             }, Math.Max(1, txLineFreeAt - cpu.Cycles));
-            return false;
-        };
-        cpu.WriteHooks[config.UBRRH] = (value, _, _, _) =>
+            UDR.Value = value;
+        });
+        UBRRH.OnWrite(value =>
         {
-            cpu.Data[config.UBRRH] = value;
+            UBRRH.Value = value;
             UpdateSynchronousClock();
             OnConfigurationChange?.Invoke();
-            return true;
-        };
-        cpu.WriteHooks[config.UBRRL] = (value, _, _, _) =>
+        });
+        UBRRL.OnWrite(value =>
         {
-            cpu.Data[config.UBRRL] = value;
+            UBRRL.Value = value;
             UpdateSynchronousClock();
             OnConfigurationChange?.Invoke();
-            return true;
-        };
+        });
     }
 
     /// <summary>Sets the USART registers to their reset values (UDRE set, 8 data bits) and clears the receiver.</summary>
     public void Reset()
     {
-        cpu.Data[config.UCSRA] = UDRE;
-        cpu.Data[config.UCSRB] = 0;
-        cpu.Data[config.UCSRC] = UCSZ1 | UCSZ0;
+        UCSRA.Value = UDRE;
+        UCSRB.Value = 0;
+        UCSRC.Value = UCSZ1 | UCSZ0;
         rxBusy = false;
         rxBuffer.Clear();
         rxShiftRegister = null;
@@ -340,8 +351,8 @@ public sealed partial class AvrUsart
         bool any = 0 < rxBuffer.Count;
         var head = any ? rxBuffer.Peek() : default;
         byte flags = (byte)((head.FrameError ? FE : 0) | (head.Overrun ? DOR : 0) | (head.ParityError ? UPE : 0));
-        cpu.Data[config.UCSRA] = (byte)((cpu.Data[config.UCSRA] & ~(FE | DOR | UPE)) | flags);
-        cpu.Data[config.UCSRB] = (byte)((cpu.Data[config.UCSRB] & ~RXB8) | (((head.Data >> 8) & 1) << 1));
+        UCSRA.Value = (byte)((UCSRA.Value & ~(FE | DOR | UPE)) | flags);
+        UCSRB.Value = (byte)((UCSRB.Value & ~RXB8) | (((head.Data >> 8) & 1) << 1));
         if (any)
         {
             cpu.SetInterruptFlag(rxcInterrupt);
@@ -369,7 +380,7 @@ public sealed partial class AvrUsart
     /// full; with MPCM set, a data frame is ignored.</summary>
     private void CharacterReceived(int data, bool frameError, bool parityError)
     {
-        if (0 != (cpu.Data[config.UCSRA] & MPCM))
+        if (UCSRA.Has(MPCM))
         {
             // Multi-processor communication mode: the ninth bit, or with fewer data bits the first stop bit, marks an
             // address frame; the receiver ignores data frames (datasheet "Multi-processor Communication Mode").
@@ -457,7 +468,7 @@ public sealed partial class AvrUsart
     private void StartBitOnPin()
     {
         var port = RxPort;
-        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.IsFrozen(config.Domain) || 0 != Umsel)
+        if (null == port || !RxEnable || rxFromPin || rxBusy || cpu.Events.IsFrozen(config.Domain) || 0 != Umsel)
         {
             return;
         }
@@ -532,7 +543,7 @@ public sealed partial class AvrUsart
     private List<bool> FrameLevels(byte value)
     {
         int dataBits = BitsPerChar;
-        int data = 9 == dataBits ? value | ((cpu.Data[config.UCSRB] & TXB8) << 8) : value;
+        int data = 9 == dataBits ? value | ((UCSRB.Value & TXB8) << 8) : value;
         var levels = new List<bool> { false }; // start bit
         int ones = 0;
         for (int bit = 0; dataBits > bit; ++bit)
@@ -644,14 +655,14 @@ public sealed partial class AvrUsart
     /// <summary>True while a frame is on its way out of the TxD pin, or waits to follow one.</summary>
     public bool Transmitting => cpu.Cycles < txLineFreeAt;
 
-    private int Ubrr => (cpu.Data[config.UBRRH] << 8) | cpu.Data[config.UBRRL];
+    private int Ubrr => (UBRRH.Value << 8) | UBRRL.Value;
 
     /// <summary>Clock cycles per bit for UBRR = 0: 16, or 8 with U2X.</summary>
-    private int Multiplier => 0 != (cpu.Data[config.UCSRA] & U2X) ? 8 : 16;
+    private int Multiplier => UCSRA.Has(U2X) ? 8 : 16;
 
-    public bool RxEnable => 0 != (cpu.Data[config.UCSRB] & RXEN);
+    public bool RxEnable => UCSRB.Has(RXEN);
 
-    public bool TxEnable => 0 != (cpu.Data[config.UCSRB] & TXEN);
+    public bool TxEnable => UCSRB.Has(TXEN);
 
     /// <summary>The baud rate, rounded down to a whole number (datasheet baud rate equations).</summary>
     public long BaudRate => (long)(ClockHz() / (Multiplier * (1 + Ubrr)));
@@ -661,7 +672,7 @@ public sealed partial class AvrUsart
     {
         get
         {
-            int ucsz = ((cpu.Data[config.UCSRC] & (UCSZ1 | UCSZ0)) >> 1) | (cpu.Data[config.UCSRB] & UCSZ2);
+            int ucsz = ((UCSRC.Value & (UCSZ1 | UCSZ0)) >> 1) | (UCSRB.Value & UCSZ2);
             return ucsz switch
             {
                 0 => 5,
@@ -673,9 +684,9 @@ public sealed partial class AvrUsart
         }
     }
 
-    public int StopBits => 0 != (cpu.Data[config.UCSRC] & USBS) ? 2 : 1;
+    public int StopBits => UCSRC.Has(USBS) ? 2 : 1;
 
-    public bool ParityEnabled => 0 != (cpu.Data[config.UCSRC] & UPM1);
+    public bool ParityEnabled => UCSRC.Has(UPM1);
 
-    public bool ParityOdd => 0 != (cpu.Data[config.UCSRC] & UPM0);
+    public bool ParityOdd => UCSRC.Has(UPM0);
 }

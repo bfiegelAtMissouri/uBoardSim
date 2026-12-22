@@ -92,7 +92,7 @@ public sealed class AvrTimerPrescaler
     public AvrTimerPrescaler(AvrCpu cpu)
     {
         Now = () => cpu.Cycles;
-        cpu.DomainResumed += (domain, stoppedCycles) =>
+        cpu.Events.Resumed += (domain, stoppedCycles) =>
         {
             if (ClockDomain.Io == domain && !CountsTosc1)
             {
@@ -180,6 +180,7 @@ public sealed class AvrTimerPrescaler
 public sealed class AvrPrescalerReset
 {
     private readonly AvrCpu cpu;
+    private readonly AvrRegister GTCCR;
     private readonly AvrPrescalerResetConfig config;
     private readonly AvrTimerPrescaler[] prescalers;
     private readonly byte ownedBits;
@@ -190,10 +191,14 @@ public sealed class AvrPrescalerReset
     /// <summary>Counts resets, so a pending asynchronous reset that a later write or a chip reset replaced does nothing.</summary>
     private int generation;
 
-    public AvrPrescalerReset(AvrCpu cpu, AvrPrescalerResetConfig config, IReadOnlyList<AvrTimer> timers)
+    /// <param name="tinyTimer1">The ATtiny25/45/85's Timer/Counter1, which has GTCCR's other bits; null for none.</param>
+    public AvrPrescalerReset(AvrCpu cpu, AvrPrescalerResetConfig config, IReadOnlyList<AvrTimer> timers,
+        AvrTinyTimer1? tinyTimer1 = null)
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        GTCCR = io[config.GTCCR];
         prescalers = config.Prescalers.Select(prescalerConfig =>
         {
             var prescaler = new AvrTimerPrescaler(cpu);
@@ -205,17 +210,13 @@ public sealed class AvrPrescalerReset
         }).ToArray();
         ownedBits = (byte)(config.Tsm | config.Prescalers.Aggregate(0, (bits, prescaler) => bits | prescaler.ResetBit));
 
-        var previous = cpu.WriteHooks[config.GTCCR];
-        cpu.WriteHooks[config.GTCCR] = (value, oldValue, address, mask) =>
+        GTCCR.OnWrite(value =>
         {
-            // GTCCR's other bits belong to the ATtiny25/45/85's Timer/Counter1, whose hook stores them; elsewhere they
-            // are reserved and read 0.
-            bool stored = previous?.Invoke(value, oldValue, address, mask) ?? false;
-            byte others = null == previous ? (byte)0 : (byte)((stored ? cpu.Data[config.GTCCR] : value) & ~ownedBits);
+            // GTCCR's other bits belong to the ATtiny25/45/85's Timer/Counter1; elsewhere they are reserved and read 0.
+            byte others = tinyTimer1?.WriteControl(value) ?? 0;
             Write(value);
-            cpu.Data[config.GTCCR] = (byte)(others | state);
-            return true;
-        };
+            GTCCR.Value = (byte)((others & ~ownedBits) | state);
+        });
     }
 
     /// <summary>The prescaler of each reset bit, in the configuration's order.</summary>
@@ -256,14 +257,14 @@ public sealed class AvrPrescalerReset
             // Counting asynchronously: the bit reads 1 until the reset takes effect at the next TOSC1 edge.
             newState |= resetBit;
             int pending = ++generation;
-            cpu.AddClockEvent(() =>
+            cpu.Events.Add(() =>
             {
                 if (pending != generation)
                 {
                     return;
                 }
                 prescaler.Reset();
-                cpu.Data[config.GTCCR] &= (byte)~resetBit;
+                GTCCR.Clear(resetBit);
                 state &= (byte)~resetBit;
             }, delay);
         }
@@ -275,7 +276,7 @@ public sealed class AvrPrescalerReset
     {
         ++generation;
         state = 0;
-        cpu.Data[config.GTCCR] &= (byte)~ownedBits;
+        GTCCR.Clear(ownedBits);
         foreach (var prescaler in prescalers)
         {
             prescaler.ResetState();

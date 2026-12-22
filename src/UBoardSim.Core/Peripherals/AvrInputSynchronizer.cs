@@ -42,7 +42,7 @@ public sealed class AvrInputSynchronizer(AvrCpu cpu, ClockDomain domain, int sam
         }
         samplePending = true;
         int sampleGeneration = generation;
-        cpu.AddClockEvent(() =>
+        cpu.Events.Add(() =>
         {
             if (sampleGeneration != generation)
             {
@@ -61,7 +61,7 @@ public sealed class AvrInputSynchronizer(AvrCpu cpu, ClockDomain domain, int sam
                 changed(level);
                 return;
             }
-            cpu.AddClockEvent(() =>
+            cpu.Events.Add(() =>
             {
                 if (sampleGeneration == generation)
                 {

@@ -40,7 +40,7 @@ public class ArduinoMega2560Tests
     {
         var mega = new ArduinoMega2560();
         Assert.Equal(0x20000, mega.Cpu.ProgramMemory.Length);
-        Assert.Equal(0x200, mega.Cpu.RegisterSpace);
+        Assert.Equal(0x200, mega.Io.SramStart);
         Assert.Equal(0x2200, mega.Cpu.Data.Length);
         Assert.Equal(0x21FF, mega.Cpu.SP);
         Assert.True(mega.Cpu.Pc22Bits);

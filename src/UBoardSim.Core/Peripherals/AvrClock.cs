@@ -37,8 +37,8 @@ public sealed class AvrClock
     private static readonly int[] Prescalers = [1, 2, 4, 8, 16, 32, 64, 128, 256, 2, 4, 8, 16, 32, 64, 128];
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister CLKPR;
     private long baseFreqHz;
-    private readonly int clkpr;
 
     /// <summary>The cycle until which CLKPS can be written, or 0 when CLKPCE is not set.</summary>
     private long clockEnabledCycles;
@@ -53,8 +53,9 @@ public sealed class AvrClock
         this.cpu = cpu;
         this.baseFreqHz = baseFreqHz;
         config ??= AvrClockConfigs.Clock;
-        clkpr = config.CLKPR;
-        cpu.WriteHooks[config.CLKPR] = (clkpr, _, _, _) =>
+        var io = cpu.Io;
+        CLKPR = io[config.CLKPR];
+        CLKPR.OnWrite(clkpr =>
         {
             bool changeEnabled = 0 != clockEnabledCycles && clockEnabledCycles >= cpu.Cycles;
             if (!changeEnabled && CLKPCE == clkpr)
@@ -69,18 +70,17 @@ public sealed class AvrClock
                 if (PrescalerDisabled)
                 {
                     // The bits are stored, but the system clock does not change.
-                    cpu.Data[config.CLKPR] = (byte)index;
-                    return true;
+                    CLKPR.Value = (byte)index;
+                    return;
                 }
                 FrequencyChanging?.Invoke();
                 nanosAtChange = TimeNanos;
                 cyclesAtChange = cpu.Cycles;
                 prescalerValue = Prescalers[index];
-                cpu.Data[config.CLKPR] = (byte)index;
+                CLKPR.Value = (byte)index;
                 FrequencyChanged?.Invoke();
             }
-            return true;
-        };
+        });
     }
 
     /// <summary>True when the prescaler is disabled (the ATtiny25/45/85's ATtiny15 compatibility mode): CLKPS3:0 do not
@@ -112,7 +112,7 @@ public sealed class AvrClock
         cyclesAtChange = cpu.Cycles;
         clockEnabledCycles = 0;
         prescalerValue = InitialPrescaler;
-        cpu.Data[clkpr] = (byte)System.Numerics.BitOperations.Log2((uint)InitialPrescaler);
+        CLKPR.Value = (byte)System.Numerics.BitOperations.Log2((uint)InitialPrescaler);
         FrequencyChanged?.Invoke();
     }
 

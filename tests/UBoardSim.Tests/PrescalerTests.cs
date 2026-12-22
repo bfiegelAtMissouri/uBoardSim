@@ -28,7 +28,7 @@ public class PrescalerTests
 
     private static (AvrCpu Cpu, AvrTimer[] Timers, AvrPrescalerReset Reset) Atmega328()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         AvrTimer[] timers =
         [
             new(cpu, AvrTimerConfigs.Timer0), new(cpu, AvrTimerConfigs.Timer1), new(cpu, AvrTimerConfigs.Timer2),
@@ -204,17 +204,17 @@ public class PrescalerTests
         Write(cpu, TCCR1B, Clk64);
         RunTo(cpu, 140);
         // Timer/Counter1 alone stopped (PRR) for 30 cycles; the prescaler keeps its ticks at multiples of 64.
-        cpu.SetFrozenDomains(1 << (int)ClockDomain.Timer1);
+        cpu.Events.SetFrozen(1 << (int)ClockDomain.Timer1);
         RunTo(cpu, 170);
-        cpu.SetFrozenDomains(0);
+        cpu.Events.SetFrozen(0);
         RunTo(cpu, 192);
         Assert.Equal(2, cpu.ReadData(TCNT0));
         Assert.Equal(2, cpu.ReadData(TCNT1));
         // The I/O clock and both timers stopped for 1000 cycles: every later tick comes 1000 cycles later.
         RunTo(cpu, 200);
-        cpu.SetFrozenDomains((1 << (int)ClockDomain.Io) | (1 << (int)ClockDomain.Timer0) | (1 << (int)ClockDomain.Timer1));
+        cpu.Events.SetFrozen((1 << (int)ClockDomain.Io) | (1 << (int)ClockDomain.Timer0) | (1 << (int)ClockDomain.Timer1));
         RunTo(cpu, 1200);
-        cpu.SetFrozenDomains(0);
+        cpu.Events.SetFrozen(0);
         RunTo(cpu, 1255);
         Assert.Equal(2, cpu.ReadData(TCNT0));
         RunTo(cpu, 1256);

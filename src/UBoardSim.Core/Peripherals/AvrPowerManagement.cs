@@ -119,12 +119,7 @@ public sealed class AvrPowerManagement
         cpu.SleepControl = new SleepControlBits(config.SMCR, config.SleepEnableMask, config.SleepModeBits);
         foreach (int register in config.PowerReductionRegisters)
         {
-            cpu.WriteHooks[register] = (value, _, _, _) =>
-            {
-                cpu.Data[register] = value;
-                UpdateClocks();
-                return true;
-            };
+            cpu.Io[register].Written += _ => UpdateClocks();
         }
         cpu.SleepChanged += sleeping =>
         {
@@ -157,7 +152,7 @@ public sealed class AvrPowerManagement
             int mask = 0;
             foreach (var (register, bit, domain) in config.PowerReductionBits)
             {
-                if (0 != (cpu.Data[register] & (1 << bit)))
+                if (cpu.Io[register].Has(1 << bit))
                 {
                     mask |= 1 << (int)domain;
                 }
@@ -213,8 +208,8 @@ public sealed class AvrPowerManagement
     private void UpdateClocks()
     {
         int prr = PrrMask;
-        cpu.RegisterBlockMask = prr;
-        cpu.SetFrozenDomains(prr | (cpu.Sleeping ? CurrentSleepMask : 0));
+        cpu.Io.BlockedDomains = prr;
+        cpu.Events.SetFrozen(prr | (cpu.Sleeping ? CurrentSleepMask : 0));
     }
 
     /// <summary>The current sleep mode, or -1 for a reserved one.</summary>
@@ -249,7 +244,7 @@ public sealed class AvrPowerManagement
     {
         foreach (int register in config.PowerReductionRegisters)
         {
-            cpu.Data[register] = 0;
+            cpu.Io[register].Value = 0;
         }
         BodDisabledInSleep = false;
         UpdateClocks();

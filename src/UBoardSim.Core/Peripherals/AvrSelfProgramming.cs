@@ -134,6 +134,8 @@ public sealed class AvrSelfProgramming
     private const byte EEPE = 0x02;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister SPMCSR;
+    private readonly AvrRegister EECR;
     private readonly AvrSelfProgrammingConfig config;
     private AvrFuses fuses;
 
@@ -167,6 +169,8 @@ public sealed class AvrSelfProgramming
     {
         this.cpu = cpu;
         this.config = config ??= AvrSelfProgrammingConfigs.SelfProgramming;
+        SPMCSR = cpu.Io[config.SPMCSR];
+        EECR = cpu.Io[config.EECR];
         this.fuses = fuses;
         ClockHz = () => freqHz;
         spmcsr = config.SPMCSR;
@@ -184,8 +188,9 @@ public sealed class AvrSelfProgramming
         byte interruptEnable = null == spmReadyInterrupt ? (byte)0 : SPMIE;
         EraseBuffer();
 
-        cpu.WriteHooks[spmcsr] = (value, oldValue, _, _) =>
+        SPMCSR.OnWrite(value =>
         {
+            byte oldValue = SPMCSR.Value;
             byte stored = (byte)((oldValue & (RWWSB | (busy ? OPERATION_MASK : 0))) | (value & interruptEnable));
             byte operation = (byte)(value & OPERATION_MASK);
             bool valid = SPMEN == operation || (PGERS | SPMEN) == operation || (PGWRT | SPMEN) == operation
@@ -197,7 +202,7 @@ public sealed class AvrSelfProgramming
                 armedUntil = cpu.Cycles + (0 != (operation & (BLBSET | SIGRD)) ? LpmWindowCycles : SpmWindowCycles);
                 stored |= operation;
                 long until = armedUntil;
-                cpu.AddClockEvent(() =>
+                cpu.Events.Add(() =>
                 {
                     if (until == armedUntil && !busy)
                     {
@@ -205,10 +210,9 @@ public sealed class AvrSelfProgramming
                     }
                 }, until - cpu.Cycles);
             }
-            cpu.Data[spmcsr] = stored;
+            SPMCSR.Value = stored;
             UpdateInterrupt();
-            return true;
-        };
+        });
         cpu.SpmHook = Spm;
         cpu.LpmHook = Lpm;
         cpu.InterruptGate = InterruptsAllowedByLocks;
@@ -242,7 +246,7 @@ public sealed class AvrSelfProgramming
     {
         armedOperation = 0;
         armedUntil = long.MinValue;
-        cpu.Data[spmcsr] &= unchecked((byte)~OPERATION_MASK);
+        SPMCSR.Clear(OPERATION_MASK);
         UpdateInterrupt();
     }
 
@@ -250,7 +254,7 @@ public sealed class AvrSelfProgramming
     {
         if (null != spmReadyInterrupt)
         {
-            cpu.UpdateInterruptEnable(spmReadyInterrupt, cpu.Data[spmcsr]);
+            cpu.UpdateInterruptEnable(spmReadyInterrupt, SPMCSR.Value);
         }
     }
 
@@ -261,8 +265,8 @@ public sealed class AvrSelfProgramming
     }
 
     /// <summary>The flash byte address in Z, with RAMPZ above it on parts that use it.</summary>
-    private int Z => cpu.Data[AvrCpu.ZAddress] | (cpu.Data[AvrCpu.ZAddress + 1] << 8)
-        | (config.UsesRampz ? cpu.Data[AvrCpu.RampzAddress] << 16 : 0);
+    private int Z => cpu.Z
+        | (config.UsesRampz ? cpu.RampZ << 16 : 0);
 
     /// <summary>True when the lock bits let SPM change the page that starts at <paramref name="pageWord"/>.</summary>
     private bool WriteAllowed(int pageWord)
@@ -279,7 +283,7 @@ public sealed class AvrSelfProgramming
     {
         byte operation = armedOperation;
         if ((config.HasBootSection && wordAddress < fuses.BootStartWord) || 0 == operation || cpu.Cycles > armedUntil
-            || 0 != (cpu.Data[config.EECR] & EEPE) || 0 != (operation & SIGRD))
+            || EECR.Has(EEPE) || 0 != (operation & SIGRD))
         {
             return;
         }
@@ -296,14 +300,14 @@ public sealed class AvrSelfProgramming
                 int word = (z >> 1) & (pageWords - 1);
                 if (!bufferLoaded[word])
                 {
-                    pageBuffer[word] = (ushort)(cpu.Data[0] | (cpu.Data[1] << 8));
+                    pageBuffer[word] = cpu.PeekWord(0);
                     bufferLoaded[word] = true;
                 }
                 Disarm();
                 break;
             }
             case RWWSRE | SPMEN:
-                cpu.Data[spmcsr] &= unchecked((byte)~RWWSB);
+                SPMCSR.Clear(RWWSB);
                 EraseBuffer();
                 Disarm();
                 break;
@@ -313,7 +317,7 @@ public sealed class AvrSelfProgramming
                     Disarm(); // RFLB only reads the fuses and lock bits, with LPM
                     break;
                 }
-                LockBits &= (byte)(cpu.Data[0] | 0xC0);
+                LockBits &= (byte)(cpu.Peek(0) | 0xC0);
                 Program(null, () => { });
                 break;
             case PGERS | SPMEN:
@@ -357,13 +361,13 @@ public sealed class AvrSelfProgramming
         long cycles = (long)Math.Round(config.ProgrammingSeconds * ClockHz());
         if (null != pageWord && config.NrwwStartWord > pageWord)
         {
-            cpu.Data[spmcsr] |= RWWSB;
+            SPMCSR.Set(RWWSB);
         }
         else if (null != pageWord)
         {
             cpu.StalledUntil = cpu.Cycles + cycles;
         }
-        cpu.AddClockEvent(() =>
+        cpu.Events.Add(() =>
         {
             complete();
             busy = false;
@@ -428,7 +432,7 @@ public sealed class AvrSelfProgramming
         {
             return ForbiddenReadValue;
         }
-        return 0 != (cpu.Data[spmcsr] & RWWSB) && config.NrwwStartWord > byteAddress >> 1 ? RwwBusyReadValue : null;
+        return SPMCSR.Has(RWWSB) && config.NrwwStartWord > byteAddress >> 1 ? RwwBusyReadValue : null;
     }
 
     /// <summary>What LPM and ELPM read from the read-while-write section while RWWSB is set, during a page erase or
@@ -443,7 +447,7 @@ public sealed class AvrSelfProgramming
         armedOperation = 0;
         armedUntil = long.MinValue;
         EraseBuffer();
-        cpu.Data[spmcsr] = 0;
+        SPMCSR.Value = 0;
         cpu.SpmHook = Spm;
         cpu.LpmHook = Lpm;
         cpu.InterruptGate = InterruptsAllowedByLocks;

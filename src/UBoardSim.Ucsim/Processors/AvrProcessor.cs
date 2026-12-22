@@ -441,7 +441,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
         accesses.Clear();
         currentInstruction = address;
         bool slept = Cpu.Sleeping;
-        byte[]? before = replaying ? null : Cpu.Data.AsSpan(0, 0x60).ToArray();
+        byte[]? before = replaying ? null : Cpu.Data[..0x60];
         var code = replaying ? null : AvrDisassembler.Disassemble(Cpu.ProgramMemory.AsSpan(Cpu.PC, Math.Min(2, Cpu.ProgramMemory.Length - Cpu.PC)), address);
         chip.Step();
         if (null != code && !slept)
@@ -791,13 +791,13 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     private byte PeekRegister(int address)
     {
         int low = LiveRegisters.Contains(address - 1) && 0x85 == address ? address - 1 : address;
-        if (!LiveRegisters.Contains(low) || Cpu.ReadHooks[low] is not { } read)
+        if (!LiveRegisters.Contains(low) )
         {
             return Cpu.Data[address];
         }
         byte first = Cpu.Data[low], second = Cpu.Data[low + 1];
-        read((ushort)low);
-        byte value = low == address && 0x84 != address ? Cpu.Data[low] : Cpu.Data[address];
+        byte live = chip.Io[low].Read();
+        byte value = low == address ? live : Cpu.Data[address];
         Cpu.Data[low] = first;
         Cpu.Data[low + 1] = second;
         return value;
@@ -843,7 +843,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     {
         Change(processor =>
         {
-            Array.Clear(processor.Cpu.Data, SramStart, SramEnd - SramStart + 1);
+            processor.Cpu.Data.Clear(SramStart, SramEnd - SramStart + 1);
             Array.Fill(processor.written, true, SramStart, SramEnd - SramStart + 1);
         });
         ClearHistory();

@@ -30,7 +30,7 @@ public sealed partial class AvrUsart
     private const byte UCPOL = 0x01; // Clock Polarity (and the XCK edges in synchronous mode)
 
     /// <summary>UMSEL01:00: 0 asynchronous, 1 synchronous, 3 master SPI.</summary>
-    private int Umsel => (cpu.Data[config.UCSRC] >> 6) & 0x03;
+    private int Umsel => (UCSRC.Value >> 6) & 0x03;
 
     /// <summary>True in synchronous mode.</summary>
     public bool SynchronousMode => 1 == Umsel;
@@ -41,7 +41,7 @@ public sealed partial class AvrUsart
     private AvrIoPort? XckPort => cpu.GpioByPort.GetValueOrDefault(config.XckPort);
 
     /// <summary>True when DDRx makes XCK an output.</summary>
-    private bool XckOutput => XckPort is { } port && 0 != (cpu.Data[port.PortConfig.DDR] & (1 << config.XckPin));
+    private bool XckOutput => XckPort is { } port && port.Direction.Has(1 << config.XckPin);
 
     /// <summary>CPU cycles between XCK edges: UBRR + 1 (a bit takes 2(UBRR + 1)).</summary>
     private long HalfBitCycles => Ubrr + 1;
@@ -103,7 +103,7 @@ public sealed partial class AvrUsart
         if (!ddrListenerAttached)
         {
             ddrListenerAttached = true;
-            cpu.AddWriteListener(xck.PortConfig.DDR, UpdateSynchronousClock);
+            xck.Direction.Written += _ => UpdateSynchronousClock();
         }
         bool enabled = TxEnable || RxEnable;
         bool master = enabled && (MasterSpiMode || (SynchronousMode && XckOutput));
@@ -111,7 +111,7 @@ public sealed partial class AvrUsart
         {
             if (MasterSpiMode && !txShifting)
             {
-                xckLevel = 0 != (cpu.Data[config.UCSRC] & UCPOL); // the idle level
+                xckLevel = UCSRC.Has(UCPOL); // the idle level
             }
             xck.PeripheralOverridePin(config.XckPin, null, xckLevel);
         }
@@ -169,7 +169,7 @@ public sealed partial class AvrUsart
     /// <summary>An XCK edge in synchronous mode: TxD changes on one edge and RxD is sampled on the other (UCPOL).</summary>
     private void SynchronousEdge(bool rising)
     {
-        bool changeEdge = rising != (0 != (cpu.Data[config.UCSRC] & UCPOL));
+        bool changeEdge = rising != (UCSRC.Has(UCPOL));
         if (changeEdge)
         {
             ShiftOutSynchronous();
@@ -267,7 +267,7 @@ public sealed partial class AvrUsart
         cpu.SetInterruptFlag(udreInterrupt);
         mspimReceived = 0;
         int generation = ++mspimGeneration;
-        byte ucsrc = cpu.Data[config.UCSRC];
+        byte ucsrc = UCSRC.Value;
         bool idle = 0 != (ucsrc & UCPOL);
         bool phase = 0 != (ucsrc & UCPHA);
         bool lsbFirst = 0 != (ucsrc & UDORD);

@@ -33,7 +33,7 @@ public class SpiTests
 
     private static (AvrCpu Cpu, AvrSpi Spi) Create()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         return (cpu, new AvrSpi(cpu, AvrSpiConfigs.Spi0, Freq16MHz));
     }
 
@@ -157,14 +157,14 @@ public class SpiTests
     public void TransmitIntegration()
     {
         var (program, _, _, _) = TestUtilities.AsmProgram(MasterTransmitProgram);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var spi = new AvrSpi(cpu, AvrSpiConfigs.Spi0, Freq16MHz);
 
         int? byteReceivedFromAsmCode = null;
         spi.OnByte = value =>
         {
             byteReceivedFromAsmCode = value;
-            cpu.AddClockEvent(() => spi.CompleteTransfer(0x5B), spi.TransferCycles);
+            cpu.Events.Add(() => spi.CompleteTransfer(0x5B), spi.TransferCycles);
         };
 
         var runner = new TestProgramRunner(cpu, _ => { });
@@ -235,7 +235,7 @@ public class SpiTests
     public void DoubleBuffering()
     {
         var (cpu, spi) = Create();
-        spi.OnByte = _ => cpu.AddClockEvent(() => spi.CompleteTransfer(0x88), spi.TransferCycles);
+        spi.OnByte = _ => cpu.Events.Add(() => spi.CompleteTransfer(0x88), spi.TransferCycles);
 
         cpu.WriteData(SPCR, SPE | MSTR);
         cpu.WriteData(SPDR, 0x8F);
@@ -272,7 +272,7 @@ public class SpiTests
     public void SpifClearedByStatusReadThenDataRead()
     {
         var (program, _, _, _) = TestUtilities.AsmProgram(MasterTransmitProgram);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrSpi(cpu, AvrSpiConfigs.Spi0, Freq16MHz) { OnTransfer = _ => 0x5B };
         new TestProgramRunner(cpu, _ => { }).RunToBreak();
         Assert.Equal(0x5B, cpu.Data[R17]);
@@ -304,7 +304,7 @@ public class SpiTests
         spi.OnByte = value =>
         {
             bytes.Add(value);
-            cpu.AddClockEvent(() => spi.CompleteTransfer(0), spi.TransferCycles);
+            cpu.Events.Add(() => spi.CompleteTransfer(0), spi.TransferCycles);
         };
         cpu.WriteData(SPCR, SPE | MSTR);
         cpu.WriteData(SPDR, 0x50);

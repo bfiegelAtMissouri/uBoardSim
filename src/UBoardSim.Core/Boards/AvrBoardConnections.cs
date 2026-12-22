@@ -97,7 +97,7 @@ public sealed class AvrSpiBus : ISpiBus
 public sealed class AvrI2cBus : II2cBus, ITwiEventHandler
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Twi);
+    private void AddClockEvent(Action callback, long cycles) => cpu.Events.Add(callback, cycles, ClockDomain.Twi);
 
     private readonly AvrCpu cpu;
     private readonly AvrTwi twi;

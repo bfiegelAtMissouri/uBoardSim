@@ -211,7 +211,7 @@ public sealed class AvrTimer
     }
 
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, config.Domain);
+    private void AddClockEvent(Action callback, long cycles) => cpu.Events.Add(callback, cycles, config.Domain);
 
     /// <summary>
     /// The Tn and ICPn synchronizer: the pin is sampled at the next system clock after it changes, and the edge detector
@@ -302,6 +302,21 @@ public sealed class AvrTimer
     private const int FOCC = 1 << 5;
 
     private readonly AvrCpu cpu;
+
+    /// <summary>The high bytes of a 16-bit timer's TCNTn and ICRn.</summary>
+    private readonly AvrRegister? tcntHigh, icrHigh;
+
+    private readonly AvrRegister icrRegister;
+    private readonly AvrRegister tcntRegister;
+    private readonly AvrRegister ocraRegister;
+    private readonly AvrRegister ocrbRegister;
+    private readonly AvrRegister ocrcRegister;
+    private readonly AvrRegister tccraRegister;
+    private readonly AvrRegister tccrbRegister;
+    private readonly AvrRegister? tccrcRegister;
+    private readonly AvrRegister tifrRegister;
+    private readonly AvrRegister timskRegister;
+    private readonly AvrRegister? assrRegister;
     private readonly AvrTimerConfig config;
     private readonly int max;
     private readonly bool hasOcrC;
@@ -368,7 +383,7 @@ public sealed class AvrTimer
                 value.CountsTosc1 = asynchronous;
             }
             updateDivider = true;
-            cpu.ClearClockEvent(countEvent);
+            cpu.Events.Remove(countEvent);
             AddClockEvent(countEvent, 0);
         }
     }
@@ -376,7 +391,7 @@ public sealed class AvrTimer
     /// <summary>Before a prescaler reset: counts up to now with the old prescaler ticks.</summary>
     internal void PrescalerResetting()
     {
-        if (!cpu.IsFrozen(config.Domain))
+        if (!cpu.Events.IsFrozen(config.Domain))
         {
             Count(false);
         }
@@ -395,7 +410,7 @@ public sealed class AvrTimer
             return; // stopped, or an external clock: not from the prescaler
         }
         lastCycle = Now + (1 < divider ? startDelay : clk1Delay);
-        cpu.ClearClockEvent(countEvent);
+        cpu.Events.Remove(countEvent);
         if (!prescaler.Held)
         {
             AddClockEvent(countEvent, CyclesUntil(lastCycle + divider));
@@ -490,7 +505,7 @@ public sealed class AvrTimer
     private void Reschedule()
     {
         updateDivider = true;
-        cpu.ClearClockEvent(countEvent);
+        cpu.Events.Remove(countEvent);
         AddClockEvent(countEvent, 0);
     }
 
@@ -523,6 +538,23 @@ public sealed class AvrTimer
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        if (16 == config.Bits)
+        {
+            tcntHigh = io[config.TCNT + 1];
+            icrHigh = io[config.ICR + 1];
+        }
+        icrRegister = io[config.ICR];
+        tcntRegister = io[config.TCNT];
+        ocraRegister = io[config.OCRA];
+        ocrbRegister = io[config.OCRB];
+        ocrcRegister = io[config.OCRC];
+        tccraRegister = io[config.TCCRA];
+        tccrbRegister = io[config.TCCRB];
+        tccrcRegister = io.Find(config.TCCRC);
+        tifrRegister = io[config.TIFR];
+        timskRegister = io[config.TIMSK];
+        assrRegister = io.Find(config.ASSR);
         max = 16 == config.Bits ? 0xFFFF : 0xFF;
         hasOcrC = config.OCRC > 0;
         countEvent = () => Count();
@@ -598,26 +630,26 @@ public sealed class AvrTimer
         captureInputLevel = RawCaptureInput;
 
             // Reading ICRnL latches ICRnH in the temporary register, which a read of ICRnH returns.
-            cpu.ReadHooks[config.ICR] = address =>
+            icrRegister.OnRead(() =>
             {
-                cpu.Data[address + 1] = (byte)(icr >> 8);
+                icrHigh!.Value = (byte)(icr >> 8);
                 return (byte)(icr & 0xFF);
-            };
+            });
         }
 
-        cpu.SetRegisterDomain(config.Domain, config.TCCRA, config.TCCRB, config.TCCRC, config.TCNT, config.OCRA,
+        cpu.Io.SetDomain(config.Domain, config.TCCRA, config.TCCRB, config.TCCRC, config.TCNT, config.OCRA,
             config.OCRB);
         if (!config.SharedInterruptRegisters)
         {
-            cpu.SetRegisterDomain(config.Domain, config.TIFR, config.TIMSK);
+            cpu.Io.SetDomain(config.Domain, config.TIFR, config.TIMSK);
         }
         if (16 == config.Bits)
         {
             // The high bytes; an 8-bit timer's next addresses are other registers (SPL after the ATtiny24/44/84's OCR0B).
-            cpu.SetRegisterDomain(config.Domain, config.TCNT + 1, config.OCRA + 1, config.OCRB + 1, config.ICR,
+            cpu.Io.SetDomain(config.Domain, config.TCNT + 1, config.OCRA + 1, config.OCRB + 1, config.ICR,
                 config.ICR + 1);
         }
-        cpu.DomainResumed += (domain, stoppedCycles) =>
+        cpu.Events.Resumed += (domain, stoppedCycles) =>
         {
             if (config.Domain != domain)
             {
@@ -642,109 +674,106 @@ public sealed class AvrTimer
         };
 
         UpdateWgmConfig();
-        cpu.ReadHooks[config.TCNT] = address =>
+        tcntRegister.OnRead(() =>
         {
             if (asynchronous && cpu.Cycles < countStaleUntil)
             {
-                return cpu.Data[address] = (byte)countBeforeSleep;
+                return tcntRegister.Value = (byte)countBeforeSleep;
             }
-            if (!cpu.IsFrozen(config.Domain))
+            if (!cpu.Events.IsFrozen(config.Domain))
             {
                 Count(false); // while the clock is stopped, the count is as it was when it stopped
             }
             if (16 == config.Bits)
             {
-                cpu.Data[address + 1] = (byte)(tcnt >> 8);
+                tcntHigh!.Value = (byte)(tcnt >> 8);
             }
-            return cpu.Data[address] = (byte)(tcnt & 0xFF);
-        };
+            return tcntRegister.Value = (byte)(tcnt & 0xFF);
+        });
 
-        // Hooks that return false let the CPU store the written value too.
-        cpu.WriteHooks[config.TCNT] = (value, _, _, _) =>
+        tcntRegister.OnWrite(value =>
         {
             tcntNext = (highByteTemp << 8) | value;
             countingUp = true;
             tcntUpdated = true;
-            if (!cpu.UpdateClockEvent(countEvent, 0))
+            if (!cpu.Events.Update(countEvent, 0))
             {
                 // No timer clock is scheduled (stopped, or the external clock): the write takes effect now, so the
                 // next external edge counts from the written value.
                 Count(false);
             }
-            return false;
-        };
-        cpu.WriteHooks[config.OCRA] = (value, _, _, _) =>
+            tcntRegister.Value = value;
+        });
+        ocraRegister.OnWrite(value =>
         {
             nextOcrA = (highByteTemp << 8) | value;
             if (OcrUpdateMode.Immediate == ocrUpdateMode)
             {
                 ocrA = nextOcrA;
             }
-            return false;
-        };
-        cpu.WriteHooks[config.OCRB] = (value, _, _, _) =>
+            ocraRegister.Value = value;
+        });
+        ocrbRegister.OnWrite(value =>
         {
             nextOcrB = (highByteTemp << 8) | value;
             if (OcrUpdateMode.Immediate == ocrUpdateMode)
             {
                 ocrB = nextOcrB;
             }
-            return false;
-        };
+            ocrbRegister.Value = value;
+        });
         if (hasOcrC)
         {
-            cpu.WriteHooks[config.OCRC] = (value, _, _, _) =>
+            ocrcRegister.OnWrite(value =>
             {
                 nextOcrC = (highByteTemp << 8) | value;
                 if (OcrUpdateMode.Immediate == ocrUpdateMode)
                 {
                     ocrC = nextOcrC;
                 }
-                return false;
-            };
+                ocrcRegister.Value = value;
+            });
         }
         if (16 == config.Bits)
         {
-            cpu.WriteHooks[config.ICR] = (value, _, _, _) =>
+            icrRegister.OnWrite(value =>
             {
                 icr = (highByteTemp << 8) | value;
-                return false;
-            };
-            CpuMemoryHook updateTempRegister = (value, _, _, _) =>
+                icrRegister.Value = value;
+            });
+            // The high bytes go to the temporary register, and take effect with the low byte.
+            foreach (var high in new[] { tcntHigh!, icrHigh! })
             {
-                highByteTemp = value;
-                return false;
-            };
-            CpuMemoryHook updateOcrHighRegister = (value, _, address, _) =>
-            {
-                highByteTemp = (byte)(value & (OcrMask >> 8));
-                cpu.Data[address] = highByteTemp;
-                return true;
-            };
-            cpu.WriteHooks[config.TCNT + 1] = updateTempRegister;
-            cpu.WriteHooks[config.OCRA + 1] = updateOcrHighRegister;
-            cpu.WriteHooks[config.OCRB + 1] = updateOcrHighRegister;
-            if (hasOcrC)
-            {
-                cpu.WriteHooks[config.OCRC + 1] = updateOcrHighRegister;
+                high.OnWrite(value =>
+                {
+                    highByteTemp = value;
+                    high.Value = value;
+                });
             }
-            cpu.WriteHooks[config.ICR + 1] = updateTempRegister;
+            foreach (int address in new[] { config.OCRA, config.OCRB }.Concat(hasOcrC ? [config.OCRC] : []))
+            {
+                var high = io[address + 1];
+                high.OnWrite(value =>
+                {
+                    highByteTemp = (byte)(value & (OcrMask >> 8));
+                    high.Value = highByteTemp;
+                });
+            }
         }
-        cpu.WriteHooks[config.TCCRA] = (value, _, _, _) =>
+        tccraRegister.OnWrite(value =>
         {
-            cpu.Data[config.TCCRA] = value;
+            tccraRegister.Value = value;
             UpdateWgmConfig();
-            return true;
-        };
-        cpu.WriteHooks[config.TCCRB] = (value, _, _, _) =>
+        });
+        tccrbRegister.OnWrite(value =>
         {
             if (0 == config.TCCRC)
             {
                 CheckForceCompare(value);
                 value &= unchecked((byte)~(FOCA | FOCB));
             }
-            byte oldValue = cpu.Data[config.TCCRB];
-            cpu.Data[config.TCCRB] = value;
+            byte oldValue = tccrbRegister.Value;
+            tccrbRegister.Value = value;
             if (0 != ((oldValue ^ value) & ICNC))
             {
                 // Turning the noise canceler on or off: the edge detector sees the input as it is now.
@@ -752,63 +781,45 @@ public sealed class AvrTimer
             }
             // The new clock takes effect at the next clock event, at the end of the writing instruction.
             updateDivider = true;
-            cpu.ClearClockEvent(countEvent);
+            cpu.Events.Remove(countEvent);
             AddClockEvent(countEvent, 0);
             UpdateWgmConfig();
-            return true;
-        };
-        if (0 != config.TCCRC)
+        });
+        if (null != tccrcRegister)
         {
-            cpu.WriteHooks[config.TCCRC] = (value, _, _, _) =>
+            tccrcRegister.OnWrite(value =>
             {
                 CheckForceCompare(value);
-                return false;
-            };
+                tccrcRegister.Value = value;
+            });
         }
-        // TIMSK and TIFR shared with another timer (the ATtiny2313A/4313's): its hooks run first.
-        var sharedFlagHook = config.SharedInterruptRegisters ? cpu.WriteHooks[config.TIFR] : null;
-        var sharedMaskHook = config.SharedInterruptRegisters ? cpu.WriteHooks[config.TIMSK] : null;
-        cpu.WriteHooks[config.TIFR] = (value, oldValue, address, mask) =>
+        // Another timer can have the other bits of TIFR and TIMSK (the ATtiny2313A/4313's).
+        AvrInterruptConfig?[] interrupts = [ovf, ocfA, ocfB, hasOcrC ? ocfC : null, icf];
+        foreach (var interrupt in interrupts.OfType<AvrInterruptConfig>())
         {
-            sharedFlagHook?.Invoke(value, oldValue, address, mask);
-            // Writing 1 to a flag clears it; writing 0 leaves it.
-            cpu.Data[config.TIFR] = (byte)(oldValue & ~value);
+            tifrRegister.AddFlags(interrupt.FlagMask);
+        }
+        tifrRegister.Written += value =>
+        {
             flagClearCycle = cpu.Cycles + 1; // the instruction's cycle: Cycles advances after the write
             flagClearMask = value;
-            cpu.ClearInterruptByFlag(ovf, value);
-            cpu.ClearInterruptByFlag(ocfA, value);
-            cpu.ClearInterruptByFlag(ocfB, value);
-            if (hasOcrC)
+            foreach (var interrupt in interrupts.OfType<AvrInterruptConfig>())
             {
-                cpu.ClearInterruptByFlag(ocfC, value);
+                cpu.ClearInterruptByFlag(interrupt, value);
             }
-            if (null != icf)
-            {
-                cpu.ClearInterruptByFlag(icf, value);
-            }
-            return true;
         };
-        if (0 != config.ASSR)
+        timskRegister.Written += value =>
         {
-            AttachAsynchronousRegisters();
+            foreach (var interrupt in interrupts.OfType<AvrInterruptConfig>())
+            {
+                cpu.UpdateInterruptEnable(interrupt, value);
+            }
+        };
+        if (null != assrRegister)
+        {
+            AttachAsynchronousRegisters(assrRegister);
             cpu.SleepChanged += SleepChanged;
         }
-        cpu.WriteHooks[config.TIMSK] = (value, oldValue, address, mask) =>
-        {
-            sharedMaskHook?.Invoke(value, oldValue, address, mask);
-            cpu.UpdateInterruptEnable(ovf, value);
-            cpu.UpdateInterruptEnable(ocfA, value);
-            cpu.UpdateInterruptEnable(ocfB, value);
-            if (hasOcrC)
-            {
-                cpu.UpdateInterruptEnable(ocfC, value);
-            }
-            if (null != icf)
-            {
-                cpu.UpdateInterruptEnable(icf, value);
-            }
-            return false;
-        };
     }
 
     /// <summary>
@@ -816,15 +827,14 @@ public sealed class AvrTimer
     /// counts asynchronously: a write takes effect after two rising edges of TOSC1, with its busy flag set until then.
     /// The datasheet does not say what a register reads during an update; the simulator reads its previous value.
     /// </summary>
-    private void AttachAsynchronousRegisters()
+    private void AttachAsynchronousRegisters(AvrRegister assr)
     {
-        int assr = config.ASSR;
-        cpu.SetRegisterDomain(config.Domain, assr);
-        cpu.WriteHooks[assr] = (value, oldValue, _, _) =>
+        assr.Domain = config.Domain;
+        assr.OnWrite(value =>
         {
             // The update busy flags are read only.
-            byte stored = (byte)((value & (EXCLK | AS2)) | (oldValue & ~(EXCLK | AS2)));
-            cpu.Data[assr] = stored;
+            byte stored = (byte)((value & (EXCLK | AS2)) | (assr.Value & ~(EXCLK | AS2)));
+            assr.Value = stored;
             bool newAsynchronous = 0 != (stored & AS2);
             if (newAsynchronous != asynchronous)
             {
@@ -837,26 +847,25 @@ public sealed class AvrTimer
                 UpdateOscillatorPins();
                 AsynchronousChanged?.Invoke();
             }
-            return true;
-        };
-        (int Address, byte BusyFlag)[] registers =
+        });
+        (AvrRegister Register, byte BusyFlag)[] registers =
         [
-            (config.TCNT, TCN2UB), (config.OCRA, OCR2AUB), (config.OCRB, OCR2BUB), (config.TCCRA, TCR2AUB),
-            (config.TCCRB, TCR2BUB),
+            (tcntRegister, TCN2UB), (ocraRegister, OCR2AUB), (ocrbRegister, OCR2BUB), (tccraRegister, TCR2AUB),
+            (tccrbRegister, TCR2BUB),
         ];
-        foreach (var (address, busyFlag) in registers)
+        foreach (var (register, busyFlag) in registers)
         {
-            var update = cpu.WriteHooks[address];
-            cpu.WriteHooks[address] = (value, oldValue, written, mask) =>
+            register.WrapWrite(update => (value, mask) =>
             {
                 if (!asynchronous)
                 {
-                    return update?.Invoke(value, oldValue, written, mask) ?? false;
+                    update(value, mask);
+                    return;
                 }
-                cpu.Data[assr] |= busyFlag;
+                assr.Set(busyFlag);
                 if (0 >= asynchronousClockHz)
                 {
-                    return true; // no clock on TOSC1: the write is never latched
+                    return; // no clock on TOSC1: the write is never latched
                 }
                 int generation = asyncWriteGeneration;
                 AddClockEvent(() =>
@@ -865,15 +874,10 @@ public sealed class AvrTimer
                     {
                         return;
                     }
-                    byte previous = cpu.Data[address];
-                    if (!(update?.Invoke(value, previous, written, mask) ?? false))
-                    {
-                        cpu.Data[address] = value;
-                    }
-                    cpu.Data[assr] &= unchecked((byte)~busyFlag);
+                    update(value, mask);
+                    assr.Clear(busyFlag);
                 }, Math.Max(1, CyclesUntil(Now + 2)));
-                return true;
-            };
+            });
         }
     }
 
@@ -912,7 +916,7 @@ public sealed class AvrTimer
         }
         if (sleeping)
         {
-            if (!cpu.IsFrozen(config.Domain))
+            if (!cpu.Events.IsFrozen(config.Domain))
             {
                 Count(false);
             }
@@ -941,9 +945,9 @@ public sealed class AvrTimer
             UpdateOscillatorPins();
             AsynchronousChanged?.Invoke();
         }
-        if (0 != config.ASSR)
+        if (null != assrRegister)
         {
-            cpu.Data[config.ASSR] = 0;
+            assrRegister.Value = 0;
         }
         ocrA = 0;
         nextOcrA = 0;
@@ -1001,13 +1005,13 @@ public sealed class AvrTimer
     /// </summary>
     private void CaptureInputChanged()
     {
-        if (null == icf || cpu.IsFrozen(config.Domain))
+        if (null == icf || cpu.Events.IsFrozen(config.Domain))
         {
             return;
         }
         bool level = RawCaptureInput;
         int generation = ++captureInputGeneration;
-        if (0 != (cpu.Data[config.TCCRB] & ICNC))
+        if (tccrbRegister.Has(ICNC))
         {
             AddClockEvent(() =>
             {
@@ -1034,7 +1038,7 @@ public sealed class AvrTimer
             return;
         }
         captureInputLevel = level;
-        if (TopIcr == topValue || level != (0 != (cpu.Data[config.TCCRB] & ICES)))
+        if (TopIcr == topValue || level != (tccrbRegister.Has(ICES)))
         {
             return;
         }
@@ -1043,11 +1047,11 @@ public sealed class AvrTimer
         SetFlag(icf!);
     }
 
-    public byte TCCRA => cpu.Data[config.TCCRA];
+    public byte TCCRA => tccraRegister.Value;
 
-    public byte TCCRB => cpu.Data[config.TCCRB];
+    public byte TCCRB => tccrbRegister.Value;
 
-    public byte TIMSK => cpu.Data[config.TIMSK];
+    public byte TIMSK => timskRegister.Value;
 
     /// <summary>Clock select bits (CSn2:0).</summary>
     public int CS => TCCRB & 0x7;
@@ -1076,7 +1080,7 @@ public sealed class AvrTimer
     private void UpdateWgmConfig()
     {
         var wgmModes = 16 == config.Bits ? WgmModes16Bit : WgmModes8Bit;
-        byte tccra = cpu.Data[config.TCCRA];
+        byte tccra = tccraRegister.Value;
         var (mode, top, ocrUpdate, tovUpdate, flags) = wgmModes[WGM];
         timerMode = mode;
         topValue = top;

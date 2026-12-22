@@ -145,6 +145,18 @@ public sealed class AvrTinyTimer1
     private const double PrescalerPeriod = 16384;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister PLLCSR;
+    private readonly AvrRegister DTPS1;
+    private readonly AvrRegister TCNT1;
+    private readonly AvrRegister TCCR1;
+    private readonly AvrRegister OCR1A;
+    private readonly AvrRegister GTCCR;
+    private readonly AvrRegister OCR1B;
+    private readonly AvrRegister OCR1C;
+    private readonly AvrRegister TIMSK;
+    private readonly AvrRegister TIFR;
+    private readonly AvrRegister DT1A;
+    private readonly AvrRegister DT1B;
     private readonly AvrTinyTimer1Config config;
     private readonly Func<double> cpuHz;
     private readonly AvrIoPort? port;
@@ -178,31 +190,43 @@ public sealed class AvrTinyTimer1
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        PLLCSR = io[config.PLLCSR];
+        DTPS1 = io[config.DTPS1];
+        TCNT1 = io[config.TCNT1];
+        TCCR1 = io[config.TCCR1];
+        OCR1A = io[config.OCR1A];
+        GTCCR = io[config.GTCCR];
+        OCR1B = io[config.OCR1B];
+        OCR1C = io[config.OCR1C];
+        TIMSK = io[config.TIMSK];
+        TIFR = io[config.TIFR];
+        DT1A = io[config.DT1A];
+        DT1B = io[config.DT1B];
         this.cpuHz = cpuHz;
         port = cpu.GpioByPort.GetValueOrDefault(config.CompPort);
         eventCallback = OnEvent;
-        pllLocked = () => cpu.Data[config.PLLCSR] |= PLOCK;
+        pllLocked = () => PLLCSR.Set(PLOCK);
         ocfA = Interrupt(config.CompAInterrupt, OCF1A);
         ocfB = Interrupt(config.CompBInterrupt, OCF1B);
         ovf = Interrupt(config.OvfInterrupt, TOV1);
 
-        cpu.SetRegisterDomain(ClockDomain.Timer1, config.TCCR1, config.TCNT1, config.OCR1A, config.OCR1B,
+        cpu.Io.SetDomain(ClockDomain.Timer1, config.TCCR1, config.TCNT1, config.OCR1A, config.OCR1B,
             config.OCR1C, config.GTCCR, config.DTPS1, config.DT1A, config.DT1B);
-        cpu.WriteHooks[config.DTPS1] = (value, _, _, _) =>
+        DTPS1.OnWrite(value =>
         {
-            cpu.Data[config.DTPS1] = (byte)(value & 0x03); // bits 7:2 are reserved
-            return true;
-        };
-        cpu.ReadHooks[config.TCNT1] = _ =>
+            DTPS1.Value = (byte)(value & 0x03); // bits 7:2 are reserved
+        });
+        TCNT1.OnRead(() =>
         {
             Advance();
             return (byte)tcnt;
-        };
-        cpu.WriteHooks[config.TCNT1] = (value, _, _, _) =>
+        });
+        TCNT1.OnWrite(value =>
         {
             // The write passes through the synchronization registers: a CPU cycle, or two with PCK.
             int generation = ++tcntWriteGeneration;
-            cpu.AddClockEvent(() =>
+            cpu.Events.Add(() =>
             {
                 if (generation != tcntWriteGeneration)
                 {
@@ -213,84 +237,56 @@ public sealed class AvrTinyTimer1
                 UpdateOutputs();
                 Schedule();
             }, Asynchronous ? 2 : SynchronousDelay, ClockDomain.Timer1);
-            return false;
-        };
-        cpu.WriteHooks[config.TCCR1] = (value, _, _, _) =>
+            TCNT1.Value = value;
+        });
+        TCCR1.OnWrite(value =>
         {
             Advance();
             bool starting = 0 == Divider && 0 != (value & CS_MASK);
-            cpu.Data[config.TCCR1] = value;
+            TCCR1.Value = value;
             if (starting && !Asynchronous)
             {
                 lastCycle = cpu.Cycles + SynchronousDelay; // the start passes through the synchronization registers
             }
             if (!PwmA)
             {
-                ocrA = cpu.Data[config.OCR1A];
+                ocrA = OCR1A.Value;
             }
             UpdateOutputs();
             Schedule();
-            return true;
-        };
-        cpu.WriteHooks[config.GTCCR] = (value, _, _, _) =>
+        });
+        OCR1A.OnWrite(value =>
         {
             Advance();
-            // FOC1x and PSR1 read as zero. TSM and PSR0 are stored by Timer/Counter0's prescaler reset logic.
-            cpu.Data[config.GTCCR] = (byte)(value & (PWM1B | COM1B_MASK));
-            if (0 != (value & PSR1))
-            {
-                prescaler = 0;
-            }
-            if (!PwmB)
-            {
-                ocrB = cpu.Data[config.OCR1B];
-            }
-            if (0 != (value & FOC1A) && !PwmA)
-            {
-                CompareMatchOutput('A');
-            }
-            if (0 != (value & FOC1B) && !PwmB)
-            {
-                CompareMatchOutput('B');
-            }
-            UpdateOutputs();
-            Schedule();
-            return true;
-        };
-        cpu.WriteHooks[config.OCR1A] = (value, _, _, _) =>
-        {
-            Advance();
-            cpu.Data[config.OCR1A] = value;
+            OCR1A.Value = value;
             if (!PwmA)
             {
                 ocrA = value;
             }
             UpdateOutputs();
             Schedule();
-            return true;
-        };
-        cpu.WriteHooks[config.OCR1B] = (value, _, _, _) =>
+        });
+        OCR1B.OnWrite(value =>
         {
             Advance();
-            cpu.Data[config.OCR1B] = value;
+            OCR1B.Value = value;
             if (!PwmB)
             {
                 ocrB = value;
             }
             UpdateOutputs();
             Schedule();
-            return true;
-        };
-        cpu.WriteHooks[config.OCR1C] = (value, _, _, _) =>
+        });
+        OCR1C.OnWrite(value =>
         {
             Advance();
-            cpu.Data[config.OCR1C] = value;
+            OCR1C.Value = value;
             UpdateOutputs();
             Schedule();
-            return true;
-        };
-        cpu.WriteHooks[config.PLLCSR] = (value, oldValue, _, _) =>
+        });
+        PLLCSR.OnWrite(value =>
         {
+            byte oldValue = PLLCSR.Value;
             Advance();
             value = PllMode switch
             {
@@ -310,48 +306,66 @@ public sealed class AvrTinyTimer1
             }
             else if (pllEnabled)
             {
-                cpu.AddClockEvent(pllLocked, Math.Max(1, (long)Math.Round(PllLockSeconds * cpuHz())));
+                cpu.Events.Add(pllLocked, Math.Max(1, (long)Math.Round(PllLockSeconds * cpuHz())));
             }
             else
             {
-                cpu.ClearClockEvent(pllLocked);
+                cpu.Events.Remove(pllLocked);
             }
             pllRunning = pllEnabled;
-            cpu.Data[config.PLLCSR] = stored;
+            PLLCSR.Value = stored;
             Schedule();
-            return true;
-        };
+        });
 
-        // TIMSK and TIFR hold Timer/Counter0's bits too: its hooks run first.
-        var sharedMaskHook = cpu.WriteHooks[config.TIMSK];
-        cpu.WriteHooks[config.TIMSK] = (value, oldValue, address, mask) =>
+        TIMSK.Written += value =>
         {
-            bool stored = sharedMaskHook?.Invoke(value, oldValue, address, mask) ?? false;
             cpu.UpdateInterruptEnable(ocfA, value);
             cpu.UpdateInterruptEnable(ocfB, value);
             cpu.UpdateInterruptEnable(ovf, value);
-            return stored;
         };
-        var sharedFlagHook = cpu.WriteHooks[config.TIFR];
-        cpu.WriteHooks[config.TIFR] = (value, oldValue, address, mask) =>
+        TIFR.AddFlags(OCF1A | OCF1B | TOV1);
+        TIFR.Written += value =>
         {
-            if (!(sharedFlagHook?.Invoke(value, oldValue, address, mask) ?? false))
-            {
-                cpu.Data[config.TIFR] = (byte)(oldValue & ~value);
-            }
             cpu.ClearInterruptByFlag(ocfA, value);
             cpu.ClearInterruptByFlag(ocfB, value);
             cpu.ClearInterruptByFlag(ovf, value);
-            return true;
         };
 
-        cpu.DomainResumed += (domain, stoppedCycles) =>
+        cpu.Events.Resumed += (domain, stoppedCycles) =>
         {
             if (ClockDomain.Timer1 == domain)
             {
                 lastCycle += stoppedCycles; // the counter did not count while its clock was stopped
             }
         };
+    }
+
+    /// <summary>A write to GTCCR, which <see cref="AvrPrescalerReset"/> has: the timer takes its bits. Returns those that
+    /// read back.</summary>
+    internal byte WriteControl(byte value)
+    {
+        Advance();
+        // FOC1x and PSR1 read as zero. TSM and PSR0 are stored by Timer/Counter0's prescaler reset logic.
+        GTCCR.Value = (byte)(value & (PWM1B | COM1B_MASK));
+        if (0 != (value & PSR1))
+        {
+            prescaler = 0;
+        }
+        if (!PwmB)
+        {
+            ocrB = OCR1B.Value;
+        }
+        if (0 != (value & FOC1A) && !PwmA)
+        {
+            CompareMatchOutput('A');
+        }
+        if (0 != (value & FOC1B) && !PwmB)
+        {
+            CompareMatchOutput('B');
+        }
+        UpdateOutputs();
+        Schedule();
+        return GTCCR.Value;
     }
 
     private AvrInterruptConfig Interrupt(byte vector, byte bit) => new()
@@ -366,7 +380,7 @@ public sealed class AvrTinyTimer1
         foreach (int address in new[] { config.TCCR1, config.TCNT1, config.OCR1A, config.OCR1B, config.OCR1C,
                      config.GTCCR, config.PLLCSR, config.DTPS1, config.DT1A, config.DT1B })
         {
-            cpu.Data[address] = 0;
+            cpu.Io[address].Value = 0;
         }
         tcnt = 0;
         ocrA = 0;
@@ -382,19 +396,19 @@ public sealed class AvrTinyTimer1
         {
             ++deadTimeGeneration[pin];
         }
-        cpu.ClearClockEvent(pllLocked);
-        cpu.ClearClockEvent(eventCallback);
+        cpu.Events.Remove(pllLocked);
+        cpu.Events.Remove(eventCallback);
         switch (PllMode)
         {
             case PllUse.SystemClock:
                 // The CPU runs from the PLL, so it is locked when the chip leaves reset.
-                cpu.Data[config.PLLCSR] = PLLE | PLOCK;
+                PLLCSR.Value = PLLE | PLOCK;
                 pllRunning = true;
                 break;
             case PllUse.Attiny15Compatibility:
-                cpu.Data[config.PLLCSR] = PLLE | PCKE;
+                PLLCSR.Value = PLLE | PCKE;
                 pllRunning = true;
-                cpu.AddClockEvent(pllLocked, Math.Max(1, (long)Math.Round(PllLockSeconds * cpuHz())));
+                cpu.Events.Add(pllLocked, Math.Max(1, (long)Math.Round(PllLockSeconds * cpuHz())));
                 break;
         }
         UpdateOutputs();
@@ -405,11 +419,11 @@ public sealed class AvrTinyTimer1
     {
         Advance();
         // The new frequency changes how many PCK cycles a CPU cycle is: schedule again once it applies.
-        cpu.AddClockEvent(Schedule, 1);
+        cpu.Events.Add(Schedule, 1);
     }
 
-    private byte Tccr1 => cpu.Data[config.TCCR1];
-    private byte Gtccr => cpu.Data[config.GTCCR];
+    private byte Tccr1 => TCCR1.Value;
+    private byte Gtccr => GTCCR.Value;
     private bool PwmA => 0 != (Tccr1 & PWM1A);
     private bool PwmB => 0 != (Gtccr & PWM1B);
     private int ComA => (Tccr1 & COM1A_MASK) >> COM1A_SHIFT;
@@ -426,7 +440,7 @@ public sealed class AvrTinyTimer1
     }
 
     /// <summary>True while the PLL clocks the timer (PCKE set).</summary>
-    public bool Asynchronous => 0 != (cpu.Data[config.PLLCSR] & PCKE);
+    public bool Asynchronous => PLLCSR.Has(PCKE);
 
     /// <summary>The prescaler division (CS13:0 = n divides by 2^(n-1)), or 0 when the timer is stopped.</summary>
     public int Divider
@@ -440,16 +454,16 @@ public sealed class AvrTinyTimer1
 
     /// <summary>The source clock cycles in one CPU cycle: 1, or PCK over the CPU clock in asynchronous mode.</summary>
     private double SourcePerCpuCycle => Asynchronous
-        ? (0 != (cpu.Data[config.PLLCSR] & LSM) ? PeripheralClockHz / 2 : PeripheralClockHz) / cpuHz()
+        ? (PLLCSR.Has(LSM) ? PeripheralClockHz / 2 : PeripheralClockHz) / cpuHz()
         : 1;
 
     /// <summary>The value after which the counter clears: OCR1C with CTC1 or in PWM mode, otherwise 0xFF.</summary>
-    private int Top => 0 != (Tccr1 & CTC1) || PwmA || PwmB ? cpu.Data[config.OCR1C] : 0xFF;
+    private int Top => 0 != (Tccr1 & CTC1) || PwmA || PwmB ? OCR1C.Value : 0xFF;
 
     /// <summary>Counts the timer clock cycles up to now, handling each event on the way.</summary>
     private void Advance()
     {
-        if (cpu.IsFrozen(ClockDomain.Timer1))
+        if (cpu.Events.IsFrozen(ClockDomain.Timer1))
         {
             return; // the cycles while the clock is stopped are taken off when it resumes
         }
@@ -536,11 +550,11 @@ public sealed class AvrTinyTimer1
             // The buffered compare values take effect.
             if (PwmA)
             {
-                ocrA = cpu.Data[config.OCR1A];
+                ocrA = OCR1A.Value;
             }
             if (PwmB)
             {
-                ocrB = cpu.Data[config.OCR1B];
+                ocrB = OCR1B.Value;
             }
         }
         if (matchedA)
@@ -593,10 +607,10 @@ public sealed class AvrTinyTimer1
         {
             return;
         }
-        int top = cpu.Data[config.OCR1C];
+        int top = OCR1C.Value;
         var (a, invertedA) = Outputs(PwmA, ComA, ref outputA, ocrA, top);
         var (b, invertedB) = Outputs(PwmB, ComB, ref outputB, ocrB, top);
-        int deadTimeA = PwmA ? cpu.Data[config.DT1A] : 0, deadTimeB = PwmB ? cpu.Data[config.DT1B] : 0;
+        int deadTimeA = PwmA ? DT1A.Value : 0, deadTimeB = PwmB ? DT1B.Value : 0;
         DriveAfterDeadTime(config.CompPinA, a, deadTimeA >> 4);
         DriveAfterDeadTime(config.InvertedCompPinA, invertedA, deadTimeA & 0x0F);
         DriveAfterDeadTime(config.CompPinB, b, deadTimeB >> 4);
@@ -675,9 +689,9 @@ public sealed class AvrTinyTimer1
         Drive(pin, false);
         risingPending |= pinMask;
         int generation = ++deadTimeGeneration[pin];
-        int prescale = 1 << (cpu.Data[config.DTPS1] & 0x03);
+        int prescale = 1 << (DTPS1.Value & 0x03);
         long cycles = (long)Math.Ceiling(deadClocks * prescale / SourcePerCpuCycle - 1e-9);
-        cpu.AddClockEvent(() =>
+        cpu.Events.Add(() =>
         {
             if (generation == deadTimeGeneration[pin])
             {
@@ -690,7 +704,7 @@ public sealed class AvrTinyTimer1
     /// <summary>Schedules the next event: the CPU cycle on which the counter reaches its next event value.</summary>
     private void Schedule()
     {
-        cpu.ClearClockEvent(eventCallback);
+        cpu.Events.Remove(eventCallback);
         int divider = Divider;
         if (0 == divider)
         {
@@ -698,7 +712,7 @@ public sealed class AvrTinyTimer1
         }
         double sourceNeeded = (Math.Floor(prescaler / divider + 1e-9) + TicksToNextEvent()) * divider - prescaler;
         long cycles = (long)Math.Ceiling(sourceNeeded / SourcePerCpuCycle - 1e-9);
-        cpu.AddClockEvent(eventCallback, Math.Max(1, cycles), ClockDomain.Timer1);
+        cpu.Events.Add(eventCallback, Math.Max(1, cycles), ClockDomain.Timer1);
     }
 
     private void OnEvent()

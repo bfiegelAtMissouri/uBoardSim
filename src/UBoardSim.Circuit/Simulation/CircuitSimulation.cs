@@ -284,7 +284,7 @@ public sealed partial class CircuitSimulation
         var running = InTurns ? runningBoard : Board;
         if (null != running)
         {
-            running.Cpu.AddClockEvent(() => RunTimers(Time),
+            running.Cpu.Events.Add(() => RunTimers(Time),
                 Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * running.Clock.Frequency)));
         }
     }

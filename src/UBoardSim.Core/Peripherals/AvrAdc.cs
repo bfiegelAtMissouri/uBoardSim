@@ -189,7 +189,7 @@ public static class AvrAdcConfigs
 public sealed class AvrAdc
 {
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
-    private void AddClockEvent(Action callback, long cycles) => cpu.AddClockEvent(callback, cycles, ClockDomain.Adc);
+    private void AddClockEvent(Action callback, long cycles) => cpu.Events.Add(callback, cycles, ClockDomain.Adc);
 
     // ADCSRA bits
     private const byte ADEN = 0x80; // ADC Enable
@@ -221,6 +221,17 @@ public sealed class AvrAdc
     private static readonly AdcMuxInput FallbackMuxInput = new AdcConstantInput(0);
 
     private readonly AvrCpu cpu;
+
+    /// <summary>The register that has ADLAR.</summary>
+    private readonly AvrRegister adlar;
+
+    private readonly AvrRegister ADCSRB;
+    private readonly AvrRegister ADCSRA;
+    private readonly AvrRegister ADMUX;
+    private readonly AvrRegister ADCL;
+    private readonly AvrRegister ADCH;
+    private readonly AvrRegister DIDR0;
+    private readonly AvrRegister? DIDR2;
     private readonly AvrAdcConfig config;
     private readonly AvrInterruptConfig adcInterrupt;
 
@@ -315,6 +326,15 @@ public sealed class AvrAdc
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        adlar = io.Find(config.AdlarRegister) ?? io[config.ADMUX];
+        ADCSRB = io[config.ADCSRB];
+        ADCSRA = io[config.ADCSRA];
+        ADMUX = io[config.ADMUX];
+        ADCL = io[config.ADCL];
+        ADCH = io[config.ADCH];
+        DIDR0 = io[config.DIDR0];
+        DIDR2 = io.Find(config.DIDR2);
         ClockHz = () => freqHz;
         ChannelValues = new double[config.NumChannels];
         adcInterrupt = new AvrInterruptConfig
@@ -333,7 +353,7 @@ public sealed class AvrAdc
                 AdcTemperatureInput => config.TemperatureSensorVolts,
                 _ => 0,
             };
-            byte adcsrb = cpu.Data[config.ADCSRB];
+            byte adcsrb = ADCSRB.Value;
             bool bipolar = !config.HasBipolarSelect || 0 != (adcsrb & BIN);
             if (input is AdcDifferentialInput && 0 != (adcsrb & config.IprMask))
             {
@@ -361,8 +381,8 @@ public sealed class AvrAdc
         };
         cpu.InterruptFlagRaised += interrupt =>
         {
-            byte adcsra = cpu.Data[config.ADCSRA];
-            int adts = cpu.Data[config.ADCSRB] & ADTS_MASK;
+            byte adcsra = ADCSRA.Value;
+            int adts = ADCSRB.Value & ADTS_MASK;
             if (0 == (adcsra & ADEN) || 0 == (adcsra & ADATE) || converting || adts >= config.AutoTriggerSources.Count)
             {
                 return;
@@ -370,57 +390,56 @@ public sealed class AvrAdc
             var (flagRegister, flagMask) = config.AutoTriggerSources[adts];
             if (0 != flagMask && flagRegister == interrupt.FlagRegister && flagMask == interrupt.FlagMask)
             {
-                cpu.Data[config.ADCSRA] |= ADSC;
+                ADCSRA.Set(ADSC);
                 StartConversion(true);
             }
         };
 
-        cpu.SetRegisterDomain(ClockDomain.Adc, config.ADMUX, config.ADCSRA, config.ADCSRB, config.ADCL, config.ADCH,
+        cpu.Io.SetDomain(ClockDomain.Adc, config.ADMUX, config.ADCSRA, config.ADCSRB, config.ADCL, config.ADCH,
             config.DIDR0);
-        cpu.AddWriteListener(config.ADMUX, SelectionChanged);
-        cpu.AddWriteListener(0 == config.AdlarRegister ? config.ADMUX : config.AdlarRegister, PresentResult);
-        cpu.ReadHooks[config.ADCL] = _ =>
+        ADMUX.Written += _ => SelectionChanged();
+        adlar.Written += _ => PresentResult();
+        ADCL.OnRead(() =>
         {
             dataLocked = true;
-            return cpu.Data[config.ADCL];
-        };
-        cpu.ReadHooks[config.ADCH] = _ =>
+            return ADCL.Value;
+        });
+        ADCH.OnRead(() =>
         {
             dataLocked = false;
-            return cpu.Data[config.ADCH];
-        };
+            return ADCH.Value;
+        });
         // ADCL and ADCH are read only.
-        cpu.WriteHooks[config.ADCL] = (_, _, _, _) => true;
-        cpu.WriteHooks[config.ADCH] = (_, _, _, _) => true;
-        cpu.AddWriteListener(config.ADCSRB, SelectionChanged);
+        ADCL.ReadOnly();
+        ADCH.ReadOnly();
+        ADCSRB.Written += _ => SelectionChanged();
 
-        cpu.WriteHooks[config.DIDR0] = (value, _, _, _) =>
+        DIDR0.OnWrite(value =>
         {
-            cpu.Data[config.DIDR0] = value;
+            DIDR0.Value = value;
             var port = cpu.GpioByPort.GetValueOrDefault(config.DigitalInputPort);
             for (int pin = 0; config.DigitalInputPins > pin; ++pin)
             {
                 port?.SetDigitalInputDisabled(pin, 0 != (value & (1 << pin)));
             }
-            return true;
-        };
-        if (0 != config.DIDR2)
+        });
+        if (null != DIDR2)
         {
-            cpu.SetRegisterDomain(ClockDomain.Adc, config.DIDR2);
-            cpu.WriteHooks[config.DIDR2] = (value, _, _, _) =>
+            cpu.Io.SetDomain(ClockDomain.Adc, config.DIDR2);
+            DIDR2.OnWrite(value =>
             {
-                cpu.Data[config.DIDR2] = value;
+                DIDR2.Value = value;
                 var port = cpu.GpioByPort.GetValueOrDefault(config.DigitalInputPort2);
                 for (int pin = 0; 8 > pin; ++pin)
                 {
                     port?.SetDigitalInputDisabled(pin, 0 != (value & (1 << pin)));
                 }
-                return true;
-            };
+            });
         }
 
-        cpu.WriteHooks[config.ADCSRA] = (value, oldValue, _, _) =>
+        ADCSRA.OnWrite(value =>
         {
+            byte oldValue = ADCSRA.Value;
             if (0 != (value & ADEN) && 0 == (oldValue & ADEN))
             {
                 firstConversion = true;
@@ -438,7 +457,7 @@ public sealed class AvrAdc
             {
                 stored |= ADSC;
             }
-            cpu.Data[config.ADCSRA] = stored;
+            ADCSRA.Value = stored;
             cpu.ClearInterruptByFlag(adcInterrupt, value);
             cpu.UpdateInterruptEnable(adcInterrupt, stored);
             if (!converting && 0 != (value & ADSC))
@@ -447,12 +466,11 @@ public sealed class AvrAdc
                 {
                     // A conversion started while the ADC is disabled reads 0 (avr8js, verified on hardware).
                     AddClockEvent(() => CompleteAdcRead(0), SampleCycles);
-                    return true;
+                    return;
                 }
                 StartConversion(false, enabling: 0 == (oldValue & ADEN));
             }
-            return true;
-        };
+        });
     }
 
     /// <summary>The input that ADMUX (and ADCSRB MUX5) selects.</summary>
@@ -460,8 +478,8 @@ public sealed class AvrAdc
     {
         get
         {
-            int channel = cpu.Data[config.ADMUX] & config.AdmuxMuxMask;
-            if (0 != (cpu.Data[config.ADCSRB] & MUX5))
+            int channel = ADMUX.Value & config.AdmuxMuxMask;
+            if (ADCSRB.Has(MUX5))
             {
                 channel |= 0x20;
             }
@@ -547,12 +565,12 @@ public sealed class AvrAdc
     /// </summary>
     public bool StartSleepConversion()
     {
-        byte adcsra = cpu.Data[config.ADCSRA];
+        byte adcsra = ADCSRA.Value;
         if (0 == (adcsra & ADEN) || 0 != (adcsra & ADATE) || 0 == (adcsra & ADIE) || converting)
         {
             return false;
         }
-        cpu.Data[config.ADCSRA] |= ADSC;
+        ADCSRA.Set(ADSC);
         StartConversion(false);
         return true;
     }
@@ -562,8 +580,8 @@ public sealed class AvrAdc
     {
         get
         {
-            int adts = cpu.Data[config.ADCSRB] & ADTS_MASK;
-            return 0 != (cpu.Data[config.ADCSRA] & ADATE) && adts < config.AutoTriggerSources.Count
+            int adts = ADCSRB.Value & ADTS_MASK;
+            return ADCSRA.Has(ADATE) && adts < config.AutoTriggerSources.Count
                 && 0 == config.AutoTriggerSources[adts].FlagMask;
         }
     }
@@ -579,14 +597,14 @@ public sealed class AvrAdc
             PresentResult();
         }
         cpu.SetInterruptFlag(adcInterrupt);
-        if (FreeRunning && 0 != (cpu.Data[config.ADCSRA] & ADEN))
+        if (FreeRunning && ADCSRA.Has(ADEN))
         {
             // Free running: the next conversion starts at once, and ADSC stays set.
             StartConversion(false, true);
         }
         else
         {
-            cpu.Data[config.ADCSRA] &= unchecked((byte)~ADSC);
+            ADCSRA.Clear(ADSC);
         }
     }
 
@@ -603,20 +621,20 @@ public sealed class AvrAdc
     private bool dataLocked;
 
     private bool LeftAdjusted =>
-        0 != (cpu.Data[0 == config.AdlarRegister ? config.ADMUX : config.AdlarRegister] & config.AdlarMask);
+        adlar.Has(config.AdlarMask);
 
     /// <summary>Puts the result in ADCH:ADCL as ADLAR presents it now; a change of ADLAR takes effect at once.</summary>
     private void PresentResult()
     {
         if (LeftAdjusted)
         {
-            cpu.Data[config.ADCL] = (byte)((result << 6) & 0xFF);
-            cpu.Data[config.ADCH] = (byte)(result >> 2);
+            ADCL.Value = (byte)((result << 6) & 0xFF);
+            ADCH.Value = (byte)(result >> 2);
         }
         else
         {
-            cpu.Data[config.ADCL] = (byte)(result & 0xFF);
-            cpu.Data[config.ADCH] = (byte)(result >> 8);
+            ADCL.Value = (byte)(result & 0xFF);
+            ADCH.Value = (byte)(result >> 8);
         }
     }
 
@@ -638,7 +656,7 @@ public sealed class AvrAdc
     }
 
     /// <summary>The ADC clock prescaler from ADPS2:0 (ADPS = 0 and 1 both divide by 2).</summary>
-    public int Prescaler => (cpu.Data[config.ADCSRA] & ADPS_MASK) switch
+    public int Prescaler => (ADCSRA.Value & ADPS_MASK) switch
     {
         0 or 1 => 2,
         2 => 4,
@@ -654,8 +672,8 @@ public sealed class AvrAdc
     {
         get
         {
-            int refs = (cpu.Data[config.ADMUX] >> REFS_SHIFT) & REFS_MASK;
-            if (0 != (cpu.Data[config.ADMUX] & config.Refs2Mask))
+            int refs = (ADMUX.Value >> REFS_SHIFT) & REFS_MASK;
+            if (0 != (ADMUX.Value & config.Refs2Mask))
             {
                 refs |= 0x4;
             }

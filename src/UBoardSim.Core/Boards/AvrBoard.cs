@@ -65,7 +65,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         {
             return Clock.Frequency;
         }
-        return Clock.Frequency * nominalHz / calibration.FrequencyHz(Cpu.Data[calibration.OSCCAL], Fuses, nominalHz);
+        return Clock.Frequency * nominalHz / calibration.FrequencyHz(Io[calibration.OSCCAL].Value, Fuses, nominalHz);
     }
 
     /// <summary>The frequency of the clock source (the oscillator, crystal, or external clock), in hertz.</summary>
@@ -82,6 +82,9 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
     public long ResetTimeout { get; private set; }
 
     public AvrCpu Cpu { get; }
+
+    /// <summary>The chip's data space: its I/O registers and SRAM.</summary>
+    public AvrDataSpace Io { get; }
 
     /// <summary>The GPIO ports, in the order of <see cref="AvrChipConfig.PortLetters"/>.</summary>
     public IReadOnlyList<AvrIoPort> Ports { get; }
@@ -222,13 +225,12 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         // The flash starts erased: every word 0xFFFF, as on a chip that holds only what has been programmed.
         var flash = new ushort[chip.FlashBytes / 2];
         Array.Fill(flash, (ushort)0xFFFF);
-        Cpu = new AvrCpu(flash, chip.SramBytes, chip.RegisterSpace)
+        Io = new AvrDataSpace(chip.SramBytes, chip.RegisterSpace) { Repeat = chip.DataSpaceRepeat };
+        Cpu = new AvrCpu(flash, Io)
         {
             HalveVectorAddresses = chip.HalveVectorAddresses,
             Instructions = chip.Instructions,
             UndefinedOpcodes = chip.UndefinedOpcodes,
-            DataSpaceRepeat = chip.DataSpaceRepeat,
-            SramStart = chip.RegisterSpace,
             StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
         Execution = new UBoardSim.Debug.CoreExecutionControl(1, address => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1)),
@@ -238,18 +240,9 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         {
             // OCDR: a write sets IDRD, which a debugger clears when it reads the byte; a read returns OCDR's 7 low bits
             // with IDRD as bit 7. With no debugger, IDRD stays set.
-            Cpu.WriteHooks[ocdr] = (value, _, _, _) =>
-            {
-                Cpu.Data[ocdr] = value;
-                ocdrDirty = true;
-                return true;
-            };
-            Cpu.ReadHooks[ocdr] = _ => (byte)((Cpu.Data[ocdr] & 0x7F) | (ocdrDirty ? 0x80 : 0));
-        }
-        if (!chip.HasSph)
-        {
-            // SPH does not exist: it reads 0 (it is never stored) and ignores writes.
-            Cpu.WriteHooks[AvrCpu.StackPointerAddress + 1] = (_, _, _, _) => true;
+            var register = Io[ocdr];
+            register.Written += _ => ocdrDirty = true;
+            register.OnRead(() => (byte)((register.Value & 0x7F) | (ocdrDirty ? 0x80 : 0)));
         }
         Ports = chip.Ports.Select(config => new AvrIoPort(Cpu, config)).ToArray();
         Timers = chip.Timers.Select(config => new AvrTimer(Cpu, config)).ToArray();
@@ -266,10 +259,9 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         }
         if (0 != chip.DebugWireDataRegister)
         {
-            int dwdr = chip.DebugWireDataRegister;
-            Cpu.Data[dwdr] = 0xFF;
-            Cpu.ReadHooks[dwdr] = _ => 0xFF;
-            Cpu.WriteHooks[dwdr] = (_, _, _, _) => true;
+            var dwdr = Io[chip.DebugWireDataRegister];
+            dwdr.OnRead(() => 0xFF);
+            dwdr.ReadOnly();
         }
         Comparator = new AvrAnalogComparator(Cpu, chip.Comparator, Adc,
             chip.ComparatorCaptureTimer is { } captureTimer ? Timers[captureTimer] : null)
@@ -300,12 +292,12 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         Clock.Reset();
         if (chip.OscillatorCalibration is { } calibration)
         {
-            Cpu.WriteHooks[calibration.OSCCAL] = (value, _, _, _) =>
+            var osccal = Io[calibration.OSCCAL];
+            osccal.OnWrite(value =>
             {
-                Cpu.Data[calibration.OSCCAL] = (byte)(value & calibration.WritableBits);
+                osccal.Value = (byte)(value & calibration.WritableBits);
                 TuneRcOscillator();
-                return true;
-            };
+            });
         }
         if (null != ClockSource)
         {
@@ -319,7 +311,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
             TinyTimer1 = tinyTimer1;
         }
         // After TinyTimer1, which also has bits in the ATtiny25/45/85's GTCCR.
-        PrescalerReset = new AvrPrescalerReset(Cpu, chip.PrescalerReset, Timers);
+        PrescalerReset = new AvrPrescalerReset(Cpu, chip.PrescalerReset, Timers, TinyTimer1);
         Watchdog = new AvrWatchdog(Cpu, chip.Watchdog, Clock)
         {
             OnSystemReset = WatchdogSystemReset, AlwaysOn = Fuses.WatchdogAlwaysOn,
@@ -327,7 +319,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         if (null != chip.ExternalMemory)
         {
             ExternalMemory = new AvrExternalMemory(Cpu, chip.ExternalMemory);
-            Cpu.ExternalData = ExternalMemory;
+            Io.External = ExternalMemory;
         }
         foreach (var timer in Timers.Where((_, index) => 0 != chip.Timers[index].ASSR))
         {
@@ -493,7 +485,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
             if (Chip.PowerOnRisingVolts <= volts)
             {
                 powered = true;
-                Cpu.Data[Chip.MCUSR] = PORF;
+                Io[Chip.MCUSR].Value = PORF;
                 StartResetTimeout();
                 SupplyChanged(); // the brown-out detector may hold the reset
             }
@@ -508,14 +500,14 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         {
             // The BOD responds to a supply that stays below its level for longer than tBOD.
             int generation = ++brownOutCheckGeneration;
-            Cpu.AddClockEvent(() =>
+            Cpu.Events.Add(() =>
             {
                 if (generation == brownOutCheckGeneration && !brownOut && BrownOutDetectorOn
                     && level - BrownOutHysteresisVolts / 2 > supplyVolts)
                 {
                     brownOut = true;
                     EnterReset();
-                    Cpu.Data[Chip.MCUSR] |= BORF;
+                    Io[Chip.MCUSR].Set(BORF);
                 }
             }, (long)Math.Round(BrownOutMinimumSeconds * Clock.Frequency) + 1);
         }
@@ -544,7 +536,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
 
     /// <summary>Releases the reset after the time-out, unless it is held again before then. The watchdog starts
     /// counting at the release, and the RESET line is high.</summary>
-    private void StartResetTimeout() => Cpu.AddClockEvent(() =>
+    private void StartResetTimeout() => Cpu.Events.Add(() =>
     {
         if (resetPinLow || ReservedClock)
         {
@@ -633,10 +625,10 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
     {
         ResetLine.Drive(false);
         Cpu.Cycles = 0;
-        Cpu.Data[Chip.MCUSR] = 0;
+        Io[Chip.MCUSR].Value = 0;
         HoldInReset();
         Clock.RestartTime();
-        Cpu.Data[Chip.MCUSR] = PORF;
+        Io[Chip.MCUSR].Value = PORF;
         ResetLine.Drive(true);
         if (!resetTimeout && !ReservedClock)
         {
@@ -659,7 +651,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         }
         ResetLine.Drive(false);
         HoldInReset();
-        Cpu.Data[Chip.MCUSR] |= EXTRF;
+        Io[Chip.MCUSR].Set(EXTRF);
         ResetLine.Drive(true);
         if (powered && !brownOut)
         {
@@ -687,7 +679,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         {
             ResetLine.Drive(false);
             HoldInReset();
-            Cpu.Data[Chip.MCUSR] |= EXTRF;
+            Io[Chip.MCUSR].Set(EXTRF);
             if (!ReservedClock)
             {
                 SerialProgramming?.ResetPinChanged(true); // RESET low: serial programming listens
@@ -742,7 +734,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         {
             return;
         }
-        long hz = (long)Math.Round(calibration.FrequencyHz(Cpu.Data[calibration.OSCCAL], Fuses, nominalHz));
+        long hz = (long)Math.Round(calibration.FrequencyHz(Io[calibration.OSCCAL].Value, Fuses, nominalHz));
         if (hz != SourceFrequencyHz)
         {
             SourceFrequencyHz = hz;
@@ -835,10 +827,10 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
     /// </summary>
     private void ResetPeripherals()
     {
-        byte mcusr = Cpu.Data[Chip.MCUSR];
+        byte mcusr = Io[Chip.MCUSR].Value;
         Cpu.Reset();
-        Array.Clear(Cpu.Data, 0x20, Cpu.RegisterSpace - 0x20);
-        Cpu.Data[Chip.MCUSR] = mcusr;
+        Cpu.Data.Clear(0x20, Io.SramStart - 0x20);
+        Io[Chip.MCUSR].Value = mcusr;
         Cpu.SP = Cpu.Data.Length - 1;
         Cpu.PC = Fuses.BootReset ? Fuses.BootStartWord : 0; // BOOTRST: reset to the boot loader section
         McuControl.Reset();
@@ -867,19 +859,19 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         }
         foreach (var config in Chip.Usarts)
         {
-            Cpu.Data[config.UCSRC] = UCSRC_RESET;
+            Io[config.UCSRC].Value = UCSRC_RESET;
         }
         Adc?.Reset();
         Comparator.Reset();
         if (null != Twi)
         {
             Twi.Reset();
-            Cpu.Data[Chip.Twi!.TWAR] = TWAR_RESET;
+            Io[Chip.Twi!.TWAR].Value = TWAR_RESET;
         }
         Eeprom.Reset();
         if (Chip.OscillatorCalibration is { } calibration)
         {
-            Cpu.Data[calibration.OSCCAL] = (byte)(Fuses.Calibration & calibration.WritableBits);
+            Io[calibration.OSCCAL].Value = (byte)(Fuses.Calibration & calibration.WritableBits);
             TuneRcOscillator();
         }
         Clock.Reset();
@@ -895,14 +887,14 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
     {
         if (HeldInReset || Cpu.Cycles < Cpu.StalledUntil || null != Cpu.Unsupported)
         {
-            long? due = Cpu.NextClockEventCycles;
+            long? due = Cpu.Events.NextCycles;
             Cpu.Cycles = null == due ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles + 1, due.Value);
             Cpu.Tick();
             return;
         }
         if (Cpu.Sleeping)
         {
-            long? next = Cpu.NextClockEventCycles;
+            long? next = Cpu.Events.NextCycles;
             Cpu.Cycles = null == next ? Cpu.Cycles + 1 : Math.Max(Cpu.Cycles, next.Value);
         }
         else
@@ -978,7 +970,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
                 return; // halted for a debugger: time stands still
             }
             if ((HeldInReset || Cpu.Cycles < Cpu.StalledUntil || null != Cpu.Unsupported)
-                && (null == Cpu.NextClockEventCycles || end < Cpu.NextClockEventCycles.Value))
+                && (null == Cpu.Events.NextCycles || end < Cpu.Events.NextCycles.Value))
             {
                 Cpu.Cycles = end;
                 Cpu.Tick();
@@ -986,7 +978,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
             }
             if (Cpu.Sleeping)
             {
-                long? next = Cpu.NextClockEventCycles;
+                long? next = Cpu.Events.NextCycles;
                 bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.NextInterrupt && !Cpu.WakingUp
                     && Cpu.InterruptsAllowed;
                 if ((null == next || end < next.Value) && !wakeToStart)
@@ -1118,7 +1110,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
     public double TimeSeconds => Clock.TimeNanos / 1e9;
 
     public void Schedule(double delaySeconds, Action action) =>
-        Cpu.AddClockEvent(action, Math.Max(1, (long)Math.Round(delaySeconds * Clock.Frequency)));
+        Cpu.Events.Add(action, Math.Max(1, (long)Math.Round(delaySeconds * Clock.Frequency)));
 
     /// <summary>The state of Arduino pin <paramref name="pin"/>: an output level, or an input with or without pull-up.</summary>
     public PinState GetPinState(int pin)

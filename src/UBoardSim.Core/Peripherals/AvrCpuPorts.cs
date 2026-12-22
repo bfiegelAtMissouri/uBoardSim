@@ -5,23 +5,18 @@ using UBoardSim.Avr;
 
 namespace UBoardSim.Core.Peripherals;
 
-/// <summary>The I/O ports of the chip a CPU is in, kept in its <see cref="AvrCpu.ChipState"/>.</summary>
+/// <summary>What a chip's peripherals find around the core they are given.</summary>
 public static class AvrCpuPorts
 {
-    private sealed class PortSet
-    {
-        public readonly List<AvrIoPort> All = [];
-        public readonly Dictionary<int, AvrIoPort> ByAddress = [];
-    }
-
-    private static PortSet Of(AvrCpu cpu) => (PortSet)(cpu.ChipState ??= new PortSet());
-
     extension(AvrCpu cpu)
     {
+        /// <summary>The chip's data space, with its registers.</summary>
+        public AvrDataSpace Io => (AvrDataSpace)cpu.Bus;
+
         /// <summary>The I/O ports, in the order they were made.</summary>
-        public List<AvrIoPort> GpioPorts => Of(cpu).All;
+        public List<AvrIoPort> GpioPorts => cpu.Io.Ports;
 
         /// <summary>The I/O ports by the data-space address of their PORT register.</summary>
-        public Dictionary<int, AvrIoPort> GpioByPort => Of(cpu).ByAddress;
+        public Dictionary<int, AvrIoPort> GpioByPort => cpu.Io.PortsByAddress;
     }
 }

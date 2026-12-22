@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
@@ -80,7 +81,7 @@ public class IntelHexTests
     [Fact(DisplayName = "Intel HEX: loads the bytes into program memory, low byte of each word first")]
     public void LoadIntoProgramMemory()
     {
-        var cpu = new AvrCpu(new ushort[0x4000]);
+        var cpu = new AvrCpu(new ushort[0x4000], new AvrDataSpace());
         Assert.Equal(16, IntelHex.Load(AtZero, cpu));
         Assert.Equal(0x0201, cpu.ProgramMemory[0]);
         Assert.Equal(0x0A09, cpu.ProgramMemory[4]);
@@ -91,7 +92,7 @@ public class IntelHexTests
     [Fact(DisplayName = "Intel HEX: rejects data that does not fit in flash, and writes nothing")]
     public void RejectsDataBeyondFlash()
     {
-        var cpu = new AvrCpu(new ushort[0x4000]); // 32 KB, as on the ATmega328P
+        var cpu = new AvrCpu(new ushort[0x4000], new AvrDataSpace()); // 32 KB, as on the ATmega328P
         var error = Assert.Throws<IntelHexException>(() => IntelHex.Load(AcrossSegment, cpu));
         Assert.Contains("does not fit", error.Message);
         Assert.All(cpu.ProgramMemory, word => Assert.Equal(0, word));

@@ -29,7 +29,7 @@ public class WatchdogTests
 
     private static (AvrCpu Cpu, AvrWatchdog Watchdog) Create(ushort[]? program = null)
     {
-        var cpu = new AvrCpu(program ?? new ushort[1024]);
+        var cpu = new AvrCpu(program ?? new ushort[1024], new AvrDataSpace());
         var clock = new AvrClock(cpu, 16_000_000);
         return (cpu, new AvrWatchdog(cpu, AvrWatchdogConfigs.Watchdog, clock));
     }
@@ -262,7 +262,7 @@ public class WatchdogTests
     [Fact(DisplayName = "Watchdog (datasheet): the watchdog resets again 16 ms after a watchdog reset unless the program turns it off")]
     public void ResetLoop()
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         int resets = 0;
         var clock = new AvrClock(cpu, 16_000_000);
         var watchdog = new AvrWatchdog(cpu, AvrWatchdogConfigs.Watchdog, clock);

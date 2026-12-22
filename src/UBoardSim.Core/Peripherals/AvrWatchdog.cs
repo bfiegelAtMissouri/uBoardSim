@@ -46,6 +46,8 @@ public sealed class AvrWatchdog
     private const int ChangeEnableCycles = 4;
 
     private readonly AvrCpu cpu;
+    private readonly AvrRegister WDTCSR;
+    private readonly AvrRegister MCUSR;
     private readonly AvrWatchdogConfig config;
     private readonly AvrClock clock;
     private readonly AvrInterruptConfig watchdogInterrupt;
@@ -71,6 +73,9 @@ public sealed class AvrWatchdog
     {
         this.cpu = cpu;
         this.config = config;
+        var io = cpu.Io;
+        WDTCSR = io[config.WDTCSR];
+        MCUSR = io[config.MCUSR];
         this.clock = clock;
         OnSystemReset = cpu.Reset;
         checkWatchdog = CheckWatchdog;
@@ -81,8 +86,9 @@ public sealed class AvrWatchdog
         };
         cpu.OnWatchdogReset = ResetWatchdog;
 
-        cpu.WriteHooks[config.WDTCSR] = (value, oldValue, _, _) =>
+        WDTCSR.OnWrite(value =>
         {
+            byte oldValue = WDTCSR.Value;
             // WDIF is cleared by writing 1 and kept by writing 0.
             bool clearFlag = 0 != (value & WDIF);
             byte flag = clearFlag ? (byte)0 : (byte)(oldValue & WDIF);
@@ -91,7 +97,7 @@ public sealed class AvrWatchdog
                 // Start of the timed sequence: WDE and WDP keep their values; WDCE reads as 1 for four cycles.
                 changeEnabledCycles = cpu.Cycles + ChangeEnableCycles;
                 value = (byte)((value & ~(PROTECT_MASK | WDIF)) | (oldValue & PROTECT_MASK));
-                cpu.AddClockEvent(() => cpu.Data[config.WDTCSR] &= unchecked((byte)~WDCE), ChangeEnableCycles);
+                cpu.Events.Add(() => WDTCSR.Clear(WDCE), ChangeEnableCycles);
             }
             else
             {
@@ -103,7 +109,7 @@ public sealed class AvrWatchdog
             }
 
             // WDE is forced to 1 while WDRF is set in MCUSR; WDTON locks WDE to 1 and WDIE to 0.
-            if (0 != (cpu.Data[config.MCUSR] & WDRF) || AlwaysOn)
+            if (MCUSR.Has(WDRF) || AlwaysOn)
             {
                 value |= WDE;
             }
@@ -111,12 +117,12 @@ public sealed class AvrWatchdog
             {
                 value &= unchecked((byte)~WDIE);
             }
-            cpu.Data[config.WDTCSR] = (byte)(value | flag);
+            WDTCSR.Value = (byte)(value | flag);
             if (clearFlag)
             {
                 cpu.ClearInterrupt(watchdogInterrupt);
             }
-            cpu.UpdateInterruptEnable(watchdogInterrupt, cpu.Data[config.WDTCSR]);
+            cpu.UpdateInterruptEnable(watchdogInterrupt, WDTCSR.Value);
 
             if (Enabled)
             {
@@ -124,18 +130,17 @@ public sealed class AvrWatchdog
                 if (!scheduled)
                 {
                     scheduled = true;
-                    cpu.AddClockEvent(checkWatchdog, watchdogTimeout - cpu.Cycles);
+                    cpu.Events.Add(checkWatchdog, watchdogTimeout - cpu.Cycles);
                 }
             }
-            return true;
-        };
+        });
 
         // MCUSR flags are cleared by writing 0; writing 1 has no effect.
-        cpu.WriteHooks[config.MCUSR] = (value, oldValue, _, _) =>
+        MCUSR.OnWrite(value =>
         {
-            cpu.Data[config.MCUSR] = (byte)(oldValue & value);
-            return true;
-        };
+            byte oldValue = MCUSR.Value;
+            MCUSR.Value = (byte)(oldValue & value);
+        });
     }
 
     /// <summary>
@@ -146,12 +151,12 @@ public sealed class AvrWatchdog
     {
         changeEnabledCycles = 0;
         scheduled = false;
-        cpu.Data[config.WDTCSR] = AlwaysOn || 0 != (cpu.Data[config.MCUSR] & WDRF) ? WDE : (byte)0;
+        WDTCSR.Value = AlwaysOn || MCUSR.Has(WDRF) ? WDE : (byte)0;
         if (Enabled && !HeldInReset)
         {
             ResetWatchdog();
             scheduled = true;
-            cpu.AddClockEvent(checkWatchdog, watchdogTimeout - cpu.Cycles);
+            cpu.Events.Add(checkWatchdog, watchdogTimeout - cpu.Cycles);
         }
     }
 
@@ -174,14 +179,14 @@ public sealed class AvrWatchdog
     }
 
     /// <summary>True when WDE or WDIE is set.</summary>
-    public bool Enabled => 0 != (cpu.Data[config.WDTCSR] & (WDE | WDIE));
+    public bool Enabled => 0 != (WDTCSR.Value & (WDE | WDIE));
 
     /// <summary>The number of watchdog oscillator cycles per timeout, from WDP3:0: 2048 (16 ms) to 1,048,576 (8 s).</summary>
     public int Prescaler
     {
         get
         {
-            byte wdtcsr = cpu.Data[config.WDTCSR];
+            byte wdtcsr = WDTCSR.Value;
             int value = ((wdtcsr & WDP3) >> 2) | (wdtcsr & WDP210);
             return 2048 << value;
         }
@@ -191,7 +196,7 @@ public sealed class AvrWatchdog
     {
         if (Enabled && cpu.Cycles >= watchdogTimeout)
         {
-            byte wdtcsr = cpu.Data[config.WDTCSR];
+            byte wdtcsr = WDTCSR.Value;
             if (0 != (wdtcsr & WDIE))
             {
                 cpu.SetInterruptFlag(watchdogInterrupt);
@@ -201,12 +206,12 @@ public sealed class AvrWatchdog
                 if (0 != (wdtcsr & WDIE))
                 {
                     // Interrupt and system reset mode: the first timeout clears WDIE, so the next one resets.
-                    cpu.Data[config.WDTCSR] &= unchecked((byte)~WDIE);
+                    WDTCSR.Clear(WDIE);
                 }
                 else
                 {
                     OnSystemReset();
-                    cpu.Data[config.MCUSR] |= WDRF;
+                    MCUSR.Set(WDRF);
 
                     // After a watchdog reset, WDRF forces WDE on, and WDP is reset: the watchdog runs with a
                     // 16 ms timeout until the program clears WDRF and turns it off.
@@ -219,7 +224,7 @@ public sealed class AvrWatchdog
         if (Enabled)
         {
             scheduled = true;
-            cpu.AddClockEvent(checkWatchdog, watchdogTimeout - cpu.Cycles);
+            cpu.Events.Add(checkWatchdog, watchdogTimeout - cpu.Cycles);
         }
         else
         {

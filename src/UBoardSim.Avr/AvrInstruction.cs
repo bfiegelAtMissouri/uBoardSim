@@ -103,7 +103,7 @@ public static class AvrInstruction
             ++cpu.Cycles; // stopped at an instruction the chip does not have
             return;
         }
-        byte[] data = cpu.Data;
+        byte[] data = cpu.Registers;
         int opcode = cpu.ProgramWord(cpu.PC);
         if (AvrUndefinedOpcodes.Unmeasured != cpu.UndefinedOpcodes)
         {
@@ -152,9 +152,9 @@ public static class AvrInstruction
         {
             /* ADIW, 1001 0110 KKdd KKKK */
             int addr = 2 * ((opcode & 0x30) >> 4) + 24;
-            int value = cpu.PeekWord(addr);
+            int value = cpu.Pair(addr);
             int R = (value + K6(opcode)) & 0xFFFF;
-            cpu.PokeWord(addr, R);
+            cpu.SetPair(addr, R);
             int sreg = data[Sreg] & 0xE0;
             sreg |= 0 == R ? FlagZ : 0;
             sreg |= 0 != (0x8000 & R) ? FlagN : 0;
@@ -352,7 +352,7 @@ public static class AvrInstruction
             }
             int eind = data[Eind];
             PushReturnAddress(cpu, cpu.PC + 1, true);
-            cpu.PC = ((eind << 16) | cpu.PeekWord(ZL)) - 1;
+            cpu.PC = ((eind << 16) | cpu.Pair(ZL)) - 1;
             cpu.Cycles += 3;
         }
         else if (0x9419 == opcode)
@@ -363,7 +363,7 @@ public static class AvrInstruction
                 return;
             }
             int eind = data[Eind];
-            cpu.PC = ((eind << 16) | cpu.PeekWord(ZL)) - 1;
+            cpu.PC = ((eind << 16) | cpu.Pair(ZL)) - 1;
             ++cpu.Cycles;
         }
         else if (0x95D8 == opcode)
@@ -374,7 +374,7 @@ public static class AvrInstruction
                 return;
             }
             int rampz = data[Rampz];
-            data[0] = cpu.LpmByte((rampz << 16) | cpu.PeekWord(ZL));
+            data[0] = cpu.LpmByte((rampz << 16) | cpu.Pair(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9006 == (opcode & 0xFE0F))
@@ -385,7 +385,7 @@ public static class AvrInstruction
                 return;
             }
             int rampz = data[Rampz];
-            data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | cpu.PeekWord(ZL));
+            data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | cpu.Pair(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9007 == (opcode & 0xFE0F))
@@ -396,9 +396,9 @@ public static class AvrInstruction
                 return;
             }
             int rampz = data[Rampz];
-            int i = cpu.PeekWord(ZL);
+            int i = cpu.Pair(ZL);
             data[Rd(opcode)] = cpu.LpmByte((rampz << 16) | i);
-            cpu.PokeWord(ZL, i + 1);
+            cpu.SetPair(ZL, i + 1);
             if (0xFFFF == i)
             {
                 // RAMPZ wraps at the number of 64 KB flash pages (avr8js computes NaN, stored as 0, when flash is
@@ -429,7 +429,7 @@ public static class AvrInstruction
             int v1 = data[((opcode & 0x70) >> 4) + 16];
             int v2 = data[(opcode & 7) + 16];
             int R = (v1 * v2) << 1;
-            cpu.PokeWord(0, R);
+            cpu.SetPair(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
                 | (0 != (0xFFFF & R) ? 0 : FlagZ)
                 | (0 != ((v1 * v2) & 0x8000) ? FlagC : 0));
@@ -445,7 +445,7 @@ public static class AvrInstruction
             int v1 = (sbyte)data[((opcode & 0x70) >> 4) + 16];
             int v2 = (sbyte)data[(opcode & 7) + 16];
             int R = (v1 * v2) << 1;
-            cpu.PokeWord(0, R);
+            cpu.SetPair(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
                 | (0 != (0xFFFF & R) ? 0 : FlagZ)
                 | (0 != ((v1 * v2) & 0x8000) ? FlagC : 0));
@@ -461,7 +461,7 @@ public static class AvrInstruction
             int v1 = (sbyte)data[((opcode & 0x70) >> 4) + 16];
             int v2 = data[(opcode & 7) + 16];
             int R = (v1 * v2) << 1;
-            cpu.PokeWord(0, R);
+            cpu.SetPair(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
                 | (0 != (0xFFFF & R) ? 0 : FlagZ)
                 | (0 != ((v1 * v2) & 0x8000) ? FlagC : 0));
@@ -471,13 +471,13 @@ public static class AvrInstruction
         {
             /* ICALL, 1001 0101 0000 1001 */
             PushReturnAddress(cpu, cpu.PC + 1, cpu.Pc22Bits);
-            cpu.PC = cpu.PeekWord(ZL) - 1;
+            cpu.PC = cpu.Pair(ZL) - 1;
             cpu.Cycles += cpu.Pc22Bits ? 3 : 2;
         }
         else if (0x9409 == opcode)
         {
             /* IJMP, 1001 0100 0000 1001 */
-            cpu.PC = cpu.PeekWord(ZL) - 1;
+            cpu.PC = cpu.Pair(ZL) - 1;
             ++cpu.Cycles;
         }
         else if (0xB000 == (opcode & 0xF800))
@@ -517,7 +517,7 @@ public static class AvrInstruction
             }
             int r = Rd(opcode);
             int clear = data[r];
-            int z = cpu.PeekWord(ZL);
+            int z = cpu.Pair(ZL);
             byte value = cpu.ReadData(z);
             cpu.WriteData(z, (byte)(value & (255 - clear)));
             data[r] = value;
@@ -531,7 +531,7 @@ public static class AvrInstruction
             }
             int r = Rd(opcode);
             int set = data[r];
-            int z = cpu.PeekWord(ZL);
+            int z = cpu.Pair(ZL);
             byte value = cpu.ReadData(z);
             cpu.WriteData(z, (byte)(value | set));
             data[r] = value;
@@ -544,7 +544,7 @@ public static class AvrInstruction
                 return;
             }
             int r = data[Rd(opcode)];
-            int z = cpu.PeekWord(ZL);
+            int z = cpu.Pair(ZL);
             byte R = cpu.ReadData(z);
             cpu.WriteData(z, (byte)(r ^ R));
             data[Rd(opcode)] = R;
@@ -565,21 +565,21 @@ public static class AvrInstruction
         {
             /* LDX, 1001 000d dddd 1100 */
             ++cpu.Cycles;
-            data[Rd(opcode)] = cpu.ReadData(cpu.PeekWord(XL));
+            data[Rd(opcode)] = cpu.ReadData(cpu.Pair(XL));
         }
         else if (0x900D == (opcode & 0xFE0F))
         {
             /* LDX(INC), 1001 000d dddd 1101 */
-            int x = cpu.PeekWord(XL);
+            int x = cpu.Pair(XL);
             ++cpu.Cycles;
             data[Rd(opcode)] = cpu.ReadData(x);
-            cpu.PokeWord(XL, x + 1);
+            cpu.SetPair(XL, x + 1);
         }
         else if (0x900E == (opcode & 0xFE0F))
         {
             /* LDX(DEC), 1001 000d dddd 1110 */
-            int x = cpu.PeekWord(XL) - 1;
-            cpu.PokeWord(XL, x);
+            int x = cpu.Pair(XL) - 1;
+            cpu.SetPair(XL, x);
             ++cpu.Cycles;
             data[Rd(opcode)] = cpu.ReadData(x);
         }
@@ -587,21 +587,21 @@ public static class AvrInstruction
         {
             /* LDY, 1000 000d dddd 1000 */
             ++cpu.Cycles;
-            data[Rd(opcode)] = cpu.ReadData(cpu.PeekWord(YL));
+            data[Rd(opcode)] = cpu.ReadData(cpu.Pair(YL));
         }
         else if (0x9009 == (opcode & 0xFE0F))
         {
             /* LDY(INC), 1001 000d dddd 1001 */
-            int y = cpu.PeekWord(YL);
+            int y = cpu.Pair(YL);
             ++cpu.Cycles;
             data[Rd(opcode)] = cpu.ReadData(y);
-            cpu.PokeWord(YL, y + 1);
+            cpu.SetPair(YL, y + 1);
         }
         else if (0x900A == (opcode & 0xFE0F))
         {
             /* LDY(DEC), 1001 000d dddd 1010 */
-            int y = cpu.PeekWord(YL) - 1;
-            cpu.PokeWord(YL, y);
+            int y = cpu.Pair(YL) - 1;
+            cpu.SetPair(YL, y);
             ++cpu.Cycles;
             data[Rd(opcode)] = cpu.ReadData(y);
         }
@@ -609,27 +609,27 @@ public static class AvrInstruction
         {
             /* LDDY, 10q0 qq0d dddd 1qqq */
             ++cpu.Cycles;
-            data[Rd(opcode)] = cpu.ReadData(cpu.PeekWord(YL) + Displacement(opcode));
+            data[Rd(opcode)] = cpu.ReadData(cpu.Pair(YL) + Displacement(opcode));
         }
         else if (0x8000 == (opcode & 0xFE0F))
         {
             /* LDZ, 1000 000d dddd 0000 */
             ++cpu.Cycles;
-            data[Rd(opcode)] = cpu.ReadData(cpu.PeekWord(ZL));
+            data[Rd(opcode)] = cpu.ReadData(cpu.Pair(ZL));
         }
         else if (0x9001 == (opcode & 0xFE0F))
         {
             /* LDZ(INC), 1001 000d dddd 0001 */
-            int z = cpu.PeekWord(ZL);
+            int z = cpu.Pair(ZL);
             ++cpu.Cycles;
             data[Rd(opcode)] = cpu.ReadData(z);
-            cpu.PokeWord(ZL, z + 1);
+            cpu.SetPair(ZL, z + 1);
         }
         else if (0x9002 == (opcode & 0xFE0F))
         {
             /* LDZ(DEC), 1001 000d dddd 0010 */
-            int z = cpu.PeekWord(ZL) - 1;
-            cpu.PokeWord(ZL, z);
+            int z = cpu.Pair(ZL) - 1;
+            cpu.SetPair(ZL, z);
             ++cpu.Cycles;
             data[Rd(opcode)] = cpu.ReadData(z);
         }
@@ -637,26 +637,26 @@ public static class AvrInstruction
         {
             /* LDDZ, 10q0 qq0d dddd 0qqq */
             ++cpu.Cycles;
-            data[Rd(opcode)] = cpu.ReadData(cpu.PeekWord(ZL) + Displacement(opcode));
+            data[Rd(opcode)] = cpu.ReadData(cpu.Pair(ZL) + Displacement(opcode));
         }
         else if (0x95C8 == opcode)
         {
             /* LPM, 1001 0101 1100 1000 */
-            data[0] = cpu.LpmByte(cpu.PeekWord(ZL));
+            data[0] = cpu.LpmByte(cpu.Pair(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9004 == (opcode & 0xFE0F))
         {
             /* LPM(REG), 1001 000d dddd 0100 */
-            data[Rd(opcode)] = cpu.LpmByte(cpu.PeekWord(ZL));
+            data[Rd(opcode)] = cpu.LpmByte(cpu.Pair(ZL));
             cpu.Cycles += 2;
         }
         else if (0x9005 == (opcode & 0xFE0F))
         {
             /* LPM(INC), 1001 000d dddd 0101 */
-            int i = cpu.PeekWord(ZL);
+            int i = cpu.Pair(ZL);
             data[Rd(opcode)] = cpu.LpmByte(i);
-            cpu.PokeWord(ZL, i + 1);
+            cpu.SetPair(ZL, i + 1);
             cpu.Cycles += 2;
         }
         else if (0x9406 == (opcode & 0xFE0F))
@@ -693,7 +693,7 @@ public static class AvrInstruction
                 return;
             }
             int R = data[Rd(opcode)] * data[Rr(opcode)];
-            cpu.PokeWord(0, R);
+            cpu.SetPair(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
                 | (0 != (0xFFFF & R) ? 0 : FlagZ)
                 | (0 != (0x8000 & R) ? FlagC : 0));
@@ -707,7 +707,7 @@ public static class AvrInstruction
                 return;
             }
             int R = (sbyte)data[RdHigh(opcode)] * (sbyte)data[(opcode & 0xF) + 16];
-            cpu.PokeWord(0, R);
+            cpu.SetPair(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
                 | (0 != (0xFFFF & R) ? 0 : FlagZ)
                 | (0 != (0x8000 & R) ? FlagC : 0));
@@ -721,7 +721,7 @@ public static class AvrInstruction
                 return;
             }
             int R = (sbyte)data[((opcode & 0x70) >> 4) + 16] * data[(opcode & 7) + 16];
-            cpu.PokeWord(0, R);
+            cpu.SetPair(0, R);
             data[Sreg] = (byte)((data[Sreg] & 0xFC)
                 | (0 != (0xFFFF & R) ? 0 : FlagZ)
                 | (0 != (0x8000 & R) ? FlagC : 0));
@@ -875,10 +875,10 @@ public static class AvrInstruction
         {
             /* SBIW, 1001 0111 KKdd KKKK */
             int i = 2 * ((opcode & 0x30) >> 4) + 24;
-            int a = cpu.PeekWord(i);
+            int a = cpu.Pair(i);
             int l = K6(opcode);
             int R = a - l;
-            cpu.PokeWord(i, R);
+            cpu.SetPair(i, R);
             int sreg = data[Sreg] & 0xE0; // SBIW does not change H.
             sreg |= 0 == R ? FlagZ : 0;
             sreg |= 0 != (0x8000 & R) ? FlagN : 0;
@@ -902,7 +902,7 @@ public static class AvrInstruction
         {
             /* SLEEP, 1001 0101 1000 1000 */
             var sleepControl = cpu.SleepControl;
-            byte control = data[sleepControl.Address];
+            byte control = cpu.Bus.Peek(sleepControl.Address);
             if (0 != (control & sleepControl.EnableMask))
             {
                 cpu.SleepMode = sleepControl.Mode(control);
@@ -937,83 +937,83 @@ public static class AvrInstruction
         else if (0x920C == (opcode & 0xFE0F))
         {
             /* STX, 1001 001r rrrr 1100 */
-            cpu.WriteData(cpu.PeekWord(XL), data[Rd(opcode)]);
+            cpu.WriteData(cpu.Pair(XL), data[Rd(opcode)]);
             ++cpu.Cycles;
         }
         else if (0x920D == (opcode & 0xFE0F))
         {
             /* STX(INC), 1001 001r rrrr 1101 */
-            int x = cpu.PeekWord(XL);
+            int x = cpu.Pair(XL);
             cpu.WriteData(x, data[Rd(opcode)]);
-            cpu.PokeWord(XL, x + 1);
+            cpu.SetPair(XL, x + 1);
             ++cpu.Cycles;
         }
         else if (0x920E == (opcode & 0xFE0F))
         {
             /* STX(DEC), 1001 001r rrrr 1110 */
             byte i = data[Rd(opcode)];
-            int x = cpu.PeekWord(XL) - 1;
-            cpu.PokeWord(XL, x);
+            int x = cpu.Pair(XL) - 1;
+            cpu.SetPair(XL, x);
             cpu.WriteData(x, i);
             ++cpu.Cycles;
         }
         else if (0x8208 == (opcode & 0xFE0F))
         {
             /* STY, 1000 001r rrrr 1000 */
-            cpu.WriteData(cpu.PeekWord(YL), data[Rd(opcode)]);
+            cpu.WriteData(cpu.Pair(YL), data[Rd(opcode)]);
             ++cpu.Cycles;
         }
         else if (0x9209 == (opcode & 0xFE0F))
         {
             /* STY(INC), 1001 001r rrrr 1001 */
             byte i = data[Rd(opcode)];
-            int y = cpu.PeekWord(YL);
+            int y = cpu.Pair(YL);
             cpu.WriteData(y, i);
-            cpu.PokeWord(YL, y + 1);
+            cpu.SetPair(YL, y + 1);
             ++cpu.Cycles;
         }
         else if (0x920A == (opcode & 0xFE0F))
         {
             /* STY(DEC), 1001 001r rrrr 1010 */
             byte i = data[Rd(opcode)];
-            int y = cpu.PeekWord(YL) - 1;
-            cpu.PokeWord(YL, y);
+            int y = cpu.Pair(YL) - 1;
+            cpu.SetPair(YL, y);
             cpu.WriteData(y, i);
             ++cpu.Cycles;
         }
         else if (0x8208 == (opcode & 0xD208) && 0 != Displacement(opcode))
         {
             /* STDY, 10q0 qq1r rrrr 1qqq */
-            cpu.WriteData(cpu.PeekWord(YL) + Displacement(opcode), data[Rd(opcode)]);
+            cpu.WriteData(cpu.Pair(YL) + Displacement(opcode), data[Rd(opcode)]);
             ++cpu.Cycles;
         }
         else if (0x8200 == (opcode & 0xFE0F))
         {
             /* STZ, 1000 001r rrrr 0000 */
-            cpu.WriteData(cpu.PeekWord(ZL), data[Rd(opcode)]);
+            cpu.WriteData(cpu.Pair(ZL), data[Rd(opcode)]);
             ++cpu.Cycles;
         }
         else if (0x9201 == (opcode & 0xFE0F))
         {
             /* STZ(INC), 1001 001r rrrr 0001 */
-            int z = cpu.PeekWord(ZL);
+            int z = cpu.Pair(ZL);
             cpu.WriteData(z, data[Rd(opcode)]);
-            cpu.PokeWord(ZL, z + 1);
+            cpu.SetPair(ZL, z + 1);
             ++cpu.Cycles;
         }
         else if (0x9202 == (opcode & 0xFE0F))
         {
             /* STZ(DEC), 1001 001r rrrr 0010 */
             byte i = data[Rd(opcode)];
-            int z = cpu.PeekWord(ZL) - 1;
-            cpu.PokeWord(ZL, z);
+            int z = cpu.Pair(ZL) - 1;
+            cpu.SetPair(ZL, z);
             cpu.WriteData(z, i);
             ++cpu.Cycles;
         }
         else if (0x8200 == (opcode & 0xD208) && 0 != Displacement(opcode))
         {
             /* STDZ, 10q0 qq1r rrrr 0qqq */
-            cpu.WriteData(cpu.PeekWord(ZL) + Displacement(opcode), data[Rd(opcode)]);
+            cpu.WriteData(cpu.Pair(ZL) + Displacement(opcode), data[Rd(opcode)]);
             ++cpu.Cycles;
         }
         else if (0x1800 == (opcode & 0xFC00))
@@ -1051,7 +1051,7 @@ public static class AvrInstruction
             }
             int r = Rd(opcode);
             byte val1 = data[r];
-            int z = cpu.PeekWord(ZL);
+            int z = cpu.Pair(ZL);
             byte val2 = cpu.Peek(z);
             cpu.Poke(z, val1);
             data[r] = val2;

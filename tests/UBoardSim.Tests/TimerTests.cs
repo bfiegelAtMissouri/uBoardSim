@@ -81,7 +81,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should update timer every tick when prescaler is 1")]
     public void ShouldUpdateTimerEveryTickWhenPrescalerIs1()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
         cpu.Cycles = 1;
@@ -95,7 +95,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should update timer every 64 ticks when prescaler is 3")]
     public void ShouldUpdateTimerEvery64TicksWhenPrescalerIs3()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCCR0B, CS01 | CS00); // Set prescaler to 64
         cpu.Cycles = 1;
@@ -109,7 +109,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should not update timer if it has been disabled")]
     public void ShouldNotUpdateTimerIfItHasBeenDisabled()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCCR0B, 0); // No prescaler (timer disabled)
         cpu.Cycles = 1;
@@ -123,7 +123,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set the TOV flag when timer wraps above TOP value")]
     public void ShouldSetTheTovFlagWhenTimerWrapsAboveTopValue()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -142,7 +142,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set the TOV if timer overflows past TOP without reaching TOP")]
     public void ShouldSetTheTovIfTimerOverflowsPastTopWithoutReachingTop()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xfe);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -158,7 +158,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should clear the TOV flag when writing 1 to the TOV bit, and not trigger the interrupt")]
     public void ShouldClearTheTovFlagWhenWriting1ToTheTovBitAndNotTriggerTheInterrupt()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -174,7 +174,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set TOV if timer overflows in FAST PWM mode")]
     public void ShouldSetTovIfTimerOverflowsInFastPwmMode()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -192,7 +192,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should generate an overflow interrupt if timer overflows and interrupts enabled")]
     public void ShouldGenerateAnOverflowInterruptIfTimerOverflowsAndInterruptsEnabled()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -212,7 +212,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should support overriding TIFR/TOV and TIMSK/TOIE bits (issue #64)")]
     public void ShouldSupportOverridingTifrTovAndTimskToieBitsIssue64()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0 with { TOV = 2, OCFA = 2, OCFB = 8, TOIE = 2, OCIEA = 16, OCIEB = 8 });
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(OCR0A, 0x80); // OCFA shares TOV's bit: keep OCR0A = 0 from matching as TCNT0 leaves 0
@@ -233,7 +233,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should not generate an overflow interrupt when global interrupts disabled")]
     public void ShouldNotGenerateAnOverflowInterruptWhenGlobalInterruptsDisabled()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -251,7 +251,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should not generate an overflow interrupt when TOIE0 is clear")]
     public void ShouldNotGenerateAnOverflowInterruptWhenToie0IsClear()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(TCCR0B, CS00); // Set prescaler to 1
@@ -269,7 +269,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set OCF0A/B flags when OCRA/B == 0 and the timer equals to OCRA (issue #74)")]
     public void ShouldSetOcf0ABFlagsWhenOcraB0AndTheTimerEqualsToOcraIssue74()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xff);
         cpu.WriteData(OCR0A, 0x0);
@@ -293,7 +293,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set the OCF1A flag when OCR1A == 120 and the timer overflowed past 120 in WGM mode 15 (issue #94)")]
     public void ShouldSetTheOcf1AFlagWhenOcr1A120AndTheTimerOverflowedPast120InWgmMode15Issue94()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCNT1, 118);
         cpu.WriteData(OCR1A, 120);
@@ -313,7 +313,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set OCF0A flag when timer equals OCRA")]
     public void ShouldSetOcf0AFlagWhenTimerEqualsOcra()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x10);
         cpu.WriteData(OCR0A, 0x11);
@@ -334,7 +334,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should reset the counter in CTC mode if it equals to OCRA")]
     public void ShouldResetTheCounterInCtcModeIfItEqualsToOcra()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x10);
         cpu.WriteData(OCR0A, 0x11);
@@ -353,7 +353,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should not set the TOV bit when TOP < MAX in CTC mode (issue #75)")]
     public void ShouldNotSetTheTovBitWhenTopMaxInCtcModeIssue75()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x1e);
         cpu.WriteData(OCR0A, 0x1f);
@@ -373,7 +373,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set the TOV bit when TOP == MAX in CTC mode (issue #75)")]
     public void ShouldSetTheTovBitWhenTopMaxInCtcModeIssue75()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xfe);
         cpu.WriteData(OCR0A, 0xff);
@@ -396,7 +396,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should not set the TOV bit twice on overflow (issue #80)")]
     public void ShouldNotSetTheTovBitTwiceOnOverflowIssue80()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0xfe);
         cpu.WriteData(OCR0A, 0xff);
@@ -420,7 +420,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should set OCF0B flag when timer equals OCRB")]
     public void ShouldSetOcf0BFlagWhenTimerEqualsOcrb()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x10);
         cpu.WriteData(OCR0B, 0x11);
@@ -441,7 +441,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should generate Timer Compare A interrupt when TCNT0 == TCNTA")]
     public void ShouldGenerateTimerCompareAInterruptWhenTcnt0Tcnta()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x20);
         cpu.WriteData(OCR0A, 0x21);
@@ -464,7 +464,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should not generate Timer Compare A interrupt when OCIEA is disabled")]
     public void ShouldNotGenerateTimerCompareAInterruptWhenOcieaIsDisabled()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x20);
         cpu.WriteData(OCR0A, 0x21);
@@ -484,7 +484,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should generate Timer Compare B interrupt when TCNT0 == TCNTB")]
     public void ShouldGenerateTimerCompareBInterruptWhenTcnt0Tcntb()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCNT0, 0x20);
         cpu.WriteData(OCR0B, 0x21);
@@ -517,7 +517,7 @@ public class TimerTests
             NOP
             IN r17, 0x26    ; r17 <- TCNT
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         var runner = new TestProgramRunner(cpu);
         runner.RunInstructions(instructionCount);
@@ -527,7 +527,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: timer2 should count every 256 ticks when prescaler is 6 (issue #5)")]
     public void Timer2ShouldCountEvery256TicksWhenPrescalerIs6Issue5()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer2);
         cpu.WriteData(TCCR2B, CS22 | CS21); // Set prescaler to 256
         cpu.Cycles = 1;
@@ -555,7 +555,7 @@ public class TimerTests
             NOP
             LDS r1, 0x46      ; r1 <- TCNT0 (2 cycles)
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         var runner = new TestProgramRunner(cpu);
         runner.RunInstructions(instructionCount);
@@ -575,7 +575,7 @@ public class TimerTests
             NOP
             LDS r17, 0xb2   ; TCNT should equal 2 at this point
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer2);
         var runner = new TestProgramRunner(cpu);
         runner.RunInstructions(instructionCount);
@@ -593,7 +593,7 @@ public class TimerTests
             NOP
             LDS r17, 0xb2   ; TCNT2 should equal 2 at this point (not counting the NOP)
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer2);
         var runner = new TestProgramRunner(cpu);
         runner.RunInstructions(instructionCount);
@@ -603,7 +603,7 @@ public class TimerTests
     [Fact(DisplayName = "timer: should clear OC0B pin when writing 1 to FOC0B")]
     public void ShouldClearOc0BPinWhenWriting1ToFoc0B()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCCR0A, COM0B1);
 
@@ -641,7 +641,7 @@ public class TimerTests
             NOP
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -695,7 +695,7 @@ public class TimerTests
             NOP
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -742,7 +742,7 @@ public class TimerTests
             NOP
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -785,7 +785,7 @@ public class TimerTests
             IN r21, 0x26   ; TCNT0 will be 0
             IN r22, 0x26   ; TCNT0 will be 1 (end of test)
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         var runner = new TestProgramRunner(cpu);
         runner.RunInstructions(instructionCount);
@@ -819,7 +819,7 @@ public class TimerTests
             NOP   ; TCNT0 will be 0xfd (end of test)
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -874,7 +874,7 @@ public class TimerTests
             NOP
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -913,7 +913,7 @@ public class TimerTests
             OUT 0x26, r16
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -943,7 +943,7 @@ public class TimerTests
             RJMP 1          ; TCNT0 will be 0x11 (RJMP takes 2 cycles)
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         // Listen to Port D's internal callback
@@ -988,7 +988,7 @@ public class TimerTests
             IN r18, 0x26    ; R18 = TCNT; // TCNT0 should read 0x1
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         var runner = new TestProgramRunner(cpu);
@@ -1018,7 +1018,7 @@ public class TimerTests
             IN r19, 0x26    ; R19 = TCNT; // TCNT0 should read 0x1
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         var runner = new TestProgramRunner(cpu);
@@ -1044,7 +1044,7 @@ public class TimerTests
             IN r17, 0x26    ; R17 = TCNT; // TCNT0 should read 255
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var timer = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
 
         var runner = new TestProgramRunner(cpu);
@@ -1057,7 +1057,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should increment 16-bit TCNT by 1")]
     public void ShouldIncrement16BitTcntBy1()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCNT1H, 0x22); // TCNT1 <- 0x2233
         cpu.WriteData(TCNT1, 0x33); // ...
@@ -1077,7 +1077,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should set OCF1A flag when timer equals OCRA (16 bit mode)")]
     public void ShouldSetOcf1AFlagWhenTimerEqualsOcra16BitMode()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCNT1H, 0x10); // TCNT1 <- 0x10ee
         cpu.WriteData(TCNT1, 0xee); // ...
@@ -1100,7 +1100,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should set OCF1C flag when timer equals OCRC")]
     public void ShouldSetOcf1CFlagWhenTimerEqualsOcrc()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         const int OCR1C = 0x8c;
         const int OCR1CH = 0x8d;
         const int OCF1C = 1 << 3;
@@ -1126,7 +1126,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should generate an overflow interrupt if timer overflows and interrupts enabled")]
     public void ShouldGenerateAnOverflowInterruptIfTimerOverflowsAndInterruptsEnabled2()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCCR1A, 0x3); // TCCR1A <- WGM10 | WGM11 (Fast PWM, 10-bit)
         cpu.WriteData(TCCR1B, 0x9); // TCCR1B <- WGM12 | CS10
@@ -1150,7 +1150,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should reset the timer once it reaches ICR value in mode 12")]
     public void ShouldResetTheTimerOnceItReachesIcrValueInMode12()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCNT1H, 0x50); // TCNT1 <- 0x500f
         cpu.WriteData(TCNT1, 0x0f); // ...
@@ -1170,7 +1170,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should not update the high byte of TCNT if written after the low byte (issue #37)")]
     public void ShouldNotUpdateTheHighByteOfTcntIfWrittenAfterTheLowByteIssue37()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCNT1, 0x22);
         cpu.WriteData(TCNT1H, 0x55);
@@ -1184,7 +1184,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: reading from TCNT1H before TCNT1L should return old value (issue #37)")]
     public void ReadingFromTcnt1HBeforeTcnt1LShouldReturnOldValueIssue37()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCNT1H, 0xff);
         cpu.WriteData(TCNT1, 0xff);
@@ -1223,7 +1223,7 @@ public class TimerTests
             NOP   ; TCNT1 will be 0x4b (the match toggles the pin)
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
 
         // Listen to Port B's internal callback
@@ -1270,7 +1270,7 @@ public class TimerTests
             NOP   ; TCNT1 will be 0x4b (the match toggles the pin)
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1 with { OCRC = OCR1C, OCFC = OCF1C, CompPortC = AvrPortConfigs.PortB.PORT, CompPinC = 3 });
 
         // Listen to Port B's internal callback
@@ -1297,7 +1297,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should toggle OC1C on when writing 1 to FOC1C")]
     public void ShouldToggleOc1COnWhenWriting1ToFoc1C()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1 with { OCRC = OCR1C, OCFC = OCF1C, CompPortC = AvrPortConfigs.PortB.PORT, CompPinC = 3 });
         cpu.WriteData(TCCR1A, COM1C0);
 
@@ -1313,7 +1313,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should not toggle OC1C on when writing 1 to FOC1C in PWM mode")]
     public void ShouldNotToggleOc1COnWhenWriting1ToFoc1CInPwmMode()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1 with { OCRC = OCR1C, OCFC = OCF1C, CompPortC = AvrPortConfigs.PortB.PORT, CompPinC = 3 });
         cpu.WriteData(TCCR1A, COM1C0 | WGM11);
 
@@ -1359,7 +1359,7 @@ public class TimerTests
             LDS r20, 0x84  ; // TCNT1 should read 0x7 (going up)
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
 
         var runner = new TestProgramRunner(cpu);
@@ -1397,7 +1397,7 @@ public class TimerTests
             LDS r20, 0x84  ; // TCNT1 should read 0x3 (going down)
             """);
 
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
 
         var runner = new TestProgramRunner(cpu);
@@ -1412,7 +1412,7 @@ public class TimerTests
     [Fact(DisplayName = "timer 16 bit timers: should mask the unused bits of OCR1A when using fixed top values")]
     public void ShouldMaskTheUnusedBitsOfOcr1AWhenUsingFixedTopValues()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer1);
         cpu.WriteData(TCCR1A, WGM10 | WGM11); // WGM: FastPWM, top 0x3ff
         cpu.WriteData(TCCR1B, WGM12);
@@ -1425,7 +1425,7 @@ public class TimerTests
     [Fact(DisplayName = "timer External clock: should count on the falling edge of T0 when CS=110")]
     public void ShouldCountOnTheFallingEdgeOfT0WhenCs110()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         var port = new AvrIoPort(cpu, AvrPortConfigs.PortD);
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCCR0B, CS02 | CS01); // Count on falling edge
@@ -1450,7 +1450,7 @@ public class TimerTests
     [Fact(DisplayName = "timer External clock: should count on the rising edge of T0 when CS=111")]
     public void ShouldCountOnTheRisingEdgeOfT0WhenCs111()
     {
-        var cpu = new AvrCpu(new ushort[0x1000]);
+        var cpu = new AvrCpu(new ushort[0x1000], new AvrDataSpace());
         var port = new AvrIoPort(cpu, AvrPortConfigs.PortD);
         _ = new AvrTimer(cpu, AvrTimerConfigs.Timer0);
         cpu.WriteData(TCCR0B, CS02 | CS01 | CS00); // Count on rising edge

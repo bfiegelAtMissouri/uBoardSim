@@ -30,7 +30,7 @@ public class BlinkProgramTests
     private static AvrCpu LoadProgram(string fileName)
     {
         string hex = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Programs", fileName));
-        var cpu = new AvrCpu(new ushort[0x4000], 0x800);
+        var cpu = new AvrCpu(new ushort[0x4000], new AvrDataSpace(0x800));
         IntelHex.Load(hex, cpu);
         return cpu;
     }
@@ -119,7 +119,7 @@ public class BlinkProgramTests
         }
 
         // The service routine ran once for each interrupt taken, and its count is in SRAM.
-        Assert.Equal(interrupts.Count, BitConverter.ToInt32(cpu.Data, OverflowCountAddress));
+        Assert.Equal(interrupts.Count, BitConverter.ToInt32(cpu.Data[OverflowCountAddress..(OverflowCountAddress + 4)]));
         Assert.InRange(interrupts.Count, 300, 301);
 
         // Each interrupt comes one overflow period after the one before, within the interrupt delay, and over the

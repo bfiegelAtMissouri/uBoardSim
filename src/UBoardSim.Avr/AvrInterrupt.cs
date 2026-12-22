@@ -26,7 +26,7 @@ public static class AvrInterrupt
             cpu.ChargeReturnAddress(sp - 2);
         }
         cpu.SP = sp - (cpu.Pc22Bits ? 3 : 2);
-        cpu.Data[AvrCpu.StatusRegisterAddress] &= 0x7F;
+        cpu.Registers[AvrCpu.StatusRegisterAddress] &= 0x7F;
         cpu.Cycles += cpu.Pc22Bits ? 5 : 4;
         cpu.PC = cpu.InterruptVectorBase + (cpu.HalveVectorAddresses ? address >> 1 : address);
     }

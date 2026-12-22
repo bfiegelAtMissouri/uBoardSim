@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Avr;
 
 namespace UBoardSim.Tests;
@@ -15,10 +16,10 @@ public class ManualFlagTests
     private const int SREG = 0x5F;
     private const int SREG_C = 0x01, SREG_Z = 0x02, SREG_N = 0x04, SREG_V = 0x08, SREG_S = 0x10, SREG_H = 0x20;
 
-    private readonly AvrCpu cpu = new(new ushort[0x4000], 0x800);
+    private readonly AvrCpu cpu = new(new ushort[0x4000], new AvrDataSpace(0x800));
 
     /// <summary>Assembles and runs one instruction after <paramref name="setup"/>, and returns SREG.</summary>
-    private byte Run(string instruction, Action<byte[]> setup)
+    private byte Run(string instruction, Action<AvrDataView> setup)
     {
         var result = TestAssembler.Assemble(instruction);
         Assert.Empty(result.Errors);

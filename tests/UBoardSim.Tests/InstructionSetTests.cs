@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Core.Peripherals;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
@@ -247,7 +248,7 @@ public class InstructionSetTests
     [Fact(DisplayName = "A CPU with no chip runs every instruction it knows, as the instruction tests expect")]
     public void NoChip()
     {
-        var cpu = new AvrCpu(new ushort[0x100]);
+        var cpu = new AvrCpu(new ushort[0x100], new AvrDataSpace());
         Assert.Equal(AvrInstructionGroups.All, cpu.Instructions);
         cpu.ProgramMemory[0] = 0x9C01; // mul r0, r1
         AvrInstruction.Execute(cpu);
@@ -443,7 +444,7 @@ public class InstructionSetTests
     [Fact(DisplayName = "Every opcode the disassembler calls an instruction runs as one; every other opcode is reported as a reserved opcode, once per address")]
     public void ReservedOpcodeReports()
     {
-        var cpu = new AvrCpu(new ushort[0x10000]);
+        var cpu = new AvrCpu(new ushort[0x10000], new AvrDataSpace());
         var reports = new List<AvrReservedOpcode>();
         cpu.ReservedOpcodeRun += reports.Add;
         for (int opcode = 0; 0x10000 > opcode; ++opcode)

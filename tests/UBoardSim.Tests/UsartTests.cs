@@ -42,7 +42,7 @@ public class UsartTests
 
     private static (AvrCpu Cpu, AvrUsart Usart) Create(long freqHz = Freq16MHz)
     {
-        var cpu = new AvrCpu(new ushort[1024]);
+        var cpu = new AvrCpu(new ushort[1024], new AvrDataSpace());
         return (cpu, new AvrUsart(cpu, AvrUsartConfigs.Usart0, freqHz));
     }
 
@@ -366,7 +366,7 @@ public class UsartTests
               sts {UDR0}, r17
               ret
             """);
-        var cpu = new AvrCpu(program);
+        var cpu = new AvrCpu(program, new AvrDataSpace());
         var usart = new AvrUsart(cpu, AvrUsartConfigs.Usart0, Freq16MHz);
         var lines = new List<string>();
         usart.OnLineTransmit = lines.Add;
