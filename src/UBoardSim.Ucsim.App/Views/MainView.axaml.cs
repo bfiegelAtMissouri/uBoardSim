@@ -81,11 +81,11 @@ public partial class MainView : UserControl
     [
         ["Cpu", "Watch", "Stack"],
         [CodeKey],
-        ["Peripherals", "Memory", "ControlRegisters", "IoPorts", "Scope", "Serial", "MemoryMap", "Converter"],
+        ["Peripherals", "Memory", "Scope", "Serial", "MemoryMap", "Converter"],
     ];
 
     /// <summary>The panels expanded the first time uCSim runs; the others start collapsed.</summary>
-    private static readonly string[] DefaultExpandedSections = [CodeKey, "Cpu", "Watch", "Stack", "Peripherals", "Memory", "IoPorts"];
+    private static readonly string[] DefaultExpandedSections = [CodeKey, "Cpu", "Watch", "Stack", "Peripherals", "Memory"];
 
     /// <summary>The width of a new column of panels, and the space between columns (where the divider is).</summary>
     private const double DefaultColumnWidth = 432, ColumnGap = 8;

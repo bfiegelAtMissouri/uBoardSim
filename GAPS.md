@@ -184,6 +184,9 @@ which a simulator can provide in place of a hardware debugger.
   with the CSRs, stepi, memory, a breakpoint hit twice by continue, monitor reset, and detach), were tried against
   the server; VS Code itself and the Arduino IDE 2 were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb
   must be tried on the desktop.
+  In a design only the AVR boards have a GDB server: a Pico, a XIAO, or a Feather has one in its own window alone. The
+  ESP32 platform's debug settings (esp32 3.3.12) also send "monitor halt" and "monitor gdb_sync", which the servers do
+  not know, and the Arduino IDE's avr-gcc for the Mac (7.3.0-atmel3.6.1-arduino7) comes without avr-gdb.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
 - **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT, and the ESP32-C3's
@@ -1401,17 +1404,15 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   and the debug target), with the 68HC11 behind an adapter (`Hc11Processor`) and its debug target (`IHc11DebugTarget`,
   which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11 and the
   ATmega328P (`AvrProcessor`, over uBoardSim's chip), and the other two as planned; the window follows the chosen
-  processor. What is missing, in order: the 68HC11's registers in the I/O Registers panel (`IProcessor.Peripherals`,
-  which shows the ATmega328P's), in place of its I/O Ports and Control Registers panels, with what those do (the Pin Scope
-  already shows either processor's pins); the 68HC11's serial port (SCI), whose registers only hold what is written; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help
+  processor. What is missing, in order: the 68HC11's serial port (SCI), whose registers only hold what is written; then for the ESP32-C3's RV32IMC and the RP2040's Cortex-M0+ each its adapter and help
   text, a RISC-V assembler, and an ARM Thumb assembler and disassembler (each checked against the GNU tools, as the
   AVR's are).
   Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
   carry the chip's names only (PB5, not an Uno's D13); a board's names belong to uBoardSim. The assemblers take the GNU
   assembler's syntax, and the help lists what differs from the maker's own (Microchip's AVR assembler, for one). The
   registers and the ports are open at first, and every other peripheral starts folded. The I/O register panel is one
-  panel that draws the registers and named bits a processor lists, grouped by peripheral: first the ATmega328P's, then
-  the 68HC11's in place of its own panels, keeping what those do and the names they use. The interrupt buttons and the
+  panel that draws the registers and named bits a processor lists, grouped by peripheral (`IProcessor.Peripherals`), and the
+  68HC11's port LEDs, keypad, and display. The interrupt buttons and the
   pin view come from the processor's lists too.
   The ATmega328P's Step Back runs the program again, at most 20 million instructions, since the peripherals' state and
   their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
@@ -1651,21 +1652,21 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U1, uCSim: the 68HC11 on the I/O Registers panel; then U2's move of the AVR core to the processor pattern.
-2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
+1. U2's move of the AVR core to the processor pattern.
+2. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
+3. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
    board. There is no simulated phone. Students write phone apps of their own, of any kind, so standard scanning,
    connecting, services, pairing, and notifications have to work without knowing the app. An ESP32 board with a sketch
    in a phone's place tests it; a real phone is the last check.
-3. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
+4. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency. Then the other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
-4. Debugging: D2.
 5. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
-6. D4, then D6.
+6. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
 7. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
 8. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
 9. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the

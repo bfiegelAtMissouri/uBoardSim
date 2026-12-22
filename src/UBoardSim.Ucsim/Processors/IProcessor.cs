@@ -49,10 +49,6 @@ public interface IProcessor
     /// <summary>Sets an option; it takes effect at the next <see cref="Assemble"/> or <see cref="Load"/>.</summary>
     void SetOption(string id, bool on);
 
-    /// <summary>The panels of this processor's peripherals that the app shows (for the 68HC11: "ControlRegisters",
-    /// "IoPorts"); the app hides the others.</summary>
-    IReadOnlySet<string> Panels { get; }
-
     // ------------------------------------------------------------------ assembler
 
     /// <summary>Assembles a source text with the current options.</summary>
@@ -159,7 +155,7 @@ public interface IProcessor
 
     // ------------------------------------------------------------------ I/O registers
 
-    /// <summary>The peripherals the I/O Registers panel shows; none for a processor with panels of its own.</summary>
+    /// <summary>The peripherals the I/O Registers panel shows.</summary>
     IReadOnlyList<Peripheral> Peripherals { get; }
 
     /// <summary>An I/O register's value now, without what reading it does in the chip.</summary>

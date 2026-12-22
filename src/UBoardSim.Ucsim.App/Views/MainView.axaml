@@ -804,8 +804,8 @@
             </StackPanel>
           </Expander>
 
-          <!-- Control registers -->
-          <Expander x:Name="PeripheralsSection" Classes="panel" Tag="Peripherals" IsVisible="{Binding ShowsPeripherals}">
+          <!-- I/O registers -->
+          <Expander x:Name="PeripheralsSection" Classes="panel" Tag="Peripherals">
             <Expander.Header>
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                 <TextBlock Text="I/O Registers" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -815,98 +815,8 @@
                 <Button Grid.Column="4" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
               </Grid>
             </Expander.Header>
-            <ItemsControl ItemsSource="{Binding Peripherals}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:PeripheralViewModel">
-                  <StackPanel Margin="0,0,0,4">
-                    <Button Command="{Binding ToggleCommand}" Background="Transparent" Padding="2,2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                  ToolTip.Tip="Show or fold away this peripheral's registers">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="▸" IsVisible="{Binding !IsOpen}" Width="12" />
-                        <TextBlock Text="▾" IsVisible="{Binding IsOpen}" Width="12" />
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                      </StackPanel>
-                    </Button>
-                    <ItemsControl ItemsSource="{Binding Registers}" IsVisible="{Binding IsOpen}" Margin="6,0,0,0">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PeripheralRegisterViewModel">
-                          <Grid ColumnDefinitions="60,68,*" Margin="0,1">
-                            <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" ToolTip.Tip="{Binding Meaning}" />
-                            <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}" MinHeight="0" Padding="4,3"
-                                     VerticalAlignment="Center" ToolTip.Tip="{Binding Meaning}" />
-                            <ItemsControl Grid.Column="2" ItemsSource="{Binding Bits}" IsVisible="{Binding HasBits}" Margin="6,0,0,0">
-                              <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                  <UniformGrid Columns="8" />
-                                </ItemsPanelTemplate>
-                              </ItemsControl.ItemsPanel>
-                              <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:PeripheralBitViewModel">
-                                  <Button Command="{Binding InvertCommand}" IsVisible="{Binding Exists}" ToolTip.Tip="{Binding Tip}" Padding="0,1" Margin="1"
-                                          MinHeight="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes.bitset="{Binding IsSet}">
-                                    <StackPanel>
-                                      <TextBlock Text="{Binding Digit}" Classes="mono" HorizontalAlignment="Center" />
-                                      <Viewbox MaxHeight="10" StretchDirection="DownOnly">
-                                        <TextBlock Text="{Binding Name}" FontSize="9" HorizontalAlignment="Center" />
-                                      </Viewbox>
-                                    </StackPanel>
-                                  </Button>
-                                </DataTemplate>
-                              </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Grid.Column="2" Classes="header" Text="{Binding Meaning}" IsVisible="{Binding !HasBits}" Margin="8,0,0,0" VerticalAlignment="Center" />
-                          </Grid>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </Expander>
-
-          <Expander x:Name="ControlRegistersSection" Classes="panel" Tag="ControlRegisters" IsVisible="{Binding ShowsControlRegisters}" IsExpanded="{Binding RegistersExpanded}">
-            <Expander.Header>
-              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
-                <TextBlock Text="Control Registers ($1000-$103F)" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
-                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
-                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
-                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
-              </Grid>
-            </Expander.Header>
             <StackPanel>
-              <ItemsControl ItemsSource="{Binding ControlRegisters}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ControlRegisterViewModel">
-                    <Grid ColumnDefinitions="64,96,72,*" Margin="0,0,0,1">
-                      <TextBlock Classes="mono header" Text="{Binding AddressText}" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
-                      <TextBox Grid.Column="2" Classes="mono" Text="{Binding HexText, UpdateSourceTrigger=LostFocus}"
-                               Margin="0,0,8,0" MinHeight="26" Padding="4,1"
-                               ToolTip.Tip="Type a new value in hex, then Tab" />
-                      <TextBlock Grid.Column="3" Classes="mono" Text="{Binding BinaryText}" VerticalAlignment="Center" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock Classes="header" TextWrapping="Wrap" Margin="0,4,0,0"
-                         Text="The ports, PIOC, DDRC, DDRD, PACTL, and the main timer (TCNT, output compares, input captures, RTI, TOF, and their interrupts) behave as on the 68HC11. The SCI, SPI, and A/D registers store values only. Type a new value in a register's hex box, then Tab, to change it." />
-            </StackPanel>
-          </Expander>
-
-          <!-- I/O ports -->
-          <Expander x:Name="IoPortsSection" Classes="panel" Tag="IoPorts" IsVisible="{Binding ShowsIoPorts}">
-            <Expander.Header>
-              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
-                <TextBlock Text="I/O Ports" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Classes="move" Content="◀" Click="OnPanelLeftClick" ToolTip.Tip="Move this panel to the column on the left (a new column if there is none)" />
-                <Button Grid.Column="3" Classes="move" Content="▲" Click="OnPanelUpClick" ToolTip.Tip="Move this panel up" />
-                <Button Grid.Column="4" Classes="move" Content="▼" Click="OnPanelDownClick" ToolTip.Tip="Move this panel down" />
-                <Button Grid.Column="5" Classes="move" Content="▶" Click="OnPanelRightClick" ToolTip.Tip="Move this panel to the column on the right (a new column if there is none)" />
-              </Grid>
-            </Expander.Header>
-            <StackPanel>
+              <StackPanel IsVisible="{Binding HasKeypadAndDisplay}">
               <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding !PortsBAndCWork}"
                          Text="In this mode, ports B and C are the external bus: they read 0, and the display does not change. Choose Briefcase mode in Settings to use them." />
               <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
@@ -973,18 +883,35 @@
                 <TextBlock Classes="header" TextWrapping="Wrap" Margin="0,4,0,0"
                            Text="Keypad: set DDRC to $0F, drive one row (PC3-PC0) low, and read the columns (PC7-PC4). A held key reads 0 in its column while its row is low; the other columns read 1. A key is down only while the mouse button holds it." />
               </StackPanel>
-              <ItemsControl ItemsSource="{Binding Ports}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:PortViewModel">
-                    <StackPanel Margin="0,0,0,10">
+              </StackPanel>
+            <ItemsControl ItemsSource="{Binding Peripherals}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PeripheralViewModel">
+                  <StackPanel Margin="0,0,0,4">
+                    <Button Command="{Binding ToggleCommand}" Background="Transparent" Padding="2,2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                  ToolTip.Tip="Show or fold away this peripheral's registers">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="▸" IsVisible="{Binding !IsOpen}" Width="12" />
+                        <TextBlock Text="▾" IsVisible="{Binding IsOpen}" Width="12" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </Button>
+                    <TextBlock Classes="header" Text="{Binding Note}" TextWrapping="Wrap" Margin="6,0,0,2">
+                      <TextBlock.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                          <Binding Path="IsOpen" />
+                          <Binding Path="HasNote" />
+                        </MultiBinding>
+                      </TextBlock.IsVisible>
+                    </TextBlock>
+                    <Panel IsVisible="{Binding IsOpen}">
+                    <Panel IsVisible="{Binding HasPort}">
+                    <StackPanel Margin="6,0,0,4" DataContext="{Binding Port}" x:DataType="vm:PortViewModel">
                       <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,2">
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <TextBlock Classes="mono" Text="{Binding ValueText}" VerticalAlignment="Center" />
                         <Button Content="{Binding PolarityText}" Command="{Binding TogglePolarityCommand}" Padding="6,2"
                                 ToolTip.Tip="Active High: a lit LED is a 1. Active Low: a lit LED is a 0." />
                         <Button Content="STRA" Command="{Binding StrobeCommand}" IsVisible="{Binding IsPortC}" Padding="6,2"
                                 ToolTip.Tip="Apply one active edge to the STRA input: latches port C into PORTCL and sets STAF" />
-                        <TextBlock Classes="mono" Text="{Binding LatchText}" IsVisible="{Binding IsPortC}" VerticalAlignment="Center" />
                       </StackPanel>
                       <ItemsControl ItemsSource="{Binding Pins}">
                         <ItemsControl.ItemsPanel>
@@ -1006,9 +933,47 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                     </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+                    </Panel>
+                    </Panel>
+                    <ItemsControl ItemsSource="{Binding Registers}" IsVisible="{Binding IsOpen}" Margin="6,0,0,0">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PeripheralRegisterViewModel">
+                          <Grid ColumnDefinitions="60,68,*" Margin="0,1">
+                            <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding Tip}">
+                              <TextBlock Classes="mono" Text="{Binding Name}" />
+                              <TextBlock Classes="mono header" Text="{Binding AddressText}" FontSize="9" />
+                            </StackPanel>
+                            <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}" MinHeight="0" Padding="4,3"
+                                     VerticalAlignment="Center" ToolTip.Tip="{Binding Tip}" />
+                            <ItemsControl Grid.Column="2" ItemsSource="{Binding Bits}" IsVisible="{Binding HasBits}" Margin="6,0,0,0">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <UniformGrid Columns="8" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PeripheralBitViewModel">
+                                  <Button Command="{Binding InvertCommand}" IsVisible="{Binding Exists}" ToolTip.Tip="{Binding Tip}" Padding="0,1" Margin="1"
+                                          MinHeight="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes.bitset="{Binding IsSet}">
+                                    <StackPanel>
+                                      <TextBlock Text="{Binding Digit}" Classes="mono" HorizontalAlignment="Center" />
+                                      <Viewbox MaxHeight="10" StretchDirection="DownOnly">
+                                        <TextBlock Text="{Binding Name}" FontSize="9" HorizontalAlignment="Center" />
+                                      </Viewbox>
+                                    </StackPanel>
+                                  </Button>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Grid.Column="2" Classes="header" Text="{Binding Meaning}" IsVisible="{Binding !HasBits}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             </StackPanel>
           </Expander>
 

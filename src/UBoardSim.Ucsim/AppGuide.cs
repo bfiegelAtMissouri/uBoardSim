@@ -138,7 +138,9 @@ public static class AppGuide
             "RMB variables are. A block where the mode has no memory is red: move it with ORG."),
 
         new("I/O ports, the display, the keypad, and Pin Scope",
-            "I/O Ports shows ports A to E as LEDs; each bit is marked O (output) or I (input). Click an input LED to change " +
+            "I/O Registers lists $1000-$103F by peripheral; click a title such as Main timer to open or fold it. Type a value in a " +
+            "register's box, or click a bit to invert it. In TFLG1 and TFLG2 a click on a set flag clears it.\n" +
+            "Ports A to E also show as LEDs; each bit is marked O (output) or I (input). Click an input LED to change " +
             "the level applied to that pin. Active High or Low sets whether a lit LED means 1 or 0. STRA applies one strobe " +
             "edge to port C (it latches PORTCL and sets STAF).\n" +
             "In Full Memory and the Rug Warrior modes, ports B and C are the external bus, so they read 0 and the display " +
@@ -150,8 +152,7 @@ public static class AppGuide
             "low and read PORTC: a column reads 0 when its key in that row is held, and 1 otherwise. A key is down only " +
             "while the mouse button holds it. With another DDRC value the keypad does nothing and shows DDRC is not set " +
             "properly!\n" +
-            "Pin Scope draws up to four pins over time, with their frequency, duty cycle, and period. Control Registers lists " +
-            "$1000-$103F by name in hex and binary; type in a hex box to change a register."),
+            "Pin Scope draws up to four pins over time, with their frequency, duty cycle, and period."),
 
         new("Interrupts",
             "IRQ and XIRQ (at the top of the List View) hold the IRQ or XIRQ pin low until pressed again. IRQ is taken when the I bit is clear " +

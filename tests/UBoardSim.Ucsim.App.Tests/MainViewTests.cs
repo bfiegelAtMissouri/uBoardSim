@@ -3,6 +3,7 @@
 
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using UBoardSim.Ucsim.App.ViewModels;
 
 namespace UBoardSim.Ucsim.App.Tests;
 
@@ -11,6 +12,16 @@ namespace UBoardSim.Ucsim.App.Tests;
 public class MainViewTests
 {
     private static readonly string ProgramsDir = Path.Combine(AppContext.BaseDirectory, "Hc11Programs");
+
+    /// <summary>Opens or folds panels; the app's settings, which the tests share, keep it.</summary>
+    private static void Expand(Window window, bool expanded, params string[] panels)
+    {
+        foreach (var panel in window.GetVisualDescendants().OfType<Expander>().Where(panel => panel.Tag is string key && panels.Contains(key)).ToList())
+        {
+            panel.IsExpanded = expanded;
+        }
+        Gui.Settle();
+    }
 
     private static string Program(string name) => File.ReadAllText(Path.Combine(ProgramsDir, name)).Replace("\r", "");
 
@@ -60,7 +71,7 @@ public class MainViewTests
             Assert.Contains("Processor: 68HC11.", vm.AboutText);
             Assert.Equal("M68HC11 CPU", vm.CpuTitle);
             Assert.Equal("CCR", vm.FlagsName);
-            Assert.True(vm.ShowsIoPorts);
+            Assert.True(vm.HasKeypadAndDisplay);
             Assert.Equal("hc11", new AppSettings().Processor);
 
             selector.IsDropDownOpen = true;
@@ -202,9 +213,41 @@ public class MainViewTests
             vm.SerialHex = true;
             Assert.Equal("48 65 6C 6C 6F 0A", vm.SerialText);
             vm.SerialHex = false;
-            foreach (var section in window.GetVisualDescendants().OfType<Expander>().Where(x => x.Tag is "Peripherals" or "Memory")) section.IsExpanded = false;
-            Gui.Settle();
+            Expand(window, false, "Peripherals", "Memory");
             Gui.Screenshot(window, "ucsim-avr-serial");
+            Expand(window, true, "Peripherals", "Memory");
+        });
+    }
+
+    [Fact(DisplayName = "uCSim: the 68HC11's ports, control registers, keypad, and display are in the I/O Registers panel")]
+    public void Hc11Registers()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.True(vm.HasKeypadAndDisplay);
+            Assert.Equal(["Port A", "Port B", "Port C", "Port D", "Port E"], vm.Peripherals.Where(peripheral => peripheral.IsOpen).Select(peripheral => peripheral.Name));
+            vm.ModeIndex = 1; // Briefcase
+            vm.SourceText = "\tORG $C000\n\tCLR $1002\n\tLDAA #3\n\tSTAA $1007\n\tSTAA $1003\n\tLDAA #'H\n\tSTAA $1004\n\tSTOP\n";
+            vm.AssembleCommand.Execute(null);
+            for (int step = 0; 6 > step; ++step) vm.StepCommand.Execute(null);
+            var portC = vm.Peripherals.Single(peripheral => "Port C" == peripheral.Name);
+            PeripheralRegisterViewModel Register(string name) => vm.Peripherals.SelectMany(peripheral => peripheral.Registers).Single(register => name == register.Name);
+            Assert.Equal("$03", Register("DDRC").Text);
+            Assert.Equal("H", vm.DisplayChars[0]);
+            // An input from its LED and from its bit in the register; an output only in the register.
+            portC.Port!.TogglePin(7);
+            Assert.Equal("$83", Register("PORTC").Text);
+            Register("PORTC").Bits.Single(bit => "PC6" == bit.Name).InvertCommand.Execute(null);
+            Assert.True(portC.Port.Pins.Single(pin => 6 == pin.Bit).IsLit);
+            Register("PORTC").Bits.Single(bit => "PC0" == bit.Name).InvertCommand.Execute(null);
+            Assert.Equal("$C2", Register("PORTC").Text);
+            portC.Port.StrobeCommand.Execute(null);
+            Assert.True(Register("PIOC").Bits.Single(bit => "STAF" == bit.Name).IsSet);
+            Assert.Equal("$C2", Register("PORTCL").Text);
+            vm.Peripherals.Single(peripheral => "Main timer" == peripheral.Name).IsOpen = true;
+            Assert.Equal("$FFFF", Register("TOC1").Text);
+            Expand(window, true, "Peripherals");
+            Gui.Screenshot(window, "ucsim-hc11-registers");
         });
     }
 
@@ -267,7 +310,7 @@ public class MainViewTests
             Assert.True(vm.SelectProcessor("avr"));
             Assert.Contains("#include <avr/io.h>", vm.SourceText);
             Assert.Contains("uCSim (ATmega328P (AVR))", vm.WindowTitle);
-            Assert.False(vm.ShowsControlRegisters || vm.ShowsIoPorts || vm.HasStrictSyntaxOption);
+            Assert.False(vm.HasKeypadAndDisplay || vm.HasStrictSyntaxOption);
             vm.AssembleCommand.Execute(null);
             Assert.StartsWith("Assembled ", vm.StatusText);
             Assert.Contains("Program starts at 0x", vm.StatusText);
@@ -298,7 +341,6 @@ public class MainViewTests
             vm.MemoryPageUpCommand.Execute(null);
             Assert.Equal("FF", vm.MemoryRows[0].Cells[0].Text);
             // The I/O Registers panel: the ports open, a bit's button, and a timer opened, which the settings keep.
-            Assert.True(vm.ShowsPeripherals);
             Assert.Equal(["Port B", "Port C", "Port D"], vm.Peripherals.Where(peripheral => peripheral.IsOpen).Select(peripheral => peripheral.Name));
             var port = vm.Peripherals[0].Registers.Single(register => "PORTB" == register.Name);
             Assert.Equal("0x43", port.Text);
@@ -311,7 +353,7 @@ public class MainViewTests
             Gui.Settle();
             Gui.Screenshot(window, "ucsim-avr-registers");
             Assert.True(vm.SelectProcessor("hc11"));
-            Assert.False(vm.ShowsPeripherals);
+            Assert.Equal("Port A", vm.Peripherals[0].Name);
             Assert.Contains("ORG\t$B000", vm.SourceText);
             Assert.Equal(["IRQ", "XIRQ"], vm.InterruptLines.Select(line => line.Name));
             Assert.StartsWith("$", vm.Registers[0].Text);

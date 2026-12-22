@@ -82,6 +82,13 @@ internal static class AvrPeripherals
         ["PORF"] = "Power-on", ["EXTRF"] = "The RESET pin", ["BORF"] = "Low supply voltage", ["WDRF"] = "The watchdog",
     };
 
+    /// <summary>The bits that a 1 written clears.</summary>
+    private static readonly Dictionary<string, int> FlagBits = new()
+    {
+        ["TIFR0"] = 0x07, ["TIFR1"] = 0x27, ["TIFR2"] = 0x07, ["EIFR"] = 0x03, ["PCIFR"] = 0x07, ["ADCSRA"] = 0x10, ["UCSR0A"] = 0x40,
+        ["TWCR"] = 0x80, ["ACSR"] = 0x10, ["WDTCSR"] = 0x80,
+    };
+
     public static IReadOnlyList<Peripheral> Build(AvrDeviceNames names) =>
         Groups.Select(group => new Peripheral(group.Name, group.Open, group.Registers.Select(entry => Register(names, entry.Register, entry.Meaning)).ToArray())).ToArray();
 
@@ -94,7 +101,7 @@ internal static class AvrPeripherals
             && 4 <= register.Bits.Count);
         return new PeripheralRegister(name, register.Address, 8 * register.Size, meaning, number ? []
             : register.Bits.GroupBy(bit => bit.Bit).Select(same => same.First()).OrderByDescending(bit => bit.Bit)
-                .Select(bit => new PeripheralBit(bit.Name, bit.Bit, Meaning(bit.Name))).ToArray());
+                .Select(bit => new PeripheralBit(bit.Name, bit.Bit, Meaning(bit.Name))).ToArray(), FlagBits.GetValueOrDefault(name));
     }
 
     private static string Meaning(string bit) => BitMeanings.TryGetValue(bit, out string? own) ? own : BitMeanings.GetValueOrDefault(Stem(bit), "");

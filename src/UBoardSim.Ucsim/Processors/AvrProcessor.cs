@@ -156,8 +156,6 @@ public sealed partial class AvrProcessor : IProcessor
     {
     }
 
-    public IReadOnlySet<string> Panels { get; } = new HashSet<string>();
-
     // ------------------------------------------------------------------ assembler
 
     public AssembledProgram Assemble(string source)

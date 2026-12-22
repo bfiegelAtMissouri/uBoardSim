@@ -24,7 +24,7 @@ public sealed partial class PinViewModel(PortViewModel owner, int bit) : Observa
     private void Toggle() => owner.TogglePin(Bit);
 }
 
-/// <summary>A parallel port panel, like Wookie's Port A-E windows.</summary>
+/// <summary>A 68HC11 port's pins as LEDs, above its registers.</summary>
 public sealed partial class PortViewModel : ObservableObject
 {
     private readonly Simulator sim;
@@ -46,9 +46,7 @@ public sealed partial class PortViewModel : ObservableObject
     public bool IsPortC => PortId.C == Port;
     public ObservableCollection<PinViewModel> Pins { get; } = new();
 
-    [ObservableProperty] private string valueText = "";
     [ObservableProperty] private bool activeHigh = true;
-    [ObservableProperty] private string latchText = "";
 
     public string PolarityText => ActiveHigh ? "Active High" : "Active Low";
 
@@ -101,12 +99,6 @@ public sealed partial class PortViewModel : ObservableObject
             p.Direction = !p.Exists ? "" : (outMask & m) != 0 ? "O" : "I";
             bool level = (pins & m) != 0;
             p.IsLit = p.Exists && (ActiveHigh ? level : !level);
-        }
-        ValueText = $"0x{pins:X2}";
-        if (IsPortC)
-        {
-            bool staf = (sim.Ports.Peek(IoPorts.PIOC) & IoPorts.STAF) != 0;
-            LatchText = $"PORTCL ${sim.Ports.Peek(IoPorts.PORTCL):X2}   STAF {(staf ? 1 : 0)}";
         }
     }
 }
@@ -163,35 +155,6 @@ public sealed partial class KeypadViewModel : ObservableObject
     public void Refresh() => DdrcIncorrect = IsAttached && !sim.Ports.KeypadDdrcCorrect;
 }
 
-/// <summary>A row of the control register panel.</summary>
-public sealed partial class ControlRegisterViewModel(int offset, Action<int, byte> write, Action<string> report) : ObservableObject
-{
-    private bool refreshing;
-
-    public string AddressText { get; } = $"${IoPorts.Base + offset:X4}";
-    public string Name { get; } = IoPorts.Names[offset] is { Length: > 0 } n ? n : "(reserved)";
-    public int Offset { get; } = offset;
-
-    /// <summary>The value in hex; editable, as with Modify in Wookie's Register Watch.</summary>
-    [ObservableProperty] private string hexText = "";
-    [ObservableProperty] private string binaryText = "";
-
-    public void Show(byte value)
-    {
-        refreshing = true;
-        HexText = $"${value:X2}";
-        BinaryText = Convert.ToString(value, 2).PadLeft(8, '0');
-        refreshing = false;
-    }
-
-    partial void OnHexTextChanged(string value)
-    {
-        if (refreshing) return;
-        if (VariableViewModel.TryParse(value, 1, NumberBase.Hex, out int v)) write(Offset, (byte)v);
-        else report($"invalid value for {Name}: \"{value}\"");
-    }
-}
-
 /// <summary>One Pin Scope channel.</summary>
 public sealed partial class ScopeChannelViewModel : ObservableObject
 {
@@ -234,8 +197,18 @@ public sealed partial class ScopeChannelViewModel : ObservableObject
 }
 
 /// <summary>A peripheral's registers in the I/O Registers panel, which can be folded away.</summary>
-public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadOnlyList<PeripheralRegisterViewModel> registers, Action changed) : ObservableObject
+public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadOnlyList<PeripheralRegisterViewModel> registers, Action changed,
+    string note = "", PortViewModel? port = null) : ObservableObject
 {
+    /// <summary>The port's LEDs, or null.</summary>
+    public PortViewModel? Port { get; } = port;
+
+    public bool HasPort => null != Port;
+
+    public string Note { get; } = note;
+
+    public bool HasNote => 0 < Note.Length;
+
     public string Name { get; } = name;
 
     public IReadOnlyList<PeripheralRegisterViewModel> Registers { get; } = registers;
@@ -255,6 +228,7 @@ public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadO
     public void Refresh()
     {
         if (!IsOpen) return;
+        Port?.Refresh();
         foreach (var register in Registers) register.Refresh();
     }
 }
@@ -273,12 +247,14 @@ public sealed partial class PeripheralRegisterViewModel : ObservableObject
     {
         (this.register, this.hexPrefix, this.read, this.write, this.report) = (register, hexPrefix, read, write, report);
         Bits = 0 == register.Bits.Count ? [] : Enumerable.Range(0, register.Width).Reverse().Select(position =>
-            new PeripheralBitViewModel(register.Bits.FirstOrDefault(bit => position == bit.Position), () => write(read() ^ 1 << position))).ToArray();
+            new PeripheralBitViewModel(register.Bits.FirstOrDefault(bit => position == bit.Position), () => write(register.Inverted(read(), position)))).ToArray();
     }
 
     public string Name => register.Name;
 
     public string Meaning => register.Meaning;
+
+    public string Tip => $"{AddressText}: {register.Meaning}";
 
     public string AddressText => hexPrefix + register.Address.ToString("X2");
 

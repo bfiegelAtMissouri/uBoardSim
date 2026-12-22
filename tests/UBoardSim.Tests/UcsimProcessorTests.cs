@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Hc11;
+using UBoardSim.Mc68hc11;
 using UBoardSim.Ucsim.Processors;
 
 namespace UBoardSim.Tests;
@@ -241,5 +242,28 @@ public class UcsimProcessorTests
         Assert.True(5 < program.Messages.Count());
         texts.AddRange(program.Messages.Select(message => message.Text));
         Assert.DoesNotContain(texts, text => text.Contains("Wookie", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact(DisplayName = "uCSim 68HC11: the peripherals list every named control register once; a click on a flag clears it alone, a 16-bit register writes both bytes, and TCNT does not change")]
+    public void Hc11Peripherals()
+    {
+        var processor = ProcessorCatalog.Create("hc11")!;
+        processor.Load(processor.Assemble("\tORG $C000\n\tSTOP\n"));
+        var all = processor.Peripherals.SelectMany(peripheral => peripheral.Registers).ToList();
+        var listed = all.SelectMany(register => Enumerable.Range(register.Address - IoPorts.Base, register.Width / 8)).Order().ToArray();
+        Assert.Equal(Enumerable.Range(0, IoPorts.Count).Where(offset => 0 < IoPorts.Names[offset].Length), listed);
+        Assert.All(all, register => Assert.True(0 < register.Meaning.Length && register.Bits.Select(bit => bit.Position).Distinct().Count() == register.Bits.Count, register.Name));
+        PeripheralRegister Register(string name) => all.Single(register => name == register.Name);
+        int Read(string name) => processor.ReadPeripheral(Register(name));
+        processor.WritePeripheral(Register("TOC1"), 0x1234);
+        Assert.Equal(0x1234, Read("TOC1"));
+        int count = Read("TCNT");
+        processor.WritePeripheral(Register("TCNT"), 0x5555);
+        Assert.Equal(count, Read("TCNT"));
+        processor.WritePeripheral(Register("PORTE"), 0xA5); // inputs, from outside
+        Assert.Equal(0xA5, Read("PORTE"));
+        processor.WritePeripheral(Register("PORTA"), 0x0F); // PA2-PA0 from outside, and PA3 as an output
+        Assert.Equal(0x0F, Read("PORTA"));
+        Assert.Equal(0x40, Register("TFLG2").Inverted(0xC0, 6));
     }
 }

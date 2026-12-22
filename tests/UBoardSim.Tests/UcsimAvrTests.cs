@@ -326,4 +326,19 @@ public class UcsimAvrTests
         processor.StepBack();
         Assert.Equal(then, Snapshot(processor));
     }
+
+    [Fact(DisplayName = "uCSim ATmega328P: inverting a set flag's bit clears that flag alone, and inverting another bit keeps the flags")]
+    public void Flags()
+    {
+        var processor = Loaded(Counter);
+        while (0 == processor.ReadPeripheral(Register("TCNT0"))) processor.Step();
+        processor.WritePeripheral(Register("TCCR0B"), 0);
+        processor.WritePeripheral(Register("TIMSK0"), 0);
+        PeripheralRegister Register(string name) => processor.Peripherals.SelectMany(peripheral => peripheral.Registers).Single(register => name == register.Name);
+        processor.Board.Cpu.Data[Register("TIFR0").Address] = 0x07;
+        processor.WritePeripheral(Register("TIFR0"), Register("TIFR0").Inverted(0x07, 0));
+        Assert.Equal(0x06, processor.ReadPeripheral(Register("TIFR0")));
+        Assert.Equal(0x20, Register("ADCSRA").Inverted(0x10, 5));
+        Assert.Equal(0x31, Register("DDRB").Inverted(0x21, 4));
+    }
 }

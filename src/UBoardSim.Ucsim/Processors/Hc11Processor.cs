@@ -63,8 +63,6 @@ public sealed class Hc11Processor : IProcessor
 
     private static readonly MemorySpace[] Spaces = [new("memory", "Memory", 0x10000)];
 
-    private static readonly IReadOnlySet<string> PanelSet = new HashSet<string> { "ControlRegisters", "IoPorts" };
-
     private static readonly (PortId Port, int Bit)[] PinList = Enum.GetValues<PortId>()
         .SelectMany(port => Enumerable.Range(0, PortId.D == port ? 6 : 8).Select(bit => (port, bit))).ToArray();
 
@@ -78,7 +76,7 @@ public sealed class Hc11Processor : IProcessor
         breakpoints = new HashSetOfInt(Simulator.Breakpoints);
     }
 
-    /// <summary>The chip, for the 68HC11's own panels (ports, keypad, display, control registers, pin scope).</summary>
+    /// <summary>The chip, for the ports' LEDs, the keypad, and the display.</summary>
     public Simulator Simulator { get; }
 
     public ProcessorInfo Info => Description;
@@ -163,8 +161,6 @@ public sealed class Hc11Processor : IProcessor
             case WookieBehaviorOption: Simulator.Behavior = on ? Hc11Behavior.Wookie : Hc11Behavior.Specification; break;
         }
     }
-
-    public IReadOnlySet<string> Panels => PanelSet;
 
     // ------------------------------------------------------------------ assembler
 
@@ -447,11 +443,37 @@ public sealed class Hc11Processor : IProcessor
     // ------------------------------------------------------------------ I/O registers
 
     /// <summary>None: the 68HC11 has the I/O Ports, Control Registers, and Pin Scope panels.</summary>
-    public IReadOnlyList<Peripheral> Peripherals => [];
+    public IReadOnlyList<Peripheral> Peripherals => Hc11Peripherals.List;
 
-    public int ReadPeripheral(PeripheralRegister register) => Simulator.Memory[register.Address];
+    public int ReadPeripheral(PeripheralRegister register)
+    {
+        int offset = register.Address - IoPorts.Base;
+        return 16 == register.Width ? Simulator.Ports.Peek(offset) << 8 | Simulator.Ports.Peek(offset + 1) : Simulator.Ports.Peek(offset);
+    }
 
-    public void WritePeripheral(PeripheralRegister register, int value) => Poke(register.Address, (byte)value);
+    public void WritePeripheral(PeripheralRegister register, int value)
+    {
+        if (16 == register.Width)
+        {
+            Poke(register.Address, (byte)(value >> 8));
+            Poke(register.Address + 1, (byte)value);
+            return;
+        }
+        PortId? pins = (register.Address - IoPorts.Base) switch
+        {
+            IoPorts.PORTA => PortId.A, IoPorts.PORTC => PortId.C, IoPorts.PORTD => PortId.D, IoPorts.PORTE => PortId.E, _ => null,
+        };
+        if (pins is { } port)
+        {
+            // Input pins are driven from outside, as the port's LEDs do.
+            int inputs = (ReadPeripheral(register) ^ value) & ~Simulator.Ports.OutputMask(port) & IoPorts.PinMask(port);
+            for (int bit = 0; 8 > bit; ++bit)
+            {
+                if (0 != (inputs >> bit & 1)) Simulator.Ports.SetInput(port, bit, 0 != (value >> bit & 1), (long)Simulator.Cpu.Cycles);
+            }
+        }
+        Poke(register.Address, (byte)value);
+    }
 
     // ------------------------------------------------------------------ memory and the stack
 

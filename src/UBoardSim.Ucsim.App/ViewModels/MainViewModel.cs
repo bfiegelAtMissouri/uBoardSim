@@ -59,6 +59,7 @@ public sealed partial class MainViewModel : ObservableObject
         runTimer.Tick += (_, _) => RunTick();
         BuildMemoryMap();
         BuildRegisters();
+        BuildPeripheralRegisters();
         for (int i = 0; i < MemoryRowCount; ++i) MemoryRows.Add(new MemoryRowViewModel());
         BuildPeripherals();
         for (int i = 0; i < 4; ++i)
@@ -166,9 +167,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (sample) LoadSource(processor.SampleProgram, FileName);
         SelectedProcessorIndex = ProcessorIndex(ProcessorId);
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
-                     nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(ShowsControlRegisters),
-                     nameof(ShowsIoPorts), nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialName), nameof(HasStrictSyntaxOption),
-                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ShowsPeripherals), nameof(ConverterHint), nameof(ConverterTip),
+                     nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(HasKeypadAndDisplay),
+                     nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialName), nameof(HasStrictSyntaxOption),
+                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ConverterHint), nameof(ConverterTip),
                      nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip) })
             OnPropertyChanged(name);
         RefreshSimulationCommands();
@@ -177,13 +178,11 @@ public sealed partial class MainViewModel : ObservableObject
         return true;
     }
 
-    /// <summary>The 68HC11, when it is the chosen processor, for its own panels (ports, keypad, display, control
-    /// registers, pin scope).</summary>
+    /// <summary>The 68HC11, when it is the chosen processor, for its ports' LEDs, keypad, and display.</summary>
     private Hc11Processor? Hc11 => processor as Hc11Processor;
 
-    public bool ShowsControlRegisters => processor.Panels.Contains("ControlRegisters");
-
-    public bool ShowsIoPorts => processor.Panels.Contains("IoPorts");
+    /// <summary>Whether the I/O Registers panel has the 4-character display and the keypad: with the 68HC11.</summary>
+    public bool HasKeypadAndDisplay => null != Hc11;
 
     public string ScopeNote => $"Measurements use the last complete period (rising edge to rising edge) and {processor.ClockText}.";
 
@@ -237,24 +236,11 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var register in Registers) (many && 2 == register.Digits ? ByteRegisters : OtherRegisters).Add(register);
     }
 
-    /// <summary>Makes the panels of the 68HC11's peripherals (empty for another processor).</summary>
+    /// <summary>Makes what the processor's pins need: the Pin Scope's list, and the 68HC11's keypad.</summary>
     private void BuildPeripherals()
     {
-        Ports.Clear();
-        ControlRegisters.Clear();
         SetScopePins();
-        Keypad = null;
-        if (Hc11 is not { } hc11) return;
-        var sim = hc11.Simulator;
-        foreach (var port in Enum.GetValues<PortId>())
-            Ports.Add(new PortViewModel(sim, port, SetStatus, () => RefreshAll(scroll: false)));
-        Keypad = new KeypadViewModel(sim, () => RefreshAll(scroll: false));
-        for (int i = 0; i < IoPorts.Count; ++i)
-            ControlRegisters.Add(new ControlRegisterViewModel(i, (offset, value) =>
-            {
-                processor.Poke(IoPorts.Base + offset, value);
-                RefreshAll();
-            }, Report));
+        Keypad = Hc11 is { } hc11 ? new KeypadViewModel(hc11.Simulator, () => RefreshAll(scroll: false)) : null;
     }
 
     /// <summary>Lists the processor's pins in the Pin Scope, with the first two of the port programs use first on it.</summary>
@@ -377,11 +363,9 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<VariableViewModel> Variables { get; } = new();
     public ObservableCollection<string> StackRows { get; } = new();
     public ObservableCollection<MemoryRowViewModel> MemoryRows { get; } = new();
-    public ObservableCollection<PortViewModel> Ports { get; } = new();
 
     /// <summary>The 16-key keypad on port C.</summary>
     [ObservableProperty] private KeypadViewModel? keypad;
-    public ObservableCollection<ControlRegisterViewModel> ControlRegisters { get; } = new();
 
     /// <summary>The four characters of the display (port B = ASCII, port C low bits = position).</summary>
     public ObservableCollection<string> DisplayChars { get; } = new(["", "", "", ""]);
@@ -405,12 +389,10 @@ public sealed partial class MainViewModel : ObservableObject
     private static readonly long[] ScopeSpanCycles = [100, 1_000, 10_000, 100_000, 250_000, 1_000_000, 10_000_000];
     [ObservableProperty] private int scopeSpanIndex = 1;
     [ObservableProperty] private bool scopeExpanded;
-    [ObservableProperty] private bool registersExpanded;
     [ObservableProperty] private string scopeSpanText = "";
 
     partial void OnScopeSpanIndexChanged(int value) => RefreshScope();
     partial void OnScopeExpandedChanged(bool value) => RefreshScope();
-    partial void OnRegistersExpandedChanged(bool value) => RefreshControlRegisters();
 
     /// <summary>True in Briefcase mode, the only mode where ports B and C (and so the display) work.</summary>
     public bool PortsBAndCWork => ProcessorMode.Briefcase == Hc11?.Simulator.Mode;
@@ -595,11 +577,20 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The processor's peripherals, for the I/O Registers panel.</summary>
     public ObservableCollection<PeripheralViewModel> Peripherals { get; } = new();
 
-    public bool ShowsPeripherals => 0 < processor.Peripherals.Count;
-
     /// <summary>The names of the peripherals that are open, by processor id; a processor that is not in it opens those its
     /// list says. The app saves it.</summary>
-    public Dictionary<string, List<string>> OpenPeripherals { get; init; } = new();
+    public Dictionary<string, List<string>> OpenPeripherals
+    {
+        get => openPeripherals;
+        init
+        {
+            openPeripherals = value;
+            BuildPeripheralRegisters();
+            RefreshAll();
+        }
+    }
+
+    private readonly Dictionary<string, List<string>> openPeripherals = new();
 
     /// <summary>Called when a peripheral is opened or folded.</summary>
     public event Action? OpenPeripheralsChanged;
@@ -618,8 +609,12 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     OpenPeripherals[ProcessorId] = Peripherals.Where(shown => shown.IsOpen).Select(shown => shown.Name).ToList();
                     OpenPeripheralsChanged?.Invoke();
-                }));
+                }, peripheral.Note, PortOf(peripheral.Name)));
     }
+
+    /// <summary>The LEDs of the 68HC11's port with this name ("Port A"), or null.</summary>
+    private PortViewModel? PortOf(string name) => Hc11 is { } hc11 && name.StartsWith("Port ", StringComparison.Ordinal)
+        ? new PortViewModel(hc11.Simulator, Enum.Parse<PortId>(name[5..]), SetStatus, () => RefreshAll(scroll: false)) : null;
 
     /// <summary>The processor's interrupt lines, each a button that holds it active.</summary>
     public ObservableCollection<InterruptLineViewModel> InterruptLines { get; } = new();
@@ -982,7 +977,6 @@ public sealed partial class MainViewModel : ObservableObject
         if (Hc11 is { } hc11)
         {
             var sim = hc11.Simulator;
-            foreach (var p in Ports) p.Refresh();
             for (int i = 0; i < 4; ++i)
             {
                 byte c = sim.Ports.Display[i];
@@ -992,7 +986,6 @@ public sealed partial class MainViewModel : ObservableObject
             }
             DisplayPiocIncorrect = sim.Ports.DisplayPiocIncorrect;
             Keypad?.Refresh();
-            RefreshControlRegisters();
         }
         RefreshScope();
         RefreshSerial();
@@ -1059,15 +1052,6 @@ public sealed partial class MainViewModel : ObservableObject
         >= 1e-3 => $"{seconds * 1e3:G4} ms",
         _ => $"{seconds * 1e6:G4} µs",
     };
-
-    private void RefreshControlRegisters()
-    {
-        if (!RegistersExpanded || Hc11 is not { } hc11) return;
-        foreach (var r in ControlRegisters)
-        {
-            r.Show(hc11.Simulator.Ports.Peek(r.Offset));
-        }
-    }
 
     private void RefreshScope()
     {

@@ -1063,7 +1063,7 @@ peripherals, at 16 MHz.
   about to reset the chip.
 - The Memory panel shows data (the registers, I/O registers, and SRAM), flash, or EEPROM. INT0 and INT1 hold PD2 and PD3
   low while pressed in.
-- The **I/O Registers** panel shows every I/O register by peripheral, with the ports open at first and the timers, the A/D
+- The **I/O Registers** panel shows every I/O register by peripheral, as for the 68HC11, with the ports open at first and the timers, the A/D
   converter, the serial ports, and the rest folded; which are open is remembered. A click on a bit inverts it, as the
   program's write would, and a value can be typed in. A click on a PINB, PINC, or PIND bit drives that pin from outside.
   Pointing at a register or a bit says what it is for. The panel draws the list a processor gives
@@ -1159,8 +1159,8 @@ the ATmega328P. The list also shows the ESP32-C3's RISC-V core as coming next an
 grayed out so they cannot be chosen. The window title names the chosen processor ("untitled.asm - uCSim
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
-directives, and syntax, the Source editor's coloring and tips, and the panels of its peripherals (for the 68HC11,
-Control Registers and I/O Ports; for the ATmega328P, I/O Registers and Serial Port). The rest of the window stays as it is.
+directives, and syntax, the Source editor's coloring and tips, the peripherals in the I/O Registers panel, and the
+Serial Port panel (for the ATmega328P). The rest of the window stays as it is.
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, **STOP ends the program**
@@ -1168,7 +1168,7 @@ Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motoro
 page closes it.
 
 **Panels**: the window is columns of panels. The **Program** panel holds the Source, List View, Help, and Check
-Exercise tabs; the others are CPU, Variable Watch, Stack, Memory, Control Registers, I/O Ports, Pin Scope, Serial Port, Memory Map,
+Exercise tabs; the others are CPU, Variable Watch, Stack, I/O Registers, Memory, Pin Scope, Serial Port, Memory Map,
 and Number Converter. At first there are three columns: CPU, Variable Watch, and Stack on the left; Program in the
 middle; the rest on the right. Click a panel's title to collapse or expand it. In the title, ▲ and ▼ move the panel up
 or down, and ◀ and ▶ move it to the column on that side, at the same height. Moving a panel past the outermost column
@@ -1253,9 +1253,15 @@ On a Mac, Cmd works in place of Ctrl.
   value). **Show ASCII** adds each row as characters ($20-$7E; other bytes as `.`), as in Wookie. **Clear** sets every
   byte of memory to $00 without loading the program's code and data again (Reset loads them); the registers and the
   I/O registers ($1000-$103F) keep their values, and Back cannot undo it.
-- **I/O Ports**: ports A to E as rows of LEDs. Each bit shows O (output) or I (input); click an input
-  bit to toggle the level applied to it. Active High/Active Low changes whether a lit LED means 1 or 0. Port C has a
-  **STRA** button that applies one active edge to the strobe A input, and shows PORTCL and STAF.
+- **I/O Registers**: the control registers $1000-$103F by peripheral, with each register's address, value, and named bits.
+  The ports are open at first, and the timer, the pulse accumulator, the SCI, the SPI, the A/D converter, and the rest
+  are folded; which are open is remembered. Type a new value in a register's box (Wookie's Register Watch, Modify), or
+  click a bit to invert it: a click on a set flag that a 1 clears clears that flag alone, and a click on an input pin's
+  bit in PORTA, PORTC, PORTD, or PORTE changes the level applied to the pin. 16-bit registers such as TCNT are one row.
+- **Ports**, in the I/O Registers panel: each port also has a row of LEDs. Each bit shows O (output) or I (input); click an
+  input LED to change the level applied to that pin. **Active High** or **Active Low** sets whether a lit LED means 1 or 0.
+  Port C has a **STRA** button that applies one active edge to the strobe A input. The display and the keypad are at the
+  panel's top.
 - **Display** (Briefcase mode): four characters. A write to PORTB shows that character at the position given by
   port C bits 1-0, where 0 is the rightmost character. **Segments** (the default) draws them on a 14-segment display,
   as Wookie does: uppercase letters, digits, and punctuation ($20-$5F) show; lowercase letters and control codes show
@@ -1282,8 +1288,6 @@ On a Mac, Cmd works in place of Ctrl.
 - **Number Converter**: a number written as the assembler writes it (`$7F`, `%01111111`, `@177`, `'A`, `127`, `-1`)
   in hex, unsigned decimal, signed 8-bit and 16-bit decimal, binary, and ASCII. With the ATmega328P chosen it reads and
   writes the GNU assembler's forms (`0x7F`, `0b01111111`, `0177`, `'A'`).
-- **Control Registers**: all of $1000-$103F by name, in hex and binary. Type a new value in a register's hex box to
-  change it (Wookie's Register Watch, Modify).
 
 #### I/O behavior
 
@@ -2672,7 +2676,8 @@ main window the same way: `MainViewTests` assembles `tests/Hc11Programs/largest.
 holding $5B, and steps back; reports an assembly error in the status bar; shows the guide, an instruction's help, and
 the number converter's forms; checks `largest.asm` against the example exercise file with every check passing; with the ATmega328P chosen,
 converts 0x7F and checks the starter exercise, which the 68HC11 then refuses; sends text to a program
-through the Serial Port panel and shows its answer and the frames in the Pin Scope; and
+through the Serial Port panel and shows its answer and the frames in the Pin Scope; changes the 68HC11's port C
+from its LEDs and its register's bits, and strobes it; and
 shows a crash report's panel over the window and closes it; and with a work store, as in the browser, opens the
 program kept from the last visit and keeps an edit.
 
