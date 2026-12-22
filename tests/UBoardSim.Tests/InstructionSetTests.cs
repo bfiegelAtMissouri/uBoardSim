@@ -520,4 +520,23 @@ public class InstructionSetTests
         Assert.True(AvrDisassembler.Disassemble([0x95E8], 0).IsOn(AvrInstructionGroups.None)); // spm
         Assert.False(AvrDisassembler.Disassemble([0xFFFF], 0).IsOn(AvrInstructionGroups.All));
     }
+
+    /// <summary>The CPU, the assembler, and the disassembler use one table, in which no opcode has two encodings.</summary>
+    [Fact(DisplayName = "Instruction set: the CPU runs every opcode the disassembler names, except DES, and reports every other as reserved")]
+    public void OneInstructionSet()
+    {
+        int instructions = 0;
+        for (int opcode = 0; 0x10000 > opcode; ++opcode)
+        {
+            var text = AvrDisassembler.Disassemble([(ushort)opcode, 0], 0);
+            var cpu = new AvrCpu([(ushort)opcode, 0, 0, 0], new AvrDataSpace());
+            bool reserved = false;
+            cpu.ReservedOpcodeRun += _ => reserved = true;
+            AvrInstruction.Execute(cpu);
+            Assert.True(reserved == (text.Mnemonic is ".word" or "des"), $"0x{opcode:X4} {text.Text}");
+            Assert.Equal(text.Words.Count, AvrDisassembler.WordCount((ushort)opcode));
+            instructions += reserved ? 0 : 1;
+        }
+        Assert.Equal(63_966, instructions);
+    }
 }

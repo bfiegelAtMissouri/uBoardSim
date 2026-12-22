@@ -1417,10 +1417,12 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   The ATmega328P's Step Back runs the program again, at most 20 million instructions, since the peripherals' state and
   their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
   program that does not clear its .bss may work there and not on the chip; uCSim stops such a program at the read.
-- **U2. What is left of avr8js's design in the AVR.** The bus, the registers with one owner each, the interrupts, and the
-  clock's events follow the README's "Processor cores". Left: the instruction decoder is a chain of 128 opcode tests whose
-  order matters, beside the assembler's and the disassembler's own tables; and SPI, TWI, and the USART hand over whole
-  bytes to parts as well as driving their pins, two paths to look at.
+- **U2. SPI parts take whole bytes from an AVR's SPI.** The AVR's bus, registers, interrupts, clock events, and
+  instruction table follow the README's "Processor cores". I2C parts are on the wires, bit by bit. An SPI part (the
+  MAX7219, the Nokia 5110 and ILI9341 displays, the SD card, and the RC522 reader) wired to an AVR's SPI pins gets each byte at once from the
+  peripheral, whatever the SPI mode, and the clock edges that follow on its pins are skipped; from any other pins it takes
+  bits from its wires, in mode 0, but cannot answer on MISO. So a wrong SPI mode goes unnoticed, and a program that drives
+  the pins itself, a Pico, or a Feather cannot read an SD card or the RC522. The parts are to shift on their wires alone, and drive MISO.
 - **U3. uCSim has no Android app.** HC11Sim also built an Android app (APK); uCSim has the desktop and browser
   versions only, and an Android app is not planned for now.
 - **U4. Two probes' Motorola-spec results are the simulator's own.** The Wookie golden tests run every program in both
@@ -1651,7 +1653,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U2, the AVR's decoder, then its two paths for serial data.
+1. U2, the SPI parts on their wires alone.
 2. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
 3. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated

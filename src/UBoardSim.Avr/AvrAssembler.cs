@@ -1262,13 +1262,9 @@ public static class AvrAssembler
                     {
                         WarnIfPointerRegister(r, operands[1]);
                     }
-                    int zForm = 0x95D8 == op ? 0x9006 : 0x9004; // ELPM Rd, Z or LPM Rd, Z
-                    return pointer switch
-                    {
-                        "Z" => [(ushort)(zForm | DestinationBits(r))],
-                        "Z+" => [(ushort)(zForm + 1 | DestinationBits(r))],
-                        _ => throw new AssemblerException($"{Name} reads through Z or Z+, not \"{operands[1]}\""),
-                    };
+                    var encoding = AvrInstructionSet.Find(definition.Mnemonic, pointer)
+                        ?? throw new AssemblerException($"{Name} reads through Z or Z+, not \"{operands[1]}\"");
+                    return [(ushort)(encoding.Opcode | DestinationBits(r))];
                 }
                 default:
                     throw new AssemblerException($"internal error: no encoding for {Name}");
@@ -1385,22 +1381,12 @@ public static class AvrAssembler
         private int PointerOpcode(int index, bool store)
         {
             string pointer = Compact(operands[index]).ToUpperInvariant();
-            int opcode = pointer switch
-            {
-                "X" => 0x900C,
-                "X+" => 0x900D,
-                "-X" => 0x900E,
-                "Y" => 0x8008,
-                "Y+" => 0x9009,
-                "-Y" => 0x900A,
-                "Z" => 0x8000,
-                "Z+" => 0x9001,
-                "-Z" => 0x9002,
-                _ => throw new AssemblerException(pointer.StartsWith('Y') || pointer.StartsWith('Z')
+            // LD and ST through Y and Z are LDD and STD with a displacement of 0.
+            var encoding = AvrInstructionSet.Find(store ? "ST" : "LD", pointer) ?? ("Y" == pointer || "Z" == pointer ? AvrInstructionSet.Find(store ? "STD" : "LDD", pointer) : null);
+            return encoding?.Opcode
+                ?? throw new AssemblerException(pointer.StartsWith('Y') || pointer.StartsWith('Z')
                     ? $"{Name} takes X, Y, or Z with optional + or -; use {(store ? "std" : "ldd")} for a displacement, as in \"{operands[index]}\""
-                    : $"{Name} needs a pointer register (X, X+, -X, Y, Y+, -Y, Z, Z+, or -Z), not \"{operands[index]}\""),
-            };
-            return store ? opcode | 0x0200 : opcode;
+                    : $"{Name} needs a pointer register (X, X+, -X, Y, Y+, -Y, Z, Z+, or -Z), not \"{operands[index]}\"");
         }
 
         private int DisplacementOpcode(int index, bool store)
@@ -1415,9 +1401,8 @@ public static class AvrAssembler
             {
                 throw new AssemblerException($"{Name} displacement {q} is out of range (0 to 63)");
             }
-            int opcode = definition.Opcode | ('Y' == char.ToUpperInvariant(text[0]) ? 0x8 : 0)
+            return AvrInstructionSet.Find(definition.Mnemonic, char.ToUpperInvariant(text[0]).ToString())!.Opcode
                 | (int)(((q & 0x20) << 8) | ((q & 0x18) << 7) | (q & 0x7));
-            return opcode;
         }
     }
 }

@@ -2471,7 +2471,9 @@ writing 1 clears are declared as flags, by each peripheral that has some in the 
 depends on a register watches it. A peripheral does not use the whole data space (`AvrRegisterTests` checks), which is for
 tools and tests (`AvrCpu.Data`). An interrupt waits while its flag and enable bits are set in their registers,
 and there is no other record of it (`AvrInterrupts`). What the chip's clock has yet to do is in `AvrClockEvents`, by clock domain, since the
-sleep modes and the Power Reduction Register stop clocks. The debug targets are `IAvrDebugTarget`, and for the 68HC11
+sleep modes and the Power Reduction Register stop clocks. The instruction set is one
+table, `AvrInstructionSet`, which the CPU decodes with, the assembler encodes with, and the disassembler names with; no
+opcode may have two rows. The debug targets are `IAvrDebugTarget`, and for the 68HC11
 `IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements; uCSim's processor interface (`IProcessor`, in
 `UBoardSim.Ucsim`) gives each processor's.
 
