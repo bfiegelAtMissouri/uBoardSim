@@ -43,8 +43,6 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
-        protected override void BringPeripheralsUp() => Chip.Bus.FlushTicks();
-
         // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
         private const ulong RadioPollCycles = Esp32S3Peripherals.CpuHz / 1000;
 
@@ -52,19 +50,13 @@ public sealed partial class CircuitSimulation
 
         protected override void RunRound()
         {
-            // An idle chip skips no further than its turn, and one whose LEDC waves are on the nets moves them each turn.
+            // An idle chip skips no further than its turn.
             double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
             Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
             Chip.RunRound();
             if (nextRadioPoll <= Chip.Cycles)
             {
                 nextRadioPoll = Chip.Cycles + RadioPollCycles;
-                bool waves = false;
-                for (uint channel = 0; Chip.Bus.Peripherals.Ledc.Layout.Channels > channel && !waves; ++channel)
-                {
-                    waves = Gpio.Watched(Chip.Bus.Peripherals.Ledc.Layout.Signal0 + channel);
-                }
-                Chip.PeripheralsEveryTurn = waves;
                 Session.Wifi?.Poll();
                 Session.Bluetooth?.Poll();
             }

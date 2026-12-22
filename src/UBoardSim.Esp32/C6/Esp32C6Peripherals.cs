@@ -328,6 +328,7 @@ public sealed class Esp32C6Peripherals
             foreach (var device in clocked[d]) device.Tick(ticks);
             if (ClockDomain.Cpu == Domains[d]) Clint.Tick(ticks);
         }
+        Rmt.Model.EndIdleFrames();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>

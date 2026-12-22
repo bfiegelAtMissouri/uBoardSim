@@ -22,7 +22,7 @@ public sealed class CompactRmt : IEspDevice
     const int BlockBytes = Rmt.MemoryWords * 4;
 
     /// <param name="rxSignal">The GPIO matrix input signal of receive channel 2 (RMT_SIG_IN0_IDX).</param>
-    public CompactRmt(int rxSignal) => Model = new Rmt { RxSignal = rxSignal };
+    public CompactRmt(int rxSignal) => Model = new Rmt { RxSignal = rxSignal, EndsFramesAfterEdges = true };
 
     /// <summary>The ESP32-S3 model that holds the state.</summary>
     public Rmt Model { get; }

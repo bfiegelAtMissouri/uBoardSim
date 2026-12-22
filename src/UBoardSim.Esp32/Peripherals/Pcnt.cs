@@ -15,6 +15,10 @@ namespace UBoardSim.Esp32.Peripherals;
 public sealed class Pcnt : IEspDevice
 {
     const int Units = 4;
+
+    /// <summary>PCNT_SIG_CH0_IN0_IDX: each unit has two pulse inputs and then two control inputs.</summary>
+    public const int Signal0 = 33;
+
     readonly uint[,] conf = new uint[Units, 3];
     readonly short[] count = new short[Units];
     readonly uint[] status = new uint[Units];
@@ -64,13 +68,13 @@ public sealed class Pcnt : IEspDevice
             uint conf0 = conf[u, 0];
             for (int channel = 0; 2 > channel; ++channel)
             {
-                if (gpio.Signal(33 + 4 * u + channel) is not var (pulsePin, _) || pin != pulsePin) continue;
+                if (gpio.Signal(Signal0 + 4 * u + channel) is not var (pulsePin, _) || pin != pulsePin) continue;
                 int shift = 16 + 8 * channel;
                 // POS_MODE and NEG_MODE: 1 counts up, 2 down.
                 uint mode = level ? (conf0 >> (shift + 2)) & 3 : (conf0 >> shift) & 3;
                 int delta = 1 == mode ? 1 : 2 == mode ? -1 : 0;
                 if (0 == delta) continue;
-                bool controlLevel = gpio.Signal(35 + 4 * u + channel) is not var (_, high) || high;
+                bool controlLevel = gpio.Signal(Signal0 + 2 + 4 * u + channel) is not var (_, high) || high;
                 // HCTRL_MODE and LCTRL_MODE: 1 reverses the direction, 2 holds the count.
                 uint controlMode = controlLevel ? (conf0 >> (shift + 4)) & 3 : (conf0 >> (shift + 6)) & 3;
                 if (1 == controlMode) delta = -delta;

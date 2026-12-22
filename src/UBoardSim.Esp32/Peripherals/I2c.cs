@@ -67,6 +67,9 @@ public sealed class I2c : IEspDevice
     /// <summary>The level the controller puts on SDA, for <see cref="OnLines"/>: true releases it.</summary>
     public bool SdaOut { get; private set; } = true;
 
+    /// <summary>Called when SCL or SDA may have changed its level, with how long ago, in seconds.</summary>
+    public Action<double>? LinesChanged { get; set; }
+
     // The steps of the command or byte on the lines, at APB ticks; the last one ends it.
     readonly Queue<(ulong At, Action Step)> lineSteps = new();
     // APB ticks at the end of the last Tick.
@@ -156,6 +159,7 @@ public sealed class I2c : IEspDevice
                     nacked = false;
                     lineSteps.Clear();
                     SclOut = SdaOut = true;
+                    LinesChanged?.Invoke(0);
                 }
                 if (0 != (value & (1u << 5))) Start();
                 break;
@@ -317,7 +321,9 @@ public sealed class I2c : IEspDevice
             {
                 var (at, step) = lineSteps.Dequeue();
                 now = Math.Max(now, at);
+                var before = (SclOut, SdaOut);
                 step();
+                if (before != (SclOut, SdaOut)) LinesChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
             }
             now = end;
             return;

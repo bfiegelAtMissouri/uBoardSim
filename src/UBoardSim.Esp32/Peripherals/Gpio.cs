@@ -59,7 +59,7 @@ public sealed record GpioMatrixLayout(int PinCount, int InputPinBits, uint Const
 /// (<see cref="DirectOutput"/>), and a pin reaches a peripheral's input through the matrix or through the IO MUX
 /// (<see cref="DirectInput"/>).
 /// </summary>
-public sealed class Gpio : IEspDevice
+public sealed partial class Gpio : IEspDevice
 {
     public const int Pins = 49;
     const ulong PinMask = (1ul << Pins) - 1;
@@ -113,8 +113,9 @@ public sealed class Gpio : IEspDevice
     }
 
     /// <summary>A pin's level as a peripheral input reads it: what is outside drives it to, else the level of a connected
-    /// output signal the pad carries (so a UART receives its own TX pin), else its pulls'.</summary>
-    bool PadLevel(int pin) => 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
+    /// output signal the pad carries (so a UART receives its own TX pin), else its pulls'. While edges are delivered, the level
+    /// is the one at the edge's time.</summary>
+    bool PadLevel(int pin) => 0 != (delivering & ~externalMask & (1ul << pin)) ? 0 != (carriedLevels & (1ul << pin)) : 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
         ? driven : Level(pin);
 
     /// <summary>The pin whose level input signal <paramref name="index"/> takes through the matrix, or -1.</summary>
@@ -160,10 +161,15 @@ public sealed class Gpio : IEspDevice
     /// <summary>Called with (pin, level) for each pin whose driven output changes.</summary>
     public Action<int, bool>? OutputChanged;
 
+    /// <summary>Brings the devices up to the chip's time, before a level from outside reaches those that time it. Set by a
+    /// chip whose devices can be behind it between its rounds.</summary>
+    public Action? CatchUp { get; set; }
+
     /// <summary>Drives a pin from outside; returns whether its level changed.</summary>
     public bool SetInput(int pin, bool level)
     {
         if (Pins <= pin) return false;
+        if (!collecting) CatchUp?.Invoke();
         ulong bit = 1ul << pin;
         externalMask |= bit;
         if (level) externalLevels |= bit; else externalLevels &= ~bit;
@@ -174,6 +180,7 @@ public sealed class Gpio : IEspDevice
     public bool ReleaseInput(int pin)
     {
         if (Pins <= pin) return false;
+        if (!collecting) CatchUp?.Invoke();
         externalMask &= ~(1ul << pin);
         return Resolve(1ul << pin);
     }
@@ -185,6 +192,7 @@ public sealed class Gpio : IEspDevice
         ulong bit = 1ul << pin;
         pullUp = 0 != (value & (1u << 8)) ? pullUp | bit : pullUp & ~bit;
         pullDown = 0 != (value & (1u << 7)) ? pullDown | bit : pullDown & ~bit;
+        routesChanged = true; // the pad's IO MUX function may have changed
         Resolve(bit);
     }
 
@@ -207,22 +215,12 @@ public sealed class Gpio : IEspDevice
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
     /// routes it to, with its output enabled, drives that level (inverted as GPIO_FUNCn_OUT_INV_SEL says; see
     /// <see cref="DrivenLevel"/>), and GPIO_IN reads it while nothing outside drives the pin. The signal is sampled when
-    /// it is read: the pin's edges and interrupts do not see it, so a peripheral whose edges matter ends the chip's
-    /// rounds at them (its NextDeadline).</summary>
-    public void ConnectSignal(uint signal, Func<bool> level) => signalSources[signal] = level;
-
-    /// <summary>Called with a connected output signal that changed and how long ago, in seconds, it did: a peripheral whose
-    /// edges come faster than the chip's rounds reports each (see <see cref="Watched"/>).</summary>
-    public Action<uint, double>? SignalEdge { get; set; }
-
-    /// <summary>Whether something outside follows the edges of an output signal; null when nothing outside follows any.</summary>
-    public Func<uint, bool>? SignalWatched { get; set; }
-
-    /// <summary>Whether a peripheral is to report the edges of its output signal <paramref name="signal"/>.</summary>
-    public bool Watched(uint signal) => true == SignalWatched?.Invoke(signal);
-
-    /// <summary>The output signal a pin carries: its IO MUX function's, or the matrix's.</summary>
-    public uint CarriedSignal(int pin) => DirectOutput?.Invoke(pin) ?? OutputSignal(pin);
+    /// it is read; the peripheral reports its edges with <see cref="Report"/> while it is <see cref="Watched"/>.</summary>
+    public void ConnectSignal(uint signal, Func<bool> level)
+    {
+        signalSources[signal] = level;
+        routesChanged = true;
+    }
 
     /// <summary>The level <paramref name="pin"/>'s pad drives, or null if it does not drive the pin: its output is not
     /// enabled, it is open drain and the level is high, or it carries an output signal that is not modeled as a level.
@@ -285,9 +283,15 @@ public sealed class Gpio : IEspDevice
         {
             int pin = BitOperations.TrailingZeroCount(changed);
             bool level = 0 != (Input & (1ul << pin));
-            uint type = (PinConfig[pin] >> 7) & 7;
-            if ((level && 1 == type) || (!level && 2 == type) || 3 == type) Status |= 1ul << pin;
-            InputChanged?.Invoke(pin, level);
+            NoteEdge(pin, level);
+            // An edge that a reported one caused outside the chip, over a wire, waits for the devices as that one does.
+            if (collecting && reportAge is double age) Enqueue(age, pin, level, false);
+            else
+            {
+                EdgeAge = reportAge ?? 0;
+                InputChanged?.Invoke(pin, level);
+                EdgeAge = 0;
+            }
             changed &= changed - 1;
         }
         return any;
@@ -301,7 +305,7 @@ public sealed class Gpio : IEspDevice
             for (int p = 0; Pins > p; ++p)
             {
                 uint type = (PinConfig[p] >> 7) & 7;
-                if ((4 == type && !Level(p)) || (5 == type && Level(p))) status |= 1ul << p;
+                if ((4 == type && !InterruptLevel(p)) || (5 == type && InterruptLevel(p))) status |= 1ul << p;
             }
             return status;
         }
@@ -312,12 +316,13 @@ public sealed class Gpio : IEspDevice
         get
         {
             if (0 == interruptPins) return 0;
+            Refresh();
             for (ulong pins = interruptPins; 0 != pins; pins &= pins - 1)
             {
                 int p = BitOperations.TrailingZeroCount(pins);
                 uint config = PinConfig[p];
                 uint type = (config >> 7) & 7;
-                if (0 != (Status & (1ul << p)) || (4 == type && !Level(p)) || (5 == type && Level(p))) return 1;
+                if (0 != (Status & (1ul << p)) || (4 == type && !InterruptLevel(p)) || (5 == type && InterruptLevel(p))) return 1;
             }
             return 0;
         }
@@ -397,6 +402,7 @@ public sealed class Gpio : IEspDevice
                     // INT_ENA (bits 13 to 17) routes the pin's interrupt to a CPU; bit 13 is the one modeled.
                     if (0 != ((value >> 13) & 1)) interruptPins |= 1ul << pin;
                     else interruptPins &= ~(1ul << pin);
+                    routesChanged = true;
                     ulong openDrain = 0 != (value & 4) ? openDrainPins | 1ul << pin : openDrainPins & ~(1ul << pin);
                     if (openDrain != openDrainPins)
                     {
@@ -404,8 +410,16 @@ public sealed class Gpio : IEspDevice
                         Resolve(1ul << pin);
                     }
                 }
-                else if (0x154 <= offset && 0x550 >= offset) FunctionInSelect[(offset - 0x154) / 4] = value;
-                else if (0x554 <= offset && 0x614 >= offset) FunctionOutSelect[(offset - 0x554) / 4] = value;
+                else if (0x154 <= offset && 0x550 >= offset)
+                {
+                    FunctionInSelect[(offset - 0x154) / 4] = value;
+                    routesChanged = true;
+                }
+                else if (0x554 <= offset && 0x614 >= offset)
+                {
+                    FunctionOutSelect[(offset - 0x554) / 4] = value;
+                    routesChanged = true;
+                }
                 else ram.Set(offset, value);
                 break;
         }
@@ -435,6 +449,14 @@ public sealed class Gpio : IEspDevice
                 OutputChanged?.Invoke(pin, 0 != (visible & (1ul << pin)));
             }
             Resolve((oldOutput ^ Output) | (oldEnable ^ Enable));
+            // A pin that begins or ceases to drive a peripheral's signal may change its level.
+            Refresh();
+            for (ulong pins = (oldEnable ^ Enable) & listenedPins & ~externalMask; 0 != pins; pins &= pins - 1)
+            {
+                int pin = BitOperations.TrailingZeroCount(pins);
+                Enqueue(0, pin, CarriedLevel(pin), true);
+            }
+            if (!collecting) Deliver();
         }
     }
 }

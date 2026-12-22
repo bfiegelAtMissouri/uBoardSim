@@ -882,9 +882,10 @@ measurement; the others follow from the manual and the headers.
 - **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the RTC IO
   output), the LEDC channels, the UARTs' TXD, and I2C0's and I2C1's SCL and SDA drive it, and U0TXD also reaches GPIO43
   through its IO MUX function 0 (U0RXD is read from GPIO44 the same way). GPIO_IN and a peripheral's input signal read
-  these levels, but their edges raise no GPIO interrupt and do not reach the peripherals that count edges (PCNT, the RMT
-  receivers, MCPWM capture). SPI's and the RMT's transmitters'
-  outputs drive it too, each edge reaching the breadboard at its own time. The other peripherals' (MCPWM, the sigma-delta
+  these levels, and while something listens to the pin their edges reach it, each at its own time: the pin's interrupt,
+  PCNT, the RMT receivers, and MCPWM capture (`Gpio.Edges.cs`). A UART's RXD and I2C's SDA are read when the
+  peripherals' time moves (every 64 to 512 CPU cycles, 2.1 us at most), so a UART above about 1 Mbaud can miss a start bit. GPIO_OUT's own edges reach the listeners at the time of the round in which the program made them.
+  SPI's and the RMT's transmitters' outputs drive their pins too. The other peripherals' (MCPWM, the sigma-delta
   modulator, and I2S) never change a pin's level; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT,
   GPIO_IN read LEDC's wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's
   did at the start of an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no
@@ -892,9 +893,11 @@ measurement; the others follow from the manual and the headers.
   (the breadboard's output resistance), and MCU_SEL on GPIO43 and 44: FUN_IE (input enable), the other pins' MCU_SEL,
   the sleep fields, and FILTER_EN do nothing. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's GPIO_LL_INTR_ENA)
   acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0. GPIO_FUNCn_IN_SEL_CFG
-  reads 0x3C (constant low) at reset where the header gives 0 (which the chip holds is unverified). To measure: drive a
-  1 kHz wave on the red LED's pin (GPIO13) with `ledcAttach` and count its rising edges with an ESP-IDF PCNT channel on
-  the same pin (its `io_loop_back` flag set); the chip counts about 1,000 a second, and the simulator 0.
+  reads 0x3C (constant low) at reset where the header gives 0 (which the chip holds is unverified). A Feather
+  ESP32-S3 TFT and a XIAO ESP32C3 counted and timed their own waves as the simulator does (tests/Sketches/SignalLoop,
+  tools/measurements/signal_loop): 100 edges at 1 kHz; at 100 kHz for 100 ms 9995 by PCNT and 10004 interrupts (10000 and
+  10001 in the simulator); at 1 MHz for 10 ms 9989 (9999); 80 of UART1's; and the same periods and high times by the RMT, but for
+  a high time of 3 ticks of 100 ns on the Feather at 1 MHz, where the simulator and the XIAO have 2 (a quarter of the period is 2.5).
 - **S3-14. UART.** The UARTs send and receive bit by bit at their baud rate, through the GPIO matrix or UART0's IO MUX
   pins, with parity, frame, and break errors from the line. A Feather ESP32-S3 TFT and the simulator gave the same
   pins, registers, and data for UART1 at 9600 and 115200 baud reading its own TX back (tools/measurements/feather_bus);
@@ -1477,7 +1480,6 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
     not modeled: clock stretching (SCL is not read back), arbitration, and the bus clear. A loopback and a BME280 on
     the breadboard answer as on a XIAO (tests/Sketches/XiaoBus), but only the unwired case was measured
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
-  - A routed signal's level is sampled when GPIO_IN is read and after each round; its edges raise no GPIO interrupt.
   - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
     19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
   - The BOOT and RESET buttons are not on the drawing (Run > Press Reset presses RESET), and the board is always
@@ -1489,6 +1491,9 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its
   blinking sketch at 9% of real time in the app's Debug build; its idle rounds last at most 3.2 µs, so a sketch in
   delay() is not skipped ahead as the Pico's is.
+  A Feather's cores run about 120 million instructions a second on an Apple M1, of the chip's 480 million: a program that
+  computes without waiting runs at about a quarter of real time, and CircuitPython reading six I2C boards every half second at
+  about three quarters (measured with other work running on the computer).
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
@@ -1657,31 +1662,34 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
+1. The first Feather labs: CircuitPython with Adafruit's I2C boards. A design under File > Examples with the boards wired and a
+   starter program (`FeatherI2cLabTests` reads all six).
+2. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
+3. The peripherals the labs' ESP32 boards lack: S3-18's and S3-17's outputs on the pins, and S3-6's clocks, so the CPU and the
+   peripherals keep the chip's proportions at every CPU frequency.
+4. B2 for those labs: the Feather's speed with the six boards, on the computers students have.
+5. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests. Then the ESP32-C3 (XIAO).
-2. The peripherals the labs' ESP32 boards lack: S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
-   RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
-   peripherals keep the chip's proportions at every CPU frequency. Then the other ESP32 boards, U1's ESP32-C3 RISC-V
+6. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
+7. The other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
-3. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
-4. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
-5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-6. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
-7. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
+8. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
+9. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+10. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
-8. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+11. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-9. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+12. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
     S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
-10. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
     measured on the DevKit; then the other ESP32 entries.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
+14. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
+15. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.
-13. P4: the decision on the newer AVR chips, and the work if they are added.
-14. P1: the e-paper display.
-15. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.
+16. P4: the decision on the newer AVR chips, and the work if they are added.
+17. P1: the e-paper display.
+18. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.

@@ -90,7 +90,7 @@ public sealed class Esp32S3Peripherals
     public readonly Wdev Wdev = new();
     public readonly WifiMac WifiMac = new();
     public readonly FrontEnd FrontEnd = new();
-    public readonly Rmt Rmt = new();
+    public readonly Rmt Rmt = new() { EndsFramesAfterEdges = true };
     public readonly GpSpi[] GpSpi = [new() { Timed = true }, new() { Timed = true }];
 
     /// <summary>The GPIO matrix's signals of SPI2 (FSPI) and SPI3 (ESP-IDF soc/esp32s3/include/soc/gpio_sig_map.h).</summary>
@@ -162,17 +162,15 @@ public sealed class Esp32S3Peripherals
         }
         // A pin the matrix routes an LEDC channel to carries the channel's wave, and a UART's TXD its frames, with RXD
         // read from its pin; U0TXD and U0RXD also reach GPIO43 and 44 through their IO MUX function 0.
-        for (int channel = 0; Ledc.Layout.Channels > channel; ++channel)
-        {
-            int ledcChannel = channel;
-            Gpio.ConnectSignal(Ledc.Layout.Signal0 + (uint)channel, () => Ledc.ChannelLevel(ledcChannel));
-        }
+        Ledc.Connect(Gpio);
         for (int n = 0; Uart.Length > n; ++n)
         {
             var uart = Uart[n];
             uint signal = UartSignals[n];
             Gpio.ConnectSignal(signal, () => uart.TxLevel);
             uart.RxLine = () => Gpio.InputSignal(signal);
+            uart.TxWatched = () => Gpio.Watched(signal);
+            uart.TxChanged = age => Gpio.Report(signal, age);
         }
         // The I2C controllers' lines, open drain when the program sets PAD_DRIVER, as ESP-IDF does.
         for (int n = 0; I2c.Length > n; ++n)
@@ -182,12 +180,20 @@ public sealed class Esp32S3Peripherals
             Gpio.ConnectSignal(scl, () => i2c.SclOut);
             Gpio.ConnectSignal(sda, () => i2c.SdaOut);
             i2c.SdaLine = () => Gpio.InputSignal(sda, i2c.SdaOut);
+            i2c.LinesChanged = age =>
+            {
+                if (Gpio.Watched(scl)) Gpio.Report(scl, age);
+                if (Gpio.Watched(sda)) Gpio.Report(sda, age);
+            };
         }
         Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : SpiSignalAt(pin);
         Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
             : SpiSignals[0].Miso == signal ? (4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null) : null;
         // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
         for (int n = 0; GpSpi.Length > n; ++n) GpSpi[n].Connect(Gpio, SpiSignals[n], 80_000_000);
+        // What counts and times edges: PCNT's pulse and control inputs, and MCPWM's capture channels.
+        Gpio.ListenOn(Enumerable.Range(Peripherals.Pcnt.Signal0, 16));
+        foreach (var unit in Mcpwm) Gpio.ListenOn(Enumerable.Range(unit.CaptureSignal0, 3));
         Rmt.Connect(Gpio, UBoardSim.Esp32.Peripherals.Rmt.RxSignal0, 80_000_000, UBoardSim.Esp32.Peripherals.Rmt.TransmitChannels);
         entries =
         [
@@ -347,6 +353,7 @@ public sealed class Esp32S3Peripherals
     public void Tick(ulong cycles)
     {
         totalCycles += cycles;
+        Gpio.Collect();
         for (int d = 0; Clocks.Length > d; ++d)
         {
             ulong ticks = totalCycles / Clocks[d].Divider - ticksDone[d];
@@ -356,6 +363,8 @@ public sealed class Esp32S3Peripherals
             if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d].Domain) continue;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
+        Gpio.Deliver();
+        Rmt.EndIdleFrames();
     }
 
     /// <summary>CPU cycles until the earliest device deadline, or null if no device has one.</summary>

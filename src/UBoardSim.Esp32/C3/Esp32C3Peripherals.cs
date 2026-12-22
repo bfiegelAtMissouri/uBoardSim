@@ -199,16 +199,17 @@ public sealed class Esp32C3Peripherals
         }
         // GPIO_IN reads the LEDC channels' waves on the pins the matrix routes them to, as a XIAO ESP32C3 read its
         // own LEDC output back (tools/measurements/c3_audit).
-        for (int channel = 0; Ledc.Layout.Channels > channel; ++channel)
-        {
-            int ledcChannel = channel;
-            Gpio.ConnectSignal(Ledc.Layout.Signal0 + (uint)channel, () => Ledc.ChannelLevel(ledcChannel));
-        }
+        Ledc.Connect(Gpio);
         // The UARTs' lines: TX through the matrix, or UART0's through GPIO21's IO MUX function 0; RX through the matrix,
         // or UART0's from GPIO20's IO MUX function 0 when U0RXD does not come through the matrix.
         Gpio.ConnectSignal(Uart0Signal, () => Uart[0].TxLevel);
         Gpio.ConnectSignal(Uart1Signal, () => Uart[1].TxLevel);
-        foreach (var uart in Uart) uart.ApbHz = () => ApbHz;
+        foreach (var (uart, signal) in new[] { (Uart[0], Uart0Signal), (Uart[1], Uart1Signal) })
+        {
+            uart.ApbHz = () => ApbHz;
+            uart.TxWatched = () => Gpio.Watched(signal);
+            uart.TxChanged = age => Gpio.Report(signal, age);
+        }
         Uart[0].RxLine = () => Gpio.InputSignal(Uart0Signal);
         Uart[1].RxLine = () => Gpio.InputSignal(Uart1Signal);
         Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal
@@ -224,6 +225,11 @@ public sealed class Esp32C3Peripherals
         Gpio.ConnectSignal(I2cSdaSignal, () => I2c.SdaOut);
         I2c.SdaLine = () => Gpio.InputSignal(I2cSdaSignal, I2c.SdaOut);
         I2c.ApbHz = () => ApbHz;
+        I2c.LinesChanged = age =>
+        {
+            if (Gpio.Watched(I2cSclSignal)) Gpio.Report(I2cSclSignal, age);
+            if (Gpio.Watched(I2cSdaSignal)) Gpio.Report(I2cSdaSignal, age);
+        };
         Entry[] entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),
@@ -332,6 +338,7 @@ public sealed class Esp32C3Peripherals
     /// ticks its clock gained.</summary>
     public void Tick(ulong reference)
     {
+        Gpio.Collect();
         for (int d = 0; Clocks.Length > d; ++d)
         {
             pendingTicks[d] += reference;
@@ -343,6 +350,8 @@ public sealed class Esp32C3Peripherals
             if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
+        Gpio.Deliver();
+        Rmt.Model.EndIdleFrames();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>

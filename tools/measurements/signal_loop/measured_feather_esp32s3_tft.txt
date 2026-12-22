@@ -1,0 +1,17 @@
+== feather
+> 1
+1000 Hz: pcnt 100 interrupts 100 rmt done 48: 2500/10000 2500/10000 2500/10000
+> 2
+100000 Hz: pcnt 9995 interrupts 10004 rmt done 48: 25/100 25/100 25/100
+> 3
+1000000 Hz: pcnt 9989 interrupts 0 rmt done 48: 3/10 3/10 3/10
+> s
+serial: pcnt 80
+> 1
+1000 Hz: pcnt 100 interrupts 100 rmt done 48: 2500/10000 2500/10000 2500/10000
+> 2
+100000 Hz: pcnt 9995 interrupts 10004 rmt done 48: 25/100 25/100 25/100
+> 3
+1000000 Hz: pcnt 9990 interrupts 0 rmt done 48: 3/10 3/10 3/10
+> s
+serial: pcnt 80

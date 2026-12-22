@@ -47,6 +47,7 @@ public sealed partial class Rmt : IEspDevice
 
     readonly RxChannel[] rx = [new(), new(), new(), new()];
     ulong now;
+    double ticksPerSecond = 80_000_000;
     /// <summary>GPIO matrix input signal of receive channel 0 on the ESP32-S3 (ESP-IDF soc/gpio_sig_map.h:
     /// RMT_SIG_IN0_IDX).</summary>
     public const int RxSignal0 = 81;
@@ -193,6 +194,15 @@ public sealed partial class Rmt : IEspDevice
             if (channel[n].Running) TickChannel(n, (long)ticks);
             if (0 < channel[n].Edges.Count) MoveLine(n);
         }
+        if (!EndsFramesAfterEdges) EndIdleFrames();
+    }
+
+    /// <summary>Whether the chip calls <see cref="EndIdleFrames"/> once the edges of the time counted have come.</summary>
+    public bool EndsFramesAfterEdges { get; init; }
+
+    /// <summary>Ends the frames of the receive channels whose line has been idle for IDLE_THRES.</summary>
+    public void EndIdleFrames()
+    {
         for (int n = 0; Channels > n; ++n)
             if (rx[n].Receiving && now >= rx[n].LastEdge + IdleApbTicks(n)) EndReceive(n);
     }
@@ -225,6 +235,9 @@ public sealed partial class Rmt : IEspDevice
                 || pin != signalPin)
                 continue;
             var r = rx[n];
+            // The edge's own time, and an idle that ended before it.
+            ulong at = now - Math.Min(now, (ulong)Math.Round(gpio.EdgeAge * ticksPerSecond));
+            if (r.Receiving && at >= r.LastEdge + IdleApbTicks(n)) EndReceive(n);
             if (!r.Receiving)
             {
                 r.Receiving = true;
@@ -233,11 +246,11 @@ public sealed partial class Rmt : IEspDevice
             }
             else
             {
-                ulong ticks = (ulong)Math.Round((now - r.LastEdge) / ApbTicksPerRmtTick(n));
+                ulong ticks = (ulong)Math.Round((at - Math.Min(at, r.LastEdge)) / ApbTicksPerRmtTick(n));
                 AddHalf(n, (uint)Math.Min(ticks, 0x7FFF), r.Level);
             }
             r.Level = signalLevel;
-            r.LastEdge = now;
+            r.LastEdge = at;
         }
     }
 

@@ -66,6 +66,12 @@ public sealed class Uart : IEspDevice
     /// <summary>The level of the RX input signal, for <see cref="Timed"/>; null reads an idle (high) line.</summary>
     public Func<bool>? RxLine { get; set; }
 
+    /// <summary>Whether something follows the edges of the TX line now, for <see cref="Timed"/>.</summary>
+    public Func<bool>? TxWatched { get; set; }
+
+    /// <summary>Called when the TX line may have changed its level, with how long ago, in seconds.</summary>
+    public Action<double>? TxChanged { get; set; }
+
     public ClockDomain? Clock => Timed ? ClockDomain.Apb : null;
 
     readonly Queue<byte> transmitFifo = new();
@@ -165,6 +171,25 @@ public sealed class Uart : IEspDevice
     /// being sent.</summary>
     public bool TxLevel => FrameLevel() != (0 != (Conf0 & (1u << 22)));
 
+    /// <summary>Reports the edges of the frame being sent up to <paramref name="until"/>, for a stretch of time that ends at
+    /// <paramref name="end"/>.</summary>
+    void ReportBits(ulong until, ulong end)
+    {
+        while (shifting && BitsBeforeStop + StopBits >= nextBit)
+        {
+            ulong at = frameStart + (ulong)Math.Ceiling(nextBit * frameBitTicks);
+            if (at > until) return;
+            ++nextBit;
+            now = at;
+            ReportTx(end);
+        }
+    }
+
+    void ReportTx(ulong end) => TxChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
+
+    // The next bit of the frame to report.
+    int nextBit;
+
     bool FrameLevel()
     {
         if (!shifting) return true;
@@ -213,6 +238,7 @@ public sealed class Uart : IEspDevice
     {
         if (!Timed) return;
         ulong end = now + ticks;
+        bool watched = (shifting || 0 < transmitFifo.Count) && true == TxWatched?.Invoke();
         // The transmitter: frames that end in this interval leave the FIFO, and the next one starts.
         while (true)
         {
@@ -223,12 +249,16 @@ public sealed class Uart : IEspDevice
                 frameStart = now;
                 frameBitTicks = BitTicks;
                 shifting = true;
+                nextBit = 1;
+                if (watched) ReportTx(end);
                 RefreshTransmit();
             }
             ulong frameEnd = frameStart + (ulong)Math.Ceiling((BitsBeforeStop + StopBits) * frameBitTicks);
+            if (watched) ReportBits(Math.Min(end, frameEnd), end);
             if (frameEnd > end) break;
             shifting = false;
             now = Math.Max(now, frameEnd);
+            if (watched) ReportTx(end);
             Transmitted.Add(frameByte);
             Transmit?.Invoke(frameByte);
             if (0 == transmitFifo.Count) InterruptRaw |= TxDone;

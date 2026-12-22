@@ -38,9 +38,9 @@ public sealed record LedcLayout(int Channels, uint Signal0, int ResolutionBits, 
 /// timer overflow, or steps there by a hardware fade; on the ESP32-C6 a fade runs through the ranges the channel's
 /// gamma RAM holds (LEDC_CHn_GAMMA_WR and WR_ADDR write an entry; GAMMA_CONF ENTRY_NUM counts them). <see cref="Output"/>
 /// gives the frequency and duty cycle of the wave on a pin, which is what a part on the pin (an LED, a servo, a
-/// speaker) responds to; single edges are not produced. The model counts in ticks of an 80 MHz clock.
+/// speaker) responds to; Ledc.Lines.cs gives the single edges while something follows them. The model counts in ticks of an 80 MHz clock.
 /// </summary>
-public sealed class Ledc : IEspDevice
+public sealed partial class Ledc : IEspDevice
 {
     const int Timers = 4, GammaEntries = 16;
     const ulong ApbHz = 80_000_000;
@@ -182,10 +182,17 @@ public sealed class Ledc : IEspDevice
     public void Tick(ulong ticks)
     {
         if (0 == active) return;
+        uint watched = Watched?.Invoke() ?? 0;
         for (int n = 0; Timers > n; ++n)
         {
             ulong hz = TimerHz(n);
             if (0 == hz || 0 == (active & (1 << n)) || RunningTimer(n) is not var (period, divider)) continue;
+            uint followed = 0 == watched ? 0 : ChannelsOf(n, watched);
+            if (0 != followed)
+            {
+                TickLines(n, followed, (UInt128)ticks * hz, hz, TickUnit * divider, period);
+                continue;
+            }
             ulong modulus = TickUnit * divider * period;
             UInt128 total = (UInt128)phase[n] + (UInt128)ticks * hz;
             if (total < modulus)
@@ -202,8 +209,8 @@ public sealed class Ledc : IEspDevice
     {
         get
         {
-            if (0 == fading) return null;
-            ulong? best = null;
+            ulong? best = NextLineEdge;
+            if (0 == fading) return best;
             for (int n = 0; Timers > n; ++n)
             {
                 ulong hz = TimerHz(n);
@@ -368,6 +375,7 @@ public sealed class Ledc : IEspDevice
             }
             default: registers.Write(offset, value); break;
         }
+        if (0 != (Watched?.Invoke() ?? 0)) ReportLines(Watched!(), 0);
         return WriteEffect.None;
     }
 }

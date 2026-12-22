@@ -45,10 +45,10 @@ public sealed partial class GpSpi
         uint SignalOf(SpiLine line) => SpiLine.Clock == line ? signals.Clock : SpiLine.Mosi == line ? signals.Mosi : signals.Selects[line - SpiLine.Select0];
         foreach (var line in Enum.GetValues<SpiLine>())
             if (SpiLine.Select0 > line || signals.Selects.Length > line - SpiLine.Select0) gpio.ConnectSignal(SignalOf(line), () => Level(line));
-        LinesWatched = () => gpio.Watched(signals.Clock) || gpio.Watched(signals.Mosi);
+        LinesWatched = () => gpio.Watched(signals.Clock) || gpio.Watched(signals.Mosi) || signals.Selects.Any(gpio.Watched);
         LineChanged = (line, age) =>
         {
-            if (SpiLine.Select0 > line || signals.Selects.Length > line - SpiLine.Select0) gpio.SignalEdge?.Invoke(SignalOf(line), age / apbHz);
+            if (SpiLine.Select0 > line || signals.Selects.Length > line - SpiLine.Select0) gpio.Report(SignalOf(line), age / apbHz);
         };
         MisoLine = () => gpio.Signal((int)signals.Miso) is (_, bool level) ? level
             : null != gpio.DirectInput?.Invoke(signals.Miso) ? gpio.InputSignal(signals.Miso) : null;

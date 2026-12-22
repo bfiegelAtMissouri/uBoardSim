@@ -109,7 +109,6 @@ public sealed class ArduinoNanoEsp32
 
         public void Apply(bool high)
         {
-            board.Chip.Bus.FlushTicks();
             board.Chip.Bus.Peripherals.Gpio.SetInput(number, high);
             board.Chip.Bus.InterruptsDirty = true;
         }

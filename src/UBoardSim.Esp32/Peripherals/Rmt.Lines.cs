@@ -30,7 +30,9 @@ public sealed partial class Rmt
             gpio.ConnectSignal((uint)(signal0 + n), () => Level(own));
         }
         LineWatched = n => count > n && gpio.Watched((uint)(signal0 + n));
-        LineChanged = (n, age) => gpio.SignalEdge?.Invoke((uint)(signal0 + n), age / apbHz);
+        LineChanged = (n, age) => gpio.Report((uint)(signal0 + n), age / apbHz);
+        ticksPerSecond = apbHz;
+        gpio.ListenOn(Enumerable.Range(RxSignal, Channels));
     }
 
     /// <summary>The level of a transmit channel's line.</summary>

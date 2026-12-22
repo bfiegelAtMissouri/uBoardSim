@@ -26,9 +26,6 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>The most cycles an idle chip skips at once; a design lowers it to end its turns on time.</summary>
     public ulong IdleChunk { get; set; } = 4096;
 
-    /// <summary>The peripherals' time moves with every turn, for something outside that samples their outputs.</summary>
-    public bool PeripheralsEveryTurn { get; set; }
-
     // The cycles after the peripherals' last tick at which one of them has something due, known until an access or a tick
     // may have changed it (Bus.InterruptsDirty).
     ulong peripheralsDue;
@@ -240,7 +237,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         }
         Cycles += cycles;
         Bus.AddCycles(cycles);
-        if (PeripheralsEveryTurn || Bus.PendingCycles >= PeripheralsDue(PeripheralChunk)) Bus.FlushTicks();
+        if (Bus.PendingCycles >= PeripheralsDue(PeripheralChunk)) Bus.FlushTicks();
         while (0 < scheduled.Count && scheduled.Peek().At <= Cycles)
         {
             Bus.FlushTicks(); // the peripherals see a change from outside at their present time
@@ -317,6 +314,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     {
         ulong stop = Cycles + cycles;
         while (Cycles < stop) RunRound();
+        Bus.FlushTicks();
     }
 
     /// <summary>Runs for at least <paramref name="seconds"/> of emulated time.</summary>

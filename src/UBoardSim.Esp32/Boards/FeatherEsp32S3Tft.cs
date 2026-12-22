@@ -81,11 +81,7 @@ public sealed class FeatherEsp32S3Tft
 
         public void Raise() => DriveChanged?.Invoke(this);
 
-        public void Apply(bool high)
-        {
-            board.Chip.Bus.FlushTicks();
-            board.Chip.Bus.Peripherals.Gpio.SetInput(number, high);
-        }
+        public void Apply(bool high) => board.Chip.Bus.Peripherals.Gpio.SetInput(number, high);
     }
 
     /// <summary>The devices on the SPI bus: every byte a general-purpose SPI controller sends reaches each of them,
@@ -316,7 +312,6 @@ public sealed class FeatherEsp32S3Tft
     /// at its level; released, the pin's pulls and output decide it again.</summary>
     public void SetButton(FeatherButton button, bool pressed)
     {
-        Chip.Bus.FlushTicks();
         if (pressed) Chip.Bus.Peripherals.Gpio.SetInput(button.Gpio, button.PressedHigh);
         else Chip.Bus.Peripherals.Gpio.ReleaseInput(button.Gpio);
         Chip.Bus.InterruptsDirty = true;

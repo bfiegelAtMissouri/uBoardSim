@@ -1,0 +1,17 @@
+== xiao
+> 1
+1000 Hz: pcnt -1 interrupts 100 rmt done 48: 2500/10000 2500/10000 2500/10000
+> 2
+100000 Hz: pcnt -1 interrupts 9997 rmt done 48: 25/100 25/100 25/100
+> 3
+1000000 Hz: pcnt -1 interrupts 0 rmt done 48: 2/10 2/10 2/10
+> s
+serial: no pcnt
+> 1
+1000 Hz: pcnt -1 interrupts 100 rmt done 48: 2500/10000 2500/10000 2500/10000
+> 2
+100000 Hz: pcnt -1 interrupts 9998 rmt done 48: 25/100 25/100 25/100
+> 3
+1000000 Hz: pcnt -1 interrupts 0 rmt done 48: 2/10 2/10 2/10
+> s
+serial: no pcnt

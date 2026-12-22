@@ -70,11 +70,6 @@ public sealed partial class CircuitSimulation
         /// <summary>Tells the chip that its interrupt inputs may have changed.</summary>
         protected abstract void MarkInterrupts();
 
-        /// <summary>Brings the chip's peripherals to its present time, before a pin's level changes from outside.</summary>
-        protected virtual void BringPeripheralsUp()
-        {
-        }
-
         /// <summary>Runs one round of the chip.</summary>
         protected abstract void RunRound();
 
@@ -82,17 +77,7 @@ public sealed partial class CircuitSimulation
         public void Reconnect()
         {
             Array.Clear(applied);
-            Gpio.SignalWatched = signal =>
-            {
-                foreach (var (gpio, _, _) in WiredPins)
-                {
-                    if (signal == Gpio.CarriedSignal(gpio) && null != Gpio.DrivenLevel(gpio))
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            };
+            Gpio.FollowedPins = WiredPins.Aggregate(0ul, (pins, pin) => pins | 1ul << pin.Gpio);
             Gpio.SignalEdge = (signal, age) =>
             {
                 EdgeAge = age;
@@ -135,7 +120,6 @@ public sealed partial class CircuitSimulation
             {
                 return;
             }
-            BringPeripheralsUp();
             Gpio.SetInput(gpio, level);
             MarkInterrupts();
         }

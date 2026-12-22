@@ -156,6 +156,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     /// controller, the ADC's digital controller, and the I2S controllers.</summary>
     void ConnectStreams()
     {
+        Peripherals.Gpio.CatchUp = FlushTicks;
         Peripherals.Rtc.Ulp.Memory = RtcSlow;
         foreach (var uart in Peripherals.Uart) uart.Received = ServiceUhci;
         Peripherals.Uhci.Transmit = bytes =>

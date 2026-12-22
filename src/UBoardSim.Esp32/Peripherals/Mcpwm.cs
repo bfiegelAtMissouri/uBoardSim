@@ -278,13 +278,14 @@ public sealed class Mcpwm : IEspDevice
             if (0 == (config & (rising ? 1u << 2 : 1u << 1))) continue;
             if (++captureEdges[n] <= ((config >> 3) & 0xFF)) continue;
             captureEdges[n] = 0;
-            Capture(n, !rising);
+            Capture(n, !rising, gpio.EdgeAge);
         }
     }
 
-    void Capture(int n, bool falling)
+    /// <param name="age">How long ago the edge came, in seconds: the capture timer counts the 80 MHz APB clock.</param>
+    void Capture(int n, bool falling, double age = 0)
     {
-        registers.Write(CapChannel + (uint)n * 4, (uint)captureTime);
+        registers.Write(CapChannel + (uint)n * 4, (uint)(captureTime - (ulong)Math.Round(age * 80_000_000)));
         uint status = registers.Read(CapStatus) & ~(1u << n);
         registers.Write(CapStatus, status | (falling ? 1u << n : 0));
         interruptRaw |= 1u << (27 + n);
