@@ -174,19 +174,13 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
 which a simulator can provide in place of a hardware debugger.
 
-- **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds VS Code launch configurations (avr-gdb for
-  the AVR boards, arm-none-eabi-gdb for the Pico boards, xtensa-esp32s3-elf-gdb for the Feather, and
-  riscv32-esp-elf-gdb for the XIAO ESP32C3) and Arduino IDE 2 `platform.local.txt` files (for the Arduino AVR Boards,
-  rp2040:rp2040, and esp32:esp32 platforms) that point a debugger at the GDB server. avr-gdb's command line and its
-  machine interface (which VS Code's C/C++ extension uses), gdb-multiarch on the RP2040 and RP2350 (pico-examples'
-  hello_serial) and on the ESP32-C3 (a short program in SRAM, with no ELF file), and Espressif's GDB on the ESP32-S2
-  (ESP-IDF's hello_world) and the ESP32-S3 (CircuitPython), and riscv32-esp-elf-gdb 17.1 on the ESP32-C3 (registers
-  with the CSRs, stepi, memory, a breakpoint hit twice by continue, monitor reset, and detach), were tried against
-  the server; VS Code itself and the Arduino IDE 2 were not. The Arduino IDE's debugger is the cortex-debug extension, made for ARM, and whether it works with avr-gdb
-  must be tried on the desktop.
-  In a design only the AVR boards have a GDB server: a Pico, a XIAO, or a Feather has one in its own window alone. The
-  ESP32 platform's debug settings (esp32 3.3.12) also send "monitor halt" and "monitor gdb_sync", which the servers do
-  not know, and the Arduino IDE's avr-gcc for the Mac (7.3.0-atmel3.6.1-arduino7) comes without avr-gdb.
+- **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds VS Code launch configurations and Arduino IDE 2
+  `platform.local.txt` files that point a debugger at the GDB server. For a Pico, a XIAO, and a Feather in a design, the
+  editors' own debug adapters work with them (README, "Disassembler and debugger"); the editors' windows were not tried.
+  Left: a student has to copy the files and find the path of the board's GDB, which the app could do, writing `launch.json`
+  and `debug_custom.json` in the sketch's folder; and the AVR boards, which need an avr-gdb that Arduino does not supply, and
+  whose debug button is off in the Arduino IDE without a change to the installed platform. avr-gdb's command line and
+  machine interface were tried against the server; the editors with it were not.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
 - **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT, and the ESP32-C3's
@@ -1651,7 +1645,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
+1. Debugging: D2, the AVR boards in the editors, and the app writing the editors' files.
 2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
    board. There is no simulated phone. Students write phone apps of their own, of any kind, so standard scanning,

@@ -15,13 +15,18 @@ namespace UBoardSim.Core.Debugging;
 /// shares. Each core is a thread: thread 1 is core 0, thread 2 core 1. Memory is the chip's address map.
 /// Breakpoints (Z0, Z1) are on instruction addresses; watchpoints (Z2 write, Z3 read, Z4 access) on the addresses the
 /// cores read and write. A halt stops every core. "monitor reset" (also "reset halt" and "reset init", as OpenOCD has
-/// them) resets the chip and leaves it halted. A subclass gives the registers, the memory, and the reset.
+/// them) resets the chip and leaves it halted; "monitor halt" and "monitor gdb_sync" are OpenOCD's too. A subclass gives the registers, the memory, and the reset.
 /// </summary>
 public abstract class MultiCoreGdbStub : IGdbStub
 {
     private const string FeaturesPrefix = "qXfer:features:read:target.xml:";
 
     private bool waitingForStop;
+
+    /// <summary>After "monitor gdb_sync": the next step only reports the halt, so that GDB reads the registers again.
+    /// </summary>
+    private bool synchronizing;
+
     private int registerCore; // the core 'g', 'G', 'p', and 'P' address (GDB's Hg)
     private int resumeCore; // the core a step without a thread steps (GDB's Hc)
 
@@ -86,6 +91,7 @@ public abstract class MultiCoreGdbStub : IGdbStub
         }
         OnHalted();
         waitingForStop = false;
+        synchronizing = false;
         registerCore = 0;
         resumeCore = 0;
     }
@@ -311,7 +317,11 @@ public abstract class MultiCoreGdbStub : IGdbStub
         {
             SetPc(core, (uint)Hex(text)); // continue or step at an address
         }
-        if (step)
+        if (step && synchronizing)
+        {
+            // Nothing runs; the halt there is reports itself.
+        }
+        else if (step)
         {
             Execution.Step(core, Pcs());
         }
@@ -319,6 +329,7 @@ public abstract class MultiCoreGdbStub : IGdbStub
         {
             Execution.Continue(Pcs());
         }
+        synchronizing = false;
         waitingForStop = true;
         return null;
     }
@@ -442,15 +453,7 @@ public abstract class MultiCoreGdbStub : IGdbStub
         }
         if (packet.StartsWith("qRcmd,", StringComparison.Ordinal))
         {
-            string command = Encoding.ASCII.GetString(Bytes(packet[6..])).Trim();
-            if (command is "reset" or "reset halt" or "reset init")
-            {
-                DebugReset();
-                Execution.Interrupt();
-                OnHalted();
-                return "OK";
-            }
-            return "";
+            return Monitor(Encoding.ASCII.GetString(Bytes(packet[6..])).Trim());
         }
         return packet switch
         {
@@ -461,6 +464,30 @@ public abstract class MultiCoreGdbStub : IGdbStub
             "qOffsets" => Offsets,
             _ => "",
         };
+    }
+
+    /// <summary>OpenOCD's commands that the Arduino IDE's and Espressif's settings send with "monitor"; another one is not
+    /// supported ("").</summary>
+    private string Monitor(string command)
+    {
+        switch (command)
+        {
+            case "reset":
+            case "reset halt":
+            case "reset init":
+                DebugReset();
+                Execution.Interrupt();
+                OnHalted();
+                return "OK";
+            case "halt":
+                Interrupt();
+                return "OK";
+            case "gdb_sync":
+                synchronizing = true;
+                return "OK";
+            default:
+                return "";
+        }
     }
 
     private static (uint Address, int Length) AddressAndLength(string text)

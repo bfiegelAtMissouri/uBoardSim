@@ -2767,7 +2767,7 @@ BRLO, ADD and LSL), it uses avr-objdump's. `IsOn(instructions)` says whether a c
 - A run stops at an instruction the chip does not have (see "Instructions" under "Differences from avr8js").
 - A run stops at a cycle limit, or when `Pause` is called from another thread.
 
-While a design runs on the desktop, each microcontroller has a GDB server: the first (in the order of the parts'
+While a design runs on the desktop, each microcontroller, an AVR, a Pico, a XIAO, or a Feather, has a GDB server: the first (in the order of the parts'
 names) on localhost port 3333, the next on 3334, and so on, as the status line lists. avr-gdb, or a debugger in VS
 Code that runs it, connects with `target remote localhost:3333` and debugs the program from its ELF file, with the
 sketch's source, breakpoints, `next` and `step`, variables, and watchpoints. Connecting halts the microcontroller, and
@@ -2783,10 +2783,20 @@ no GDB server.
 To debug a sketch in VS Code, build it with its debug information kept (the Arduino CLI's `arduino-cli compile
 --output-dir build` leaves `build/<sketch>.ino.elf`), load the HEX file into the microcontroller, run the design, and
 start `tools/debugging/vscode/launch.json` (copied to the sketch folder's `.vscode` folder), which runs avr-gdb through
-the C/C++ extension's debugger and connects it to port 3333. avr-gdb must be a recent one: the one in the Arduino
-IDE's toolchain is too old for VS Code. For the Arduino IDE 2, `tools/debugging/arduino-ide/platform.local.txt`,
-copied beside the Arduino AVR Boards platform's `platform.txt`, turns on the debug button for its boards and points it
-at port 3333; it has not yet been tried in the IDE.
+the C/C++ extension's debugger and connects it to port 3333. avr-gdb is
+not part of the Arduino IDE's avr-gcc (7.3.0-atmel3.6.1-arduino7, for Windows or the Mac) and has to be installed. For the
+Arduino IDE 2, `tools/debugging/arduino-ide/platform.local.txt`, copied beside the Arduino AVR Boards platform's
+`platform.txt`, turns on the debug button for its boards, which is off without it, and points it at port 3333; it has not
+yet been tried in the IDE.
+
+For a Pico, a XIAO, or a Feather, the board's Arduino platform has its GDB, in the `tools` folder of `rp2040` or `esp32` in
+Arduino's package folder: give `launch.json` its whole path as `miDebuggerPath`. Compile the sketch with **Sketch > Optimize
+for Debugging** (`--optimize-for-debug`). The debug adapters of VS Code's C/C++ extension (1.36.0) and of the Arduino IDE
+2.3.11 (cortex-debug 1.5.1, with the platforms' own settings and the two lines of `platform.local.txt`) were each run against
+a Pico, a XIAO ESP32C3, and a Feather in a design: a breakpoint in a function of the sketch, its variables, a step, a step
+out, the breakpoint again, a pause, and disconnecting. The editors' windows were not. The Arduino IDE also reads the two
+settings, `servertype` and `gdbTarget`, from a `debug_custom.json` in the sketch's folder, with the `configId` that the IDE
+gives the board.
 
 The Pico window has a GDB server too while its board runs: on port 3333, or the next free port when a running design has
 that one, as its status line shows. arm-none-eabi-gdb (or gdb-multiarch) connects with `target remote localhost:3333`
@@ -2801,12 +2811,13 @@ the flash's XIP window at 0x10000000 program the flash, so `load` works), softwa
 read, and access watchpoints, which a core's loads and stores set off, its exception stacking included (its instruction
 fetches and DMA do not). With a debugger connected, BKPT halts the chip with the PC at the BKPT, as halting debug does,
 and continuing there halts again until the debugger moves the PC past it. `monitor reset` (also `monitor reset halt` and
-`monitor reset init`, as OpenOCD has them) resets the chip and leaves it halted in the boot ROM. The cores take turns of
+`monitor reset init`, as OpenOCD has them) resets the chip and leaves it halted in the boot ROM; `monitor halt` and
+`monitor gdb_sync`, which the ESP32 platform's settings send, work as OpenOCD's. The cores take turns of
 64 cycles, so a halt in core 0's turn leaves core 1 that turn behind, and a single step of one core lets the other run
 until the step is done. Pausing the window stops the server answering until Run. For VS Code,
 `tools/debugging/vscode/launch.json` has a second configuration that runs arm-none-eabi-gdb; for the Arduino IDE 2,
 `tools/debugging/arduino-ide/rp2040/platform.local.txt`, copied beside the platform.txt of the Raspberry Pi
-Pico/RP2040/RP2350 platform (rp2040:rp2040), points its debug button at port 3333; it has not yet been tried in the IDE.
+Pico/RP2040/RP2350 platform (rp2040:rp2040), points its debug button at port 3333.
 
 The Feather and DLC32 windows have a GDB server too while their boards run, on port 3333 or the next free port, for
 Espressif's GDB (xtensa-esp32s3-elf-gdb for the Feather's ESP32-S3, xtensa-esp32-elf-gdb for the DLC32's ESP32, from
@@ -2821,7 +2832,7 @@ Espressif's OpenOCD does at each halt, so a long halt does not reset the chip; t
 continues, as with OpenOCD. A step can enter an interrupt handler. GDB's `load` does not program the flash: the window
 loads the program. For VS Code, `tools/debugging/vscode/launch.json` has a configuration that runs
 xtensa-esp32s3-elf-gdb; for the Arduino IDE 2, `tools/debugging/arduino-ide/esp32/platform.local.txt`, copied beside
-the platform.txt of the esp32:esp32 platform, points its debug button at port 3333. Neither has been tried.
+the platform.txt of the esp32:esp32 platform, points its debug button at port 3333.
 
 The XIAO ESP32C3 window has a GDB server too while its board runs, on port 3333 or the next free port, for
 Espressif's riscv32-esp-elf-gdb (from ESP-IDF's tools or the Arduino ESP32 platform) or a GDB built for RISC-V, which
@@ -2838,7 +2849,7 @@ so `maintenance flush register-cache` (or the older `flushregs`) shows the new P
 against the server with a short program in SRAM (registers, CSRs, priv, memory, a breakpoint, a step, a watchpoint,
 `monitor reset halt`, and detaching); Espressif's GDB and a program's ELF file were not. For VS Code,
 `tools/debugging/vscode/launch.json` has a configuration that runs riscv32-esp-elf-gdb; for the Arduino IDE 2, the
-esp32:esp32 platform's `platform.local.txt` above serves this board too. Neither has been tried.
+esp32:esp32 platform's `platform.local.txt` above serves this board too.
 
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
 `WriteVcd` writes the recording, with times in picoseconds from its start.

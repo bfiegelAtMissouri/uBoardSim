@@ -305,4 +305,25 @@ public class RiscVGdbStubTests
         Assert.False(chip.Execution.Halted);
         Assert.False(chip.Execution.Attached);
     }
+
+    [Fact(DisplayName = "GDB server: OpenOCD's \"monitor halt\" stops the chip, and the step after \"monitor gdb_sync\" runs nothing and reports the halt")]
+    public void OpenOcdMonitorCommands()
+    {
+        static string Command(string text) => "qRcmd," + Convert.ToHexString(Encoding.ASCII.GetBytes(text));
+        var (chip, stub) = Attached();
+        stub.Handle("c");
+        chip.RunRound();
+        Assert.False(chip.Execution.Halted);
+        Assert.Equal("OK", stub.Handle(Command("halt")));
+        Assert.NotNull(stub.TakeStopReply());
+        uint pc = chip.Core.Pc;
+        Assert.Equal("OK", stub.Handle(Command("gdb_sync")));
+        Assert.Null(stub.Handle("s"));
+        Assert.NotNull(stub.TakeStopReply());
+        Assert.Equal(pc, chip.Core.Pc);
+        Assert.Null(stub.Handle("s"));
+        RunToStop(chip, stub);
+        Assert.NotEqual(pc, chip.Core.Pc);
+        Assert.Equal("", stub.Handle(Command("flash banks")));
+    }
 }

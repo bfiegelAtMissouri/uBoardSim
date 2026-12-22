@@ -195,4 +195,29 @@ public class XiaoCircuitTests
     {
         Assert.Equal("u0=uart0,u1=uart1,id=60,write=0,none=2", BusReport(BusBench(true)));
     }
+
+    [Fact(DisplayName = "XIAO ESP32C3 in a design: a debugger halts it, and the whole design waits, until it continues; two Unos have a server each")]
+    public void Debugger()
+    {
+        var simulation = Bench();
+        simulation.PowerOn();
+        simulation.RunMilliseconds(5);
+        var (id, stub) = Assert.Single(simulation.DebugStubs());
+        Assert.Equal(simulation.EspBoards.Keys.Single(), id);
+        stub.Attach();
+        Assert.True(simulation.Halted);
+        double time = simulation.Time;
+        simulation.RunMilliseconds(5);
+        Assert.Equal(time, simulation.Time, 6);
+        Assert.StartsWith("T02", stub.Handle("?"));
+        Assert.Null(stub.Handle("c"));
+        simulation.RunMilliseconds(5);
+        Assert.False(simulation.Halted);
+        Assert.True(time + 0.004 < simulation.Time);
+
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "b", Type = "arduino-uno-r3", X = 0, Y = 0 });
+        project.Parts.Add(new PartInstance { Id = "a", Type = "arduino-uno-r3", X = 0, Y = 50 });
+        Assert.Equal(["a", "b"], new CircuitSimulation(project, PartLibrary.Builtin()).DebugStubs().Select(entry => entry.Id));
+    }
 }

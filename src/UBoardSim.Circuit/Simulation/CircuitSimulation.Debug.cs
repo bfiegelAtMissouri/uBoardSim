@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using UBoardSim.Core.Debugging;
+
+namespace UBoardSim.Circuit.Simulation;
+
+public sealed partial class CircuitSimulation
+{
+    /// <summary>GDB's protocol for each microcontroller of the design, by part id and in its order: the AVRs, the Raspberry Pi
+    /// boards, the XIAO, and the Feathers. While a debugger holds one halted, the whole design waits.</summary>
+    public IReadOnlyList<(string Id, IGdbStub Stub)> DebugStubs() =>
+    [
+        .. boards.Select(entry => (entry.Key, (IGdbStub)new AvrGdbStub(entry.Value)))
+            .Concat(Picos.Select(entry => (entry.Key, (IGdbStub)new ArmGdbStub(entry.Value.DebugTarget))))
+            .Concat(EspBoards.Select(entry => (entry.Key, (IGdbStub)new RiscVGdbStub(entry.Value.Chip, RiscVGdbStub.Esp32C3CsrNames))))
+            .Concat(Feathers.Select(entry => (entry.Key, (IGdbStub)new XtensaGdbStub(entry.Value.Board.Chip, XtensaGdbRegisters.Esp32S3))))
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal),
+    ];
+}

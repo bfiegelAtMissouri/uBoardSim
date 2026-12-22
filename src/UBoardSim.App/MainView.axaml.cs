@@ -1260,7 +1260,7 @@ public partial class MainView : UserControl
     }
 
     /// <summary>
-    /// Starts a GDB server for each microcontroller, from port <see cref="GdbFirstPort"/>, so avr-gdb, VS Code, or the
+    /// Starts a GDB server for each microcontroller, from port <see cref="GdbFirstPort"/>, so GDB, VS Code, or the
     /// Arduino IDE can connect with "target remote localhost:3333". Not in the browser, which has no TCP server.
     /// </summary>
     private void StartGdbServers(CircuitSimulation simulation)
@@ -1270,11 +1270,11 @@ public partial class MainView : UserControl
             return;
         }
         int port = GdbFirstPort;
-        foreach (var (id, board) in simulation.Boards.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var (id, stub) in simulation.DebugStubs())
         {
             try
             {
-                gdbServers.Add((id, new GdbServer(new AvrGdbStub(board), port)));
+                gdbServers.Add((id, new GdbServer(stub, port)));
             }
             catch (System.Net.Sockets.SocketException)
             {
