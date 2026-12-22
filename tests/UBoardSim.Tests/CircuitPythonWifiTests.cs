@@ -187,4 +187,36 @@ public class CircuitPythonWifiTests
         RunUntil(feather, () => 0 < reply.Length, 5);
         Assert.Equal("hello from the feather", reply.ToString());
     }
+
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython stops its access point and its station and starts them again")]
+    public void StopsAndStartsAgain()
+    {
+        var feather = Feather("""
+            import wifi, time
+            time.sleep(2)  # until the computer opens the serial port
+            for turn in range(2):
+                wifi.radio.start_ap("FeatherNet", "password123")
+                print("access point", turn, wifi.radio.ap_active)
+                time.sleep(1)
+                wifi.radio.stop_ap()
+                print("stopped", turn, wifi.radio.ap_active)
+                wifi.radio.connect("ClassroomNet", "secret123")
+                print("joined", turn, wifi.radio.ipv4_address)
+                wifi.radio.enabled = False
+                time.sleep(0.5)
+                wifi.radio.enabled = True
+            print("done")
+            """);
+        var serial = new StringBuilder();
+        feather.SerialReceived += text => serial.Append(text);
+        Assert.True(feather.EnableWifi(new VirtualAccessPoint { Ssid = "ClassroomNet", Password = "secret123" }));
+        Assert.True(RunUntil(feather, () => serial.ToString().Contains("done") || serial.ToString().Contains("Error"), 40),
+            "No end: " + serial);
+        foreach (int turn in new[] { 0, 1 })
+        {
+            Assert.Contains($"access point {turn} True", serial.ToString());
+            Assert.Contains($"stopped {turn} False", serial.ToString());
+            Assert.Contains($"joined {turn} 192.168.50.2", serial.ToString());
+        }
+    }
 }

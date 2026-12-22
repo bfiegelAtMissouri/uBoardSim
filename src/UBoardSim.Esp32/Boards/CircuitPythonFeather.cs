@@ -45,9 +45,10 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// size.</param>
     /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT. The firmware must be built for it.</param>
     /// <param name="sensors">Whether the sensors are on the STEMMA QT connector.</param>
+    /// <param name="mac">The board's MAC address; null for the default.</param>
     public CircuitPythonFeather(byte[] romElf, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files = null,
-        byte[]? drive = null, FeatherLayout? layout = null, bool sensors = true)
-        : base(romElf, board => Prepare(board, firmware, files, drive), false, layout, sensors)
+        byte[]? drive = null, FeatherLayout? layout = null, bool sensors = true, byte[]? mac = null)
+        : base(romElf, board => Prepare(board, firmware, files, drive), false, layout, sensors, mac)
     {
         string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(firmware));
         bool Is(Firmware.FirmwareFile release) => string.Equals(digest, release.Sha256, StringComparison.OrdinalIgnoreCase);
@@ -67,6 +68,9 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// Returns false, doing nothing, unless the firmware is <see cref="KnownRelease"/>.</summary>
     public bool EnableWifi(Network.VirtualAccessPoint? accessPoint = null) =>
         null != symbols && 0 == EnableWifi(symbols(), accessPoint).Count;
+
+    /// <summary>Puts CircuitPython on <paramref name="network"/>, as the other overload does on one of its own.</summary>
+    public bool EnableWifi(Network.WirelessNetwork network) => null != symbols && 0 == EnableWifi(symbols(), network).Count;
 
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {

@@ -1,0 +1,120 @@
+# tests/Sketches/WifiBoards on an Adafruit Feather ESP32-S3 TFT (feather), a Seeed XIAO ESP32C3 (xiao), and an
+# ESP32-C6 (c6), Arduino-ESP32 3.3.12, joining one another with no other network involved. In brackets: seconds on
+# the computer that sent the commands (the lines beginning with >); then the board's milliseconds since its last command.
+[  1.017] feather: [0;32mI (773) boot: Loaded app from partition at offset 0x10000> ip
+[  1.018] feather: 0 sta 0.0.0.0 00:00:00:00:00:00, ap 0.0.0.0 00:00:00:00:00:00
+[  2.048] xiao: > ip
+[  2.048] xiao: 0 sta 0.0.0.0 00:00:00:00:00:00, ap 0.0.0.0 00:00:00:00:00:00
+[  3.075] c6: E (229) esp_core_dump_flash: Incorrect size of core dump image: > ip
+[  3.075] c6: 0 sta 0.0.0.0 00:00:00:00:00:00, ap 0.0.0.0 00:00:00:00:00:00
+[  4.099] feather: > join uBoardBench secret123
+[  4.141] feather: 41 sta start
+[  6.555] feather: 2455 sta disconnected reason=201
+[  6.555] feather: 2455 sta disconnected reason=36
+[  8.966] feather: 4867 sta disconnected reason=201
+[  8.966] feather: 4867 sta disconnected reason=36
+[ 11.378] feather: 7278 sta disconnected reason=201
+[ 11.379] feather: 7279 sta disconnected reason=36
+[ 12.142] feather: > leave
+[ 12.144] feather: 1 sta disconnected reason=36
+[ 13.181] c6: > ap uBoardBench secret123
+[ 13.272] c6: 90 ap start
+[ 13.392] c6: 210 ap stop
+[ 13.392] c6: 211 ap start
+[ 16.193] feather: > only uBoardBench
+[ 18.983] feather: 2790 scan done
+[ 18.983] feather: 2790 found uBoardBench channel=1 auth=3
+[ 18.983] feather: 2791 scan end
+[ 21.201] feather: > join uBoardBench secret123
+[ 21.287] c6: 8105 ap station joined aid=1
+[ 21.288] feather: 87 sta connected channel=1 auth=3
+[ 21.299] c6: 8117 ap leased 192.168.4.2
+[ 22.304] feather: 1103 sta ip 192.168.4.2
+[ 27.226] xiao: > join uBoardBench secret123
+[ 27.265] xiao: 39 sta start
+[ 27.376] c6: 14194 ap station joined aid=2
+[ 27.377] xiao: 151 sta connected channel=1 auth=3
+[ 27.418] c6: 14236 ap leased 192.168.4.3
+[ 28.419] xiao: 1193 sta ip 192.168.4.3
+[ 33.277] feather: > ip
+[ 33.277] feather: 0 sta 192.168.4.2 98:C3:77:60:36:40, ap 0.0.0.0 00:00:00:00:00:00
+[ 34.286] xiao: > ip
+[ 34.286] xiao: 0 sta 192.168.4.3 AC:27:6E:FB:37:08, ap 0.0.0.0 00:00:00:00:00:00
+[ 35.304] feather: > tcp 192.168.4.1 hello
+[ 35.339] feather: 35 tcp HELLO connect=14194us total=34856us
+[ 38.358] feather: > tcp 192.168.4.1 hello
+[ 38.797] feather: 439 tcp HELLO connect=429166us total=438808us
+[ 41.391] feather: > tcp 192.168.4.3 hello
+[ 42.585] feather: 1193 tcp HELLO connect=374241us total=1193445us
+[ 44.412] xiao: > tcp 192.168.4.2 hello
+[ 44.456] xiao: 44 tcp HELLO connect=17737us total=43932us
+[ 47.435] feather: > udp 192.168.4.3 hello
+[ 47.601] feather: 166 udp HELLO from 192.168.4.3 in 166168us
+[ 48.436] feather: 1001 udp end
+[ 50.484] feather: > udp 192.168.4.255 hello
+[ 50.494] feather: 10 udp HELLO from 192.168.4.1 in 10129us
+[ 50.671] feather: 187 udp HELLO from 192.168.4.3 in 187127us
+[ 51.485] feather: 1001 udp end
+[ 53.532] feather: > tcp 192.168.4.9 hello
+[ 57.581] xiao: > leave
+[ 57.584] xiao: 2 sta disconnected reason=8
+[ 57.584] c6: 44400 ap station left aid=2
+[ 58.535] feather: 5003 tcp no connection
+[ 60.591] feather: > tcp 192.168.4.3 hello
+[ 65.594] feather: 5003 tcp no connection
+[ 68.609] xiao: > join uBoardBench wrongpass
+[ 71.694] xiao: 3085 sta disconnected reason=15
+[ 74.718] xiao: 6108 sta disconnected reason=15
+[ 77.633] xiao: > leave
+[ 77.635] xiao: 2 sta disconnected reason=8
+[ 78.665] xiao: > join uBoardBench secret123
+[ 78.774] c6: 65589 ap station joined aid=2
+[ 78.775] xiao: 111 sta connected channel=1 auth=3
+[ 78.807] c6: 65622 ap leased 192.168.4.3
+[ 79.811] xiao: 1146 sta ip 192.168.4.3
+[ 84.716] c6: > stop
+[ 84.722] c6: 5 ap station left aid=1
+[ 84.722] c6: 6 ap station left aid=2
+[ 84.722] c6: 6 ap stop
+[ 84.722] c6: 6 ap start
+[ 84.723] c6: 7 ap stop
+[ 93.172] xiao: 14507 sta disconnected reason=200
+[ 93.173] feather: 32581 sta disconnected reason=200
+[ 95.583] xiao: 16918 sta disconnected reason=201
+[ 95.583] xiao: 16918 sta disconnected reason=36
+[ 95.585] feather: 34993 sta disconnected reason=201
+[ 95.585] feather: 34994 sta disconnected reason=36
+[ 97.994] xiao: 19329 sta disconnected reason=201
+[ 97.994] xiao: 19329 sta disconnected reason=36
+[ 97.997] feather: 37405 sta disconnected reason=201
+[ 97.997] feather: 37406 sta disconnected reason=36
+[ 98.756] c6: > ap uBoardBench secret123
+[ 98.766] c6: 10 ap start
+[ 98.886] c6: 130 ap stop
+[ 98.886] c6: 130 ap start
+[100.405] xiao: 21740 sta disconnected reason=201
+[100.405] xiao: 21740 sta disconnected reason=36
+[100.409] feather: 39817 sta disconnected reason=201
+[100.409] feather: 39818 sta disconnected reason=36
+[100.464] c6: 1707 ap station joined aid=1
+[100.465] feather: 39873 sta connected channel=1 auth=3
+[100.469] c6: 1712 ap station joined aid=2
+[100.469] xiao: 21804 sta connected channel=1 auth=3
+[100.478] c6: 1722 ap leased 192.168.4.2
+[100.504] c6: 1748 ap leased 192.168.4.3
+[101.489] feather: 40898 sta ip 192.168.4.2
+[101.508] xiao: 22843 sta ip 192.168.4.3
+[108.776] feather: > ip
+[108.776] feather: 0 sta 192.168.4.2 98:C3:77:60:36:40, ap 0.0.0.0 00:00:00:00:00:00
+[109.788] feather: > tcp 192.168.4.1 again
+[109.811] feather: 23 tcp AGAIN connect=13759us total=23098us
+[112.790] feather: > leave
+[112.792] feather: 2 sta disconnected reason=8
+[112.793] c6: 14036 ap station left aid=1
+[114.795] xiao: > leave
+[114.798] xiao: 2 sta disconnected reason=8
+[114.799] c6: 16042 ap station left aid=2
+[116.796] c6: > stop
+[116.799] c6: 3 ap stop
+[116.799] c6: 3 ap start
+[116.799] c6: 3 ap stop

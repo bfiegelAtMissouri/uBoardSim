@@ -67,6 +67,9 @@ public sealed partial class Esp32S3Bus : IXtensaBus
 
     readonly byte[] mac;
 
+    /// <summary>The MAC address in eFuse.</summary>
+    public byte[] Mac => [.. mac];
+
     /// <summary>
     /// A chip reset with reset cause <paramref name="cause"/> (an <see cref="RtcControl"/> Reset value): the
     /// peripherals return to their reset state and the MMU maps nothing; memory keeps its contents. A reset other than

@@ -42,11 +42,15 @@ public abstract class NetworkHost
 
     internal void Report(string text) => Log?.Invoke(text);
 
+    // The time of the board furthest ahead: several boards may share this host.
+    private double latest;
+
     /// <summary>Runs the timers at board time <paramref name="now"/> (seconds).</summary>
     public void Poll(double now)
     {
         lock (gate)
         {
+            now = latest = Math.Max(latest, now);
             PollHost(now);
             if (0 == address) return;
             foreach (var connection in connections.ToArray())
@@ -77,12 +81,24 @@ public abstract class NetworkHost
     {
     }
 
+    /// <summary>Ends the TCP connections with <paramref name="remote"/> without a word to it, as after that board
+    /// resets.</summary>
+    private protected void DropConnections(uint remote)
+    {
+        foreach (var connection in connections.Where(connection => remote == connection.RemoteAddress).ToArray())
+        {
+            connections.Remove(connection);
+            connection.Drop();
+        }
+    }
+
     /// <summary>Takes a frame the board sent.</summary>
     public void Receive(ReadOnlySpan<byte> frame, double now)
     {
         lock (gate)
         {
             DebugSniff?.Invoke(frame.ToArray());
+            now = latest = Math.Max(latest, now);
             if (14 > frame.Length) return;
             var destination = frame[..6];
             if (!destination.SequenceEqual(mac) && 0 == (destination[0] & 1)) return;

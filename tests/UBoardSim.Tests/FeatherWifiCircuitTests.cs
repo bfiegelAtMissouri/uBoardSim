@@ -9,6 +9,7 @@ using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.Network;
 
 namespace UBoardSim.Tests;
 
@@ -158,5 +159,80 @@ public class FeatherWifiCircuitTests
         string? sketch = Environment.GetEnvironmentVariable("UBOARDSIM_FEATHER_WIFI_SKETCH");
         Assert.SkipUnless(null != sketch && File.Exists(sketch), "UBOARDSIM_FEATHER_WIFI_SKETCH does not name a built sketch.");
         Check(EspParts.FeatherS3Tft, sketch, _ => File.ReadAllBytes(rom!));
+    }
+
+    [Fact(DisplayName = "Two Feather ESP32-S3s on one breadboard: on the design's Wi-Fi network by its name and password, they reach each other; another name is not found")]
+    public void TwoBoards()
+    {
+        string? rom = CircuitPythonFirmware.RomPath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        string? sketch = Environment.GetEnvironmentVariable("UBOARDSIM_WIFI_BOARDS_SKETCH");
+        Assert.SkipUnless(null != sketch && File.Exists(sketch), "UBOARDSIM_WIFI_BOARDS_SKETCH does not name a built sketch.");
+        var project = new Project { Wifi = new WifiSettings { Name = "Lab", Password = "secret123" } };
+        foreach (string id in new[] { "one", "two" })
+        {
+            project.Parts.Add(new PartInstance { Id = id, Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = sketch });
+        }
+        project = Project.FromJson(project.ToJson());
+        byte[] romImage = File.ReadAllBytes(rom!);
+        var simulation = new CircuitSimulation(project, Library, espFirmware: _ => romImage);
+        Assert.Empty(simulation.Warnings);
+        var printed = new Dictionary<string, StringBuilder>();
+        var told = new StringBuilder();
+        foreach (var (id, session) in simulation.Feathers)
+        {
+            var text = printed[id] = new StringBuilder();
+            session.SerialReceived += received => text.Append(received);
+            session.Wifi!.Log += sentence => told.AppendLine($"{id}: {sentence}");
+        }
+        void Do(string id, string command, string answer, double seconds)
+        {
+            printed[id].Clear();
+            simulation.Feathers[id].Type(command + "\n");
+            for (double t = 0; seconds > t && !printed[id].ToString().Contains(answer); t += 0.02)
+            {
+                simulation.RunMilliseconds(20);
+            }
+            Assert.Contains(answer, printed[id].ToString());
+        }
+        simulation.PowerOn();
+        simulation.RunMilliseconds(1000);
+        Do("one", "join Labb secret123", "sta disconnected reason=201", 4);
+        Do("one", "leave", "sta disconnected reason=36", 1);
+        Do("one", "join Lab secret123", "sta ip 192.168.50.2", 3);
+        Do("two", "join Lab secret123", "sta ip 192.168.50.3", 3);
+        Do("one", "tcp 192.168.50.3 hello", "tcp HELLO", 3);
+        Do("two", "tcp 192.168.50.2 hello", "tcp HELLO", 3);
+        // Port 7 of each board on this computer, and on its network's address for other devices when they may connect.
+        using var here = new PortForwarder(simulation.Feathers["one"].ConnectToBoard, [7], false);
+        using var everywhere = new PortForwarder(simulation.Feathers["two"].ConnectToBoard, [7], true);
+        Assert.NotEqual(here.LocalPorts[7], everywhere.LocalPorts[7]);
+        string Ask(IPAddress address, int port)
+        {
+            using var client = new TcpClient();
+            client.Connect(address, port);
+            client.GetStream().Write("hello\n"u8);
+            client.ReceiveTimeout = 60_000;
+            var answer = Task.Factory.StartNew(() =>
+            {
+                using var reader = new StreamReader(client.GetStream(), Encoding.ASCII);
+                return reader.ReadLine();
+            }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            for (int step = 0; 250 > step && !answer.IsCompleted; ++step)
+            {
+                simulation.RunMilliseconds(20);
+            }
+            Assert.True(answer.IsCompleted, "No answer.");
+            return answer.Result ?? "";
+        }
+        Assert.Equal("HELLO", Ask(IPAddress.Loopback, here.LocalPorts[7]));
+        if (PortForwarder.ComputerAddress() is { } computer)
+        {
+            Assert.Equal("HELLO", Ask(computer, everywhere.LocalPorts[7]));
+            Assert.Throws<SocketException>(() => Ask(computer, here.LocalPorts[7]));
+        }
+        Assert.Contains("one: The board's address on the network is 192.168.50.2", told.ToString());
+        Assert.Contains("two: The board's address on the network is 192.168.50.3", told.ToString());
+        Assert.DoesNotContain("two: The board's address on the network is 192.168.50.2", told.ToString());
     }
 }

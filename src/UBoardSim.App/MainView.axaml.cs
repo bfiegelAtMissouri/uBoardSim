@@ -1287,29 +1287,34 @@ public partial class MainView : UserControl
 
     private readonly List<IDisposable> wifi = [];
 
+    private static readonly ushort[] UsualPorts = [80];
+
+    private IReadOnlyList<ushort> BoardPorts => Canvas.Project.Wifi?.Ports is { } ports ? ports : UsualPorts;
+
+    /// <summary>Whether other devices on this computer's network may reach the boards' ports. It is not saved, so that
+    /// opening a design never opens the computer to its network.</summary>
+    private bool otherDevicesConnect;
+
     /// <summary>
-    /// Shows in the Messages what the Feather boards' Wi-Fi does, and forwards port 80 of each to this computer, so a
-    /// browser reaches a web server a program runs (not in the browser version, which has no TCP server).
+    /// Shows in the Messages what the Feather boards' Wi-Fi does, and forwards <see cref="BoardPorts"/> of each to this
+    /// computer, so a browser reaches a web server a program runs, and a phone does when the user lets it (not in the
+    /// browser version, which has no TCP server).
     /// </summary>
     private void StartWifi(CircuitSimulation simulation)
     {
         foreach (var (id, session) in simulation.Feathers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (session is not { Wifi: not null, AccessPoint: { } accessPoint, Station: { } station })
+            if (session.Wifi is not { } bridge)
             {
                 continue;
             }
             string address = "";
             if (!OperatingSystem.IsBrowser())
             {
-                var forwarder = new UBoardSim.Esp32.Network.PortForwarder(session.ConnectToBoard, WebServerPort);
+                var forwarder = new UBoardSim.Esp32.Network.PortForwarder(session.ConnectToBoard, BoardPorts, otherDevicesConnect);
                 wifi.Add(forwarder);
-                if (forwarder.LocalPorts.TryGetValue(WebServerPort, out int port))
-                {
-                    address = $" A web server on it is at http://localhost{(WebServerPort == port ? "" : $":{port}")}/.";
-                }
+                address = WhereForwarded(forwarder, otherDevicesConnect);
             }
-            wifi.Add(accessPoint);
             void Show(string text) => Dispatcher.UIThread.Post(() =>
             {
                 if (simulation == runner?.Simulation)
@@ -1317,12 +1322,35 @@ public partial class MainView : UserControl
                     Message($"{id}: {text}{address}");
                 }
             });
-            accessPoint.Log += Show;
-            station.Log += Show;
+            bridge.Log += Show;
+        }
+        if (0 < simulation.Feathers.Count && simulation.WifiNetwork.Router is { } router)
+        {
+            wifi.Add(router);
         }
     }
 
     private const ushort WebServerPort = 80;
+
+    /// <summary>Where a board's ports are, for a message: a web server's address, and the others' ports.</summary>
+    internal static string WhereForwarded(UBoardSim.Esp32.Network.PortForwarder forwarder, bool otherDevices)
+    {
+        if (0 == forwarder.LocalPorts.Count)
+        {
+            return "";
+        }
+        string Places(string host) => string.Join(", ", forwarder.LocalPorts.OrderBy(pair => pair.Key).Select(pair =>
+            WebServerPort == pair.Key ? $"http://{host}{(WebServerPort == pair.Value ? "" : $":{pair.Value}")}/ (port 80)"
+                : $"{host}:{pair.Value} (port {pair.Key})"));
+        string text = $" Servers on the board are at {Places("localhost")}";
+        if (!otherDevices)
+        {
+            return text + ".";
+        }
+        return UBoardSim.Esp32.Network.PortForwarder.ComputerAddress() is { } computer
+            ? $"{text}, and for other devices on this computer's network at {Places(computer.ToString())}."
+            : text + ". This computer is on no network where other devices could reach it.";
+    }
 
     private void StopWifi()
     {
@@ -1524,6 +1552,10 @@ public partial class MainView : UserControl
             if (!definition.FlexibleLeads)
             {
                 Field("Turned", new TextBlock { Text = $"{part.Rotation}°" });
+            }
+            if (null != EspParts.FeatherLayout(part.Type))
+            {
+                WifiFields(editing);
             }
             switch (part.Type)
             {
@@ -2100,6 +2132,68 @@ public partial class MainView : UserControl
             text => int.TryParse(text, out int baud) && 0 < baud ? baud : null, "A baud rate, such as 9600.");
         Note("The Serial Monitor reads the chip's TX pin (the program's software or hardware serial output) and sends " +
             "to its RX pin, as a USB serial adapter would.");
+    }
+
+    /// <summary>The design's Wi-Fi network, shown with each board that has Wi-Fi.</summary>
+    private void WifiFields(bool editing)
+    {
+        var wifi = Canvas.Project.Wifi;
+        var name = new TextBox { Name = "WifiName", Text = wifi?.Name ?? "", PlaceholderText = "any", IsEnabled = editing };
+        var password = new TextBox { Name = "WifiPassword", Text = wifi?.Password ?? "", PlaceholderText = "any", IsEnabled = editing };
+        var ports = new TextBox { Name = "WifiPorts", Text = string.Join(", ", BoardPorts), IsEnabled = editing };
+        void Apply()
+        {
+            string newName = (name.Text ?? "").Trim(), newPassword = password.Text ?? "";
+            var newPorts = new List<ushort>();
+            foreach (string text in (ports.Text ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!ushort.TryParse(text, out ushort port) || 0 == port)
+                {
+                    StatusText.Text = $"\"{text}\" is not a port: give numbers from 1 to 65535, separated by commas.";
+                    return;
+                }
+                if (!newPorts.Contains(port))
+                {
+                    newPorts.Add(port);
+                }
+            }
+            if (newName == (Canvas.Project.Wifi?.Name ?? "") && newPassword == (Canvas.Project.Wifi?.Password ?? "")
+                && newPorts.SequenceEqual(BoardPorts))
+            {
+                return;
+            }
+            bool usual = newPorts.SequenceEqual(UsualPorts);
+            Canvas.Project.Wifi = 0 == newName.Length && 0 == newPassword.Length && usual ? null
+                : new WifiSettings { Name = newName, Password = newPassword, Ports = usual ? null : newPorts };
+            OnEdited();
+        }
+        foreach (var box in new[] { name, password, ports })
+        {
+            box.LostFocus += (_, _) => Apply();
+            box.KeyDown += (_, e) =>
+            {
+                if (Key.Enter == e.Key)
+                {
+                    Apply();
+                }
+            };
+        }
+        Field("Wi-Fi network", name);
+        Field("Wi-Fi password", password);
+        Note("For every board in the design. Without a name, a board joins whatever name and password it asks for; with " +
+            "one, a wrong name is not found and a wrong password is refused, as on a real network.");
+        if (OperatingSystem.IsBrowser())
+        {
+            return;
+        }
+        Field("Board ports", ports);
+        var share = new CheckBox { Name = "WifiOtherDevices", Content = "Let other devices connect", IsChecked = otherDevicesConnect,
+            IsEnabled = editing };
+        share.IsCheckedChanged += (_, _) => otherDevicesConnect = true == share.IsChecked;
+        Field("Phones, tablets", share);
+        Note("Servers the boards run on these TCP ports are offered at localhost on this computer. With the box checked, " +
+            "anyone on this computer's network can reach them too, so a phone app can; the Messages give the address when " +
+            "the design runs, and the computer may ask whether to allow incoming connections. The box is not saved.");
     }
 
     private void SetParam(PartInstance part, string name, JsonElement value)

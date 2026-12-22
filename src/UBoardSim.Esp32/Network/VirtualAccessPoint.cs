@@ -40,6 +40,7 @@ public sealed class VirtualAccessPoint : NetworkHost, IDisposable
     private readonly ConcurrentDictionary<Socket, bool> sockets = new();
     private readonly CancellationTokenSource stopping = new();
     private uint boardAddress;
+    private readonly Dictionary<string, uint> leased = [];
 
     /// <summary>The only network name the access point answers to; null for any.</summary>
     public string? Ssid { get; init; }
@@ -53,7 +54,36 @@ public sealed class VirtualAccessPoint : NetworkHost, IDisposable
     /// an address of this computer's own (127.0.0.1) stands for <see cref="Gateway"/>.</summary>
     public IDictionary<string, IPAddress> Names { get; } = new ConcurrentDictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The address leased to the board; null before.</summary>
+    /// <summary>Called with a board's MAC address and a sentence about the address leased to it.</summary>
+    internal event Action<byte[], string>? Leased;
+
+    /// <summary>The address leased to the board with this MAC address; null before.</summary>
+    public IPAddress? AddressOf(byte[] boardMac)
+    {
+        lock (gate) return leased.TryGetValue(Convert.ToHexString(boardMac), out uint lease) ? ToIp(lease) : null;
+    }
+
+    /// <summary>Opens a TCP connection from the router to the <paramref name="port"/> of the board with this MAC
+    /// address. It connects once the board has an address.</summary>
+    public VirtualTcp ConnectToBoard(byte[] boardMac, ushort port)
+    {
+        string key = Convert.ToHexString(boardMac);
+        return Open(() => leased.GetValueOrDefault(key), port);
+    }
+
+    /// <summary>Ends the connections of the board with this MAC address, as after it resets.</summary>
+    internal void Reset(byte[] boardMac)
+    {
+        lock (gate)
+        {
+            if (!leased.TryGetValue(Convert.ToHexString(boardMac), out uint lease)) return;
+            DropConnections(lease);
+            foreach (var key in udpRelays.Keys.Where(key => lease == key.Item1).ToArray())
+                if (udpRelays.TryRemove(key, out var relay)) relay.Dispose();
+        }
+    }
+
+    /// <summary>The address last leased to a board; null before.</summary>
     public IPAddress? BoardAddress { get { lock (gate) return 0 == boardAddress ? null : ToIp(boardAddress); } }
 
     /// <summary>Whether connections and datagrams may leave for the internet; when false, only this computer (at the
@@ -183,10 +213,12 @@ public sealed class VirtualAccessPoint : NetworkHost, IDisposable
         answer.Add(255);
         while (300 > answer.Count) answer.Add(0);
         SendUdp(BroadcastMac, address, 0xFFFF_FFFF, 67, 68, answer.ToArray());
-        if (3 == type && 5 == reply && boardAddress != lease)
+        if (3 == type && 5 == reply && lease != leased.GetValueOrDefault(key))
         {
-            boardAddress = lease;
-            Report($"The board's address on the network is {ToIp(lease)}; the router is {Gateway}.");
+            leased[key] = boardAddress = lease;
+            string text = $"The board's address on the network is {ToIp(lease)}; the router is {Gateway}.";
+            Report(text);
+            Leased?.Invoke(clientMac, text);
         }
     }
 

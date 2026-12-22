@@ -3,16 +3,19 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
 namespace UBoardSim.Esp32.Network;
 
 /// <summary>
-/// Makes the board's TCP ports reachable from this computer: each forwarded port listens on the loopback address, and
+/// Makes the board's TCP ports reachable from this computer, and from other devices on its network if asked to: each
+/// forwarded port listens on the loopback address, or on all of this computer's addresses for other devices, and
 /// each connection a program (a web browser) makes there becomes a <see cref="VirtualTcp"/> connection to the same
 /// port on the board, from a <see cref="VirtualStation"/> on the board's access point or from the
 /// <see cref="VirtualAccessPoint"/> the board joined. A port that cannot be had on this computer (in use, or
-/// refused) is offered at 8000 more than its number instead. Bytes move on background threads; the connections'
+/// refused) is offered at 8000 more than its number instead, or at one of the next ones, so that several boards'
+/// same port can be. Bytes move on background threads; the connections'
 /// frames move on the board's thread.
 /// </summary>
 public sealed class PortForwarder : IDisposable
@@ -38,7 +41,37 @@ public sealed class PortForwarder : IDisposable
     }
 
     /// <param name="connect">Opens a connection to the board's port.</param>
-    public PortForwarder(Func<ushort, VirtualTcp> connect, params ushort[] boardPorts)
+    public PortForwarder(Func<ushort, VirtualTcp> connect, params ushort[] boardPorts) : this(connect, boardPorts, false)
+    {
+    }
+
+    /// <summary>This computer's address on its local network, where another device reaches it: of the network adapter
+    /// that leads to a router, if several are up; null if there is none.</summary>
+    public static IPAddress? ComputerAddress()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(adapter => OperationalStatus.Up == adapter.OperationalStatus &&
+                    NetworkInterfaceType.Loopback != adapter.NetworkInterfaceType && NetworkInterfaceType.Tunnel != adapter.NetworkInterfaceType)
+                .Select(adapter => adapter.GetIPProperties())
+                .OrderByDescending(properties => properties.GatewayAddresses.Any(gateway =>
+                    AddressFamily.InterNetwork == gateway.Address.AddressFamily && !IPAddress.Any.Equals(gateway.Address)))
+                .SelectMany(properties => properties.UnicastAddresses).Select(unicast => unicast.Address)
+                .FirstOrDefault(address => AddressFamily.InterNetwork == address.AddressFamily && !IPAddress.IsLoopback(address)
+                    && !address.ToString().StartsWith("169.254.", StringComparison.Ordinal));
+        }
+        catch (Exception exception) when (exception is NetworkInformationException or PlatformNotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <param name="connect">Opens a connection to the board's port.</param>
+    /// <param name="boardPorts">The board's ports.</param>
+    /// <param name="otherDevices">Whether other devices on this computer's network may connect, at
+    /// <see cref="ComputerAddress"/>; false for this computer only.</param>
+    public PortForwarder(Func<ushort, VirtualTcp> connect, IReadOnlyList<ushort> boardPorts, bool otherDevices)
     {
         this.connect = connect;
         var local = new Dictionary<ushort, int>();
@@ -46,11 +79,11 @@ public sealed class PortForwarder : IDisposable
         foreach (ushort port in boardPorts)
         {
             TcpListener? listener = null;
-            foreach (int candidate in new[] { (int)port, port + 8000 })
+            foreach (int candidate in Enumerable.Range(port + 8000, 10).Prepend(port))
             {
                 try
                 {
-                    var trying = new TcpListener(IPAddress.Loopback, candidate);
+                    var trying = new TcpListener(otherDevices ? IPAddress.Any : IPAddress.Loopback, candidate);
                     trying.Start();
                     listener = trying;
                     local[port] = candidate;

@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Network;
 
@@ -22,6 +23,12 @@ namespace UBoardSim.Esp32.Network;
 /// (<c>WIFI_EVENT_STA_CONNECTED</c> and <c>WIFI_EVENT_STA_DISCONNECTED</c>) through <c>esp_event_post</c>;
 /// <c>esp_wifi_sta_get_ap_info</c> describes the access point; and a scan (<c>esp_wifi_scan_start</c>) finds it on
 /// its channel, reported through <c>esp_wifi_scan_get_ap_num</c> and <c>esp_wifi_scan_get_ap_records</c>.</para>
+/// <para>Boards that share a <see cref="WirelessNetwork"/> also reach one another, through the router or on an access
+/// point one of them runs, whose program gets the events for the boards that join and leave it. What the radio takes
+/// time for takes it here too, as three boards measured (tools/measurements/wifi_boards): joining
+/// (<see cref="JoinSeconds"/>), not finding a name (<see cref="NotFoundSeconds"/>), being refused a password
+/// (<see cref="RefusedSeconds"/>), scanning a channel (<see cref="ScanChannelSeconds"/>), and noticing that the access
+/// point is gone (<see cref="LostSeconds"/>).</para>
 /// This needs the program's symbol table (FluidNC's firmware.addrinfo, an ELF file, or the table kept for
 /// CircuitPython) and the driver interface of ESP-IDF 4.4 to 6.
 /// </summary>
@@ -32,7 +39,16 @@ public sealed class WifiBridge
 
     // ESP-IDF's WIFI_EVENT identifiers, and the disconnect reasons the bridge gives.
     private const uint ScanDoneEvent = 1, StationConnectedEvent = 4, StationDisconnectedEvent = 5;
-    private const byte LeavingReason = 8, NoAccessPointReason = 201, AuthenticationFailedReason = 202;
+    private const uint AccessPointStationJoined = 14, AccessPointStationLeft = 15;
+
+    // wifi_err_reason_t: ASSOC_LEAVE, 4WAY_HANDSHAKE_TIMEOUT (what a wrong WPA2 password ends in), STA_LEAVING (leaving
+    // while not joined), BEACON_TIMEOUT, NO_AP_FOUND.
+    private const byte LeavingReason = 8, WrongPasswordReason = 15, NotJoinedReason = 36, LostReason = 200,
+        NoAccessPointReason = 201;
+
+    /// <summary>What the driver takes, in seconds: medians of tools/measurements/wifi_boards.</summary>
+    public const double JoinSeconds = 0.1, NotFoundSeconds = 2.41, RefusedSeconds = 3.05, ScanChannelSeconds = 0.2,
+        LostSeconds = 8.45;
     private const uint NotConnectedError = 0x300F; // ESP_ERR_WIFI_NOT_CONNECT
 
     // The part of wifi_ap_record_t that ESP-IDF 4.4 to 6 share: up to the end of the country.
@@ -56,7 +72,20 @@ public sealed class WifiBridge
     private readonly uint malloc, free, post;
     private uint wifiEventBase, wifiEventVariable;
     private bool associated;
-    private int scanResults;
+    private readonly List<ScannedNetwork> scanResults = [];
+    private readonly WirelessNetwork network;
+    private readonly uint setMode;
+
+    // What the driver has yet to tell the program, by the board's time.
+    private readonly List<(double At, bool OfStation, Func<HookContext, IEnumerable<FirmwareRequest>> Tell)> pending = [];
+
+    /// <summary>What the station is doing about joining: a disconnect answers differently while it looks for a name
+    /// (STA_LEAVING, also after it found none), while it joins (ASSOC_LEAVE), and when it has given up (nothing).</summary>
+    private enum Search { None, Looking, Joining }
+
+    private Search search;
+
+    private sealed record ScannedNetwork(string Ssid, byte[] Mac, byte Channel, byte Authentication);
 
     /// <summary>The symbols the bridge needs, of which the program's table lacks one or more; empty if it has them
     /// all.</summary>
@@ -65,6 +94,30 @@ public sealed class WifiBridge
     /// <summary>Whether the program's access point is up (the driver has started it and the program registered its
     /// receive function), so the <see cref="VirtualStation"/> can join it.</summary>
     public bool AccessPointUp => null != accessPointLink && 0 != accessPointLink.Receive;
+
+    /// <summary>The name and password of the program's access point, once the program has set them.</summary>
+    public string? AccessPointSsid { get; private set; }
+
+    private string accessPointPassword = "";
+    private byte accessPointChannel = 1;
+
+    /// <summary>The station's MAC address, and the access point's, the next one.</summary>
+    public byte[] StationMac { get; }
+
+    public byte[] AccessPointMac { get; }
+
+    /// <summary>The board whose access point this one's station has joined; null for the router or none.</summary>
+    internal WifiBridge? JoinedBoard { get; private set; }
+
+    internal bool OnRouter => associated && null == JoinedBoard;
+
+    /// <summary>The name of the network the station has joined.</summary>
+    internal string? JoinedSsid { get; private set; }
+
+    /// <summary>Called with a sentence about what this board's Wi-Fi did.</summary>
+    public event Action<string>? Log;
+
+    internal void Tell(string text) => Log?.Invoke(text);
 
     /// <summary>Whether the program's station has joined the <see cref="VirtualAccessPoint"/>.</summary>
     public bool Associated => associated;
@@ -94,9 +147,21 @@ public sealed class WifiBridge
     }
 
     public WifiBridge(WifiChip chip, FirmwareSymbols symbols, VirtualAccessPoint? accessPoint, VirtualStation? station)
+        : this(chip, symbols, new WirelessNetwork(accessPoint), station)
+    {
+    }
+
+    /// <summary>Puts a program on <paramref name="network"/>, which other boards may share, and, if given,
+    /// <paramref name="station"/> on the program's access point.</summary>
+    public WifiBridge(WifiChip chip, FirmwareSymbols symbols, WirelessNetwork network, VirtualStation? station)
     {
         this.chip = chip;
+        this.network = network;
+        var accessPoint = network.Router;
         this.accessPoint = accessPoint;
+        StationMac = chip.Mac();
+        AccessPointMac = [.. StationMac];
+        ++AccessPointMac[5];
         if (null != accessPoint) stationLink = new Link(accessPoint);
         if (null != station) accessPointLink = new Link(station);
         hooks = new FirmwareHooks(chip.Cores, chip.Read8);
@@ -141,17 +206,27 @@ public sealed class WifiBridge
         }
         Missing = missing;
         if (0 < missing.Count) return;
-        // A host's frames wait for the interface to be up; before that, they are lost, as on the air.
-        foreach (var link in new[] { stationLink, accessPointLink })
-            if (null != link) link.Host.Transmit = frame =>
-            {
-                if (0 != link.Receive) link.ToBoard.Enqueue(frame);
-            };
+        network.Add(this);
+        if (null != accessPointLink) accessPointLink.Host.Transmit = frame =>
+        {
+            if (!network.FromAccessPoint(this, frame)) DeliverToAccessPoint(frame);
+        };
+        if (null != station) station.Log += Tell;
+        setMode = Optional("esp_wifi_set_mode");
+        if (0 != setMode && null != accessPointLink) hooks.Hook(setMode, SetMode);
         hooks.Hook(register, Register);
         hooks.Hook(transmit, Transmit);
         if (0 != transmitByReference) hooks.Hook(transmitByReference, Transmit);
         hooks.Hook(release, Release);
         hooks.Hook(fetch, Deliver);
+        // ppTxqEmpty(void): before it stops, the driver waits until the radio has sent what is queued (an access point's
+        // beacons among it). Nothing takes frames from the queue here: they count as sent.
+        uint transmitQueueEmpty = Optional("ppTxqEmpty");
+        if (0 != transmitQueueEmpty) hooks.Hook(transmitQueueEmpty, _ => [HookContext.Return(1)]);
+        // ieee80211_hostap_send_beacon_process(...) queues an access point's beacon and marks it as on its way until the
+        // radio reports it sent; an access point started again waits for that. No beacon is queued here.
+        uint sendBeacon = Optional("ieee80211_hostap_send_beacon_process");
+        if (0 != sendBeacon) hooks.Hook(sendBeacon, _ => [HookContext.Return(0)]);
         if (null != accessPoint)
         {
             // WIFI_EVENT, the event base, is a variable holding the address of the string "WIFI_EVENT". Without the
@@ -189,16 +264,23 @@ public sealed class WifiBridge
         chip.OnReboot(() =>
         {
             hooks.Clear();
-            associated = false;
-            scanResults = 0;
+            LeaveNetwork();
+            LoseStations();
+            pending.Clear();
+            search = Search.None;
+            idfVersion = null;
+            stackMailbox = 0;
+            AccessPointSsid = null;
+            scanResults.Clear();
             buffers.Clear();
             foreach (var link in new[] { stationLink, accessPointLink })
             {
                 if (null == link) continue;
                 link.Receive = 0;
                 link.ToBoard.Clear();
-                link.Host.Reset();
             }
+            network.Router?.Reset(StationMac);
+            accessPointLink?.Host.Reset();
         });
     }
 
@@ -218,6 +300,7 @@ public sealed class WifiBridge
         uint networkInterface = context.Arguments[0];
         if (LinkOf(networkInterface) is not { } link) yield break;
         link.Receive = context.Arguments[1];
+        if (AccessPointInterface == networkInterface && AccessPointUp) network.AccessPointStarted(this);
         if (StationInterface == networkInterface) yield return HookContext.Return(0);
     }
 
@@ -231,7 +314,13 @@ public sealed class WifiBridge
         {
             var frame = chip.Read(context.Arguments[1], (int)(context.Arguments[2] & 0xFFFF));
             ++FramesFromBoard;
-            link.Host.Receive(frame, Now);
+            if (AccessPointInterface == networkInterface)
+            {
+                bool toBoard = network.FromAccessPoint(this, frame);
+                if (!toBoard) link.Host.Receive(frame, Now);
+            }
+            else if (JoinedBoard is { } host) network.ToAccessPoint(host, this, frame, Now);
+            else network.ToRouter(this, frame, Now);
         }
         yield return HookContext.Return(0);
     }
@@ -245,10 +334,20 @@ public sealed class WifiBridge
         yield return HookContext.Return(0);
     }
 
-    // sys_arch_mbox_fetch(...): before the task waits, the hosts' frames go in.
+    // The network stack's own mailbox, which its thread waits on: the first one fetched, before any socket exists.
+    private uint stackMailbox;
+
+    // The stack's thread waits this long at most (a whole tick at 100 Hz) before it looks for frames again.
+    private const uint LongestWaitMilliseconds = 10;
+
+    // sys_arch_mbox_fetch(sys_mbox_t *mbox, void **msg, u32_t timeout): before the task waits, the hosts' frames go in.
+    // The stack's thread waits until its next timer is due, and only then would it see a frame that comes meanwhile; a
+    // radio's frames wake it, so here its wait is cut short, which it takes as a timer to look at.
     private IEnumerable<FirmwareRequest> Deliver(HookContext context)
     {
+        if (0 == stackMailbox) stackMailbox = context.Arguments[0];
         Poll();
+        foreach (var request in TellPending(context)) yield return request;
         int delivered = 0;
         foreach (var link in new[] { stationLink, accessPointLink })
         {
@@ -266,6 +365,9 @@ public sealed class WifiBridge
                 yield return HookContext.Call(link.Receive, buffer, (uint)frame.Length, buffer);
             }
         }
+        // A timeout of 0 waits for ever, and its caller does not expect to be woken without a message.
+        if (stackMailbox == context.Arguments[0] && LongestWaitMilliseconds < context.Arguments[2])
+            context.Core.SetA(4, LongestWaitMilliseconds);
     }
 
     // esp_event_handler_register(base, ...) and the others: the address of the string "WIFI_EVENT" is the base.
@@ -288,6 +390,17 @@ public sealed class WifiBridge
             RequestedSsid = CString(chip.Read(context.Arguments[1], 32));
             RequestedPassword = CString(chip.Read(context.Arguments[1] + 32, 64));
         }
+        else if (AccessPointInterface == context.Arguments[0])
+        {
+            // wifi_ap_config_t: ssid[32], password[64], ssid_len (0: the name ends in a 0), channel (0: any).
+            uint config = context.Arguments[1];
+            byte length = chip.Read8(config + 96), channel = chip.Read8(config + 97);
+            byte[] name = chip.Read(config, 32);
+            AccessPointSsid = 0 < length && 32 >= length ? Encoding.UTF8.GetString(name, 0, length) : CString(name);
+            accessPointPassword = CString(chip.Read(config + 32, 64));
+            accessPointChannel = 0 == channel ? (byte)1 : channel;
+            if (AccessPointUp) network.AccessPointStarted(this);
+        }
         yield break;
     }
 
@@ -304,66 +417,196 @@ public sealed class WifiBridge
         return ssid;
     }
 
-    // esp_wifi_connect(void): joins the access point if the name and password suit it, and posts the event.
+    // esp_wifi_connect(void): looks for the network, joins it if the password suits it, and posts the event.
     private IEnumerable<FirmwareRequest> Connect(HookContext context)
     {
-        var ap = accessPoint!;
-        if (associated)
+        if (!associated)
         {
-            yield return HookContext.Return(0);
-            yield break;
+            pending.RemoveAll(entry => entry.OfStation);
+            string ssid = RequestedSsid ?? "", password = RequestedPassword ?? "";
+            var host = network.AccessPointNamed(ssid, this);
+            byte reason = null != host
+                ? 0 < host.accessPointPassword.Length && host.accessPointPassword != password ? WrongPasswordReason : (byte)0
+                : accessPoint!.Refuses(ssid, password) switch
+                {
+                    VirtualAccessPoint.Refusal.UnknownNetwork => NoAccessPointReason,
+                    VirtualAccessPoint.Refusal.WrongPassword => WrongPasswordReason,
+                    _ => (byte)0,
+                };
+            search = NoAccessPointReason == reason ? Search.Looking : Search.Joining;
+            if (0 == reason) TellLater(JoinSeconds, true, next => Join(next, host));
+            else
+                TellLater(NoAccessPointReason == reason ? NotFoundSeconds : RefusedSeconds, true, next =>
+                {
+                    Say($"The access point refused the board's request to join \"{ssid}\": " +
+                        (NoAccessPointReason == reason ? "there is no network of that name." : "the password is wrong."));
+                    if (WrongPasswordReason == reason) search = Search.None;
+                    return PostDisconnected(next, reason);
+                });
         }
-        byte reason = ap.Refuses(RequestedSsid ?? "", RequestedPassword ?? "") switch
-        {
-            VirtualAccessPoint.Refusal.UnknownNetwork => NoAccessPointReason,
-            VirtualAccessPoint.Refusal.WrongPassword => AuthenticationFailedReason,
-            _ => 0,
-        };
-        var ssid = RequestedSsidBytes();
-        if (0 != reason)
-        {
-            ap.Report($"The access point refused the board's request to join \"{RequestedSsid}\": " +
-                (NoAccessPointReason == reason ? "it has another network name." : "the password is wrong."));
-            foreach (var request in PostDisconnected(context, ssid, reason)) yield return request;
-            yield return HookContext.Return(0);
-            yield break;
-        }
+        yield return HookContext.Return(0);
+    }
+
+    private void Say(string text)
+    {
+        accessPoint?.Report(text);
+        Tell(text);
+    }
+
+    private IEnumerable<FirmwareRequest> Join(HookContext context, WifiBridge? host)
+    {
+        // The board's access point may have stopped meanwhile.
+        if (associated || (null != host && !host.AccessPointUp)) return associated ? [] : PostDisconnected(context, NoAccessPointReason);
         // wifi_event_sta_connected_t: ssid[32], ssid_len, bssid[6], channel, authmode (int, at 40), aid (at 44, since
         // ESP-IDF 5).
+        var ssid = RequestedSsidBytes();
         var data = new byte[48];
         ssid.CopyTo(data, 0);
         data[32] = (byte)ssid.Length;
-        ap.Mac.CopyTo(data, 33);
-        data[39] = VirtualAccessPoint.Channel;
-        data[40] = ap.AuthenticationMode(RequestedPassword ?? "");
-        data[44] = 1;
+        (host?.AccessPointMac ?? accessPoint!.Mac).CopyTo(data, 33);
+        data[39] = host?.accessPointChannel ?? VirtualAccessPoint.Channel;
+        data[40] = JoinedAuthentication(host);
         associated = true;
-        ap.Report($"The board joined the network \"{RequestedSsid}\".");
-        foreach (var request in Post(context, StationConnectedEvent, data)) yield return request;
-        yield return HookContext.Return(0);
+        search = Search.None;
+        JoinedBoard = host;
+        JoinedSsid = RequestedSsid;
+        data[44] = null == host ? (byte)1 : host.Admit(this);
+        Say($"The board joined the network \"{RequestedSsid}\"{(null == host ? "" : " of another board")}.");
+        return Post(context, StationConnectedEvent, data);
     }
+
+    // wifi_auth_mode_t: open without a password, WPA2-PSK with one.
+    private byte JoinedAuthentication(WifiBridge? host) =>
+        null == host ? accessPoint!.AuthenticationMode(RequestedPassword ?? "") : host.OwnAuthentication;
+
+    private byte OwnAuthentication => 0 == accessPointPassword.Length ? (byte)0 : (byte)3;
+
+    // The boards on this one's access point, by association number (from 1).
+    private readonly SortedDictionary<byte, WifiBridge> stations = [];
+
+    // wifi_event_ap_staconnected_t: mac[6], aid, is_mesh_child.
+    private byte Admit(WifiBridge station)
+    {
+        byte number = 1;
+        while (stations.ContainsKey(number)) ++number;
+        stations[number] = station;
+        TellLater(0, false, next => Post(next, AccessPointStationJoined, [.. station.StationMac, number, 0]));
+        return number;
+    }
+
+    // wifi_event_ap_stadisconnected_t: as when joined, and since ESP-IDF 5 the reason (16 bits, at 8).
+    private void Dismiss(WifiBridge station)
+    {
+        foreach (var (number, joined) in stations)
+        {
+            if (station != joined) continue;
+            stations.Remove(number);
+            TellLater(0, false, next => Post(next, AccessPointStationLeft, [.. station.StationMac, number, 0, LeavingReason, 0, 0, 0]));
+            return;
+        }
+    }
+
+    private void LeaveNetwork()
+    {
+        JoinedBoard?.Dismiss(this);
+        JoinedBoard = null;
+        JoinedSsid = null;
+        associated = false;
+    }
+
+    /// <summary>The access point is gone: nothing more passes, and the station notices after
+    /// <paramref name="seconds"/>.</summary>
+    internal void LoseAccessPoint(double seconds)
+    {
+        LeaveNetwork();
+        if (null != stationLink) stationLink.ToBoard.Clear();
+        TellLater(seconds, true, next =>
+        {
+            stationLink!.Receive = 0;
+            return PostDisconnected(next, LostReason);
+        });
+    }
+
+    /// <summary>This board's access point stops.</summary>
+    private void LoseStations()
+    {
+        foreach (var station in stations.Values.ToArray()) station.LoseAccessPoint(LostSeconds);
+        stations.Clear();
+        if (null != accessPointLink) accessPointLink.Receive = 0;
+    }
+
+    // esp_wifi_set_mode(wifi_mode_t mode): bit 1 is the access point. Without it, the access point stops; then the
+    // driver's own runs.
+    private IEnumerable<FirmwareRequest> SetMode(HookContext context)
+    {
+        if (0 == (context.Arguments[0] & 2) && AccessPointUp) LoseStations();
+        yield break;
+    }
+
+    private void TellLater(double seconds, bool ofStation, Func<HookContext, IEnumerable<FirmwareRequest>> tell) =>
+        pending.Add((Now + seconds, ofStation, tell));
+
+    private IEnumerable<FirmwareRequest> TellPending(HookContext context)
+    {
+        while (0 < pending.Count)
+        {
+            int next = pending.FindIndex(entry => entry.At <= Now);
+            if (0 > next) yield break;
+            var tell = pending[next].Tell;
+            pending.RemoveAt(next);
+            foreach (var request in tell(context)) yield return request;
+        }
+    }
+
+    internal void DeliverToStation(byte[] frame)
+    {
+        // Frames wait for the interface to be up; before that, they are lost, as on the air.
+        if (stationLink is { Receive: not 0 } link && associated) link.ToBoard.Enqueue(frame);
+    }
+
+    internal void DeliverToAccessPoint(byte[] frame)
+    {
+        if (accessPointLink is { Receive: not 0 } link) link.ToBoard.Enqueue(frame);
+    }
+
+    internal bool IsStationHost(ReadOnlySpan<byte> mac) => accessPointLink is { } link && mac.SequenceEqual(link.Host.Mac);
+
+    internal void DeliverToStationHost(ReadOnlySpan<byte> frame, double now) => accessPointLink?.Host.Receive(frame, now);
 
     // esp_wifi_disconnect(void): leaves the access point, and posts the event.
     private IEnumerable<FirmwareRequest> Disconnect(HookContext context)
     {
+        pending.RemoveAll(entry => entry.OfStation);
+        if (!associated && Search.None != search)
+            foreach (var request in PostDisconnected(context, Search.Looking == search ? NotJoinedReason : LeavingReason))
+                yield return request;
+        search = Search.None;
         foreach (var request in Leave(context)) yield return request;
         yield return HookContext.Return(0);
     }
 
-    // esp_wifi_stop(void): leaves the access point first, as the driver does; then the driver's own runs.
-    private IEnumerable<FirmwareRequest> Stop(HookContext context) => Leave(context);
+    // esp_wifi_stop(void): leaves the access point and stops its own first, as the driver does; then the driver's own
+    // runs.
+    private IEnumerable<FirmwareRequest> Stop(HookContext context)
+    {
+        LoseStations();
+        pending.RemoveAll(entry => entry.OfStation);
+        search = Search.None;
+        return Leave(context);
+    }
 
     private IEnumerable<FirmwareRequest> Leave(HookContext context)
     {
         if (!associated) yield break;
-        associated = false;
+        LeaveNetwork();
         stationLink!.Receive = 0;
-        foreach (var request in PostDisconnected(context, RequestedSsidBytes(), LeavingReason)) yield return request;
+        foreach (var request in PostDisconnected(context, LeavingReason)) yield return request;
     }
 
     // wifi_event_sta_disconnected_t: ssid[32], ssid_len, bssid[6], reason (at 39), rssi (at 40, since ESP-IDF 5).
-    private IEnumerable<FirmwareRequest> PostDisconnected(HookContext context, byte[] ssid, byte reason)
+    private IEnumerable<FirmwareRequest> PostDisconnected(HookContext context, byte reason)
     {
+        var ssid = RequestedSsidBytes();
         var data = new byte[44];
         ssid.CopyTo(data, 0);
         data[32] = (byte)ssid.Length;
@@ -395,27 +638,38 @@ public sealed class WifiBridge
     private string ScannedSsid => accessPoint!.Ssid ?? RequestedSsid ?? VirtualAccessPoint.DefaultSsid;
 
     // esp_wifi_scan_start(const wifi_scan_config_t *config, bool block): config holds the network name to look for (a
-    // pointer, at 0; 0 for any) and the channel (at 8; 0 for all). The access point is found if it matches; the scan
-    // is over at once, and posts WIFI_EVENT_SCAN_DONE (wifi_event_sta_scan_done_t: status, number, scan_id).
+    // pointer, at 0; 0 for any) and the channel (at 8; 0 for all). The router and the other boards' access points that
+    // match are found, and WIFI_EVENT_SCAN_DONE follows (wifi_event_sta_scan_done_t: status, number, scan_id) when the
+    // channels have been listened to. A program that has the call wait gets the results at once.
     private IEnumerable<FirmwareRequest> StartScan(HookContext context)
     {
         uint config = context.Arguments[0];
-        bool found = true;
+        string? wanted = null;
+        byte channel = 0;
         if (0 != config)
         {
             uint name = chip.Read32(config);
-            byte channel = chip.Read8(config + 8);
-            if (0 != channel && VirtualAccessPoint.Channel != channel) found = false;
-            if (0 != name && CString(chip.Read(name, 33)) != ScannedSsid) found = false;
+            if (0 != name) wanted = CString(chip.Read(name, 33));
+            channel = chip.Read8(config + 8);
         }
-        scanResults = found ? 1 : 0;
+        scanResults.Clear();
+        scanResults.Add(new(ScannedSsid, accessPoint!.Mac, VirtualAccessPoint.Channel, accessPoint.AuthenticationMode(RequestedPassword ?? "")));
+        foreach (var host in network.OtherAccessPoints(this))
+        {
+            // The router takes any name: it is not listed again under a name that is a board's.
+            if (null == accessPoint.Ssid && scanResults[0].Ssid == host.AccessPointSsid) scanResults[0] = scanResults[0] with { Ssid = VirtualAccessPoint.DefaultSsid };
+            scanResults.Add(new(host.AccessPointSsid!, host.AccessPointMac, host.accessPointChannel, host.OwnAuthentication));
+        }
+        scanResults.RemoveAll(found => (null != wanted && 0 < wanted.Length && wanted != found.Ssid) || (0 != channel && channel != found.Channel));
+        if (1 < scanResults.Count && 0 == RecordSize) scanResults.RemoveRange(1, scanResults.Count - 1);
         var data = new byte[8];
-        data[4] = (byte)scanResults;
-        foreach (var request in Post(context, ScanDoneEvent, data)) yield return request;
+        data[4] = (byte)scanResults.Count;
+        double seconds = 0 != context.Arguments[1] ? 0 : ScanChannelSeconds * (0 == channel ? 14 : 1);
+        TellLater(seconds, false, next => Post(next, ScanDoneEvent, data));
         yield return HookContext.Return(0);
     }
 
-    // esp_wifi_scan_stop(void): the scan is over already.
+    // esp_wifi_scan_stop(void)
     private IEnumerable<FirmwareRequest> StopScan(HookContext context)
     {
         yield return HookContext.Return(0);
@@ -424,21 +678,63 @@ public sealed class WifiBridge
     // esp_wifi_scan_get_ap_num(uint16_t *number)
     private IEnumerable<FirmwareRequest> CountScanned(HookContext context)
     {
-        chip.Write(context.Arguments[0], [(byte)scanResults, 0]);
+        chip.Write(context.Arguments[0], [(byte)scanResults.Count, 0]);
         yield return HookContext.Return(0);
     }
 
     // esp_wifi_scan_get_ap_records(uint16_t *number, wifi_ap_record_t *records): the records found, at most *number;
-    // the driver's list is then empty. With one record at most, its length in each ESP-IDF version does not matter.
+    // the driver's list is then empty.
     private IEnumerable<FirmwareRequest> ListScanned(HookContext context)
     {
         uint number = context.Arguments[0];
         int wanted = chip.Read8(number) | chip.Read8(number + 1) << 8;
-        int given = Math.Min(wanted, scanResults);
-        if (0 < given) WriteRecord(context.Arguments[1], ScannedSsid);
+        int given = Math.Min(wanted, scanResults.Count);
+        for (int i = 0; given > i; ++i) WriteRecord(context.Arguments[1] + (uint)(i * RecordSize), scanResults[i]);
         chip.Write(number, [(byte)given, 0]);
-        scanResults = 0;
+        scanResults.Clear();
         yield return HookContext.Return(0);
+    }
+
+    // esp_app_desc_t: its magic number, and the ESP-IDF version the program was built with (idf_ver, 32 bytes at 112).
+    // It starts the application's read-only data, 0x20 bytes into one of the 64 KB pages mapped from flash.
+    private const uint ReadOnlyData = 0x3C00_0020, FlashPage = 0x1_0000, ApplicationMagic = 0xABCD_5432;
+    private const int ReadOnlyPages = 256;
+
+    private string? idfVersion;
+
+    /// <summary>The ESP-IDF version the program was built with ("v5.5.1"); empty if it does not say.</summary>
+    private string IdfVersion
+    {
+        get
+        {
+            for (uint page = 0; null == idfVersion && ReadOnlyPages > page; ++page)
+            {
+                uint at = ReadOnlyData + page * FlashPage;
+                try
+                {
+                    if (ApplicationMagic == chip.Read32(at)) idfVersion = CString(chip.Read(at + 112, 32));
+                }
+                catch (XtensaBusException)
+                {
+                    // Not mapped.
+                }
+            }
+            return idfVersion ??= "";
+        }
+    }
+
+    /// <summary>The size of the program's wifi_ap_record_t: 80 bytes in ESP-IDF 4.4 and 92 from 5.3 to 5.5, when it had
+    /// gained the HE information and the bandwidth; 0 for a version whose size is not known here, which is given one
+    /// record at most.</summary>
+    private int RecordSize
+    {
+        get
+        {
+            string version = IdfVersion.TrimStart('v');
+            return version.StartsWith("4.4", StringComparison.Ordinal) ? ApRecordShared
+                : version.StartsWith("5.3", StringComparison.Ordinal) || version.StartsWith("5.4", StringComparison.Ordinal)
+                    || version.StartsWith("5.5", StringComparison.Ordinal) ? 92 : 0;
+        }
     }
 
     // esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap_info): the access point, as a scan would report it.
@@ -449,7 +745,8 @@ public sealed class WifiBridge
             yield return HookContext.Return(NotConnectedError);
             yield break;
         }
-        WriteRecord(context.Arguments[0], RequestedSsid ?? "");
+        WriteRecord(context.Arguments[0], new(RequestedSsid ?? "", JoinedBoard?.AccessPointMac ?? accessPoint!.Mac,
+            JoinedBoard?.accessPointChannel ?? VirtualAccessPoint.Channel, JoinedAuthentication(JoinedBoard)));
         yield return HookContext.Return(0);
     }
 
@@ -457,16 +754,15 @@ public sealed class WifiBridge
     /// ssid[33] (at 6), primary (39), second (40), rssi (44), authmode (48), pairwise_cipher (52), group_cipher (56),
     /// ant (60), the phy_11b, 11g, 11n bits (64), country (68: cc[3], schan, nchan, max_tx_power, policy). ESP-IDF 5
     /// and 6 records go on (bandwidth and more); those bytes are left as the program had them.</summary>
-    private void WriteRecord(uint address, string ssid)
+    private void WriteRecord(uint address, ScannedNetwork found)
     {
         var record = new byte[ApRecordShared];
-        var ap = accessPoint!;
-        ap.Mac.CopyTo(record, 0);
-        var name = Encoding.UTF8.GetBytes(ssid);
+        found.Mac.CopyTo(record, 0);
+        var name = Encoding.UTF8.GetBytes(found.Ssid);
         Array.Copy(name, 0, record, 6, Math.Min(32, name.Length));
-        record[39] = VirtualAccessPoint.Channel;
+        record[39] = found.Channel;
         record[44] = unchecked((byte)VirtualAccessPoint.Rssi);
-        record[48] = ap.AuthenticationMode(RequestedPassword ?? "");
+        record[48] = found.Authentication;
         bool secured = 0 != record[48];
         record[52] = secured ? (byte)4 : (byte)0; // CCMP, or none
         record[56] = secured ? (byte)4 : (byte)0;
@@ -483,7 +779,8 @@ public sealed class WifiBridge
     /// the board has joined it, else from <paramref name="station"/> on the board's own access point.</summary>
     public static VirtualTcp ConnectToBoard(WifiBridge bridge, VirtualAccessPoint accessPoint, VirtualStation station,
         ushort port) =>
-        bridge.Associated && null != accessPoint.BoardAddress ? accessPoint.ConnectToBoard(port) : station.Connect(port);
+        bridge.OnRouter && null != accessPoint.AddressOf(bridge.StationMac)
+            ? accessPoint.ConnectToBoard(bridge.StationMac, port) : station.Connect(port);
 
     /// <summary>Runs the hosts' timers; the board calls this between runs, as well as the bridge on its own.</summary>
     public void Poll()

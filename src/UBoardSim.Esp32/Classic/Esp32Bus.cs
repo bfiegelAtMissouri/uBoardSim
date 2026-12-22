@@ -49,6 +49,9 @@ public sealed class Esp32Bus : IXtensaBus
     ulong pendingCycles;
     readonly byte[] mac;
 
+    /// <summary>The MAC address in eFuse.</summary>
+    public byte[] Mac => [.. mac];
+
     /// <summary>Called for each peripheral register access with the address, the value, and true for a write (for
     /// debugging).</summary>
     public Action<uint, uint, bool>? PeripheralAccess { get; set; }

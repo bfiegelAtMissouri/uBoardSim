@@ -43,6 +43,38 @@ public class FeatherViewTests
         Gui.Screenshot(window, "feather-reverse-no-firmware");
     }, layout: FeatherLayout.ReverseTft);
 
+    [Fact(DisplayName = "App: a Feather's properties set the design's Wi-Fi network, password, and board ports, which are saved, and whether other devices may connect, which is off and is not")]
+    public void WifiProperties() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var part = new UBoardSim.Circuit.PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 60, Y = 0 };
+        view.Board.Project.Parts.Add(part);
+        view.Board.Select(part);
+        Gui.Settle();
+        TextBox Box(string name) => window.GetVisualDescendants().OfType<TextBox>().First(box => name == box.Name);
+        void Enter(string name, string text)
+        {
+            var box = Box(name);
+            box.Focus();
+            box.Text = text;
+            box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            Gui.Settle();
+        }
+        Assert.Equal("80", Box("WifiPorts").Text);
+        Enter("WifiName", "Lab");
+        Enter("WifiPassword", "secret123");
+        Enter("WifiPorts", "80, 5000");
+        var share = window.GetVisualDescendants().OfType<CheckBox>().First(box => "WifiOtherDevices" == box.Name);
+        Assert.False(share.IsChecked);
+        share.IsChecked = true;
+        Gui.Screenshot(window, "feather-wifi-properties");
+        var saved = UBoardSim.Circuit.Project.FromJson(view.Board.Project.ToJson()).Wifi!;
+        Assert.Equal(("Lab", "secret123"), (saved.Name, saved.Password));
+        Assert.Equal([80, 5000], saved.Ports!);
+        Enter("WifiPorts", "80, x");
+        Assert.Equal([80, 5000], view.Board.Project.Wifi!.Ports!);
+    });
+
     [Fact(DisplayName = "App: the CIRCUITPY drive store saves, loads, replaces, and deletes the drive image")]
     public void DriveStoreRoundTrip()
     {

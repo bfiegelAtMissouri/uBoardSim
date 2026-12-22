@@ -96,6 +96,15 @@ public sealed partial class CircuitSimulation
         }
     }
 
+    private UBoardSim.Esp32.Network.WirelessNetwork? wifiNetwork;
+
+    /// <summary>The Wi-Fi the design's boards share: a router that leads to this computer's network, under the design's
+    /// network name and password (any, if it has none), and the boards' own access points.</summary>
+    public UBoardSim.Esp32.Network.WirelessNetwork WifiNetwork => wifiNetwork ??= new(
+        Project.Wifi is { Name.Length: > 0 } wifi
+            ? new UBoardSim.Esp32.Network.VirtualAccessPoint { Ssid = wifi.Name, Password = 0 == wifi.Password.Length ? null : wifi.Password }
+            : new UBoardSim.Esp32.Network.VirtualAccessPoint());
+
     /// <summary>The Feathers' pull-up resistors on SCL and SDA.</summary>
     public const double FeatherI2cPullUpOhms = 10_000;
 
@@ -117,6 +126,8 @@ public sealed partial class CircuitSimulation
                 "the design downloads it.");
             return;
         }
+        // Each board has a MAC address of its own; a chip uses four in a row.
+        byte[] mac = [0x7C, 0xDF, 0xA1, 0x00, (byte)(esps.Count / 16), (byte)(esps.Count % 16 * 16 + 1)];
         FeatherSession? session = null;
         if (null == part.Program)
         {
@@ -138,7 +149,7 @@ public sealed partial class CircuitSimulation
             }
             try
             {
-                session = new CircuitPythonFeather(rom, image, DriveFiles(ProgramPath(part.Program)), null, layout, false);
+                session = new CircuitPythonFeather(rom, image, DriveFiles(ProgramPath(part.Program)), null, layout, false, mac);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -150,7 +161,7 @@ public sealed partial class CircuitSimulation
             try
             {
                 var plan = FlashLoader.FromFile(ProgramPath(part.Program), EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize);
-                session = new FirmwareFeather(rom, plan, layout, false);
+                session = new FirmwareFeather(rom, plan, layout, false, mac);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException)
             {
@@ -158,16 +169,15 @@ public sealed partial class CircuitSimulation
             }
         }
         // With no program, the chip runs its ROM over an erased flash, as a blank board does.
-        session ??= new FirmwareFeather(rom, new FlashPlan([], "an erased flash"), layout, false);
-        // The board's Wi-Fi: an access point that takes any network name and password and leads to this computer's
-        // network. A compiled program needs its symbol table beside it (sketch.ino.elf).
+        session ??= new FirmwareFeather(rom, new FlashPlan([], "an erased flash"), layout, false, mac);
+        // The board's Wi-Fi, on the design's network. A compiled program needs its symbol table beside it (sketch.ino.elf).
         if (session is CircuitPythonFeather python)
         {
-            python.EnableWifi();
+            python.EnableWifi(WifiNetwork);
         }
         else if (null != part.Program && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
         {
-            session.EnableWifi(symbols);
+            session.EnableWifi(symbols, WifiNetwork);
         }
         var board = session.Board;
         var esp = new FeatherInCircuit(part.Id, session);

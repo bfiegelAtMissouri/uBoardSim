@@ -29,15 +29,25 @@ public sealed class VirtualStation : NetworkHost
     {
     }
 
+    /// <summary>Whether the computer joins only once <see cref="Connect"/> is called, so that a board's access point
+    /// has no guest that no one brought.</summary>
+    public bool JoinsWhenAsked { get; init; }
+
+    private bool asked;
+
     private uint BoardIp => 0 != router ? router : server;
 
     /// <summary>Opens a TCP connection to the board's <paramref name="port"/>. It connects once the station has an
     /// address.</summary>
-    public VirtualTcp Connect(ushort port) => Open(() => BoardIp, port);
+    public VirtualTcp Connect(ushort port)
+    {
+        asked = true;
+        return Open(() => BoardIp, port);
+    }
 
     private protected override void PollHost(double now)
     {
-        if (0 == address && DhcpRetrySeconds <= now - dhcpSentAt)
+        if ((asked || !JoinsWhenAsked) && 0 == address && DhcpRetrySeconds <= now - dhcpSentAt)
         {
             dhcpSentAt = now;
             if (0 == offered || !requested) SendDhcp(1, 0, 0);

@@ -1409,6 +1409,13 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   are its own view models, shown only for a processor that offers them; another processor's peripherals need panels
   of their own. The exercise file format names the 68HC11's processor modes and its register names, and has no field
   for the processor.
+  Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
+  carry the chip's names only (PB5, not an Uno's D13); a board's names belong to uBoardSim. The assemblers take the GNU
+  assembler's syntax, and the help lists what differs from the maker's own (Microchip's AVR assembler, for one). The
+  registers and the ports are open at first, and every other peripheral starts folded. The I/O register panel is one
+  panel that draws the registers and named bits a processor lists, grouped by peripheral: first the ATmega328P's, then
+  the 68HC11's in place of its own panels, keeping what those do and the names they use. The interrupt buttons and the
+  pin view come from the processor's lists too.
 - **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
   the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core is in `UBoardSim.Core` with the boards rather than in
   a core project of its own, reaches memory and I/O through read and write hooks rather than a bus interface, runs
@@ -1445,11 +1452,16 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
   - The UARTs and I2C drive and read the pins (S3-14, S3-17), as tests/Sketches/FeatherBus checks on both boards with
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
   - The STEMMA QT sensors the Feather window adds are not on the breadboard part.
-  - Wi-Fi joins at the driver's edge, as in the window (S3-24): two boards in a design do not reach each other, and
-    ESP-NOW and Bluetooth LE are not simulated.
+  - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
+    about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
+    weakens, Bluetooth LE, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
+    the bridge, which stations it has (`esp_wifi_ap_get_sta_list`, Arduino's `softAPgetStationNum`), so it reads none.
+  - A phone on this computer's network reaches a board's TCP servers when the user allows it, but not its UDP ports, and
+    it does not find the board by name (mDNS, as in http://feather.local).
   - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).
   - A wired Feather runs about 4 times slower than one with nothing wired (B2).
   On the XIAO:
+  - It has no Wi-Fi, here or in its window: the Wi-Fi bridge hooks the Xtensa cores of the ESP32 and ESP32-S3 only.
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, and
     I2C0's SDA and SCL drive it; SPI2's and the RMT's signals leave the pin undriven, so an SPI part wired on the
     breadboard does not work: SPI reaches only devices attached in code (`XiaoEsp32C3.SpiDevice`), as in its window.
@@ -1640,14 +1652,13 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. One Wi-Fi network for a design's boards, as in a room: boards that join the same name share it and reach one
-   another, this computer, and the internet; a board can join another board's own access point; and a name no access
-   point has is not found. Checked against the ESP32-S3, C3, and C6 boards at hand joining one another.
-   Then Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
-   host stacks run against, and a simulated phone in the app that scans, connects, reads, writes, and gets
-   notifications; then, if it is wanted, real phones through the computer's own Bluetooth.
-2. U1, uCSim: the ATmega328P (with U2's move of the AVR core to the processor pattern) behind the processor
+1. U1, uCSim: the ATmega328P (with U2's move of the AVR core to the processor pattern) behind the processor
    interface.
+2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
+   host stacks run against, and a simulated phone in the app that scans, connects, reads, writes, and gets
+   notifications; then real phones and phone emulators through the computer's own Bluetooth, since students write
+   phone apps of their own, of any kind, against the simulated board: standard scanning, connecting, services,
+   pairing, and notifications have to work without knowing the app.
 3. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the

@@ -97,6 +97,7 @@ public sealed class FeatherView : UserControl
     private readonly Button reloadButton = new() { Content = "Reload", IsEnabled = false };
     private readonly Button pythonButton = new() { Content = "CircuitPython", IsEnabled = false };
     private readonly Button webButton = new() { Content = "Open in browser", IsVisible = false };
+    private readonly CheckBox otherDevicesBox = new() { Name = "OtherDevices", Content = "Other devices", VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox portsBox = new() { Text = "80", Width = 90, VerticalAlignment = VerticalAlignment.Center };
     private ushort[] forwardedPorts = [80];
     private Esp32.Network.PortForwarder? forwarder;
@@ -238,6 +239,14 @@ public sealed class FeatherView : UserControl
         };
         ToolTip.SetTip(webButton, "Open the board's port 80 in this computer's browser: CircuitPython's web workflow (with CIRCUITPY_WEB_API_PASSWORD in settings.toml) or a program's own web server");
         DetachedFromVisualTree += (_, _) => DropWifi();
+        ToolTip.SetTip(otherDevicesBox, "Let phones and other computers on this computer's network reach the board's ports too: anyone on the network can. It is not saved.");
+        otherDevicesBox.IsVisible = !OperatingSystem.IsBrowser();
+        otherDevicesBox.IsCheckedChanged += (_, _) =>
+        {
+            if (null == accessPoint || feather is not { } session) return;
+            Forward(session);
+            Status(ForwardingNote().TrimStart());
+        };
         portsBox.LostFocus += (_, _) => ApplyPorts();
         portsBox.KeyDown += (_, e) =>
         {
@@ -246,7 +255,7 @@ public sealed class FeatherView : UserControl
         ToolTip.SetTip(portsBox, "The board's TCP ports to forward to this computer, separated by commas, so a server on the board can be reached at localhost (a port this computer will not give is 8000 more)");
         var portsLabel = new TextBlock { Text = "Ports", VerticalAlignment = VerticalAlignment.Center };
 
-        foreach (var control in new Control[] { runButton, resetButton }.Concat(boardButtons).Concat(new Control[] { loadButton, reloadButton, pythonButton, portsLabel, portsBox, webButton, statusText }))
+        foreach (var control in new Control[] { runButton, resetButton }.Concat(boardButtons).Concat(new Control[] { loadButton, reloadButton, pythonButton, portsLabel, portsBox, otherDevicesBox, webButton, statusText }))
         {
             if (compiled && pythonButton == control) continue;
             toolbar.Children.Add(control);
@@ -1301,7 +1310,7 @@ public sealed class FeatherView : UserControl
         forwarder = null;
         try
         {
-            forwarder = new Esp32.Network.PortForwarder(session.ConnectToBoard, forwardedPorts);
+            forwarder = new Esp32.Network.PortForwarder(session.ConnectToBoard, forwardedPorts, true == otherDevicesBox.IsChecked);
         }
         catch (PlatformNotSupportedException)
         {
@@ -1316,9 +1325,7 @@ public sealed class FeatherView : UserControl
     /// <summary>Where the forwarded ports are, for the status line.</summary>
     private string ForwardingNote()
     {
-        if (forwarder is not { } current || 0 == current.LocalPorts.Count) return "";
-        var places = current.LocalPorts.OrderBy(p => p.Key).Select(p => p.Key == p.Value ? $"{p.Key}" : $"{p.Key} at {p.Value}");
-        return $" Board ports on this computer (localhost): {string.Join(", ", places)}.";
+        return forwarder is { } current ? MainView.WhereForwarded(current, true == otherDevicesBox.IsChecked) : "";
     }
 
     /// <summary>Reads the Ports box and forwards those ports.</summary>

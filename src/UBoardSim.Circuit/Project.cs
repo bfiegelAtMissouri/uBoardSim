@@ -111,6 +111,9 @@ public sealed class Project
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ViewRotation { get; set; }
 
+    /// <summary>The Wi-Fi network around the design's boards; null for one that takes any name and password.</summary>
+    public WifiSettings? Wifi { get; set; }
+
     /// <summary>Where the schematic view shows parts the user moved, by part id; other parts are placed
     /// automatically. Connections are never stored here: the schematic is drawn from the nets.</summary>
     public Dictionary<string, GridPoint>? SchematicPlaces { get; set; }
@@ -163,3 +166,15 @@ public sealed class Project
 [JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(string))]
 internal sealed partial class ProjectJson : JsonSerializerContext;
+
+/// <summary>The Wi-Fi network of a design: the name its router answers to, and its password (empty to take any). A
+/// board that asks for another name does not find it, and one with another password is refused.</summary>
+public sealed class WifiSettings
+{
+    public string Name { get; set; } = "";
+
+    public string Password { get; set; } = "";
+
+    /// <summary>The TCP ports of the boards that are offered on this computer; null for port 80 alone.</summary>
+    public List<ushort>? Ports { get; set; }
+}

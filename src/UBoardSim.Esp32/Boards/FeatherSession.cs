@@ -51,10 +51,11 @@ public abstract class FeatherSession
     /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT.</param>
     /// <param name="sensors">Whether the sensors are on the STEMMA QT connector; on a breadboard, the parts placed
     /// there are the board's company instead.</param>
+    /// <param name="mac">The board's MAC address; null for the default.</param>
     protected FeatherSession(byte[] romElf, Action<FeatherEsp32S3Tft> prepare, bool serialJtag,
-        FeatherLayout? layout = null, bool sensors = true)
+        FeatherLayout? layout = null, bool sensors = true, byte[]? mac = null)
     {
-        Board = new FeatherEsp32S3Tft(romElf, null, layout);
+        Board = new FeatherEsp32S3Tft(romElf, mac, layout);
         Light = new Ltr390(() => (double)Board.Chip.Cycles / Esp32S3Peripherals.CpuHz);
         prepare(Board);
         if (sensors)
@@ -98,13 +99,19 @@ public abstract class FeatherSession
     /// the program to join, and a computer to join the program's own access point if it starts one, using the
     /// program's symbol table (see <see cref="Network.WifiBridge"/>). Returns the names the table lacks, empty if the
     /// bridge is in place.</summary>
-    public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.VirtualAccessPoint? accessPoint = null)
+    public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.VirtualAccessPoint? accessPoint = null) =>
+        EnableWifi(symbols, new Network.WirelessNetwork(accessPoint ?? new Network.VirtualAccessPoint()), new Network.VirtualStation());
+
+    /// <summary>Puts the board on <paramref name="network"/>, which other boards may share, as the other overload puts
+    /// it on one of its own. The computer joins the board's own access point only when something on it connects.</summary>
+    public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.WirelessNetwork network) =>
+        EnableWifi(symbols, network, new Network.VirtualStation { JoinsWhenAsked = true });
+
+    private IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.WirelessNetwork network, Network.VirtualStation station)
     {
-        accessPoint ??= new Network.VirtualAccessPoint();
-        var station = new Network.VirtualStation();
-        var bridge = new Network.WifiBridge(Board.Chip, symbols, accessPoint, station);
+        var bridge = new Network.WifiBridge(Network.WifiChip.Of(Board.Chip), symbols, network, station);
         if (0 < bridge.Missing.Count) return bridge.Missing;
-        AccessPoint = accessPoint;
+        AccessPoint = network.Router;
         Station = station;
         Wifi = bridge;
         return [];
@@ -132,8 +139,10 @@ public sealed class FirmwareFeather : FeatherSession
 
     /// <param name="layout">Which Feather; null for the Feather ESP32-S3 TFT.</param>
     /// <param name="sensors">Whether the sensors are on the STEMMA QT connector.</param>
-    public FirmwareFeather(byte[] romElf, FlashPlan plan, FeatherLayout? layout = null, bool sensors = true) : base(romElf, board =>
+    /// <param name="mac">The board's MAC address; null for the default.</param>
+    public FirmwareFeather(byte[] romElf, FlashPlan plan, FeatherLayout? layout = null, bool sensors = true,
+        byte[]? mac = null) : base(romElf, board =>
     {
         foreach (var part in plan.Parts) board.LoadFlash(part.Offset, part.Data);
-    }, true, layout, sensors) => Plan = plan;
+    }, true, layout, sensors, mac) => Plan = plan;
 }

@@ -15,6 +15,9 @@ public sealed class WifiChip
 
     public required Action<uint, byte> Write8 { get; init; }
 
+    /// <summary>The MAC address in the chip's eFuse, its station's; its access point's is the next one.</summary>
+    public required Func<byte[]> Mac { get; init; }
+
     /// <summary>Emulated seconds since the chip started.</summary>
     public required Func<double> Seconds { get; init; }
 
@@ -46,6 +49,7 @@ public sealed class WifiChip
         Cores = chip.Cores,
         Read8 = chip.Bus.Read8,
         Write8 = chip.Bus.Write8,
+        Mac = () => chip.Bus.Mac,
         Seconds = () => (double)chip.Cycles / Classic.Esp32Peripherals.ReferenceHz,
         OnReboot = action => chip.Rebooted += action,
         InstructionRamLow = 0x4008_0000,
@@ -57,6 +61,7 @@ public sealed class WifiChip
         Cores = chip.Cores,
         Read8 = chip.Bus.Read8,
         Write8 = chip.Bus.Write8,
+        Mac = () => chip.Bus.Mac,
         Seconds = () => (double)chip.Cycles / Esp32S3Peripherals.CpuHz,
         OnReboot = action => chip.Rebooted += action,
         InstructionRamLow = 0x4037_8000,

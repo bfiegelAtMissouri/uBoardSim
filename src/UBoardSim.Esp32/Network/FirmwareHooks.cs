@@ -19,7 +19,8 @@ public sealed record ReturnRequest(uint Value) : FirmwareRequest;
 /// <summary>What a host routine sees of the hooked call: its arguments, the core, and the last call's result.</summary>
 public sealed class HookContext(XtensaCpu core, uint[] arguments)
 {
-    public XtensaCpu Core { get; } = core;
+    /// <summary>The core the task runs on now: a call the routine made may have returned on the other one.</summary>
+    public XtensaCpu Core { get; internal set; } = core;
 
     /// <summary>The hooked function's arguments, a2 to a7 as it was entered.</summary>
     public uint[] Arguments { get; } = arguments;
@@ -37,16 +38,16 @@ public sealed class HookContext(XtensaCpu core, uint[] arguments)
 /// for the Xtensa cores). A routine is hooked at the instruction after the function's ENTRY, where its arguments are
 /// in a2 to a7. It may call firmware functions in turn (as CALL8 from the hooked function, returning to the same
 /// instruction, so the routine continues where it left off) and then either return from the hooked function or let
-/// the function run. Each run of a routine is told apart by the core and its stack pointer, so tasks that enter the
-/// same function each get their own.
+/// the function run. Each run of a routine is told apart by its stack pointer, so tasks that enter the same function
+/// each get their own, and a task that moves to the other core during a call goes on with its own there.
 /// </summary>
 public sealed class FirmwareHooks
 {
     private readonly IReadOnlyList<XtensaCpu> cores;
     private readonly Func<uint, byte> read;
-    private readonly Dictionary<(XtensaCpu, uint), IEnumerator<FirmwareRequest>> running = [];
-    private readonly Dictionary<(XtensaCpu, uint), HookContext> contexts = [];
-    private readonly Dictionary<(XtensaCpu, uint), CallRequest> waiting = [];
+    private readonly Dictionary<uint, IEnumerator<FirmwareRequest>> running = [];
+    private readonly Dictionary<uint, HookContext> contexts = [];
+    private readonly Dictionary<uint, CallRequest> waiting = [];
     private uint returnStub;
     private readonly List<uint> stubCandidates = [];
 
@@ -85,7 +86,7 @@ public sealed class FirmwareHooks
     {
         // ENTRY is opcode 0x36 in its first byte; anything else means the symbol does not match the code.
         if (0x36 != (read(function) & 0x3F)) return false;
-        var key = (cpu, cpu.GetA(1));
+        uint key = cpu.GetA(1);
         // A call that waited for a window spill goes now.
         if (waiting.Remove(key, out var spilled))
         {
@@ -99,6 +100,7 @@ public sealed class FirmwareHooks
         }
         if (running.TryGetValue(key, out var run))
         {
+            contexts[key].Core = cpu;
             contexts[key].Result = cpu.GetA(10);
         }
         else
@@ -137,7 +139,7 @@ public sealed class FirmwareHooks
         }
     }
 
-    private void Finish((XtensaCpu, uint) key)
+    private void Finish(uint key)
     {
         running.Remove(key);
         contexts.Remove(key);
