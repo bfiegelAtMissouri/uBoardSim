@@ -337,11 +337,11 @@ public sealed class AvrAdc
         DIDR2 = io.Find(config.DIDR2);
         ClockHz = () => freqHz;
         ChannelValues = new double[config.NumChannels];
-        adcInterrupt = new AvrInterruptConfig
+        adcInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.AdcInterrupt, FlagRegister = (ushort)config.ADCSRA, FlagMask = ADIF,
             EnableRegister = (ushort)config.ADCSRA, EnableMask = ADIE,
-        };
+        });
         OnAdcRead = input =>
         {
             double voltage = input switch
@@ -379,7 +379,7 @@ public sealed class AvrAdc
                 }
             }, SampleCycles);
         };
-        cpu.InterruptFlagRaised += interrupt =>
+        cpu.Interrupts.Raised += interrupt =>
         {
             byte adcsra = ADCSRA.Value;
             int adts = ADCSRB.Value & ADTS_MASK;
@@ -458,8 +458,7 @@ public sealed class AvrAdc
                 stored |= ADSC;
             }
             ADCSRA.Value = stored;
-            cpu.ClearInterruptByFlag(adcInterrupt, value);
-            cpu.UpdateInterruptEnable(adcInterrupt, stored);
+            cpu.Interrupts.ClearWritten(adcInterrupt, value);
             if (!converting && 0 != (value & ADSC))
             {
                 if (0 == (value & ADEN))
@@ -596,7 +595,7 @@ public sealed class AvrAdc
             result = value & 0x3FF;
             PresentResult();
         }
-        cpu.SetInterruptFlag(adcInterrupt);
+        cpu.Interrupts.Raise(adcInterrupt);
         if (FreeRunning && ADCSRA.Has(ADEN))
         {
             // Free running: the next conversion starts at once, and ADSC stays set.

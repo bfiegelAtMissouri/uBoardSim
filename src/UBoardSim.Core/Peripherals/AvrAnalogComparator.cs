@@ -155,11 +155,11 @@ public sealed class AvrAnalogComparator
         ADMUX = io[config.ADMUX];
         this.adc = adc;
         this.captureTimer = captureTimer;
-        comparatorInterrupt = new AvrInterruptConfig
+        comparatorInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.ComparatorInterrupt, FlagRegister = (ushort)config.ACSR, FlagMask = ACI,
             EnableRegister = (ushort)config.ACSR, EnableMask = ACIE,
-        };
+        });
 
         ACSR.OnWrite(value =>
         {
@@ -169,8 +169,7 @@ public sealed class AvrAnalogComparator
             byte writable = (byte)~(ACO | ACI | (null == captureTimer ? ACIC : 0));
             byte stored = (byte)((value & writable) | (oldValue & ACO) | (oldValue & ACI & ~value));
             ACSR.Value = stored;
-            cpu.ClearInterruptByFlag(comparatorInterrupt, value);
-            cpu.UpdateInterruptEnable(comparatorInterrupt, stored);
+            cpu.Interrupts.ClearWritten(comparatorInterrupt, value);
             captureTimer?.SetCaptureSource(0 != (stored & ACIC));
             Update();
         });
@@ -215,7 +214,7 @@ public sealed class AvrAnalogComparator
     public void Reset()
     {
         ACSR.Value = 0;
-        cpu.ClearInterrupt(comparatorInterrupt);
+        cpu.Interrupts.Clear(comparatorInterrupt);
         bool output = PositiveVolts > NegativeVolts;
         ACSR.Value = output ? ACO : (byte)0;
         pendingOutput = output;
@@ -306,7 +305,7 @@ public sealed class AvrAnalogComparator
         };
         if (interrupt)
         {
-            cpu.SetInterruptFlag(comparatorInterrupt);
+            cpu.Interrupts.Raise(comparatorInterrupt);
         }
         captureTimer?.ComparatorOutputChanged(output);
     }

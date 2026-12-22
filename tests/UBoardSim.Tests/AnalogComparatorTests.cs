@@ -146,15 +146,15 @@ public class AnalogComparatorTests
         uno.SetAnalogVoltage("D6", 3.0);
         Settle(uno);
         Assert.Equal(ACO | ACI, uno.Cpu.Data[ACSR]);
-        Assert.Equal(-1, uno.Cpu.NextInterrupt);
+        Assert.Equal(-1, uno.Cpu.Interrupts.Next);
         uno.Cpu.WriteData(ACSR, ACIE);
         Settle(uno);
         Assert.Equal(ACO | ACI | ACIE, uno.Cpu.Data[ACSR]);
-        Assert.Equal(ComparatorVector, uno.Cpu.NextInterrupt);
+        Assert.Equal(ComparatorVector, uno.Cpu.Interrupts.Next);
         uno.Cpu.WriteData(ACSR, ACI | ACIE);
         Settle(uno);
         Assert.Equal(ACO | ACIE, uno.Cpu.Data[ACSR]);
-        Assert.Equal(-1, uno.Cpu.NextInterrupt);
+        Assert.Equal(-1, uno.Cpu.Interrupts.Next);
         uno.Cpu.WriteData(ACSR, 0);
         Settle(uno);
         Assert.Equal(ACO, uno.Cpu.Data[ACSR]); // writing 0 to ACO does not clear it

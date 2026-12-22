@@ -393,7 +393,7 @@ public class TwiSlaveTests
         uno.RunMilliseconds(0.1); // the other master's transfer is under way
         uno.Cpu.Data[0x0280] = 1; // the program asks for a START now
         long startAt = -1;
-        uno.Cpu.InterruptFlagRaised += interrupt =>
+        uno.Cpu.Interrupts.Raised += interrupt =>
         {
             if (0xBC == interrupt.FlagRegister && -1 == startAt)
             {

@@ -1417,9 +1417,8 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   The ATmega328P's Step Back runs the program again, at most 20 million instructions, since the peripherals' state and
   their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
   program that does not clear its .bss may work there and not on the chip; uCSim stops such a program at the read.
-- **U2. What is left of avr8js's design in the AVR.** The bus, the registers with one owner each, and the clock's events
-  follow the README's "Processor cores". Left: an interrupt is kept both as a flag bit and in a queue, which have to agree;
-  a register a chip lacks is address 0 in its configuration; the instruction decoder is a chain of 128 opcode tests whose
+- **U2. What is left of avr8js's design in the AVR.** The bus, the registers with one owner each, the interrupts, and the
+  clock's events follow the README's "Processor cores". Left: the instruction decoder is a chain of 128 opcode tests whose
   order matters, beside the assembler's and the disassembler's own tables; and SPI, TWI, and the USART hand over whole
   bytes to parts as well as driving their pins, two paths to look at.
 - **U3. uCSim has no Android app.** HC11Sim also built an Android app (APK); uCSim has the desktop and browser
@@ -1652,7 +1651,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U2, the AVR's interrupts, then its decoder, then its two paths for serial data.
+1. U2, the AVR's decoder, then its two paths for serial data.
 2. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
 3. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated

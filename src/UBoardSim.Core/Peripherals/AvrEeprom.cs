@@ -132,11 +132,11 @@ public sealed class AvrEeprom
         EEARL = io[config.EEARL];
         EEDR = io[config.EEDR];
         ClockHz = () => freqHz;
-        readyInterrupt = new AvrInterruptConfig
+        readyInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.EepromReadyInterrupt, FlagRegister = (ushort)config.EECR, FlagMask = EEPE,
-            EnableRegister = (ushort)config.EECR, EnableMask = EERIE, Constant = true, InverseFlag = true,
-        };
+            EnableRegister = (ushort)config.EECR, EnableMask = EERIE, KeepsFlag = true, InverseFlag = true,
+        });
 
         EECR.OnWrite(eecr =>
         {
@@ -152,11 +152,10 @@ public sealed class AvrEeprom
             {
                 EECR.Set(EEPE);
             }
-            cpu.UpdateInterruptEnable(readyInterrupt, eecr);
 
             if (0 != (eecr & EERE))
             {
-                cpu.ClearInterrupt(readyInterrupt);
+                EECR.Clear(EEPE);
                 if (writing)
                 {
                     // While a write is in progress, the EEPROM cannot be read.
@@ -222,7 +221,7 @@ public sealed class AvrEeprom
                 long programCycles = (long)Math.Round(seconds * ClockHz());
                 writeCompleteCycles = cpu.Cycles + programCycles;
                 EECR.Set(EEPE);
-                cpu.Events.Add(() => cpu.SetInterruptFlag(readyInterrupt), programCycles);
+                cpu.Events.Add(() => cpu.Interrupts.Raise(readyInterrupt), programCycles);
                 cpu.Cycles += WriteHaltCycles;
             }
         });

@@ -207,7 +207,7 @@ public sealed class AvrTimer
         {
             return;
         }
-        cpu.SetInterruptFlag(flag);
+        cpu.Interrupts.Raise(flag);
     }
 
     /// <summary>Schedules a clock event in this peripheral's clock domain, which the sleep modes and PRR can stop.</summary>
@@ -520,7 +520,7 @@ public sealed class AvrTimer
     private readonly AvrInterruptConfig ovf;
     private readonly AvrInterruptConfig ocfA;
     private readonly AvrInterruptConfig ocfB;
-    private readonly AvrInterruptConfig ocfC;
+    private readonly AvrInterruptConfig? ocfC;
     private readonly AvrInterruptConfig? icf;
 
     // Input capture
@@ -585,34 +585,34 @@ public sealed class AvrTimer
                     CaptureInputChanged();
                 }
             });
-        ovf = new AvrInterruptConfig
+        ovf = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.OvfInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.TOV,
             EnableRegister = (ushort)config.TIMSK, EnableMask = config.TOIE,
-        };
-        ocfA = new AvrInterruptConfig
+        });
+        ocfA = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.CompAInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFA,
             EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEA,
-        };
-        ocfB = new AvrInterruptConfig
+        });
+        ocfB = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.CompBInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFB,
             EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEB,
-        };
-        ocfC = new AvrInterruptConfig
+        });
+        ocfC = !hasOcrC ? null : cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.CompCInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.OCFC,
             EnableRegister = (ushort)config.TIMSK, EnableMask = config.OCIEC,
-        };
+        });
 
         if (0 != config.ICF)
         {
-            icf = new AvrInterruptConfig
+            icf = cpu.Interrupts.Add(new AvrInterruptConfig
             {
                 Address = config.CaptureInterrupt, FlagRegister = (ushort)config.TIFR, FlagMask = config.ICF,
                 EnableRegister = (ushort)config.TIMSK, EnableMask = config.ICIE,
-            };
+            });
             capturePort = cpu.GpioByPort.GetValueOrDefault(config.CapturePort);
             if (null != capturePort)
             {
@@ -794,7 +794,7 @@ public sealed class AvrTimer
             });
         }
         // Another timer can have the other bits of TIFR and TIMSK (the ATtiny2313A/4313's).
-        AvrInterruptConfig?[] interrupts = [ovf, ocfA, ocfB, hasOcrC ? ocfC : null, icf];
+        AvrInterruptConfig?[] interrupts = [ovf, ocfA, ocfB, ocfC, icf];
         foreach (var interrupt in interrupts.OfType<AvrInterruptConfig>())
         {
             tifrRegister.AddFlags(interrupt.FlagMask);
@@ -803,17 +803,6 @@ public sealed class AvrTimer
         {
             flagClearCycle = cpu.Cycles + 1; // the instruction's cycle: Cycles advances after the write
             flagClearMask = value;
-            foreach (var interrupt in interrupts.OfType<AvrInterruptConfig>())
-            {
-                cpu.ClearInterruptByFlag(interrupt, value);
-            }
-        };
-        timskRegister.Written += value =>
-        {
-            foreach (var interrupt in interrupts.OfType<AvrInterruptConfig>())
-            {
-                cpu.UpdateInterruptEnable(interrupt, value);
-            }
         };
         if (null != assrRegister)
         {
@@ -968,7 +957,7 @@ public sealed class AvrTimer
         captureInputLevel = RawCaptureInput;
         if (null != icf)
         {
-            cpu.ClearInterrupt(icf);
+            cpu.Interrupts.Clear(icf);
         }
         UpdateWgmConfig();
     }
@@ -1262,7 +1251,7 @@ public sealed class AvrTimer
                 UpdateCompPin(compB, 'B');
             }
         }
-        if (hasOcrC && value == ocrC)
+        if (null != ocfC && value == ocrC)
         {
             SetFlag(ocfC);
             if (0 != compC)

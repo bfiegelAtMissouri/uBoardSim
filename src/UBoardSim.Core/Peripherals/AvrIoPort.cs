@@ -252,61 +252,41 @@ public sealed class AvrIoPort
         externalInts = externalInterrupts
             .Select(externalConfig => null == externalConfig
                 ? null
-                : new AvrInterruptConfig
+                : cpu.Interrupts.Add(new AvrInterruptConfig
                 {
                     Address = externalConfig.Interrupt,
                     FlagRegister = (ushort)externalConfig.EIFR,
                     FlagMask = (byte)(1 << externalConfig.Index),
                     EnableRegister = (ushort)externalConfig.EIMSK,
                     EnableMask = (byte)(1 << externalConfig.Index),
-                })
+                }))
             .ToArray();
         foreach (int address in externalInterrupts.OfType<AvrExternalInterrupt>().Select(item => item.EICR).Distinct())
         {
-            io[address].Written += _ => CheckExternalInterrupts();
-        }
-        foreach (int address in externalInterrupts.OfType<AvrExternalInterrupt>().Select(item => item.EIMSK).Distinct())
-        {
-            io[address].Written += value =>
-            {
-                foreach (var external in externalInts.OfType<AvrInterruptConfig>())
-                {
-                    cpu.UpdateInterruptEnable(external, value);
-                }
-                CheckExternalInterrupts();
-            };
+            io[address].Written += _ => SenseControlChanged();
         }
         foreach (var external in externalInts.OfType<AvrInterruptConfig>())
         {
-            var flags = io[external.FlagRegister];
-            flags.AddFlags(external.FlagMask);
-            flags.Written += value =>
-            {
-                if (!external.Constant)
-                {
-                    cpu.ClearInterruptByFlag(external, value);
-                }
-            };
+            io[external.FlagRegister].AddFlags(external.FlagMask);
         }
+        SenseControlChanged();
 
         // Pin change interrupts
         var pinChange = portConfig.PinChange;
         pcint = null == pinChange
             ? null
-            : new AvrInterruptConfig
+            : cpu.Interrupts.Add(new AvrInterruptConfig
             {
                 Address = pinChange.PinChangeInterrupt,
                 FlagRegister = (ushort)pinChange.PCIFR,
                 FlagMask = (byte)(1 << pinChange.PCIE),
                 EnableRegister = (ushort)pinChange.PCICR,
                 EnableMask = (byte)(1 << pinChange.PCIE),
-            };
+            });
         if (null != pinChange)
         {
             pcmsk = io[pinChange.PCMSK];
             io[pinChange.PCIFR].AddFlags(pcint!.FlagMask);
-            io[pinChange.PCIFR].Written += value => cpu.ClearInterruptByFlag(pcint, value);
-            io[pinChange.PCICR].Written += value => cpu.UpdateInterruptEnable(pcint, value);
         }
     }
 
@@ -644,31 +624,18 @@ public sealed class AvrIoPort
             var configuration = (InterruptMode)((cpu.Io[externalConfig.EICR].Value >> externalConfig.IscOffset) & 0x3);
             if (InterruptMode.LowLevel == configuration)
             {
-                // The low level interrupt has no flag; it is requested while the pin is low and INTn is enabled.
-                if (cpu.Io[externalConfig.EIMSK].Has(1 << externalConfig.Index))
-                {
-                    external.Constant = true;
-                    if (!risingEdge)
-                    {
-                        cpu.QueueInterrupt(external);
-                    }
-                    else
-                    {
-                        cpu.ClearInterrupt(external, false);
-                    }
-                }
+                cpu.Interrupts.SetLevel(external, !risingEdge);
             }
             else
             {
                 // An edge sets INTFn whatever EIMSK holds; the interrupt is taken only if INTn is enabled (datasheet
                 // EICRA and EIFR descriptions).
                 // Synchronous edge detection needs the I/O clock, which every sleep mode but idle stops.
-                external.Constant = false;
                 bool edge = InterruptMode.Change == configuration
                     || (InterruptMode.RisingEdge == configuration ? risingEdge : !risingEdge);
                 if (edge && (externalConfig.AsynchronousEdges || !cpu.Events.IsFrozen(ClockDomain.Io)))
                 {
-                    cpu.SetInterruptFlag(external);
+                    cpu.Interrupts.Raise(external);
                 }
             }
         }
@@ -677,42 +644,29 @@ public sealed class AvrIoPort
         {
             if (pcmsk!.Has(1 << (pin + pinChange.Offset)))
             {
-                cpu.SetInterruptFlag(pcint);
+                cpu.Interrupts.Raise(pcint);
             }
         }
     }
 
-    private enum InterruptRegister { Other, Mask, Flag }
-
     /// <summary>
-    /// After a write to EICRx or EIMSK: requests each low level interrupt that is enabled while its pin is low, and
-    /// withdraws a low level request that no longer holds (the pin high, INTn disabled, or the sense control changed to
-    /// an edge), which would otherwise stay pending.
+    /// After a write to EICRx: a low level asks for its interrupt while the pin is low, without a flag (INTFn "is always
+    /// cleared when INTn is configured as a level interrupt"), and with another sense control the level does not ask.
     /// </summary>
-    private void CheckExternalInterrupts()
+    private void SenseControlChanged()
     {
-        var externalInterrupts = PortConfig.ExternalInterrupts;
-        for (int pin = 0; pin < 8 && pin < externalInterrupts.Count; ++pin)
+        for (int pin = 0; externalInts.Length > pin; ++pin)
         {
-            var externalConfig = externalInterrupts[pin];
-            var external = pin < externalInts.Length ? externalInts[pin] : null;
-            if (null == externalConfig || null == external)
+            if (externalInts[pin] is not { } external || PortConfig.ExternalInterrupts[pin] is not { } externalConfig)
             {
                 continue;
             }
-            bool pinLow = 0 == (lastPin & (1 << pin));
-            bool enabled = cpu.Io[externalConfig.EIMSK].Has(1 << externalConfig.Index);
-            var configuration = (InterruptMode)((cpu.Io[externalConfig.EICR].Value >> externalConfig.IscOffset) & 0x3);
-            if (InterruptMode.LowLevel == configuration && enabled && pinLow)
+            bool level = InterruptMode.LowLevel == (InterruptMode)((cpu.Io[externalConfig.EICR].Value >> externalConfig.IscOffset) & 0x3);
+            if (level)
             {
-                external.Constant = true;
-                cpu.QueueInterrupt(external);
+                cpu.Interrupts.Clear(external);
             }
-            else if (external.Constant)
-            {
-                external.Constant = false;
-                cpu.ClearInterrupt(external, false);
-            }
+            cpu.Interrupts.SetLevel(external, level && 0 == (lastPin & (1 << pin)));
         }
     }
 

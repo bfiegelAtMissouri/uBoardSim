@@ -4,30 +4,6 @@
 
 namespace UBoardSim.Avr;
 
-/// <summary>An interrupt source: its vector, and the enable and flag bits that control it.</summary>
-public sealed class AvrInterruptConfig
-{
-    /// <summary>The vector's program-memory word address (for the ATmega328P, twice the vector number).</summary>
-    public required byte Address { get; init; }
-
-    public required ushort EnableRegister { get; init; }
-
-    public required byte EnableMask { get; init; }
-
-    public required ushort FlagRegister { get; init; }
-
-    public required byte FlagMask { get; init; }
-
-    /// <summary>
-    /// The interrupt stays pending after it is taken (the flag is not cleared by taking it). Settable because an
-    /// external interrupt switches between level and edge modes when its sense control bits change.
-    /// </summary>
-    public bool Constant { get; set; }
-
-    /// <summary>The flag bit is active when clear instead of when set.</summary>
-    public bool InverseFlag { get; init; }
-}
-
 /// <summary>The register that holds the sleep enable bit and the sleep mode bits: its address, the sleep enable bit's
 /// mask, and the mask of the sleep mode bits, lowest first (SM0, SM1, SM2), which need not be next to each other.</summary>
 public readonly record struct SleepControlBits(int Address, byte EnableMask, byte ModeBits)
@@ -53,14 +29,11 @@ public readonly record struct SleepControlBits(int Address, byte EnableMask, byt
 
 /// <summary>
 /// The AVR CPU state: program memory, data space (registers, I/O registers, and SRAM), the program counter, the
-/// cycle counter, and pending interrupts. <see cref="AvrInstruction.Execute"/> runs one
+/// and the cycle counter. <see cref="AvrInstruction.Execute"/> runs one
 /// instruction; <see cref="Tick"/> then runs any due clock event and takes a pending interrupt.
 /// </summary>
 public sealed class AvrCpu
 {
-    /// <summary>Enough interrupt vectors for the ATmega2560.</summary>
-    private const int MaxInterrupts = 128;
-
     /// <summary>Data-space address of the low byte of the X register pair (R27:R26).</summary>
     public const int XAddress = 26;
 
@@ -82,7 +55,6 @@ public sealed class AvrCpu
     /// <summary>Data-space address of SREG.</summary>
     public const int StatusRegisterAddress = 0x5F;
 
-    private readonly AvrInterruptConfig?[] pendingInterrupts = new AvrInterruptConfig?[MaxInterrupts];
     /// <summary>Program memory (flash), one 16-bit word per element.</summary>
     public ushort[] ProgramMemory { get; }
 
@@ -94,6 +66,9 @@ public sealed class AvrCpu
 
     /// <summary>The data space around the core.</summary>
     public IAvrBus Bus { get; }
+
+    /// <summary>The chip's interrupt sources, and which wait to be taken.</summary>
+    public AvrInterrupts Interrupts { get; }
 
     /// <summary>What the chip's clock has yet to do.</summary>
     public AvrClockEvents Events { get; }
@@ -183,12 +158,6 @@ public sealed class AvrCpu
     /// <summary>Clock cycle counter.</summary>
     public long Cycles;
 
-    /// <summary>The vector address of the highest-priority pending interrupt, or -1 when none is pending.</summary>
-    public int NextInterrupt { get; private set; } = -1;
-
-    /// <summary>The highest vector address queued so far.</summary>
-    public int MaxInterrupt { get; private set; }
-
     /// <summary>
     /// True after a SLEEP instruction with SMCR.SE set, until an interrupt wakes the CPU. While it is true, the CPU
     /// executes no instructions; a run loop advances <see cref="Cycles"/> to <see cref="AvrClockEvents.NextCycles"/>.
@@ -244,6 +213,7 @@ public sealed class AvrCpu
         ProgramMemory = programMemory;
         Bus = bus;
         Events = new AvrClockEvents(this);
+        Interrupts = new AvrInterrupts(bus);
         Data = new AvrDataView(this);
         Pc22Bits = ProgramBytesLength > 0x20000;
         Instructions = AvrInstructionGroups.All;
@@ -254,15 +224,13 @@ public sealed class AvrCpu
     public int ProgramBytesLength => ProgramMemory.Length * 2;
 
     /// <summary>
-    /// Sets SP to the last byte of SRAM, PC to 0, and clears pending interrupts and clock events. Registers, SRAM,
+    /// Sets SP to the last byte of SRAM, PC to 0, and clears the clock events. Registers, SRAM,
     /// and the cycle counter keep their values.
     /// </summary>
     public void Reset()
     {
         SP = Bus.Size - 1;
         PC = 0;
-        Array.Clear(pendingInterrupts);
-        NextInterrupt = -1;
         Events.Clear();
         interruptDeferred = false;
         sleeping = false;
@@ -495,113 +463,8 @@ public sealed class AvrCpu
         set => SetPair(ZAddress, value);
     }
 
-    /// <summary>
-    /// Raised when <see cref="SetInterruptFlag"/> sets a flag that was clear: a positive edge of the flag, which is
-    /// what starts an auto-triggered ADC conversion.
-    /// </summary>
-    public event Action<AvrInterruptConfig>? InterruptFlagRaised;
-
-    /// <summary>Sets an interrupt's flag bit and queues the interrupt if its enable bit is set.</summary>
-    public void SetInterruptFlag(AvrInterruptConfig interrupt)
-    {
-        bool wasSet;
-        if (interrupt.InverseFlag)
-        {
-            wasSet = 0 == (Bus.Peek(interrupt.FlagRegister) & interrupt.FlagMask);
-            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) & ~interrupt.FlagMask));
-        }
-        else
-        {
-            wasSet = 0 != (Bus.Peek(interrupt.FlagRegister) & interrupt.FlagMask);
-            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) | interrupt.FlagMask));
-        }
-        if (!wasSet)
-        {
-            InterruptFlagRaised?.Invoke(interrupt);
-        }
-        if (0 != (Bus.Peek(interrupt.EnableRegister) & interrupt.EnableMask))
-        {
-            QueueInterrupt(interrupt);
-        }
-    }
-
-    /// <summary>
-    /// Updates an interrupt after its enable register is written with <paramref name="registerValue"/>: queues it if it
-    /// is now enabled and its flag is active, or removes it from the queue if it is now disabled.
-    /// </summary>
-    public void UpdateInterruptEnable(AvrInterruptConfig interrupt, byte registerValue)
-    {
-        if (0 != (registerValue & interrupt.EnableMask))
-        {
-            bool bitSet = 0 != (Bus.Peek(interrupt.FlagRegister) & interrupt.FlagMask);
-            if (interrupt.InverseFlag ? !bitSet : bitSet)
-            {
-                QueueInterrupt(interrupt);
-            }
-        }
-        else
-        {
-            ClearInterrupt(interrupt, false);
-        }
-    }
-
     /// <summary>Makes the next <see cref="Tick"/> take no interrupt; RETI and SEI call this.</summary>
     public void DeferInterruptsOneInstruction() => interruptDeferred = true;
-
-    /// <summary>Marks an interrupt pending.</summary>
-    public void QueueInterrupt(AvrInterruptConfig interrupt)
-    {
-        int address = interrupt.Address;
-        pendingInterrupts[address] = interrupt;
-        if (-1 == NextInterrupt || NextInterrupt > address)
-        {
-            NextInterrupt = address;
-        }
-        if (address > MaxInterrupt)
-        {
-            MaxInterrupt = address;
-        }
-    }
-
-    /// <summary>Removes an interrupt from the queue and, when <paramref name="clearFlag"/> is true, clears its flag.</summary>
-    public void ClearInterrupt(AvrInterruptConfig interrupt, bool clearFlag = true)
-    {
-        int address = interrupt.Address;
-        if (clearFlag)
-        {
-            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) & ~interrupt.FlagMask));
-        }
-        if (null == pendingInterrupts[address])
-        {
-            return;
-        }
-        pendingInterrupts[address] = null;
-        if (NextInterrupt == address)
-        {
-            NextInterrupt = -1;
-            for (int i = address + 1; i <= MaxInterrupt; ++i)
-            {
-                if (null != pendingInterrupts[i])
-                {
-                    NextInterrupt = i;
-                    break;
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Handles a write to a flag register: on AVR, writing 1 to a flag bit clears the flag. Clears the interrupt when
-    /// <paramref name="registerValue"/> has its flag bit set.
-    /// </summary>
-    public void ClearInterruptByFlag(AvrInterruptConfig interrupt, int registerValue)
-    {
-        if (0 != (registerValue & interrupt.FlagMask))
-        {
-            Bus.Poke(interrupt.FlagRegister, (byte)(Bus.Peek(interrupt.FlagRegister) & ~interrupt.FlagMask));
-            ClearInterrupt(interrupt);
-        }
-    }
 
     /// <summary>
     /// Runs the clock events that are due, then takes the highest-priority pending interrupt if interrupts are
@@ -619,7 +482,7 @@ public sealed class AvrCpu
             Cycles += SleepWakeUpCycles;
         }
 
-        int next = NextInterrupt;
+        int next = Interrupts.Next;
         if (interruptDeferred)
         {
             interruptDeferred = false;
@@ -627,7 +490,6 @@ public sealed class AvrCpu
         else if (InterruptsEnabled && 0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil
             && InterruptsAllowed && null == Unsupported)
         {
-            var interrupt = pendingInterrupts[next]!;
             if (Sleeping)
             {
                 if (0 < SleepStartupCycles)
@@ -642,11 +504,8 @@ public sealed class AvrCpu
                 Sleeping = false;
                 Cycles += SleepWakeUpCycles;
             }
-            AvrInterrupt.Raise(this, interrupt.Address);
-            if (!interrupt.Constant)
-            {
-                ClearInterrupt(interrupt);
-            }
+            AvrInterrupt.Raise(this, next);
+            Interrupts.Taken(next);
         }
     }
 }

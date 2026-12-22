@@ -106,7 +106,7 @@ public class SleepModeTests
     {
         var uno = Load(SleepProgram(mode, WatchdogInterrupt16Ms, (WatchdogVector, "nop")));
         long flag = -1;
-        uno.Cpu.InterruptFlagRaised += interrupt =>
+        uno.Cpu.Interrupts.Raised += interrupt =>
         {
             if (0x60 == interrupt.FlagRegister && -1 == flag)
             {
@@ -366,7 +366,7 @@ public class SleepModeTests
               out 0x35, r19       ; MCUCR: BODS
         """, [(WatchdogVector, "nop")]));
         long flag = -1;
-        uno.Cpu.InterruptFlagRaised += interrupt =>
+        uno.Cpu.Interrupts.Raised += interrupt =>
         {
             if (0x60 == interrupt.FlagRegister && -1 == flag)
             {

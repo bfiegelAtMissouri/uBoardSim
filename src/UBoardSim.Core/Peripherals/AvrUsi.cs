@@ -117,24 +117,22 @@ public sealed class AvrUsi
         USIDR = io[config.USIDR];
         USIBR = io[config.USIBR];
         this.port = port;
-        startInterrupt = new AvrInterruptConfig
+        startInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.StartInterrupt, FlagRegister = (ushort)config.USISR, FlagMask = USISIF,
-            EnableRegister = (ushort)config.USICR, EnableMask = USISIE, Constant = true,
-        };
-        overflowInterrupt = new AvrInterruptConfig
+            EnableRegister = (ushort)config.USICR, EnableMask = USISIE, KeepsFlag = true,
+        });
+        overflowInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.OverflowInterrupt, FlagRegister = (ushort)config.USISR, FlagMask = USIOIF,
-            EnableRegister = (ushort)config.USICR, EnableMask = USIOIE, Constant = true,
-        };
+            EnableRegister = (ushort)config.USICR, EnableMask = USIOIE, KeepsFlag = true,
+        });
         cpu.Io.SetDomain(ClockDomain.Usi, config.USICR, config.USISR, config.USIDR, config.USIBR);
 
         USICR.OnWrite(value =>
         {
             USICR.Value = (byte)(value & ~(USICLK | USITC));
             strobeCounts = 0 != (value & USICLK);
-            cpu.UpdateInterruptEnable(startInterrupt, value);
-            cpu.UpdateInterruptEnable(overflowInterrupt, value);
             UpdatePins();
             if (0 != (value & USITC))
             {
@@ -157,13 +155,11 @@ public sealed class AvrUsi
             USISR.Value = (byte)(flags | (value & USICNT));
             if (0 != (value & USISIF))
             {
-                cpu.ClearInterrupt(startInterrupt, false);
                 startPending = false;
                 startHold = false;
             }
             if (0 != (value & USIOIF))
             {
-                cpu.ClearInterrupt(overflowInterrupt, false);
             }
             UpdatePins();
         });
@@ -272,7 +268,7 @@ public sealed class AvrUsi
         if (0 == count)
         {
             USIBR.Value = USIDR.Value;
-            cpu.SetInterruptFlag(overflowInterrupt);
+            cpu.Interrupts.Raise(overflowInterrupt);
             UpdatePins();
         }
     }
@@ -290,7 +286,7 @@ public sealed class AvrUsi
                 {
                     // A start condition: set at once, without a clock.
                     startPending = true;
-                    cpu.SetInterruptFlag(startInterrupt);
+                    cpu.Interrupts.Raise(startInterrupt);
                 }
                 else
                 {
@@ -332,7 +328,7 @@ public sealed class AvrUsi
             {
                 if (!IsTwoWire)
                 {
-                    cpu.SetInterruptFlag(startInterrupt); // any edge, in modes 00 and 01
+                    cpu.Interrupts.Raise(startInterrupt); // any edge, in modes 00 and 01
                 }
                 Count();
             }

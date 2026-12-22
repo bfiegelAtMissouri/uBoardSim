@@ -32,7 +32,7 @@ public class AdcAutoTriggerTests
     private static List<long> RecordConversions(ArduinoUno uno)
     {
         var ends = new List<long>();
-        uno.Cpu.InterruptFlagRaised += interrupt =>
+        uno.Cpu.Interrupts.Raised += interrupt =>
         {
             if (ADCSRA == interrupt.FlagRegister && ADIF == interrupt.FlagMask)
             {
@@ -151,7 +151,7 @@ public class AdcAutoTriggerTests
         var uno = Uno();
         var ends = RecordConversions(uno);
         var triggers = new List<long>();
-        uno.Cpu.InterruptFlagRaised += interrupt =>
+        uno.Cpu.Interrupts.Raised += interrupt =>
         {
             if (TIFR0 == interrupt.FlagRegister && TOV0 == interrupt.FlagMask)
             {
@@ -175,7 +175,7 @@ public class AdcAutoTriggerTests
         var uno = Uno();
         var ends = RecordConversions(uno);
         int triggers = 0;
-        uno.Cpu.InterruptFlagRaised += interrupt =>
+        uno.Cpu.Interrupts.Raised += interrupt =>
         {
             if (TIFR0 == interrupt.FlagRegister && TOV0 == interrupt.FlagMask)
             {

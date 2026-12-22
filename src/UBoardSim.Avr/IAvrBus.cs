@@ -38,4 +38,8 @@ public interface IAvrBus
 
     /// <summary>Stores a byte without what writing it does.</summary>
     void Poke(int address, byte value);
+
+    /// <summary>Calls <paramref name="changed"/> whenever the I/O register at an address gets another value, however it
+    /// does.</summary>
+    void Watch(int address, Action changed);
 }

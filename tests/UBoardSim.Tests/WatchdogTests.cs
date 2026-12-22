@@ -318,4 +318,29 @@ public class WatchdogTests
         uno.RunMilliseconds(40); // 32 ms timeout
         Assert.Equal(WDRF, uno.Cpu.Data[MCUSR] & WDRF);
     }
+
+    [Fact(DisplayName = "Watchdog: in interrupt and system reset mode, running the interrupt clears WDIF and WDIE, and a time-out whose interrupt has not run is followed by a reset")]
+    public void InterruptAndResetMode()
+    {
+        foreach (bool interruptsOn in new[] { true, false })
+        {
+            var (cpu, watchdog) = Create();
+            int resets = 0;
+            watchdog.OnSystemReset = () => ++resets;
+            cpu.WriteData(WDTCSR, WDCE | WDE);
+            cpu.WriteData(WDTCSR, WDE | WDIE);
+            cpu.Data[AvrCpu.StatusRegisterAddress] = interruptsOn ? (byte)0x80 : (byte)0;
+            void TimeOut()
+            {
+                cpu.Cycles += 2 * 16_000_000 / 128_000 * 2048;
+                cpu.Tick();
+            }
+            TimeOut();
+            Assert.Equal(0, resets);
+            const int WDIF = 0x80;
+            Assert.Equal(interruptsOn ? 0 : WDIF | WDIE, cpu.Data[WDTCSR] & (WDIF | WDIE));
+            TimeOut();
+            Assert.Equal(1, resets);
+        }
+    }
 }

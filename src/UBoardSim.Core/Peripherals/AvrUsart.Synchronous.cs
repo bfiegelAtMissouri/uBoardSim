@@ -80,9 +80,9 @@ public sealed partial class AvrUsart
         {
             return; // with the buffer full (UDRE clear), the write is ignored
         }
-        cpu.ClearInterrupt(txcInterrupt);
+        cpu.Interrupts.Clear(txcInterrupt);
         txBuffer = value;
-        cpu.ClearInterrupt(udreInterrupt);
+        cpu.Interrupts.Clear(udreInterrupt);
         if (MasterSpiMode && !txShifting)
         {
             StartMspimTransfer();
@@ -193,7 +193,7 @@ public sealed partial class AvrUsart
                 txShifting = false;
                 if (null == txBuffer)
                 {
-                    cpu.SetInterruptFlag(txcInterrupt);
+                    cpu.Interrupts.Raise(txcInterrupt);
                 }
             }
             if (null != txBuffer)
@@ -204,7 +204,7 @@ public sealed partial class AvrUsart
                 }
                 txBuffer = null;
                 txShifting = true;
-                cpu.SetInterruptFlag(udreInterrupt);
+                cpu.Interrupts.Raise(udreInterrupt);
             }
         }
         bool output = 0 == txBits.Count || txBits.Dequeue(); // the line idles high
@@ -264,7 +264,7 @@ public sealed partial class AvrUsart
         byte value = txBuffer.Value;
         txBuffer = null;
         txShifting = true;
-        cpu.SetInterruptFlag(udreInterrupt);
+        cpu.Interrupts.Raise(udreInterrupt);
         mspimReceived = 0;
         int generation = ++mspimGeneration;
         byte ucsrc = UCSRC.Value;
@@ -326,7 +326,7 @@ public sealed partial class AvrUsart
         }
         else
         {
-            cpu.SetInterruptFlag(txcInterrupt);
+            cpu.Interrupts.Raise(txcInterrupt);
         }
     }
 

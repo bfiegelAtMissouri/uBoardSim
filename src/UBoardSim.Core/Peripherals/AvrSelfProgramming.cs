@@ -180,11 +180,11 @@ public sealed class AvrSelfProgramming
         LockBits = fuses.Lock;
         spmReadyInterrupt = null == config.SpmReadyInterrupt
             ? null
-            : new AvrInterruptConfig
+            : cpu.Interrupts.Add(new AvrInterruptConfig
             {
                 Address = config.SpmReadyInterrupt.Value, FlagRegister = (ushort)spmcsr, FlagMask = SPMEN,
-                InverseFlag = true, EnableRegister = (ushort)spmcsr, EnableMask = SPMIE, Constant = true,
-            };
+                InverseFlag = true, EnableRegister = (ushort)spmcsr, EnableMask = SPMIE, KeepsFlag = true,
+            });
         byte interruptEnable = null == spmReadyInterrupt ? (byte)0 : SPMIE;
         EraseBuffer();
 
@@ -211,7 +211,6 @@ public sealed class AvrSelfProgramming
                 }, until - cpu.Cycles);
             }
             SPMCSR.Value = stored;
-            UpdateInterrupt();
         });
         cpu.SpmHook = Spm;
         cpu.LpmHook = Lpm;
@@ -247,15 +246,6 @@ public sealed class AvrSelfProgramming
         armedOperation = 0;
         armedUntil = long.MinValue;
         SPMCSR.Clear(OPERATION_MASK);
-        UpdateInterrupt();
-    }
-
-    private void UpdateInterrupt()
-    {
-        if (null != spmReadyInterrupt)
-        {
-            cpu.UpdateInterruptEnable(spmReadyInterrupt, SPMCSR.Value);
-        }
     }
 
     private void EraseBuffer()

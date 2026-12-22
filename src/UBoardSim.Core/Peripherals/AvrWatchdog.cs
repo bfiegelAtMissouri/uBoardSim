@@ -79,11 +79,18 @@ public sealed class AvrWatchdog
         this.clock = clock;
         OnSystemReset = cpu.Reset;
         checkWatchdog = CheckWatchdog;
-        watchdogInterrupt = new AvrInterruptConfig
+        watchdogInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.WatchdogInterrupt, FlagRegister = (ushort)config.WDTCSR, FlagMask = WDIF,
             EnableRegister = (ushort)config.WDTCSR, EnableMask = WDIE,
-        };
+            OnTaken = () =>
+            {
+                if (WDTCSR.Has(WDE))
+                {
+                    WDTCSR.Clear(WDIE); // from interrupt and system reset mode to system reset mode
+                }
+            },
+        });
         cpu.OnWatchdogReset = ResetWatchdog;
 
         WDTCSR.OnWrite(value =>
@@ -120,9 +127,8 @@ public sealed class AvrWatchdog
             WDTCSR.Value = (byte)(value | flag);
             if (clearFlag)
             {
-                cpu.ClearInterrupt(watchdogInterrupt);
+                cpu.Interrupts.Clear(watchdogInterrupt);
             }
-            cpu.UpdateInterruptEnable(watchdogInterrupt, WDTCSR.Value);
 
             if (Enabled)
             {
@@ -197,27 +203,20 @@ public sealed class AvrWatchdog
         if (Enabled && cpu.Cycles >= watchdogTimeout)
         {
             byte wdtcsr = WDTCSR.Value;
+            // In interrupt and system reset mode, a time-out resets the chip if the interrupt of the one before has not run.
+            if (0 != (wdtcsr & WDE) && (0 == (wdtcsr & WDIE) || 0 != (wdtcsr & WDIF)))
+            {
+                OnSystemReset();
+                MCUSR.Set(WDRF);
+
+                // After a watchdog reset, WDRF forces WDE on, and WDP is reset: the watchdog runs with a 16 ms timeout
+                // until the program clears WDRF and turns it off.
+                Reset();
+                return;
+            }
             if (0 != (wdtcsr & WDIE))
             {
-                cpu.SetInterruptFlag(watchdogInterrupt);
-            }
-            if (0 != (wdtcsr & WDE))
-            {
-                if (0 != (wdtcsr & WDIE))
-                {
-                    // Interrupt and system reset mode: the first timeout clears WDIE, so the next one resets.
-                    WDTCSR.Clear(WDIE);
-                }
-                else
-                {
-                    OnSystemReset();
-                    MCUSR.Set(WDRF);
-
-                    // After a watchdog reset, WDRF forces WDE on, and WDP is reset: the watchdog runs with a
-                    // 16 ms timeout until the program clears WDRF and turns it off.
-                    Reset();
-                    return;
-                }
+                cpu.Interrupts.Raise(watchdogInterrupt);
             }
             ResetWatchdog();
         }

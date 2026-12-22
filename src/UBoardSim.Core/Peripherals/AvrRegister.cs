@@ -25,11 +25,27 @@ public sealed class AvrRegister(int address)
     public int Address { get; } = address;
 
     /// <summary>What the register holds, as the chip changes it: without what an instruction's access does.</summary>
-    public byte Value { get; set; }
+    public byte Value
+    {
+        get => value;
+        set
+        {
+            if (this.value != value)
+            {
+                this.value = value;
+                Changed?.Invoke();
+            }
+        }
+    }
+
+    private byte value;
 
     /// <summary>The clock of the register's peripheral: while the Power Reduction Register stops it, the register reads 0
     /// and ignores writes.</summary>
     public ClockDomain Domain { get; set; }
+
+    /// <summary>Raised when <see cref="Value"/> becomes another, by an instruction or by the chip.</summary>
+    public event Action? Changed;
 
     /// <summary>Raised after an instruction writes the register, with the value it wrote.</summary>
     public event Action<byte>? Written;

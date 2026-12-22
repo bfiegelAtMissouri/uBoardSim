@@ -979,7 +979,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
             if (Cpu.Sleeping)
             {
                 long? next = Cpu.Events.NextCycles;
-                bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.NextInterrupt && !Cpu.WakingUp
+                bool wakeToStart = Cpu.InterruptsEnabled && 0 <= Cpu.Interrupts.Next && !Cpu.WakingUp
                     && Cpu.InterruptsAllowed;
                 if ((null == next || end < next.Value) && !wakeToStart)
                 {

@@ -507,11 +507,7 @@ public class SelfProgrammingTests
         var cpu = uno.Cpu;
         cpu.Data[0x5F] = 0x80; // SREG: I
         cpu.Data[0x6E] = 0x01; // TIMSK0: TOIE0
-        cpu.Data[0x35] = 0x01; // TIFR0: TOV0
-        cpu.QueueInterrupt(new UBoardSim.Avr.AvrInterruptConfig
-        {
-            Address = 0x20, FlagRegister = 0x35, FlagMask = 0x01, EnableRegister = 0x6E, EnableMask = 0x01,
-        }); // the Timer0 overflow interrupt, pending
+        cpu.Data[0x35] = 0x01; // TIFR0: TOV0, so the Timer0 overflow interrupt waits
         cpu.WriteData(0x55, 0x01); // MCUCR: IVCE
         cpu.Cycles += 1;
         cpu.WriteData(0x55, 0x00); // MCUCR: IVSEL = 0, within the window: the sequence ends here

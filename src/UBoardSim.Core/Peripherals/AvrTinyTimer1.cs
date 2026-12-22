@@ -153,7 +153,6 @@ public sealed class AvrTinyTimer1
     private readonly AvrRegister GTCCR;
     private readonly AvrRegister OCR1B;
     private readonly AvrRegister OCR1C;
-    private readonly AvrRegister TIMSK;
     private readonly AvrRegister TIFR;
     private readonly AvrRegister DT1A;
     private readonly AvrRegister DT1B;
@@ -199,7 +198,6 @@ public sealed class AvrTinyTimer1
         GTCCR = io[config.GTCCR];
         OCR1B = io[config.OCR1B];
         OCR1C = io[config.OCR1C];
-        TIMSK = io[config.TIMSK];
         TIFR = io[config.TIFR];
         DT1A = io[config.DT1A];
         DT1B = io[config.DT1B];
@@ -317,19 +315,7 @@ public sealed class AvrTinyTimer1
             Schedule();
         });
 
-        TIMSK.Written += value =>
-        {
-            cpu.UpdateInterruptEnable(ocfA, value);
-            cpu.UpdateInterruptEnable(ocfB, value);
-            cpu.UpdateInterruptEnable(ovf, value);
-        };
         TIFR.AddFlags(OCF1A | OCF1B | TOV1);
-        TIFR.Written += value =>
-        {
-            cpu.ClearInterruptByFlag(ocfA, value);
-            cpu.ClearInterruptByFlag(ocfB, value);
-            cpu.ClearInterruptByFlag(ovf, value);
-        };
 
         cpu.Events.Resumed += (domain, stoppedCycles) =>
         {
@@ -368,11 +354,11 @@ public sealed class AvrTinyTimer1
         return GTCCR.Value;
     }
 
-    private AvrInterruptConfig Interrupt(byte vector, byte bit) => new()
+    private AvrInterruptConfig Interrupt(byte vector, byte bit) => cpu.Interrupts.Add(new AvrInterruptConfig
     {
         Address = vector, FlagRegister = (ushort)config.TIFR, FlagMask = bit,
         EnableRegister = (ushort)config.TIMSK, EnableMask = bit,
-    };
+    });
 
     /// <summary>Clears the registers and stops the timer and the PLL after a reset, releasing the output pins.</summary>
     public void Reset()
@@ -537,7 +523,7 @@ public sealed class AvrTinyTimer1
             tcnt = tcnt + step - wrap - 1;
             if (overflow && !pwm)
             {
-                cpu.SetInterruptFlag(ovf);
+                cpu.Interrupts.Raise(ovf);
             }
         }
         else
@@ -546,7 +532,7 @@ public sealed class AvrTinyTimer1
         }
         if (pwm && top == tcnt)
         {
-            cpu.SetInterruptFlag(ovf);
+            cpu.Interrupts.Raise(ovf);
             // The buffered compare values take effect.
             if (PwmA)
             {
@@ -559,7 +545,7 @@ public sealed class AvrTinyTimer1
         }
         if (matchedA)
         {
-            cpu.SetInterruptFlag(ocfA);
+            cpu.Interrupts.Raise(ocfA);
             if (!PwmA)
             {
                 CompareMatchOutput('A');
@@ -567,7 +553,7 @@ public sealed class AvrTinyTimer1
         }
         if (matchedB)
         {
-            cpu.SetInterruptFlag(ocfB);
+            cpu.Interrupts.Raise(ocfB);
             if (!PwmB)
             {
                 CompareMatchOutput('B');

@@ -52,6 +52,39 @@ public class AvrRegisterTests
         Assert.Equal(uno.Cpu.Bus.Size - 1, uno.Cpu.SP);
     }
 
+    [Fact(DisplayName = "AVR interrupts: one waits exactly while its flag and enable bits are set, however they were; the lowest vector is first; a vector has one source")]
+    public void Interrupts()
+    {
+        var cpu = new AvrCpu(new ushort[0x100], new AvrDataSpace());
+        AvrInterruptConfig Source(byte address, byte bit, bool inverse = false) => cpu.Interrupts.Add(new AvrInterruptConfig
+        {
+            Address = address, FlagRegister = 0x40, FlagMask = bit, EnableRegister = 0x41, EnableMask = bit, InverseFlag = inverse,
+        });
+        var high = Source(0x60, 1);
+        var low = Source(0x10, 2);
+        Assert.Equal(-1, cpu.Interrupts.Next);
+        cpu.Interrupts.Raise(high);
+        Assert.Equal(-1, cpu.Interrupts.Next);
+        cpu.WriteData(0x41, 3);
+        Assert.Equal(0x60, cpu.Interrupts.Next);
+        cpu.Data[0x40] = 3;
+        Assert.Equal(0x10, cpu.Interrupts.Next);
+        cpu.Interrupts.Clear(low);
+        Assert.Equal(0x60, cpu.Interrupts.Next);
+        cpu.WriteData(0x41, 0);
+        cpu.Interrupts.SetLevel(low, true);
+        Assert.Equal(-1, cpu.Interrupts.Next);
+        cpu.WriteData(0x41, 2);
+        Assert.Equal(0x10, cpu.Interrupts.Next);
+        Source(0x20, 4, inverse: true);
+        cpu.WriteData(0x41, 4);
+        Assert.Equal(0x20, cpu.Interrupts.Next);
+        cpu.Data[0x40] = 4;
+        Assert.Equal(-1, cpu.Interrupts.Next);
+        Assert.Same(high, Source(0x60, 1));
+        Assert.Contains("0x60", Assert.Throws<InvalidOperationException>(() => Source(0x60, 8)).Message);
+    }
+
     /// <summary><see cref="AvrCpu.Data"/> is for tools and tests: a peripheral that used it could change another's registers
     /// unseen.</summary>
     [Fact(DisplayName = "AVR peripherals use registers, not the whole data space")]

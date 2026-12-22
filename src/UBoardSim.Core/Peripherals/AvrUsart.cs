@@ -177,21 +177,21 @@ public sealed partial class AvrUsart
         UBRRH = io[config.UBRRH];
         UBRRL = io[config.UBRRL];
         ClockHz = () => freqHz;
-        rxcInterrupt = new AvrInterruptConfig
+        rxcInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.RxCompleteInterrupt, FlagRegister = (ushort)config.UCSRA, FlagMask = RXC,
-            EnableRegister = (ushort)config.UCSRB, EnableMask = RXCIE, Constant = true,
-        };
-        udreInterrupt = new AvrInterruptConfig
+            EnableRegister = (ushort)config.UCSRB, EnableMask = RXCIE, KeepsFlag = true,
+        });
+        udreInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.DataRegisterEmptyInterrupt, FlagRegister = (ushort)config.UCSRA, FlagMask = UDRE,
-            EnableRegister = (ushort)config.UCSRB, EnableMask = UDRIE, Constant = true,
-        };
-        txcInterrupt = new AvrInterruptConfig
+            EnableRegister = (ushort)config.UCSRB, EnableMask = UDRIE, KeepsFlag = true,
+        });
+        txcInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.TxCompleteInterrupt, FlagRegister = (ushort)config.UCSRA, FlagMask = TXC,
             EnableRegister = (ushort)config.UCSRB, EnableMask = TXCIE,
-        };
+        });
         Reset();
         cpu.Io.SetDomain(config.Domain, config.UCSRA, config.UCSRB, config.UCSRC, config.UBRRL, config.UBRRH,
             config.UDR);
@@ -201,7 +201,7 @@ public sealed partial class AvrUsart
             byte oldValue = UCSRA.Value;
             // RXC, UDRE, FE, DOR, and UPE are read only; TXC is cleared by writing 1 to it; U2X and MPCM are written.
             UCSRA.Value = (byte)((oldValue & (UCSRA_READ_ONLY | TXC)) | (value & (U2X | MPCM)));
-            cpu.ClearInterruptByFlag(txcInterrupt, value);
+            cpu.Interrupts.ClearWritten(txcInterrupt, value);
             if ((value & UCSRA_CFG_MASK) != (oldValue & UCSRA_CFG_MASK))
             {
                 OnConfigurationChange?.Invoke();
@@ -210,13 +210,10 @@ public sealed partial class AvrUsart
         UCSRB.OnWrite(value =>
         {
             byte oldValue = UCSRB.Value;
-            cpu.UpdateInterruptEnable(rxcInterrupt, value);
-            cpu.UpdateInterruptEnable(udreInterrupt, value);
-            cpu.UpdateInterruptEnable(txcInterrupt, value);
             if (0 != (value & TXEN) && 0 == (oldValue & TXEN))
             {
                 // Enabling the transmitter: UDR is empty.
-                cpu.SetInterruptFlag(udreInterrupt);
+                cpu.Interrupts.Raise(udreInterrupt);
             }
             // RXB8 is read only.
             UCSRB.Value = (byte)((value & ~RXB8) | (oldValue & RXB8));
@@ -283,10 +280,10 @@ public sealed partial class AvrUsart
                 // No transmitter: the byte goes nowhere, and the flags come back after a character time.
                 AddClockEvent(() =>
                 {
-                    cpu.SetInterruptFlag(udreInterrupt);
-                    cpu.SetInterruptFlag(txcInterrupt);
+                    cpu.Interrupts.Raise(udreInterrupt);
+                    cpu.Interrupts.Raise(txcInterrupt);
                 }, CyclesPerChar);
-                cpu.ClearInterrupt(udreInterrupt);
+                cpu.Interrupts.Clear(udreInterrupt);
                 UDR.Value = value;
                 return;
             }
@@ -295,14 +292,14 @@ public sealed partial class AvrUsart
             // ends with the buffer empty; writing UDR does not clear it.
             long load = Math.Max(cpu.Cycles, txLineFreeAt);
             TransmitFrame(value);
-            cpu.ClearInterrupt(udreInterrupt);
-            AddClockEvent(() => cpu.SetInterruptFlag(udreInterrupt), Math.Max(1, load - cpu.Cycles));
+            cpu.Interrupts.Clear(udreInterrupt);
+            AddClockEvent(() => cpu.Interrupts.Raise(udreInterrupt), Math.Max(1, load - cpu.Cycles));
             int generation = ++txGeneration;
             AddClockEvent(() =>
             {
                 if (generation == txGeneration)
                 {
-                    cpu.SetInterruptFlag(txcInterrupt);
+                    cpu.Interrupts.Raise(txcInterrupt);
                 }
             }, Math.Max(1, txLineFreeAt - cpu.Cycles));
             UDR.Value = value;
@@ -355,11 +352,11 @@ public sealed partial class AvrUsart
         UCSRB.Value = (byte)((UCSRB.Value & ~RXB8) | (((head.Data >> 8) & 1) << 1));
         if (any)
         {
-            cpu.SetInterruptFlag(rxcInterrupt);
+            cpu.Interrupts.Raise(rxcInterrupt);
         }
         else
         {
-            cpu.ClearInterrupt(rxcInterrupt);
+            cpu.Interrupts.Clear(rxcInterrupt);
         }
     }
 

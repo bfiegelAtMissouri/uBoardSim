@@ -162,11 +162,11 @@ public sealed class AvrSpi
             byte valueIn = OnTransfer(value);
             AddClockEvent(() => CompleteTransfer(valueIn), TransferCycles);
         };
-        spiInterrupt = new AvrInterruptConfig
+        spiInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.SpiInterrupt, FlagRegister = (ushort)config.SPSR, FlagMask = SPIF,
             EnableRegister = (ushort)config.SPCR, EnableMask = SPIE,
-        };
+        });
 
         cpu.Io.SetDomain(ClockDomain.Spi, config.SPCR, config.SPSR, config.SPDR);
 
@@ -217,7 +217,6 @@ public sealed class AvrSpi
         SPCR.OnWrite(value =>
         {
             SPCR.Value = value;
-            cpu.UpdateInterruptEnable(spiInterrupt, value);
             UpdatePins();
             CheckSlaveSelect();
         });
@@ -392,7 +391,7 @@ public sealed class AvrSpi
             slaveReceive = 0;
             slaveTransmit = received; // the shift register now holds the received byte
             SPDR.Value = received;
-            cpu.SetInterruptFlag(spiInterrupt);
+            cpu.Interrupts.Raise(spiInterrupt);
         }
     }
 
@@ -420,7 +419,7 @@ public sealed class AvrSpi
         {
             SPCR.Clear(MSTR);
             transmissionActive = false;
-            cpu.SetInterruptFlag(spiInterrupt);
+            cpu.Interrupts.Raise(spiInterrupt);
             UpdatePins();
         }
     }
@@ -481,7 +480,7 @@ public sealed class AvrSpi
     public void CompleteTransfer(byte receivedByte)
     {
         SPDR.Value = receivedByte;
-        cpu.SetInterruptFlag(spiInterrupt);
+        cpu.Interrupts.Raise(spiInterrupt);
         transmissionActive = false;
     }
 
@@ -531,11 +530,11 @@ public sealed class AvrSpi
         {
             // Reading SPSR with WCOL set, then accessing SPDR, clears WCOL and SPIF.
             SPSR.Clear(WCOL);
-            cpu.ClearInterrupt(spiInterrupt);
+            cpu.Interrupts.Clear(spiInterrupt);
         }
         else if (0 != (flagsSeenInStatusRead & SPIF))
         {
-            cpu.ClearInterrupt(spiInterrupt);
+            cpu.Interrupts.Clear(spiInterrupt);
         }
         flagsSeenInStatusRead = 0;
     }

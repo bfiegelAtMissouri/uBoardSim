@@ -22,12 +22,12 @@ public class InterruptTimingTests
     /// <summary>An interrupt with its flag and enable bits in otherwise unused I/O registers, enabled.</summary>
     private static AvrInterruptConfig PendingInterrupt(AvrCpu cpu)
     {
-        var interrupt = new AvrInterruptConfig
+        var interrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = 0x10, FlagRegister = 0x40, FlagMask = 1, EnableRegister = 0x41, EnableMask = 1,
-        };
+        });
         cpu.Data[0x41] = 1;
-        cpu.SetInterruptFlag(interrupt);
+        cpu.Interrupts.Raise(interrupt);
         return interrupt;
     }
 

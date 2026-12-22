@@ -333,11 +333,11 @@ public class GpioTests
         // interrupt." The interrupt is requested without the flag.
         port.SetPin(PD2, false);
         Assert.Equal(0, cpu.Data[EIFR]);
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
 
         // This is a sticky interrupt; writing EIFR does not remove the request:
         cpu.WriteData(EIFR, 1 << INT0);
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
 
         cpu.Data[SREG] = 0x80; // SREG: I------- (enable interrupts)
         cpu.Tick();
@@ -345,11 +345,11 @@ public class GpioTests
         Assert.Equal(4, cpu.Cycles);  // avr8js: 2; the datasheet's interrupt response time is 4 cycles
 
         // The request stays while the pin is low, as the interrupt is sticky
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
 
         // But it is removed as soon as the pin goes high.
         port.SetPin(PD2, true);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
         Assert.Equal(0, cpu.Data[EIFR]);
     }
 
@@ -436,12 +436,12 @@ public class GpioTests
         port.SetPin(PD2, false);
         port.SetPin(PD2, true);
         Assert.Equal(1 << INT0, cpu.Data[EIFR]);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
         cpu.WriteData(EIMSK, 1 << INT0);
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
         cpu.WriteData(EIFR, 1 << INT0);
         Assert.Equal(0, cpu.Data[EIFR]);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
     }
 
     [Fact(DisplayName = "GPIO (datasheet): the INT0 low level interrupt is requested while the pin is low, and INTF0 stays clear")]
@@ -453,10 +453,10 @@ public class GpioTests
         cpu.WriteData(EICRA, 0); // low level
         cpu.WriteData(EIMSK, 1 << INT0);
         port.SetPin(PD2, false);
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
         Assert.Equal(0, cpu.Data[EIFR]);
         port.SetPin(PD2, true);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
     }
 
     [Fact(DisplayName = "GPIO (datasheet): a low level request ends when ISC01:00 changes to an edge or INT0 is disabled, though the pin stays low")]
@@ -467,15 +467,15 @@ public class GpioTests
         port.SetPin(PD2, false);
         cpu.WriteData(EICRA, 0); // low level
         cpu.WriteData(EIMSK, 1 << INT0);
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
         cpu.WriteData(EICRA, 1 << ISC01); // falling edge: the low pin is no edge
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
         Assert.Equal(0, cpu.Data[EIFR]);
 
         cpu.WriteData(EICRA, 0);
-        Assert.Equal(PC_INT_INT0, cpu.NextInterrupt);
+        Assert.Equal(PC_INT_INT0, cpu.Interrupts.Next);
         cpu.WriteData(EIMSK, 0);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
     }
 
     [Fact(DisplayName = "GPIO Pin change interrupts (PCINT): a change seen while PCICR is 0 interrupts once PCICR enables it, and a write to PCMSK0 does not withdraw it")]

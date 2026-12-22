@@ -89,12 +89,12 @@ public class InputCaptureTests
         cpu.WriteData(TIMSK1, ICIE1);
         portB.SetPin(0, true);
         Advance(cpu, Sync);
-        Assert.Equal(CaptureVector, cpu.NextInterrupt);
+        Assert.Equal(CaptureVector, cpu.Interrupts.Next);
         cpu.WriteData(TIFR1, 0);
         Assert.Equal(ICF1, cpu.Data[TIFR1] & ICF1);
         cpu.WriteData(TIFR1, ICF1);
         Assert.Equal(0, cpu.Data[TIFR1] & ICF1);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
     }
 
     [Fact(DisplayName = "Timer (datasheet): writing 0 to a TIFR1 flag leaves it set")]
@@ -226,7 +226,7 @@ public class InputCaptureTests
     {
         var (cpu, portB, _) = Create();
         var raised = new List<int>();
-        cpu.InterruptFlagRaised += interrupt => raised.Add(interrupt.Address);
+        cpu.Interrupts.Raised += interrupt => raised.Add(interrupt.Address);
         portB.SetPin(0, false);
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         portB.SetPin(0, true);
@@ -276,9 +276,9 @@ public class InputCaptureTests
         cpu.WriteData(TCCR1B, ICES1 | CS10);
         portB.SetPin(0, true);
         Advance(cpu, Sync);
-        Assert.Equal(-1, cpu.NextInterrupt);
+        Assert.Equal(-1, cpu.Interrupts.Next);
         cpu.WriteData(TIMSK1, ICIE1);
-        Assert.Equal(CaptureVector, cpu.NextInterrupt);
+        Assert.Equal(CaptureVector, cpu.Interrupts.Next);
     }
 
     [Fact(DisplayName = "Input capture: with the noise canceler, a change of the input that is not the source does not delay a capture")]

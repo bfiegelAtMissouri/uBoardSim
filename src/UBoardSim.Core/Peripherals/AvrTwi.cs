@@ -155,12 +155,12 @@ public sealed partial class AvrTwi
             config.TWAMR);
         ClockHz = () => freqHz;
         EventHandler = new NoopTwiEventHandler(this);
-        twiInterrupt = new AvrInterruptConfig
+        twiInterrupt = cpu.Interrupts.Add(new AvrInterruptConfig
         {
             Address = config.TwiInterrupt, FlagRegister = (ushort)config.TWCR, FlagMask = TWINT,
             EnableRegister = (ushort)config.TWCR, EnableMask = TWIE,
-            Constant = true, // taking the interrupt does not clear TWINT; the program clears it by writing 1
-        };
+            KeepsFlag = true, // taking the interrupt does not clear TWINT; the program clears it by writing 1
+        });
         Reset();
         AttachBusMonitor();
 
@@ -174,8 +174,7 @@ public sealed partial class AvrTwi
                 TakeOverPins(0 != (value & TWEN));
             }
             bool clearInt = 0 != (value & TWINT);
-            cpu.ClearInterruptByFlag(twiInterrupt, value);
-            cpu.UpdateInterruptEnable(twiInterrupt, value);
+            cpu.Interrupts.ClearWritten(twiInterrupt, value);
             byte status = Status;
             if (clearInt && 0 != (value & TWEN) && !busy)
             {
@@ -361,6 +360,6 @@ public sealed partial class AvrTwi
     private void UpdateStatus(byte value)
     {
         TWSR.Value = (byte)((TWSR.Value & ~TWS_MASK) | value);
-        cpu.SetInterruptFlag(twiInterrupt);
+        cpu.Interrupts.Raise(twiInterrupt);
     }
 }

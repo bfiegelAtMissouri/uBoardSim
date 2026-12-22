@@ -150,6 +150,8 @@ public sealed class AvrDataSpace : IAvrBus
 
     public int ReturnAddressCycles(int address) => IsExternal(address) ? External!.ReturnAddressCycles(address) : 0;
 
+    public void Watch(int address, Action changed) => registers[address].Changed += changed;
+
     public byte Peek(int address)
     {
         int offset = address - registers.Length;
