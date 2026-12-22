@@ -157,6 +157,18 @@ public interface IProcessor
     /// tools give it).</summary>
     int ProgramCounter { get; }
 
+    // ------------------------------------------------------------------ I/O registers
+
+    /// <summary>The peripherals the I/O Registers panel shows; none for a processor with panels of its own.</summary>
+    IReadOnlyList<Peripheral> Peripherals { get; }
+
+    /// <summary>An I/O register's value now, without what reading it does in the chip.</summary>
+    int ReadPeripheral(PeripheralRegister register);
+
+    /// <summary>Writes an I/O register from the user interface as the program would (Step Back's history starts again). A
+    /// register that reads the pins drives them from outside instead.</summary>
+    void WritePeripheral(PeripheralRegister register, int value);
+
     // ------------------------------------------------------------------ memory and the stack
 
     /// <summary>

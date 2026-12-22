@@ -23,7 +23,8 @@ public sealed class SimulatorApp : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        var vm = new MainViewModel();
+        var vm = new MainViewModel { OpenPeripherals = Settings.OpenPeripherals };
+        vm.OpenPeripheralsChanged += Settings.Save;
         ApplySettings(vm);
         // An exception thrown on the user interface thread is reported and uCSim goes on, so the program is not lost;
         // a failure that repeats ten times in five seconds ends it instead. A report saves the source beside it and

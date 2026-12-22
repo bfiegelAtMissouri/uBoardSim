@@ -216,7 +216,21 @@ public class MainViewTests
             vm.MemorySpaceIndex = 2;
             vm.MemoryPageUpCommand.Execute(null);
             Assert.Equal("FF", vm.MemoryRows[0].Cells[0].Text);
+            // The I/O Registers panel: the ports open, a bit's button, and a timer opened, which the settings keep.
+            Assert.True(vm.ShowsPeripherals);
+            Assert.Equal(["Port B", "Port C", "Port D"], vm.Peripherals.Where(peripheral => peripheral.IsOpen).Select(peripheral => peripheral.Name));
+            var port = vm.Peripherals[0].Registers.Single(register => "PORTB" == register.Name);
+            Assert.Equal("0x43", port.Text);
+            port.Bits.Single(bit => "PORTB7" == bit.Name).InvertCommand.Execute(null);
+            Assert.Equal("0xC3", port.Text);
+            port.Text = "0x05";
+            Assert.True(port.Bits.Single(bit => "PORTB2" == bit.Name).IsSet);
+            vm.Peripherals[3].IsOpen = true;
+            Assert.Contains("Timer 0 (8-bit)", vm.OpenPeripherals["avr"]);
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-avr-registers");
             Assert.True(vm.SelectProcessor("hc11"));
+            Assert.False(vm.ShowsPeripherals);
             Assert.Contains("ORG\t$B000", vm.SourceText);
             Assert.Equal(["IRQ", "XIRQ"], vm.InterruptLines.Select(line => line.Name));
             Assert.StartsWith("$", vm.Registers[0].Text);

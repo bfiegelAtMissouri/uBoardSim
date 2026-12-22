@@ -283,4 +283,47 @@ public class UcsimAvrTests
         Assert.Equal(RunOutcome.Stopped, sample.Run(1000));
         Assert.Equal(67, sample.ReadVariable(sample.Program.Variables.Single(variable => "sum" == variable.Name)));
     }
+
+    [Fact(DisplayName = "uCSim ATmega328P: the peripherals list every I/O register once, with the ports open; writing one acts as the program's write, a PIN bit drives the pin, and reading one changes nothing")]
+    public void Peripherals()
+    {
+        var processor = Loaded("#include <avr/io.h>\n.global main\nmain: sbi _SFR_IO_ADDR(DDRB), DDB5\nloop: nop\n rjmp loop\n");
+        Assert.Equal(["Port B", "Port C", "Port D"], processor.Peripherals.Where(peripheral => peripheral.OpenAtFirst).Select(peripheral => peripheral.Name));
+        var all = processor.Peripherals.SelectMany(peripheral => peripheral.Registers).ToList();
+        var bytes = all.SelectMany(register => 16 == register.Width ? new[] { register.Address, register.Address + 1 } : [register.Address]).ToList();
+        Assert.Equal(bytes.Count, bytes.Distinct().Count());
+        var names = UBoardSim.Core.Boards.AvrChipConfigs.Atmega328P.DeviceNames!.Registers.SelectMany(register => Enumerable.Range(register.Address, register.Size)).Distinct();
+        Assert.Equal([0x5D, 0x5E, 0x5F], names.Except(bytes).Order()); // SP and SREG are in the CPU panel
+        PeripheralRegister Register(string name) => all.Single(register => name == register.Name);
+        int Read(string name) => processor.ReadPeripheral(Register(name));
+        Assert.Equal(["PORTB7", "PORTB0"], new[] { Register("PORTB").Bits[0].Name, Register("PORTB").Bits[^1].Name });
+        Assert.Empty(Register("TCNT0").Bits);
+        Assert.All(all.SelectMany(register => register.Bits).Where(bit => !System.Text.RegularExpressions.Regex.IsMatch(bit.Name, "^(PORT|DD|PIN|PCINT|PR|CLKP|TW(A|GC)|ADC|AIN|TCR|OCR|TCN|AS2|EXCLK|BOD|SELF|SPM|PG|BLB|RWW|SIG)")),
+            bit => Assert.True(0 < bit.Meaning.Length, bit.Name));
+
+        processor.Step();
+        Assert.Equal(0x20, Read("DDRB"));
+        processor.WritePeripheral(Register("PORTB"), 0x21); // PB5 high, and a pull-up on PB0
+        processor.Run(4);
+        Assert.Equal(0x21, Read("PINB") & 0x21);
+        processor.WritePeripheral(Register("PINB"), Read("PINB") & ~1); // PB0 held low from outside
+        processor.Run(4);
+        Assert.Equal(0x20, Read("PINB") & 0x21);
+        // Timer 0 at the system clock, set from the panel, counts; looking at it does not change it.
+        processor.WritePeripheral(Register("TCCR0B"), 1);
+        processor.Run(5);
+        int count = Read("TCNT0");
+        long cycles = processor.Cycles;
+        Assert.Equal(count, Read("TCNT0"));
+        processor.Run(20);
+        Assert.Equal(count + processor.Cycles - cycles, Read("TCNT0"));
+        processor.WritePeripheral(Register("TCNT1"), 0x1234);
+        Assert.Equal(0x1234, Read("TCNT1"));
+        processor.WritePeripheral(Register("OCR1A"), 0xABCD);
+        Assert.Equal(0xABCD, Read("OCR1A"));
+        string then = Snapshot(processor);
+        processor.Step();
+        processor.StepBack();
+        Assert.Equal(then, Snapshot(processor));
+    }
 }

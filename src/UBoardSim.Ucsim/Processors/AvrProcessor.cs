@@ -702,6 +702,41 @@ public sealed class AvrProcessor : IProcessor
 
     public int ProgramCounter => 2 * Cpu.PC;
 
+    // ------------------------------------------------------------------ I/O registers
+
+    private static readonly IReadOnlyList<Peripheral> PeripheralList = AvrPeripherals.Build(Chip.DeviceNames!);
+
+    public IReadOnlyList<Peripheral> Peripherals => PeripheralList;
+
+    public int ReadPeripheral(PeripheralRegister register) =>
+        16 == register.Width ? PeekRegister(register.Address) | PeekRegister(register.Address + 1) << 8 : PeekRegister(register.Address);
+
+    public void WritePeripheral(PeripheralRegister register, int value)
+    {
+        int port = Array.FindIndex(Chip.Ports.ToArray(), port => register.Address == port.PIN);
+        if (0 <= port)
+        {
+            int changed = ReadPeripheral(register) ^ value;
+            Change(processor =>
+            {
+                for (int bit = 0; 8 > bit; ++bit)
+                {
+                    if (0 != (changed >> bit & 1))
+                    {
+                        processor.chip.Ports[port].SetPin(bit, 0 != (value >> bit & 1));
+                    }
+                }
+            });
+            ClearHistory();
+            return;
+        }
+        if (16 == register.Width)
+        {
+            Poke(register.Address + 1, (byte)(value >> 8)); // the high byte first: the low one takes it along
+        }
+        Poke(register.Address, (byte)value);
+    }
+
     // ------------------------------------------------------------------ memory and the stack
 
     public IReadOnlyList<MemorySpace> MemorySpaces => Spaces;

@@ -425,6 +425,15 @@ public sealed class Hc11Processor : IProcessor
 
     public int ProgramCounter => Simulator.Cpu.PC;
 
+    // ------------------------------------------------------------------ I/O registers
+
+    /// <summary>None: the 68HC11 has the I/O Ports, Control Registers, and Pin Scope panels.</summary>
+    public IReadOnlyList<Peripheral> Peripherals => [];
+
+    public int ReadPeripheral(PeripheralRegister register) => Simulator.Memory[register.Address];
+
+    public void WritePeripheral(PeripheralRegister register, int value) => Poke(register.Address, (byte)value);
+
     // ------------------------------------------------------------------ memory and the stack
 
     public IReadOnlyList<MemorySpace> MemorySpaces => Spaces;

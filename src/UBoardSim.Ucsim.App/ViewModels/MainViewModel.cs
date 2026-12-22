@@ -158,6 +158,7 @@ public sealed partial class MainViewModel : ObservableObject
         Variables.Clear();
         BuildRegisters();
         BuildInterruptLines();
+        BuildPeripheralRegisters();
         processor.SetOption(Hc11Processor.StrictSyntaxOption, StrictSyntax);
         processor.SetOption(Hc11Processor.StopEndsProgramOption, StopEndsProgram);
         OnPropertyChanged(nameof(Modes));
@@ -171,7 +172,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(ShowsControlRegisters),
                      nameof(ShowsIoPorts), nameof(ShowsScope), nameof(HasStrictSyntaxOption),
-                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote),
+                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ShowsPeripherals),
                      nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip) })
             OnPropertyChanged(name);
         RefreshSimulationCommands();
@@ -589,6 +590,35 @@ public sealed partial class MainViewModel : ObservableObject
     // ---- interrupts
 
 
+    /// <summary>The processor's peripherals, for the I/O Registers panel.</summary>
+    public ObservableCollection<PeripheralViewModel> Peripherals { get; } = new();
+
+    public bool ShowsPeripherals => 0 < processor.Peripherals.Count;
+
+    /// <summary>The names of the peripherals that are open, by processor id; a processor that is not in it opens those its
+    /// list says. The app saves it.</summary>
+    public Dictionary<string, List<string>> OpenPeripherals { get; init; } = new();
+
+    /// <summary>Called when a peripheral is opened or folded.</summary>
+    public event Action? OpenPeripheralsChanged;
+
+    private void BuildPeripheralRegisters()
+    {
+        Peripherals.Clear();
+        var open = OpenPeripherals.GetValueOrDefault(ProcessorId);
+        foreach (var peripheral in processor.Peripherals)
+            Peripherals.Add(new PeripheralViewModel(peripheral.Name, open?.Contains(peripheral.Name) ?? peripheral.OpenAtFirst,
+                peripheral.Registers.Select(register => new PeripheralRegisterViewModel(register, processor.HexPrefix, () => processor.ReadPeripheral(register), value =>
+                {
+                    processor.WritePeripheral(register, value);
+                    RefreshAll(scroll: false, markChanges: false);
+                }, Report)).ToArray(), () =>
+                {
+                    OpenPeripherals[ProcessorId] = Peripherals.Where(shown => shown.IsOpen).Select(shown => shown.Name).ToList();
+                    OpenPeripheralsChanged?.Invoke();
+                }));
+    }
+
     /// <summary>The processor's interrupt lines, each a button that holds it active.</summary>
     public ObservableCollection<InterruptLineViewModel> InterruptLines { get; } = new();
 
@@ -946,6 +976,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var v in Variables) v.Refresh();
         RefreshStack();
         RefreshMemory(markChanges);
+        foreach (var peripheral in Peripherals) peripheral.Refresh();
         if (Hc11 is { } hc11)
         {
             var sim = hc11.Simulator;

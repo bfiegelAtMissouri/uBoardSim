@@ -27,6 +27,9 @@ public sealed class AppSettings
     /// <summary>The chosen processor's id (<see cref="UBoardSim.Ucsim.Processors.ProcessorInfo.Id"/>).</summary>
     public string Processor { get; set; } = UBoardSim.Ucsim.Processors.ProcessorCatalog.DefaultId;
 
+    /// <summary>The peripherals open in the I/O Registers panel, by processor id.</summary>
+    public Dictionary<string, List<string>> OpenPeripherals { get; set; } = new();
+
     public int ModeIndex { get; set; } = (int)ProcessorMode.RugWarriorExpanded;
     public int BehaviorIndex { get; set; } = (int)Hc11Behavior.Specification;
     public bool StrictSyntax { get; set; }

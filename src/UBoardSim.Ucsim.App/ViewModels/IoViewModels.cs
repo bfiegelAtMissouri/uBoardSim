@@ -201,3 +201,94 @@ public sealed partial class ScopeChannelViewModel : ObservableObject
     [ObservableProperty] private Points trace = new();
     [ObservableProperty] private string measurementText = "";
 }
+
+/// <summary>A peripheral's registers in the I/O Registers panel, which can be folded away.</summary>
+public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadOnlyList<PeripheralRegisterViewModel> registers, Action changed) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public IReadOnlyList<PeripheralRegisterViewModel> Registers { get; } = registers;
+
+    [ObservableProperty] private bool isOpen = isOpen;
+
+    partial void OnIsOpenChanged(bool value)
+    {
+        Refresh();
+        changed();
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void Toggle() => IsOpen = !IsOpen;
+
+    /// <summary>Reads the registers again when they show.</summary>
+    public void Refresh()
+    {
+        if (!IsOpen) return;
+        foreach (var register in Registers) register.Refresh();
+    }
+}
+
+/// <summary>An I/O register: its value in hex, and a button for each of its bits (blank where it has none).</summary>
+public sealed partial class PeripheralRegisterViewModel : ObservableObject
+{
+    private readonly UBoardSim.Ucsim.Processors.PeripheralRegister register;
+    private readonly Func<int> read;
+    private readonly Action<int> write;
+    private readonly Action<string> report;
+    private readonly string hexPrefix;
+    private bool refreshing;
+
+    public PeripheralRegisterViewModel(UBoardSim.Ucsim.Processors.PeripheralRegister register, string hexPrefix, Func<int> read, Action<int> write, Action<string> report)
+    {
+        (this.register, this.hexPrefix, this.read, this.write, this.report) = (register, hexPrefix, read, write, report);
+        Bits = 0 == register.Bits.Count ? [] : Enumerable.Range(0, register.Width).Reverse().Select(position =>
+            new PeripheralBitViewModel(register.Bits.FirstOrDefault(bit => position == bit.Position), () => write(read() ^ 1 << position))).ToArray();
+    }
+
+    public string Name => register.Name;
+
+    public string Meaning => register.Meaning;
+
+    public string AddressText => hexPrefix + register.Address.ToString("X2");
+
+    public IReadOnlyList<PeripheralBitViewModel> Bits { get; }
+
+    public bool HasBits => 0 < Bits.Count;
+
+    [ObservableProperty] private string text = "";
+
+    public void Refresh()
+    {
+        refreshing = true;
+        int value = read();
+        Text = VariableViewModel.Format(value, register.Width / 8, NumberBase.Hex, hexPrefix);
+        for (int i = 0; Bits.Count > i; ++i) Bits[i].IsSet = 0 != (value >> (Bits.Count - 1 - i) & 1);
+        refreshing = false;
+    }
+
+    partial void OnTextChanged(string value)
+    {
+        if (refreshing) return;
+        if (VariableViewModel.TryParse(value, register.Width / 8, NumberBase.Hex, out int number)) write(number);
+        else report($"invalid value for {Name}: \"{value}\"");
+        Refresh();
+    }
+}
+
+/// <summary>A bit of an I/O register, a button that inverts it.</summary>
+public sealed partial class PeripheralBitViewModel(UBoardSim.Ucsim.Processors.PeripheralBit? bit, Action invert) : ObservableObject
+{
+    public string Name { get; } = bit?.Name ?? "";
+
+    /// <summary>False where the register has no bit.</summary>
+    public bool Exists { get; } = null != bit;
+
+    public string Tip { get; } = null == bit ? "" : 0 == bit.Meaning.Length ? bit.Name : $"{bit.Name}: {bit.Meaning}";
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Digit))] private bool isSet;
+
+    public string Digit => IsSet ? "1" : "0";
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void Invert() => invert();
+}
