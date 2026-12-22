@@ -1,0 +1,22 @@
+> t
+clock 100000: a byte in 97 us, 256 in 20535 us
+clock 1000000: a byte in 12 us, 256 in 2062 us
+clock 8000000: a byte in 3 us, 256 in 266 us
+clock 20000000: a byte in 2 us, 256 in 112 us
+clock 40000000: a byte in 2 us, 256 in 59 us
+> t
+clock 100000: a byte in 92 us, 256 in 20529 us
+clock 1000000: a byte in 11 us, 256 in 2070 us
+clock 8000000: a byte in 4 us, 256 in 266 us
+clock 20000000: a byte in 2 us, 256 in 113 us
+clock 40000000: a byte in 2 us, 256 in 63 us
+> t
+clock 100000: a byte in 92 us, 256 in 20529 us
+clock 1000000: a byte in 11 us, 256 in 2061 us
+clock 8000000: a byte in 14 us, 256 in 266 us
+clock 20000000: a byte in 3 us, 256 in 113 us
+clock 40000000: a byte in 3 us, 256 in 60 us
+> n
+pixels sent in 168 us
+> i
+infrared sent in 18485 us

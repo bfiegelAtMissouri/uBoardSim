@@ -91,7 +91,22 @@ public sealed class Esp32S3Peripherals
     public readonly WifiMac WifiMac = new();
     public readonly FrontEnd FrontEnd = new();
     public readonly Rmt Rmt = new();
-    public readonly GpSpi[] GpSpi = [new(), new()];
+    public readonly GpSpi[] GpSpi = [new() { Timed = true }, new() { Timed = true }];
+
+    /// <summary>The GPIO matrix's signals of SPI2 (FSPI) and SPI3 (ESP-IDF soc/esp32s3/include/soc/gpio_sig_map.h).</summary>
+    static readonly SpiSignals[] SpiSignals =
+        [new(101, 102, 103, [110, 111, 112, 113, 114, 115]), new(66, 67, 68, [71, 72, 127])];
+
+    /// <summary>The SPI2 signal a pin's IO MUX function connects to it, bypassing the matrix (io_mux_reg.h: function 4 on
+    /// GPIO10 to 13, function 2 on GPIO34 to 37), or null.</summary>
+    uint? SpiSignalAt(int pin) => (pin, MuxFunction(pin)) switch
+    {
+        (10, 4) or (34, 2) => 110,
+        (11, 4) or (35, 2) => 103,
+        (12, 4) or (36, 2) => 101,
+        (13, 4) or (37, 2) => 102,
+        _ => null,
+    };
     public readonly Gdma Gdma = new();
     /// <summary>I2C0 and I2C1, driving SCL and SDA bit by bit.</summary>
     public readonly I2c[] I2c = [new() { OnLines = true }, new() { OnLines = true }];
@@ -168,8 +183,12 @@ public sealed class Esp32S3Peripherals
             Gpio.ConnectSignal(sda, () => i2c.SdaOut);
             i2c.SdaLine = () => Gpio.InputSignal(sda, i2c.SdaOut);
         }
-        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : null;
-        Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : null;
+        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : SpiSignalAt(pin);
+        Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
+            : SpiSignals[0].Miso == signal ? (4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null) : null;
+        // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
+        for (int n = 0; GpSpi.Length > n; ++n) GpSpi[n].Connect(Gpio, SpiSignals[n], 80_000_000);
+        Rmt.Connect(Gpio, UBoardSim.Esp32.Peripherals.Rmt.RxSignal0, 80_000_000, UBoardSim.Esp32.Peripherals.Rmt.TransmitChannels);
         entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),

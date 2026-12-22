@@ -883,8 +883,9 @@ measurement; the others follow from the manual and the headers.
   output), the LEDC channels, the UARTs' TXD, and I2C0's and I2C1's SCL and SDA drive it, and U0TXD also reaches GPIO43
   through its IO MUX function 0 (U0RXD is read from GPIO44 the same way). GPIO_IN and a peripheral's input signal read
   these levels, but their edges raise no GPIO interrupt and do not reach the peripherals that count edges (PCNT, the RMT
-  receivers, MCPWM capture). The other peripherals' outputs (the RMT, MCPWM, the sigma-delta modulator, SPI, and I2S)
-  never change a pin's level; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT,
+  receivers, MCPWM capture). SPI's and the RMT's transmitters'
+  outputs drive it too, each edge reaching the breadboard at its own time. The other peripherals' (MCPWM, the sigma-delta
+  modulator, and I2S) never change a pin's level; the board takes them from the peripheral models instead. On a Feather ESP32-S3 TFT,
   GPIO_IN read LEDC's wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's
   did at the start of an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no
   driver, and no outside level reads low, as its header pins did. IO_MUX is storage apart from FUN_WPU, FUN_WPD, FUN_DRV
@@ -922,7 +923,10 @@ measurement; the others follow from the manual and the headers.
   SLAVE read 0 at reset where the header's values are not (CLOCK 0x80003043, for example), and DATE reads 0x21010100
   (0x02101190). To measure: time `SPI.transferBytes()` of 1,000 bytes at 1 MHz with `micros()`; the bus needs 8 ms, and
   the simulator takes only the CPU's time.
-- **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** I2C0 and I2C1 work only as masters: slave mode, 10-bit
+- **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 take their time and put single-line
+  transfers on their pins; a dual or quad phase takes its time and is not on the pins, a slave exchanges whole transactions
+  with no lines, and segmented transfers, CLKCNT_H's duty cycle, and the chip selects' delays (CS_HOLD_DELAY) are not modeled.
+  The ESP32-C6's SPI2 still completes at once. I2C0 and I2C1 work only as masters: slave mode, 10-bit
   addressing, a device stretching SCL (it is not read back), arbitration, the bus clear, the SCL and SDA filters
   (FILTER_CFG), and the SCL timeouts (TO, SCL_ST_TIME_OUT, and SCL_MAIN_ST_TIME_OUT) are not modeled. SCL and SDA are
   driven and SDA read bit by bit through the GPIO matrix, but a device the board model attaches (`AddI2cDevice`: the
@@ -936,10 +940,10 @@ measurement; the others follow from the manual and the headers.
   converters, delay modes, and line interrupt are not modeled, and LCD_MISC reads 0 where the header gives 0x22. The
   SD/MMC host transfers at once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT,
   VERID, and HCON read the model's values where the header gives 0 (which the chip reads is unverified).
-- **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** Their outputs are not pin levels (S3-13): LEDC and
-  the sigma-delta modulator report a frequency and a duty cycle, and the RMT reports a finished frame as WS2812 bits, so
-  another waveform a transmit channel plays (an infrared code, for example) reaches no part, and the carrier
-  (CHnCARRIER_DUTY and CARRIER_EN) does not modulate it. The RMT's transmit channels count the APB clock over their
+- **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** MCPWM's and the sigma-delta modulator's outputs are not pin levels
+  (S3-13): the latter and LEDC report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
+  symbols and the carrier (CARRIER_EFF_EN, which leaves the carrier on between frames, is not read), and report a finished
+  frame as WS2812 bits to a board's own NeoPixel. The RMT's transmit channels count the APB clock over their
   DIV_CNT and ignore RMT_SYS_CONF's group clock (SCLK_SEL and SCLK_DIV_NUM), which the receive channels read; a DIV_CNT
   of 0 divides by 1 for transmit and by 256 for receive (the chip's meaning of 0 is unverified). The RMT's DMA
   connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) and its receive filter are not modeled, and 33 RMT registers read other
@@ -1446,8 +1450,9 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
   classic ESP32 is to be checked for what the C3 and S3 needed first (pads starting as the silicon's, and matrix output
   signals driving the pins). The Fio is simulated but not in the parts list either.
   On the Feathers:
-  - SPI's and the RMT's signals leave the pin undriven, so an SPI part or a NeoPixel wired on the breadboard does not
-    work.
+  - SPI2, SPI3, and the RMT's transmitters drive the pins edge by edge, and SPI reads MISO from its pin (S3-17, S3-18). A
+    chip select, clock, or data line wired on the breadboard makes every transfer on that bus go bit by bit, the board's
+    own display's too, which is slower to simulate.
   - The UARTs and I2C drive and read the pins (S3-14, S3-17), as tests/Sketches/FeatherBus checks on both boards with
     wired loopbacks and a BME280. Only the unwired case was measured on a Feather (tools/measurements/feather_bus).
   - The STEMMA QT sensors the Feather window adds are not on the breadboard part.
@@ -1461,9 +1466,8 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
   - A wired Feather runs about 4 times slower than one with nothing wired (B2).
   On the XIAO:
   - It has no Wi-Fi, here or in its window: the Wi-Fi bridge hooks the Xtensa cores of the ESP32 and ESP32-S3 only.
-  - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, and
-    I2C0's SDA and SCL drive it; SPI2's and the RMT's signals leave the pin undriven, so an SPI part wired on the
-    breadboard does not work: SPI reaches only devices attached in code (`XiaoEsp32C3.SpiDevice`), as in its window.
+  - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, I2C0's SDA
+    and SCL, SPI2's, and the RMT's transmitters' drive it; I2S's and the sigma-delta modulator's leave it undriven.
   - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; not modeled:
     TX_IDLE_NUM's gap between frames, the RX glitch filter, hardware flow control, and sending a break. On the ESP32-S2,
     the ESP32-C6, and the classic ESP32 a UART still sends its bytes at once and reaches no pin.
@@ -1655,8 +1659,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
    try a real phone with each. Then an ESP32 board on USB as the radio (`tools/bluetooth_radio`), which sends the board's own
    name, advertisement, and pairing: a team of three has one board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests. Then the ESP32-C3 (XIAO).
-2. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
-   Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
+2. The peripherals the labs' ESP32 boards lack: S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency. Then the other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to

@@ -211,6 +211,19 @@ public sealed class Gpio : IEspDevice
     /// rounds at them (its NextDeadline).</summary>
     public void ConnectSignal(uint signal, Func<bool> level) => signalSources[signal] = level;
 
+    /// <summary>Called with a connected output signal that changed and how long ago, in seconds, it did: a peripheral whose
+    /// edges come faster than the chip's rounds reports each (see <see cref="Watched"/>).</summary>
+    public Action<uint, double>? SignalEdge { get; set; }
+
+    /// <summary>Whether something outside follows the edges of an output signal; null when nothing outside follows any.</summary>
+    public Func<uint, bool>? SignalWatched { get; set; }
+
+    /// <summary>Whether a peripheral is to report the edges of its output signal <paramref name="signal"/>.</summary>
+    public bool Watched(uint signal) => true == SignalWatched?.Invoke(signal);
+
+    /// <summary>The output signal a pin carries: its IO MUX function's, or the matrix's.</summary>
+    public uint CarriedSignal(int pin) => DirectOutput?.Invoke(pin) ?? OutputSignal(pin);
+
     /// <summary>The level <paramref name="pin"/>'s pad drives, or null if it does not drive the pin: its output is not
     /// enabled, it is open drain and the level is high, or it carries an output signal that is not modeled as a level.
     /// An IO MUX function's signal (<see cref="DirectOutput"/>) is always enabled; through the matrix, GPIO_OUT's bit

@@ -493,10 +493,11 @@ public class CircuitPythonAudioTests
             import array, audiobusio, audiocore, board, time
             wave = array.array("h", [0, 1000, 2000, -1000, -2000, 3000, 4000, -4000])
             i2s = audiobusio.I2SOut(board.D9, board.D10, board.D11)
+            start = time.monotonic_ns()
             i2s.play(audiocore.RawSample(wave, sample_rate=8000), loop=True)
             time.sleep(0.5)
             i2s.stop()
-            print("stopped")
+            print("played", (time.monotonic_ns() - start) // 1000, "us, stopped")
             """)!;
         var frames = new List<int[]>();
         board.AudioFrameSent += (pin, frame) =>
@@ -509,8 +510,11 @@ public class CircuitPythonAudioTests
         board.PlugIn(computer);
         for (double t = 0; 12 > t && !serial.ToString().Contains("stopped"); t += 0.05) board.RunSeconds(0.05);
         Assert.Contains("stopped", serial.ToString());
-        // Half a second at 8000 frames a second, give or take the buffers in flight at the start and the stop.
-        Assert.InRange(frames.Count, 3600, 4400);
+        // 8000 frames a second for as long as it played (half a second, and the redrawing of the display that play() lets
+        // through), give or take the buffers in flight at the start and the stop.
+        int microseconds = int.Parse(System.Text.RegularExpressions.Regex.Match(serial.ToString(), @"played (\d+) us").Groups[1].Value);
+        Assert.InRange(microseconds, 500_000, 620_000);
+        Assert.InRange(frames.Count, microseconds * 0.008 - 100, microseconds * 0.008 + 100);
         int[] wave = [0, 1000, 2000, -1000, -2000, 3000, 4000, -4000];
         int start = Enumerable.Range(0, frames.Count - 1).First(i => 0 == frames[i][0] && 1000 == frames[i + 1][0]);
         for (int i = 0; 64 > i; ++i) Assert.Equal([wave[i % 8], wave[i % 8]], frames[start + i]);

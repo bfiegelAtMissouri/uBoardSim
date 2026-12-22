@@ -70,6 +70,9 @@ public sealed class Esp32C3Peripherals
     /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
     public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65;
 
+    /// <summary>FSPICS0_OUT_IDX; the other five chip selects follow.</summary>
+    public const uint SpiSelectSignal = 68;
+
     /// <summary>The block that holds RTC_CNTL (0x60008000) and, from offset 0x800, the eFuse controller.</summary>
     const uint LowPowerBlock = 0x08;
 
@@ -118,7 +121,7 @@ public sealed class Esp32C3Peripherals
     public readonly Sha Sha = new();
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
     public readonly I2c I2c = new() { OnLines = true };
-    public readonly GpSpi Spi2 = new() { RawWritable = true };
+    public readonly GpSpi Spi2 = new() { RawWritable = true, Timed = true, LeastBitFirst = (1u << 26, 1u << 25) };
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
     public readonly CompactRmt Rmt = new(RmtSignal0);
 
@@ -208,8 +211,13 @@ public sealed class Esp32C3Peripherals
         foreach (var uart in Uart) uart.ApbHz = () => ApbHz;
         Uart[0].RxLine = () => Gpio.InputSignal(Uart0Signal);
         Uart[1].RxLine = () => Gpio.InputSignal(Uart1Signal);
-        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal : null;
-        Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : null;
+        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? Uart0Signal
+            : 2 != MuxFunction(pin) ? null : pin switch { 2 => SpiMisoSignal, 6 => SpiClockSignal, 7 => SpiMosiSignal, 10 => SpiSelectSignal, _ => null };
+        Gpio.DirectInput = signal => Uart0Signal == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
+            : SpiMisoSignal == signal && 2 == MuxFunction(2) ? 2 : null;
+        // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
+        Spi2.Connect(Gpio, new(SpiClockSignal, SpiMisoSignal, SpiMosiSignal, [SpiSelectSignal, 69, 70, 71, 72, 73]), 80_000_000);
+        Rmt.Model.Connect(Gpio, RmtSignal0, 80_000_000, 2);
         // The I2C controller's lines, through the matrix (open drain when the program sets PAD_DRIVER, as the Arduino
         // core and ESP-IDF do).
         Gpio.ConnectSignal(I2cSclSignal, () => I2c.SclOut);

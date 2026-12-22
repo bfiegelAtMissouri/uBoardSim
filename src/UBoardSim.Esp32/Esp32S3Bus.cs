@@ -106,6 +106,13 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Peripherals.Tick(pendingCycles);
         pendingCycles = 0;
         InterruptsDirty = true;
+        // A transaction that ended has data for the DMA controller to store before its interrupt is taken.
+        foreach (var spi in Peripherals.GpSpi)
+        {
+            if (null == spi.DmaRx) continue;
+            ServiceDma();
+            break;
+        }
         ServiceUsb();
     }
 

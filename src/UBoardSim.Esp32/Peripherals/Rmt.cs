@@ -8,10 +8,11 @@ namespace UBoardSim.Esp32.Peripherals;
 /// <summary>
 /// The remote control peripheral's four transmit channels, playing symbols from channel RAM (48 words per block) at the
 /// APB clock divided by the channel divider. A finished frame raises TX_END and is reported as WS2812 bits (a symbol whose
-/// high time exceeds its low time is a 1), which is how a NeoPixel reads it. The four receive channels measure the
+/// high time exceeds its low time is a 1), which is how a board's own NeoPixel reads it. Rmt.Lines.cs has the channels' output
+/// lines. The four receive channels measure the
 /// levels on their input pins (see <see cref="Edge"/>).
 /// </summary>
-public sealed class Rmt : IEspDevice
+public sealed partial class Rmt : IEspDevice
 {
     public const int MemoryWords = 48;
     const int Channels = 4;
@@ -24,6 +25,8 @@ public sealed class Rmt : IEspDevice
         public int ReadIndex, WriteIndex, SinceThreshold, LoopCount;
         public long TicksOwed;
         public readonly List<bool> Bits = [];
+        public readonly Queue<(double At, bool Level)> Edges = new();
+        public bool Line;
     }
 
     readonly TxChannel[] channel = [new(), new(), new(), new()];
@@ -71,6 +74,7 @@ public sealed class Rmt : IEspDevice
                 ulong wait = 0 > c.TicksOwed ? (ulong)-c.TicksOwed : 1;
                 if (best is null || wait < best) best = wait;
             }
+            if (NextEdge is ulong edge && (best is null || edge < best)) best = edge;
             for (int n = 0; Channels > n; ++n)
             {
                 if (!rx[n].Receiving) continue;
@@ -144,7 +148,12 @@ public sealed class Rmt : IEspDevice
                     c.LoopCount = 0;
                     c.Bits.Clear();
                 }
-                if (0 != (value & (1u << 7))) c.Running = false;
+                if (0 != (value & (1u << 7)))
+                {
+                    c.Running = false;
+                    c.Edges.Clear();
+                    SetLine((int)((offset - 0x20) / 4), IdleLevel(c), 0);
+                }
                 break;
             }
             case 0x78: interruptEnable = value; break;
@@ -180,7 +189,10 @@ public sealed class Rmt : IEspDevice
     {
         now += ticks;
         for (int n = 0; Channels > n; ++n)
+        {
             if (channel[n].Running) TickChannel(n, (long)ticks);
+            if (0 < channel[n].Edges.Count) MoveLine(n);
+        }
         for (int n = 0; Channels > n; ++n)
             if (rx[n].Receiving && now >= rx[n].LastEdge + IdleApbTicks(n)) EndReceive(n);
     }
@@ -312,6 +324,7 @@ public sealed class Rmt : IEspDevice
                 }
                 c.Running = false;
                 interruptRaw |= 1u << n;
+                LayIdle(n, c);
                 if (MaxFrameBits >= c.Bits.Count) FrameSent?.Invoke(n, c.Bits.ToArray());
                 c.Bits.Clear();
                 break;
@@ -335,6 +348,7 @@ public sealed class Rmt : IEspDevice
             long high = (level0 ? duration0 : 0) + (level1 ? duration1 : 0);
             long low = (level0 ? 0 : duration0) + (level1 ? 0 : duration1);
             if (MaxFrameBits >= c.Bits.Count) c.Bits.Add(high > low);
+            LaySymbol(n, c, symbol, divider);
             c.TicksOwed -= (duration0 + duration1) * divider;
             ++c.ReadIndex;
             ++c.SinceThreshold;

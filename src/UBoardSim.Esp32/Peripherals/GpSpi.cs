@@ -8,11 +8,13 @@ namespace UBoardSim.Esp32.Peripherals;
 /// <summary>
 /// A general-purpose SPI controller (SPI2 or SPI3). As a master, setting USR runs a user transaction: the command,
 /// address and MOSI data phases are gathered into bytes and handed to <see cref="Device"/>, whose reply fills the
-/// buffer words for a MISO phase, and TRANS_DONE is raised. A transaction whose MOSI data comes by DMA waits for the
-/// DMA controller to supply the data. As a full-duplex slave (SPI_SLAVE SLAVE_MODE), setting USR arms a transaction
+/// buffer words for a MISO phase, and TRANS_DONE is raised when the transaction's clocks have passed at the rate of
+/// SPI_CLOCK (<see cref="Timed"/>). A transaction whose MOSI data comes by DMA waits for the DMA controller to supply the
+/// data. GpSpi.Lines.cs has the lines, which carry the transaction bit by bit when something on them follows it. As a
+/// full-duplex slave (SPI_SLAVE SLAVE_MODE), setting USR arms a transaction
 /// that the next <see cref="SlaveExchange"/> completes.
 /// </summary>
-public sealed class GpSpi : IEspDevice
+public sealed partial class GpSpi : IEspDevice
 {
     const uint UpdateBit = 1u << 23;
     const uint UserBit = 1u << 24;
@@ -30,6 +32,9 @@ public sealed class GpSpi : IEspDevice
         public readonly List<byte> Tx = [];
         public int RxLength, DataLength, RxWordBase;
         public bool FullDuplex;
+
+        /// <summary>The bits of each phase; those of the data are clocked twice in half duplex, out and then in.</summary>
+        public int CommandBits, AddressBits, DummyBits, OutBits, InBits;
     }
 
     /// <summary>The device on the bus: receives the bytes the controller sent and the number of bytes it reads back,
@@ -57,7 +62,7 @@ public sealed class GpSpi : IEspDevice
     public uint Read(uint offset) => offset switch
     {
         // UPDATE completes at once; USR stays set until the transaction completes.
-        0x00 => (registers.Read(0) & ~(UpdateBit | UserBit)) | (null != pending || slaveArmed ? UserBit : 0),
+        0x00 => (registers.Read(0) & ~(UpdateBit | UserBit)) | (null != pending || null != running || slaveArmed ? UserBit : 0),
         0x34 => interruptEnable,
         0x3C => interruptRaw,
         0x40 => interruptRaw & interruptEnable,
@@ -73,7 +78,7 @@ public sealed class GpSpi : IEspDevice
             case 0x00:
                 registers.Write(0, value & ~(UpdateBit | UserBit));
                 if (0 != (value & UserBit) && SlaveMode) slaveArmed = true;
-                else if (0 != (value & UserBit) && null == pending) Start();
+                else if (0 != (value & UserBit) && null == pending && null == running) Start();
                 break;
             case SlaveConf:
                 // SOFT_RESET (bit 27) returns at once and drops an armed transaction.
@@ -99,18 +104,22 @@ public sealed class GpSpi : IEspDevice
         if (0 != (user & (1u << 31)))
         {
             // Command phase, low byte first.
-            int bytes = (int)(((user2 >> 28) & 0xF) + 1 + 7) / 8;
+            transfer.CommandBits = (int)((user2 >> 28) & 0xF) + 1;
+            int bytes = (transfer.CommandBits + 7) / 8;
             for (int i = 0; bytes > i; ++i) transfer.Tx.Add((byte)((user2 & 0xFFFF) >> (8 * i)));
         }
         if (0 != (user & (1u << 30)))
         {
             // Address phase, most significant byte first from the top of ADDR.
-            int bytes = (int)((user1 >> 27) + 1 + 7) / 8;
+            transfer.AddressBits = (int)(user1 >> 27) + 1;
+            int bytes = (transfer.AddressBits + 7) / 8;
             uint address = registers.Read(0x04);
             for (int i = 0; bytes > i; ++i) transfer.Tx.Add((byte)(address >> (24 - 8 * i)));
         }
+        if (0 != (user & (1u << 29))) transfer.DummyBits = (int)(user1 & 0xFF) + 1;
         if (0 != (user & (1u << 27)))
         {
+            transfer.OutBits = dataBits;
             int bytes = (dataBits + 7) / 8;
             transfer.DataLength = bytes;
             if (0 != (registers.Read(0x30) & (1u << 28))) dmaDataBits = dataBits;
@@ -118,14 +127,15 @@ public sealed class GpSpi : IEspDevice
             {
                 int baseWord = 0 != (user & (1u << 25)) ? 8 : 0;
                 for (int i = 0; Math.Min(bytes, (16 - baseWord) * 4) > i; ++i)
-                    transfer.Tx.Add((byte)(buffer[baseWord + i / 4] >> (8 * (i % 4))));
+                    transfer.Tx.Add(Sent((byte)(buffer[baseWord + i / 4] >> (8 * (i % 4)))));
             }
         }
         transfer.RxLength = 0 != (user & (1u << 28)) ? (dataBits + 7) / 8 : 0;
         transfer.RxWordBase = 0 != (user & (1u << 24)) ? 8 : 0;
         transfer.FullDuplex = 0 != (user & 1);
+        transfer.InBits = 0 < transfer.RxLength ? dataBits : 0;
         pending = transfer;
-        if (0 == dmaDataBits) Finish();
+        if (0 == dmaDataBits) Clock();
     }
 
     /// <summary>The DMA controller supplies the MOSI data of the waiting transaction, which then completes.</summary>
@@ -133,17 +143,17 @@ public sealed class GpSpi : IEspDevice
     {
         if (null == pending) return;
         dmaDataBits = 0;
-        foreach (byte b in data[..Math.Min(data.Length, pending.DataLength)]) pending.Tx.Add(b);
-        Finish();
+        foreach (byte b in data[..Math.Min(data.Length, pending.DataLength)]) pending.Tx.Add(Sent(b));
+        Clock();
     }
 
-    void Finish()
+    void Finish(Transfer transfer, byte[]? sampled)
     {
-        var transfer = pending!;
-        pending = null;
         // In half duplex (DOUTDIN clear) the MISO phase follows the others: the clock runs on with MOSI high.
         if (!transfer.FullDuplex && 0 < transfer.RxLength) transfer.Tx.AddRange(Enumerable.Repeat((byte)0xFF, transfer.RxLength));
         byte[] rx = Device?.Invoke(transfer.Tx.ToArray(), transfer.RxLength) ?? [];
+        rx = sampled ?? rx;
+        if (ReadsLeastBitFirst) rx = [.. rx.Select(Reversed)];
         if (0 != transfer.RxLength)
         {
             if (DmaRxEnabled) DmaRx = rx.Length >= transfer.RxLength ? rx[..transfer.RxLength] : PadRx(rx, transfer.RxLength);

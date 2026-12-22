@@ -77,8 +77,35 @@ public sealed partial class CircuitSimulation
         public void Reconnect()
         {
             Array.Clear(applied);
+            Gpio.SignalWatched = signal =>
+            {
+                foreach (var (gpio, _, _) in WiredPins)
+                {
+                    if (signal == Gpio.CarriedSignal(gpio) && null != Gpio.DrivenLevel(gpio))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            Gpio.SignalEdge = (signal, age) =>
+            {
+                EdgeAge = age;
+                foreach (var (gpio, driver, level) in WiredPins)
+                {
+                    if (signal == Gpio.CarriedSignal(gpio))
+                    {
+                        UpdatePin(gpio, driver, level);
+                    }
+                }
+                EdgeAge = 0;
+            };
             UpdatePins();
         }
+
+        /// <summary>While an edge of a peripheral's goes out to the nets, how long before the chip's time it came: SPI's
+        /// and the RMT's come faster than the chip's rounds, and the parts see each at its own time.</summary>
+        protected double EdgeAge { get; private set; }
 
         public override void RunTo(double limit)
         {
@@ -112,45 +139,50 @@ public sealed partial class CircuitSimulation
         {
             foreach (var (gpio, driver, level) in WiredPins)
             {
-                uint pad = Pad(gpio);
-                var state = (Gpio.DrivenLevel(gpio), 0 != (pad & (1u << 8)), 0 != (pad & (1u << 7)), DriveMilliamps(gpio));
-                if (applied[gpio] == state)
-                {
-                    continue;
-                }
-                bool wasOutput = applied[gpio]?.Output is not null;
-                applied[gpio] = state;
-                var (output, pullUp, pullDown, milliamps) = state;
-                if (output is bool high)
-                {
-                    if (!wasOutput)
-                    {
-                        Gpio.ReleaseInput(gpio);
-                    }
-                    driver.Drive(high ? Xiao3V3Volts : 0, Esp32C3OutputOhms(milliamps));
-                    continue;
-                }
-                if (pullUp && pullDown)
-                {
-                    // Both pulls on: a divider at half the supply.
-                    driver.Drive(Xiao3V3Volts / 2, Esp32C3PullOhms / 2);
-                }
-                else if (pullUp)
-                {
-                    driver.Drive(Xiao3V3Volts, Esp32C3PullOhms);
-                }
-                else if (pullDown)
-                {
-                    driver.Drive(0, Esp32C3PullOhms);
-                }
-                else
-                {
-                    driver.Release();
-                }
-                Gpio.SetInput(gpio, level.Level);
-                MarkInterrupts();
+                UpdatePin(gpio, driver, level);
             }
             UpdateBoardParts();
+        }
+
+        private void UpdatePin(int gpio, Driver driver, DigitalSignal level)
+        {
+            uint pad = Pad(gpio);
+            var state = (Gpio.DrivenLevel(gpio), 0 != (pad & (1u << 8)), 0 != (pad & (1u << 7)), DriveMilliamps(gpio));
+            if (applied[gpio] == state)
+            {
+                return;
+            }
+            bool wasOutput = applied[gpio]?.Output is not null;
+            applied[gpio] = state;
+            var (output, pullUp, pullDown, milliamps) = state;
+            if (output is bool high)
+            {
+                if (!wasOutput)
+                {
+                    Gpio.ReleaseInput(gpio);
+                }
+                driver.Drive(high ? Xiao3V3Volts : 0, Esp32C3OutputOhms(milliamps));
+                return;
+            }
+            if (pullUp && pullDown)
+            {
+                // Both pulls on: a divider at half the supply.
+                driver.Drive(Xiao3V3Volts / 2, Esp32C3PullOhms / 2);
+            }
+            else if (pullUp)
+            {
+                driver.Drive(Xiao3V3Volts, Esp32C3PullOhms);
+            }
+            else if (pullDown)
+            {
+                driver.Drive(0, Esp32C3PullOhms);
+            }
+            else
+            {
+                driver.Release();
+            }
+            Gpio.SetInput(gpio, level.Level);
+            MarkInterrupts();
         }
 
         /// <summary>Updates what the board's own parts put on the nets after the pads have.</summary>
@@ -168,7 +200,7 @@ public sealed partial class CircuitSimulation
 
         private Esp32C3 Chip => Board.Chip;
 
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz;
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32C3Peripherals.ReferenceHz - EdgeAge;
 
         public override bool Halted => Chip.Execution.Halted;
 

@@ -110,6 +110,8 @@ public sealed class Esp32C3Bus : IRiscVBus
         Peripherals.Tick(pendingTicks);
         pendingTicks = 0;
         InterruptsDirty = true;
+        // A transaction that ended has data for the DMA controller to store before its interrupt is taken.
+        if (null != Peripherals.Spi2.DmaRx) GdmaTransfers.Service(Peripherals.Gdma, Peripherals.Spi2, this);
     }
 
     /// <summary>The flash offset an MMU-mapped address reaches, or -1.</summary>

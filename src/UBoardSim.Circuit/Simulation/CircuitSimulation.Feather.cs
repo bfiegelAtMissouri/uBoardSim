@@ -31,7 +31,7 @@ public sealed partial class CircuitSimulation
 
         private Esp32S3 Chip => Session.Board.Chip;
 
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz;
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge;
 
         public override bool Halted => Chip.Execution.Halted;
 
