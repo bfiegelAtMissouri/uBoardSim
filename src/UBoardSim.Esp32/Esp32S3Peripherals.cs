@@ -17,6 +17,9 @@ public sealed class Esp32S3Peripherals
 {
     public const uint Base = 0x6000_0000;
     public const uint End = 0x600D_0000;
+
+    /// <summary>The reference clock that the chip's time counts: the CPU's at its fastest (SYSTEM's CpuHz is the present one).
+    /// </summary>
     public const ulong CpuHz = 240_000_000;
 
     // Interrupt sources (ESP-IDF soc/interrupts.h).
@@ -136,10 +139,17 @@ public sealed class Esp32S3Peripherals
     readonly Entry[] sources;
     readonly uint[] status = new uint[4];
 
-    static readonly (ClockDomain Domain, ulong Divider)[] Clocks =
-        [(ClockDomain.Systimer, 15), (ClockDomain.Apb, 3), (ClockDomain.RtcSlow, 1600), (ClockDomain.Cpu, 1)];
-    ulong totalCycles;
-    readonly ulong[] ticksDone = new ulong[Clocks.Length];
+    // The USB controllers count reference cycles (the domain Cpu): their clock is their own.
+    static readonly ClockDomain[] Clocks = [ClockDomain.Systimer, ClockDomain.Apb, ClockDomain.RtcSlow, ClockDomain.Cpu];
+    readonly ulong[] pendingCycles = new ulong[Clocks.Length];
+
+    ulong Divider(int clock) => Clocks[clock] switch
+    {
+        ClockDomain.Systimer => 15,
+        ClockDomain.RtcSlow => 1600,
+        ClockDomain.Cpu => 1,
+        _ => CpuHz / System.ApbHz,
+    };
 
     /// <summary>A SPI1 command waits to run against the flash.</summary>
     public bool SpiExecutePending { get; set; }
@@ -171,6 +181,7 @@ public sealed class Esp32S3Peripherals
             var uart = Uart[n];
             uint signal = UartSignals[n];
             Gpio.ConnectSignal(signal, () => uart.TxLevel);
+            uart.ApbHz = () => System.ApbHz;
             uart.RxLine = () => Gpio.InputSignal(signal);
             uart.TxWatched = () => Gpio.Watched(signal);
             uart.TxChanged = age => Gpio.Report(signal, age);
@@ -182,6 +193,7 @@ public sealed class Esp32S3Peripherals
             var (scl, sda) = I2cSignals[n];
             Gpio.ConnectSignal(scl, () => i2c.SclOut);
             Gpio.ConnectSignal(sda, () => i2c.SdaOut);
+            i2c.ApbHz = () => System.ApbHz;
             i2c.SdaLine = () => Gpio.InputSignal(sda, i2c.SdaOut);
             i2c.LinesChanged = age =>
             {
@@ -271,7 +283,7 @@ public sealed class Esp32S3Peripherals
             if (0 != (bits & (1u << 17))) Mcpwm[0].ModuleReset();
             if (0 != (bits & (1u << 20))) Mcpwm[1].ModuleReset();
         };
-        clocked = Clocks.Select(c => entries.Where(e => c.Domain == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
+        clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
 
@@ -358,15 +370,16 @@ public sealed class Esp32S3Peripherals
     /// its clock gained.</summary>
     public void Tick(ulong cycles)
     {
-        totalCycles += cycles;
         Gpio.Collect();
         for (int d = 0; Clocks.Length > d; ++d)
         {
-            ulong ticks = totalCycles / Clocks[d].Divider - ticksDone[d];
+            ulong divider = Divider(d);
+            pendingCycles[d] += cycles;
+            ulong ticks = pendingCycles[d] / divider;
             if (0 == ticks) continue;
-            ticksDone[d] += ticks;
+            pendingCycles[d] -= ticks * divider;
             // In sleep only the RTC slow clock runs.
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d].Domain) continue;
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
         Gpio.Deliver();
@@ -379,11 +392,12 @@ public sealed class Esp32S3Peripherals
         ulong? best = null;
         for (int d = 0; Clocks.Length > d; ++d)
         {
-            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d].Domain) continue;
+            if (Rtc.Sleeping && ClockDomain.RtcSlow != Clocks[d]) continue;
+            ulong divider = Divider(d);
             foreach (var device in clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;
-                ulong cycles = (0 < ticks ? ticks - 1 : 0) * Clocks[d].Divider;
+                ulong cycles = (0 < ticks ? ticks - 1 : 0) * divider;
                 best = null == best ? cycles : Math.Min(best.Value, cycles);
             }
         }

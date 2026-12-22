@@ -18,7 +18,12 @@ public class Esp32SignalEdgeTests
     private const uint Gpio = 0x6000_4000, Rmt = 0x6001_6000, Pcnt = 0x6001_7000, Ledc = 0x6001_9000, Pwm0 = 0x6001_E000, Uart1 = 0x6001_0000;
     private const int Pin = 13;
 
-    private static Esp32S3Peripherals S3() => new([1, 2, 3, 4, 5, 6]);
+    private static Esp32S3Peripherals S3()
+    {
+        var chip = new Esp32S3Peripherals([1, 2, 3, 4, 5, 6]);
+        chip.Write32(0x600C_0060, 1u << 10); // the PLL clocks the chip, and APB runs at 80 MHz
+        return chip;
+    }
 
     // GPIO_FUNCn_OUT_SEL_CFG with the pin's output enabled, and GPIO_FUNCn_IN_SEL_CFG through the matrix (the S3's bit 7).
     private static void Route(Esp32S3Peripherals chip, uint outSignal, params int[] inSignals)

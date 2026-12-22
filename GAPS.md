@@ -789,20 +789,15 @@ measurement; the others follow from the manual and the headers.
   DIVN.S do nothing, so the registers those sequences use along the way do not hold the chip's values, while the
   quotient or root is the correctly rounded result. Whether the FPU flushes subnormal operands and results to zero is
   unverified; the simulator keeps them.
-- **S3-6. Clocks.** The CPU runs at 240 MHz, the APB clock at 80 MHz, the system timer at 16 MHz, and the RTC slow clock
-  at 150 kHz, all fixed divisions of one clock, whatever SYSTEM_SYSCLK_CONF (SOC_CLK_SEL and PRE_DIV_CNT) and
-  SYSTEM_CPU_PER_CONF (CPUPERIOD_SEL and PLL_FREQ_SEL) select. Table 7.2-2 gives 80, 160, or 240 MHz from the PLL and
-  XTAL_CLK or RC_FAST_CLK over PRE_DIV_CNT + 1, with XTAL_CLK / 2 (20 MHz) after reset (section 7.2.4.1), and Table
-  7.2-4 makes the APB clock the CPU clock when the CPU does not run from the PLL. So the ROM and the second-stage
-  bootloader run at 240 MHz here, and a program that lowers the CPU frequency runs as fast as before. ESP-IDF's log
-  times until the application starts are too large for the same reason: the bootloader divides the cycle count by the
-  frequency it was told, so the 22 ms the ROM's messages take on UART0 at 115200 baud print as 264 ms (at 20 MHz, as the
-  ROM starts, 22). RC_SLOW_CLK is 136 kHz by default (section 7.2.3), and RTC_CNTL's choice of slow clock (the 32 kHz
-  crystal or RC_FAST_CLK / 256) is not read. The timer groups' RTC calibration (TIMG_RTCCALICFG) finishes at once and
-  reports the slow clock's count whatever RTC_CALI_CLK_SEL selects. SYSTEM_PERIP_CLK_EN0 and 1 read 0xFFFFFFFF at reset
-  (the header: 0xF9C1E06F and 0x600) and SYSTEM_SYSCLK_CONF 0x000A8001 (the header: 0x1), and a peripheral whose clock
-  is gated keeps running and answering. To measure: after `setCpuFrequencyMhz(80)`, print the change in
-  `ESP.getCycleCount()` across `delay(1000)`: 80 million by Table 7.2-2, 240 million in the simulator.
+- **S3-6. Clocks.** The CPU and APB clocks follow SYSTEM_SYSCLK_CONF and SYSTEM_CPU_PER_CONF (Tables 7.2-2 and 7.2-4),
+  and a sketch that selects 240, 160, 80, 40, 20, and 10 MHz (`tests/Sketches/CpuSpeeds`) counts the cycles each
+  gives, as a real Feather does (`tools/measurements/cpu_speeds`). Left: a peripheral that takes another clock than APB (the crystal, or the PLL's
+  160 MHz) slows with APB when the CPU leaves the PLL, except a UART or I2C controller; an APB clock that does not divide
+  240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz and the RTC slow clock's 150 kHz are fixed.
+  RC_SLOW_CLK is 136 kHz by default (section 7.2.3), and RTC_CNTL's choice of slow clock (the 32 kHz crystal or
+  RC_FAST_CLK / 256) is not read. The timer groups' RTC calibration (TIMG_RTCCALICFG) finishes at once and reports the
+  slow clock's count whatever RTC_CALI_CLK_SEL selects. SYSTEM_PERIP_CLK_EN0 and 1 read 0xFFFFFFFF at reset (the header:
+  0xF9C1E06F and 0x600), and a peripheral whose clock is gated keeps running and answering.
 - **S3-7. Resets, SYSTEM, and the boot mode.** Section 7.1.3's CPU reset resets only its core. Here a software CPU reset
   (RTC_CNTL_SW_PROCPU_RST) and the CPU reset stage of a timer group watchdog or of the RTC watchdog reset both cores and
   every peripheral and run the ROM again, as a core reset does, whatever RTC_CNTL_WDT_PROCPU_RESET_EN and
@@ -1660,7 +1655,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 | C31 | DLC32 | The touch screen |
 | C32 | NE555, NE556 | The HIGH output's fall with load current: it is VCC less 1.5 V behind 10 Ω, which gives 3.45 V while an LED and 330 Ω hang on the output at VCC = 5 V, and 2.5 V at 100 mA (the datasheet gives only VOH at 100 mA: 2.75 V minimum, 3.3 V typical). That is below a CD4000 input's guaranteed VIH of 3.5 V (70 % of VDD), the margin the Lab 2 instructor sheet names on the bench (NE555 HIGH about 3.3 to 4 V); CMOS inputs switch from 0.45 to 0.55 of the supply in the simulator, a typical chip's switching point, so the Lab 2 and Lab 6 examples count and shift as the bench boards do. The datasheet's curve of HIGH-level output drop against current is unverified. |
 | C33 | DRV2605L haptic driver | The exact ROM waveforms: each effect is its strength from the datasheet's effects list (SLOS854 12.1.2) held, or ramped, for an approximate duration that is not verified against the chip (the datasheet gives none except effects 15 and 16, 750 ms and 1000 ms): clicks 50 ms, sharp clicks and ticks 30 ms, soft bumps 100 ms, multiple clicks 50 ms to 150 ms apart, buzzes and hums 200 ms to 500 ms, ramps 250 ms, 500 ms, or 1000 ms, effect 118 5 s; the differences between libraries A to F and the LRA library (rated and overdrive voltage, rise and brake times, Table 1); overdrive, braking, and the time offset registers (0x0D to 0x10); closed-loop back-EMF control, LRA resonance tracking and LRA_PERIOD, and the motor's own spin-up and spin-down; auto-calibration results (it passes after an approximate 150 ms to 1000 ms by AUTO_CAL_TIME and leaves A_CAL_COMP and A_CAL_BEMF unchanged) and diagnostics (pass after about 100 ms); audio-to-vibe; RATED_VOLTAGE and OD_CLAMP scaling (full scale is VIN); negative signed RTP values (braking, shown as no drive); the PWM input's filtering (OUT+ follows IN at once); VBAT; over-temperature and over-current flags; the OTP memory |
-| C34 | PMSA003I air quality sensor | The sensor's correction between standard-particle (CF=1) and environment concentrations (both read the values set), its once-a-second frame update, a new start after its supply is switched off and on during a run, why a real one's messages fail (3.6 % of the reads of the one measured with five other boards on its cables, whatever they did, and 1.4 % alone, with no dependence on the bus speed or its update; tools/measurements/feather_i2c_boards; they are simulated only when chosen), the counts' relation to the concentrations (each is set on its own), the version and error byte (0), the SET and RESET pins, the fan, and how its readings settle after power-up |
+| C34 | PMSA003I air quality sensor | The sensor's correction between standard-particle (CF=1) and environment concentrations (both read the values set), its once-a-second frame update, a new start after its supply is switched off and on during a run, why a real one's messages fail (3.6 % of the reads of the one measured with five other boards on its cables, whatever they did, and 1.4 % alone, with no dependence on the bus speed or its update; the sensor takes up to 100 mA at 5 V, which its board's charge pump makes from VIN, so about twice that at 3.3 V: a supply of its own was not tried; tools/measurements/feather_i2c_boards; they are simulated only when chosen), the counts' relation to the concentrations (each is set on its own), the version and error byte (0), the SET and RESET pins, the fan, and how its readings settle after power-up |
 | C35 | LTR-390UV light and UV sensor | Noise; the window factor; the light sensor's spectral response (lux and UV index are set directly); the interrupt pin and thresholds (stored only); the measurement timing beyond the datasheet's conversion times and rates; the software reset's missing acknowledge comes from Adafruit's Arduino driver's note, not the datasheet |
 
 ## Order of work
@@ -1668,10 +1663,10 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
    show when they are written.
 2. Register simulation: G24's register bits on the chips not measured.
-3. The peripherals the labs' ESP32 boards lack: S3-6's clocks, so the CPU and the
-   peripherals keep the chip's proportions at every CPU frequency.
+3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
 4. B2 for those labs: the Feather's speed with the six boards, on the computers students have.
-   With it, the cycles an ESP32-S3 instruction takes: every one takes one cycle here, with no wait for the flash cache, and
+   With it, the cycles an ESP32-S3 instruction takes: every one takes one cycle here, with no wait for the flash cache (a volatile loop's pass takes 5 cycles on a
+   real Feather and 3 here, tools/measurements/cpu_speeds), and
    Python runs 1.6 to 2.4 times faster than on a real Feather (tools/measurements/feather_i2c_boards: 5000 passes of a loop
    take 5.2 ms against 8.4, 1000 floating-point steps 2.6 against 4.2, formatting 100 numbers 3.5 against 8.6).
 5. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and

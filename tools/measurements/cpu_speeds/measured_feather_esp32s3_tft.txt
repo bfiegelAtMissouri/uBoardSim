@@ -1,0 +1,18 @@
+Feather ESP32-S3 TFT, tests/Sketches/CpuSpeeds (Arduino-ESP32 3.3.12). Two passes; the later ones repeat them.
+
+CpuSpeeds
+240 MHz: 240.0 cycles/us in delay, 240255 cycles in 1 ms, loop 418 us, APB 80000000, SYSCLK_CONF a8400, CPU_PER_CONF 6
+160 MHz: 160.0 cycles/us in delay, 160229 cycles in 1 ms, loop 626 us, APB 80000000, SYSCLK_CONF a8400, CPU_PER_CONF 5
+80 MHz: 80.0 cycles/us in delay, 80220 cycles in 1 ms, loop 1263 us, APB 80000000, SYSCLK_CONF a8400, CPU_PER_CONF 4
+40 MHz: 40.0 cycles/us in delay, 40256 cycles in 1 ms, loop 2552 us, APB 40000000, SYSCLK_CONF a8000, CPU_PER_CONF 6
+20 MHz: 20.0 cycles/us in delay, 20180 cycles in 1 ms, loop 5248 us, APB 20000000, SYSCLK_CONF a8001, CPU_PER_CONF 6
+10 MHz: 10.0 cycles/us in delay, 10138 cycles in 1 ms, loop 11066 us, APB 10000000, SYSCLK_CONF a8003, CPU_PER_CONF 6
+end
+CpuSpeeds
+240 MHz: 240.0 cycles/us in delay, 240201 cycles in 1 ms, loop 417 us, APB 80000000, SYSCLK_CONF a8400, CPU_PER_CONF 6
+160 MHz: 160.0 cycles/us in delay, 160181 cycles in 1 ms, loop 626 us, APB 80000000, SYSCLK_CONF a8400, CPU_PER_CONF 5
+80 MHz: 80.0 cycles/us in delay, 80136 cycles in 1 ms, loop 1263 us, APB 80000000, SYSCLK_CONF a8400, CPU_PER_CONF 4
+40 MHz: 40.0 cycles/us in delay, 40176 cycles in 1 ms, loop 2552 us, APB 40000000, SYSCLK_CONF a8000, CPU_PER_CONF 6
+20 MHz: 20.0 cycles/us in delay, 20205 cycles in 1 ms, loop 5248 us, APB 20000000, SYSCLK_CONF a8001, CPU_PER_CONF 6
+10 MHz: 10.0 cycles/us in delay, 10226 cycles in 1 ms, loop 11057 us, APB 10000000, SYSCLK_CONF a8003, CPU_PER_CONF 6
+end

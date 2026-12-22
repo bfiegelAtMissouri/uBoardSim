@@ -121,10 +121,28 @@ public sealed class SystemRegisters : IEspDevice
 
     public SystemRegisters()
     {
-        Ram.Set(0x60, 0x000A_8001);
+        Ram.Set(CpuPeriodConfig, 0xC);
+        Ram.Set(SystemClockConfig, CrystalFrequency | 1);
         Ram.Set(0x18, 0xFFFF_FFFF);
         Ram.Set(0x1C, 0xFFFF_FFFF);
     }
+
+    const uint CpuPeriodConfig = 0x10, SystemClockConfig = 0x60;
+
+    // SYSTEM_SYSCLK_CONF CLK_XTAL_FREQ (bits 12 to 18: 40 MHz) and CLK_DIV_EN (bit 19) are read-only.
+    const uint CrystalFrequency = 40u << 12 | 1u << 19;
+
+    // SYSTEM_SYSCLK_CONF SOC_CLK_SEL (bits 10 and 11): 0 the 40 MHz crystal, 1 the PLL, 2 the fast RC oscillator.
+    uint ClockSource => (Ram.Read(SystemClockConfig) >> 10) & 3;
+
+    /// <summary>The CPU clock's frequency: 80, 160, or 240 MHz from the PLL by SYSTEM_CPU_PER_CONF CPUPERIOD_SEL, else the
+    /// crystal's or the fast RC oscillator's over PRE_DIV_CNT + 1. It is 20 MHz after a reset.</summary>
+    public ulong CpuHz => 1 == ClockSource
+        ? (Ram.Read(CpuPeriodConfig) & 3) switch { 0 => 80_000_000ul, 1 => 160_000_000ul, _ => 240_000_000ul }
+        : (2 == ClockSource ? 17_500_000ul : 40_000_000ul) / ((Ram.Read(SystemClockConfig) & 0x3FF) + 1);
+
+    /// <summary>The APB clock's frequency: 80 MHz while the CPU runs from the PLL, else the CPU's.</summary>
+    public ulong ApbHz => 1 == ClockSource ? 80_000_000 : CpuHz;
 
     static int? SoftwareBit(uint offset) =>
         SoftwareInterruptOffset <= offset && SoftwareInterruptOffset + 16 > offset ? (int)((offset - SoftwareInterruptOffset) / 4) : null;
@@ -147,7 +165,7 @@ public sealed class SystemRegisters : IEspDevice
             else softwareInterrupts &= ~(1u << bit);
         }
         if (0x20 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset0?.Invoke(value & ~Ram.Read(offset));
-        Ram.Set(offset, value);
+        Ram.Set(offset, SystemClockConfig == offset ? CrystalFrequency | value & 0xFFF : value);
         return WriteEffect.None;
     }
 

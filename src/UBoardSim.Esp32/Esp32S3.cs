@@ -170,6 +170,19 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         Cores[1].SetInterruptLines(core1);
     }
 
+    ulong coreRemainder;
+
+    /// <summary>The cycles the cores count in <paramref name="cycles"/> cycles of the 240 MHz reference, at the CPU clock the
+    /// program selected.</summary>
+    ulong CoreCycles(ulong cycles)
+    {
+        ulong hz = Bus.Peripherals.System.CpuHz;
+        if (Esp32S3Peripherals.CpuHz == hz) return cycles;
+        ulong total = cycles * hz + coreRemainder;
+        coreRemainder = total % Esp32S3Peripherals.CpuHz;
+        return total / Esp32S3Peripherals.CpuHz;
+    }
+
     enum CoreState { Running, Held, Reset }
 
     CoreState StateOf(int core)
@@ -201,20 +214,25 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             cycles = chunk;
             // A sleeping chip's cores, and halted cores, do not count cycles.
             if (!Bus.Peripherals.Rtc.Sleeping && !halted)
-                foreach (var core in Cores) core.AdvanceWhileWaiting((uint)chunk);
+            {
+                uint counted = (uint)CoreCycles(chunk);
+                if (0 < counted)
+                    foreach (var core in Cores) core.AdvanceWhileWaiting(counted);
+            }
         }
         else
         {
+            int turn = (int)CoreCycles(Quantum);
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
                 if (1 == c && !core1Running) continue;
                 var core = Cores[c];
-                for (int i = 0; Quantum > i;)
+                for (int i = 0; turn > i;)
                 {
                     if (Bus.InterruptsDirty) UpdateInterruptLines();
                     if (core.Waiting)
                     {
-                        int skipped = core.SkipWait(Quantum - i);
+                        int skipped = core.SkipWait(turn - i);
                         if (0 < skipped)
                         {
                             i += skipped;
@@ -223,7 +241,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
                     }
                     if (!debugging)
                     {
-                        i += core.Run(Quantum - i, Bus.Attention);
+                        i += core.Run(turn - i, Bus.Attention);
                         continue;
                     }
                     if (Execution.HaltBefore(c, core.Pc)) break;

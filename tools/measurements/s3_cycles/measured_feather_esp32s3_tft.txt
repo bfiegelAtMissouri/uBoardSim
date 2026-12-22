@@ -1,0 +1,93 @@
+InstructionTimes
+empty: 1 for 1
+nop.n: 64 for 64
+nop: 64 for 64
+add.n: 64 for 64
+add: 64 for 64
+extui: 64 for 64
+movi: 64 for 64
+l32r: 112 for 64
+ssl+sll: 128 for 64
+mull chained: 127 for 64
+mull apart: 64 for 32
+mull, use: 96 for 32
+mulsh, use: 96 for 32
+quos big: 757 for 64
+quos small: 127 for 64
+remu big: 820 for 64
+l32i apart: 64 for 32
+l32i, use: 96 for 32
+l32i, nop, use: 96 for 32
+l32i, use as address: 127 for 64
+l8ui: 64 for 64
+s32i: 64 for 64
+s8i: 64 for 64
+s32i, l32i same: 64 for 32
+s32i, l32i other: 64 for 32
+l32i, s32i: 64 for 32
+s32i+memw: 160 for 32
+memw: 64 for 64
+memw+l32i: 64 for 32
+branch not taken: 64 for 64
+branch taken, next: 224 for 64
+branch taken, over 2: 192 for 64
+branch taken to aligned: 192 for 64
+bnez.n back 100: 1992 for 4
+j: 224 for 64
+j aligned: 192 for 64
+loop 100 of a nop.n: 414 for 4
+loop 100 of 3 nops: 1209 for 4
+call8, entry, retw: 240 for 32
+callx8, entry, retw: 240 for 32
+call0, ret: 208 for 32
+moveqz: 64 for 64
+min: 64 for 64
+nsau: 64 for 64
+rsr ccount: 64 for 64
+rsil: 127 for 64
+rsr sar: 64 for 64
+wsr sar: 64 for 64
+rur: 64 for 64
+isync: 416 for 64
+rsync: 64 for 64
+s32c1i: 187 for 32
+add.s chained: 253 for 64
+add.s apart: 64 for 16
+mul.s chained: 253 for 64
+mul.s apart: 64 for 32
+madd.s chained: 253 for 64
+add.s, nop, use: 126 for 32
+add.s, 2 nops, use: 127 for 32
+add.s, 3 nops, use: 128 for 32
+lsi: 64 for 64
+lsi, use: 64 for 32
+ssi: 64 for 64
+add.s, ssi: 160 for 32
+float.s: 64 for 64
+float.s, use: 96 for 32
+trunc.s: 64 for 64
+trunc.s, use: 128 for 32
+wfr: 64 for 64
+rfr: 64 for 64
+rfr, use: 96 for 32
+add.s, rfr: 160 for 32
+olt.s: 64 for 64
+olt.s, bt: 96 for 32
+mov.s: 64 for 64
+div0.s: 64 for 64
+GPIO_IN read: 482 for 32
+GPIO_OUT_W1TC write: 336 for 32
+GPIO_OUT_W1TC write, memw: 428 for 32
+SYSTIMER read: 482 for 32
+RTC_CNTL read: 2607 for 32
+UART0 status read: 482 for 32
+SYSTEM read: 288 for 32
+RTC fast memory read: 288 for 32
+RTC slow memory read: 2618 for 32
+code in flash, 2720 nops: cold 75263, warm 2724
+flash, 4096 words in order: cold 153606, warm 28691
+flash, a word of each 128 bytes: cold 39536 for 128
+PSRAM, 4096 words in order: cold read 146985, warm read 28690, cold write 144366
+PSRAM, a word of each 128 bytes: cold read 35174, cold write 34897 for 128
+PSRAM, 16384 words written in order: 829466
+end
