@@ -9,9 +9,10 @@ namespace UBoardSim.Components;
 /// reset, the calibration words, ctrl_hum, status, ctrl_meas, config, and the measurement registers. A measurement
 /// reports <see cref="Temperature"/>, <see cref="Pressure"/>, and <see cref="Humidity"/> as the raw readings that the
 /// datasheet's compensation formulas, with this sensor's calibration words, turn back into those values. Forced mode
-/// measures when ctrl_meas is written and returns to sleep; normal mode measures at the start of each read of the
-/// measurement registers. A measurement takes no time, and the IIR filter and oversampling noise are not modeled; an
-/// oversampling setting of 0 skips the reading, as on the chip.
+/// measures once when ctrl_meas is written and returns to sleep; normal mode goes on, with config's standby time between. A
+/// measurement takes the datasheet's typical time for its oversampling (section 9.1), while status shows it and the registers
+/// hold the one before. The IIR filter and oversampling noise are not modeled; an oversampling setting of 0 skips the reading,
+/// as on the chip.
 /// </summary>
 public sealed class Bme280 : II2cDevice
 {
@@ -31,6 +32,8 @@ public sealed class Bme280 : II2cDevice
     int pointer;
     bool expectPointer;
     byte humidityOversampling;
+    readonly Func<double>? now;
+    double done = double.PositiveInfinity; // when the measurement under way ends
 
     public byte Address { get; }
 
@@ -43,9 +46,11 @@ public sealed class Bme280 : II2cDevice
     /// <summary>Relative humidity in percent (0 to 100).</summary>
     public double Humidity { get; set; } = 45;
 
-    public Bme280(byte address = 0x77)
+    /// <param name="now">The time in seconds; without it a measurement takes none.</param>
+    public Bme280(byte address = 0x77, Func<double>? now = null)
     {
         Address = address;
+        this.now = now;
         Reset();
     }
 
@@ -54,6 +59,7 @@ public sealed class Bme280 : II2cDevice
         Array.Clear(registers);
         registers[ChipId] = 0x60;
         humidityOversampling = 0;
+        done = double.PositiveInfinity;
         WriteWord(0x88, T1);
         WriteWord(0x8A, T2);
         WriteWord(0x8C, T3);
@@ -73,6 +79,45 @@ public sealed class Bme280 : II2cDevice
         registers[0xFD] = 0x80;
     }
 
+    int Mode => registers[CtrlMeas] & 3;
+
+    /// <summary>A measurement's typical time: 1 ms, 2 ms for each sample, and 0.5 ms for pressure and for humidity.</summary>
+    double MeasurementSeconds
+    {
+        get
+        {
+            static int Samples(int setting) => 0 == setting ? 0 : 1 << Math.Min(setting - 1, 4);
+            int temperature = Samples(registers[CtrlMeas] >> 5), pressure = Samples((registers[CtrlMeas] >> 2) & 7), humidity = Samples(humidityOversampling);
+            return 0.001 * (1 + 2 * (temperature + pressure + humidity) + (0 < pressure ? 0.5 : 0) + (0 < humidity ? 0.5 : 0));
+        }
+    }
+
+    // t_sb, config bits 5 to 7, in milliseconds.
+    static readonly double[] Standby = [0.5, 62.5, 125, 250, 500, 1000, 10, 20];
+
+    void Start() => done = null == now ? 0 : now() + MeasurementSeconds;
+
+    /// <summary>Ends the measurements whose time has come.</summary>
+    void Update()
+    {
+        double time = now?.Invoke() ?? 0;
+        if (time < done)
+        {
+            return;
+        }
+        Measure();
+        if (3 != Mode)
+        {
+            registers[CtrlMeas] &= 0xFC; // forced: back to sleep
+            done = double.PositiveInfinity;
+            return;
+        }
+        double cycle = MeasurementSeconds + 0.001 * Standby[registers[0xF5] >> 5];
+        done = null == now ? 0 : done + cycle * (1 + Math.Floor((time - done) / cycle));
+    }
+
+    bool Measuring => null != now && double.PositiveInfinity != done && done - now() <= MeasurementSeconds;
+
     void WriteWord(int at, int value)
     {
         registers[at] = (byte)value;
@@ -91,9 +136,10 @@ public sealed class Bme280 : II2cDevice
         {
             expectPointer = false;
             pointer = value;
-            if (PressureMsb <= pointer && 3 == (registers[CtrlMeas] & 3)) Measure();
+            Update();
             return true;
         }
+        Update();
         // In a write, register addresses and data alternate; an address is taken after each data byte.
         switch (pointer)
         {
@@ -107,11 +153,9 @@ public sealed class Bme280 : II2cDevice
                 registers[CtrlMeas] = value;
                 // ctrl_hum takes effect when ctrl_meas is written.
                 humidityOversampling = (byte)(registers[CtrlHum] & 7);
-                if (1 == (value & 3) || 2 == (value & 3))
-                {
-                    Measure();
-                    registers[CtrlMeas] = (byte)(value & ~3);
-                }
+                if (0 == (value & 3)) done = double.PositiveInfinity;
+                else Start();
+                Update();
                 break;
             case 0xF5:
                 registers[0xF5] = value;
@@ -123,7 +167,7 @@ public sealed class Bme280 : II2cDevice
 
     public byte Read(bool ack)
     {
-        byte value = Status == pointer ? (byte)0 : registers[pointer];
+        byte value = Status == pointer ? (byte)(Measuring ? 8 : 0) : registers[pointer];
         pointer = (pointer + 1) & 0xFF;
         return value;
     }

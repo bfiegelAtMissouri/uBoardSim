@@ -2,8 +2,9 @@
 # Copyright (c) 2026 Brian Fiegel.
 
 # Reads five Adafruit sensor boards and buzzes a vibration motor when something comes close. The boards are chained to the
-# Feather with STEMMA QT cables. This program and the lib folder beside it are what a real Feather's CIRCUITPY drive holds.
-# In uBoardSim, move a sensor's sliders while it runs, and watch the Serial Monitor.
+# Feather with STEMMA QT cables, in any order; a board that is not there is reported and left out. This program and the lib
+# folder beside it are what a real Feather's CIRCUITPY drive holds. In uBoardSim, move a sensor's sliders while it runs, and
+# watch the Serial Monitor.
 import time
 import board
 
@@ -16,41 +17,72 @@ from adafruit_pm25.i2c import PM25_I2C
 
 NEAR_CM = 20
 
+time.sleep(1)  # the air quality sensor does not answer until about a second after power-up
+
 # Every board shares the two wires of one I2C bus, and answers to its own address on it.
 i2c = board.STEMMA_I2C()
+while not i2c.try_lock():
+    pass
+addresses = i2c.scan()
+i2c.unlock()
 
-weather = adafruit_bme280.Adafruit_BME280_I2C(i2c)  # 0x77
-motion = LSM6DSOX(i2c)                              # 0x6A
-distance = adafruit_vl53l1x.VL53L1X(i2c)            # 0x29
-air = PM25_I2C(i2c)                                 # 0x12
-light = adafruit_ltr390.LTR390(i2c)                 # 0x53
-motor = adafruit_drv2605.DRV2605(i2c)               # 0x5A
 
-motor.sequence[0] = adafruit_drv2605.Effect(47)  # a buzz from the motor driver's list of effects
-distance.start_ranging()
+def start(name, address, driver):
+    """Returns the board's driver, or None if no board answers at its address."""
+    if address in addresses:
+        print("Found the", name, "at", hex(address))
+        return driver(i2c)
+    print("No", name, "at", hex(address), "- check its cable")
+    return None
+
+
+weather = start("BME280 weather sensor", 0x77, adafruit_bme280.Adafruit_BME280_I2C)
+motion = start("LSM6DSOX motion sensor", 0x6A, LSM6DSOX)
+distance = start("VL53L1X distance sensor", 0x29, adafruit_vl53l1x.VL53L1X)
+air = start("PMSA003I air quality sensor", 0x12, PM25_I2C)
+light = start("LTR-390 light sensor", 0x53, adafruit_ltr390.LTR390)
+motor = start("DRV2605L motor driver", 0x5A, adafruit_drv2605.DRV2605)
+
+if motor:
+    motor.sequence[0] = adafruit_drv2605.Effect(47)  # a buzz from the motor driver's list of effects
+if distance:
+    distance.start_ranging()
+if light:
+    light.lux  # the first reading after power-up is always 0
 
 while True:
-    print("Temperature: %.1f C   Humidity: %.0f %%   Pressure: %.0f hPa"
-          % (weather.temperature, weather.relative_humidity, weather.pressure))
-
-    x, y, z = motion.acceleration
-    print("Acceleration: %.1f, %.1f, %.1f m/s^2" % (x, y, z))
-
-    print("Light: %.0f lux   UV index: %.1f" % (light.lux, light.uvi))
-
-    print("Fine dust (PM2.5): %d ug/m^3" % air.read()["pm25 env"])
-
-    while not distance.data_ready:
-        time.sleep(0.01)
-    centimeters = distance.distance  # None when nothing is in range
-    distance.clear_interrupt()
-    if centimeters is None:
-        print("Distance: nothing in range")
-    else:
-        print("Distance: %.1f cm" % centimeters)
-        if centimeters < NEAR_CM:
-            print("Too close!")
-            motor.play()
-
     print()
+
+    if weather:
+        print("Temperature: %.1f C   Humidity: %.0f %%   Pressure: %.0f hPa"
+              % (weather.temperature, weather.relative_humidity, weather.pressure))
+
+    if motion:
+        x, y, z = motion.acceleration
+        print("Acceleration: %.1f, %.1f, %.1f m/s^2" % (x, y, z))
+
+    if light:
+        print("Light: %.0f lux   UV index: %.1f" % (light.lux, light.uvi))
+
+    if air:
+        # A real PMSA003I spoils a message now and then. The next one is usually good.
+        try:
+            print("Fine dust (PM2.5): %d ug/m^3" % air.read()["pm25 env"])
+        except RuntimeError as problem:
+            print("Fine dust (PM2.5): no reading this time -", problem)
+
+    if distance:
+        while not distance.data_ready:
+            time.sleep(0.01)
+        centimeters = distance.distance  # None when nothing is in range
+        distance.clear_interrupt()
+        if centimeters is None:
+            print("Distance: nothing in range")
+        else:
+            print("Distance: %.1f cm" % centimeters)
+            if centimeters < NEAR_CM:
+                print("Too close!")
+                if motor:
+                    motor.play()
+
     time.sleep(1)

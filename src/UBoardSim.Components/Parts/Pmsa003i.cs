@@ -10,12 +10,19 @@ namespace UBoardSim.Components;
 /// the counts per 0.1 L of particles larger than 0.3, 0.5, 1.0, 2.5, 5.0, and 10 µm), a reserved word, and the
 /// checksum (the sum of the first 30 bytes), as Adafruit's PM25 drivers parse it. The standard-particle and
 /// environment concentrations are both the values set here; the sensor's own correction between them, its version and
-/// error byte (read as 0), its once-a-second update, and its fan are not modeled.
+/// error byte (read as 0), its once-a-second update, and its fan are not modeled. With <see cref="SpoilsReads"/> set,
+/// some reads fail as a real sensor's do.
 /// </summary>
 public sealed class Pmsa003i : II2cDevice
 {
     readonly byte[] frame = new byte[32];
     int index;
+
+    // About 3.6 % of the reads of a real sensor on a Feather ESP32-S3 TFT failed: one in nine of those was not answered,
+    // and in the others the sensor released SDA partway, so that the rest of the frame read as ones.
+    const double SpoiledShare = 0.036, UnansweredShare = 1.0 / 9;
+    readonly Random random = new(0x12);
+    int sentBits = int.MaxValue;
 
     public byte Address { get; }
 
@@ -25,13 +32,32 @@ public sealed class Pmsa003i : II2cDevice
     /// <summary>The counts per 0.1 L of particles larger than 0.3, 0.5, 1.0, 2.5, 5.0, and 10 µm.</summary>
     public double[] Counts { get; } = [900, 270, 50, 6, 2, 0];
 
-    public Pmsa003i(byte address = 0x12) => Address = address;
+    /// <summary>Whether some reads fail: unanswered, or cut short, so that the checksum is wrong.</summary>
+    public bool SpoilsReads { get; set; }
+
+    // How long after power-up a real sensor first answers, in seconds.
+    const double StartSeconds = 0.95;
+    readonly Func<double>? now;
+
+    /// <param name="now">The time in seconds since power-up; without it the sensor answers from the start.</param>
+    public Pmsa003i(byte address = 0x12, Func<double>? now = null)
+    {
+        Address = address;
+        this.now = now;
+    }
 
     public bool Connect(bool read)
     {
+        if (StartSeconds > now?.Invoke()) return false;
         if (read)
         {
             index = 0;
+            sentBits = int.MaxValue;
+            if (SpoilsReads && SpoiledShare > random.NextDouble())
+            {
+                if (UnansweredShare > random.NextDouble()) return false;
+                sentBits = random.Next(8 * frame.Length);
+            }
             Build();
         }
         return true;
@@ -39,7 +65,11 @@ public sealed class Pmsa003i : II2cDevice
 
     public bool Write(byte value) => true;
 
-    public byte Read(bool ack) => frame[index++ % frame.Length];
+    public byte Read(bool ack)
+    {
+        int sent = Math.Clamp(sentBits - 8 * index, 0, 8);
+        return (byte)(frame[index++ % frame.Length] | 0xFF >> sent);
+    }
 
     public void Stop()
     {

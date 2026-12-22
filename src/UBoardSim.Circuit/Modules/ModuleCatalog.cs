@@ -304,10 +304,12 @@ public static class ModuleCatalog
                     Count("n25", "Particles over 2.5 µm", 6),
                     Count("n50", "Particles over 5.0 µm", 2),
                     Count("n100", "Particles over 10 µm", 0),
+                    new ControlSpec("failures", "Simulate failed messages", ControlKind.Toggle, 0),
                 ],
                 "Adafruit's PMSA003I breakout (STEMMA QT). I2C address 0x12. A read returns the sensor's 32-byte frame " +
                 "with the concentrations (the standard-particle and environment values are both those set) and the " +
-                "particle counts per 0.1 L." + I2cNote),
+                "particle counts per 0.1 L. With \"Simulate failed messages\" checked, about 1 read in 28 fails, as " +
+                "measured on a real sensor: the message is cut short, so its checksum is wrong, or is not answered." + I2cNote),
             new(StemmaRow("ltr390", "LTR-390UV ultraviolet and ambient light sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     new ControlSpec("lux", "Illuminance", ControlKind.Slider, 300)

@@ -1,0 +1,243 @@
+Feather ESP32-S3 TFT, CircuitPython 10.3.2, with a BME280, LSM6DSOX, VL53L1X, PMSA003I, LTR-390UV, and DRV2605L chained
+by STEMMA QT. pm_failures.py.
+
+PM sensor alone: 1555 reads, 56 failed, 13 updates seen
+updates at [0, 784, 1797, 2816, 3854, 4866, 5925, 6939, 7978, 8993, 11029, 12042, 13058]
+failed at 44 ms, 44 ms after an update, 740 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 05 00 8d ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 179 ms, 179 ms after an update, 605 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 217 ms, 217 ms after an update, 567 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1682 ms, 898 ms after an update, 115 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 8b 00 00 00 00 00 00 00 00 97 00 01 9f
+failed at 1711 ms, 927 ms after an update, 86 ms before the next: 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1785 ms, 1001 ms after an update, 12 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 8b 00 00 00 00 00 00 00 00 00 00 00 cf
+failed at 1859 ms, 62 ms after an update, 957 ms before the next: no answer: [Errno 5] Input/output error
+failed at 1998 ms, 201 ms after an update, 818 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fe 00 88 00 00 00 00 00 00 00 00 97 ff ff ff
+failed at 2161 ms, 364 ms after an update, 655 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fd ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2768 ms, 971 ms after an update, 48 ms before the next: 42 4d 00 39 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2932 ms, 116 ms after an update, 922 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2988 ms, 172 ms after an update, 866 ms before the next: 42 4d 00 19 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3044 ms, 228 ms after an update, 810 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 85 00 00 00 00 00 00 00 00 8f ff ff ff
+failed at 3318 ms, 502 ms after an update, 536 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 85 ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3366 ms, 550 ms after an update, 488 ms before the next: 42 4d 00 1c 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3538 ms, 722 ms after an update, 316 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 85 00 00 00 00 00 00 00 00 97 00 02 07
+failed at 3594 ms, 778 ms after an update, 260 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 85 00 00 00 00 00 00 00 00 97 ff ff ff
+failed at 4059 ms, 205 ms after an update, 807 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 84 00 00 00 00 00 00 00 00 7f ff ff ff
+failed at 4115 ms, 261 ms after an update, 751 ms before the next: 42 5b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4154 ms, 300 ms after an update, 712 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4655 ms, 801 ms after an update, 211 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 84 00 00 00 00 00 00 00 00 97 ff ff ff
+failed at 4667 ms, 813 ms after an update, 199 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 fc 00 84 00 00 00 00 00 00 00 00 97 ff ff ff
+failed at 4893 ms, 27 ms after an update, 1032 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 00 00 86 00 00 00 01 ff ff ff ff ff ff ff ff
+failed at 4966 ms, 100 ms after an update, 959 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 00 00 86 00 00 00 01 ff ff ff ff ff ff ff ff
+failed at 5504 ms, 638 ms after an update, 421 ms before the next: 42 4d 00 1c 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5720 ms, 854 ms after an update, 205 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5833 ms, 967 ms after an update, 92 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 6032 ms, 107 ms after an update, 907 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 d3
+failed at 6132 ms, 207 ms after an update, 807 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 87 00 00 00 00 00 00 00 00 97 01 ff ff
+failed at 6161 ms, 236 ms after an update, 778 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 87 01 ff ff ff ff ff ff ff ff ff ff ff
+failed at 6288 ms, 363 ms after an update, 651 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 87 00 00 00 00 00 01 ff ff ff ff ff ff
+failed at 6380 ms, 455 ms after an update, 559 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 87 00 00 00 00 01 ff ff ff ff ff ff ff
+failed at 6667 ms, 742 ms after an update, 272 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 87 00 00 00 00 00 00 00 00 97 01 ff ff
+failed at 6874 ms, 949 ms after an update, 65 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 87 00 00 00 00 00 00 00 00 7f ff ff ff
+failed at 7733 ms, 794 ms after an update, 245 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 00 87 00 00 00 00 00 00 00 00 8f ff ff ff
+failed at 7878 ms, 939 ms after an update, 100 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 00 87 00 00 00 00 00 00 00 00 97 00 01 ab
+failed at 7996 ms, 18 ms after an update, 997 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8222 ms, 244 ms after an update, 771 ms before the next: 42 4b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8278 ms, 300 ms after an update, 715 ms before the next: 42 4d 00 1c 00 00 00 01 00 05 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8783 ms, 805 ms after an update, 210 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 00 86 00 00 00 00 00 00 00 00 97 00 01 53
+failed at 8919 ms, 941 ms after an update, 74 ms before the next: 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9011 ms, 18 ms after an update, 2018 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9085 ms, 92 ms after an update, 1944 ms before the next: 42 1b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9203 ms, 210 ms after an update, 1826 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 00 85 00 00 00 00 00 00 00 00 2f ff ff ff
+failed at 9259 ms, 266 ms after an update, 1770 ms before the next: no answer: [Errno 5] Input/output error
+failed at 9757 ms, 764 ms after an update, 1272 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9919 ms, 926 ms after an update, 1110 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 00 85 00 00 00 00 00 00 00 00 00 00 00 d3
+failed at 9940 ms, 947 ms after an update, 1089 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 05 00 0b ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11056 ms, 27 ms after an update, 986 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 06 00 86 00 00 00 00 00 00 00 00 97 00 01 ff
+failed at 11829 ms, 800 ms after an update, 213 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11930 ms, 901 ms after an update, 112 ms before the next: 42 4d 00 1c 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11986 ms, 957 ms after an update, 56 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 13486 ms, 428 ms after an update, - ms before the next: no answer: [Errno 5] Input/output error
+failed at 13501 ms, 443 ms after an update, - ms before the next: no answer: [Errno 5] Input/output error
+failed at 13526 ms, 468 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 01 00 00 85 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 13787 ms, 729 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 0b 00 8b 01 ff ff ff ff ff ff ff ff ff ff ff
+all sensors measuring: 1556 reads, 63 failed, 12 updates seen
+updates at [0, 730, 1750, 2761, 3803, 4817, 6873, 8906, 9921, 10937, 11995, 13007]
+failed at 255 ms, 255 ms after an update, 475 ms before the next: 42 4d 00 1c 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 698 ms, 698 ms after an update, 32 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 0e 00 9b ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 710 ms, 710 ms after an update, 20 ms before the next: 42 4d 00 1c 00 00 00 01 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 766 ms, 36 ms after an update, 984 ms before the next: no answer: [Errno 5] Input/output error
+failed at 851 ms, 121 ms after an update, 899 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 0e 00 8e 00 00 00 00 00 00 00 00 97 00 01 cb
+failed at 1181 ms, 451 ms after an update, 569 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 0e 00 8e 00 01 ff ff ff ff ff ff ff ff ff ff
+failed at 1380 ms, 650 ms after an update, 370 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 0e 00 8d ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1622 ms, 892 ms after an update, 128 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1905 ms, 155 ms after an update, 856 ms before the next: 42 4d 00 1c 00 00 00 01 00 05 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1944 ms, 194 ms after an update, 817 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1955 ms, 205 ms after an update, 806 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2207 ms, 457 ms after an update, 554 ms before the next: 42 4d 00 1c 00 00 00 01 00 05 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2459 ms, 709 ms after an update, 302 ms before the next: no answer: [Errno 5] Input/output error
+failed at 3011 ms, 250 ms after an update, 792 ms before the next: 42 4d ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3360 ms, 599 ms after an update, 443 ms before the next: 42 4b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3631 ms, 870 ms after an update, 172 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 90 00 00 00 00 00 00 01 ff ff ff ff ff
+failed at 4596 ms, 793 ms after an update, 221 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4617 ms, 814 ms after an update, 200 ms before the next: 42 4d 00 1c 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4655 ms, 852 ms after an update, 162 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0e 00 91 00 00 00 00 00 01 ff ff ff ff ff ff
+failed at 4778 ms, 975 ms after an update, 39 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0e 00 91 00 00 00 00 00 00 00 00 97 01 ff ff
+failed at 4861 ms, 44 ms after an update, 2012 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 93 00 00 00 00 00 00 01 ff ff ff ff ff
+failed at 4935 ms, 118 ms after an update, 1938 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 93 00 03 ff ff ff ff ff ff ff ff ff ff
+failed at 4974 ms, 157 ms after an update, 1899 ms before the next: 42 4d ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5234 ms, 417 ms after an update, 1639 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 93 00 00 00 00 01 ff ff ff ff ff ff ff
+failed at 5325 ms, 508 ms after an update, 1548 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 93 00 00 00 00 00 00 01 ff ff ff ff ff
+failed at 5533 ms, 716 ms after an update, 1340 ms before the next: no answer: [Errno 5] Input/output error
+failed at 5914 ms, 1097 ms after an update, 959 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 93 00 00 00 00 00 00 00 00 8f ff ff ff
+failed at 6041 ms, 1224 ms after an update, 832 ms before the next: 42 4d ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 6231 ms, 1414 ms after an update, 642 ms before the next: no answer: [Errno 5] Input/output error
+failed at 6282 ms, 1465 ms after an update, 591 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 6570 ms, 1753 ms after an update, 303 ms before the next: no answer: [Errno 5] Input/output error
+failed at 6692 ms, 1875 ms after an update, 181 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0f 00 93 00 00 00 00 00 01 ff ff ff ff ff ff
+failed at 7024 ms, 151 ms after an update, 1882 ms before the next: 42 5b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7331 ms, 458 ms after an update, 1575 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 10 00 8f ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7719 ms, 846 ms after an update, 1187 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 10 00 94 00 00 00 00 00 00 00 01 ff ff ff ff
+failed at 7785 ms, 912 ms after an update, 1121 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7850 ms, 977 ms after an update, 1056 ms before the next: 42 4d 00 1c 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7942 ms, 1069 ms after an update, 964 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 10 00 94 00 00 00 00 01 ff ff ff ff ff ff ff
+failed at 8007 ms, 1134 ms after an update, 899 ms before the next: 42 4d 00 19 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8027 ms, 1154 ms after an update, 879 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 10 00 94 00 00 00 00 00 00 01 ff ff ff ff ff
+failed at 8244 ms, 1371 ms after an update, 662 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 10 00 94 00 00 00 00 00 00 00 00 97 ff ff ff
+failed at 8567 ms, 1694 ms after an update, 339 ms before the next: no answer: [Errno 5] Input/output error
+failed at 8868 ms, 1995 ms after an update, 38 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 10 00 94 00 00 00 01 ff ff ff ff ff ff ff ff
+failed at 9004 ms, 98 ms after an update, 917 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9158 ms, 252 ms after an update, 763 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 0f 00 93 00 00 00 00 00 00 00 01 ff ff ff ff
+failed at 9508 ms, 602 ms after an update, 413 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 0f 01 ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9715 ms, 809 ms after an update, 206 ms before the next: no answer: [Errno 5] Input/output error
+failed at 9900 ms, 994 ms after an update, 21 ms before the next: 42 4d 00 1c 00 00 00 00 00 02 00 00 00 00 00 02 01 0f 01 ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10664 ms, 743 ms after an update, 273 ms before the next: 42 4d 00 1c 00 00 00 00 00 05 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10729 ms, 808 ms after an update, 208 ms before the next: 42 4d 00 1c 00 00 00 00 00 05 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11222 ms, 285 ms after an update, 773 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11287 ms, 350 ms after an update, 708 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 08 00 8e 00 00 00 00 00 00 00 00 97 00 01 bf
+failed at 11299 ms, 362 ms after an update, 696 ms before the next: no answer: [Errno 5] Input/output error
+failed at 11359 ms, 422 ms after an update, 636 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 08 01 ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12030 ms, 35 ms after an update, 977 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 05 00 8b 00 00 00 00 00 00 00 00 97 00 01 01
+failed at 12354 ms, 359 ms after an update, 653 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 05 00 17 ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12419 ms, 424 ms after an update, 588 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 05 00 8b 00 00 01 ff ff ff ff ff ff ff ff ff
+failed at 12457 ms, 462 ms after an update, 550 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 05 00 8b 00 00 00 00 01 ff ff ff ff ff ff ff
+failed at 12709 ms, 714 ms after an update, 298 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 00 00 00 00 00 01 01 0b ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12931 ms, 936 ms after an update, 76 ms before the next: 42 4d 00 1c 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12987 ms, 992 ms after an update, 20 ms before the next: 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 13426 ms, 419 ms after an update, - ms before the next: 42 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 13945 ms, 938 ms after an update, - ms before the next: 42 4d 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+all sensors measuring, motor running: 1560 reads, 50 failed, 12 updates seen
+updates at [0, 272, 1286, 2326, 3339, 4358, 5376, 7407, 9461, 10517, 11574, 12611]
+failed at 1050 ms, 778 ms after an update, 236 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 07 ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1097 ms, 825 ms after an update, 189 ms before the next: 42 4d 00 1c 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1562 ms, 276 ms after an update, 764 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 80 00 00 00 01 ff ff ff ff ff ff ff ff
+failed at 1601 ms, 315 ms after an update, 725 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1861 ms, 575 ms after an update, 465 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 80 00 00 00 00 00 00 00 00 97 01 ff ff
+failed at 1962 ms, 676 ms after an update, 364 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 80 00 01 ff ff ff ff ff ff ff ff ff ff
+failed at 2116 ms, 830 ms after an update, 210 ms before the next: 42 4b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2199 ms, 913 ms after an update, 127 ms before the next: 42 4d 00 1c 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2442 ms, 116 ms after an update, 897 ms before the next: 42 4d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c9
+failed at 2558 ms, 232 ms after an update, 781 ms before the next: 42 4d 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3141 ms, 815 ms after an update, 198 ms before the next: 42 4d 00 1c 00 00 00 01 00 02 00 00 00 01 00 02 01 03 00 7d 00 00 00 00 00 00 00 00 97 00 01 c7
+failed at 3375 ms, 36 ms after an update, 983 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 01 02 00 7a 00 00 00 00 00 00 00 00 97 00 03 ff
+failed at 3387 ms, 48 ms after an update, 971 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 01 02 00 7a 00 00 00 00 00 00 00 00 97 00 03 ff
+failed at 3407 ms, 68 ms after an update, 951 ms before the next: c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3
+failed at 3589 ms, 250 ms after an update, 769 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 01 02 00 7a 00 00 00 00 00 00 00 00 2f ff ff ff
+failed at 3805 ms, 466 ms after an update, 553 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3950 ms, 611 ms after an update, 408 ms before the next: no answer: [Errno 5] Input/output error
+failed at 4259 ms, 920 ms after an update, 99 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4298 ms, 959 ms after an update, 60 ms before the next: no answer: [Errno 5] Input/output error
+failed at 4625 ms, 267 ms after an update, 751 ms before the next: 42 4d 00 1c 00 00 00 01 00 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4681 ms, 323 ms after an update, 695 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 01 00 00 77 00 00 00 01 ff ff ff ff ff ff ff ff
+failed at 5289 ms, 931 ms after an update, 87 ms before the next: no answer: [Errno 5] Input/output error
+failed at 5430 ms, 54 ms after an update, 1977 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 6b ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5575 ms, 199 ms after an update, 1832 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5586 ms, 210 ms after an update, 1821 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 75 00 00 00 00 00 00 00 00 97 00 01 b1
+failed at 5687 ms, 311 ms after an update, 1720 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 6b ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5751 ms, 375 ms after an update, 1656 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 75 00 00 00 00 00 00 00 00 7f ff ff ff
+failed at 6543 ms, 1167 ms after an update, 864 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 6866 ms, 1490 ms after an update, 541 ms before the next: no answer: [Errno 5] Input/output error
+failed at 7451 ms, 44 ms after an update, 2010 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7890 ms, 483 ms after an update, 1571 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 ff 00 74 00 01 ff ff ff ff ff ff ff ff ff ff
+failed at 8276 ms, 869 ms after an update, 1185 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8519 ms, 1112 ms after an update, 942 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8807 ms, 1400 ms after an update, 654 ms before the next: no answer: [Errno 5] Input/output error
+failed at 8939 ms, 1532 ms after an update, 522 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9186 ms, 1779 ms after an update, 275 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 ff 00 74 01 ff ff ff ff ff ff ff ff ff ff ff
+failed at 9216 ms, 1809 ms after an update, 245 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9414 ms, 2007 ms after an update, 47 ms before the next: 42 4d 00 1c 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9925 ms, 464 ms after an update, 592 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 fd 00 73 00 00 00 00 00 00 00 00 2f ff ff ff
+failed at 10114 ms, 653 ms after an update, 403 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10794 ms, 277 ms after an update, 780 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f7 00 70 00 00 00 00 00 00 00 00 97 00 02 5b
+failed at 11536 ms, 1019 ms after an update, 38 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f7 00 70 01 ff ff ff ff ff ff ff ff ff ff ff
+failed at 11663 ms, 89 ms after an update, 948 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11790 ms, 216 ms after an update, 821 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f5 00 6c 85 ff ff ff ff ff ff ff ff ff ff ff
+failed at 12457 ms, 883 ms after an update, 154 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f5 00 6e 00 01 ff ff ff ff ff ff ff ff ff ff
+failed at 12673 ms, 62 ms after an update, - ms before the next: 42 4d 00 39 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12711 ms, 100 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 a7
+failed at 12819 ms, 208 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f4 00 6d 00 00 00 00 00 00 00 00 97 00 02 7f
+failed at 13445 ms, 834 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f4 00 6d 01 ff ff ff ff ff ff ff ff ff ff ff
+failed at 13510 ms, 899 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f4 00 6d ff ff ff ff ff ff ff ff ff ff ff ff
+motor stopped: 1549 reads, 56 failed, 13 updates seen
+updates at [0, 1090, 2101, 3120, 4177, 6229, 7267, 8279, 9298, 10315, 11329, 12350, 13364]
+failed at 120 ms, 120 ms after an update, 970 ms before the next: 42 4d 00 19 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 149 ms, 149 ms after an update, 941 ms before the next: 40 85 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 179 ms, 179 ms after an update, 911 ms before the next: 42 4d 00 19 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 1099 ms, 9 ms after an update, 1002 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f5 00 6e 00 00 00 00 00 00 00 01 ff ff ff ff
+failed at 1253 ms, 163 ms after an update, 848 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 a5
+failed at 2324 ms, 223 ms after an update, 796 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f5 00 6f ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2416 ms, 315 ms after an update, 704 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f5 00 6f 00 00 00 00 00 00 00 01 ff ff ff ff
+failed at 2472 ms, 371 ms after an update, 648 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 a6
+failed at 2571 ms, 470 ms after an update, 549 ms before the next: 42 4d 00 1b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 2681 ms, 580 ms after an update, 439 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f5 00 6f 00 00 00 00 00 00 01 ff ff ff ff ff
+failed at 2870 ms, 769 ms after an update, 250 ms before the next: 42 4d 00 1c 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3024 ms, 923 ms after an update, 96 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 ef ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 3726 ms, 606 ms after an update, 451 ms before the next: 42 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4005 ms, 885 ms after an update, 172 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f6 00 70 00 00 01 ff ff ff ff ff ff ff ff ff
+failed at 4347 ms, 170 ms after an update, 1882 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 00 01 00 f6 00 71 00 00 00 00 00 00 00 00 97 ff ff ff
+failed at 4492 ms, 315 ms after an update, 1737 ms before the next: 42 4d 00 1c 00 00 00 01 00 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 4993 ms, 816 ms after an update, 1236 ms before the next: no answer: [Errno 5] Input/output error
+failed at 5267 ms, 1090 ms after an update, 962 ms before the next: no answer: [Errno 5] Input/output error
+failed at 5371 ms, 1194 ms after an update, 858 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 01 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5712 ms, 1535 ms after an update, 517 ms before the next: 42 4d 00 1b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5759 ms, 1582 ms after an update, 470 ms before the next: 42 4d 00 1c 00 00 00 01 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5815 ms, 1638 ms after an update, 414 ms before the next: 42 4d 00 1c 00 00 00 01 00 01 00 00 00 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 5943 ms, 1766 ms after an update, 286 ms before the next: no answer: [Errno 5] Input/output error
+failed at 6505 ms, 276 ms after an update, 762 ms before the next: 42 4d 00 1c 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7086 ms, 857 ms after an update, 181 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f6 01 ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7356 ms, 89 ms after an update, 923 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 7928 ms, 661 ms after an update, 351 ms before the next: 42 4d 00 1c 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8359 ms, 80 ms after an update, 939 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e3 ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8416 ms, 137 ms after an update, 882 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8446 ms, 167 ms after an update, 852 ms before the next: no answer: [Errno 5] Input/output error
+failed at 8488 ms, 209 ms after an update, 810 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f1 00 6f 00 00 00 00 00 01 ff ff ff ff ff ff
+failed at 8580 ms, 301 ms after an update, 718 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 f1 00 6f 00 00 00 00 00 00 00 00 97 00 02 45
+failed at 8689 ms, 410 ms after an update, 609 ms before the next: 42 4d 00 39 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 8834 ms, 555 ms after an update, 464 ms before the next: 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9002 ms, 723 ms after an update, 296 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9369 ms, 71 ms after an update, 946 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 db ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9568 ms, 270 ms after an update, 747 ms before the next: 42 4d 00 1c 00 00 00 03 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 9606 ms, 308 ms after an update, 709 ms before the next: no answer: [Errno 5] Input/output error
+failed at 9808 ms, 510 ms after an update, 507 ms before the next: 42 4d 00 1c 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10016 ms, 718 ms after an update, 299 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10117 ms, 819 ms after an update, 198 ms before the next: 42 4b ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10520 ms, 205 ms after an update, 809 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e9 00 00 00 00 00 00 00 00 00 00 00 00 00 98
+failed at 10620 ms, 305 ms after an update, 709 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e7 f1 7f ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 10703 ms, 388 ms after an update, 626 ms before the next: 42 4d 00 1c 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 11418 ms, 89 ms after an update, 932 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e6 00 6b 00 00 00 00 00 00 00 00 2f ff ff ff
+failed at 11995 ms, 666 ms after an update, 355 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e6 00 6b 00 01 ff ff ff ff ff ff ff ff ff ff
+failed at 12113 ms, 784 ms after an update, 237 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12240 ms, 911 ms after an update, 110 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e6 01 ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12635 ms, 285 ms after an update, 729 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12682 ms, 332 ms after an update, 682 ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 e2 00 51 ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 12792 ms, 442 ms after an update, 572 ms before the next: 3f ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 13623 ms, 259 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 df ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+failed at 13732 ms, 368 ms after an update, - ms before the next: no answer: [Errno 5] Input/output error
+failed at 13855 ms, 491 ms after an update, - ms before the next: no answer: [Errno 5] Input/output error
+failed at 13950 ms, 586 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 df 00 66 00 01 ff ff ff ff ff ff ff ff ff ff
+failed at 13988 ms, 624 ms after an update, - ms before the next: 42 4d 00 1c 00 00 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+
+5 s of reads at each bus speed, twice, the other boards idle:
+20 kHz: 243 reads, 10 spoiled, 0 unanswered; 241, 10, 2
+50 kHz: 427, 14, 4; 425, 11, 2
+100 kHz: 573, 21, 3; 574, 22, 3
+200 kHz: 695, 22, 2; 695, 14, 7
+400 kHz: 768, 17, 1; 769, 26, 2

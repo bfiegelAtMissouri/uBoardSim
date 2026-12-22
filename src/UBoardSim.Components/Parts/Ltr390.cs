@@ -119,10 +119,9 @@ public sealed class Ltr390 : II2cDevice
                     Reset();
                     return false;
                 }
-                bool wasEnabled = Enabled;
+                // Any write starts the conversion over, and a result not yet read stays ready, whatever the mode.
                 registers[MainCtrl] = (byte)(value & 0x0A);
-                if (Enabled && !wasEnabled) nextMeasurement = now() + ConversionSeconds;
-                if (!Enabled) nextMeasurement = double.PositiveInfinity;
+                nextMeasurement = Enabled ? now() + ConversionSeconds : double.PositiveInfinity;
                 break;
             case PartId:
             case MainStatus:

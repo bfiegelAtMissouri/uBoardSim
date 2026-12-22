@@ -19,9 +19,11 @@ public abstract class FeatherSession
 
     public UsbComputer Computer { get; }
 
-    public Bme280 Environment { get; } = new();
+    /// <summary>The BME280, timed by the board's emulated clock.</summary>
+    public Bme280 Environment { get; }
 
-    public Vl53l1x Distance { get; } = new();
+    /// <summary>The VL53L1X, timed by the board's emulated clock.</summary>
+    public Vl53l1x Distance { get; }
 
     public Lsm6dsox Motion { get; } = new();
 
@@ -56,7 +58,10 @@ public abstract class FeatherSession
         FeatherLayout? layout = null, bool sensors = true, byte[]? mac = null)
     {
         Board = new FeatherEsp32S3Tft(romElf, mac, layout);
-        Light = new Ltr390(() => (double)Board.Chip.Cycles / Esp32S3Peripherals.CpuHz);
+        double Now() => (double)Board.Chip.Cycles / Esp32S3Peripherals.CpuHz;
+        Environment = new Bme280(now: Now);
+        Distance = new Vl53l1x(now: Now);
+        Light = new Ltr390(Now);
         prepare(Board);
         if (sensors)
         {

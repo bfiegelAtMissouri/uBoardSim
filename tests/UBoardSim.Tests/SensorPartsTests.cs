@@ -110,6 +110,43 @@ public class SensorPartsTests
         Assert.Equal(1, Read(sensor, [0x00, 0x31], 1)[0] & 1);
     }
 
+    [Theory(DisplayName = "VL53L1X: the first result after the timing budget, and the others a period apart, or two when the budget is longer")]
+    [InlineData(0x00AD, 46, 100)]       // 50 ms in long distance mode
+    [InlineData(0x01CC, 92, 100)]       // 100 ms
+    [InlineData(0x02D9, 184, 200)]      // 200 ms
+    public void Vl53l1xTiming(int budget, double first, double between)
+    {
+        double now = 1;
+        var sensor = new Vl53l1x(now: () => now);
+        bool Ready() => 1 == (Read(sensor, [0x00, 0x31], 1)[0] & 1);
+        Write(sensor, 0x00, 0x5E, (byte)(budget >> 8), (byte)budget);
+        Write(sensor, 0x00, 0x6C, 0x00, 0x00, 0x0F, 0x89);      // ST's driver's register value for 100 ms
+        Write(sensor, 0x00, 0x87, 0x40);
+        double started = now;
+        foreach (double at in new[] { first, first + between, first + 2 * between })
+        {
+            now = started + 0.001 * (at - 0.5);
+            Assert.False(Ready());
+            now = started + 0.001 * (at + 0.5);
+            Assert.True(Ready());
+            Write(sensor, 0x00, 0x86, 0x01);
+        }
+    }
+
+    [Fact(DisplayName = "BME280: a forced measurement takes its typical time, with the status bit set until it ends")]
+    public void Bme280Timing()
+    {
+        double now = 1;
+        var sensor = new Bme280(now: () => now);
+        Write(sensor, 0xF2, 0x01, 0xF4, 0x25);                  // each once: 1 + 2 + 2.5 + 2.5 ms
+        now += 0.0079;
+        Assert.Equal([0x08], Read(sensor, [0xF3], 1));
+        Assert.Equal([0x25], Read(sensor, [0xF4], 1));
+        now += 0.0002;
+        Assert.Equal([0x00], Read(sensor, [0xF3], 1));
+        Assert.Equal([0x24], Read(sensor, [0xF4], 1));
+    }
+
     [Fact(DisplayName = "MAX17048: version, cell voltage, state of charge, charge rate, and the reset command's NACK")]
     public void Max17048Readings()
     {

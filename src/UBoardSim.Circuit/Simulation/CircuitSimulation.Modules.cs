@@ -208,7 +208,7 @@ public sealed partial class CircuitSimulation
             }
             case "bme280":
             {
-                var sensor = new Bme280();
+                var sensor = new Bme280(now: () => Time);
                 AddI2cModule(part, sensor, "VIN", "GND");
                 behaviors[part.Id] = new SensorControls(spec, part, values =>
                 {
@@ -232,19 +232,20 @@ public sealed partial class CircuitSimulation
             }
             case "vl53l1x":
             {
-                var sensor = new Vl53l1x();
+                var sensor = new Vl53l1x(now: () => Time);
                 AddI2cModule(part, sensor, "VIN", "GND");
                 behaviors[part.Id] = new SensorControls(spec, part, values => sensor.Distance = values[0], sensor);
                 break;
             }
             case "pmsa003i":
             {
-                var sensor = new Pmsa003i();
+                var sensor = new Pmsa003i(now: () => Time);
                 AddI2cModule(part, sensor, "VIN", "GND");
                 behaviors[part.Id] = new SensorControls(spec, part, values =>
                 {
                     sensor.Concentration = (values[0], values[1], values[2]);
                     for (int i = 0; 6 > i; ++i) sensor.Counts[i] = values[3 + i];
+                    sensor.SpoilsReads = 0.5 <= values[9];
                 }, sensor);
                 break;
             }

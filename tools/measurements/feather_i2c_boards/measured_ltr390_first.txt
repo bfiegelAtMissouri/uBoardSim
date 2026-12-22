@@ -1,0 +1,30 @@
+Feather ESP32-S3 TFT, CircuitPython 10.3.2, with a BME280, LSM6DSOX, VL53L1X, PMSA003I, LTR-390UV, and DRV2605L chained
+by STEMMA QT. ltr390_first.py.
+
+found ['0x29', '0x36', '0x53', '0x5a', '0x6a', '0x77']
+mode changed at 5 ms: before, light 0, UV 0
+0 ms: status 20, light 0, UV 0
+5 ms: light mode
+108 ms: status 08, light 1739, UV 0
+209 ms: status 08, light 1739, UV 0
+309 ms: status 08, light 1738, UV 0
+412 ms: status 08, light 1738, UV 0
+found ['0x29', '0x36', '0x53', '0x5a', '0x6a', '0x77']
+mode changed at 60 ms: before, light 0, UV 0
+0 ms: status 20, light 0, UV 0
+62 ms: light mode
+165 ms: status 08, light 1735, UV 0
+265 ms: status 08, light 1734, UV 0
+367 ms: status 08, light 1734, UV 0
+466 ms: status 08, light 1733, UV 0
+found ['0x29', '0x36', '0x53', '0x5a', '0x6a', '0x77']
+mode changed at 130 ms: before, light 0, UV 0
+0 ms: status 20, light 0, UV 0
+102 ms: status 08, light 0, UV 0
+132 ms: light mode
+236 ms: status 08, light 1728, UV 0
+335 ms: status 08, light 1728, UV 0
+438 ms: status 08, light 1728, UV 0
+after an unread reading and a change to light mode: status 08, light 1728
+same mode written again at 50 ms: ready at 154 ms
+answers after power-up, ms: {'0x36': 23, '0x5a': 23, '0x6a': 23, '0x53': 23, '0x77': 23, '0x29': 23, '0x12': 953}
