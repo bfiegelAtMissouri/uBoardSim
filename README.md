@@ -502,9 +502,10 @@ ESP32-C6 did the same, 12 times of 12; `tools/measurements/ble_hci/measured_earl
 up to 300 ms between exchanges, so finding a server's services takes some seconds. While CircuitPython scans or waits on a
 connection it keeps its processor busy, and the design runs at a fraction of real time.
 
-A phone nearby can use a board's Bluetooth services through this computer's own Bluetooth: check **Let phones nearby connect**
-in the Feather's properties, and run the design. The first board that advertises is offered, one at a time, and the Messages
-say what phones can find. An app should look for the board's service, not its name: Windows shows phones the computer's name, and a
+Phones nearby reach a board's Bluetooth in one of two ways, chosen under **Bluetooth phones** in the Feather's properties
+before the design runs; the Messages say what phones can find. The choice is not saved.
+
+**This computer's Bluetooth** offers the services of the first board that advertises, one board at a time. An app should look for the board's service, not its name: Windows shows phones the computer's name, and a
 Mac sends the board's only if it is short (8 letters beside one 128-bit service). Neither sends the program's own
 advertising data, so beacons do not work, and each keeps some services for itself (Windows: Device Information; macOS: that,
 Battery, Current Time, and HID), which the Messages name. The computer connects to the board once at the start to learn its
@@ -513,6 +514,13 @@ Pairing is between the phone and the computer, and between the computer and the 
 whether uBoardSim may use Bluetooth. This was tried on a Mac with a real Feather in a phone's place, with Arduino and
 CircuitPython; the Windows version builds but has not been run. Some computers' Bluetooth cannot offer services at all, which the
 Messages say; `tools/windows_bluetooth_check` is a small program that finds out. The browser version has no Bluetooth.
+
+**Radio board** (Bluetooth radio board): an ESP32-S3 or ESP32-C3 board on USB, such as another Feather, is the radio of the
+first board in the design whose program has Bluetooth. Phones see just what the program sends: its name, whole, its advertising
+data, its services, and its pairing, under the radio board's address. Load the sketch in `tools/bluetooth_radio` on the board
+once with the Arduino IDE (esp32 platform, **USB CDC On Boot** enabled), and choose its port. The radio keeps real time, so a
+design that runs slower than real time answers late; the other boards in the design do not hear the one with the radio. A real
+Feather was the radio and an ESP32-C6 the phone when this was tried, with an Arduino sketch.
 
 A Feather's properties also list the boards' TCP ports to offer on this computer (80 unless changed): a server on one
 is at localhost under the same port, or one from 8000 more when that is taken (http://localhost:8080). Checking "Let
@@ -1928,6 +1936,8 @@ repository.
   is a design's. Its packets reach the program on a task of the controller's, as Espressif's do.
   `tools/find_bluetooth_in_image.py` found the functions in CircuitPython's images. `tools/bluetooth_radio` is a sketch that makes an
   ESP32-S3 or ESP32-C3 board a controller on USB, with which the measurements were made.
+- Bluetooth through a real radio: `RadioBoard` passes the Host Controller Interface's packets between a program and an ESP32 board on
+  a serial port that runs `tools/bluetooth_radio`; `CircuitSimulation` gives it to the first board with Bluetooth.
 - Bluetooth to phones: `BluetoothGateway` offers a board through an `IComputerBluetooth`, the computer's own: `MacBluetooth`
   (`src/UBoardSim.Bluetooth.Mac`, Core Bluetooth through the Objective-C runtime) or `WindowsBluetooth`
   (`src/UBoardSim.Bluetooth.Windows`, Windows's GATT server). On the air it is a client of its own, `BleHost` and `BleConnection`, which
@@ -2634,6 +2644,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `FeatherWifiCircuitTests` | On the breadboard with a pushbutton on D6: CircuitPython on both Feathers joining Wi-Fi from settings.toml, and an Arduino sketch (tests/Sketches/FeatherWifi's `.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_FEATHER_WIFI_SKETCH`) by its symbols, each telling a server on this computer the button's level and driving D5 as it answers; and two Feathers in one design running tests/Sketches/WifiBoards, one not finding a name that is not the design's, then both on the design's network, reaching each other by TCP |
 | `BleControllerTests` | The simulated Bluetooth LE controller answering every command a Feather's controller was given as it did (tools/measurements/ble_hci) |
 | `BleBoardsTests` | With the ESP32-S3 mask ROM and tests/Sketches/BleBoards built with the Arduino-ESP32 core for the Feather with its default settings (`.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_BLE_BOARDS_SKETCH`): two boards finding each other, connecting, reading (300 bytes too), writing with and without a response, notifying, reading what needs encryption, leaving, and connecting again; and, in a design, CircuitPython on a Reverse TFT finding the sketch on a TFT and connecting, and a stand-in for a phone using the sketch through `BluetoothGateway`. Its serial port is the USB-OTG controller through its FIFOs |
+| `RadioBoardTests` | An ESP32 board as the Bluetooth radio, with a stand-in for the board: the greeting, the reset, commands, events, and data whole however they are split, a board that runs something else, and one that is unplugged |
 | `WifiBoardsTests` | Three Feathers running tests/Sketches/WifiBoards (`UBOARDSIM_WIFI_BOARDS_SKETCH` names its `.ino.merged.bin`, with its `.elf` beside it), given the commands a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6 were given (tools/measurements/wifi_boards): an unknown name, a scan, joining a board's access point, TCP, UDP, and broadcasts between boards, a wrong password, losing the access point, and finding it again, with the same events and reasons at about the same times; and, on the router, boards under one name reaching one another, a board under another name not, and boards moving to an access point started later under their name |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
@@ -2692,6 +2703,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB; and a drive image carried to a new board, with code.py importing a library from lib, after a file larger than the drive was refused without changing it |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |
 | `CircuitPythonSensorTests` | Adafruit's CircuitPython libraries (`tests/CircuitPythonLibraries`, or the folder `UBOARDSIM_CIRCUITPYTHON_LIBS` names) reading the VL53L1X, LSM6DSOX, and BME280, and the PMSA003I and LTR-390UV, on the STEMMA QT bus |
+| `FeatherI2cLabTests` | The first Feather labs on the breadboard, with both Feathers: CircuitPython with Adafruit's own libraries (tests/CircuitPythonLibraries) finding a BME280, LSM6DSOX, VL53L1X, PMSA003I, LTR-390UV, and DRV2605L on one I2C bus, reading each, following a changed value, and running the vibration motor |
 | `AirQualityUvTests` | The PMSA003I's frame and checksum, and the LTR-390UV's identification, conversion timing in each mode, status clearing, and unacknowledged software reset |
 | `CircuitPythonWifiTests` | CircuitPython refused a wrong password, then joining the access point, leasing 192.168.50.2, describing the network, looking up a name the router answers, pinging the router, and exchanging a UDP datagram and a TCP connection with servers on this computer through the router's address; with settings.toml, joining at startup and its web workflow answering `/cp/version.json` over a connection from the access point; and scanning and finding the access point on channel 6, starting its own access point, which a computer joins as 192.168.4.2, and serving TCP to that computer |
 | `EspIdfWifiTests` | With `UBOARDSIM_ESP32S3_WIFI_STATION` (`tests/EspIdfPrograms/wifi_station`'s build/flasher_args.json) and the ROM, an ESP-IDF program joining the access point through its .elf file's symbols, leasing 192.168.50.2, describing the network, and answering a TCP connection from the access point |

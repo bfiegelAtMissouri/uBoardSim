@@ -70,9 +70,44 @@ public enum XtensaOp
 /// branches, jumps, and calls (already including the +4 of the Xtensa encoding), and the special or user register number
 /// for RSR, WSR, XSR, RUR, and WUR.
 /// </summary>
-public readonly record struct XtensaInstruction(XtensaOp Op, int Length, int R, int S, int T, int Imm, int Imm2 = 0)
+public readonly record struct XtensaInstruction
 {
+    // 16 bytes, so that the cores' caches of decoded instructions stay small: the fields are narrower than what they are read as.
+    private readonly ushort op, r;
+    private readonly byte length, s, t;
+    private readonly sbyte highestAr;
+
+    public XtensaInstruction(XtensaOp op, int length, int r, int s, int t, int imm, int imm2 = 0)
+    {
+        this.op = checked((ushort)op);
+        this.length = checked((byte)length);
+        this.r = checked((ushort)r);
+        this.s = checked((byte)s);
+        this.t = checked((byte)t);
+        Imm = imm;
+        Imm2 = imm2;
+        highestAr = -1;
+    }
+
+    public XtensaOp Op => (XtensaOp)op;
+
+    public int Length => length;
+
+    public int R => r;
+
+    public int S => s;
+
+    public int T => t;
+
+    public int Imm { get; }
+
+    public int Imm2 { get; }
+
     /// <summary>The highest address register number the instruction names, or -1 if none. Used by the window overflow
     /// check, which runs before an instruction that names a register of a frame still held by a caller.</summary>
-    public int HighestAr { get; init; } = -1;
+    public int HighestAr
+    {
+        get => highestAr;
+        init => highestAr = checked((sbyte)value);
+    }
 }

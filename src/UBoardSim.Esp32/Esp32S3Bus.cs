@@ -51,7 +51,14 @@ public sealed partial class Esp32S3Bus : IXtensaBus
 
     /// <summary>Set by a peripheral access: the interrupt lines must be derived again before the next instruction.
     /// </summary>
-    public bool InterruptsDirty { get; set; } = true;
+    public bool InterruptsDirty
+    {
+        get => Attention.Wanted;
+        set => Attention.Wanted = value;
+    }
+
+    /// <summary>Stops a core between instructions when <see cref="InterruptsDirty"/> is set.</summary>
+    public XtensaAttention Attention { get; } = new();
 
     public Esp32S3Bus(int flashSize, int psramSize, byte[] mac)
     {
@@ -99,12 +106,16 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// <summary>Adds CPU cycles to device time; the devices receive them at the next register access or flush.</summary>
     public void AddCycles(ulong cycles) => pendingCycles += cycles;
 
+    /// <summary>The cycles the devices have yet to receive.</summary>
+    public ulong PendingCycles => pendingCycles;
+
     /// <summary>Delivers the pending cycles to the devices.</summary>
     public void FlushTicks()
     {
         if (0 == pendingCycles) return;
-        Peripherals.Tick(pendingCycles);
+        ulong cycles = pendingCycles;
         pendingCycles = 0;
+        Peripherals.Tick(cycles);
         InterruptsDirty = true;
         // A transaction that ended has data for the DMA controller to store before its interrupt is taken.
         foreach (var spi in Peripherals.GpSpi)
@@ -325,6 +336,21 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             return true;
         }
         return false;
+    }
+
+    public bool TryMapData(uint address, out byte[] memory, out int offset, out uint start, out uint end, out bool writable)
+    {
+        // The SRAM on its data bus; else the 64 KB page, which the flash and PSRAM map by and no other memory straddles.
+        bool sram = DramLow <= address && DramHigh > address;
+        start = sram ? DramLow : address & ~(uint)(Page - 1);
+        end = sram ? DramHigh : start + Page;
+        bool mapped = (DbusLow <= address && DbusHigh > address) || (IbusLow <= address && IbusHigh > address);
+        memory = [];
+        offset = 0;
+        writable = false;
+        if ((!sram && !mapped) || Resolve(start, out offset, out writable) is not { } found || found.Length < offset + (long)(end - start)) return false;
+        memory = found;
+        return true;
     }
 
     /// <summary>Writes bytes the way a loader does, ignoring read-only protection. Returns false if an address has no

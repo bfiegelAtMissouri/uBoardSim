@@ -59,7 +59,7 @@ CircuitPython 10.3.2, https://github.com/adafruit/circuitpython
 Adafruit CircuitPython libraries (test files only), https://github.com/adafruit
     Copyright the authors each file names (Adafruit Industries and others)
     tests/CircuitPythonLibraries holds unmodified copies of Adafruit_CircuitPython_BusDevice, Register, LSM6DS,
-    BME280, VL53L1X, and MAX1704x, which the sensor tests copy to the emulated CIRCUITPY drive. Each file keeps its
+    BME280, VL53L1X, MAX1704x, LTR390, PM25, and DRV2605, which the sensor tests copy to the emulated CIRCUITPY drive. Each file keeps its
     SPDX copyright and license header.
 
 The MIT License, for each component above:

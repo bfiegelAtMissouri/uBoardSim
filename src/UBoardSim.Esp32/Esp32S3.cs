@@ -19,7 +19,30 @@ namespace UBoardSim.Esp32;
 public sealed class Esp32S3 : IXtensaDebugTarget
 {
     public const int Quantum = 64;
-    public const int IdleChunk = 512;
+    /// <summary>The most cycles the peripherals wait for theirs while the cores run and none of them has anything due.
+    /// </summary>
+    public const int PeripheralChunk = 512;
+
+    /// <summary>The most cycles an idle chip skips at once; a design lowers it to end its turns on time.</summary>
+    public ulong IdleChunk { get; set; } = 4096;
+
+    /// <summary>The peripherals' time moves with every turn, for something outside that samples their outputs.</summary>
+    public bool PeripheralsEveryTurn { get; set; }
+
+    // The cycles after the peripherals' last tick at which one of them has something due, known until an access or a tick
+    // may have changed it (Bus.InterruptsDirty).
+    ulong peripheralsDue;
+    bool dueKnown;
+
+    ulong PeripheralsDue(ulong most)
+    {
+        if (!dueKnown || Bus.InterruptsDirty)
+        {
+            peripheralsDue = Bus.Peripherals.CyclesUntilDeadline() ?? ulong.MaxValue;
+            dueKnown = !Bus.InterruptsDirty;
+        }
+        return Math.Min(peripheralsDue, most);
+    }
     public const uint BootloaderOffset = 0x0;
     public const uint PartitionTableOffset = 0x8000;
     public const uint ApplicationOffset = 0x10000;
@@ -144,6 +167,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     void UpdateInterruptLines()
     {
         Bus.InterruptsDirty = false;
+        dueKnown = false;
         var (core0, core1) = Bus.Peripherals.CpuLines();
         Cores[0].SetInterruptLines(core0);
         Cores[1].SetInterruptLines(core1);
@@ -174,8 +198,8 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         ulong cycles;
         if (idle)
         {
-            ulong chunk = IdleChunk;
-            if (Bus.Peripherals.CyclesUntilDeadline() is ulong deadline) chunk = Math.Clamp(deadline, 1, IdleChunk);
+            ulong due = PeripheralsDue(ulong.MaxValue);
+            ulong chunk = Math.Clamp(due > Bus.PendingCycles ? due - Bus.PendingCycles : 0, 1, IdleChunk);
             if (0 < scheduled.Count && scheduled.Peek().At > Cycles) chunk = Math.Min(chunk, scheduled.Peek().At - Cycles);
             cycles = chunk;
             // A sleeping chip's cores, and halted cores, do not count cycles.
@@ -200,10 +224,14 @@ public sealed class Esp32S3 : IXtensaDebugTarget
                             continue;
                         }
                     }
-                    if (debugging && Execution.HaltBefore(c, core.Pc)) break;
+                    if (!debugging)
+                    {
+                        i += core.Run(Quantum - i, Bus.Attention);
+                        continue;
+                    }
+                    if (Execution.HaltBefore(c, core.Pc)) break;
                     core.Step();
                     ++i;
-                    if (!debugging) continue;
                     Execution.AfterStep(c);
                     if (Execution.Halted) break;
                 }
@@ -212,9 +240,10 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         }
         Cycles += cycles;
         Bus.AddCycles(cycles);
-        Bus.FlushTicks();
+        if (PeripheralsEveryTurn || Bus.PendingCycles >= PeripheralsDue(PeripheralChunk)) Bus.FlushTicks();
         while (0 < scheduled.Count && scheduled.Peek().At <= Cycles)
         {
+            Bus.FlushTicks(); // the peripherals see a change from outside at their present time
             scheduled.Dequeue().Action();
             Bus.InterruptsDirty = true;
         }

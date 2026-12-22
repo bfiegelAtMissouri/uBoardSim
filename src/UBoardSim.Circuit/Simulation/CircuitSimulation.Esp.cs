@@ -70,6 +70,11 @@ public sealed partial class CircuitSimulation
         /// <summary>Tells the chip that its interrupt inputs may have changed.</summary>
         protected abstract void MarkInterrupts();
 
+        /// <summary>Brings the chip's peripherals to its present time, before a pin's level changes from outside.</summary>
+        protected virtual void BringPeripheralsUp()
+        {
+        }
+
         /// <summary>Runs one round of the chip.</summary>
         protected abstract void RunRound();
 
@@ -130,6 +135,7 @@ public sealed partial class CircuitSimulation
             {
                 return;
             }
+            BringPeripheralsUp();
             Gpio.SetInput(gpio, level);
             MarkInterrupts();
         }

@@ -108,11 +108,15 @@ public sealed partial class CircuitSimulation
     /// program file.</param>
     /// <param name="espFirmware">The mask ROM files of the ESP32 boards' chips, or null where one is not available.
     /// </param>
+    /// <param name="bluetoothRadio">A real Bluetooth radio (<see cref="UBoardSim.Esp32.Bluetooth.RadioBoard"/>) for the first
+    /// board whose program has Bluetooth; the others hear one another, and not that board. Null for none.</param>
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
         int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null,
         Func<UBoardSim.Circuit.Boards.PicoModel, byte[]?>? picoRom = null, IReadOnlyDictionary<string, byte[]>? binaryPrograms = null,
-        Func<UBoardSim.Esp32.Firmware.FirmwareFile, byte[]?>? espFirmware = null)
+        Func<UBoardSim.Esp32.Firmware.FirmwareFile, byte[]?>? espFirmware = null,
+        UBoardSim.Esp32.Bluetooth.IHciController? bluetoothRadio = null)
     {
+        freeBluetoothRadio = bluetoothRadio;
         this.library = library;
         this.programDirectory = programDirectory;
         this.picoRom = picoRom;

@@ -7,9 +7,9 @@ namespace UBoardSim.Xtensa;
 
 public sealed partial class XtensaCpu
 {
-    uint Ar(int n) => physical[(WindowBase * 4 + n) & 63];
+    uint Ar(int n) => Address(n);
 
-    void SetAr(int n, uint value) => physical[(WindowBase * 4 + n) & 63] = value;
+    void SetAr(int n, uint value) => Address(n) = value;
 
     bool Bit(int b) => 0 != (specialRegisters[BR] & (1u << b));
 
@@ -57,27 +57,28 @@ public sealed partial class XtensaCpu
     void Execute(in XtensaInstruction i, uint pc)
     {
         uint next = pc + (uint)i.Length;
-        if (IsMissing(in i))
+        if (XtensaMissingOptions.None != Missing && IsMissing(in i))
         {
             GeneralException(IllegalInstructionCause);
             return;
         }
         uint target = pc + (uint)i.Imm;
         bool jumped = false;
-        if (IsCoprocessor0(i.Op) || ((XtensaOp.RUR == i.Op || XtensaOp.WUR == i.Op) && (FCR == i.Imm || FSR == i.Imm)))
+        bool isUserRegister = XtensaOp.RUR == i.Op || XtensaOp.WUR == i.Op;
+        if (IsCoprocessor0(i.Op) || (isUserRegister && (FCR == i.Imm || FSR == i.Imm)))
         {
             if (0 == (specialRegisters[CPENABLE] & 1))
             {
                 GeneralException(Coprocessor0DisabledCause);
                 return;
             }
-            if (XtensaOp.RUR != i.Op && XtensaOp.WUR != i.Op)
+            if (!isUserRegister)
             {
                 ExecuteFloat(in i, pc);
                 return;
             }
         }
-        if (HasPie && (XtensaOp.RUR == i.Op || XtensaOp.WUR == i.Op) && IsPieUserRegister(i.Imm) &&
+        if (isUserRegister && HasPie && IsPieUserRegister(i.Imm) &&
             0 == (specialRegisters[CPENABLE] & 8))
         {
             GeneralException(Coprocessor3DisabledCause);
@@ -274,7 +275,7 @@ public sealed partial class XtensaCpu
                 uint bit = 1u << WindowBase;
                 if (XtensaOp.RFWO == i.Op) specialRegisters[WINDOWSTART] &= ~bit;
                 else specialRegisters[WINDOWSTART] |= bit;
-                specialRegisters[WINDOWBASE] = (ps & PsOwb) >> PsOwbShift;
+                WindowBase = (int)((ps & PsOwb) >> PsOwbShift);
                 specialRegisters[PS] = ps & ~PsExcm;
                 Pc = specialRegisters[EPC1];
                 return;
@@ -316,7 +317,7 @@ public sealed partial class XtensaCpu
                 break;
             }
             case XtensaOp.ROTW:
-                specialRegisters[WINDOWBASE] = (uint)((WindowBase + i.Imm) & 15);
+                WindowBase = (WindowBase + i.Imm) & 15;
                 break;
             case XtensaOp.ENTRY:
             {
@@ -325,7 +326,7 @@ public sealed partial class XtensaCpu
                 uint stack = Ar(i.S) - (uint)i.Imm;
                 SetAr((callInc << 2) | (i.S & 3), stack);
                 int windowBase = (WindowBase + callInc) & 15;
-                specialRegisters[WINDOWBASE] = (uint)windowBase;
+                WindowBase = windowBase;
                 specialRegisters[WINDOWSTART] |= 1u << windowBase;
                 break;
             }
@@ -342,7 +343,7 @@ public sealed partial class XtensaCpu
                     return;
                 }
                 int newBase = (oldBase - n) & 15;
-                specialRegisters[WINDOWBASE] = (uint)newBase;
+                WindowBase = newBase;
                 if (WindowStartBit(newBase))
                 {
                     specialRegisters[WINDOWSTART] &= ~(1u << oldBase);
@@ -394,27 +395,27 @@ public sealed partial class XtensaCpu
                 SetAr(i.T, Load32(address));
                 break;
             }
-            case XtensaOp.L8UI: SetAr(i.T, bus.Read8(Ar(i.S) + (uint)i.Imm)); break;
-            case XtensaOp.L16UI: SetAr(i.T, bus.Read16(Ar(i.S) + (uint)i.Imm)); break;
-            case XtensaOp.L16SI: SetAr(i.T, (uint)(short)bus.Read16(Ar(i.S) + (uint)i.Imm)); break;
+            case XtensaOp.L8UI: SetAr(i.T, Load8(Ar(i.S) + (uint)i.Imm)); break;
+            case XtensaOp.L16UI: SetAr(i.T, Load16(Ar(i.S) + (uint)i.Imm)); break;
+            case XtensaOp.L16SI: SetAr(i.T, (uint)(short)Load16(Ar(i.S) + (uint)i.Imm)); break;
             case XtensaOp.L32I: case XtensaOp.L32I_N: case XtensaOp.L32AI:
                 SetAr(i.T, Load32(Ar(i.S) + (uint)i.Imm));
                 break;
-            case XtensaOp.S8I: bus.Write8(Ar(i.S) + (uint)i.Imm, (byte)Ar(i.T)); break;
-            case XtensaOp.S16I: bus.Write16(Ar(i.S) + (uint)i.Imm, (ushort)Ar(i.T)); break;
+            case XtensaOp.S8I: Store8(Ar(i.S) + (uint)i.Imm, (byte)Ar(i.T)); break;
+            case XtensaOp.S16I: Store16(Ar(i.S) + (uint)i.Imm, (ushort)Ar(i.T)); break;
             case XtensaOp.S32I: case XtensaOp.S32I_N: case XtensaOp.S32RI: case XtensaOp.S32NB:
-                bus.Write32(Ar(i.S) + (uint)i.Imm, Ar(i.T));
+                Store32(Ar(i.S) + (uint)i.Imm, Ar(i.T));
                 break;
             case XtensaOp.S32C1I:
             {
                 uint address = Ar(i.S) + (uint)i.Imm;
                 uint old = Load32(address);
-                if (old == specialRegisters[SCOMPARE1]) bus.Write32(address, Ar(i.T));
+                if (old == specialRegisters[SCOMPARE1]) Store32(address, Ar(i.T));
                 SetAr(i.T, old);
                 break;
             }
             case XtensaOp.L32E: SetAr(i.T, Load32(Ar(i.S) + (uint)i.Imm)); break;
-            case XtensaOp.S32E: bus.Write32(Ar(i.S) + (uint)i.Imm, Ar(i.T)); break;
+            case XtensaOp.S32E: Store32(Ar(i.S) + (uint)i.Imm, Ar(i.T)); break;
             case XtensaOp.MOVI: SetAr(i.T, (uint)i.Imm); break;
             case XtensaOp.MOVI_N: SetAr(i.S, (uint)i.Imm); break;
             case XtensaOp.MOV_N: SetAr(i.T, Ar(i.S)); break;
@@ -502,8 +503,6 @@ public sealed partial class XtensaCpu
         }
         Pc = next;
     }
-
-    uint Load32(uint address) => bus.Read32(address);
 
     void Call(int n, uint pc, uint destination)
     {

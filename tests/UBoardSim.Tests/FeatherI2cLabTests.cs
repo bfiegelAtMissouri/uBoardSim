@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
+using UBoardSim.Circuit.Simulation;
+using UBoardSim.Esp32.Firmware;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// The digital electronics labs' first Feather work: CircuitPython with Adafruit's own libraries (tests/CircuitPythonLibraries)
+/// and Adafruit's I2C boards, wired to SCL, SDA, 3V, and GND in a design. Skipped without the ESP32-S3 mask ROM or CircuitPython
+/// for the board.
+/// </summary>
+public class FeatherI2cLabTests
+{
+    private const string Program = """
+        import time, board
+        import adafruit_drv2605, adafruit_ltr390, adafruit_vl53l1x
+        from adafruit_bme280 import basic as adafruit_bme280
+        from adafruit_lsm6ds.lsm6dsox import LSM6DSOX
+        from adafruit_pm25.i2c import PM25_I2C
+        i2c = board.I2C()
+        while not i2c.try_lock():
+            pass
+        found = " ".join("%02x" % address for address in i2c.scan())
+        i2c.unlock()
+        bme = adafruit_bme280.Adafruit_BME280_I2C(i2c)
+        imu = LSM6DSOX(i2c)
+        tof = adafruit_vl53l1x.VL53L1X(i2c)
+        tof.start_ranging()
+        air = PM25_I2C(i2c)
+        light = adafruit_ltr390.LTR390(i2c)
+        motor = adafruit_drv2605.DRV2605(i2c)
+        motor.sequence[0] = adafruit_drv2605.Effect(47)
+        while True:
+            while not tof.data_ready:
+                pass
+            distance = tof.distance
+            tof.clear_interrupt()
+            print("scan", found)
+            print("reading %.1f %.1f %.1f %.1f %.1f %.1f %d %d" % (bme.temperature, bme.pressure, bme.relative_humidity,
+                imu.acceleration[2], distance, light.lux, air.read()["pm25 env"], light.uvs))
+            motor.play()
+            time.sleep(0.5)
+        """;
+
+    // Each board's part type and the values its sliders are set to first.
+    private static readonly (string Type, double[] Values)[] Boards =
+    [
+        ("bme280", [21.5, 990.5, 37]), ("lsm6dsox", [1, 2, 9.8]), ("vl53l1x", [123.4]), ("pmsa003i", [4, 12, 15]), ("ltr390", [300, 1]), ("drv2605l", []),
+    ];
+
+    [Theory(DisplayName = "Feather labs: CircuitPython with Adafruit's libraries finds six Adafruit I2C boards on one breadboard, reads each, follows a changed value, and runs the vibration motor")]
+    [InlineData(EspParts.FeatherS3Tft)]
+    [InlineData(EspParts.FeatherS3ReverseTft)]
+    public void SixBoards(string type)
+    {
+        string? rom = CircuitPythonFirmware.RomPath, libraries = CircuitPythonFirmware.LibrariesPath;
+        string? image = EspParts.FeatherS3ReverseTft == type ? Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_REVERSE_CIRCUITPYTHON") : CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != image && File.Exists(image), "CircuitPython for the board is not available.");
+        Assert.SkipUnless(null != libraries && File.Exists(Path.Combine(libraries, "adafruit_drv2605.py")), "Adafruit's libraries are not available.");
+        string folder = Directory.CreateTempSubdirectory("uboardsim-lab").FullName;
+        try
+        {
+            // As a student's folder: code.py, and a lib folder beside it.
+            File.WriteAllText(Path.Combine(folder, "code.py"), Program);
+            foreach (string file in Directory.GetFiles(libraries, "*.py", SearchOption.AllDirectories))
+            {
+                string to = Path.Combine(folder, "lib", Path.GetRelativePath(libraries, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
+            var project = new Project();
+            project.Parts.Add(new PartInstance { Id = "feather", Type = type, X = 0, Y = 0, Program = Path.Combine(folder, "code.py") });
+            foreach (var (index, (part, _)) in Boards.Index())
+            {
+                project.Parts.Add(new PartInstance { Id = part, Type = part, X = 100, Y = 20 * index });
+                foreach (var (from, to) in new[] { ("3V", "VIN"), ("GND", "GND"), ("SCL", "SCL"), ("SDA", "SDA") })
+                {
+                    project.Wires.Add(new Wire { From = $"feather.{from}", To = $"{part}.{to}" });
+                }
+            }
+            var simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                espFirmware: file => File.ReadAllBytes(FirmwareStore.Esp32S3Rom == file ? rom! : image!));
+            Assert.Empty(simulation.Warnings);
+            foreach (var (part, values) in Boards)
+            {
+                for (int i = 0; values.Length > i; ++i)
+                {
+                    simulation.Part<SensorControls>(part).Set(i, values[i]);
+                }
+            }
+            var said = new StringBuilder();
+            simulation.Feathers["feather"].SerialReceived += text => said.Append(text);
+            void Until(string text, double seconds)
+            {
+                for (double t = 0; seconds > t && !said.ToString().Contains(text); t += 0.05)
+                {
+                    simulation.RunMilliseconds(50);
+                }
+                Assert.Contains(text, said.ToString());
+            }
+            simulation.PowerOn();
+            // The Feather's own battery gauge is at 0x36.
+            Until("scan 12 29 36 53 5a 6a 77", 15);
+            Until("reading 21.5 990.5 37.0 9.8 12.3 300.0 12 24", 3);
+            Assert.True(simulation.Part<HapticMotorDriver>("drv2605l").Chip.Playing);
+            simulation.Part<SensorControls>("bme280").Set(0, 30);
+            Until("reading 30.0 990.5", 3);
+            Assert.DoesNotContain("Traceback", said.ToString());
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+}

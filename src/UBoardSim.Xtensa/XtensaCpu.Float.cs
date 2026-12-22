@@ -121,7 +121,7 @@ public sealed partial class XtensaCpu
         switch (i.Op)
         {
             case XtensaOp.LSI: f[i.T] = Load32(Ar(i.S) + (uint)i.Imm); break;
-            case XtensaOp.SSI: bus.Write32(Ar(i.S) + (uint)i.Imm, ft); break;
+            case XtensaOp.SSI: Store32(Ar(i.S) + (uint)i.Imm, ft); break;
             case XtensaOp.LSIP:
             {
                 uint address = Ar(i.S);
@@ -132,12 +132,12 @@ public sealed partial class XtensaCpu
             case XtensaOp.SSIP:
             {
                 uint address = Ar(i.S);
-                bus.Write32(address, ft);
+                Store32(address, ft);
                 SetAr(i.S, address + (uint)i.Imm);
                 break;
             }
             case XtensaOp.LSX: f[i.R] = Load32(Ar(i.S) + Ar(i.T)); break;
-            case XtensaOp.SSX: bus.Write32(Ar(i.S) + Ar(i.T), fr); break;
+            case XtensaOp.SSX: Store32(Ar(i.S) + Ar(i.T), fr); break;
             case XtensaOp.LSXP:
             {
                 uint address = Ar(i.S);
@@ -148,7 +148,7 @@ public sealed partial class XtensaCpu
             case XtensaOp.SSXP:
             {
                 uint address = Ar(i.S);
-                bus.Write32(address, fr);
+                Store32(address, fr);
                 SetAr(i.S, address + Ar(i.T));
                 break;
             }

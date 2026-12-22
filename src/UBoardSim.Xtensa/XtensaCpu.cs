@@ -3,6 +3,8 @@
 
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace UBoardSim.Xtensa;
 
@@ -125,7 +127,43 @@ public sealed partial class XtensaCpu
     public bool Waiting { get; private set; }
 
     /// <summary>The number of instructions executed since reset (and of the cycles counted in CCOUNT).</summary>
-    public long Instructions { get; private set; }
+    public long Instructions
+    {
+        get => instructions;
+        private set
+        {
+            uint count = CycleCount;
+            instructions = value;
+            CycleCount = count;
+        }
+    }
+
+    // CCOUNT is kept as its distance from the number of instructions, so that an instruction advances one number; and the
+    // earliest CCOMPARE as the number of instructions at which CCOUNT reaches it.
+    long instructions, nextTimer;
+    uint cycleOffset;
+
+    uint CycleCount
+    {
+        get => (uint)instructions + cycleOffset;
+        set
+        {
+            cycleOffset = value - (uint)instructions;
+            ScheduleTimers();
+        }
+    }
+
+    void ScheduleTimers()
+    {
+        uint count = CycleCount;
+        long least = 1L << 32;
+        for (int n = 0; 3 > n; ++n)
+        {
+            uint distance = specialRegisters[CCOMPARE0 + n] - count;
+            if (0 != distance) least = Math.Min(least, distance);
+        }
+        nextTimer = instructions + least;
+    }
 
     /// <summary>The processor ID (PRID). The ESP32-S3 reads 0xCDCD on core 0 and 0xABAB on core 1.</summary>
     public uint ProcessorId { get => specialRegisters[PRID]; set => specialRegisters[PRID] = value; }
@@ -158,7 +196,7 @@ public sealed partial class XtensaCpu
         softwareInterrupts = edgeInterrupts = levelLines = timerInterrupts = 0;
         specialRegisters[PS] = PsExcm | PsIntLevel;
         specialRegisters[VECBASE] = ResetVecbase;
-        specialRegisters[WINDOWBASE] = 0;
+        WindowBase = 0;
         specialRegisters[WINDOWSTART] = 1;
         specialRegisters[PRID] = 0 == prid ? 0xCDCD : prid;
         // Values read on ESP32-S3 silicon after reset (esp32sim, xtensa-lx7/src/state.rs): CPENABLE 0xFF, MEMCTL 1,
@@ -169,18 +207,28 @@ public sealed partial class XtensaCpu
         specialRegisters[CONFIGID1] = Lx6 ? 0x1CC5_FE96u : 0x22F8_6EDF;
         Pc = ResetVector;
         Waiting = false;
-        Instructions = 0;
+        instructions = 0;
+        CycleCount = 0;
     }
 
     // ------------------------------------------------------------------------------------------------ Registers
 
-    int WindowBase => (int)specialRegisters[WINDOWBASE];
+    // WINDOWBASE, and the physical number of a0.
+    int window;
+
+    int WindowBase
+    {
+        get => window >> 2;
+        set => window = value << 2;
+    }
+
+    ref uint Address(int n) => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(physical), (window + n) & 63);
 
     /// <summary>Address register a<paramref name="n"/> of the current window.</summary>
-    public uint GetA(int n) => physical[(WindowBase * 4 + n) & 63];
+    public uint GetA(int n) => Address(n);
 
     /// <summary>Sets address register a<paramref name="n"/> of the current window.</summary>
-    public void SetA(int n, uint value) => physical[(WindowBase * 4 + n) & 63] = value;
+    public void SetA(int n, uint value) => Address(n) = value;
 
     /// <summary>One of the 64 physical address registers.</summary>
     public uint GetPhysical(int n) => physical[n & 63];
@@ -198,6 +246,8 @@ public sealed partial class XtensaCpu
     {
         INTERRUPT => Interrupts,
         ACCHI => (uint)(sbyte)specialRegisters[ACCHI],
+        CCOUNT => CycleCount,
+        WINDOWBASE => (uint)WindowBase,
         _ => specialRegisters[sr],
     };
 
@@ -212,7 +262,8 @@ public sealed partial class XtensaCpu
             case SAR: specialRegisters[sr] = value & 0x3F; break;
             case BR: specialRegisters[sr] = value & 0xFFFF; break;
             case ACCHI: specialRegisters[sr] = value & 0xFF; break;
-            case WINDOWBASE: specialRegisters[sr] = value & 0xF; break;
+            case WINDOWBASE: WindowBase = (int)(value & 0xF); break;
+            case CCOUNT: CycleCount = value; break;
             case WINDOWSTART: specialRegisters[sr] = value & 0xFFFF; break;
             case PS: specialRegisters[sr] = value & PsMask; break;
             case INTERRUPT: softwareInterrupts |= value & SoftwareMask; break;
@@ -224,6 +275,7 @@ public sealed partial class XtensaCpu
             case CCOMPARE0: case CCOMPARE0 + 1: case CCOMPARE0 + 2:
                 specialRegisters[sr] = value;
                 timerInterrupts &= ~(1u << TimerInterrupts[sr - CCOMPARE0]);
+                ScheduleTimers();
                 break;
             case CPENABLE: specialRegisters[sr] = value & 0xFF; break;
             case VECBASE: specialRegisters[sr] = value & ~0x3FFu; break;
@@ -304,10 +356,10 @@ public sealed partial class XtensaCpu
     public void AdvanceWhileWaiting(uint cycles)
     {
         if (0 == cycles) return;
-        uint before = specialRegisters[CCOUNT];
-        specialRegisters[CCOUNT] = before + cycles;
+        uint before = CycleCount;
         for (int n = 0; 3 > n; ++n)
             if (specialRegisters[CCOMPARE0 + n] - before - 1 < cycles) timerInterrupts |= 1u << TimerInterrupts[n];
+        CycleCount = before + cycles;
     }
 
     /// <summary>
@@ -319,7 +371,7 @@ public sealed partial class XtensaCpu
     {
         if (!Waiting || InterruptPending || 0 >= maxCycles) return 0;
         uint cycles = (uint)maxCycles;
-        uint ccount = specialRegisters[CCOUNT];
+        uint ccount = CycleCount;
         for (int n = 0; 3 > n; ++n)
         {
             uint distance = specialRegisters[CCOMPARE0 + n] - ccount;
@@ -425,7 +477,7 @@ public sealed partial class XtensaCpu
         int m = (windowBase + n) & 15;
         int size = WindowStartBit(m + 1) ? 1 : WindowStartBit(m + 2) ? 2 : 3;
         specialRegisters[PS] = (ps & ~PsOwb) | ((uint)windowBase << PsOwbShift) | PsExcm;
-        specialRegisters[WINDOWBASE] = (uint)m;
+        WindowBase = m;
         specialRegisters[EPC1] = Pc;
         Pc = specialRegisters[VECBASE] + OverflowVectorOffsets[size];
         return true;
@@ -434,53 +486,59 @@ public sealed partial class XtensaCpu
     // ------------------------------------------------------------------------------------------------ Running
 
     /// <summary>Executes one instruction, or takes one interrupt, or (while waiting) counts one cycle.</summary>
-    public void Step()
+    public void Step() => Run(1, null);
+
+    /// <summary>
+    /// Makes up to <paramref name="count"/> steps, at least one, as <see cref="Step"/> does, and returns how many: it stops
+    /// before a step when <paramref name="attention"/> is wanted or the core waits.
+    /// </summary>
+    public int Run(int count, XtensaAttention? attention)
     {
-        if (TakeInterrupt())
-        {
-            Tick();
-            return;
-        }
-        if (Waiting)
-        {
-            Tick();
-            return;
-        }
+        int done = 0;
         uint pc = Pc;
-        if (null != hooks && 0 != (hookFilter[(pc >> 6) & (HookFilterWords - 1)] & (1UL << (int)(pc & 63))) &&
-            hooks.TryGetValue(pc, out var hook) && hook(this))
-        {
-            Tick();
-            return;
-        }
-        uint word;
-        if (pc - codeStart < codeSpan)
-            word = BinaryPrimitives.ReadUInt32LittleEndian(codeMemory.AsSpan(codeOffset + (int)(pc - codeStart)));
-        else try
-        {
-            word = FetchSlow(pc);
-        }
-        catch (XtensaBusException)
-        {
-            GeneralException(InstructionFetchErrorCause, pc);
-            Tick();
-            return;
-        }
-        ref readonly var instruction = ref Decoded(word);
-        if (!WindowOverflowCheck(instruction.HighestAr))
+        while (true)
         {
             try
             {
-                Execute(in instruction, pc);
+                while (true)
+                {
+                    pc = Pc;
+                    if ((0 == (Interrupts & (specialRegisters[INTENABLE] | NmiBit)) || !TakeInterrupt()) && !Waiting && !Hooked(pc))
+                    {
+                        uint word = pc - codeStart < codeSpan
+                            ? Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(codeMemory), codeOffset + (nint)(pc - codeStart)))
+                            : FetchSlow(pc);
+                        ref readonly var instruction = ref Decoded(word);
+                        if (4 > instruction.HighestAr || !WindowOverflowCheck(instruction.HighestAr)) Execute(in instruction, pc);
+                    }
+                    if (++instructions == nextTimer) TimersReached();
+                    if (++done >= count || Waiting || true == attention?.Wanted) return done;
+                }
             }
             catch (XtensaBusException error)
             {
                 Pc = pc;
-                GeneralException(error.Write ? StoreProhibitedCause : LoadProhibitedCause, error.Address);
+                GeneralException(fetching ? InstructionFetchErrorCause : error.Write ? StoreProhibitedCause : LoadProhibitedCause,
+                    fetching ? pc : error.Address);
+                fetching = false;
             }
+            if (++instructions == nextTimer) TimersReached();
+            if (++done >= count || true == attention?.Wanted) return done;
         }
-        Tick();
     }
+
+    // CCOUNT has reached a CCOMPARE.
+    void TimersReached()
+    {
+        uint count = CycleCount;
+        for (int n = 0; 3 > n; ++n)
+            if (count == specialRegisters[CCOMPARE0 + n]) timerInterrupts |= 1u << TimerInterrupts[n];
+        ScheduleTimers();
+    }
+
+    bool Hooked(uint pc) =>
+        null != hooks && 0 != (hookFilter[(pc >> 6) & (HookFilterWords - 1)] & (1UL << (int)(pc & 63)))
+        && hooks.TryGetValue(pc, out var hook) && hook(this);
 
     // ------------------------------------------------------------------------------------------------ Host hooks
 
@@ -541,7 +599,11 @@ public sealed partial class XtensaCpu
     public IXtensaBus Bus
     {
         get => bus;
-        set => bus = value;
+        set
+        {
+            bus = value;
+            ForgetData();
+        }
     }
 
     /// <summary>The bus's mapping of code changed: the core stops fetching from the regions it holds.</summary>
@@ -550,7 +612,74 @@ public sealed partial class XtensaCpu
         codeSpan = 0;
         codeMemory = [];
         Array.Clear(codeRegions);
+        ForgetData();
     }
+
+    // The regions of memory the core loads from and stores to directly (see IXtensaBus.TryMapData), the last used first.
+    struct DataRegion
+    {
+        public byte[] Memory;
+        public int Offset;
+        public uint Start, Span; // Span as codeSpan
+        public bool Writable;
+    }
+
+    DataRegion data = new() { Memory = [] };
+    readonly DataRegion[] dataRegions = new DataRegion[6];
+    int nextDataRegion;
+
+    void ForgetData()
+    {
+        data = new() { Memory = [] };
+        Array.Clear(dataRegions);
+    }
+
+    /// <summary>Makes the region that holds <paramref name="address"/> the one in use; false if there is none.</summary>
+    bool FindData(uint address)
+    {
+        foreach (ref var region in dataRegions.AsSpan())
+        {
+            if (address - region.Start >= region.Span) continue;
+            data = region;
+            return true;
+        }
+        if (!bus.TryMapData(address, out var memory, out int offset, out uint start, out uint end, out bool writable) || 4 > end - start) return false;
+        data = new() { Memory = memory, Offset = offset, Start = start, Span = end - start - 3, Writable = writable };
+        dataRegions[nextDataRegion] = data;
+        nextDataRegion = (nextDataRegion + 1) % dataRegions.Length;
+        return address - start < data.Span;
+    }
+
+    ref byte Data(uint address) => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(data.Memory), data.Offset + (nint)(address - data.Start));
+
+    uint Load32(uint address) =>
+        address - data.Start < data.Span || FindData(address) ? Unsafe.ReadUnaligned<uint>(ref Data(address)) : bus.Read32(address);
+
+    ushort Load16(uint address) =>
+        address - data.Start < data.Span || FindData(address) ? Unsafe.ReadUnaligned<ushort>(ref Data(address)) : bus.Read16(address);
+
+    byte Load8(uint address) =>
+        address - data.Start < data.Span || FindData(address) ? Data(address) : bus.Read8(address);
+
+    void Store32(uint address, uint value)
+    {
+        if ((address - data.Start < data.Span || FindData(address)) && data.Writable) Unsafe.WriteUnaligned(ref Data(address), value);
+        else bus.Write32(address, value);
+    }
+
+    void Store16(uint address, ushort value)
+    {
+        if ((address - data.Start < data.Span || FindData(address)) && data.Writable) Unsafe.WriteUnaligned(ref Data(address), value);
+        else bus.Write16(address, value);
+    }
+
+    void Store8(uint address, byte value)
+    {
+        if ((address - data.Start < data.Span || FindData(address)) && data.Writable) Data(address) = value;
+        else bus.Write8(address, value);
+    }
+
+    bool fetching; // the bus was asked for an instruction, and has not answered
 
     uint FetchSlow(uint pc)
     {
@@ -562,7 +691,9 @@ public sealed partial class XtensaCpu
                 return BinaryPrimitives.ReadUInt32LittleEndian(codeMemory.AsSpan(codeOffset + (int)(pc - codeStart)));
             }
         }
+        fetching = true;
         uint word = bus.Fetch(pc);
+        fetching = false;
         if (bus.TryMapCode(pc, out var memory, out int offset, out uint start, out uint end) && 4 <= end - start)
         {
             (codeMemory, codeOffset, codeStart, codeSpan) = (memory, offset, start, end - start - 3);
@@ -572,39 +703,55 @@ public sealed partial class XtensaCpu
         return word;
     }
 
-    // Decoded instructions by instruction word, direct mapped: decoding depends only on the instruction's bytes, so
-    // the cache needs no invalidation when memory changes.
+    // Decoded instructions by instruction word, two to a set: decoding depends only on the instruction's bytes, so the cache
+    // needs no invalidation when memory changes.
     const int DecodeCacheBits = 14;
-    readonly ulong[] decodedKeys = Enumerable.Repeat(ulong.MaxValue, 1 << DecodeCacheBits).ToArray();
-    readonly XtensaInstruction[] decoded = new XtensaInstruction[1 << DecodeCacheBits];
+
+    struct DecodedInstruction
+    {
+        public XtensaInstruction Instruction;
+        public uint Key;
+    }
+
+    readonly DecodedInstruction[] decoded = NewDecodeCache();
+
+    static DecodedInstruction[] NewDecodeCache()
+    {
+        var cache = new DecodedInstruction[1 << DecodeCacheBits];
+        // No instruction of 2 or 3 bytes has this key, and as one of 4 it is Illegal.
+        Array.Fill(cache, new() { Key = uint.MaxValue, Instruction = new(XtensaOp.Illegal, 4, 0, 0, 0, 0) });
+        return cache;
+    }
 
     ref readonly XtensaInstruction Decoded(uint word)
     {
-        int length = XtensaDecoder.LengthOf((byte)word);
-        uint key = 2 == length ? word & 0xFFFF : 3 == length ? word & 0xFF_FFFF : word;
+        // Op0, the low 4 bits, gives the length: 3 bytes below 8, 2 below 14, and 4 for the vector instructions.
+        uint op0 = word & 0xF;
+        uint key = 8 > op0 ? word & 0xFF_FFFF : 0xE > op0 ? word & 0xFFFF : word;
         int slot = (int)((key * 0x9E37_79B1u) >> (32 - DecodeCacheBits));
-        if (key != decodedKeys[slot])
+        ref var first = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(decoded), slot);
+        if (key == first.Key) return ref first.Instruction;
+        return ref DecodedSlowly(word, key, slot);
+    }
+
+    ref readonly XtensaInstruction DecodedSlowly(uint word, uint key, int slot)
+    {
+        // The set's other half; what is found there or decoded now comes to the front.
+        ref var first = ref decoded[slot];
+        ref var second = ref decoded[slot ^ 1];
+        if (key == second.Key) (first, second) = (second, first);
+        else
         {
-            decoded[slot] = XtensaDecoder.Decode(word, Lx6, HasPie);
-            decodedKeys[slot] = key;
+            second = first;
+            first = new() { Key = key, Instruction = XtensaDecoder.Decode(word, Lx6, HasPie) };
         }
-        return ref decoded[slot];
+        return ref first.Instruction;
     }
 
     /// <summary>Runs <paramref name="count"/> steps.</summary>
     public void Run(long count)
     {
         for (long i = 0; count > i; ++i) Step();
-    }
-
-    void Tick()
-    {
-        ++Instructions;
-        uint ccount = specialRegisters[CCOUNT] + 1;
-        specialRegisters[CCOUNT] = ccount;
-        if (ccount == specialRegisters[CCOMPARE0]) timerInterrupts |= 1u << TimerInterrupts[0];
-        if (ccount == specialRegisters[CCOMPARE0 + 1]) timerInterrupts |= 1u << TimerInterrupts[1];
-        if (ccount == specialRegisters[CCOMPARE0 + 2]) timerInterrupts |= 1u << TimerInterrupts[2];
     }
 }
 

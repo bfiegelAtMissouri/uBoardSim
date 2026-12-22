@@ -129,15 +129,21 @@ public abstract class FeatherSession
     public IReadOnlyList<string> EnableBluetooth(FirmwareSymbols symbols, Bluetooth.BleAir air)
     {
         if (!UBoardSim.Esp32.Bluetooth.BluetoothBridge.IsIn(symbols)) return ["esp_bt_controller_init"];
-        var chip = Network.RadioChip.Of(Board.Chip);
         // ESP-IDF gives Bluetooth the third of the chip's four addresses.
-        byte[] address = [.. chip.Mac()];
+        byte[] address = [.. Network.RadioChip.Of(Board.Chip).Mac()];
         address[5] += 2;
         Array.Reverse(address);
-        var bridge = new Bluetooth.BluetoothBridge(chip, symbols, new Bluetooth.BleController(air, address));
-        if (0 < bridge.Missing.Count) return bridge.Missing;
-        Bluetooth = bridge;
-        BluetoothAddress = UBoardSim.Esp32.Bluetooth.BleAddress.From(address, false);
+        var missing = EnableBluetooth(symbols, new Bluetooth.BleController(air, address));
+        if (0 == missing.Count) BluetoothAddress = UBoardSim.Esp32.Bluetooth.BleAddress.From(address, false);
+        return missing;
+    }
+
+    /// <summary>Gives the board's program <paramref name="controller"/> as its Bluetooth LE controller: a radio of its own.
+    /// </summary>
+    public IReadOnlyList<string> EnableBluetooth(FirmwareSymbols symbols, Bluetooth.IHciController controller)
+    {
+        var bridge = new Bluetooth.BluetoothBridge(Network.RadioChip.Of(Board.Chip), symbols, controller);
+        if (0 == bridge.Missing.Count) Bluetooth = bridge;
         return bridge.Missing;
     }
 

@@ -76,6 +76,9 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// <see cref="FeatherSession.EnableBluetooth"/>). Returns whether it could: it needs a release the app ships.</summary>
     public bool EnableBluetooth(Bluetooth.BleAir air) => null != symbols && 0 == EnableBluetooth(symbols(), air).Count;
 
+    /// <summary>Gives CircuitPython a Bluetooth LE controller of its own.</summary>
+    public bool EnableBluetooth(Bluetooth.IHciController controller) => null != symbols && 0 == EnableBluetooth(symbols(), controller).Count;
+
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {
         board.LoadFlash(0, firmware);

@@ -43,6 +43,8 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
+        protected override void BringPeripheralsUp() => Chip.Bus.FlushTicks();
+
         // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
         private const ulong RadioPollCycles = Esp32S3Peripherals.CpuHz / 1000;
 
@@ -50,10 +52,19 @@ public sealed partial class CircuitSimulation
 
         protected override void RunRound()
         {
+            // An idle chip skips no further than its turn, and one whose LEDC waves are on the nets moves them each turn.
+            double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
+            Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
             Chip.RunRound();
             if (nextRadioPoll <= Chip.Cycles)
             {
                 nextRadioPoll = Chip.Cycles + RadioPollCycles;
+                bool waves = false;
+                for (uint channel = 0; Chip.Bus.Peripherals.Ledc.Layout.Channels > channel && !waves; ++channel)
+                {
+                    waves = Gpio.Watched(Chip.Bus.Peripherals.Ledc.Layout.Signal0 + channel);
+                }
+                Chip.PeripheralsEveryTurn = waves;
                 Session.Wifi?.Poll();
                 Session.Bluetooth?.Poll();
             }
@@ -108,6 +119,25 @@ public sealed partial class CircuitSimulation
 
     /// <summary>The Bluetooth LE radio channel the design's boards share.</summary>
     public UBoardSim.Esp32.Bluetooth.BleAir BluetoothAir { get; } = new();
+
+    // A real radio, until the first board whose program has Bluetooth takes it.
+    private UBoardSim.Esp32.Bluetooth.IHciController? freeBluetoothRadio;
+
+    /// <summary>The board that has the real Bluetooth radio, by part id; null for none.</summary>
+    public string? BluetoothRadioBoard { get; private set; }
+
+    /// <summary>Gives a board its Bluetooth controller: the real radio if it is free, else one on the design's air. Each
+    /// function returns whether the board's program took it.</summary>
+    private void GiveBluetooth(string id, Func<UBoardSim.Esp32.Bluetooth.IHciController, bool> radio, Func<UBoardSim.Esp32.Bluetooth.BleAir, bool> onAir)
+    {
+        if (freeBluetoothRadio is { } free && radio(free))
+        {
+            freeBluetoothRadio = null;
+            BluetoothRadioBoard = id;
+            return;
+        }
+        onAir(BluetoothAir);
+    }
 
     /// <summary>Offers a board's Bluetooth services through this computer's own Bluetooth, for as long as the design runs or
     /// until the gateway is disposed.</summary>
@@ -197,12 +227,12 @@ public sealed partial class CircuitSimulation
         if (session is CircuitPythonFeather python)
         {
             python.EnableWifi(WifiNetwork);
-            python.EnableBluetooth(BluetoothAir);
+            GiveBluetooth(part.Id, python.EnableBluetooth, python.EnableBluetooth);
         }
         else if (null != part.Program && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
         {
             session.EnableWifi(symbols, WifiNetwork);
-            session.EnableBluetooth(symbols, BluetoothAir);
+            GiveBluetooth(part.Id, radio => 0 == session.EnableBluetooth(symbols, radio).Count, air => 0 == session.EnableBluetooth(symbols, air).Count);
         }
         var board = session.Board;
         var esp = new FeatherInCircuit(part.Id, session);

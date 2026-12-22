@@ -1128,7 +1128,7 @@ public partial class MainView : UserControl
             simulation = new CircuitSimulation(project, Canvas.Library,
                 serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs,
                 picoRom: model => PicoView.LoadStoredRom(Firmware, model), binaryPrograms: uf2Programs,
-                espFirmware: Firmware.TryLoad);
+                espFirmware: Firmware.TryLoad, bluetoothRadio: OpenRadio());
         }
         catch (Exception exception) when (exception is FormatException or NotSupportedException or ArgumentException)
         {
@@ -1255,6 +1255,8 @@ public partial class MainView : UserControl
         StopWifi();
         bluetooth?.Dispose();
         bluetooth = null;
+        radioBoard?.Dispose();
+        radioBoard = null;
         KeepSerialProgramming(runner.Simulation);
         FlushSerial();
         runner = null;
@@ -1339,15 +1341,96 @@ public partial class MainView : UserControl
     /// <summary>This computer's Bluetooth, which the desktop program provides where it can; null where there is none.</summary>
     public static Func<UBoardSim.Esp32.Bluetooth.IComputerBluetooth>? ComputerBluetooth { get; set; }
 
-    /// <summary>Whether phones nearby may use a board's Bluetooth services, through this computer's Bluetooth. Not saved,
-    /// as <see cref="otherDevicesConnect"/> is not.</summary>
-    private bool phonesConnect;
+    /// <summary>The computer's serial ports, and opening one, which the desktop program provides; null where there are none.
+    /// </summary>
+    public static (Func<IReadOnlyList<string>> List, Func<string, Stream> Open)? SerialPorts { get; set; }
+
+    /// <summary>How phones nearby reach a board's Bluetooth: not at all, through this computer's Bluetooth, or through an
+    /// ESP32 board on a serial port that is the board's radio.</summary>
+    private abstract record PhoneAccess
+    {
+        public sealed record None : PhoneAccess
+        {
+            public override string ToString() => "No phones";
+        }
+
+        public sealed record Computer : PhoneAccess
+        {
+            public override string ToString() => "This computer's Bluetooth";
+        }
+
+        public sealed record Radio(string Port) : PhoneAccess
+        {
+            public override string ToString() => $"Radio board on {Port}";
+        }
+    }
+
+    /// <summary>The user's choice. Not saved, as <see cref="otherDevicesConnect"/> is not.</summary>
+    private PhoneAccess phones = new PhoneAccess.None();
+
+    private UBoardSim.Esp32.Bluetooth.RadioBoard? radioBoard;
+
+    private UBoardSim.Esp32.Bluetooth.RadioBoard? OpenRadio()
+    {
+        if (phones is not PhoneAccess.Radio(var port) || SerialPorts is not { } ports)
+        {
+            return null;
+        }
+        try
+        {
+            return radioBoard = new UBoardSim.Esp32.Bluetooth.RadioBoard(ports.Open(port));
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            radioProblem = problem.Message;
+            return null;
+        }
+    }
+
+    private string? radioProblem;
+
+    // Says what became of the radio the user chose, once the design has started.
+    private async void StartRadio(CircuitSimulation simulation)
+    {
+        if (phones is not PhoneAccess.Radio(var port))
+        {
+            return;
+        }
+        void Tell(string text) => Dispatcher.UIThread.Post(() =>
+        {
+            if (simulation == runner?.Simulation)
+            {
+                Message($"Bluetooth: {text}");
+            }
+        });
+        if (radioBoard is not { } radio)
+        {
+            Tell($"the radio board's port {port} could not be opened: {radioProblem}");
+            return;
+        }
+        if (simulation.BluetoothRadioBoard is not { } id)
+        {
+            Tell("no board's program in this design has Bluetooth, so the radio board is not used.");
+            return;
+        }
+        radio.Lost += () => Tell($"the radio board on {port} is gone. Plug it in, and run the design again.");
+        try
+        {
+            string description = await radio.Description.ConfigureAwait(false);
+            Tell($"{id}'s radio is the board on {port} ({description}). Phones nearby see what {id}'s program sends.");
+        }
+        catch (IOException problem)
+        {
+            Tell($"{port}: {problem.Message} Load tools/bluetooth_radio on it with the Arduino IDE (README, \"Bluetooth radio board\").");
+        }
+    }
 
     private UBoardSim.Esp32.Bluetooth.BluetoothGateway? bluetooth;
 
     private void StartBluetooth(CircuitSimulation simulation)
     {
-        if (!phonesConnect || ComputerBluetooth is not { } computer || simulation.Feathers.Values.All(session => null == session.Bluetooth))
+        StartRadio(simulation);
+        if (phones is not PhoneAccess.Computer || ComputerBluetooth is not { } computer || simulation.Feathers.Values.All(session => null == session.Bluetooth))
         {
             return;
         }
@@ -2268,16 +2351,23 @@ public partial class MainView : UserControl
         Note("Servers the boards run on these TCP ports are offered at localhost on this computer. With the box checked, " +
             "anyone on this computer's network can reach them too, so a phone app can; the Messages give the address when " +
             "the design runs, and the computer may ask whether to allow incoming connections. The box is not saved.");
-        if (null == ComputerBluetooth)
+        PhoneAccess[] choices = [new PhoneAccess.None(), .. null == ComputerBluetooth ? Array.Empty<PhoneAccess>() : [new PhoneAccess.Computer()],
+            .. SerialPorts?.List().Select(port => new PhoneAccess.Radio(port)) ?? []];
+        if (1 == choices.Length)
         {
             return;
         }
-        var phones = new CheckBox { Name = "BluetoothPhones", Content = "Let phones nearby connect", IsChecked = phonesConnect, IsEnabled = editing };
-        phones.IsCheckedChanged += (_, _) => phonesConnect = true == phones.IsChecked;
-        Field("Bluetooth", phones);
-        Note("With the box checked, the first board that advertises is offered to phones through this computer's own Bluetooth, to anyone " +
-            "nearby. An app should look for the board's service, not its name: Windows shows phones the computer's name, and a Mac may leave " +
-            "out a long one. The Messages say what is offered. The box is not saved.");
+        if (!choices.Contains(phones))
+        {
+            phones = choices[0]; // the radio board's port is gone
+        }
+        var access = new ComboBox { Name = "BluetoothPhones", ItemsSource = choices, SelectedItem = phones, IsEnabled = editing };
+        access.SelectionChanged += (_, _) => phones = access.SelectedItem as PhoneAccess ?? choices[0];
+        Field("Bluetooth phones", access);
+        Note("How phones nearby reach a board's Bluetooth. Through this computer's Bluetooth, the first board that advertises is offered, " +
+            "and an app should look for the board's service, not its name: Windows shows phones the computer's name, and a Mac may leave " +
+            "out a long one. An ESP32-S3 or ESP32-C3 board on USB that runs uBoardSim's radio program is the first Bluetooth board's own radio, " +
+            "and phones see just what the program sends. Anyone nearby can connect. The choice is not saved.");
     }
 
     private void SetParam(PartInstance part, string name, JsonElement value)

@@ -112,13 +112,13 @@ public sealed partial class XtensaCpu
     void LoadBytes(uint address, Span<byte> data)
     {
         for (int k = 0; data.Length > k; k += 4)
-            BinaryPrimitives.WriteUInt32LittleEndian(data[k..], bus.Read32(address + (uint)k));
+            BinaryPrimitives.WriteUInt32LittleEndian(data[k..], Load32(address + (uint)k));
     }
 
     void StoreBytes(uint address, ReadOnlySpan<byte> data)
     {
         for (int k = 0; data.Length > k; k += 4)
-            bus.Write32(address + (uint)k, BinaryPrimitives.ReadUInt32LittleEndian(data[k..]));
+            Store32(address + (uint)k, BinaryPrimitives.ReadUInt32LittleEndian(data[k..]));
     }
 
     /// <summary>Loads the 16 bytes at <paramref name="address"/> with its low 4 bits cleared.</summary>
@@ -255,7 +255,7 @@ public sealed partial class XtensaCpu
             case PieOp.LD_QACC_H_H_32_IP: case PieOp.LD_QACC_L_H_32_IP:
             {
                 uint address = Ar(v[0]);
-                uint value = bus.Read32(address & ~3u);
+                uint value = Load32(address & ~3u);
                 userRegisters[(PieOp.LD_QACC_H_H_32_IP == op ? QACC_H_0 : QACC_L_0) + 4] = value;
                 SetAr(v[0], address + (uint)v[1]);
                 break;
@@ -290,7 +290,7 @@ public sealed partial class XtensaCpu
             case PieOp.LDXQ_32:
             {
                 uint index = U16(Q(v[1]))[v[4]];
-                uint value = bus.Read32((Ar(v[2]) + index * 4) & ~3u);
+                uint value = Load32((Ar(v[2]) + index * 4) & ~3u);
                 U32(Q(v[0]))[v[3]] = value;
                 break;
             }
@@ -317,15 +317,15 @@ public sealed partial class XtensaCpu
             case PieOp.ST_ACCX_IP:
             {
                 uint address = Ar(v[0]);
-                bus.Write32(address & ~7u, userRegisters[ACCX_0]);
-                bus.Write32((address & ~7u) + 4, userRegisters[ACCX_1]);
+                Store32(address & ~7u, userRegisters[ACCX_0]);
+                Store32((address & ~7u) + 4, userRegisters[ACCX_1]);
                 SetAr(v[0], address + (uint)v[1]);
                 break;
             }
             case PieOp.ST_QACC_H_H_32_IP: case PieOp.ST_QACC_L_H_32_IP:
             {
                 uint address = Ar(v[0]);
-                bus.Write32(address & ~3u, userRegisters[(PieOp.ST_QACC_H_H_32_IP == op ? QACC_H_0 : QACC_L_0) + 4]);
+                Store32(address & ~3u, userRegisters[(PieOp.ST_QACC_H_H_32_IP == op ? QACC_H_0 : QACC_L_0) + 4]);
                 SetAr(v[0], address + (uint)v[1]);
                 break;
             }
@@ -359,7 +359,7 @@ public sealed partial class XtensaCpu
             case PieOp.STXQ_32:
             {
                 uint index = U16(Q(v[1]))[v[4]];
-                bus.Write32((Ar(v[2]) + index * 4) & ~3u, U32(Q(v[0]))[v[3]]);
+                Store32((Ar(v[2]) + index * 4) & ~3u, U32(Q(v[0]))[v[3]]);
                 break;
             }
 
@@ -837,7 +837,7 @@ public sealed partial class XtensaCpu
 
     void LoadBroadcast(int size, uint address, Span<byte> q)
     {
-        uint value = 1 == size ? bus.Read8(address) : 2 == size ? bus.Read16(address & ~1u) : bus.Read32(address & ~3u);
+        uint value = 1 == size ? Load8(address) : 2 == size ? Load16(address & ~1u) : Load32(address & ~3u);
         for (int k = 0; 16 > k; k += size)
             for (int b = 0; size > b; ++b) q[k + b] = (byte)(value >> (8 * b));
     }

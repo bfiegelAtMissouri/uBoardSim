@@ -35,6 +35,26 @@ public interface IXtensaBus
         start = end = 0;
         return false;
     }
+
+    /// <summary>
+    /// The memory at <paramref name="address"/> for the core to load from and, if <paramref name="writable"/>, store to
+    /// directly, as <see cref="TryMapCode"/> gives code. False for a device's registers, or a bus that has to see each access.
+    /// </summary>
+    bool TryMapData(uint address, out byte[] memory, out int offset, out uint start, out uint end, out bool writable)
+    {
+        memory = [];
+        offset = 0;
+        start = end = 0;
+        writable = false;
+        return false;
+    }
+}
+
+/// <summary>What stops a core between two instructions: something outside changed what its next one may do, such as an
+/// interrupt line.</summary>
+public sealed class XtensaAttention
+{
+    public bool Wanted = true;
 }
 
 /// <summary>Thrown by a bus for an access it refuses.</summary>

@@ -1023,7 +1023,9 @@ measurement; the others follow from the manual and the headers.
   computer's own Bluetooth (`BluetoothGateway`), which on Windows has not been run. Left there: one board at a time; the
   computer's limits on names, advertising data, and services (README); pairing with a passkey or a bond, and what needs
   encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
-  that changes when it starts again. Left in the controller: the windows for one board (Feather, Nano ESP32) have no Bluetooth; the resolving list is kept but
+  that changes when it starts again. An ESP32 board on
+  USB can be the first board's radio (`RadioBoard`), without those limits; the other boards do not hear that one, the radio's
+  program has to be loaded with the Arduino IDE, and it was not tried from the app's window or on Windows. Left in the controller: the windows for one board (Feather, Nano ESP32) have no Bluetooth; the resolving list is kept but
   private addresses are not resolved, so a bonded peer that changes its address is not recognized; periodic advertising, the
   coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
@@ -1656,8 +1658,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 ## Order of work
 
 1. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
-   try a real phone with each. Then an ESP32 board on USB as the radio (`tools/bluetooth_radio`), which sends the board's own
-   name, advertisement, and pairing: a team of three has one board. There is no simulated phone; an ESP32 board takes a
+   try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests. Then the ESP32-C3 (XIAO).
 2. The peripherals the labs' ESP32 boards lack: S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
