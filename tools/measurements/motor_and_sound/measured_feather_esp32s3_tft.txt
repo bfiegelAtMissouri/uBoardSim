@@ -1,0 +1,25 @@
+Feather ESP32-S3 TFT, tests/Sketches/MotorAndSound, one of five alike printouts (which of A and B comes first in the second to
+the fifth line, and B's direction there, varies). Capture ticks are 12.5 ns.
+
+MotorAndSound
+first edge of A: rising, after the first half period
+up, 25%, and B toggling: B-0 A+8 A-4008 B+16000 A+16008 A-20008 B-32000 A+32008 A-36008 B+48000
+compare 1500, period 4000: B-0 A+8 A-12008 B+32000 A+32008 A-44008
+held 1: reads 1, 0 edges
+held 0: reads 0, 0 edges
+released: B+0 A+8 A-12008 B-32000 A+32008 A-44008
+half bridge: B-0 A+158 A-4800 B+5038 B-8000 A+8158 A-12800 B+13038 B-16000
+in phase: B+0 A+4006 B-8000 A-12006 B+16000 A+20006 B-24000 A-28006 B+32000
+Philips: 4166.7 ticks a clock, WS and data within 0 ticks of the falling edge
+  WS   0000000000000000111111111111111100000000
+  data 1100001000010000111110000000011011000010
+  heard 8421 f00d 8421 f00d 8421 f00d
+MSB: 4166.7 ticks a clock, WS and data within 0 ticks of the falling edge
+  WS   0000000000000000111111111111111100000000
+  data 1000010000100001111100000000110110000100
+  heard 8421 f00d 8421 f00d 8421 f00d
+PCM: 4166.7 ticks a clock, WS and data within 0 ticks of the falling edge
+  WS   1000000000000000000000000000000010000000
+  data 1100001000010000111110000000011011000010
+  heard 8421 f00d 8421 f00d 8421 f00d
+end

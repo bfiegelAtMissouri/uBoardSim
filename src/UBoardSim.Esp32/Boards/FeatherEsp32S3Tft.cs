@@ -217,6 +217,7 @@ public sealed class FeatherEsp32S3Tft
                     if (dataOut == (gpio.FunctionOutSelect[pin] & 0x1FF) && 0 != (gpio.Enable & (1ul << pin)))
                         AudioFrameSent(pin, frame);
             };
+            controller.TakesSamples = () => null != AudioInput;
             controller.ReceiveSample = slot => null != AudioInput
                 && Chip.Bus.Peripherals.Gpio.Signal(dataIn) is (int pin and >= 0, _) ? AudioInput(pin, slot) : 0;
         }

@@ -18,7 +18,8 @@ public sealed class Pmsa003i : II2cDevice
     readonly byte[] frame = new byte[32];
     int index;
 
-    // About 3.6 % of the reads of a real sensor on a Feather ESP32-S3 TFT failed: one in nine of those was not answered,
+    // About 3.6 % of the reads of a real sensor on a Feather ESP32-S3 TFT failed with five other boards on its cables (1.4 %
+    // alone): one in nine of those was not answered,
     // and in the others the sensor released SDA partway, so that the rest of the frame read as ones.
     const double SpoiledShare = 0.036, UnansweredShare = 1.0 / 9;
     readonly Random random = new(0x12);

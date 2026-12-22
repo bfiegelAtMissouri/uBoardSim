@@ -8,9 +8,10 @@ namespace UBoardSim.Esp32.Peripherals;
 /// from its GDMA OUT channel and reports each frame through <see cref="FrameSent"/>; the receiver takes samples from
 /// <see cref="ReceiveSample"/> and writes them to its GDMA IN channel, ending a DMA frame every RX_EOF_NUM bytes. In
 /// the PDM modes the memory side holds PCM samples, as with the converters enabled, and the frames are reported or
-/// supplied as PCM. The bit clock, word select and data pins are not driven, and slave mode moves no frames.
+/// supplied as PCM. In the standard and TDM modes the bit clock, word select, and data are on the pins (I2s.Lines.cs);
+/// the PDM modes' lines and MCLK are not, and slave mode moves no frames.
 /// </summary>
-public sealed class I2s : IEspDevice
+public sealed partial class I2s : IEspDevice
 {
     // Register offsets (ESP-IDF soc/esp32s3/include/soc/i2s_reg.h).
     const uint IntRaw = 0x0C, IntSt = 0x10, IntEna = 0x14, IntClr = 0x18;
@@ -46,6 +47,9 @@ public sealed class I2s : IEspDevice
 
     /// <summary>The sample the receiver reads for a slot; null reads silence (0).</summary>
     public Func<int, int>? ReceiveSample { get; set; }
+
+    /// <summary>Whether <see cref="ReceiveSample"/> has something to give now; else the data pin's level counts.</summary>
+    public Func<bool>? TakesSamples { get; set; }
 
     public ClockDomain? Clock => ClockDomain.Apb;
 
@@ -176,7 +180,9 @@ public sealed class I2s : IEspDevice
 
     public void Tick(ulong ticks)
     {
-        if (TxRunning && TxSampleRate is var txRate and > 0)
+        bool txLines = LinesFollowed(false), rxLines = LinesFollowed(true);
+        MoveLines(ticks, txLines, rxLines);
+        if (!txLines && TxRunning && TxSampleRate is var txRate and > 0)
         {
             txFramesOwed += ticks * txRate / ApbHz;
             int frames = (int)Math.Floor(txFramesOwed);
@@ -186,7 +192,7 @@ public sealed class I2s : IEspDevice
                 Transmit(frames);
             }
         }
-        if (RxRunning && RxSampleRate is var rxRate and > 0)
+        if (!rxLines && RxRunning && RxSampleRate is var rxRate and > 0)
         {
             rxFramesOwed += ticks * rxRate / ApbHz;
             int frames = (int)Math.Floor(rxFramesOwed);
@@ -249,6 +255,7 @@ public sealed class I2s : IEspDevice
                     return;
                 }
             }
+            sent = frame;
             FrameSent?.Invoke(frame);
         }
         if (data.Length >= frames * frameBytes) txStarved = false;
@@ -267,7 +274,7 @@ public sealed class I2s : IEspDevice
 
     /// <summary>Takes frames from <see cref="ReceiveSample"/> into memory (little-endian, data width), raising
     /// RX_DONE.</summary>
-    void Receive(int frames)
+    void Receive(int frames, Func<int, int>? heard = null)
     {
         uint conf = registers.Read(RxConf);
         int slots = RxSlots, bits = RxDataBits, bytes = BytesPerSample(bits);
@@ -278,7 +285,7 @@ public sealed class I2s : IEspDevice
         for (int f = 0; frames > f; ++f)
             foreach (int slot in active)
             {
-                int sample = ReceiveSample?.Invoke(slot) ?? 0;
+                int sample = heard?.Invoke(slot) ?? ReceiveSample?.Invoke(slot) ?? 0;
                 for (int i = 0; bytes > i; ++i) data[at++] = (byte)(sample >> (8 * i));
             }
         interruptRaw |= RxDone;

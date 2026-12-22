@@ -346,7 +346,9 @@ public sealed partial class Mcpwm
         uint period = Period(t), phase = Math.Min((sync >> 4) & 0xFFFF, period);
         bool down = 2 == Mode(t) || (3 == Mode(t) && 0 != (sync & 1u << 20));
         timer.Position = 2 == Mode(t) ? period - phase : (down ? 2ul * period - phase : phase) % CycleLength(t);
-        timer.At = at;
+        // The prescaler runs on: the tick under way ends when it would have.
+        if (timer.Running) timer.At += Math.Max(0, Math.Floor((at - timer.At) / TickLength(t) + 1e-6)) * TickLength(t);
+        else timer.At = at;
         for (int op = 0; 3 > op; ++op)
         {
             if (t != OperatorTimer(op)) continue;
@@ -381,21 +383,24 @@ public sealed partial class Mcpwm
         bool Switch(int bit) => 0 != (config & 1u << bit);
         if ((BypassA | BypassB) != (config & (BypassA | BypassB)))
         {
-            double tick = Switch(17) ? TickLength(OperatorTimer(op)) : ApbHz * ((registers.Read(ClkCfg) & 0xFF) + 1) / PwmSourceHz;
+            double clock = ApbHz * ((registers.Read(ClkCfg) & 0xFF) + 1) / PwmSourceHz, tick = clock, early = 0;
+            // On a Feather ESP32-S3 TFT the timer's clock ended each delay two PWM clocks early (tools/measurements/
+            // motor_and_sound): the edge comes that long after the tick that begins the count.
+            if (Switch(17)) (tick, early) = (TickLength(OperatorTimer(op)), 2 * clock);
             bool rising = Switch(11) ? b : a;
             if (!rising)
             {
                 risen[op] = false;
                 risesAt[op] = double.PositiveInfinity;
             }
-            else if (!risen[op] && double.IsPositiveInfinity(risesAt[op])) risesAt[op] = at + (activeRising[op] + 1) * tick;
+            else if (!risen[op] && double.IsPositiveInfinity(risesAt[op])) risesAt[op] = at + Math.Max(0, (activeRising[op] + 1) * tick - early);
             bool falling = Switch(8) ? risen[op] : Switch(12) ? b : a;
             if (falling)
             {
                 fallen[op] = true;
                 fallsAt[op] = double.PositiveInfinity;
             }
-            else if (fallen[op] && double.IsPositiveInfinity(fallsAt[op])) fallsAt[op] = at + (activeFalling[op] + 1) * tick;
+            else if (fallen[op] && double.IsPositiveInfinity(fallsAt[op])) fallsAt[op] = at + Math.Max(0, (activeFalling[op] + 1) * tick - early);
         }
         else
         {

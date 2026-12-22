@@ -56,7 +56,18 @@ public sealed partial class Mcpwm : IEspDevice
         OutputSignal0 = 0 == unit ? 160u : 166u;
         CaptureSignal0 = 0 == unit ? 166 : 175;
         SyncSignal0 = 0 == unit ? 160 : 169;
-        // The reset values that are not 0 (soc/mcpwm_reg.h).
+        ModuleReset();
+    }
+
+    /// <summary>SYSTEM_PWMn_RST: the registers' reset values, with those that are not 0 (soc/mcpwm_reg.h), and every timer
+    /// stopped.</summary>
+    public void ModuleReset()
+    {
+        for (uint offset = 0; Version >= offset; offset += 4) registers.Set(offset, 0);
+        for (int t = 0; 3 > t; ++t) timers[t] = new Timer();
+        interruptRaw = interruptEnable = 0;
+        foreach (uint[] active in new[] { activeCompare, activeActions, continuousForce, activeRising, activeFalling }) Array.Clear(active);
+        Array.Clear(generators);
         registers.Set(UpdateConfig, 0x55);
         for (uint t = 0; 3 > t; ++t) registers.Set(TimerBase + t * TimerStride, 0xFF00);
         for (uint op = 0; 3 > op; ++op)
@@ -64,6 +75,7 @@ public sealed partial class Mcpwm : IEspDevice
             registers.Set(OperatorBase + op * OperatorStride + Force, 0x20);
             registers.Set(OperatorBase + op * OperatorStride + DeadTime, BypassA | BypassB);
         }
+        for (int op = 0; 3 > op; ++op) Shape(op, now);
     }
 
     public ClockDomain? Clock => ClockDomain.Apb;

@@ -113,6 +113,9 @@ public sealed class Esp32S3Peripherals
     public readonly Ledc Ledc = new();
     public readonly Pcnt Pcnt = new();
     public readonly I2s[] I2s = [new(), new()];
+
+    // soc/gpio_sig_map.h: I2SnO_BCK, I2SnO_WS, I2SnO_SD, I2SnI_BCK, I2SnI_WS, and I2SnI_SD.
+    static readonly I2sSignals[] I2sSignals = [new(22, 24, 25, 26, 27, 25), new(28, 29, 30, 31, 32, 30)];
     public readonly Mcpwm[] Mcpwm = [new(0), new(1)];
     public readonly Aes Aes = new();
     public readonly Rsa Rsa = new();
@@ -194,6 +197,7 @@ public sealed class Esp32S3Peripherals
         // What counts and times edges: PCNT's pulse and control inputs, and MCPWM's capture and sync inputs.
         Gpio.ListenOn(Enumerable.Range(Peripherals.Pcnt.Signal0, 16));
         foreach (var unit in Mcpwm) unit.Connect(Gpio);
+        for (int n = 0; I2s.Length > n; ++n) I2s[n].Connect(Gpio, I2sSignals[n]);
         Rmt.Connect(Gpio, UBoardSim.Esp32.Peripherals.Rmt.RxSignal0, 80_000_000, UBoardSim.Esp32.Peripherals.Rmt.TransmitChannels);
         entries =
         [
@@ -264,6 +268,8 @@ public sealed class Esp32S3Peripherals
         System.PeripheralReset0 = bits =>
         {
             if (0 != (bits & (1u << 8))) Uhci.ModuleReset();
+            if (0 != (bits & (1u << 17))) Mcpwm[0].ModuleReset();
+            if (0 != (bits & (1u << 20))) Mcpwm[1].ModuleReset();
         };
         clocked = Clocks.Select(c => entries.Where(e => c.Domain == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();

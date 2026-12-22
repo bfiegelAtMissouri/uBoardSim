@@ -241,3 +241,6 @@ failed at 13988 ms, 624 ms after an update, - ms before the next: 42 4d 00 1c 00
 100 kHz: 573, 21, 3; 574, 22, 3
 200 kHz: 695, 22, 2; 695, 14, 7
 400 kHz: 768, 17, 1; 769, 26, 2
+
+With only the PMSA003I on the cable, 14 s of reads at 100 kHz, three times:
+1601 reads, 19 failed; 1599, 23; 1600, 23
