@@ -93,6 +93,7 @@ public static class AvrAssembler
         public readonly Dictionary<int, List<byte>> LineBytes = [];
         public readonly Dictionary<int, int> LineAddress = [];
         public bool SecondPass;
+        public AvrPreprocessor? Preprocessor;
         public long Location;
         public int StatementIndex;
         public bool Ended;
@@ -118,12 +119,17 @@ public static class AvrAssembler
     private const int Atmega2560FlashBytes = 256 * 1024;
 
     /// <summary>Assembles <paramref name="source"/> for a chip by its flash size and its instructions, so an instruction
-    /// the chip does not have is an error, as in avr-as; <paramref name="chipName"/> names it in the messages.</summary>
-    public static AssemblyResult Assemble(string source, int flashBytes, AvrInstructionGroups instructions, string chipName)
+    /// the chip does not have is an error, as in avr-as; <paramref name="chipName"/> names it in the messages, and
+    /// <paramref name="device"/> gives the names a program gets from #include &lt;avr/io.h&gt; (null for none).</summary>
+    public static AssemblyResult Assemble(string source, int flashBytes, AvrInstructionGroups instructions, string chipName,
+        AvrDeviceNames? device = null)
     {
         string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
-        var statements = SplitStatements(sourceLines);
-        var state = new State(flashBytes, instructions, chipName);
+        var preprocessorErrors = new List<AssemblerMessage>();
+        var (lines, preprocessor) = AvrPreprocessor.Process(sourceLines, device, chipName,
+            (line, text) => preprocessorErrors.Add(new AssemblerMessage(line, text)));
+        var statements = SplitStatements(lines);
+        var state = new State(flashBytes, instructions, chipName) { Preprocessor = preprocessor };
 
         // Pass 1: addresses of labels. Pass 2: values and bytes.
         RunPass(state, statements);
@@ -139,6 +145,7 @@ public static class AvrAssembler
                 state.Errors.Add(error);
             }
         }
+        state.Errors.AddRange(preprocessorErrors);
         state.Errors.Sort((a, b) => a.Line.CompareTo(b.Line));
 
         var listing = new List<ListingLine>();
@@ -485,6 +492,10 @@ public static class AvrAssembler
         long value = evaluator.Evaluate(expression);
         if (evaluator.HasUndefinedSymbol && state.SecondPass)
         {
+            if (state.Preprocessor?.NeedsInclude(expression) is { } name)
+            {
+                throw new AssemblerException($"{name} is not defined: put #include <avr/io.h> at the top of the program");
+            }
             throw new AssemblerException($"\"{expression.Trim()}\" uses a symbol that is not defined");
         }
         return value;

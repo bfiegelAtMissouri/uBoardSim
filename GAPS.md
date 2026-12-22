@@ -1416,6 +1416,13 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   panel that draws the registers and named bits a processor lists, grouped by peripheral: first the ATmega328P's, then
   the 68HC11's in place of its own panels, keeping what those do and the names they use. The interrupt buttons and the
   pin view come from the processor's lists too.
+  The ATmega328P's adapter needs, beyond the core: (1) variables in SRAM (.data, .bss, .comm, .lcomm, and lo8 and hi8 of
+  them), which the assembler does not lay out: only .text produces bytes; with them, the start-up code and vector table
+  avr-gcc links when a program has a main (TIMER0_OVF_vect is a label the table jumps to, and nothing makes the table
+  here), so that one source runs here and in the Arduino toolchain; (2) Step Back, for which the 68HC11 saves its state
+  before each instruction: the AVR's peripherals and their scheduled events cannot be saved, so the adapter is to run
+  the program again from its start to one instruction earlier, with what the user did at the same cycles (the simulation
+  is deterministic); and (3) the I/O register panel's list, from the chip's names (AvrChipConfig.DeviceNames).
 - **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
   the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core has a project of its own (`UBoardSim.Avr`),
   but reaches memory and I/O through read and write hooks rather than a bus interface, runs

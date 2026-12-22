@@ -12,8 +12,24 @@ namespace UBoardSim.Core.Boards;
 /// <summary>A microcontroller: its memory sizes, its peripherals' configurations, and its reset characteristics.</summary>
 public sealed record AvrChipConfig
 {
-    /// <summary>Assembles <paramref name="source"/> for this chip: its flash size and its instructions.</summary>
-    public AssemblyResult Assemble(string source) => AvrAssembler.Assemble(source, FlashBytes, Instructions, Name);
+    /// <summary>Assembles <paramref name="source"/> for this chip: its flash size, its instructions, and the names
+    /// #include &lt;avr/io.h&gt; gives.</summary>
+    public AssemblyResult Assemble(string source) => AvrAssembler.Assemble(source, FlashBytes, Instructions, Name, DeviceNames);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, AvrDeviceNames?> KnownNames = new();
+
+    /// <summary>The names of the chip's registers, bits, and vectors (Devices/*.names, from avr-libc); null if they are
+    /// not kept.</summary>
+    public AvrDeviceNames? DeviceNames => KnownNames.GetOrAdd(Name, static name =>
+    {
+        using var stream = typeof(AvrChipConfig).Assembly.GetManifestResourceStream(name.ToLowerInvariant() + ".names");
+        if (null == stream)
+        {
+            return null;
+        }
+        using var reader = new StreamReader(stream);
+        return new AvrDeviceNames(reader.ReadToEnd());
+    });
 
     /// <summary>The part name, such as "ATmega328P".</summary>
     public required string Name { get; init; }

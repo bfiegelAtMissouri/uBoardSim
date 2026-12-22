@@ -4,9 +4,10 @@
 Writes instructions.s, a program that uses every ATmega328P instruction in every operand form, with edge and random
 operand values. Then, for each .s file in tests/AssemblerGolden, runs GNU as and ld from the AVR toolchain
 (avr-as -mmcu=atmega328p, avr-ld -m avr5 -Ttext 0, avr-objcopy -O ihex) and writes the expected bytes as a .hex
-file next to the source. The test suite assembles each .s file with uBoardSim and compares its bytes with the .hex.
+file next to the source. A .S file goes through avr-gcc first, for its preprocessor directives and <avr/io.h>. The
+test suite assembles each file with uBoardSim and compares its bytes with the .hex.
 
-Usage: python3 tools/gen_assembler_golden.py   (from the repository folder; needs avr-as, avr-ld, avr-objcopy)
+Usage: python3 tools/gen_assembler_golden.py   (from the repository folder; needs avr-as, avr-gcc, avr-ld, avr-objcopy)
 """
 import os
 import random
@@ -146,7 +147,10 @@ def run(args, cwd):
 def build_hex(source_path):
     """Returns the Intel HEX text and the line numbers on which avr-as gave a warning."""
     with tempfile.TemporaryDirectory() as tmp:
-        messages = run(['avr-as', '-mmcu=atmega328p', '-o', 'out.o', source_path], tmp)
+        if source_path.endswith('.S'):  # with the C preprocessor and avr-libc's headers
+            messages = run(['avr-gcc', '-mmcu=atmega328p', '-c', '-o', 'out.o', source_path], tmp)
+        else:
+            messages = run(['avr-as', '-mmcu=atmega328p', '-o', 'out.o', source_path], tmp)
         run(['avr-ld', '-m', 'avr5', '-Ttext', '0', '-o', 'out.elf', 'out.o'], tmp)
         run(['avr-objcopy', '-O', 'ihex', '-j', '.text', 'out.elf', 'out.hex'], tmp)
         warning_lines = sorted({int(line.split(':')[1]) for line in messages.splitlines() if ': Warning: ' in line})
@@ -158,7 +162,7 @@ def main():
     with open(os.path.join(GOLDEN, 'instructions.s'), 'w') as f:
         f.write(generate_instructions())
     for name in sorted(os.listdir(GOLDEN)):
-        if name.endswith('.s'):
+        if name.lower().endswith('.s'):
             source = os.path.join(GOLDEN, name)
             hex_text, warning_lines = build_hex(os.path.abspath(source))
             with open(source[:-2] + '.hex', 'w') as f:

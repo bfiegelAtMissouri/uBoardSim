@@ -6,7 +6,8 @@ using UBoardSim.Avr;
 namespace UBoardSim.Tests;
 
 /// <summary>
-/// Compares the assembler with GNU as. Each .s file in tests/AssemblerGolden was assembled and linked by avr-as and
+/// Compares the assembler with GNU as. Each .s file in tests/AssemblerGolden (a .S file, with preprocessor directives and
+/// &lt;avr/io.h&gt;, after avr-gcc's preprocessor) was assembled and linked by avr-as and
 /// avr-ld (GNU Binutils 2.26, -mmcu=atmega328p, .text at address 0); tools/gen_assembler_golden.py wrote the bytes as
 /// a .hex file and the lines on which avr-as warned as a .warnings file. uBoardSim must give the same bytes, write the same
 /// Intel HEX text, and warn on the same lines.
@@ -18,7 +19,7 @@ public class AssemblerGoldenTests
     public static TheoryData<string> SourceFiles()
     {
         var data = new TheoryData<string>();
-        foreach (string path in Directory.GetFiles(GoldenFolder, "*.s").Order(StringComparer.Ordinal))
+        foreach (string path in Directory.GetFiles(GoldenFolder).Where(path => ".s" == Path.GetExtension(path).ToLowerInvariant()).Order(StringComparer.Ordinal))
         {
             data.Add(Path.GetFileName(path));
         }
@@ -30,7 +31,7 @@ public class AssemblerGoldenTests
     public void MatchesGnuAs(string fileName)
     {
         string basePath = Path.Combine(GoldenFolder, Path.GetFileNameWithoutExtension(fileName));
-        var result = AvrAssembler.Assemble(File.ReadAllText(basePath + ".s"));
+        var result = UBoardSim.Core.Boards.AvrChipConfigs.Atmega328P.Assemble(File.ReadAllText(Path.Combine(GoldenFolder, fileName)));
         Assert.Empty(result.Errors);
 
         byte[] expected = ToBinary(IntelHex.Parse(File.ReadAllText(basePath + ".hex")));

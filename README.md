@@ -1630,6 +1630,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Avr/` | The AVR core: the CPU (`AvrCpu`), the instruction decoder and executor (`AvrInstruction`), interrupt entry (`AvrInterrupt`), the assembler (`AvrAssembler`) with its expression evaluator and instruction set, the disassembler (`AvrDisassembler`), and the Intel HEX reader and writer (`IntelHex`). It knows no chip and no board |
 | `src/UBoardSim.Core/Peripherals/` | The GPIO ports (`AvrIoPort`, with the register addresses of each port in `AvrPortConfigs`), the timer/counters (`AvrTimer`, with Timer0, Timer1, and Timer2 in `AvrTimerConfigs`), SPI (`AvrSpi`), the USART (`AvrUsart`), the ADC (`AvrAdc`), the analog comparator (`AvrAnalogComparator`), the TWI (`AvrTwi`), sleep and PRR (`AvrPowerManagement`), MCUCR
 (`AvrMcuControl`), self-programming (`AvrSelfProgramming`), the fuses (`AvrFuses`), the EEPROM (`AvrEeprom`), the watchdog (`AvrWatchdog`), and the clock prescaler (`AvrClock`) |
+| `src/UBoardSim.Core/Devices/` | Each AVR chip's register, bit, and interrupt vector names, from avr-libc's headers (`tools/gen_avr_device_names.py`), which `AvrChipConfig.DeviceNames` reads |
 | `src/UBoardSim.Core/Boards/` | The board base class (`AvrBoard`: the chip with its peripherals, reset, the brown-out detector, and the run loop), the chip descriptions (`AvrChipConfig`, with the ATmega328P and ATmega2560 in `AvrChipConfigs`), the Arduino Uno (`ArduinoUno`), Mega 2560 (`ArduinoMega2560`), Nano (`ArduinoNano`), and Fio (`ArduinoFio`) with their pin maps, the bare ATmega328P (`Atmega328pChip`), and the AVR side of the board connections (`AvrDigitalPin`, `AvrSpiBus`, `AvrI2cBus`) |
 | `src/UBoardSim.Components/Wiring/` | The board connections that parts are wired to (`IBoard`, `IDigitalPin`, `ISpiBus`, `II2cBus`) and logic signals between parts (`DigitalSignal`). No dependencies. |
 | `src/UBoardSim.Components/Parts/` | The parts: `MatrixKeypad`, `Cd4015`, `Cd4511`, `SevenSegmentDisplay`, `Led`, `St7789Display`, `SerialTerminal` and `ByteSerialConnection` (a USB serial port's whole bytes), both `ISerialConnection` for the Serial Monitor, `SpiMaster`, `I2cMaster`, `Stk500v2Programmer`, `StaticRam`, `Vl53l1x`, `Lsm6dsox`, `Bme280`, `Max17048`, and `Drv2605` |
@@ -2510,7 +2511,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `PartsTests` | Each part wired to test pins and a test SPI bus that belong to no microcontroller: the CD4015, the CD4511 truth table, the 7-segment display, LEDs, the keypad (including pull-down scanning and ghosting), and the ST7789 commands, rotations, and colors |
 | `IntelHexTests` | Data, extended address, and start address records from files written by avr-objcopy, loading into program memory, and the error for each kind of malformed record |
 | `BlinkProgramTests` | `blink.hex` runs from reset, and PB5 changes on the cycles worked out from its disassembly; `timer0_blink.hex` takes a Timer0 overflow interrupt every 16,384 cycles, counts them in SRAM, and toggles PB5 after every 100 |
-| `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form |
+| `AssemblerGoldenTests` | Each program in `tests/AssemblerGolden` gives the same bytes and Intel HEX text as GNU as and avr-objcopy, and warnings on the same lines; `instructions.s` uses every ATmega328P instruction in every operand form; `names.S` and `sfr_offset.S` use `<avr/io.h>` and the preprocessor's directives, against avr-gcc |
+| `AssemblerNamesTests` | The message for a register's name without `<avr/io.h>`, errors about the preprocessor's directives on their lines, comments that start with `#`, and every AVR chip's registers with their addresses, sizes, and bits |
 | `AssemblerTests` | The assembler's error for each kind of mistake, the listing, the symbols, and `blink.s` assembled by uBoardSim running in the simulator |
 | `DisassemblerTests` | Every 16-bit opcode and every test HEX file against avr-objdump, and assembling the disassembly back to the same bytes |
 | `PinSignalTests` | The USART frame on TxD (8N1 and 7E2) and the TxD and RxD pin overrides; the SPI clock and data on SCK and MOSI in each mode and bit order, MISO as an input, and SS; the VCD file |
@@ -2642,7 +2644,13 @@ numbers. Labels are flash byte addresses starting at 0, as avr-ld places `.text`
 
 What it accepts, as GNU as does:
 
-- Comments: `;` to the end of the line, `#` at the start of a line, and `/* ... */`. `//` is not a comment.
+- Comments: `;` to the end of the line, `#` at the start of a line that is not one of the directives below, `/* ... */`,
+  and `//`, as in a `.S` file.
+- The C preprocessor's directives, as avr-gcc runs them on a `.S` file: `#include <avr/io.h>` for the names of the chip's
+  registers, bits, interrupt vectors, and memory sizes (`out _SFR_IO_ADDR(PORTB), r16`, `sbi _SFR_IO_ADDR(DDRB), DDB5`,
+  `sts TCCR1B, r16`, `ldi r16, hi8(RAMEND)`), `_BV`, and `__SFR_OFFSET` (defined as 0 before the include, `out PORTB,
+  r16`); `#define`, with parameters too, and `#undef`; `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, and `#endif`; and
+  `#error`. A name used without the include is reported with the line to add.
 - `$` separates two statements on one line.
 - Numbers: decimal, `0x` hexadecimal, `0b` binary, `0` octal, and character constants such as `'A'` and `'\n'`.
 - Labels (case-sensitive) and numeric local labels (`1:` with `1b` and `1f`).
@@ -2664,7 +2672,8 @@ Where it differs from avr-as 2.26:
   ATmega2560 has ELPM, EIJMP, and EICALL; and no simulated chip has DES, XCH, LAC, LAS, or LAT. The app assembles for
   the board's or bare chip's microcontroller.
 - It accepts the byte-select functions in data directives (`.byte lo8(x)`), which avr-as 2.26 does not.
-- One file only: no `.include`, macros, conditional assembly, C preprocessor, `.data`, or `.bss` yet.
+- One file only: no other `#include` and no `.include`, and no `.macro`, `.if`, `.data`, or `.bss` yet. An `#if`'s
+  expression has GNU as's operator precedence, not C's, and `#` before a macro's parameter does not make a string.
 
 It warns, as avr-as does, when LD, ST, or LPM uses half of the pointer register pair as the data register with
 post-increment or pre-decrement, which the AVR Instruction Set Manual says is undefined.

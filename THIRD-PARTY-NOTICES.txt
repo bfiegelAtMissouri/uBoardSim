@@ -83,12 +83,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 =====================================================================================================================
-avr-libc (test files only), https://github.com/avrdudes/avr-libc
+avr-libc, https://github.com/avrdudes/avr-libc
 =====================================================================================================================
 
-The HEX files in tests/Programs, test programs built with avr-gcc, contain code from avr-libc (the interrupt vector
-table, the C runtime startup, and, in board_test.hex, the EEPROM functions). It is part of the tests only, not of the app. avr-libc is copyright its authors, listed in
-avr-libc's LICENSE file, and is used under this license:
+src/UBoardSim.Core/Devices/*.names, the names of the AVR chips' registers, bits, and interrupt vectors, are taken from
+avr-libc's headers (avr/io*.h, avr/common.h, and avr/portpins.h) by tools/gen_avr_device_names.py. Several of those
+headers are Copyright (c) Atmel Corporation, under the same conditions. The HEX files in tests/Programs, test programs
+built with avr-gcc, contain code from avr-libc (the interrupt vector table, the C runtime startup, and, in
+board_test.hex, the EEPROM functions); they are part of the tests only, not of the app. avr-libc is copyright its
+authors, listed in avr-libc's LICENSE file, and is used under this license:
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

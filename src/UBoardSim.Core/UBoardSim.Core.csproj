@@ -16,6 +16,11 @@
     <ProjectReference Include="..\UBoardSim.RiscV\UBoardSim.RiscV.csproj" />
   </ItemGroup>
 
+  <!-- The chips' register, bit, and vector names, for assembly programs (tools/gen_avr_device_names.py). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Devices\*.names" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- The license texts, so every copy of the app can show them. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="UBoardSim.LICENSE.txt" />
