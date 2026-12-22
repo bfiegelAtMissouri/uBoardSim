@@ -35,7 +35,7 @@ public class GdbServerTests
     {
         var (uno, stub) = Attached();
         Assert.True(uno.Execution.Halted);
-        Assert.Equal("S02", stub.Handle("?"));
+        Assert.Equal("T02thread:1;", stub.Handle("?"));
         string registers = stub.Handle("g")!;
         Assert.Equal(2 * 39, registers.Length);
         Assert.Equal("ff08", registers[66..70]); // SP 0x08FF, little-endian
@@ -72,7 +72,7 @@ public class GdbServerTests
         Assert.Null(stub.TakeStopReply());
         uno.RunCycles(100);
         Assert.True(uno.Execution.Halted);
-        Assert.Equal("T05swbreak:;", stub.TakeStopReply());
+        Assert.Equal("T05thread:1;swbreak:;", stub.TakeStopReply());
         Assert.Equal(4, uno.Cpu.PC);
         Assert.Equal(1, uno.Cpu.Data[17]);
         long cycles = uno.Cpu.Cycles;
@@ -81,14 +81,14 @@ public class GdbServerTests
 
         Assert.Null(stub.Handle("s"));
         uno.RunCycles(100);
-        Assert.Equal("S05", stub.TakeStopReply());
+        Assert.Equal("T05thread:1;", stub.TakeStopReply());
         Assert.Equal(3, uno.Cpu.PC); // the rjmp ran, not stopping at its own breakpoint
         Assert.Equal("OK", stub.Handle("z0,8,2"));
         Assert.Null(stub.Handle("vCont;c")); // the reply waits for the halt
         uno.RunCycles(100);
         Assert.False(uno.Execution.Halted);
         stub.Interrupt();
-        Assert.Equal("S02", stub.TakeStopReply());
+        Assert.Equal("T02thread:1;", stub.TakeStopReply());
     }
 
     [Fact(DisplayName = "GDB server: a write watchpoint stops after the instruction that writes the address, with its data address in the reply")]
@@ -98,7 +98,7 @@ public class GdbServerTests
         Assert.Equal("OK", stub.Handle("Z2,800100,1"));
         Assert.Null(stub.Handle("c"));
         uno.RunCycles(100);
-        Assert.Equal("T05watch:800100;", stub.TakeStopReply());
+        Assert.Equal("T05thread:1;watch:800100;", stub.TakeStopReply());
         Assert.Equal(3, uno.Cpu.PC);
         Assert.Equal(0x55, uno.Cpu.Data[0x100]);
     }
@@ -117,7 +117,7 @@ public class GdbServerTests
         stub.Attach();
         stub.Handle("c");
         uno.RunCycles(100);
-        Assert.Equal("T05swbreak:;", stub.TakeStopReply());
+        Assert.Equal("T05thread:1;swbreak:;", stub.TakeStopReply());
         Assert.Equal(1, uno.Cpu.PC);
         Assert.Equal("OK", stub.Handle("D"));
         Assert.False(uno.Execution.Halted);
@@ -167,12 +167,12 @@ public class GdbServerTests
             }
             return text.ToString();
         }
-        Assert.Equal("+$S02#b5", Exchange("$?#3f", 8));
+        Assert.Equal("+$T02thread:1;#d4", Exchange("$?#3f", 17));
         Assert.True(server.Connected);
         Assert.Equal("+$05e5#ff", Exchange("$m0,2#fb", 9));
         Assert.Equal("+", Exchange("$c#63", 1));
         uno.RunCycles(100);
-        Assert.Equal("$S02#b5", Exchange("\u0003", 7));
+        Assert.Equal("$T02thread:1;#d4", Exchange("\u0003", 16));
     }
 
     [Fact(DisplayName = "GDB server: a halted board's time stands still")]

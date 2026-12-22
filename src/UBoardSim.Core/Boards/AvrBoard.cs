@@ -20,7 +20,7 @@ public readonly record struct AvrHeaderPin(string Name, char Port, int Bit);
 /// and can program the flash with SPM. Header pins are numbered as the Arduino core numbers them; the analog pins
 /// A0, A1, and so on are the ADC inputs of the same number.
 /// </summary>
-public abstract class AvrBoard : IBoard
+public abstract class AvrBoard : IBoard, IAvrDebugTarget
 {
     // MCUSR reset flags
     private const byte PORF = 0x01, EXTRF = 0x02, BORF = 0x04;
@@ -43,7 +43,7 @@ public abstract class AvrBoard : IBoard
     public AvrSerialProgramming? SerialProgramming { get; }
 
     /// <summary>A debugger's control of execution: breakpoints, steps, watchpoints, and halting.</summary>
-    public Debugging.AvrExecutionControl Execution { get; }
+    public UBoardSim.Debug.CoreExecutionControl Execution { get; }
 
     /// <summary>The CPU clock frequency now, after CLKPR: what the peripherals time themselves by.</summary>
     private double CurrentClockHz() => Clock.Frequency;
@@ -231,7 +231,9 @@ public abstract class AvrBoard : IBoard
             SramStart = chip.RegisterSpace,
             StackPointerMask = chip.HasSph ? 0xFFFF : 0xFF,
         };
-        Execution = new Debugging.AvrExecutionControl(Cpu);
+        Execution = new UBoardSim.Debug.CoreExecutionControl(1, address => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1)),
+            resumesPastBreak: true);
+        Cpu.Execution = Execution;
         if (chip.Ocdr is { } ocdr)
         {
             // OCDR: a write sets IDRD, which a debugger clears when it reads the byte; a read returns OCDR's 7 low bits
@@ -905,14 +907,64 @@ public abstract class AvrBoard : IBoard
         }
         else
         {
-            if (Execution.HaltBefore())
+            if (Execution.HaltBefore(0, 2 * (uint)Cpu.PC))
             {
                 return; // halted for a debugger: no instruction, no time
             }
             AvrInstruction.Execute(Cpu);
-            Execution.AfterInstruction();
+            Execution.AfterStep(0);
         }
         Cpu.Tick();
+    }
+
+    AvrCpu IAvrDebugTarget.DebugCpu => Cpu;
+
+    void IAvrDebugTarget.DebugReset() => PowerOn();
+
+    byte? IAvrDebugTarget.DebugRead(uint address)
+    {
+        if (IAvrDebugTarget.DataBase > address)
+        {
+            return Cpu.ProgramBytesLength > address ? Cpu.ReadProgramByte((int)address) : null;
+        }
+        if (IAvrDebugTarget.EepromBase > address)
+        {
+            uint data = address - IAvrDebugTarget.DataBase;
+            return Cpu.Data.Length > data ? Cpu.Peek((int)data) : null;
+        }
+        uint eeprom = address - IAvrDebugTarget.EepromBase;
+        return Chip.Eeprom.Size > eeprom ? EepromBackend.ReadMemory((int)eeprom) : null;
+    }
+
+    bool IAvrDebugTarget.DebugWrite(uint address, byte value)
+    {
+        if (IAvrDebugTarget.DataBase > address)
+        {
+            if (Cpu.ProgramBytesLength <= address)
+            {
+                return false;
+            }
+            Cpu.WriteProgramByte((int)address, value);
+            return true;
+        }
+        if (IAvrDebugTarget.EepromBase > address)
+        {
+            uint data = address - IAvrDebugTarget.DataBase;
+            if (Cpu.Data.Length <= data)
+            {
+                return false;
+            }
+            Cpu.Poke((int)data, value);
+            return true;
+        }
+        uint eeprom = address - IAvrDebugTarget.EepromBase;
+        if (Chip.Eeprom.Size <= eeprom)
+        {
+            return false;
+        }
+        EepromBackend.EraseMemory((int)eeprom);
+        EepromBackend.WriteMemory((int)eeprom, value);
+        return true;
     }
 
     /// <summary>Runs until <paramref name="cycles"/> more CPU cycles have passed (the last instruction may overrun).</summary>

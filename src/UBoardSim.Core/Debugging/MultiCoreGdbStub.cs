@@ -11,8 +11,8 @@ using UBoardSim.Debug;
 namespace UBoardSim.Core.Debugging;
 
 /// <summary>
-/// GDB's remote serial protocol for a chip of one or more cores, without the transport: what the Arm, Xtensa, and
-/// RISC-V chips share. Each core is a thread: thread 1 is core 0, thread 2 core 1. Memory is the chip's address map.
+/// GDB's remote serial protocol for a chip of one or more cores, without the transport: what every chip here
+/// shares. Each core is a thread: thread 1 is core 0, thread 2 core 1. Memory is the chip's address map.
 /// Breakpoints (Z0, Z1) are on instruction addresses; watchpoints (Z2 write, Z3 read, Z4 access) on the addresses the
 /// cores read and write. A halt stops every core. "monitor reset" (also "reset halt" and "reset init", as OpenOCD has
 /// them) resets the chip and leaves it halted. A subclass gives the registers, the memory, and the reset.
@@ -52,6 +52,15 @@ public abstract class MultiCoreGdbStub : IGdbStub
 
     /// <summary>Writes the byte at <paramref name="address"/>; false if nothing takes it.</summary>
     protected abstract bool DebugWrite(uint address, byte value);
+
+    /// <summary>Whether an instruction can be at <paramref name="address"/>, for a breakpoint.</summary>
+    protected virtual bool CanBreakAt(uint address) => true;
+
+    /// <summary>Whether an instruction's data access can reach <paramref name="address"/>, for a watchpoint.</summary>
+    protected virtual bool CanWatch(uint address) => true;
+
+    /// <summary>The reply to qOffsets, where the target's sections are, or "" for the program's own addresses.</summary>
+    protected virtual string Offsets => "";
 
     /// <summary>Resets the chip as its reset pin does.</summary>
     protected abstract void DebugReset();
@@ -324,6 +333,10 @@ public abstract class MultiCoreGdbStub : IGdbStub
         {
             case 0:
             case 1:
+                if (!CanBreakAt(address))
+                {
+                    return "E01";
+                }
                 if (add)
                 {
                     Execution.AddBreakpoint(address);
@@ -336,6 +349,10 @@ public abstract class MultiCoreGdbStub : IGdbStub
             case 2:
             case 3:
             case 4:
+                if (!CanWatch(address))
+                {
+                    return "E01";
+                }
                 foreach (bool write in WatchKinds(type))
                 {
                     if (add)
@@ -441,6 +458,7 @@ public abstract class MultiCoreGdbStub : IGdbStub
             "qC" => $"QC{registerCore + 1:x}",
             "qfThreadInfo" => "m" + string.Join(',', Enumerable.Range(1, Execution.Cores).Select(n => n.ToString("x"))),
             "qsThreadInfo" => "l",
+            "qOffsets" => Offsets,
             _ => "",
         };
     }

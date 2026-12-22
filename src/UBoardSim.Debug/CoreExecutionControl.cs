@@ -15,7 +15,7 @@ public enum HaltReason
     Breakpoint,
 
     /// <summary>A core's next instruction is a break instruction (Arm BKPT, Xtensa BREAK or BREAK.N, RISC-V EBREAK or
-    /// C.EBREAK).</summary>
+    /// C.EBREAK, AVR BREAK).</summary>
     BreakInstruction,
 
     /// <summary>A single step finished.</summary>
@@ -42,6 +42,7 @@ public enum HaltReason
 public sealed class CoreExecutionControl
 {
     private readonly Func<uint, bool> isBreakInstruction;
+    private readonly bool resumesPastBreak;
     private readonly HashSet<uint> breakpoints = [];
     private readonly HashSet<uint> watchedReads = [], watchedWrites = [];
     private readonly uint?[] resumeFrom;
@@ -51,8 +52,11 @@ public sealed class CoreExecutionControl
     /// <param name="cores">The number of cores.</param>
     /// <param name="isBreakInstruction">True when the instruction at an address is a break instruction, read without
     /// side effects (false where nothing is there).</param>
-    public CoreExecutionControl(int cores, Func<uint, bool> isBreakInstruction)
+    /// <param name="resumesPastBreak">True when resuming at a break instruction runs it (the AVR's BREAK, as NOP); false
+    /// when the chip halts there again until the debugger moves the PC.</param>
+    public CoreExecutionControl(int cores, Func<uint, bool> isBreakInstruction, bool resumesPastBreak = false)
     {
+        this.resumesPastBreak = resumesPastBreak;
         this.isBreakInstruction = isBreakInstruction;
         resumeFrom = new uint?[cores];
     }
@@ -185,7 +189,7 @@ public sealed class CoreExecutionControl
         {
             return true;
         }
-        if (Attached && isBreakInstruction(pc))
+        if (Attached && !(resumesPastBreak && resumeFrom[core] == pc) && isBreakInstruction(pc))
         {
             resumeFrom[core] = null;
             Halt(HaltReason.BreakInstruction, core);

@@ -1683,7 +1683,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.App/` | The app's user interface (Avalonia): the main view (`MainView`: menus, parts list, settings, Serial Monitor, messages, and nets), the breadboard view (`BreadboardCanvas`, with each part's drawing in `PartArt` and the running design's LEDs, digits, and screens in `RunState`), the schematic view (`SchematicCanvas`, laid out by `SchematicLayout`), undo (`EditHistory`), and the real-time loop (`SimulationRunner`) |
 | `src/UBoardSim.Desktop/` | The desktop app (Windows, macOS, Linux) |
 | `src/UBoardSim.Browser/` | The browser app (WebAssembly), and the address options that open a design |
-| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for the AVR boards (`AvrGdbStub`, with `AvrExecutionControl`), for multicore chips (`MultiCoreGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`), and the ESP32-C3 and ESP32-C6 (`RiscVGdbStub`) |
+| `src/UBoardSim.Core/Debugging/` | The debugger (`AvrDebugger`): breakpoints, data watches, and stepping; the GDB server (`GdbServer`) and its protocol for every chip (`MultiCoreGdbStub`), with what is particular to the AVR (`AvrGdbStub`), the RP2040 and RP2350 (`ArmGdbStub`), the ESP32, ESP32-S2, and ESP32-S3 (`XtensaGdbStub`, with `XtensaGdbRegisters`), and the ESP32-C3 and ESP32-C6 (`RiscVGdbStub`) |
 | `src/UBoardSim.Debug/` | A debugger's control of a multicore chip (`CoreExecutionControl`): breakpoints, watchpoints, single steps of one core, and halts, for the Arm, Xtensa, and RISC-V chips. No dependencies. |
 | `tests/UBoardSim.App.Tests/` | Tests of the app's user interface, run without a screen (Avalonia's headless platform) |
 | `tests/Projects/` | Project files: the Tic-Tac-Toe build (`tic-tac-toe.ubsim`) and the digital electronics lab builds (`lab1-555-clock.ubsim` to `lab8-h-bridge.ubsim`), also the app's examples |
@@ -2463,11 +2463,11 @@ core the same way:
 - The chip (`UBoardSim.Rp2040`, `UBoardSim.Esp32`, `UBoardSim.Mc68hc11`) is a separate project with plain type names
   in its own namespace: the memory map, the peripherals, and the bus that connects them to the core.
 
-The AVR's core, `UBoardSim.Avr`, does not yet follow the whole pattern: it reaches memory through read and write hooks
-rather than a bus interface, and runs its clock events inside the CPU (`GAPS.md`, U2). Its chips and boards are in
-`UBoardSim.Core`. The
-68HC11's debug target is `IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements; uCSim's processor
-interface (`IProcessor`, in `UBoardSim.Ucsim`) gives it with each processor.
+The AVR's core, `UBoardSim.Avr`, has the same debug target (`IAvrDebugTarget`) but does not yet follow the rest: it
+reaches memory and I/O through read and write hooks, as avr8js does, rather than a bus interface, its peripherals keep
+their registers in the core's data array, and it runs the clock's events itself (`GAPS.md`, U2). Its chips and boards are
+in `UBoardSim.Core`. The 68HC11's debug target is `IHc11DebugTarget`, which `UBoardSim.Mc68hc11`'s simulator implements;
+uCSim's processor interface (`IProcessor`, in `UBoardSim.Ucsim`) gives each processor's.
 
 ## The 68HC11 core
 

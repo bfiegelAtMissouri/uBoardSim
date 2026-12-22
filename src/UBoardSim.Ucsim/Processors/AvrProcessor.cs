@@ -21,7 +21,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// past the program into erased flash, a stack that grows into the variables or the registers, and a return with
 /// nothing on the stack.
 /// </summary>
-public sealed partial class AvrProcessor : IProcessor
+public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 {
     public const string Id = "avr";
 
@@ -87,6 +87,7 @@ public sealed partial class AvrProcessor : IProcessor
 
     public AvrProcessor()
     {
+        Execution = new CoreExecutionControl(1, address => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1)), resumesPastBreak: true);
         Attach();
         Record();
     }
@@ -372,6 +373,7 @@ public sealed partial class AvrProcessor : IProcessor
         }
         startCycles = Cpu.Cycles;
         Record();
+        Cpu.Execution = Execution; // after the start-up code, whose accesses no watchpoint sees
     }
 
     private long startCycles;
@@ -552,6 +554,7 @@ public sealed partial class AvrProcessor : IProcessor
     private void Replay(long count)
     {
         Restart();
+        Cpu.Execution = null;
         int next = 0;
         void Apply()
         {
@@ -573,6 +576,7 @@ public sealed partial class AvrProcessor : IProcessor
         finally
         {
             replaying = false;
+            Cpu.Execution = Execution;
         }
         if (count > InstructionCount)
         {
@@ -976,7 +980,22 @@ public sealed partial class AvrProcessor : IProcessor
 
     // ------------------------------------------------------------------ debugging
 
-    public CoreExecutionControl Execution { get; } = new(1, _ => false);
+    /// <summary>The debugger's control, which outlives the chips that <see cref="Restart"/> makes.</summary>
+    public CoreExecutionControl Execution { get; }
 
-    public object DebugTarget => chip;
+    public object DebugTarget => this;
+
+    AvrCpu IAvrDebugTarget.DebugCpu => Cpu;
+
+    byte? IAvrDebugTarget.DebugRead(uint address) => ((IAvrDebugTarget)chip).DebugRead(address);
+
+    bool IAvrDebugTarget.DebugWrite(uint address, byte value) => ((IAvrDebugTarget)chip).DebugWrite(address, value);
+
+    void IAvrDebugTarget.DebugReset()
+    {
+        if (null != program)
+        {
+            Load(program, isReset: true);
+        }
+    }
 }

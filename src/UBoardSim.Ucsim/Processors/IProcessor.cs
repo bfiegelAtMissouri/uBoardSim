@@ -259,6 +259,6 @@ public interface IProcessor
     /// <summary>A debugger's breakpoints, watchpoints, steps, and halts, which halt before an instruction.</summary>
     CoreExecutionControl Execution { get; }
 
-    /// <summary>The core family's debug target (for the 68HC11, <c>IHc11DebugTarget</c>).</summary>
+    /// <summary>The core family's debug target (<c>IHc11DebugTarget</c> or <c>IAvrDebugTarget</c>).</summary>
     object DebugTarget { get; }
 }

@@ -410,16 +410,9 @@ public sealed class AvrCpu
     private bool IsExternal(int address) =>
         (uint)address >= (uint)Data.Length && 0xFFFF >= address && true == ExternalData?.Enabled;
 
-    /// <summary>Data addresses whose reads by an instruction set <see cref="WatchHit"/>, for a debugger's read
-    /// watchpoints; null for none.</summary>
-    public HashSet<int>? WatchedReads { get; set; }
-
-    /// <summary>Data addresses whose writes by an instruction set <see cref="WatchHit"/>, for a debugger's write
-    /// watchpoints; null for none.</summary>
-    public HashSet<int>? WatchedWrites { get; set; }
-
-    /// <summary>The last watched access: its data address and whether it was a write. A debugger clears it.</summary>
-    public (int Address, bool Write)? WatchHit { get; set; }
+    /// <summary>The debugger's control of the chip, which hears of each data address an instruction reads or writes while it
+    /// watches any (a push, a pop, and a return address do not count); null for none.</summary>
+    public UBoardSim.Debug.CoreExecutionControl? Execution { get; set; }
 
     /// <summary>
     /// The period at which the data space repeats past its end, or 0 where accesses past the end read 0 and write
@@ -453,9 +446,9 @@ public sealed class AvrCpu
     /// </summary>
     public byte ReadData(int address)
     {
-        if (null != WatchedReads && WatchedReads.Contains(address))
+        if (null != Execution && Execution.HasWatches)
         {
-            WatchHit = (address, false);
+            Execution.Accessed(0, IAvrDebugTarget.DataBase + (uint)address, 1, false);
         }
         address = Repeated(address);
         DataAccessed?.Invoke(address, false);
@@ -481,9 +474,9 @@ public sealed class AvrCpu
     /// </summary>
     public void WriteData(int address, byte value, byte mask = 0xFF)
     {
-        if (null != WatchedWrites && WatchedWrites.Contains(address))
+        if (null != Execution && Execution.HasWatches)
         {
-            WatchHit = (address, true);
+            Execution.Accessed(0, IAvrDebugTarget.DataBase + (uint)address, 1, true);
         }
         address = Repeated(address);
         DataAccessed?.Invoke(address, true);

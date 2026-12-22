@@ -341,4 +341,34 @@ public class UcsimAvrTests
         Assert.Equal(0x20, Register("ADCSRA").Inverted(0x10, 5));
         Assert.Equal(0x31, Register("DDRB").Inverted(0x21, 4));
     }
+
+    [Fact(DisplayName = "uCSim ATmega328P: GDB's protocol reaches the program: a breakpoint, a watchpoint on count, BREAK, stepping back past the watchpoint, and a reset")]
+    public void DebugTarget()
+    {
+        var processor = Loaded(Counter);
+        var stub = new UBoardSim.Core.Debugging.AvrGdbStub((IAvrDebugTarget)processor.DebugTarget);
+        stub.Attach();
+        Assert.Equal("Text=0;Data=0;Bss=0", stub.Handle("qOffsets"));
+        int increment = processor.Program!.Lines.First(line => "INC" == line.Instruction).Address!.Value;
+        Assert.Equal("OK", stub.Handle($"Z0,{increment:x},2"));
+        Assert.Equal("E01", stub.Handle($"Z0,{increment + 1:x},2"));
+        stub.Handle("c");
+        Assert.Equal(RunOutcome.Halted, processor.Run(10_000));
+        Assert.Equal("T05thread:1;swbreak:;", stub.TakeStopReply());
+        Assert.Equal("05", stub.Handle("m800100,1"));
+        Assert.Equal("OK", stub.Handle($"z0,{increment:x},2"));
+        Assert.Equal("OK", stub.Handle("Z2,800100,1"));
+        stub.Handle("c");
+        Assert.Equal(RunOutcome.Halted, processor.Run(10_000));
+        Assert.Equal("T05thread:1;watch:800100;", stub.TakeStopReply());
+        Assert.Equal("06", stub.Handle("m800100,1"));
+        // The replay behind Step Back runs the watched write again without halting for it.
+        Assert.True(processor.StepBack());
+        stub.Handle("c");
+        Assert.Equal(RunOutcome.Halted, processor.Run(10_000));
+        Assert.Equal("T05thread:1;watch:800100;", stub.TakeStopReply());
+        Assert.Equal("OK", stub.Handle("qRcmd,7265736574"));
+        Assert.Equal(processor.Program.StartAddress, processor.ProgramCounter);
+        Assert.True(processor.Execution.Halted);
+    }
 }

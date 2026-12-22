@@ -1417,11 +1417,17 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   The ATmega328P's Step Back runs the program again, at most 20 million instructions, since the peripherals' state and
   their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
   program that does not clear its .bss may work there and not on the chip; uCSim stops such a program at the read.
-- **U2. The AVR core does not follow the processor standard.** The README's "Processor cores" describes the pattern
-  the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core has a project of its own (`UBoardSim.Avr`),
-  but reaches memory and I/O through read and write hooks rather than a bus interface, runs
-  the clock's events inside the CPU, and has its own debugger rather than a debug target over
-  `CoreExecutionControl`. The AVR moves to the pattern with uCSim's AVR adapter (U1).
+- **U2. The AVR's memory and I/O do not follow the processor standard.** The README's "Processor cores" describes the
+  pattern the ARM, RISC-V, Xtensa, and 68HC11 cores share. The AVR core has the shared debug target, but it came from
+  avr8js, and reaches memory and I/O through read and write hooks rather than a bus interface; its peripherals keep their
+  registers in the core's data array, which other peripherals also read and write; and the core runs the clock's events.
+  Decided: the core keeps R0 to R31, SP, SREG, and, where the chip has them, RAMPZ and EIND, and reaches the rest through
+  a bus; each I/O register is an object that one peripheral owns, or whose bits are divided among named owners, and a
+  second owner is an error; the clock's events are a class of their own; and the hooks go. Two more things came from
+  avr8js and go with it: an interrupt is kept both as a flag bit and in a queue, which have to agree, and a register a chip
+  lacks is given as address 0 and tested for. Then, on their own: the instruction decoder is a chain of 128 opcode tests
+  whose order matters, beside the assembler's and the disassembler's own tables; and SPI, TWI, and the USART hand over
+  whole bytes to parts as well as driving their pins, two paths to look at.
 - **U3. uCSim has no Android app.** HC11Sim also built an Android app (APK); uCSim has the desktop and browser
   versions only, and an Android app is not planned for now.
 - **U4. Two probes' Motorola-spec results are the simulator's own.** The Wookie golden tests run every program in both
@@ -1652,7 +1658,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. U2's move of the AVR core to the processor pattern.
+1. U2, the AVR's bus, registers, and clock events, then its decoder.
 2. Debugging: D2, the Picos, XIAO, and Feathers in a design, then VS Code and the Arduino IDE 2 tried on the desktop.
 3. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
