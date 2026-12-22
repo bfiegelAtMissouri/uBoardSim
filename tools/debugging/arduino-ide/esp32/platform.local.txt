@@ -1,5 +1,0 @@
-# Points the Arduino IDE 2 debugger at uBoardSim's GDB server (localhost:3333) for the ESP32 platform (esp32:esp32).
-# Copy this file into the folder of the installed esp32:esp32 platform, beside its platform.txt, and restart the IDE.
-# The platform's own debug settings name the ELF file and Espressif's GDB for the board's chip.
-debug.cortex-debug.custom.servertype=external
-debug.cortex-debug.custom.gdbTarget=localhost:3333

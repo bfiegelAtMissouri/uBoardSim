@@ -192,9 +192,11 @@ public sealed class GdbServer : IDisposable
         disconnected = true;
     }
 
-    /// <summary>Handles what arrived and sends the replies; call it on the simulation's thread, between runs.</summary>
-    public void Poll()
+    /// <summary>Handles what arrived and sends the replies; call it on the simulation's thread, between runs. Returns
+    /// true when a packet arrived or a stop reply went out: the debugger is likely to send more at once.</summary>
+    public bool Poll()
     {
+        bool active = false;
         if (connected)
         {
             connected = false;
@@ -203,10 +205,11 @@ public sealed class GdbServer : IDisposable
         }
         if (null == stream)
         {
-            return;
+            return false;
         }
         while (received.TryDequeue(out var bytes))
         {
+            active = true;
             foreach (var item in reader.Feed(bytes))
             {
                 if (null == item.Packet)
@@ -224,6 +227,7 @@ public sealed class GdbServer : IDisposable
         if (stub.TakeStopReply() is { } stop)
         {
             Send(GdbPacketReader.Frame(stop));
+            active = true;
         }
         if (disconnected)
         {
@@ -234,6 +238,7 @@ public sealed class GdbServer : IDisposable
             client = null;
             disconnected = false;
         }
+        return active;
     }
 
     private void Send(string text)

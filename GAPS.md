@@ -174,13 +174,10 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
 Students write their programs in Arduino IDE 2 or VS Code. A debugger in either connects to a chip through a GDB server,
 which a simulator can provide in place of a hardware debugger.
 
-- **D2. Arduino IDE 2 and VS Code configuration.** `tools/debugging` holds VS Code launch configurations and Arduino IDE 2
-  `platform.local.txt` files that point a debugger at the GDB server. For a Pico, a XIAO, and a Feather in a design, the
-  editors' own debug adapters work with them (README, "Disassembler and debugger"); the editors' windows were not tried.
-  Left: a student has to copy the files and find the path of the board's GDB, which the app could do, writing `launch.json`
-  and `debug_custom.json` in the sketch's folder; and the AVR boards, which need an avr-gdb that Arduino does not supply, and
-  whose debug button is off in the Arduino IDE without a change to the installed platform. avr-gdb's command line and
-  machine interface were tried against the server; the editors with it were not.
+- **D2. Arduino IDE 2 and VS Code.** A menu command writes the editors' files for a board in a design (README,
+  "Disassembler and debugger"), and the editors' debug adapters work with them. Left: the editors' windows were not
+  tried; the command serves boards in a design, not the Pico, Feather, XIAO, and DLC32 windows; and an AVR board needs an
+  avr-gdb that Arduino does not supply, and is not debugged by the Arduino IDE.
 - **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
   has the REPL and print but no step debugger. What the simulator should offer is an open design question.
 - **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT, and the ESP32-C3's
@@ -1645,35 +1642,34 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 ## Order of work
 
-1. Debugging: D2, the AVR boards in the editors, and the app writing the editors' files.
-2. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
+1. Bluetooth LE on the ESP32-S3 (S3-24) for the Feathers: a controller that ESP-IDF's, Arduino's, and CircuitPython's
    host stacks run against, with the computer's own Bluetooth as its radio, so that a phone nearby sees the simulated
    board. There is no simulated phone. Students write phone apps of their own, of any kind, so standard scanning,
    connecting, services, pairing, and notifications have to work without knowing the app. An ESP32 board with a sketch
    in a phone's place tests it; a real phone is the last check.
-3. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
+2. The peripherals the labs' ESP32 boards lack: B1's SPI and RMT on the Feathers' and the XIAO's header pins (the
    Feathers' own TFT and NeoPixel work); S3-13's edges from peripheral outputs reaching GPIO interrupts and PCNT, the
    RMT receivers, and MCPWM capture; S3-18's and S3-17's outputs on the pins; and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency. Then the other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
-4. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
-5. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
-6. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
-7. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
-8. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
+3. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
+4. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
+5. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
+6. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+7. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.
-9. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
+8. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-10. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
+9. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
     S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
-11. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+10. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
     measured on the DevKit; then the other ESP32 entries.
-12. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-13. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
+12. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
     E2.
-14. P4: the decision on the newer AVR chips, and the work if they are added.
-15. P1: the e-paper display.
-16. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.
+13. P4: the decision on the newer AVR chips, and the work if they are added.
+14. P1: the e-paper display.
+15. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.

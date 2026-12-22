@@ -2544,6 +2544,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `TimerInputSyncTests` | T0's synchronizer: the 3-cycle edge delay, a pulse within one cycle not counted, an external clock at half the system clock counted, and the edge detector following T0 while the timer uses its prescaled clock |
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
 | `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
+| `DebugSetupTests` (`UBoardSim.App.Tests`) | The menu command that sets up debugging in the editors: `launch.json` and `debug_custom.json` with the newest installed GDB, in the sketch's folder and not the export's; a second use changing only its own entries and keeping comments; an AVR board with and without avr-gdb; and what it says when it cannot |
+| `SimulationRunnerTests` (`UBoardSim.App.Tests`) | A debugger stepping many times within a tick of the window's loop, and a halted design standing still |
 | `ArmGdbStubTests` | The GDB server for the RP2040 and RP2350: attaching halting both cores while time goes on, the timers and the watchdog's countdown pausing for debug as their pause bits say, the cores as threads, the target description read in pieces, registers per core, a breakpoint and continuing past it, a step of each core, BKPT halting with the PC at it, write and access watchpoints, memory in SRAM, the flash through its XIP window, and holes, "monitor reset", and detaching |
 | `RiscVGdbStubTests` | The GDB server for the ESP32-C3: attaching halting the core, the core as thread 1, the target description with GDB's RISC-V register numbers (the ABI names, the CSRs the core has from 65 with the chip's own CSRs named as OpenOCD names them, and priv at 4161), the 'g' and 'G' packets of x0 to x31 and the PC, CSR and priv reads and writes (read-only and absent registers refused), memory in SRAM1 on both buses with 'X' binary escapes and holes refused, a breakpoint and continuing past it, steps (also through vCont and from an address), C.EBREAK and EBREAK halting with the PC at them, write, read, and access watchpoints and the watching bus coming and going, the watchdogs disabled at a halt, a halted core's mpccr standing still while time goes on, and "monitor reset halt" |
 | `XtensaGdbStubTests` | The GDB server for the ESP32, ESP32-S2, and ESP32-S3: the 'g' packet in Espressif's GDB's order for each chip, register writes, the cores as threads, a breakpoint at an odd address, steps, BREAK halting with the PC at it, a write watchpoint and its bus coming and going, the watchdogs disabled at a halt, and a halted core's cycle counter standing still while time goes on |
@@ -2780,23 +2782,27 @@ byte address), memory as avr-gdb addresses it (the flash from 0, the data space 
 instruction's load or store sets off (a PUSH, a POP, or a CALL's return address does not). The browser version has
 no GDB server.
 
-To debug a sketch in VS Code, build it with its debug information kept (the Arduino CLI's `arduino-cli compile
---output-dir build` leaves `build/<sketch>.ino.elf`), load the HEX file into the microcontroller, run the design, and
-start `tools/debugging/vscode/launch.json` (copied to the sketch folder's `.vscode` folder), which runs avr-gdb through
-the C/C++ extension's debugger and connects it to port 3333. avr-gdb is
-not part of the Arduino IDE's avr-gcc (7.3.0-atmel3.6.1-arduino7, for Windows or the Mac) and has to be installed. For the
-Arduino IDE 2, `tools/debugging/arduino-ide/platform.local.txt`, copied beside the Arduino AVR Boards platform's
-`platform.txt`, turns on the debug button for its boards, which is off without it, and points it at port 3333; it has not
-yet been tried in the IDE.
+**Program > Set up debugging in VS Code and the Arduino IDE** (`DebugSetup`) writes what the editors need to debug the selected
+board, into the folder of its sketch: a configuration "uBoardSim: NAME" in `.vscode/launch.json` and, for a Pico, a XIAO,
+or a Feather, the board's entries in `debug_custom.json`, which the Arduino IDE 2 reads. Whatever else is in the two files
+stays. To debug a sketch:
 
-For a Pico, a XIAO, or a Feather, the board's Arduino platform has its GDB, in the `tools` folder of `rp2040` or `esp32` in
-Arduino's package folder: give `launch.json` its whole path as `miDebuggerPath`. Compile the sketch with **Sketch > Optimize
-for Debugging** (`--optimize-for-debug`). The debug adapters of VS Code's C/C++ extension (1.36.0) and of the Arduino IDE
-2.3.11 (cortex-debug 1.5.1, with the platforms' own settings and the two lines of `platform.local.txt`) were each run against
-a Pico, a XIAO ESP32C3, and a Feather in a design: a breakpoint in a function of the sketch, its variables, a step, a step
-out, the breakpoint again, a pause, and disconnecting. The editors' windows were not. The Arduino IDE also reads the two
-settings, `servertype` and `gdbTarget`, from a `debug_custom.json` in the sketch's folder, with the `configId` that the IDE
-gives the board.
+1. In the Arduino IDE, turn on **Sketch > Optimize for Debugging** and choose **Sketch > Export Compiled Binary**. The
+   sketch's `build` folder then has the program and, beside it, the ELF file that names its lines and variables.
+2. Load that program into the board in uBoardSim, choose the menu command, and run the design.
+3. In VS Code, with Microsoft's C/C++ extension, open the sketch's folder and start "uBoardSim: NAME" in Run and Debug. In
+   the Arduino IDE, press Start Debugging. While `debug_custom.json` is in the folder, that debugs the board in uBoardSim,
+   not a real one; delete the file to debug a real one.
+
+The debugger does not load the program: after changing the sketch, export it and load it again. The command uses the
+newest GDB of the board's Arduino platform. Arduino's AVR platform has none for Windows or the Mac, so an Uno, a Mega, or a bare AVR
+needs avr-gdb installed, and is debugged in VS Code only: the Arduino IDE does not debug AVR boards. The debug adapters of VS Code's
+C/C++ extension (1.36.0) and of the Arduino IDE 2.3.11 (cortex-debug 1.5.1, started by the IDE's own extension) were each
+run, with the files the command wrote, against a Pico, a XIAO ESP32C3, and a Feather in a design, and VS Code's against an
+Uno with avr-gdb 16.2: a breakpoint in a function of the sketch, its variables, a step, a step out, the breakpoint again, a
+pause, and disconnecting. The editors' windows were not clicked through. A step out of `loop()` on an Uno can take minutes:
+the compiler puts `loop()` and `delay()` into `main()`, and GDB leaves such a function one instruction at a time, the delay
+included. A breakpoint is quicker.
 
 The Pico window has a GDB server too while its board runs: on port 3333, or the next free port when a running design has
 that one, as its status line shows. arm-none-eabi-gdb (or gdb-multiarch) connects with `target remote localhost:3333`
@@ -2814,10 +2820,7 @@ and continuing there halts again until the debugger moves the PC past it. `monit
 `monitor reset init`, as OpenOCD has them) resets the chip and leaves it halted in the boot ROM; `monitor halt` and
 `monitor gdb_sync`, which the ESP32 platform's settings send, work as OpenOCD's. The cores take turns of
 64 cycles, so a halt in core 0's turn leaves core 1 that turn behind, and a single step of one core lets the other run
-until the step is done. Pausing the window stops the server answering until Run. For VS Code,
-`tools/debugging/vscode/launch.json` has a second configuration that runs arm-none-eabi-gdb; for the Arduino IDE 2,
-`tools/debugging/arduino-ide/rp2040/platform.local.txt`, copied beside the platform.txt of the Raspberry Pi
-Pico/RP2040/RP2350 platform (rp2040:rp2040), points its debug button at port 3333.
+until the step is done. Pausing the window stops the server answering until Run.
 
 The Feather and DLC32 windows have a GDB server too while their boards run, on port 3333 or the next free port, for
 Espressif's GDB (xtensa-esp32s3-elf-gdb for the Feather's ESP32-S3, xtensa-esp32-elf-gdb for the DLC32's ESP32, from
@@ -2830,9 +2833,7 @@ thread; breakpoints, BREAK and BREAK.N, steps, and watchpoints work as on the Pi
 cycle counters (CCOUNT) while time and the peripherals go on, and it disables the timer group and RTC watchdogs, as
 Espressif's OpenOCD does at each halt, so a long halt does not reset the chip; they stay disabled after the debugger
 continues, as with OpenOCD. A step can enter an interrupt handler. GDB's `load` does not program the flash: the window
-loads the program. For VS Code, `tools/debugging/vscode/launch.json` has a configuration that runs
-xtensa-esp32s3-elf-gdb; for the Arduino IDE 2, `tools/debugging/arduino-ide/esp32/platform.local.txt`, copied beside
-the platform.txt of the esp32:esp32 platform, points its debug button at port 3333.
+loads the program.
 
 The XIAO ESP32C3 window has a GDB server too while its board runs, on port 3333 or the next free port, for
 Espressif's riscv32-esp-elf-gdb (from ESP-IDF's tools or the Arduino ESP32 platform) or a GDB built for RISC-V, which
@@ -2847,9 +2848,7 @@ watchdogs, as Espressif's OpenOCD does at each halt; the super watchdog, whose a
 modeled. `monitor reset halt` leaves the chip halted at the ROM's reset vector; GDB keeps the registers it read before,
 so `maintenance flush register-cache` (or the older `flushregs`) shows the new PC. gdb-multiarch 15.1 was tried
 against the server with a short program in SRAM (registers, CSRs, priv, memory, a breakpoint, a step, a watchpoint,
-`monitor reset halt`, and detaching); Espressif's GDB and a program's ELF file were not. For VS Code,
-`tools/debugging/vscode/launch.json` has a configuration that runs riscv32-esp-elf-gdb; for the Arduino IDE 2, the
-esp32:esp32 platform's `platform.local.txt` above serves this board too.
+`monitor reset halt`, and detaching); Espressif's GDB with a sketch's ELF file was tried with the board in a design (above).
 
 `ArduinoUno.RecordPins("D11", "D13")` starts a `PinRecorder` on those pins (all pins when none are named);
 `WriteVcd` writes the recording, with times in picoseconds from its start.

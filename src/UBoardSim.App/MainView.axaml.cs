@@ -85,6 +85,7 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        DebugSetupItem.IsVisible = !OperatingSystem.IsBrowser(); // it writes in the sketch's folder
         Analyzer = new LogicAnalyzerView(() =>
         {
             var simulation = runner?.Simulation;
@@ -876,6 +877,42 @@ public partial class MainView : UserControl
         }
     }
 
+    private void OnSetUpDebugging(object? sender, RoutedEventArgs e) => SetUpDebugging();
+
+    /// <summary>Writes the editors' debugging files for the board's program (<see cref="DebugSetup"/>) and says what to do
+    /// next in the Messages.</summary>
+    public bool SetUpDebugging(string? arduinoFolder = null)
+    {
+        if (BoardPart is not { } board || null == board.Program)
+        {
+            Message("Load a program first: Program > Load HEX or assembly.");
+            return false;
+        }
+        string program = CircuitSimulation.PortablePath(board.Program);
+        string path = espPrograms.TryGetValue(board.Id, out string? local) ? local
+            : Path.Combine(Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "") ?? "", program);
+        if (!File.Exists(path))
+        {
+            Message($"{board.Id}: the program {board.Program} was not found on this computer; load it with Program > Load.");
+            return false;
+        }
+        // The servers' ports follow the order of the boards' names (CircuitSimulation.DebugStubs).
+        int place = Canvas.Project.Parts.Where(part => Programmable(part.Type)).Select(part => part.Id)
+            .Order(StringComparer.Ordinal).ToList().IndexOf(board.Id);
+        try
+        {
+            var result = DebugSetup.Write(board.Id, board.Type, path, GdbFirstPort + place, arduinoFolder);
+            Message(result.Message);
+            BottomTabs.SelectedIndex = 1;
+            return result.Succeeded;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Message($"The debugging files could not be written: {exception.Message}");
+            return false;
+        }
+    }
+
     private IStorageFile? lastProgram;
 
     private async void OnReloadProgram(object? sender, RoutedEventArgs e)
@@ -1150,12 +1187,14 @@ public partial class MainView : UserControl
         };
         StartGdbServers(simulation);
         StartWifi(simulation);
-        runner.Polling += () =>
+        runner.PollDebuggers = () =>
         {
+            bool active = false;
             foreach (var (_, server) in gdbServers)
             {
-                server.Poll();
+                active |= server.Poll();
             }
+            return active;
         };
         // An LED held reverse-biased by more than 1 V is almost always in backwards: say so once per LED per run.
         var leds = Canvas.Project.Parts.Where(part => "led" == part.Type)

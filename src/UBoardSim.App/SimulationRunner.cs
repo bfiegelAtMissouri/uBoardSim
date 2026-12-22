@@ -17,6 +17,11 @@ public sealed class SimulationRunner
 {
     public const double BudgetMilliseconds = 12;
 
+    /// <summary>How long after a debugger's packet a halted design keeps answering within a tick, in milliseconds. A
+    /// debugger steps a source line one instruction at a time, with about three packets for each; answering once a
+    /// tick would take 50 ms an instruction.</summary>
+    private const double DebuggerActiveMilliseconds = 50;
+
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch wall = new();
     private double owedMilliseconds;
@@ -24,15 +29,17 @@ public sealed class SimulationRunner
     private double measuredSince;
     private double simulatedSince;
     private double lastWall;
+    private double lastDebugged = double.NegativeInfinity;
 
     public CircuitSimulation Simulation { get; }
 
     /// <summary>Raised after each tick, for the views to redraw.</summary>
     public event Action? Ticked;
 
-    /// <summary>Raised at the start of each tick, before the design runs: the GDB servers handle their debuggers'
-    /// packets here, on the thread that runs the design.</summary>
-    public event Action? Polling;
+    /// <summary>Called at the start of each tick, before the design runs, and again while a debugger is stepping: the
+    /// GDB servers handle their debuggers' packets here, on the thread that runs the design. Returns true when there
+    /// were any.</summary>
+    public Func<bool>? PollDebuggers { get; set; }
 
     /// <summary>Simulated time over real time, measured over about the last second (1 is real time).</summary>
     public double Speed { get; private set; } = 1;
@@ -69,6 +76,7 @@ public sealed class SimulationRunner
     {
         wall.Restart();
         lastWall = 0;
+        lastDebugged = double.NegativeInfinity;
         measuredSince = 0;
         simulatedSince = simulatedMilliseconds;
         owedMilliseconds = 0;
@@ -88,9 +96,19 @@ public sealed class SimulationRunner
         Ticked?.Invoke();
     }
 
+    private bool Poll()
+    {
+        if (true != PollDebuggers?.Invoke())
+        {
+            return false;
+        }
+        lastDebugged = wall.Elapsed.TotalMilliseconds;
+        return true;
+    }
+
     private void Tick()
     {
-        Polling?.Invoke();
+        Poll();
         double now = wall.Elapsed.TotalMilliseconds;
         owedMilliseconds = Math.Min(owedMilliseconds + now - lastWall, 50);
         lastWall = now;
@@ -99,11 +117,27 @@ public sealed class SimulationRunner
             owedMilliseconds = 0; // a debugger holds a microcontroller halted: the design waits
         }
         var budget = Stopwatch.StartNew();
-        while (1 <= owedMilliseconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             if (Simulation.Halted)
             {
                 owedMilliseconds = 0;
+                if (DebuggerActiveMilliseconds < wall.Elapsed.TotalMilliseconds - lastDebugged)
+                {
+                    break;
+                }
+                if (!Poll())
+                {
+                    Thread.Sleep(1);
+                }
+                else if (!Simulation.Halted)
+                {
+                    owedMilliseconds = 1; // a step or a continue: it starts now
+                }
+                continue;
+            }
+            if (1 > owedMilliseconds)
+            {
                 break;
             }
             Simulation.RunMilliseconds(1);
