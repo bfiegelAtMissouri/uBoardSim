@@ -29,16 +29,15 @@ public class EspCpuSpeedTests
         simulation.PowerOn();
         for (int t = 0; 60 > t && !said.Contains("end"); ++t) simulation.RunMilliseconds(100);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join('\n', said));
-        double fullSpeedLoop = 0;
-        foreach (int mhz in new[] { 240, 160, 80, 40, 20, 10 })
+        foreach (var (mhz, loop) in new[] { (240, 417), (160, 626), (80, 1263), (40, 2552), (20, 5248), (10, 11057) })
         {
             string line = said.Single(l => l.StartsWith($"{mhz} MHz:", StringComparison.Ordinal));
             var values = Regex.Match(line, @"([\d.]+) cycles/us in delay, (\d+) cycles in 1 ms, loop (\d+) us, APB (\d+)").Groups.Values.Skip(1)
                 .Select(g => double.Parse(g.Value, CultureInfo.InvariantCulture)).ToList();
             Assert.InRange(values[0], mhz * 0.998, mhz * 1.002);
-            Assert.InRange(values[1], mhz * 995.0, mhz * 1015.0);
-            if (240 == mhz) fullSpeedLoop = values[2];
-            Assert.InRange(values[2] * mhz / 240, fullSpeedLoop * 0.97, fullSpeedLoop * 1.08);
+            // The call and the timer's reads take longer, against the wait, the slower the CPU: 2 % on a real one at 10 MHz.
+            Assert.InRange(values[1], mhz * 995.0, mhz * 1000.0 + 350);
+            Assert.InRange(values[2], loop * 0.99, loop * 1.01);
             Assert.Equal(Math.Min(80, mhz) * 1e6, values[3]);
             string registers = mhz switch
             {

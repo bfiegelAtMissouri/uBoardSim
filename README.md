@@ -1827,8 +1827,10 @@ repository.
 
 - Memory: 512 KB of SRAM seen on the instruction and data buses, the ROM, the RTC fast and slow memories, and the
   flash and PSRAM mapped through the 512-entry cache MMU (8 MB and 2 MB unless a board gives other sizes: 4 MB and 2 MB
-  on the Feather, 16 MB and 8 MB on the Nano ESP32). Cache timing is not modeled.
-- Timing: each core runs one instruction per cycle of the CPU clock the program selects (80, 160, or 240 MHz from the
+  on the Feather, 16 MB and 8 MB on the Nano ESP32).
+- Timing: an instruction takes the cycles measured on a Feather ESP32-S3 TFT (`tools/measurements/s3_cycles`): 1, and more
+  for a taken branch, a wait for the result of the one before, a division, a peripheral's register, and a miss in the
+  instruction or data cache. The CPU clock is the one the program selects (80, 160, or 240 MHz from the
   PLL, or the 40 MHz crystal or the 17.5 MHz RC oscillator over PRE_DIV_CNT + 1; 20 MHz after a reset), in turns of 64
   cycles of a 240 MHz reference clock. The APB clock is 80 MHz on the PLL and the CPU's otherwise. While both cores wait
   in WAITI, time skips to the next device deadline. Peripherals see time at the start of each turn.

@@ -129,6 +129,7 @@ public sealed partial class XtensaCpu
                     return;
                 }
                 uint dividend = Ar(i.S);
+                Divided(dividend, divisor, XtensaOp.QUOS == i.Op || XtensaOp.REMS == i.Op, XtensaOp.REMU == i.Op || XtensaOp.REMS == i.Op);
                 uint result;
                 if (XtensaOp.QUOU == i.Op) result = dividend / divisor;
                 else if (XtensaOp.REMU == i.Op) result = dividend % divisor;
@@ -366,6 +367,7 @@ public sealed partial class XtensaCpu
                 Pc = Ar(i.S);
                 return;
             case XtensaOp.J:
+                jumpTaken = true;
                 Pc = target;
                 return;
             case XtensaOp.CALL0:
@@ -392,7 +394,7 @@ public sealed partial class XtensaCpu
                 uint address = 0 != (specialRegisters[LITBASE] & 1)
                     ? (specialRegisters[LITBASE] & 0xFFFF_F000) + (uint)i.Imm
                     : ((pc + 3) & ~3u) + (uint)i.Imm;
-                SetAr(i.T, Load32(address));
+                SetAr(i.T, LoadLiteral(address));
                 break;
             }
             case XtensaOp.L8UI: SetAr(i.T, Load8(Ar(i.S) + (uint)i.Imm)); break;
@@ -493,6 +495,7 @@ public sealed partial class XtensaCpu
         }
         if (jumped)
         {
+            jumpTaken = true;
             Pc = target;
             return;
         }

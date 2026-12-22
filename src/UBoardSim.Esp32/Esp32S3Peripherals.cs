@@ -40,7 +40,12 @@ public sealed class Esp32S3Peripherals
     public readonly InterruptMatrix InterruptMatrix = new();
     /// <summary>The GPIO matrix. A pin with no pull, no output, and nothing driving it reads low, as the Feather
     /// ESP32-S3 TFT's header pins did with INPUT (tools/measurements/s3_pads).</summary>
-    public readonly Gpio Gpio = new() { FloatingHigh = false };
+    public readonly Gpio Gpio = new()
+    {
+        FloatingHigh = false,
+        // 45 ms: six pins of a Feather ESP32-S3 TFT held 7 to 114 ms (tools/measurements/floating_pins).
+        FloatingHold = 6750,
+    };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly SystemRegisters System = new();

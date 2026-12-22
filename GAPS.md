@@ -1029,6 +1029,14 @@ measurement; the others follow from the manual and the headers.
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
   board); every board hears every other at -50 dBm and no packet is lost; and Bluetooth and Wi-Fi do not share the
   radio's time. Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
+- **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
+  Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
+  with four data lines at 80 MHz whatever the program sets, and has no wait for the other core's miss; loads of data through
+  the instruction bus; division between the quotient sizes measured. Not modeled: the wait when both cores use one bank of
+  the SRAM or DMA does, the vector instructions' waits (1 cycle each), and the caches' preload and lock. The ESP32's and
+  ESP32-S2's cores run an instruction a cycle; they were not measured.
+- **S3-28. Floating pins.** A pin that nothing drives any more reads high for 45 ms if it was high, then low. On a real
+  Feather six pins held 7 to 114 ms (`tools/measurements/floating_pins`), by the pin and what is wired to it.
 
 ## ESP32
 
@@ -1665,10 +1673,6 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 2. Register simulation: G24's register bits on the chips not measured.
 3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
 4. B2 for those labs: the Feather's speed with the six boards, on the computers students have.
-   With it, the cycles an ESP32-S3 instruction takes: every one takes one cycle here, with no wait for the flash cache (a volatile loop's pass takes 5 cycles on a
-   real Feather and 3 here, tools/measurements/cpu_speeds), and
-   Python runs 1.6 to 2.4 times faster than on a real Feather (tools/measurements/feather_i2c_boards: 5000 passes of a loop
-   take 5.2 ms against 8.4, 1000 floating-point steps 2.6 against 4.2, formatting 100 numbers 3.5 against 8.6).
 5. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests. Then the ESP32-C3 (XIAO).

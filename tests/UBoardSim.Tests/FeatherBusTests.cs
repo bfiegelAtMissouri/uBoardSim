@@ -78,8 +78,8 @@ public class FeatherBusTests
     {
         var lines = Report(Bench(EspParts.FeatherS3Tft, false), "m", lines => lines.Contains("== end"));
         Assert.Contains("== end", lines);
-        // tools/measurements/feather_bus: the lines a Feather ESP32-S3 TFT printed. Its times are 12 to 36 us longer than
-        // the simulator's whatever the bus speed: the program's own time, without the flash cache's misses.
+        // tools/measurements/feather_bus: the lines a Feather ESP32-S3 TFT printed. The simulator's times are
+        // within 25 us of its: which code the flash cache already holds differs.
         string[] board =
         [
             "== feather_bus",
@@ -96,7 +96,7 @@ public class FeatherBusTests
         Assert.Equal(board.Select(line => Times.Replace(line, "in _ us")), lines.Select(line => Times.Replace(line, "in _ us")));
         foreach (var (measured, simulated) in board.SelectMany(Microseconds).Zip(lines.SelectMany(Microseconds)))
         {
-            Assert.InRange(simulated, measured - 45, measured + 5);
+            Assert.InRange(simulated, measured - 25, measured + 25);
         }
     }
 }

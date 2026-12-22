@@ -75,19 +75,89 @@ olt.s: 64 for 64
 olt.s, bt: 96 for 32
 mov.s: 64 for 64
 div0.s: 64 for 64
-GPIO_IN read: 482 for 32
+l32i, s32i its value: 64 for 32
+l32i, beqz: 96 for 32
+l32i, s32i at it: 96 for 32
+addi, bnez not taken: 64 for 32
+ssl, l32i: 64 for 32
+addi, l32i at it: 64 for 32
+mull, s32i its value: 64 for 32
+mul16u, use: 96 for 32
+muluh, use: 96 for 32
+mull, mull: 96 for 32
+quou, use: 250 for 32
+remu, use: 281 for 32
+l32r, 3 nops: 80 for 16
+l32r, 2 narrow: 112 for 32
+l32r, 4 narrow: 176 for 32
+l32r, use: 144 for 32
+moveqz.s: 64 for 64
+mov.s, use: 64 for 32
+abs.s, use: 64 for 32
+add.s, mov.s: 160 for 32
+add.s, olt.s: 160 for 32
+add.s, trunc.s: 160 for 32
+madd.s accumulator only: 125 for 32
+madd.s its product: 125 for 32
+add.s, madd.s accumulator: 160 for 32
+wfr, use: 64 for 32
+float.s 2 nops use: 128 for 32
+trunc.s, nop, use: 128 for 32
+olt.s, movf: 96 for 32
+divn.s: 125 for 32
+maddn.s chained: 125 for 32
+s32i, memw, l32i: 192 for 32
+s32i, 4 nops, memw: 192 for 32
+l32ai: 32 for 32
+s32ri: 125 for 32
+esync: 32 for 32
+dsync: 32 for 32
+extw: 32 for 32
+wsr ps: 128 for 32
+call4, entry, retw: 141926656 for 32
+call12, entry, retw: 240 for 32
+jx: 96 for 16
+branch 2 past a nop: 125 for 32
+loop of 1, 100 times: 416 for 4
+loop of 8 bytes, 100 times: 1209 for 4
+flash hit, l32i apart: 64 for 32
+flash hit, use: 96 for 32
+flash hit, nop, use: 96 for 32
+flash hit, 3 nops, use: 160 for 32
+flash hit, l8ui: 32 for 32
+IRAM as data, l32i: 208 for 32
+IRAM as data, use: 288 for 32
+quou 0x0 by 0x3: 63 for 32
+quou 0x1 by 0x3: 63 for 32
+quou 0x3 by 0x3: 63 for 32
+quou 0x10 by 0x3: 125 for 32
+quou 0xff by 0x3: 125 for 32
+quou 0xffff by 0x3: 218 for 32
+quou 0xffffff by 0x3: 373 for 32
+quou 0xffffffff by 0x3: 373 for 32
+quou 0xffffffff by 0x1: 373 for 32
+quou 0xffffffff by 0xffff: 218 for 32
+quou 0xffffffff by 0x7fffffff: 63 for 32
+quou 0x3e8 by 0x3e8: 63 for 32
+quou 0x3e8 by 0x7: 218 for 32
+quou 0x3e8 by 0x64: 125 for 32
+quos 1000 by 7: 218 for 32
+quos -1000 by 7: 218 for 32
+quos 1000 by -7: 218 for 32
+quos -1000 by -7: 218 for 32
+GPIO_IN read: 480 for 32
 GPIO_OUT_W1TC write: 336 for 32
 GPIO_OUT_W1TC write, memw: 428 for 32
 SYSTIMER read: 482 for 32
-RTC_CNTL read: 2607 for 32
-UART0 status read: 482 for 32
+RTC_CNTL read: 2615 for 32
+UART0 status read: 480 for 32
 SYSTEM read: 288 for 32
 RTC fast memory read: 288 for 32
-RTC slow memory read: 2618 for 32
+RTC slow memory read: 2615 for 32
 code in flash, 2720 nops: cold 75263, warm 2724
-flash, 4096 words in order: cold 153606, warm 28691
-flash, a word of each 128 bytes: cold 39536 for 128
-PSRAM, 4096 words in order: cold read 146985, warm read 28690, cold write 144366
-PSRAM, a word of each 128 bytes: cold read 35174, cold write 34897 for 128
-PSRAM, 16384 words written in order: 829466
+flash, 4096 words in order: cold 153607, warm 28678
+flash, a word of each 128 bytes: cold 38946 for 128
+PSRAM, 4096 words in order: cold read 146985, warm read 28687, cold write 144366
+PSRAM, a word of each 128 bytes: cold read 35174, cold write 34896 for 128
+PSRAM, 16384 words written in order: 829465
 end

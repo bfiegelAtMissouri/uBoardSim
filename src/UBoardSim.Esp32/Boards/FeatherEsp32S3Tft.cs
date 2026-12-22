@@ -165,6 +165,7 @@ public sealed class FeatherEsp32S3Tft
                 peripherals.Gpio.SetBoardPullUp(Layout.Sda, level);
             }
         };
+        peripherals.Gpio.SetDrained(RedLed);
         foreach (var host in peripherals.GpSpi) host.Device = spi.Transfer;
         peripherals.Rmt.FrameSent = RmtFrameSent;
         peripherals.Rtc.PinVolts = pin => pinVolts.TryGetValue(pin, out double volts) ? volts : 0;

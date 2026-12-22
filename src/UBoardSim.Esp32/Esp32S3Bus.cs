@@ -13,7 +13,7 @@ namespace UBoardSim.Esp32;
 /// The ESP32-S3 memory map: 512 KB of internal SRAM seen as instruction RAM (0x40370000 to 0x403DFFFF) and data RAM
 /// (0x3FC88000 to 0x3FCFFFFF), the mask ROM (instruction bus 0x40000000, data bus 0x3FF00000), the RTC fast and slow
 /// memories, the external flash and PSRAM through the 512-entry cache MMU (data bus 0x3C000000, instruction bus
-/// 0x42000000), and the peripherals, which take only 32-bit accesses. Cache timing is not modeled.
+/// 0x42000000), and the peripherals, which take only 32-bit accesses.
 /// </summary>
 public sealed partial class Esp32S3Bus : IXtensaBus
 {
@@ -39,6 +39,9 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     public readonly byte[] RtcSlow = new byte[RtcSlowHigh - RtcSlowLow];
     public readonly byte[] Flash;
     public readonly byte[] Psram;
+    /// <summary>The time the caches and the peripheral bus make the cores wait.</summary>
+    public Esp32S3Timing Timing { get; }
+
     public readonly uint[] Mmu = Enumerable.Repeat(MmuInvalid, MmuEntries).ToArray();
     public Esp32S3Peripherals Peripherals { get; private set; }
 
@@ -67,6 +70,8 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Psram = new byte[psramSize];
         this.mac = mac;
         Peripherals = new Esp32S3Peripherals(mac);
+        Timing = new Esp32S3Timing(this);
+        Timing.Connect();
         Peripherals.Spi0.SetFlashSize(flashSize);
         Peripherals.Spi1.SetFlashSize(flashSize);
         ConnectStreams();
@@ -99,6 +104,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Peripherals.RouteUsbPhy();
         ConnectStreams();
         Array.Fill(Mmu, MmuInvalid);
+        Timing.Connect();
         CodeMapChanged?.Invoke();
         InterruptsDirty = true;
     }

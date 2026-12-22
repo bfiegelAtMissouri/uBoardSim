@@ -198,6 +198,54 @@ public sealed partial class Gpio : IEspDevice
 
     public bool Level(int pin) => Pins > pin && 0 != (Input & (1ul << pin));
 
+    /// <summary>How many ticks of the RTC slow clock a pin that read high goes on reading high after the last pull-up or output
+    /// lets it go, on the charge of the pin itself; 0 for a chip whose pins do not.</summary>
+    public int FloatingHold { get; init; }
+
+    // The pins that do so now, and when each stops; and those that something on the board drains at once.
+    ulong heldPins, floatingPins, drainedPins;
+    ulong slowTicks;
+    readonly ulong[] heldUntil = new ulong[Pins];
+
+    /// <summary>Something on the board, such as an LED, draws a pin's level down as soon as nothing drives the pin.</summary>
+    public void SetDrained(int pin) => drainedPins |= 1ul << pin;
+
+    void HoldFloating(ulong floating, ulong mask)
+    {
+        ulong released = floating & ~floatingPins & Input & mask;
+        floatingPins = (floatingPins & ~mask) | (floating & mask);
+        heldPins = (heldPins & (floating | ~mask)) | released;
+        for (; 0 != released; released &= released - 1)
+            heldUntil[BitOperations.TrailingZeroCount(released)] = slowTicks + (ulong)FloatingHold;
+    }
+
+    public ClockDomain? Clock => 0 < FloatingHold ? ClockDomain.RtcSlow : null;
+
+    public ulong? NextDeadline
+    {
+        get
+        {
+            if (0 == heldPins) return null;
+            ulong first = ulong.MaxValue;
+            for (ulong pins = heldPins; 0 != pins; pins &= pins - 1) first = Math.Min(first, heldUntil[BitOperations.TrailingZeroCount(pins)]);
+            return first > slowTicks ? first - slowTicks : 0;
+        }
+    }
+
+    public void Tick(ulong ticks)
+    {
+        slowTicks += ticks;
+        ulong ended = 0;
+        for (ulong pins = heldPins; 0 != pins; pins &= pins - 1)
+        {
+            int pin = BitOperations.TrailingZeroCount(pins);
+            if (heldUntil[pin] <= slowTicks) ended |= 1ul << pin;
+        }
+        if (0 == ended) return;
+        heldPins &= ~ended;
+        Resolve(ended);
+    }
+
     ulong boardPullUps;
 
     /// <summary>Turns on or off a pull-up resistor the board puts on a pin outside the chip, stronger than the pad's
@@ -207,6 +255,7 @@ public sealed partial class Gpio : IEspDevice
         if (Pins <= pin) return;
         ulong bit = 1ul << pin;
         boardPullUps = on ? boardPullUps | bit : boardPullUps & ~bit;
+        drainedPins |= bit; // the resistor leads to the supply, which is off when it does not pull up
         Resolve(bit);
     }
 
@@ -271,9 +320,10 @@ public sealed partial class Gpio : IEspDevice
     bool Resolve(ulong mask)
     {
         mask &= PinMask;
-        ulong passive = pullUp | boardPullUps | (FloatingHigh ? ~pullDown : 0);
         // An open-drain pin releases the pin for high.
         ulong enabled = Enable & ~(openDrainPins & Output);
+        if (0 < FloatingHold) HoldFloating(~(enabled | externalMask | pullUp | pullDown | boardPullUps | drainedPins) & PinMask, mask);
+        ulong passive = pullUp | boardPullUps | heldPins | (FloatingHigh ? ~pullDown : 0);
         ulong driven = (Output & enabled) | (passive & ~enabled);
         ulong levels = (externalLevels & externalMask) | (driven & ~externalMask);
         ulong changed = (Input ^ levels) & mask;

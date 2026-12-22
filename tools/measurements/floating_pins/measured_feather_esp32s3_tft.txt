@@ -1,0 +1,13 @@
+Feather ESP32-S3 TFT, FloatingPins (Arduino-ESP32 3.3.12), nothing wired. For each pin, microseconds until it read the other
+level after its pull-up was removed, its high output, its pull-down, and its low output; "-" for none in 300 ms.
+GPIO13 drives the red LED.
+
+FloatingPins
+GPIO5: 43893 44080 - -
+GPIO6: 111789 114080 - -
+GPIO9: 7582 7667 - -
+GPIO10: 84703 86962 - -
+GPIO11: 66658 67621 - -
+GPIO12: 16524 16761 - -
+GPIO13: 2 2 - -
+end

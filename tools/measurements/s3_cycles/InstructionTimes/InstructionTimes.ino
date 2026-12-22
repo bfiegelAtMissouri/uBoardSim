@@ -11,6 +11,8 @@ extern "C" void Cache_Invalidate_DCache_All(void);
 
 asm(".section .iram1.leaves,\"ax\"\n.align 4\n.global LeafWindowed\nLeafWindowed: entry a1,16\n retw.n\n.align 4\n.global LeafPlain\nLeafPlain: ret.n\n.text");
 
+extern "C" { extern const uint32_t CachedTable[4096]; const uint32_t __attribute__((aligned(32))) CachedTable[4096] = {1, 2, 3}; }
+
 typedef uint32_t (*Measurement)(uint32_t *memory);
 struct Row { const char *name; Measurement run; int repeats; };
 static uint32_t DRAM_ATTR memory[16];
@@ -98,15 +100,85 @@ MEASURE(m72, "", "olt.s b0,f0,f1", 64)
 MEASURE(m73, "", "olt.s b0,f0,f1\n bt b0,1f\n1:", 32)
 MEASURE(m74, "", "mov.s f2,f1", 64)
 MEASURE(m75, "", "div0.s f2,f1", 64)
-MEASURE(m76, "movi a10,0x6000403C\n movi a11,0\n", "l32i a8,a10,0", 32)
-MEASURE(m77, "movi a10,0x6000400C\n movi a11,0\n", "s32i a11,a10,0", 32)
-MEASURE(m78, "movi a10,0x6000400C\n movi a11,0\n", "memw\n s32i a11,a10,0", 32)
-MEASURE(m79, "movi a10,0x60023000\n movi a11,0\n", "l32i a8,a10,0", 32)
-MEASURE(m80, "movi a10,0x60008010\n movi a11,0\n", "l32i a8,a10,0", 32)
-MEASURE(m81, "movi a10,0x6000001C\n movi a11,0\n", "l32i a8,a10,0", 32)
-MEASURE(m82, "movi a10,0x600C0060\n movi a11,0\n", "l32i a8,a10,0", 32)
-MEASURE(m83, "movi a10,0x600FE010\n movi a11,0\n", "l32i a8,a10,0", 32)
-MEASURE(m84, "movi a10,0x50000010\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m76, "", "l32i.n a8,%2,0\n s32i.n a8,%2,8", 32)
+MEASURE(m77, "", "l32i.n a8,%2,0\n beqz a8,1f\n1:", 32)
+MEASURE(m78, "s32i %2,%2,0\n", "l32i.n a8,%2,0\n s32i.n %4,a8,8", 32)
+MEASURE(m79, "movi a8,0\n", "addi.n a9,a8,0\n bnez a9,1f\n1:", 32)
+MEASURE(m80, "", "ssl %4\n l32i.n a8,%2,0", 32)
+MEASURE(m81, "", "mov.n a9,%2\n l32i.n a8,a9,0", 32)
+MEASURE(m82, "", "mull a8,%3,%4\n s32i.n a8,%2,0", 32)
+MEASURE(m83, "", "mul16u a8,%3,%4\n _add %3,a8,%4", 32)
+MEASURE(m84, "", "muluh a8,%3,%4\n _add %3,a8,%4", 32)
+MEASURE(m85, "", "mull a8,%3,%4\n mull a9,a8,%4", 32)
+MEASURE(m86, "movi a10,1000\n movi a11,3\n", "quou a8,a10,a11\n add.n a9,a8,a8", 32)
+MEASURE(m87, "movi a10,1000\n movi a11,3\n", "remu a8,a10,a11\n add.n a9,a8,a8", 32)
+MEASURE(m88, "", "movi a8,0x12345678\n _nop\n _nop\n _nop", 16)
+MEASURE(m89, "", "movi a8,0x12345678\n nop.n\n nop.n", 32)
+MEASURE(m90, "", "movi a8,0x12345678\n nop.n\n nop.n\n nop.n\n nop.n", 32)
+MEASURE(m91, "", "movi a8,0x12345678\n add.n a9,a8,a8\n nop.n", 32)
+MEASURE(m92, "", "moveqz.s f2,f1,%4", 64)
+MEASURE(m93, "", "mov.s f2,f1\n add.s f3,f2,f1", 32)
+MEASURE(m94, "", "abs.s f2,f1\n add.s f3,f2,f1", 32)
+MEASURE(m95, "", "add.s f2,f0,f1\n mov.s f3,f2", 32)
+MEASURE(m96, "", "add.s f2,f0,f1\n olt.s b0,f2,f1", 32)
+MEASURE(m97, "", "add.s f2,f0,f1\n trunc.s a8,f2,0", 32)
+MEASURE(m98, "", "madd.s f0,f1,f1", 32)
+MEASURE(m99, "", "madd.s f0,f0,f1", 32)
+MEASURE(m100, "", "add.s f0,f2,f1\n madd.s f0,f2,f1", 32)
+MEASURE(m101, "", "wfr f2,%4\n add.s f3,f2,f1", 32)
+MEASURE(m102, "", "float.s f2,%4,0\n nop.n\n nop.n\n add.s f3,f2,f1", 32)
+MEASURE(m103, "", "trunc.s a8,f1,0\n nop.n\n add.n a9,a8,a8", 32)
+MEASURE(m104, "", "olt.s b0,f0,f1\n movf a8,%3,b0", 32)
+MEASURE(m105, "", "divn.s f2,f1,f0", 32)
+MEASURE(m106, "", "maddn.s f0,f1,f1", 32)
+MEASURE(m107, "", "s32i.n %4,%2,0\n memw\n l32i.n a8,%2,0", 32)
+MEASURE(m108, "", "s32i.n %4,%2,0\n nop.n\n nop.n\n nop.n\n nop.n\n memw", 32)
+MEASURE(m109, "", "l32ai a8,%2,0", 32)
+MEASURE(m110, "", "s32ri %4,%2,0", 32)
+MEASURE(m111, "", "esync", 32)
+MEASURE(m112, "", "dsync", 32)
+MEASURE(m113, "", "extw", 32)
+MEASURE(m114, "rsr a8,ps\n", "wsr a8,ps\n rsync", 32)
+MEASURE(m115, "", "call4 LeafWindowed", 32)
+MEASURE(m116, "", "call12 LeafWindowed", 32)
+MEASURE(m117, "", "movi a8,1f\n jx a8\n .align 4\n1:", 16)
+MEASURE(m118, "movi a8,1\n", "bnez a8,1f\n _nop\n _nop\n _nop\n1:", 32)
+MEASURE(m119, "movi a8,100\n", "loop a8,1f\n _nop\n1:", 4)
+MEASURE(m120, "movi a8,100\n", "loop a8,1f\n nop.n\n _nop\n _nop\n1:", 4)
+MEASURE(m121, "movi a10,CachedTable\n", "l32i.n a8,a10,0\n l32i.n a9,a10,4", 32)
+MEASURE(m122, "movi a10,CachedTable\n", "l32i.n a8,a10,0\n add.n a9,a8,a8", 32)
+MEASURE(m123, "movi a10,CachedTable\n", "l32i.n a8,a10,0\n nop.n\n add.n a9,a8,a8", 32)
+MEASURE(m124, "movi a10,CachedTable\n", "l32i.n a8,a10,0\n nop.n\n nop.n\n nop.n\n add.n a9,a8,a8", 32)
+MEASURE(m125, "movi a10,CachedTable\n", "l8ui a8,a10,1", 32)
+MEASURE(m126, "movi a10,LeafWindowed\n", "l32i.n a8,a10,0", 32)
+MEASURE(m127, "movi a10,LeafWindowed\n", "l32i.n a8,a10,0\n add.n a9,a8,a8", 32)
+MEASURE(m128, "movi a10,0\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m129, "movi a10,1\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m130, "movi a10,3\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m131, "movi a10,16\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m132, "movi a10,255\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m133, "movi a10,65535\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m134, "movi a10,16777215\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m135, "movi a10,4294967295\n movi a11,3\n", "quou a8,a10,a11", 32)
+MEASURE(m136, "movi a10,4294967295\n movi a11,1\n", "quou a8,a10,a11", 32)
+MEASURE(m137, "movi a10,4294967295\n movi a11,65535\n", "quou a8,a10,a11", 32)
+MEASURE(m138, "movi a10,4294967295\n movi a11,2147483647\n", "quou a8,a10,a11", 32)
+MEASURE(m139, "movi a10,1000\n movi a11,1000\n", "quou a8,a10,a11", 32)
+MEASURE(m140, "movi a10,1000\n movi a11,7\n", "quou a8,a10,a11", 32)
+MEASURE(m141, "movi a10,1000\n movi a11,100\n", "quou a8,a10,a11", 32)
+MEASURE(m142, "movi a10,1000\n movi a11,7\n", "quos a8,a10,a11", 32)
+MEASURE(m143, "movi a10,-1000\n movi a11,7\n", "quos a8,a10,a11", 32)
+MEASURE(m144, "movi a10,1000\n movi a11,-7\n", "quos a8,a10,a11", 32)
+MEASURE(m145, "movi a10,-1000\n movi a11,-7\n", "quos a8,a10,a11", 32)
+MEASURE(m146, "movi a10,0x6000403C\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m147, "movi a10,0x6000400C\n movi a11,0\n", "s32i a11,a10,0", 32)
+MEASURE(m148, "movi a10,0x6000400C\n movi a11,0\n", "memw\n s32i a11,a10,0", 32)
+MEASURE(m149, "movi a10,0x60023000\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m150, "movi a10,0x60008010\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m151, "movi a10,0x6000001C\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m152, "movi a10,0x600C0060\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m153, "movi a10,0x600FE010\n movi a11,0\n", "l32i a8,a10,0", 32)
+MEASURE(m154, "movi a10,0x50000010\n movi a11,0\n", "l32i a8,a10,0", 32)
 
 static const Row rows[] = {
   {"empty", m0, 1},
@@ -185,15 +257,85 @@ static const Row rows[] = {
   {"olt.s, bt", m73, 32},
   {"mov.s", m74, 64},
   {"div0.s", m75, 64},
-  {"GPIO_IN read", m76, 32},
-  {"GPIO_OUT_W1TC write", m77, 32},
-  {"GPIO_OUT_W1TC write, memw", m78, 32},
-  {"SYSTIMER read", m79, 32},
-  {"RTC_CNTL read", m80, 32},
-  {"UART0 status read", m81, 32},
-  {"SYSTEM read", m82, 32},
-  {"RTC fast memory read", m83, 32},
-  {"RTC slow memory read", m84, 32},
+  {"l32i, s32i its value", m76, 32},
+  {"l32i, beqz", m77, 32},
+  {"l32i, s32i at it", m78, 32},
+  {"addi, bnez not taken", m79, 32},
+  {"ssl, l32i", m80, 32},
+  {"addi, l32i at it", m81, 32},
+  {"mull, s32i its value", m82, 32},
+  {"mul16u, use", m83, 32},
+  {"muluh, use", m84, 32},
+  {"mull, mull", m85, 32},
+  {"quou, use", m86, 32},
+  {"remu, use", m87, 32},
+  {"l32r, 3 nops", m88, 16},
+  {"l32r, 2 narrow", m89, 32},
+  {"l32r, 4 narrow", m90, 32},
+  {"l32r, use", m91, 32},
+  {"moveqz.s", m92, 64},
+  {"mov.s, use", m93, 32},
+  {"abs.s, use", m94, 32},
+  {"add.s, mov.s", m95, 32},
+  {"add.s, olt.s", m96, 32},
+  {"add.s, trunc.s", m97, 32},
+  {"madd.s accumulator only", m98, 32},
+  {"madd.s its product", m99, 32},
+  {"add.s, madd.s accumulator", m100, 32},
+  {"wfr, use", m101, 32},
+  {"float.s 2 nops use", m102, 32},
+  {"trunc.s, nop, use", m103, 32},
+  {"olt.s, movf", m104, 32},
+  {"divn.s", m105, 32},
+  {"maddn.s chained", m106, 32},
+  {"s32i, memw, l32i", m107, 32},
+  {"s32i, 4 nops, memw", m108, 32},
+  {"l32ai", m109, 32},
+  {"s32ri", m110, 32},
+  {"esync", m111, 32},
+  {"dsync", m112, 32},
+  {"extw", m113, 32},
+  {"wsr ps", m114, 32},
+  {"call4, entry, retw", m115, 32},
+  {"call12, entry, retw", m116, 32},
+  {"jx", m117, 16},
+  {"branch 2 past a nop", m118, 32},
+  {"loop of 1, 100 times", m119, 4},
+  {"loop of 8 bytes, 100 times", m120, 4},
+  {"flash hit, l32i apart", m121, 32},
+  {"flash hit, use", m122, 32},
+  {"flash hit, nop, use", m123, 32},
+  {"flash hit, 3 nops, use", m124, 32},
+  {"flash hit, l8ui", m125, 32},
+  {"IRAM as data, l32i", m126, 32},
+  {"IRAM as data, use", m127, 32},
+  {"quou 0x0 by 0x3", m128, 32},
+  {"quou 0x1 by 0x3", m129, 32},
+  {"quou 0x3 by 0x3", m130, 32},
+  {"quou 0x10 by 0x3", m131, 32},
+  {"quou 0xff by 0x3", m132, 32},
+  {"quou 0xffff by 0x3", m133, 32},
+  {"quou 0xffffff by 0x3", m134, 32},
+  {"quou 0xffffffff by 0x3", m135, 32},
+  {"quou 0xffffffff by 0x1", m136, 32},
+  {"quou 0xffffffff by 0xffff", m137, 32},
+  {"quou 0xffffffff by 0x7fffffff", m138, 32},
+  {"quou 0x3e8 by 0x3e8", m139, 32},
+  {"quou 0x3e8 by 0x7", m140, 32},
+  {"quou 0x3e8 by 0x64", m141, 32},
+  {"quos 1000 by 7", m142, 32},
+  {"quos -1000 by 7", m143, 32},
+  {"quos 1000 by -7", m144, 32},
+  {"quos -1000 by -7", m145, 32},
+  {"GPIO_IN read", m146, 32},
+  {"GPIO_OUT_W1TC write", m147, 32},
+  {"GPIO_OUT_W1TC write, memw", m148, 32},
+  {"SYSTIMER read", m149, 32},
+  {"RTC_CNTL read", m150, 32},
+  {"UART0 status read", m151, 32},
+  {"SYSTEM read", m152, 32},
+  {"RTC fast memory read", m153, 32},
+  {"RTC slow memory read", m154, 32},
 };
 
 // 16 KB of code in the flash: 512 cache lines of 32 bytes.
@@ -202,7 +344,6 @@ static uint32_t __attribute__((noinline, aligned(32))) FlashCode() {
   asm volatile("rsr %0,ccount\n j 2f\n .align 32\n2: .rept 2720\n _nop\n .endr\n rsr %1,ccount" : "=&a"(start), "=&a"(end));
   return end - start;
 }
-static const uint32_t __attribute__((aligned(32))) table[4096] = {1, 2, 3};
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
 static uint32_t IRAM_ATTR __attribute__((noinline)) Walk(volatile uint32_t *from, int words, int step, bool store) {
@@ -247,7 +388,7 @@ void loop() {
   }
   uint32_t cold = ColdCode(true), warm = ColdCode(false);
   Serial.printf("code in flash, 2720 nops: cold %lu, warm %lu\n", (unsigned long)cold, (unsigned long)warm);
-  volatile uint32_t *flash = const_cast<uint32_t *>(table);
+  volatile uint32_t *flash = const_cast<uint32_t *>(CachedTable);
   cold = ColdWalk(flash, 4096, 1, false);
   warm = Walk(flash, 4096, 1, false);
   Serial.printf("flash, 4096 words in order: cold %lu, warm %lu\n", (unsigned long)cold, (unsigned long)warm);

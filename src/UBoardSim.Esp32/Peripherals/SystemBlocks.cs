@@ -206,7 +206,16 @@ public sealed class Extmem : IEspDevice
         };
     }
 
-    public WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
+    /// <summary>Called after a write that sets a cache up or starts its invalidation or write-back, with the register's
+    /// offset.</summary>
+    public Action<uint>? CacheControlled { get; set; }
+
+    public WriteEffect Write(uint offset, uint value)
+    {
+        var effect = Ram.Write(offset, value);
+        if (offset is 0 or 0x28 or 0x60 or 0x88) CacheControlled?.Invoke(offset);
+        return effect;
+    }
 }
 
 /// <summary>The WDEV (radio) block: only its random number register is modeled (xorshift64), at 0x7C on the

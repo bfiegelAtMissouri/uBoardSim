@@ -64,14 +64,18 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         Bus = new Esp32S3Bus(flashSize, psramSize, mac ?? [0x7C, 0xDF, 0xA1, 0x00, 0x00, 0x01]);
         Cores =
         [
-            new XtensaCpu(Bus) { ProcessorId = 0xCDCD, HasPie = true },
-            new XtensaCpu(Bus) { ProcessorId = 0xABAB, HasPie = true },
+            new XtensaCpu(Bus) { ProcessorId = 0xCDCD, HasPie = true, Timing = Bus.Timing },
+            new XtensaCpu(Bus) { ProcessorId = 0xABAB, HasPie = true, Timing = Bus.Timing },
         ];
         Execution = new CoreExecutionControl(2, address => XtensaDebugSupport.IsBreakInstruction(address, DebugRead));
         foreach (var core in Cores) core.Reset();
         Bus.CodeMapChanged += () =>
         {
             foreach (var core in Cores) core.InvalidateCode();
+        };
+        Bus.Timing.Changed += () =>
+        {
+            foreach (var core in Cores) core.ForgetLines();
         };
         ConnectConsoles();
     }
@@ -113,6 +117,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     public void Reset(uint cause = RtcControl.ResetPowerOn)
     {
         Bus.Reset(cause);
+        Array.Clear(ahead);
         foreach (var core in Cores)
         {
             core.Reset();
@@ -183,6 +188,9 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         return total / Esp32S3Peripherals.CpuHz;
     }
 
+    // The cycles by which each core's last instruction passed the end of its turn, which its next turn is shorter by.
+    readonly int[] ahead = new int[2];
+
     enum CoreState { Running, Held, Reset }
 
     CoreState StateOf(int core)
@@ -227,7 +235,8 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             {
                 if (1 == c && !core1Running) continue;
                 var core = Cores[c];
-                for (int i = 0; turn > i;)
+                int i = ahead[c];
+                while (turn > i)
                 {
                     if (Bus.InterruptsDirty) UpdateInterruptLines();
                     if (core.Waiting)
@@ -245,11 +254,13 @@ public sealed class Esp32S3 : IXtensaDebugTarget
                         continue;
                     }
                     if (Execution.HaltBefore(c, core.Pc)) break;
+                    long before = core.Cycles;
                     core.Step();
-                    ++i;
+                    i += (int)(core.Cycles - before);
                     Execution.AfterStep(c);
                     if (Execution.Halted) break;
                 }
+                ahead[c] = Math.Max(0, i - turn);
             }
             cycles = Quantum;
         }

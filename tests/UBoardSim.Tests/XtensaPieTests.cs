@@ -136,10 +136,10 @@ public class XtensaPieTests
         int length = XtensaDecoder.LengthOf((byte)word);
         for (int k = 0; length > k; ++k) bus.Ram[Code - XtensaTestBus.RamStart + k] = (byte)(word >> (8 * k));
         cpu.Pc = Code;
-        long before = cpu.Instructions;
+        long before = cpu.Cycles;
         cpu.Step();
         Assert.Equal(Code + (uint)length, cpu.Pc);
-        Assert.Equal(before + 1, cpu.Instructions);
+        Assert.Equal(before + 1, cpu.Cycles);
     }
 
     /// <summary>Executes one instruction at Code that must take the exception <paramref name="cause"/>.</summary>

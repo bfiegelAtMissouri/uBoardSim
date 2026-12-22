@@ -511,10 +511,10 @@ public class CircuitPythonAudioTests
         for (double t = 0; 12 > t && !serial.ToString().Contains("stopped"); t += 0.05) board.RunSeconds(0.05);
         Assert.Contains("stopped", serial.ToString());
         // 8000 frames a second for as long as it played (half a second, and the redrawing of the display that play() lets
-        // through), give or take the buffers in flight at the start and the stop.
+        // through), give or take the buffers in flight at the start and the stop, less the time play() takes to start.
         int microseconds = int.Parse(System.Text.RegularExpressions.Regex.Match(serial.ToString(), @"played (\d+) us").Groups[1].Value);
         Assert.InRange(microseconds, 500_000, 620_000);
-        Assert.InRange(frames.Count, microseconds * 0.008 - 100, microseconds * 0.008 + 100);
+        Assert.InRange(frames.Count, microseconds * 0.008 - 200, microseconds * 0.008 + 100);
         int[] wave = [0, 1000, 2000, -1000, -2000, 3000, 4000, -4000];
         int start = Enumerable.Range(0, frames.Count - 1).First(i => 0 == frames[i][0] && 1000 == frames[i + 1][0]);
         for (int i = 0; 64 > i; ++i) Assert.Equal([wave[i % 8], wave[i % 8]], frames[start + i]);
