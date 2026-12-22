@@ -9,8 +9,8 @@ using UBoardSim.Core.Boards;
 namespace UBoardSim.Tests;
 
 /// <summary>
-/// The bits of the I/O registers, against what an ATmega328P and an ATtiny2313A read back (tools/measurements/m328_audit and
-/// t2313_audit): each register is written and read as those programs did, with two cycles for each ST and LD.
+/// The bits of the I/O registers, against what an ATmega328P, an ATtiny2313A, and an ATtiny84A read back
+/// (tools/measurements/m328_audit, t2313_audit, and t84_audit): each register is written and read as those programs did, with two cycles for each ST and LD.
 /// </summary>
 public class AvrRegisterBitsTests
 {
@@ -144,6 +144,45 @@ public class AvrRegisterBitsTests
             Compare($"0x{address:X2} {name}", (Hex(match.Groups[2].Value), Hex(match.Groups[3].Value)), read);
         }
         AssertAllCompared(42);
+    }
+
+    [Fact(DisplayName = "ATtiny84A: every register reads back the bits a chip's did after a write of 1s and of 0")]
+    public void Attiny84A()
+    {
+        var board = new AttinyX4Chip(AvrChipConfigs.Attiny84, 8_000_000);
+        Write(board, 0x46, 0x80); // CLKPR: as the program, 8 MHz
+        Write(board, 0x46, 0);
+        foreach (string line in Measured("t84_audit", "measured_attiny84a.txt"))
+        {
+            var match = Regex.Match(line, @"^(\w\w): \w\w (\w\w) (\w\w)$");
+            if (!match.Success)
+            {
+                continue;
+            }
+            int address = 0x20 + Hex(match.Groups[1].Value);
+            byte ones = address switch { 0x3C => 0xF9, 0x46 => 0x7F, _ => 0xFF }; // EECR without EEPE and EEMPE; CLKPR without CLKPCE
+            byte before = Read(board, address);
+            var read = (WriteAndRead(board, address, ones), WriteAndRead(board, address, 0));
+            Write(board, address, before);
+            // ACO is the level on the comparator's open pins.
+            Compare($"0x{address:X2}", (Hex(match.Groups[2].Value), Hex(match.Groups[3].Value)), read, (byte)(0x28 == address ? ~ACO : 0xFF));
+        }
+        AssertAllCompared(53);
+    }
+
+    [Theory(DisplayName = "ATtiny24/44/84 data space past its end, as an ATtiny84A measured: SRAM repeats, and the whole space at the next power of 2")]
+    [InlineData(0x25F, 0x400)]
+    [InlineData(0x15F, 0x200)]
+    [InlineData(0xDF, 0x100)]
+    public void AttinyX4DataSpaceRepeats(int end, int period)
+    {
+        var config = 0x25F == end ? AvrChipConfigs.Attiny84 : 0x15F == end ? AvrChipConfigs.Attiny44 : AvrChipConfigs.Attiny24;
+        var chip = new AttinyX4Chip(config, 8_000_000);
+        chip.Cpu.WriteData(end - 6, 0xA2);
+        Assert.Equal(0xA2, chip.Cpu.ReadData(end - 6 + period));
+        Assert.Equal(0xA2, chip.Cpu.ReadData(end - 6 + 2 * period));
+        chip.Cpu.WriteData(0x70, 0x0A);
+        Assert.Equal(0x0A, chip.Cpu.ReadData(end + 0x11));
     }
 
     [Fact(DisplayName = "ATtiny2313A: WDE and WDP3:0 take a write without WDCE, WDE stays set without it, and USICLK is stored with USICS1")]

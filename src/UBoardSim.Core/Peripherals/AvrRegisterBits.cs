@@ -86,13 +86,12 @@ public static class AvrRegisterBitsConfigs
             [0x5B] = new(0x60), // GIMSK
         });
 
-    /// <summary>The ATtiny24/44/84's: not measured, from avr-libc's header as the ATtiny25/45/85's.</summary>
+    /// <summary>The ATtiny24/44/84's, as an ATtiny84A measured (tools/measurements/t84_audit).</summary>
     public static readonly IReadOnlyDictionary<int, AvrRegisterBits> AttinyX4 = Table(
-        reserved: [],
+        reserved: [(0x22, 0x22), (0x29, 0x2A), (0x31, 0x31)],
         new()
         {
             [0x20] = new(0x0F), // PRR
-            [0x23] = new(0xD7), // ADCSRB
             [0x2C] = new(0x27), // TIMSK1
             [0x3F] = new(0x01), // EEARH
             [0x40] = new(0x0F), // PCMSK1
@@ -102,6 +101,7 @@ public static class AvrRegisterBitsConfigs
             [0x53] = new(0xCF), // TCCR0B
             [0x59] = new(0x07), // TIMSK0
             [0x5B] = new(0x70), // GIMSK
+            [0x5E] = new(0x03), // SPH
         });
 
     /// <summary>The ATmega2560's: not measured, from avr-libc's header as the ATtiny25/45/85's, and the datasheet's EEAR and

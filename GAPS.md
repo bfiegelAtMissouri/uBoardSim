@@ -166,11 +166,12 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   and 4313. The other chips use the datasheets' typical times.
 - **G23. The data space past its end.** Measured on an ATtiny2313A (`tools/measurements/t2313_audit`): 0xE0 to 0xFF
   repeat SRAM from 0x60, and 0x100 and up repeat the first 256 bytes, registers and I/O included, for reads and
-  writes; the simulator does the same on the ATtiny2313A. Not measured on the other chips, where the simulator reads
-  0 past the end and writes nothing.
-- **G24. Register bits not measured.** An ATmega328P (`tools/measurements/m328_audit`) and an ATtiny2313A
-  (`tools/measurements/t2313_audit`) showed which bits of each register store a write. The ATmega2560, ATtiny25/45/85, and
-  ATtiny24/44/84 take theirs from avr-libc's headers, which cannot show a reserved bit that stores (as the ATmega328P's PRR
+  writes. On an ATtiny84A (`tools/measurements/t84_audit`) SRAM repeats from 0x260 and the whole space every 0x400, for
+  reads. The simulator does the same on the ATtiny2313A and, each at the next power of 2 past its end, the
+  ATtiny24/44/84. Not measured on the other chips, where the simulator reads 0 past the end and writes nothing.
+- **G24. Register bits not measured.** An ATmega328P (`tools/measurements/m328_audit`), an ATtiny2313A
+  (`tools/measurements/t2313_audit`), and an ATtiny84A (`tools/measurements/t84_audit`, for the ATtiny24/44/84) showed which
+  bits of each register store a write. The ATmega2560 and ATtiny25/45/85 take theirs from avr-libc's headers, which cannot show a reserved bit that stores (as the ATmega328P's PRR
   bit 4 does); reserved addresses store what is written there, and nothing on the ATmega328P. The ATmega48PA, 88PA, and 168PA are
   taken as the ATmega328P. RXB8 with an empty receive buffer was measured only before any character came. At the start of a
   program an ATmega328P's reserved addresses read the byte the bus last carried, where the simulator reads 0.

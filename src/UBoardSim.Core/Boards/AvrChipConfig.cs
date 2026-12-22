@@ -133,7 +133,7 @@ public sealed record AvrChipConfig
     /// ATmega328P and ATmega2560, and the ATtiny24/44/84 from an ATtiny84A); see <see cref="Cpu.AvrUndefinedOpcodes"/>.</summary>
     public AvrUndefinedOpcodes UndefinedOpcodes { get; init; }
 
-    /// <summary>The period at which the data space repeats past its end, as measured (the ATtiny2313A: 0x100), or 0
+    /// <summary>The period at which the data space repeats past its end, as measured (the ATtiny2313A: 0x100, the ATtiny84A: 0x400), or 0
     /// where that was not measured; see <see cref="Cpu.AvrCpu.DataSpaceRepeat"/>.</summary>
     public int DataSpaceRepeat { get; init; }
 
@@ -389,7 +389,8 @@ public static class AvrChipConfigs
     /// sizes. SRAM starts at 0x60. The fuses choose the clock (<see cref="AvrClockSource.AttinyX4"/>): XTAL1 is PB0,
     /// XTAL2 PB1, and CLKO PB2. The power-on reset thresholds are the typical values of the ATtiny24A/44A/84A's
     /// (1.4 V rising, 1.3 V falling). The undefined opcodes and DWDR are as an ATtiny84A measured them
-    /// (tools/measurements/g19_attiny): the three share a core and differ only in memory.
+    /// (tools/measurements/g19_attiny), and the registers' bits and the data space's repeating (tools/measurements/t84_audit):
+    /// the three share a core and differ only in memory.
     /// </summary>
     private static AvrChipConfig AttinyX4(string name, int flashBytes, int sramAndEepromBytes,
         IReadOnlyList<byte> signature) => new()
@@ -402,6 +403,7 @@ public static class AvrChipConfigs
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
         RegisterBits = AvrRegisterBitsConfigs.AttinyX4,
+        DataSpaceRepeat = (int)System.Numerics.BitOperations.RoundUpToPowerOf2(0x60 + (uint)sramAndEepromBytes),
         Ports = [AttinyX4Configs.PortA, AttinyX4Configs.PortB],
         PortLetters = "AB",
         Timers = [AttinyX4Configs.Timer0, AttinyX4Configs.Timer1],
@@ -419,7 +421,7 @@ public static class AvrChipConfigs
         ClockPins = new(new(AttinyX4Configs.PortB.PORT, 0), new(AttinyX4Configs.PortB.PORT, 1),
             new(AttinyX4Configs.PortB.PORT, 2)),
         ResetPin = new(AttinyX4Configs.PortB.PORT, 3),
-        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32),
+        SelfProgramming = AvrSelfProgrammingConfigs.Attiny(2048 == flashBytes ? 16 : 32) with { StoresBit7 = true },
         SerialProgramming = new()
         {
             Mosi = new(AttinyX4Configs.PortA.PORT, 6), Miso = new(AttinyX4Configs.PortA.PORT, 5),
