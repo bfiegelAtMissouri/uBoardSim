@@ -136,11 +136,14 @@ public sealed class AvrMcuControl
                 }
             }
 
-            if (hasBods && 0 != (value & BODS) && 0 != (value & BODSE))
+            if (hasBods && 0 != (value & BODSE))
             {
-                bodseUntil = cpu.Cycles + TimedWindowCycles;
                 stored |= BODSE;
                 cpu.Events.Add(() => MCUCR.Clear(BODSE), TimedWindowCycles);
+                if (0 != (value & BODS))
+                {
+                    bodseUntil = cpu.Cycles + TimedWindowCycles;
+                }
             }
             else if (hasBods && 0 != (value & BODS) && cpu.Cycles < bodseUntil)
             {
@@ -202,8 +205,8 @@ public sealed class AvrMcuControl
 
     public bool JtagEnabled => jtagFuseProgrammed && 0 != config.JtagPort && !MCUCR.Has(JTD);
 
-    /// <summary>BODS and BODSE in their own register (BODCR): the same timed sequence as in MCUCR, and the other bits
-    /// read 0.</summary>
+    /// <summary>BODS and BODSE in their own register (BODCR): the same timed sequence as in MCUCR, but BODSE and the
+    /// other bits read 0, as an ATtiny2313A measured (tools/measurements/t2313_audit).</summary>
     private void AttachBodsRegister(AvrRegister register)
     {
         register.OnWrite(value =>
@@ -212,8 +215,6 @@ public sealed class AvrMcuControl
             if (0 != (value & BODS) && 0 != (value & BODSE))
             {
                 bodseUntil = cpu.Cycles + TimedWindowCycles;
-                stored |= BODSE;
-                cpu.Events.Add(() => register.Clear(BODSE), TimedWindowCycles);
             }
             else if (0 != (value & BODS) && cpu.Cycles < bodseUntil)
             {

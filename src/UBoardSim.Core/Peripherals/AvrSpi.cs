@@ -180,9 +180,7 @@ public sealed class AvrSpi
         {
             if (!SPCR.Has(SPE))
             {
-                // SPI not enabled: no transfer; the CPU stores the value in SPDR.
-                SPDR.Value = value;
-                return;
+                return; // no transfer; a read of SPDR is of the receive buffer, which a write does not change
             }
             ClearFlagsAfterStatusRead();
             if (transmissionActive)

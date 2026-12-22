@@ -226,6 +226,10 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         var flash = new ushort[chip.FlashBytes / 2];
         Array.Fill(flash, (ushort)0xFFFF);
         Io = new AvrDataSpace(chip.SramBytes, chip.RegisterSpace) { Repeat = chip.DataSpaceRepeat };
+        foreach (var (address, bits) in chip.RegisterBits)
+        {
+            Io[address].WritableBits = bits.Writable;
+        }
         Cpu = new AvrCpu(flash, Io)
         {
             HalveVectorAddresses = chip.HalveVectorAddresses,
@@ -550,8 +554,9 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
 
     /// <summary>
     /// Takes the pins that the fuses give to other functions from their ports: XTAL1 and XTAL2 for a crystal (XTAL1
-    /// alone for an external clock), which read 0, and RESET unless RSTDISBL is programmed, whose DDRx, PORTx, and PINx
-    /// bits read 0.
+    /// alone for an external clock), which read 0, and RESET unless RSTDISBL is programmed, whose PINx bit
+    /// reads 0, and its DDRx and PORTx bits too unless the chip stores them
+    /// (<see cref="AvrChipConfig.StoresResetPinBits"/>).
     /// </summary>
     private void ApplyFusePins()
     {
@@ -566,7 +571,7 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         }
         if (Chip.ResetPin is { } resetPin && Cpu.GpioByPort.TryGetValue(resetPin.Port, out var resetPort))
         {
-            resetPort.SetPinUnavailable(resetPin.Pin, !Fuses.ResetDisabled);
+            resetPort.SetPinUnavailable(resetPin.Pin, !Fuses.ResetDisabled, Chip.StoresResetPinBits);
         }
     }
 
@@ -586,10 +591,11 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
     /// </summary>
     public AvrDigitalPin? ClockOutputPin { get; private set; }
 
-    /// <summary>The frequency on CLKO, in hertz: the system clock, or 0 in power-down and power-save, where the
-    /// oscillator stops, and with CKOUT unprogrammed.</summary>
+    /// <summary>The frequency on CLKO, in hertz: the system clock, or 0 with CKOUT unprogrammed and in every
+    /// sleep mode but idle and ADC noise reduction. In standby and extended standby the oscillator runs, but an ATmega328P put
+    /// out no clock (tools/measurements/v3_clko).</summary>
     public double ClockOutputHz => null == ClockOutputPin
-        || PowerManagement.SleepKind is AvrPowerManagement.PowerDown or AvrPowerManagement.PowerSave
+        || PowerManagement.SleepKind is not (null or AvrPowerManagement.Idle or AvrPowerManagement.AdcNoiseReduction)
         || (HeldInReset && !Chip.ClockOutputInReset)
         ? 0
         : Clock.Frequency;
@@ -831,6 +837,10 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         Cpu.Reset();
         Cpu.Data.Clear(0x20, Io.SramStart - 0x20);
         Io[Chip.MCUSR].Value = mcusr;
+        foreach (var (address, bits) in Chip.RegisterBits)
+        {
+            Io[address].Value = bits.AtReset;
+        }
         Cpu.SP = Cpu.Data.Length - 1;
         Cpu.PC = Fuses.BootReset ? Fuses.BootStartWord : 0; // BOOTRST: reset to the boot loader section
         McuControl.Reset();

@@ -230,10 +230,11 @@ public sealed partial class AvrTwi
             TWSR.Value = (byte)((oldValue & TWS_MASK) | (value & TWPS_MASK));
         });
 
-        // TWDR can be written only while TWINT is set; a write at another time sets TWWC and is ignored.
+        // TWDR can be written only while TWINT is set; a write at another time, with TWEN 0 too, sets TWWC
+        // and is ignored.
         TWDR.OnWrite(value =>
         {
-            if (!TWCR.Has(TWINT) && TWCR.Has(TWEN))
+            if (!TWCR.Has(TWINT))
             {
                 TWCR.Set(TWWC);
                 return;
@@ -251,6 +252,7 @@ public sealed partial class AvrTwi
         TakeOverPins(false);
         TWSR.Value = StatusIdle;
         TWCR.Value = 0;
+        TWDR.Value = 0xFF;
         WasReset?.Invoke();
     }
 

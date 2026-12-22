@@ -505,7 +505,7 @@ public class TwiTests
         cpu.Tick(); // START in progress: TWINT clear
         cpu.WriteData(TWDR, 0x44);
         Assert.Equal(TWWC, cpu.Data[TWCR] & TWWC);
-        Assert.Equal(0, cpu.Data[TWDR]);
+        Assert.Equal(0xFF, cpu.Data[TWDR]); // the reset value
 
         twi.CompleteStart();
         cpu.WriteData(TWDR, 0x44);

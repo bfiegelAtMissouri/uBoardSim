@@ -16,7 +16,7 @@ audited.
    delays, programming interfaces, and instruction availability.
 
 A register with no hook is a gap unless it is plain storage. These have no hook and are not gaps: GPIOR0 to GPIOR2,
-EEDR and EEAR (read by the EEPROM at the strobe), SPL, SPH, and SREG (the CPU's), TWBR, TWAR, and TWAMR (read by the TWI
+EEDR and EEAR (read by the EEPROM at the strobe), USIBR (which takes a write), SPL, SPH, and SREG (the CPU's), TWBR, TWAR, and TWAMR (read by the TWI
 when it needs them), PCICR (read when a pin changes), and SMCR (read at SLEEP).
 
 The component entries come from every "not modeled" or "not simulated" statement in the README, the part catalog, and
@@ -52,11 +52,10 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   give at 8 MHz. Open: Timer2's prescaler and the ATtiny25/45/85's and 24/44/84's comparators, which take the same
   delays unmeasured.
 
-- **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. The simulator stops it in
-  power-down and power-save, where the oscillator stops, and keeps it running in the others. A DIP ATmega328P, with
-  CKOUT programmed, can show it on a logic analyzer or oscilloscope. Planned and wired: the ATmega328P in the STK500
-  at 5 V, CLKO (PB0) to an Uno's D5 (Timer1's T1 input) and a marker on PB1 to the Uno's D2, the Uno counting CLKO's
-  edges in each sleep mode the marker announces.
+- **V3. CLKO in sleep.** The datasheet does not say what CLKO outputs in the sleep modes. An ATmega328P on its internal
+  oscillator (`tools/measurements/v3_clko`) put its clock out in idle and ADC noise reduction and stopped it in the other four
+  modes, and the simulator does the same on every AVR. Not measured: standby and extended standby with a crystal, which
+  these modes keep running.
 
 - **V4. DWDR without a debugger.** With DWEN unprogrammed, DWDR reads 0xFF and ignores writes on the ATmega328P (an
   Arduino Uno, `tools/measurements/v2_timers`), on the ATtiny85 (`tools/measurements/t85_audit`), and on the
@@ -67,7 +66,8 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   summary lists 0x1F and 0x27 as reserved. Measured on an ATtiny2313A (`tools/measurements/g19_attiny2313a`): I/O
   0x27, DWDR's address on the ATtiny24/44/84, reads 0xFF and ignores writes, as DWDR does there, and the simulator
   makes it DWDR on the ATtiny2313A and 4313. I/O 0x1F, which no documented register explains, reads 0x01 after any
-  reset (power-on or watchdog) and 0x00 after any write (`tools/measurements/t2313_audit`); see T313-9.
+  reset (power-on or watchdog) and 0x00 after any write (`tools/measurements/t2313_audit`), and
+  in the simulator.
 
 ## Every AVR chip
 
@@ -168,6 +168,12 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   repeat SRAM from 0x60, and 0x100 and up repeat the first 256 bytes, registers and I/O included, for reads and
   writes; the simulator does the same on the ATtiny2313A. Not measured on the other chips, where the simulator reads
   0 past the end and writes nothing.
+- **G24. Register bits not measured.** An ATmega328P (`tools/measurements/m328_audit`) and an ATtiny2313A
+  (`tools/measurements/t2313_audit`) showed which bits of each register store a write. The ATmega2560, ATtiny25/45/85, and
+  ATtiny24/44/84 take theirs from avr-libc's headers, which cannot show a reserved bit that stores (as the ATmega328P's PRR
+  bit 4 does); reserved addresses store what is written there, and nothing on the ATmega328P. The ATmega48PA, 88PA, and 168PA are
+  taken as the ATmega328P. RXB8 with an empty receive buffer was measured only before any character came. At the start of a
+  program an ATmega328P's reserved addresses read the byte the bus last carried, where the simulator reads 0.
 
 ## Debugging
 
@@ -228,16 +234,6 @@ G14 covers the ATmega2560's JTAG.
 ## ATtiny2313A/4313
 
 - **T313-8. Pin numbering.** The Arduino pin numbers must be checked against ATTinyCore's x313 variant.
-- **T313-9. Register bits.** An ATtiny2313A measured every I/O register's value at power-on and which bits a write
-  sets (`tools/measurements/t2313_audit`, measured_attiny2313a.txt and measured_bits.txt). Where the simulator
-  differs: unimplemented bits read 0 (DIDR 0x03, UBRRH 0x0F, PCMSK1 0x07, PCMSK2 0x7F, PRR 0x0F, TCCR0A and TCCR1A
-  0xF3, TCCR1B 0xDF, TCCR0B 0x0F, TIMSK 0xEF, GIMSK 0xF8), where the simulator stores them; TCCR1C's FOC1A and FOC1B
-  read 0; USIBR takes a write; SPMCSR bit 7 is a plain bit; WDTCR sets WDE and changes WDP3:0 without WDCE and keeps
-  WDE set without it (the datasheet's safety level 1); USICR's USICLK reads 0 with USICS1:0 = 00 and is stored with
-  USICS1 set; OCR1AH written alone reads back the old high byte (the write goes to TEMP); I/O 0x1F reads 0x01 after a
-  reset and 0x00 after any write. Unexplained: UCSRB read 0xFF after a write of 0xFF, though RXB8 alone is not
-  written. Matching: the reset values the simulator gives, the 16-bit registers (ICR1 is written in normal mode too),
-  SPH reading 0 and ignoring writes, and PINx toggling PORTx.
 
 ## RP2040
 
@@ -1667,7 +1663,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
    show when they are written.
-2. Register simulation, starting with T313-9's measured register bits; V3 on a DIP ATmega328P.
+2. Register simulation: G24's register bits on the chips not measured.
 3. The peripherals the labs' ESP32 boards lack: S3-18's and S3-17's outputs on the pins, and S3-6's clocks, so the CPU and the
    peripherals keep the chip's proportions at every CPU frequency.
 4. B2 for those labs: the Feather's speed with the six boards, on the computers students have.

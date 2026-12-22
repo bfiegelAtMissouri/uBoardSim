@@ -205,7 +205,7 @@ public static class AttinyX4Configs
     public static AvrEepromConfig Eeprom(int size) => AttinyX5Configs.Eeprom(size) with { EepromReadyInterrupt = 14 };
 
     /// <summary>The watchdog: WDTCSR at the ATtiny25/45/85's WDTCR address.</summary>
-    public static readonly AvrWatchdogConfig Watchdog = new() { WatchdogInterrupt = 4, MCUSR = 0x54, WDTCSR = 0x41 };
+    public static readonly AvrWatchdogConfig Watchdog = new() { WatchdogInterrupt = 4, MCUSR = 0x54, WDTCSR = 0x41, HasSafetyLevel1 = true };
 
     /// <summary>
     /// The sleep modes, in MCUCR (SE, SM1:0: idle, ADC noise reduction, power-down, standby), and PRR. The wake-up from

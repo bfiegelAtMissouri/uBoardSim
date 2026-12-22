@@ -86,9 +86,8 @@ public sealed class AvrUsi
     /// same cycle as USCK.</summary>
     private bool latchOpening;
 
-    /// <summary>USICLK as last written: with an external clock it selects the USITC strobe as the counter's clock. It
-    /// reads 0.</summary>
-    private bool strobeCounts;
+    /// <summary>USICLK with an external clock, where USICR stores it: the USITC strobe is the counter's clock.</summary>
+    private bool StrobeCounts => USICR.Has(USICLK);
 
     /// <summary>The cycle of the last USIDR write, the cycle DI last changed, and DI's level before that change.</summary>
     private long dataWriteCycle = long.MinValue;
@@ -131,8 +130,8 @@ public sealed class AvrUsi
 
         USICR.OnWrite(value =>
         {
-            USICR.Value = (byte)(value & ~(USICLK | USITC));
-            strobeCounts = 0 != (value & USICLK);
+            // USITC is a strobe, and so is USICLK without an external clock.
+            USICR.Value = (byte)(value & ~(USITC | (0 != (value & USICS1) ? 0 : USICLK)));
             UpdatePins();
             if (0 != (value & USITC))
             {
@@ -178,7 +177,6 @@ public sealed class AvrUsi
             dataWriteCycle = cpu.Cycles;
             UpdatePins();
         });
-        USIBR.ReadOnly(); // read only
 
         // PORTx, DDRx, and PINx (which toggles PORTx bits) decide the two-wire drive and DO's direction.
         foreach (var register in new[] { port.Output, port.Direction, port.Input })
@@ -212,7 +210,6 @@ public sealed class AvrUsi
         USIBR.Value = 0;
         latched = true;
         latchOpening = false;
-        strobeCounts = false;
         startPending = false;
         startHold = false;
         dataWriteCycle = long.MinValue;
@@ -324,7 +321,7 @@ public sealed class AvrUsi
             {
                 Shift(port.PinLevel(config.DiPin));
             }
-            if (!strobeCounts)
+            if (!StrobeCounts)
             {
                 if (!IsTwoWire)
                 {

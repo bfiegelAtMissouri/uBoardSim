@@ -189,7 +189,7 @@ public static class AttinyX313Configs
     };
 
     /// <summary>The watchdog: WDTCSR at the other ATtiny chips' address.</summary>
-    public static readonly AvrWatchdogConfig Watchdog = new() { WatchdogInterrupt = 18, MCUSR = 0x54, WDTCSR = 0x41 };
+    public static readonly AvrWatchdogConfig Watchdog = new() { WatchdogInterrupt = 18, MCUSR = 0x54, WDTCSR = 0x41, HasSafetyLevel1 = true };
 
     /// <summary>
     /// The sleep modes, in MCUCR: SE (bit 5), SM1 (bit 6), and SM0 (bit 4) select idle (00), power-down (01 and 11),

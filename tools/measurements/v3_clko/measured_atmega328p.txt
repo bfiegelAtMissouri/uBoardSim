@@ -1,0 +1,11 @@
+ATmega328P in the STK500 at 5.1 V, low fuse 0x22 (the calibrated 8 MHz oscillator / 8, CKOUT): v3_clko.c, with v3_counter.ino on
+an Arduino Uno counting CLKO's rising edges while the marker is high, about 0.27 s (the 0.25 s watchdog wakes the CPU). A round,
+then the least and most edges of each mode over 3 rounds or more. The 63 to 66 edges are those of the awake CPU before SLEEP and
+after the wake-up. A crystal oscillator was not tried.
+mode 0: 269908 us, 269803 edges   awake                 269605 to 269803
+mode 1: 269880 us, 269808 edges   idle                  269667 to 269824
+mode 2: 269860 us, 269725 edges   ADC noise reduction   269686 to 269744
+mode 3: 270160 us, 63 edges       power-down            63 to 66
+mode 4: 270160 us, 65 edges       power-save            65 to 66
+mode 5: 270156 us, 64 edges       standby               64 to 66
+mode 6: 270160 us, 64 edges       extended standby      63 to 66

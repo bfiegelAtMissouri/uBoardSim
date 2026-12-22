@@ -215,8 +215,8 @@ public sealed partial class AvrUsart
                 // Enabling the transmitter: UDR is empty.
                 cpu.Interrupts.Raise(udreInterrupt);
             }
-            // RXB8 is read only.
-            UCSRB.Value = (byte)((value & ~RXB8) | (oldValue & RXB8));
+            // RXB8 is read only, but follows UCSZ2.
+            UCSRB.Value = (byte)((value & ~RXB8) | ReceivedBit8(value));
             if (0 == (value & RXEN) && 0 != (oldValue & RXEN))
             {
                 FlushReceiver();
@@ -339,6 +339,15 @@ public sealed partial class AvrUsart
         ResetSynchronous();
     }
 
+    /// <summary>RXB8 with <paramref name="control"/> in UCSRB: the ninth bit of the character at the head of the receive buffer.
+    /// With none there it reads as UCSZ2, as an ATmega328P measured (tools/measurements/m328_audit): 1 with 9-bit characters
+    /// selected.</summary>
+    private byte ReceivedBit8(byte control)
+    {
+        bool set = 0 < rxBuffer.Count ? 0 != (rxBuffer.Peek().Data & 0x100) : 0 != (control & UCSZ2);
+        return set ? RXB8 : (byte)0;
+    }
+
     /// <summary>
     /// Shows the character at the head of the receive buffer: RXC is set while the buffer holds a character, and FE,
     /// DOR, UPE, and RXB8 are that character's.
@@ -349,7 +358,7 @@ public sealed partial class AvrUsart
         var head = any ? rxBuffer.Peek() : default;
         byte flags = (byte)((head.FrameError ? FE : 0) | (head.Overrun ? DOR : 0) | (head.ParityError ? UPE : 0));
         UCSRA.Value = (byte)((UCSRA.Value & ~(FE | DOR | UPE)) | flags);
-        UCSRB.Value = (byte)((UCSRB.Value & ~RXB8) | (((head.Data >> 8) & 1) << 1));
+        UCSRB.Value = (byte)((UCSRB.Value & ~RXB8) | ReceivedBit8(UCSRB.Value));
         if (any)
         {
             cpu.Interrupts.Raise(rxcInterrupt);

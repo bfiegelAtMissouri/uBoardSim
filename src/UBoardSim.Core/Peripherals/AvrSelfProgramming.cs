@@ -38,6 +38,10 @@ public sealed record AvrSelfProgrammingConfig
     /// programmer read it, read 0xFC this way (tools/measurements/g11_lockbits). Only that one value was measured.</summary>
     public bool LpmReadsLb2WithLb1 { get; init; }
 
+    /// <summary>True where SPMCSR bit 7 stores what is written though the part has no SPM ready interrupt, as an ATtiny2313A
+    /// measured (tools/measurements/t2313_audit).</summary>
+    public bool StoresBit7 { get; init; }
+
     /// <summary>True when the signature row's byte 3 is a second calibration byte (the ATtiny25/45/85's for the
     /// oscillator at 6.4 MHz, the ATtiny2313A/4313's at 4 MHz), read as <see cref="AvrFuses.SecondCalibration"/>;
     /// otherwise it is reserved and reads 0xFF.</summary>
@@ -185,13 +189,13 @@ public sealed class AvrSelfProgramming
                 Address = config.SpmReadyInterrupt.Value, FlagRegister = (ushort)spmcsr, FlagMask = SPMEN,
                 InverseFlag = true, EnableRegister = (ushort)spmcsr, EnableMask = SPMIE, KeepsFlag = true,
             });
-        byte interruptEnable = null == spmReadyInterrupt ? (byte)0 : SPMIE;
+        byte storedBits = null != spmReadyInterrupt || config.StoresBit7 ? SPMIE : (byte)0;
         EraseBuffer();
 
         SPMCSR.OnWrite(value =>
         {
             byte oldValue = SPMCSR.Value;
-            byte stored = (byte)((oldValue & (RWWSB | (busy ? OPERATION_MASK : 0))) | (value & interruptEnable));
+            byte stored = (byte)((oldValue & (RWWSB | (busy ? OPERATION_MASK : 0))) | (value & storedBits));
             byte operation = (byte)(value & OPERATION_MASK);
             bool valid = SPMEN == operation || (PGERS | SPMEN) == operation || (PGWRT | SPMEN) == operation
                 || (BLBSET | SPMEN) == operation || (config.ClearsBuffer && (RWWSRE | SPMEN) == operation)

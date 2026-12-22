@@ -164,7 +164,7 @@ public static class AttinyX5Configs
     };
 
     /// <summary>The watchdog: WDTCR has the bits of the ATmega328P's WDTCSR.</summary>
-    public static readonly AvrWatchdogConfig Watchdog = new() { WatchdogInterrupt = 12, MCUSR = 0x54, WDTCSR = 0x41 };
+    public static readonly AvrWatchdogConfig Watchdog = new() { WatchdogInterrupt = 12, MCUSR = 0x54, WDTCSR = 0x41, HasSafetyLevel1 = true };
 
     /// <summary>
     /// The sleep modes, in MCUCR (SE, SM1:0: idle, ADC noise reduction, power-down; 11 is reserved), and PRR. The wake-up

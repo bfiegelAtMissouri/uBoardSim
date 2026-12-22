@@ -40,6 +40,13 @@ public sealed record AvrChipConfig
     /// <summary>The data-space bytes below SRAM (see <see cref="Cpu.AvrCpu.RegisterSpace"/>).</summary>
     public required int RegisterSpace { get; init; }
 
+    /// <summary>The I/O registers that do not store all of their bits, by data address.</summary>
+    public required IReadOnlyDictionary<int, AvrRegisterBits> RegisterBits { get; init; }
+
+    /// <summary>True where the RESET pin's DDRx and PORTx bits store what is written though the pin is no port pin, as an
+    /// ATmega328P measured (tools/measurements/m328_audit) against the datasheet, which has them read 0.</summary>
+    public bool StoresResetPinBits { get; init; }
+
     /// <summary>The GPIO ports, and the letter of each (the same order).</summary>
     public required IReadOnlyList<AvrPortConfig> Ports { get; init; }
     public required string PortLetters { get; init; }
@@ -168,6 +175,8 @@ public static class AvrChipConfigs
         FlashBytes = 32 * 1024,
         SramBytes = 2 * 1024,
         RegisterSpace = 0x100,
+        RegisterBits = AvrRegisterBitsConfigs.Atmega328P,
+        StoresResetPinBits = true,
         Ports = [AvrPortConfigs.PortB, AvrPortConfigs.PortC, AvrPortConfigs.PortD],
         PortLetters = "BCD",
         Timers = [AvrTimerConfigs.Timer0, AvrTimerConfigs.Timer1, AvrTimerConfigs.Timer2],
@@ -269,6 +278,7 @@ public static class AvrChipConfigs
         FlashBytes = 256 * 1024,
         SramBytes = 8 * 1024,
         RegisterSpace = 0x200,
+        RegisterBits = AvrRegisterBitsConfigs.Atmega2560,
         Ports = Atmega2560Configs.Ports,
         PortLetters = "ABCDEFGHJKL",
         Timers = Atmega2560Configs.Timers,
@@ -326,6 +336,7 @@ public static class AvrChipConfigs
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
+        RegisterBits = AvrRegisterBitsConfigs.AttinyX5,
         Ports = [AttinyX5Configs.PortB],
         PortLetters = "B",
         Timers = [AttinyX5Configs.Timer0],
@@ -390,6 +401,7 @@ public static class AvrChipConfigs
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
+        RegisterBits = AvrRegisterBitsConfigs.AttinyX4,
         Ports = [AttinyX4Configs.PortA, AttinyX4Configs.PortB],
         PortLetters = "AB",
         Timers = [AttinyX4Configs.Timer0, AttinyX4Configs.Timer1],
@@ -451,6 +463,7 @@ public static class AvrChipConfigs
         FlashBytes = flashBytes,
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
+        RegisterBits = AvrRegisterBitsConfigs.AttinyX313,
         Ports = [AttinyX313Configs.PortA, AttinyX313Configs.PortB, AttinyX313Configs.PortD],
         PortLetters = "ABD",
         Timers = [AttinyX313Configs.Timer0, AttinyX313Configs.Timer1],
@@ -473,6 +486,7 @@ public static class AvrChipConfigs
             ProgrammingSeconds = 4.271e-3, // 34168 cycles of the 8 MHz oscillator
             LockBitsWritable = true,
             LpmReadsLb2WithLb1 = true,
+            StoresBit7 = true,
         },
         SerialProgramming = new()
         {

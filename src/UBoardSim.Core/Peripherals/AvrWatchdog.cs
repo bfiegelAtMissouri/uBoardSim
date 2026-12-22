@@ -14,6 +14,12 @@ public sealed record AvrWatchdogConfig
     public required byte WatchdogInterrupt { get; init; }
     public required int MCUSR { get; init; }
     public required int WDTCSR { get; init; }
+
+    /// <summary>True for the ATtiny chips' safety level 1, which they have with WDTON unprogrammed: WDE can be set and WDP3:0
+    /// changed at any time, and only clearing WDE takes the timed sequence. WDCE does not read back. Measured on an ATtiny2313A
+    /// (tools/measurements/t2313_audit); the ATtiny25/45/85 and ATtiny24/44/84 by their datasheets' tables of the levels.
+    /// </summary>
+    public bool HasSafetyLevel1 { get; init; }
 }
 
 public static class AvrWatchdogConfigs
@@ -99,7 +105,17 @@ public sealed class AvrWatchdog
             // WDIF is cleared by writing 1 and kept by writing 0.
             bool clearFlag = 0 != (value & WDIF);
             byte flag = clearFlag ? (byte)0 : (byte)(oldValue & WDIF);
-            if (0 != (value & WDCE) && 0 != (value & WDE))
+            bool startsSequence = 0 != (value & WDCE) && 0 != (value & WDE);
+            if (config.HasSafetyLevel1 && !AlwaysOn)
+            {
+                bool changeEnabled = cpu.Cycles < changeEnabledCycles;
+                if (startsSequence)
+                {
+                    changeEnabledCycles = cpu.Cycles + ChangeEnableCycles;
+                }
+                value = (byte)((value & ~(WDCE | WDIF)) | (changeEnabled ? 0 : oldValue & WDE));
+            }
+            else if (startsSequence)
             {
                 // Start of the timed sequence: WDE and WDP keep their values; WDCE reads as 1 for four cycles.
                 changeEnabledCycles = cpu.Cycles + ChangeEnableCycles;

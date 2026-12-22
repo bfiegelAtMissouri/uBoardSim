@@ -223,13 +223,13 @@ public sealed class AvrIoPort
         ddrRegister.OnWrite(value =>
         {
             byte portValue = portRegister.Value;
-            ddrRegister.Value = (byte)(value & Implemented);
+            ddrRegister.Value = (byte)(value & Stored);
             WriteGpio(portValue, EffectiveDdr);
             UpdatePinRegister(EffectiveDdr);
         });
         portRegister.OnWrite(value =>
         {
-            value &= Implemented;
+            value &= Stored;
             portRegister.Value = value;
             UpdateModulatedPins();
             WriteGpio(value, EffectiveDdr);
@@ -240,7 +240,7 @@ public sealed class AvrIoPort
         {
             // Writing 1 to a PIN bit toggles the PORT bit.
             byte oldPortValue = portRegister.Value;
-            byte portValue = (byte)(oldPortValue ^ (value & mask & Implemented));
+            byte portValue = (byte)(oldPortValue ^ (value & mask & Stored));
             portRegister.Value = portValue;
             UpdateModulatedPins();
             WriteGpio(portValue, EffectiveDdr);
@@ -324,15 +324,22 @@ public sealed class AvrIoPort
 
     private byte unavailablePins;
 
+    /// <summary>The bits that DDRx and PORTx store: <see cref="Implemented"/>, and those of an unavailable pin that keeps its
+    /// bits.</summary>
+    private byte Stored => (byte)(Implemented | storedUnavailablePins);
+
+    private byte storedUnavailablePins;
+
     /// <summary>
     /// Makes pin <paramref name="pin"/> a port pin or not: the RESET pin while RSTDISBL is unprogrammed is not one, so
-    /// its DDRx, PORTx, and PINx bits read 0 (datasheet "Alternate Functions of Port C", PC6) and writes leave them 0.
-    /// The pin is disconnected from the port, as an input. A board calls this; a port reset keeps it.
+    /// its PINx bit reads 0. Its DDRx and PORTx bits also read 0 and ignore writes, unless <paramref name="storesBits"/>: they
+    /// then store what is written, without effect on the pin. The pin is disconnected from the port, as an input. A board calls this; a port reset keeps it.
     /// </summary>
-    public void SetPinUnavailable(int pin, bool unavailable)
+    public void SetPinUnavailable(int pin, bool unavailable, bool storesBits = false)
     {
         byte pinMask = (byte)(1 << pin);
         unavailablePins = (byte)(unavailable ? unavailablePins | pinMask : unavailablePins & ~pinMask);
+        storedUnavailablePins = (byte)(unavailable && storesBits ? storedUnavailablePins | pinMask : storedUnavailablePins & ~pinMask);
         SetPortFunctionOverride(pin, unavailable ? PortFunctionOverride.Disconnected : PortFunctionOverride.None);
         if (unavailable)
         {

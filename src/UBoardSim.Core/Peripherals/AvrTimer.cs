@@ -750,14 +750,12 @@ public sealed class AvrTimer
                     high.Value = value;
                 });
             }
-            foreach (int address in new[] { config.OCRA, config.OCRB }.Concat(hasOcrC ? [config.OCRC] : []))
+            // OCRnxH reads the old high byte until then.
+            foreach (var low in new[] { ocraRegister, ocrbRegister }.Concat(hasOcrC ? [ocrcRegister] : []))
             {
-                var high = io[address + 1];
-                high.OnWrite(value =>
-                {
-                    highByteTemp = (byte)(value & (OcrMask >> 8));
-                    high.Value = highByteTemp;
-                });
+                var high = io[low.Address + 1];
+                high.OnWrite(value => highByteTemp = (byte)(value & (OcrMask >> 8)));
+                low.Written += _ => high.Value = highByteTemp;
             }
         }
         tccraRegister.OnWrite(value =>
@@ -789,8 +787,7 @@ public sealed class AvrTimer
         {
             tccrcRegister.OnWrite(value =>
             {
-                CheckForceCompare(value);
-                tccrcRegister.Value = value;
+                CheckForceCompare(value); // the register's only bits, which read 0
             });
         }
         // Another timer can have the other bits of TIFR and TIMSK (the ATtiny2313A/4313's).

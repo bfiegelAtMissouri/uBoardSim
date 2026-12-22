@@ -44,10 +44,15 @@ public sealed class AvrRegister(int address)
     /// and ignores writes.</summary>
     public ClockDomain Domain { get; set; }
 
+    /// <summary>The bits an instruction can write. The register's others ignore a write: they read 0, or what the chip puts
+    /// there.</summary>
+    public byte WritableBits { get; set; } = 0xFF;
+
     /// <summary>Raised when <see cref="Value"/> becomes another, by an instruction or by the chip.</summary>
     public event Action? Changed;
 
-    /// <summary>Raised after an instruction writes the register, with the value it wrote.</summary>
+    /// <summary>Raised after an instruction writes the register, with the <see cref="WritableBits"/> of the value
+    /// it wrote.</summary>
     public event Action<byte>? Written;
 
     /// <summary>Whether any of <paramref name="bits"/> is 1.</summary>
@@ -95,6 +100,8 @@ public sealed class AvrRegister(int address)
     /// <summary>An instruction's write.</summary>
     public void Write(byte value, byte mask = 0xFF)
     {
+        value &= WritableBits;
+        mask &= WritableBits;
         if (null != write)
         {
             write(value, mask);

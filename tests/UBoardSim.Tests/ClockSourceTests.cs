@@ -101,15 +101,16 @@ public class ClockSourceTests
         }
     }
 
-    [Fact(DisplayName = "Clock source: with RSTDISBL unprogrammed, PC6 is RESET: DDC6, PORTC6, and PINC6 read 0; programmed, PC6 is a port pin and the RESET line does nothing")]
+    [Fact(DisplayName = "Clock source: with RSTDISBL unprogrammed, PC6 is RESET: no port pin, though DDC6 and PORTC6 store a write, and PINC6 reads 0; programmed, PC6 is a port pin and the RESET line does nothing")]
     public void ResetPin()
     {
         var normal = Chip(0xFF);
         normal.Cpu.WriteData(DDRC, 0x40);
         normal.Cpu.WriteData(PORTC, 0x40);
         normal.Port('C').SetPin(6, true);
-        Assert.Equal(0, normal.Cpu.ReadData(DDRC) & 0x40);
-        Assert.Equal(0, normal.Cpu.ReadData(PORTC) & 0x40);
+        Assert.Equal(0x40, normal.Cpu.ReadData(DDRC) & 0x40);
+        Assert.Equal(0x40, normal.Cpu.ReadData(PORTC) & 0x40);
+        Assert.Equal(PinState.Input, normal.Port('C').GetPinState(6));
         Assert.Equal(0, normal.Cpu.Data[PINC] & 0x40);
         normal.HoldResetPin(true);
         Assert.True(normal.HeldInReset);
@@ -267,7 +268,7 @@ public class ClockSourceTests
         chip.HoldResetPin(true);
         Assert.False(chip.HeldInReset);
         chip.Cpu.WriteData(DDRC, 0x40);
-        Assert.Equal(0, chip.Cpu.ReadData(DDRC) & 0x40);
+        Assert.Equal(PinState.Input, chip.Port('C').GetPinState(6));
         var tiny = new AttinyX313Chip(AvrChipConfigs.Attiny2313, 8_000_000,
             AvrChipConfigs.Attiny2313.DefaultFuses with { High = 0x5F }); // DWEN is bit 7 on the ATtiny2313A
         Assert.True(tiny.Fuses.DebugWireEnabled);

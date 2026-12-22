@@ -1,0 +1,99 @@
+ATmega328P in the STK500 at 5.1 V, low fuse 0x22 (the calibrated 8 MHz oscillator / 8, CKOUT), no boot loader: m328_audit.c
+0x20 -        start 0C  after 0xFF 00  after 0 00
+0x21 -        start 0C  after 0xFF 00  after 0 00
+0x22 -        start 0C  after 0xFF 00  after 0 00
+0x23 PINB     start 7B
+0x24 DDRB     start 00
+0x25 PORTB    start 00
+0x26 PINC     start 00
+0x27 DDRC     start 00  after 0xFF 7F  after 0 00
+0x28 PORTC    start 00  after 0xFF 7F  after 0 00
+0x29 PIND     start 00
+0x2A DDRD     start 00
+0x2B PORTD    start 00
+0x35 TIFR0    start 00  after 0xFF 00  after 0 00
+0x36 TIFR1    start 00  after 0xFF 00  after 0 00
+0x37 TIFR2    start 00  after 0xFF 00  after 0 00
+0x3B PCIFR    start 00  after 0xFF 00  after 0 00
+0x3C EIFR     start 00  after 0xFF 00  after 0 00
+0x3D EIMSK    start 00  after 0xFF 03  after 0 00
+0x3E GPIOR0   start 00  after 0xFF FF  after 0 00
+0x3F EECR     start 00  after 0xFF 38  after 0 00
+0x40 EEDR     start 00  after 0xFF FF  after 0 00
+0x41 EEARL    start 3F  after 0xFF FF  after 0 00
+0x42 EEARH    start 01  after 0xFF 03  after 0 00
+0x43 GTCCR    start 00  after 0xFF 83  after 0 00
+0x44 TCCR0A   start 00  after 0xFF F3  after 0 00
+0x45 TCCR0B   start 00  after 0xFF 0F  after 0 00
+0x46 TCNT0    start 00  after 0xFF FF  after 0 00
+0x47 OCR0A    start 00  after 0xFF FF  after 0 00
+0x48 OCR0B    start 00  after 0xFF FF  after 0 00
+0x4A GPIOR1   start 00  after 0xFF FF  after 0 00
+0x4B GPIOR2   start 00  after 0xFF FF  after 0 00
+0x4C SPCR     start 00  after 0xFF BF  after 0 00
+0x4D SPSR     start 00  after 0xFF 01  after 0 00
+0x4E SPDR     start 00  after 0xFF 00  after 0 00
+0x50 ACSR     start 30  after 0xFF EF  after 0 00
+0x51 -        start FF  after 0xFF FF  after 0 FF
+0x52 -        start FF  after 0xFF 00  after 0 00
+0x53 SMCR     start 00  after 0xFF 0F  after 0 00
+0x54 MCUSR    start 06  after 0xFF 00  after 0 00
+0x55 MCUCR    start 00  after 0xFF 31  after 0 00
+0x57 SPMCSR   start 00  after 0xFF 80  after 0 00
+0x5B -        start 00  after 0xFF 01  after 0 00
+0x5D SPL      start FF
+0x5E SPH      start 08
+0x5F SREG     start 02
+0x60 WDTCSR   start 00  after 0xFF 40  after 0 00
+0x61 CLKPR    start 03  after 0xFF 03  after 0 03
+0x62 -        start 03  after 0xFF 00  after 0 00
+0x63 -        start 03  after 0xFF 00  after 0 00
+0x64 PRR      start 00  after 0xFF FF  after 0 00
+0x66 OSCCAL   start B5  after 0xFF FF  after 0 00
+0x67 -        start B5  after 0xFF 00  after 0 00
+0x68 PCICR    start 00  after 0xFF 07  after 0 00
+0x69 EICRA    start 00  after 0xFF 0F  after 0 00
+0x6B PCMSK0   start 00  after 0xFF FF  after 0 00
+0x6C PCMSK1   start 00  after 0xFF 7F  after 0 00
+0x6D PCMSK2   start 00  after 0xFF FF  after 0 00
+0x6E TIMSK0   start 00  after 0xFF 07  after 0 00
+0x6F TIMSK1   start 00  after 0xFF 27  after 0 00
+0x70 TIMSK2   start 00  after 0xFF 07  after 0 00
+0x78 ADCL     start 00  after 0xFF 00  after 0 00
+0x79 ADCH     start 00  after 0xFF 00  after 0 00
+0x7A ADCSRA   start 00  after 0xFF EF  after 0 00
+0x7B ADCSRB   start 00  after 0xFF 47  after 0 00
+0x7C ADMUX    start 00  after 0xFF EF  after 0 00
+0x7E DIDR0    start 00  after 0xFF 3F  after 0 00
+0x7F DIDR1    start 00  after 0xFF 03  after 0 00
+0x80 TCCR1A   start 00  after 0xFF F3  after 0 00
+0x81 TCCR1B   start 00  after 0xFF DF  after 0 00
+0x82 TCCR1C   start 00  after 0xFF 00  after 0 00
+0x84 TCNT1L   start 00  after 0xFF FF  after 0 00
+0x85 TCNT1H   start 00  after 0xFF FF  after 0 00
+0x86 ICR1L    start 00  after 0xFF FF  after 0 00
+0x87 ICR1H    start 00  after 0xFF FF  after 0 00
+0x88 OCR1AL   start 00  after 0xFF FF  after 0 00
+0x89 OCR1AH   start 00  after 0xFF 00  after 0 00
+0x8A OCR1BL   start 00  after 0xFF FF  after 0 00
+0x8B OCR1BH   start 00  after 0xFF 00  after 0 00
+0xB0 TCCR2A   start 00  after 0xFF F3  after 0 00
+0xB1 TCCR2B   start 00  after 0xFF 0F  after 0 00
+0xB2 TCNT2    start 00  after 0xFF FF  after 0 00
+0xB3 OCR2A    start 00  after 0xFF FF  after 0 00
+0xB4 OCR2B    start 00  after 0xFF FF  after 0 00
+0xB6 ASSR     start 00  after 0xFF 7F  after 0 00
+0xB8 TWBR     start 00  after 0xFF FF  after 0 00
+0xB9 TWSR     start F8  after 0xFF FB  after 0 F8
+0xBA TWAR     start FE  after 0xFF FF  after 0 00
+0xBB TWDR     start FF  after 0xFF FF  after 0 FF
+0xBC TWCR     start 00  after 0xFF 7D  after 0 08
+0xBD TWAMR    start 00  after 0xFF FE  after 0 00
+0xC0 UCSR0A   start 20  after 0xFF 23  after 0 20
+0xC1 UCSR0B   start 00  after 0xFF FF  after 0 00
+0xC2 UCSR0C   start 06  after 0xFF FF  after 0 00
+0xC3 -        start 06  after 0xFF 00  after 0 00
+0xC4 UBRR0L   start 00  after 0xFF FF  after 0 00
+0xC5 UBRR0H   start 00  after 0xFF 0F  after 0 00
+0xC6 UDR0     start 00
+16-bit 0x1234: TCNT1 1234, ICR1 1234, OCR1A 1234, OCR1B 1234 ; OCR1AH alone 0x56: OCR1AH 12 OCR1AL 34; ICR1 in mode 14 0x789A: 789A
