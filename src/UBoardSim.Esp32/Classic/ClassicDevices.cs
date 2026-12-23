@@ -345,8 +345,16 @@ public sealed class ClassicRtc : EspDevice
     /// <summary>A GPIO with PIN_WAKEUP_ENABLE is at its level interrupt's level, which wakes a light sleep.</summary>
     public Func<bool> GpioWakeupPending { get; set; } = () => false;
 
-    /// <summary>The voltage on a GPIO, which the ADCs convert.</summary>
+    /// <summary>The voltage a part outside gives a GPIO, which the ADCs convert.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
+
+    /// <summary>The voltage a DAC gives a GPIO, or null when none is on there.</summary>
+    public Func<int, double?> DacVolts { get; set; } = _ => null;
+
+    /// <summary>Called after a write to SENS_SAR_DAC_CTRL1, the cosine generator's.</summary>
+    public Action? ToneWritten { get; set; }
+
+    double VoltsOn(int pin) => DacVolts(pin) ?? PinVolts(pin);
 
     /// <summary>The level on a GPIO, which the EXT0 and EXT1 wakeups watch.</summary>
     public Func<int, bool> PinLevel { get; set; } = _ => false;
@@ -742,11 +750,11 @@ public sealed class ClassicRtc : EspDevice
                 break;
             case 0x854:
                 Ram.Set(offset, ClassicAdc.Measure(Ram.Read(offset), value, Ram.Read(0x834), Ram.Read(0x82C) & 3,
-                    0 != (Ram.Read(0x800) & (1u << 28)), false, PinVolts));
+                    0 != (Ram.Read(0x800) & (1u << 28)), false, VoltsOn));
                 break;
             case 0x894:
                 Ram.Set(offset, ClassicAdc.Measure(Ram.Read(offset), value, Ram.Read(0x838), (Ram.Read(0x82C) >> 2) & 3,
-                    0 != (Ram.Read(0x890) & (1u << 29)), true, PinVolts));
+                    0 != (Ram.Read(0x890) & (1u << 29)), true, VoltsOn));
                 break;
             case TouchCtrl2:
             {
@@ -777,6 +785,7 @@ public sealed class ClassicRtc : EspDevice
             default: Ram.Set(offset, value); break;
         }
         if (offset is >= RtcIo and < RtcIoEnd or DigitalIsolation or HoldForce or State0) PadsWritten?.Invoke();
+        if (ClassicDac.ToneControl == offset) ToneWritten?.Invoke();
         return WriteEffect.None;
     }
 

@@ -33,6 +33,8 @@ public sealed class Esp32Peripherals
     public readonly ClassicSpiFlash Spi0, Spi1;
     public readonly ClassicGpio Gpio = new();
     public readonly ClassicRtc Rtc;
+    /// <summary>The DACs, which GPIO25 and GPIO26 carry.</summary>
+    public readonly ClassicDac Dac;
     public readonly ClassicEfuse Efuse;
     public readonly RegRam Syscon = new();
     public readonly ClassicSlc Slc = new();
@@ -91,6 +93,9 @@ public sealed class Esp32Peripherals
         Rtc.PinLevel = Gpio.Level;
         Rtc.PadInputs = Gpio.RtcInput;
         Rtc.PadsWritten = Gpio.RtcWritten;
+        Dac = new ClassicDac(Rtc.Ram.Read, () => (double)Elapsed / ReferenceHz);
+        (Rtc.DacVolts, Rtc.ToneWritten) = (Dac.Volts, Dac.ToneWritten);
+        Dac.ToneWritten();
         Gpio.ReadRtc = Rtc.Ram.Read;
         Gpio.DigitalDomainOff = () => Rtc.DigitalDomainOff;
         Gpio.RtcWritten();
