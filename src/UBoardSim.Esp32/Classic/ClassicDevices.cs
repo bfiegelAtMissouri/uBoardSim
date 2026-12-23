@@ -369,6 +369,16 @@ public sealed class ClassicRtc : EspDevice
     /// <summary>The RTC fast memory, which RTC_MEM_CONF's CRC reads.</summary>
     public byte[] FastMemory { get; set; } = new byte[0x2000];
 
+    const uint PowerControl = 0x80;
+
+    /// <summary>Whether a deep sleep turns the RTC fast memory off: PWC's FASTMEM_PD_EN without FASTMEM_FORCE_PU.
+    /// </summary>
+    public bool FastMemoryOffInSleep => 1u << 14 == (Ram.Read(PowerControl) & (1u << 14 | 1u << 13));
+
+    /// <summary>Whether a deep sleep turns the RTC slow memory off: PWC's SLOWMEM_PD_EN without SLOWMEM_FORCE_PU.
+    /// </summary>
+    public bool SlowMemoryOffInSleep => 1u << 17 == (Ram.Read(PowerControl) & (1u << 17 | 1u << 16));
+
     /// <summary>The chip sleeps: the CPUs and the APB clock stand still.</summary>
     public bool Sleeping { get; private set; }
     bool deepSleep;

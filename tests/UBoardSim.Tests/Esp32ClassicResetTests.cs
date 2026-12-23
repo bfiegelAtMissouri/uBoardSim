@@ -199,4 +199,39 @@ public class Esp32ClassicResetTests
         chip.Reset();
         Assert.Equal(0x33u, chip.Bus.Read32(Gpio + 0x38));
     }
+
+    [Fact(DisplayName = "ESP32: a power-on loses every memory, a deep sleep the SRAM and the RTC memories that PWC powers down, and a core reset none")]
+    public void MemoryThroughResets()
+    {
+        const uint Fast = Esp32Bus.RtcFastData, Slow = Esp32Bus.RtcSlowLow, Mark = 0x1234_5678;
+        uint[] sram = [0x3FFB_0000, 0x4009_0000, 0x4007_8000];
+        var chip = Running();
+        void Fill()
+        {
+            foreach (uint address in (uint[])[.. sram, Fast, Slow]) chip.Bus.Write32(address, Mark);
+        }
+        bool Kept(uint address) => Mark == chip.Bus.Read32(address);
+
+        Fill();
+        chip.Reset(12);
+        Assert.All(sram, address => Assert.True(Kept(address)));
+        Assert.True(Kept(Fast) && Kept(Slow));
+
+        chip.Reset(5);
+        Assert.All(sram, address => Assert.False(Kept(address)));
+        Assert.True(Kept(Fast) && Kept(Slow));
+
+        Fill();
+        chip.Bus.Write32(Rtc + 0x80, 0x0001_2925 & ~(1u << 13) | 1u << 14);   // FASTMEM_PD_EN, its FORCE_PU clear
+        chip.Reset(5);
+        Assert.False(Kept(Fast));
+        Assert.True(Kept(Slow));
+        chip.Bus.Write32(Rtc + 0x80, 0x0001_2925 & ~(1u << 16) | 1u << 17);   // SLOWMEM_PD_EN, its FORCE_PU clear
+        chip.Reset(5);
+        Assert.False(Kept(Slow));
+
+        Fill();
+        chip.Reset();
+        Assert.All((uint[])[.. sram, Fast, Slow], address => Assert.False(Kept(address)));
+    }
 }

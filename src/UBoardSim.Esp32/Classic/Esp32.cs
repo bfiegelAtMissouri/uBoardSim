@@ -100,7 +100,8 @@ public sealed class Esp32 : IXtensaDebugTarget
     }
 
     /// <summary>Resets the chip with reset cause <paramref name="cause"/> (1 power-on, as a board's reset button
-    /// gives): the cores and peripherals reset and the ROM boots again from flash. Memory and time are kept.</summary>
+    /// gives): the cores and peripherals reset and the ROM boots again from flash. A power-on loses the memories' contents;
+    /// time goes on.</summary>
     public void Reset(uint cause = 1)
     {
         Bus.Reset(cause);
@@ -154,6 +155,8 @@ public sealed class Esp32 : IXtensaDebugTarget
             }
         }
         foreach (var (name, address) in elf.Symbols) RomSymbols.TryAdd(name, address);
+        // The ELF file's RAM contents are in no silicon: the reset handler makes them.
+        Bus.LoseSram();
     }
 
     /// <summary>Writes <paramref name="data"/> into the flash at <paramref name="offset"/>.</summary>

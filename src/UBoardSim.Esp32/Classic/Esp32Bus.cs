@@ -87,12 +87,15 @@ public sealed class Esp32Bus : IXtensaBus
     }
 
     /// <summary>A core reset or a system reset (TRM section 7.1.1) with its cause: the peripherals return to their reset
-    /// state and the MMU maps nothing; memory keeps its contents. A system reset (power-on, brown-out, or the RTC
-    /// watchdog's) resets the RTC domain too and samples the strapping pins.</summary>
+    /// state and the MMU maps nothing. A system reset (power-on, brown-out, or the RTC watchdog's) resets the RTC domain
+    /// too and samples the strapping pins. Memory keeps its contents but through a power-on and a deep sleep.</summary>
     public void Reset(uint cause)
     {
         var old = Peripherals;
-        bool wholeChip = cause is 1 or 15 or 16;
+        bool wholeChip = cause is PowerOn or 15 or 16;
+        if (cause is PowerOn or DeepSleep) LoseSram();
+        if (PowerOn == cause || old.Rtc.FastMemoryOffInSleep && DeepSleep == cause) Lose(RtcFast);
+        if (PowerOn == cause || old.Rtc.SlowMemoryOffInSleep && DeepSleep == cause) Lose(RtcSlow);
         Peripherals = new Esp32Peripherals(mac, Flash.Length, wholeChip ? null : old.Rtc, old.Efuse);
         Peripherals.Rtc.SetResetCause(cause);
         Peripherals.Rtc.ReleaseStalls();
@@ -101,6 +104,21 @@ public sealed class Esp32Bus : IXtensaBus
         foreach (var table in Mmu) Array.Fill(table, MmuInvalid);
         CodeMapChanged?.Invoke();
         InterruptsDirty = true;
+    }
+
+    const uint PowerOn = 1, DeepSleep = 5;
+
+    /// <summary>Contents after the power was off, which a program cannot count on: random, but the same in every run.
+    /// </summary>
+    static void Lose(byte[] memory) => new Random(memory.Length).NextBytes(memory);
+
+    /// <summary>The internal SRAM's power was off, as before a power-on and during a deep sleep (TRM section 9.3.9).
+    /// </summary>
+    internal void LoseSram()
+    {
+        Lose(Dram);
+        Lose(Iram);
+        Lose(CacheRam);
     }
 
     public void AddCycles(ulong cycles) => pendingCycles += cycles;
