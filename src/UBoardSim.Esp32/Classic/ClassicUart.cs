@@ -112,7 +112,8 @@ public sealed class ClassicUart : Uart
         ((Registers.Read(Config1) >> shift) & 0x7F) | ((Registers.Read(MemoryConfig) >> highShift) & 7) << 7;
 
     protected override int Threshold => (int)Math.Max(1, Threshold10(0, 25));
-    protected override int TransmitThreshold => (int)Threshold10(8, 28);
+    // The ROM leaves TXFIFO_EMPTY_THRHD at 0 and ESP-IDF's driver does not set it, yet counts on the interrupt of an empty FIFO.
+    protected override int TransmitThreshold => (int)Math.Max(1, Threshold10(8, 28));
     protected override uint? FlowThreshold => 0 != (Registers.Read(Config1) & 1u << 23) ? Threshold10(16, 15) : null;
 
     // With REF_TICK the count runs with the APB clock's cycles for REF_TICK's, a tenth of a bit for each at 1 MHz and 80 MHz.

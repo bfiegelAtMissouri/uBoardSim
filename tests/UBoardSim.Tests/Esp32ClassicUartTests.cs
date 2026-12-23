@@ -392,4 +392,16 @@ public class Esp32ClassicUartTests
         uart.HostInput([1]);
         Assert.InRange(chip.CyclesUntilDeadline()!.Value, 3 * 9.5 * 160 - 6, 3 * 9.5 * 160 + 6);
     }
+
+    [Fact(DisplayName = "ESP32: an empty transmit FIFO raises TXFIFO_EMPTY with its threshold at 0, as Arduino's Serial counts on")]
+    public void EmptyAtThresholdZero()
+    {
+        chip.Write32(Uart1 + Conf1, 0x78);
+        chip.Write32(Uart1, 0x55);
+        chip.Write32(Uart1, 0x55);
+        chip.Write32(Uart1 + IntClear, TxEmpty);
+        Assert.Equal(0u, Raw(Uart1) & TxEmpty);
+        Run(1000);
+        Assert.Equal(TxEmpty, Raw(Uart1) & TxEmpty);
+    }
 }
