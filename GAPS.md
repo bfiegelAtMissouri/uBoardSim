@@ -1354,24 +1354,27 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 
 ## uCSim, the assembly programming app
 
-- **U1. uCSim has three of its processors.** uCSim is a second app in this repository, for assembly programming without a
+- **U1. uCSim's four processors, and what they lack.** uCSim is a second app in this repository, for assembly programming without a
   board (see the README's "uCSim"): an editor with a listing, step and step back, register, memory, stack, and watch
   panels, run-time checks, instruction help with an explanation of each step, and an exercise checker. It began with the
-  68HC11 (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). It is to
-  let the student choose the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), and
+  68HC11 (`UBoardSim.Hc11` and `UBoardSim.Mc68hc11`, brought from HC11Sim with its app, checker, and tests). The student chooses
+  the processor: the 68HC11, the AVR (ATmega328P), the RISC-V core of the ESP32-C3 (RV32IMC), and
   the Cortex-M0+ of the RP2040, sharing uBoardSim's CPU cores so a fix to a core reaches both apps. The app, the
   exercise checker, and `ucsim --processor` are written against one processor interface (`IProcessor` in
   `UBoardSim.Ucsim/Processors`: assemble, list, step, step back, run, registers described by name, width, role, and
   named flag bits, one or more memory spaces, the stack, saved states, the instruction reference and step explanations,
   and the debug target), with the 68HC11 behind an adapter (`Hc11Processor`) and its debug target (`IHc11DebugTarget`,
   which the simulator implements over `CoreExecutionControl`). The toolbar's processor selector lists the 68HC11, the
-  ATmega328P (`AvrProcessor`), and the ESP32-C3 (`RiscVProcessor`), the last two over uBoardSim's chips, and the RP2040 as
-  coming next; the window follows the chosen processor. What is missing, in order: the 68HC11's serial port (SCI), whose
-  registers only hold what is written; then the RP2040's Cortex-M0+: its adapter and help text, and an ARM Thumb assembler
-  and disassembler checked against the GNU tools, as the AVR's and the RISC-V's are. The RISC-V assembler has no `.macro`,
+  ATmega328P (`AvrProcessor`), the ESP32-C3 (`RiscVProcessor`), and the RP2040 (`ArmProcessor`), the last three over
+  uBoardSim's chips; the window follows the chosen processor. What is missing: the 68HC11's serial port (SCI), whose
+  registers only hold what is written. The RISC-V and Cortex-M0+ assemblers have no `.macro`. The RISC-V assembler has no
   `.include`, or sections other than `.text`, `.rodata`, `.data`, and `.bss`. For the ESP32-C3 the Serial Port panel shows
   UART0 only, and the I/O Registers panel does not list SPI, I2C, the RMT, the A/D converter, UART1, the USB serial port,
-  or the LED PWM controller's channels 2 to 5 and timers 1 to 3.
+  or the LED PWM controller's channels 2 to 5 and timers 1 to 3. For the RP2040 only core 0 runs, and the boot ROM's contents
+  are absent (a program that reads them stops with a message). The Serial Port panel shows UART0 only, and the I/O
+  Registers panel does not list SPI, I2C, DMA, PIO, UART1, or the clocks. PWM's interrupt is seen up to 16 cycles late, and
+  the time the chip takes to start again after a reset is not counted. `Rp2040Internals` reaches private members of
+  `CortexM0Plus` and `Rp2040Chip`, which should become part of their public interface.
   Decided for every processor: the window keeps one layout, and the processor changes what fills it. Pins and registers
   carry the chip's names only (PB5, not an Uno's D13); a board's names belong to uBoardSim. The assemblers take the GNU
   assembler's syntax, and the help lists what differs from the maker's own (Microchip's AVR assembler, for one). The
@@ -1379,7 +1382,7 @@ The microcontroller furthest behind in time runs next, until it passes the next 
   panel that draws the registers and named bits a processor lists, grouped by peripheral (`IProcessor.Peripherals`), and the
   68HC11's port LEDs, keypad, and display. The interrupt buttons and the
   pin view come from the processor's lists too.
-  The ATmega328P's Step Back runs the program again, at most 20 million instructions (10 million for the ESP32-C3), since the peripherals' state and
+  The ATmega328P's Step Back runs the program again, at most 20 million instructions (10 million for the ESP32-C3 and the RP2040), since the peripherals' state and
   their scheduled events cannot be saved. SRAM starts as 0 in uBoardSim, where a chip's holds anything at power-on, so a
   program that does not clear its .bss may work there and not on the chip; uCSim stops such a program at the read.
 - **U2. SPI parts and a master in mode 2.** The SPI parts are on their wires, bit by bit, and take MOSI as SCK rises. An
@@ -1637,7 +1640,7 @@ accuracy or appearance.
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests.
 6. D6 on the Xtensa chips; then what D4 leaves.
-7. The other ESP32 boards (what is left of B1), U1's Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
+7. The other ESP32 boards (what is left of B1), and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
 8. What is left of the component limits.
 9. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.

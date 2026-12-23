@@ -7,7 +7,7 @@ Fio; the AVR core is a C# port of
 displays) work on any board; see [Boards and parts](#boards-and-parts). The "u" stands for μ (micro).
 
 The repository also holds uCSim, an app for assembly programming without a board, built on the same processor cores;
-it runs the 68HC11, the ATmega328P, and the ESP32-C3 (see [uCSim](#ucsim)).
+it runs the 68HC11, the ATmega328P, the ESP32-C3, and the RP2040 (see [uCSim](#ucsim)).
 
 uBoardSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 
@@ -1095,10 +1095,10 @@ microcontroller chip runs only once each has a program.
 ## uCSim
 
 uCSim is a second app in this repository, for assembly programming without a board: an assembler and simulator of the
-68HC11 (see [The 68HC11 core](#the-68hc11-core)), of the ATmega328P (see [The ATmega328P](#the-atmega328p)), and of the
-ESP32-C3 (see [The ESP32-C3](#the-esp32-c3)). It includes an instruction reference (Help tab) and an exercise checker driven by exercise files (Check Exercise tab).
-The app, the checker, and the command-line tool reach the processor through one interface, so other processors can
-follow on the same cores as uBoardSim's boards; the toolbar's **Processor** selector lists them (`GAPS.md`, U1). uCSim is not affiliated with
+68HC11 (see [The 68HC11 core](#the-68hc11-core)), of the ATmega328P (see [The ATmega328P](#the-atmega328p)), of the
+ESP32-C3 (see [The ESP32-C3](#the-esp32-c3)), and of the RP2040 (see [The RP2040](#the-rp2040)). It includes an instruction reference (Help tab) and an exercise checker driven by exercise files (Check Exercise tab).
+The app, the checker, and the command-line tool reach the processor through one interface, on the same cores as
+uBoardSim's boards; the toolbar's **Processor** selector lists them (`GAPS.md`, U1). uCSim is not affiliated with
 or endorsed by the authors of Wookie, or by Motorola, Freescale, or NXP.
 
 | Path | Contents |
@@ -1152,6 +1152,29 @@ without linker relaxation. The simulator is uBoardSim's chip at 160 MHz, with th
 - Back is offered for the first 10 million instructions.
 - `ucsim -p rv32imc asm FILE.S` writes the listing and an Intel HEX file; `ucsim -p rv32imc run FILE.S` runs the program
   and prints the registers and variables.
+
+### The RP2040
+
+Choosing **RP2040 (Cortex-M0+)** changes the same things to the Cortex-M0+ core's. The assembler takes the GNU
+assembler's unified syntax, with the pico-sdk's register names (`#include "hardware/regs/sio.h"`) and literal pools
+(`ldr r0, =value`, `.ltorg`), and gives the bytes the GNU assembler and linker do. The simulator is core 0 of uBoardSim's
+chip at 125 MHz; it needs no boot ROM.
+
+- A program starts at `main` as after the pico-sdk's start-up code: `sp` at the end of SRAM, `.bss` cleared, interrupts
+  on, and every peripheral out of reset. It ends when `main` returns, or at a loop or a `wfi` that nothing can interrupt,
+  once PWM and PIO drive no pin, no byte is on its way out of the serial port, and the watchdog is not about to reset the
+  chip.
+- **Peripherals start in reset**, in Settings, leaves the peripherals in reset as the chip itself does, for a program that
+  releases them through the RESETS register. The guide's Resets topic shows how.
+- Registers, addresses, and words are 32 bits. The Memory panel shows SRAM, the program in flash, or the constants in
+  flash, and changes to the one that holds the address typed. GPIO15 holds that pin low while pressed in.
+- The I/O Registers panel lists SIO's pins, the pins' functions, interrupts, and pads, the resets, the timer, PWM, UART0,
+  SysTick, the interrupt controller, the A/D converter, and the watchdog, with SIO's pins open at first.
+- A program stops with a message at what a chip does without a sign, among them a peripheral used while in reset, a read
+  of SRAM it never wrote, and a HardFault (an unaligned access is one) when it has no `isr_hardfault` of its own.
+- Back is offered for the first 10 million instructions.
+- `ucsim -p cortex-m0plus asm FILE.S` writes the listing and an Intel HEX file; `ucsim -p cortex-m0plus run FILE.S` runs
+  the program and prints the registers and variables.
 
 ### Running uCSim
 
@@ -1233,8 +1256,7 @@ chosen processor and which part of it uCSim simulates, and Report a problem; cra
 [The app](#the-app)).
 
 **Processor** (toolbar) chooses the processor the program is written for: the 68HC11, with which uCSim starts,
-the ATmega328P, or the ESP32-C3. The list also shows the RP2040's Cortex-M0+ as coming next, grayed out so it cannot be
-chosen. The window title names the chosen processor ("untitled.asm - uCSim
+the ATmega328P, the ESP32-C3, or the RP2040. The window title names the chosen processor ("untitled.asm - uCSim
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
 directives, and syntax, the Source editor's coloring and tips, the peripherals in the I/O Registers panel, and the
@@ -1467,7 +1489,7 @@ check). No exercise is built into uCSim; the program supplies general checks, an
 needs.
 
 An exercise is for one processor, named by its `processor` field: `hc11` (the 68HC11, also when the field is missing),
-`avr` (the ATmega328P), or `rv32imc` (the ESP32-C3). The app checks it with that processor chosen in the toolbar, and otherwise says which one to
+`avr` (the ATmega328P), `rv32imc` (the ESP32-C3), or `cortex-m0plus` (the RP2040). The app checks it with that processor chosen in the toolbar, and otherwise says which one to
 choose. For the ATmega328P, a program ends when main returns or at a loop that nothing interrupts, where the table below
 says STOP; `set` changes `.byte`, `.word`, `.space`, `.ascii`, `.equ`, `NAME =`, and `#define` lines; outputs can be
 `@R0` to `@R31`, `@X`, `@Y`, `@Z`, `@SP`, and `@SREG`; a value of two bytes has its low byte first in memory; the header
@@ -1792,7 +1814,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/Hc11Quirks/` | Programs that show where Wookie 2.3.6 differs from the Motorola documents, with Wookie's results (`README.md`) |
 | `tools/measurements/wookie/` | The programs run in Wookie to find its behavior, the probes of its memory map, the scripts that wrote `tests/Hc11Golden`, and the list of every difference (`WookieQuirks.md`) |
 | `tools/hc11_opcodes/` | Writes `src/UBoardSim.Hc11/Hc11OpcodeTable.g.cs` from the instruction table of the M68HC11 Programming Reference Guide (`instruction_set_erg.json`, parsed by `parse_erg.py`); `difftest.py` runs every opcode from random states through the core and through an independent Python emulator |
-| `src/UBoardSim.Ucsim/` | uCSim's layer under the app: the processors (`Processors/`, `RiscV/`), the exercise checker (`Checking/`), the guide (`AppGuide`), and the number converter. Depends on `UBoardSim.Mc68hc11`, `UBoardSim.Avr`, `UBoardSim.RiscV`, and `UBoardSim.Esp32`, among others. |
+| `src/UBoardSim.Ucsim/` | uCSim's layer under the app: the processors (`Processors/`, `RiscV/`, `Arm/`, with what the GNU assemblers share in `Gnu/`), the exercise checker (`Checking/`), the guide (`AppGuide`), and the number converter. Depends on `UBoardSim.Mc68hc11`, `UBoardSim.Avr`, `UBoardSim.RiscV`, `UBoardSim.Arm`, `UBoardSim.Rp2040`, and `UBoardSim.Esp32`, among others. |
 | `src/UBoardSim.Ucsim.App/` | uCSim's user interface (Avalonia), shared by its desktop and browser heads |
 | `src/UBoardSim.Reporting/` | Crash reports for both apps: the session log, the report and recovery files, and the panel that offers to send a report as a GitHub issue; and the work store that keeps the open work in the browser versions (`Browser/BrowserWorkStore.cs`, compiled into the browser hosts) |
 | `src/UBoardSim.Ucsim.Desktop/` | uCSim's desktop app (Windows, macOS, Linux) |
@@ -1801,7 +1823,10 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/UBoardSim.Ucsim.App.Tests/` | Tests of uCSim's user interface, run without a screen (Avalonia's headless platform) |
 | `tests/RiscVGolden/` | llvm-objdump's text for a sample of RV32 encodings (`disassembly.txt`) |
 | `tests/RiscVGolden/Assembler/` | RISC-V programs with the bytes the GNU assembler and linker give them (`tools/gen_riscv_assembler_golden.py`) |
+| `tests/ArmGolden/` | What objdump makes of every 16-bit Thumb opcode and of 32-bit ones (`disassembly.txt.gz`), and in `Assembler/` Cortex-M0+ programs with the bytes the GNU assembler and linker give them (`tools/gen_arm_assembler_golden.py`) |
 | `tools/gen_esp32c3_register_names.py` | Writes `src/UBoardSim.Ucsim/RiscV/esp32c3.names` from ESP-IDF's register headers |
+| `tools/gen_rp2040_register_names.py` | Writes `src/UBoardSim.Ucsim/Arm/rp2040.names` from the pico-sdk's register headers |
+| `tools/chip_headers.py` | What the register name scripts share: a chip's header macros in the form uCSim reads |
 | `tools/gen_riscv_golden.py` | Writes `tests/RiscVGolden` with llvm-objdump |
 | `tools/gen_riscv_test_vectors.py` | Writes `tests/UBoardSim.Tests/RiscVTestVectors.cs` from the riscv-tests suite |
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
@@ -2760,6 +2785,10 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `Hc11WookieGoldenTests` | The assembler against Wookie's listings and S19 files, and the core against Wookie's register traces, for every instruction, the memory map probes, and whole programs (`tests/Hc11Golden`), with `Hc11Behavior.Wookie`; and the same programs with `Hc11Behavior.Specification`, giving Wookie's results except where each golden's `.spec` file gives the Motorola documents' (worked out from Wookie's results, the program's inputs, and the manual's rules by `tools/measurements/wookie/goldens/gen_spec.py` for the instructions and interrupt timing) |
 | `CrashLogTests` | Crash reports: the build with its commit, the platform, the exception with its source lines, the recent actions with the home folder written as ~, and the recovery file; a crash that ended the app shown once at the next start, and in the browser kept by the work store instead of files; and the GitHub issue address naming the exception and cut to a length a browser opens |
 | `UcsimTests` | uCSim's layer under the app: the example exercise file's reference programs passing every check, and faulty variants of them (MUL, a wrong branch label, a changed input, a hard-coded address, two STOPs, a missing header field, goto in the pseudocode, a subroutine reading main-program data or writing a variable, a byte left on the stack, two RTS, and others) each failing the check meant to catch it; an exercise in a file of its own; test-case patching; checking many programs from a .zip; misspelled fields refused and the starter exercise; the guide's topics, the Licenses topic, and the number converter |
+| `UcsimArmAssemblerTests` | uCSim's Cortex-M0+ assembler: every byte of `tests/ArmGolden/Assembler`'s programs as the GNU assembler and linker give it, the messages and warnings, and the disassembler against objdump |
+| `UcsimArmExerciseTests` | The exercise checker with RP2040 programs: a correct program passing, each mistake failing its check, constants set by a test case, and the starter exercise |
+| `UcsimArmPinsTests` | The RP2040's serial port and Pin Scope in uCSim: text sent and received, the frames on GPIO0 and GPIO1, both taken back by Step Back, PWM waves measured after `main` returns, a loop's wave to the cycle, GPIO15's interrupt, and a program ending once its last byte is out |
+| `UcsimArmTests` | The RP2040 in uCSim: how a program starts and ends, Step Back through interrupts, saved states, run-time messages, HardFaults, WFI, SysTick, resets, breakpoints, GDB, step explanations, coloring, the help against the assembler and the simulator, and the I/O registers |
 | `UcsimAvrExerciseTests` | The exercise checker with ATmega328P programs: a correct program passing, with a label beside its data or on the line above, and words low byte first; main ending in a loop; nine mistakes each failing its check; `.equ`, `=`, and `#define` constants set by a test case; the starter exercise; and an unknown processor or a 68HC11 rule for another processor refused |
 | `AvrRegisterBitsTests` | Every I/O register of the ATmega328P, the ATtiny2313A, the ATtiny84A, the ATtiny85, and the ATmega2560 written with 1s and with 0 and reading back what a chip did (tools/measurements/m328_audit, t2313_audit, t84_audit, t85_audit, and m2560_audit); the data space of the ATtiny24/44/84 and the ATtiny85 repeating past its end; the bits that depend on others: RXB8 with 9-bit characters, ASSR, BODS, GTCCR, TWWC and TWDR, SPMCSR, WDTCR without WDCE, and USICLK; OCR1AH read before OCR1AL is written; DDC6 and PORTC6 while PC6 is RESET; and CLKO in each sleep mode |
 | `AvrRegisterTests` | The AVR's I/O registers: a second owner refused, flags cleared by writing 1, watchers told of each write; what the core keeps to itself; an interrupt waiting exactly while its flag and enable bits are set; and no peripheral using the whole data space |
@@ -3159,4 +3188,5 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
 - AvaloniaEdit (MIT; uCSim's Source editor), CommunityToolkit.Mvvm (MIT), and the DejaVu fonts (Bitstream Vera
   license; `src/UBoardSim.Ucsim.App/Assets/Fonts/DejaVu-LICENSE.txt`; uCSim's code font): uCSim only.
 - ESP-IDF's register headers (Apache License 2.0): the ESP32-C3's register names in uCSim.
+- The pico-sdk's register headers (BSD 3-clause license): the RP2040's register names in uCSim.
 - .NET runtime (MIT).
