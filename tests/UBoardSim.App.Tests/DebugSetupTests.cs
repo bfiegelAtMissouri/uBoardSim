@@ -102,6 +102,24 @@ public sealed class DebugSetupTests : IDisposable
         Assert.Equal("not json", Read("S/.vscode/launch.json"));
     }
 
+    [Fact(DisplayName = "Debugging setup: a Pico 2's RISC-V program gets the RISC-V debugger, in VS Code alone")]
+    public void Pico2RiscV()
+    {
+        File("S/S.ino");
+        string program = File("S/build/S.ino.uf2");
+        byte[] header = new byte[52];
+        header[18] = 243; // e_machine: RISC-V
+        System.IO.File.WriteAllBytes(File("S/build/S.ino.elf"), header);
+        string tools = Path.Combine("arduino", "packages", "rp2040", "tools");
+        File(Path.Combine(tools, "pqt-gcc", "5", "bin", Program("arm-none-eabi-gdb")));
+        string gdb = File(Path.Combine(tools, "pqt-gcc-riscv", "5", "bin", Program("riscv32-unknown-elf-gdb")));
+        var result = DebugSetup.Write("pico", PicoParts.Pico2, program, 3333, Path.Combine(folder, "arduino"), []);
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Contains("does not debug a Pico 2's RISC-V programs", result.Message);
+        Assert.Equal(gdb, Parse(Read("S/.vscode/launch.json")).GetProperty("configurations")[0].GetProperty("miDebuggerPath").GetString());
+        Assert.False(System.IO.File.Exists(Path.Combine(folder, "S", "debug_custom.json")));
+    }
+
     [Fact(DisplayName = "App: Program > Set up debugging gives the second board's port and says what to do next")]
     public void Command() => Gui.Run(window =>
     {

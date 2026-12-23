@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Arm;
+using UBoardSim.Core.Debugging;
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Rp2040;
 using UBoardSim.Rp2040.Peripherals;
@@ -149,6 +150,10 @@ public sealed class PicoBoard
 
     /// <summary>The chip, as a debugger sees it.</summary>
     public IArmDebugTarget DebugTarget => null != rp2040 ? rp2040 : rp2350!;
+
+    /// <summary>GDB's protocol for the chip: for a Pico 2, of the architecture it runs when a debugger attaches.</summary>
+    public IGdbStub NewGdbStub() => null != rp2040 ? new ArmGdbStub(rp2040)
+        : new SelectedGdbStub(() => rp2350!.IsRiscV(0) ? new RiscVGdbStub(rp2350, RiscVGdbStub.Hazard3CsrNames) : new ArmGdbStub(rp2350));
 
     /// <summary>True while a debugger holds the cores halted: <see cref="Run"/> runs neither core, while time and the
     /// peripherals go on.</summary>

@@ -442,7 +442,7 @@ public sealed class PicoView : UserControl
             return;
         }
         if (CreateBoard() is not { } board) return;
-        Gdb.Serve(board.DebugTarget, () => new ArmGdbStub(board.DebugTarget));
+        Gdb.Serve(board.DebugTarget, board.NewGdbStub);
         wall.Restart();
         lastWall = measuredSince = 0;
         simulatedSince = board.Seconds;

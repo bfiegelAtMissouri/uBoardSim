@@ -724,7 +724,12 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
 
     bool IRiscVDebugTarget.DebugWrite(uint address, byte value) => ((IArmDebugTarget)this).DebugWrite(address, value);
 
-    void IRiscVDebugTarget.DebugReset() => Reset();
+    /// <summary>A reset of the power-on state machine, as SYSRESETREQ's is, so that the cores stay RISC-V.</summary>
+    void IRiscVDebugTarget.DebugReset()
+    {
+        systemResetRequested = true;
+        Reset();
+    }
 
     /// <summary>The watchdog pauses by itself while the cores are halted (CTRL.PAUSE_DBG0 and PAUSE_DBG1).</summary>
     void IRiscVDebugTarget.DisableWatchdogs() { }

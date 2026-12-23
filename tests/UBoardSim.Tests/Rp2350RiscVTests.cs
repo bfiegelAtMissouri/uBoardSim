@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using UBoardSim.Arm;
+using UBoardSim.Core.Debugging;
 using UBoardSim.RiscV;
 using UBoardSim.Rp2350;
 using UBoardSim.Rp2350.Peripherals;
@@ -289,5 +290,49 @@ public class Rp2350RiscVTests
         Assert.False(monitor.Read(0, 0x4000_0000));
         Assert.False(monitor.Read(0, 0x2008_2000));
         Assert.False(monitor.Reserved);
+    }
+
+    [Fact(DisplayName = "RP2350: GDB sees the RISC-V cores with Hazard3's CSRs once the chip runs them, steps and stops them, and a reset keeps them")]
+    public void Debugger()
+    {
+        var chip = RunProgram(RiscVEncoder.Addi(10, 10, 1), RiscVEncoder.Addi(10, 10, 1), RiscVEncoder.Ebreak, RiscVEncoder.J(0, 0));
+        var stub = new SelectedGdbStub(() =>
+            chip.IsRiscV(0) ? new RiscVGdbStub(chip, RiscVGdbStub.Hazard3CsrNames) : new ArmGdbStub(chip));
+
+        string RunToStop()
+        {
+            for (int round = 0; 1000 > round && !chip.Execution.Halted; ++round) chip.RunRound();
+            Assert.True(chip.Execution.Halted);
+            return stub.TakeStopReply()!;
+        }
+
+        string Pc(int thread)
+        {
+            stub.Handle($"Hg{thread}");
+            return stub.Handle("p20")!;
+        }
+
+        stub.Attach();
+        string description = stub.Handle("qXfer:features:read:target.xml:0,ffff")!;
+        Assert.Contains("riscv:rv32", description);
+        foreach (string name in new[] { "meinext", "meicontext", "msleep", "pmpcfgm0", "tdata1" })
+            Assert.Contains($"name=\"{name}\"", description);
+        Assert.Equal("00000020", Pc(1));
+        Assert.Null(stub.Handle("vCont;s:1"));
+        Assert.StartsWith("T05", RunToStop());
+        Assert.Equal("04000020", Pc(1));
+        Assert.Equal("01000000", stub.Handle("pa"));
+        Assert.Null(stub.Handle("c"));
+        Assert.StartsWith("T05", RunToStop());
+        Assert.Equal("08000020", Pc(1));
+        Assert.Equal("OK", stub.Handle("qRcmd," + Convert.ToHexString("reset"u8)));
+        Assert.True(chip.IsRiscV(0));
+        Assert.Equal("fc7d0000", Pc(1));
+        stub.Detach();
+        chip.Otp.Program(0x40, 0);
+        chip.Otp.Program(0x41, 0);
+        chip.Reset();
+        stub.Attach();
+        Assert.Contains("org.gnu.gdb.arm", stub.Handle("qXfer:features:read:target.xml:0,ffff"));
     }
 }

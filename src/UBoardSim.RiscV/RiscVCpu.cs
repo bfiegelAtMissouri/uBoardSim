@@ -343,7 +343,8 @@ public sealed partial class RiscVCpu
         (0xC00 <= number && 0xC1F >= number) || (0xC80 <= number && 0xC9F >= number) ||
         (Mcountinhibit <= number && 0x33F >= number);
 
-    bool CsrExists(int number)
+    /// <summary>Whether the core or its chip has CSR <paramref name="number"/>.</summary>
+    public bool CsrExists(int number)
     {
         if (null != CustomCsrs && CustomCsrs.Implements(number)) return true;
         switch (number)

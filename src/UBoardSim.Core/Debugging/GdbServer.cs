@@ -109,7 +109,8 @@ public interface IGdbStub
 }
 
 /// <summary>
-/// A GDB server on a local TCP port: avr-gdb (for an AVR board) or arm-none-eabi-gdb (for an RP2040 or RP2350)
+/// A GDB server on a local TCP port: avr-gdb (for an AVR board) or arm-none-eabi-gdb (for an RP2040 or RP2350; for
+/// an RP2350 with its RISC-V cores, riscv32-unknown-elf-gdb)
 /// connects with "target remote localhost:PORT". One connection at a time. A background thread receives;
 /// <see cref="Poll"/>, called on the thread that runs the simulation, handles what arrived and sends the replies,
 /// including the stop reply when the target halts after a continue or a step. A new connection attaches the debugger

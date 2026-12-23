@@ -21,6 +21,10 @@ public static class DebugSetup
     /// Arduino IDE gives the board (its FQBN), without options.</summary>
     private readonly record struct Debugger(string Program, string Package, string Tool, string Fqbn);
 
+    /// <summary>A Pico 2's debugger for a program of its RISC-V cores, a choice in the Arduino IDE's Tools menu. The IDE does
+    /// not debug those programs: the platform (6.5.0) has it look for this debugger among the Arm tools.</summary>
+    private static readonly Debugger Pico2RiscV = new("riscv32-unknown-elf-gdb", "rp2040", "pqt-gcc-riscv", "");
+
     /// <summary>For an AVR, avr-gdb, which no Arduino platform has, and which the Arduino IDE does not debug.</summary>
     private static Debugger DebuggerOf(string type) => type switch
     {
@@ -57,7 +61,7 @@ public static class DebugSetup
                 "Arduino IDE, turn on Sketch > Optimize for Debugging, choose Sketch > Export Compiled Binary, and load the program from " +
                 "the sketch's build folder.");
         }
-        var debugger = DebuggerOf(type);
+        var debugger = PicoParts.Pico2 == type && IsRiscV(elf) ? Pico2RiscV : DebuggerOf(type);
         if (FindDebugger(debugger, arduinoFolder ?? ArduinoFolder, programFolders ?? ProgramFolders) is not { } gdb)
         {
             return new(false, 0 < debugger.Package.Length
@@ -113,7 +117,8 @@ public static class DebugSetup
         return new(true, $"Ready to debug {id} from {sketch}. Run the design here first. In VS Code (with Microsoft's C/C++ extension), open that " +
             $"folder, set a breakpoint, and start \"{name}\" in Run and Debug." + (arduinoIde
                 ? " In the Arduino IDE, press Start Debugging; while debug_custom.json is in the folder, that debugs the board here, not a real one."
-                : 0 == debugger.Fqbn.Length ? " The Arduino IDE does not debug AVR boards." : "") +
+                : 0 < debugger.Fqbn.Length ? ""
+                : 0 < debugger.Package.Length ? " The Arduino IDE does not debug a Pico 2's RISC-V programs." : " The Arduino IDE does not debug AVR boards.") +
             " After changing the sketch, export and load it again.");
     }
 
@@ -162,6 +167,16 @@ public static class DebugSetup
         }
         var all = Directory.GetFiles(folder, "*.elf");
         return 1 == all.Length ? all[0] : null;
+    }
+
+    /// <summary>Whether an ELF file's program is for RISC-V: its e_machine, the half word at 18, is 243.</summary>
+    private static bool IsRiscV(string elf)
+    {
+        const int machineOffset = 18, riscV = 243;
+        using var file = File.OpenRead(elf);
+        byte[] header = new byte[machineOffset + 2];
+        return header.Length == file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false)
+            && riscV == BitConverter.ToUInt16(header, machineOffset);
     }
 
     /// <summary>The newest installed version of a board's debugger.</summary>

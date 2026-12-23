@@ -12,7 +12,7 @@ public sealed partial class CircuitSimulation
     public IReadOnlyList<(string Id, IGdbStub Stub)> DebugStubs() =>
     [
         .. boards.Select(entry => (entry.Key, (IGdbStub)new AvrGdbStub(entry.Value)))
-            .Concat(Picos.Select(entry => (entry.Key, (IGdbStub)new ArmGdbStub(entry.Value.DebugTarget))))
+            .Concat(Picos.Select(entry => (entry.Key, entry.Value.NewGdbStub())))
             .Concat(EspBoards.Select(entry => (entry.Key, (IGdbStub)new RiscVGdbStub(entry.Value.Chip, RiscVGdbStub.Esp32C3CsrNames))))
             .Concat(Feathers.Select(entry => (entry.Key, (IGdbStub)new XtensaGdbStub(entry.Value.Board.Chip, XtensaGdbRegisters.Esp32S3))))
             .Concat(Nanos.Select(entry => (entry.Key, (IGdbStub)new XtensaGdbStub(entry.Value.Chip, XtensaGdbRegisters.Esp32S3))))

@@ -15,7 +15,7 @@ using UBoardSim.RiscV;
 namespace UBoardSim.Core.Debugging;
 
 /// <summary>
-/// GDB's remote serial protocol for a chip of RV32 cores (an ESP32-C3 or ESP32-C6), without the transport (see
+/// GDB's remote serial protocol for a chip of RV32 cores (an ESP32-C3, an ESP32-C6, or an RP2350 with its Hazard3s), without the transport (see
 /// <see cref="MultiCoreGdbStub"/>). The target description numbers the registers as GDB does for RISC-V: x0 to x31
 /// (with their ABI names zero, ra, sp, and so on) 0 to 31 and the PC 32 in org.gnu.gdb.riscv.cpu; each CSR the core
 /// has, n, at 65 + n in org.gnu.gdb.riscv.csr; and the privilege level, priv, at 4161 in org.gnu.gdb.riscv.virtual.
@@ -54,6 +54,18 @@ public sealed class RiscVGdbStub : MultiCoreGdbStub
         .Concat(Enumerable.Range(0, 16).Select(n => KeyValuePair.Create(0xBD0 + n, $"pma_addr{n}")))
         .ToDictionary();
 
+    /// <summary>The RP2350's Hazard3 cores' own CSRs, by the names of the RP2350 Datasheet's section 3.8.9.</summary>
+    public static readonly IReadOnlyDictionary<int, string> Hazard3CsrNames = new Dictionary<int, string>
+    {
+        [Hazard3Pmp.Pmpcfgm0] = "pmpcfgm0", [Hazard3InterruptController.Meiea] = "meiea",
+        [Hazard3InterruptController.Meipa] = "meipa", [Hazard3InterruptController.Meifa] = "meifa",
+        [Hazard3InterruptController.Meipra] = "meipra", [Hazard3InterruptController.Meinext] = "meinext",
+        [Hazard3InterruptController.Meicontext] = "meicontext", [Hazard3Csrs.Msleep] = "msleep",
+        [Hazard3Csrs.Menvcfg] = "menvcfg", [Hazard3Csrs.Menvcfgh] = "menvcfgh", [Hazard3Csrs.Tselect] = "tselect",
+        [Hazard3Csrs.Tdata1] = "tdata1", [Hazard3Csrs.Tdata2] = "tdata2", [Hazard3Csrs.Tinfo] = "tinfo",
+        [Hazard3Csrs.Tcontrol] = "tcontrol",
+    };
+
     private static readonly string[] AbiNames =
     [
         "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "fp", "s1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",
@@ -66,12 +78,12 @@ public sealed class RiscVGdbStub : MultiCoreGdbStub
 
     /// <param name="target">The chip.</param>
     /// <param name="csrNames">Names for the chip's own CSRs (for the ESP32-C3, <see cref="Esp32C3CsrNames"/>; for the
-    /// ESP32-C6, <see cref="Esp32C6CsrNames"/>); null for none.</param>
+    /// ESP32-C6, <see cref="Esp32C6CsrNames"/>; for the RP2350, <see cref="Hazard3CsrNames"/>); null for none.</param>
     public RiscVGdbStub(IRiscVDebugTarget target, IReadOnlyDictionary<int, string>? csrNames = null)
     {
         this.target = target;
         var core = target.DebugCores[0];
-        csrs = Enumerable.Range(0, 4096).Where(number => core.TryReadCsr(number, out _)).ToHashSet();
+        csrs = Enumerable.Range(0, 4096).Where(core.CsrExists).ToHashSet();
         description = Describe(csrs.Order(), csrNames ?? new Dictionary<int, string>());
     }
 
