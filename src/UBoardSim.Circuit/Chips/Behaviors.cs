@@ -487,6 +487,61 @@ public sealed class Counter4029 : LogicChip
 }
 
 /// <summary>
+/// The CD4015B's two 4-stage shift registers, A and B: on a rising edge of its clock, a register's Q1 takes its data
+/// input and each later stage takes the one before it; its reset high clears it and holds it clear.
+/// </summary>
+public sealed class ShiftRegister4015 : LogicChip
+{
+    private readonly int[] stages = new int[2];
+
+    protected override void Update()
+    {
+        for (int register = 0; 2 > register; ++register)
+        {
+            char name = "AB"[register];
+            if (In($"RST{name}"))
+            {
+                stages[register] = 0;
+            }
+            else if (Rose($"CLK{name}"))
+            {
+                stages[register] = (stages[register] << 1 | (In($"D{name}") ? 1 : 0)) & 0xF;
+            }
+            for (int stage = 0; 4 > stage; ++stage)
+            {
+                Out($"Q{stage + 1}{name}", 0 != (stages[register] >> stage & 1));
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The CD4511B BCD to 7-segment latch, decoder, and driver: LT low lights every segment; otherwise BL low blanks the
+/// display. With LE low the latch passes the BCD code through; with LE high it holds the code it had. Codes 10 to 15
+/// are blank, and 6 is shown without segment a and 9 without segment d.
+/// </summary>
+public sealed class Decoder4511 : LogicChip
+{
+    /// <summary>Segments a (bit 0) to g (bit 6) for BCD 0 to 9.</summary>
+    private static readonly byte[] DigitSegments = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7C, 0x07, 0x7F, 0x67];
+
+    private int code;
+
+    protected override void Update()
+    {
+        if (!In("LE"))
+        {
+            code = Number("A", "B", "C", "D");
+        }
+        int segments = !In("LT") ? 0x7F : !In("BL") || 9 < code ? 0 : DigitSegments[code];
+        for (int segment = 0; 7 > segment; ++segment)
+        {
+            Out("abcdefg"[segment].ToString(), 0 != (segments >> segment & 1));
+        }
+    }
+}
+
+/// <summary>
 /// The CD4543B BCD to 7-segment latch, decoder, and driver: with LD high the latch passes the BCD code through; with
 /// LD low it holds the code it had. BI high blanks the display, as do codes 10 to 15. 6 is shown with segment a and 9
 /// with segment d. PH high complements every output (for a common-anode display, or the square wave of a liquid-crystal

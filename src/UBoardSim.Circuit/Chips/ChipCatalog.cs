@@ -36,6 +36,10 @@ public sealed record ChipSpec(string Type, string Marking, string Title, ChipFam
     /// <summary>A closed switch's resistance.</summary>
     public double SwitchOhms { get; init; }
 
+    /// <summary>What a high output is at a supply, as volts below the supply behind a resistance, for a chip whose
+    /// outputs are not its family's; null for the family's.</summary>
+    public Func<double, (double DropVolts, double Ohms)>? HighOutput { get; init; }
+
     /// <summary>Whether the output pins are also read, as a bus transceiver's are (each side is an input or an output by
     /// direction).</summary>
     public bool Bidirectional { get; init; }
@@ -238,6 +242,16 @@ public static class ChipCatalog
                 ["Q12", "Q6", "Q5", "Q7", "Q4", "Q3", "Q2", "VSS", "Q1", "CLK", "RST", "Q9", "Q8", "Q10", "Q11", "VDD"],
                 [.. Enumerable.Range(1, 12).Select(i => $"Q{i}")], () => new RippleCounter(12, [.. Enumerable.Range(1, 12)])),
 
+            new("cd4015", "CD4015B", "CD4015B dual 4-stage shift register", cmos,
+                ["CLKB", "Q4B", "Q3A", "Q2A", "Q1A", "RSTA", "DA", "VSS", "CLKA", "Q4A", "Q3B", "Q2B", "Q1B", "RSTB", "DB", "VDD"],
+                ["Q1A", "Q2A", "Q3A", "Q4A", "Q1B", "Q2B", "Q3B", "Q4B"], () => new ShiftRegister4015()),
+
+            new("cd4511", "CD4511B", "CD4511B BCD to 7-segment latch, decoder, driver", cmos,
+                ["B", "C", "LT", "BL", "LE", "D", "A", "VSS", "e", "d", "c", "b", "a", "g", "f", "VDD"],
+                ["a", "b", "c", "d", "e", "f", "g"], () => new Decoder4511())
+            {
+                HighOutput = Cd4511HighOutput,
+            },
             new("cd4543", "CD4543B", "CD4543B BCD to 7-segment latch, decoder, driver for LCDs", cmos,
                 ["LD", "C", "B", "D", "A", "PH", "BI", "VSS", "a", "b", "c", "d", "e", "g", "f", "VDD"],
                 ["a", "b", "c", "d", "e", "f", "g"], () => new Decoder4543()),
@@ -295,6 +309,14 @@ public static class ChipCatalog
         ]);
         return chips;
     }
+
+    /// <summary>
+    /// The CD4511B's bipolar output drivers: a straight line through the data sheet's typical VOH from 5 to 25 mA at
+    /// VDD = 5 V (4.25 V to 3.55 V) and at 10 and 15 V (0.75 V to 1.25 V below VDD), to within 0.05 V. The data sheet
+    /// gives nothing below 5 V, where the 5 V resistance is taken.
+    /// </summary>
+    private static (double DropVolts, double Ohms) Cd4511HighOutput(double supplyVolts) =>
+        (0.58, 34 - 9 * Math.Clamp((supplyVolts - 5) / 5, 0, 1));
 
     // The 74LS240 and 74LS244 pinout: 1G drives 1Y1 to 1Y4 from 1A1 to 1A4, and 2G the second set.
     private static readonly string[] OctalBufferPins =

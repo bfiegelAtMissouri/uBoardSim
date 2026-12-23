@@ -108,12 +108,6 @@ public sealed class PartLibrary
         // (pin 8 first); the sketch turns the image to suit.
         library.Add(Categorized(Header("st7789-240x320", "2.0 in ST7789V screen, 240x320",
             ["BL", "CS", "DC", "RST", "SDA", "SCL", "VCC", "GND"]), "Displays and input"));
-        library.Add(Dip("cd4015", "CD4015B dual 4-stage shift register", 3,
-            ["CLKB", "Q4B", "Q3A", "Q2A", "Q1A", "RSTA", "DA", "VSS", "CLKA", "Q4A", "Q3B", "Q2B", "Q1B", "RSTB", "DB", "VDD"],
-            "CD4000 CMOS", "CD4015B"));
-        library.Add(Dip("cd4511", "CD4511B BCD to 7-segment latch, decoder, driver", 3,
-            ["B", "C", "LT", "BL", "LE", "D", "A", "VSS", "e", "d", "c", "b", "a", "g", "f", "VDD"],
-            "CD4000 CMOS", "CD4511B"));
         // The KYX-3102AS's pins as measured on the stocked part: positions 3, 5, 10, and 11 have no pin. Its two
         // rows straddle the breadboard's center gap, as a DIP chip's do.
         library.Add(Dip("kyx-3102as", "KYX-3102AS common-cathode 7-segment digit", 3,

@@ -113,4 +113,45 @@ public class PartLimitTests
         Assert.InRange(SwitchingVolts(false), 0.78, 0.8);
         Assert.InRange(V(simulation, "u1.2Y"), 0, 0.1); // 2A is open
     }
+
+    [Theory(DisplayName = "Part limits: a CD4511B lights a segment through a resistor with the data sheet's typical output voltage, at 3.3, 5, and 10 V")]
+    [InlineData(5, 100)]
+    [InlineData(5, 220)]
+    [InlineData(10, 470)]
+    [InlineData(3.3, 47)]
+    public void Cd4511Drive(double supplyVolts, double ohms)
+    {
+        var simulation = new Design().Part("supply", "dc-supply", ("volts", supplyVolts)).Part("u1", "cd4511")
+            .Part("r1", "resistor", ("ohms", ohms)).Part("led", "led")
+            .Wire("supply.+", "u1.VDD", "u1.LT", "u1.BL", "u1.A").Wire("supply.-", "u1.VSS", "u1.LE", "u1.B", "u1.C", "u1.D", "led.K")
+            .Wire("u1.b", "r1.1").Wire("r1.2", "led.A").Build();
+        Assert.Empty(simulation.Warnings);
+        double milliamps = simulation.Part<LedState>("led").Milliamps, drop = supplyVolts - V(simulation, "u1.b");
+        Assert.InRange(V(simulation, "u1.a"), 0, 0.01); // a 1 has no segment a
+        // The data sheet's typical drops at 5 V and at 10 V, by current.
+        double[] amps = [5, 10, 15, 20, 25], at5 = [0.75, 0.90, 1.05, 1.25, 1.45], at10 = [0.75, 0.85, 0.95, 1.10, 1.25];
+        Assert.InRange(milliamps, 5, 25);
+        var expected = 10 == supplyVolts ? at10 : at5;
+        int upper = Array.FindIndex(amps, point => point >= milliamps);
+        double fraction = (milliamps - amps[upper - 1]) / 5;
+        Assert.Equal(expected[upper - 1] + fraction * (expected[upper] - expected[upper - 1]), drop, 0.06);
+    }
+
+    [Fact(DisplayName = "Part limits: a CD4015B's two registers in a chain shift a bit through eight stages, one a clock, at 3.3 V")]
+    public void Cd4015Chain()
+    {
+        var simulation = new Design().Part("supply", "dc-supply", ("volts", 3.3)).Part("u1", "cd4015")
+            .Part("clock", "slide-switch").Part("data", "slide-switch", ("position", 1))
+            .Wire("supply.+", "u1.VDD", "clock.3", "data.3").Wire("supply.-", "u1.VSS", "u1.RSTA", "u1.RSTB", "clock.1", "data.1")
+            .Wire("clock.2", "u1.CLKA", "u1.CLKB").Wire("data.2", "u1.DA").Wire("u1.Q4A", "u1.DB").Build();
+        Assert.Empty(simulation.Warnings);
+        string[] stages = ["Q1A", "Q2A", "Q3A", "Q4A", "Q1B", "Q2B", "Q3B", "Q4B"];
+        for (int clock = 0; 8 > clock; ++clock)
+        {
+            simulation.Part<IPartControls>("clock").Set(0, 1);
+            Assert.Equal([clock], Enumerable.Range(0, 8).Where(stage => 1.65 < V(simulation, $"u1.{stages[stage]}")));
+            simulation.Part<IPartControls>("clock").Set(0, 0);
+            simulation.Part<IPartControls>("data").Set(0, 0);
+        }
+    }
 }

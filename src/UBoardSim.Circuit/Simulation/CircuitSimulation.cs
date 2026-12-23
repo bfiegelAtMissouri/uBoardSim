@@ -28,9 +28,6 @@ public sealed partial class CircuitSimulation
     /// <summary>A CD4000B output's resistance at VDD = 5 V (about 0.4 V at 0.5 mA).</summary>
     public const double CmosOutputOhms = 800;
 
-    /// <summary>The CD4511B's segment outputs, which source current for LEDs (about 1 V below VDD at 15 mA).</summary>
-    public const double Cd4511SourceOhms = 60;
-
     /// <summary>The resistance between the Uno's USB serial chip and D0.</summary>
     public const double UnoSerialOhms = 1000;
 
@@ -799,28 +796,6 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new Keypad(Network, [N("R1"), N("R2"), N("R3"), N("R4")],
                     [N("C1"), N("C2"), N("C3"), N("C4")], MatrixKeypad.TicTacToeLayout);
                 break;
-            case "cd4015":
-                if (Powered(part))
-                {
-                    var cmos = LogicFamily.Cmos4000;
-                    var a = new Cd4015Section(cmos.Input(N("CLKA")), cmos.Input(N("DA")), cmos.Input(N("RSTA")));
-                    var b = new Cd4015Section(cmos.Input(N("CLKB")), cmos.Input(N("DB")), cmos.Input(N("RSTB")));
-                    DriveOutputs(a.Q, new[] { "Q1A", "Q2A", "Q3A", "Q4A" }.Select(N), CmosOutputOhms, CmosOutputOhms);
-                    DriveOutputs(b.Q, new[] { "Q1B", "Q2B", "Q3B", "Q4B" }.Select(N), CmosOutputOhms, CmosOutputOhms);
-                    behaviors[part.Id] = a;
-                }
-                break;
-            case "cd4511":
-                if (Powered(part))
-                {
-                    var cmos = LogicFamily.Cmos4000;
-                    var decoder = new Cd4511(cmos.Input(N("A")), cmos.Input(N("B")), cmos.Input(N("C")),
-                        cmos.Input(N("D")), cmos.Input(N("LE")), cmos.Input(N("BL")), cmos.Input(N("LT")));
-                    DriveOutputs(decoder.Segments, new[] { "a", "b", "c", "d", "e", "f", "g" }.Select(N), Cd4511SourceOhms,
-                        CmosOutputOhms);
-                    behaviors[part.Id] = decoder;
-                }
-                break;
             case "kyx-3102as":
                 var common = N("COM");
                 var segments = new[] { "a", "b", "c", "d", "e", "f", "g", "DP" }
@@ -876,33 +851,6 @@ public sealed partial class CircuitSimulation
         var binding = new ChipBinding(Network, pin => NodeOf(new PinRef(part.Id, pin)), spec, volts, chips.Count);
         chips.Add(binding);
         behaviors[part.Id] = binding.Chip;
-    }
-
-    /// <summary>A chip works when its VDD net is the 5 V supply and its VSS net is GND.</summary>
-    private bool Powered(PartInstance part)
-    {
-        var vdd = NodeOf(new PinRef(part.Id, "VDD"));
-        var vss = NodeOf(new PinRef(part.Id, "VSS"));
-        if (5.0 == vdd.FixedVolts && 0 == vss.FixedVolts)
-        {
-            return true;
-        }
-        Warnings.Add($"{part.Id}: VDD is not connected to 5 V or VSS is not connected to GND, so the chip does nothing.");
-        return false;
-    }
-
-    /// <summary>Drives each node from its output signal: high through <paramref name="highOhms"/>, low through
-    /// <paramref name="lowOhms"/>.</summary>
-    private void DriveOutputs(IReadOnlyList<DigitalSignal> outputs, IEnumerable<Node> nodes, double highOhms,
-        double lowOhms)
-    {
-        foreach (var (signal, node) in outputs.Zip(nodes))
-        {
-            var driver = Network.Add(new Driver(node));
-            void Update() => driver.Drive(signal.Level ? 5.0 : 0, signal.Level ? highOhms : lowOhms);
-            signal.Changed += _ => Update();
-            Update();
-        }
     }
 
     /// <summary>

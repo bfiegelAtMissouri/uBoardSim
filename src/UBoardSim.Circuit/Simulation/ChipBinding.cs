@@ -20,7 +20,8 @@ namespace UBoardSim.Circuit.Simulation;
 /// released.</item>
 /// <item>74HC inputs, as CD4000 ones, switch near half the supply (<see cref="LogicFamily.Cmos"/>); outputs are VCC or 0 V behind
 /// <see cref="HcOutputOhms"/>.</item>
-/// <item>CD4000 inputs switch near half of VDD; outputs are VDD or 0 V behind 800 Ω.</item>
+/// <item>CD4000 inputs switch near half of VDD; outputs are VDD or 0 V behind 800 Ω, but for the
+/// CD4511B's high ones (<see cref="ChipSpec.HighOutput"/>).</item>
 /// </list>
 /// An output changes after its chip's <see cref="PropagationDelays"/>; a change back before then leaves it as it was, as a
 /// pulse shorter than the delay does not pass. Analog switches change at once.
@@ -133,6 +134,11 @@ public sealed class ChipBinding : IChipIo
         else if (ChipFamily.Ttl == spec.Family)
         {
             driver.Drive(level.Value ? TtlHighVolts : 0, level.Value ? TtlHighOhms : TtlLowOhms);
+        }
+        else if (level.Value && spec.HighOutput is { } highOutput)
+        {
+            var (dropVolts, ohms) = highOutput(supplyVolts);
+            driver.Drive(supplyVolts - dropVolts, ohms);
         }
         else
         {
