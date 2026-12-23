@@ -110,7 +110,9 @@ public class Esp32S3Tests
         gpio.Write(0x20, 1u << 13);                            // enable GPIO13 as an output
         gpio.Write(0x554 + 13 * 4, Ledc.Signal0);              // route channel 0 to it
         Assert.Equal((976.5625, 0), ledc.Output(gpio, 13));  // the duty waits for an overflow
+        Assert.Equal(80ul * 1024, device.NextDeadline);
         device.Tick(80 * 1024);
+        Assert.Null(device.NextDeadline);
         Assert.Equal((976.5625, 16384), ledc.Output(gpio, 13));
         Assert.Null(ledc.Output(gpio, 12));
     }

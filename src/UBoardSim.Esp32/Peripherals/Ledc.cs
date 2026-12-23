@@ -220,14 +220,16 @@ public sealed partial class Ledc : EspDevice
         get
         {
             ulong? best = NextLineEdge;
-            if (0 == fading) return best;
+            const uint Overflows = (1u << Timers) - 1;
+            if (0 == fading && 0 == (interruptEnable & ~interruptRaw & Overflows) && 0 > Array.IndexOf(pending, true)) return best;
             for (int n = 0; Timers > n; ++n)
             {
                 ulong hz = TimerHz(n);
                 if (0 == hz) continue;
-                bool waiting = false;
+                // An overflow gives an interrupt, starts the duty that a channel waits for, or steps a fade to its end.
+                bool waiting = 0 != (interruptEnable & ~interruptRaw & (1u << n));
                 for (int channel = 0; channels > channel; ++channel)
-                    waiting |= 0 != (fading & (1 << channel)) && 0 != (interruptEnable & (1u << (4 + channel)))
+                    waiting |= (pending[channel] || (0 != (fading & (1 << channel)) && 0 != (interruptEnable & (1u << (4 + channel)))))
                         && n == (int)(registers.Read((uint)channel * 0x14) & 3);
                 if (!waiting || RunningTimer(n) is not var (period, divider)) continue;
                 ulong left = Math.Max(1, TickUnit * divider * period - phase[n]);
