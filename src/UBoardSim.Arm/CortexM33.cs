@@ -482,21 +482,22 @@ public sealed partial class CortexM33
             }
         }
         uint pc = r[15];
+        fetchCycles = 0;
         try
         {
-            return Tick(Execute());
+            return Tick(Execute()) + fetchCycles;
         }
         catch (ArmBusException e)
         {
             r[15] = pc;
             ForgetPairing();
-            return Tick(Fault(ExceptionBusFault, FaultPreciseBus | FaultBusAddressValid, e.Address));
+            return Tick(Fault(ExceptionBusFault, FaultPreciseBus | FaultBusAddressValid, e.Address)) + fetchCycles;
         }
         catch (ArmCoprocessorException)
         {
             r[15] = pc;
             ForgetPairing();
-            return Tick(Fault(ExceptionUsageFault, FaultNoCoprocessor));
+            return Tick(Fault(ExceptionUsageFault, FaultNoCoprocessor)) + fetchCycles;
         }
     }
 
@@ -515,6 +516,9 @@ public sealed partial class CortexM33
         if (0 != (sysTickControl & 1) && 0 != (sysTickControl & 4)) cycles = (int)Math.Min(cycles, Math.Max(1u, sysTickCurrent));
         return Tick(cycles);
     }
+
+    /// <summary>The cycles the present instruction waited for its fetch, already counted.</summary>
+    int fetchCycles;
 
     int Tick(int cycles)
     {
@@ -735,7 +739,7 @@ public sealed partial class CortexM33
     uint Load32(uint address)
     {
         if (InScs(address)) return ReadScs(address & ~3u);
-        accessWaitCycles += bus.AccessWaitCycles(address, false);
+        accessWaitCycles += bus.AccessWaitCycles(address, 4, false);
         if (0 == (address & 3)) return bus.Read32(address);
         if (UnalignedTrap) throw new UnalignedAccess();
         ++extraTransfers;
@@ -745,7 +749,7 @@ public sealed partial class CortexM33
     uint Load16(uint address)
     {
         if (InScs(address)) return (ReadScs(address & ~3u) >> (int)(8 * (address & 2))) & 0xFFFF;
-        accessWaitCycles += bus.AccessWaitCycles(address, false);
+        accessWaitCycles += bus.AccessWaitCycles(address, 2, false);
         if (0 == (address & 1)) return bus.Read16(address);
         if (UnalignedTrap) throw new UnalignedAccess();
         if (3 == (address & 3)) ++extraTransfers;
@@ -755,7 +759,7 @@ public sealed partial class CortexM33
     uint Load8(uint address)
     {
         if (InScs(address)) return (ReadScs(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF;
-        accessWaitCycles += bus.AccessWaitCycles(address, false);
+        accessWaitCycles += bus.AccessWaitCycles(address, 1, false);
         return bus.Read8(address);
     }
 
@@ -766,7 +770,7 @@ public sealed partial class CortexM33
             WriteScs(address & ~3u, value);
             return;
         }
-        accessWaitCycles += bus.AccessWaitCycles(address, true);
+        accessWaitCycles += bus.AccessWaitCycles(address, 4, true);
         if (0 == (address & 3))
         {
             bus.Write32(address, value);
@@ -784,7 +788,7 @@ public sealed partial class CortexM33
             WriteScsPart(address, value, 0xFFFF);
             return;
         }
-        accessWaitCycles += bus.AccessWaitCycles(address, true);
+        accessWaitCycles += bus.AccessWaitCycles(address, 2, true);
         if (0 == (address & 1))
         {
             bus.Write16(address, (ushort)value);
@@ -801,7 +805,7 @@ public sealed partial class CortexM33
         if (InScs(address)) WriteScsPart(address, value, 0xFF);
         else
         {
-            accessWaitCycles += bus.AccessWaitCycles(address, true);
+            accessWaitCycles += bus.AccessWaitCycles(address, 1, true);
             bus.Write8(address, (byte)value);
         }
     }

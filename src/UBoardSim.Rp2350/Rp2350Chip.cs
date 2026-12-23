@@ -71,7 +71,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
     public Ticks Ticks { get; private set; } = null!;
     public Powman Powman { get; } = new();
     public Hstx Hstx { get; } = new();
-    public XipStream XipStream { get; private set; } = null!;
+    public Xip Xip { get; private set; } = null!;
     public Watchdog Watchdog { get; } = new();
     public Timer[] Timers { get; private set; } = null!;
     public Uart[] Uart { get; private set; } = null!;
@@ -97,6 +97,9 @@ public sealed class Rp2350Chip : IArmDebugTarget
     /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
     /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
     readonly int[] overrunCycles = new int[2];
+
+    /// <summary>The cycles into the present turn at which the running core's instruction starts.</summary>
+    int turnCycles;
 
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
@@ -150,7 +153,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Gpio = new Gpio(qfn60 ? 30 : 48);
         var sio = new Sio(Gpio, QspiPins);
         Qmi = new Qmi(Flash);
-        Bus = new Rp2350Bus(Qmi, Otp, sio);
+        Xip = new Xip(Qmi) { Cycle = () => SystemCycles + (ulong)turnCycles };
+        Bus = new Rp2350Bus(Xip, Otp, sio);
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
         Xosc = new Xosc();
@@ -193,7 +197,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         {
             DreqSha256 => sha256.DreqReady,
             DreqHstx => Hstx.DreqReady,
-            DreqXipStream => XipStream?.DreqReady ?? false,
+            DreqXipStream => Xip.StreamDreqReady,
             _ => false,
         };
         Resets.BlocksReset = blocks =>
@@ -213,9 +217,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Bus.Map(0x400B_8000, Timers[1]);
         Bus.Map(0x400C_0000, Hstx.Control);
         Bus.Map(0x5060_0000, Hstx.Fifo);
-        XipStream = new XipStream(Qmi);
-        Bus.Map(0x400C_8000, XipStream.Control);
-        Bus.Map(0x5050_0000, XipStream.Aux);
+        Bus.Map(0x400C_8000, Xip.Control);
+        Bus.Map(0x5050_0000, Xip.Aux);
         Bus.Map(0x400D_0000, Qmi);
         Bus.Map(0x400D_8000, Watchdog);
         Bus.Map(0x400E_0000, new BootRamRegisters());
@@ -239,7 +242,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
         for (int c = 0; 2 > c; ++c)
         {
             // SYST_CALIB as measured on a Pico 2 W: TENMS 10000 (where the RP2040 reads 9999), NOREF and SKEW clear.
-            var core = new CortexM33(new CoreBus(Bus, c) { Watcher = Execution, Clocks = Clocks }, 52) { Idau = Idau, SysTickCalibration = 0x2710 };
+            var coreBus = new CoreBus(Bus, c) { Watcher = Execution, Clocks = Clocks, Cycle = () => SystemCycles + (ulong)turnCycles };
+            var core = new CortexM33(coreBus, 52) { Idau = Idau, SysTickCalibration = 0x2710 };
             core.SystemResetRequested = () =>
             {
                 systemResetRequested = true;
@@ -397,6 +401,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
                         continue;
                     }
                     if (debugging && Execution.HaltBefore(c, core.Pc)) break;
+                    turnCycles = used;
                     used += core.Step();
                     if (core.LockedUp) break;
                     if (!debugging) continue;
@@ -405,6 +410,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
                 }
                 overrunCycles[c] = Math.Max(0, used - Quantum);
             }
+            turnCycles = 0;
             UInt128 total = (UInt128)Quantum * PicosecondsPerSecond + cpuRemainder;
             elapsed = (ulong)(total / sysHz);
             cpuRemainder = total % sysHz;
@@ -559,6 +565,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         if ((uint)Flash.Data.Length > offset)
         {
             Flash.Data[offset] = value;
+            Xip.Forget(offset);
             return true;
         }
         try

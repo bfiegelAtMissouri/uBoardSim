@@ -187,7 +187,7 @@ public class CortexM33Tests
         public void Write8(uint address, byte value) => inner.Write8(address, value);
         public void Write16(uint address, ushort value) => inner.Write16(address, value);
         public void Write32(uint address, uint value) => inner.Write32(address, value);
-        public int AccessWaitCycles(uint address, bool write) => 0x2000_3000 == (address & 0xFFFF_F000) ? (write ? 2 : 1) : 0;
+        public int AccessWaitCycles(uint address, int size, bool write) => 0x2000_3000 == (address & 0xFFFF_F000) ? (write ? 2 : 1) : 0;
     }
 
     // The expected cycles below are the RP2350's, measured from SRAM (tools/measurements/rp2350_timing): each

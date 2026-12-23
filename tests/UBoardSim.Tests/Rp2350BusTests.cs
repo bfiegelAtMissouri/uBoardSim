@@ -30,7 +30,7 @@ public class Rp2350BusTests
     [InlineData(0x2008_0100u, true, 0)]
     [InlineData(0xD000_0004u, false, 0)]
     public void WaitStates(uint address, bool write, int expected) =>
-        Assert.Equal(expected, Core(new Rp2350Chip()).AccessWaitCycles(address, write));
+        Assert.Equal(expected, Core(new Rp2350Chip()).AccessWaitCycles(address, 4, write));
 
     [Fact(DisplayName = "RP2350: BUSCTRL counts a port's accesses and stall cycles while PERFCTR_EN is set")]
     public void PerformanceCounters()
@@ -39,7 +39,7 @@ public class Rp2350BusTests
         var bus = Core(new Rp2350Chip());
         uint Read(uint address)
         {
-            bus.AccessWaitCycles(address, false);
+            bus.AccessWaitCycles(address, 4, false);
             return bus.Read32(address);
         }
         bus.Write32(Event0, apbAccess);

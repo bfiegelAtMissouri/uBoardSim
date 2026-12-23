@@ -12,9 +12,10 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// (DIRECT_CSR.EN) passes each DIRECT_TX write to the flash, 8 or 16 bits whatever the bus width, and queues what
 /// comes back in DIRECT_RX unless NOPUSH is set; chip select follows ASSERT_CS0N, or each write when AUTO_CS0N is
 /// set. DIRECT_TX entries wait in the transmit FIFO until EN is set with ASSERT_CS0N or AUTO_CS0N: the boot ROM's
-/// flash routines write a command with EN clear and then set EN and ASSERT_CS0N together. Transfers finish at once. Memory-mapped reads through the XIP window go through the address translation
-/// (ATRANS0 to ATRANS3) to the flash, whatever read format M0_RFMT and M0_RCMD set; the flash is taken to answer them
-/// the way the boot ROM and pico-sdk configure it.
+/// flash routines write a command with EN clear and then set EN and ASSERT_CS0N together. Direct transfers finish at once.
+/// Memory-mapped reads through the XIP window go through the address translation (ATRANS0 to ATRANS3) to the flash,
+/// whatever read format M0_RFMT and M0_RCMD set; the flash is taken to answer them the way the boot ROM and pico-sdk
+/// configure it. <see cref="TransferCycles"/> gives the time of such a read.
 /// </summary>
 public sealed class Qmi(QspiFlash flash) : IRpDevice
 {
@@ -85,6 +86,67 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
         return flash.Data[offset];
     }
 
+    /// <summary>The address after the last transfer's, where a read can go on in the same burst, the cycle the last
+    /// transfer ended, and the cycle its chip select is released.</summary>
+    uint nextAddress = uint.MaxValue;
+    ulong transferEnd, releaseCycle;
+
+    /// <summary>The cycles a read of <paramref name="size"/> bytes at a window offset takes from cycle
+    /// <paramref name="now"/>, with the wait for a transfer under way; 0 when that is null. Fitted to a Pico 2 W
+    /// (tools/measurements/rp2350_bus) for halfwords, words, and lines at CLKDIV 3 and 4 (at 5 the chip is a
+    /// cycle quicker, unexplained): a read that goes on from the last one's
+    /// address while the chip select is held takes its data's SCK periods and 2 cycles; any other read takes the
+    /// command's, address's, suffix's, and dummy phase's too, and 3 cycles and MIN_DESELECT more when the chip select must
+    /// first be released.</summary>
+    public int TransferCycles(uint offset, int size, ulong? now)
+    {
+        const int fixedCycles = 2, releaseCycles = 3;
+        if (now is not ulong cycle) return 0;
+        bool second = 0x0100_0000 <= offset;
+        uint timing = registers[second ? 0x20u : 0x0C], format = registers[second ? 0x24u : 0x10];
+        int divisor = 0 == (timing & 0xFF) ? 256 : (int)(timing & 0xFF);
+        ulong start = Math.Max(cycle, transferEnd);
+        uint page = ((timing >> 28) & 3) switch { 1 => 256, 2 => 1024, 3 => 4096, _ => 0 };
+        bool held = start < releaseCycle, sequential = held && offset == nextAddress && (0 == page || 0 != offset % page);
+        int dataRate = 0 != (format & (1u << 28)) ? 1 : 0;
+        int periods = Periods(8 * size, format >> 8);
+        int cycles;
+        if (sequential) cycles = divisor * periods + fixedCycles;
+        else
+        {
+            int prefix = 0 != (format & (1u << 12)) ? Periods(8, format) : 0;
+            int dummy = Periods(4 * (int)((format >> 16) & 7), format >> 6);
+            periods += Periods(24, format >> 2) + Periods(4 * (int)((format >> 14) & 3), format >> 4);
+            // With DTR an SCK period lasts 2 * CLKDIV and carries two bits a line in the address, suffix, and data.
+            cycles = divisor * (periods + ((prefix + dummy) << dataRate)) + fixedCycles;
+            if (held) cycles += releaseCycles + (int)((timing >> 12) & 0x1F);
+        }
+        transferEnd = start + (ulong)cycles;
+        uint cooldown = timing >> 30;
+        releaseCycle = transferEnd + (0 == cooldown ? 0 : 64 * cooldown + (uint)(divisor + 1) / 2);
+        nextAddress = offset + (uint)size;
+        streaming = false;
+        return (int)(transferEnd - cycle);
+    }
+
+    /// <summary>The cycles until a streaming read's next word, which starts <paramref name="cooldown"/> cycles after the
+    /// last other transfer.</summary>
+    public int StreamCycles(uint offset, ulong now, int cooldown)
+    {
+        const int wordSize = 4;
+        ulong start = streaming && offset == nextAddress ? now : Math.Max(now, transferEnd + (ulong)cooldown);
+        int cycles = TransferCycles(offset, wordSize, start);
+        streaming = true;
+        return (int)(start - now) + cycles;
+    }
+
+    /// <summary>Whether the last transfer was a streaming read's.</summary>
+    bool streaming;
+
+    /// <summary>The SCK periods of a phase of <paramref name="bits"/> bits on 1, 2, or 4 lines, as the two low bits of
+    /// <paramref name="width"/> say.</summary>
+    static int Periods(int bits, uint width) => bits >> (int)Math.Min(2, width & 3);
+
     public uint Read(uint offset)
     {
         switch (offset)
@@ -122,101 +184,6 @@ public sealed class Qmi(QspiFlash flash) : IRpDevice
                 break;
             }
             default: registers.Write(offset, value); break;
-        }
-    }
-}
-
-/// <summary>
-/// XIP_CTRL's streaming read (STREAM_ADDR, STREAM_CTR, STREAM_FIFO) and the XIP_AUX block at 0x50500000. A nonzero
-/// write to STREAM_CTR starts a stream of that many words from STREAM_ADDR in the XIP window; the words enter the
-/// 2-entry FIFO at once as room allows, STREAM_ADDR advancing and STREAM_CTR counting down, and a write of 0 halts it.
-/// The flash is read at the address's offset in the flash, without the QMI's address translation. STREAM_ADDR keeps
-/// bits 2 to 25: a Pico 2 W read 0x00000108 back after a stream from 0x10000100 had taken two words. STAT reports
-/// FIFO_FULL and FIFO_EMPTY, with bit 0 reading 1 as it does on that board; DREQ_XIP_STREAM is asserted while the FIFO holds data. XIP_AUX's STREAM pops the FIFO,
-/// and QMI_DIRECT_TX and QMI_DIRECT_RX reach the QMI's DIRECT_TX and DIRECT_RX. CTRL and the cache counters are kept
-/// but the cache is not modeled (GAPS.md RP2350-15).
-/// </summary>
-public sealed class XipStream
-{
-    const int FifoDepth = 2;
-    readonly Queue<uint> fifo = new();
-    readonly RegisterBlock registers = new(RegisterTables.Xip);
-    readonly Qmi qmi;
-
-    public XipStream(Qmi qmi)
-    {
-        this.qmi = qmi;
-        Control = new ControlRegisters(this);
-        Aux = new AuxRegisters(this);
-    }
-
-    /// <summary>XIP_CTRL at 0x400C8000.</summary>
-    public IRpDevice Control { get; }
-
-    /// <summary>XIP_AUX at 0x50500000.</summary>
-    public IRpDevice Aux { get; }
-
-    /// <summary>DREQ_XIP_STREAM.</summary>
-    public bool DreqReady => 0 < fifo.Count;
-
-    public void Reset()
-    {
-        registers.Reset();
-        fifo.Clear();
-    }
-
-    void Fill()
-    {
-        while (FifoDepth > fifo.Count && 0 != registers[0x18])
-        {
-            uint address = registers[0x14];
-            byte[] data = qmi.Flash.Data;
-            uint offset = address & 0x00FF_FFFC;
-            fifo.Enqueue(offset + 3 < data.Length ? BitConverter.ToUInt32(data, (int)offset) : 0xFFFF_FFFF);
-            registers.Write(0x14, (address + 4) & 0x03FF_FFFC);
-            registers.Write(0x18, registers[0x18] - 1);
-        }
-    }
-
-    uint Pop()
-    {
-        uint value = 0 < fifo.Count ? fifo.Dequeue() : 0;
-        Fill();
-        return value;
-    }
-
-    sealed class ControlRegisters(XipStream xip) : IRpDevice, IRpReadEffects
-    {
-        public bool ReadHasEffects(uint offset) => 0x1C == offset;
-
-        public uint Read(uint offset) => offset switch
-        {
-            0x08 => 1u | (FifoDepth == xip.fifo.Count ? 4u : 0) | (0 == xip.fifo.Count ? 2u : 0),
-            0x1C => xip.Pop(),
-            _ => xip.registers.Read(offset),
-        };
-
-        public void Write(uint offset, uint value)
-        {
-            xip.registers.Write(offset, 0x14 == offset ? value & 0x03FF_FFFC : value);
-            if (0x18 == offset) xip.Fill();
-        }
-    }
-
-    sealed class AuxRegisters(XipStream xip) : IRpDevice, IRpReadEffects
-    {
-        public bool ReadHasEffects(uint offset) => 0x00 == offset || 0x08 == offset;
-
-        public uint Read(uint offset) => offset switch
-        {
-            0x00 => xip.Pop(),
-            0x08 => xip.qmi.Read(0x08),
-            _ => 0,
-        };
-
-        public void Write(uint offset, uint value)
-        {
-            if (0x04 == offset) xip.qmi.Write(0x04, value);
         }
     }
 }

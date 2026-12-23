@@ -16,9 +16,7 @@ namespace UBoardSim.Rp2350;
 
 /// <summary>
 /// The RP2350's address map, shared by both cores: the 32 KB boot ROM at 0 (writes are ignored, which the boot ROM
-/// relies on); the flash through the QMI's XIP windows at 0x10000000 (cached), 0x14000000 (uncached), and 0x1C000000
-/// (uncached and untranslated), with cache maintenance writes at 0x18000000 ignored and the 16 KB cache usable as
-/// SRAM at 0x13FFC000; 520 KB of SRAM at 0x20000000; the APB and AHB peripherals at 0x40000000 and 0x50000000 with
+/// relies on); the XIP subsystem's windows at 0x10000000 (<see cref="Peripherals.Xip"/>); 520 KB of SRAM at 0x20000000; the APB and AHB peripherals at 0x40000000 and 0x50000000 with
 /// their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000 clear), including the boot RAM and its registers, the
 /// OTP data windows, and the USB RAM; and SIO at 0xD0000000 (and its non-secure alias at 0xD0020000), which
 /// <see cref="CoreBus"/> gives each core its own view of. The private peripheral bus beyond what the core handles
@@ -30,10 +28,9 @@ public sealed class Rp2350Bus
     public const uint RomSize = 0x8000, SramSize = 520 * 1024, BootRamSize = 0x400;
     public readonly byte[] Rom = new byte[RomSize];
     public readonly byte[] Sram = new byte[SramSize];
-    public readonly byte[] XipSram = new byte[0x4000];
     public readonly byte[] BootRam = new byte[BootRamSize];
     public readonly byte[] UsbRam = new byte[0x1000];
-    public Qmi Qmi { get; }
+    public Xip Xip { get; }
     public Otp Otp { get; }
     public Sio Sio { get; }
 
@@ -44,9 +41,9 @@ public sealed class Rp2350Bus
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
     public bool InterruptsDirty { get; set; } = true;
 
-    public Rp2350Bus(Qmi qmi, Otp otp, Sio sio)
+    public Rp2350Bus(Xip xip, Otp otp, Sio sio)
     {
-        Qmi = qmi;
+        Xip = xip;
         Otp = otp;
         Sio = sio;
     }
@@ -54,7 +51,7 @@ public sealed class Rp2350Bus
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
     public void Map(uint baseAddress, IRpDevice device) => devices[baseAddress] = device;
 
-    /// <summary>The memory array and offset behind <paramref name="address"/>, or null for a device, the XIP window,
+    /// <summary>The memory array and offset behind <paramref name="address"/>, or null for a device, the XIP windows,
     /// or nothing.</summary>
     byte[]? Memory(uint address, out int offset, out bool writable)
     {
@@ -71,11 +68,6 @@ public sealed class Rp2350Bus
             writable = false;
             return Rom;
         }
-        if (0x13FF_C000 <= address && 0x1400_0000 > address)
-        {
-            offset = (int)(address - 0x13FF_C000);
-            return XipSram;
-        }
         if (0x5010_0000 <= address && 0x5010_1000 > address)
         {
             offset = (int)(address - 0x5010_0000);
@@ -89,23 +81,14 @@ public sealed class Rp2350Bus
         return null;
     }
 
-    /// <summary>A byte read through an XIP window, or null when the address is not in one.</summary>
-    byte? Xip(uint address)
+    static bool InXip(uint address) => 0x1000_0000 == (address & 0xF000_0000);
+
+    /// <summary>Writes to the XIP windows. Returns false for an address outside them.</summary>
+    bool WriteXip(uint address, uint value, int size)
     {
-        uint window = address & 0xFC00_0000;
-        if (0x1000_0000 == window || 0x1400_0000 == window)
-        {
-            uint offset = address & 0x03FF_FFFF;
-            if (0x0100_0000 > offset) return Qmi.ReadXip(offset);
-            // Chip select 1: no memory answers.
-            return 0x0200_0000 > offset ? (byte)0xFF : null;
-        }
-        if (0x1C00_0000 == window)
-        {
-            uint offset = address & 0xFF_FFFF;
-            return offset < (uint)Qmi.Flash.Data.Length ? Qmi.Flash.Data[offset] : (byte)0xFF;
-        }
-        return null;
+        if (!InXip(address)) return false;
+        if (!Xip.Write(address, value, size)) throw new ArmBusException(address, true);
+        return true;
     }
 
     IRpDevice? Device(uint address, out uint offset, out int alias)
@@ -146,9 +129,7 @@ public sealed class Rp2350Bus
             if (memory.Length < offset + 4) throw new ArmBusException(address);
             return BitConverter.ToUInt32(memory, offset);
         }
-        if (Xip(address) is byte first)
-            return first | (uint)Xip(address + 1)!.Value << 8 | (uint)Xip(address + 2)!.Value << 16
-                | (uint)Xip(address + 3)!.Value << 24;
+        if (InXip(address)) return Xip.Read(address, 4) ?? throw new ArmBusException(address);
         if (IsOtpData(address)) return ReadOtp(address);
         if (BootRamAlias(address, out int bootOffset, out _)) return BitConverter.ToUInt32(BootRam, bootOffset);
         if (Device(address, out uint deviceOffset, out _) is { } device)
@@ -156,7 +137,6 @@ public sealed class Rp2350Bus
             if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
             return device.Read(deviceOffset);
         }
-        if (0x1800_0000 == (address & 0xFC00_0000)) return 0;
         // The private peripheral bus outside the core's own System Control Space (including its non-secure alias).
         if (0xE000_0000 == (address & 0xF000_0000)) return 0;
         throw new ArmBusException(address);
@@ -178,7 +158,7 @@ public sealed class Rp2350Bus
             BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
             return;
         }
-        if (null != Xip(address) || 0x1800_0000 == (address & 0xFC00_0000)) return;
+        if (WriteXip(address, value, 4)) return;
         if (BootRamAlias(address, out int bootOffset, out int bootAlias))
         {
             uint current = BitConverter.ToUInt32(BootRam, bootOffset);
@@ -211,7 +191,7 @@ public sealed class Rp2350Bus
     {
         var memory = Memory(address, out int offset, out _);
         if (null != memory) return memory[offset];
-        if (Xip(address) is byte value) return value;
+        if (InXip(address)) return (byte)(Xip.Read(address, 1) ?? throw new ArmBusException(address));
         return (byte)(Read32(core, address & ~3u) >> (int)(8 * (address & 3)));
     }
 
@@ -219,7 +199,7 @@ public sealed class Rp2350Bus
     {
         var memory = Memory(address, out int offset, out _);
         if (null != memory) return BitConverter.ToUInt16(memory, offset);
-        if (Xip(address) is byte low) return (ushort)(low | Xip(address + 1)!.Value << 8);
+        if (InXip(address)) return (ushort)(Xip.Read(address, 2) ?? throw new ArmBusException(address));
         return (ushort)(Read32(core, address & ~3u) >> (int)(8 * (address & 2)));
     }
 
@@ -231,7 +211,7 @@ public sealed class Rp2350Bus
             if (writable) memory[offset] = value;
             return;
         }
-        if (WriteNarrow(address, value, 1)) return;
+        if (WriteXip(address, value, 1) || WriteNarrow(address, value, 1)) return;
         Write32(core, address & ~3u, value * 0x0101_0101u);
     }
 
@@ -243,7 +223,7 @@ public sealed class Rp2350Bus
             if (writable) BitConverter.TryWriteBytes(memory.AsSpan(offset), value);
             return;
         }
-        if (WriteNarrow(address, value, 2)) return;
+        if (WriteXip(address, value, 2) || WriteNarrow(address, value, 2)) return;
         Write32(core, address & ~3u, value * 0x0001_0001u);
     }
 
@@ -270,14 +250,20 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
     /// </summary>
     public Clocks? Clocks { get; init; }
 
+    /// <summary>The cycle of clk_sys the core's present instruction starts at, which times its accesses to the flash;
+    /// null for the DMA's bus, whose accesses look up the cache and take no time.</summary>
+    public Func<ulong>? Cycle { get; init; }
+
     /// <summary>The wait states of a core's access, as measured on a Pico 2 W from SRAM (tools/measurements/rp2350_bus):
     /// an APB read takes 3 cycles and a write 4, an atomic write to a UART, SPI, or I2C register 6, and a read of the USB
     /// RAM 2. ADC, HSTX_CTRL, POWMAN, and OTP registers and the OTP's data windows are behind asynchronous crossings
-    /// whose time follows their clocks. SRAM, SIO, and the other regions take none.</summary>
-    public int AccessWaitCycles(uint address, bool write)
+    /// whose time follows their clocks. An access to the flash takes what the cache and the QMI take. SRAM, SIO, and the other regions take none.
+    /// </summary>
+    public int AccessWaitCycles(uint address, int size, bool write)
     {
         int cycles = (address >> 28) switch
         {
+            0x1 => FlashDataWait(address, size),
             0x4 => ApbCycles(address, write) - 1,
             0x5 => !write && 0x5010_0000 == (address & 0xFFFF_0000) ? 1 : 0,
             _ => 0,
@@ -313,48 +299,162 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
     public byte Read8(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);
+        LookUp(address, 1);
         return bus.Read8(core, address);
     }
 
     public ushort Read16(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, false);
+        LookUp(address, 2);
         return bus.Read16(core, address);
     }
 
     public uint Read32(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, false);
+        LookUp(address, 4);
         return bus.Read32(core, address);
     }
 
     public void Write8(uint address, byte value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, true);
+        LookUp(address, 1);
         bus.Write8(core, address, value);
     }
 
     public void Write16(uint address, ushort value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, true);
+        LookUp(address, 2);
         bus.Write16(core, address, value);
     }
 
     public void Write32(uint address, uint value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, true);
+        LookUp(address, 4);
         bus.Write32(core, address, value);
     }
 
-    uint countedWord = uint.MaxValue;
+    /// <summary>The cycle of the present instruction, and the waits its fetch and its data accesses have taken.</summary>
+    ulong instructionCycle;
+    int instructionWait, fetchWait;
+
+    ulong Now()
+    {
+        ulong cycle = Cycle!();
+        if (cycle != instructionCycle)
+        {
+            instructionCycle = cycle;
+            instructionWait = 0;
+        }
+        return cycle + (ulong)instructionWait;
+    }
+
+    int FlashDataWait(uint address, int size)
+    {
+        if (null == Cycle) return 0;
+        ulong now = Now();
+        RequestUntil(now);
+        int cycles = bus.Xip.Access(address, size, now);
+        instructionWait += cycles;
+        return cycles;
+    }
+
+    /// <summary>The DMA's access to the XIP windows, which the cache counts and allocates.</summary>
+    void LookUp(uint address, int size)
+    {
+        if (null == Cycle && 0x1 == address >> 28) bus.Xip.Access(address, size, null);
+    }
+
+    public int TakeWaitCycles()
+    {
+        int cycles = fetchWait;
+        fetchWait = 0;
+        return cycles;
+    }
+
+    // The instruction fetch, in words. The core asks for a word when the word two before it enters the pipeline and the
+    // word before it has arrived; a word arrives a cycle after its request, or later by the bus's stall. This gives the
+    // measured time of straight-line code from a cold cache (52 cycles a line at a QMI divisor of 3, 68 at 4) and the
+    // few words fetched past a branch.
+    const uint NoWord = uint.MaxValue;
+    uint enteredWord = NoWord, requestedWord = NoWord;
+    ulong enteredCycle, arrival, arrivalBefore;
+
+    void Request(uint word, ulong cycle)
+    {
+        uint address = word << 2;
+        int stall = 0x1 == address >> 28 ? bus.Xip.Access(address, 4, cycle) : 0;
+        if (bus.Control.Counting && BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, stall);
+        arrivalBefore = arrival;
+        arrival = cycle + 1 + (ulong)stall;
+        requestedWord = word;
+    }
+
+    /// <summary>Makes the requests that come before <paramref name="cycle"/>.</summary>
+    void RequestUntil(ulong cycle)
+    {
+        const uint ahead = 2;
+        while (NoWord != enteredWord && enteredWord + ahead > requestedWord)
+        {
+            ulong at = Math.Max(arrival, enteredCycle);
+            if (at >= cycle) return;
+            Request(requestedWord + 1, at);
+        }
+    }
+
+    void Enter(uint word)
+    {
+        ulong now = Now();
+        if (word == enteredWord + 1 && NoWord != enteredWord)
+        {
+            RequestUntil(now);
+            if (word > requestedWord) Request(word, Math.Max(arrival, enteredCycle));
+        }
+        else
+        {
+            RequestUntil(now);
+            // The time of the branch covers the target's own cycle; a request under way must end first.
+            ulong start = NoWord == requestedWord ? now : Math.Max(now, arrival);
+            Request(word, start - Math.Min(start, 1));
+        }
+        ulong ready = word == requestedWord ? arrival : arrivalBefore;
+        if (ready > now)
+        {
+            int wait = (int)(ready - now);
+            fetchWait += wait;
+            instructionWait += wait;
+            now = ready;
+        }
+        enteredWord = word;
+        enteredCycle = now;
+    }
+
+    /// <summary>A branch from the flash to another memory, which waits for the requests made before it too.</summary>
+    void Leave()
+    {
+        ulong now = Now();
+        RequestUntil(now - Math.Min(now, 1));
+        if (arrival > now)
+        {
+            int wait = (int)(arrival - now);
+            fetchWait += wait;
+            instructionWait += wait;
+        }
+        enteredWord = requestedWord = NoWord;
+    }
 
     public ushort Fetch16(uint address)
     {
-        // The core fetches 32-bit words.
-        if (bus.Control.Counting && countedWord != address >> 2)
+        // Only the flash stalls a fetch, so only its fetches and counted ones need the words' times.
+        uint word = address >> 2;
+        if (word != enteredWord && null != Cycle)
         {
-            countedWord = address >> 2;
-            if (BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, 0);
+            if (0x1 == address >> 28 || bus.Control.Counting) Enter(word);
+            else if (NoWord != enteredWord) Leave();
         }
         return bus.Read16(core, address);
     }

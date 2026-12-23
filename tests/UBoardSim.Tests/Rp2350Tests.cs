@@ -69,9 +69,9 @@ public class Rp2350Tests
         Assert.Contains("HSTX, clk_sys 150000000 Hz, clk_hstx 150000000 Hz; reset CSR 0x10050600 EXPAND_SHIFT 0x01000100 STAT 0x00000200", console);
         Assert.Contains("9 words written with EN clear: STAT 0x00000508, after clearing WOF 0x00000108", console);
         // The FIFO empties when the shift register takes the eighth word, 7 words of 32 shifts (224 cycles of clk_hstx,
-        // clk_sys here) after the first; the board, polling from flash, saw it empty by 294 to 419 cycles.
+        // clk_sys here) after the first; the board, polling from a cold cache, saw it empty 705 cycles after the start.
         var drain = System.Text.RegularExpressions.Regex.Match(console, @"N_SHIFTS 32: EMPTY after (\d+) cycles");
-        Assert.InRange(int.Parse(drain.Groups[1].Value), 200, 800);
+        Assert.InRange(int.Parse(drain.Groups[1].Value), 224, 1100);
         Assert.Contains("RP2350-15 XIP stream: STAT 0x00000003 CTRL 0x00000083", console);
         var stream = System.Text.RegularExpressions.Regex.Match(console,
             @"after 10 us: STAT 0x00000005 STREAM_CTR 2 STREAM_ADDR 0x00000108; words (\w+)/(\w+) (\w+)/(\w+) (\w+)/(\w+) (\w+)/(\w+); then STAT 0x00000003 STREAM_CTR 0 STREAM_ADDR 0x00000110");

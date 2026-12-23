@@ -114,14 +114,17 @@ public sealed partial class CortexM33
         ushort op = bus.Fetch16(address);
         bool wide = 0b11101 <= op >> 11;
         ushort second = wide ? bus.Fetch16(address + 2) : (ushort)0;
+        // The fetch's wait passes before the instruction runs, so a counter it reads has counted the wait.
+        fetchCycles = bus.TakeWaitCycles();
+        if (0 != fetchCycles) Tick(fetchCycles);
         if (InItBlock && !ConditionPassed(itState >> 4))
         {
             r[15] = address + (wide ? 4u : 2u);
             ItAdvance();
             ForgetPairing();
-            return 1 + bus.TakeWaitCycles();
+            return 1;
         }
-        int stall = Math.Max(bus.TakeWaitCycles(), IssueStall(wide, op, second));
+        int stall = IssueStall(wide, op, second);
         bool setsFlags = !wide && SetsFlags16(op);
         keepItState = false;
         lateResults = 0;
@@ -145,7 +148,7 @@ public sealed partial class CortexM33
         cycles += extraTransfers;
         if (0 != accessWaitCycles) slowAccessEnd = issue + (ulong)(cycles + accessWaitCycles);
         cycles += accessWaitCycles;
-        bool paired = !wide && mayPairNext && 0 == stall && IssuesAsSecond(op, flowChanged, previousSetFlags);
+        bool paired = !wide && mayPairNext && 0 == stall + fetchCycles && IssuesAsSecond(op, flowChanged, previousSetFlags);
         // A taken branch: one that did not load its target or enter or leave an exception.
         bool overlaps = flowChanged && 2 == cycles && 0 == accessWaitCycles && 0 != slowAccessEnd
             && slowAccessEnd + BranchOverlapCycles >= issue;
