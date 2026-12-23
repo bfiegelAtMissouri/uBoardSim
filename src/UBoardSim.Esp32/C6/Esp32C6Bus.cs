@@ -92,6 +92,7 @@ public sealed class Esp32C6Bus : IRiscVBus
             kept = old.LowPower;
         }
         Peripherals = new Esp32C6Peripherals(mac, kept, old.Efuse);
+        Peripherals.Gpio.ContinueFrom(old.Gpio, lowPowerReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (lowPowerReset && Esp32C6LowPower.ResetPowerOn != cause) Peripherals.LowPower.ChipReset(cause);

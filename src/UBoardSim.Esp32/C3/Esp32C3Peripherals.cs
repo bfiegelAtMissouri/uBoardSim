@@ -89,7 +89,7 @@ public sealed class Esp32C3Peripherals
     /// <summary>The GPIO matrix, with GPIO_STRAP as a XIAO ESP32C3 read it after a normal boot from flash (0x08;
     /// tools/measurements/c3_audit). A floating pin reads low, as the XIAO's free pins did with no pull
     /// (tools/measurements/c3_pads).</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { Strap = 0x08, FloatingHigh = false };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C3) { StrapPins = [(9, 3), (8, 2)], FloatingHigh = false };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32C3SystemRegisters System = new();

@@ -100,6 +100,7 @@ public sealed class Esp32S2Bus : IXtensaBus, IUsbDmaMemory
         bool rtcReset = RtcControl.ResetPowerOn == cause || RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
         Peripherals = new Esp32S2Peripherals(mac, rtcReset ? null : old.Rtc, old.Efuse, old.UsbOtg);
+        Peripherals.Gpio.ContinueFrom(old.Gpio, rtcReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         ConnectDma();

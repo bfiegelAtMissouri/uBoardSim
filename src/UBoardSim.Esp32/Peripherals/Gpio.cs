@@ -51,7 +51,7 @@ public sealed record GpioMatrixLayout(int PinCount, int InputPinBits, uint Const
 /// <summary>
 /// The GPIO matrix of up to 49 pins (the ESP32-S3's; the chip's <see cref="GpioMatrixLayout"/> gives its own count and
 /// field widths): the output, enable, and input words, each pin's configuration and interrupt type, the function
-/// selection tables, and the strapping register (SPI boot: 0x0F on the S3). A pin's input level is the level a host
+/// selection tables, and the strapping register (<see cref="StrapPins"/>). A pin's input level is the level a host
 /// drives on it, else its own output if it is enabled, else its pulls (a pin with both pulls reads high, and a floating
 /// pin reads <see cref="FloatingHigh"/>). A pin whose GPIO_PINn_PAD_DRIVER is set is open drain: it drives low and
 /// releases the pin for high. A peripheral signal reaches a pin through the matrix (GPIO_FUNCn_OUT_SEL, its output
@@ -88,7 +88,29 @@ public sealed partial class Gpio : EspDevice
     public readonly uint[] PinConfig = new uint[Pins];
     public readonly uint[] FunctionInSelect;
     public readonly uint[] FunctionOutSelect;
-    public uint Strap = 0x0F;
+
+    /// <summary>The bits of GPIO_STRAP that no pin of <see cref="StrapPins"/> gives.</summary>
+    public uint Strap { get; init; }
+
+    /// <summary>The pins whose levels at a reset choose how the mask ROM starts the chip, with their bits in GPIO_STRAP.</summary>
+    public (int Pin, int Bit)[] StrapPins { get; init; } = [];
+
+    // GPIO_STRAP since the last reset that sampled the pins, or null until the ROM reads it.
+    uint? sampledStrap;
+
+    /// <summary>GPIO_STRAP: the pins' levels when the ROM looks at it first, a few microseconds after the reset.</summary>
+    uint SampledStrap => sampledStrap ??= StrapPins.Aggregate(Strap, (value, strap) => Level(strap.Pin) ? value | 1u << strap.Bit : value);
+
+    /// <summary>Takes over what a reset of the chip leaves as it was: the levels from outside and, unless the reset samples the
+    /// strapping pins (<paramref name="samplesStraps"/>), GPIO_STRAP.</summary>
+    internal void ContinueFrom(Gpio old, bool samplesStraps)
+    {
+        if (!samplesStraps) sampledStrap = old.sampledStrap;
+        externalMask = old.externalMask;
+        externalLevels = old.externalLevels;
+        Resolve(PinMask);
+    }
+
     ulong pullUp, pullDown, externalMask, externalLevels;
     // The pins whose interrupt is enabled (PinConfig bit 13), and the open-drain pins (PinConfig bit 2).
     ulong interruptPins, openDrainPins;
@@ -386,7 +408,7 @@ public sealed partial class Gpio : EspDevice
             case 0x10: return (uint)(digitalOutput >> 32);
             case 0x20: return (uint)digitalEnable;
             case 0x2C: return (uint)(digitalEnable >> 32);
-            case 0x38: return Strap;
+            case 0x38: return SampledStrap;
             case 0x3C: return (uint)InputWithSignals();
             case 0x40: return (uint)(InputWithSignals() >> 32);
             case 0x44: case 0x5C: return (uint)StatusNow;

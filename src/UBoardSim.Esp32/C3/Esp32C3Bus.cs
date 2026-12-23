@@ -94,6 +94,7 @@ public sealed class Esp32C3Bus : IRiscVBus
             || UBoardSim.Esp32.Peripherals.RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
         Peripherals = new Esp32C3Peripherals(mac, rtcReset ? null : old.Rtc, old.Efuse);
+        Peripherals.Gpio.ContinueFrom(old.Gpio, rtcReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);

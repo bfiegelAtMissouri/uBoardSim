@@ -809,9 +809,10 @@ measurement; the others follow from the manual and the headers.
   UHCI0, the RMT, PCNT, LEDC, MCPWM0 and 1, TWAI, and USB-OTG at the moment their bit is set, to the header's reset values; a
   peripheral held in reset still takes writes, and the UARTs, the timer groups, the system timer, SAR ADC, and the
   peripherals of PERIP_RST_EN1 (AES, SHA, RSA, the GDMA, the SD/MMC host, LCD_CAM, and UART2) keep their registers. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
-  computes nothing, and RTC_MEM_CRC_FINISH never sets. The strapping register (GPIO_STRAP) holds 0x0F, a flash boot,
-  whatever BOOT (GPIO0) does at a reset, and the USB Serial/JTAG controller's RTS and DTR controls (Table 33.3-2)
-  neither reset the chip nor set the download flag, so the ROM's download mode cannot be entered.
+  computes nothing, and RTC_MEM_CRC_FINISH never sets. GPIO_STRAP samples GPIO0 and GPIO46 when the ROM first
+  reads it after a power-on reset or an RTC watchdog's, and the ROM then waits for a download as the chip's does; GPIO3 and
+  GPIO45 (the JTAG source and the flash's voltage) are not sampled. Nothing sends the ROM a program, and the USB
+  Serial/JTAG controller's RTS and DTR controls (Table 33.3-2) neither reset the chip nor set the download flag.
 - **S3-8. Interrupt matrix.** The sources the simulator raises are UHCI0, GPIO (16), SPI2, SPI3, LCD_CAM, I2S0, I2S1,
   the three UARTs, the SD/MMC host, MCPWM0, MCPWM1, LEDC, TWAI, USB-OTG, RTC_CORE, RMT, PCNT, I2C0, I2C1, the timer
   groups' timers and watchdogs, the system timer's three targets, the ten GDMA channel halves, the cache's three, RSA, AES, SHA, the four
@@ -1003,9 +1004,8 @@ measurement; the others follow from the manual and the headers.
     detected, the sketch switches to the factory (recovery) partition, which Arduino ships on the board but a sketch
     build does not contain, so the bootloader would find no program there; whether the marker survives Reset here is
     untried.
-  - B1 grounded at reset does not select the download boot mode (the strapping register keeps the SPI boot value, as
-    S3-7 says), and the strapping roles of GPIO0, GPIO45, and GPIO46, which the RGB LED's cathodes share, are not
-    modeled.
+  - B1 low at a reset starts the ROM's download mode only with B0 low too: B0's 976 kΩ to 3.3 V reads high here even
+    against the pad's pull-down, which on the board keeps GPIO46 low. GPIO45's strapping role is not modeled.
   - The header's orientation: the datasheet lists JP1 and JP2 without saying which end pin 1 is at; the board view puts
     D13 and D12 (pin 1) at the USB connector's end, as the order of the full pinout's labels suggests, and JP1 on the
     left; neither is checked against the board.
@@ -1303,7 +1303,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   FUNCn_IN_SEL_CFG reads 0x3C at reset where the header gives 0. The S2 has 47 pads, GPIO0 to GPIO46 (`soc_caps.h`
   SOC_GPIO_PIN_COUNT), and the model the S3's 49: GPIO_IN1 reads its bits 15 and 16 (GPIO47 and GPIO48) high, and
   GPIO_FUNC49_OUT_SEL_CFG to FUNC53 read 0 where the header gives 0x100. GPIO_CLOCK_GATE reads 0 where it gives 1.
-  GPIO_STRAP holds 0x08, a flash boot, whatever GPIO0 does at a reset, so the ROM's download mode cannot be entered.
+  GPIO_STRAP samples GPIO0 at a power-on reset, not the other strapping pins.
 - **S2-5. UART.** As S3-14, through the offset map that moves IDLE_CONF to NEGPULSE and DATE and ID. The S2's own layout
   differs in these fields, which the model reads in the S3's places: CLKDIV's divider is bits 0 to 19 (the model reads
   12 bits for a character's time, so a divider of 4096 or more, below about 19,500 baud, is cut short); CONF0's
@@ -1561,8 +1561,7 @@ them reach the classes.
     by `Ledc.Output` and RMT and SPI traffic reach the board's parts whichever pins carry them; IO_MUX's function
     selection and OEN_SEL are not read. A read of GPIO_IN sees an LEDC channel's level on the pins the matrix routes
     it to, as the XIAO read its own LEDC output back, but that level does not raise GPIO interrupts.
-  - Download boot mode (the strapping register keeps 0x08, the XIAO's value in SPI boot, whatever BOOT does at a
-    reset); the triggers (tselect to
+  - What a computer sends the ROM in download boot mode, which GPIO9 low at a reset selects (GPIO2 is not sampled); the triggers (tselect to
     tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; and the performance counter's events other
     than CYCLE.
   - Measured on the XIAO ESP32C3 (`tools/measurements/c3_audit`, checked by the C3 audit test): 0x800 to 0x802 read
@@ -1611,7 +1610,7 @@ them reach the classes.
   - The LP core's interrupts other than the PMU's, its wakeup sources other than the HP core (the LP timer, LP UART,
     LP IO, and ETM), its debug module, and the stall and clock gating of its sleep flow; sleep and the PMU's power
     states for the chip; delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never
-    take a trap); download boot mode (the strapping register keeps 0x6C whatever BOOT does at a reset); the triggers,
+    take a trap); what a computer sends the ROM in download boot mode; the triggers,
     debug mode, and PMP and PMA checks; the performance counter's events other than CYCLE; and cache and flash timing.
   - Unchecked against the C6: whether INTPRI's controller registers (section 1.6.2 names them) are the same registers
     as those at 0x20001000, which the ROM and ESP-IDF use and which the manual does not list; the CLINT timer's clock

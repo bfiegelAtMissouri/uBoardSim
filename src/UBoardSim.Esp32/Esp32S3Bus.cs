@@ -157,6 +157,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         bool rtcReset = RtcControl.ResetPowerOn == cause || RtcControl.ResetRtcWatchdogRtc == cause;
         if (!rtcReset) old.Rtc.ChipReset(cause);
         Peripherals = new Esp32S3Peripherals(mac, old.UsbOtg, rtcReset ? null : old.Rtc, old.Efuse);
+        Peripherals.Gpio.ContinueFrom(old.Gpio, rtcReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
         if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);

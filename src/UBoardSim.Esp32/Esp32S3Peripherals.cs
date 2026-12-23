@@ -45,6 +45,8 @@ public sealed class Esp32S3Peripherals
         FloatingHigh = false,
         // 45 ms: six pins of a Feather ESP32-S3 TFT held 7 to 114 ms (tools/measurements/floating_pins).
         FloatingHold = 6750,
+        // GPIO0 and GPIO46 (datasheet v2.2, section 3): the ROM starts from the flash with GPIO0 high.
+        StrapPins = [(0, 3), (46, 2)],
     };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;

@@ -15,8 +15,8 @@ namespace UBoardSim.Esp32.Boards;
 /// GPIO2, 3, 4, 5, 6, 7, 21, 20, 8, 9, and 10 (D4 SDA, D5 SCL, D6 TX, D7 RX, D8 SCK, D9 MISO, D10 MOSI), and A0 to A2
 /// are D0 to D2, as Seeed's pin map gives them. The board has no LED a program can drive. Parts reach the chip's I2C0,
 /// SPI2, ADC, LEDC, and RMT through <see cref="AddI2cDevice"/>, <see cref="SpiDevice"/>, <see cref="SetVoltage"/>,
-/// <see cref="PwmOutput"/>, and <see cref="RmtFrameSent"/>. Holding BOOT at a reset does not select the download boot
-/// mode here: the chip's strapping register keeps the SPI boot value.
+/// <see cref="PwmOutput"/>, and <see cref="RmtFrameSent"/>. Holding BOOT at a reset makes the ROM wait for a
+/// download.
 /// </summary>
 public sealed class XiaoEsp32C3
 {

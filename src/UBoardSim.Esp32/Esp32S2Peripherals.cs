@@ -41,7 +41,7 @@ public sealed class Esp32S2Peripherals
     public readonly Esp32S2Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup = [new() { CalibrationTimeoutOffset = 0xA8 }, new() { CalibrationTimeoutOffset = 0xA8, WatchdogResetCauses = (17, 8) }];
     public readonly InterruptMatrix InterruptMatrix = new(Sources, 1, 0x17C, 16, 0xFFC, 0x0190_4180);
-    public readonly Gpio Gpio = new() { Strap = 0x08 };
+    public readonly Gpio Gpio = new() { StrapPins = [(0, 3)] };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
     public readonly Esp32S2SystemRegisters System = new();

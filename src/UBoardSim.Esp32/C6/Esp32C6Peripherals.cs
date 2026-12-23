@@ -92,7 +92,7 @@ public sealed class Esp32C6Peripherals
     /// <summary>GPIO, whose strapping register holds 0x6C, which the mask ROM prints as SPI_FAST_FLASH_BOOT: GPIO9
     /// (bit 3) and GPIO8 (bit 2) high select SPI boot (TRM section 9.2.2, which places them in GPIO_STRAPPING[3:2]);
     /// the other bits are not checked against the manual.</summary>
-    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C6) { Strap = 0x6C };
+    public readonly Gpio Gpio = new(GpioMatrixLayout.Esp32C6) { Strap = 0x60, StrapPins = [(9, 3), (8, 2)] };
 
     public readonly Esp32C6LowPower LowPower;
     public readonly Efuse Efuse;

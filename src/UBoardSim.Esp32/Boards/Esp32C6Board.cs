@@ -13,8 +13,7 @@ namespace UBoardSim.Esp32.Boards;
 /// GPIOs, a BOOT button on GPIO9, a RESET button (a power-on reset of the chip), and a USB-C port to the chip's USB
 /// Serial/JTAG controller (<see cref="Esp32C6.UsbConsole"/>). Parts reach the chip's I2C0, SPI2, ADC, LEDC, and RMT
 /// through <see cref="AddI2cDevice"/>, <see cref="SpiDevice"/>, <see cref="SetVoltage"/>, <see cref="PwmOutput"/>, and
-/// <see cref="RmtFrameSent"/>. Holding BOOT at a reset does not select the download boot mode here: the chip's
-/// strapping register keeps the SPI boot value.
+/// <see cref="RmtFrameSent"/>. Holding BOOT at a reset makes the ROM wait for a download.
 /// </summary>
 public abstract class Esp32C6Board
 {
