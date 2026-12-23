@@ -8,6 +8,10 @@ public enum GateKind { And, Nand, Or, Nor, Xor, Not, Buffer }
 /// <summary>A package of independent gates, each an output and its inputs.</summary>
 public sealed class Gates(IReadOnlyList<(string Output, string[] Inputs, GateKind Kind)> gates) : LogicChip
 {
+    /// <summary>The other inputs of the gate that <paramref name="pin"/> is an input of.</summary>
+    public IEnumerable<string> InputsBeside(string pin) =>
+        gates.First(gate => gate.Inputs.Contains(pin)).Inputs.Where(input => pin != input);
+
     protected override void Update()
     {
         foreach (var (output, inputs, kind) in gates)

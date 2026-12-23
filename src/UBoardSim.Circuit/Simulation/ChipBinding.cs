@@ -14,12 +14,13 @@ namespace UBoardSim.Circuit.Simulation;
 /// <item>74LS inputs: each input sources current, as a 1.5 V source behind 6 kΩ (about 0.25 mA into a grounded input,
 /// and about 1.5 V when left open, which reads high). An input reads low at 0.8 V or less and high at 1.4 V or more
 /// (the typical switching point; the datasheet guarantees high only from 2.0 V) and keeps its level between.</item>
+/// <item>Schmitt-trigger inputs (74LS14, CD4093B, CD40106B) switch at their data sheets' typical thresholds
+/// (<see cref="SchmittThresholds"/>).</item>
 /// <item>74LS outputs: high is 3.4 V behind 120 Ω, low is 0 V behind 30 Ω; an open-collector output that is off is
 /// released.</item>
-/// <item>74HC inputs, as CD4000 ones, read low at 30 % of the supply or less and high at 70 % or more; outputs are VCC or
-/// 0 V behind <see cref="HcOutputOhms"/>.</item>
-/// <item>CD4000 inputs read low at 30 % of VDD or less and high at 70 % or more; outputs are VDD or 0 V behind
-/// 800 Ω.</item>
+/// <item>74HC inputs, as CD4000 ones, switch near half the supply (<see cref="LogicFamily.Cmos"/>); outputs are VCC or 0 V behind
+/// <see cref="HcOutputOhms"/>.</item>
+/// <item>CD4000 inputs switch near half of VDD; outputs are VDD or 0 V behind 800 Ω.</item>
 /// </list>
 /// An output changes after its chip's <see cref="PropagationDelays"/>; a change back before then leaves it as it was, as a
 /// pulse shorter than the delay does not pass. Analog switches change at once.
@@ -71,20 +72,24 @@ public sealed class ChipBinding : IChipIo
             ? Ttl
             : LogicFamily.Cmos(ChipFamily.Hc == spec.Family ? "74HC" : "CD4000", supplyVolts);
         InputPins = spec.Inputs;
+        Chip = spec.Create();
         foreach (string pin in spec.Inputs)
         {
             var node = nodeOf(pin);
+            bool tied = Chip is Gates gates && gates.InputsBeside(pin).All(other => node == nodeOf(other));
+            var schmitt = SchmittThresholds.Of(spec, supplyVolts, tied);
             if (ChipFamily.Ttl == spec.Family)
             {
-                network.Add(new Driver(node)).Drive(TtlInputVolts, TtlInputOhms);
+                network.Add(new Driver(node)).Drive(null == schmitt ? TtlInputVolts : SchmittThresholds.TtlInputVolts,
+                    null == schmitt ? TtlInputOhms : SchmittThresholds.TtlInputOhms);
             }
-            inputs[pin] = family.Input(node);
+            inputs[pin] = (schmitt is var (negative, positive) ? new LogicFamily("Schmitt", negative, positive) : family)
+                .Input(node);
         }
         foreach (var (a, b) in spec.Switches)
         {
             switches.Add(network.Add(new Conductance(nodeOf(a), nodeOf(b), CircuitSimulation.OpenOhms)));
         }
-        Chip = spec.Create();
         foreach (var (index, pin) in spec.Outputs.Index())
         {
             double skew = 1e-3 * place + (Chip is Gates ? 1e-5 * index : 0);
