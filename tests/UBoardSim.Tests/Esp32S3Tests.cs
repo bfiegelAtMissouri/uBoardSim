@@ -33,7 +33,9 @@ public class Esp32S3Tests
         chip.LoadFlash(Esp32S3.PartitionTableOffset, File.ReadAllBytes(Path.Combine(folder, "hello-ptable.bin")));
         chip.LoadFlash(Esp32S3.ApplicationOffset, File.ReadAllBytes(Path.Combine(folder, "hello_world.bin")));
         chip.RunSeconds(3);
-        string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Esp32Golden", "hello-s3.console.txt"));
+        // esp32sim's strapping register holds 0xf; here it follows the pins, and GPIO0 alone is high.
+        string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Esp32Golden", "hello-s3.console.txt"))
+            .Replace("boot:0xf ", "boot:0x8 ", StringComparison.Ordinal);
         // esp32sim's log times are not compared: it sends the ROM's messages at once, and here they take their time at
         // 115200 baud (GAPS.md, S3-6, for the times' scale).
         static string WithoutTimes(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?m)^([EWID]) \(\d+\)", "$1 ()");
