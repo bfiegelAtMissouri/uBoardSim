@@ -114,6 +114,9 @@ public sealed partial class CortexM33
     readonly uint[] interruptEnable;
     uint[] interruptLines = [];
     uint priorityGroup;
+    /// <summary>SCR.SEVONPEND.</summary>
+    const uint SevOnPend = 0x10;
+
     uint scr, ccr = 0x0000_0201, shcsr, cfsr, hfsr, mmfar, bfar, cpacr, nsacr;
     uint fpccr = 0xC000_0004, fpcar, fpdscr;
     readonly Dictionary<uint, uint> otherScs = [];
@@ -439,6 +442,21 @@ public sealed partial class CortexM33
 
     bool mayHavePending = true;
 
+    /// <summary>Whether the sleeping core wakes: from WFI for an interrupt that PRIMASK alone holds back, too; from WFE
+    /// for an event, or an interrupt the core can take now (measured on a Pico 2 W: a WFE with PRIMASK set slept through
+    /// the timer's interrupt until the watchdog reset the chip). With SCR.SEVONPEND set, an interrupt that becomes
+    /// pending is an event.</summary>
+    bool Wakes
+    {
+        get
+        {
+            if (!sleepingForEvent) return InterruptPending;
+            if (eventRegister) return true;
+            int exception = PendingException();
+            return 0 != exception && GroupPriority(Priority(exception)) < ExecutionPriority;
+        }
+    }
+
     /// <summary>Runs one instruction, or takes one exception, or (sleeping) passes one cycle. Returns the cycles used.
     /// </summary>
     public int Step()
@@ -446,7 +464,7 @@ public sealed partial class CortexM33
         if (LockedUp) return Tick(1);
         if (Sleeping)
         {
-            if (InterruptPending || (sleepingForEvent && eventRegister)) WakeFromEvent();
+            if (Wakes) WakeFromEvent();
             else return Tick(1);
         }
         if (mayHavePending)
@@ -480,6 +498,7 @@ public sealed partial class CortexM33
 
     void SetPending(int exception)
     {
+        if (0 != (scr & SevOnPend) && !pending[exception]) eventRegister = true;
         pending[exception] = true;
         mayHavePending = true;
     }
@@ -488,7 +507,7 @@ public sealed partial class CortexM33
     /// timer would fire. Returns the cycles skipped (0 if the core is awake).</summary>
     public int SkipSleep(int cycles)
     {
-        if (!Sleeping || InterruptPending || (sleepingForEvent && eventRegister)) return 0;
+        if (!Sleeping || Wakes) return 0;
         if (0 != (sysTickControl & 1) && 0 != (sysTickControl & 4)) cycles = (int)Math.Min(cycles, Math.Max(1u, sysTickCurrent));
         return Tick(cycles);
     }
@@ -943,7 +962,9 @@ public sealed partial class CortexM33
                 for (int i = 0; 32 > i; ++i)
                 {
                     int e = ExternalBase + word * 32 + i;
-                    if (Exceptions > e && 0 != (value & (1u << i))) pending[e] = set;
+                    if (Exceptions <= e || 0 == (value & (1u << i))) continue;
+                    if (set) SetPending(e);
+                    else pending[e] = false;
                 }
                 mayHavePending = true;
                 break;

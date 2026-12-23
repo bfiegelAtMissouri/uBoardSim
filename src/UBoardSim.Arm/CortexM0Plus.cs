@@ -76,6 +76,9 @@ public sealed partial class CortexM0Plus
     readonly byte[] priority = new byte[Exceptions];
     uint shpr2, shpr3;
     uint scr;
+
+    /// <summary>SCR.SEVONPEND.</summary>
+    const uint SevOnPend = 0x10;
     readonly uint[] mpu = new uint[8];
 
     uint sysTickControl, sysTickReload, sysTickCurrent;
@@ -169,12 +172,18 @@ public sealed partial class CortexM0Plus
         for (uint bits = levels; 0 != bits; bits &= bits - 1)
         {
             int irq = BitOperations.TrailingZeroCount(bits);
-            if (!active[ExternalBase + irq]) pending[ExternalBase + irq] = true;
+            if (!active[ExternalBase + irq]) SetPending(ExternalBase + irq);
         }
     }
 
+    void SetPending(int exception)
+    {
+        if (0 != (scr & SevOnPend) && !pending[exception]) eventRegister = true;
+        pending[exception] = true;
+    }
+
     /// <summary>Raises NMI.</summary>
-    public void RaiseNmi() => pending[ExceptionNmi] = true;
+    public void RaiseNmi() => SetPending(ExceptionNmi);
 
     /// <summary>An event from outside the core (another core's SEV): it wakes WFE, or is kept for the next one.</summary>
     public void SignalEvent()
@@ -249,6 +258,13 @@ public sealed partial class CortexM0Plus
         return best;
     }
 
+    /// <summary>Whether the sleeping core wakes: from WFI for an interrupt that PRIMASK alone holds back, too; from WFE
+    /// for an event, or an interrupt the core can take now. With SCR.SEVONPEND set, an interrupt that becomes pending is
+    /// an event.</summary>
+    bool Wakes => sleepingForEvent
+        ? eventRegister || (0 != (pending.Bits & EnabledMask) && 0 != PreemptingException())
+        : InterruptPending;
+
     /// <summary>Whether an interrupt would wake the core from WFI: any pending, enabled exception with a priority above
     /// the execution priority (PRIMASK lets an interrupt wake the core without taking it).</summary>
     public bool InterruptPending
@@ -272,7 +288,7 @@ public sealed partial class CortexM0Plus
         if (LockedUp) return Tick(1);
         if (Sleeping)
         {
-            if (InterruptPending || (sleepingForEvent && eventRegister)) WakeFromEvent();
+            if (Wakes) WakeFromEvent();
             else return Tick(1);
         }
         int exception = 0 != (pending.Bits & EnabledMask) ? PreemptingException() : 0;
@@ -293,7 +309,7 @@ public sealed partial class CortexM0Plus
     /// timer would fire. Returns the cycles skipped (0 if the core is awake).</summary>
     public int SkipSleep(int cycles)
     {
-        if (!Sleeping || InterruptPending || (sleepingForEvent && eventRegister)) return 0;
+        if (!Sleeping || Wakes) return 0;
         if (0 != (sysTickControl & 1) && 0 != (sysTickControl & 4)) cycles = (int)Math.Min(cycles, Math.Max(1u, sysTickCurrent));
         return Tick(cycles);
     }
@@ -343,7 +359,7 @@ public sealed partial class CortexM0Plus
             {
                 // COUNTFLAG, and the interrupt with TICKINT.
                 sysTickControl |= 1u << 16;
-                if (0 != (sysTickControl & 2)) pending[ExceptionSysTick] = true;
+                if (0 != (sysTickControl & 2)) SetPending(ExceptionSysTick);
             }
         }
     }
@@ -582,7 +598,7 @@ public sealed partial class CortexM0Plus
             case 0x180: interruptEnable &= ~value; break;
             case 0x200:
                 for (int i = 0; ExternalInterrupts > i; ++i)
-                    if (0 != (value & (1u << i))) pending[ExternalBase + i] = true;
+                    if (0 != (value & (1u << i))) SetPending(ExternalBase + i);
                 break;
             case 0x280:
                 for (int i = 0; ExternalInterrupts > i; ++i)
@@ -595,10 +611,10 @@ public sealed partial class CortexM0Plus
                 break;
             }
             case 0xD04:
-                if (0 != (value & (1u << 31))) pending[ExceptionNmi] = true;
-                if (0 != (value & (1u << 28))) pending[ExceptionPendSv] = true;
+                if (0 != (value & (1u << 31))) SetPending(ExceptionNmi);
+                if (0 != (value & (1u << 28))) SetPending(ExceptionPendSv);
                 if (0 != (value & (1u << 27))) pending[ExceptionPendSv] = false;
-                if (0 != (value & (1u << 26))) pending[ExceptionSysTick] = true;
+                if (0 != (value & (1u << 26))) SetPending(ExceptionSysTick);
                 if (0 != (value & (1u << 25))) pending[ExceptionSysTick] = false;
                 break;
             case 0xD08: Vtor = value & ~0xFFu; break;
