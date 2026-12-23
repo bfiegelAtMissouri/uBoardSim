@@ -13,18 +13,17 @@ public abstract record FirmwareRequest;
 /// <see cref="HookContext.Result"/>.</summary>
 public sealed record CallRequest(uint Target, uint[] Arguments) : FirmwareRequest;
 
-/// <summary>Returns from the hooked function with <paramref name="Value"/> in a2, without running the rest of
-/// it.</summary>
+/// <summary>Returns <paramref name="Value"/> from the hooked function, without running the rest of it.</summary>
 public sealed record ReturnRequest(uint Value) : FirmwareRequest;
 
-/// <summary>What a host routine sees of the hooked call: its arguments, the core, and the last call's result.</summary>
-public sealed class HookContext(XtensaCpu core, uint[] arguments)
+/// <summary>What a host routine sees of the hooked call: its arguments and the last call's result.</summary>
+public sealed class HookContext(uint[] arguments, uint returnAddress)
 {
-    /// <summary>The core the task runs on now: a call the routine made may have returned on the other one.</summary>
-    public XtensaCpu Core { get; internal set; } = core;
-
-    /// <summary>The hooked function's arguments, a2 to a7 as it was entered.</summary>
+    /// <summary>The hooked function's arguments as it was entered, those in registers: 6 on an Xtensa core, 8 on a RISC-V
+    /// one. If the function itself then runs, it runs with what is here.</summary>
     public uint[] Arguments { get; } = arguments;
+
+    internal uint ReturnAddress { get; } = returnAddress;
 
     /// <summary>The result of the last firmware function the routine called.</summary>
     public uint Result { get; internal set; }
@@ -35,32 +34,35 @@ public sealed class HookContext(XtensaCpu core, uint[] arguments)
 }
 
 /// <summary>
-/// Runs host routines in place of, or before, functions of a running ESP32 program (windowed ABI, as ESP-IDF builds
-/// for the Xtensa cores). A routine is hooked at the instruction after the function's ENTRY, where its arguments are
-/// in a2 to a7. It may call firmware functions in turn (as CALL8 from the hooked function, returning to the same
-/// instruction, so the routine continues where it left off) and then either return from the hooked function or let
-/// the function run. Each run of a routine is told apart by its stack pointer, so tasks that enter the same function
-/// each get their own, and a task that moves to the other core during a call goes on with its own there.
+/// Runs host routines in place of, or before, functions of a running ESP32 program. A routine is hooked at the function's
+/// beginning. It may call firmware functions in turn (each returns to the hook, so the routine continues where it left off)
+/// and then either return from the hooked function or let the function run. Each run of a routine is told apart by its
+/// function and stack pointer, so tasks that enter the same function each get their own, and a task that moves to the
+/// other core during a call goes on with its own there.
 /// </summary>
 public sealed class FirmwareHooks
 {
-    private readonly IReadOnlyList<XtensaCpu> cores;
+    private sealed record Run(IEnumerator<FirmwareRequest> Routine, HookContext Context)
+    {
+        /// <summary>A call the core was not ready for.</summary>
+        public CallRequest? Waiting;
+    }
+
+    private readonly IReadOnlyList<HookedCore> cores;
     private readonly Func<uint, byte> read;
-    private readonly Dictionary<uint, IEnumerator<FirmwareRequest>> running = [];
-    private readonly Dictionary<uint, HookContext> contexts = [];
-    private readonly Dictionary<uint, CallRequest> waiting = [];
+    private readonly Dictionary<(uint Function, uint Stack), Run> running = [];
     private uint returnStub;
     private readonly List<uint> stubCandidates = [];
 
     /// <param name="read">Reads a byte of the core's address space.</param>
-    public FirmwareHooks(IReadOnlyList<XtensaCpu> cores, Func<uint, byte> read)
+    public FirmwareHooks(IReadOnlyList<HookedCore> cores, Func<uint, byte> read)
     {
         this.cores = cores;
         this.read = read;
     }
 
     /// <summary>Functions ending in RETW.N (a small one is enough): one of them is where a routine that returns early
-    /// sends the core, so that the return goes through the core's own RETW.N.</summary>
+    /// sends an Xtensa core, so that the return goes through the core's own RETW.N.</summary>
     public void AddReturnCandidate(uint functionStart, uint size)
     {
         if (5 <= size) stubCandidates.Add(functionStart + size - 2);
@@ -81,80 +83,55 @@ public sealed class FirmwareHooks
     public void Clear()
     {
         running.Clear();
-        contexts.Clear();
-        waiting.Clear();
         returnStub = 0;
     }
 
-    /// <summary>Hooks <paramref name="routine"/> at the function at <paramref name="function"/>, which must begin
-    /// with ENTRY (checked when it is first reached).</summary>
+    /// <summary>Hooks <paramref name="routine"/> at the function at <paramref name="function"/>.</summary>
     public void Hook(uint function, Func<HookContext, IEnumerable<FirmwareRequest>> routine)
     {
-        uint at = function + 3;
-        foreach (var core in cores) core.SetHook(at, cpu => Reached(cpu, function, at, routine));
+        foreach (var core in cores) core.SetHook(function, () => Reached(core, function, routine));
     }
 
-    private bool Reached(XtensaCpu cpu, uint function, uint at, Func<HookContext, IEnumerable<FirmwareRequest>> routine)
+    private bool Reached(HookedCore core, uint function, Func<HookContext, IEnumerable<FirmwareRequest>> routine)
     {
-        // ENTRY is opcode 0x36 in its first byte; anything else means the symbol does not match the code.
-        if (0x36 != (read(function) & 0x3F)) return false;
-        uint key = cpu.GetA(1);
-        // A call that waited for a window spill goes now.
-        if (waiting.Remove(key, out var spilled))
+        var key = (function, core.StackPointer);
+        if (!running.TryGetValue(key, out var run))
         {
-            if (cpu.SpillForCall())
-            {
-                waiting[key] = spilled;
-                return true;
-            }
-            cpu.CallFunction(spilled.Target, at, spilled.Arguments);
-            return true;
+            var context = new HookContext(core.Arguments(), core.ReturnAddress);
+            running[key] = run = new Run(routine(context).GetEnumerator(), context);
         }
-        if (running.TryGetValue(key, out var run))
+        else if (run.Waiting is { } waiting)
         {
-            contexts[key].Core = cpu;
-            contexts[key].Result = cpu.GetA(10);
+            run.Waiting = null;
+            Call(core, function, run, waiting);
+            return true;
         }
         else
         {
-            var context = new HookContext(cpu, [cpu.GetA(2), cpu.GetA(3), cpu.GetA(4), cpu.GetA(5), cpu.GetA(6), cpu.GetA(7)]);
-            run = routine(context).GetEnumerator();
-            running[key] = run;
-            contexts[key] = context;
+            run.Context.Result = core.Result;
         }
-        if (!run.MoveNext())
+        if (run.Routine.MoveNext())
         {
-            Finish(key);
-            return false;
-        }
-        switch (run.Current)
-        {
-            case CallRequest call:
-                // A call writes a8 to a15: spill first, which brings the core back here.
-                if (cpu.SpillForCall())
-                {
-                    waiting[key] = call;
-                    return true;
-                }
-                cpu.CallFunction(call.Target, at, call.Arguments);
+            if (run.Routine.Current is CallRequest call)
+            {
+                Call(core, function, run, call);
                 return true;
-            case ReturnRequest result:
-                uint stub = ReturnStub();
-                Finish(key);
-                if (0 == stub) return false;
-                cpu.SetA(2, result.Value);
-                cpu.Pc = stub;
+            }
+            if (run.Routine.Current is ReturnRequest result && core.Return(result.Value, run.Context.ReturnAddress, ReturnStub))
+            {
+                running.Remove(key);
                 return true;
-            default:
-                Finish(key);
-                return false;
+            }
         }
+        running.Remove(key);
+        core.Continue(run.Context.Arguments, run.Context.ReturnAddress);
+        return false;
     }
 
-    private void Finish(uint key)
+    private static void Call(HookedCore core, uint function, Run run, CallRequest call)
     {
-        running.Remove(key);
-        contexts.Remove(key);
+        if (core.ReadyToCall()) core.Call(call.Target, function, call.Arguments);
+        else run.Waiting = call;
     }
 
     private uint ReturnStub()

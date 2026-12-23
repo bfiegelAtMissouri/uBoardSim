@@ -1290,7 +1290,7 @@ public sealed class FeatherView : UserControl
         else
         {
             if (null == programPath || FirmwareSymbols.Beside(programPath) is not { } symbols) return;
-            if (0 < session.EnableWifi(symbols, created).Count) return;
+            if (0 < session.Radio.EnableWifi(symbols, created).Count) return;
         }
         accessPoint = created;
         Forward(session);
@@ -1300,7 +1300,7 @@ public sealed class FeatherView : UserControl
             Status(text + ForwardingNote());
         });
         created.Log += Joined;
-        session.Station!.Log += Joined;
+        session.Radio.Station!.Log += Joined;
     }
 
     /// <summary>Forwards <see cref="ForwardedPorts"/> to the board, replacing any forwarding before.</summary>
@@ -1310,7 +1310,7 @@ public sealed class FeatherView : UserControl
         forwarder = null;
         try
         {
-            forwarder = new Esp32.Network.PortForwarder(session.ConnectToBoard, forwardedPorts, true == otherDevicesBox.IsChecked);
+            forwarder = new Esp32.Network.PortForwarder(session.Radio.ConnectToBoard, forwardedPorts, true == otherDevicesBox.IsChecked);
         }
         catch (PlatformNotSupportedException)
         {

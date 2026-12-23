@@ -1027,7 +1027,7 @@ measurement; the others follow from the manual and the headers.
   encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
   that changes when it starts again. An ESP32 board on
   USB can be the first board's radio (`RadioBoard`), without those limits; the other boards do not hear that one, the radio's
-  program has to be loaded with the Arduino IDE, and it was not tried from the app's window or on Windows. Left in the controller: the windows for one board (Feather, Nano ESP32) have no Bluetooth; the resolving list is kept but
+  program has to be loaded with the Arduino IDE, and it was not tried from the app's window or on Windows. Left in the controller: the windows for one board (Feather, Nano ESP32, XIAO) have no Bluetooth; the resolving list is kept but
   private addresses are not resolved, so a bonded peer that changes its address is not recognized; periodic advertising, the
   coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
@@ -1473,14 +1473,15 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
     lib) does not, as it would on a real CIRCUITPY drive.
   - Wi-Fi joins at the driver's edge (S3-24). Three ESP32 boards and the simulator gave the same events and reasons at
     about the same times (tools/measurements/wifi_boards). Not simulated: ESP-NOW, promiscuous mode, a signal that
-    weakens, Bluetooth LE, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
+    weakens, and frames on the air (a beacon is not sent). A program asks its access point's driver, not
     the bridge, which stations it has (`esp_wifi_ap_get_sta_list`, Arduino's `softAPgetStationNum`), so it reads none.
   - A phone on this computer's network reaches a board's TCP servers when the user allows it, but not its UDP ports, and
     it does not find the board by name (mDNS, as in http://feather.local).
   - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).
   - A wired Feather runs about 4 times slower than one with nothing wired (B2).
   On the XIAO:
-  - It has no Wi-Fi, here or in its window: the Wi-Fi bridge hooks the Xtensa cores of the ESP32 and ESP32-S3 only.
+  - Wi-Fi and Bluetooth LE work in a design as the Feathers' do, with the same gaps (S3-24, S3-26); the XIAO's own window has
+    neither. The controller's answers and times are those measured on a Feather.
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, I2C0's SDA
     and SCL, SPI2's, and the RMT's transmitters' drive it; I2S's and the sigma-delta modulator's leave it undriven.
   - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; not modeled:
@@ -1557,7 +1558,7 @@ them reach the classes.
   XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
   server (`RiscVGdbStub`). Not built:
   - Peripherals: I2S, TWAI, the temperature sensor, AES, RSA, HMAC, the digital signature, UHCI, the Wi-Fi and
-    Bluetooth radios, Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of
+    Bluetooth radios (a program has both through `BoardRadio`, at the driver's functions), Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of
     the GPIO matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves only
     SPI2; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds) is storage.
   - The peripherals' pins: a pin shows GPIO_OUT whatever signal the matrix routes to it, so an LEDC wave is reported
@@ -1677,9 +1678,9 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 2. Register simulation: G24's register bits on the chips not measured.
 3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
 4. B2 for those labs: the Feather's speed with the six boards, measured on a Windows computer as students have.
-5. Bluetooth LE for the Feathers (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
+5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
-   phone's place in the tests. Then the ESP32-C3 (XIAO).
+   phone's place in the tests.
 6. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
 7. The other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to

@@ -43,10 +43,9 @@ public sealed partial class CircuitSimulation
 
         protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
 
-        // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
-        private const ulong RadioPollCycles = Esp32S3Peripherals.CpuHz / 1000;
+        public override BoardRadio Radio => Session.Radio;
 
-        private ulong nextRadioPoll;
+        public override void PressReset() => Session.Board.PressReset();
 
         protected override void RunRound()
         {
@@ -54,12 +53,6 @@ public sealed partial class CircuitSimulation
             double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
             Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
             Chip.RunRound();
-            if (nextRadioPoll <= Chip.Cycles)
-            {
-                nextRadioPoll = Chip.Cycles + RadioPollCycles;
-                Session.Wifi?.Poll();
-                Session.Bluetooth?.Poll();
-            }
         }
 
         /// <summary>The board's 10 kΩ pull-ups on SCL and SDA, where those pins are wired: powered by the regulator that
@@ -100,56 +93,6 @@ public sealed partial class CircuitSimulation
         }
     }
 
-    private UBoardSim.Esp32.Network.WirelessNetwork? wifiNetwork;
-
-    /// <summary>The Wi-Fi the design's boards share: a router that leads to this computer's network, under the design's
-    /// network name and password (any, if it has none), and the boards' own access points.</summary>
-    public UBoardSim.Esp32.Network.WirelessNetwork WifiNetwork => wifiNetwork ??= new(
-        Project.Wifi is { Name.Length: > 0 } wifi
-            ? new UBoardSim.Esp32.Network.VirtualAccessPoint { Ssid = wifi.Name, Password = 0 == wifi.Password.Length ? null : wifi.Password }
-            : new UBoardSim.Esp32.Network.VirtualAccessPoint());
-
-    /// <summary>The Bluetooth LE radio channel the design's boards share.</summary>
-    public UBoardSim.Esp32.Bluetooth.BleAir BluetoothAir { get; } = new();
-
-    // A real radio, until the first board whose program has Bluetooth takes it.
-    private UBoardSim.Esp32.Bluetooth.IHciController? freeBluetoothRadio;
-
-    /// <summary>The board that has the real Bluetooth radio, by part id; null for none.</summary>
-    public string? BluetoothRadioBoard { get; private set; }
-
-    /// <summary>Gives a board its Bluetooth controller: the real radio if it is free, else one on the design's air. Each
-    /// function returns whether the board's program took it.</summary>
-    private void GiveBluetooth(string id, Func<UBoardSim.Esp32.Bluetooth.IHciController, bool> radio, Func<UBoardSim.Esp32.Bluetooth.BleAir, bool> onAir)
-    {
-        if (freeBluetoothRadio is { } free && radio(free))
-        {
-            freeBluetoothRadio = null;
-            BluetoothRadioBoard = id;
-            return;
-        }
-        onAir(BluetoothAir);
-    }
-
-    /// <summary>Offers a board's Bluetooth services through this computer's own Bluetooth, for as long as the design runs or
-    /// until the gateway is disposed.</summary>
-    public UBoardSim.Esp32.Bluetooth.BluetoothGateway OfferBluetooth(UBoardSim.Esp32.Bluetooth.IComputerBluetooth computer)
-    {
-        var gateway = new UBoardSim.Esp32.Bluetooth.BluetoothGateway(BluetoothAir, computer, address =>
-            Feathers.Values.FirstOrDefault(session => address == session.BluetoothAddress)?.Board.PressReset());
-        const double StepSeconds = 0.001;
-        void Step()
-        {
-            if (!gateway.Disposed)
-            {
-                gateway.Run(Time);
-                After(StepSeconds, Step);
-            }
-        }
-        After(StepSeconds, Step);
-        return gateway;
-    }
-
     /// <summary>The Feathers' pull-up resistors on SCL and SDA.</summary>
     public const double FeatherI2cPullUpOhms = 10_000;
 
@@ -171,8 +114,7 @@ public sealed partial class CircuitSimulation
                 "the design downloads it.");
             return;
         }
-        // Each board has a MAC address of its own; a chip uses four in a row.
-        byte[] mac = [0x7C, 0xDF, 0xA1, 0x00, (byte)(esps.Count / 16), (byte)(esps.Count % 16 * 16 + 1)];
+        byte[] mac = NextMac();
         FeatherSession? session = null;
         if (null == part.Program)
         {
@@ -223,8 +165,7 @@ public sealed partial class CircuitSimulation
         }
         else if (null != part.Program && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
         {
-            session.EnableWifi(symbols, WifiNetwork);
-            GiveBluetooth(part.Id, radio => 0 == session.EnableBluetooth(symbols, radio).Count, air => 0 == session.EnableBluetooth(symbols, air).Count);
+            GiveRadio(part.Id, session.Radio, symbols);
         }
         var board = session.Board;
         var esp = new FeatherInCircuit(part.Id, session);

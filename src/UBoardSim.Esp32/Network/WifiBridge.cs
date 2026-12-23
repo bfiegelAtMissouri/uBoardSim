@@ -9,7 +9,7 @@ using UBoardSim.Xtensa;
 namespace UBoardSim.Esp32.Network;
 
 /// <summary>
-/// Puts a program running on an ESP32 or ESP32-S3 on a simulated Wi-Fi network, at the edge of Espressif's Wi-Fi
+/// Puts a program running on an ESP32, ESP32-S3, or ESP32-C3 on a simulated Wi-Fi network, at the edge of Espressif's Wi-Fi
 /// driver, whose radio is not simulated. The driver's own code runs as it would, up to the radio. From there, the
 /// frames the program's network stack sends to the driver (<c>esp_wifi_internal_tx</c> or
 /// <c>esp_wifi_internal_tx_by_ref</c>) go to a <see cref="NetworkHost"/> instead, and the host's frames go to the
@@ -361,7 +361,7 @@ public sealed class WifiBridge
         }
         // A timeout of 0 waits for ever, and its caller does not expect to be woken without a message.
         if (stackMailbox == context.Arguments[0] && LongestWaitMilliseconds < context.Arguments[2])
-            context.Core.SetA(4, LongestWaitMilliseconds);
+            context.Arguments[2] = LongestWaitMilliseconds;
     }
 
     // esp_event_handler_register(base, ...) and the others: the address of the string "WIFI_EVENT" is the base.

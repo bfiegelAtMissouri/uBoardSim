@@ -1480,7 +1480,7 @@ public partial class MainView : UserControl
     private void StartBluetooth(CircuitSimulation simulation)
     {
         StartRadio(simulation);
-        if (phones is not PhoneAccess.Computer || ComputerBluetooth is not { } computer || simulation.Feathers.Values.All(session => null == session.Bluetooth))
+        if (phones is not PhoneAccess.Computer || ComputerBluetooth is not { } computer || simulation.EspRadios.Values.All(radio => null == radio.Bluetooth))
         {
             return;
         }
@@ -1503,22 +1503,22 @@ public partial class MainView : UserControl
     }
 
     /// <summary>
-    /// Shows in the Messages what the Feather boards' Wi-Fi does, and forwards <see cref="BoardPorts"/> of each to this
+    /// Shows in the Messages what the ESP32 boards' Wi-Fi does, and forwards <see cref="BoardPorts"/> of each to this
     /// computer, so a browser reaches a web server a program runs, and a phone does when the user lets it (not in the
     /// browser version, which has no TCP server).
     /// </summary>
     private void StartWifi(CircuitSimulation simulation)
     {
-        foreach (var (id, session) in simulation.Feathers.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var (id, radio) in simulation.EspRadios.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (session.Wifi is not { } bridge)
+            if (radio.Wifi is not { } bridge)
             {
                 continue;
             }
             string address = "";
             if (!OperatingSystem.IsBrowser())
             {
-                var forwarder = new UBoardSim.Esp32.Network.PortForwarder(session.ConnectToBoard, BoardPorts, otherDevicesConnect);
+                var forwarder = new UBoardSim.Esp32.Network.PortForwarder(radio.ConnectToBoard, BoardPorts, otherDevicesConnect);
                 wifi.Add(forwarder);
                 address = WhereForwarded(forwarder, otherDevicesConnect);
             }
@@ -1531,7 +1531,7 @@ public partial class MainView : UserControl
             });
             bridge.Log += Show;
         }
-        if (0 < simulation.Feathers.Count && simulation.WifiNetwork.Router is { } router)
+        if (0 < simulation.EspRadios.Count && simulation.WifiNetwork.Router is { } router)
         {
             wifi.Add(router);
         }
@@ -1760,7 +1760,7 @@ public partial class MainView : UserControl
             {
                 Field("Turned", new TextBlock { Text = $"{part.Rotation}°" });
             }
-            if (null != EspParts.FeatherLayout(part.Type))
+            if (EspParts.IsEsp(part.Type))
             {
                 WifiFields(editing);
             }

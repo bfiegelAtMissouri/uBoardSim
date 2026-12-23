@@ -64,20 +64,20 @@ public sealed class CircuitPythonFeather : FeatherSession
     /// that it can have Wi-Fi.</summary>
     public bool KnownRelease => null != symbols;
 
-    /// <summary>Puts up an access point for CircuitPython to join (see <see cref="FeatherSession.EnableWifi"/>).
+    /// <summary>Puts up an access point for CircuitPython to join (see <see cref="BoardRadio.EnableWifi(Firmware.FirmwareSymbols, Network.WirelessNetwork)"/>).
     /// Returns false, doing nothing, unless the firmware is <see cref="KnownRelease"/>.</summary>
     public bool EnableWifi(Network.VirtualAccessPoint? accessPoint = null) =>
-        null != symbols && 0 == EnableWifi(symbols(), accessPoint).Count;
+        null != symbols && 0 == Radio.EnableWifi(symbols(), accessPoint).Count;
 
     /// <summary>Puts CircuitPython on <paramref name="network"/>, as the other overload does on one of its own.</summary>
-    public bool EnableWifi(Network.WirelessNetwork network) => null != symbols && 0 == EnableWifi(symbols(), network).Count;
+    public bool EnableWifi(Network.WirelessNetwork network) => null != symbols && 0 == Radio.EnableWifi(symbols(), network).Count;
 
     /// <summary>Gives CircuitPython a Bluetooth LE controller on <paramref name="air"/> (see
-    /// <see cref="FeatherSession.EnableBluetooth"/>). Returns whether it could: it needs a release the app ships.</summary>
-    public bool EnableBluetooth(Bluetooth.BleAir air) => null != symbols && 0 == EnableBluetooth(symbols(), air).Count;
+    /// <see cref="BoardRadio.EnableBluetooth(Firmware.FirmwareSymbols, Bluetooth.BleAir)"/>). Returns whether it could: it needs a release the app ships.</summary>
+    public bool EnableBluetooth(Bluetooth.BleAir air) => null != symbols && 0 == Radio.EnableBluetooth(symbols(), air).Count;
 
     /// <summary>Gives CircuitPython a Bluetooth LE controller of its own.</summary>
-    public bool EnableBluetooth(Bluetooth.IHciController controller) => null != symbols && 0 == EnableBluetooth(symbols(), controller).Count;
+    public bool EnableBluetooth(Bluetooth.IHciController controller) => null != symbols && 0 == Radio.EnableBluetooth(symbols(), controller).Count;
 
     static void Prepare(FeatherEsp32S3Tft board, byte[] firmware, IReadOnlyDictionary<string, byte[]>? files, byte[]? drive)
     {

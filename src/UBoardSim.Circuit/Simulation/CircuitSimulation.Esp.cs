@@ -73,6 +73,16 @@ public sealed partial class CircuitSimulation
         /// <summary>Runs one round of the chip.</summary>
         protected abstract void RunRound();
 
+        public abstract BoardRadio Radio { get; }
+
+        /// <summary>Starts the board again, as its RESET button does.</summary>
+        public abstract void PressReset();
+
+        // The access point's and its clients' timers (DHCP, TCP) and Bluetooth's connections, in the board's time.
+        private const double RadioPollSeconds = 0.001;
+
+        private double nextRadioPoll;
+
         /// <summary>Gives the chip's new GPIO the nets' levels again after a chip reset.</summary>
         public void Reconnect()
         {
@@ -103,6 +113,11 @@ public sealed partial class CircuitSimulation
             do
             {
                 RunRound();
+                if (nextRadioPoll <= TimeSeconds)
+                {
+                    nextRadioPoll = TimeSeconds + RadioPollSeconds;
+                    Radio.Poll();
+                }
                 UpdatePins();
                 if (Halted)
                 {
@@ -204,9 +219,13 @@ public sealed partial class CircuitSimulation
 
         protected override void RunRound() => Chip.RunRound();
 
+        public override BoardRadio Radio => Board.Radio;
+
+        public override void PressReset() => Board.PressReset();
+
         public override void PowerOn()
         {
-            Board.PressReset();
+            PressReset();
             origin = Chip.Cycles;
             Reconnect();
         }
@@ -244,7 +263,7 @@ public sealed partial class CircuitSimulation
                 "window (Boards > Seeed XIAO ESP32C3) downloads it.");
             return;
         }
-        var board = new XiaoEsp32C3(rom);
+        var board = new XiaoEsp32C3(rom, NextMac());
         if (null == part.Program)
         {
             Warnings.Add($"{part.Id} has no program. Program > Load program gives it one compiled for the XIAO " +
@@ -262,6 +281,10 @@ public sealed partial class CircuitSimulation
                 foreach (var flash in plan.Parts)
                 {
                     board.LoadFlash(flash.Offset, flash.Data);
+                }
+                if (FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
+                {
+                    GiveRadio(part.Id, board.Radio, symbols);
                 }
             }
             catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException)

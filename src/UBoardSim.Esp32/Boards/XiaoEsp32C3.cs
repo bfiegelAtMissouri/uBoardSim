@@ -55,12 +55,16 @@ public sealed class XiaoEsp32C3
 
     public Esp32C3 Chip { get; }
 
+    /// <summary>The board's Wi-Fi and Bluetooth.</summary>
+    public BoardRadio Radio { get; }
+
     /// <param name="romElf">The ESP32-C3 mask ROM (<see cref="Firmware.FirmwareStore.Esp32C3Rom"/>).</param>
     /// <param name="mac">The MAC address in eFuse; null for the chip's default.</param>
     public XiaoEsp32C3(byte[] romElf, byte[]? mac = null)
     {
         Chip = new Esp32C3(FlashSize, mac);
         Chip.LoadRom(romElf);
+        Radio = new BoardRadio(Network.RadioChip.Of(Chip));
         pins = HeaderPins.Select((gpio, index) => new Pin(this, gpio, $"D{index}")).ToArray();
         Connect();
         Chip.Rebooted += () =>

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
+using UBoardSim.Esp32.C3;
 using UBoardSim.Xtensa;
 
 namespace UBoardSim.Esp32.Network;
@@ -9,7 +10,7 @@ namespace UBoardSim.Esp32.Network;
 /// resets, and where its internal RAM's code is (where a bridge looks for a function to return through).</summary>
 public sealed class RadioChip
 {
-    public required IReadOnlyList<XtensaCpu> Cores { get; init; }
+    public required IReadOnlyList<HookedCore> Cores { get; init; }
 
     public required Func<uint, byte> Read8 { get; init; }
 
@@ -44,9 +45,12 @@ public sealed class RadioChip
         return bytes;
     }
 
+    private static HookedCore[] Xtensa(IEnumerable<XtensaCpu> cores, Func<uint, byte> read, Action<uint, byte> write) =>
+        [.. cores.Select(core => new XtensaHookedCore(core, read, write))];
+
     public static RadioChip Of(Classic.Esp32 chip) => new()
     {
-        Cores = chip.Cores,
+        Cores = Xtensa(chip.Cores, chip.Bus.Read8, chip.Bus.Write8),
         Read8 = chip.Bus.Read8,
         Write8 = chip.Bus.Write8,
         Mac = () => chip.Bus.Mac,
@@ -58,13 +62,25 @@ public sealed class RadioChip
 
     public static RadioChip Of(Esp32S3 chip) => new()
     {
-        Cores = chip.Cores,
+        Cores = Xtensa(chip.Cores, chip.Bus.Read8, chip.Bus.Write8),
         Read8 = chip.Bus.Read8,
         Write8 = chip.Bus.Write8,
         Mac = () => chip.Bus.Mac,
         Seconds = () => (double)chip.Cycles / Esp32S3Peripherals.CpuHz,
         OnReboot = action => chip.Rebooted += action,
         InstructionRamLow = 0x4037_8000,
+        InstructionRamHigh = 0x403E_0000,
+    };
+
+    public static RadioChip Of(Esp32C3 chip) => new()
+    {
+        Cores = [new RiscVHookedCore(chip.Core)],
+        Read8 = chip.Bus.Read8,
+        Write8 = chip.Bus.Write8,
+        Mac = () => chip.Bus.Mac,
+        Seconds = () => (double)chip.Cycles / Esp32C3Peripherals.ReferenceHz,
+        OnReboot = action => chip.Rebooted += action,
+        InstructionRamLow = 0x4037_C000,
         InstructionRamHigh = 0x403E_0000,
     };
 }

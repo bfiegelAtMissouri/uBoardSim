@@ -43,11 +43,13 @@ public class FeatherViewTests
         Gui.Screenshot(window, "feather-reverse-no-firmware");
     }, layout: FeatherLayout.ReverseTft);
 
-    [Fact(DisplayName = "App: a Feather's properties set the design's Wi-Fi network, password, and board ports, which are saved, and whether other devices may connect, which is off and is not")]
-    public void WifiProperties() => Gui.Run(window =>
+    [Theory(DisplayName = "App: a Feather's or a XIAO's properties set the design's Wi-Fi network, password, and board ports, which are saved, and whether other devices may connect, which is off and is not")]
+    [InlineData(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)]
+    [InlineData(UBoardSim.Circuit.Boards.EspParts.XiaoEsp32C3)]
+    public void WifiProperties(string type) => Gui.Run(window =>
     {
         var view = window.View;
-        var part = new UBoardSim.Circuit.PartInstance { Id = "feather", Type = UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft, X = 60, Y = 0 };
+        var part = new UBoardSim.Circuit.PartInstance { Id = "board", Type = type, X = 60, Y = 0 };
         view.Board.Project.Parts.Add(part);
         view.Board.Select(part);
         Gui.Settle();
@@ -67,7 +69,7 @@ public class FeatherViewTests
         var share = window.GetVisualDescendants().OfType<CheckBox>().First(box => "WifiOtherDevices" == box.Name);
         Assert.False(share.IsChecked);
         share.IsChecked = true;
-        Gui.Screenshot(window, "feather-wifi-properties");
+        Gui.Screenshot(window, $"{type}-wifi-properties");
         var saved = UBoardSim.Circuit.Project.FromJson(view.Board.Project.ToJson()).Wifi!;
         Assert.Equal(("Lab", "secret123"), (saved.Name, saved.Password));
         Assert.Equal([80, 5000], saved.Ports!);

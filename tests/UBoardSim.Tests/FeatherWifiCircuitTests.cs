@@ -79,8 +79,8 @@ public class FeatherWifiCircuitTests
         var simulation = new CircuitSimulation(project, Library, espFirmware: firmware);
         Assert.Empty(simulation.Warnings);
         var session = simulation.Feathers["feather"];
-        Assert.NotNull(session.Wifi);
-        session.AccessPoint!.Names["classroom-server"] = IPAddress.Loopback;
+        Assert.NotNull(session.Radio.Wifi);
+        session.Radio.AccessPoint!.Names["classroom-server"] = IPAddress.Loopback;
         var printed = new StringBuilder();
         session.SerialReceived += text => printed.Append(text);
         void RunUntil(string text, double seconds)
@@ -183,7 +183,7 @@ public class FeatherWifiCircuitTests
         {
             var text = printed[id] = new StringBuilder();
             session.SerialReceived += received => text.Append(received);
-            session.Wifi!.Log += sentence => told.AppendLine($"{id}: {sentence}");
+            session.Radio.Wifi!.Log += sentence => told.AppendLine($"{id}: {sentence}");
         }
         void Do(string id, string command, string answer, double seconds)
         {
@@ -204,8 +204,8 @@ public class FeatherWifiCircuitTests
         Do("one", "tcp 192.168.50.3 hello", "tcp HELLO", 3);
         Do("two", "tcp 192.168.50.2 hello", "tcp HELLO", 3);
         // Port 7 of each board on this computer, and on its network's address for other devices when they may connect.
-        using var here = new PortForwarder(simulation.Feathers["one"].ConnectToBoard, [7], false);
-        using var everywhere = new PortForwarder(simulation.Feathers["two"].ConnectToBoard, [7], true);
+        using var here = new PortForwarder(simulation.Feathers["one"].Radio.ConnectToBoard, [7], false);
+        using var everywhere = new PortForwarder(simulation.Feathers["two"].Radio.ConnectToBoard, [7], true);
         Assert.NotEqual(here.LocalPorts[7], everywhere.LocalPorts[7]);
         string Ask(IPAddress address, int port)
         {

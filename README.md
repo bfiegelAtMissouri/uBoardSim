@@ -495,8 +495,8 @@ These boards and the Feathers have STEMMA QT sockets. Drag from one board's sock
 power, SDA, and SCL; each socket takes one cable. The header pins work too, on the breadboard. (The Feather's socket is always
 powered here; on the board, TFT_I2C_POWER switches it.)
 
-A Feather on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
-network and the internet, and any access point a board starts. A Feather's properties hold the design's network name and
+A Feather or a XIAO ESP32C3 on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
+network and the internet, and any access point a board starts. The board's properties hold the design's network name and
 password: with a name set, a board that asks for another does not find it, and a wrong password is refused, as on a real
 network; without one, any name and password work. Boards that joined the same name reach one another (192.168.50.2, .3,
 and so on), broadcasts included; boards under different names do not. A board can join an access point another board
@@ -504,7 +504,7 @@ starts, and loses it when that stops. CircuitPython takes the name and password 
 `code.py`, which is copied to the CIRCUITPY drive; a compiled program needs its .elf file beside it. The Messages show
 when each board joins and its address, and where the servers it runs are on this computer.
 
-The Feathers in a design have Bluetooth LE too, among themselves: a board advertises, scans, connects as a client or a
+The Feathers and XIAOs in a design have Bluetooth LE too, among themselves: a board advertises, scans, connects as a client or a
 server, reads, writes, notifies, and pairs with another, with Arduino's BLE library or CircuitPython's `_bleio` (on which
 `adafruit_ble` is built). A compiled program needs its .elf file beside it, as for Wi-Fi. Two things a real
 board does as well: a program with Arduino-ESP32 3.3.12's library cannot connect to a
@@ -513,7 +513,7 @@ ESP32-C6 did the same, 12 times of 12; `tools/measurements/ble_hci/measured_earl
 up to 300 ms between exchanges, so finding a server's services takes some seconds. While CircuitPython scans or waits on a
 connection it keeps its processor busy, and the design runs at a fraction of real time.
 
-Phones nearby reach a board's Bluetooth in one of two ways, chosen under **Bluetooth phones** in the Feather's properties
+Phones nearby reach a board's Bluetooth in one of two ways, chosen under **Bluetooth phones** in the board's properties
 before the design runs; the Messages say what phones can find. The choice is not saved.
 
 **This computer's Bluetooth** offers the services of the first board that advertises, one board at a time. An app should look for the board's service, not its name: Windows shows phones the computer's name, and a
@@ -533,7 +533,7 @@ once with the Arduino IDE (esp32 platform, **USB CDC On Boot** enabled), and cho
 design that runs slower than real time answers late; the other boards in the design do not hear the one with the radio. A real
 Feather was the radio and an ESP32-C6 the phone when this was tried, with an Arduino sketch.
 
-A Feather's properties also list the boards' TCP ports to offer on this computer (80 unless changed): a server on one
+The properties also list the boards' TCP ports to offer on this computer (80 unless changed): a server on one
 is at localhost under the same port, or one from 8000 more when that is taken (http://localhost:8080). Checking "Let
 other devices connect" offers them to this computer's network too, so an app on a phone reaches the board; the
 Messages give the address, which is this computer's, not the board's 192.168.50.2. Anyone on that network can then
@@ -1920,10 +1920,10 @@ repository.
   `FirmwareFeather` runs the plan on the Feather with the STEMMA QT sensors and the USB port, as `CircuitPythonFeather`
   runs CircuitPython (both are `FeatherSession`s).
 - Wi-Fi: `WifiBridge` puts a program on a simulated network at the edge of Espressif's Wi-Fi driver, by hooking the
-  driver's functions through the program's symbol table (`FirmwareHooks`), on the ESP32-S3 and the classic ESP32. The
+  driver's functions through the program's symbol table (`FirmwareHooks`), on the ESP32-S3, the classic ESP32, and the ESP32-C3. The
   frames the program's network stack hands the driver go to a `NetworkHost`, and the host's frames go in as the driver
   would deliver them, into memory from the program's own `malloc`. Each of the program's two interfaces has a host
-  (`FeatherSession.EnableWifi`, `MksDlc32.EnableWifi`). A `VirtualStation` joins the program's own access point once
+  (`BoardRadio.EnableWifi`, which a Feather's session and `XiaoEsp32C3` have as `Radio`, and `MksDlc32.EnableWifi`). A `VirtualStation` joins the program's own access point once
   the driver has started it. The program's station joins a `VirtualAccessPoint`: `esp_wifi_connect`,
   `esp_wifi_disconnect`, and `esp_wifi_stop` post the events the driver would (`WIFI_EVENT_STA_CONNECTED` and
   `WIFI_EVENT_STA_DISCONNECTED`, with reason 202 for a password the access point refuses and 201 for a network name it
@@ -1931,9 +1931,10 @@ repository.
   -45 dBm, WPA2-PSK with a password); and `esp_wifi_scan_start` finds it when the scan's channel and name allow,
   reported by `esp_wifi_scan_get_ap_num` and `esp_wifi_scan_get_ap_records`. Events go to the `WIFI_EVENT` base, read
   from its variable or, without that symbol (FluidNC's table), learned when the program registers a handler for it.
-  Functions a program's build left out (`esp_wifi_disconnect`, when nothing calls it) are not needed. A hook returns
-  through the closing RETW.N of a small function in the table, in internal RAM if there is one; an ELF file's table
-  gives each function's size. The access point's DHCP server, name service (its `Names`, then this computer's), and
+  Functions a program's build left out (`esp_wifi_disconnect`, when nothing calls it) are not needed. `HookedCore`
+  knows how each kind of core calls: on an Xtensa core a hook returns through the closing RETW.N of a small function in
+  the table, in internal RAM if there is one (an ELF file's table gives each function's size); on a RISC-V core, through
+  the return address in ra. The access point's DHCP server, name service (its `Names`, then this computer's), and
   address translation to this computer's sockets are described under the Feather window; `ConnectToBoard` (through
   the access point the board joined, if it has, else through its own) and `PortForwarder` open connections to the
   board. CircuitPython publishes no
@@ -1949,7 +1950,7 @@ repository.
   reports every edge with its age, and `Gpio` hands the edges on in order once all devices have counted the same time, so
   none is lost between the cores' rounds and each is timed to the tick. Otherwise it reports none, and costs nothing. The
   ESP32-C3's works the same way.
-- Bluetooth LE: `BluetoothBridge` gives a program on the ESP32-S3 a controller in place of Espressif's, at the functions of
+- Bluetooth LE: `BluetoothBridge` gives a program on the ESP32-S3 or ESP32-C3 a controller in place of Espressif's, at the functions of
   esp_bt.h through which every host stack talks to it (`esp_vhci_host_send_packet` and the rest), by hooking them as the
   Wi-Fi bridge does. `BleController` is that controller: it takes the commands of the Host Controller Interface and answers
   as the Feather's did, command by command (`tools/measurements/ble_hci`), advertises and scans with the legacy and the extended
@@ -1965,8 +1966,8 @@ repository.
   (`src/UBoardSim.Bluetooth.Windows`, Windows's GATT server). On the air it is a client of its own, `BleHost` and `BleConnection`, which
   finds a board's services, reads, writes, subscribes, and pairs. `CircuitSimulation.OfferBluetooth` starts one for a design.
 - Wi-Fi between boards: `WirelessNetwork` is the room several boards share, with a router (`VirtualAccessPoint`) or
-  none; `FeatherSession.EnableWifi` puts a board on one, and each needs a MAC address of its own (`mac` in the
-  sessions' constructors). `WifiBridge.Log` tells what a board's Wi-Fi did. Joining, a refusal, a scan, and noticing a
+  none; `BoardRadio.EnableWifi` puts a board on one, and each needs a MAC address of its own (`mac` in the
+  boards' constructors). `WifiBridge.Log` tells what a board's Wi-Fi did. Joining, a refusal, a scan, and noticing a
   lost access point take the time they took on three boards (`WifiBridge.JoinSeconds` and the others).
   `CircuitSimulation.WifiNetwork` is a design's. `tools/find_function_in_image.py` found three functions of the Wi-Fi
   driver that CircuitPython's symbol tables lacked, by their likeness to an Arduino build's.
@@ -2110,7 +2111,8 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   ESP32-S3; and the C3's own SYSTEM registers with the CPU's software interrupts and clock selection
   (`Esp32C3SystemRegisters`), cache controller (`Esp32C3Extmem`, whose operations finish at once), and SYSCON with the
   random number generator (`Esp32C3Syscon`). Blocks not listed, among them I2S, TWAI, the temperature sensor, AES,
-  RSA, HMAC, the digital signature, UHCI, the Wi-Fi and Bluetooth radios, and Assist Debug, are register memory.
+  RSA, HMAC, the digital signature, UHCI, and Assist Debug, are register memory. The Wi-Fi MAC and the radio front end answer only what ESP-IDF waits for
+  during start-up, as the ESP32-S3's do; `WifiBridge` and `BluetoothBridge` stand in for the radio.
 - Student peripherals: the GPIO matrix with the C3's fields (`GpioMatrixLayout.Esp32C3`: a 5-bit pin field, constants
   0x1E and 0x1F, and an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 5), so peripherals read pins
   through it; LEDC (TRM chapter 32), the S3's model with six channels (`LedcLayout.Esp32C3`), whose wave a pin shows
@@ -2671,6 +2673,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `BleBoardsTests` | With the ESP32-S3 mask ROM and tests/Sketches/BleBoards built with the Arduino-ESP32 core for the Feather with its default settings (`.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_BLE_BOARDS_SKETCH`): two boards finding each other, connecting, reading (300 bytes too), writing with and without a response, notifying, reading what needs encryption, leaving, and connecting again; and, in a design, CircuitPython on a Reverse TFT finding the sketch on a TFT and connecting, and a stand-in for a phone using the sketch through `BluetoothGateway`. Its serial port is the USB-OTG controller through its FIFOs |
 | `RadioBoardTests` | An ESP32 board as the Bluetooth radio, with a stand-in for the board: the greeting, the reset, commands, events, and data whole however they are split, a board that runs something else, and one that is unplugged |
 | `WifiBoardsTests` | Three Feathers running tests/Sketches/WifiBoards (`UBOARDSIM_WIFI_BOARDS_SKETCH` names its `.ino.merged.bin`, with its `.elf` beside it), given the commands a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6 were given (tools/measurements/wifi_boards): an unknown name, a scan, joining a board's access point, TCP, UDP, and broadcasts between boards, a wrong password, losing the access point, and finding it again, with the same events and reasons at about the same times; and, on the router, boards under one name reaching one another, a board under another name not, and boards moving to an access point started later under their name |
+| `XiaoRadioTests` | A XIAO ESP32C3 and a Feather ESP32-S3 TFT in a design, with the sketches of `BleBoardsTests` and `WifiBoardsTests` built for each (`UBOARDSIM_XIAO_BLE_SKETCH` and `UBOARDSIM_XIAO_WIFI_SKETCH` for the XIAO): over Bluetooth, each as the server and as the client; over Wi-Fi, through the router and on the XIAO's access point |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |

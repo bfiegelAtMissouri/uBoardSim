@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Text;
+using System.Text.RegularExpressions;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
+using UBoardSim.Circuit.Simulation;
+using UBoardSim.Esp32.Firmware;
+
+namespace UBoardSim.Tests;
+
+/// <summary>
+/// A XIAO ESP32C3 and a Feather ESP32-S3 TFT in a design, on its Wi-Fi and its Bluetooth, each running
+/// tests/Sketches/BleBoards or WifiBoards built for it. Skipped without the mask ROMs or the sketches' .ino.merged.bin with
+/// their .elf beside them (UBOARDSIM_XIAO_BLE_SKETCH, UBOARDSIM_BLE_BOARDS_SKETCH, UBOARDSIM_XIAO_WIFI_SKETCH,
+/// UBOARDSIM_WIFI_BOARDS_SKETCH).
+/// </summary>
+public class XiaoRadioTests
+{
+    private sealed class Pair
+    {
+        private readonly CircuitSimulation simulation;
+        private readonly Dictionary<string, StringBuilder> printed = new() { ["xiao"] = new(), ["feather"] = new() };
+
+        public CircuitSimulation Simulation => simulation;
+
+        public Pair(string xiaoSketch, string featherSketch)
+        {
+            string File(string variable)
+            {
+                string? path = Environment.GetEnvironmentVariable(variable);
+                Assert.SkipUnless(null != path && System.IO.File.Exists(path), $"{variable} does not name a file.");
+                return path!;
+            }
+            string c3Rom = File("UBOARDSIM_ESP32C3_ROM_ELF"), s3Rom = File("UBOARDSIM_ESP32S3_ROM_ELF");
+            var project = new Project();
+            project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0, Program = File(xiaoSketch) });
+            project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 60, Program = File(featherSketch) });
+            simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
+                espFirmware: file => System.IO.File.ReadAllBytes(FirmwareStore.Esp32C3Rom == file ? c3Rom : s3Rom));
+            Assert.Empty(simulation.Warnings);
+            simulation.EspBoards["xiao"].Chip.UsbConsoleWritten += data => printed["xiao"].Append(Encoding.ASCII.GetString(data));
+            simulation.Feathers["feather"].SerialReceived += text => printed["feather"].Append(text);
+            simulation.PowerOn();
+            simulation.RunMilliseconds(1200);
+        }
+
+        /// <summary>Types a command to a board, runs the design, and returns what each board printed.</summary>
+        public (string Xiao, string Feather) Do(string name, double seconds, string command)
+        {
+            foreach (var text in printed.Values) text.Clear();
+            if ("xiao" == name) simulation.EspBoards[name].SendUsbSerial(Encoding.ASCII.GetBytes(command + "\n"));
+            else simulation.Feathers[name].Type(command + "\n");
+            simulation.RunMilliseconds(1000 * seconds);
+            foreach (var (who, text) in printed)
+                foreach (string line in text.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                    TestContext.Current.TestOutputHelper?.WriteLine($"{who}: {line}");
+            return (printed["xiao"].ToString().Replace("\r", ""), printed["feather"].ToString().Replace("\r", ""));
+        }
+    }
+
+    [Theory(DisplayName = "Bluetooth in a design between a XIAO ESP32C3 and a Feather ESP32-S3: one finds the other by its service, connects, reads, writes, is notified, reads what needs encryption, and leaves")]
+    [InlineData("xiao", "feather")]
+    [InlineData("feather", "xiao")]
+    public void Bluetooth(string server, string client)
+    {
+        var pair = new Pair("UBOARDSIM_XIAO_BLE_SKETCH", "UBOARDSIM_BLE_BOARDS_SKETCH");
+        (string Server, string Client) Do(string name, double seconds, string command)
+        {
+            var (xiao, feather) = pair.Do(name, seconds, command);
+            return "xiao" == server ? (xiao, feather) : (feather, xiao);
+        }
+        Assert.Contains("serving", Do(server, 1, "serve uB one").Server);
+        Assert.Contains($"found uB one {pair.Simulation.EspRadios[server].BluetoothAddress}", Do(client, 4, "find 3").Client);
+        var said = Do(client, 4, "connect uB one");
+        Assert.Contains("client connected", said.Client);
+        Assert.Contains("server connected", said.Server);
+        Assert.Contains(" length=300 ", Do(client, 1, "read long").Client);
+        Assert.Contains("notify on", Do(client, 1, "notify on").Client);
+        said = Do(client, 1, "write hello");
+        Assert.Contains("server got hello", said.Server);
+        Assert.Contains("echo HELLO", said.Client);
+        Assert.InRange(Regex.Matches(said.Client, @"counter \d+").Count, 3, 6);
+        Do(client, 1, "notify off");
+        Assert.Contains("read hidden", Do(client, 4, "read secret").Client + Do(client, 2, "read secret").Client);
+        said = Do(client, 1, "leave");
+        Assert.Contains("client disconnected", said.Client);
+        Assert.Contains("server disconnected", said.Server);
+    }
+
+    [Fact(DisplayName = "Wi-Fi in a design between a XIAO ESP32C3 and a Feather ESP32-S3: each reaches the other by TCP through the router, and the Feather joins the XIAO's access point and reaches it by TCP and UDP")]
+    public void Wifi()
+    {
+        var pair = new Pair("UBOARDSIM_XIAO_WIFI_SKETCH", "UBOARDSIM_WIFI_BOARDS_SKETCH");
+        static string Address(string text) => Regex.Match(text, @"sta ip (\S+)").Groups[1].Value;
+        string xiao = Address(pair.Do("xiao", 2.5, "join Lab secret123").Xiao);
+        string feather = Address(pair.Do("feather", 2.5, "join Lab secret123").Feather);
+        Assert.Equal(["192.168.50.2", "192.168.50.3"], new[] { xiao, feather });
+        Assert.Contains("tcp HELLO", pair.Do("xiao", 2, $"tcp {feather} hello").Xiao);
+        Assert.Contains("tcp HELLO", pair.Do("feather", 2, $"tcp {xiao} hello").Feather);
+        Assert.Contains("sta disconnected reason=8", pair.Do("xiao", 1, "leave").Xiao);
+        pair.Do("feather", 1, "leave");
+        Assert.Contains("ap start", pair.Do("xiao", 1, "ap uBoardBench secret123").Xiao);
+        var said = pair.Do("feather", 2.5, "join uBoardBench secret123");
+        Assert.Contains("ap station joined", said.Xiao);
+        Assert.Contains("sta ip 192.168.4.2", said.Feather);
+        Assert.Contains("tcp HELLO", pair.Do("feather", 2, "tcp 192.168.4.1 hello").Feather);
+        Assert.Contains("udp HELLO from 192.168.4.1", pair.Do("feather", 1.5, "udp 192.168.4.1 hello").Feather);
+    }
+}

@@ -7,7 +7,7 @@ using UBoardSim.Esp32.Network;
 namespace UBoardSim.Esp32.Bluetooth;
 
 /// <summary>
-/// Gives a program running on an ESP32-S3 a Bluetooth LE controller, in place of Espressif's, whose radio is not simulated.
+/// Gives a program running on an ESP32-S3 or ESP32-C3 a Bluetooth LE controller, in place of Espressif's, whose radio is not simulated.
 /// The program's own host (NimBLE or Bluedroid, as Arduino, ESP-IDF, and CircuitPython build them) runs as it would, down to
 /// the controller's functions in esp_bt.h: <c>esp_vhci_host_send_packet</c> and the rest pass the packets of the Host
 /// Controller Interface to an <see cref="IHciController"/>, and its packets go to the function the host registered, on a task
@@ -154,10 +154,8 @@ public sealed class BluetoothBridge
         }
         chip.Write(memory + NameAt, "btController\0"u8);
         ending = false;
-        // xTaskCreatePinnedToCore(function, name, stack, parameter, priority, handle, core): the seventh argument is on the
-        // stack, at the caller's stack pointer.
-        chip.Write(context.Core.GetA(1), [0, 0, 0, 0]);
-        yield return HookContext.Call(createTask, taskFunction, memory + NameAt, TaskStack, 0, TaskPriority, memory + HandleAt);
+        // xTaskCreatePinnedToCore(function, name, stack, parameter, priority, handle, core)
+        yield return HookContext.Call(createTask, taskFunction, memory + NameAt, TaskStack, 0, TaskPriority, memory + HandleAt, 0);
         if (1 != context.Result)
         {
             yield return HookContext.Call(deleteSemaphore, semaphore);

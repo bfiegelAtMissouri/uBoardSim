@@ -118,6 +118,8 @@ public sealed class Esp32C3Peripherals
     public readonly SpiMemory Spi0 = new(false);
     public readonly SpiMemory Spi1 = new(true);
     public readonly I2cMaster I2cMaster = new();
+    public readonly WifiMac WifiMac = new();
+    public readonly FrontEnd FrontEnd = new();
     public readonly Sha Sha = new();
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
     public readonly I2c I2c = new() { OnLines = true };
@@ -249,6 +251,9 @@ public sealed class Esp32C3Peripherals
             new(0x02, "SPI1", Spi1, []),
             new(0x03, "SPI0", Spi0, []),
             new(0x0E, "I2C_MST", I2cMaster, []),
+            new(0x33, "WIFI_MAC", WifiMac.Page(0), []),
+            new(0x34, "WIFI_MAC", WifiMac.Page(1), []),
+            new(0x06, "FE", FrontEnd, [], 0x174, 0x177),
             new(0x3B, "SHA", Sha, [SourceSha]),
             new(0x19, "LEDC", Ledc, [SourceLedc]),
             new(0x13, "I2C0", I2c, [SourceI2c0]),

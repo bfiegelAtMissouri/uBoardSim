@@ -26,7 +26,7 @@ public class EspIdfWifiTests
         var plan = FlashLoader.FromFile(path, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize, null);
         var feather = new FirmwareFeather(File.ReadAllBytes(rom), plan);
         var accessPoint = new VirtualAccessPoint { Ssid = "ClassroomNet", Password = "secret123" };
-        Assert.Empty(feather.EnableWifi(symbols!, accessPoint));
+        Assert.Empty(feather.Radio.EnableWifi(symbols!, accessPoint));
         var console = new StringBuilder();
         feather.UartReceived += text => console.Append(text);
         for (double t = 0; 30 > t && !console.ToString().Contains("listening"); t += 0.05) feather.Run(0.05);
@@ -37,7 +37,7 @@ public class EspIdfWifiTests
 
         var reply = new StringBuilder();
         bool closed = false;
-        var connection = feather.ConnectToBoard(7);
+        var connection = feather.Radio.ConnectToBoard(7);
         connection.Received += bytes => reply.Append(Encoding.ASCII.GetString(bytes));
         connection.Closed += () => closed = true;
         connection.Send("hello feather"u8);

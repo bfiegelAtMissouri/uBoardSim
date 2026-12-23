@@ -36,7 +36,7 @@ public class WifiBoardsTests
             foreach (string name in names)
             {
                 var board = new FirmwareFeather(romImage, plan, mac: [0x7C, 0xDF, 0xA1, 0, 1, (byte)(16 * boards.Count)]);
-                Assert.Empty(board.EnableWifi(symbols!, Network));
+                Assert.Empty(board.Radio.EnableWifi(symbols!, Network));
                 var printed = new StringBuilder();
                 board.SerialReceived += text => printed.Append(text);
                 boards.Add((name, board, printed));

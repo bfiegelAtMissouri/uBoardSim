@@ -36,12 +36,12 @@ public class BleBoardsTests
             foreach (string name in names)
             {
                 var board = new FirmwareFeather(romImage, plan, mac: [0x7C, 0xDF, 0xA1, 0, 1, (byte)(16 * boards.Count)]);
-                Assert.Empty(board.EnableBluetooth(symbols!, air));
+                Assert.Empty(board.Radio.EnableBluetooth(symbols!, air));
                 var printed = new StringBuilder();
                 board.SerialReceived += text => printed.Append(text);
                 board.UartReceived += text => printed.Append(text);
                 if ("1" == Environment.GetEnvironmentVariable("UBOARDSIM_BLE_TRACE"))
-                    board.Bluetooth!.Passed += (toHost, packet) => TestContext.Current.TestOutputHelper?.WriteLine(
+                    board.Radio.Bluetooth!.Passed += (toHost, packet) => TestContext.Current.TestOutputHelper?.WriteLine(
                         $"{board.Seconds:0.000} {name} {(toHost ? "<" : ">")} {Convert.ToHexStringLower(packet)}");
                 boards.Add((name, board, printed));
             }

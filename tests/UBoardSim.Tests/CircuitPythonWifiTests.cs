@@ -143,7 +143,7 @@ public class CircuitPythonWifiTests
         string body = System.Text.RegularExpressions.Regex.Replace(reply.ToString(), "\r\n[0-9A-Fa-f]+\r\n", "");
         Assert.Contains("\"board_id\": \"adafruit_feather_esp32s3_tft\"", body);
         Assert.Contains("\"ip\": \"192.168.50.2\"", body);
-        Assert.Equal("ClassroomNet", feather.Wifi!.RequestedSsid);
+        Assert.Equal("ClassroomNet", feather.Radio.Wifi!.RequestedSsid);
     }
 
     [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython scans and finds the access point, starts its own access point, which a computer joins by DHCP, and serves TCP to that computer")]
@@ -171,16 +171,16 @@ public class CircuitPythonWifiTests
         var serial = new StringBuilder();
         feather.SerialReceived += text => serial.Append(text);
         Assert.True(feather.EnableWifi(new VirtualAccessPoint { Ssid = "ClassroomNet" }));
-        var station = feather.Station!;
+        var station = feather.Radio.Station!;
         Assert.True(RunUntil(feather, () => null != station.Address && serial.ToString().Contains("listening"), 40),
             "No address: " + serial);
         Assert.Contains("found ClassroomNet 6 -45", serial.ToString());
         Assert.Contains("access point 192.168.4.1", serial.ToString());
         Assert.Equal("192.168.4.2", station.Address!.ToString());
-        Assert.True(feather.Wifi!.AccessPointUp);
+        Assert.True(feather.Radio.Wifi!.AccessPointUp);
 
         var reply = new StringBuilder();
-        var connection = feather.ConnectToBoard(5000);
+        var connection = feather.Radio.ConnectToBoard(5000);
         connection.Received += bytes => reply.Append(Encoding.ASCII.GetString(bytes));
         Assert.True(RunUntil(feather, () => serial.ToString().Contains("done"), 30), "No end: " + serial);
         Assert.Contains("from ('192.168.4.2',", serial.ToString());

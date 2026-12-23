@@ -58,6 +58,7 @@ public abstract class FeatherSession
         FeatherLayout? layout = null, bool sensors = true, byte[]? mac = null)
     {
         Board = new FeatherEsp32S3Tft(romElf, mac, layout);
+        Radio = new BoardRadio(Network.RadioChip.Of(Board.Chip));
         double Now() => (double)Board.Chip.Cycles / Esp32S3Peripherals.CpuHz;
         Environment = new Bme280(now: Now);
         Distance = new Vl53l1x(now: Now);
@@ -88,74 +89,11 @@ public abstract class FeatherSession
     {
         Board.RunSeconds(seconds);
         Seconds += seconds;
-        Wifi?.Poll();
-        Bluetooth?.Poll();
+        Radio.Poll();
     }
 
-    /// <summary>The access point the program joins as a Wi-Fi station, once <see cref="EnableWifi"/> has put it
-    /// up.</summary>
-    public Network.VirtualAccessPoint? AccessPoint { get; private set; }
-
-    /// <summary>The computer that joins the program's own access point, if it starts one.</summary>
-    public Network.VirtualStation? Station { get; private set; }
-
-    public Network.WifiBridge? Wifi { get; private set; }
-
-    /// <summary>Puts up <paramref name="accessPoint"/> (by default one that takes any network name and password) for
-    /// the program to join, and a computer to join the program's own access point if it starts one, using the
-    /// program's symbol table (see <see cref="Network.WifiBridge"/>). Returns the names the table lacks, empty if the
-    /// bridge is in place.</summary>
-    public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.VirtualAccessPoint? accessPoint = null) =>
-        EnableWifi(symbols, new Network.WirelessNetwork(accessPoint ?? new Network.VirtualAccessPoint()), new Network.VirtualStation());
-
-    /// <summary>Puts the board on <paramref name="network"/>, which other boards may share, as the other overload puts
-    /// it on one of its own. The computer joins the board's own access point only when something on it connects.</summary>
-    public IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.WirelessNetwork network) =>
-        EnableWifi(symbols, network, new Network.VirtualStation { JoinsWhenAsked = true });
-
-    private IReadOnlyList<string> EnableWifi(FirmwareSymbols symbols, Network.WirelessNetwork network, Network.VirtualStation station)
-    {
-        var bridge = new Network.WifiBridge(Network.RadioChip.Of(Board.Chip), symbols, network, station);
-        if (0 < bridge.Missing.Count) return bridge.Missing;
-        AccessPoint = network.Router;
-        Station = station;
-        Wifi = bridge;
-        return [];
-    }
-
-    /// <summary>The board's Bluetooth, once <see cref="EnableBluetooth"/> has given it a controller.</summary>
-    public Bluetooth.BluetoothBridge? Bluetooth { get; private set; }
-
-    /// <summary>The board's Bluetooth address.</summary>
-    public Bluetooth.BleAddress? BluetoothAddress { get; private set; }
-
-    /// <summary>Gives the board's program a Bluetooth LE controller on <paramref name="air"/>, which other boards may share,
-    /// using the program's symbol table. Returns the names the table lacks, empty if the controller is in place.</summary>
-    public IReadOnlyList<string> EnableBluetooth(FirmwareSymbols symbols, Bluetooth.BleAir air)
-    {
-        if (!UBoardSim.Esp32.Bluetooth.BluetoothBridge.IsIn(symbols)) return ["esp_bt_controller_init"];
-        // ESP-IDF gives Bluetooth the third of the chip's four addresses.
-        byte[] address = [.. Network.RadioChip.Of(Board.Chip).Mac()];
-        address[5] += 2;
-        Array.Reverse(address);
-        var missing = EnableBluetooth(symbols, new Bluetooth.BleController(air, address));
-        if (0 == missing.Count) BluetoothAddress = UBoardSim.Esp32.Bluetooth.BleAddress.From(address, false);
-        return missing;
-    }
-
-    /// <summary>Gives the board's program <paramref name="controller"/> as its Bluetooth LE controller: a radio of its own.
-    /// </summary>
-    public IReadOnlyList<string> EnableBluetooth(FirmwareSymbols symbols, Bluetooth.IHciController controller)
-    {
-        var bridge = new Bluetooth.BluetoothBridge(Network.RadioChip.Of(Board.Chip), symbols, controller);
-        if (0 == bridge.Missing.Count) Bluetooth = bridge;
-        return bridge.Missing;
-    }
-
-    /// <summary>Opens a TCP connection to the board's <paramref name="port"/>: from the access point the board joined,
-    /// if it has, else from the computer on the board's own access point.</summary>
-    public Network.VirtualTcp ConnectToBoard(ushort port) =>
-        Network.WifiBridge.ConnectToBoard(Wifi!, AccessPoint!, Station!, port);
+    /// <summary>The board's Wi-Fi and Bluetooth.</summary>
+    public BoardRadio Radio { get; }
 
     /// <summary>Types text at the serial console (a Ctrl-C is "\x03"): to the program's USB serial device, and to the
     /// USB Serial/JTAG port, whichever the program reads.</summary>
