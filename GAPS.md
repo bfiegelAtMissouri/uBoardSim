@@ -1035,12 +1035,9 @@ measurement; the others follow from the manual and the headers.
   coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
   board); every board hears every other at -50 dBm and no packet is lost; and Bluetooth and Wi-Fi do not share the
-  radio's time. A sketch on a XIAO that connects, pairs, and
-  searches for services at once can wait for ever (4 of 24 simulated tries): NimBLE sends the request before it lists it, and on
-  one core its own task can take the processor between the two, for some 120 ms of pairing arithmetic, and then finds no request for the
-  answer. A real XIAO ESP32C3 did it in
-  none of 24 tries with an ESP32-C6 (pairing anew each time, -71 dBm), so the simulator's times differ there: which one, the pairing
-  arithmetic's or the packets', is not established.
+  radio's time. The packets of
+  one connection event reach a program together, once a system tick at most; a real controller hands over each as it comes, about 0.5 ms
+  apart.
   Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
 - **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
@@ -1576,14 +1573,13 @@ them reach the classes.
     it to, as the XIAO read its own LEDC output back, but that level does not raise GPIO interrupts.
   - Download boot mode (the strapping register keeps 0x08, the XIAO's value in SPI boot, whatever BOOT does at a
     reset); the triggers (tselect to
-    tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; the performance counter's events other
-    than CYCLE; and cache and flash timing.
+    tcontrol hold values but never fire), the debug mode CSRs, and PMP checks; and the performance counter's events other
+    than CYCLE.
   - Measured on the XIAO ESP32C3 (`tools/measurements/c3_audit`, checked by the C3 audit test): 0x800 to 0x802 read
     the same values as mpcer, mpcmr, and mpccr; the peripheral bus ignores 8 and 16-bit writes outside the UART
     FIFOs; the eFuse controller answers at 0x60008800 and 0x6001A000 reads 0; GPIO_STRAP; LEDC's duty read back on its
-    pin; and a 100 ms light sleep on the RTC timer wakes with cause 4 (the timer). Two differences remain: the light
-    sleep lasts 99612 us of esp_timer in the simulator and 100086 us on the XIAO, and a load or store from IRAM takes
-    1.25 cycles on average on the XIAO (lw 125, lw+add 349, sw 125 per 100) and 1 in the simulator.
+    pin; and a 100 ms light sleep on the RTC timer wakes with cause 4 (the timer). One difference remains: the light
+    sleep lasts 99612 us of esp_timer in the simulator and 100086 us on the XIAO.
   - Unchecked against the C3: sleep's other wakeup sources and the RTC_CNTL bits the S3's model reads at the C3's
     offsets beyond the wakeup and reject causes; the ADC's
     codes, which rise linearly to the top of ESP-IDF's documented range for each attenuation (the transfer curve and
@@ -1594,8 +1590,10 @@ them reach the classes.
     ESP-IDF's hello_world does not), in the app's window or elsewhere, and Espressif's riscv32-esp-elf-gdb against
     `RiscVGdbStub` with a program's ELF file (see D2 and D6). A program built from an ELF file for the C3 declares chip
     revision v1.99 as its highest, which is not checked against ESP-IDF.
-  - The ESP32-C3's instruction timing (`RiscVTiming.Esp32C3`) is measured on the XIAO for nop, add, mul, div, lw,
-    sw, taken and untaken branches, and jal; the other instructions take the estimated timing. The ESP32-S3's ULP-RISC-V
+  - The ESP32-C3's instructions, cache, and peripheral bus take a XIAO's cycles (`tools/measurements/c3_cycles`, `Esp32C3Timing`).
+    Not modeled: the fraction of a cycle that loads and stores wait while the core fetches from the same memory (lw 1.25, sw 1.125
+    to 1.25); the cache's preload, lock, and invalidation of part of it (all of it goes); and what is in the 24 cycles of a miss
+    beyond the flash's clocks when the CPU runs at 80 MHz (unmeasured, taken as 24). The ESP32-S3's ULP-RISC-V
     coprocessor (`Peripherals/Ulp.cs`) has its own RV32IMC interpreter and does not use this core.
 - **E2. ESP32-C6.** For the Arduino Nesso N1 and the Seeed Studio XIAO ESP32C6; Shelly's Gen4 relays use the chip. The
   chip runs on E1's core (`Esp32C6`; see the README's "The ESP32-C6 chip"), with the HP core's settings taken from the

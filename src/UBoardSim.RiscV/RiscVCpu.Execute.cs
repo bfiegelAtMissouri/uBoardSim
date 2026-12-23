@@ -151,7 +151,7 @@ public sealed partial class RiscVCpu
                 }
                 x[rd] = value;
                 loadDestination = rd;
-                cycles = timing.Load;
+                cycles = timing.Load + (null == memoryTiming ? 0 : LoadTime(address, rd));
                 break;
             }
 
@@ -185,7 +185,7 @@ public sealed partial class RiscVCpu
                     default:
                         return RaiseIllegalInstruction(pc);
                 }
-                cycles = timing.Store;
+                cycles = timing.Store + (null == memoryTiming ? 0 : AccessWait() + memoryTiming.Store(address));
                 break;
             }
 
@@ -229,6 +229,7 @@ public sealed partial class RiscVCpu
                 // FENCE orders nothing here, since the core completes each access before the next. Its reserved
                 // fields are ignored, as the specification asks. FENCE.I needs no action either: the core fetches
                 // each instruction from memory as it runs it.
+                cycles = timing.Fence;
                 if (0 == funct3) break;
                 if (1 == funct3 && Has(RiscVExtensions.InstructionFence)) break;
                 return RaiseIllegalInstruction(pc);
@@ -475,6 +476,8 @@ public sealed partial class RiscVCpu
         }
         bool signed = 0 == (funct3 & 1);
         cycles = signed && (0 > (int)a || 0 > (int)b) ? timing.DivideSigned : timing.Divide;
+        if (timing.DividesByDivisorLength)
+            cycles -= signed && 0 > (int)b ? 33 - BitOperations.LeadingZeroCount((uint)-(int)b) : 32 - BitOperations.LeadingZeroCount(b);
         switch (funct3)
         {
             case 4:
@@ -556,7 +559,7 @@ public sealed partial class RiscVCpu
                 if (RiscVPrivilege.Machine != Privilege) modifyPrivilege = false;
                 Pc = exceptionPc & (compressed ? ~1u : ~3u);
                 redirected = true;
-                return timing.Jump;
+                return timing.TrapReturn;
             case 0x1050_0073:
                 if (RiscVPrivilege.Machine != Privilege && timeoutWait) return RaiseIllegalInstruction(pc);
                 Pc = next;
@@ -598,7 +601,7 @@ public sealed partial class RiscVCpu
         x[rd] = old;
         x[0] = 0;
         Pc = next;
-        return timing.Basic;
+        return Mstatus == number ? timing.StatusRegister : timing.Basic;
     }
 
     /// <summary>LR.W, SC.W, and the AMOs. A misaligned address raises the address misaligned exception (load for LR.W,

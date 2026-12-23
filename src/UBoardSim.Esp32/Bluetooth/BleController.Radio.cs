@@ -68,6 +68,18 @@ public sealed partial class BleController
     /// <summary>The connections the controller has now.</summary>
     public int Connections => links.Count;
 
+    public bool InEvent
+    {
+        get
+        {
+            foreach (var link in links.Values)
+            {
+                if (link.InEvent) return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>Whether it advertises now.</summary>
     public bool Advertising => sets.Values.Any(set => set.Enabled);
 

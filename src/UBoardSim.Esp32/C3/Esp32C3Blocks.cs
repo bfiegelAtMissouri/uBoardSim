@@ -168,7 +168,7 @@ public sealed class Esp32C3SystemRegisters : EspDevice
 /// The ESP32-C3's cache controller (EXTMEM, 0x600C4000): every operation reads as done at once, so ICACHE_LOCK_CTRL's
 /// LOCK_DONE, ICACHE_SYNC_CTRL's SYNC_DONE, ICACHE_PRELOAD_CTRL's PRELOAD_DONE, and ICACHE_AUTOLOAD_CTRL's
 /// AUTOLOAD_DONE read 1, CACHE_STATE reads idle, and ICACHE_FREEZE's DONE follows its ENA bit. The MMU table at
-/// 0x600C5000 is in the bus. Cache timing is not modeled.
+/// 0x600C5000 is in the bus, and the cache's timing in <see cref="Esp32C3Timing"/>.
 /// </summary>
 public sealed class Esp32C3Extmem : EspDevice
 {
@@ -190,7 +190,15 @@ public sealed class Esp32C3Extmem : EspDevice
         };
     }
 
-    public override WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
+    /// <summary>Called when the program invalidates cache lines (ICACHE_SYNC_CTRL's INVALIDATE_ENA): all of them, whichever it
+    /// named.</summary>
+    public Action? Invalidated { get; set; }
+
+    public override WriteEffect Write(uint offset, uint value)
+    {
+        if (0x028 == offset && 0 != (value & 1)) Invalidated?.Invoke();
+        return Ram.Write(offset, value);
+    }
 }
 
 /// <summary>

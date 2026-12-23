@@ -234,6 +234,10 @@ public sealed class BluetoothBridge
         yield return HookContext.Return(0);
     }
 
+    private const double LongestHold = 0.0015;
+
+    private double heldFrom = double.PositiveInfinity;
+
     // The controller's task: it waits for a packet of the host's, or a tick, and hands over what the controller has.
     private IEnumerable<FirmwareRequest> RunTask(HookContext context)
     {
@@ -247,7 +251,13 @@ public sealed class BluetoothBridge
                 tookPacket = false;
                 yield return HookContext.Call(sendAvailable);
             }
-            while (Enabled && 0 != receive && controller.TryReceive(out var packet))
+            // A real controller hands over each packet as it comes, 0.5 ms apart in one connection event. This task looks once a
+            // tick, so a program would have up to a whole tick between two of them: they are handed over together.
+            double now = chip.Seconds();
+            if (!controller.InEvent) heldFrom = double.PositiveInfinity;
+            else if (now < heldFrom) heldFrom = now;
+            bool held = controller.InEvent && LongestHold > now - heldFrom;
+            while (!held && Enabled && 0 != receive && controller.TryReceive(out var packet))
             {
                 ++PacketsToHost;
                 Passed?.Invoke(true, packet);

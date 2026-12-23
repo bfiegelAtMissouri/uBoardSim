@@ -13,7 +13,7 @@ namespace UBoardSim.RiscV;
 public sealed record RiscVTiming
 {
     /// <summary>An instruction with no other entry here: the arithmetic, logic, shift, and bit manipulation
-    /// instructions, LUI, AUIPC, FENCE, FENCE.I, WFI, and the CSR instructions.</summary>
+    /// instructions, LUI, AUIPC, WFI, and the CSR instructions.</summary>
     public int Basic { get; init; } = 1;
 
     /// <summary>A load (LB, LH, LW, LBU, LHU, LR.W).</summary>
@@ -22,6 +22,9 @@ public sealed record RiscVTiming
     /// <summary>Added to the instruction after a load when that instruction reads the loaded register as a source other
     /// than the data of a store.</summary>
     public int LoadUseStall { get; init; }
+
+    /// <summary>Whether a store of the value just loaded stalls too.</summary>
+    public bool StoresWaitForLoads { get; init; }
 
     /// <summary>A store (SB, SH, SW, SC.W).</summary>
     public int Store { get; init; } = 1;
@@ -38,8 +41,17 @@ public sealed record RiscVTiming
     /// </summary>
     public bool PredictsBackwardBranches { get; init; }
 
-    /// <summary>JAL, JALR, and MRET.</summary>
+    /// <summary>JAL and JALR.</summary>
     public int Jump { get; init; } = 2;
+
+    /// <summary>MRET.</summary>
+    public int TrapReturn { get; init; } = 2;
+
+    /// <summary>FENCE and FENCE.I.</summary>
+    public int Fence { get; init; } = 1;
+
+    /// <summary>A CSR instruction on mstatus.</summary>
+    public int StatusRegister { get; init; } = 1;
 
     /// <summary>Added when a jump or taken branch reaches a 32-bit instruction that is not 4-byte aligned.</summary>
     public int MisalignedTargetPenalty { get; init; }
@@ -49,6 +61,10 @@ public sealed record RiscVTiming
 
     /// <summary>MULH, MULHSU, and MULHU.</summary>
     public int MultiplyHigh { get; init; } = 1;
+
+    /// <summary>Whether each bit of the divisor, from its highest one down, takes a cycle off <see cref="Divide"/> and
+    /// <see cref="DivideSigned"/>. A negative divisor has one bit more than its magnitude.</summary>
+    public bool DividesByDivisorLength { get; init; }
 
     /// <summary>DIVU and REMU, and DIV and REM when both operands are not negative.</summary>
     public int Divide { get; init; } = 18;
@@ -94,20 +110,27 @@ public sealed record RiscVTiming
     };
 
     /// <summary>
-    /// The ESP32-C3's core as a XIAO ESP32C3 ran 100-instruction sequences from IRAM with interrupts off, timed by the
-    /// mpccr cycle counter (tools/measurements/c3_audit): 1 cycle for NOP, ADD, and MUL, 33 for DIV followed by LI (so
-    /// 32 for DIV with positive operands), 2 for JAL, 3 for a taken branch and 1 for one not taken. A load from DRAM
-    /// averaged 1.25 cycles and a store 1.25; a load followed by an instruction that uses its result averaged 3.49 for
-    /// the pair. The model takes 1 cycle for loads and stores and 1 stall cycle for a load's use (3 for the pair), so
-    /// it runs those sequences up to 0.5 cycle an instruction faster. Signed division, MULH, AMOs, and trap entry are
-    /// unmeasured and take the estimates below.
+    /// The ESP32-C3's core as measured on a XIAO ESP32C3 with the cycle counter, from internal memory
+    /// (tools/measurements/c3_cycles): 1 cycle for most instructions, MUL among them, 5 for MULH and its like, 35 for a division
+    /// less the bits of its divisor, 2 for a jump, 3 for a taken branch, 1 more when either goes to a 32-bit instruction that is not
+    /// 4-byte aligned, 1 stall when the next instruction uses a load's result, 4 for a fence and for mstatus, 4 to enter
+    /// a trap, and 5 to leave it. Not modeled: the fraction of a cycle that some loads and stores wait because the
+    /// core fetches from the same memory. The chip has no AMOs.
     /// </summary>
     public static RiscVTiming Esp32C3 { get; } = new()
     {
         LoadUseStall = 1,
+        StoresWaitForLoads = true,
         BranchTaken = 3,
-        Divide = 32,
-        DivideSigned = 32,
+        MisalignedTargetPenalty = 1,
+        MultiplyHigh = 5,
+        Divide = 35,
+        DivideSigned = 35,
+        DividesByDivisorLength = true,
+        Fence = 4,
+        StatusRegister = 4,
+        TrapEntry = 4,
+        TrapReturn = 5,
     };
 
     /// <summary>

@@ -15,7 +15,7 @@ namespace UBoardSim.Esp32.C3;
 /// An ESP32-C3: one RV32IMC core (<see cref="RiscVCoreConfiguration.Esp32C3"/>) on an <see cref="Esp32C3Bus"/>,
 /// booting from the mask ROM's reset vector the way the chip does (ROM, then the second-stage bootloader from flash at
 /// 0x0, then the application). The core runs in turns of 64 steps (an instruction, an interrupt entry, or a cycle of
-/// WFI), each taking the cycles the core's estimated timing gives at the CPU clock the program selects (see
+/// WFI), each taking its measured cycles (<see cref="RiscVTiming.Esp32C3"/>, <see cref="Esp32C3Timing"/>) at the CPU clock the program selects (see
 /// <see cref="Esp32C3Peripherals"/>); while it waits in WFI with no interrupt offered, time skips ahead to the next
 /// device deadline (at most 512 reference ticks at a time). The interrupt controller decides which CPU interrupts the
 /// core is offered and which it takes (<see cref="Esp32C3InterruptController"/>), and the chip's CSRs come from
@@ -73,8 +73,16 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         debugCores = [Core];
         Execution = new CoreExecutionControl(1, address => RiscVDebugSupport.IsBreakInstruction(address, DebugRead));
         Bus.CodeMapChanged += Core.InvalidateCode;
+        timing = new Esp32C3Timing(Bus);
+        timing.Cleared += Core.ForgetLine;
+        Core.MemoryTiming = timing;
+        ConnectCache();
         ConnectConsoles();
     }
+
+    readonly Esp32C3Timing timing;
+
+    void ConnectCache() => Bus.Peripherals.Extmem.Invalidated = timing.Clear;
 
     Esp32C3CoreCsrs NewCsrs() => new(() => Core.Cycles - idleCycles);
 
@@ -119,6 +127,8 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         Csrs = NewCsrs();
         Core.CustomCsrs = Csrs;
         ConnectConsoles();
+        timing.Reset();
+        ConnectCache();
         ++Resets;
         Rebooted?.Invoke();
     }

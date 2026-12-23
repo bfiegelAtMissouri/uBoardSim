@@ -13,6 +13,9 @@ public interface IHciController
     /// <summary>The next packet for the host, if there is one.</summary>
     bool TryReceive(out byte[] packet);
 
+    /// <summary>Whether a connection event is going on, whose next packet may follow within a millisecond.</summary>
+    bool InEvent => false;
+
     /// <summary>Runs the radio up to <paramref name="seconds"/> of the host's time.</summary>
     void Run(double seconds);
 

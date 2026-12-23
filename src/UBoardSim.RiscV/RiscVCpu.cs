@@ -91,6 +91,85 @@ public sealed partial class RiscVCpu
     bool trapped, cycleCounterWritten, instructionCounterWritten, redirected;
     int loadDestination;
 
+    // The memories' times (IRiscVMemoryTiming): the line of code the core fetches from, and whether it has all of it; the
+    // unfinished load, its register, when its value comes, and whether an instruction has gone past it; when the next access
+    // can begin; and the cycles this step has waited before its instruction.
+    IRiscVMemoryTiming? memoryTiming;
+    uint codeLine = NoLine;
+    int lineShift;
+    bool codeLineArriving;
+    bool awaiting, wentPast;
+    int awaitedRegister, waited;
+    ulong awaitedUntil, accessFrom;
+    const uint NoLine = uint.MaxValue;
+
+    /// <summary>The time the chip's memories take; null for none beyond the instruction timing's.</summary>
+    public IRiscVMemoryTiming? MemoryTiming
+    {
+        get => memoryTiming;
+        set
+        {
+            memoryTiming = value;
+            lineShift = null == value ? 0 : BitOperations.Log2((uint)value.LineSize);
+            ForgetLine();
+        }
+    }
+
+    /// <summary>The cache lost its lines: the core asks again for the one it fetches from.</summary>
+    public void ForgetLine() => codeLine = NoLine;
+
+    int FetchWait(uint address)
+    {
+        uint line = address >> lineShift;
+        if (line == codeLine && !codeLineArriving) return 0;
+        if (!memoryTiming!.IsCachedCode(address))
+        {
+            codeLine = line;
+            codeLineArriving = false;
+            return 0;
+        }
+        codeLine = line;
+        return memoryTiming.Fetch(address, Cycles, out codeLineArriving);
+    }
+
+    int AccessWait() => accessFrom > Cycles ? (int)(accessFrom - Cycles) : 0;
+
+    int LoadTime(uint address, int register)
+    {
+        int wait = AccessWait();
+        int late = memoryTiming!.Load(address, Cycles + (ulong)wait, out int busy);
+        accessFrom = Cycles + (ulong)(wait + timing.Load + busy);
+        if (0 < late) (awaiting, wentPast, awaitedRegister, awaitedUntil) = (true, false, register, Cycles + (ulong)(wait + timing.Load + late));
+        return wait;
+    }
+
+    // The wait for a load that has not finished. One instruction goes past it, unless it uses the value.
+    void AwaitLoad(uint word)
+    {
+        if (awaitedUntil <= Cycles)
+        {
+            awaiting = false;
+            return;
+        }
+        if (!wentPast && !ReadsRegister(word, awaitedRegister) && !StoresRegister(word, awaitedRegister))
+        {
+            wentPast = true;
+            return;
+        }
+        awaiting = false;
+        Wait((int)(awaitedUntil - Cycles));
+    }
+
+    static bool StoresRegister(uint word, int register) => OpcodeStore == (word & 0x7F) && register == (int)((word >> 20) & 31);
+
+    // Time passes before the instruction, which sees it.
+    void Wait(int cycles)
+    {
+        waited += cycles;
+        Cycles += (ulong)cycles;
+        if (0 == (counterInhibit & CounterCycle)) cycleCounter += (ulong)cycles;
+    }
+
     // The branch predictor of a core that predicts backward branches (RiscVTiming.PredictsBackwardBranches).
     bool predictionValid;
     uint predictedBranch;
@@ -168,6 +247,9 @@ public sealed partial class RiscVCpu
         Waiting = false;
         predictionValid = false;
         loadDestination = 0;
+        awaiting = false;
+        accessFrom = 0;
+        codeLine = NoLine;
         redirected = false;
     }
 
@@ -475,6 +557,14 @@ public sealed partial class RiscVCpu
     /// cycles used.</summary>
     public int Step()
     {
+        waited = 0;
+        return StepNow() + waited;
+    }
+
+    bool NeedsLoaded(uint word, int register) => ReadsRegister(word, register) || (timing.StoresWaitForLoads && StoresRegister(word, register));
+
+    int StepNow()
+    {
         trapped = cycleCounterWritten = instructionCounterWritten = false;
         uint pending = PendingEnabled;
         if (Waiting)
@@ -505,6 +595,7 @@ public sealed partial class RiscVCpu
         redirected = false;
         int previousLoad = loadDestination;
         loadDestination = 0;
+        if (null != memoryTiming) Wait(FetchWait(pc));
         uint parcel;
         try
         {
@@ -529,8 +620,13 @@ public sealed partial class RiscVCpu
                 }
                 uint word = parcel | (high << 16);
                 instructionBits = word;
+                if (null != memoryTiming)
+                {
+                    if (0 != (pc & 2)) Wait(FetchWait(pc + 2));
+                    if (awaiting) AwaitLoad(word);
+                }
                 if (afterRedirect && 0 != (pc & 2)) cycles += timing.MisalignedTargetPenalty;
-                if (0 != previousLoad && ReadsRegister(word, previousLoad)) cycles += timing.LoadUseStall;
+                if (0 != previousLoad && NeedsLoaded(word, previousLoad)) cycles += timing.LoadUseStall;
                 cycles += Execute(word, pc, 4);
             }
             else
@@ -541,8 +637,8 @@ public sealed partial class RiscVCpu
                     return Tick(RaiseIllegalInstruction(pc));
                 if (0 != instruction.Expanded)
                 {
-                    if (0 != previousLoad && ReadsRegister(instruction.Expanded,
-                        previousLoad)) cycles += timing.LoadUseStall;
+                    if (awaiting) AwaitLoad(instruction.Expanded);
+                    if (0 != previousLoad && NeedsLoaded(instruction.Expanded, previousLoad)) cycles += timing.LoadUseStall;
                     cycles += Execute(instruction.Expanded, pc, 2);
                 }
                 else

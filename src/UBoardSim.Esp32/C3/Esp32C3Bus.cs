@@ -20,8 +20,8 @@ namespace UBoardSim.Esp32.C3;
 /// (0x3C000000, read-only) and the instruction bus (0x42000000), 8 MB each; and the peripherals. One MMU table of 128
 /// entries at 0x600C5000 serves both cache buses: bits 12 to 22 of an address select the entry, whatever the bus, and
 /// an entry holds a 64 KB flash page in bits 0 to 7, with bit 8 set when it maps nothing (ESP-IDF's SOC_MMU_INVALID).
-/// The software keeps the two buses' pages apart. The chip has no PSRAM. Cache timing and the Permission Control
-/// module are not modeled.
+/// The software keeps the two buses' pages apart. The chip has no PSRAM. The Permission Control
+/// module is not modeled.
 /// <para>
 /// The peripherals take 8, 16, and 32-bit accesses: a narrow read returns its part of the register, and a narrow write
 /// merges into the register's value (except at the UART FIFO registers, whose reads take a received byte: there the

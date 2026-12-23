@@ -56,6 +56,9 @@ internal sealed class BleLink
     private bool inEvent;
     private int eventCount;
 
+    /// <summary>Whether the two are exchanging packets, with more to come.</summary>
+    public bool InEvent => inEvent;
+
     public ushort Interval { get; set; } // 1.25 ms units
 
     public ushort Latency { get; set; }
