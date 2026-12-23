@@ -36,8 +36,8 @@ public sealed partial class ClassicI2s
     int slaveSlot = -1, slavePeriod;
 
     bool ClockLevel => 0 != (half & 1);
-    bool SelectLevel => onLines.WsAt(half >> 1);
-    bool DataLevel => IsSlave ? slaveData : onLines.DataAt(half >> 1);
+    bool SelectLevel => SendsPdm ? pdmClock : onLines.WsAt(half >> 1);
+    bool DataLevel => SendsPdm ? pdmData : IsSlave ? slaveData : onLines.DataAt(half >> 1);
 
     /// <summary>Puts the lines on the GPIO matrix's signals, and gives the receiver its data and the slaves their clocks.</summary>
     public void Connect(ClassicGpio gpio, I2sSignals signals, Func<double> apbHz)
@@ -83,6 +83,7 @@ public sealed partial class ClassicI2s
 
     void ResetSlave()
     {
+        ResetPdm(false);
         (slaveSlot, slavePeriod, nextSlaveData, slotSelect) = (-1, 0, false, selectInput[SharesClocks ? 1 : 0]);
         DriveSlave(false);
     }
@@ -107,13 +108,14 @@ public sealed partial class ClassicI2s
             if (level != (0 != (ram.Read(0x1C) & InvertClockInput))) EndSlaveFrame(SlotBits - 1);
             else AdvanceSlave(select);
         }
-        if (receivers && level && ReceiverIsSlave && !ReceiverUsesOurClock) waiting.Add((gpio!.EdgeAge, select));
+        if (receivers && level && ReceiverIsSlave && !ReceivesPdm && !ReceiverUsesOurClock) waiting.Add((gpio!.EdgeAge, select));
     }
 
     void SelectChanged(bool receivers, bool level)
     {
         int input = receivers ? 1 : 0;
         selectInput[input] = level;
+        if (receivers && ReceivesPdm && ReceiverStarted && ReceiverIsSlave) waiting.Add((gpio!.EdgeAge, level));
         // WS moves with BCK's fall, which may have come first.
         if (!SlaveFollows(receivers) || clockInput[input] != (0 != (ram.Read(0x1C) & InvertClockInput)) || !BeginsSlot(level)) return;
         BeginSlaveSlot(level);

@@ -38,14 +38,14 @@ public sealed class Esp32Peripherals
     /// <summary>The DACs, which GPIO25 and GPIO26 carry.</summary>
     public readonly ClassicDac Dac;
     public readonly ClassicEfuse Efuse;
-    public readonly RegRam Syscon = new() { ResetValues = ClassicResetValues.Syscon };
+    public readonly ClassicSyscon Syscon = new();
     public readonly ClassicSlc Slc = new();
     public readonly ClassicAnalog Analog = new();
     public readonly ClassicWifiMac WifiMac = new();
     public readonly ClassicSha Sha = new();
     public readonly ClassicAes Aes = new();
     public readonly ClassicRsa Rsa = new();
-    public readonly ClassicI2s I2s0 = new(), I2s1 = new();
+    public readonly ClassicI2s I2s0 = new() { IsI2s0 = true }, I2s1 = new();
     public readonly ClassicLedc Ledc;
     /// <summary>I2C0 and I2C1.</summary>
     public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32(), Peripherals.I2c.ForEsp32()];
@@ -113,7 +113,9 @@ public sealed class Esp32Peripherals
         Ledc = new ClassicLedc { ApbHz = () => ApbHz, ReferenceTickHz = () => ReferenceTickHz };
         Spi0 = new ClassicSpiFlash(false, flashSize);
         Spi1 = new ClassicSpiFlash(true, flashSize);
-        Syscon.ModuleReset();
+        Syscon.VoltsOn = Rtc.VoltsOn;
+        I2s0.Scan = () => Syscon.FeedsI2s ? Syscon.Scan() : null;
+        Dac.StreamCode = channel => I2s0.DacCodes[channel];
         TimerGroup = [NewTimerGroup(7), NewTimerGroup(8)];
         Entry[] entries =
         [

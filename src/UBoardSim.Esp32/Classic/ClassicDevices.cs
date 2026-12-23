@@ -200,7 +200,8 @@ public sealed class ClassicRtc : EspDevice
     /// <summary>Called after a write to SENS_SAR_DAC_CTRL1, the cosine generator's.</summary>
     public Action? ToneWritten { get; set; }
 
-    double VoltsOn(int pin) => DacVolts(pin) ?? PinVolts(pin);
+    /// <summary>The voltage on a GPIO.</summary>
+    internal double VoltsOn(int pin) => DacVolts(pin) ?? PinVolts(pin);
 
     /// <summary>The level on a GPIO, which the EXT0 and EXT1 wakeups watch.</summary>
     public Func<int, bool> PinLevel { get; set; } = _ => false;

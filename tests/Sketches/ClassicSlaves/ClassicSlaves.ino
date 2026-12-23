@@ -3,7 +3,8 @@
 //
 // The slave and receiver sides of a classic ESP32's serial peripherals with ESP-IDF's drivers, each beside its master on the same chip.
 // Board: ESP32 Dev Module (esp32:esp32:esp32). Wires, for a DevKit: GPIO14 to GPIO18, 12 to 19, 13 to 23, and 15 to 5 for SPI, and 26 to
-// 32, 25 to 33, 27 to 35, and 4 to 34 for I2S.
+// 32, 25 to 33, 27 to 35, and 4 to 34 for I2S. The ADC's continuous mode reads GPIO36 and GPIO39, and then the DACs send a ramp on GPIO25
+// and GPIO26.
 //
 // Prints a line for each check, "name: result", and "Done." at the end.
 
@@ -11,6 +12,7 @@
 #include <driver/spi_master.h>
 #include <driver/spi_slave.h>
 #include <driver/i2s_std.h>
+#include <driver/dac_continuous.h>
 
 static void printBytes(const char *name, const uint8_t *bytes, size_t count) {
   Serial.printf("%s:", name);
@@ -151,6 +153,45 @@ static void checkI2s(const char *name, i2s_std_slot_config_t slots, bool apll) {
   }
 }
 
+// The ADC by I2S0's DMA.
+static void checkAdc() {
+  uint8_t pins[] = {36, 39};
+  analogContinuous(pins, 2, 200, 20000, nullptr);
+  analogContinuousStart();
+  adc_continuous_result_t *results = nullptr;
+  for (int n = 0; 3 > n; ++n) {
+    if (!analogContinuousRead(&results, 200)) {
+      Serial.println("ADC: no result");
+      continue;
+    }
+    Serial.printf("ADC: GPIO%d %d mV, GPIO%d %d mV\n", results[0].pin, results[0].avg_read_mvolts, results[1].pin, results[1].avg_read_mvolts);
+  }
+  analogContinuousStop();
+  analogContinuousDeinit();
+}
+
+// The DACs by I2S0's DMA, each code on one DAC and then the next on the other.
+static void checkDac() {
+  static uint8_t ramp[1024];
+  for (size_t i = 0; sizeof(ramp) > i; ++i) ramp[i] = i / 4;
+  dac_continuous_config_t config = {};
+  config.chan_mask = DAC_CHANNEL_MASK_ALL;
+  config.desc_num = 4;
+  config.buf_size = 1024;
+  config.freq_hz = 40000;
+  config.clk_src = DAC_DIGI_CLK_SRC_DEFAULT;
+  config.chan_mode = DAC_CHANNEL_MODE_ALTER;
+  dac_continuous_handle_t handle;
+  ESP_ERROR_CHECK(dac_continuous_new_channels(&config, &handle));
+  ESP_ERROR_CHECK(dac_continuous_enable(handle));
+  size_t loaded = 0;
+  esp_err_t result = dac_continuous_write(handle, ramp, sizeof(ramp), &loaded, 200);
+  Serial.printf("DAC: %s, %u bytes\n", esp_err_to_name(result), (unsigned)loaded);
+  delay(50);
+  ESP_ERROR_CHECK(dac_continuous_disable(handle));
+  ESP_ERROR_CHECK(dac_continuous_del_channels(handle));
+}
+
 void setup() {
   Serial.begin(115200);
   delay(100);
@@ -163,6 +204,8 @@ void setup() {
   checkI2s("PCM 16-bit stereo", I2S_STD_PCM_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), false);
   checkI2s("Philips 16-bit mono", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO), false);
   checkI2s("APLL 16-bit stereo", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), true);
+  checkAdc();
+  checkDac();
   Serial.println("Done.");
 }
 

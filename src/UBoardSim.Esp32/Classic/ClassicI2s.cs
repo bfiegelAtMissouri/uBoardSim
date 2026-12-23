@@ -495,18 +495,26 @@ public sealed partial class ClassicI2s : EspDevice
     {
         TickReceiver(ticks);
         if (!Started || IsSlave || !HasClock) return;
-        var (period, scale) = FrameTime();
+        if (SendsPdm)
+        {
+            TickPdm(ticks);
+            return;
+        }
+        var (period, scale) = TransmitTime();
         scaledTicks += ticks * scale;
         while (sending || BeginFrame((double)scaledTicks / scale))
         {
             ulong within = Math.Min(scaledTicks, period);
-            MoveLinesTo(within, scaledTicks - within, period, scale);
+            bool onLcdBus = OnLcdBus;
+            if (onLcdBus) EndValues(within, scaledTicks - within, period, scale);
+            else MoveLinesTo(within, scaledTicks - within, period, scale);
             if (period > scaledTicks) return;
             scaledTicks -= period;
             sending = false;
             for (; 0 < frameWords; --frameWords) Pop();
             ++FramesSent;
             Refill();
+            if (onLcdBus) continue;
             var frame = onLines;
             FrameTimed?.Invoke(frame, (double)scaledTicks / scale, (double)period / scale);
             if (last == frame && beforeLast == frame) continue;
@@ -520,9 +528,10 @@ public sealed partial class ClassicI2s : EspDevice
     /// a word.</summary>
     bool BeginFrame(double age)
     {
-        if (sending || !Started || IsSlave || (!TakeSamples() && StopWhenEmpty)) return false;
+        if (sending || !Started || IsSlave || SendsPdm || (!TakeSamples() && StopWhenEmpty)) return false;
         sending = true;
-        MoveLines(BuildFrame(), 0, age);
+        if (OnLcdBus) BeginValues(age);
+        else MoveLines(BuildFrame(), 0, age);
         return true;
     }
 
@@ -534,7 +543,8 @@ public sealed partial class ClassicI2s : EspDevice
         {
             uint enabled = ram.Read(0x14);
             if (!Started || IsSlave || !HasClock || 0 == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof))) return null;
-            var (period, scale) = FrameTime();
+            if (SendsPdm) return PdmDeadline();
+            var (period, scale) = TransmitTime();
             if (PutDataBit == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof)))
             {
                 if (Threshold >= fifo.Count) return 0;

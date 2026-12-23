@@ -14,6 +14,9 @@ public class Esp32ClassicSlaveSketchTests
 {
     static readonly (int, int)[] Wires = [(14, 18), (12, 19), (13, 23), (15, 5), (26, 32), (25, 33), (27, 35), (4, 34)];
 
+    // The codes the DACs got from I2S0: which DAC, the code, and when.
+    static readonly List<(int Dac, byte Code, double At)> Streamed = [];
+
     static readonly Lazy<string?> Printout = new(Run);
 
     static string? Run()
@@ -37,6 +40,9 @@ public class Esp32ClassicSlaveSketchTests
         }
         chip.Bus.Peripherals.Gpio.PadChanged = Wire;
         chip.Bus.Peripherals.Gpio.FollowedPins = Wires.Aggregate(0ul, (pins, wire) => pins | 1ul << wire.Item1 | 1ul << wire.Item2);
+        chip.SetVoltage(36, 0.8);
+        chip.SetVoltage(39, 2.1);
+        chip.Bus.Peripherals.I2s0.DacChanged = (dac, code, age) => Streamed.Add((dac, code, chip.Bus.Peripherals.Elapsed / 240e6 - age));
         for (int tenths = 0; 100 > tenths && !chip.Console.ToString().Contains("Done."); ++tenths) chip.RunSeconds(0.1);
         return chip.Console.ToString();
     }
@@ -68,5 +74,18 @@ public class Esp32ClassicSlaveSketchTests
         }
         // Two samples of one channel change places as they are sent, and again as they are received; the first word received holds one.
         Assert.Contains("I2S Philips 16-bit mono, at the slave, buffer 23: 41 42 43 44 45 46 47 48, 0 breaks", Lines("I2S Philips 16-bit mono"));
+    }
+
+    [Fact(DisplayName = "ESP32: Arduino's analogContinuous reads two pins' voltages by I2S0's DMA, and ESP-IDF's dac_continuous sends a ramp to the DACs in turn")]
+    public void Converters()
+    {
+        var results = Lines("ADC");
+        Assert.Equal(3, results.Length);
+        Assert.All(results, line => Assert.Matches("^ADC: GPIO36 (799|800|801) mV, GPIO39 (2099|2100|2101) mV$", line));
+        Assert.Equal(["DAC: ESP_OK, 1024 bytes"], Lines("DAC"));
+        int start = Streamed.FindIndex(sent => 1 == sent.Code);
+        var ramp = Streamed.Skip(start).Take(1000).ToArray();
+        Assert.Equal(Enumerable.Range(4, 1000).Select(n => (n % 2, (byte)(n / 4))), ramp.Select(sent => (sent.Dac, sent.Code)));
+        Assert.Equal(1 / 40e3, (ramp[^1].At - ramp[0].At) / 999, 1e-8);
     }
 }

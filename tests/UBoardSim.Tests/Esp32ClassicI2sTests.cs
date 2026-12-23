@@ -232,4 +232,97 @@ public class Esp32ClassicI2sTests
         double[] rises = [.. edges.Where(edge => Bck == edge.Pin && edge.Level).Select(edge => edge.At)];
         Assert.Equal(80 * 8 / (40 * (9 + 2 / 256.0) / 10), (rises[100] - rises[0]) / 100, 1e-3);
     }
+
+    const uint Pdm = 0xB4, PdmRates = 0xB8, NoScaling = 0x55u << 16;
+
+    [Theory(DisplayName = "ESP32: I2S0's PDM bits have the samples' mean on each channel's half of the clock, and its PDM receiver gets the samples back")]
+    [InlineData(480u, false)]
+    [InlineData(240u, true)]
+    public void PulseDensity(uint fs, bool by128)
+    {
+        chip.Write32(ClockConfig, 1u << 27);
+        // The transmitter's clock goes to the receiver, a slave.
+        Pad(Ws, 0x24, 25, 28);
+        Pad(Data, 0x2C, 163, 155);
+        chip.Gpio.FollowedPins = 1ul << Ws | 1ul << Data;
+        chip.Gpio.PadChanged = (pin, level) => edges.Add((chip.Elapsed / 3.0 - chip.Gpio.EdgeAge * 80e6, pin, level ?? false));
+        chip.Write32(I2s0 + ClockDivider, 10);
+        chip.Write32(I2s0 + SampleRate, 2 | 2 << 6 | 16u << 12 | 16u << 18);   // 8 MHz
+        chip.Write32(I2s0 + FifoConf, 0);
+        chip.Write32(I2s0 + Pdm, 0b1111 | NoScaling | (by128 ? 1u << 24 : 0));
+        chip.Write32(I2s0 + PdmRates, 960u << 10 | fs);
+        chip.Write32(I2s0 + Fifo, 0xE000_4000);                                // left 0.5, right -0.25, and again as the FIFO is empty
+        chip.Write32(I2s0 + Conf, Start | ReceiverStart | ReceiverSlave);
+        Run(10 * 64 * 960 / fs * 10);
+        var rises = edges.Where(edge => Ws == edge.Pin && edge.Level).Select(edge => edge.At).ToArray();
+        Assert.Equal(10, (rises[^1] - rises[0]) / (rises.Length - 1), 1e-6);
+        Assert.InRange(chip.I2s0.FramesSent, 8ul, 10ul);
+        foreach (uint word in Received(I2s0).Skip(5))
+        {
+            Assert.InRange((short)word, 0x4000 - 100, 0x4000 + 100);
+            Assert.InRange((short)(word >> 16), -0x2000 - 100, -0x2000 + 100);
+        }
+        Assert.InRange(rises.Length / (by128 ? 128 : 64), 6, 40);
+    }
+
+    [Fact(DisplayName = "ESP32: I2S0 gives the DACs a value each period of WS in its DAC mode: both DACs one channel's, or each in turn")]
+    public void DacMode()
+    {
+        const uint LcdMode = 0xA8, LcdEnable = 1u << 5, RightFirst = 1u << 8, PadDac1 = 0x3FF4_8484, PadDac2 = 0x3FF4_8488, DacControl = 0x3FF4_8898;
+        chip.Write32(ClockConfig, 1u << 27);
+        List<(int Dac, byte Code, double At)> codes = [];
+        chip.I2s0.DacChanged = (dac, code, age) => codes.Add((dac, code, Math.Round(chip.Elapsed / 3.0 - age * 80e6 - begun)));
+        chip.Write32(PadDac1, 1u << 18 | 1u << 10);
+        chip.Write32(PadDac2, 1u << 18 | 1u << 10);
+        chip.Write32(DacControl, 1u << 22);
+        chip.Write32(I2s0 + LcdMode, LcdEnable);
+        chip.Write32(I2s0 + ClockDivider, 5);
+        chip.Write32(I2s0 + SampleRate, 16 | 16u << 12);                       // a period of WS each 80 cycles
+        chip.Write32(I2s0 + FifoConf, 1u << 13);
+        chip.Write32(I2s0 + Fifo, 0x4000_2000);
+        chip.Write32(I2s0 + Fifo, 0x8000_6000);
+        Begin(I2s0, Start | RightFirst);
+        Run(4 * 80 - 10);
+        Assert.Equal([(0, 0x20, 0), (1, 0x20, 0), (0, 0x40, 80), (1, 0x40, 80), (0, 0x60, 160), (1, 0x60, 160), (0, 0x80, 240), (1, 0x80, 240)], codes);
+        Assert.Equal(3.3 * 0x80 / 255, chip.Dac.Volts(25)!.Value, 6);
+
+        chip.Write32(I2s0 + Conf, 0b101);
+        codes.Clear();
+        chip.Write32(I2s0 + FifoConf, 0);
+        chip.Write32(I2s0 + Fifo, 0x4000_2000);
+        chip.Write32(I2s0 + Fifo, 0x8000_6000);
+        Begin(I2s0, Start | RightFirst);
+        Run(4 * 80 - 10);
+        Assert.Equal([(0, 0x20, 0), (1, 0x40, 80), (0, 0x60, 160), (1, 0x80, 240)], codes);
+    }
+
+    [Fact(DisplayName = "ESP32: I2S0's receiver takes the ADCs' results in its ADC mode, by the rules of their pattern tables")]
+    public void AdcMode()
+    {
+        const uint LcdMode = 0xA8, LcdEnable = 1u << 5, Syscon = 0x3FF6_6000, ToI2s = 1u << 26, TypeTwo = 1u << 25, NotInverted = 3u << 9;
+        chip.Write32(ClockConfig, 1u << 27);
+        var volts = new Dictionary<int, double> { [36] = 0.5, [39] = 1.5, [4] = 1.0 };
+        chip.Rtc.PinVolts = pin => volts.GetValueOrDefault(pin);
+        // ADC1: channel 0 and channel 3, both 12 bits at 12 dB. ADC2: channel 0.
+        chip.Write32(Syscon + 0x1C, 0x0F3F_0000);
+        chip.Write32(Syscon + 0x2C, 0x0F00_0000);
+        chip.Write32(Syscon + 0x14, NotInverted);
+        chip.Write32(Syscon + 0x10, ToI2s | 1u << 15);
+        chip.Write32(I2s0 + LcdMode, LcdEnable);
+        chip.Write32(I2s0 + ClockDivider, 5);
+        chip.Write32(I2s0 + SampleRate, 16 << 6 | 16u << 18);
+        chip.Write32(I2s0 + FifoConf, 1u << 16);
+        chip.Write32(I2s0 + 0x2C, 1u << 3);
+        chip.Write32(I2s0 + Conf, ReceiverStart | ReceiverRightHigh);
+        Run(4 * 80 + 6);
+        uint first = ClassicAdc.Code(0.5, 3, false), second = 3u << 12 | ClassicAdc.Code(1.5, 3, false);
+        Assert.Equal([first << 16 | second, first << 16 | second], Received(I2s0));
+
+        // Both ADCs at once, with 11 bits and the ADC's number.
+        chip.Write32(I2s0 + Conf, 0b1010);
+        chip.Write32(Syscon + 0x10, ToI2s | TypeTwo | 1u << 3 | 3u << 23);
+        chip.Write32(I2s0 + Conf, ReceiverStart | ReceiverRightHigh);
+        Run(80 + 6);
+        Assert.Equal([ClassicAdc.Code(0.5, 3, false) >> 1 << 16 | 1u << 15 | ClassicAdc.Code(1.0, 3, true) >> 1], Received(I2s0));
+    }
 }

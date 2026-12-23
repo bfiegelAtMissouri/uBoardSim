@@ -100,7 +100,9 @@ public sealed partial class ClassicI2s
     void DropFrame()
     {
         (heardSelect, heardSlot) = (null, -1);
-        halfReceived = ReceiverMsbRight ? 0 : null;
+        // In mode 1 with I2S_RX_MSB_RIGHT, the first word's low half is the first to be filled.
+        halfReceived = ReceiverMsbRight && !OnLcdBus && !ReceivesPdm ? 0 : null;
+        ResetPdm(true);
         (receiverHalf, receiverTicks) = (0, 0);
     }
 
@@ -111,7 +113,7 @@ public sealed partial class ClassicI2s
         if (wasStarted && ReceiverStarted && 0 == (value & 1u << 1)) return;
         waiting.Clear();
         DropFrame();
-        if (ReceiverStarted && !ReceiverIsSlave) MoveReceiverLines(false, 0 != (WordSelect(ReceiverSlotBits, ReceiverRightFirst, ReceiverShortSync) & 1), 0);
+        if (ReceiverStarted && !ReceiverIsSlave && !OnLcdBus && !ReceivesPdm) MoveReceiverLines(false, 0 != (WordSelect(ReceiverSlotBits, ReceiverRightFirst, ReceiverShortSync) & 1), 0);
     }
 
     uint ReceiverRaw() =>
@@ -135,6 +137,16 @@ public sealed partial class ClassicI2s
     {
         Settle();
         if (!ReceiverStarted || ReceiverIsSlave || null == gpio || !HasClock) return;
+        if (OnLcdBus)
+        {
+            TickScan(ticks);
+            return;
+        }
+        if (ReceivesPdm)
+        {
+            TickReceivedPdm(ticks);
+            return;
+        }
         var (period, scale) = ReceiverFrameTime();
         ulong select = WordSelect(ReceiverSlotBits, ReceiverRightFirst, ReceiverShortSync);
         int halves = 4 * ReceiverSlotBits;
@@ -173,6 +185,11 @@ public sealed partial class ClassicI2s
 
     void TakeBit(bool select, bool data)
     {
+        if (ReceivesPdm)
+        {
+            TakePdmBit(select, data);
+            return;
+        }
         // A master knows its first frame's start; a slave waits for WS to change.
         bool begins = null == heardSelect ? !ReceiverIsSlave : select != heardSelect && (select || !ReceiverShortSync);
         heardSelect = select;
@@ -206,7 +223,13 @@ public sealed partial class ClassicI2s
             if (ReceiverShortSync) (heardSlot, heard, heardBits) = (1, 0, 0);
             return;
         }
-        var (leftSample, rightSample) = ReceiverRightFirst ? (heard, firstHeard) : (firstHeard, heard);
+        if (ReceiverRightFirst) KeepSamples(heard, firstHeard);
+        else KeepSamples(firstHeard, heard);
+    }
+
+    /// <summary>A sample of each channel enters the FIFO.</summary>
+    void KeepSamples(uint leftSample, uint rightSample)
+    {
         var (high, low) = ReceiverMsbRight ? (rightSample, leftSample) : (leftSample, rightSample);
         uint chosen = 2 == ReceiverChannelMode ? low : high;
         switch (ReceiverFifoMode)
@@ -303,6 +326,8 @@ public sealed partial class ClassicI2s
         get
         {
             if (!ReceiverStarted || ReceiverIsSlave || !HasClock || 0 == (ram.Read(0x14) & (TakeDataBit | ReceiverFull | InDone | InSucEof | InDscrEmpty))) return null;
+            if (OnLcdBus) return ScanDeadline();
+            if (ReceivesPdm) return ReceivedPdmDeadline();
             var (period, scale) = ReceiverFrameTime();
             return (period - receiverTicks + scale - 1) / scale;
         }
