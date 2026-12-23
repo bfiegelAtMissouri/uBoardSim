@@ -229,6 +229,8 @@ public sealed class Esp32Peripherals
     public const int SignalU0Txd = 14, SignalU1Txd = 17, SignalU2Txd = 198, SignalI2c0Scl = 29, SignalI2c0Sda = 30,
         SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalTwaiTx = 123, SignalRmt0 = OlderRmt.TxSignal0;
 
+    /// <summary>The I2S transmitters' BCK and WS as a master, and their serial data (I2SnO_DATA_OUT23).</summary>
+    public const int SignalI2s0Bck = 23, SignalI2s0Ws = 25, SignalI2s0Data = 163, SignalI2s1Bck = 24, SignalI2s1Ws = 26, SignalI2s1Data = 189;
 
     /// <summary>SPI2's (HSPI) and SPI3's (VSPI) signals: CLK, D, Q, WP, HD, CS0, CS1, and CS2.</summary>
     public static readonly int[] HspiSignals = [8, 10, 9, 13, 12, 11, 61, 62], VspiSignals = [63, 65, 64, 67, 66, 68, 69, 70];
@@ -282,6 +284,8 @@ public sealed class Esp32Peripherals
             ConnectI2c(i2c, scl, sda);
         Spi[0].Connect(Gpio, HspiSignals, () => ApbHz);
         Spi[1].Connect(Gpio, VspiSignals, () => ApbHz);
+        I2s0.Connect(Gpio, SignalI2s0Bck, SignalI2s0Ws, SignalI2s0Data, () => ApbHz);
+        I2s1.Connect(Gpio, SignalI2s1Bck, SignalI2s1Ws, SignalI2s1Data, () => ApbHz);
         Gpio.ConnectSignal(SignalTwaiTx, () => true);
         for (int n = 0; 8 > n; ++n)
         {

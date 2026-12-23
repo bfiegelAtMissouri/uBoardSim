@@ -44,7 +44,8 @@ public readonly record struct I2sFrame(ulong Data, ulong Ws, int Length)
 /// in the first period of the next. I2S_TX_SHORT_SYNC (PCM short frame) makes WS a one-period pulse at the start of
 /// each frame instead.
 ///
-/// FIFO: with the FIFO empty, the transmitter repeats its last frame, unless I2S_TX_STOP_EN is set. I2S_TX_PUT_DATA_INT
+/// FIFO: a frame sends the words that are in the FIFO as it begins, and they leave the FIFO as it ends. With the FIFO empty, the
+/// transmitter repeats its last frame, or with I2S_TX_STOP_EN waits for a word. I2S_TX_PUT_DATA_INT
 /// (bit 1) holds while the FIFO has I2S_TX_DATA_NUM words or fewer.
 ///
 /// DMA (I2S_FIFO_CONF_REG's DSCR_EN, bit 12): setting I2S_OUT_LINK_REG's START (bit 29) reads the descriptor chain at
@@ -57,7 +58,7 @@ public readonly record struct I2sFrame(ulong Data, ulong Ws, int Length)
 /// OUT_AUTO_WRBACK (bit 6) clears each used descriptor's owner bit. Descriptors in a ring (the ESP-IDF drivers' way)
 /// are read round and round.
 /// </summary>
-public sealed class ClassicI2s : EspDevice
+public sealed partial class ClassicI2s : EspDevice
 {
     public const int FifoLength = 64;
     const uint PutDataBit = 1u << 1, EmptyBit = 1u << 5;
@@ -104,11 +105,13 @@ public sealed class ClassicI2s : EspDevice
         ram.ModuleReset();
         fifo.Clear();
         pendingEof.Clear();
-        dmaActive = carry = false;
+        dmaActive = carry = sending = false;
+        frameWords = 0;
         scaledTicks = pushed = popped = 0;
         secondHalf = null;
         left = right = 0;
         last = beforeLast = null;
+        MoveLines(default, 0, 0);
     }
 
     /// <summary>I2S_STATE on the classic chip (0xBC): TX_IDLE while the transmitter is stopped, and TX_FIFO_RESET_BACK and
@@ -138,6 +141,10 @@ public sealed class ClassicI2s : EspDevice
     bool carry;
     uint? secondHalf;
     I2sFrame? last, beforeLast;
+
+    // Whether a frame is under way, and the FIFO words it sends.
+    bool sending;
+    int frameWords;
 
     /// <summary>Called with each frame the transmitter sends, except a frame that repeats the two before it, which
     /// leaves a receiver as it was.</summary>
@@ -220,6 +227,7 @@ public sealed class ClassicI2s : EspDevice
         {
             case 0x00:
                 if (FifoLength > fifo.Count) fifo.Enqueue(value);
+                BeginFrame(0);
                 return WriteEffect.None;
             case 0x08:
                 // TX_RESET (bit 0) and TX_FIFO_RESET (bit 2) empty the FIFO.
@@ -228,11 +236,14 @@ public sealed class ClassicI2s : EspDevice
                     fifo.Clear();
                     scaledTicks = 0;
                     secondHalf = null;
+                    sending = false;
+                    frameWords = 0;
                     pendingEof.Clear();
                     popped = pushed;
                 }
                 ram.Set(offset, value);
                 Refill();
+                BeginFrame(0);
                 return WriteEffect.None;
             case 0x18:
                 ram.Set(0x0C, ram.Read(0x0C) & ~value);
@@ -246,6 +257,7 @@ public sealed class ClassicI2s : EspDevice
                     bufferOffset = 0;
                     dmaActive = true;
                     Refill();
+                    BeginFrame(0);
                 }
                 return WriteEffect.None;
             case 0x60:
@@ -259,7 +271,11 @@ public sealed class ClassicI2s : EspDevice
                 return WriteEffect.None;
         }
         ram.Set(offset, value);
-        if (0x20 == offset) Refill();
+        if (0x20 == offset)
+        {
+            Refill();
+            BeginFrame(0);
+        }
         return WriteEffect.None;
     }
 
@@ -319,30 +335,40 @@ public sealed class ClassicI2s : EspDevice
         SetRaw(OutEof);
     }
 
-    uint Pop()
+    void Pop()
     {
-        uint word = fifo.Dequeue();
+        fifo.Dequeue();
         ++popped;
         while (0 < pendingEof.Count && pendingEof.Peek().Word <= popped)
         {
             var (_, finished, buffer) = pendingEof.Dequeue();
             Eof(finished, buffer);
         }
-        return word;
     }
 
-    /// <summary>Takes the next frame's samples from the FIFO into left and right; false if the FIFO cannot supply a
-    /// whole frame.</summary>
+    /// <summary>The FIFO word after the next.</summary>
+    uint SecondWord()
+    {
+        var words = fifo.GetEnumerator();
+        words.MoveNext();
+        words.MoveNext();
+        return words.Current;
+    }
+
+    /// <summary>Reads the next frame's samples from the FIFO into left and right, and counts its words in frameWords; false if the
+    /// FIFO cannot supply a whole frame.</summary>
     bool TakeSamples()
     {
         int mode = FifoMode;
         bool oneChannel = 1 == mode || 3 == mode;
         uint sample, second = 0;
+        frameWords = 0;
         switch (mode)
         {
             case 0:
                 if (0 == fifo.Count) return false;
-                uint packed = Pop();
+                uint packed = fifo.Peek();
+                frameWords = 1;
                 (sample, second) = MsbRight ? (packed << 16, packed & 0xFFFF_0000) : (packed & 0xFFFF_0000, packed << 16);
                 break;
             case 1:
@@ -353,17 +379,20 @@ public sealed class ClassicI2s : EspDevice
                     break;
                 }
                 if (0 == fifo.Count) return false;
-                uint pair = Pop();
+                uint pair = fifo.Peek();
+                frameWords = 1;
                 (sample, secondHalf) = MsbRight ? (pair << 16, pair & 0xFFFF_0000) : (pair & 0xFFFF_0000, pair << 16);
                 break;
             case 2:
                 if (2 > fifo.Count) return false;
-                uint earlier = Pop(), later = Pop();
+                uint earlier = fifo.Peek(), later = SecondWord();
+                frameWords = 2;
                 (sample, second) = MsbRight ? (later, earlier) : (earlier, later);
                 break;
             default:
                 if (0 == fifo.Count) return false;
-                sample = Pop();
+                sample = fifo.Peek();
+                frameWords = 1;
                 break;
         }
         uint single = ram.Read(0x28);
@@ -435,22 +464,33 @@ public sealed class ClassicI2s : EspDevice
         if (!Started) return;
         var (period, scale) = FrameTime();
         scaledTicks += ticks * scale;
-        while (period <= scaledTicks)
+        while (sending || BeginFrame((double)scaledTicks / scale))
         {
+            ulong within = Math.Min(scaledTicks, period);
+            MoveLinesTo(within, scaledTicks - within, period, scale);
+            if (period > scaledTicks) return;
             scaledTicks -= period;
-            if (!TakeSamples() && StopWhenEmpty)
-            {
-                scaledTicks %= period;
-                return;
-            }
+            sending = false;
+            for (; 0 < frameWords; --frameWords) Pop();
             ++FramesSent;
             Refill();
-            var frame = BuildFrame();
+            var frame = onLines;
             FrameTimed?.Invoke(frame, (double)scaledTicks / scale, (double)period / scale);
             if (last == frame && beforeLast == frame) continue;
             (beforeLast, last) = (last, frame);
             FrameSent?.Invoke(frame);
         }
+        scaledTicks = 0;
+    }
+
+    /// <summary>A started transmitter that sends no frame begins the next, <paramref name="age"/> APB ticks ago; false if it waits for
+    /// a word.</summary>
+    bool BeginFrame(double age)
+    {
+        if (sending || !Started || (!TakeSamples() && StopWhenEmpty)) return false;
+        sending = true;
+        MoveLines(BuildFrame(), 0, age);
+        return true;
     }
 
     public override ulong? NextDeadline
