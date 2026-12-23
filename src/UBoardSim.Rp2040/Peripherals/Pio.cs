@@ -110,7 +110,11 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         for (ulong cycle = 0; systemCycles > cycle; ++cycle)
         {
             // Skip the cycles in which every enabled machine only counts down a delay or waits for its divider.
-            ulong skip = systemCycles - cycle;
+            // A sticky output can be asserted again in any of them.
+            bool sticky = false;
+            for (int sm = 0; StateMachines > sm; ++sm)
+                if (0 != (enabled & (1u << sm)) && machines[sm].Sticky) sticky = true;
+            ulong skip = sticky ? 0 : systemCycles - cycle;
             for (int sm = 0; StateMachines > sm && 0 < skip; ++sm)
                 if (0 != (enabled & (1u << sm))) skip = Math.Min(skip, machines[sm].IdleCycles);
             if (0 < skip)
@@ -126,6 +130,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
             for (int sm = 0; StateMachines > sm; ++sm)
             {
                 if (0 == (enabled & (1u << sm))) continue;
+                machines[sm].AssertStickyOutputs();
                 if (machines[sm].Clock()) anyRan = true;
             }
             if (0 != unrecordedPins)
@@ -137,7 +142,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                 pins.CycleCount = now;
             }
             if (pinsChanged && 0 != (changedPins & watched)) ReportPins();
-            if (!anyRan && AllIdle() && pins.LastInputChange + 2 <= now)
+            if (!anyRan && !sticky && AllIdle() && pins.LastInputChange + 2 <= now)
             {
                 // Every enabled machine is stalled. Only this block could release one within the step (a FIFO, an IRQ
                 // flag, or a pin it drives), and none of its machines moved, so nothing changes before the step ends:
@@ -331,6 +336,33 @@ public sealed class Pio : IRpDevice, IRpReadEffects
             delay = 0;
             stalled = false;
             pendingExec = null;
+            lastLevels = lastDirections = default;
+        }
+
+        /// <summary>The last OUT or SET to the pins' levels, and to their directions, that EXECCTRL.OUT_STICKY asserts
+        /// again: Count is 0 with none.</summary>
+        (uint Data, int Base, int Count) lastLevels, lastDirections;
+
+        const uint OutSticky = 0x2_0000, InlineOutEnable = 0x4_0000;
+
+        /// <summary>Whether the machine asserts its last OUT or SET in every cycle.</summary>
+        public bool Sticky => 0 != (ExecControl & OutSticky) && (0 != lastLevels.Count || 0 != lastDirections.Count);
+
+        /// <summary>With OUT_STICKY, writes the last OUT or SET to the pins again. The machine's own writes in this
+        /// cycle, and those of higher-numbered machines, come after it and win. SM_RESTART ends it (all measured on a
+        /// Pico 2 W, tools/measurements/rp2350_shared).</summary>
+        public void AssertStickyOutputs()
+        {
+            if (!Sticky) return;
+            pio.WritePinRange(lastLevels.Data, lastLevels.Base, lastLevels.Count, false);
+            pio.WritePinRange(lastDirections.Data, lastDirections.Base, lastDirections.Count, true);
+        }
+
+        void WriteOutputs(uint data, int pinBase, int count, bool directions)
+        {
+            pio.WritePinRange(data, pinBase, count, directions);
+            if (directions) lastDirections = (data, pinBase, count);
+            else lastLevels = (data, pinBase, count);
         }
 
         public void RestartClock() => fraction = 0;
@@ -707,10 +739,10 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                     int setBase = (int)((PinControl >> 5) & 31), setCount = (int)((PinControl >> 26) & 7);
                     switch ((args >> 5) & 7)
                     {
-                        case 0: pio.WritePinRange(data, setBase, setCount, false); break;
+                        case 0: WriteOutputs(data, setBase, setCount, false); break;
                         case 1: X = data; break;
                         case 2: Y = data; break;
-                        case 4: pio.WritePinRange(data, setBase, setCount, true); break;
+                        case 4: WriteOutputs(data, setBase, setCount, true); break;
                     }
                     return Outcome.Done;
                 }
@@ -749,9 +781,15 @@ public sealed class Pio : IRpDevice, IRpReadEffects
 
         void WriteOutPins(uint data, bool directions)
         {
-            if (0 != (ExecControl & 0x4_0000) && 0 == (data & (1u << (int)((ExecControl >> 19) & 31)))) return;
+            if (0 != (ExecControl & InlineOutEnable) && 0 == (data & (1u << (int)((ExecControl >> 19) & 31))))
+            {
+                // An OUT that is not enabled also ends the assertion of the last one that was.
+                if (directions) lastDirections = default;
+                else lastLevels = default;
+                return;
+            }
             int outBase = (int)(PinControl & 31), outCount = (int)((PinControl >> 20) & 63);
-            pio.WritePinRange(data, outBase, Math.Min(32, outCount), directions);
+            WriteOutputs(data, outBase, Math.Min(32, outCount), directions);
         }
 
         static uint ReverseBits(uint value)
@@ -811,8 +849,9 @@ public sealed class Pio : IRpDevice, IRpReadEffects
             }
             case 0x030: return flags;
             case 0x038: return inputSyncBypass;
-            case 0x03C: return pinValues;
-            case 0x040: return pinDirections;
+            // The RP2040's bits 30 and 31 are not connected: it has 30 GPIOs.
+            case 0x03C: return pinValues & (rp2350 ? 0xFFFF_FFFF : 0x3FFF_FFFF);
+            case 0x040: return pinDirections & (rp2350 ? 0xFFFF_FFFF : 0x3FFF_FFFF);
             case 0x044: return rp2350 ? 0x1020_0404u : 0x0020_0404u;
             case >= 0x048 and < 0x0C8: return 0;
             case >= 0x0C8 and < 0x128:
