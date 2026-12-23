@@ -504,6 +504,10 @@ public sealed class Esp32C6SpiMemory(SpiMemory memory) : EspDevice
     public override uint Read(uint offset) => AxiErrorAddress == offset ? FifosEmpty | (Memory.Read(offset) & 0x03FF_FFFF) : Memory.Read(offset);
 
     public override WriteEffect Write(uint offset, uint value) => Memory.Write(offset, value);
+
+    public override ClockDomain? Clock => Memory.Clock;
+
+    public override void Tick(ulong ticks) => Memory.Tick(ticks);
 }
 
 /// <summary>

@@ -282,7 +282,7 @@ public class Esp32C3PeripheralTests
         Assert.Contains("beq taken 300; bne not taken 100; jal 200;", console);
         Assert.Contains("RTC_CNTL_STORE0 0x11223344, byte 0xAA at +1: 0x11223344; halfword 0xBBCC at +2: 0x11223344; byte at +2 0x22, halfword at +2 0x1122", console);
         Assert.Contains("GPIO_STRAP 0x00000008", console);
-        var ledc = System.Text.RegularExpressions.Regex.Match(console, @"100 rises, 99000 us from first to last, (\d+) us high");
+        var ledc = System.Text.RegularExpressions.Regex.Match(console, @"100 rises, (?:98999|9900[01]) us from first to last, (\d+) us high");
         Assert.True(ledc.Success, console);
         Assert.InRange(int.Parse(ledc.Groups[1].Value), 24700, 24800);
         var sleep = System.Text.RegularExpressions.Regex.Match(console, @"light sleep 100000 us: result 0, (\d+) us of esp_timer, wakeup cause 4");

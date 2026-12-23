@@ -93,8 +93,8 @@ public sealed class Esp32S3Peripherals
     /// <summary>U0TXD's and U0RXD's pins, whose IO MUX function 0 is UART0.</summary>
     public const int Uart0TxPin = 43, Uart0RxPin = 44;
 
-    public readonly SpiMemory Spi0 = new(false);
-    public readonly SpiMemory Spi1 = new(true);
+    public readonly SpiMemory Spi0 = new(false, FlashChip.Esp32S3Board);
+    public readonly SpiMemory Spi1 = new(true, FlashChip.Esp32S3Board);
     public readonly Sha Sha = new();
     public readonly I2cMaster I2cMaster = new();
     public readonly Wdev Wdev = new();

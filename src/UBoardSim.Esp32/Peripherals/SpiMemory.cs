@@ -10,21 +10,35 @@ namespace UBoardSim.Esp32.Peripherals;
 /// path, whose command bit does nothing. The flash is a quad SPI chip (JEDEC ID 20 40 log2(size)); the PSRAM answers
 /// the AP Memory quad commands (read ID 0x9F) and octal commands (mode register read 0x4040 and write 0xC0C0, sync read
 /// 0x0000 and write 0x8080), with mode register 2's density following the PSRAM's size
-/// (<see cref="OctalDensityRegister"/>). Program and erase do not check the write-enable latch.
+/// (<see cref="OctalDensityRegister"/>). Erases and programs need the flash's write-enable latch. With a
+/// <see cref="FlashChip"/> that has times, the flash is busy (status bit 0, WIP) while it erases and programs, when it
+/// answers nothing but status reads, and SPI1's command bit stays set for as long as the transaction's clocks take. What
+/// a command reads or writes moves when the transaction starts.
 /// </summary>
 public sealed class SpiMemory : EspDevice
 {
     public readonly RegRam Registers = new();
     readonly uint[] w = new uint[16];
+    const uint WriteInProgress = 1, WriteEnabled = 2;
+    const double TicksPerMicrosecond = 16;
     readonly bool isSpi1;
+    readonly FlashChip chip;
     uint pendingCommand;
     uint status = 0x200;
-    public byte[] Jedec = [0x20, 0x40, 0x17];
+    /// <summary>SPI_MEM_RD_STATUS: the flash's status when the controller last read it.</summary>
+    uint statusRead = 0x200;
+    uint runningCommand;
+    ulong now, commandEnds, flashReady;
+    public byte[] Jedec;
     readonly byte[] psramModeRegisters = [0x09, 0x0D, 0x8B, 0x00, 0x20, 0, 0, 0, 0x03];
 
-    public SpiMemory(bool isSpi1)
+    /// <param name="isSpi1">Whether this is SPI1, which runs commands.</param>
+    /// <param name="chip">The flash on CS0, or null for <see cref="FlashChip.Untimed"/>.</param>
+    public SpiMemory(bool isSpi1, FlashChip? chip = null)
     {
         this.isSpi1 = isSpi1;
+        this.chip = chip ?? FlashChip.Untimed;
+        Jedec = [this.chip.Manufacturer, this.chip.MemoryType, 0x17];
         if (isSpi1)
         {
             Registers.Set(0x18, 1u << 31);
@@ -38,15 +52,66 @@ public sealed class SpiMemory : EspDevice
     public bool AddressMsbAligned { get; init; }
 
     /// <summary>Sets the flash size the JEDEC ID reports.</summary>
-    public void SetFlashSize(int bytes) => Jedec = [0x20, 0x40, (byte)System.Numerics.BitOperations.TrailingZeroCount(bytes)];
+    public void SetFlashSize(int bytes) => Jedec = [chip.Manufacturer, chip.MemoryType, (byte)System.Numerics.BitOperations.TrailingZeroCount(bytes)];
+
+    /// <summary>The fixed 16 MHz clock, since the flash's times do not follow the CPU's; none for SPI0 or a flash without
+    /// times.</summary>
+    public override ClockDomain? Clock => isSpi1 && chip.IsTimed ? ClockDomain.Systimer : null;
+
+    public override void Tick(ulong ticks) => now += ticks;
+
+    /// <summary>The flash's status register, with WIP while it erases or programs.</summary>
+    uint Status => flashReady > now ? status | WriteInProgress | WriteEnabled : status;
+
+    /// <summary>Whether the flash takes an erase or a program now: the write-enable latch is set. Taking it clears the
+    /// latch.</summary>
+    bool TakeWriteEnable()
+    {
+        bool enabled = 0 != (status & WriteEnabled);
+        status &= ~WriteEnabled;
+        return enabled;
+    }
+
+    void Busy(double microseconds) => flashReady = Math.Max(now, commandEnds) + (ulong)(microseconds * TicksPerMicrosecond);
+
+    /// <summary>The time a transaction takes on SPI1's lines, in ticks: SPI_MEM_CLOCK divides the 80 MHz core clock;
+    /// SPI_MEM_CTRL's FREAD bits (reads) and SPI_MEM_USER's FWRITE bits (writes) give the address and data more
+    /// lines.</summary>
+    ulong TransactionTicks(uint command, int misoBytes, int mosiBytes)
+    {
+        uint clock = Registers.Read(0x14), control = Registers.Read(0x8), user = Registers.Read(0x18), user1 = Registers.Read(0x1C);
+        uint divider = 0 != (clock >> 31) ? 1 : ((clock >> 16) & 0xFF) + 1;
+        int addressBits = (int)((user1 >> 26) & 0x3F) + 1;
+        bool isUser = 0 != (command & (1u << 18));
+        bool reads = isUser ? 0 != (user & (1u << 28)) : 0 != (command & ((1u << 31) | (1u << 28) | (1u << 27)));
+        bool writes = isUser ? 0 != (user & (1u << 27)) : 0 != (command & (1u << 25));
+        bool addresses = isUser ? 0 != (user & (1u << 30)) : 0 != (command & ((1u << 31) | (1u << 25) | (1u << 24) | (1u << 23)));
+        int addressLines = 1, dataLines = 1;
+        if (reads && 0 != (control & (1u << 13)))
+        {
+            addressLines = 0 != (control & (1u << 24)) ? 4 : 0 != (control & (1u << 23)) ? 2 : 1;
+            dataLines = 0 != (control & ((1u << 24) | (1u << 20))) ? 4 : 0 != (control & ((1u << 23) | (1u << 14))) ? 2 : 1;
+        }
+        else if (writes)
+        {
+            addressLines = 0 != (user & (1u << 15)) ? 4 : 0 != (user & (1u << 14)) ? 2 : 1;
+            dataLines = 0 != (user & ((1u << 15) | (1u << 13))) ? 4 : 0 != (user & ((1u << 14) | (1u << 12))) ? 2 : 1;
+        }
+        int clocks = 8;
+        if (addresses) clocks += addressBits / addressLines;
+        if (isUser && 0 != (user & (1u << 29))) clocks += (int)(user1 & 0x3F) + 1;
+        if (reads) clocks += misoBytes * 8 / dataLines;
+        if (writes) clocks += mosiBytes * 8 / dataLines;
+        return (ulong)Math.Round(clocks * divider * TicksPerMicrosecond / 80);
+    }
 
     public override uint Read(uint offset)
     {
         if (0x58 <= offset && 0x94 >= offset) return w[(offset - 0x58) / 4];
         return offset switch
         {
-            0x0 => 0,
-            0x2C => status,
+            0x0 => commandEnds > now ? runningCommand : 0,
+            0x2C => statusRead,
             0x54 => 0,
             0xA4 => 0,
             0x3FC => 0x0210_1040,
@@ -82,10 +147,30 @@ public sealed class SpiMemory : EspDevice
 
     void Fill(int count, byte value) => SetWBytes(Enumerable.Repeat(value, count).ToArray());
 
-    static void Erase(byte[] flash, int address, int size)
+    /// <summary>Erases the <paramref name="size"/> bytes around <paramref name="address"/>. Returns whether the flash took
+    /// the command.</summary>
+    bool Erase(byte[] flash, int address, int size)
     {
-        int start = address & ~(size - 1);
-        for (int i = start; Math.Min(start + size, flash.Length) > i; ++i) flash[i] = 0xFF;
+        if (!TakeWriteEnable()) return false;
+        int start = Math.Min(address & ~(size - 1), flash.Length);
+        Span<byte> erased = flash.AsSpan(start, Math.Min(size, flash.Length - start));
+        bool isBlank = !erased.ContainsAnyExcept((byte)0xFF);
+        erased.Fill(0xFF);
+        Busy(0x1000 == size
+            ? isBlank ? chip.BlankSectorErase : chip.SectorErase
+            : (isBlank ? chip.BlankBlockErase : chip.BlockErase) * size / 0x10000);
+        return true;
+    }
+
+    /// <summary>Programs <paramref name="data"/>, which can only clear bits. Returns whether the flash took the command.
+    /// </summary>
+    bool Program(byte[] flash, uint address, byte[] data)
+    {
+        if (!TakeWriteEnable()) return false;
+        for (int i = 0; data.Length > i; ++i)
+            if (flash.Length > address + (long)i) flash[address + i] &= data[i];
+        Busy(chip.ProgramBase + chip.ProgramPerByte * data.Length);
+        return true;
     }
 
     /// <summary>Runs the pending command against the flash and PSRAM arrays. Returns whether the flash changed.
@@ -107,6 +192,11 @@ public sealed class SpiMemory : EspDevice
         byte FlashByte(long x) => flash.Length > x ? flash[x] : (byte)0xFF;
         byte[] FlashRead(uint a, int n) => Enumerable.Range(0, n).Select(i => FlashByte(a + (long)i)).ToArray();
         uint misc = Registers.Read(0x34);
+        if (chip.IsTimed)
+        {
+            runningCommand = command;
+            commandEnds = now + TransactionTicks(command, misoBytes, mosiBytes);
+        }
         bool hasMiso = 0 != (user & (1u << 28));
         bool hasMosi = 0 != (user & (1u << 27));
         if (0 != (command & (1u << 18)) && 0 != (misc & 1) && 0 == (misc & 2))
@@ -120,56 +210,47 @@ public sealed class SpiMemory : EspDevice
             uint eraseAddress = address;
             if (hasMosi && 24 > addressBits)
                 foreach (byte b in WBytes((int)((24 - addressBits) / 8))) eraseAddress = (eraseAddress << 8) | b;
+            if (flashReady > now && 0x05 != c && 0x35 != c && 0x15 != c)
+            {
+                if (hasMiso) Fill(misoBytes, 0);
+                return false;
+            }
             switch (c)
             {
                 case 0x03: case 0x0B: case 0x3B: case 0x6B: case 0xBB: case 0xEB:
                     SetWBytes(FlashRead(address, misoBytes));
                     break;
                 case 0x9F: SetWBytes(Jedec); break;
-                case 0x05: SetWBytes([(byte)status]); break;
+                case 0x05: SetWBytes([(byte)Status]); break;
                 case 0x35: SetWBytes([(byte)(status >> 8)]); break;
-                case 0x06: status |= 0x02; break;
-                case 0x04: case 0x01: case 0x31: case 0x11: status &= ~0x02u; break;
+                case 0x06: status |= WriteEnabled; break;
+                case 0x04: case 0x01: case 0x31: case 0x11: status &= ~WriteEnabled; break;
                 case 0x15: SetWBytes([0]); break;
-                case 0x02: case 0x32: case 0x38:
-                {
-                    byte[] data = WBytes(mosiBytes);
-                    for (int i = 0; data.Length > i; ++i)
-                        if (flash.Length > address + (long)i) flash[address + i] &= data[i];
-                    status &= ~0x02u;
-                    return true;
-                }
-                case 0x20: Erase(flash, (int)eraseAddress, 0x1000); status &= ~0x02u; return true;
-                case 0x52: Erase(flash, (int)eraseAddress, 0x8000); status &= ~0x02u; return true;
-                case 0xD8: Erase(flash, (int)eraseAddress, 0x10000); status &= ~0x02u; return true;
-                case 0xC7: case 0x60: Array.Fill(flash, (byte)0xFF); status &= ~0x02u; return true;
+                case 0x02: case 0x32: case 0x38: return Program(flash, address, WBytes(mosiBytes));
+                case 0x20: return Erase(flash, (int)eraseAddress, 0x1000);
+                case 0x52: return Erase(flash, (int)eraseAddress, 0x8000);
+                case 0xD8: return Erase(flash, (int)eraseAddress, 0x10000);
+                case 0xC7: case 0x60: return Erase(flash, 0, flash.Length);
                 default: if (hasMiso) Fill(misoBytes, 0); break;
             }
             return false;
         }
-        bool changed = 0 != (command & ((1u << 25) | (1u << 24) | (1u << 23) | (1u << 22)));
         address = fixedAddress;
+        if (0 != (command & (1u << 27))) statusRead = Status;
+        if (flashReady > now) return false;
+        bool changed = false;
         if (0 != (command & (1u << 31))) SetWBytes(FlashRead(address, misoBytes));
         if (0 != (command & (1u << 28))) SetWBytes(Jedec);
-        if (0 != (command & (1u << 30))) status |= 0x02;
-        if (0 != (command & (1u << 29))) status &= ~0x02u;
-        if (0 != (command & (1u << 26))) status &= ~0x02u;
+        if (0 != (command & (1u << 30))) status |= WriteEnabled;
+        if (0 != (command & ((1u << 29) | (1u << 26)))) status &= ~WriteEnabled;
         if (0 != (command & (1u << 25)))
         {
-            int n = 0 != addressRegister >> 24 ? (int)(addressRegister >> 24) : mosiBytes;
-            byte[] data = WBytes(n);
-            uint start = address & 0xFF_FFFF;
-            for (int i = 0; data.Length > i; ++i)
-                if (flash.Length > start + (long)i) flash[start + i] &= data[i];
-            status &= ~0x02u;
+            int count = 0 != addressRegister >> 24 ? (int)(addressRegister >> 24) : mosiBytes;
+            changed = Program(flash, address & 0xFF_FFFF, WBytes(count));
         }
-        if (0 != (command & (1u << 24)))
-        {
-            Erase(flash, (int)address, 0x1000);
-            status &= ~0x02u;
-        }
-        if (0 != (command & (1u << 23))) Erase(flash, (int)address, 0x10000);
-        if (0 != (command & (1u << 22))) Array.Fill(flash, (byte)0xFF);
+        if (0 != (command & (1u << 24))) changed = Erase(flash, (int)address, 0x1000);
+        if (0 != (command & (1u << 23))) changed = Erase(flash, (int)address, 0x10000);
+        if (0 != (command & (1u << 22))) changed = Erase(flash, 0, flash.Length);
         return changed;
     }
 

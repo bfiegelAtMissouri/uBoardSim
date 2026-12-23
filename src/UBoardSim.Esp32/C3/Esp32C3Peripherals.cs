@@ -115,8 +115,8 @@ public sealed class Esp32C3Peripherals
     /// <summary>A pin's IO MUX function: MCU_SEL, bits 12 to 14 of IO_MUX_GPIOn.</summary>
     public uint MuxFunction(int pin) => (IoMux.Read(0x04 + 4 * (uint)pin) >> 12) & 7;
 
-    public readonly SpiMemory Spi0 = new(false);
-    public readonly SpiMemory Spi1 = new(true);
+    public readonly SpiMemory Spi0 = new(false, FlashChip.XiaoEsp32C3);
+    public readonly SpiMemory Spi1 = new(true, FlashChip.XiaoEsp32C3);
     public readonly I2cMaster I2cMaster = new();
     public readonly WifiMac WifiMac = new();
     public readonly FrontEnd FrontEnd = new();

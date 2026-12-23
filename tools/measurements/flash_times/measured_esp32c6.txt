@@ -1,0 +1,12 @@
+ESP32-C6, JEDEC ID 1C3017, CPU 160 MHz
+erase 64 KB, first: 179802 us (179802 to 179802, 1 times)
+erase 4 KB, blank: 26730 us (23719 to 29087, 16 times)
+write 4 KB: 20966 us (20468 to 21003, 16 times)
+read 4 KB: 693 us (689 to 697, 16 times)
+erase 4 KB, written: 25713 us (24791 to 27213, 16 times)
+write 1 bytes: 248 us (99 to 1290, 8 times)
+write 4 bytes: 112 us (111 to 118, 8 times)
+write 16 bytes: 160 us (159 to 167, 8 times)
+write 64 bytes: 347 us (347 to 347, 8 times)
+write 256 bytes: 1371 us (1241 to 2277, 8 times)
+erase 64 KB, written: 180821 us (180821 to 180821, 1 times)

@@ -835,10 +835,13 @@ measurement; the others follow from the manual and the headers.
   never rises; and the tag memories (ITAG at 0x600C6000, DTAG at 0x600C8000; `soc.h`) are storage. The parts of SRAM0 and
   SRAM2 that section 4.3.2 lets serve as the ICache (16 or 32 KB) and the DCache (32 or 64 KB) stay ordinary RAM whatever
   EXTMEM's cache sizes.
-- **S3-10. SPI memory controllers, flash, and PSRAM.** The flash programs and erases at once, and its status register
-  never shows WIP (bit 0); program and erase do not check the write-enable latch; the flash answers the JEDEC ID 0x20
-  0x40 with its size on every board; and erase suspend (SPI_MEM_FLASH_SUS_CTRL) and the controllers' timing
-  (SPI_MEM_CLOCK, dummy cycles, and the DDR modes) are ignored. The PSRAM answers the AP Memory quad commands and the
+- **S3-10. SPI memory controllers, flash, and PSRAM.** The flash's erases and programs need the write-enable latch and take
+  the times measured on a XIAO ESP32C3 (`tools/measurements/flash_times`), with WIP set; SPI1's command bit stays set for
+  the transaction's clocks (SPI_MEM_CLOCK, the dummy cycles, and the number of lines). No ESP32-S3 board's flash has been
+  timed, and boards differ widely: 4 KB is erased in 15 ms on the XIAO and 26 ms on an ESP32-C6 board, 1.7 ms and 26 ms when
+  it was blank. Each time is the same at every erase, where the chips' vary by some 15 %; a status register write takes no
+  time; what a busy flash returns to the cache is its data; and a reset of the ESP32 ends an erase. The flash answers the
+  JEDEC ID 0x20 0x40 with its size; erase suspend (SPI_MEM_FLASH_SUS_CTRL) and the DDR modes are ignored. The PSRAM answers the AP Memory quad commands and the
   octal commands ESP-IDF's octal driver sends (mode register read and write, sync read and write) with no timing (MSPI
   timing tuning passes whatever delays it tries); the octal mode registers other than MR2's density (MR0's latency and
   drive strength, MR8's burst length) are storage, and a 2 MB array keeps MR2's reset density of 8 MB, which only an
@@ -846,9 +849,8 @@ measurement; the others follow from the manual and the headers.
   `soc.h`, and SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored. 19
   SPI0 registers read other values at reset than the header gives: CTRL, CTRL1, CTRL2, CLOCK, USER, USER1, USER2,
   MISC, CACHE_SCTRL, SRAM_CLK, and others read 0 (CTRL 0x2CA000, CLOCK 0x30103, and USER1 0x5C000007 in the header),
-  TX_CRC reads 0 (0xFFFFFFFF), and RD_STATUS reads 0x200 (0). To measure: time `ESP.flashEraseSector()` on a sector no
-  partition uses with `micros()`; a 4 KB sector erase takes milliseconds on serial flash (the in-package flash's
-  figure is unverified), and the simulator returns in microseconds.
+  TX_CRC reads 0 (0xFFFFFFFF), and RD_STATUS reads 0x200 (0). To measure: run FlashTimes on
+  the Feather ESP32-S3 TFT.
 - **S3-11. RTC_CNTL: sleep, power, and the low-power watchdogs.** In deep sleep the internal SRAM keeps its contents
   (the README's Reset entry), where ESP-IDF's sleep modes guide has the CPUs, most of the RAM, and the digital
   peripherals powered off, so that only the RTC memories keep data. GPIO outputs keep driving through light and deep
@@ -1142,8 +1144,8 @@ ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from
   0x3FFADAFC), which the rev 3 ROM's ELF file fills, are memory here (unverified on the chip). An access through an
   invalid MMU entry takes InstructionFetchError, LoadProhibited, or StoreProhibited; what the chip raises is unverified.
 - **ESP32-7. SPI0, SPI1, and the flash.** As S3-10: SPI0 and SPI1 are the ESP32-S3's SPI memory engine with the classic
-  offsets translated, so the flash programs and erases at once with WIP never set, does not check the write enable
-  latch, and answers the JEDEC ID the engine gives for its size; the controllers' clock, dummy cycles, and dual and quad
+  offsets translated, but its flash programs and erases at once with WIP never set, since no classic board's flash has been
+  timed, and answers the JEDEC ID the engine gives for its size; the controllers' clock, dummy cycles, and dual and quad
   modes are ignored. Flash encryption (SPI_ENCRYPT at 0x3FF5B000, chapter 17) is storage, so an encrypted image is read
   as stored. 31 SPI0 and SPI1 registers read other values at reset than the header gives (CTRL 0, where the header gives
   0x20A400; CLOCK 0, where it gives 0x80003043; RD_STATUS 0x200, where it gives 0). To measure: as S3-10, time
@@ -1685,8 +1687,8 @@ accuracy or appearance.
 11. The RP2350: RP2350-15's cache and RP2350-13's command expander; then RP2350-7's ring oscillator divisor and
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
-12. The ESP32-S3: S3-9, which stops or misleads ESP-IDF and Arduino programs, then S3-11 and S3-7; then S3-6, S3-1,
-    S3-15, S3-14, S3-16, S3-13, S3-12, S3-10, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
+12. The ESP32-S3: S3-11 and what is left of S3-7; then S3-6, S3-1,
+    S3-15, S3-14, S3-16, S3-13, S3-12, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
 13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
     measured on the DevKit; then the other ESP32 entries.

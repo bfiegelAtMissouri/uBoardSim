@@ -99,8 +99,8 @@ public sealed class Esp32C6Peripherals
     public readonly Esp32C6PowerClockReset Clocks = new();
     public readonly Esp32C6CacheController Cache = new();
     public readonly RegRam IoMux = new();
-    public readonly SpiMemory Spi0 = new(false);
-    public readonly SpiMemory Spi1 = new(true);
+    public readonly SpiMemory Spi0 = new(false, FlashChip.Esp32C6Board);
+    public readonly SpiMemory Spi1 = new(true, FlashChip.Esp32C6Board);
     public readonly Esp32C6AnalogMaster AnalogMaster = new();
     public readonly Sha Sha = new();
     public readonly Ledc Ledc = new(LedcLayout.Esp32C6);
