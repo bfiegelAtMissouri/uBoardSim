@@ -237,6 +237,7 @@ public sealed class Esp32C3Peripherals
         // core and ESP-IDF do).
         Gpio.ConnectSignal(I2cSclSignal, () => I2c.SclOut);
         Gpio.ConnectSignal(I2cSdaSignal, () => I2c.SdaOut);
+        I2c.SclLine = () => Gpio.InputSignal(I2cSclSignal, I2c.SclOut);
         I2c.SdaLine = () => Gpio.InputSignal(I2cSdaSignal, I2c.SdaOut);
         I2c.ApbHz = () => ApbHz;
         I2c.LinesChanged = age =>

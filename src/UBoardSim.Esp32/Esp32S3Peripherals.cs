@@ -234,6 +234,7 @@ public sealed class Esp32S3Peripherals
             Gpio.ConnectSignal(scl, () => i2c.SclOut);
             Gpio.ConnectSignal(sda, () => i2c.SdaOut);
             i2c.ApbHz = () => System.ApbHz;
+            i2c.SclLine = () => Gpio.InputSignal(scl, i2c.SclOut);
             i2c.SdaLine = () => Gpio.InputSignal(sda, i2c.SdaOut);
             i2c.LinesChanged = age =>
             {

@@ -2,11 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using UBoardSim.Circuit;
-using UBoardSim.Circuit.Boards;
-using UBoardSim.Circuit.Simulation;
 
 namespace UBoardSim.Tests;
 
@@ -16,27 +12,8 @@ namespace UBoardSim.Tests;
 /// sketches.</summary>
 public partial class Esp32S3UartTests
 {
-    static string[] Measured(string file, [CallerFilePath] string source = "") =>
-        File.ReadAllLines(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", "tools", "measurements", "s3_uart", file));
-
     [GeneratedRegex(@"(?<=[ :,])[-+]?\d+(\.\d)?(?=[ ,;]|$)")]
     private static partial Regex Number();
-
-    static List<string> Run(string variable)
-    {
-        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), program = Environment.GetEnvironmentVariable(variable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32S3_ROM_ELF does not name the mask ROM.");
-        Assert.SkipUnless(null != program && File.Exists(program), $"{variable} does not name the built sketch.");
-        byte[] romImage = File.ReadAllBytes(rom!);
-        var project = new Project();
-        project.Parts.Add(new PartInstance { Id = "board", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = program });
-        var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), espFirmware: _ => romImage);
-        var said = new List<string>();
-        simulation.Terminal!.LineReceived += line => said.Add(line.TrimEnd());
-        simulation.PowerOn();
-        for (int t = 0; 200 > t && !said.Contains("end"); ++t) simulation.RunMilliseconds(100);
-        return [.. said.SkipWhile(line => !line.StartsWith("Uart", StringComparison.Ordinal))];
-    }
 
     /// <summary>Compares two lines' words exactly and their decimal numbers within <paramref name="tolerance"/>.</summary>
     static void AssertClose(string expected, string actual, double tolerance)
@@ -51,8 +28,8 @@ public partial class Esp32S3UartTests
     [Fact(DisplayName = "ESP32-S3: UART1's FIFOs, breaks, baud rate detection, flow control, AT commands, and glitch filter are as on a real Feather")]
     public void FeaturesAsMeasured()
     {
-        List<string> said = Run("UBOARDSIM_FEATHER_UART_SKETCH");
-        string[] measured = Measured("measured_feather_esp32s3_tft.txt");
+        List<string> said = FeatherMeasurement.Run("UBOARDSIM_FEATHER_UART_SKETCH", "UartFeatures");
+        string[] measured = FeatherMeasurement.Printed("s3_uart", "measured_feather_esp32s3_tft.txt");
         Assert.Equal(measured.Length, said.Count);
         string section = "";
         for (int n = 0; measured.Length > n; ++n)
@@ -83,8 +60,8 @@ public partial class Esp32S3UartTests
     [Fact(DisplayName = "ESP32-S3: UART1 sends one XON, keeps RXFIFO_FULL until it is cleared, and samples a bit's middle, as on a real Feather")]
     public void DetailsAsMeasured()
     {
-        List<string> said = Run("UBOARDSIM_FEATHER_UART_DETAILS_SKETCH");
-        string[] measured = Measured("measured_details_feather_esp32s3_tft.txt");
+        List<string> said = FeatherMeasurement.Run("UBOARDSIM_FEATHER_UART_DETAILS_SKETCH", "UartDetails");
+        string[] measured = FeatherMeasurement.Printed("s3_uart", "measured_details_feather_esp32s3_tft.txt");
         Assert.Equal(measured.Length, said.Count);
         for (int n = 0; measured.Length > n; ++n)
         {

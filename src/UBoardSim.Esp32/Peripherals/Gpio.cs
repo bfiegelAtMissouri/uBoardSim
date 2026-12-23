@@ -350,11 +350,15 @@ public sealed partial class Gpio : EspDevice
         return input;
     }
 
+    // The pins to which the matrix routes a peripheral's output signal.
+    ulong signalPins;
+
     bool Resolve(ulong mask)
     {
         mask &= PinMask;
-        // An open-drain pin releases the pin for high.
-        ulong enabled = Enable & ~(openDrainPins & Output);
+        // An open-drain pin releases the pin for high, and GPIO_OUT does not drive a pin that carries a peripheral's signal
+        // (InputWithSignals adds the levels of those).
+        ulong enabled = Enable & ~(openDrainPins & Output) & ~signalPins;
         if (0 < FloatingHold) HoldFloating(~(enabled | externalMask | pullUp | pullDown | boardPullUps | weakBoardPullUps | drainedPins) & PinMask, mask);
         ulong passive = pullUp | boardPullUps | weakBoardPullUps & ~pullDown | heldPins | (FloatingHigh ? ~pullDown : 0);
         ulong driven = (Output & enabled) | (passive & ~enabled);
@@ -500,8 +504,15 @@ public sealed partial class Gpio : EspDevice
                 }
                 else if (0x554 <= offset && 0x614 >= offset)
                 {
-                    FunctionOutSelect[(offset - 0x554) / 4] = value & 0xFFF;
+                    int pin = (int)((offset - 0x554) / 4);
+                    FunctionOutSelect[pin] = value & 0xFFF;
                     routesChanged = true;
+                    ulong signals = Matrix.SimpleOutput == OutputSignal(pin) ? signalPins & ~(1ul << pin) : signalPins | 1ul << pin;
+                    if (signals != signalPins)
+                    {
+                        signalPins = signals;
+                        Resolve(1ul << pin);
+                    }
                 }
                 else ram.Set(offset, value);
                 break;

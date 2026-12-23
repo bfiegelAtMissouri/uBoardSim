@@ -899,10 +899,14 @@ measurement; the others follow from the manual and the headers.
 - **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 take their time and put single-line
   transfers on their pins; a dual or quad phase takes its time and is not on the pins, a slave exchanges whole transactions
   with no lines, and segmented transfers, CLKCNT_H's duty cycle, and the chip selects' delays (CS_HOLD_DELAY) are not modeled.
-  The ESP32-C6's SPI2 still completes at once. I2C0 and I2C1 work only as masters: slave mode, 10-bit
-  addressing, a device stretching SCL (it is not read back), arbitration, the bus clear, the SCL and SDA filters
-  (FILTER_CFG), and the SCL timeouts (TO, SCL_ST_TIME_OUT, and SCL_MAIN_ST_TIME_OUT) are not modeled. SCL and SDA are
-  driven and SDA read bit by bit through the GPIO matrix, but a device the board model attaches (`AddI2cDevice`: the
+  The ESP32-C6's SPI2 still completes at once. I2C0 and I2C1 work
+  only as masters (slave mode and 10-bit addressing are not modeled), as a Feather ESP32-S3 TFT showed
+  (`tools/measurements/s3_i2c`): a stretched SCL, lines that stay low or high, the time-outs TO and SCL_ST_TIME_OUT, the bus
+  clear (only a STOP), arbitration, and the FIFOs' ends. Left there: SCL_MAIN_ST_TIME_OUT rose in one stuck transaction
+  and not in others, unexplained; a transaction right after a stuck one began with some of its flags, commands, and data
+  though the program had reset the controller; and at the program's first `Wire.begin` the calls went on failing after a time-out
+  until the next `begin`, where at its second they worked as soon as the line was free, as they always do here. The filters (FILTER_CFG)
+  are a fixed delay of 10 cycles. SCL and SDA are driven and read bit by bit through the GPIO matrix, but a device the board model attaches (`AddI2cDevice`: the
   fuel gauge and the window's sensors) sees every transaction whatever pins the program routes. Reads of the fuel gauge
   at 100 and 400 kHz had the same timing registers and data on a Feather ESP32-S3 TFT, and took 12 to 24 us longer there
   (tools/measurements/feather_bus), time the program spends outside the controller. The I2S controllers' bit clock, word select, and data are on the pins
@@ -1454,8 +1458,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; what S3-14
     measured holds here too, untried on a XIAO. On the ESP32-S2,
     the ESP32-C6, and the classic ESP32 a UART still sends its bytes at once and reaches no pin.
-  - I2C0 drives SCL and SDA bit by bit from its timing registers and reads the acknowledge and the bits read from SDA;
-    not modeled: clock stretching (SCL is not read back), arbitration, and the bus clear. A loopback and a BME280 on
+  - I2C0 drives SCL and SDA bit by bit from its timing registers and reads both
+    lines, with S3-17's measured behavior taken for the C3 too. A loopback and a BME280 on
     the breadboard answer as on a XIAO (tests/Sketches/XiaoBus), but only the unwired case was measured
     (tools/measurements/xiao_bus); the wired line is not checked on a XIAO.
   - FUN_IE (IO_MUX bit 9) is storage: a pin with it clear still reads its level in GPIO_IN. GPIO0, 1, 11, 18, and
@@ -1640,19 +1644,24 @@ accuracy or appearance.
 
 ## Order of work
 
-1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab
-handouts show when they are written. 2. Register simulation: what is left of G24. 3. The peripherals the labs' ESP32
-boards lack: what is left of S3-6's clocks. 4. B2 for those labs: the Feather's speed with the six boards, measured on a
-Windows computer as students have. 5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a
-Windows computer (tools/windows_bluetooth_check first), and try a real phone with it, with the Mac's, and with a radio
-board. There is no simulated phone; an ESP32 board takes a phone's place in the tests. 6. D6 on the Xtensa chips; then
-what D4 leaves. 7. The other ESP32 boards (what is left of B1), and U3 when it is wanted. B2, the speed against real
-time, comes last: parts and chips have to keep time with one another, not with the clock on the wall. 8. What is left of
-the component limits. 9. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its
-cost. 10. The RP2040: RP-1's 4 or 5 extra cold misses and RP-7's APB times, against the Pico; then what is left of the
-other RP entries. 11. The RP2350: RP2350-4 and RP2350-1, the Non-secure state and the RISC-V cores; then the DMA's time
-on the bus (RP2350-16) and what is left of the other RP2350 entries.
-12. The ESP32-S3: S3-11 and what is left of S3-7; then S3-6, S3-1,
+1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
+   show when they are written.
+2. Register simulation: what is left of G24.
+3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
+4. B2 for those labs: the Feather's speed with the six boards, measured on a Windows computer as students have.
+5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
+   try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
+   phone's place in the tests.
+6. D6 on the Xtensa chips; then what D4 leaves.
+7. The other ESP32 boards (what is left of B1), and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
+   keep time with one another, not with the clock on the wall.
+8. What is left of the component limits.
+9. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
+10. The RP2040: RP-1's 4 or 5 extra cold misses and RP-7's APB times, against the Pico; then what is left of the other RP
+    entries.
+11. The RP2350: RP2350-4 and RP2350-1, the Non-secure state and the RISC-V cores; then the DMA's time on the bus (RP2350-16)
+    and what is left of the other RP2350 entries.
+12. The ESP32-S3: what is left of S3-7 and S3-11; then S3-6, S3-1,
     S3-15, S3-16, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
 13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, and ESP32-7

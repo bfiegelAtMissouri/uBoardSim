@@ -22,16 +22,25 @@ namespace UBoardSim.Esp32.Peripherals;
 /// Timing"): each bit holds SCL low for SCL_LOW_PERIOD + 1 cycles, with SDA changing SDA_HOLD_TIME cycles after SCL
 /// falls, then high for SCL_HIGH_PERIOD + SCL_WAIT_HIGH_PERIOD cycles, with SDA sampled SDA_SAMPLE_TIME cycles after
 /// SCL rises. A byte written is 8 bits from the highest and a ninth with SDA released, whose sample is the
-/// acknowledge; a byte read is 8 samples with SDA released and a ninth bit driving ACK_VALUE. RSTART releases SDA, raises
-/// SCL, and after SCL_RSTART_SETUP_TIME pulls SDA low, then SCL after SCL_START_HOLD_TIME; STOP raises SCL with SDA
-/// low, then SDA after SCL_STOP_SETUP_TIME, and holds the bus for SCL_STOP_HOLD_TIME. The acknowledge and the bits read
+/// acknowledge; a byte read is 8 samples with SDA released and a ninth bit driving ACK_VALUE. The rest is as a Feather
+/// ESP32-S3 TFT showed (tools/measurements/s3_i2c): once released, SCL has SCL_WAIT_HIGH_PERIOD cycles to rise, and the
+/// high time of SCL_HIGH_PERIOD cycles begins when they are over and the line is high, so a device that holds SCL low makes
+/// the controller wait. On an idle bus RSTART pulls SDA low at once, then SCL after SCL_START_HOLD_TIME; if SCL was low
+/// already or either line did not fall, or after END, it releases SDA and SCL first and pulls SDA low SCL_RSTART_SETUP_TIME after SCL is high. STOP
+/// raises SCL with SDA low, then SDA after SCL_WAIT_HIGH_PERIOD and SCL_STOP_SETUP_TIME, and is over when SDA is high.
+/// A byte without the acknowledge that its command checks goes on with a STOP. A wait for a line that lasts
+/// 2^SCL_ST_TO cycles raises SCL_ST_TO, and SCL without an edge for 2^(TIME_OUT_VALUE + 1) cycles of a transaction
+/// raises TIME_OUT; the controller goes on waiting until the program resets it. The acknowledge and the bits read
 /// are the line's (<see cref="SdaLine"/>) combined with the answers of <see cref="Devices"/>, so a device on either
-/// answers. Not modeled on the lines: clock stretching (SCL is not read back), arbitration, and the bus clear.
+/// answers. With ARBITRATION_EN, a 1 written that is low on the line releases both lines (ARBITRATION_LOST). A WRITE that finds
+/// the transmit FIFO empty ends the transaction with a STOP (MST_TXFIFO_UDF), and a byte that finds the receive FIFO full is lost.
+/// SCL_SP_CONF's SCL_RST_SLV_EN makes only a STOP, whatever SCL_RST_SLV_NUM is, and stays set, as the Feather showed.
 /// </para>
 /// </summary>
 public sealed class I2c : EspDevice
 {
     public const uint EndDetect = 1u << 3, TransComplete = 1u << 7, Nack = 1u << 10;
+    const uint ByteDone = 1u << 4, TimeOut = 1u << 8, TransStarted = 1u << 9, ArbitrationLost = 1u << 5, TransmitEmpty = 1u << 6, ReceiveOverflow = 1u << 2, Stretched = 1u << 16, StateTimeOut = 1u << 13, StartDetected = 1u << 15;
     // Command opcodes (bits 11 to 13), in the ESP32-S3's numbering.
     const uint OpRestart = 6, OpWrite = 1, OpRead = 3, OpStop = 2, OpEnd = 4;
     // The ESP32-S2's opcodes, in the S3's numbering.
@@ -42,7 +51,12 @@ public sealed class I2c : EspDevice
     readonly uint[] command;
     readonly int Commands;
     readonly bool olderLayout, apbOnly;
+    // SR's STRETCH_CAUSE reads 2 once the receive FIFO has been full with another byte coming.
+    bool receiveFilled;
+    uint transmitRead, receiveRead;
     uint interruptRaw, interruptEnable;
+    // SCL_SP_CONF, whose bit 0 is SCL_RST_SLV_EN.
+    const uint BusClear = 0x80;
     ulong? remaining;
     bool expectAddress, nacked;
     int commandIndex, byteIndex;
@@ -53,6 +67,9 @@ public sealed class I2c : EspDevice
 
     /// <summary>Whether the controller drives its lines bit by bit (see the class summary).</summary>
     public bool OnLines { get; init; }
+
+    /// <summary>The level of the SCL input signal, for <see cref="OnLines"/>; null reads what the controller drives.</summary>
+    public Func<bool>? SclLine { get; set; }
 
     /// <summary>The level of the SDA input signal, for <see cref="OnLines"/>; null reads a released (high) line.
     /// </summary>
@@ -70,8 +87,25 @@ public sealed class I2c : EspDevice
     /// <summary>Called when SCL or SDA may have changed its level, with how long ago, in seconds.</summary>
     public Action<double>? LinesChanged { get; set; }
 
-    // The steps of the command or byte on the lines, at APB ticks; the last one ends it.
-    readonly Queue<(ulong At, Action Step)> lineSteps = new();
+    /// <summary>What the lines' sequence waits for: a number of the controller's clock cycles, then a line's level.</summary>
+    readonly record struct Pause(ulong Cycles, Until Until = Until.Over);
+
+    enum Until { Over, SclHigh, SdaHigh }
+
+    // The transaction on the lines, one pause at a time; null while there is none.
+    IEnumerator<Pause>? sequence;
+    // The pause it is in, when its cycles are over in APB ticks, and when it began.
+    Pause pause;
+    ulong pauseOver, pauseBegan;
+    // Whether the wait for a line has raised SCL_ST_TO, and whether SCL's rest has raised TIME_OUT.
+    bool stateTimedOut, timedOut;
+    // Whether the bus is between a START and a STOP (SR's BUS_BUSY), and SCL's last edge by the controller or a device.
+    bool busBusy, sclWasHigh = true;
+    ulong sclEdge;
+    // SR's SCL_MAIN_STATE_LAST and SCL_STATE_LAST.
+    uint mainState, sclState;
+    const uint StateStart = 1, StateLow = 3, StateRising = 4, StateHigh = 5, StateStop = 6;
+    const uint MainRead = 3, MainWrite = 4, MainSendAck = 5, MainWaitAck = 6, MainEnd = 7;
     // APB ticks at the end of the last Tick.
     ulong now;
     byte lineByte;
@@ -130,8 +164,12 @@ public sealed class I2c : EspDevice
         Array.Clear(command);
         transmit.Clear();
         receive.Clear();
+        transmitRead = receiveRead = 0;
         addressed.Clear();
-        lineSteps.Clear();
+        sequence = null;
+        busBusy = stateTimedOut = timedOut = arbitrationLost = receiveFilled = stopDue = false;
+        lowSpent = 0;
+        mainState = sclState = 0;
         interruptRaw = interruptEnable = 0;
         remaining = null;
         expectAddress = nacked = lineAck = false;
@@ -140,22 +178,38 @@ public sealed class I2c : EspDevice
         LinesChanged?.Invoke(0);
     }
 
-    // RXFIFO_WM (bit 0) and TXFIFO_WM (bit 1) hold while the FIFOs pass FIFO_CONF's thresholds (bits 0 to 4 and 5 to 9).
-    uint Raw => olderLayout ? interruptRaw : interruptRaw | (receive.Count > (registers.Read(0x18) & 0x1F) ? 1u : 0)
-        | (transmit.Count < (registers.Read(0x18) >> 5 & 0x1F) ? 2u : 0);
+    // RXFIFO_WM (bit 0) and TXFIFO_WM (bit 1) rise while the FIFOs pass FIFO_CONF's thresholds (bits 0 to 4 and 5 to 9), and
+    // stay until the program clears them with the FIFOs back within the thresholds.
+    void RefreshWatermarks()
+    {
+        if (olderLayout) return;
+        uint thresholds = registers.Read(0x18);
+        if (receive.Count > (thresholds & 0x1F)) interruptRaw |= 1;
+        if (transmit.Count < (thresholds >> 5 & 0x1F)) interruptRaw |= 2;
+    }
+
+    uint Raw
+    {
+        get
+        {
+            RefreshWatermarks();
+            return interruptRaw;
+        }
+    }
 
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
     public override ulong? NextDeadline =>
-        !OnLines ? remaining : 0 < lineSteps.Count ? Math.Max(1, lineSteps.Peek().At - now) : null;
+        !OnLines ? remaining : null == sequence ? null : pauseOver > now ? pauseOver - now : ClockTicks(LineLatency);
 
     public override uint Read(uint offset) => offset switch
     {
         // SR: RESP_REC (bit 0, clear for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
         // 18 to 23). STRETCH_CAUSE (bits 14 and 15) is 3 without a stretch.
-        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : 3u << 14) | (Active ? 1u << 4 : 0) | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
-        0x14 => ((uint)receive.Count & 0x1F) << 5 | ((uint)transmit.Count & 0x1F) << 15,
-        0x1C => 0 < receive.Count ? receive.Dequeue() : 0u,
+        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : receiveFilled ? 2u << 14 : 3u << 14) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
+        // FIFO_ST: the places in the FIFOs where the next byte is read from and written to.
+        0x14 => receiveRead & 0x1F | (receiveRead + (uint)receive.Count & 0x1F) << 5 | (transmitRead & 0x1F) << 10 | (transmitRead + (uint)transmit.Count & 0x1F) << 15,
+        0x1C => 0 < receive.Count ? TakeReceived() : 0u,
         0x20 => Raw,
         0x28 => interruptEnable,
         0x2C => Raw & interruptEnable,
@@ -169,15 +223,17 @@ public sealed class I2c : EspDevice
         {
             case 0x04:
             {
-                // CTR: FSM_RST (bit 10) and TRANS_START (bit 5) are commands.
-                registers.Write(offset, value & ~(1u << 5 | 1u << 10));
+                // CTR: FSM_RST (bit 10), TRANS_START (bit 5), and the S3 layout's CONF_UPGATE (bit 11) are commands.
+                registers.Write(offset, value & ~(1u << 5 | 1u << 10 | (olderLayout ? 0 : 1u << 11)));
                 if (0 != (value & (1u << 10)))
                 {
                     remaining = null;
                     addressed.Clear();
                     expectAddress = false;
-                    nacked = false;
-                    lineSteps.Clear();
+                    if (!OnLines) nacked = false;
+                    sequence = null;
+                    busBusy = stopDue = false;
+                    lowSpent = 0;
                     SclOut = SdaOut = true;
                     LinesChanged?.Invoke(0);
                 }
@@ -186,19 +242,51 @@ public sealed class I2c : EspDevice
             }
             case 0x18:
                 // FIFO_CONF: TX_FIFO_RST (bit 13) and RX_FIFO_RST (bit 12).
-                if (0 != (value & (1u << 13))) transmit.Clear();
-                if (0 != (value & (1u << 12))) receive.Clear();
+                if (0 != (value & (1u << 13)))
+                {
+                    transmit.Clear();
+                    transmitRead = 0;
+                }
+                if (0 != (value & (1u << 12)))
+                {
+                    receive.Clear();
+                    receiveRead = 0;
+                }
                 registers.Write(offset, value & ~(3u << 12));
                 break;
             case 0x1C:
                 if (32 > transmit.Count) transmit.Enqueue((byte)value);
                 break;
             case 0x24: interruptRaw &= ~value; break;
+            case BusClear when OnLines:
+                if (0 != (value & 1) && 0 == (registers.Read(offset) & 1) && null == sequence)
+                {
+                    interruptRaw |= TransmitEmpty;
+                    sequence = StopOnLines().GetEnumerator();
+                    Advance();
+                }
+                registers.Write(offset, value);
+                break;
             case 0x28: interruptEnable = value; break;
             case >= 0x58 when LastCommand >= offset: command[(offset - 0x58) / 4] = value & ~(1u << 31); break;
             default: registers.Write(offset, value); break;
         }
         return WriteEffect.None;
+    }
+
+    uint TakeReceived()
+    {
+        ++receiveRead;
+        return receive.Dequeue();
+    }
+
+    byte TakeTransmit()
+    {
+        if (0 == transmit.Count) return 0;
+        ++transmitRead;
+        byte value = transmit.Dequeue();
+        RefreshWatermarks();
+        return value;
     }
 
     uint Op => olderLayout ? OlderOpcodes[(command[commandIndex] >> 11) & 7] : (command[commandIndex] >> 11) & 7;
@@ -221,11 +309,6 @@ public sealed class I2c : EspDevice
     void Schedule()
     {
         if (Commands <= commandIndex) { remaining = null; return; }
-        if (OnLines)
-        {
-            ScheduleLines();
-            return;
-        }
         // The S3's period fields are 9 bits, with SCL_WAIT_HIGH_PERIOD in bits 9 to 15 of SCL_HIGH_PERIOD; the S2's are
         // 14 bits (10 for the start and setup times), with SCL_WAIT_HIGH_PERIOD in bits 14 to 27; the classic ESP32's
         // are the S2's without SCL_WAIT_HIGH_PERIOD.
@@ -249,87 +332,281 @@ public sealed class I2c : EspDevice
     void Start()
     {
         if (Active) return;
-        nacked = false;
+        if (!OnLines) nacked = false;
         ++Transactions;
         commandIndex = 0;
         byteIndex = 0;
-        Schedule();
+        if (!OnLines)
+        {
+            Schedule();
+            return;
+        }
+        remaining = 0;
+        arbitrationLost = false;
+        interruptRaw |= TransStarted;
+        sclEdge = now;
+        sclWasHigh = SclHigh;
+        sequence = Transaction().GetEnumerator();
+        Advance();
     }
 
-    /// <summary>The steps of the current command (or of its next byte) on the lines, from now.</summary>
-    void ScheduleLines()
+    bool SclHigh => SclLine?.Invoke() ?? SclOut;
+    bool SdaHigh => SdaLine?.Invoke() ?? SdaOut;
+
+    // Cycles for a line's level to reach the controller, through its filter of 7 cycles (measured: about 10).
+    const ulong LineLatency = 10;
+
+    uint PeriodMask => olderLayout ? 0x3FFFu : 0x1FFu;
+    ulong Period(uint offset) => registers.Read(offset) & PeriodMask;
+    ulong LowCycles => Period(0x00) + 1;
+    ulong HoldCycles => Math.Min(Period(0x30), LowCycles - 1);
+    ulong HighCycles => Period(0x38);
+    ulong RiseCycles => olderLayout ? (registers.Read(0x38) >> 14) & 0x3FFF : (registers.Read(0x38) >> 9) & 127;
+
+    /// <summary>The commands from the first to one that ends the transaction, on the lines.</summary>
+    IEnumerable<Pause> Transaction()
     {
-        remaining = 0;
-        uint mask = olderLayout ? 0x3FFFu : 0x1FFu;
-        ulong low = (registers.Read(0x00) & mask) + 1;
-        uint highRegister = registers.Read(0x38);
-        ulong high = (highRegister & mask) + (olderLayout ? (highRegister >> 14) & 0x3FFF : (highRegister >> 9) & 127);
-        ulong hold = Math.Min(registers.Read(0x30) & mask, low - 1), sample = Math.Min(registers.Read(0x34) & mask, high);
-        ulong start = now;
-        void At(ulong cycles, Action step) => lineSteps.Enqueue((start + ClockTicks(cycles), step));
-        void Bit(ulong at, bool level, Action<bool>? sampled)
+        while (Active && Commands > commandIndex)
         {
-            At(at + hold, () => SdaOut = level);
-            At(at + low, () => SclOut = true);
-            At(at + low + sample, () => sampled?.Invoke(SdaLine?.Invoke() ?? SdaOut));
-            At(at + low + high, () => SclOut = false);
+            uint current = command[commandIndex];
+            int count = (int)(current & 255);
+            uint operation = Op;
+            switch (operation)
+            {
+                case OpRestart:
+                    foreach (Pause step in StartOnLines()) yield return step;
+                    break;
+                case OpWrite when 0 < count && 0 == transmit.Count:
+                    interruptRaw |= TransmitEmpty;
+                    foreach (Pause step in StopOnLines()) yield return step;
+                    interruptRaw |= TransComplete;
+                    remaining = null;
+                    yield break;
+                case OpWrite when 0 < count:
+                    foreach (Pause step in WriteOnLines()) yield return step;
+                    break;
+                case OpRead when byteIndex < count:
+                    foreach (Pause step in ReadOnLines(0 != (current & (1u << 10)))) yield return step;
+                    break;
+                case OpStop:
+                    // A STOP on an idle bus never comes to its end.
+                    while (SclOut) yield return new(1ul << 40);
+                    foreach (Pause step in StopOnLines()) yield return step;
+                    break;
+                case OpEnd:
+                    busBusy = false;
+                    mainState = MainEnd;
+                    break;
+            }
+            if (arbitrationLost)
+            {
+                SclOut = SdaOut = true;
+                // The other controller's STOP ends the transaction.
+                yield return new(LineLatency, Until.SdaHigh);
+                busBusy = false;
+                interruptRaw |= TransComplete;
+                remaining = null;
+                yield break;
+            }
+            // A byte written has been taken at the acknowledge's sample.
+            if (OpWrite != operation || 0 == count) Step();
+            if (!stopDue) continue;
+            // The byte was not acknowledged.
+            stopDue = false;
+            foreach (Pause step in StopOnLines()) yield return step;
+            if (Commands > commandIndex && OpStop == Op) command[commandIndex] |= 1u << 31;
+            interruptRaw |= TransComplete;
+            remaining = null;
         }
-        uint c = command[commandIndex];
-        ulong end = 0;
-        switch (Op)
+        remaining = null;
+    }
+
+    // SR's ARB_LOST: another controller holds SDA low under a 1.
+    bool arbitrationLost;
+
+    // Set when the acknowledge that a WRITE checks was missing.
+    bool stopDue;
+
+    // The cycles of the low time that are over already, after a START.
+    ulong lowSpent;
+
+    /// <summary>SCL low for its period, with SDA changing after its hold time, then released.</summary>
+    IEnumerable<Pause> LowTime(bool data)
+    {
+        SclOut = false;
+        sclState = StateLow;
+        ulong hold = HoldCycles - Math.Min(HoldCycles, lowSpent), rest = LowCycles - Math.Max(HoldCycles, lowSpent);
+        lowSpent = 0;
+        yield return new(hold);
+        SdaOut = data;
+        yield return new(rest);
+        SclOut = true;
+        sclState = StateRising;
+    }
+
+    /// <summary>A bit from SCL's fall to the end of its high time; <paramref name="sampled"/> takes SDA's level.</summary>
+    IEnumerable<Pause> Bit(bool data, Action<bool>? sampled = null, bool last = false, bool arbitrates = false)
+    {
+        foreach (Pause step in LowTime(data)) yield return step;
+        if (last) interruptRaw |= ByteDone;
+        ulong rise = RiseCycles, high = HighCycles, sample = Math.Min(Period(0x34), rise + high);
+        if (arbitrates && data)
         {
-            case OpWrite when byteIndex < (c & 255):
+            yield return new(LineLatency, Until.SclHigh);
+            if (!SdaHigh)
             {
-                lineByte = 0 < transmit.Count ? transmit.Dequeue() : (byte)0;
-                byte value = lineByte;
-                for (int bit = 0; 8 > bit; ++bit) Bit((ulong)bit * (low + high), 0 != (value & (0x80 >> bit)), null);
-                Bit(8 * (low + high), true, level => lineAck = !level);
-                end = 9 * (low + high);
-                break;
+                arbitrationLost = true;
+                interruptRaw |= ArbitrationLost;
+                yield break;
             }
-            case OpRead when byteIndex < (c & 255):
-            {
-                lineByte = 0;
-                for (int bit = 0; 8 > bit; ++bit)
-                {
-                    int shift = 7 - bit;
-                    Bit((ulong)bit * (low + high), true, level => { if (level) lineByte |= (byte)(1 << shift); });
-                }
-                // ACK_VALUE (bit 10): 0 acknowledges.
-                Bit(8 * (low + high), 0 != (c & (1u << 10)), null);
-                end = 9 * (low + high);
-                break;
-            }
-            case OpRestart:
-            {
-                ulong setup = registers.Read(0x44) & mask, startHold = registers.Read(0x40) & mask;
-                ulong at = 0;
-                if (!SclOut)
-                {
-                    At(hold, () => SdaOut = true);
-                    At(low, () => SclOut = true);
-                    at = low;
-                }
-                At(at + setup, () => SdaOut = false);
-                end = at + setup + startHold;
-                At(end, () => SclOut = false);
-                break;
-            }
-            case OpStop:
-            {
-                ulong setup = registers.Read(0x4C) & mask, stopHold = registers.Read(0x48) & mask;
-                At(hold, () => SdaOut = false);
-                At(low, () => SclOut = true);
-                At(low + setup, () => SdaOut = true);
-                end = low + setup + stopHold;
-                break;
-            }
+            (rise, sample) = (rise - Math.Min(rise, LineLatency), sample - Math.Min(sample, LineLatency));
         }
-        At(end, () =>
+        if (sample <= rise)
         {
+            // SDA is sampled a time after SCL has risen, which is mostly within the wait.
+            yield return new(sample, Until.SclHigh);
+            sampled?.Invoke(SdaHigh);
+            yield return new(rise - sample, Until.SclHigh);
+            sclState = StateHigh;
+            yield return new(high);
+        }
+        else
+        {
+            yield return new(rise, Until.SclHigh);
+            sclState = StateHigh;
+            yield return new(sample - rise);
+            sampled?.Invoke(SdaHigh);
+            yield return new(rise + high - sample);
+        }
+        SclOut = false;
+        sclState = StateLow;
+    }
+
+    IEnumerable<Pause> StartOnLines()
+    {
+        bool first = SclOut;
+        while (true)
+        {
+            if (!first)
+            {
+                foreach (Pause step in LowTime(true)) yield return step;
+                yield return new(RiseCycles, Until.SclHigh);
+                yield return new(Period(0x44));
+            }
+            first = false;
+            sclState = StateStart;
+            SdaOut = false;
+            yield return new(Period(0x40));
+            bool wasHigh = SclHigh;
+            SclOut = false;
+            yield return new(LineLatency);
+            lowSpent = LineLatency;
+            // Without a fall of SCL while SDA is low there was no START: the controller makes it again as a repeated one.
+            if (!wasHigh || SclHigh || SdaHigh) continue;
+            sclState = StateLow;
+            busBusy = true;
+            interruptRaw |= StartDetected;
+            yield break;
+        }
+    }
+
+    IEnumerable<Pause> StopOnLines()
+    {
+        foreach (Pause step in LowTime(false)) yield return step;
+        yield return new(RiseCycles, Until.SclHigh);
+        sclState = StateStop;
+        yield return new(Period(0x4C));
+        SdaOut = true;
+        yield return new(0, Until.SdaHigh);
+        busBusy = false;
+    }
+
+    IEnumerable<Pause> WriteOnLines()
+    {
+        lineByte = TakeTransmit();
+        mainState = MainWrite;
+        bool lowestFirst = 0 != (registers.Read(0x04) & (1u << 6)), arbitrates = 0 != (registers.Read(0x04) & (1u << 9));
+        for (int bit = 0; 8 > bit; ++bit)
+        {
+            bool one = 0 != (lineByte & (lowestFirst ? 1 << bit : 0x80 >> bit));
+            foreach (Pause step in Bit(one, arbitrates: arbitrates)) yield return step;
+            if (arbitrationLost) yield break;
+        }
+        mainState = MainWaitAck;
+        foreach (Pause step in Bit(true, level =>
+        {
+            lineAck = !level;
             Step();
-            if (Active) Schedule();
-        });
+        }, true)) yield return step;
+    }
+
+    IEnumerable<Pause> ReadOnLines(bool acknowledge)
+    {
+        lineByte = 0;
+        mainState = MainRead;
+        bool lowestFirst = 0 != (registers.Read(0x04) & (1u << 7));
+        for (int bit = 0; 8 > bit; ++bit)
+        {
+            int weight = lowestFirst ? 1 << bit : 0x80 >> bit;
+            foreach (Pause step in Bit(true, level => { if (level) lineByte |= (byte)weight; })) yield return step;
+        }
+        mainState = MainSendAck;
+        // ACK_VALUE (bit 10): 0 acknowledges.
+        foreach (Pause step in Bit(acknowledge, null, true)) yield return step;
+    }
+
+    /// <summary>Goes on to the sequence's next pause.</summary>
+    void Advance()
+    {
+        if (!sequence!.MoveNext())
+        {
+            sequence = null;
+            return;
+        }
+        pause = sequence.Current;
+        pauseBegan = now;
+        pauseOver = now + (0 < pause.Cycles ? ClockTicks(pause.Cycles) : 0);
+        stateTimedOut = false;
+    }
+
+    /// <summary>Whether the line has the level that the sequence waits for; if it did not at once, after the time a change takes to
+    /// reach the controller.</summary>
+    bool Reached()
+    {
+        bool reached = pause.Until switch
+        {
+            Until.SclHigh => SclHigh,
+            Until.SdaHigh => SdaHigh,
+            _ => true,
+        };
+        if (!reached) pauseOver = now + ClockTicks(LineLatency);
+        return reached;
+    }
+
+    void WatchScl()
+    {
+        if (SclHigh == sclWasHigh) return;
+        sclWasHigh = !sclWasHigh;
+        sclEdge = now;
+        timedOut = false;
+    }
+
+    // SCL_ST_TIME_OUT (0x78, bits 0 to 4), and TO's TIME_OUT_VALUE (bits 0 to 4) and TIME_OUT_EN (bit 5). The older layout has
+    // neither in these places.
+    void WatchTime()
+    {
+        if (olderLayout) return;
+        if (!stateTimedOut && Until.Over != pause.Until && now >= pauseBegan + ClockTicks(1ul << (int)Math.Min(23, registers.Read(0x78) & 31)))
+        {
+            stateTimedOut = true;
+            interruptRaw |= StateTimeOut;
+        }
+        uint limit = registers.Read(0x0C);
+        if (!timedOut && busBusy && 0 != (limit & (1u << 5)) && now >= sclEdge + ClockTicks(2ul << (int)(limit & 31)))
+        {
+            timedOut = true;
+            interruptRaw |= TimeOut;
+        }
     }
 
     public override void Tick(ulong ticks)
@@ -337,14 +614,19 @@ public sealed class I2c : EspDevice
         if (OnLines)
         {
             ulong end = now + ticks;
-            while (0 < lineSteps.Count && lineSteps.Peek().At <= end)
+            WatchScl();
+            while (null != sequence && pauseOver <= end)
             {
-                var (at, step) = lineSteps.Dequeue();
-                now = Math.Max(now, at);
+                now = Math.Max(now, pauseOver);
+                if (!Reached()) continue;
                 var before = (SclOut, SdaOut);
-                step();
-                if (before != (SclOut, SdaOut)) LinesChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
+                Advance();
+                if (before == (SclOut, SdaOut)) continue;
+                LinesChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
+                WatchScl();
             }
+            now = end;
+            if (null != sequence) WatchTime();
             now = end;
             return;
         }
@@ -372,7 +654,7 @@ public sealed class I2c : EspDevice
                 break;
             case OpWrite when byteIndex < count:
             {
-                byte b = OnLines ? lineByte : 0 < transmit.Count ? transmit.Dequeue() : (byte)0;
+                byte b = OnLines ? lineByte : TakeTransmit();
                 bool ack = OnLines && lineAck;
                 if (expectAddress)
                 {
@@ -389,13 +671,21 @@ public sealed class I2c : EspDevice
                 // ACK_CHECK_EN (bit 8): a missing acknowledge ends the transaction.
                 if (!ack && 0 != (c & (1u << 8)))
                 {
-                    nacked = true;
                     interruptRaw |= Nack;
                     command[commandIndex] |= 1u << 31;
                     addressed.Clear();
+                    if (OnLines)
+                    {
+                        ++commandIndex;
+                        stopDue = true;
+                        return;
+                    }
+                    nacked = true;
                     remaining = null;
                     return;
                 }
+                // RESP_REC gives the level of the acknowledges that no command checks, as measured.
+                if (OnLines && 0 == (c & (1u << 8))) nacked = !ack;
                 if (++byteIndex < count) return;
                 break;
             }
@@ -406,6 +696,11 @@ public sealed class I2c : EspDevice
                 byte b = OnLines ? lineByte : (byte)0xFF;
                 foreach (var device in addressed) b &= device.Read(more);
                 if (32 > receive.Count) receive.Enqueue(b);
+                else if (OnLines)
+                {
+                    interruptRaw |= ReceiveOverflow | Stretched;
+                    receiveFilled = true;
+                }
                 if (++byteIndex < count) return;
                 break;
             }
