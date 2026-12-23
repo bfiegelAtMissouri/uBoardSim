@@ -259,8 +259,8 @@ public static class ModuleCatalog
                     Temperature(25),
                 ],
                 "I2C address 0x68, or 0x69 with AD0 high (the module pulls AD0 low). It sleeps after power-up until " +
-                "PWR_MGMT_1 wakes it. INT signals each new sample as INT_PIN_CFG and INT_ENABLE set it. XDA and XCL are not " +
-                "modeled." + I2cNote),
+                "PWR_MGMT_1 wakes it. INT signals new samples, motion, free fall, and a full FIFO as INT_PIN_CFG and INT_ENABLE " +
+                "set it. XDA and XCL are not modeled." + I2cNote),
             new(Row("bmp180", "BMP180 pressure sensor (GY-68)", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     Temperature(),
