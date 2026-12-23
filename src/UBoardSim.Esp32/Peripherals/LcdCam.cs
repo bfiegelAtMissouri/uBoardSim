@@ -23,7 +23,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// </summary>
 public sealed class LcdCam : EspDevice
 {
-    const uint LcdClock = 0x00, CamControl = 0x04, CamControl1 = 0x08, LcdUser = 0x14, LcdMisc = 0x18, LcdControl = 0x1C;
+    const uint LcdClock = 0x00, CamControl = 0x04, CamControl1 = 0x08, LcdUser = 0x14, LcdMisc = 0x18, LcdRgbYuv = 0x10, LcdControl = 0x1C;
     const uint LcdControl1 = 0x20, LcdCommand = 0x28, IntEna = 0x64, IntRaw = 0x68, IntSt = 0x6C, IntClr = 0x70, Date = 0xFC;
 
     public const uint LcdVsync = 1, LcdTransDone = 2, CamVsync = 4;
@@ -112,6 +112,7 @@ public sealed class LcdCam : EspDevice
                 if (0 != (value & (1u << 27))) Start();
                 else if (RgbMode) rgbRunning = false;
                 break;
+            case LcdRgbYuv: registers.Write(offset, value & 0xFFF0_0000); break;
             default: registers.Write(offset, value); break;
         }
         return WriteEffect.None;

@@ -43,8 +43,9 @@ public sealed class Systimer : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Systimer;
 
-    /// <summary>The cores a debugger holds halted, a bit each. A unit whose stall bit for one of them is set stands still, as on an
-    /// ESP32-C3 and an ESP32-C6 (tools/measurements/halted_chips), so time in the program does not pass at a breakpoint.</summary>
+    /// <summary>The cores a debugger holds halted or the program stalls, a bit each. A unit whose stall bit for one of them is set stands
+    /// still, as on an ESP32-C3 and an ESP32-C6 that a debugger halts (tools/measurements/halted_chips), so time in the program does not
+    /// pass at a breakpoint, and as on an ESP32-S3 with core 0 stalled (tools/measurements/s3_clock_gates).</summary>
     public uint HaltedCores { get; set; }
 
     bool Counts(int u)
@@ -427,9 +428,13 @@ public sealed class TimerGroup : EspDevice
     /// time spent in it goes on until the 32-bit count comes round.</summary>
     ulong WatchdogLeft => Math.Max(1, watchdogHold[watchdogStage]) is var hold && hold > watchdogHeld ? hold - watchdogHeld : (1ul << 32) - watchdogHeld + hold;
 
+    /// <summary>Whether the group has no clock: its timers and its watchdog stand.</summary>
+    public bool Stopped { get; set; }
+
     public override void Tick(ulong apbTicks)
     {
         now += apbTicks;
+        if (Stopped) return;
         for (int i = 0; Timers > i; ++i)
         {
             int bit = i;
@@ -483,6 +488,7 @@ public sealed class TimerGroup : EspDevice
     {
         get
         {
+            if (Stopped) return null;
             ulong? a = timers[0].Deadline(RateOf(timers[0])), b = 1 < Timers ? timers[1].Deadline(RateOf(timers[1])) : null;
             ulong? best = null == a ? b : null == b ? a : Math.Min(a.Value, b.Value);
             if (WatchdogOn && WatchdogActs(watchdogStage))

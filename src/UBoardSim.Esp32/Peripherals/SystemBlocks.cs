@@ -169,6 +169,18 @@ public sealed class SystemRegisters : EspDevice
     /// <summary>As <see cref="PeripheralReset0"/>, for SYSTEM_PERIP_RST_EN1 (0x24).</summary>
     public Action<uint>? PeripheralReset1 { get; set; }
 
+    /// <summary>SYSTEM_PERIP_CLK_EN0 (0x18) or 1 (0x1C).</summary>
+    public uint ClocksOn(int register) => Ram.Read(PeripheralClocks + 4 * (uint)register);
+
+    /// <summary>Called after a write to SYSTEM_PERIP_CLK_EN0 or 1.</summary>
+    public Action? ClocksChanged { get; set; }
+
+    const uint PeripheralClocks = 0x18, RsaPower = 0x40;
+
+    /// <summary>Whether RSA's memory has no power: SYSTEM_RSA_PD_CTRL's RSA_MEM_PD (bit 0, set after a reset) unless RSA_MEM_FORCE_PU
+    /// (bit 1), or RSA_MEM_FORCE_PD (bit 2).</summary>
+    public bool RsaPoweredDown => Ram.Read(RsaPower) is var power && (1 == (power & 3) || 0 != (power & 4));
+
     public override WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
@@ -179,6 +191,7 @@ public sealed class SystemRegisters : EspDevice
         if (0x20 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset0?.Invoke(value & ~Ram.Read(offset));
         if (0x24 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset1?.Invoke(value & ~Ram.Read(offset));
         Ram.Set(offset, SystemClockConfig == offset ? CrystalFrequency | value & 0xFFF : value);
+        if (PeripheralClocks == offset || PeripheralClocks + 4 == offset) ClocksChanged?.Invoke();
         return WriteEffect.None;
     }
 

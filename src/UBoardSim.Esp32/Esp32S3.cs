@@ -257,7 +257,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         bool debugging = Execution.Attached;
         if (debugging || Cores[0].Bus is XtensaWatchingBus) XtensaDebugSupport.UpdateWatching(Cores, Execution);
         bool halted = Execution.Halted;
-        Bus.Peripherals.Systimer.HaltedCores = halted ? 3u : 0;
+        Bus.Peripherals.Systimer.HaltedCores = halted ? 3u : (Bus.Peripherals.Rtc.Stalled(0) ? 1u : 0) | (Bus.Peripherals.Rtc.Stalled(1) ? 2u : 0);
         var core1State = StateOf(1);
         if (CoreState.Reset == core1State) Cores[1].Reset();
         if (Bus.InterruptsDirty) UpdateInterruptLines();

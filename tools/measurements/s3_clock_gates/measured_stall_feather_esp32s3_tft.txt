@@ -1,0 +1,10 @@
+S3StallTimer
+runs, no bits, conf ff800000: unit 0 32049, unit 1 32035, timer 2001
+runs, all bits, conf ff800000: unit 0 32020, unit 1 32019, timer 2001
+stalled, no bits, conf ff800000: unit 0 32020, unit 1 32019, timer 2002
+stalled, bits 1, conf ff800000: unit 0 32019, unit 1 32019, timer 2001
+stalled, bits 2, conf ff800000: unit 0 32019, unit 1 0, timer 2001
+stalled, bits 4, conf ff800000: unit 0 32019, unit 1 32019, timer 2001
+stalled, bits 8, conf ff800000: unit 0 0, unit 1 32019, timer 2001
+stalled, bits f, conf ff800000: unit 0 0, unit 1 0, timer 2001
+end

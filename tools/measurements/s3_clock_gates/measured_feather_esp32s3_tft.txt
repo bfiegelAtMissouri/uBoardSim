@@ -1,0 +1,27 @@
+S3ClockGates
+bit 15: counts 1001 in 1 ms, 1 with its clock off, 1001 after
+bit 11: counts 1000 in 1 ms, 1000 with its clock off, 1001 after
+bit 29: counts 16010 in 1 ms, 16012 with its clock off, 16009 after
+CPU at 40 MHz / 1, 40000 cycles: timer 502, on the crystal 501, LEDC 502, system timer 16072
+CPU at 40 MHz / 2, 40000 cycles: timer 502, on the crystal 1001, LEDC 501, system timer 32107
+CPU at 40 MHz / 4, 40000 cycles: timer 501, on the crystal 2002, LEDC 501, system timer 64189
+UART1: on 123, off 123, written 123, on again 123
+SPI2: on 12345678, off 12345678, written 12345678, on again 12345678
+I2C0: on 55, off 55, written 55, on again 55
+RMT: on 400040, off 400040, written 400040, on again 400040
+PCNT: on 1234, off 1234, written 1234, on again 1234
+LEDC: on 123, off 123, written 123, on again 123
+TIMG1: on 1111, off 1111, written 1111, on again 1111
+SPI3: on 12345678, off 12345678, written 12345678, on again 12345678
+MCPWM0: on 1234, off 1234, written 1234, on again 1234
+I2C1: on 55, off 55, written 55, on again 55
+MCPWM1: on 1234, off 1234, written 1234, on again 1234
+I2S0: on 123, off 123, written 123, on again 123
+I2S1: on 123, off 123, written 123, on again 123
+SYSTIMER: on 1111, off 1111, written 1111, on again 1111
+AES: on 1111, off 1111, written 1111, on again 1111
+SHA: on 1111, off 0, written 0, on again 1111
+RSA: on 0, off 0, written 0, on again 0
+SDHOST: on 200, off 200, written 200, on again 200
+UART2: on 123, off 123, written 123, on again 123
+end

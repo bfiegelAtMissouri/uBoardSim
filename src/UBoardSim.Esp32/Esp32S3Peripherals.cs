@@ -388,11 +388,32 @@ public sealed class Esp32S3Peripherals
         ];
         foreach (var (_, device) in resettable.Concat(resettable1)) device.ModuleReset();
         foreach (EspDevice device in new EspDevice[] { Spi0, Spi1, UsbSerialJtag }) device.ModuleReset();
+        foreach (var (register, bit, device) in resettable.Select(r => (0, r.Bit, r.Device)).Concat(resettable1.Select(r => (1, r.Bit, r.Device)))
+            .Concat([(1, 1, (EspDevice)Aes), (1, 2, Sha), (1, 3, Rsa), (1, 7, SdHost)]))
+            foreach (var e in entries.Where(e => device == e.Device)) clockEnable[e.Block] = (register, 1u << bit);
+        System.ClocksChanged = () =>
+        {
+            TimerGroup[0].Stopped = Unclocked(TimerGroup0Block);
+            TimerGroup[1].Stopped = Unclocked(TimerGroup0Block + 1);
+        };
         System.PeripheralReset0 = bits => Reset(resettable, bits);
         System.PeripheralReset1 = bits => Reset(resettable1, bits);
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
+
+    const uint TimerGroup0Block = 0x1F, ShaBlock = 0x3B, RsaBlock = 0x3C;
+
+    // The bit of SYSTEM_PERIP_CLK_EN0 or 1 that gives a block's peripheral its clock; a mask of 0 where no bit does.
+    readonly (int Register, uint Mask)[] clockEnable = new (int, uint)[256];
+
+    /// <summary>Whether the program has stopped the clock of a block's peripheral. Its registers then read what they held and take no
+    /// writes, SHA's read 0, and the timer groups stand; LEDC's and the system timer's counters go on (tools/measurements/s3_clock_gates).
+    /// </summary>
+    bool Unclocked(uint block) => 256 > block && clockEnable[block] is (var register, > 0 and var mask) && 0 == (System.ClocksOn(register) & mask);
+
+    /// <summary>Whether a block reads 0: SHA without its clock, and RSA without power for its memory.</summary>
+    bool Unreadable(uint block) => ShaBlock == block && Unclocked(block) || RsaBlock == block && System.RsaPoweredDown;
 
     static void Reset((int Bit, EspDevice Device)[] devices, uint bits)
     {
@@ -430,12 +451,14 @@ public sealed class Esp32S3Peripherals
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (0xC2 == block) InterruptMatrix.Status = (uint[])SourceStatus().Clone();
+        if (Unreadable(block)) return 0;
         return Version(address) ?? (Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset));
     }
 
     public void Write32(uint address, uint value)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (Unclocked(block) || RsaBlock == block && System.RsaPoweredDown) return;
         if (Find(block, offset) is { } e)
         {
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;

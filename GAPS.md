@@ -189,13 +189,14 @@ which a simulator can provide in place of a hardware debugger.
   debugger"). Missing: the callers of the function that is stopped, stepping into the student's other modules and
   Adafruit's libraries, changing a variable, expressions in Watch, variables from a block that has ended, conditional
   breakpoints, and the Feather's own window.
-- **D6. Espressif chips while halted.** A halt stops the cores; the system timer's units stop too when the program has set
-  their stall bits, as ESP-IDF does, the other peripherals run on, and the RISC-V chips' mpccr goes on, as measured on an ESP32-C3
-  and an ESP32-C6 over their USB JTAG (`tools/measurements/halted_chips`). The Xtensa chips' CCOUNT stops here; whether a real one's
-  does was not measured. Espressif's OpenOCD also enables the
-  ESP32-S2's, ESP32-S3's, and ESP32-C3's super watchdog auto-feed at a halt; the simulator has no super watchdog. A
-  step can enter an interrupt handler. GDB's `load` does not program the flash. The ESP32-C3's debug mode CSRs (dcsr,
-  dpc, dscratch) are not in its target description, since the core does not have them.
+- **D6. Espressif chips while halted.** A halt stops the cores; the system timer's units stop too when the program has
+  set their stall bits, as ESP-IDF does, the other peripherals run on, and the RISC-V chips' mpccr goes on, as measured
+  on an ESP32-C3 and an ESP32-C6 over their USB JTAG (`tools/measurements/halted_chips`). An ESP32-S3's units stop the
+  same way while the program stalls a core (`tools/measurements/s3_clock_gates`). The Xtensa chips' CCOUNT stops at a
+  halt here; whether a real one's does was not measured. Espressif's OpenOCD also enables the ESP32-S2's, ESP32-S3's,
+  and ESP32-C3's super watchdog auto-feed at a halt; the simulator has no super watchdog. A step can enter an interrupt
+  handler. GDB's `load` does not program the flash. The ESP32-C3's debug mode CSRs (dcsr, dpc, dscratch) are not in its
+  target description, since the core does not have them.
 
 ## ATmega328P family and ATmega2560
 
@@ -779,14 +780,18 @@ measurement; the others follow from the manual and the headers.
   the division and square root sequences too (`tools/measurements/s3_float`). Left: what FCR's enable bits (2 to 6) do was not
   tried, and here they do nothing. The classic ESP32's LX6 cores follow the same rules, unmeasured there.
 - **S3-6. Clocks.** The CPU and APB clocks follow SYSTEM_SYSCLK_CONF and SYSTEM_CPU_PER_CONF (Tables 7.2-2 and 7.2-4),
-  and a sketch that selects 240, 160, 80, 40, 20, and 10 MHz (`tests/Sketches/CpuSpeeds`) counts the cycles each
-  gives, as a real Feather does (`tools/measurements/cpu_speeds`). Left: a peripheral that takes another clock than APB (the crystal, or the PLL's
-  160 MHz) slows with APB when the CPU leaves the PLL, except a UART or I2C controller; an APB clock that does not divide
-  240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz is fixed. The RTC slow clock follows RTC_CNTL's
-  choice, with RC_SLOW_CLK at its nominal 136 kHz (section 7.2.3); a Feather's own start-up calibration found 141.9 kHz,
-  and the oscillator's spread and drift are not modeled. No board has a 32 kHz crystal, so that clock never runs. The timer groups' RTC calibration
-  takes the time of the cycles it counts.  A peripheral whose clock SYSTEM_PERIP_CLK_EN0 or
-  1 gates keeps running and answering.
+  and a sketch that selects 240, 160, 80, 40, 20, and 10 MHz (`tests/Sketches/CpuSpeeds`) counts the cycles each gives,
+  as a real Feather does (`tools/measurements/cpu_speeds`). Left: a peripheral that takes another clock than APB (the
+  crystal, or the PLL's 160 MHz) slows with APB when the CPU leaves the PLL, except a UART or I2C controller; an APB
+  clock that does not divide 240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz is fixed. The RTC slow
+  clock follows RTC_CNTL's choice, with RC_SLOW_CLK at its nominal 136 kHz (section 7.2.3); a Feather's own start-up
+  calibration found 141.9 kHz, and the oscillator's spread and drift are not modeled. No board has a 32 kHz crystal, so
+  that clock never runs. The timer groups' RTC calibration takes the time of the cycles it counts.  Without its clock
+  (SYSTEM_PERIP_CLK_EN0 and 1) a peripheral's registers keep their values and take no writes, SHA's and those of an RSA
+  without power for its memory read 0, and the timer groups' timers and watchdogs stand, as on a Feather, whose LEDC
+  timers and system timer go on (`tools/measurements/s3_clock_gates`). What the other peripherals do with work under way
+  when their clock stops is not measured; here they finish it. HMAC, the digital signature, and USB-OTG ignore their
+  clock bits.
 - **S3-7. Resets, SYSTEM, and the boot mode.** A CPU reset (RTC_CNTL_SW_PROCPU_RST, and the CPU reset
   stage of a timer group watchdog or of the RTC watchdog) leaves the peripherals and the memory as they are, as on a
   Feather (tools/measurements/s3_sleep), but it resets both cores, where section 7.1.3's resets only its own, whatever
@@ -1656,7 +1661,7 @@ What the simulator's own code still needs, first to last:
    circuit or another board family meets them.
 8. The e-paper display (P1).
 9. The newer AVR chips (P4), the ATmega4809 first.
-10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, once a board is at hand; then the other S2 entries.
+10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

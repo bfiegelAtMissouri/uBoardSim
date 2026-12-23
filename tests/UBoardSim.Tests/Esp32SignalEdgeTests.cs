@@ -22,6 +22,7 @@ public class Esp32SignalEdgeTests
     {
         var chip = new Esp32S3Peripherals([1, 2, 3, 4, 5, 6]);
         chip.Write32(0x600C_0060, 1u << 10); // the PLL clocks the chip, and APB runs at 80 MHz
+        foreach (uint clocks in new[] { 0x600C_0018u, 0x600C_001Cu }) chip.Write32(clocks, uint.MaxValue);
         return chip;
     }
 

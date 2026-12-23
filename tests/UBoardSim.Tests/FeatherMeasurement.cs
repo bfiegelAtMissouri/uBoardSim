@@ -19,9 +19,16 @@ static class FeatherMeasurement
     /// The test is skipped without the sketch or the mask ROM.</summary>
     public static List<string> Run(string variable, string first)
     {
-        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF"), program = Environment.GetEnvironmentVariable(variable);
-        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32S3_ROM_ELF does not name the mask ROM.");
+        string? program = Environment.GetEnvironmentVariable(variable);
         Assert.SkipUnless(null != program && File.Exists(program), $"{variable} does not name the built sketch.");
+        return RunProgram(program!, first);
+    }
+
+    /// <summary>As <see cref="Run"/>, for a program by its path.</summary>
+    public static List<string> RunProgram(string program, string first)
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32S3_ROM_ELF does not name the mask ROM.");
         byte[] romImage = File.ReadAllBytes(rom!);
         var project = new Project();
         project.Parts.Add(new PartInstance { Id = "board", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = program });

@@ -148,7 +148,7 @@ public static class Esp32S2SarAdc
 /// </summary>
 public sealed class DigitalAdc : EspDevice
 {
-    const uint Control = 0x00, Control2 = 0x04, PatternTable1 = 0x18, PatternTable2 = 0x28, DmaConf = 0x6C, ClockConf = 0x70;
+    const uint Control = 0x00, Control2 = 0x04, FilterControl1 = 0x08, PatternTable1 = 0x18, PatternTable2 = 0x28, DmaConf = 0x6C, ClockConf = 0x70;
 
     readonly RegRam registers = new();
     readonly int[] pointer = new int[2];
@@ -192,7 +192,7 @@ public sealed class DigitalAdc : EspDevice
 
     public override WriteEffect Write(uint offset, uint value)
     {
-        registers.Write(offset, value);
+        registers.Write(offset, FilterControl1 == offset ? value & 0xFC00_0000 : value);
         if (Control == offset)
         {
             // SARn_PATT_P_CLEAR (bits 23 and 24) restart the pattern tables.
