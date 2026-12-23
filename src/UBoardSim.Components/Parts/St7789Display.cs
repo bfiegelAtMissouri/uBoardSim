@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: Sitronix ST7789V datasheet, system function commands (SWRESET, SLPIN, SLPOUT, NORON, INVOFF, INVON,
 // DISPOFF, DISPON, CASET, RASET, RAMWR, MADCTL, COLMOD) and their reset values. For the reads: ILI9341 data sheet V1.11
-// (Ilitek), sections 7.1.7 and 8.2; for vertical scrolling: its sections 8.2.26, 8.2.30, and 9.2.2.
+// (Ilitek), sections 7.1.7, 7.1.10, and 8.2; for vertical scrolling: its sections 8.2.26, 8.2.30, and 9.2.2; for partial
+// and idle mode: its sections 8.2.12, 8.2.13, 8.2.25, 8.2.31, 8.2.32, and 8.3.7.
 // 0xD9, which the data sheet lacks, is as Adafruit_ILI9341 uses it.
 
 namespace UBoardSim.Components;
@@ -24,9 +25,15 @@ namespace UBoardSim.Components;
 /// <see cref="PanelNeedsInversion"/> false, shows memory mirrored left to right, the orientation in which
 /// Adafruit_ILI9341 rotation 0 (MADCTL MX set) draws its (0, 0) pixel at the top left.
 /// <para>
-/// An ILI9341 module (<see cref="Readable"/>) answers on MISO after a read command: the power mode, MADCTL, pixel format,
-/// image format, self-diagnosis, and ID4 (0x9341) commands, from the byte that 0xD9 names, and RAMRD, a byte that means
-/// nothing and then red, green, and blue for each pixel in the window.
+/// An ILI9341 module (<see cref="Readable"/>) answers on MISO after a read command: its settings and ID4 (0x9341), from the
+/// byte that 0xD9 names, and RAMRD, a byte that means nothing and then red, green, and blue for each pixel in the window. The
+/// identification (0x04) and the status (0x09) come after one dummy clock, so a program that reads whole bytes gets them one
+/// bit late, unless 0xD9 names a byte. The level at the dummy clock, which the data sheet does not give, is taken as low.
+/// </para>
+/// <para>
+/// It also has partial mode, whose rows outside the partial area are white (the data sheet's default, no voltage on a
+/// normally white panel, is taken for every setting of 0xB6), idle mode's 8 colors, and a SWRESET that keeps MADCTL, COLMOD,
+/// and the least brightness of the backlight control.
 /// </para>
 /// </remarks>
 public sealed class St7789Display : ISpiDevice
@@ -36,6 +43,15 @@ public sealed class St7789Display : ISpiDevice
         DISPOFF = 0x28, DISPON = 0x29, CASET = 0x2A, RASET = 0x2B, RAMWR = 0x2C, MADCTL = 0x36, COLMOD = 0x3A,
         VSCRDEF = 0x33, VSCRSADD = 0x37, RAMRD = 0x2E, ReadPowerMode = 0x0A, ReadMadctl = 0x0B, ReadPixelFormat = 0x0C, ReadImageFormat = 0x0D,
         ReadSelfDiagnosis = 0x0F, ReadId4 = 0xD3, ReadIndex = 0xD9;
+
+    // Commands of the ILI9341 modules only
+    private const byte ReadIdentification = 0x04, ReadStatus = 0x09, ReadSignalMode = 0x0E, PTLON = 0x12, PLTAR = 0x30, TEOFF = 0x34, TEON = 0x35,
+        IDMOFF = 0x38, IDMON = 0x39, WriteBrightness = 0x51, ReadBrightness = 0x52, WriteControl = 0x53, ReadControl = 0x54,
+        WriteAdaptiveBrightness = 0x55, ReadAdaptiveBrightness = 0x56, WriteLeastBrightness = 0x5E, ReadLeastBrightness = 0x5F,
+        ReadId1 = 0xDA, ReadId2 = 0xDB, ReadId3 = 0xDC;
+
+    /// <summary>The identification bytes of a chip whose one-time memory holds none.</summary>
+    private const byte Id1 = 0x00, Id2 = 0x80, Id3 = 0x00;
 
     // MADCTL bits
     private const byte MY = 0x80, MX = 0x40, MV = 0x20, ML = 0x10, BGR = 0x08;
@@ -50,6 +66,9 @@ public sealed class St7789Display : ISpiDevice
     private int column, row;
     private int topFixedRows, scrollRows, bottomFixedRows, scrollStart;
     private bool scrolling;
+    private int partialStart, partialEnd;
+    private bool partial, idle, tearingLine, tearingBothBlankings;
+    private byte brightness, brightnessControl, adaptiveBrightness, leastBrightness;
     private readonly List<byte> pixelBytes = [];
 
     /// <summary>What the module sends for the read command under way, one byte at a time.</summary>
@@ -156,8 +175,28 @@ public sealed class St7789Display : ISpiDevice
         {
             return 0;
         }
-        int color = frame[ShownRow(MirrorRows ? Height - 1 - y : y) * Width + (MirrorColumns ? Width - 1 - x : x)];
+        int line = MirrorRows ? Height - 1 - y : y;
+        if (partial && !InPartialArea(line))
+        {
+            return 0xFFFFFF;
+        }
+        int color = frame[ShownRow(line) * Width + (MirrorColumns ? Width - 1 - x : x)];
+        if (idle)
+        {
+            // Each color's most significant bit alone.
+            color = (color >> 7 & 0x010101) * 0xFF;
+        }
         return Inverted == PanelNeedsInversion ? color : color ^ 0xFFFFFF;
+    }
+
+    /// <summary>True for a line from PLTAR's start row to its end row; with the end before the start, the area is the lines up to
+    /// the end and from the start on. With MADCTL's ML bit, the rows count from the last one.</summary>
+    private bool InPartialArea(int line)
+    {
+        int counted = 0 != (MemoryAccessControl & ML) ? Height - 1 - line : line;
+        return partialStart <= partialEnd
+            ? partialStart <= counted && partialEnd >= counted
+            : partialStart <= counted || partialEnd >= counted;
     }
 
     /// <summary>The frame memory row that the panel's line <paramref name="line"/> shows.</summary>
@@ -184,8 +223,12 @@ public sealed class St7789Display : ISpiDevice
 
     /// <summary>A hardware reset (RST low) or SWRESET: the reset values of the datasheet. Frame memory is not
     /// cleared on the chip (its contents are undefined); this model keeps it.</summary>
-    public void Reset()
+    public void Reset() => Reset(false);
+
+    /// <param name="software">True for SWRESET, after which an ILI9341 keeps some settings.</param>
+    private void Reset(bool software)
     {
+        bool keepsSettings = software && Readable;
         command = 0;
         parameters.Clear();
         pixelBytes.Clear();
@@ -194,12 +237,20 @@ public sealed class St7789Display : ISpiDevice
         Sleeping = true;
         DisplayOn = false;
         Inverted = false;
-        MemoryAccessControl = 0;
-        PixelFormat = 0x66;
+        if (!keepsSettings)
+        {
+            MemoryAccessControl = 0;
+            PixelFormat = 0x66;
+            leastBrightness = 0;
+        }
+        bool exchanged = 0 != (MemoryAccessControl & MV);
         columnStart = 0;
-        columnEnd = Width - 1;
+        columnEnd = (exchanged ? Height : Width) - 1;
         rowStart = 0;
-        rowEnd = Height - 1;
+        rowEnd = (exchanged ? Width : Height) - 1;
+        (partial, partialStart, partialEnd) = (false, 0, Height - 1);
+        idle = tearingLine = tearingBothBlankings = false;
+        brightness = brightnessControl = adaptiveBrightness = 0;
         (topFixedRows, scrollRows, bottomFixedRows, scrollStart, scrolling) = (0, Height, 0, 0, false);
         Changed?.Invoke(this);
     }
@@ -229,11 +280,12 @@ public sealed class St7789Display : ISpiDevice
         if (Readable)
         {
             StartRead();
+            StartModeCommand();
         }
         switch (value)
         {
             case SWRESET:
-                Reset();
+                Reset(true);
                 break;
             case SLPIN:
                 Sleeping = true;
@@ -270,17 +322,61 @@ public sealed class St7789Display : ISpiDevice
         }
     }
 
+    /// <summary>The ILI9341's partial and idle modes, and the state of its tearing effect line, which the modules leave
+    /// unconnected.</summary>
+    private void StartModeCommand()
+    {
+        switch (command)
+        {
+            case PTLON:
+                partial = true;
+                scrolling = false;
+                break;
+            case NORON:
+                partial = false;
+                break;
+            case IDMOFF:
+                idle = false;
+                break;
+            case IDMON:
+                idle = true;
+                break;
+            case TEOFF:
+                tearingLine = false;
+                return;
+            case TEON:
+                (tearingLine, tearingBothBlankings) = (true, false);
+                return;
+            default:
+                return;
+        }
+        Changed?.Invoke(this);
+    }
+
     private void StartRead()
     {
+        if (command is ReadIdentification or ReadStatus)
+        {
+            StartLongRead(ReadStatus == command ? Status() : [Id1, Id2, Id3]);
+            return;
+        }
         byte[]? answer = command switch
         {
-            // The booster and sleep-out bits, normal mode, and display on.
-            ReadPowerMode => [(byte)((Sleeping ? 0x08 : 0x98) | (DisplayOn ? 0x04 : 0))],
+            // The booster and sleep-out bits, idle, partial, and normal mode, and display on.
+            ReadPowerMode => [(byte)((Sleeping ? 0 : 0x90) | (idle ? 0x40 : 0) | (partial ? 0x20 : 0x08) | (DisplayOn ? 0x04 : 0))],
             ReadMadctl => [MemoryAccessControl],
             ReadPixelFormat => [(byte)(PixelFormat & 0x07)],
             ReadImageFormat => [0x00],
             ReadSelfDiagnosis => [(byte)(Sleeping ? 0x00 : 0xC0)],
             ReadId4 => [0x00, 0x00, 0x93, 0x41],
+            ReadSignalMode => [(byte)((tearingLine ? 0x80 : 0) | (tearingBothBlankings ? 0x40 : 0))],
+            ReadBrightness => [brightness],
+            ReadControl => [brightnessControl],
+            ReadAdaptiveBrightness => [adaptiveBrightness],
+            ReadLeastBrightness => [leastBrightness],
+            ReadId1 => [Id1],
+            ReadId2 => [Id2],
+            ReadId3 => [Id3],
             _ => null,
         };
         foreach (byte value in answer?.Skip(readIndex) ?? [])
@@ -293,6 +389,37 @@ public sealed class St7789Display : ISpiDevice
             reply.Enqueue(0);
         }
     }
+
+    /// <summary>An answer of several bytes after one dummy clock, or, when 0xD9 names a byte, from that byte on, the first being
+    /// a dummy.</summary>
+    private void StartLongRead(byte[] answer)
+    {
+        if (0 != readIndex)
+        {
+            foreach (byte value in answer.Skip(readIndex - 1))
+            {
+                reply.Enqueue(value);
+            }
+            return;
+        }
+        int left = 0;
+        foreach (byte value in answer)
+        {
+            reply.Enqueue((byte)(left | value >> 1));
+            left = value << 7;
+        }
+        reply.Enqueue((byte)left);
+    }
+
+    /// <summary>The status that 0x09 reads: the booster, MADCTL's bits from MY to MH, the pixel format, idle, partial, sleep-out,
+    /// and normal mode, display on, and the tearing effect line and its mode.</summary>
+    private byte[] Status() =>
+    [
+        (byte)((Sleeping ? 0 : 0x80) | (MemoryAccessControl & 0xFC) >> 1),
+        (byte)((PixelFormat & 0x07) << 4 | (idle ? 0x08 : 0) | (partial ? 0x04 : 0x01) | (Sleeping ? 0 : 0x02)),
+        (byte)((DisplayOn ? 0x04 : 0) | (tearingLine ? 0x02 : 0)),
+        (byte)(tearingBothBlankings ? 0x20 : 0),
+    ];
 
     private void Data(byte value)
     {
@@ -347,10 +474,39 @@ public sealed class St7789Display : ISpiDevice
                 parameters.Add(value);
                 if (2 == parameters.Count)
                 {
-                    scrollStart = (parameters[0] << 8) | parameters[1];
-                    scrolling = true;
+                    // Partial mode ignores it.
+                    if (!partial)
+                    {
+                        scrollStart = (parameters[0] << 8) | parameters[1];
+                        scrolling = true;
+                        Changed?.Invoke(this);
+                    }
+                }
+                break;
+            case PLTAR when Readable:
+                parameters.Add(value);
+                if (4 == parameters.Count)
+                {
+                    partialStart = (parameters[0] << 8) | parameters[1];
+                    partialEnd = (parameters[2] << 8) | parameters[3];
                     Changed?.Invoke(this);
                 }
+                break;
+            case TEON when Readable:
+                tearingBothBlankings = 0 != (value & 0x01);
+                break;
+            case WriteBrightness:
+                brightness = value;
+                break;
+            case WriteControl:
+                // The brightness control, dimming, and backlight bits.
+                brightnessControl = (byte)(value & 0x2C);
+                break;
+            case WriteAdaptiveBrightness:
+                adaptiveBrightness = (byte)(value & 0x03);
+                break;
+            case WriteLeastBrightness:
+                leastBrightness = value;
                 break;
             case MADCTL:
                 MemoryAccessControl = value;

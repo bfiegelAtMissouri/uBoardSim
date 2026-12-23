@@ -262,6 +262,101 @@ public class SpiModuleTests
         Assert.Null(Command(0x00, 0)[0]);
     }
 
+    /// <summary>An ILI9341 module by itself, and what it answers to each command's data bytes.</summary>
+    private static (St7789Display Screen, Func<byte, byte[], byte?[]> Command) Ili9341()
+    {
+        TestPin select = new(true), dataCommand = new(true);
+        var screen = new St7789Display(null, select, dataCommand)
+        {
+            MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true, Readable = true,
+        };
+        return (screen, (command, data) =>
+        {
+            select.Apply(false);
+            dataCommand.Apply(false);
+            screen.Transfer(command);
+            dataCommand.Apply(true);
+            var answers = data.Select(value => screen.Transfer(value)).ToArray();
+            select.Apply(true);
+            return answers;
+        });
+    }
+
+    [Fact(DisplayName = "ILI9341: its identification and status come one dummy clock late, or by index, with the data sheet's reset values")]
+    public void Ili9341Status()
+    {
+        var (_, command) = Ili9341();
+        uint Long(byte read)
+        {
+            // The program reads five bytes, and drops the dummy clock's bit.
+            var bytes = command(read, new byte[5]);
+            ulong bits = 0;
+            foreach (byte? value in bytes) bits = bits << 8 | (value ?? 0u);
+            return (uint)(bits >> 7);
+        }
+        byte Read(byte read) => command(read, [0])[0]!.Value;
+        Assert.Equal(0x00610000u, Long(0x09));
+        Assert.Equal(0x00800000u, Long(0x04)); // the three bytes, and nothing more
+        Assert.Equal([0x00, 0x80, 0x00], new byte[] { 0xDA, 0xDB, 0xDC }.Select(Read));
+        Assert.Equal(0x00, Read(0x0E));
+
+        command(0x11, []);
+        command(0x29, []);
+        command(0x36, [0x48]);
+        command(0x3A, [0x55]);
+        command(0x35, [0x01]);
+        command(0x39, []);
+        command(0x12, []);
+        // Booster, MX, and BGR; 16 bits, idle, partial, and sleep out; display on and the tearing line; its mode.
+        Assert.Equal(0xA45E0620u, Long(0x09));
+        Assert.Equal(0xC0, Read(0x0E));
+        Assert.Equal(0xF4, Read(0x0A));
+        command(0xD9, [0x12]);
+        Assert.Equal(0x5E, Read(0x09));
+        command(0xD9, [0x00]);
+
+        command(0x51, [0x7F]);
+        command(0x53, [0xFF]);
+        command(0x55, [0xFE]);
+        command(0x5E, [0x30]);
+        Assert.Equal([0x7F, 0x2C, 0x02, 0x30], new byte[] { 0x52, 0x54, 0x56, 0x5F }.Select(Read));
+
+        // A software reset keeps MADCTL, the pixel format, and the least brightness.
+        command(0x01, []);
+        Assert.Equal(0x24510000u, Long(0x09));
+        Assert.Equal([0x00, 0x00, 0x00, 0x30], new byte[] { 0x52, 0x54, 0x56, 0x5F }.Select(Read));
+        Assert.Equal(0x48, Read(0x0B));
+    }
+
+    [Theory(DisplayName = "ILI9341: partial mode shows the partial area alone, the rest white, and idle mode shows 8 colors")]
+    [InlineData(0x48, 2, 5, new[] { 2, 3, 4, 5 })]
+    [InlineData(0x48, 7, 7, new[] { 7 })]
+    [InlineData(0x48, 318, 1, new[] { 0, 1, 318, 319 })]    // the end before the start: both ends of the panel
+    [InlineData(0x58, 2, 3, new[] { 316, 317 })]            // the rows counted from the last one
+    public void Ili9341PartialAndIdle(byte access, int start, int end, int[] shown)
+    {
+        var (screen, command) = Ili9341();
+        command(0x11, []);
+        command(0x29, []);
+        command(0x36, [access]);
+        command(0x2C, Enumerable.Repeat(new byte[] { 0x84, 0x7C, 0x40 }, 240 * 320).SelectMany(pixel => pixel).ToArray());
+        int written = screen.GetPixel(0, 0);
+        Assert.Equal(0x867D41, written);
+        command(0x30, [(byte)(start >> 8), (byte)start, (byte)(end >> 8), (byte)end]);
+        Assert.Equal(written, screen.GetPixel(0, 100));
+        command(0x37, [0, 5]);
+        command(0x12, []);
+        command(0x37, [0, 9]); // ignored in partial mode
+        Assert.Equal(shown, Enumerable.Range(0, 320).Where(row => written == screen.GetPixel(0, row)));
+        Assert.All(Enumerable.Range(0, 320).Except(shown), row => Assert.Equal(0xFFFFFF, screen.GetPixel(9, row)));
+        command(0x39, []);
+        Assert.Equal(0xFF0000, screen.GetPixel(0, shown[0]));
+        command(0x13, []);
+        Assert.Equal(0xFF0000, screen.GetPixel(0, 100));
+        command(0x38, []);
+        Assert.Equal(written, screen.GetPixel(0, 100));
+    }
+
     [Theory(DisplayName = "ILI9341: vertical scrolling shows the scroll area from another row on, between the fixed areas, until NORON")]
     [InlineData(0x48, 2, 318, 0, 3)]    // the data sheet's first example, section 9.2.2
     [InlineData(0x48, 2, 316, 2, 3)]    // its second
