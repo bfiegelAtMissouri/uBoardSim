@@ -77,8 +77,8 @@ public sealed class Esp32C6Peripherals
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup =
     [
-        new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (Esp32C6LowPower.ResetTimerGroup0Cpu, Esp32C6LowPower.ResetTimerGroup0System) },
-        new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (Esp32C6LowPower.ResetTimerGroup1Cpu, Esp32C6LowPower.ResetTimerGroup1System) },
+        new() { Timers = 1, CrystalByConfig = false, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (Esp32C6LowPower.ResetTimerGroup0Cpu, Esp32C6LowPower.ResetTimerGroup0System) },
+        new() { Timers = 1, CrystalByConfig = false, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (Esp32C6LowPower.ResetTimerGroup1Cpu, Esp32C6LowPower.ResetTimerGroup1System) },
     ];
 
     /// <summary>The interrupt matrix: 77 sources, one core, the status registers at 0x134, and the date register at

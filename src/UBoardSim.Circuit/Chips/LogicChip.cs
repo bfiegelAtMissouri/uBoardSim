@@ -21,8 +21,8 @@ public interface IChipIo
 
 /// <summary>
 /// A logic chip's behavior: <see cref="Update"/> runs when any input changes and sets the outputs from the inputs and
-/// the chip's state. Edges are found by comparing each input with its level at the last update. Outputs change at
-/// once: propagation delays are not modeled.
+/// the chip's state. Edges are found by comparing each input with its level at the last update. The delay from
+/// an input to an output is <see cref="PropagationDelays"/>'s.
 /// </summary>
 public abstract class LogicChip
 {

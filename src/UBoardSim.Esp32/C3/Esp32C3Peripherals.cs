@@ -84,7 +84,7 @@ public sealed class Esp32C3Peripherals
     public readonly UsbSerialJtag UsbSerialJtag = new(160_000_000);
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup =
-        [new() { Timers = 1, RtcSlowHz = RtcSlowHz }, new() { Timers = 1, RtcSlowHz = RtcSlowHz, WatchdogResetCauses = (17, 8) }];
+        [new() { Timers = 1 }, new() { Timers = 1, WatchdogResetCauses = (17, 8) }];
     public readonly Esp32C3InterruptController Interrupts = new();
     /// <summary>The GPIO matrix, with GPIO_STRAP as a XIAO ESP32C3 read it after a normal boot from flash (0x08;
     /// tools/measurements/c3_audit). A floating pin reads low, as the XIAO's free pins did with no pull
@@ -154,7 +154,7 @@ public sealed class Esp32C3Peripherals
     ulong Divider(int clock) => Clocks[clock] switch
     {
         ClockDomain.Systimer => ReferenceHz / 16_000_000,
-        ClockDomain.RtcSlow => ReferenceHz / RtcSlowHz,
+        ClockDomain.RtcSlow => Rtc.SlowClockDivider(ReferenceHz),
         ClockDomain.Cpu => Math.Max(1, ReferenceHz / CpuHz),
         _ => Math.Max(1, ReferenceHz / ApbHz),
     };
@@ -193,7 +193,12 @@ public sealed class Esp32C3Peripherals
     public Esp32C3Peripherals(byte[] mac, RtcControl? rtc = null, Efuse? efuse = null)
     {
         Efuse = efuse ?? NewEfuse(mac);
-        Rtc = rtc ?? new RtcControl();
+        Rtc = rtc ?? new RtcControl { RcSlowHz = RtcSlowHz };
+        foreach (var group in TimerGroup)
+        {
+            group.CalibratedHz = Rtc.CalibratedHz;
+            group.ApbHz = () => ApbHz;
+        }
         for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
         {
             IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);

@@ -157,16 +157,24 @@ public sealed partial class CircuitSimulation
                 break;
             case "lcd1602" or "lcd2004":
             {
-                var lcd = "lcd1602" == part.Type ? new Hd44780(16, 2) : new Hd44780(20, 4);
+                var lcd = "lcd1602" == part.Type ? new Hd44780(16, 2, () => Time) : new Hd44780(20, 4, () => Time);
                 behaviors[part.Id] = new ParallelLcd(Network, lcd, N("VDD"), N("VSS"), N("RS"), N("RW"), N("E"),
                     Enumerable.Range(0, 8).Select(i => N($"D{i}")).ToList(), N("A"), N("K"));
                 break;
             }
             case "lcd1602-i2c" or "lcd2004-i2c":
             {
-                var lcd = "lcd1602-i2c" == part.Type ? new Hd44780(16, 2) : new Hd44780(20, 4);
+                var lcd = "lcd1602-i2c" == part.Type ? new Hd44780(16, 2, () => Time) : new Hd44780(20, 4, () => Time);
                 var backpack = new LcdBackpack(lcd, (byte)S("address"));
                 var power = AddI2cModule(part, backpack, "VCC", "GND");
+                bool started = false;
+                N("VCC").Changed += _ =>
+                {
+                    if (started == power()) return;
+                    started = !started;
+                    lcd.Reset();
+                    backpack.Reset();
+                };
                 behaviors[part.Id] = new CharacterLcdState(lcd, () => power() && backpack.Backlight);
                 break;
             }
@@ -180,8 +188,18 @@ public sealed partial class CircuitSimulation
                 break;
             case "mpu6050":
             {
-                var mpu = new Mpu6050();
-                AddI2cModule(part, mpu, "VCC", "GND");
+                var mpu = new Mpu6050(() => Time);
+                var mpuPowered = AddI2cModule(part, mpu, "VCC", "GND");
+                if (IsWired(new PinRef(part.Id, "INT")))
+                {
+                    Node supply = N("VCC");
+                    var interrupt = Network.Add(new Driver(N("INT")));
+                    WireInterrupt(mpu, mpuPowered, supply, powered =>
+                    {
+                        if (!powered || (mpu.InterruptPinHigh && mpu.InterruptOpenDrain)) interrupt.Release();
+                        else interrupt.Drive(mpu.InterruptPinHigh ? Math.Min(RegulatorVolts, supply.Volts) : 0, InterruptOhms);
+                    });
+                }
                 // The module pulls AD0 low.
                 Network.Add(new Conductance(N("AD0"), N("GND"), 4_700));
                 var ad0 = LogicFamily.Avr.Input(N("AD0"));
@@ -296,7 +314,7 @@ public sealed partial class CircuitSimulation
                 var display = new St7789Display(null, InputPin(part, "CS"), InputPin(part, "DC"),
                     InputSignal(part, "RST"))
                 {
-                    MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true,
+                    MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true, Readable = true,
                 };
                 AddSpi(part, display, "MOSI", "SCK", "CS", "MISO");
                 behaviors[part.Id] = display;
@@ -321,10 +339,8 @@ public sealed partial class CircuitSimulation
             }
             case "rfid-rc522":
             {
-                var reader = new Mfrc522(InputPin(part, "SDA"), InputSignal(part, "RST"))
-                {
-                    Uid = ParseUid(TextSetting(part, spec, "uid")),
-                };
+                var reader = new Mfrc522(InputPin(part, "SDA"), InputSignal(part, "RST"));
+                reader.Card.Uid = ParseUid(TextSetting(part, spec, "uid"));
                 AddSpi(part, reader, "MOSI", "SCK", "SDA", "MISO");
                 behaviors[part.Id] = new RfidControls(reader, S("card"));
                 break;
@@ -408,27 +424,38 @@ public sealed partial class CircuitSimulation
         return Powered;
     }
 
+    /// <summary>The output of a sensor module's 3.3 V regulator, and an interrupt pin's resistance when driven.</summary>
+    private const double RegulatorVolts = 3.3, InterruptOhms = 50;
+
     /// <summary>Puts the LTR-390's open-drain INT on its net, with the breakout's 10 kΩ to its 3.3 V regulator.</summary>
     private void WireInterrupt(Ltr390 sensor, Func<bool> powered, Node supply, Driver pin)
     {
-        const double PullUpOhms = 10_000, LowOhms = 50, RegulatorVolts = 3.3;
-        (bool Low, bool Powered)? applied = null;
+        const double PullUpOhms = 10_000;
+        WireInterrupt(sensor, powered, supply, on =>
+        {
+            if (!on) pin.Release();
+            else if (sensor.InterruptLow) pin.Drive(0, InterruptOhms);
+            else pin.Drive(Math.Min(RegulatorVolts, supply.Volts), PullUpOhms);
+        });
+    }
+
+    /// <summary>Has <paramref name="drive"/> set a sensor's interrupt pin, given whether the sensor is powered, whenever
+    /// the sensor or its supply changes, and runs the sensor at each of its times.</summary>
+    private void WireInterrupt(IInterruptingSensor sensor, Func<bool> powered, Node supply, Action<bool> drive)
+    {
         double due = double.PositiveInfinity;
         void Apply()
         {
-            (bool, bool) state = (sensor.InterruptLow, powered());
-            if (applied != state)
-            {
-                applied = state;
-                if (!state.Item2) pin.Release();
-                else if (state.Item1) pin.Drive(0, LowOhms);
-                else pin.Drive(Math.Min(RegulatorVolts, supply.Volts), PullUpOhms);
-            }
-            if (due == sensor.NextMeasurement || double.IsPositiveInfinity(sensor.NextMeasurement))
+            drive(powered());
+            if (due == sensor.NextChange)
             {
                 return;
             }
-            double at = due = sensor.NextMeasurement;
+            double at = due = sensor.NextChange;
+            if (double.IsPositiveInfinity(at))
+            {
+                return;
+            }
             After(at - Time, () =>
             {
                 if (at == due) sensor.Update();
@@ -995,34 +1022,72 @@ public class CharacterLcdState(Hd44780 lcd, Func<bool> backlight)
 
 /// <summary>
 /// An HD44780 LCD on its parallel pins: on each falling edge of E, while VDD is 2.7 V or more above VSS, the controller
-/// takes RS, RW, and D7 to D0 (TTL-compatible thresholds: low at 0.6 V or less, high at 2.2 V or more; an open data pin
-/// reads low). A backlight of 100 Ω runs from A to K, lit with A 2.5 V or more above K.
+/// takes RS, RW, and D7 to D0 (TTL-compatible thresholds: low at 0.6 V or less, high at 2.2 V or more). While E and RW
+/// are high it drives the data pins. RS, RW, and the data pins have weak pull-ups, so an open one reads high; E has
+/// none. A backlight of 100 Ω runs from A to K, lit with A 2.5 V or more above K.
 /// </summary>
 public sealed class ParallelLcd : CharacterLcdState
 {
     private static readonly LogicFamily LcdInputs = new("HD44780", 0.6, 2.2);
+
+    /// <summary>The pull-ups' typical 125 uA at 5 V, and the outputs' guaranteed 1.2 mA at 0.4 V and 0.205 mA at 2.4 V
+    /// (electrical characteristics at 5 V).</summary>
+    private const double PullUpOhms = 40_000, LowOhms = 333, HighOhms = 12_700;
 
     public ParallelLcd(ElectricalNetwork network, Hd44780 lcd, Node vdd, Node vss, Node rs, Node rw, Node enable,
         IReadOnlyList<Node> data, Node anode, Node cathode)
         : base(lcd, () => 2.5 <= anode.Volts - cathode.Volts)
     {
         network.Add(new Conductance(anode, cathode, 100));
+        foreach (var pin in data.Append(rs).Append(rw))
+        {
+            network.Add(new Conductance(vdd, pin, PullUpOhms));
+        }
         var rsSignal = LcdInputs.Input(rs);
         var rwSignal = LcdInputs.Input(rw);
         var dataSignals = data.Select(LcdInputs.Input).ToList();
+        var drivers = data.Select(pin => network.Add(new Driver(pin))).ToList();
         var enableSignal = LcdInputs.Input(enable);
-        enableSignal.Changed += signal =>
+        bool powered = false, reading = false;
+        bool Powered() => 2.7 <= vdd.Volts - vss.Volts;
+
+        void UpdateOutputs()
         {
-            if (signal.Level || 2.7 > vdd.Volts - vss.Volts)
+            bool read = Powered() && enableSignal.Level && rwSignal.Level;
+            if (read == reading)
             {
                 return;
             }
-            int value = 0;
+            reading = read;
+            int value = read ? lcd.Read(rsSignal.Level) : 0;
             for (int i = 0; 8 > i; ++i)
             {
-                value |= (dataSignals[i].Level ? 1 : 0) << i;
+                if (!read || 0 == (lcd.ReadLines >> i & 1)) drivers[i].Release();
+                else if (0 != (value >> i & 1)) drivers[i].Drive(vdd.Volts, HighOhms);
+                else drivers[i].Drive(vss.Volts, LowOhms);
             }
-            lcd.Write(rsSignal.Level, rwSignal.Level, value);
+        }
+
+        vdd.Changed += _ =>
+        {
+            if (powered == Powered()) return;
+            powered = !powered;
+            lcd.Reset();
+            UpdateOutputs();
+        };
+        rwSignal.Changed += _ => UpdateOutputs();
+        enableSignal.Changed += signal =>
+        {
+            if (!signal.Level && Powered())
+            {
+                int value = 0;
+                for (int i = 0; 8 > i; ++i)
+                {
+                    value |= (dataSignals[i].Level ? 1 : 0) << i;
+                }
+                lcd.Write(rsSignal.Level, rwSignal.Level, value);
+            }
+            UpdateOutputs();
         };
     }
 }

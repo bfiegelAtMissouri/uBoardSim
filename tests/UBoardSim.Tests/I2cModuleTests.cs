@@ -25,6 +25,7 @@ public class I2cModuleTests
     private sealed class Script
     {
         private readonly StringBuilder steps = new();
+        private int waits;
 
         public Script Start()
         {
@@ -52,6 +53,15 @@ public class I2cModuleTests
         public Script Stop()
         {
             steps.AppendLine("rcall stop");
+            return this;
+        }
+
+        /// <summary>Waits 2 ms (8000 turns of 4 cycles at 16 MHz), longer than any of the LCD's instructions.</summary>
+        public Script Wait()
+        {
+            string label = $"wait{++waits}";
+            steps.AppendLine($"ldi r24, {8000 & 0xFF}").AppendLine($"ldi r25, {8000 >> 8}")
+                .AppendLine($"{label}: sbiw r24, 1").AppendLine($"brne {label}");
             return this;
         }
 
@@ -144,11 +154,17 @@ public class I2cModuleTests
         int[] bytes =
         [
             .. Half(3, false), .. Half(3, false), .. Half(3, false), .. Half(2, false),
-            .. Byte(0x28, false), .. Byte(0x0C, false), .. Byte(0x01, false), .. Byte(0x06, false),
-            .. Byte(0xC0, false), // DDRAM 0x40: the second line
-            .. Byte('H', true), .. Byte('i', true),
+            .. Byte(0x28, false), .. Byte(0x0C, false), .. Byte(0x01, false),
         ];
-        var (statuses, _) = Run(simulation, new Script().Write(0x27, bytes));
+        int[] text =
+        [
+            .. Byte(0x06, false), .. Byte(0xC0, false), // DDRAM 0x40: the second line
+            .. Byte('H', true), .. Byte('i', true),
+            0xFA, 0xFE, // R/W high, the data pins high, and E high: the busy flag and the address's upper half
+        ];
+        var (statuses, read) = Run(simulation, new Script().Write(0x27, bytes).Wait().Write(0x27, text)
+            .Start().Send(0x27 << 1 | 1).Read(false).Stop()
+            .Write(0x27, 0xFA, 0xFE).Start().Send(0x27 << 1 | 1).Read(false).Stop());
         Assert.Equal(0x08, statuses[0]); // START sent
         Assert.Equal(0x18, statuses[1]); // address acknowledged
         Assert.All(statuses[2..(2 + bytes.Length)], status => Assert.Equal(0x28, status)); // each byte acknowledged
@@ -160,6 +176,8 @@ public class I2cModuleTests
         Assert.Equal((byte)'i', lcd.Lcd.CharacterAt(1, 1));
         Assert.Equal((byte)' ', lcd.Lcd.CharacterAt(0, 0));
         Assert.Equal((1, 2), lcd.Lcd.CursorPlace);
+        Assert.Equal(0x4E, read[0]); // not busy, address 0x42
+        Assert.Equal(0x2E, read[1]);
     }
 
     [Fact(DisplayName = "I2C modules: the SSD1306 takes commands and display data in horizontal addressing; another address is not acknowledged")]
@@ -395,11 +413,22 @@ public class I2cModuleTests
         {
             Half(value >> 4, rs);
             Half(value & 0x0F, rs);
+            simulation.RunMilliseconds(2);
         }
-        Half(3, false);
-        Half(3, false);
-        Half(3, false);
+        void Half3()
+        {
+            Half(3, false);
+            simulation.RunMilliseconds(0.1);
+        }
+        simulation.PowerOn();
+        simulation.RunMilliseconds(5);
+        Half(2, false); // lost: the reset at power-on takes 10 ms
+        simulation.RunMilliseconds(6);
+        Half3();
+        Half3();
+        Half3();
         Half(2, false);
+        simulation.RunMilliseconds(0.1);
         Send(0x28, false);
         Send(0x0C, false);
         Send(0x01, false);
@@ -411,6 +440,295 @@ public class I2cModuleTests
         Assert.Equal((byte)'O', lcd.Lcd.CharacterAt(2, 0));
         Assert.Equal((byte)'K', lcd.Lcd.CharacterAt(2, 1));
         Assert.Equal((2, 2), lcd.Lcd.CursorPlace);
+    }
+
+    [Fact(DisplayName = "Parallel LCD: an Uno on a 4-bit bus polls the busy flag before each byte, and reads the text back")]
+    public void ParallelLcdBusyFlag()
+    {
+        // RS on D8 (PB0), RW on D9 (PB1), E on D10 (PB2), D4 to D7 on D4 to D7 (PD4 to PD7).
+        const string Program = """
+                  ldi r16, 0x07
+                  out 0x04, r16
+                  ldi r28, 0x00
+                  ldi r29, 0x02
+                  ldi r17, 0x30
+                  rcall first
+                  rcall first
+                  rcall first
+                  ldi r17, 0x20
+                  rcall first
+                  ldi r18, 0x28
+                  rcall command
+                  ldi r18, 0x0C
+                  rcall command
+                  ldi r18, 0x01
+                  rcall command
+                  ldi r18, 0x06
+                  rcall command
+                  ldi r18, 0x4F
+                  rcall text
+                  ldi r18, 0x4B
+                  rcall text
+                  ldi r18, 0x80
+                  rcall command
+                  rcall ready
+                  st Y+, r20          ; address 0
+                  sbi 0x05, 0
+                  rcall read
+                  st Y+, r20
+                  rcall ready
+                  sbi 0x05, 0
+                  rcall read
+                  st Y+, r20
+                  rcall ready
+                  st Y+, r20          ; address 2
+                  st Y+, r22          ; how many times the flag was busy
+            done: rjmp done
+
+            first: out 0x0A, r17      ; one write on the 8-bit bus, and 100 us
+                  ldi r16, 0xF0
+                  out 0x0A, r16
+                  out 0x0B, r17
+                  sbi 0x05, 2
+                  nop
+                  cbi 0x05, 2
+                  ldi r24, 0x90
+                  ldi r25, 0x01
+            delay: sbiw r24, 1
+                  brne delay
+                  ret
+
+            command: rcall ready
+                  rjmp send
+            text: rcall ready
+                  sbi 0x05, 0
+            send: cbi 0x05, 1
+                  ldi r16, 0xF0
+                  out 0x0A, r16
+                  mov r19, r18
+                  andi r19, 0xF0
+                  out 0x0B, r19
+                  sbi 0x05, 2
+                  nop
+                  cbi 0x05, 2
+                  mov r19, r18
+                  swap r19
+                  andi r19, 0xF0
+                  out 0x0B, r19
+                  sbi 0x05, 2
+                  nop
+                  cbi 0x05, 2
+                  ret
+
+            ready: cbi 0x05, 0
+                  rcall read
+                  inc r22
+                  sbrc r20, 7
+                  rjmp ready
+                  dec r22
+                  ret
+
+            read: ldi r16, 0          ; the data pins as inputs, RW high
+                  out 0x0A, r16
+                  out 0x0B, r16
+                  sbi 0x05, 1
+                  sbi 0x05, 2
+                  nop
+                  nop
+                  in r20, 0x09
+                  cbi 0x05, 2
+                  andi r20, 0xF0
+                  sbi 0x05, 2
+                  nop
+                  nop
+                  in r21, 0x09
+                  cbi 0x05, 2
+                  swap r21
+                  andi r21, 0x0F
+                  or r20, r21
+                  ret
+            """;
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "uno", Type = "arduino-uno-r3", X = 0, Y = 20 });
+        project.Parts.Add(new PartInstance { Id = "lcd", Type = "lcd1602", X = 100, Y = 0 });
+        foreach (var (from, to) in new[]
+        {
+            ("lcd.VDD", "uno.5V"), ("lcd.VSS", "uno.GND1"), ("lcd.RS", "uno.D8"), ("lcd.RW", "uno.D9"), ("lcd.E", "uno.D10"),
+            ("lcd.D4", "uno.D4"), ("lcd.D5", "uno.D5"), ("lcd.D6", "uno.D6"), ("lcd.D7", "uno.D7"),
+        })
+        {
+            project.Wires.Add(new Wire { From = from, To = to });
+        }
+        var simulation = new CircuitSimulation(project, Library);
+        var assembled = TestAssembler.Assemble(Program);
+        Assert.Empty(assembled.Errors);
+        simulation.Board!.LoadProgram(assembled.Bytes);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(80);
+        var lcd = simulation.Part<CharacterLcdState>("lcd").Lcd;
+        Assert.Equal((byte)'O', lcd.CharacterAt(0, 0));
+        Assert.Equal((byte)'K', lcd.CharacterAt(0, 1));
+        byte[] read = simulation.Board!.Cpu.Data[0x200..0x205].ToArray();
+        Assert.Equal([0x00, (byte)'O', (byte)'K', 0x02], read[..4]);
+        Assert.NotEqual(0, read[4]);
+    }
+
+    [Fact(DisplayName = "HD44780: instructions take their time, what is sent meanwhile is lost, and reads give the busy flag, the address, and the data")]
+    public void Hd44780Times()
+    {
+        double time = 0;
+        var lcd = new Hd44780(16, 2, () => time);
+        void Command(int value) => lcd.Write(false, false, value);
+        int Read(bool rs)
+        {
+            int value = lcd.Read(rs);
+            lcd.Write(rs, true, 0);
+            return value;
+        }
+        Command(0x0C); // lost: the reset at power-on
+        Assert.False(lcd.DisplayOn);
+        Assert.Equal(0x80, Read(false));
+        time += 10.1e-3;
+        Assert.Equal(0x00, Read(false));
+        foreach (int command in new[] { 0x38, 0x0C, 0x06, 0x80 | 0x45 })
+        {
+            Command(command);
+            time += 38e-6;
+        }
+        lcd.Write(true, false, 'A');
+        lcd.Write(true, false, 'B'); // lost
+        time += 36e-6;
+        Assert.Equal(0x80 | 0x46, Read(false));
+        time += 2e-6;
+        Assert.Equal(0x46, Read(false));
+        Assert.Equal('A', Read(true)); // the byte last written, as no address was set
+        time += 38e-6;
+        Command(0x80 | 0x45);
+        time += 38e-6;
+        Assert.Equal('A', Read(true));
+        time += 38e-6;
+        Assert.Equal(' ', Read(true));
+        time += 38e-6;
+        Command(0x01);
+        time += 1.5e-3;
+        Assert.True(lcd.Busy);
+        time += 0.03e-3;
+        Assert.False(lcd.Busy);
+        // CGRAM reads back all eight bits, on a 4-bit bus in halves.
+        Command(0x40);
+        time += 38e-6;
+        lcd.Write(true, false, 0xF5);
+        time += 38e-6;
+        Command(0x40);
+        time += 38e-6;
+        Command(0x20);
+        time += 38e-6;
+        Assert.Equal(0xF0, Read(true));
+        Assert.Equal(0x50, Read(true));
+        time += 38e-6;
+        Assert.Equal(0x00, Read(false));
+        Assert.Equal(0x10, Read(false));
+    }
+
+    [Fact(DisplayName = "MPU-6050: INT_STATUS and INT follow the sample rate, as pulses and latched, active high and low")]
+    public void Mpu6050Interrupt()
+    {
+        double time = 0;
+        var mpu = new Mpu6050(() => time);
+        void Set(int register, int value)
+        {
+            mpu.Connect(false);
+            mpu.Write((byte)register);
+            mpu.Write((byte)value);
+            mpu.Stop();
+        }
+        byte Get(int register)
+        {
+            mpu.Connect(false);
+            mpu.Write((byte)register);
+            mpu.Connect(true);
+            return mpu.Read(false);
+        }
+        Set(0x1A, 0x03); // the low-pass filter on: 1 kHz
+        Set(0x19, 0x09); // divided by 10
+        Set(0x38, 0x01);
+        Assert.True(double.IsPositiveInfinity(mpu.NextChange)); // asleep
+        Set(0x6B, 0x00);
+        Assert.Equal(0.010, mpu.NextChange, 1e-9);
+        Assert.Equal(0, Get(0x3A));
+        mpu.Acceleration = (0.5, 0, 1);
+        time = 0.0099;
+        Assert.Equal(0, Get(0x3B));
+        time = mpu.NextChange;
+        mpu.Update();
+        Assert.True(mpu.InterruptPinHigh);
+        Assert.Equal(0.01005, mpu.NextChange, 1e-9);
+        time = mpu.NextChange;
+        mpu.Update();
+        Assert.False(mpu.InterruptPinHigh);
+        Assert.Equal(0x20, Get(0x3B)); // 0.5 g at ±2 g
+        Assert.Equal(1, Get(0x3A));
+        Assert.Equal(0, Get(0x3A));
+
+        Set(0x37, 0xA0); // latched, active low
+        Assert.True(mpu.InterruptPinHigh);
+        time = 0.0201;
+        mpu.Update();
+        Assert.False(mpu.InterruptPinHigh);
+        time = 0.025;
+        mpu.Update();
+        Assert.False(mpu.InterruptPinHigh);
+        Assert.Equal(1, Get(0x3A));
+        Assert.True(mpu.InterruptPinHigh);
+        Set(0x37, 0xB0); // any read clears it
+        time = 0.0301;
+        mpu.Update();
+        Assert.False(mpu.InterruptPinHigh);
+        Get(0x3B);
+        Assert.True(mpu.InterruptPinHigh);
+    }
+
+    [Fact(DisplayName = "I2C modules: the MPU-6050's INT pulses at each sample, to its 3.3 V")]
+    public void Mpu6050InterruptPin()
+    {
+        var project = new Project();
+        project.Parts.Add(new PartInstance { Id = "supply", Type = "dc-supply", X = 0, Y = 0, Params = new() { ["volts"] = Project.Value(5.0) } });
+        project.Parts.Add(new PartInstance { Id = "m", Type = "mpu6050", X = 20, Y = 0 });
+        project.Parts.Add(new PartInstance
+        {
+            Id = "meter", Type = "resistor", X = 40, Y = 0,
+            Legs = new() { ["1"] = new(40, 0), ["2"] = new(50, 0) }, Params = new() { ["ohms"] = Project.Value(1e6) },
+        });
+        foreach (var (from, to) in new[] { ("supply.+", "m.VCC"), ("supply.-", "m.GND"), ("m.INT", "meter.1"), ("meter.2", "m.GND") })
+        {
+            project.Wires.Add(new Wire { From = from, To = to });
+        }
+        var simulation = new CircuitSimulation(project, Library);
+        simulation.PowerOn();
+        simulation.RunMilliseconds(1);
+        var pin = simulation.NodeOf(new PinRef("m", "INT"));
+        var mpu = (Mpu6050)simulation.Part<SensorControls>("m").Sensor;
+        int rises = 0;
+        bool high = false;
+        pin.Changed += node =>
+        {
+            bool now = 2 < node.Volts;
+            if (now && !high)
+            {
+                Assert.Equal(3.3, node.Volts, 0.01);
+                ++rises;
+            }
+            high = now;
+        };
+        foreach (var (register, value) in new[] { (0x1A, 0x03), (0x19, 0x09), (0x38, 0x01), (0x6B, 0x00) })
+        {
+            mpu.Connect(false);
+            mpu.Write((byte)register);
+            mpu.Write((byte)value);
+        }
+        simulation.RunMilliseconds(105);
+        Assert.Equal(10, rises);
+        Assert.False(high);
     }
 
     [Fact(DisplayName = "HD44780: user characters, the display shift, and the font")]

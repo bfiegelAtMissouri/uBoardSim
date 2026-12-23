@@ -873,7 +873,7 @@ public sealed partial class CircuitSimulation
             Warnings.Add($"{part.Id}: a 74LS chip needs 4.75 to 5.25 V on VCC; it has {volts} V, so it does nothing.");
             return;
         }
-        var binding = new ChipBinding(Network, pin => NodeOf(new PinRef(part.Id, pin)), spec, volts);
+        var binding = new ChipBinding(Network, pin => NodeOf(new PinRef(part.Id, pin)), spec, volts, chips.Count);
         chips.Add(binding);
         behaviors[part.Id] = binding.Chip;
     }

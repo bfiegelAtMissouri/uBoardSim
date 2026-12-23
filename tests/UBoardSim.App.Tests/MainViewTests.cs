@@ -818,6 +818,8 @@ public class MainViewTests
         foreach (int command in new[] { 0x28, 0x0C, 0x01, 0x06 })
         {
             Byte(command, false);
+            // Bytes that leave E low, about 90 us each, wait for the clear's 1.52 ms.
+            lcd.AddRange(Enumerable.Repeat(0x08, 0x01 == command ? 20 : 0));
         }
         foreach (char c in "Hello, I2C!")
         {

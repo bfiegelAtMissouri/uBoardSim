@@ -11,8 +11,9 @@ namespace UBoardSim.Components;
 /// D7 to D0 (with D3 to D0 unused on a 4-bit bus) on the falling edge of E. Modeled: 8-bit and 4-bit interfaces (with
 /// the datasheet's initialization by instruction), clear display, return home, entry mode (increment or decrement,
 /// display shift), display on/off with cursor and blink, cursor and display shift, function set (one or two lines;
-/// the 5x10 font is drawn as 5x8), CGRAM (eight user characters) and DDRAM writes. Reads (busy flag, address, data)
-/// are not modeled; instructions take no time, so a program that waits the datasheet's delays works.
+/// the 5x10 font is drawn as 5x8), CGRAM (eight user characters) and DDRAM writes, and reads of the busy flag with the
+/// address counter and of the data. With a clock, an instruction takes the datasheet's time at 270 kHz (clear and home
+/// 1.52 ms, the others 37 us) and the reset at power-on 10 ms; whatever is written meanwhile is lost.
 /// </summary>
 public sealed class Hd44780
 {
@@ -287,13 +288,43 @@ public sealed class Hd44780
     private bool cgramSelected;
     private bool increment = true;
     private bool shiftOnWrite;
+    private byte dataRegister;
+    private int readValue;
+    private double busyUntil;
+    private readonly Func<double>? now;
 
-    public Hd44780(int columns, int rows)
+    private const double PowerOnSeconds = 10e-3, ClearSeconds = 1.52e-3, InstructionSeconds = 37e-6;
+
+    /// <param name="now">The time in seconds; without it, instructions take no time.</param>
+    public Hd44780(int columns, int rows, Func<double>? now = null)
     {
         Columns = columns;
         Rows = rows;
-        Array.Fill(ddram, (byte)0x20);
+        this.now = now;
+        Reset();
     }
+
+    /// <summary>The reset at power-on: an 8-bit bus, one line, the display off, and the text cleared.</summary>
+    public void Reset()
+    {
+        Array.Fill(ddram, (byte)0x20);
+        Array.Clear(cgram);
+        eightBit = increment = true;
+        secondNibble = cgramSelected = shiftOnWrite = false;
+        DisplayOn = CursorOn = BlinkOn = TwoLines = false;
+        address = Shift = 0;
+        dataRegister = 0x20;
+        BusyFor(PowerOnSeconds);
+        Changed?.Invoke();
+    }
+
+    /// <summary>True while an instruction runs, when the controller takes no other.</summary>
+    public bool Busy => null != now && now() < busyUntil;
+
+    private void BusyFor(double seconds) => busyUntil = (now?.Invoke() ?? 0) + seconds;
+
+    /// <summary>The data lines the controller drives during a read: all eight, or D7 to D4 on a 4-bit bus.</summary>
+    public int ReadLines => eightBit ? 0xFF : 0xF0;
 
     public int Columns { get; }
 
@@ -319,12 +350,50 @@ public sealed class Hd44780
     /// <summary>Raised after each instruction or data write.</summary>
     public event Action? Changed;
 
-    /// <summary>A write on the falling edge of E: RS high for data, R/W high for a read (ignored), and the data lines
-    /// D7 to D0. On a 4-bit bus, only D7 to D4 carry each half.</summary>
+    /// <summary>The start of a read, on the rising edge of E with R/W high: what the controller puts on
+    /// <see cref="ReadLines"/>. RS low reads the busy flag (D7) and the address counter; RS high, the data at the
+    /// address counter. On a 4-bit bus, the first read gives the upper half and the second the lower.</summary>
+    public int Read(bool rs)
+    {
+        if (eightBit || !secondNibble)
+        {
+            readValue = rs ? dataRegister : (Busy ? 0x80 : 0) | address;
+        }
+        return eightBit ? readValue : secondNibble ? readValue << 4 & 0xF0 : readValue & 0xF0;
+    }
+
+    /// <summary>The end of a read, on the falling edge of E. Reading data moves the address counter as writing does,
+    /// but never shifts the display.</summary>
+    private void EndRead(bool rs)
+    {
+        if (!eightBit)
+        {
+            secondNibble = !secondNibble;
+            if (secondNibble)
+            {
+                return;
+            }
+        }
+        if (rs && !Busy)
+        {
+            Advance();
+            LoadDataRegister();
+            BusyFor(InstructionSeconds);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Takes the data at the address counter for the next read: setting an address, moving the cursor, and
+    /// reading do so; writing data does not, so a read straight after a write gives the byte written.</summary>
+    private void LoadDataRegister() => dataRegister = cgramSelected ? cgram[address & 0x3F] : ddram[address & 0x7F];
+
+    /// <summary>The falling edge of E: RS high for data, R/W high to end a read, and the data lines D7 to D0 of a
+    /// write. On a 4-bit bus, only D7 to D4 carry each half.</summary>
     public void Write(bool rs, bool read, int data)
     {
         if (read)
         {
+            EndRead(rs);
             return;
         }
         if (!eightBit)
@@ -338,6 +407,11 @@ public sealed class Hd44780
             secondNibble = false;
             data = firstNibble | (data >> 4 & 0x0F);
         }
+        if (Busy)
+        {
+            return;
+        }
+        BusyFor(!rs && data is > 0 and < 4 ? ClearSeconds : InstructionSeconds);
         if (rs)
         {
             WriteData((byte)data);
@@ -355,11 +429,13 @@ public sealed class Hd44780
         {
             cgramSelected = false;
             address = value & 0x7F;
+            LoadDataRegister();
         }
         else if (0 != (value & 0x40))
         {
             cgramSelected = true;
             address = value & 0x3F;
+            LoadDataRegister();
         }
         else if (0 != (value & 0x20))
         {
@@ -383,7 +459,8 @@ public sealed class Hd44780
             }
             else
             {
-                Move(step);
+                AdvanceBy(step);
+                LoadDataRegister();
             }
         }
         else if (0 != (value & 0x08))
@@ -413,16 +490,32 @@ public sealed class Hd44780
         }
     }
 
-    private void WriteData(byte value)
+    private void Advance() => AdvanceBy(increment ? 1 : -1);
+
+    /// <summary>Moves the address counter one place within the memory it addresses.</summary>
+    private void AdvanceBy(int step)
     {
         if (cgramSelected)
         {
-            cgram[address & 0x3F] = (byte)(value & 0x1F);
-            address = (address + (increment ? 1 : -1)) & 0x3F;
+            address = (address + step) & 0x3F;
+        }
+        else
+        {
+            Move(step);
+        }
+    }
+
+    private void WriteData(byte value)
+    {
+        dataRegister = value;
+        if (cgramSelected)
+        {
+            cgram[address & 0x3F] = value;
+            Advance();
             return;
         }
         ddram[address & 0x7F] = value;
-        Move(increment ? 1 : -1);
+        Advance();
         if (shiftOnWrite)
         {
             Shift = (Shift + (increment ? 1 : -1) + 40) % 40;

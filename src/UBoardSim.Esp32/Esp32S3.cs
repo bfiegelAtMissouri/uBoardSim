@@ -117,6 +117,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     public void Reset(uint cause = RtcControl.ResetPowerOn)
     {
         Bus.Reset(cause);
+        Bus.Peripherals.Rtc.ReleaseStalls();
         Array.Clear(ahead);
         foreach (var core in Cores)
         {
@@ -195,10 +196,11 @@ public sealed class Esp32S3 : IXtensaDebugTarget
 
     CoreState StateOf(int core)
     {
-        if (0 == core) return CoreState.Running;
+        bool stalled = Bus.Peripherals.Rtc.Stalled(core);
+        if (0 == core) return stalled ? CoreState.Held : CoreState.Running;
         var (clock, reset, stall) = Bus.Peripherals.System.Core1Control;
         if (reset) return CoreState.Reset;
-        return clock && !stall ? CoreState.Running : CoreState.Held;
+        return clock && !stall && !stalled ? CoreState.Running : CoreState.Held;
     }
 
     /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
@@ -212,7 +214,8 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         if (CoreState.Reset == core1State) Cores[1].Reset();
         if (Bus.InterruptsDirty) UpdateInterruptLines();
         bool core1Running = CoreState.Running == core1State;
-        bool idle = halted || Bus.Peripherals.Rtc.Sleeping || ((Cores[0].Waiting && !Cores[0].InterruptPending)
+        bool core0Running = CoreState.Running == StateOf(0);
+        bool idle = halted || Bus.Peripherals.Rtc.Sleeping || ((!core0Running || (Cores[0].Waiting && !Cores[0].InterruptPending))
             && (!core1Running || (Cores[1].Waiting && !Cores[1].InterruptPending)));
         ulong cycles;
         if (idle)
@@ -234,7 +237,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             int turn = (int)CoreCycles(Quantum);
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
-                if (1 == c && !core1Running) continue;
+                if (!(0 == c ? core0Running : core1Running)) continue;
                 var core = Cores[c];
                 int i = ahead[c];
                 while (turn > i)

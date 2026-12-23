@@ -39,7 +39,7 @@ public sealed class Esp32S2Peripherals
         new() { AutobaudControl = (0x18, 1), ReceiveThresholdMask = 0x1FF },
     ];
     public readonly Esp32S2Systimer Systimer = new();
-    public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
+    public readonly TimerGroup[] TimerGroup = [new() { CalibrationTimeoutOffset = 0xA8 }, new() { CalibrationTimeoutOffset = 0xA8, WatchdogResetCauses = (17, 8) }];
     public readonly InterruptMatrix InterruptMatrix = new(Sources, 1, 0x17C, 16, 0xFFC, 0x0190_4180);
     public readonly Gpio Gpio = new() { Strap = 0x08 };
     public readonly RtcControl Rtc;
@@ -90,7 +90,7 @@ public sealed class Esp32S2Peripherals
 
     ulong Divider(int clock) => Clocks[clock] switch
     {
-        ClockDomain.RtcSlow => 1600,
+        ClockDomain.RtcSlow => Rtc.SlowClockDivider(ReferenceHz),
         ClockDomain.Cpu => ReferenceHz / CpuHz,
         _ => ReferenceHz / ApbHz,
     };
@@ -144,7 +144,12 @@ public sealed class Esp32S2Peripherals
         }
         Efuse = efuse;
         UsbOtg = usbOtg ?? new UsbOtg();
-        Rtc = rtc ?? new RtcControl();
+        Rtc = rtc ?? new RtcControl { RcSlowHz = 90_000, RcFastHz = 8_500_000 };
+        foreach (var group in TimerGroup)
+        {
+            group.CalibratedHz = Rtc.CalibratedHz;
+            group.ApbHz = () => ApbHz;
+        }
         // The S2's RTC ADCs give 13-bit codes.
         Rtc.AdcCode = Esp32S2SarAdc.Code;
         Entry[] entries =

@@ -231,13 +231,17 @@ public sealed class PythonMailbox
         }
     }
 
-    // How deep in calls the program is: the stack pointer of the interpreter in the module's waiting loop, the one seen most
-    // while it runs there. A deeper call has a lower one, and the same function called from the same place the same one.
+    // How deep in calls the program is: the interpreter's stack pointer in the module's waiting loop. A deeper call has a lower
+    // one, and the same function called from the same place the same one. What the interpreter calls for the loop's own steps
+    // is deeper still, and is seen more or less often by chance, so the interpreter's is the highest on the stack that is
+    // seen most; a caller of the interpreter never runs during the loop.
     private uint Depth()
     {
+        const int Rounds = 600, FewestSeen = 3;
+        const uint LoopStack = 2048;
         var chip = session.Board.Chip;
         var seen = new Dictionary<uint, int>();
-        for (int i = 0; 200 > i; ++i)
+        for (int i = 0; Rounds > i; ++i)
         {
             chip.RunRound();
             foreach (var core in chip.Cores)
@@ -245,7 +249,8 @@ public sealed class PythonMailbox
                 if (!core.Waiting) seen[core.GetA(1)] = seen.GetValueOrDefault(core.GetA(1)) + 1;
             }
         }
-        return seen.MaxBy(pair => pair.Value).Key;
+        uint most = seen.MaxBy(pair => pair.Value).Key;
+        return seen.Where(pair => FewestSeen <= pair.Value && most <= pair.Key && LoopStack > pair.Key - most).Max(pair => pair.Key);
     }
 
     private PythonStop Read()

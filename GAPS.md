@@ -798,22 +798,16 @@ measurement; the others follow from the manual and the headers.
   and a sketch that selects 240, 160, 80, 40, 20, and 10 MHz (`tests/Sketches/CpuSpeeds`) counts the cycles each
   gives, as a real Feather does (`tools/measurements/cpu_speeds`). Left: a peripheral that takes another clock than APB (the crystal, or the PLL's
   160 MHz) slows with APB when the CPU leaves the PLL, except a UART or I2C controller; an APB clock that does not divide
-  240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz and the RTC slow clock's 150 kHz are fixed.
-  RC_SLOW_CLK is 136 kHz by default (section 7.2.3), and RTC_CNTL's choice of slow clock (the 32 kHz crystal or
-  RC_FAST_CLK / 256) is not read. The timer groups' RTC calibration (TIMG_RTCCALICFG) finishes at once and reports the
-  slow clock's count whatever RTC_CALI_CLK_SEL selects. SYSTEM_PERIP_CLK_EN0 and 1 read 0xFFFFFFFF at reset (the header:
-  0xF9C1E06F and 0x600), and a peripheral whose clock is gated keeps running and answering.
+  240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz is fixed. The RTC slow clock follows RTC_CNTL's
+  choice, with RC_SLOW_CLK at its nominal 136 kHz (section 7.2.3); a Feather's own start-up calibration found 141.9 kHz,
+  and the oscillator's spread and drift are not modeled. No board has a 32 kHz crystal, so that clock never runs. The timer
+  groups' RTC calibration (TIMG_RTCCALICFG) finishes, or times out, at once. A peripheral whose clock SYSTEM_PERIP_CLK_EN0 or
+  1 gates keeps running and answering.
 - **S3-7. Resets, SYSTEM, and the boot mode.** Section 7.1.3's CPU reset resets only its core. Here a software CPU reset
   (RTC_CNTL_SW_PROCPU_RST) and the CPU reset stage of a timer group watchdog or of the RTC watchdog reset both cores and
   every peripheral and run the ROM again, as a core reset does, whatever RTC_CNTL_WDT_PROCPU_RESET_EN and
-  APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. The stall that ESP-IDF's `esp_cpu_stall` writes
-  (RTC_CNTL_OPTIONS0's SW_STALL_APPCPU_C0 and PROCPU_C0 with RTC_CNTL_SW_CPU_STALL's C1 fields, `cpu_utility_ll.h`) is
-  not modeled, so the other core runs on through a panic or a restart; only SYSTEM_CORE_1_CONTROL_0's RUNSTALL stalls
-  core 1. SYSTEM_PERIP_RST_EN0 and 1 act only for UHCI0 (bit 8) and USB-OTG (bit 23 of PERIP_RST_EN0); another
-  peripheral held in reset keeps its registers and runs on. SYSTEM_CORE_1_CONTROL_0 reads 0 at reset where the header
-  gives 0x4 (CONTROL_CORE_1_RESETING), and CPU_PERI_RST_EN, CPU_PER_CONF, MEM_PD_MASK, PERIP_RST_EN1, the BT_LPCK_DIV
-  registers, RSA_PD_CTRL, EDMA_CTRL, CACHE_CONTROL, RTC_FASTMEM_CONFIG, CLOCK_GATE, and the PVT monitor registers read 0
-  where the header's reset values are not. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
+  APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. SYSTEM_PERIP_RST_EN0 and 1 act only for UHCI0 (bit 8) and USB-OTG (bit 23 of PERIP_RST_EN0); another
+  peripheral held in reset keeps its registers and runs on. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
   computes nothing, and RTC_MEM_CRC_FINISH never sets. The strapping register (GPIO_STRAP) holds 0x0F, a flash boot,
   whatever BOOT (GPIO0) does at a reset, and the USB Serial/JTAG controller's RTS and DTR controls (Table 33.3-2)
   neither reset the chip nor set the download flag, so the ROM's download mode cannot be entered. To measure: with
@@ -867,14 +861,9 @@ measurement; the others follow from the manual and the headers.
   where the header gives 0x13214 with WDT_FLASHBOOT_MOD_EN set), WDTCONFIG1 to 4, CLK_CONF, OPTIONS0, and SWD_WPROTECT
   (0, where the header gives 0x8F1D312A). To measure: store a value in a `__NOINIT_ATTR` variable, sleep 1 s with
   `esp_deep_sleep()`, and print the variable after the wake; the simulator prints the value stored.
-- **S3-12. Timer groups and the system timer.** TIMG_Tn_USE_XTAL (bit 9 of TnCONFIG), which section 12.2.1 has select
-  XTAL_CLK, is ignored: the timers always count the APB clock. The MWDT's flash boot mode is not modeled (S3-11), and
-  its CPU reset stage resets the chip (S3-7). TIMG_RTCCALICFG reads RTC_CALI_RDY (bit 15) set at all times, and 0x8000
-  at reset where the header gives 0x13000; RTCCALICFG2, the calibration timeout, reads 0 where the header gives
-  0xFFFFFF98, and its timeout never fires. The system timer's VALUE_VALID (bit 29 of UNITn_OP) is set at all times, and
-  SYSTIMER_CONF's stall enables do not stop a unit while a core is halted (D6). To measure: run an ESP-IDF `gptimer`
-  with GPTIMER_CLK_SRC_XTAL at 1 MHz resolution for 1 s of `delay()` and print its count: 1,000,000 on the chip, and
-  2,000,000 in the simulator, which divides the 80 MHz APB clock by the 40 the driver sets for the crystal.
+- **S3-12. Timer groups and the system timer.** The MWDT's flash boot mode is not modeled (S3-11), and
+  its CPU reset stage resets the chip (S3-7). TIMG_RTCCALICFG has its result, or its timeout, at all times (S3-6). The system
+  timer's VALUE_VALID (bit 29 of UNITn_OP) is set at all times.
 - **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the RTC IO
   output), the LEDC channels, the UARTs' TXD, and I2C0's and I2C1's SCL and SDA drive it, and U0TXD also reaches GPIO43
   through its IO MUX function 0 (U0RXD is read from GPIO44 the same way). GPIO_IN and a peripheral's input signal read
@@ -1336,11 +1325,8 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   and not read (its clock enable stops nothing), and the counter does not stall while the core is halted (D6).
 - **S2-8. Clocks.** The CPU clock follows SYSTEM_SYSCLK_CONF's SOC_CLK_SEL and SYSTEM_CPU_PER_CONF (README); SOC_CLK_SEL
   3 (the audio PLL) is taken as the crystal, and SOC_CLK_SEL 2 as 8 MHz, where ESP-IDF's `clk_tree_defs.h` gives
-  RC_FAST_CLK as about 8.5 MHz. The RTC slow clock is a fixed 150 kHz (the classic ESP32's RC_SLOW_CLK), where the S2's
-  is about 90 kHz (`clk_tree_defs.h`: SOC_CLK_RC_SLOW_FREQ_APPROX), and the choice of slow clock (RTC_CNTL_CLK_CONF's
-  ANA_CLK_RTC_SEL) is not read; the timer groups' calibration reports 150 kHz, so ESP-IDF's time conversions agree with
-  the model, while a period a program gives in slow clock cycles (the ULP timer's, for example) takes 0.6 times as long
-  as on the chip. REF_TICK is not modeled (S2-5), and SYSTEM_PERIP_CLK_EN0 and 1 gate nothing.
+  RC_FAST_CLK as about 8.5 MHz. The RTC slow clock is the approximate 90 kHz of `clk_tree_defs.h`
+  (SOC_CLK_RC_SLOW_FREQ_APPROX), unmeasured. REF_TICK is not modeled (S2-5), and SYSTEM_PERIP_CLK_EN0 and 1 gate nothing.
 - **S2-9. Resets and SYSTEM.** As S3-7 for the software CPU reset and the watchdogs' CPU reset stages, which reset the
   chip, and for the stall. SYSTEM_PERIP_RST_EN0 and 1 are storage: a peripheral held in reset keeps its registers. The
   flash boot protection (chapter 12) is not modeled. 39 RTC_CNTL registers read other values at reset than the header
@@ -1527,9 +1513,6 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
 ## Parts planned but not built
 
 - **P1. 2.9 in e-paper display.**
-- **P3. Lab cabinet chips.** Of the 33 chips in the lab cabinet's pinout reference (74LS00, 02, 04, 08, 10, 20, 30,
-  32, 47, 74, 75, 85, 86, 90, 112, 122, 123, 125, 138, 139, 151, 173, 175, 221, 245, and 273; CD4015, CD4017, CD4029,
-  CD4051, CD4511, and CD4538; and the NE555), the catalog lacks only the CD4538 dual precision monostable.
 - **P4. Newer AVR chips.** The tinyAVR 0/1/2-series, the megaAVR 0-series (the ATmega4809 of the Arduino Nano Every),
   and the AVR DA/DB/DD families are not simulated. They are programmed and debugged through UPDI, have Configurable
   Custom Logic (CCL) and an event system, and use a different register model (`PORTA.DIR`, `TCA0.SINGLE.CTRLA`), so
@@ -1644,27 +1627,26 @@ them reach the classes.
 
 ## Limits within existing parts
 
-C1, C7 (reads), C9, C10, C12 (INT), C16, and C34 (the standard-particle values)
-change what a program sees; the others change only analog accuracy or appearance.
+C34 (the standard-particle values) changes what a program sees; the others change little a program sees, or only analog
+accuracy or appearance.
 
 | ID | Part | Not modeled |
 | --- | --- | --- |
-| C1 | 74HC, 74LS, and CD4000 logic | Propagation delays. A gate decoding a ripple counter's outputs sees them change in the order the simulator passes the changes on, not the order the delays set: the Lab 7 MOD-7 counter (QA AND QB, and QC, to the 74LS90's clear pair) cleared at 4 when the 74LS90 came before the gates in the project file, because the counter's own QA-to-input-B link moved QC before the AND gate saw QA fall. The example lists the gates first. |
+| C1 | 74HC, 74LS, and CD4000 logic | How long a chain of delays takes: each output follows its input after its data sheet's typical delay, in the right order, but all the changes that follow from one happen at one moment of the simulated time, so a microcontroller never reads a net before a slow chip has changed it. One delay for each output, the same for every input and for both edges; load, temperature, and the spread between chips; set-up and hold times and the shortest clock pulse. Analog switches (CD4016, 4051, 4053, 4066), the wired gates and flip-flops of the ideal parts, CD4015B, and CD4511B change at once |
 | C2 | CD4015B, CD4511B | Propagation delays; CD4511B output current |
 | C3 | CD4029B | The count sequence from the preset states 10 to 15 |
 | C4 | CD4053B | The VEE pin |
 | C5 | LED, seven-segment display | Forward voltage, current, and brightness |
 | C6 | Matrix keypad | Contact resistance and bounce |
-| C7 | HD44780 LCD (1602, 2004, I2C backpack) | Reads (RW high), contrast (V0), and instruction execution time |
+| C7 | HD44780 LCD (1602, 2004, I2C backpack) | Contrast (V0); the oscillator's spread (the times are the data sheet's at 270 kHz, and a controller may run from 190 to 350 kHz or be another make); the 4 µs the address counter takes after the busy flag clears; and points the data sheet leaves open, taken as follows: an instruction sent while busy is lost but its halves are counted, the busy flag read is the one at E's rise even if E stays high, and a data read after a data write gives the byte written |
 | C8 | SSD1306, SH1107 OLED | Scrolling and display offset |
-| C9 | ILI9341 TFT | Reads |
-| C10 | MFRC522 RFID | MIFARE authentication (Crypto1) and the card's memory |
+| C9 | ILI9341 TFT | Reads other than the power mode, MADCTL, pixel format, image format, self-diagnosis, ID4, and memory (RDDID and RDDST among them); COLMOD's 18-bit reads on a parallel bus; scrolling |
+| C10 | MFRC522 RFID | The time its commands and the card take; the IRQ pin; automatic CRCs (TxModeReg and RxModeReg); the cipher itself (Crypto1), which no register shows; cards with a 7-byte UID, and other kinds. The card is blank at each start of a run |
 | C11 | DS1307 | The SQW square-wave output |
-| C12 | MPU6050 | XDA, XCL (auxiliary I2C bus), and INT |
+| C12 | MPU6050 | XDA, XCL (auxiliary I2C bus); the FIFO, the DMP, the low-pass filter's effect on the readings, motion detection, cycle mode, standby, and the gyroscope's start-up time; INT's other sources; whether a real one sets INT_STATUS's data ready with its interrupt disabled (it does here) |
 | C13 | LSM6DSOX | Filtering, the FIFO, and the embedded functions |
 | C14 | BME280 | IIR filter, and oversampling noise |
 | C15 | Gas sensor (MQ-2) | Heater warm-up |
-| C16 | TM1637 | Reading the keys |
 | C17 | A4988 | The current limit |
 | C18 | Static RAM | Access times |
 | C19 | Op amps | Offset, bandwidth, and slew rate (inputs draw no current) |
@@ -1695,11 +1677,11 @@ change what a program sees; the others change only analog accuracy or appearance
 5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests.
-6. D6; then what D4 leaves.
+6. D6 on the Xtensa chips; then what D4 leaves.
 7. The other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
-8. Component limits that change what a program sees (C1, C7 reads, C9, C10, C12 INT, C16), then P3, then the rest.
+8. What is left of the component limits.
 9. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
 10. The RP2040: RP-13's unexplained 100 kHz time (1280 cycles) and RP-1's 4 or 5 extra cold misses, against the
    Pico; then the other RP entries.

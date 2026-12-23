@@ -221,6 +221,47 @@ public class SpiModuleTests
         Assert.NotNull(simulation.TouchScreen("m"));
     }
 
+    [Fact(DisplayName = "ILI9341: reads of its settings, its ID by index, and its pixels answer on MISO")]
+    public void Ili9341Reads()
+    {
+        TestPin select = new(true), dataCommand = new(true);
+        var screen = new St7789Display(null, select, dataCommand)
+        {
+            MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true, Readable = true,
+        };
+        byte?[] Command(byte command, params byte[] data)
+        {
+            select.Apply(false);
+            dataCommand.Apply(false);
+            Assert.Null(screen.Transfer(command));
+            dataCommand.Apply(true);
+            var answers = data.Select(value => screen.Transfer(value)).ToArray();
+            select.Apply(true);
+            return answers;
+        }
+        byte? Setting(byte command, int index = 0)
+        {
+            Command(0xD9, (byte)(0x10 + index));
+            return Command(command, 0)[0];
+        }
+        Assert.Equal((byte)0x08, Setting(0x0A));
+        Command(0x11);
+        Command(0x29);
+        Command(0x36, 0x48);
+        Command(0x3A, 0x55);
+        Assert.Equal((byte)0x9C, Setting(0x0A));
+        Assert.Equal((byte)0x48, Setting(0x0B));
+        Assert.Equal((byte)0x05, Setting(0x0C));
+        Assert.Equal((byte)0xC0, Setting(0x0F));
+        Assert.Equal([0x00, 0x93, 0x41], new[] { 1, 2, 3 }.Select(index => Setting(0xD3, index)!.Value));
+        Command(0x2A, 0, 10, 0, 11);
+        Command(0x2B, 0, 20, 0, 20);
+        Command(0x2C, 0xF8, 0x00, 0x07, 0xFF); // red, then cyan
+        byte?[] pixels = Command(0x2E, 0, 0, 0, 0, 0, 0, 0);
+        Assert.Equal([0xFC, 0x00, 0x00, 0x00, 0xFC, 0xFC], pixels[1..].Select(value => value!.Value));
+        Assert.Null(Command(0x00, 0)[0]);
+    }
+
     [Fact(DisplayName = "SPI modules: the microSD card answers CMD0 with R1 idle (0x01) on MISO")]
     public void SdCardAnswers()
     {
@@ -372,11 +413,12 @@ public class SpiModuleTests
     public void Mfrc522ReadsUid()
     {
         // ISO/IEC 14443-3 annex B: 0x00 0x00 gives 0xA0 0x1E; 0x12 0x34 gives 0x26 0xCF.
-        Assert.Equal(0x1EA0, Mfrc522.CrcA([0x00, 0x00]));
-        Assert.Equal(0xCF26, Mfrc522.CrcA([0x12, 0x34]));
+        Assert.Equal(0x1EA0, MifareClassicCard.CrcA([0x00, 0x00]));
+        Assert.Equal(0xCF26, MifareClassicCard.CrcA([0x12, 0x34]));
 
         var select = new TestPin(true);
-        var reader = new Mfrc522(select) { Uid = [0x01, 0x02, 0x03, 0x04] };
+        var reader = new Mfrc522(select);
+        reader.Card.Uid = [0x01, 0x02, 0x03, 0x04];
         void Write(int register, params byte[] values)
         {
             select.Apply(false);
@@ -414,10 +456,12 @@ public class SpiModuleTests
         Assert.Equal(0x92, Read(0x37));
         Assert.Empty(Transceive(7, 0x26)); // no card
         reader.CardPresent = true;
+        Assert.Empty(Transceive(7, 0x26)); // the antenna is off
+        Write(0x14, 0x83);
         Assert.Equal([0x04, 0x00], Transceive(7, 0x26));
         Assert.Equal([0x01, 0x02, 0x03, 0x04, 0x04], Transceive(0, 0x93, 0x20));
         byte[] selectFrame = [0x93, 0x70, 0x01, 0x02, 0x03, 0x04, 0x04];
-        ushort crc = Mfrc522.CrcA(selectFrame);
+        ushort crc = MifareClassicCard.CrcA(selectFrame);
         // The library's CalcCRC: the FIFO's bytes in, CRCResultReg out.
         Write(0x01, 0x00);
         Write(0x05, 0x04);
@@ -429,11 +473,129 @@ public class SpiModuleTests
         Assert.Equal((byte)(crc >> 8), Read(0x21));
         byte[] sak = Transceive(0, [.. selectFrame, (byte)crc, (byte)(crc >> 8)]);
         Assert.Equal(0x08, sak[0]);
-        ushort sakCrc = Mfrc522.CrcA([0x08]);
+        ushort sakCrc = MifareClassicCard.CrcA([0x08]);
         Assert.Equal([(byte)sakCrc, (byte)(sakCrc >> 8)], sak[1..]);
         // HLTA: the card stops answering REQA.
         Assert.Empty(Transceive(0, 0x50, 0x00));
         Assert.Empty(Transceive(7, 0x26));
         Assert.Equal([0x04, 0x00], Transceive(7, 0x52));
+    }
+
+    [Fact(DisplayName = "MFRC522: with the key, a MIFARE Classic card's blocks read, write, and count as its access bits allow")]
+    public void MifareMemory()
+    {
+        var select = new TestPin(true);
+        var reader = new Mfrc522(select) { CardPresent = true };
+        byte[] uid = reader.Card.Uid;
+        byte[] factoryKey = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+        void Write(int register, params byte[] values)
+        {
+            select.Apply(false);
+            reader.Transfer((byte)(register << 1));
+            foreach (byte value in values)
+            {
+                reader.Transfer(value);
+            }
+            select.Apply(true);
+        }
+        byte Read(int register)
+        {
+            select.Apply(false);
+            reader.Transfer((byte)(0x80 | register << 1));
+            byte value = reader.Transfer(0)!.Value;
+            select.Apply(true);
+            return value;
+        }
+        byte[]? Command(byte command, int lastBits, params byte[] frame)
+        {
+            Write(0x01, 0x00);
+            Write(0x04, 0x7F);
+            Write(0x0A, 0x80);
+            Write(0x09, frame);
+            Write(0x0D, (byte)lastBits);
+            Write(0x01, command);
+            if (0x0C == command)
+            {
+                Write(0x0D, (byte)(0x80 | lastBits));
+            }
+            return 0 == (Read(0x04) & 0x10) ? null : Enumerable.Range(0, Read(0x0A)).Select(_ => Read(0x09)).ToArray();
+        }
+        byte[] WithCrc(params byte[] data)
+        {
+            ushort crc = MifareClassicCard.CrcA(data);
+            return [.. data, (byte)crc, (byte)(crc >> 8)];
+        }
+        byte[]? Send(params byte[] data) => Command(0x0C, 0, WithCrc(data));
+        bool Authenticate(byte command, byte block, byte[] key) => null != Command(0x0E, 0, [command, block, .. key, .. uid]);
+        void Acknowledged(byte[]? answer)
+        {
+            Assert.Equal([0x0A], answer!);
+            Assert.Equal(4, Read(0x0C) & 7); // RxLastBits
+        }
+        void SelectCard()
+        {
+            Write(0x08, 0x00); // the cipher off
+            Assert.Equal(0, Read(0x08) & 0x08);
+            if (null == Command(0x0C, 7, 0x52))
+            {
+                Command(0x0C, 7, 0x52); // the first one only sent a card that was awake back to its start
+            }
+            Assert.Equal(0x08, Send(0x93, 0x70, uid[0], uid[1], uid[2], uid[3], (byte)(uid[0] ^ uid[1] ^ uid[2] ^ uid[3]))![0]);
+        }
+
+        Write(0x14, 0x83); // the antenna on
+        SelectCard();
+        Assert.Null(Send(0x30, 4)); // no authentication, no answer
+        SelectCard();
+        Assert.False(Authenticate(0x60, 4, [1, 2, 3, 4, 5, 6]));
+        Assert.Equal(0, Read(0x08) & 0x08);
+        SelectCard();
+        Assert.True(Authenticate(0x60, 4, factoryKey));
+        Assert.Equal(0x08, Read(0x08) & 0x08);
+        Assert.Equal(WithCrc(new byte[16]), Send(0x30, 4)!);
+        byte[] text = [.. "Digital electron"u8];
+        Acknowledged(Send(0xA0, 4));
+        Acknowledged(Send(text));
+        Assert.Equal(WithCrc(text), Send(0x30, 4)!);
+        Assert.Equal(text, reader.Card.Block(4).ToArray());
+        // The trailer: key A reads as zeros; the access bits and key B, which the factory's bits let key A read, as they are.
+        Assert.Equal(WithCrc([0, 0, 0, 0, 0, 0, 0xFF, 0x07, 0x80, 0x69, .. factoryKey]), Send(0x30, 7)!);
+        Assert.Equal([0x04], Send(0x30, 8)!); // another sector: refused, and the card waits for a new start
+        Assert.Null(Send(0x30, 4));
+
+        // A value block: 100 + 5 - 25.
+        SelectCard();
+        Assert.True(Authenticate(0x60, 5, factoryKey));
+        Acknowledged(Send(0xA0, 5));
+        Acknowledged(Send(100, 0, 0, 0, 0x9B, 0xFF, 0xFF, 0xFF, 100, 0, 0, 0, 5, 0xFA, 5, 0xFA));
+        Acknowledged(Send(0xC1, 5));
+        Assert.Null(Send(5, 0, 0, 0)); // the operand is not answered
+        Acknowledged(Send(0xB0, 5));
+        Acknowledged(Send(0xC0, 5));
+        Assert.Null(Send(25, 0, 0, 0));
+        Acknowledged(Send(0xB0, 5));
+        Assert.Equal(80, Send(0x30, 5)![0]);
+
+        // New keys, with key A only reading and key B writing the data blocks (C1 C2 C3 = 100) and key B writing the trailer (011).
+        byte[] keyA = [1, 1, 1, 1, 1, 1], keyB = [2, 2, 2, 2, 2, 2];
+        Acknowledged(Send(0xA0, 7));
+        Acknowledged(Send([.. keyA, 0x78, 0x77, 0x88, 0x69, .. keyB]));
+        SelectCard();
+        Assert.False(Authenticate(0x60, 4, factoryKey));
+        SelectCard();
+        Assert.True(Authenticate(0x60, 4, keyA));
+        Assert.Equal(WithCrc(text), Send(0x30, 4)!);
+        Assert.Equal([0x04], Send(0xA0, 4)!);
+        SelectCard();
+        Assert.True(Authenticate(0x61, 4, keyB));
+        Acknowledged(Send(0xA0, 4));
+        Acknowledged(Send(new byte[16]));
+        Assert.Equal(WithCrc(new byte[16]), Send(0x30, 4)!);
+
+        // After HLTA, only WUPA wakes the card, once the reader's cipher is off.
+        Assert.Null(Send(0x50, 0x00));
+        Write(0x08, 0x00);
+        Assert.Null(Command(0x0C, 7, 0x26));
+        Assert.Equal([0x04, 0x00], Command(0x0C, 7, 0x52)!);
     }
 }

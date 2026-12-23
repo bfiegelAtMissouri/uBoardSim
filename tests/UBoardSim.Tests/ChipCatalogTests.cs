@@ -78,6 +78,20 @@ public class ChipCatalogTests
         "74ls151", "74ls157", "74ls173", "74ls174", "74ls175", "74ls240", "74ls244", "74ls245", "74ls257", "74ls273",
     ];
 
+    [Fact(DisplayName = "Chip catalog: every output of every chip has a propagation delay, longer at a lower CMOS supply")]
+    public void EveryOutputHasDelay()
+    {
+        foreach (var spec in ChipCatalog.All)
+        {
+            foreach (string pin in spec.Outputs)
+            {
+                double delay = PropagationDelays.Nanoseconds(spec, pin, 5);
+                Assert.InRange(delay, 5, 2000);
+                Assert.Equal(ChipFamily.Ttl == spec.Family ? delay : 2 * delay, PropagationDelays.Nanoseconds(spec, pin, 2.5), 1e-9);
+            }
+        }
+    }
+
     [Fact(DisplayName = "Chips: each package has 14, 16, or 20 pins, unique names, and its supply pins where the datasheet puts them")]
     public void Packages()
     {

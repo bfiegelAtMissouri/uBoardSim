@@ -477,6 +477,72 @@ public class Esp32S3Tests
         Assert.Equal([11u], resets);                       // TG0WDT_CPU_RESET
     }
 
+    [Fact(DisplayName = "ESP32-S3: a timer on the crystal counts 40 MHz, and one on the APB clock 80 MHz")]
+    public void TimerOnCrystal()
+    {
+        var group = new TimerGroup();
+        EspDevice device = group;
+        ulong apb = 80_000_000;
+        group.ApbHz = () => apb;
+        const uint CountUp = 1u << 31 | 1u << 30 | 1u << 10 | 40u << 13;
+        group.Write(0x10, 1000);                 // timer 0's alarm
+        group.Write(0x00, CountUp | 1u << 9);    // on the crystal over 40: 1 MHz
+        group.Write(0x24, CountUp);              // timer 1 on the APB clock over 40: 2 MHz
+        uint Count(uint timer)
+        {
+            group.Write(timer + 0x0C, 1);
+            return group.Read(timer + 0x04);
+        }
+        device.Tick(40_000);
+        Assert.Equal(500u, Count(0));
+        Assert.Equal(1000u, Count(0x24));
+        group.Write(0x24, 0);
+        Assert.Equal(40_000ul, device.NextDeadline);
+        device.Tick(39_999);
+        Assert.Equal(0u, group.Read(0x74) & 1);
+        device.Tick(1);
+        Assert.Equal(1u, group.Read(0x74) & 1);
+        apb = 20_000_000;                        // the CPU on the crystal over 2
+        device.Tick(20_000);
+        Assert.Equal(2000u, Count(0));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the slow clock and the calibration follow their selections, and a missing 32 kHz crystal times out")]
+    public void SlowClock()
+    {
+        var peripherals = new Esp32S3Peripherals([0x24, 0x0A, 0xC4, 0x00, 0x00, 0x01]);
+        var group = peripherals.TimerGroup[0];
+        double Calibrate(uint selection)
+        {
+            group.Write(0x68, 1u << 31 | 1024u << 16 | selection << 13);
+            Assert.Equal(1u << 15, group.Read(0x68) & 1u << 15); // RTC_CALI_RDY
+            Assert.Equal(0u, group.Read(0x80) & 1);
+            return 1024 * 40e6 / (group.Read(0x6C) >> 7);
+        }
+        ulong Ticks(double seconds)
+        {
+            ulong Count()
+            {
+                peripherals.Rtc.Write(0x0C, 1u << 31); // RTC_CNTL_TIME_UPDATE
+                return (ulong)peripherals.Rtc.Read(0x14) << 32 | peripherals.Rtc.Read(0x10);
+            }
+            ulong before = Count();
+            peripherals.Tick((ulong)(seconds * Esp32S3Peripherals.CpuHz));
+            return Count() - before;
+        }
+        Assert.InRange(Calibrate(0), 135_900, 136_100);
+        Assert.InRange(Ticks(0.1), 13_590ul, 13_610ul);
+        Assert.InRange(Calibrate(1), 68_300, 68_400);          // the fast RC oscillator / 256
+        peripherals.Rtc.Write(0x74, 2u << 30);                 // and as the slow clock
+        Assert.InRange(Calibrate(0), 68_300, 68_400);
+        Assert.InRange(Ticks(0.1), 6_830ul, 6_842ul);
+        group.Write(0x68, 1u << 31 | 1024u << 16 | 2u << 13);  // the crystal, which the boards do not have
+        Assert.Equal(0u, group.Read(0x68) & 1u << 15);
+        Assert.Equal(1u, group.Read(0x80) & 1);                // RTC_CALI_TIMEOUT
+        peripherals.Rtc.Write(0x74, 1u << 30);
+        Assert.Equal(0ul, Ticks(0.1));
+    }
+
     [Fact(DisplayName = "ESP32-S3: the RTC watchdog's write protection resets unlocked and locks on another key")]
     public void RtcWatchdogWriteProtection()
     {
@@ -529,6 +595,38 @@ public class Esp32S3Tests
         Assert.Equal(RtcControl.ResetDeepSleep, rtc.ResetRequest);
         Assert.Equal(1u << 1, rtc.Read(0x130));
         Assert.Equal(1u << 3, rtc.Read(0xE4));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: a core that software stalls stands still while the other runs, until it is released")]
+    public void SoftwareStall()
+    {
+        const uint Code = 0x4038_0000, Options0 = 0x6000_8000, StallC1 = 0x6000_80BC;
+        var chip = new Esp32S3(flashSize: 1 << 20);
+        // addi a2, a2, 1; j back to it
+        chip.Bus.Load(Code, [0x22, 0xC2, 0x01, 0x46, 0xFE, 0xFF]);
+        chip.Bus.Write32(0x600C_0000, 2); // SYSTEM_CORE_1_CONTROL_0: core 1's clock on, out of reset
+        foreach (var core in chip.Cores)
+        {
+            core.InvalidateCode();
+            core.Pc = Code;
+            core.SetA(2, 0);
+        }
+        (bool, bool) Run()
+        {
+            uint[] before = [chip.Cores[0].GetA(2), chip.Cores[1].GetA(2)];
+            for (int i = 0; 10 > i; ++i) chip.RunRound();
+            return (before[0] != chip.Cores[0].GetA(2), before[1] != chip.Cores[1].GetA(2));
+        }
+        Assert.Equal((true, true), Run());
+        chip.Bus.Write32(Options0, 2);           // SW_STALL_APPCPU_C0
+        Assert.Equal((true, true), Run());       // half of the key
+        chip.Bus.Write32(StallC1, 0x21 << 20);   // SW_STALL_APPCPU_C1
+        Assert.Equal((true, false), Run());
+        chip.Bus.Write32(Options0, 2 << 2);
+        chip.Bus.Write32(StallC1, 0x21u << 26);  // the PRO CPU's
+        Assert.Equal((false, true), Run());
+        chip.Bus.Write32(Options0, 0);
+        Assert.Equal((true, true), Run());
     }
 
     [Fact(DisplayName = "ESP32-S3: the cache MMU maps flash pages into the data and instruction buses")]

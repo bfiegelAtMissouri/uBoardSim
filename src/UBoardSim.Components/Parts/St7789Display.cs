@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: Sitronix ST7789V datasheet, system function commands (SWRESET, SLPIN, SLPOUT, NORON, INVOFF, INVON,
-// DISPOFF, DISPON, CASET, RASET, RAMWR, MADCTL, COLMOD) and their reset values.
+// DISPOFF, DISPON, CASET, RASET, RAMWR, MADCTL, COLMOD) and their reset values. For the reads: ILI9341 data sheet V1.11
+// (Ilitek), sections 7.1.7 and 8.2, and 0xD9, which the data sheet lacks, as Adafruit_ILI9341 uses it.
 
 namespace UBoardSim.Components;
 
 /// <summary>
-/// A TFT display module with an ST7789V controller on a write-only SPI connection (240 x 320 by default): chip
+/// A TFT display module with an ST7789V controller on an SPI connection (240 x 320 by default), write-only but on ILI9341 modules: chip
 /// select and data/command pins, the commands that set up the display and write pixels, and the frame memory.
 /// Commands not listed in the reference are accepted and ignored, with their parameters. Timing (such as the waits
 /// after SWRESET and SLPOUT) is not checked.
@@ -18,12 +19,19 @@ namespace UBoardSim.Components;
 /// accepts the same commands (its PASET is RASET); an ILI9341 module, with <see cref="MirrorRows"/> false and
 /// <see cref="PanelNeedsInversion"/> false, shows memory mirrored left to right, the orientation in which
 /// Adafruit_ILI9341 rotation 0 (MADCTL MX set) draws its (0, 0) pixel at the top left.
+/// <para>
+/// An ILI9341 module (<see cref="Readable"/>) answers on MISO after a read command: the power mode, MADCTL, pixel format,
+/// image format, self-diagnosis, and ID4 (0x9341) commands, from the byte that 0xD9 names, and RAMRD, a byte that means
+/// nothing and then red, green, and blue for each pixel in the window.
+/// </para>
 /// </remarks>
 public sealed class St7789Display : ISpiDevice
 {
     // Commands
     private const byte SWRESET = 0x01, SLPIN = 0x10, SLPOUT = 0x11, NORON = 0x13, INVOFF = 0x20, INVON = 0x21,
-        DISPOFF = 0x28, DISPON = 0x29, CASET = 0x2A, RASET = 0x2B, RAMWR = 0x2C, MADCTL = 0x36, COLMOD = 0x3A;
+        DISPOFF = 0x28, DISPON = 0x29, CASET = 0x2A, RASET = 0x2B, RAMWR = 0x2C, MADCTL = 0x36, COLMOD = 0x3A,
+        RAMRD = 0x2E, ReadPowerMode = 0x0A, ReadMadctl = 0x0B, ReadPixelFormat = 0x0C, ReadImageFormat = 0x0D,
+        ReadSelfDiagnosis = 0x0F, ReadId4 = 0xD3, ReadIndex = 0xD9;
 
     // MADCTL bits
     private const byte MY = 0x80, MX = 0x40, MV = 0x20, BGR = 0x08;
@@ -37,6 +45,12 @@ public sealed class St7789Display : ISpiDevice
     private int columnStart, columnEnd, rowStart, rowEnd;
     private int column, row;
     private readonly List<byte> pixelBytes = [];
+
+    /// <summary>What the module sends for the read command under way, one byte at a time.</summary>
+    private readonly Queue<byte> reply = new();
+
+    /// <summary>The byte that a read command starts from (0xD9's parameter, 0x10 and the byte's place).</summary>
+    private int readIndex;
 
     /// <summary>True when pixels were written since <see cref="Changed"/> was last raised.</summary>
     private bool pixelsPending;
@@ -75,6 +89,9 @@ public sealed class St7789Display : ISpiDevice
     /// shows colors as written. False (the ST7789 modules) when the bit clear does.</summary>
     public bool PanelIsBgr { get; init; }
 
+    /// <summary>True for a module that answers read commands, as the ILI9341 modules do.</summary>
+    public bool Readable { get; init; }
+
     /// <summary>The MADCTL value: memory access order and the RGB or BGR order.</summary>
     public byte MemoryAccessControl { get; private set; }
 
@@ -104,6 +121,7 @@ public sealed class St7789Display : ISpiDevice
                 // data of the next selection, which drivers that send the command and the pixels in separate
                 // transactions (ESP-IDF's LCD driver, CircuitPython's displayio) rely on.
                 pixelBytes.Clear();
+                reply.Clear();
                 RaisePixelsChanged();
             }
         };
@@ -146,6 +164,8 @@ public sealed class St7789Display : ISpiDevice
         command = 0;
         parameters.Clear();
         pixelBytes.Clear();
+        reply.Clear();
+        readIndex = 0;
         Sleeping = true;
         DisplayOn = false;
         Inverted = false;
@@ -158,8 +178,8 @@ public sealed class St7789Display : ISpiDevice
         Changed?.Invoke(this);
     }
 
-    /// <summary>Null: write only here, so MISO is not driven.</summary>
-    public byte? Outgoing => null;
+    /// <summary>The next byte of the answer to a read command; otherwise MISO is not driven.</summary>
+    public byte? Outgoing => Selected && reply.TryPeek(out byte next) ? next : null;
 
     public void Receive(byte mosi)
     {
@@ -179,6 +199,11 @@ public sealed class St7789Display : ISpiDevice
         command = value;
         parameters.Clear();
         pixelBytes.Clear();
+        reply.Clear();
+        if (Readable)
+        {
+            StartRead();
+        }
         switch (value)
         {
             case SWRESET:
@@ -217,8 +242,50 @@ public sealed class St7789Display : ISpiDevice
         }
     }
 
+    private void StartRead()
+    {
+        byte[]? answer = command switch
+        {
+            // The booster and sleep-out bits, normal mode, and display on.
+            ReadPowerMode => [(byte)((Sleeping ? 0x08 : 0x98) | (DisplayOn ? 0x04 : 0))],
+            ReadMadctl => [MemoryAccessControl],
+            ReadPixelFormat => [(byte)(PixelFormat & 0x07)],
+            ReadImageFormat => [0x00],
+            ReadSelfDiagnosis => [(byte)(Sleeping ? 0x00 : 0xC0)],
+            ReadId4 => [0x00, 0x00, 0x93, 0x41],
+            _ => null,
+        };
+        foreach (byte value in answer?.Skip(readIndex) ?? [])
+        {
+            reply.Enqueue(value);
+        }
+        if (RAMRD == command)
+        {
+            (column, row) = (columnStart, rowStart);
+            reply.Enqueue(0);
+        }
+    }
+
     private void Data(byte value)
     {
+        if (reply.TryDequeue(out _))
+        {
+            if (RAMRD == command && 0 == reply.Count)
+            {
+                int color = MemoryPlace() is int place ? frame[place] : 0;
+                int red = color >> 16, blue = color & 0xFF;
+                if ((0 != (MemoryAccessControl & BGR)) != PanelIsBgr)
+                {
+                    (red, blue) = (blue, red);
+                }
+                foreach (int part in new[] { red, color >> 8, blue })
+                {
+                    reply.Enqueue((byte)(part & 0xFC));
+                }
+                NextPlace();
+            }
+            return;
+        }
         switch (command)
         {
             case CASET:
@@ -243,6 +310,9 @@ public sealed class St7789Display : ISpiDevice
                 break;
             case COLMOD:
                 PixelFormat = value;
+                break;
+            case ReadIndex:
+                readIndex = 0 != (value & 0x10) ? value & 0x0F : 0;
                 break;
             case RAMWR:
                 pixelBytes.Add(value);
@@ -284,7 +354,18 @@ public sealed class St7789Display : ISpiDevice
             (red, blue) = (blue, red);
         }
 
-        // The address counters run in the window that CASET and RASET set; MADCTL maps them to memory.
+        if (MemoryPlace() is int place)
+        {
+            frame[place] = (red << 16) | (green << 8) | blue;
+        }
+        ++PixelsWritten;
+        NextPlace();
+        pixelsPending = true;
+    }
+
+    /// <summary>Where the address counters point in the frame memory, as MADCTL maps them, or null outside it.</summary>
+    private int? MemoryPlace()
+    {
         int memoryColumn = column, memoryRow = row;
         if (0 != (MemoryAccessControl & MV))
         {
@@ -298,12 +379,13 @@ public sealed class St7789Display : ISpiDevice
         {
             memoryRow = Height - 1 - memoryRow;
         }
-        if (0 <= memoryColumn && Width > memoryColumn && 0 <= memoryRow && Height > memoryRow)
-        {
-            frame[memoryRow * Width + memoryColumn] = (red << 16) | (green << 8) | blue;
-        }
-        ++PixelsWritten;
+        return 0 <= memoryColumn && Width > memoryColumn && 0 <= memoryRow && Height > memoryRow
+            ? memoryRow * Width + memoryColumn : null;
+    }
 
+    /// <summary>The address counters run in the window that CASET and RASET set.</summary>
+    private void NextPlace()
+    {
         if (columnEnd > column)
         {
             ++column;
@@ -313,7 +395,6 @@ public sealed class St7789Display : ISpiDevice
             column = columnStart;
             row = rowEnd > row ? row + 1 : rowStart;
         }
-        pixelsPending = true;
     }
 
     /// <summary>Raises <see cref="Changed"/> once for the pixels written since the last time, at the end of a

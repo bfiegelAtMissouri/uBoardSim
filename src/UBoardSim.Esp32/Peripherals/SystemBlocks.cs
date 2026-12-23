@@ -123,8 +123,18 @@ public sealed class SystemRegisters : EspDevice
     {
         Ram.Set(CpuPeriodConfig, 0xC);
         Ram.Set(SystemClockConfig, CrystalFrequency | 1);
-        Ram.Set(0x18, 0xFFFF_FFFF);
-        Ram.Set(0x1C, 0xFFFF_FFFF);
+        // The other registers whose reset values are not 0 (ESP-IDF soc/esp32s3 system_reg.h): core 1 held in reset, the
+        // peripheral clock enables and resets, the Bluetooth low-power clock's divider, the memories' and caches' clocks,
+        // and the voltage and temperature monitors' path lengths.
+        foreach (var (offset, value) in new (uint, uint)[]
+        {
+            (0x00, 0x4), (0x0C, 0xC0), (0x14, 1), (0x18, 0xF9C1_E06F), (0x1C, 0x600), (0x24, 0x1FE), (0x28, 0xFF),
+            (0x2C, 0x0200_1001), (0x40, 1), (0x44, 1), (0x48, 5), (0x50, 0x7FF0_0000), (0x5C, 1), (0x64, 3), (0x68, 3),
+            (0x6C, 3), (0x70, 3),
+        })
+        {
+            Ram.Set(offset, value);
+        }
     }
 
     const uint CpuPeriodConfig = 0x10, SystemClockConfig = 0x60;

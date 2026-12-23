@@ -151,7 +151,7 @@ public sealed class Esp32S3Peripherals
     ulong Divider(int clock) => Clocks[clock] switch
     {
         ClockDomain.Systimer => 15,
-        ClockDomain.RtcSlow => 1600,
+        ClockDomain.RtcSlow => Rtc.SlowClockDivider(CpuHz),
         ClockDomain.Cpu => 1,
         _ => CpuHz / System.ApbHz,
     };
@@ -173,6 +173,11 @@ public sealed class Esp32S3Peripherals
         DigitalSignature = new DigitalSignature(Hmac);
         UsbOtg = usbOtg ?? new UsbOtg();
         Rtc = rtc ?? new RtcControl();
+        foreach (var group in TimerGroup)
+        {
+            group.CalibratedHz = Rtc.CalibratedHz;
+            group.ApbHz = () => System.ApbHz;
+        }
         for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
         {
             IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
@@ -402,7 +407,7 @@ public sealed class Esp32S3Peripherals
             foreach (var device in clocked[d])
             {
                 if (device.NextDeadline is not ulong ticks) continue;
-                ulong cycles = (0 < ticks ? ticks - 1 : 0) * divider;
+                ulong cycles = ulong.MaxValue / divider <= ticks ? ulong.MaxValue : (0 < ticks ? ticks - 1 : 0) * divider;
                 best = null == best ? cycles : Math.Min(best.Value, cycles);
             }
         }

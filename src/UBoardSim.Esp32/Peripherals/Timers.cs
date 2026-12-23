@@ -152,7 +152,7 @@ public sealed class Systimer : EspDevice
     public override ulong InterruptSources => interruptRaw & interruptEnable & 7;
 }
 
-/// <summary>A timer group: two 54-bit timers on the APB clock with a prescaler and an alarm (one on the ESP32-C3, see
+/// <summary>A timer group: two 54-bit timers on the APB clock or the crystal with a prescaler and an alarm (one on the ESP32-C3, see
 /// <see cref="Timers"/>), the main system watchdog with its four stages (interrupt, CPU reset, or system reset; its
 /// flash boot mode is not modeled), and the RTC slow clock calibration register (always ready).</summary>
 public sealed class TimerGroup : EspDevice
@@ -169,7 +169,30 @@ public sealed class TimerGroup : EspDevice
 
     /// <summary>The RTC slow clock's frequency, which the calibration result (RTCCALICFG1) reports in crystal clock
     /// cycles.</summary>
-    public ulong RtcSlowHz { get; init; } = 150_000;
+    public ulong RtcSlowHz { get; init; } = 136_000;
+
+    /// <summary>The frequency of the clock that RTCCALICFG's RTC_CALI_CLK_SEL names: 0 the RTC slow clock, 1 the fast RC
+    /// oscillator over 256, 2 the 32 kHz crystal. A clock that does not run, 0, ends the calibration in a timeout. Null
+    /// calibrates <see cref="RtcSlowHz"/> whatever is selected.</summary>
+    public Func<uint, ulong>? CalibratedHz { get; set; }
+
+    /// <summary>RTCCALICFG2's offset: 0x80, and 0xA8 on the ESP32-S2.</summary>
+    public uint CalibrationTimeoutOffset
+    {
+        get;
+        init
+        {
+            ram.Set(field, 0);
+            field = value;
+            ram.Set(field, CalibrationTimeoutAtReset);
+        }
+    } = 0x80;
+
+    const uint CalibrationTimeoutAtReset = 0xFFFF_FF98;
+
+    ulong CalibrationHz => CalibratedHz?.Invoke(ram.Read(0x68) >> 13 & 3) ?? RtcSlowHz;
+
+    uint CalibrationValue(ulong hz) => 0 == hz ? 0 : (uint)(((ram.Read(0x68) >> 16) & 0x7FFF) * XtalHz / hz) << 7;
 
     uint WatchdogInterrupt => 1u << Timers;
 
@@ -178,13 +201,17 @@ public sealed class TimerGroup : EspDevice
         public uint Config = 0x6000_2000;
         public ulong Count, Latch, Alarm, Load, PrescaleTicks;
 
+        /// <summary>TIMG_T0_USE_XTAL: the timer counts the crystal, not the APB clock.</summary>
+        public bool OnCrystal => 0 != (Config & (1u << 9));
+
         static ulong Divisor(uint config) => ((config >> 13) & 0xFFFF) switch { 0 => 65536, 1 => 2, var d => d };
 
-        public void Step(ulong apbTicks, Action onAlarm)
+        /// <summary>Advances by APB ticks, each <paramref name="rate"/> ticks of the clock the timer counts.</summary>
+        public void Step(ulong apbTicks, (ulong Ticks, ulong Per) rate, Action onAlarm)
         {
             if (0 == (Config & (1u << 31))) return;
-            ulong divisor = Divisor(Config);
-            PrescaleTicks += apbTicks;
+            ulong divisor = Divisor(Config) * rate.Per;
+            PrescaleTicks += apbTicks * rate.Ticks;
             bool increase = 0 != (Config & (1u << 30));
             ulong alarm = Alarm;
             bool reached = increase ? Count >= alarm : Count <= alarm;
@@ -219,27 +246,24 @@ public sealed class TimerGroup : EspDevice
             Count = (increase ? Count + steps : Count - steps) & WidthMask;
         }
 
-        public ulong? Deadline
+        public ulong? Deadline((ulong Ticks, ulong Per) rate)
         {
-            get
+            if (0 == (Config & (1u << 31)) || 0 == (Config & (1u << 10))) return null;
+            ulong divisor = Divisor(Config) * rate.Per;
+            bool oneShot = 0 == (Config & (1u << 29));
+            ulong steps;
+            if (0 != (Config & (1u << 30)))
             {
-                if (0 == (Config & (1u << 31)) || 0 == (Config & (1u << 10))) return null;
-                ulong divisor = Divisor(Config);
-                bool oneShot = 0 == (Config & (1u << 29));
-                ulong steps;
-                if (0 != (Config & (1u << 30)))
-                {
-                    if (Count >= Alarm) return oneShot ? 0 : null;
-                    steps = Alarm - Count;
-                }
-                else
-                {
-                    if (Count <= Alarm) return oneShot ? 0 : null;
-                    steps = Count - Alarm;
-                }
-                ulong ticks = steps * divisor;
-                return ticks > PrescaleTicks ? ticks - PrescaleTicks : 0;
+                if (Count >= Alarm) return oneShot ? 0 : null;
+                steps = Alarm - Count;
             }
+            else
+            {
+                if (Count <= Alarm) return oneShot ? 0 : null;
+                steps = Count - Alarm;
+            }
+            ulong ticks = steps * divisor;
+            return ticks > PrescaleTicks ? (ticks - PrescaleTicks + rate.Ticks - 1) / rate.Ticks : 0;
         }
 
         public uint Read(uint o) => o switch
@@ -265,6 +289,25 @@ public sealed class TimerGroup : EspDevice
 
     readonly RegRam ram = new();
     readonly Timer[] timers = [new(), new()];
+
+    public TimerGroup()
+    {
+        ram.Set(0x68, 0x0001_3000); // RTCCALICFG
+        ram.Set(CalibrationTimeoutOffset, CalibrationTimeoutAtReset);
+    }
+
+    /// <summary>The APB clock's frequency, which <see cref="Tick"/> counts.</summary>
+    public Func<ulong> ApbHz { get; set; } = () => 80_000_000;
+
+    /// <summary>Whether bit 9 of TnCONFIG chooses the crystal; the ESP32-C6 chooses its timers' clock in PCR.</summary>
+    public bool CrystalByConfig { get; init; } = true;
+
+    (ulong Ticks, ulong Per) RateOf(Timer timer)
+    {
+        if (!CrystalByConfig || !timer.OnCrystal) return (1, 1);
+        ulong apb = ApbHz(), common = (ulong)System.Numerics.BigInteger.GreatestCommonDivisor(apb, XtalHz);
+        return (XtalHz / common, apb / common);
+    }
     uint interruptRaw;
     uint interruptEnable;
 
@@ -299,7 +342,7 @@ public sealed class TimerGroup : EspDevice
         for (int i = 0; Timers > i; ++i)
         {
             int bit = i;
-            timers[i].Step(apbTicks, () => interruptRaw |= 1u << bit);
+            timers[i].Step(apbTicks, RateOf(timers[i]), () => interruptRaw |= 1u << bit);
         }
         if (WatchdogOn) StepWatchdog(apbTicks);
     }
@@ -324,7 +367,7 @@ public sealed class TimerGroup : EspDevice
     {
         get
         {
-            ulong? a = timers[0].Deadline, b = 1 < Timers ? timers[1].Deadline : null;
+            ulong? a = timers[0].Deadline(RateOf(timers[0])), b = 1 < Timers ? timers[1].Deadline(RateOf(timers[1])) : null;
             ulong? best = null == a ? b : null == b ? a : Math.Min(a.Value, b.Value);
             if (WatchdogOn && 0 != ((watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3))
             {
@@ -340,14 +383,15 @@ public sealed class TimerGroup : EspDevice
     {
         if (0x24 > offset) return timers[0].Read(offset);
         if (0x48 > offset) return 1 < Timers ? timers[1].Read(offset - 0x24) : ram.Read(offset);
+        if (CalibrationTimeoutOffset == offset) return ram.Read(offset) & ~1u | (0 == CalibrationHz ? 1u : 0);
         return offset switch
         {
             0x48 => watchdogConfig0,
             0x4C => watchdogConfig1,
             >= 0x50 and <= 0x5C => watchdogHold[(offset - 0x50) / 4],
             0x64 => watchdogProtect,
-            0x68 => ram.Read(offset) | (1u << 15),
-            0x6C => (uint)(((ram.Read(0x68) >> 16) & 0x7FFF) * XtalHz / RtcSlowHz) << 7,
+            0x68 => ram.Read(offset) & ~(1u << 15) | (0 == CalibrationHz ? 0 : 1u << 15),
+            0x6C => CalibrationValue(CalibrationHz),
             0x70 => interruptEnable,
             0x74 => interruptRaw,
             0x78 => interruptRaw & interruptEnable,
@@ -427,7 +471,26 @@ public sealed class RtcControl : EspDevice
     const uint WakeExt0 = 1u << 0, WakeExt1 = 1u << 1, WakeGpio = 1u << 2, WakeTimer = 1u << 3, WakeTouch = 1u << 8,
         WakeUlp = 1u << 9;
     const uint WakeCoprocessor = 1u << 11, WakeCoprocessorTrap = 1u << 13;
-    const double SlowClockHz = 150_000;
+
+    /// <summary>The slow RC oscillator's frequency (RC_SLOW_CLK): 136 kHz, and about 90 kHz on the ESP32-S2.</summary>
+    public ulong RcSlowHz { get; init; } = 136_000;
+
+    /// <summary>The fast RC oscillator's frequency (RC_FAST_CLK).</summary>
+    public ulong RcFastHz { get; init; } = 17_500_000;
+
+    /// <summary>The 32 kHz crystal's frequency, or 0 on a board without one, whose clock never starts.</summary>
+    public ulong Crystal32Hz { get; init; }
+
+    /// <summary>The slow clock's frequency, by RTC_CNTL_CLK_CONF ANA_CLK_RTC_SEL (bits 30 and 31).</summary>
+    public ulong SlowClockHz => (Ram.Read(0x74) >> 30) switch { 1 => Crystal32Hz, 2 => RcFastHz / 256, _ => RcSlowHz };
+
+    /// <summary>The frequency a timer group's calibration finds for the clock its RTC_CALI_CLK_SEL names.</summary>
+    public ulong CalibratedHz(uint selection) =>
+        selection switch { 1 => RcFastHz / 256, 2 => Crystal32Hz, _ => SlowClockHz };
+
+    /// <summary>The slow clock's period in cycles of a reference clock; a stopped clock gives one too long to end in any
+    /// run.</summary>
+    public ulong SlowClockDivider(ulong referenceHz) => 0 == SlowClockHz ? 1ul << 62 : referenceHz / SlowClockHz;
     const uint WatchdogBase = 0x98;
 
     public readonly RegRam Ram = new();
@@ -880,8 +943,23 @@ public sealed class RtcControl : EspDevice
             Ulp.Start(riscV, Ram.Read(0xFC) & 0x7FF);
             ulpNextStart = null;
         }
-        if (Ulp.Running) Ulp.Run(ticks * Ulp.ClockHz / SlowClockHz);
+        if (Ulp.Running) Ulp.Run((double)ticks * Ulp.ClockHz / SlowClockHz);
         if (!Ulp.Running && null == ulpNextStart) ulpNextStart = slowTicks + (Ram.Read(0x134) >> 8);
+    }
+
+    /// <summary>Whether software stalls a core: RTC_CNTL_OPTIONS0's SW_STALL C0 field holds 2 and RTC_CNTL_SW_CPU_STALL's C1
+    /// field 0x21, as ESP-IDF's esp_cpu_stall writes them for the other core at a panic or a restart.</summary>
+    public bool Stalled(int core)
+    {
+        uint first = Ram.Read(0x00) >> (0 == core ? 2 : 0) & 3, second = Ram.Read(0xBC) >> (0 == core ? 26 : 20) & 0x3F;
+        return 2 == first && 0x21 == second;
+    }
+
+    /// <summary>Lets both cores run, as a reset of the cores does.</summary>
+    public void ReleaseStalls()
+    {
+        Ram.Set(0x00, Ram.Read(0x00) & ~0xFu);
+        Ram.Set(0xBC, Ram.Read(0xBC) & 0x000F_FFFF);
     }
 
     /// <summary>Records a reset request; the first one stands until the chip carries it out.</summary>

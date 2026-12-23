@@ -354,6 +354,68 @@ public class TimedPartTests
         Assert.Equal(0x06, display.Digit(0));
         Assert.Equal(0xDB, display.Digit(1));
         Assert.Equal(0x66, display.Digit(3));
+
+        // The command that reads the keys: acknowledged, then DIO left high, as no key is there.
+        Start();
+        Byte(0x42);
+        Assert.True(acks[^1]);
+        Byte(0xFF);
+        Assert.False(acks[^1]);
+        Stop();
+        Assert.Equal(0x06, display.Digit(0));
+    }
+
+    [Theory(DisplayName = "Logic chips: a 74LS90 cleared at 7 by a gate counts 0 to 6 whichever chip comes first in the file, since each output takes its delay")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CounterClearedByGate(bool counterFirst)
+    {
+        var bench = new Bench();
+        foreach (string id in counterFirst ? new[] { "n", "g" } : ["g", "n"])
+        {
+            bench.Part(id, "n" == id ? "74ls90" : "74ls08").Wire($"{id}.VCC", "vcc.+").Wire($"{id}.GND", "vcc.-");
+        }
+        bench.Wire("n.QA", "n.CKB", "g.1A").Wire("n.QB", "g.1B").Wire("g.1Y", "n.R0(1)").Wire("n.QC", "n.R0(2)")
+            .Wire("n.R9(1)", "vcc.-").Wire("n.R9(2)", "vcc.-").Output("clk", "n.CKA").Output("clear", "g.2A");
+        var counts = new List<int>();
+        for (int i = 0; 16 > i; ++i)
+        {
+            bench.Set("clk", true);
+            bench.Set("clk", false);
+            counts.Add((bench.High("n.QA") ? 1 : 0) + (bench.High("n.QB") ? 2 : 0) + (bench.High("n.QC") ? 4 : 0));
+        }
+        int start = counts[0];
+        Assert.Equal(Enumerable.Range(start, 16).Select(count => count % 7), counts);
+    }
+
+    [Fact(DisplayName = "Logic chips: an input ANDed with itself through three inverters gives a pulse at each rising edge; a NAND latch released from both sides settles")]
+    public void DelaysMakePulses()
+    {
+        var bench = new Bench();
+        foreach (var (id, type) in new[] { ("not", "74ls04"), ("and", "74ls08"), ("ff", "74ls74"), ("nand", "74ls00") })
+        {
+            bench.Part(id, type).Wire($"{id}.VCC", "vcc.+").Wire($"{id}.GND", "vcc.-");
+        }
+        bench.Output("in", "not.1A").Wire("not.1A", "and.1A").Wire("not.1Y", "not.2A").Wire("not.2Y", "not.3A")
+            .Wire("not.3Y", "and.1B").Wire("and.1Y", "ff.1CLK").Wire("ff.~1Q", "ff.1D").Wire("ff.~1PRE", "vcc.+")
+            .Wire("ff.~1CLR", "vcc.+").Output("both", "nand.1A").Wire("nand.1A", "nand.2B").Wire("nand.1Y", "nand.2A")
+            .Wire("nand.2Y", "nand.1B");
+        bool q = bench.High("ff.1Q");
+        for (int i = 0; 4 > i; ++i)
+        {
+            bench.Set("in", true);
+            Assert.Equal(q = !q, bench.High("ff.1Q"));
+            Assert.False(bench.High("and.1Y"));
+            bench.Set("in", false);
+            Assert.Equal(q, bench.High("ff.1Q"));
+        }
+        for (int i = 0; 3 > i; ++i)
+        {
+            bench.Set("both", false);
+            Assert.True(bench.High("nand.1Y") && bench.High("nand.2Y"));
+            bench.Set("both", true);
+            Assert.NotEqual(bench.High("nand.1Y"), bench.High("nand.2Y"));
+        }
     }
 
     [Fact(DisplayName = "Timed parts: the HX711 reads 100 counts a gram, MSB first on SCK's rising edges, and is ready again 1 ms after")]

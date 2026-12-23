@@ -21,7 +21,7 @@ namespace UBoardSim.Components;
 /// acknowledged. All as measured on Adafruit's breakout (tools/measurements/feather_i2c_boards). Noise and the window factor are not
 /// modeled.
 /// </summary>
-public sealed class Ltr390 : II2cDevice
+public sealed class Ltr390 : II2cDevice, IInterruptingSensor
 {
     const int MainCtrl = 0x00, MeasRate = 0x04, Gain = 0x05, PartId = 0x06, MainStatus = 0x07, AlsData = 0x0D,
         UvsData = 0x10, IntCfg = 0x19, IntPst = 0x1A, UpperThreshold = 0x21, LowerThreshold = 0x24, LastRegister = 0x2E;
@@ -56,9 +56,9 @@ public sealed class Ltr390 : II2cDevice
     public bool InterruptLow => interrupt && 0 != (registers[IntCfg] & 0x04);
 
     /// <summary>When the next result is due, in seconds; infinite while the chip is in standby.</summary>
-    public double NextMeasurement => nextMeasurement;
+    public double NextChange => nextMeasurement;
 
-    /// <summary><see cref="InterruptLow"/> or <see cref="NextMeasurement"/> may have changed.</summary>
+    /// <summary><see cref="InterruptLow"/> or <see cref="NextChange"/> may have changed.</summary>
     public event Action? Changed;
 
     /// <param name="now">The simulation time in seconds.</param>

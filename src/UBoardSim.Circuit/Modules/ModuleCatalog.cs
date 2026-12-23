@@ -259,7 +259,8 @@ public static class ModuleCatalog
                     Temperature(25),
                 ],
                 "I2C address 0x68, or 0x69 with AD0 high (the module pulls AD0 low). It sleeps after power-up until " +
-                "PWR_MGMT_1 wakes it. XDA, XCL, and INT are not modeled." + I2cNote),
+                "PWR_MGMT_1 wakes it. INT signals each new sample as INT_PIN_CFG and INT_ENABLE set it. XDA and XCL are not " +
+                "modeled." + I2cNote),
             new(Row("bmp180", "BMP180 pressure sensor (GY-68)", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [
                     Temperature(),
@@ -338,7 +339,7 @@ public static class ModuleCatalog
             new(Row("ili9341", "TFT 2.8 in 240x320 (ILI9341)", Inputs,
                     "VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "LED", "MISO"), [],
                 "A color TFT for Adafruit_ILI9341: the ST7789 model's commands (CASET, PASET, RAMWR, MADCTL, COLMOD), " +
-                "upright at rotation 0. Reads are not modeled. " + SpiNote),
+                "upright at rotation 0. It answers reads of its pixels, its ID, and its settings. " + SpiNote),
             new(Row("ili9341-cap-touch", "TFT 2.8 in 240x320 with capacitive touch (ILI9341, FT6206)", Inputs,
                     "VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "LED", "MISO", "SCL", "SDA"), [],
                 "The ILI9341 TFT with an FT6206 touch controller on I2C (address 0x38) for Adafruit_FT6206. While " +
@@ -350,8 +351,8 @@ public static class ModuleCatalog
                     "SDA", "SCK", "MOSI", "MISO", "IRQ", "GND", "RST", "3.3V"),
                 [new ControlSpec("card", "Card held at the reader", ControlKind.Toggle, 0)],
                 "An MFRC522 for the MFRC522 library: SDA is its SPI chip select (NSS). A card (MIFARE Classic 1K, UID " +
-                "as set) answers REQA, anticollision, SELECT, and HLTA, so the library reads its UID; MIFARE " +
-                "authentication and the card's memory are not modeled. While running, click the reader to hold the " +
+                "as set) gives the library its UID and, with the key FF FF FF FF FF FF it is delivered with, its 1 KB of memory " +
+                "to read and write, blank at each start. While running, click the reader to hold the " +
                 "card at it or take it away. " + SpiNote)
             {
                 Settings = new Dictionary<string, object> { ["uid"] = "DE AD BE EF" },
@@ -449,7 +450,9 @@ public static class ModuleCatalog
 
     private const string LcdNote = "An HD44780 character LCD, for the LiquidCrystal library, on an 8-bit or 4-bit bus " +
         "(D4 to D7): it takes RS and the data lines on E's falling edge. It needs 2.7 V or more from VSS to VDD. " +
-        "RW must be low (reads are not modeled), and V0 (contrast) is not. The backlight lights with A at least " +
+        "With RW high it answers with its busy flag and address or its data, and RW left open is high, so wire RW to " +
+        "GND for programs that only write. An instruction takes 37 µs (clear and home 1.52 ms), and what is sent " +
+        "meanwhile is lost. V0 (contrast) is not modeled. The backlight lights with A at least " +
         "2.5 V above K.";
 
     private const string LcdI2cNote = "An HD44780 character LCD behind a PCF8574 I2C backpack (address 0x27, or as " +

@@ -640,7 +640,8 @@ public sealed class NeoPixelChain
 /// the driver acknowledges it by pulling DIO low from the eighth clock's falling edge to the ninth's. Modeled: the
 /// data command (0x40, or 0x44 for a fixed address), the address command (0xC0 to 0xC5) and the bytes after it, and
 /// the display control command (0x80 to 0x8F: bit 3 on, bits 0 to 2 the brightness). Each digit's byte lights segments
-/// A to G with bits 0 to 6; bit 7 of the second digit is the colon. Reading the keys is not modeled.
+/// A to G with bits 0 to 6; bit 7 of the second digit is the colon. The module has no keys, so the command that reads them
+/// (0x42) leaves DIO to its pull-up: 0xFF, no key.
 /// </summary>
 public sealed class Tm1637Display
 {
@@ -649,7 +650,7 @@ public sealed class Tm1637Display
     private readonly byte[] digits = new byte[6];
     private bool fixedAddress;
     private int clocks, shift, address;
-    private bool firstByte, receiving;
+    private bool firstByte, receiving, readingKeys;
 
     public Tm1637Display(CircuitSimulation simulation, Node clockNode, Node dioNode)
     {
@@ -671,6 +672,7 @@ public sealed class Tm1637Display
             {
                 receiving = true;
                 firstByte = true;
+                readingKeys = false;
                 clocks = 0;
                 shift = 0;
             }
@@ -689,7 +691,7 @@ public sealed class Tm1637Display
                 }
                 ++clocks;
             }
-            else if (8 == clocks)
+            else if (8 == clocks && !readingKeys)
             {
                 ByteReceived((byte)shift);
                 dio.Drive(0, 20);
@@ -722,6 +724,7 @@ public sealed class Tm1637Display
             {
                 case 0x40:
                     fixedAddress = 0 != (value & 0x04);
+                    readingKeys = 0 != (value & 0x02);
                     break;
                 case 0x80:
                     On = 0 != (value & 0x08);

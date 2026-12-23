@@ -21,6 +21,8 @@ namespace UBoardSim.Circuit.Simulation;
 /// <item>CD4000 inputs read low at 30 % of VDD or less and high at 70 % or more; outputs are VDD or 0 V behind
 /// 800 Ω.</item>
 /// </list>
+/// An output changes after its chip's <see cref="PropagationDelays"/>; a change back before then leaves it as it was, as a
+/// pulse shorter than the delay does not pass. Analog switches change at once.
 /// </summary>
 public sealed class ChipBinding : IChipIo
 {
@@ -39,15 +41,30 @@ public sealed class ChipBinding : IChipIo
     private readonly ChipSpec spec;
     private readonly double supplyVolts;
     private readonly Dictionary<string, DigitalSignal> inputs = [];
-    private readonly Dictionary<string, Driver> outputs = [];
+    private readonly Dictionary<string, Output> outputs = [];
+    private readonly ElectricalNetwork network;
+
+    /// <summary>An output pin: what the chip last asked of it, which it drives once its delay has passed.</summary>
+    private sealed class Output(Driver driver, double nanoseconds)
+    {
+        public readonly Driver Driver = driver;
+        public readonly double Nanoseconds = nanoseconds;
+        public bool? Level;
+        public bool Asked;
+        public int Request;
+    }
     private readonly List<Conductance> switches = [];
 
     public LogicChip Chip { get; }
 
     public IReadOnlyList<string> InputPins { get; }
 
-    public ChipBinding(ElectricalNetwork network, Func<string, Node> nodeOf, ChipSpec spec, double supplyVolts)
+    /// <param name="place">The chip's place among the design's: no two real chips are equally fast, so each is slower than
+    /// the one before it by a thousandth of a nanosecond, and each gate in a package by a hundredth of that, which decides a
+    /// race between equals.</param>
+    public ChipBinding(ElectricalNetwork network, Func<string, Node> nodeOf, ChipSpec spec, double supplyVolts, int place)
     {
+        this.network = network;
         this.spec = spec;
         this.supplyVolts = supplyVolts;
         var family = ChipFamily.Ttl == spec.Family
@@ -63,15 +80,17 @@ public sealed class ChipBinding : IChipIo
             }
             inputs[pin] = family.Input(node);
         }
-        foreach (string pin in spec.Outputs)
-        {
-            outputs[pin] = network.Add(new Driver(nodeOf(pin)));
-        }
         foreach (var (a, b) in spec.Switches)
         {
             switches.Add(network.Add(new Conductance(nodeOf(a), nodeOf(b), CircuitSimulation.OpenOhms)));
         }
         Chip = spec.Create();
+        foreach (var (index, pin) in spec.Outputs.Index())
+        {
+            double skew = 1e-3 * place + (Chip is Gates ? 1e-5 * index : 0);
+            outputs[pin] = new Output(network.Add(new Driver(nodeOf(pin))),
+                PropagationDelays.Nanoseconds(spec, pin, supplyVolts) + skew);
+        }
         Chip.Attach(this);
         foreach (var signal in inputs.Values)
         {
@@ -83,7 +102,25 @@ public sealed class ChipBinding : IChipIo
 
     public void Out(string pin, bool? level)
     {
-        var driver = outputs[pin];
+        var output = outputs[pin];
+        if (output.Asked && level == output.Level)
+        {
+            return;
+        }
+        output.Asked = true;
+        output.Level = level;
+        int request = ++output.Request;
+        network.After(output.Nanoseconds, () =>
+        {
+            if (request == output.Request)
+            {
+                Drive(pin, output.Driver, level);
+            }
+        });
+    }
+
+    private void Drive(string pin, Driver driver, bool? level)
+    {
         if (null == level || (true == level && spec.IsOpenDrain(pin)))
         {
             driver.Release();

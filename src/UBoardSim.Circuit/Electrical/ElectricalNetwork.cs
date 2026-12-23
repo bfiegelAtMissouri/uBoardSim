@@ -292,6 +292,16 @@ public sealed class ElectricalNetwork
     private readonly List<Element> elements = [];
     private List<Island>? islands;
     private readonly Queue<Island> dirty = new();
+
+    // Outputs waiting for their propagation delay, by when each is due and then in the order asked for.
+    private readonly PriorityQueue<Action, (double Due, long Order)> delayed = new();
+    private double settlingNanoseconds;
+    private long delayedOrder;
+    private int delayedCount;
+
+    /// <summary>After this many delayed outputs in one change, the rest take no time: a loop that the delays keep
+    /// swinging then settles or not as it would without them.</summary>
+    private const int DelayedLimit = 5_000;
     private bool solving;
 
     public IReadOnlyList<Node> Nodes => nodes;
@@ -443,8 +453,25 @@ public sealed class ElectricalNetwork
     }
 
     /// <summary>
+    /// Has an output change <paramref name="nanoseconds"/> after the input change that is being passed on. The delays put
+    /// the changes that follow from one change in the order they come on real chips; all of them still happen at one moment
+    /// of the simulated time. Outside a change, as at power-on, the output changes at once.
+    /// </summary>
+    public void After(double nanoseconds, Action change)
+    {
+        if (!solving || DelayedLimit <= delayedCount)
+        {
+            change();
+            return;
+        }
+        ++delayedCount;
+        delayed.Enqueue(change, (settlingNanoseconds + nanoseconds, ++delayedOrder));
+    }
+
+    /// <summary>
     /// Solves the islands waiting to be solved. A node's change can drive an element of another island (a chip input
-    /// moving its output), which adds that island to the queue; this loop solves it rather than recursing.
+    /// moving its output), which adds that island to the queue; this loop solves it rather than recursing. When none is
+    /// left, the outputs due next change, together.
     /// </summary>
     private void Drain()
     {
@@ -455,16 +482,31 @@ public sealed class ElectricalNetwork
         solving = true;
         try
         {
-            for (int guard = 0; 0 < dirty.Count && 100_000 > guard; ++guard)
+            for (int guard = 0; (0 < dirty.Count || 0 < delayed.Count) && 100_000 > guard; ++guard)
             {
-                var island = dirty.Dequeue();
-                island.Dirty = false;
-                Solve(island, false);
+                if (dirty.TryDequeue(out var island))
+                {
+                    island.Dirty = false;
+                    Solve(island, false);
+                    continue;
+                }
+                delayed.TryPeek(out _, out var next);
+                settlingNanoseconds = next.Due;
+                while (delayed.TryPeek(out var change, out var priority) && next.Due == priority.Due)
+                {
+                    delayed.Dequeue();
+                    change();
+                }
             }
         }
         finally
         {
             solving = false;
+            if (0 == delayed.Count)
+            {
+                settlingNanoseconds = 0;
+            }
+            delayedCount = 0;
         }
     }
 
