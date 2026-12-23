@@ -10,18 +10,32 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// and the B pin as a gate or edge input to the divider. CC and TOP are double-buffered: a write takes effect at the
 /// next wrap, or at once while the slice is stopped. Each wrap raises the slice's interrupt and pulses its DREQ. The
 /// counters advance in the steps the chip runs (64 cycles of clk_sys), so a pin's level is the compare result for the
-/// counter at the end of a step, and the B input is sampled once a step.
+/// counter at the end of a step. The B input's edges and the cycles it is high are counted as the pin changes, so none
+/// within a step is lost; the counter takes them at the step's end. A stopped slice's outputs keep their levels, whatever
+/// is written to CTR, CC, and TOP, until it runs again, and CSR.PH_RET reads 1 until a count has been held back (both
+/// measured on a Pico 2 W, tools/measurements/rp2350_shared).
 /// </summary>
 public sealed class Pwm : IRpDevice, IRpReadEffects
 {
     public bool ReadHasEffects(uint offset) => false;
 
     public const uint Function = 4;
+    const uint RetardPhase = 0x40;
     readonly bool rp2350;
     readonly IPinBank pins;
     readonly uint globals;
     readonly uint[] csr, divider, compare, compareBuffer, top, topBuffer, position, fraction;
-    readonly bool[] lastB;
+    readonly bool[] lastB, holdBack;
+
+    /// <summary>The level each channel's comparison had when its slice stopped, by slice and channel.</summary>
+    readonly bool[,] stoppedLevel;
+
+    /// <summary>Sixteenths of a cycle the B input has given each slice's divider since the last step. A pin change
+    /// reported after a step for a cycle within it can make this negative until the next.</summary>
+    readonly long[] inputSixteenths;
+
+    /// <summary>The cycle up to which <see cref="inputSixteenths"/> holds the time B was high.</summary>
+    readonly ulong[] inputCycle;
     uint raw;
     ulong stateCycle;
     readonly uint[] enable = new uint[2], force = new uint[2];
@@ -50,14 +64,61 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
         position = new uint[Slices];
         fraction = new uint[Slices];
         lastB = new bool[Slices];
+        holdBack = new bool[Slices];
+        stoppedLevel = new bool[Slices, 2];
+        inputSixteenths = new long[Slices];
+        inputCycle = new ulong[Slices];
+        pins.CountedPins = 0;
+        pins.CountedPinsChanged = TakeInputs;
     }
 
     /// <summary>The slice that drives GPIO <paramref name="pin"/>.</summary>
     public static int SliceOf(int pin) => 32 > pin ? (pin >> 1) & 7 : 8 + ((pin >> 1) & 3);
 
-    /// <summary>The B pin a slice takes as its input: GPIO 2n + 1 for slices 0 to 7, GPIO 33 + 2(n - 8) for 8 to 11.
-    /// The other pin of the same channel (16 GPIOs higher) is not read.</summary>
-    static int InputPin(int slice) => 8 > slice ? 2 * slice + 1 : 33 + 2 * (slice - 8);
+    /// <summary>The GPIOs of a slice's channel B: 2n + 1 and 2n + 17 for slices 0 to 7, 33 + 2(n - 8) and
+    /// 41 + 2(n - 8) for 8 to 11.</summary>
+    static ulong InputPins(int slice) =>
+        8 > slice ? 0x2_0002UL << (2 * slice) : 0x202_0000_0000UL << (2 * (slice - 8));
+
+    /// <summary>A slice's B input: the OR of its B pins that have the PWM function.</summary>
+    bool InputLevel(int slice)
+    {
+        for (ulong rest = InputPins(slice); 0 != rest; rest &= rest - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            if (pins.Count > pin && Function == pins.Function(pin) && pins.Input(pin)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Counts the B inputs' edges and high time up to the cycle the pins are at.</summary>
+    void TakeInputs()
+    {
+        for (int slice = 0; Slices > slice; ++slice)
+            if (Running(slice) && 0 != Mode(slice)) TakeInput(slice, pins.CycleCount);
+    }
+
+    void TakeInput(int slice, ulong cycle)
+    {
+        const long wholeCycle = 16;
+        uint mode = Mode(slice);
+        bool level = InputLevel(slice);
+        if (1 == mode)
+        {
+            if (lastB[slice]) inputSixteenths[slice] += wholeCycle * ((long)cycle - (long)inputCycle[slice]);
+        }
+        else if (level != lastB[slice] && level == (2 == mode)) inputSixteenths[slice] += wholeCycle;
+        inputCycle[slice] = cycle;
+        lastB[slice] = level;
+    }
+
+    void WatchInputs()
+    {
+        ulong counted = 0;
+        for (int slice = 0; Slices > slice; ++slice)
+            if (Running(slice) && 0 != Mode(slice)) counted |= InputPins(slice);
+        pins.CountedPins = counted;
+    }
 
     bool Running(int slice) => 0 != (csr[slice] & 1);
     bool PhaseCorrect(int slice) => 0 != (csr[slice] & 2);
@@ -77,6 +138,7 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
     {
         if (0 == cycles || !Running(slice) || 0 != Mode(slice)) return Counter(slice);
         ulong counts = (fraction[slice] + 16 * cycles) / Divisor(slice);
+        if (holdBack[slice] && 0 != counts) --counts;
         ulong period = Period(slice);
         if (position[slice] + counts >= period && (compare[slice] != compareBuffer[slice] || top[slice] != topBuffer[slice]))
             return Counter(slice);
@@ -90,10 +152,16 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
     /// </summary>
     public bool Channel(int slice, int channel)
     {
+        bool inverted = 0 != (csr[slice] & (0 == channel ? 4u : 8u));
+        return Compared(slice, channel) ^ inverted;
+    }
+
+    bool Compared(int slice, int channel)
+    {
+        if (!Running(slice)) return stoppedLevel[slice, channel];
         uint level = 0 == channel ? compare[slice] & 0xFFFF : compare[slice] >> 16;
         ulong ahead = pins.CycleCount > stateCycle ? pins.CycleCount - stateCycle : 0;
-        bool high = CounterAfter(slice, ahead) < level;
-        return high ^ (0 != (csr[slice] & (0 == channel ? 4u : 8u)));
+        return CounterAfter(slice, ahead) < level;
     }
 
     /// <summary>The output of a pin with the PWM function: channel A always drives; channel B drives only while the
@@ -114,8 +182,8 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
         return 0 != (csr[slice] & (0 == channel ? 4u : 8u)) ? 1 - duty : duty;
     }
 
-    /// <summary>Whether a running slice takes its B pin as an input, which is sampled once per call to
-    /// <see cref="Tick"/>, so the caller should call it often.</summary>
+    /// <summary>Whether a running slice takes its B pin as an input. Peripherals whose outputs change only at the end of a
+    /// step can drive that pin, so the caller should keep the steps short.</summary>
     public bool SamplesInput
     {
         get
@@ -141,29 +209,31 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
     public bool Interrupt(int line) => 0 != ((raw | force[line]) & enable[line]);
 
     /// <summary>Advances the running slices by <paramref name="systemCycles"/> cycles of clk_sys, from cycle
-    /// <paramref name="firstCycle"/> (counted since power-on).</summary>
-    public void Tick(ulong systemCycles, ulong firstCycle = 0)
+    /// <paramref name="firstCycle"/> (counted since power-on), or from where the last step ended.</summary>
+    public void Tick(ulong systemCycles, ulong? firstCycle = null)
     {
-        stateCycle = firstCycle + systemCycles;
+        stateCycle = (firstCycle ?? stateCycle) + systemCycles;
         bool changed = false;
         for (int slice = 0; Slices > slice; ++slice)
         {
             if (!Running(slice)) continue;
-            uint mode = Mode(slice);
-            ulong sixteenths;
-            if (0 == mode) sixteenths = 16 * systemCycles;
-            else
+            ulong sixteenths = 16 * systemCycles;
+            if (0 != Mode(slice))
             {
-                int pin = InputPin(slice);
-                bool b = pins.Count > pin && pins.Input(pin);
-                if (1 == mode) sixteenths = b ? 16 * systemCycles : 0;
-                else sixteenths = (2 == mode ? b && !lastB[slice] : !b && lastB[slice]) ? 16u : 0u;
-                lastB[slice] = b;
+                TakeInput(slice, stateCycle);
+                if (0 >= inputSixteenths[slice]) continue;
+                sixteenths = (ulong)inputSixteenths[slice];
+                inputSixteenths[slice] = 0;
             }
             uint divisor = Divisor(slice);
             ulong total = fraction[slice] + sixteenths;
             ulong counts = total / divisor;
             fraction[slice] = (uint)(total % divisor);
+            if (0 != counts && holdBack[slice])
+            {
+                holdBack[slice] = false;
+                --counts;
+            }
             if (0 == counts) continue;
             Count(slice, counts);
             changed = true;
@@ -216,7 +286,7 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
             if (Slices <= slice) return 0;
             return (offset % 0x14) switch
             {
-                0x00 => csr[slice],
+                0x00 => csr[slice] | (holdBack[slice] ? RetardPhase : 0),
                 0x04 => divider[slice],
                 0x08 => Counter(slice),
                 0x0C => compareBuffer[slice],
@@ -286,17 +356,24 @@ public sealed class Pwm : IRpDevice, IRpReadEffects
 
     void WriteControl(int slice, uint value)
     {
+        if (Running(slice) && 0 == (value & 1))
+            (stoppedLevel[slice, 0], stoppedLevel[slice, 1]) = (Compared(slice, 0), Compared(slice, 1));
         if (!Running(slice) && 0 != (value & 1))
         {
             compare[slice] = compareBuffer[slice];
             top[slice] = topBuffer[slice];
         }
-        // PH_ADV (bit 7) advances the counter by one count; PH_RET (bit 6) holds it back by one. Both clear
-        // themselves.
-        if (0 != (value & 0x80)) Count(slice, 1);
-        if (0 != (value & 0x40)) position[slice] = (position[slice] + Period(slice) - 1) % Period(slice);
-        bool phaseChanged = 0 != ((csr[slice] ^ value) & 2);
+        // PH_ADV advances the counter by one count at once; PH_RET holds back the next count. Both clear themselves.
+        const uint advancePhase = 0x80;
+        if (0 != (value & advancePhase)) Count(slice, 1);
+        if (0 != (value & RetardPhase)) holdBack[slice] = true;
+        bool phaseChanged = 0 != ((csr[slice] ^ value) & 2), inputChanged = 0 != ((csr[slice] ^ value) & 0x31);
         csr[slice] = value & 0x3F;
         if (phaseChanged) position[slice] %= Period(slice);
+        if (!inputChanged) return;
+        inputSixteenths[slice] = 0;
+        inputCycle[slice] = pins.CycleCount;
+        lastB[slice] = InputLevel(slice);
+        WatchInputs();
     }
 }
