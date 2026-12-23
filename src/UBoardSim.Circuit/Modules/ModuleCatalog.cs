@@ -399,7 +399,7 @@ public static class ModuleCatalog
                 [new ControlSpec("load", "Load", ControlKind.Slider, 0)
                     { Minimum = 0, Maximum = 50, Unit = "kg", Decimals = 3 }],
                 "For the HX711 library: a reading is the load at 100 counts a gram (gain 128; gain 64 halves it), " +
-                "with no offset, so a program's calibration factor of 100 reads grams."),
+                "with no offset, so a program's calibration factor of 100 reads grams. It gives 10 readings a second, the first 0.4 s after power-up."),
             new(Row("ir-receiver", "Infrared receiver (38 kHz)", Inputs, "GND", "VCC", "DAT"), [],
                 "DAT is high at rest and low during a burst; the infrared remote's buttons send NEC frames (address " +
                 "0x00) to every receiver in the design, as IRremote decodes them."),

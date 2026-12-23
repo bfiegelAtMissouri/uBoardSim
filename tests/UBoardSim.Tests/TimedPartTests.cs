@@ -451,14 +451,11 @@ public class TimedPartTests
         }
     }
 
-    [Fact(DisplayName = "Timed parts: the HX711 reads 100 counts a gram, MSB first on SCK's rising edges, and is ready again 1 ms after")]
-    public void Hx711()
+    /// <summary>Clocks a reading out of an HX711, with <paramref name="pulses"/> SCK pulses.</summary>
+    private static int ReadLoad(Bench bench, int pulses)
     {
-        var bench = new Bench().Part("hx", "hx711", ("load", 1.5)).Wire("hx.VCC", "vcc.+").Wire("hx.GND", "vcc.-")
-            .Output("sck", "hx.SCK");
-        Assert.False(bench.High("hx.DT")); // ready
         int value = 0;
-        for (int pulse = 0; 25 > pulse; ++pulse)
+        for (int pulse = 0; pulses > pulse; ++pulse)
         {
             bench.Set("sck", true);
             bench.Run(1);
@@ -469,10 +466,46 @@ public class TimedPartTests
             bench.Set("sck", false);
             bench.Run(1);
         }
-        Assert.Equal(150_000, value);
+        return value;
+    }
+
+    /// <summary>Runs until the HX711 has a reading ready; returns the milliseconds taken.</summary>
+    private static double UntilReady(Bench bench)
+    {
+        int steps = 0;
+        for (; 1000 > steps && bench.High("hx.DT"); ++steps)
+        {
+            bench.Run(1000);
+        }
+        return steps;
+    }
+
+    [Fact(DisplayName = "Timed parts: the HX711 reads 100 counts a gram 10 times a second, 400 ms after power-up or a change of gain, and powers down with SCK high")]
+    public void Hx711()
+    {
+        var bench = new Bench().Part("hx", "hx711", ("load", 1.5)).Wire("hx.VCC", "vcc.+").Wire("hx.GND", "vcc.-")
+            .Output("sck", "hx.SCK");
+        Assert.InRange(UntilReady(bench), 399, 401);
+        Assert.Equal(150_000, ReadLoad(bench, 25));
         Assert.True(bench.High("hx.DT"));
-        bench.Run(1100);
+        Assert.InRange(UntilReady(bench), 99, 101);
+        // A reading not taken gives way to the next.
+        bench.Sim.Part<LoadCellAmplifier>("hx").Set(0, 2);
+        bench.Run(101_000);
         Assert.False(bench.High("hx.DT"));
+        Assert.Equal(200_000, ReadLoad(bench, 27));     // gain 64 from here
+        Assert.InRange(UntilReady(bench), 399, 401);
+        Assert.Equal(100_000, ReadLoad(bench, 26));     // channel B, with nothing on it
+        Assert.InRange(UntilReady(bench), 399, 401);
+        Assert.Equal(0, ReadLoad(bench, 26));
+        Assert.InRange(UntilReady(bench), 98, 101);
+        // Powered down it has no readings; it starts again at gain 128.
+        bench.Set("sck", true);
+        bench.Run(1_000_000);
+        Assert.True(bench.High("hx.DT"));
+        bench.Set("sck", false);
+        Assert.InRange(UntilReady(bench), 399, 401);
+        Assert.Equal(200_000, ReadLoad(bench, 25));
     }
 
     [Fact(DisplayName = "Timed parts: an infrared remote's button sends an NEC frame to the receiver: 9 ms, 4.5 ms, and 32 bits")]

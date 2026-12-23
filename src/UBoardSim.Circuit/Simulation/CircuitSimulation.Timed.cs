@@ -792,19 +792,26 @@ public sealed class Tm1637Display
 }
 
 /// <summary>
-/// An HX711 load cell amplifier with its load cell, on DT (DOUT) and SCK. DT goes low when a reading is ready; each of
-/// the next 24 rising edges of SCK puts the reading's next bit on DT, most significant first (two's complement), and
-/// one to three more pulses choose the next reading's channel and gain. 1 ms after the last pulse, the next reading is
-/// ready. The reading is the load at 100 counts a gram (channel A, gain 128; gain 64 halves it); a program calibrates
-/// it, as with a real cell. It needs 2.6 V or more on VCC.
+/// An HX711 load cell amplifier with its load cell, on DT (DOUT) and SCK, at 10 readings a second (RATE low, as on the
+/// common modules). DT goes low when a reading is ready; each of the next 24 rising edges of SCK puts the reading's next
+/// bit on DT, most significant first (two's complement), and one to three more pulses choose the channel and gain of the
+/// readings that follow. A reading not taken gives way to the next. The first reading comes 400 ms after power-up, a
+/// reset, or a change of channel or gain. SCK high for 60 µs powers the chip down, and its fall resets it to channel A at
+/// gain 128. The load cell is on channel A, at 100 counts a gram (gain 128; gain 64 halves it), and channel B reads 0; a
+/// program calibrates it, as with a real cell. It needs 2.6 V or more on VCC. The data sheet does not say what a reading
+/// that ends while a program clocks out the last one does: here it is dropped.
 /// </summary>
 public sealed class LoadCellAmplifier : IPartControls
 {
+    private const double PeriodSeconds = 0.1, SettlingSeconds = 0.4, PowerDownSeconds = 60e-6;
+
     private readonly CircuitSimulation simulation;
     private readonly Node vcc, ground;
     private readonly Driver dout;
-    private int pulses, reading, gainPulses = 1;
-    private long burst;
+    private int pulses, reading, gainPulses = 1, schedule;
+    private long rises;
+    private bool powered, poweredDown, clockHigh;
+    private double fell;
 
     public LoadCellAmplifier(CircuitSimulation simulation, Node vcc, Node ground, Node clockNode, Node doutNode,
         double load)
@@ -815,25 +822,25 @@ public sealed class LoadCellAmplifier : IPartControls
         Load = load;
         dout = simulation.Network.Add(new Driver(doutNode));
         dout.Drive(0, 50);
-        Ready();
+        vcc.Changed += _ => PowerChanged();
+        PowerChanged();
         var clock = TimedInputs.Family.Input(clockNode);
         clock.Changed += signal =>
         {
+            clockHigh = signal.Level;
+            if (!powered)
+            {
+                return;
+            }
             if (signal.Level)
             {
                 Rise();
+                return;
             }
-            else
+            fell = simulation.Time;
+            if (poweredDown)
             {
-                long thisBurst = ++burst;
-                simulation.After(1e-3, () =>
-                {
-                    if (thisBurst == burst && 24 < pulses)
-                    {
-                        gainPulses = pulses - 24;
-                        Ready();
-                    }
-                });
+                Reset();
             }
         };
     }
@@ -841,31 +848,94 @@ public sealed class LoadCellAmplifier : IPartControls
     /// <summary>The load on the cell, in kilograms.</summary>
     public double Load { get; private set; }
 
-    private void Rise()
+    private void PowerChanged()
     {
-        ++pulses;
-        if (24 >= pulses)
+        bool now = 2.6 <= vcc.Volts - ground.Volts;
+        if (powered == now)
         {
-            Level(0 != (reading >> (24 - pulses) & 1));
+            return;
+        }
+        powered = now;
+        if (powered)
+        {
+            Reset();
         }
         else
         {
-            Level(true);
+            ++schedule;
+            dout.Drive(ground.Volts, 50);
         }
+    }
+
+    private void Reset()
+    {
+        poweredDown = false;
+        pulses = 0;
+        gainPulses = 1;
+        Level(true);
+        ConvertAfter(SettlingSeconds);
+    }
+
+    /// <summary>Ends the next conversion after <paramref name="seconds"/>, in place of the one under way.</summary>
+    private void ConvertAfter(double seconds)
+    {
+        int thisSchedule = ++schedule;
+        simulation.After(Math.Max(0, seconds), () =>
+        {
+            if (thisSchedule == schedule)
+            {
+                Converted();
+            }
+        });
+    }
+
+    private void Rise()
+    {
+        long thisRise = ++rises;
+        simulation.After(PowerDownSeconds, () =>
+        {
+            if (thisRise == rises && clockHigh && powered)
+            {
+                poweredDown = true;
+                ++schedule;
+                Level(true);
+            }
+        });
+        ++pulses;
+        Level(24 < pulses || 0 != (reading >> (24 - pulses) & 1));
     }
 
     private void Level(bool high) => dout.Drive(high ? vcc.Volts : ground.Volts, 50);
 
-    /// <summary>A new reading is ready: DT goes low.</summary>
-    private void Ready()
+    private void Converted()
     {
-        pulses = 0;
-        double counts = Load * 1000 * 100 * (2 == gainPulses ? 0.5 : 1);
-        reading = (int)Math.Clamp(Math.Round(counts), -0x800000, 0x7FFFFF) & 0xFFFFFF;
-        if (2.6 <= vcc.Volts - ground.Volts)
+        if (24 < pulses)
         {
+            if (clockHigh || PowerDownSeconds > simulation.Time - fell)
+            {
+                ConvertAfter(PowerDownSeconds); // more pulses may come
+                return;
+            }
+            int selected = Math.Min(pulses - 24, 3);
+            pulses = 0;
+            if (selected != gainPulses)
+            {
+                gainPulses = selected;
+                double settled = fell + SettlingSeconds - simulation.Time;
+                if (0 < settled)
+                {
+                    ConvertAfter(settled);
+                    return;
+                }
+            }
+        }
+        if (0 == pulses)
+        {
+            double counts = Load * 1000 * 100 * gainPulses switch { 1 => 1, 2 => 0, _ => 0.5 };
+            reading = (int)Math.Clamp(Math.Round(counts), -0x800000, 0x7FFFFF) & 0xFFFFFF;
             Level(false);
         }
+        ConvertAfter(PeriodSeconds);
     }
 
     public double Get(int control) => Load;
