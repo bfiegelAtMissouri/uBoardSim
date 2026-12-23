@@ -74,6 +74,15 @@ public class XiaoRadioTests
         Assert.Contains("serving", Do(server, 1, "serve uB one").Server);
         Assert.Contains($"found uB one {pair.Simulation.EspRadios[server].BluetoothAddress}", Do(client, 4, "find 3").Client);
         var said = Do(client, 4, "connect uB one");
+        // NimBLE on a single core can lose the answer to a search for services while it pairs (GAPS.md, S3-26): the sketch then
+        // waits for ever, and its user presses RESET.
+        for (int resets = 0; 4 > resets && "xiao" == client && said.Client.Contains("client connected") && !said.Client.Contains("services took"); ++resets)
+        {
+            pair.Simulation.EspBoards[client].PressReset();
+            pair.Simulation.RunMilliseconds(6000); // the server notices, and advertises again
+            said = Do(client, 4, "connect uB one");
+        }
+        Assert.Contains("services took", said.Client);
         Assert.Contains("client connected", said.Client);
         Assert.Contains("server connected", said.Server);
         Assert.Contains(" length=300 ", Do(client, 1, "read long").Client);

@@ -170,8 +170,10 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   reads. The simulator does the same on the ATtiny2313A and, each at the next power of 2 past its end, the
   ATtiny24/44/84. Not measured on the other chips, where the simulator reads 0 past the end and writes nothing.
 - **G24. Register bits not measured.** An ATmega328P (`tools/measurements/m328_audit`), an ATtiny2313A
-  (`tools/measurements/t2313_audit`), and an ATtiny84A (`tools/measurements/t84_audit`, for the ATtiny24/44/84) showed which
-  bits of each register store a write. The ATmega2560 and ATtiny25/45/85 take theirs from avr-libc's headers, which cannot show a reserved bit that stores (as the ATmega328P's PRR
+  (`tools/measurements/t2313_audit`), an ATtiny84A (`tools/measurements/t84_audit`, for the ATtiny24/44/84), and an ATtiny85
+  (`tools/measurements/t85_audit`, for the ATtiny25/45/85) showed which bits of each register store a write. The measured
+  ATtiny85 is of a revision without BODS and BODSE; the simulated one has them, as the datasheet gives the later revisions.
+  The ATmega2560 takes its bits from avr-libc's header, which cannot show a reserved bit that stores (as the ATmega328P's PRR
   bit 4 does); reserved addresses store what is written there, and nothing on the ATmega328P. The ATmega48PA, 88PA, and 168PA are
   taken as the ATmega328P. RXB8 with an empty receive buffer was measured only before any character came. At the start of a
   program an ATmega328P's reserved addresses read the byte the bus last carried, where the simulator reads 0.
@@ -1032,7 +1034,11 @@ measurement; the others follow from the manual and the headers.
   coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
   board); every board hears every other at -50 dBm and no packet is lost; and Bluetooth and Wi-Fi do not share the
-  radio's time. Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
+  radio's time. A sketch on a XIAO that connects, pairs, and
+  searches for services at once can wait for ever (4 of 24 simulated tries): NimBLE sends the request before it lists it, and on
+  one core its own task can take the processor between the two, for some 120 ms of pairing arithmetic, and then finds no request for the
+  answer. By the program's code a real one does the same, which was not tried (a XIAO needs its antenna for it).
+  Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
 - **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
   with four data lines at 80 MHz whatever the program sets, and has no wait for the other core's miss; loads of data through

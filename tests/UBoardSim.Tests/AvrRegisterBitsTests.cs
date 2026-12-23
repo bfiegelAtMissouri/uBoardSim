@@ -9,8 +9,8 @@ using UBoardSim.Core.Boards;
 namespace UBoardSim.Tests;
 
 /// <summary>
-/// The bits of the I/O registers, against what an ATmega328P, an ATtiny2313A, and an ATtiny84A read back
-/// (tools/measurements/m328_audit, t2313_audit, and t84_audit): each register is written and read as those programs did, with two cycles for each ST and LD.
+/// The bits of the I/O registers, against what an ATmega328P, an ATtiny2313A, an ATtiny84A, and an ATtiny85 read back
+/// (tools/measurements/m328_audit, t2313_audit, t84_audit, and t85_audit): each register is written and read as those programs did, with two cycles for each ST and LD.
 /// </summary>
 public class AvrRegisterBitsTests
 {
@@ -146,6 +146,31 @@ public class AvrRegisterBitsTests
         AssertAllCompared(42);
     }
 
+    [Fact(DisplayName = "ATtiny85: every register reads back the bits a chip's did after a write of 1s and of 0")]
+    public void Attiny85()
+    {
+        var board = new AttinyX5Chip(AvrChipConfigs.Attiny85, 8_000_000);
+        Write(board, 0x46, 0x80); // CLKPR: as the program, 8 MHz
+        Write(board, 0x46, 0);
+        foreach (string line in Measured("t85_audit", "measured_bits.txt"))
+        {
+            var match = Regex.Match(line, @"^(\w\w): \w\w (\w\w) (\w\w)$");
+            if (!match.Success)
+            {
+                continue;
+            }
+            int address = 0x20 + Hex(match.Groups[1].Value);
+            byte ones = address switch { 0x3C => 0xF9, 0x46 => 0x7F, _ => 0xFF }; // EECR without EEPE and EEMPE; CLKPR without CLKPCE
+            byte before = Read(board, address);
+            var read = (WriteAndRead(board, address, ones), WriteAndRead(board, address, 0));
+            Write(board, address, before);
+            // ACO is the level on the comparator's open pins, the chip's reset flags in MCUSR were set, and BODSE is not in its revision.
+            byte mask = address switch { 0x28 => 0xFF & ~ACO, 0x54 => 0xF0, 0x55 => 0xFB, _ => 0xFF };
+            Compare($"0x{address:X2}", (Hex(match.Groups[2].Value), Hex(match.Groups[3].Value)), read, mask);
+        }
+        AssertAllCompared(56);
+    }
+
     [Fact(DisplayName = "ATtiny84A: every register reads back the bits a chip's did after a write of 1s and of 0")]
     public void Attiny84A()
     {
@@ -183,6 +208,15 @@ public class AvrRegisterBitsTests
         Assert.Equal(0xA2, chip.Cpu.ReadData(end - 6 + 2 * period));
         chip.Cpu.WriteData(0x70, 0x0A);
         Assert.Equal(0x0A, chip.Cpu.ReadData(end + 0x11));
+    }
+
+    [Fact(DisplayName = "ATtiny85 data space past its end, as one measured: the whole space repeats every 0x400")]
+    public void Attiny85DataSpaceRepeats()
+    {
+        var chip = new AttinyX5Chip(AvrChipConfigs.Attiny85, 8_000_000);
+        chip.Cpu.WriteData(0x259, 0xA2);
+        Assert.Equal(0xA2, chip.Cpu.ReadData(0x659));
+        Assert.Equal(0xA2, chip.Cpu.ReadData(0xA59));
     }
 
     [Fact(DisplayName = "ATtiny2313A: WDE and WDP3:0 take a write without WDCE, WDE stays set without it, and USICLK is stored with USICS1")]

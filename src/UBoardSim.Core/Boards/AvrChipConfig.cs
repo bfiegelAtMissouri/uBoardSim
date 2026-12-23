@@ -133,7 +133,7 @@ public sealed record AvrChipConfig
     /// ATmega328P and ATmega2560, and the ATtiny24/44/84 from an ATtiny84A); see <see cref="Cpu.AvrUndefinedOpcodes"/>.</summary>
     public AvrUndefinedOpcodes UndefinedOpcodes { get; init; }
 
-    /// <summary>The period at which the data space repeats past its end, as measured (the ATtiny2313A: 0x100, the ATtiny84A: 0x400), or 0
+    /// <summary>The period at which the data space repeats past its end, as measured (the ATtiny2313A: 0x100, the ATtiny84A and ATtiny85: 0x400), or 0
     /// where that was not measured; see <see cref="Cpu.AvrCpu.DataSpaceRepeat"/>.</summary>
     public int DataSpaceRepeat { get; init; }
 
@@ -324,8 +324,8 @@ public static class AvrChipConfigs
     /// <summary>
     /// An ATtiny25, ATtiny45, or ATtiny85, which differ only in their memory sizes. SRAM starts at 0x60. The fuses
     /// choose the clock (<see cref="AvrClockSource.AttinyX5"/>): XTAL1 is PB3, and XTAL2 and CLKO are PB4. The power-on
-    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). DWDR is as
-    /// an ATtiny85 measured it (tools/measurements/t85_audit), and so is SPM with RFLB, which writes the lock bits
+    /// reset thresholds are the typical values of the enhanced power-on reset (1.4 V rising, 1.3 V falling). DWDR, the
+    /// registers' bits, and the data space's repeating are as an ATtiny85 measured them (tools/measurements/t85_audit), and so is SPM with RFLB, which writes the lock bits
     /// (tools/measurements/g11_lockbits).
     /// </summary>
     private static AvrChipConfig AttinyX5(string name, int flashBytes, int sramAndEepromBytes, IReadOnlyList<byte> signature) => new()
@@ -337,6 +337,7 @@ public static class AvrChipConfigs
         SramBytes = sramAndEepromBytes,
         RegisterSpace = 0x60,
         RegisterBits = AvrRegisterBitsConfigs.AttinyX5,
+        DataSpaceRepeat = (int)System.Numerics.BitOperations.RoundUpToPowerOf2(0x60 + (uint)sramAndEepromBytes),
         Ports = [AttinyX5Configs.PortB],
         PortLetters = "B",
         Timers = [AttinyX5Configs.Timer0],
@@ -360,6 +361,7 @@ public static class AvrChipConfigs
         {
             LockBitsWritable = true,
             LpmReadsLb2WithLb1 = true,
+            StoresBit7 = true,
         },
         SerialProgramming = new()
         {

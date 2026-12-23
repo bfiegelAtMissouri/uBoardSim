@@ -67,13 +67,11 @@ public static class AvrRegisterBitsConfigs
             [0x5B] = new(0xF8), // GIMSK
         });
 
-    /// <summary>The ATtiny25/45/85's. Not measured: the bits that avr-libc's header names, which on the two measured parts are
-    /// the ones a chip stores, but for reserved bits that do store (the ATmega328P's PRR bit 4).</summary>
+    /// <summary>The ATtiny25/45/85's, as an ATtiny85 measured (tools/measurements/t85_audit).</summary>
     public static readonly IReadOnlyDictionary<int, AvrRegisterBits> AttinyX5 = Table(
-        reserved: [],
+        reserved: [(0x20, 0x22), (0x29, 0x2C), (0x39, 0x3B), (0x56, 0x56), (0x5C, 0x5C)],
         new()
         {
-            [0x23] = new(0xE7), // ADCSRB
             [0x34] = new(0x3F), // DIDR0
             [0x35] = new(0x3F), // PCMSK
             [0x3F] = new(0x01), // EEARH
@@ -84,6 +82,7 @@ public static class AvrRegisterBitsConfigs
             [0x53] = new(0xCF), // TCCR0B
             [0x59] = new(0x7E), // TIMSK
             [0x5B] = new(0x60), // GIMSK
+            [0x5E] = new(0x03), // SPH
         });
 
     /// <summary>The ATtiny24/44/84's, as an ATtiny84A measured (tools/measurements/t84_audit).</summary>
@@ -104,7 +103,8 @@ public static class AvrRegisterBitsConfigs
             [0x5E] = new(0x03), // SPH
         });
 
-    /// <summary>The ATmega2560's: not measured, from avr-libc's header as the ATtiny25/45/85's, and the datasheet's EEAR and
+    /// <summary>The ATmega2560's: not measured: the bits that avr-libc's header names, which on the measured
+    /// parts are the ones a chip stores, but for reserved bits that do store (the ATmega328P's PRR bit 4), and the datasheet's EEAR and
     /// UBRRn, 12 bits each.</summary>
     public static readonly IReadOnlyDictionary<int, AvrRegisterBits> Atmega2560 = Table(
         reserved: [],
