@@ -7,8 +7,10 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// <summary>
 /// The 12-bit ADC: its analog inputs on the ADC GPIOs (GPIO 26 to 29, or 40 to 47 on the RP2350B) and the
 /// temperature sensor (the last channel), one-shot and free-running conversion with round robin, the 8-sample FIFO
-/// with its shift, threshold, interrupt, and DREQ. Each conversion takes 96 cycles of clk_adc; free-running starts a
-/// conversion each 1 + INT + FRAC/256 cycles, or each 96 if that is shorter. A conversion reads the input's voltage
+/// with its shift, threshold, interrupt, and DREQ. Each conversion takes 96 cycles of clk_adc. Free-running conversions
+/// follow one another with DIV's INT 0; otherwise a pacing timer ticks each 1 + INT + FRAC/256 cycles on average, and a
+/// tick in the 96 cycles of a conversion, or at their end, is lost, so INT 95 gives a conversion each 192 cycles (measured
+/// on a Pico 2 W, tools/measurements/rp2350_shared). A conversion reads the input's voltage
 /// against a 3.3 V reference: the voltage set with <see cref="SetVoltage"/>, else 3.3 V or 0 V for the pin's digital
 /// level. The temperature sensor gives 0.706 V at 27 °C, falling 1.721 mV per degree. Conversions are exact (no noise,
 /// offset, or nonlinearity), so ERR is never set.
@@ -26,6 +28,10 @@ public sealed class Adc : IRpDevice, IRpReadEffects
     uint cs, fcs, div, result, enable, force;
     bool converting, fifoUnderflow, fifoOverflow;
     ulong cyclesLeft, cyclesToNextStart;
+
+    /// <summary>The part of a cycle, in 256ths, by which the pacing timer's next tick is later than the cycle before the
+    /// conversion it starts.</summary>
+    uint tickFraction;
 
     /// <summary>The first ADC pin.</summary>
     public int BasePin { get; }
@@ -110,9 +116,18 @@ public sealed class Adc : IRpDevice, IRpReadEffects
     {
         converting = true;
         cyclesLeft = ConversionCycles;
-        ulong interval = 1 + ((div >> 8) & 0xFFFF);
-        if (0 != (div & 0xFF)) ++interval;
-        cyclesToNextStart = Math.Max(ConversionCycles, interval);
+        const uint fractions = 256;
+        uint period = fractions + (div & 0xFF_FFFF);
+        if (fractions * 2 > period)
+        {
+            cyclesToNextStart = ConversionCycles;
+            return;
+        }
+        // From this conversion's start, which is its tick rounded up to a whole cycle.
+        ulong tick = (0 == tickFraction ? 0 : (ulong)tickFraction - fractions) + period;
+        while (ConversionCycles * fractions >= tick) tick += period;
+        cyclesToNextStart = (tick + fractions - 1) / fractions;
+        tickFraction = (uint)(tick % fractions);
     }
 
     void Complete()
@@ -177,7 +192,11 @@ public sealed class Adc : IRpDevice, IRpReadEffects
                     return;
                 }
                 if (0 != (value & 4) && !converting) Start();
-                if (0 != (value & 8) && !wasFreeRunning && !converting) Start();
+                if (0 != (value & 8) && !wasFreeRunning)
+                {
+                    tickFraction = 0;
+                    if (!converting) Start();
+                }
                 return;
             case 0x08:
                 fcs = value & 0x0F00_000F;
