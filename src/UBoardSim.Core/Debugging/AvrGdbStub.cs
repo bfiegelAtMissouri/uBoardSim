@@ -33,10 +33,10 @@ public sealed class AvrGdbStub(IAvrDebugTarget target) : MultiCoreGdbStub
 
     protected override byte[] ReadRegister(int core, int index) => index switch
     {
-        StatusRegister => [Cpu.Data[AvrCpu.StatusRegisterAddress]],
+        StatusRegister => [Cpu.SREG],
         StackPointer => [(byte)Cpu.SP, (byte)(Cpu.SP >> 8)],
         ProgramCounter => BitConverter.GetBytes(GetPc(core)),
-        _ => [Cpu.Data[index]],
+        _ => [Cpu.GeneralRegisters[index]],
     };
 
     protected override bool WriteRegister(int core, int index, byte[] value)
@@ -44,7 +44,7 @@ public sealed class AvrGdbStub(IAvrDebugTarget target) : MultiCoreGdbStub
         switch (index)
         {
             case StatusRegister:
-                Cpu.Data[AvrCpu.StatusRegisterAddress] = value[0];
+                Cpu.SREG = value[0];
                 break;
             case StackPointer:
                 Cpu.SP = value[0] | value[1] << 8;
@@ -53,7 +53,7 @@ public sealed class AvrGdbStub(IAvrDebugTarget target) : MultiCoreGdbStub
                 SetPc(core, BitConverter.ToUInt32(value));
                 break;
             default:
-                Cpu.Data[index] = value[0];
+                Cpu.GeneralRegisters[index] = value[0];
                 break;
         }
         return true;

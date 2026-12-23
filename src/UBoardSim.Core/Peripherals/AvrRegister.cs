@@ -40,6 +40,12 @@ public sealed class AvrRegister(int address)
 
     private byte value;
 
+    /// <summary>What <see cref="Reset"/> puts in the register.</summary>
+    public byte ResetValue { get; set; }
+
+    /// <summary>Gives the register its value after a reset, in a chip whose resets reach every register alike.</summary>
+    public void Reset() => Value = ResetValue;
+
     /// <summary>The clock of the register's peripheral: while the Power Reduction Register stops it, the register reads 0
     /// and ignores writes.</summary>
     public ClockDomain Domain { get; set; }

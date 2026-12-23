@@ -171,13 +171,13 @@ public static partial class AvrInstruction
         int k = cpu.ProgramWord(cpu.PC + 1) | ((opcode & 1) << 16) | ((opcode & 0x1F0) << 13);
         PushReturnAddress(cpu, cpu.PC + 2, cpu.Pc22Bits);
         cpu.PC = k - 1;
-        cpu.Cycles += cpu.Pc22Bits ? 4 : 3;
+        cpu.Cycles += cpu.Core.CallCycles - (cpu.Pc22Bits ? 0 : 1);
     }
 
     /* CBI, 1001 1000 AAAA Abbb */
     internal static void Cbi(AvrCpu cpu, int opcode)
     {
-        int target = IoAddress5(opcode);
+        int target = IoAddress5(cpu, opcode);
         int mask = 1 << (opcode & 7);
         int R = cpu.ReadData(target);
         cpu.WriteData(target, (byte)(R & ~mask), (byte)mask);
@@ -278,7 +278,7 @@ public static partial class AvrInstruction
         int eind = data[Eind];
         PushReturnAddress(cpu, cpu.PC + 1, true);
         cpu.PC = ((eind << 16) | cpu.Pair(ZL)) - 1;
-        cpu.Cycles += 3;
+        cpu.Cycles += cpu.Core.ExtendedCallCycles - 1;
     }
 
     /* EIJMP, 1001 0100 0001 1001 */
@@ -386,7 +386,7 @@ public static partial class AvrInstruction
     {
         PushReturnAddress(cpu, cpu.PC + 1, cpu.Pc22Bits);
         cpu.PC = cpu.Pair(ZL) - 1;
-        cpu.Cycles += cpu.Pc22Bits ? 3 : 2;
+        cpu.Cycles += cpu.Core.RelativeCallCycles - (cpu.Pc22Bits ? 0 : 1);
     }
 
     /* IJMP, 1001 0100 0000 1001 */
@@ -400,7 +400,7 @@ public static partial class AvrInstruction
     internal static void In(AvrCpu cpu, int opcode)
     {
         byte[] data = cpu.Registers;
-        data[Rd(opcode)] = cpu.ReadData(IoAddress6(opcode));
+        data[Rd(opcode)] = cpu.ReadData(IoAddress6(cpu, opcode));
     }
 
     /* INC, 1001 010d dddd 0011 */
@@ -471,7 +471,7 @@ public static partial class AvrInstruction
     internal static void Lds(AvrCpu cpu, int opcode)
     {
         byte[] data = cpu.Registers;
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.LoadDirectCycles - 1;
         data[Rd(opcode)] = cpu.ReadData(cpu.ProgramWord(cpu.PC + 1));
         ++cpu.PC;
     }
@@ -712,7 +712,7 @@ public static partial class AvrInstruction
     internal static void Out(AvrCpu cpu, int opcode)
     {
         byte[] data = cpu.Registers;
-        cpu.WriteData(IoAddress6(opcode), data[Rd(opcode)]);
+        cpu.WriteData(IoAddress6(cpu, opcode), data[Rd(opcode)]);
     }
 
     /* POP, 1001 000d dddd 1111 */
@@ -732,7 +732,7 @@ public static partial class AvrInstruction
         int value = cpu.SP;
         cpu.WriteStack(value, data[Rd(opcode)], oneByte: true);
         cpu.SP = value - 1;
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.PushCycles - 1;
     }
 
     /* RCALL, 1101 kkkk kkkk kkkk */
@@ -741,7 +741,7 @@ public static partial class AvrInstruction
         int k = (opcode & 0x7FF) - (0 != (opcode & 0x800) ? 0x800 : 0);
         PushReturnAddress(cpu, cpu.PC + 1, cpu.Pc22Bits);
         cpu.PC += k;
-        cpu.Cycles += cpu.Pc22Bits ? 3 : 2;
+        cpu.Cycles += cpu.Core.RelativeCallCycles - (cpu.Pc22Bits ? 0 : 1);
     }
 
     /* RET, 1001 0101 0000 1000 */
@@ -754,10 +754,9 @@ public static partial class AvrInstruction
     /* RETI, 1001 0101 0001 1000 */
     internal static void Reti(AvrCpu cpu, int opcode)
     {
-        byte[] data = cpu.Registers;
         PopReturnAddress(cpu);
         cpu.Cycles += cpu.Pc22Bits ? 4 : 3;
-        data[Sreg] |= FlagI;
+        cpu.InterruptUnit.Leave(cpu);
         // One more instruction runs after RETI before any pending interrupt.
         cpu.DeferInterruptsOneInstruction();
     }
@@ -806,23 +805,23 @@ public static partial class AvrInstruction
     /* SBI, 1001 1010 AAAA Abbb */
     internal static void Sbi(AvrCpu cpu, int opcode)
     {
-        int target = IoAddress5(opcode);
+        int target = IoAddress5(cpu, opcode);
         int mask = 1 << (opcode & 7);
         cpu.WriteData(target, (byte)(cpu.ReadData(target) | mask), (byte)mask);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.SetBitCycles - 1;
     }
 
     /* SBIC, 1001 1001 AAAA Abbb */
     internal static void Sbic(AvrCpu cpu, int opcode)
     {
-        int value = cpu.ReadData(IoAddress5(opcode));
+        int value = cpu.ReadData(IoAddress5(cpu, opcode));
         SkipNextIf(cpu, 0 == (value & (1 << (opcode & 7))));
     }
 
     /* SBIS, 1001 1011 AAAA Abbb */
     internal static void Sbis(AvrCpu cpu, int opcode)
     {
-        int value = cpu.ReadData(IoAddress5(opcode));
+        int value = cpu.ReadData(IoAddress5(cpu, opcode));
         SkipNextIf(cpu, 0 != (value & (1 << (opcode & 7))));
     }
 
@@ -878,10 +877,11 @@ public static partial class AvrInstruction
         cpu.Cycles += 3;
     }
 
-    /* SPM(INC), 1001 0101 1111 1000 (AVRxm and AVRxt cores only; run as SPM without the increment) */
+    /* SPM(INC), 1001 0101 1111 1000 (AVRxm and AVRxt cores only) */
     internal static void SpmIncrement(AvrCpu cpu, int opcode)
     {
         cpu.SpmHook?.Invoke(cpu.PC);
+        cpu.SetPair(ZL, cpu.Pair(ZL) + 2);
         cpu.Cycles += 3;
     }
 
@@ -901,7 +901,7 @@ public static partial class AvrInstruction
     {
         byte[] data = cpu.Registers;
         cpu.WriteData(cpu.Pair(XL), data[Rd(opcode)]);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STX(INC), 1001 001r rrrr 1101 */
@@ -911,7 +911,7 @@ public static partial class AvrInstruction
         int x = cpu.Pair(XL);
         cpu.WriteData(x, data[Rd(opcode)]);
         cpu.SetPair(XL, x + 1);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STX(DEC), 1001 001r rrrr 1110 */
@@ -922,7 +922,7 @@ public static partial class AvrInstruction
         int x = cpu.Pair(XL) - 1;
         cpu.SetPair(XL, x);
         cpu.WriteData(x, i);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STY(INC), 1001 001r rrrr 1001 */
@@ -933,7 +933,7 @@ public static partial class AvrInstruction
         int y = cpu.Pair(YL);
         cpu.WriteData(y, i);
         cpu.SetPair(YL, y + 1);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STY(DEC), 1001 001r rrrr 1010 */
@@ -944,7 +944,7 @@ public static partial class AvrInstruction
         int y = cpu.Pair(YL) - 1;
         cpu.SetPair(YL, y);
         cpu.WriteData(y, i);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STDY, 10q0 qq1r rrrr 1qqq */
@@ -952,7 +952,7 @@ public static partial class AvrInstruction
     {
         byte[] data = cpu.Registers;
         cpu.WriteData(cpu.Pair(YL) + Displacement(opcode), data[Rd(opcode)]);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STZ(INC), 1001 001r rrrr 0001 */
@@ -962,7 +962,7 @@ public static partial class AvrInstruction
         int z = cpu.Pair(ZL);
         cpu.WriteData(z, data[Rd(opcode)]);
         cpu.SetPair(ZL, z + 1);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STZ(DEC), 1001 001r rrrr 0010 */
@@ -973,7 +973,7 @@ public static partial class AvrInstruction
         int z = cpu.Pair(ZL) - 1;
         cpu.SetPair(ZL, z);
         cpu.WriteData(z, i);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* STDZ, 10q0 qq1r rrrr 0qqq */
@@ -981,7 +981,7 @@ public static partial class AvrInstruction
     {
         byte[] data = cpu.Registers;
         cpu.WriteData(cpu.Pair(ZL) + Displacement(opcode), data[Rd(opcode)]);
-        ++cpu.Cycles;
+        cpu.Cycles += cpu.Core.StoreCycles - 1;
     }
 
     /* SUB, 0001 10rd dddd rrrr */

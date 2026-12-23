@@ -35,7 +35,7 @@ public sealed record AvrInterruptConfig
 /// A chip's interrupt sources. An interrupt waits while its enable bit and its flag are both active in their registers, or
 /// while a low level asks for it (<see cref="SetLevel"/>); there is no other record of it. The lowest vector comes first.
 /// </summary>
-public sealed class AvrInterrupts(IAvrBus bus)
+public sealed class AvrInterrupts(IAvrBus bus) : IAvrInterruptUnit
 {
     /// <summary>Enough vectors for the ATmega2560.</summary>
     private const int MostVectors = 128;
@@ -113,9 +113,12 @@ public sealed class AvrInterrupts(IAvrBus bus)
         }
     }
 
+    int IAvrInterruptUnit.Waiting(bool enabled) => enabled ? Next : -1;
+
     /// <summary>The CPU takes the interrupt at a vector address: its flag clears, unless it keeps it.</summary>
-    internal void Taken(int address)
+    void IAvrInterruptUnit.Enter(AvrCpu cpu, int address)
     {
+        AvrInterrupt.Raise(cpu, address);
         var source = sources[address]!;
         if (!source.KeepsFlag)
         {
@@ -123,6 +126,9 @@ public sealed class AvrInterrupts(IAvrBus bus)
         }
         source.OnTaken?.Invoke();
     }
+
+    /// <summary>RETI sets I.</summary>
+    void IAvrInterruptUnit.Leave(AvrCpu cpu) => cpu.SREG |= 0x80;
 
     private bool FlagActive(AvrInterruptConfig source) => source.InverseFlag == (0 == (bus.Peek(source.FlagRegister) & source.FlagMask));
 

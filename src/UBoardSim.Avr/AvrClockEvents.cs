@@ -10,7 +10,8 @@ namespace UBoardSim.Avr;
 /// external interrupt edge detection and the analog comparator use it; the others are the clocks of single
 /// peripherals.
 /// </summary>
-public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc, Timer3, Timer4, Timer5, Usart1, Usart2, Usart3, Usi }
+public enum ClockDomain { System, Io, Timer0, Timer1, Timer2, Spi, Usart, Twi, Adc, Timer3, Timer4, Timer5, Usart1, Usart2, Usart3, Usi,
+    Tca0, Tcb0, Tcb1, Tcb2, Tcb3, Ac0, Ccl }
 
 /// <summary>
 /// What a chip's clock has yet to do: actions that its peripherals schedule for a later cycle, each in the clock domain of

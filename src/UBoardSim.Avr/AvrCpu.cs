@@ -28,8 +28,8 @@ public readonly record struct SleepControlBits(int Address, byte EnableMask, byt
 }
 
 /// <summary>
-/// The AVR CPU state: program memory, data space (registers, I/O registers, and SRAM), the program counter, the
-/// and the cycle counter. <see cref="AvrInstruction.Execute"/> runs one
+/// The AVR CPU state: program memory, data space (registers, I/O registers, and SRAM), the program counter, and the cycle
+/// counter. <see cref="AvrInstruction.Execute"/> runs one
 /// instruction; <see cref="Tick"/> then runs any due clock event and takes a pending interrupt.
 /// </summary>
 public sealed class AvrCpu
@@ -43,7 +43,8 @@ public sealed class AvrCpu
     /// <summary>Data-space address of the low byte of the Z register pair (R31:R30).</summary>
     public const int ZAddress = 30;
 
-    /// <summary>Data-space address of RAMPZ (high byte of the flash address for ELPM).</summary>
+    /// <summary>The classic core's data-space address of RAMPZ (high byte of the flash address for ELPM). Another core has
+    /// it, and the registers below, <see cref="AvrCore.AddressOffset"/> lower.</summary>
     public const int RampzAddress = 0x5B;
 
     /// <summary>Data-space address of EIND (high byte of the flash address for EICALL and EIJMP).</summary>
@@ -58,8 +59,11 @@ public sealed class AvrCpu
     /// <summary>Program memory (flash), one 16-bit word per element.</summary>
     public ushort[] ProgramMemory { get; }
 
+    /// <summary>Which AVR core this is.</summary>
+    public AvrCore Core { get; }
+
     /// <summary>
-    /// What the core itself holds, by data address: R0 to R31 at 0x00 to 0x1F, RAMPZ and EIND where the chip has them, the
+    /// What the core itself holds, by the classic core's data address: R0 to R31 at 0x00 to 0x1F, RAMPZ and EIND where the chip has them, the
     /// stack pointer, and SREG. The other places are not used: they are the <see cref="Bus"/>'s.
     /// </summary>
     internal byte[] Registers { get; } = new byte[StatusRegisterAddress + 1];
@@ -67,8 +71,11 @@ public sealed class AvrCpu
     /// <summary>The data space around the core.</summary>
     public IAvrBus Bus { get; }
 
-    /// <summary>The chip's interrupt sources, and which wait to be taken.</summary>
+    /// <summary>The interrupt sources of a chip with the classic core, and which wait to be taken.</summary>
     public AvrInterrupts Interrupts { get; }
+
+    /// <summary>What chooses the next interrupt: <see cref="Interrupts"/>, unless the chip has a unit of its own.</summary>
+    public IAvrInterruptUnit InterruptUnit { get; set; }
 
     /// <summary>What the chip's clock has yet to do.</summary>
     public AvrClockEvents Events { get; }
@@ -77,9 +84,16 @@ public sealed class AvrCpu
     /// </summary>
     public AvrDataView Data { get; }
 
-    /// <summary>Whether the core itself holds the byte at an address.</summary>
-    private bool IsCore(int address) => 32 > (uint)address || StackPointerAddress <= address && StatusRegisterAddress >= address
-        || hasExtendedPointers && (RampzAddress == address || EindAddress == address);
+    /// <summary>What to add to a data address to get the index in <see cref="Registers"/>.</summary>
+    private readonly int coreOffset;
+
+    /// <summary>Whether the core itself holds the byte with an index in <see cref="Registers"/>.</summary>
+    private bool IsCore(int index) => 32 > (uint)index || StackPointerAddress <= index && StatusRegisterAddress >= index
+        || hasExtendedPointers && (RampzAddress == index || EindAddress == index);
+
+    /// <summary>Called after an instruction writes RAMPZ, EIND, the stack pointer, or SREG through the data space, with the
+    /// register's classic address; null when no one looks.</summary>
+    public Action<int>? CoreRegisterWritten { get; set; }
 
     /// <summary>True when the program counter has 22 bits (flash larger than 128 KB); otherwise it has 16.</summary>
     public bool Pc22Bits { get; }
@@ -186,7 +200,7 @@ public sealed class AvrCpu
 
     /// <summary>
     /// The cycles the oscillator takes to start when an interrupt wakes the CPU from the current sleep mode, before
-    /// the 4 wake-up cycles: the start-up time from power-down and power-save, 6 from standby, 0 from idle. Set by the
+    /// the wake-up cycles (<see cref="AvrCore.WakeUpCycles"/>): the start-up time from power-down and power-save, 6 from standby, 0 from idle. Set by the
     /// power management when the CPU goes to sleep.
     /// </summary>
     public long SleepStartupCycles { get; set; }
@@ -203,17 +217,18 @@ public sealed class AvrCpu
     /// </summary>
     private bool interruptDeferred;
 
-    /// <summary>The interrupt response time while sleeping is longer by this many cycles (datasheet, "Interrupt Response Time").</summary>
-    private const int SleepWakeUpCycles = 4;
-
     /// <param name="programMemory">Program memory, in 16-bit words.</param>
     /// <param name="bus">The data space around the core.</param>
-    public AvrCpu(ushort[] programMemory, IAvrBus bus)
+    /// <param name="core">Which AVR core it is; null for <see cref="AvrCore.Classic"/>.</param>
+    public AvrCpu(ushort[] programMemory, IAvrBus bus, AvrCore? core = null)
     {
+        Core = core ?? AvrCore.Classic;
+        coreOffset = Core.AddressOffset;
         ProgramMemory = programMemory;
         Bus = bus;
         Events = new AvrClockEvents(this);
         Interrupts = new AvrInterrupts(bus);
+        InterruptUnit = Interrupts;
         Data = new AvrDataView(this);
         Pc22Bits = ProgramBytesLength > 0x20000;
         Instructions = AvrInstructionGroups.All;
@@ -258,7 +273,8 @@ public sealed class AvrCpu
         }
         address = Bus.Decode(address);
         DataAccessed?.Invoke(address, false);
-        return IsCore(address) ? Registers[address] : Bus.Read8(address, ref Cycles);
+        int index = address + coreOffset;
+        return IsCore(index) ? Registers[index] : Bus.Read8(address, ref Cycles);
     }
 
     /// <summary>Writes a data-space byte the way an instruction does. <paramref name="mask"/> has the bits it means to
@@ -271,29 +287,40 @@ public sealed class AvrCpu
         }
         address = Bus.Decode(address);
         DataAccessed?.Invoke(address, true);
-        if (IsCore(address))
+        int index = address + coreOffset;
+        if (IsCore(index))
         {
-            StoreCore(address, value);
+            StoreCore(index, value);
             return;
         }
         Bus.Write8(address, value, mask, ref Cycles);
     }
 
     /// <summary>Stores a byte the core holds. A chip without SPH keeps it 0.</summary>
-    private void StoreCore(int address, byte value) =>
-        Registers[address] = StackPointerAddress + 1 == address ? (byte)(value & (StackPointerMask >> 8)) : value;
+    private void StoreCore(int index, byte value)
+    {
+        if (StatusRegisterAddress == index && Core.InterruptEnableWait && 0 != ((value ^ Registers[index]) & 0x80))
+        {
+            ++Cycles;
+        }
+        Registers[index] = StackPointerAddress + 1 == index ? (byte)(value & (StackPointerMask >> 8)) : value;
+        if (32 <= index)
+        {
+            CoreRegisterWritten?.Invoke(index);
+        }
+    }
 
     /// <summary>Reads a data-space byte without what an instruction's read does. Addresses outside data space read as 0.
     /// </summary>
-    public byte Peek(int address) => IsCore(address) ? Registers[address] : Bus.Peek(address);
+    public byte Peek(int address) => IsCore(address + coreOffset) ? Registers[address + coreOffset] : Bus.Peek(address);
 
     /// <summary>Writes a data-space byte without what an instruction's write does. Writes outside data space are ignored.
     /// </summary>
     public void Poke(int address, int value)
     {
-        if (IsCore(address))
+        if (IsCore(address + coreOffset))
         {
-            Registers[address] = (byte)value;
+            Registers[address + coreOffset] = (byte)value;
             return;
         }
         Bus.Poke(address, (byte)value);
@@ -308,7 +335,7 @@ public sealed class AvrCpu
     {
         address &= StackPointerMask;
         DataAccessed?.Invoke(address, false);
-        return IsCore(address) ? Registers[address] : Bus.ReadStack8(address, oneByte, ref Cycles);
+        return IsCore(address + coreOffset) ? Registers[address + coreOffset] : Bus.ReadStack8(address, oneByte, ref Cycles);
     }
 
     /// <summary>Writes a stack byte; see <see cref="ReadStack"/>.</summary>
@@ -316,9 +343,9 @@ public sealed class AvrCpu
     {
         address &= StackPointerMask;
         DataAccessed?.Invoke(address, true);
-        if (IsCore(address))
+        if (IsCore(address + coreOffset))
         {
-            Registers[address] = (byte)value;
+            Registers[address + coreOffset] = (byte)value;
             return;
         }
         Bus.WriteStack8(address, (byte)value, oneByte, ref Cycles);
@@ -437,7 +464,14 @@ public sealed class AvrCpu
     }
 
     /// <summary>Status register.</summary>
-    public byte SREG => Registers[StatusRegisterAddress];
+    public byte SREG
+    {
+        get => Registers[StatusRegisterAddress];
+        set => Registers[StatusRegisterAddress] = value;
+    }
+
+    /// <summary>R0 to R31, which not every core has in its data space.</summary>
+    public Span<byte> GeneralRegisters => Registers.AsSpan(0, 32);
 
     /// <summary>The I bit of SREG (global interrupt enable).</summary>
     public bool InterruptsEnabled => 0 != (SREG & 0x80);
@@ -463,6 +497,9 @@ public sealed class AvrCpu
         set => SetPair(ZAddress, value);
     }
 
+    /// <summary>Whether an interrupt waits that will wake a sleeping CPU on the next <see cref="Tick"/>.</summary>
+    public bool WakesNow => !WakingUp && 0 <= InterruptUnit.Waiting(InterruptsEnabled) && InterruptsAllowed;
+
     /// <summary>Makes the next <see cref="Tick"/> take no interrupt; RETI and SEI call this.</summary>
     public void DeferInterruptsOneInstruction() => interruptDeferred = true;
 
@@ -479,15 +516,15 @@ public sealed class AvrCpu
             // The oscillator has started: the CPU runs again, and takes the interrupt if it is still pending (a low
             // level that ended during the start-up time wakes the CPU without one).
             Sleeping = false;
-            Cycles += SleepWakeUpCycles;
+            Cycles += Core.WakeUpCycles;
         }
 
-        int next = Interrupts.Next;
+        int next = InterruptUnit.Waiting(InterruptsEnabled);
         if (interruptDeferred)
         {
             interruptDeferred = false;
         }
-        else if (InterruptsEnabled && 0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil
+        else if (0 <= next && Cycles >= InterruptsBlockedUntil && Cycles >= StalledUntil
             && InterruptsAllowed && null == Unsupported)
         {
             if (Sleeping)
@@ -502,10 +539,9 @@ public sealed class AvrCpu
                     return;
                 }
                 Sleeping = false;
-                Cycles += SleepWakeUpCycles;
+                Cycles += Core.WakeUpCycles;
             }
-            AvrInterrupt.Raise(this, next);
-            Interrupts.Taken(next);
+            InterruptUnit.Enter(this, next);
         }
     }
 }

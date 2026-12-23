@@ -46,13 +46,14 @@ public static partial class AvrInstruction
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Displacement(int opcode) => (opcode & 7) | ((opcode & 0xC00) >> 7) | ((opcode & 0x2000) >> 8);
 
-    /// <summary>Data-space address for IN and OUT (I/O address 0-63 plus 32): xxxx xAAx xxxx AAAA.</summary>
+    /// <summary>Data-space address for IN and OUT (I/O address 0-63 from <see cref="AvrCore.IoBase"/>): xxxx xAAx xxxx AAAA.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int IoAddress6(int opcode) => ((opcode & 0xF) | ((opcode & 0x600) >> 5)) + 32;
+    private static int IoAddress6(AvrCpu cpu, int opcode) => ((opcode & 0xF) | ((opcode & 0x600) >> 5)) + cpu.Core.IoBase;
 
-    /// <summary>Data-space address for CBI, SBI, SBIC, and SBIS (I/O address 0-31 plus 32): xxxx xxxx AAAA Axxx.</summary>
+    /// <summary>Data-space address for CBI, SBI, SBIC, and SBIS (I/O address 0-31 from
+    /// <see cref="AvrCore.IoBase"/>): xxxx xxxx AAAA Axxx.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int IoAddress5(int opcode) => ((opcode & 0xF8) >> 3) + 32;
+    private static int IoAddress5(AvrCpu cpu, int opcode) => ((opcode & 0xF8) >> 3) + cpu.Core.IoBase;
 
     /// <summary>S = N xor V, as the S bit (0 or FlagS), from N and V already in <paramref name="sreg"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
