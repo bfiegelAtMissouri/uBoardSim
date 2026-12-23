@@ -4,6 +4,7 @@
 // Fiumara, MIT License. Register layouts from ESP-IDF v4.4.7 components/soc/esp32/include/soc gpio_reg.h and
 // io_mux_reg.h.
 
+using System.Numerics;
 using UBoardSim.Esp32.Peripherals;
 
 namespace UBoardSim.Esp32.Classic;
@@ -14,12 +15,13 @@ namespace UBoardSim.Esp32.Classic;
 /// the pads where function 0 is GPIO), the output and enable registers, FUNCn_IN_SEL_CFG routing pads to peripheral
 /// input signals and FUNCn_OUT_SEL_CFG routing peripheral output signals (or the GPIO output register, signal 256) to
 /// pads, and the pin interrupts (PINn INT_TYPE and INT_ENA, STATUS for edges, levels while they hold), shown to the
-/// APP and PRO CPUs separately. Pull-ups and pull-downs set the level of a pad nothing outside drives. A peripheral
+/// APP and PRO CPUs separately. An edge interrupt sees the pad's level whatever drives it: a part outside, GPIO_OUT, a pull
+/// resistor, or a peripheral's signal. Pull-ups and pull-downs set the level of a pad nothing drives. A peripheral
 /// output signal's level comes from <see cref="ConnectSignal"/>'s source when one is connected, else from
 /// <see cref="SetSignal"/> (low until set); GPIO_PINn's PAD_DRIVER (bit 2) makes the pad open drain, releasing it
 /// instead of driving it high.
 /// </summary>
-public sealed class ClassicGpio : EspDevice
+public sealed partial class ClassicGpio : EspDevice
 {
     public const int Pins = 40;
     public const uint IoMuxOffset = 0x1000;
@@ -37,8 +39,28 @@ public sealed class ClassicGpio : EspDevice
     /// <summary>The pads whose IO_MUX function 0 is GPIO, as function 2 is.</summary>
     const ulong GpioAtFunction0 = 1 | 1 << 2 | 0b11 << 4 | 0xFFFul << 16 | 0xFFul << 32;
 
-    readonly RegRam ioMux = new();
-    readonly RegRam ram = new();
+    /// <summary>The pads' configurations at reset (TRM Table 6.10-1): the input on with a pull-up (3), on with a pull-down (2),
+    /// on (1), or off (0).</summary>
+    static readonly int[] PadsAtReset =
+    [
+        3, 3, 2, 3, 2, 3, 3, 3, 3, 3, 3, 3, 2, 2, 3, 3,
+        1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+
+    /// <summary>IO_MUX's reset values: FUN_IE, FUN_WPU, or FUN_WPD by the pad's configuration, and the middle drive strength on
+    /// the pads that have an output.</summary>
+    static readonly (uint, uint)[] IoMuxResetValues = Enumerable.Range(0, Pins).Where(pin => 0 != PadOffsets[pin]).Select(pin =>
+        (PadOffsets[pin], (34 > pin ? 2u << 10 : 0)
+            | PadsAtReset[pin] switch { 3 => 1u << 9 | 1u << 8, 2 => 1u << 9 | 1u << 7, 1 => 1u << 9, _ => 0 })).ToArray();
+
+    /// <summary>The sigma-delta modulators' reset values (ESP-IDF gpio_sd_reg.h): GPIO_SIGMADELTA0 to 7 with a prescaler of
+    /// 255, and the version.</summary>
+    static readonly (uint, uint)[] SigmaDeltaResetValues =
+        [.. Enumerable.Range(0, 8).Select(channel => (0xF00 + 4 * (uint)channel, 0xFF00u)), (0xF28, 0x0150_6190)];
+
+    readonly RegRam ioMux = new() { ResetValues = IoMuxResetValues };
+    readonly RegRam ram = new() { ResetValues = SigmaDeltaResetValues };
     public ulong Out, Enable, Status;
     public readonly uint[] PinConfig = new uint[Pins];
     public readonly uint[] InSelect = new uint[256];
@@ -49,7 +71,7 @@ public sealed class ClassicGpio : EspDevice
     readonly bool[] signalEnable = Enumerable.Repeat(true, 512).ToArray();
     readonly bool?[] lastDriven = new bool?[Pins];
     readonly Func<bool>?[] signalSource = new Func<bool>?[512];
-    readonly bool[] signalVaries = new bool[512];
+    readonly Func<ulong?>?[] ticksToEdge = new Func<ulong?>?[512];
 
     /// <summary>Called when a pad's driven level changes: the pin and its level, or null when nothing on the chip
     /// drives it.</summary>
@@ -87,15 +109,19 @@ public sealed class ClassicGpio : EspDevice
 
     public ClassicGpio()
     {
+        ioMux.ModuleReset();
+        ram.ModuleReset();
         for (int pin = 0; Pins > pin; ++pin) OutSelect[pin] = GpioSignal;
     }
 
-    /// <summary>Keeps across a reset the levels that parts outside the chip drive, and the strapping pins' sample unless
-    /// <paramref name="samplesStraps"/>.</summary>
+    /// <summary>Keeps across a reset the levels that parts outside the chip drive, what the pads on hold keep, and the
+    /// strapping pins' sample unless <paramref name="samplesStraps"/>.</summary>
     public void ContinueFrom(ClassicGpio old, bool samplesStraps)
     {
         (external, externalLevel) = (old.external, old.externalLevel);
-        if (!samplesStraps) strap = old.Strap;
+        if (samplesStraps) return;
+        strap = old.Strap;
+        old.heldPads.CopyTo(heldPads, 0);
     }
 
     uint Mux(int pin) => 0 == PadOffsets[pin] ? 0 : ioMux.Read(PadOffsets[pin]);
@@ -108,12 +134,14 @@ public sealed class ClassicGpio : EspDevice
 
     bool MatrixPad(int pin) => 2 == Function(pin);
 
-    bool InputEnabled(int pin) => 0 != (Mux(pin) & (1u << 9)) || 34 <= pin;
+    bool InputEnabled(int pin) => 0 != (Mux(pin) & (1u << 9)) && !OnRtcMux(pin);
 
     /// <summary>The level the chip drives on <paramref name="pin"/>, or null.</summary>
     public bool? Driven(int pin)
     {
-        if (34 <= pin || !MatrixPad(pin)) return null;
+        if (heldPads[pin] is { } held) return held.Drive;
+        if (OnRtcMux(pin)) return RtcDriven(pin);
+        if (34 <= pin || !MatrixPad(pin) || DigitalDomainOff()) return null;
         uint config = OutSelect[pin];
         uint signal = config & 0x1FF;
         bool gpioEnable = 0 != (Enable & (1ul << pin));
@@ -135,36 +163,73 @@ public sealed class ClassicGpio : EspDevice
     {
         if (Driven(pin) is bool driven) return driven;
         if (0 != (external & (1ul << pin))) return 0 != (externalLevel & (1ul << pin));
-        uint mux = Mux(pin);
-        if (34 > pin && 0 != (mux & (1u << 8))) return true;
-        if (34 > pin && 0 != (mux & (1u << 7))) return false;
-        return true;
+        var (up, down) = heldPads[pin] is { } held ? (held.PullUp, held.PullDown) : Pulls(pin);
+        return up || !down;
     }
 
     /// <summary>A part outside the chip drives <paramref name="pin"/>.</summary>
     public void SetInput(int pin, bool level)
     {
-        bool before = Level(pin);
         external |= 1ul << pin;
         if (level) externalLevel |= 1ul << pin;
         else externalLevel &= ~(1ul << pin);
-        Edge(pin, before);
+        NoteEdges();
     }
 
     /// <summary>The part outside stops driving <paramref name="pin"/>.</summary>
     public void ReleaseInput(int pin)
     {
-        bool before = Level(pin);
         external &= ~(1ul << pin);
-        Edge(pin, before);
+        NoteEdges();
     }
 
-    void Edge(int pin, bool before)
+    // The pins with an edge interrupt type, and the input levels last seen on them.
+    ulong edgePins, seenLevels;
+
+    uint InterruptType(int pin) => (PinConfig[pin] >> 7) & 7;
+
+    bool InputLevel(int pin) => InputEnabled(pin) && Level(pin);
+
+    /// <summary>A pin's interrupt type was written: one that gets an edge type starts from its level, which is no edge.
+    /// </summary>
+    void FollowEdges(int pin)
     {
-        bool now = Level(pin);
-        if (before == now || !InputEnabled(pin)) return;
-        uint type = (PinConfig[pin] >> 7) & 7;
-        if ((1 == type && now) || (2 == type && !now) || 3 == type) Status |= 1ul << pin;
+        ulong bit = 1ul << pin;
+        bool followed = 0 != (edgePins & bit), follow = InterruptType(pin) is >= 1 and <= 3;
+        if (follow == followed) return;
+        edgePins ^= bit;
+        seenLevels = follow && InputLevel(pin) ? seenLevels | bit : seenLevels & ~bit;
+    }
+
+    /// <summary>Sets GPIO_STATUS for the edges since the levels last seen.</summary>
+    public void NoteEdges()
+    {
+        for (ulong pins = edgePins; 0 != pins; pins &= pins - 1)
+        {
+            int pin = BitOperations.TrailingZeroCount(pins);
+            ulong bit = 1ul << pin;
+            bool now = InputLevel(pin);
+            if (now == (0 != (seenLevels & bit))) continue;
+            seenLevels ^= bit;
+            if (InterruptType(pin) is var type && (3 == type || (1 == type) == now)) Status |= bit;
+        }
+    }
+
+    /// <summary>Whether a pin has an edge interrupt.</summary>
+    public bool HasEdgeInterrupts => 0 != edgePins;
+
+    /// <summary>APB ticks until the next level change of a signal that varies with time on a pin with an edge interrupt, or
+    /// null.</summary>
+    public ulong? TicksToEdge()
+    {
+        ulong? soonest = null;
+        for (ulong pins = edgePins; 0 != pins; pins &= pins - 1)
+        {
+            int pin = BitOperations.TrailingZeroCount(pins);
+            int signal = (int)(OutSelect[pin] & 0x1FF);
+            if (MatrixPad(pin) && ticksToEdge[signal]?.Invoke() is ulong ticks && !(soonest <= ticks)) soonest = ticks;
+        }
+        return soonest;
     }
 
     ulong InputWord()
@@ -180,7 +245,7 @@ public sealed class ClassicGpio : EspDevice
         ulong status = Status;
         for (int pin = 0; Pins > pin; ++pin)
         {
-            uint type = (PinConfig[pin] >> 7) & 7;
+            uint type = InterruptType(pin);
             if ((4 == type || 5 == type) && InputEnabled(pin) && (5 == type) == Level(pin)) status |= 1ul << pin;
         }
         return status;
@@ -237,12 +302,13 @@ public sealed class ClassicGpio : EspDevice
     }
 
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>, asked whenever a
-    /// pad's level is read. A source that <paramref name="varies"/> with time (a PWM wave, a frame being sent) is
-    /// read when a register read asks, and <see cref="PadChanged"/> does not report its changes.</summary>
-    public void ConnectSignal(int signal, Func<bool> level, bool varies = false)
+    /// pad's level is read. A source that varies with time (a PWM wave, a frame being sent) comes with
+    /// <paramref name="untilEdge"/>, the APB ticks until its level next changes or null while it does not;
+    /// <see cref="PadChanged"/> does not report its changes.</summary>
+    public void ConnectSignal(int signal, Func<bool> level, Func<ulong?>? untilEdge = null)
     {
         signalSource[signal] = level;
-        signalVaries[signal] = varies;
+        ticksToEdge[signal] = untilEdge;
     }
 
     /// <summary>A peripheral drives its output signal.</summary>
@@ -257,13 +323,14 @@ public sealed class ClassicGpio : EspDevice
     {
         for (int pin = 0; Pins > pin; ++pin)
         {
-            if (34 > pin && MatrixPad(pin) && GpioSignal != (OutSelect[pin] & 0x1FF) && signalVaries[OutSelect[pin] & 0x1FF])
+            if (34 > pin && MatrixPad(pin) && null != ticksToEdge[OutSelect[pin] & 0x1FF])
                 continue;
             bool? now = Driven(pin);
             if (now == lastDriven[pin]) continue;
             lastDriven[pin] = now;
             PadChanged?.Invoke(pin, now);
         }
+        NoteEdges();
     }
 
     public override uint Read(uint offset)
@@ -325,7 +392,10 @@ public sealed class ClassicGpio : EspDevice
             case 0x50: Status = (Status & Low) | ((ulong)(value & 0xFF) << 32); break;
             case 0x54: Status |= (ulong)(value & 0xFF) << 32; break;
             case 0x58: Status &= ~((ulong)(value & 0xFF) << 32); break;
-            case >= 0x88 and <= 0x124: PinConfig[(offset - 0x88) / 4] = value; break;
+            case >= 0x88 and <= 0x124: 
+                PinConfig[(offset - 0x88) / 4] = value;
+                FollowEdges((int)(offset - 0x88) / 4);
+                break;
             case >= 0x130 and <= 0x52C: InSelect[(offset - 0x130) / 4] = value; break;
             case >= 0x530 and <= 0x5CC: OutSelect[(offset - 0x530) / 4] = value; break;
             default: ram.Set(offset, value); break;

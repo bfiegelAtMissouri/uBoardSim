@@ -240,6 +240,17 @@ public sealed class OlderRmt : EspDevice
         return 0 != (conf1 & (1u << 19)) && 0 != (conf1 & (1u << 18));
     }
 
+    /// <summary>APB ticks until channel <paramref name="n"/> begins the next half of a symbol, or null while it does not
+    /// send.</summary>
+    public ulong? TicksToEdge(int n)
+    {
+        var c = channel[n];
+        if (!c.Running) return null;
+        if (c.Symbol is not uint symbol || 0 <= c.TicksOwed) return 1;
+        long secondTicks = ((symbol >> 16) & 0x7FFF) * ApbTicksPerRmtTick(n);
+        return (ulong)(-c.TicksOwed > secondTicks ? -c.TicksOwed - secondTicks : -c.TicksOwed);
+    }
+
     public override void Tick(ulong ticks)
     {
         for (int n = 0; Channels > n; ++n)

@@ -614,6 +614,19 @@ public sealed class ClassicRtc : EspDevice
     const uint FlashBootProtection = 1u << 10, WatchdogResetsAppCpu = 1u << 8, WatchdogResetsProCpu = 1u << 9;
     const uint ResetRtc = 4;
 
+    const uint RtcIo = 0x400, RtcIoEnd = 0x4C8, RtcOut = 0x400, RtcEnable = 0x40C, RtcStatus = 0x418, RtcInput = 0x424;
+    const uint DigitalIsolation = 0x88, HoldForce = 0xC8;
+
+    /// <summary>Called when the program changes the pads' RTC side or their holds, or the chip goes into or out of sleep.
+    /// </summary>
+    public Action? PadsWritten { get; set; }
+
+    /// <summary>The levels RTC_GPIO_IN reads.</summary>
+    public Func<uint> PadInputs { get; set; } = () => 0;
+
+    /// <summary>The digital domain is off: the chip is in deep sleep.</summary>
+    public bool DigitalDomainOff => Sleeping && deepSleep;
+
     /// <summary>A CRC-32 (the IEEE polynomial) of RTC fast memory words <paramref name="first"/> to
     /// <paramref name="first"/> + <paramref name="length"/>.</summary>
     uint FastMemoryCrc(int first, int length)
@@ -676,6 +689,8 @@ public sealed class ClassicRtc : EspDevice
         0x10 => (uint)timeLatch,
         0x14 => (uint)(timeLatch >> 32),
         0x44 => Ram.Read(0x40) & Ram.Read(0x3C),
+        RtcInput => PadInputs(),
+        RtcOut + 4 or RtcOut + 8 or RtcEnable + 4 or RtcEnable + 8 or RtcStatus + 4 or RtcStatus + 8 => 0,
         _ => Ram.Read(offset),
     };
 
@@ -695,6 +710,8 @@ public sealed class ClassicRtc : EspDevice
                 break;
             case ResetState: Ram.Set(offset, (value & ~ResetCauses) | (Ram.Read(offset) & ResetCauses)); break;
             case 0x48: Ram.Set(0x40, Ram.Read(0x40) & ~value); break;
+            case RtcOut + 4 or RtcEnable + 4 or RtcStatus + 4: Ram.Set(offset - 4, Ram.Read(offset - 4) | value); break;
+            case RtcOut + 8 or RtcEnable + 8 or RtcStatus + 8: Ram.Set(offset - 8, Ram.Read(offset - 8) & ~value); break;
             case State0:
             {
                 bool wasTimer = TouchTimerMode;
@@ -759,6 +776,7 @@ public sealed class ClassicRtc : EspDevice
                 break;
             default: Ram.Set(offset, value); break;
         }
+        if (offset is >= RtcIo and < RtcIoEnd or DigitalIsolation or HoldForce or State0) PadsWritten?.Invoke();
         return WriteEffect.None;
     }
 

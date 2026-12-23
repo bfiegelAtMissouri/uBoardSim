@@ -80,6 +80,11 @@ public sealed class Esp32Peripherals
     {
         Rtc = rtc ?? new ClassicRtc();
         Rtc.PinLevel = Gpio.Level;
+        Rtc.PadInputs = Gpio.RtcInput;
+        Rtc.PadsWritten = Gpio.RtcWritten;
+        Gpio.ReadRtc = Rtc.Ram.Read;
+        Gpio.DigitalDomainOff = () => Rtc.DigitalDomainOff;
+        Gpio.RtcWritten();
         Efuse = efuse ?? new ClassicEfuse(mac);
         Spi0 = new ClassicSpiFlash(false, flashSize);
         Spi1 = new ClassicSpiFlash(true, flashSize);
@@ -196,12 +201,12 @@ public sealed class Esp32Peripherals
         for (int n = 0; 8 > n; ++n)
         {
             int channel = n;
-            Gpio.ConnectSignal(SignalRmt0 + n, () => Rmt.OutputLevel(channel), true);
+            Gpio.ConnectSignal(SignalRmt0 + n, () => Rmt.OutputLevel(channel), () => Rmt.TicksToEdge(channel));
         }
         for (int signal = ClassicLedc.HighSpeedSignal0; ClassicLedc.LowSpeedSignal0 + 8 > signal; ++signal)
         {
             int ledcSignal = signal;
-            Gpio.ConnectSignal(signal, () => Ledc.SignalLevel(ledcSignal, (double)Elapsed / ReferenceHz), true);
+            Gpio.ConnectSignal(signal, () => Ledc.SignalLevel(ledcSignal, (double)Elapsed / ReferenceHz), () => null);
         }
     }
 
@@ -276,10 +281,10 @@ public sealed class Esp32Peripherals
         return lines;
     }
 
-    /// <summary>Advances device time by <paramref name="reference"/> ticks of the reference clock.</summary>
     /// <summary>Reference ticks since the peripherals were made.</summary>
     public ulong Elapsed { get; private set; }
 
+    /// <summary>Advances device time by <paramref name="reference"/> ticks of the reference clock.</summary>
     public void Tick(ulong reference)
     {
         Elapsed += reference;
@@ -294,22 +299,25 @@ public sealed class Esp32Peripherals
             pendingTicks[d] -= ticks * divider;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
+        if (Gpio.HasEdgeInterrupts) Gpio.NoteEdges();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>
     public ulong? CyclesUntilDeadline()
     {
         ulong? best = null;
+        void Consider(int clock, ulong? deadline)
+        {
+            if (deadline is not ulong ticks) return;
+            ulong cycles = ulong.MaxValue / Divider(clock) <= ticks ? ulong.MaxValue
+                : (0 < ticks ? ticks - 1 : 0) * Divider(clock);
+            best = null == best ? cycles : Math.Min(best.Value, cycles);
+        }
         for (int d = 0; Clocks.Length > d; ++d)
         {
             if (Rtc.Sleeping && ClockDomain.Apb == Clocks[d]) continue;
-            foreach (var device in clocked[d])
-            {
-                if (device.NextDeadline is not ulong ticks) continue;
-                ulong cycles = ulong.MaxValue / Divider(d) <= ticks ? ulong.MaxValue
-                    : (0 < ticks ? ticks - 1 : 0) * Divider(d);
-                best = null == best ? cycles : Math.Min(best.Value, cycles);
-            }
+            foreach (var device in clocked[d]) Consider(d, device.NextDeadline);
+            if (ClockDomain.Apb == Clocks[d] && Gpio.HasEdgeInterrupts) Consider(d, Gpio.TicksToEdge());
         }
         return best;
     }
