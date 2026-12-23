@@ -62,10 +62,15 @@ public sealed class Twai : EspDevice
 
     public override ulong InterruptSources => 0 != (interrupt & interruptEnable) ? 1ul : 0ul;
 
+    /// <summary>The classic ESP32's registers (ESP-IDF soc/esp32/register/soc/twai_struct.h): 6 bits of BRP in BUS_TIMING_0,
+    /// under SJW, doubled by INTERRUPT_ENABLE's BRP_DIV (bit 4), and no miss status.</summary>
+    public bool IsClassic { get; init; }
+
     /// <summary>Seconds a bit lasts: a time quantum is 2 (BRP + 1) APB cycles, and a bit is 1 + (TSEG1 + 1) +
     /// (TSEG2 + 1) quanta.</summary>
     public double BitSeconds =>
-        2.0 * ((busTiming0 & 0x1FFF) + 1) / ApbHz * (3 + (busTiming1 & 0xF) + ((busTiming1 >> 4) & 7));
+        2.0 * (IsClassic && 0 != (interruptEnable & 0x10) ? 2 : 1) * ((busTiming0 & (IsClassic ? 0x3Fu : 0x1FFF)) + 1) / ApbHz
+            * (3 + (busTiming1 & 0xF) + ((busTiming1 >> 4) & 7));
 
     bool InReset => 0 != (mode & ResetMode);
 
@@ -131,7 +136,7 @@ public sealed class Twai : EspDevice
         if (null != transmitting) status |= 0x20;
         if (warningLimit <= rxErrors || warningLimit <= txErrors) status |= 0x40;
         if (busOff) status |= 0x80;
-        if (missed) status |= 0x100;
+        if (missed && !IsClassic) status |= 0x100;
         return status;
     }
 
@@ -142,7 +147,7 @@ public sealed class Twai : EspDevice
             case Mode: SetMode(value & 0xF); break;
             case Command: Execute(value); break;
             case InterruptEnable: interruptEnable = value & 0xFF; break;
-            case BusTiming0 when InReset: busTiming0 = value & 0xDFFF; break;
+            case BusTiming0 when InReset: busTiming0 = value & (IsClassic ? 0xFFu : 0xDFFF); break;
             case BusTiming1 when InReset: busTiming1 = value & 0xFF; break;
             case ErrorWarningLimit when InReset: warningLimit = value & 0xFF; break;
             case RxErrors when InReset: rxErrors = (int)(value & 0xFF); break;

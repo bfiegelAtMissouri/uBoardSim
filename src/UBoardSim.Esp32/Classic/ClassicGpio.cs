@@ -201,9 +201,41 @@ public sealed partial class ClassicGpio : EspDevice
         seenLevels = follow && InputLevel(pin) ? seenLevels | bit : seenLevels & ~bit;
     }
 
-    /// <summary>Sets GPIO_STATUS for the edges since the levels last seen.</summary>
+    /// <summary>A peripheral's input signal that a pad or a constant is routed to, and what to tell of its level.</summary>
+    sealed class Listener(int signal, Action<bool> changed)
+    {
+        public int Signal => signal;
+        public Action<bool> Changed => changed;
+        public bool Level;
+    }
+
+    readonly List<Listener> listeners = [];
+    Listener[] routedListeners = [];
+
+    /// <summary>Calls <paramref name="changed"/> with each new level of peripheral input signal <paramref name="signal"/>,
+    /// which starts low and is low while nothing is routed to it.</summary>
+    public void ListenOn(int signal, Action<bool> changed) => listeners.Add(new(signal, changed));
+
+    /// <summary>FUNCn_IN_SEL_CFG of <paramref name="signal"/> was written.</summary>
+    void RouteInput(int signal)
+    {
+        if (listeners.Find(listener => signal == listener.Signal) is not { } written) return;
+        routedListeners = listeners.Where(listener => null != SignalInput(listener.Signal)).ToArray();
+        if (null == SignalInput(signal)) Hear(written, false);
+    }
+
+    static void Hear(Listener listener, bool level)
+    {
+        if (level == listener.Level) return;
+        listener.Level = level;
+        listener.Changed(level);
+    }
+
+    /// <summary>Sets GPIO_STATUS for the edges since the levels last seen, and tells the peripherals of their input signals'.
+    /// </summary>
     public void NoteEdges()
     {
+        foreach (var listener in routedListeners) Hear(listener, SignalInput(listener.Signal) ?? false);
         for (ulong pins = edgePins; 0 != pins; pins &= pins - 1)
         {
             int pin = BitOperations.TrailingZeroCount(pins);
@@ -215,15 +247,23 @@ public sealed partial class ClassicGpio : EspDevice
         }
     }
 
-    /// <summary>Whether a pin has an edge interrupt.</summary>
-    public bool HasEdgeInterrupts => 0 != edgePins;
+    /// <summary>Whether a pin has an edge interrupt or a peripheral listens to one.</summary>
+    public bool FollowsLevels => 0 != edgePins || 0 < routedListeners.Length;
 
-    /// <summary>APB ticks until the next level change of a signal that varies with time on a pin with an edge interrupt, or
-    /// null.</summary>
+    /// <summary>The pads whose level changes matter: those with an edge interrupt and those a peripheral listens to.</summary>
+    ulong FollowedPins()
+    {
+        ulong pins = edgePins;
+        foreach (var listener in routedListeners)
+            if ((InSelect[listener.Signal] & 0x3F) is var pin && Pins > pin) pins |= 1ul << (int)pin;
+        return pins;
+    }
+
+    /// <summary>APB ticks until the next level change of a signal that varies with time on a followed pin, or null.</summary>
     public ulong? TicksToEdge()
     {
         ulong? soonest = null;
-        for (ulong pins = edgePins; 0 != pins; pins &= pins - 1)
+        for (ulong pins = FollowedPins(); 0 != pins; pins &= pins - 1)
         {
             int pin = BitOperations.TrailingZeroCount(pins);
             int signal = (int)(OutSelect[pin] & 0x1FF);
@@ -277,8 +317,8 @@ public sealed partial class ClassicGpio : EspDevice
     /// <summary>The GPIO interrupt to <paramref name="core"/>.</summary>
     public bool Interrupt(int core, bool nmi) => 0 != InterruptStatus(core, nmi);
 
-    /// <summary>A peripheral's input signal: the pad routed to it (inverted if so configured), a constant, or null when
-    /// the signal is not routed through the matrix.</summary>
+    /// <summary>A peripheral's input signal: the pad routed to it, if its input is on (inverted if so
+    /// configured), a constant, or null when the signal is not routed through the matrix.</summary>
     public bool? SignalInput(int signal)
     {
         uint config = InSelect[signal];
@@ -288,7 +328,7 @@ public sealed partial class ClassicGpio : EspDevice
         {
             0x30 => false,
             0x38 => true,
-            < Pins => Level((int)source),
+            < Pins => InputLevel((int)source),
             _ => false,
         };
         return level ^ (0 != (config & (1u << 6)));
@@ -392,11 +432,14 @@ public sealed partial class ClassicGpio : EspDevice
             case 0x50: Status = (Status & Low) | ((ulong)(value & 0xFF) << 32); break;
             case 0x54: Status |= (ulong)(value & 0xFF) << 32; break;
             case 0x58: Status &= ~((ulong)(value & 0xFF) << 32); break;
-            case >= 0x88 and <= 0x124: 
+            case >= 0x88 and <= 0x124:
                 PinConfig[(offset - 0x88) / 4] = value;
                 FollowEdges((int)(offset - 0x88) / 4);
                 break;
-            case >= 0x130 and <= 0x52C: InSelect[(offset - 0x130) / 4] = value; break;
+            case >= 0x130 and <= 0x52C:
+                InSelect[(offset - 0x130) / 4] = value;
+                RouteInput((int)(offset - 0x130) / 4);
+                break;
             case >= 0x530 and <= 0x5CC: OutSelect[(offset - 0x530) / 4] = value; break;
             default: ram.Set(offset, value); break;
         }

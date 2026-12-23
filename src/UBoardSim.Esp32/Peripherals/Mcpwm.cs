@@ -51,13 +51,21 @@ public sealed partial class Mcpwm : EspDevice
     double captureOwed;
     readonly int[] captureEdges = new int[3];
 
+    readonly uint version;
+
     public Mcpwm(int unit)
+        : this(0 == unit ? 160u : 166u, 0 == unit ? 166 : 175, 0 == unit ? 160 : 169, 0x0150_9110) { }
+
+    Mcpwm(uint outputSignal0, int captureSignal0, int syncSignal0, uint version)
     {
-        OutputSignal0 = 0 == unit ? 160u : 166u;
-        CaptureSignal0 = 0 == unit ? 166 : 175;
-        SyncSignal0 = 0 == unit ? 160 : 169;
+        (OutputSignal0, CaptureSignal0, SyncSignal0, this.version) = (outputSignal0, captureSignal0, syncSignal0, version);
         ModuleReset();
     }
+
+    /// <summary>The classic ESP32's unit: the same registers but for the version (ESP-IDF soc/esp32/register/soc/mcpwm_reg.h),
+    /// and that chip's signals in the GPIO matrix.</summary>
+    public static Mcpwm ForEsp32(int unit) =>
+        new(0 == unit ? 32u : 108u, 0 == unit ? 109 : 112, 0 == unit ? 31 : 103, 34_632_240);
 
     /// <summary>SYSTEM_PWMn_RST: the registers' reset values, with those that are not 0 (soc/mcpwm_reg.h), and every timer
     /// stopped.</summary>
@@ -144,7 +152,7 @@ public sealed partial class Mcpwm : EspDevice
             IntRaw => interruptRaw,
             IntSt => interruptRaw & interruptEnable,
             IntEna => interruptEnable,
-            Version => 0x0150_9110,
+            Version => version,
             >= OperatorBase and < OperatorBase + 3 * OperatorStride when 0 == (offset - OperatorBase) % OperatorStride =>
                 registers.Read(offset) | ShadowsFull((int)((offset - OperatorBase) / OperatorStride)),
             _ => registers.Read(offset),
@@ -236,30 +244,52 @@ public sealed partial class Mcpwm : EspDevice
         }
     }
 
+    /// <summary>A pin changed level: the sync and the capture signals that come from it did.</summary>
+    public void Edge(Gpio gpio, int pin, bool level)
+    {
+        EdgeOnThree(SyncSignal0);
+        EdgeOnThree(CaptureSignal0);
+
+        void EdgeOnThree(int first)
+        {
+            for (int signal = first; first + 3 > signal; ++signal)
+                if (gpio.Signal(signal) is var (signalPin, signalLevel) && pin == signalPin) InputChanged(signal, signalLevel, gpio.EdgeAge);
+        }
+    }
+
     /// <summary>
-    /// A pin changed level: each enabled capture channel that takes that pin latches the capture timer on the edges
+    /// An input signal changed level <paramref name="age"/> seconds ago. A rising edge of a sync signal (after
+    /// EXTERNAL_SYNCIn_INVERT) synchronizes the timers. An enabled capture channel latches the capture timer on the edges
     /// its CAPn_MODE selects (bit 1 falling, bit 2 rising, after CAPn_IN_INVERT), every CAPn_PRESCALE + 1 such edges,
     /// and raises its interrupt. CAP_STATUS bit n records the latched edge (1 falling).
     /// </summary>
-    public void Edge(Gpio gpio, int pin, bool level)
+    public void InputChanged(int signal, bool level, double age = 0)
     {
-        for (int n = 0; 3 > n; ++n)
+        if (SyncSignal0 <= signal && SyncSignal0 + 3 > signal)
         {
-            // EXTERNAL_SYNCIn_INVERT (bits 9 to 11 of TIMER_SYNCI_CFG); a rising edge synchronizes.
-            if (gpio.Signal(SyncSignal0 + n) is var (syncPin, syncLevel) && pin == syncPin && syncLevel == (0 == (registers.Read(TimerSyncSelect) & 1u << (9 + n))))
-                Synchronize(4 + (uint)n, now - gpio.EdgeAge * ApbHz);
+            // EXTERNAL_SYNCIn_INVERT: bits 9 to 11 of TIMER_SYNCI_CFG.
+            int sync = signal - SyncSignal0;
+            if (level == (0 == (registers.Read(TimerSyncSelect) & 1u << (9 + sync)))) Synchronize(4 + (uint)sync, now - age * ApbHz);
         }
-        for (int n = 0; 3 > n; ++n)
-        {
-            uint config = registers.Read(CapChannelCfg + (uint)n * 4);
-            if (0 == (config & 1) || gpio.Signal(CaptureSignal0 + n) is not var (signalPin, signalLevel) || pin != signalPin)
-                continue;
-            bool rising = signalLevel != (0 != (config & (1u << 11)));
-            if (0 == (config & (rising ? 1u << 2 : 1u << 1))) continue;
-            if (++captureEdges[n] <= ((config >> 3) & 0xFF)) continue;
-            captureEdges[n] = 0;
-            Capture(n, !rising, gpio.EdgeAge);
-        }
+        if (CaptureSignal0 > signal || CaptureSignal0 + 3 <= signal) return;
+        int n = signal - CaptureSignal0;
+        uint config = registers.Read(CapChannelCfg + (uint)n * 4);
+        if (0 == (config & 1)) return;
+        bool rising = level != (0 != (config & (1u << 11)));
+        if (0 == (config & (rising ? 1u << 2 : 1u << 1))) return;
+        if (++captureEdges[n] <= ((config >> 3) & 0xFF)) return;
+        captureEdges[n] = 0;
+        Capture(n, !rising, age);
+    }
+
+    /// <summary>APB ticks until the next timer event or delayed edge, at which an output may change, or null.</summary>
+    public ulong? TicksToChange()
+    {
+        double first = double.PositiveInfinity;
+        for (int t = 0; 3 > t; ++t)
+            if (timers[t].Running && 0 != Mode(t)) first = Math.Min(first, NextStep(t).At);
+        for (int op = 0; 3 > op; ++op) first = Math.Min(first, Math.Min(risesAt[op], fallsAt[op]));
+        return double.IsPositiveInfinity(first) ? null : (ulong)Math.Max(1, Math.Ceiling(first - now));
     }
 
     /// <param name="age">How long ago the edge came, in seconds: the capture timer counts the 80 MHz APB clock.</param>

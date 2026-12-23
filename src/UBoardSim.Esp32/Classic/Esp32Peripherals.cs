@@ -24,7 +24,7 @@ public sealed class Esp32Peripherals
 
     public const int SourceWifiMac = 0, SourceTg0T0 = 14, SourceTg1T0 = 18, SourceGpio = 22, SourceGpioNmi = 23, SourceFromCpu0 = 24,
         SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
-        SourceLedc = 43, SourceRtcCore = 46, SourceRmt = 47, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceSpi2Dma = 53, SourceSpi3Dma = 54, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
+        SourcePwm0 = 39, SourcePwm1 = 40, SourceLedc = 43, SourceTwai = 45, SourceRtcCore = 46, SourceRmt = 47, SourcePcnt = 48, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceSpi2Dma = 53, SourceSpi3Dma = 54, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Offset = 0);
 
@@ -46,6 +46,10 @@ public sealed class Esp32Peripherals
     /// <summary>I2C0 and I2C1.</summary>
     public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32(), Peripherals.I2c.ForEsp32()];
     public readonly OlderRmt Rmt = OlderRmt.ForEsp32();
+    public readonly ClassicPcnt Pcnt = new();
+    /// <summary>MCPWM0 and MCPWM1.</summary>
+    public readonly Mcpwm[] Mcpwm = [Peripherals.Mcpwm.ForEsp32(0), Peripherals.Mcpwm.ForEsp32(1)];
+    public readonly Twai Twai = new() { IsClassic = true };
     /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
     public readonly ClassicSpi[] Spi = [new(), new()];
     public readonly ClassicFrontEnd FrontEnd = new();
@@ -113,9 +117,11 @@ public sealed class Esp32Peripherals
             new(0x50, "UART1", Uart[1], [SourceUart1]),
             new(0x53, "I2C0", I2c[0], [SourceI2c0]),
             new(0x56, "RMT", Rmt, [SourceRmt]),
+            new(0x57, "PCNT", Pcnt, [SourcePcnt]),
             new(0x58, "SLC", Slc, []),
             new(0x59, "LEDC", Ledc, [SourceLedc]),
             new(0x5A, "EFUSE", Efuse, []),
+            new(0x5E, "PWM0", Mcpwm[0], [SourcePwm0]),
             new(0x5F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0T0 + 1, SourceTg0T0 + 2, SourceTg0T0 + 3,
                 SourceTg0T0Edge, SourceTg0T0Edge + 1, SourceTg0T0Edge + 2, SourceTg0T0Edge + 3]),
             new(0x60, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T0 + 1, SourceTg1T0 + 2, SourceTg1T0 + 3,
@@ -124,6 +130,8 @@ public sealed class Esp32Peripherals
             new(0x65, "SPI3", Spi[1], [SourceSpi3, SourceSpi3Dma]),
             new(0x66, "SYSCON", Syscon, []),
             new(0x67, "I2C1", I2c[1], [SourceI2c1]),
+            new(0x6B, "TWAI", Twai, [SourceTwai]),
+            new(0x6C, "PWM1", Mcpwm[1], [SourcePwm1]),
             new(0x6E, "UART2", Uart[2], [SourceUart2]),
             new(0x73, "WIFI_MAC", WifiMac, [SourceWifiMac]),
             new(0x74, "WIFI_MAC", WifiMac, [], 0x1000),
@@ -131,6 +139,7 @@ public sealed class Esp32Peripherals
         ];
         foreach (var e in entries) byBlock[e.Block] = e;
         ConnectSignals();
+        Pcnt.Connect(Gpio);
         Rtc.GpioWakeupPending = Gpio.WakeupPending;
         for (int n = 0; TimerGroup.Length > n; ++n)
         {
@@ -191,18 +200,19 @@ public sealed class Esp32Peripherals
     }
 
     /// <summary>GPIO matrix output signals (ESP-IDF soc/esp32/include/soc/gpio_sig_map.h) of the UARTs' TXD, the I2C
-    /// controllers' SCL and SDA, the RMT channels, and the LEDC channels.</summary>
+    /// controllers' SCL and SDA, the TWAI controller's TX, and the RMT channels.</summary>
     public const int SignalU0Txd = 14, SignalU1Txd = 17, SignalU2Txd = 198, SignalI2c0Scl = 29, SignalI2c0Sda = 30,
-        SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalRmt0 = OlderRmt.TxSignal0;
+        SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalTwaiTx = 123, SignalRmt0 = OlderRmt.TxSignal0;
 
     /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix. A UART's TXD stays at its idle
     /// level, high, since a byte leaves at once (ESP32-11); I2C's SCL and SDA are released, high, since a transaction's
-    /// bits are not drawn; an RMT channel gives the level of the symbol it sends, or its idle level; a LEDC channel
-    /// its PWM wave.</summary>
+    /// bits are not drawn; the TWAI controller's TX stays recessive, high, since a frame's are not either; an RMT channel gives
+    /// the level of the symbol it sends, or its idle level; a LEDC channel its PWM wave; and a MCPWM generator its output. The
+    /// MCPWM units follow their sync and capture inputs.</summary>
     void ConnectSignals()
     {
         foreach (int signal in new[] { SignalU0Txd, SignalU1Txd, SignalU2Txd, SignalI2c0Scl, SignalI2c0Sda,
-                     SignalI2c1Scl, SignalI2c1Sda })
+                     SignalI2c1Scl, SignalI2c1Sda, SignalTwaiTx })
             Gpio.ConnectSignal(signal, () => true);
         for (int n = 0; 8 > n; ++n)
         {
@@ -213,6 +223,20 @@ public sealed class Esp32Peripherals
         {
             int ledcSignal = signal;
             Gpio.ConnectSignal(signal, () => Ledc.SignalLevel(ledcSignal), () => Ledc.TicksToEdge(ledcSignal));
+        }
+        foreach (var unit in Mcpwm)
+        {
+            for (int n = 0; 6 > n; ++n)
+            {
+                int generator = n;
+                Gpio.ConnectSignal((int)unit.OutputSignal0 + n, () => unit.Level(generator), unit.TicksToChange);
+            }
+            foreach (int first in new[] { unit.SyncSignal0, unit.CaptureSignal0 })
+                for (int n = 0; 3 > n; ++n)
+                {
+                    int signal = first + n;
+                    Gpio.ListenOn(signal, level => unit.InputChanged(signal, level));
+                }
         }
     }
 
@@ -305,7 +329,7 @@ public sealed class Esp32Peripherals
             pendingTicks[d] -= ticks * divider;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
-        if (Gpio.HasEdgeInterrupts) Gpio.NoteEdges();
+        if (Gpio.FollowsLevels) Gpio.NoteEdges();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>
@@ -323,7 +347,7 @@ public sealed class Esp32Peripherals
         {
             if (Rtc.Sleeping && ClockDomain.Apb == Clocks[d]) continue;
             foreach (var device in clocked[d]) Consider(d, device.NextDeadline);
-            if (ClockDomain.Apb == Clocks[d] && Gpio.HasEdgeInterrupts) Consider(d, Gpio.TicksToEdge());
+            if (ClockDomain.Apb == Clocks[d] && Gpio.FollowsLevels) Consider(d, Gpio.TicksToEdge());
         }
         return best;
     }
