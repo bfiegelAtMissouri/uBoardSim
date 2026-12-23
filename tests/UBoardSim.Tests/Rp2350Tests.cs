@@ -351,6 +351,90 @@ public class Rp2350Tests
         Assert.Throws<ArmCoprocessorException>(() => unit.Operate(0, 0, 0, 0, 0));
     }
 
+    [Fact(DisplayName = "RP2350: PSM FRCE_OFF.PROC1, as multicore_reset_core1 uses it, holds core 1, which then starts in the boot ROM and sends core 0 a 0")]
+    public void ResetCore1()
+    {
+        const uint forceOffSet = 0x4001_A004, forceOffClear = 0x4001_B004, done = 0x4001_800C, core1 = 1u << 24;
+        const uint fifoStatus = 0xD000_0050, fifoRead = 0xD000_0058;
+        var chip = Boot("hello_multicore");
+        RunUntil(chip, "It's all gone well on core 0!", 1);
+        var bus = new CoreBus(chip.Bus, 0);
+        while (0 != (bus.Read32(fifoStatus) & 1)) bus.Read32(fifoRead);
+        Assert.True(Rp2350Chip.FlashBase <= chip.Cores[1].Pc);
+        bus.Write32(forceOffSet, core1);
+        Assert.Equal(0x01FF_FFFFu & ~core1, bus.Read32(done));
+        ulong cycles = chip.Cores[1].Cycles;
+        chip.RunSeconds(0.0001);
+        Assert.Equal(cycles, chip.Cores[1].Cycles);
+        bus.Write32(forceOffClear, core1);
+        Assert.Equal(0x01FF_FFFFu, bus.Read32(done));
+        chip.RunSeconds(0.001);
+        Assert.True(Rp2350Bus.RomSize > chip.Cores[1].Pc);
+        Assert.Empty(chip.Redundancy[1].Failures);
+        Assert.Equal(1u, bus.Read32(fifoStatus) & 1);
+        Assert.Equal(0u, bus.Read32(fifoRead));
+    }
+
+    [Fact(DisplayName = "RP2350: core 1 takes the architecture ARCHSEL selects when FRCE_OFF.PROC1 releases it")]
+    public void ResetCore1ToRiscV()
+    {
+        const uint forceOff = 0x4001_8004, architecture = 0x4012_0158, architectureStatus = 0x4012_015C;
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        bus.Write32(architecture, 3);
+        Assert.Equal(0u, bus.Read32(architectureStatus));
+        bus.Write32(forceOff, 1u << 24);
+        bus.Write32(forceOff, 0);
+        Assert.Equal(2u, bus.Read32(architectureStatus));
+        Assert.Equal((false, true), (chip.IsRiscV(0), chip.IsRiscV(1)));
+    }
+
+    [Fact(DisplayName = "RP2350: the glitch detector's TRIG_FORCE sets TRIG_STATUS, and resets the chip when ARM or the OTP arms it; LOCK holds its settings")]
+    public void GlitchDetectorForced()
+    {
+        const uint detector = 0x4015_8000, arm = detector, disarm = detector + 4, sensitivity = detector + 8, locked = detector + 0xC,
+            status = detector + 0x10, force = detector + 0x14, chipReset = 0x4010_002C, scratch = 0x400D_800C, powerScratch = 0x4010_00B0;
+        const uint notArmed = 0x5BAD, hadGlitch = 1u << 26;
+        var chip = new Rp2350Chip();
+        CoreBus Bus() => new(chip.Bus, 0);
+        Bus().Write32(scratch, 0x1234);
+        Bus().Write32(powerScratch, 0x5678);
+        Assert.Equal(notArmed, Bus().Read32(arm));
+        Bus().Write32(force, 5);
+        chip.RunRound();
+        Assert.Equal((0, 5u), (chip.ResetCount, Bus().Read32(status)));
+        Assert.Equal(0u, Bus().Read32(force));
+        Bus().Write32(status, 4);
+        Assert.Equal(1u, Bus().Read32(status));
+
+        Bus().Write32(arm, 0);
+        Bus().Write32(force, 2);
+        chip.RunRound();
+        Assert.Equal((1, 3u), (chip.ResetCount, Bus().Read32(status)));
+        Assert.Equal(hadGlitch, Bus().Read32(chipReset) & ~1u);
+        Assert.Equal((0u, 0x5678u), (Bus().Read32(scratch), Bus().Read32(powerScratch)));
+        Assert.Equal(notArmed, Bus().Read32(arm));
+
+        Bus().Write32(locked, 1);
+        Bus().Write32(arm, 0);
+        Bus().Write32(sensitivity, 0xDE);
+        Bus().Write32(locked, 0);
+        Assert.Equal((notArmed, 0u, 1u), (Bus().Read32(arm), Bus().Read32(sensitivity), Bus().Read32(locked)));
+
+        // CRIT1.GLITCH_DETECTOR_ENABLE arms it from the next reset on, unless DISARM holds its pattern.
+        for (int copy = 0; 8 > copy; ++copy) chip.Otp.Program(0x40 + copy, 1u << 4);
+        chip.Reset();
+        Assert.Equal(0u, Bus().Read32(status));
+        Bus().Write32(disarm, 0xDCAF);
+        Bus().Write32(force, 1);
+        chip.RunRound();
+        Assert.Equal(2, chip.ResetCount);
+        Bus().Write32(disarm, 0);
+        Bus().Write32(force, 1);
+        chip.RunRound();
+        Assert.Equal(3, chip.ResetCount);
+    }
+
     [Fact(DisplayName = "RP2350: the redundancy coprocessor checks canaries, booleans, and the step count once salted")]
     public void RedundancyChecks()
     {

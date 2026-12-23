@@ -296,4 +296,50 @@ public class Rp2350DmaSecurityTests
         secure.Write32(pio0 + instruction, interruptNext3);
         Assert.Equal(8u, secure.Read32(pio1 + interrupts));
     }
+
+    [Fact(DisplayName = "RP2350 DMA errata E5 and E8: an aborted channel, and one started with no transfers, chains only if it was the last to write")]
+    public void ChainWithoutWrite()
+    {
+        const uint control = Enable | WordSize | Permanent;
+        secure.Write32(Source, 5);
+
+        // No channel has written: a start with a count of 0 completes, with its interrupt, and does not chain.
+        secure.Write32(DmaBase + 2 * Channel, Source);
+        secure.Write32(DmaBase + 2 * Channel + 4, Target + 8);
+        secure.Write32(DmaBase + 2 * Channel + 8, 1);
+        secure.Write32(DmaBase + 2 * Channel + 0x10, control | Chain(2));        // AL1_CTRL, which starts nothing
+        Start(secure, 1, Source, Target + 4, 0, control | Chain(2));
+        Dma.Tick(20);
+        Assert.Equal(2u, secure.Read32(DmaBase + RawInterrupts));
+        Assert.Equal(0u, secure.Read32(Target + 8));
+
+        // Channel 1 writes, which chains; channel 2 is then the last writer, so channel 1's empty start does not chain.
+        Start(secure, 1, Source, Target + 4, 1, control | Chain(2));
+        Dma.Tick(20);
+        Assert.Equal(5u, secure.Read32(Target + 8));
+        secure.Write32(Target + 8, 0);
+        Start(secure, 1, Source, Target + 4, 0, control | Chain(2));
+        Dma.Tick(20);
+        Assert.Equal(0u, secure.Read32(Target + 8));
+
+        // Channel 1 is the last writer: its empty start chains.
+        Start(secure, 1, Source, Target + 4, 1, control | Chain(1));
+        Dma.Tick(20);
+        Start(secure, 1, Source, Target + 4, 0, control | Chain(2));
+        Dma.Tick(20);
+        Assert.Equal(5u, secure.Read32(Target + 8));
+
+        // An abort of a channel that waits for its request: chained only when it wrote last. Channel 2 wrote last now.
+        secure.Write32(Target + 8, 0);
+        Start(secure, 1, Source, Target + 4, 5, Enable | WordSize | Chain(2) | Request(0));
+        secure.Write32(DmaBase + Abort, 2);
+        Dma.Tick(20);
+        Assert.Equal(0u, secure.Read32(Target + 8));
+        Start(secure, 1, Source, Target + 4, 1, control | Chain(1));
+        Dma.Tick(20);
+        Start(secure, 1, Source, Target + 4, 5, Enable | WordSize | Chain(2) | Request(0));
+        secure.Write32(DmaBase + Abort, 2);
+        Dma.Tick(20);
+        Assert.Equal(5u, secure.Read32(Target + 8));
+    }
 }

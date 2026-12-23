@@ -78,10 +78,21 @@ public sealed partial class Otp : IRpDevice
         LoadLocks();
         registers[ArchitectureSelect] = AllowedArchitecture(keepArchitecture ? selected : 0 != (Critical(Crit1Row) & BootArchitecture) ? BothCores : 0);
         archselStatus = registers[ArchitectureSelect];
+        ArmsGlitchDetector = 0 != (Critical(Crit1Row) & GlitchDetectorEnable);
+    }
+
+    /// <summary>CRIT1's GLITCH_DETECTOR_ENABLE as the last reset loaded it.</summary>
+    public bool ArmsGlitchDetector { get; private set; }
+
+    /// <summary>Core <paramref name="core"/>'s warm reset ends: the core takes the architecture ARCHSEL selects now.</summary>
+    public void SampleArchitecture(int core)
+    {
+        uint bit = 1u << core;
+        archselStatus = (archselStatus & ~bit) | (registers[ArchitectureSelect] & bit);
     }
 
     // CRIT0's and CRIT1's flags (datasheet section 13.10, rows 0x038 and 0x040).
-    const uint ArmDisable = 1u << 0, RiscVDisable = 1u << 1, SecureBootEnable = 1u << 0, BootArchitecture = 1u << 3;
+    const uint ArmDisable = 1u << 0, RiscVDisable = 1u << 1, SecureBootEnable = 1u << 0, BootArchitecture = 1u << 3, GlitchDetectorEnable = 1u << 4;
 
     /// <summary>What ARCHSEL holds when <paramref name="selected"/> is written or loaded, given the critical flags. ARM_DISABLE
     /// has no effect from the A3 stepping on (section 3.9), which the simulated A4 is.</summary>

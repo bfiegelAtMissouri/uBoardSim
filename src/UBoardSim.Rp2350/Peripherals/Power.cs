@@ -161,6 +161,10 @@ public sealed class Powman : IRpAtomicDevice
         registers[0x38] = 0;
     }
 
+    /// <summary>Records a reset that leaves the power manager's own registers alone (datasheet table 560), as the glitch
+    /// detector's does.</summary>
+    public void RecordReset(uint reasonBits) => registers[0x2C] = reasonBits | (registers[0x2C] & 1);
+
     public uint Read(uint offset) => offset switch
     {
         Timer => TimerRead(),
@@ -242,6 +246,14 @@ public sealed class Watchdog : IRpDevice
 
     /// <summary>Clears REASON, as a reset that SYSRESETREQ asked for does.</summary>
     public void ClearReason() => reason = 0;
+
+    /// <summary>Restores every register, the scratch registers included, as the glitch detector's reset does.</summary>
+    public void FullReset()
+    {
+        registers.Reset();
+        countdown = 0;
+        reason = 0;
+    }
 
     /// <summary>Restores CTRL and the countdown; the scratch registers and REASON stay.</summary>
     public void ChipReset()

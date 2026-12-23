@@ -95,6 +95,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     public Hstx Hstx { get; } = new();
     public Xip Xip { get; private set; } = null!;
     public Watchdog Watchdog { get; } = new();
+    public GlitchDetector GlitchDetector { get; }
     public Timer[] Timers { get; private set; } = null!;
     public Uart[] Uart { get; private set; } = null!;
     public Qmi Qmi { get; private set; } = null!;
@@ -134,7 +135,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
 
     bool resetRequested;
     uint resetReason = 1u << 16;
-    const uint WatchdogReset = 1u << 28;
+    const uint WatchdogReset = 1u << 28, GlitchDetectorReset = 1u << 26;
     const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17, HstxResetBit = 1u << 3,
         IoQspiResetBit = 1u << 7, PadsQspiResetBit = 1u << 10;
     bool systemResetRequested;
@@ -158,6 +159,15 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         {
             resetReason = WatchdogReset;
             resetRequested = true;
+        };
+        GlitchDetector = new GlitchDetector
+        {
+            EnabledByOtp = () => Otp.ArmsGlitchDetector,
+            ResetRequested = () =>
+            {
+                resetReason = GlitchDetectorReset;
+                resetRequested = true;
+            },
         };
         Build();
     }
@@ -218,7 +228,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Bus.Map(0x4000_0000, new Sysinfo(qfn60));
         Bus.Map(0x4000_8000, new RegisterBlock(RegisterTables.Syscfg));
         Bus.Map(0x4001_0000, Clocks);
-        Bus.Map(0x4001_8000, new Psm());
+        core1Held = false;
+        Bus.Map(0x4001_8000, new Psm { Core1Held = HoldCore1 });
         Bus.Map(0x4002_0000, Resets);
         Bus.Map(0x4002_8000, Gpio.IoBank0);
         Bus.Map(0x4003_0000, QspiBank);
@@ -277,7 +288,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Bus.Map(0x4010_0000, Powman);
         Bus.Map(0x4010_8000, Ticks);
         Bus.Map(0x4012_0000, Otp);
-        Bus.Map(0x4015_8000, new RegisterBlock(RegisterTables.GlitchDetector));
+        Bus.Map(0x4015_8000, GlitchDetector);
         Bus.Map(0x4016_0000, new RegisterBlock(RegisterTables.Tbman));
         Bus.Map(0x5000_0000, Peripherals.DmaSlot);
         Bus.Map(0x5011_0000, Peripherals.UsbSlot);
@@ -398,12 +409,16 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     {
         Array.Clear(overrunCycles);
         sram = Bus?.Sram;
-        Watchdog.ChipReset();
+        bool glitch = GlitchDetectorReset == resetReason && !systemResetRequested;
+        if (glitch) Watchdog.FullReset();
+        else Watchdog.ChipReset();
+        GlitchDetector.ChipReset(keepStatus: glitch);
         // Measured on a Pico 2 W: SYSRESETREQ left POWMAN.CHIP_RESET as it was (HAD_POR from the power-on before it)
         // and cleared the watchdog's REASON.
-        Otp.ChipReset(keepArchitecture: systemResetRequested
+        Otp.ChipReset(keepArchitecture: systemResetRequested || glitch
             || (WatchdogReset == resetReason && !Powman.WatchdogResetsSwitchedCore));
         if (systemResetRequested) Watchdog.ClearReason();
+        else if (glitch) Powman.RecordReset(resetReason);
         else Powman.ChipReset(resetReason);
         systemResetRequested = false;
         resetReason = 1u << 16;
@@ -416,6 +431,25 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             RiscVCores[c].Reset();
         }
         ++ResetCount;
+    }
+
+    /// <summary>Core 1 held in reset by PSM FRCE_OFF.PROC1: it runs nothing, and starts again from the boot ROM when
+    /// released. Its redundancy coprocessor keeps its salt, without which the boot ROM's wait for core 0 to launch core 1 would
+    /// never begin.</summary>
+    bool core1Held;
+
+    void HoldCore1(bool held)
+    {
+        core1Held = held;
+        Bus.InterruptsDirty = true;
+        if (held) return;
+        overrunCycles[1] = 0;
+        Otp.SampleArchitecture(1);
+        riscV[1] = Otp.IsRiscV(1);
+        Bus.PrivateBuses[1].Reset();
+        Cores[1].Reset();
+        RiscVCsrs[1].Reset();
+        RiscVCores[1].Reset();
     }
 
     readonly uint[] lines = new uint[2];
@@ -510,6 +544,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             bool debugging = Execution.Attached;
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
+                if (1 == c && core1Held) continue;
                 if (riscV[c])
                 {
                     RunRiscVTurn(c, debugging);
@@ -520,7 +555,11 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
                 int used = overrunCycles[c];
                 while (Quantum > used)
                 {
-                    if (Bus.InterruptsDirty) UpdateInterruptLines();
+                    if (Bus.InterruptsDirty)
+                    {
+                        UpdateInterruptLines();
+                        if (1 == c && core1Held) break;
+                    }
                     int skipped = core.SkipSleep(Quantum - used);
                     if (0 < skipped)
                     {
@@ -552,8 +591,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     }
 
     /// <summary>Whether core <paramref name="core"/> sleeps with nothing pending to wake it, or is locked up.</summary>
-    bool Asleep(int core) => riscV[core] ? RiscVCores[core].Asleep
-        : (Cores[core].Sleeping || Cores[core].LockedUp) && !Cores[core].InterruptPending;
+    bool Asleep(int core) => (1 == core && core1Held) || (riscV[core] ? RiscVCores[core].Asleep
+        : (Cores[core].Sleeping || Cores[core].LockedUp) && !Cores[core].InterruptPending);
 
     void RunRiscVTurn(int c, bool debugging)
     {
@@ -561,7 +600,11 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         int used = overrunCycles[c];
         while (Quantum > used)
         {
-            if (Bus.InterruptsDirty) UpdateInterruptLines();
+            if (Bus.InterruptsDirty)
+            {
+                UpdateInterruptLines();
+                if (1 == c && core1Held) break;
+            }
             int skipped = core.SkipWait(Quantum - used);
             if (0 < skipped)
             {

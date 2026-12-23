@@ -220,6 +220,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
             Fail(channel, WriteErrorBit);
             return;
         }
+        lastWriter = channel;
         if (0 != (ctrl & (1u << SniffBit)) && 0 != (sniffControl & 1) && channel == (int)((sniffControl >> 1) & 0xF)
             && SnifferLevel >= LevelOf(channel))
             Sniff(value, size);
@@ -232,7 +233,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         if (0xF == mode) return;
         uint remaining = (count[channel] & CountMask) - 1;
         count[channel] = (count[channel] & ~CountMask) | remaining;
-        if (0 == remaining) Complete(channel);
+        if (0 == remaining) Complete(channel, true);
     }
 
     static uint Step(uint address, int size, bool increment, bool reverse, uint ring)
@@ -255,14 +256,31 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         raw |= 1u << channel;
     }
 
-    void Complete(int channel)
+    /// <summary>The channel that last completed a write, or -1. The RP2350 takes a channel with no transfers left, or one that is
+    /// aborted, to have just written if it was the last to do so, and fires its CHAIN_TO then only (errata RP2350-E5 and E8).</summary>
+    int lastWriter = -1;
+
+    void Complete(int channel, bool wrote)
     {
         SetBusy(channel, false);
         uint ctrl = control[channel];
         if (0 == (ctrl & (1u << QuietBit))) raw |= 1u << channel;
         if (rp2350 && 1 == reload[channel] >> 28) Trigger(channel);
-        int chain = (int)((ctrl >> ChainShift) & 0xF);
+        if (wrote || !rp2350 || channel == lastWriter) FireChain(channel);
+    }
+
+    void FireChain(int channel)
+    {
+        int chain = (int)((control[channel] >> ChainShift) & 0xF);
         if (chain != channel && Channels > chain && LevelOf(channel) >= LevelOf(chain)) Trigger(chain);
+    }
+
+    void Abort(uint channels)
+    {
+        bool fires = rp2350 && 0 <= lastWriter && busy[lastWriter] && 0 != (channels & (1u << lastWriter));
+        for (int channel = 0; Channels > channel; ++channel)
+            if (0 != (channels & (1u << channel))) SetBusy(channel, false);
+        if (fires) FireChain(lastWriter);
     }
 
     void Trigger(int channel)
@@ -271,7 +289,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
         SetBusy(channel, true);
         credits[channel] = 0;
         count[channel] = reload[channel];
-        if (0 == (count[channel] & CountMask) && (!rp2350 || 0xF != count[channel] >> 28)) Complete(channel);
+        if (0 == (count[channel] & CountMask) && (!rp2350 || 0xF != count[channel] >> 28)) Complete(channel, false);
     }
 
     void Sniff(uint value, int size)
@@ -482,8 +500,7 @@ public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
             case 0x34: sniffControl = value & 0xFFF; return;
             case 0x38: sniffData = value; return;
             case 0x44:
-                for (int channel = 0; Channels > channel; ++channel)
-                    if (0 != (value & (1u << channel))) SetBusy(channel, false);
+                Abort(value);
                 return;
         }
         other[offset] = value;

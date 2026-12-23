@@ -266,16 +266,28 @@ public sealed class Resets : IRpDevice, ISecurityFilter
     }
 }
 
-/// <summary>The power-on state machine: every domain is powered (DONE reads all set).</summary>
+/// <summary>The power-on state machine: every domain is powered (DONE reads all set), but core 1 while FRCE_OFF's PROC1 bit holds
+/// it in reset. The other FRCE_OFF bits and WDSEL hold their values only, and FRCE_ON does nothing on production chips.</summary>
 public sealed class Psm : IRpDevice
 {
     readonly RegisterBlock registers = new(RegisterTables.Psm);
 
+    const uint ForceOff = 0x04, Done = 0x0C, Core1 = 1u << 24;
+
+    /// <summary>Called when FRCE_OFF's PROC1 bit changes: true while core 1 is held in reset.</summary>
+    public Action<bool>? Core1Held { get; set; }
+
     public void Reset() => registers.Reset();
 
-    public uint Read(uint offset) => 0x0C == offset ? 0x01FF_FFFF : registers.Read(offset);
+    public uint Read(uint offset) => Done == offset ? 0x01FF_FFFF & ~(registers[ForceOff] & Core1) : registers.Read(offset);
 
-    public void Write(uint offset, uint value) => registers.Write(offset, value);
+    public void Write(uint offset, uint value)
+    {
+        uint previous = registers[ForceOff];
+        registers.Write(offset, value);
+        uint forced = registers[ForceOff];
+        if (0 != ((previous ^ forced) & Core1)) Core1Held?.Invoke(0 != (forced & Core1));
+    }
 }
 
 /// <summary>
