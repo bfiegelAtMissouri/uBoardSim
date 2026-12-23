@@ -54,6 +54,9 @@ public class AnalogTests
 
     private static double V(CircuitSimulation simulation, string pin) => simulation.Volts(PinRef.Parse(pin));
 
+    /// <summary>The voltage from the second pin to the first.</summary>
+    private static double V(CircuitSimulation simulation, string pin, string reference) => V(simulation, pin) - V(simulation, reference);
+
     [Fact(DisplayName = "Analog: the KYX-3101B is common anode: a segment lights when its pin is pulled LOW through 330 Ω, and either common pin feeds it")]
     public void Kyx3101bCommonAnode()
     {
@@ -416,9 +419,47 @@ public class AnalogTests
         Assert.Equal(5, V(Circuit(2), "q1.D"), 3);
         // 1/1.8 S at 4.5 V rising to 1/1.2 S at 10 V.
         double siemens = 1 / 1.8 + (5 - 4.5) / (10 - 4.5) * (1 / 1.2 - 1 / 1.8), ohms = 1 / siemens;
+        // Its parabola up to the 0.82 A of saturation takes the drain about 1 mV further.
         var on = Circuit(5);
-        Assert.Equal(5 * ohms / (100 + ohms), V(on, "q1.D"), 3);
-        Assert.Equal(5 / (100 + ohms), on.CreateAmmeter("q1")!.Instant, 5);
+        double drain = V(on, "q1.D"), amps = (5 - drain) / 100;
+        Assert.InRange(drain, 5 * ohms / (100 + ohms), 5 * ohms / (100 + ohms) + 0.002);
+        Assert.Equal(drain * siemens - drain * drain * siemens * siemens / (4 * 0.82), amps, 5);
+        Assert.Equal(amps, on.CreateAmmeter("q1")!.Instant, 5);
+    }
+
+    [Theory(DisplayName = "Analog: a 2N7000 in saturation passes the current of its gate voltage, whatever its drain voltage")]
+    [InlineData(3, 0.075)]
+    [InlineData(4, 0.40)]
+    [InlineData(5, 0.82)]
+    [InlineData(6, 1.27)]
+    [InlineData(8, 2.13)]
+    public void MosfetSaturates(double gateVolts, double amps)
+    {
+        double Amps(double supplyVolts) => new Design()
+            .Part("supply", "dc-supply", ("volts", supplyVolts))
+            .Part("gate", "dc-supply", ("volts", gateVolts))
+            .Part("q1", "2n7000")
+            .Part("rd", "resistor", ("ohms", 1))
+            .Wire("supply.-", "q1.S", "gate.-").Wire("gate.+", "q1.G").Wire("q1.D", "rd.1").Wire("rd.2", "supply.+")
+            .Build().CreateAmmeter("q1")!.Instant;
+        Assert.Equal(amps, Amps(10), 4);
+        Assert.Equal(amps, Amps(15), 4);
+        // At a drain voltage of 0.1 V, near its on resistance, it passes far less.
+        Assert.InRange(Amps(0.1), 0.01, 0.6 * 0.1);
+    }
+
+    [Fact(DisplayName = "Analog: a 2N7000 as a source follower settles where its channel passes the load's current")]
+    public void MosfetSourceFollower()
+    {
+        // 75 mA through 40 Ω at a VGS of 3 V: the gate at 6 V puts S at 3 V.
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("gate", "dc-supply", ("volts", 6))
+            .Part("q1", "2n7000")
+            .Part("rs", "resistor", ("ohms", 40))
+            .Wire("supply.-", "gate.-", "rs.2").Wire("gate.+", "q1.G").Wire("q1.D", "supply.+").Wire("q1.S", "rs.1")
+            .Build();
+        Assert.Equal(3, V(simulation, "q1.S"), 3);
     }
 
     [Theory(DisplayName = "Analog: a KBP02M bridge gives the same output with either polarity on its AC leads, less two diode drops")]
@@ -533,6 +574,101 @@ public class AnalogTests
             .Wire("supply.+", "u1.IN").Wire("u1.OUT", "r1.1").Wire("r1.2", "u1.ADJ", "r2.1").Wire("r2.2", "supply.-")
             .Build();
         Assert.InRange(V(simulation, "u1.OUT"), 10 - 0.01, 10);
+    }
+
+    [Theory(DisplayName = "Analog: an LM317 or LM337 passes no more than its current limit, and less with over 15 V across it")]
+    [InlineData("lm317t", 10, 2.2)]
+    [InlineData("lm317t", 30, 1.12)]
+    [InlineData("lm317lz", 10, 0.2)]
+    [InlineData("lm337t", 10, 2.2)]
+    public void AdjustableRegulatorLimit(string type, double inputVolts, double amps)
+    {
+        // OUT short-circuited through 0.01 Ω, ADJ on the common line: the whole input voltage is across the regulator.
+        bool negative = "lm337t" == type;
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", inputVolts))
+            .Part("u1", type)
+            .Part("rl", "resistor", ("ohms", 0.01))
+            .Wire(negative ? "supply.-" : "supply.+", "u1.IN")
+            .Wire("u1.OUT", "rl.1").Wire("u1.ADJ", "rl.2", negative ? "supply.+" : "supply.-")
+            .Build();
+        Assert.Equal(negative ? -amps : amps, V(simulation, "u1.OUT", "u1.ADJ") / 0.01, 2);
+    }
+
+    [Theory(DisplayName = "Analog: an LM317 or LM337 with less than its minimum load current lets OUT drift toward IN")]
+    [InlineData("lm317t", 3.5e-3)]
+    [InlineData("lm317lz", 1.5e-3)]
+    [InlineData("lm337t", 1.5e-3)]
+    public void AdjustableRegulatorMinimumLoad(string type, double minimumAmps)
+    {
+        // Only a resistor from OUT to ADJ on the common line: OUT is at 1.25 V, or where the minimum current through it puts OUT if that is higher.
+        bool negative = "lm337t" == type;
+        double Output(double ohms)
+        {
+            var simulation = new Design()
+                .Part("supply", "dc-supply", ("volts", 12))
+                .Part("u1", type)
+                .Part("rl", "resistor", ("ohms", ohms))
+                .Wire(negative ? "supply.-" : "supply.+", "u1.IN")
+                .Wire("u1.OUT", "rl.1").Wire("u1.ADJ", "rl.2", negative ? "supply.+" : "supply.-")
+                .Build();
+            return Math.Abs(V(simulation, "u1.OUT", "u1.ADJ"));
+        }
+        Assert.Equal(1.25, Output(240), 3);
+        Assert.Equal(minimumAmps * 2000, Output(2000), 3);
+        // Next to no load: as near to IN as it gets.
+        Assert.InRange(Output(1e6), 9.99, 10.01);
+    }
+
+    [Theory(DisplayName = "Analog: an LM317 charges an output capacitor at its current limit, then regulates, without solver warnings")]
+    [InlineData(1e-6, 47)]
+    [InlineData(1e-6, 1e6)]
+    [InlineData(1000e-6, 1000)]
+    public void AdjustableRegulatorStart(double farads, double loadOhms)
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 9))
+            .Part("u1", "lm317t")
+            .Part("r1", "resistor", ("ohms", 240)).Part("r2", "resistor", ("ohms", 720))
+            .Part("rl", "resistor", ("ohms", loadOhms)).Part("c1", "capacitor", ("farads", farads))
+            .Wire("supply.+", "u1.IN").Wire("u1.OUT", "r1.1", "rl.1", "c1.1").Wire("r1.2", "u1.ADJ", "r2.1")
+            .Wire("r2.2", "rl.2", "c1.2", "supply.-")
+            .Build();
+        // 1000 uF at 2.2 A: 2.2 V in the first millisecond.
+        simulation.RunMilliseconds(1);
+        if (1e-3 == farads) Assert.InRange(V(simulation, "u1.OUT", "supply.-"), 2.0, 2.3);
+        simulation.RunMilliseconds(9);
+        Assert.InRange(V(simulation, "u1.OUT", "supply.-"), 5.02, 5.06);
+        Assert.Empty(simulation.SolverWarnings);
+    }
+
+    [Theory(DisplayName = "Analog: an LM336-2.5's ADJ on a 10 kΩ potentiometer trims it by about 120 mV each way, and 70 mV with a diode at each end")]
+    [InlineData(false, 0.100, 0.130)]
+    [InlineData(true, 0.055, 0.085)]
+    public void VoltageReferenceTrim(bool diodes, double least, double most)
+    {
+        double Volts(double upper, double lower)
+        {
+            var design = new Design()
+                .Part("supply", "dc-supply", ("volts", 5))
+                .Part("r1", "resistor", ("ohms", 1000))
+                .Part("u1", "lm336-2.5")
+                .Part("top", "resistor", ("ohms", upper)).Part("bottom", "resistor", ("ohms", lower))
+                .Wire("supply.+", "r1.1").Wire("supply.-", "u1.-")
+                .Wire("top.2", "bottom.1", "u1.ADJ");
+            if (diodes)
+            {
+                design.Part("d1", "1n4148").Part("d2", "1n4148")
+                    .Wire("r1.2", "u1.+", "d1.A").Wire("d1.K", "top.1").Wire("bottom.2", "d2.A").Wire("d2.K", "u1.-");
+            }
+            else
+            {
+                design.Wire("r1.2", "u1.+", "top.1").Wire("bottom.2", "u1.-");
+            }
+            return V(design.Build(), "u1.+", "u1.-");
+        }
+        Assert.InRange(Volts(1, 9999) - 2.490, least, most);
+        Assert.InRange(2.490 - Volts(9999, 1), least, most);
     }
 
     [Fact(DisplayName = "Analog: an LM336-2.5 fed 1 mA holds its typical 2.490 V")]
@@ -728,6 +864,39 @@ public class AnalogTests
         simulation.RunMilliseconds(300);
         Assert.InRange(Hertz("u2.VCOOUT", 0.1), 9_900, 10_100);
         Assert.InRange(V(simulation, "u2.VCOIN"), 2.4, 2.6);
+    }
+
+    [Theory(DisplayName = "Analog: a CD4046B's SFOUT follows VCOIN 1.8 V below it, and INH turns it off")]
+    [InlineData(4, false, 2.2)]
+    [InlineData(3, false, 1.2)]
+    [InlineData(1, false, 0)]
+    [InlineData(4, true, 0)]
+    public void PhaseLockedLoopFollower(double inputVolts, bool inhibited, double expected)
+    {
+        var simulation = new Design()
+            .Part("supply", "dc-supply", ("volts", 5))
+            .Part("input", "dc-supply", ("volts", inputVolts))
+            .Part("u1", "cd4046")
+            .Part("r1", "resistor", ("ohms", 100_000)).Part("c1", "capacitor", ("farads", 1e-9))
+            .Part("rs", "resistor", ("ohms", 10_000))
+            .Wire("supply.+", "u1.VDD").Wire("supply.-", "u1.VSS", "input.-", "rs.2", "r1.2", "u1.SIGIN", "u1.COMPIN")
+            .Wire(inhibited ? "supply.+" : "supply.-", "u1.INH")
+            .Wire("input.+", "u1.VCOIN").Wire("u1.R1", "r1.1").Wire("u1.C1A", "c1.1").Wire("u1.C1B", "c1.2")
+            .Wire("u1.SFOUT", "rs.1")
+            .Build();
+        Assert.Equal(expected, V(simulation, "u1.SFOUT", "u1.VSS"), 1);
+    }
+
+    [Fact(DisplayName = "Analog: a CD4046B's zener holds 5.5 V at 50 µA and 40 Ω more a further milliampere")]
+    public void PhaseLockedLoopZener()
+    {
+        double Volts(double amps) => V(new Design()
+            .Part("supply", "dc-supply", ("volts", 12))
+            .Part("u1", "cd4046").Part("rz", "resistor", ("ohms", (12 - 5.5) / amps))
+            .Wire("supply.+", "u1.VDD", "rz.1").Wire("supply.-", "u1.VSS").Wire("rz.2", "u1.ZENER")
+            .Build(), "u1.ZENER", "u1.VSS");
+        Assert.Equal(5.5, Volts(50e-6), 3);
+        Assert.Equal(5.5 + 40 * 1e-3, Volts(1.05e-3), 3);
     }
 
     [Theory(DisplayName = "Analog: an LM3900 inverting amplifier biased by 2 MΩ into its + input sets its output from the difference of its input currents")]

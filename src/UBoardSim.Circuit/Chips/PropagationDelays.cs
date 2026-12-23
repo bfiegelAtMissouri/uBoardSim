@@ -19,7 +19,7 @@ public static class PropagationDelays
         ["74ls273"] = 18, ["74ls125"] = 9, ["74ls240"] = 10, ["74ls244"] = 12, ["74ls245"] = 8,
         ["cd4001"] = 125, ["cd4011"] = 125, ["cd4023"] = 125, ["cd4049"] = 60, ["cd4069"] = 55, ["cd4070"] = 140,
         ["cd4071"] = 125, ["cd4081"] = 125, ["cd4093"] = 190, ["cd40106"] = 140, ["cd4013"] = 150, ["cd4017"] = 325,
-        ["cd4027"] = 150, ["cd4029"] = 250, ["cd4543"] = 550, ["cd4015"] = 160, ["cd4511"] = 590,
+        ["cd4027"] = 150, ["cd4543"] = 550, ["cd4015"] = 160, ["cd4511"] = 590,
         ["74hc595"] = 17, ["74hc165"] = 17, ["nlsf595"] = 17,
     };
 
@@ -29,14 +29,30 @@ public static class PropagationDelays
         [("74ls90", "QA")] = 11, [("74ls90", "QB")] = 12, [("74ls90", "QC")] = 22, [("74ls90", "QD")] = 22,
     };
 
+    /// <summary>The CD4029B's delays at 5, 10, and 15 V, to the Q outputs (from CLOCK) and to CARRY OUT (from PRESET ENABLE).</summary>
+    private static readonly double[] Cd4029Outputs = [250, 120, 90], Cd4029Carry = [320, 145, 105];
+
     private const double Cd4000FirstStage = 180, Cd4000EachStage = 100;
 
-    /// <summary>The delay of a chip's output pin; <paramref name="supplyVolts"/> speeds a CMOS chip up in proportion.</summary>
+    /// <summary>The delay of a chip's output pin; <paramref name="supplyVolts"/> speeds a CMOS chip up in proportion, and the CD4029B
+    /// as its data sheet gives for 5, 10, and 15 V.</summary>
     public static double Nanoseconds(ChipSpec spec, string pin, double supplyVolts)
     {
+        if ("cd4029" == spec.Type) return BySupply("~CO" == pin ? Cd4029Carry : Cd4029Outputs, supplyVolts);
         double delay = ByPin.TryGetValue((spec.Type, pin), out double own) ? own
             : spec.Type is "cd4020" or "cd4040" ? Cd4000FirstStage + Cd4000EachStage * (int.Parse(pin.TrimStart('Q')) - 1)
             : ByChip[spec.Type];
         return ChipFamily.Ttl == spec.Family ? delay : delay * 5 / supplyVolts;
+    }
+
+    /// <summary>A delay between the ones given at 5, 10, and 15 V: a straight line over 1 / V, and below 5 V and above 15 V in proportion to it.</summary>
+    private static double BySupply(double[] delays, double supplyVolts)
+    {
+        if (5 >= supplyVolts) return delays[0] * 5 / supplyVolts;
+        if (15 <= supplyVolts) return delays[2] * 15 / supplyVolts;
+        int step = 10 >= supplyVolts ? 0 : 1;
+        double low = 5 * (step + 1), high = low + 5;
+        double share = (1 / low - 1 / supplyVolts) / (1 / low - 1 / high);
+        return delays[step] + share * (delays[step + 1] - delays[step]);
     }
 }

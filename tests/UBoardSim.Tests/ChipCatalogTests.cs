@@ -305,6 +305,18 @@ public class ChipCatalogTests
         Assert.Equal(true, latch["~4Q"]);
     }
 
+    [Theory(DisplayName = "Chips: CD4029B's delays at 5, 10, and 15 V are the data sheet's, and lie between them at other supplies")]
+    [InlineData(5, 250, 320)]
+    [InlineData(10, 120, 145)]
+    [InlineData(15, 90, 105)]
+    public void Cd4029Delays(double supplyVolts, double toOutput, double toCarry)
+    {
+        var spec = ChipCatalog.All.Single(chip => "cd4029" == chip.Type);
+        Assert.Equal(toOutput, PropagationDelays.Nanoseconds(spec, "Q1", supplyVolts), 6);
+        Assert.Equal(toCarry, PropagationDelays.Nanoseconds(spec, "~CO", supplyVolts), 6);
+        Assert.InRange(PropagationDelays.Nanoseconds(spec, "Q1", 7), 121, 249);
+    }
+
     [Fact(DisplayName = "Chips: CD4029B counts up and down in binary and decades, presets from the JAM inputs, and drives CARRY OUT")]
     public void Counter4029()
     {

@@ -34,6 +34,16 @@ public sealed record AnalogSpec(string Type, string Marking, string Title, Analo
     /// LM337.</summary>
     public double AdjustAmps { get; init; }
 
+    /// <summary>An adjustable regulator's minimum load current: it passes no less, so a lighter load lets OUT drift toward IN.</summary>
+    public double MinimumLoadAmps { get; init; }
+
+    /// <summary>An adjustable regulator's current limit up to 15 V from IN to OUT, and at <see cref="FarVolts"/>.</summary>
+    public double LimitAmps { get; init; }
+
+    public double FarLimitAmps { get; init; }
+
+    public double FarVolts { get; init; }
+
     /// <summary>A monostable's pulse width over its timing resistance times its timing capacitance.</summary>
     public double PulseConstant { get; init; }
 
@@ -238,16 +248,28 @@ public static class AnalogCatalog
         Regulator("7905", -5, false), Regulator("7912", -12, false), Regulator("7915", -15, false),
 
         // Adjustable regulators: OUT held the typical reference voltage from ADJ, with the typical ADJ pin current.
-        // Leads left to right with the marking toward you, as TI and onsemi number them (ST's TO-92 LM317LZ differs).
+        // The current limits and minimum load currents are TI's typical values: of the LM317LZ's chips, the one that has them at
+        // 35 V too. Leads left to right with the marking toward you, as TI and onsemi number them (ST's TO-92 LM317LZ differs).
         new("lm317t", "LM317T", "LM317T adjustable regulator, 1.5 A, TO-220", AnalogKind.AdjustableRegulator,
-            ["ADJ", "OUT", "IN"]) { RegulatorVolts = 1.25, AdjustAmps = 50e-6, InLine = true },
+            ["ADJ", "OUT", "IN"])
+        {
+            RegulatorVolts = 1.25, AdjustAmps = 50e-6, MinimumLoadAmps = 3.5e-3, LimitAmps = 2.2, FarLimitAmps = 0.4, FarVolts = 40,
+            InLine = true,
+        },
         new("lm317lz", "LM317LZ", "LM317LZ adjustable regulator, 100 mA, TO-92", AnalogKind.AdjustableRegulator,
-            ["ADJ", "OUT", "IN"]) { RegulatorVolts = 1.25, AdjustAmps = 50e-6, InLine = true },
+            ["ADJ", "OUT", "IN"])
+        {
+            RegulatorVolts = 1.25, AdjustAmps = 50e-6, MinimumLoadAmps = 1.5e-3, LimitAmps = 0.2, FarLimitAmps = 0.2, FarVolts = 35,
+            InLine = true,
+        },
         new("lm337t", "LM337T", "LM337T adjustable negative regulator, 1.5 A, TO-220", AnalogKind.AdjustableRegulator,
-            ["ADJ", "IN", "OUT"]) { RegulatorVolts = -1.25, AdjustAmps = 65e-6, InLine = true },
+            ["ADJ", "IN", "OUT"])
+        {
+            RegulatorVolts = -1.25, AdjustAmps = 65e-6, MinimumLoadAmps = 1.5e-3, LimitAmps = 2.2, FarLimitAmps = 0.4, FarVolts = 40,
+            InLine = true,
+        },
 
-        // A 2.5 V shunt reference: 2.490 V at 1 mA with 0.2 Ω (typical). Leads ADJ, +, − as ST draws them; ADJ is
-        // left unmodeled.
+        // A 2.5 V shunt reference: 2.490 V at 1 mA with 0.2 Ω (typical). Leads ADJ, +, − as ST draws them.
         new("lm336-2.5", "LM336Z-2.5", "LM336Z-2.5 2.5 V reference diode, TO-92", AnalogKind.Reference,
             ["ADJ", "+", "-"]) { RegulatorVolts = 2.490, ReferenceOhms = 0.2, InLine = true },
     ];

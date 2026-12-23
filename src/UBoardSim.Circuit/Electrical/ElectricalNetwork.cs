@@ -117,13 +117,22 @@ public sealed class Diode(Node anode, Node cathode, double forwardVolts, double 
 
     public Node Cathode { get; } = cathode;
 
-    public double ForwardVolts { get; } = forwardVolts;
+    public double ForwardVolts { get; private set; } = forwardVolts;
 
     public double OnOhms { get; } = onOhms;
 
     public bool Conducting { get; internal set; }
 
     internal override Node[] Terminals { get; } = [anode, cathode];
+
+    public void SetForwardVolts(double volts)
+    {
+        if (volts != ForwardVolts)
+        {
+            ForwardVolts = volts;
+            Changed();
+        }
+    }
 
     /// <summary>The forward current after the last solve, in amperes.</summary>
     public double Amps => Conducting ? (Anode.Volts - Cathode.Volts - ForwardVolts) / OnOhms : 0;
@@ -251,6 +260,141 @@ public sealed class Bjt(Node collector, Node baseNode, Node emitter, bool pnp, d
 }
 
 /// <summary>
+/// The output of an adjustable three-terminal regulator (LM317; <see cref="Negative"/>, LM337): it holds
+/// <see cref="ReferenceVolts"/> from ADJ to OUT, but reaches no nearer to IN than <see cref="DropoutVolts"/>, passes no more than its
+/// current limit, and always passes at least <see cref="MinimumAmps"/>, so that a lighter load lets OUT drift toward IN. The current
+/// limit is <paramref name="limitAmps"/> up to 15 V from IN to OUT and falls in a straight line to
+/// <paramref name="farLimitAmps"/> at <paramref name="farVolts"/>. Voltages here are magnitudes, reversed for a negative regulator.
+/// </summary>
+public sealed class AdjustableRegulator(Node input, Node adjust, Node output, bool negative, double referenceVolts, double dropoutVolts,
+    double minimumAmps, double limitAmps, double farLimitAmps, double farVolts) : Element
+{
+    /// <summary>Regulating; as near to IN as it gets; passing its largest current; or passing its smallest.</summary>
+    public enum Region { Regulating, Dropout, Limit, Minimum }
+
+    private const double NearVolts = 15;
+
+    /// <summary>The output resistance while regulating (0.1 % of 5 V from 10 mA to 1.5 A, the LM317's typical load regulation), and in
+    /// dropout.</summary>
+    internal const double RegulatingOhms = 3e-3, DropoutOhms = 0.1;
+
+    /// <summary>A change of the current limit smaller than this ends the search for it.</summary>
+    private const double LimitTolerance = 1e-4;
+
+    public Node Input { get; } = input;
+
+    public Node Adjust { get; } = adjust;
+
+    public Node Output { get; } = output;
+
+    public bool Negative { get; } = negative;
+
+    public double ReferenceVolts { get; } = referenceVolts;
+
+    public double DropoutVolts { get; } = dropoutVolts;
+
+    public double MinimumAmps { get; } = minimumAmps;
+
+    public Region State { get; private set; }
+
+    /// <summary>The current limit in force while <see cref="State"/> is <see cref="Region.Limit"/>.</summary>
+    internal double Limit { get; private set; } = limitAmps;
+
+    internal override Node[] Terminals { get; } = [input, adjust, output];
+
+    internal double Sign => Negative ? -1 : 1;
+
+    /// <summary>The nearest OUT gets to IN.</summary>
+    internal double Rail => Sign * Input.Volts - DropoutVolts;
+
+    /// <summary>The current out of OUT that would hold the reference voltage, and the one that dropout allows.</summary>
+    private double RegulatingAmps => (Sign * Adjust.Volts + ReferenceVolts - Sign * Output.Volts) / RegulatingOhms;
+
+    private double DropoutAmps => (Rail - Sign * Output.Volts) / DropoutOhms;
+
+    private double LimitNow => Math.Clamp(limitAmps + (farLimitAmps - limitAmps) * (Sign * (Input.Volts - Output.Volts) - NearVolts)
+        / (farVolts - NearVolts), farLimitAmps, limitAmps);
+
+    /// <summary>Moves to the region that agrees with the node voltages: the smaller of the two currents, within the chip's limits, but
+    /// never more than dropout allows. Returns whether it was there already.</summary>
+    internal bool Settle()
+    {
+        const double Tolerance = 1e-9;
+        double regulating = RegulatingAmps, dropout = DropoutAmps, limit = LimitNow;
+        var smaller = Region.Dropout == State
+            ? dropout <= regulating + Tolerance ? Region.Dropout : Region.Regulating
+            : regulating <= dropout + Tolerance ? Region.Regulating : Region.Dropout;
+        double amps = Math.Min(regulating, dropout);
+        var region = amps > limit + Tolerance ? Region.Limit
+            : MinimumAmps - Tolerance > amps ? MinimumAmps > dropout ? Region.Dropout : Region.Minimum
+            : smaller;
+        // A region with a voltage of its own comes first, and a limit only from there: going straight to a limit could repeat forever.
+        if (region != State && smaller != State && Region.Dropout != region) region = smaller;
+        bool settled = region == State && (Region.Limit != region || LimitTolerance > Math.Abs(limit - Limit));
+        State = region;
+        Limit = limit;
+        return settled;
+    }
+}
+
+/// <summary>
+/// An N-channel enhancement MOSFET's channel. At a gate voltage, <paramref name="saturationAmps"/> gives the current in saturation and
+/// <paramref name="siemens"/> the conductance at small drain voltages; between, the current follows the square law's parabola, whose
+/// slope at 0 is that conductance and whose top is that current. With D below S the two change places. The gate draws no
+/// current.
+/// </summary>
+public sealed class Mosfet(Node drain, Node gate, Node source, Func<double, double> saturationAmps, Func<double, double> siemens) : Element
+{
+    /// <summary>The voltages from the solve before may differ by this much from the ones the channel was linearized at.</summary>
+    private const double Tolerance = 1e-7;
+
+    private double gateVolts, drainVolts;
+
+    public Node Drain { get; } = drain;
+
+    public Node Gate { get; } = gate;
+
+    public Node Source { get; } = source;
+
+    internal override Node[] Terminals { get; } = [drain, gate, source];
+
+    /// <summary>The current from D to S after the last solve, in amperes.</summary>
+    public double Amps => Current(Gate.Volts - Source.Volts, Drain.Volts - Source.Volts);
+
+    private double Current(double gateToSource, double drainToSource)
+    {
+        if (0 > drainToSource) return -Current(gateToSource - drainToSource, -drainToSource);
+        double most = saturationAmps(gateToSource);
+        if (0 >= most) return 0;
+        // The parabola's top is where twice the current meets the slope at 0.
+        double share = Math.Min(1, drainToSource * siemens(gateToSource) / (2 * most));
+        return most * share * (2 - share);
+    }
+
+    /// <summary>The channel as a straight line at the last solve's voltages: its transconductance, its output conductance, and the
+    /// current left over.</summary>
+    internal (double Transconductance, double Siemens, double Amps) Linear()
+    {
+        const double Step = 1e-5;
+        double amps = Current(gateVolts, drainVolts);
+        double transconductance = (Current(gateVolts + Step, drainVolts) - Current(gateVolts - Step, drainVolts)) / (2 * Step);
+        double conductance = (Current(gateVolts, drainVolts + Step) - Current(gateVolts, drainVolts - Step)) / (2 * Step);
+        return (transconductance, conductance, amps - transconductance * gateVolts - conductance * drainVolts);
+    }
+
+    /// <summary>Takes the node voltages as the next to linearize at. Returns whether they are the ones before.</summary>
+    internal bool Settle()
+    {
+        double nextGate = Gate.Volts - Source.Volts, nextDrain = Drain.Volts - Source.Volts;
+        bool settled = Tolerance > Math.Abs(nextGate - gateVolts) && Tolerance > Math.Abs(nextDrain - drainVolts);
+        // A line from saturation can point far past 0 V, where D and S change places: go no further than 0 at once.
+        drainVolts = 0 > nextDrain * drainVolts ? 0 : nextDrain;
+        gateVolts = nextGate;
+        return settled;
+    }
+}
+
+/// <summary>
 /// The circuit's nodes and elements, solved by nodal analysis. Nodes joined by elements form an island (nodes at a
 /// fixed voltage, such as the supply rails, separate islands); a change to an element solves only its islands. Diodes
 /// are piecewise linear: off, or on as a forward voltage behind a resistance, repeated until each diode's state
@@ -276,6 +420,8 @@ public sealed class ElectricalNetwork
         public readonly OpAmp[] OpAmps = elements.OfType<OpAmp>().ToArray();
         public readonly Bjt[] Bjts = elements.OfType<Bjt>().ToArray();
         public readonly DcMotor[] Motors = elements.OfType<DcMotor>().ToArray();
+        public readonly AdjustableRegulator[] Regulators = elements.OfType<AdjustableRegulator>().ToArray();
+        public readonly Mosfet[] Mosfets = elements.OfType<Mosfet>().ToArray();
 
         /// <summary>Whether a capacitor can charge or a motor can change speed: time moves the island.</summary>
         public bool Dynamic => 0 < Capacitors.Length || 0 < Motors.Length;
@@ -608,6 +754,18 @@ public sealed class ElectricalNetwork
                     case Bjt bjt:
                         StampBjt(island, bjt);
                         break;
+                    case AdjustableRegulator regulator:
+                        StampRegulator(island, regulator);
+                        break;
+                    case Mosfet mosfet:
+                    {
+                        var (transconductance, siemens, amps) = mosfet.Linear();
+                        Transconductance(island, mosfet.Drain, mosfet.Source, mosfet.Gate, mosfet.Source, transconductance, 0);
+                        Between(island, mosfet.Drain, mosfet.Source, siemens + OffSiemens, 0);
+                        if (null == mosfet.Drain.FixedVolts) island.Current[mosfet.Drain.Position] -= amps;
+                        if (null == mosfet.Source.FixedVolts) island.Current[mosfet.Source.Position] += amps;
+                        break;
+                    }
                     case DcMotor motor:
                     {
                         var (siemens, offset) = motor.Companion(motor.StepAt(now));
@@ -670,6 +828,14 @@ public sealed class ElectricalNetwork
                     consistent = false;
                 }
             }
+            foreach (var regulator in island.Regulators)
+            {
+                consistent &= regulator.Settle();
+            }
+            foreach (var mosfet in island.Mosfets)
+            {
+                consistent &= mosfet.Settle();
+            }
             foreach (var diode in island.Diodes)
             {
                 double across = diode.Anode.Volts - diode.Cathode.Volts;
@@ -717,11 +883,11 @@ public sealed class ElectricalNetwork
         }
     }
 
-    /// <summary>How many times a solve may move its op-amps, transistors, and diodes to new regions before it gives
+    /// <summary>How many times a solve may move its op-amps, transistors, regulators, and diodes to new regions before it gives
     /// up and keeps its last try.</summary>
     public const int MaxIterations = 30;
 
-    /// <summary>Raised with an island's nodes when its op-amps, transistors, and diodes found no regions that agree
+    /// <summary>Raised with an island's nodes when its op-amps, transistors, regulators, and diodes found no regions that agree
     /// with the voltages in <see cref="MaxIterations"/> tries: the island keeps its last try, which may be wrong.</summary>
     public event Action<IReadOnlyList<Node>>? NotConverged;
 
@@ -780,6 +946,41 @@ public sealed class ElectricalNetwork
             Transconductance(island, collectorHigh, collectorLow, baseHigh, baseLow, bjt.Beta / bjt.BaseOhms,
                 bjt.BaseEmitterVolts);
             Between(island, collectorHigh, collectorLow, OffSiemens, 0);
+        }
+    }
+
+    private static void StampRegulator(Island island, AdjustableRegulator regulator)
+    {
+        var output = regulator.Output;
+        if (null != output.FixedVolts)
+        {
+            return;
+        }
+        int o = output.Position;
+        double sign = regulator.Sign;
+        switch (regulator.State)
+        {
+            case AdjustableRegulator.Region.Regulating:
+                Between(island, regulator.Adjust, output, 1 / AdjustableRegulator.RegulatingOhms, -sign * regulator.ReferenceVolts);
+                // OUT takes that current from IN, not from ADJ.
+                if (null == regulator.Adjust.FixedVolts)
+                {
+                    int a = regulator.Adjust.Position;
+                    island.G[a, a] -= 1 / AdjustableRegulator.RegulatingOhms;
+                    island.G[a, o] += 1 / AdjustableRegulator.RegulatingOhms;
+                    island.Current[a] += sign * regulator.ReferenceVolts / AdjustableRegulator.RegulatingOhms;
+                }
+                break;
+            case AdjustableRegulator.Region.Limit:
+                island.Current[o] += sign * regulator.Limit;
+                break;
+            case AdjustableRegulator.Region.Minimum:
+                island.Current[o] += sign * regulator.MinimumAmps;
+                break;
+            default:
+                island.G[o, o] += 1 / AdjustableRegulator.DropoutOhms;
+                island.Current[o] += sign * regulator.Rail / AdjustableRegulator.DropoutOhms;
+                break;
         }
     }
 

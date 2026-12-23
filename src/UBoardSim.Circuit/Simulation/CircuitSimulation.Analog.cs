@@ -182,7 +182,9 @@ public sealed partial class CircuitSimulation
         {
             // A zener from − (anode) to + (cathode): the reference voltage at 1 mA with its dynamic impedance.
             Network.Add(new Diode(N("-"), N("+"), 0.7, 2.5));
-            Network.Add(new Diode(N("+"), N("-"), spec.RegulatorVolts - 1e-3 * spec.ReferenceOhms, spec.ReferenceOhms));
+            double knee = spec.RegulatorVolts - 1e-3 * spec.ReferenceOhms;
+            var zener = Network.Add(new Diode(N("+"), N("-"), knee, spec.ReferenceOhms));
+            AddReferenceAdjustment(N("+"), N("ADJ"), N("-"), zener, knee, spec.RegulatorVolts);
             return;
         }
         if (AnalogKind.AdjustableRegulator == spec.Kind)
@@ -259,6 +261,23 @@ public sealed partial class CircuitSimulation
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The LM336's ADJ pin (TI's LM136-2.5-N data sheet). By its schematic, ADJ leads through 30 kΩ to a point of the internal divider at
+    /// two base-emitter voltages' and a band gap's share, 1.22 V, behind 6.6 kΩ. A current into ADJ raises the breakdown voltage and one
+    /// out of it lowers it, in proportion, by as much as gives the typical ±120 mV over a 10 kΩ potentiometer from + to − (figure 14);
+    /// the ±70 mV with a diode at each end (figure 15) then follow. The schematic's resistor values alone would give twice that.
+    /// </summary>
+    private void AddReferenceAdjustment(Node cathode, Node adjust, Node anode, Diode zener, double kneeVolts, double breakdownVolts)
+    {
+        const double OpenVolts = 1.22, PinOhms = 36_600, VoltsPerAmp = 3_370;
+        // The point and its resistance, as a divider from + to −.
+        Network.Add(new Conductance(cathode, adjust, PinOhms * breakdownVolts / OpenVolts));
+        Network.Add(new Conductance(adjust, anode, PinOhms * breakdownVolts / (breakdownVolts - OpenVolts)));
+        void Update() => zener.SetForwardVolts(kneeVolts + VoltsPerAmp / PinOhms * (adjust.Volts - anode.Volts - OpenVolts));
+        adjust.Changed += _ => Update();
+        anode.Changed += _ => Update();
     }
 
     /// <summary>An open-collector comparator: the output sinks to the ground pin while + is below −.</summary>
@@ -377,31 +396,40 @@ public sealed partial class CircuitSimulation
     /// 0.77 V at 100 mA (onsemi's data sheet, figure 8; at 1 mA it gives 0.05 V too much).</summary>
     public const double BodyDiodeVolts = 0.67, BodyDiodeOhms = 1;
 
-    /// <summary>
-    /// An N-channel MOSFET as a switch from D to S: open with VGS at the threshold or below; above it, a conductance
-    /// that rises in a straight line to the datasheet's typical on resistance at 4.5 V, then to its value at 10 V, and
-    /// stays there. Its body diode conducts from S to D. The gate draws no current. The saturation region (current
-    /// limiting near the threshold) is not modeled.
-    /// </summary>
+    /// <summary>The 2N7000's drain current in saturation at gate-source voltages, read from onsemi's data sheet, figure 1, at a VDS of
+    /// 5 V. From 8 V up the figure ends before the current levels off: the last step goes on.</summary>
+    private static readonly (double GateVolts, double Amps)[] MosfetSaturation = [(3, 0.075), (4, 0.40), (5, 0.82), (6, 1.27), (7, 1.70)];
+
+    private static double MosfetSaturationAmps(double gateVolts)
+    {
+        var (firstVolts, firstAmps) = MosfetSaturation[0];
+        if (firstVolts >= gateVolts)
+        {
+            // The square law from the threshold.
+            double share = Math.Max(0, gateVolts - MosfetThresholdVolts) / (firstVolts - MosfetThresholdVolts);
+            return firstAmps * share * share;
+        }
+        int step = Math.Max(1, Array.FindIndex(MosfetSaturation, point => gateVolts <= point.GateVolts));
+        if (MosfetSaturation[^1].GateVolts < gateVolts) step = MosfetSaturation.Length - 1;
+        var (lowVolts, lowAmps) = MosfetSaturation[step - 1];
+        var (highVolts, highAmps) = MosfetSaturation[step];
+        return lowAmps + (gateVolts - lowVolts) / (highVolts - lowVolts) * (highAmps - lowAmps);
+    }
+
+    /// <summary>The channel's conductance at small drain voltages: none at the threshold, rising in a straight line to the typical on resistance
+    /// at 4.5 V, then to its value at 10 V, where it stays.</summary>
+    private static double MosfetSiemens(double gateVolts) => gateVolts <= MosfetThresholdVolts ? 0
+        : gateVolts <= 4.5 ? (gateVolts - MosfetThresholdVolts) / (4.5 - MosfetThresholdVolts) / MosfetOhmsAt4V5
+        : gateVolts <= 10 ? 1 / MosfetOhmsAt4V5 + (gateVolts - 4.5) / 5.5 * (1 / MosfetOhmsAt10V - 1 / MosfetOhmsAt4V5)
+        : 1 / MosfetOhmsAt10V;
+
+    /// <summary>An N-channel MOSFET: its channel, with the on resistance and the saturation current of the data sheet, and its body
+    /// diode, which conducts from S to D.</summary>
     private void AddMosfet(PartInstance part)
     {
         Node N(string pin) => NodeOf(new PinRef(part.Id, pin));
-        var gate = N("G");
-        var source = N("S");
-        var channel = Network.Add(new Conductance(N("D"), source, OpenOhms));
-        var body = Network.Add(new Diode(source, N("D"), BodyDiodeVolts, BodyDiodeOhms));
-        void Update()
-        {
-            double vgs = gate.Volts - source.Volts;
-            double siemens = vgs <= MosfetThresholdVolts ? 0
-                : vgs <= 4.5 ? (vgs - MosfetThresholdVolts) / (4.5 - MosfetThresholdVolts) / MosfetOhmsAt4V5
-                : vgs <= 10 ? 1 / MosfetOhmsAt4V5 + (vgs - 4.5) / 5.5 * (1 / MosfetOhmsAt10V - 1 / MosfetOhmsAt4V5)
-                : 1 / MosfetOhmsAt10V;
-            channel.SetOhms(0 < siemens ? 1 / siemens : OpenOhms);
-        }
-        gate.Changed += _ => Update();
-        source.Changed += _ => Update();
-        analogUpdates.Add(Update);
+        var channel = Network.Add(new Mosfet(N("D"), N("G"), N("S"), MosfetSaturationAmps, MosfetSiemens));
+        var body = Network.Add(new Diode(N("S"), N("D"), BodyDiodeVolts, BodyDiodeOhms));
         currentElements[part.Id] = (() => channel.Amps - body.Amps, (new PinRef(part.Id, "D"), new PinRef(part.Id, "S")));
     }
 
@@ -437,32 +465,23 @@ public sealed partial class CircuitSimulation
         currentElements[part.Id] = (() => on ? main.Amps : 0, (new PinRef(part.Id, "A"), new PinRef(part.Id, "K")));
     }
 
-    /// <summary>The largest input-to-output voltage the LM317 and LM337 are rated for.</summary>
-    private const double AdjustableRegulatorMaximumVolts = 40;
-
-    /// <summary>The output stage of an adjustable regulator, in ohms.</summary>
-    private const double AdjustableRegulatorOutputOhms = 0.1;
-
     /// <summary>
-    /// An LM317 or LM337: OUT is driven to hold the reference voltage from ADJ, within
-    /// <see cref="RegulatorDropoutVolts"/> of IN, and the ADJ pin current flows out of ADJ (into it for the LM337).
-    /// IN must be on a supply. The minimum load current, current limit, and thermal shutdown are not modeled.
+    /// An LM317 or LM337: OUT is held the reference voltage from ADJ, within <see cref="RegulatorDropoutVolts"/> of IN, its current
+    /// limited, and never less than the minimum load current; the ADJ pin current flows out of ADJ (into it for the LM337). IN
+    /// must be on a supply. The thermal shutdown is not modeled: the data sheets give neither its temperature nor how fast the chip heats.
     /// </summary>
     private void AddAdjustableRegulator(PartInstance part, AnalogSpec spec, Func<string, Node> N)
     {
         var input = N("IN");
-        var output = N("OUT");
         var adjust = N("ADJ");
-        if (input.FixedVolts is not { } inVolts)
+        if (input.FixedVolts is null)
         {
             Warnings.Add($"{part.Id}: IN must be connected to a supply, so the {spec.Marking} does nothing.");
             return;
         }
         bool negative = 0 > spec.RegulatorVolts;
-        double low = negative ? inVolts + RegulatorDropoutVolts : inVolts - AdjustableRegulatorMaximumVolts;
-        double high = negative ? inVolts + AdjustableRegulatorMaximumVolts : inVolts - RegulatorDropoutVolts;
-        Network.Add(new OpAmp(adjust, output, output, low, high, outputOhms: AdjustableRegulatorOutputOhms,
-            offsetVolts: spec.RegulatorVolts));
+        Network.Add(new AdjustableRegulator(input, adjust, N("OUT"), negative, Math.Abs(spec.RegulatorVolts), RegulatorDropoutVolts,
+            spec.MinimumLoadAmps, spec.LimitAmps, spec.FarLimitAmps, spec.FarVolts));
         // The pin current comes from the input side inside the chip.
         Network.Add(negative ? new CurrentSource(adjust, input, spec.AdjustAmps) : new CurrentSource(input, adjust, spec.AdjustAmps));
     }
@@ -676,7 +695,8 @@ public sealed partial class CircuitSimulation
     /// VDD / 2 with R1 = 100 kΩ and C1 = 500 pF). VCOOUT is a square wave whose edges fall on the time steps; INH high
     /// stops it low. Phase comparator I is SIGIN XOR COMPIN. Phase comparator II drives PC2OUT high after a rising
     /// edge on SIGIN and low after one on COMPIN, and releases it when both have come; PP is low while PC2OUT is
-    /// driven. The inputs read as the other CD4000 inputs do; the source follower and the zener are not modeled.
+    /// driven. The inputs read as the other CD4000 inputs do. SFOUT follows VCOIN 1.8 V below it (typical) into a resistor to VSS, off while INH is
+    /// high; a zener from ZENER to VSS holds 5.5 V at 50 uA with 40 Ω (typical).
     /// </summary>
     private void AddPhaseLockedLoop(PartInstance part, double high, double low, Func<string, Node> N)
     {
@@ -737,6 +757,18 @@ public sealed partial class CircuitSimulation
             Drive(vcoOut, vco);
         }
         inhibit.Changed += _ => UpdateVco(0);
+
+        // A source follower only pulls up: the resistor from SFOUT to VSS pulls down. The data sheet asks for 10 kΩ or more, and gives
+        // no output resistance.
+        const double FollowerOffsetVolts = 1.8, FollowerOhms = 100, ZenerVolts = 5.5, ZenerAmps = 50e-6, ZenerOhms = 40;
+        var gate = Network.AddNode($"{part.Id} SFOUT");
+        var follower = Network.Add(new Driver(gate));
+        Network.Add(new Diode(gate, N("SFOUT"), 0, FollowerOhms));
+        void UpdateFollower() => follower.Drive(inhibit.Level ? low : Math.Max(low, vcoIn.Volts - FollowerOffsetVolts), 1);
+        vcoIn.Changed += _ => UpdateFollower();
+        inhibit.Changed += _ => UpdateFollower();
+        analogUpdates.Add(UpdateFollower);
+        Network.Add(new Diode(N("ZENER"), ground, ZenerVolts - ZenerAmps * ZenerOhms, ZenerOhms));
         analogUpdates.Add(() => UpdateVco(0));
         clockedUpdates.Add(UpdateVco);
     }
