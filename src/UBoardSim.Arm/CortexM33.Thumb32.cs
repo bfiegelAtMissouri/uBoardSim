@@ -68,7 +68,7 @@ public sealed partial class CortexM33
             r[15] = value & ~1u;
             return 2;
         }
-        SetRegister(rd, value);
+        WriteRegister(rd, value);
         return 1;
     }
 
@@ -91,27 +91,27 @@ public sealed partial class CortexM33
             case 0b1110: return WriteAluArithmetic(rd, AddWithCarry(operand, ~a, true), setFlags);
             default: return Undefined(address, first);
         }
+        // TST and TEQ have Rd 15 with S: no result.
+        int cycles = 15 == rd && setFlags ? 1 : WriteAluResult(rd, result);
         if (setFlags)
         {
             SetNz(result);
             c = shiftCarry;
         }
-        // TST and TEQ have Rd 15 with S: no result.
-        if (15 == rd && setFlags) return 1;
-        return WriteAluResult(rd, result);
+        return cycles;
     }
 
     int WriteAluArithmetic(int rd, (uint Result, bool Carry, bool Overflow) sum, bool setFlags)
     {
+        // CMP and CMN have Rd 15 with S.
+        int cycles = 15 == rd && setFlags ? 1 : WriteAluResult(rd, sum.Result);
         if (setFlags)
         {
             SetNz(sum.Result);
             c = sum.Carry;
             v = sum.Overflow;
         }
-        // CMP and CMN have Rd 15 with S.
-        if (15 == rd && setFlags) return 1;
-        return WriteAluResult(rd, sum.Result);
+        return cycles;
     }
 
     int DataProcessingModified(uint address, ushort first, ushort second)
@@ -392,6 +392,7 @@ public sealed partial class CortexM33
         if (1 != op && 2 != op) return Undefined(address, first);
         uint start = 1 == op ? r[rn] : r[rn] - 4 * (uint)count;
         uint end = 1 == op ? r[rn] + 4 * (uint)count : r[rn] - 4 * (uint)count;
+        if (writeBack) CheckStackLimit(rn, end);
         uint cursor = start;
         uint? newPc = null;
         bool baseLoaded = false;
@@ -452,6 +453,7 @@ public sealed partial class CortexM33
             uint baseValue = 15 == rn ? (address + 4) & ~3u : r[rn];
             uint offsetAddress = add ? baseValue + offset : baseValue - offset;
             uint target = index ? offsetAddress : baseValue;
+            if (writeBack) CheckStackLimit(rn, offsetAddress);
             if (load)
             {
                 uint low = LoadAligned32(target), high = LoadAligned32(target + 4);
@@ -584,7 +586,11 @@ public sealed partial class CortexM33
             uint offset = (uint)(second & 0xFF);
             uint offsetAddress = add ? r[rn] + offset : r[rn] - offset;
             target = index ? offsetAddress : r[rn];
-            if (wback) writeBack = offsetAddress;
+            if (wback)
+            {
+                CheckStackLimit(rn, offsetAddress);
+                writeBack = offsetAddress;
+            }
         }
         else if (0 == (second & 0xFC0)) target = r[rn] + (r[second & 15] << ((second >> 4) & 3));
         else return Undefined(address, first);
@@ -620,7 +626,11 @@ public sealed partial class CortexM33
             uint offset = (uint)(second & 0xFF);
             uint offsetAddress = add ? r[rn] + offset : r[rn] - offset;
             target = index ? offsetAddress : r[rn];
-            if (wback) writeBack = offsetAddress;
+            if (wback)
+            {
+                CheckStackLimit(rn, offsetAddress);
+                writeBack = offsetAddress;
+            }
         }
         else if (0 == (second & 0xFC0)) target = r[rn] + (r[second & 15] << ((second >> 4) & 3));
         else return Undefined(address, first);

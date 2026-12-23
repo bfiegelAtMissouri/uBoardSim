@@ -345,7 +345,7 @@ public sealed partial class CortexM33
                     r[15] = result & ~1u;
                     return 2;
                 }
-                SetRegister(rdn, result);
+                WriteRegister(rdn, result);
                 return 1;
             }
             case 1:
@@ -360,7 +360,7 @@ public sealed partial class CortexM33
                     r[15] = value & ~1u;
                     return 2;
                 }
-                SetRegister(rdn, value);
+                WriteRegister(rdn, value);
                 return 1;
             }
             default:
@@ -394,7 +394,7 @@ public sealed partial class CortexM33
             case 0xB0:
             {
                 uint imm = (uint)(op & 0x7F) * 4;
-                r[13] = 0 != (op & 0x80) ? r[13] - imm : r[13] + imm;
+                WriteRegister(13, 0 != (op & 0x80) ? r[13] - imm : r[13] + imm);
                 return 1;
             }
             case 0xB2:
@@ -411,6 +411,7 @@ public sealed partial class CortexM33
                 int count = BitOperations.PopCount((uint)(op & 0x1FF));
                 uint target = r[13] - 4 * (uint)count;
                 uint cursor = target;
+                CheckStackLimit(13, target);
                 for (int i = 0; 8 > i; ++i)
                 {
                     if (0 == (op & (1 << i))) continue;
@@ -449,6 +450,7 @@ public sealed partial class CortexM33
             {
                 uint cursor = r[13];
                 int count = BitOperations.PopCount((uint)(op & 0x1FF));
+                CheckStackLimit(13, cursor + 4 * (uint)count);
                 for (int i = 0; 8 > i; ++i)
                 {
                     if (0 == (op & (1 << i))) continue;
@@ -468,7 +470,7 @@ public sealed partial class CortexM33
             case 0xBE:
                 r[15] = address;
                 // BKPT with no debugger attached: a HardFault (HFSR.DEBUGEVT).
-                hfsr |= 1u << 31;
+                hfsr |= HardFaultDebugEvent;
                 return Fault(ExceptionHardFault, 0);
             case 0xBF:
                 if (0 != (op & 0xF))
@@ -508,6 +510,7 @@ public sealed partial class CortexM33
         int index = ExceptionIndex(ExceptionSvCall, nonSecure);
         if (GroupPriorityOf(index) < ExecutionPriority) return EnterException(index, address + 2);
         r[15] = address;
+        hfsr |= HardFaultForced;
         return Fault(ExceptionHardFault, 0);
     }
 }

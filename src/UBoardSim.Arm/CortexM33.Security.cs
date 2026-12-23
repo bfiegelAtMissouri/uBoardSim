@@ -23,6 +23,9 @@ public sealed partial class CortexM33
         /// <summary>CONTROL's banked bits: nPRIV (bit 0) and SPSEL (bit 1).</summary>
         public uint Control;
 
+        /// <summary>FPCCR's banked bits.</summary>
+        public uint FloatingPointState = AutomaticPreservation;
+
         public bool Primask, Faultmask;
         public readonly uint[] MpuBase = new uint[MpuRegionCount], MpuLimit = new uint[MpuRegionCount];
 
@@ -83,7 +86,7 @@ public sealed partial class CortexM33
 
     // SFSR's bits, and SFAR.
     public const uint SecureInvalidEntry = 1u << 0, SecureInvalidSignature = 1u << 1, SecureInvalidReturn = 1u << 2,
-        SecureAttribution = 1u << 3, SecureInvalidTransition = 1u << 4, SecureAddressValid = 1u << 6;
+        SecureAttribution = 1u << 3, SecureInvalidTransition = 1u << 4, SecureLazyStore = 1u << 5, SecureAddressValid = 1u << 6, SecureLazyState = 1u << 7;
     uint sfsr, sfar;
 
     /// <summary>SFSR: the causes of the SecureFaults.</summary>
@@ -237,7 +240,7 @@ public sealed partial class CortexM33
     {
         if (nonSecure && AttributeData(address) is Attribution.Secure or Attribution.NonSecureCallable)
             throw new RefusedAccess(ExceptionSecureFault, SecureAttribution | SecureAddressValid, address);
-        var (readable, writable, _, _) = MpuPermissions(bank, address, Privileged && !unprivilegedAccess, 0 > ExecutionPriority);
+        var (readable, writable, _, _) = MpuPermissions(bank, address, Privileged && !unprivilegedAccess, RequestsNegativePriority(nonSecure));
         const uint dataViolation = 1u << 1, addressValid = 1u << 7;
         if (!(write ? writable : readable)) throw new RefusedAccess(ExceptionMemManage, dataViolation | addressValid, address);
     }
@@ -260,7 +263,7 @@ public sealed partial class CortexM33
         if (!nonSecure && Attribution.NonSecure == attribution)
             throw new RefusedAccess(ExceptionSecureFault, SecureInvalidTransition, null);
         const uint instructionViolation = 1u << 0;
-        if (!MpuPermissions(bank, address, Privileged, 0 > ExecutionPriority).Execute)
+        if (!MpuPermissions(bank, address, Privileged, RequestsNegativePriority(nonSecure)).Execute)
             throw new RefusedAccess(ExceptionMemManage, instructionViolation, null);
         checkedBlock = address >> BlockBits;
     }
@@ -331,6 +334,7 @@ public sealed partial class CortexM33
         if (link)
         {
             uint frame = r[13] - 8;
+            CheckStackLimit(13, frame);
             Store32(frame, (address + 2) | 1);
             Store32(frame + 4, (uint)Ipsr | (0 != (floatingPointControl & SecureFloatingPointActive) ? FrameSecureFloatingPoint : 0));
             r[13] = frame;
@@ -375,39 +379,4 @@ public sealed partial class CortexM33
         SwitchState(false);
         return 1;
     }
-
-    /// <summary>VLSTM and VLLDM: around a call to a Non-secure function, they save the Secure state's floating-point
-    /// registers at the address in <paramref name="rn"/> and clear them, and load them again. They do nothing when the
-    /// Secure state has no floating-point context. The registers are stored at once, not lazily.</summary>
-    int SaveOrLoadSecureFloatingPoint(uint address, ushort first, int rn, bool load)
-    {
-        if (nonSecure) return Undefined(address, first);
-        if (0 == (floatingPointControl & SecureFloatingPointActive)) return 1;
-        uint target = r[rn];
-        if (0 != (target & 7)) throw new UnalignedAccess();
-        const uint statusOffset = 0x40, upperOffset = 0x48;
-        int registers = StacksUpperRegisters ? 32 : 16;
-        for (int i = 0; registers > i; ++i)
-        {
-            uint place = target + 4 * (uint)i + (16 <= i ? upperOffset - statusOffset : 0);
-            if (load) s[i] = Load32(place);
-            else
-            {
-                Store32(place, s[i]);
-                s[i] = 0;
-            }
-        }
-        if (load) fpscr = Load32(target + statusOffset);
-        else
-        {
-            Store32(target + statusOffset, fpscr);
-            fpscr = 0;
-        }
-        if (load) floatingPointControl |= FloatingPointActive;
-        else floatingPointControl &= ~FloatingPointActive;
-        return registers + 1;
-    }
-
-    /// <summary>FPCCR.TS: the Secure state's S16 to S31 are stacked and cleared like the others.</summary>
-    bool StacksUpperRegisters => 0 != (fpccr & (1u << 26));
 }

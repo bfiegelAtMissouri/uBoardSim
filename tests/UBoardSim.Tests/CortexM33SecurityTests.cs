@@ -12,7 +12,7 @@ namespace UBoardSim.Tests;
 /// in the Secure state with memory divided by the SAU: Secure RAM from 0x20000000, a Non-secure callable block at
 /// 0x20002000, and Non-secure RAM from 0x20004000 to 0x20007FFF.
 /// </summary>
-public class CortexM33SecurityTests
+public partial class CortexM33SecurityTests
 {
     const uint SecureCode = 0x2000_0100, SecureHandlers = 0x2000_1000, Gateway = 0x2000_2000, SecureScratch = 0x2000_3000,
         SecureStack = 0x2000_3F00, NonSecureVectors = 0x2000_4000, NonSecureHandlers = 0x2000_5000, NonSecureCode = 0x2000_6000,
@@ -359,7 +359,7 @@ public class CortexM33SecurityTests
         Assert.Equal(CortexM33.FaultNoCoprocessor, core.FaultStatus.Configurable);
     }
 
-    [Fact(DisplayName = "Cortex-M33 security: VLSTM saves and clears the Secure floating-point registers, and VLLDM brings them back")]
+    [Fact(DisplayName = "Cortex-M33 security: the Secure floating-point registers go where VLSTM said when the Non-secure state uses the FPU, and VLLDM brings them back")]
     public void SecureFloatingPointAroundCall()
     {
         const uint area = SecureStack - 0x100;
@@ -370,13 +370,15 @@ public class CortexM33SecurityTests
         core.SetRegister(1, 0x3F80_0000);
         Run("00EE101A");                                    // vmov s0, r1
         Assert.Equal(0xCu, core.Control);
+        Poke(FloatingPointContextControl, Peek(FloatingPointContextControl) | 1u << 26);     // TS
         Run("20EC000A");
-        Assert.Equal(0x3F80_0000u, bus.Read32(area));
-        Assert.Equal(0u, core.GetSingle(0));
+        Assert.Equal(0u, bus.Read32(area));                 // only reserved so far
         Assert.Equal(8u, core.Control);
         EnterNonSecure();
         Assert.Equal(0u, core.Control);
-        Step("00EE101A");
+        Step("00EE901A");                                   // vmov s1, r1 stores and clears them first
+        Assert.Equal(0x3F80_0000u, bus.Read32(area));
+        Assert.Equal(0u, core.GetSingle(0));
         Assert.Equal(4u, core.Control);                     // SFPA is not the Non-secure state's to see
         Step(Return);
         core.SetRegister(0, area);

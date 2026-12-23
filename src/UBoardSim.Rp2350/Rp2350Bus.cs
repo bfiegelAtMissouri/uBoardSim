@@ -21,7 +21,7 @@ namespace UBoardSim.Rp2350;
 /// their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000 clear), including the boot RAM and its registers, the
 /// OTP data windows, and the USB RAM; and SIO at 0xD0000000 (and, for the Secure state, the Non-secure bank at 0xD0020000), which
 /// <see cref="CoreBus"/> gives each core its own view of. The private peripheral bus beyond what the core handles
-/// itself reads as 0 and ignores writes. An 8 or 16-bit write to a peripheral writes the byte or
+/// itself has the core's EPPB registers, and otherwise reads as 0 and ignores writes. An 8 or 16-bit write to a peripheral writes the byte or
 /// halfword to every lane of the word. An address with nothing behind it faults.
 /// </summary>
 public sealed class Rp2350Bus
@@ -43,6 +43,9 @@ public sealed class Rp2350Bus
 
     /// <summary>ACCESSCTRL.</summary>
     public Accessctrl AccessControl { get; } = new();
+
+    /// <summary>Each Cortex-M33's EPPB registers.</summary>
+    public ExternalPrivateBus[] PrivateBuses { get; } = [new(), new()];
     readonly Dictionary<uint, IRpDevice> devices = [];
 
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
@@ -162,7 +165,8 @@ public sealed class Rp2350Bus
             return access.NonSecure && device is ISecurityFilter filter ? value & filter.NonSecureBits(deviceOffset) : value;
         }
         // The private peripheral bus outside the core's own System Control Space (including its non-secure alias).
-        if (0xE000_0000 == (address & 0xF000_0000)) return 0;
+        if (0xE000_0000 == (address & 0xF000_0000))
+            return ReachesPrivateBus(access, address, false) ? PrivateBuses[access.Core].Read(address & 0xFFC) : 0;
         throw new ArmBusException(address);
     }
 
@@ -228,8 +232,21 @@ public sealed class Rp2350Bus
             }
             return;
         }
-        if (0xE000_0000 == (address & 0xF000_0000)) return;
+        if (0xE000_0000 == (address & 0xF000_0000))
+        {
+            if (!ReachesPrivateBus(access, address, true)) return;
+            InterruptsDirty = true;
+            PrivateBuses[access.Core].Write(address & 0xFFC, value);
+            return;
+        }
         throw new ArmBusException(address, true);
+    }
+
+    /// <summary>Whether an access is a core's to its own EPPB registers, which unprivileged code may not make.</summary>
+    static bool ReachesPrivateBus(BusAccess access, uint address, bool write)
+    {
+        if (access.Dma || !ExternalPrivateBus.Contains(address)) return false;
+        return access.Privileged ? true : throw new ArmBusException(address, write);
     }
 
     public byte Read8(BusAccess access, uint address)

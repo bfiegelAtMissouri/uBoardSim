@@ -464,6 +464,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             if (!riscV[c])
             {
                 Cores[c].SetInterruptLines(lines);
+                if (Bus.PrivateBuses[c].RaisesNmi(lines[0] | (ulong)lines[1] << 32)) Cores[c].RaiseNmi();
                 continue;
             }
             RiscVCsrs[c].Interrupts.SetLines(lines[0] | (ulong)lines[1] << 32);

@@ -11,11 +11,11 @@ namespace UBoardSim.Arm;
 /// An Arm Cortex-M33 core (Armv8-M Mainline with the DSP extension and the single-precision floating-point unit),
 /// with the Security Extension: the Thumb instruction set with its 32-bit encodings and IT blocks; the Secure and
 /// Non-secure states, which the core starts in the first of; the floating-point registers and FPSCR; the main and process stack
-/// pointers with their limit registers (kept, not checked); PRIMASK, BASEPRI, and FAULTMASK; the exception model with
-/// configurable fault handlers, priority grouping, and the extended stack frame for floating-point context (saved at
-/// once, not lazily); the NVIC, SysTick, and system control block; and the generic coprocessor instructions, which go
-/// to the chip's <see cref="IArmCoprocessor"/>s. The instructions' fetches and data accesses are checked against the
-/// memory's security attribution and the MPU; exception stacking is not.
+/// pointers with their limits; PRIMASK, BASEPRI, and FAULTMASK; the exception model with
+/// configurable fault handlers, priority grouping, and the extended stack frame for floating-point context (stored
+/// lazily); the NVIC, SysTick, and system control block; and the generic coprocessor instructions, which go
+/// to the chip's <see cref="IArmCoprocessor"/>s. The instructions' fetches and data accesses, and the exceptions' accesses
+/// to the stacks, are checked against the memory's security attribution and the MPU.
 /// <para>
 /// Cycles follow measurements on an RP2350 running from SRAM (tools/measurements/rp2350_timing and rp2350_timing2; the
 /// Cortex-M33 manual does not list instruction timing). An instruction takes 1 cycle, except: a taken branch (B,
@@ -128,7 +128,6 @@ public sealed partial class CortexM33
     const uint SevOnPend = 0x10;
 
     uint hfsr, bfar, nsacr;
-    uint fpccr = 0xC000_0004;
     readonly Dictionary<uint, uint> otherScs = [];
 
     // Floating point.
@@ -244,7 +243,7 @@ public sealed partial class CortexM33
         sauControl = sauRegionNumber = 0;
         Array.Clear(sauBase);
         Array.Clear(sauLimit);
-        fpccr = 0xC000_0004;
+        fpccr = SharedFloatingPointReset;
         secureBank = new SecurityBank();
         nonSecureBank = new SecurityBank();
         nonSecure = false;
@@ -452,6 +451,12 @@ public sealed partial class CortexM33
             ForgetPairing();
             return Tick(Fault(ExceptionUsageFault, FaultNoCoprocessor)) + fetchCycles;
         }
+        catch (InstructionAbandoned)
+        {
+            r[15] = pc;
+            ForgetPairing();
+            return Tick(1) + fetchCycles;
+        }
     }
 
     void SetPending(int exception)
@@ -510,245 +515,6 @@ public sealed partial class CortexM33
                 if (0 != (of.SysTickControl & 2)) SetPending(ExceptionIndex(ExceptionSysTick, ReferenceEquals(of, nonSecureBank)));
             }
         }
-    }
-
-    /// <summary>A fault of kind <paramref name="exception"/>, recorded in the status register of its state (the present one, or
-    /// the Secure state with <paramref name="toSecure"/>): taken if its handler is enabled and can preempt, else escalated
-    /// to HardFault; lockup if HardFault cannot preempt either. A fault of an exception's return has the return's
-    /// <paramref name="excReturn"/> and stacks nothing. Returns the cycles used.</summary>
-    int Fault(int exception, uint status, uint? address = null, bool toSecure = false, uint? excReturn = null)
-    {
-        bool ofNonSecure = nonSecure && !toSecure;
-        var of = ofNonSecure ? nonSecureBank : secureBank;
-        switch (exception)
-        {
-            case ExceptionBusFault:
-                secureBank.Cfsr |= status;
-                if (address is uint busAddress) bfar = busAddress;
-                break;
-            case ExceptionSecureFault:
-                sfsr |= status;
-                if (address is uint secureAddress) sfar = secureAddress;
-                break;
-            default:
-                of.Cfsr |= status;
-                if (ExceptionMemManage == exception && address is uint memoryAddress) of.Mmfar = memoryAddress;
-                break;
-        }
-        int Take(int index) => excReturn is uint value ? TakeException(index, value, true) : EnterException(index, r[15]);
-        int faultIndex = ExceptionIndex(exception, ofNonSecure);
-        if (Enabled(faultIndex) && GroupPriorityOf(faultIndex) < ExecutionPriority) return Take(faultIndex);
-        // A HardFault goes to the Secure state, unless AIRCR.BFHFNMINS gives the Non-secure state its own.
-        bool hardNonSecure = FaultsTargetNonSecure && (TargetsNonSecure(faultIndex) || (ExceptionHardFault == exception && ofNonSecure));
-        int hardFault = ExceptionIndex(ExceptionHardFault, hardNonSecure);
-        if (GroupPriorityOf(hardFault) < ExecutionPriority)
-        {
-            hfsr |= 1u << 30;
-            return Take(hardFault);
-        }
-        LockedUp = true;
-        return 1;
-    }
-
-    // EXC_RETURN: the state of the exception (ES, set for Secure), the stack pointer and the mode to return to, the frame's type
-    // (clear with floating-point context), whether the callee-saved registers follow the usual rules (DCRS, clear when they
-    // are on the Secure stack), and the state to return to (S, set for Secure).
-    const uint ReturnExceptionSecure = 1u << 0, ReturnReserved = 1u << 1, ReturnProcessStack = 1u << 2, ReturnThread = 1u << 3,
-        ReturnBasicFrame = 1u << 4, ReturnDefaultRegisters = 1u << 5, ReturnSecure = 1u << 6, ReturnOnes = 0xFFFF_FF80;
-
-    // The additional state context on the Secure stack: a signature, a reserved word, and r4 to r11.
-    const uint AdditionalContextSize = 0x28, ContextSignature = 0xFEFA_125A;
-
-    // The stacked xPSR: SFPA of the Secure state, and whether the frame was moved to align it.
-    const uint FrameSecureFloatingPoint = 1u << 20, FrameRealigned = 1u << 9;
-
-    /// <summary>Stacks the context, with <paramref name="returnAddress"/> as the stacked PC, and starts the handler of
-    /// the exception at <paramref name="exception"/> in the arrays. Returns the cycles used.</summary>
-    int EnterException(int exception, uint returnAddress)
-    {
-        exclusiveSet = false;
-        bool floatingPoint = 0 != (Control & FloatingPointActive);
-        bool upperRegisters = floatingPoint && !nonSecure && StacksUpperRegisters;
-        uint size = upperRegisters ? 0xA8u : floatingPoint ? 0x68u : 0x20u;
-        uint sp = r[13];
-        bool realign = 0 != (sp & 4);
-        uint frame = (sp - size) & ~7u;
-        uint xpsr = (Xpsr & ~FrameRealigned) | (realign ? FrameRealigned : 0)
-            | (0 != (Control & SecureFloatingPointActive) ? FrameSecureFloatingPoint : 0);
-        try
-        {
-            bus.Write32(frame, r[0]);
-            bus.Write32(frame + 4, r[1]);
-            bus.Write32(frame + 8, r[2]);
-            bus.Write32(frame + 12, r[3]);
-            bus.Write32(frame + 16, r[12]);
-            bus.Write32(frame + 20, r[14]);
-            bus.Write32(frame + 24, returnAddress);
-            bus.Write32(frame + 28, xpsr);
-            if (floatingPoint)
-            {
-                for (int i = 0; 16 > i; ++i) bus.Write32(frame + 32 + 4 * (uint)i, s[i]);
-                bus.Write32(frame + 96, fpscr);
-                for (int i = 16; upperRegisters && 32 > i; ++i) bus.Write32(frame + 40 + 4 * (uint)i, s[i]);
-            }
-        }
-        catch (ArmBusException)
-        {
-            if (ExceptionNumber(exception) is ExceptionHardFault or ExceptionNmi)
-            {
-                LockedUp = true;
-                return 1;
-            }
-        }
-        r[13] = frame;
-        uint excReturn = ReturnOnes | ReturnDefaultRegisters | (nonSecure ? 0 : ReturnSecure) | (floatingPoint ? 0 : ReturnBasicFrame)
-            | (HandlerMode ? 0 : ReturnThread);
-        return TakeException(exception, excReturn, false);
-    }
-
-    /// <summary>Starts a handler once the context is on the stack. With <paramref name="afterReturn"/>, in place of the
-    /// return from another exception with that <paramref name="excReturn"/>.</summary>
-    int TakeException(int exception, uint excReturn, bool afterReturn)
-    {
-        bool toNonSecure = TargetsNonSecure(exception), backgroundSecure = 0 != (excReturn & ReturnSecure);
-        bool floatingPoint = 0 == (excReturn & ReturnBasicFrame);
-        if (backgroundSecure)
-        {
-            bool stacked = afterReturn && 0 == (excReturn & ReturnExceptionSecure);
-            if (toNonSecure && !stacked)
-            {
-                // A Non-secure handler must not see the Secure code's registers.
-                uint frame = r[13] - AdditionalContextSize;
-                try
-                {
-                    bus.Write32(frame, ContextSignature | (floatingPoint ? 0u : 1));
-                    for (int i = 4; 12 > i; ++i) bus.Write32(frame + 8 + 4 * (uint)(i - 4), r[i]);
-                }
-                catch (ArmBusException)
-                {
-                    LockedUp = true;
-                    return 1;
-                }
-                r[13] = frame;
-                Array.Clear(r, 4, 8);
-                if (floatingPoint)
-                {
-                    Array.Clear(s, 0, StacksUpperRegisters ? 32 : 16);
-                    fpscr = 0;
-                }
-            }
-            if (toNonSecure) excReturn |= ReturnDefaultRegisters;
-            else if (stacked) excReturn &= ~ReturnDefaultRegisters;
-        }
-        if (toNonSecure && backgroundSecure)
-        {
-            Array.Clear(r, 0, 4);
-            r[12] = 0;
-            SetApsr(0, true);
-        }
-        SaveStackPointer();
-        nonSecure = toNonSecure;
-        bank = nonSecure ? nonSecureBank : secureBank;
-        excReturn &= ~(ReturnExceptionSecure | ReturnProcessStack);
-        if (!toNonSecure) excReturn |= ReturnExceptionSecure;
-        if (0 != (bank.Control & 2)) excReturn |= ReturnProcessStack;
-        bank.Control &= ~2u;
-        Ipsr = ExceptionNumber(exception);
-        AccessRulesChanged();
-        LoadStackPointer();
-        r[14] = excReturn;
-        floatingPointControl = 0;
-        itState = 0;
-        pending[exception] = false;
-        active[exception] = true;
-        eventRegister = true;
-        uint handler;
-        try
-        {
-            handler = bus.Read32(Vtor + 4 * (uint)Ipsr);
-        }
-        catch (ArmBusException)
-        {
-            LockedUp = true;
-            return 1;
-        }
-        flowChanged = true;
-        r[15] = handler & ~1u;
-        return EntryCycles;
-    }
-
-    /// <summary>Returns from an exception to the context EXC_RETURN <paramref name="excReturn"/> names. Returns the
-    /// added cycles.</summary>
-    int ReturnFromException(uint excReturn)
-    {
-        // Exception return, like entry, clears the local exclusive monitor.
-        exclusiveSet = false;
-        mayHavePending = true;
-        int index = ExceptionIndex(Ipsr, nonSecure);
-        bool wasActive = active[index];
-        active[index] = false;
-        if (nonSecure && ReturnDefaultRegisters != (excReturn & (ReturnExceptionSecure | ReturnDefaultRegisters)))
-            return Fault(ExceptionSecureFault, SecureInvalidReturn, null, true, excReturn);
-        if (!wasActive || ReturnOnes != (excReturn & (ReturnOnes | ReturnReserved)))
-            return Fault(ExceptionUsageFault, FaultInvalidPc, null, false, excReturn);
-        bool exceptionSecure = !nonSecure && 0 != (excReturn & ReturnExceptionSecure);
-        var exceptionBank = exceptionSecure ? secureBank : nonSecureBank;
-        if (ExceptionNmi != Ipsr) exceptionBank.Faultmask = false;
-        bool toThread = 0 != (excReturn & ReturnThread), toSecure = 0 != (excReturn & ReturnSecure);
-        bool floatingPoint = 0 == (excReturn & ReturnBasicFrame);
-        SaveStackPointer();
-        exceptionBank.Control = (exceptionBank.Control & ~2u) | (0 != (excReturn & ReturnProcessStack) ? 2u : 0);
-        int handler = Ipsr;
-        bool handlerNonSecure = nonSecure;
-        nonSecure = !toSecure;
-        bank = nonSecure ? nonSecureBank : secureBank;
-        // Only whether IPSR is 0 matters until it is unstacked.
-        Ipsr = toThread ? 0 : handler;
-        AccessRulesChanged();
-        LoadStackPointer();
-        if (toSecure && (!exceptionSecure || 0 == (excReturn & ReturnDefaultRegisters)))
-        {
-            uint context = r[13];
-            if ((ContextSignature | (floatingPoint ? 0u : 1)) != bus.Read32(context))
-            {
-                // The frame stays where it is, and the SecureFault takes the place of the return.
-                (Ipsr, nonSecure) = (handler, handlerNonSecure);
-                AccessRulesChanged();
-                LoadStackPointer();
-                return Fault(ExceptionSecureFault, SecureInvalidSignature, null, true, excReturn);
-            }
-            for (int i = 4; 12 > i; ++i) r[i] = bus.Read32(context + 8 + 4 * (uint)(i - 4));
-            r[13] = context + AdditionalContextSize;
-        }
-        uint frame = r[13];
-        r[0] = bus.Read32(frame);
-        r[1] = bus.Read32(frame + 4);
-        r[2] = bus.Read32(frame + 8);
-        r[3] = bus.Read32(frame + 12);
-        r[12] = bus.Read32(frame + 16);
-        r[14] = bus.Read32(frame + 20);
-        flowChanged = true;
-        r[15] = bus.Read32(frame + 24) & ~1u;
-        uint xpsr = bus.Read32(frame + 28);
-        uint size = 0x20;
-        if (floatingPoint)
-        {
-            bool upperRegisters = toSecure && StacksUpperRegisters;
-            for (int i = 0; 16 > i; ++i) s[i] = bus.Read32(frame + 32 + 4 * (uint)i);
-            fpscr = bus.Read32(frame + 96);
-            for (int i = 16; upperRegisters && 32 > i; ++i) s[i] = bus.Read32(frame + 40 + 4 * (uint)i);
-            size = upperRegisters ? 0xA8u : 0x68;
-        }
-        floatingPointControl = (floatingPoint ? FloatingPointActive : 0)
-            | (toSecure && 0 != (xpsr & FrameSecureFloatingPoint) ? SecureFloatingPointActive : 0);
-        r[13] = frame + size + (0 != (xpsr & FrameRealigned) ? 4u : 0);
-        SetApsr(xpsr, true);
-        itState = ((xpsr >> 25) & 3) | ((xpsr >> 10) & 0x3F) << 2;
-        keepItState = true;
-        Ipsr = toThread ? 0 : (int)(xpsr & 0x1FF);
-        SetInterruptLines(interruptLines);
-        if (toThread && 0 != (exceptionBank.Scr & 2)) Sleeping = true;
-        return ReturnCycles;
     }
 
     /// <summary>A branch that interworks (BX, BLX, POP, LDR to PC): an EXC_RETURN value in handler mode returns from
@@ -1057,7 +823,7 @@ public sealed partial class CortexM33
             case 0xDE8: return sfar;
             case 0xD88: return cpacr;
             case 0xD8C: return scsNonSecure ? 0 : nsacr;
-            case 0xF34: return fpccr;
+            case 0xF34: return ReadFpccr();
             case 0xF38: return fpcar;
             case 0xF3C: return fpdscr;
             // MVFR0, MVFR1, MVFR2: single precision, square root, divide, FMA, and the v8 additions.
@@ -1134,7 +900,7 @@ public sealed partial class CortexM33
                 if (resets) SystemResetRequested?.Invoke();
                 break;
             case 0xD10: scr = value & (scsNonSecure ? 0x16u : 0x1E); break;
-            case 0xD14: ccr = (value & 0x0007_031A) | 0x200; break;
+            case 0xD14: ccr = (value & 0x0007_071A) | 0x200; break;
             case 0xD18: SetPriorityWord(4, value, lanes & 0xFFFF_FFFF); mayHavePending = true; break;
             case 0xD1C: SetPriorityWord(8, value, lanes); mayHavePending = true; break;
             case 0xD20: SetPriorityWord(12, value, lanes); mayHavePending = true; break;
@@ -1176,7 +942,7 @@ public sealed partial class CortexM33
             case 0xF00:
                 if (ExternalInterrupts > (int)(value & 0x1FF) && Controls(ExternalBase + (int)(value & 0x1FF), scsNonSecure)) SetPending(ExternalBase + (int)(value & 0x1FF));
                 break;
-            case 0xF34: fpccr = value; break;
+            case 0xF34: WriteFpccr(value); break;
             case 0xF38: fpcar = value & ~7u; break;
             case 0xF3C: fpdscr = value & 0x07C0_0000; break;
             default: otherScs[offset] = value; break;

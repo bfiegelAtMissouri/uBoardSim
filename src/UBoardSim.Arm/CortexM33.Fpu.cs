@@ -28,17 +28,6 @@ public sealed partial class CortexM33
 
     uint RoundingMode => (fpscr >> 22) & 3;
 
-    /// <summary>Marks the floating-point context active (CONTROL.FPCA, and SFPA in the Secure state), so exceptions stack it. A
-    /// new context starts with the state's FPDSCR.</summary>
-    void UseFloatingPoint()
-    {
-        const uint automatic = 0x8000_0000;
-        uint active = nonSecure ? FloatingPointActive : FloatingPointActive | SecureFloatingPointActive;
-        if (0 == (fpccr & automatic) || active == (floatingPointControl & active)) return;
-        floatingPointControl |= active;
-        fpscr = fpdscr;
-    }
-
     static bool IsNaN(uint bits) => 0x7F80_0000 == (bits & 0x7F80_0000) && 0 != (bits & 0x7F_FFFF);
 
     static bool IsSignalingNaN(uint bits) => IsNaN(bits) && 0 == (bits & 0x40_0000);
@@ -550,13 +539,15 @@ public sealed partial class CortexM33
         int count = second & 0xFF;
         if (0 == count || 32 < firstRegister + count) return Undefined(address, first);
         uint start = add ? r[rn] : r[rn] - imm;
+        uint end = add ? start + imm : start;
+        if (writeBack) CheckStackLimit(rn, end);
         for (int i = 0; count > i; ++i)
         {
             uint target = start + 4 * (uint)i;
             if (load) s[firstRegister + i] = LoadAligned32(target);
             else StoreAligned32(target, s[firstRegister + i]);
         }
-        if (writeBack) r[rn] = add ? r[rn] + imm : r[rn] - imm;
+        if (writeBack) r[rn] = end;
         return count;
     }
 
