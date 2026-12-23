@@ -15,7 +15,10 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// (CHAIN_TO); at the end it raises its interrupt (or, with IRQ_QUIET, a null trigger does) and starts the channel it
 /// chains to. On the RP2350, TRANS_COUNT's MODE can make a channel start itself again at the end, or never end. The
 /// sniffer computes CRC-32, CRC-16-CCITT, XOR parity, or a sum over one channel's data. A bus error stops the channel
-/// with READ_ERROR or WRITE_ERROR set. Transfers take one cycle of clk_sys each, the channels taking turns (high
+/// with READ_ERROR or WRITE_ERROR set. Clearing CTRL.EN pauses a running channel, which stays BUSY. Each channel counts the
+/// requests of its DREQ, up to 63, whether it runs or not; a start clears the count, and a channel resumed after a pause
+/// makes the transfers it counted at once (measured on a Pico 2 W, tools/measurements/rp2350_shared). DBG_CTDREQ reads the count
+/// for the DREQs that pulse (PWM wraps and timers) and 0 for a FIFO's, whose level is read instead. Transfers take one cycle of clk_sys each, the channels taking turns (high
 /// priority channels first), as many as the cycles of a step allow. The RP2350's security and MPU registers hold what
 /// is written and are not enforced.
 /// </summary>
@@ -30,7 +33,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
     readonly IArmBus bus;
     readonly uint[] readAddress, writeAddress, count, reload, control;
     readonly bool[] busy;
-    readonly int[] credits = new int[64];
+    readonly int[] credits;
     readonly uint[] timers = new uint[4];
     readonly ulong[] timerFractions = new ulong[4];
     readonly uint[] enable, force;
@@ -54,6 +57,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         reload = new uint[Channels];
         control = new uint[Channels];
         busy = new bool[Channels];
+        credits = new int[Channels];
         enable = new uint[rp2350 ? 4 : 2];
         force = new uint[rp2350 ? 4 : 2];
         for (int channel = 0; Channels > channel; ++channel) control[channel] = ChainBits(channel) | TreqBits(DreqPermanent);
@@ -108,7 +112,16 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
 
     public void Pulse(int dreq)
     {
-        if (64 > dreq && CreditLimit > credits[dreq]) ++credits[dreq];
+        Request(dreq, 1);
+    }
+
+    int DreqOf(int channel) => (int)((control[channel] >> TreqShift) & 0x3F);
+
+    void Request(int dreq, ulong pulses)
+    {
+        if (0 == pulses) return;
+        for (int channel = 0; Channels > channel; ++channel)
+            if (dreq == DreqOf(channel)) credits[channel] = (int)Math.Min(CreditLimit, (ulong)credits[channel] + pulses);
     }
 
     /// <summary>Lets channels make up to <paramref name="systemCycles"/> transfers.</summary>
@@ -121,7 +134,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
             ulong total = timerFractions[timer] + x * systemCycles;
             ulong pulses = total / y;
             timerFractions[timer] = total % y;
-            credits[DreqTimer0 + timer] = (int)Math.Min(CreditLimit, credits[DreqTimer0 + timer] + (long)pulses);
+            Request(DreqTimer0 + timer, pulses);
         }
         if (!Active) return;
         ulong budget = systemCycles;
@@ -134,7 +147,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
                 for (int i = 0; Channels > i && 0 < budget; ++i)
                 {
                     int channel = (nextChannel + i) % Channels;
-                    if (0 == (busyMask & (1u << channel)) || highPriority != (0 != (control[channel] & 2))) continue;
+                    if (0 == (busyMask & (1u << channel)) || 0 == (control[channel] & 1) || highPriority != (0 != (control[channel] & 2))) continue;
                     if (!Ready(channel)) continue;
                     Transfer(channel);
                     ++moved;
@@ -148,11 +161,11 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
 
     bool Ready(int channel)
     {
-        int dreq = (int)((control[channel] >> TreqShift) & 0x3F);
+        int dreq = DreqOf(channel);
         if (DreqPermanent == dreq) return true;
-        if (0 < credits[dreq])
+        if (0 < credits[channel])
         {
-            --credits[dreq];
+            --credits[channel];
             return true;
         }
         return DreqTimer0 > dreq && (DreqLevel?.Invoke(dreq) ?? false);
@@ -234,6 +247,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
     {
         if (0 == (control[channel] & 1) || busy[channel]) return;
         SetBusy(channel, true);
+        credits[channel] = 0;
         count[channel] = reload[channel];
         if (0 == (count[channel] & CountMask) && (!rp2350 || 0xF != count[channel] >> 28)) Complete(channel);
     }
@@ -302,7 +316,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         if (0x800 <= offset && 0x800 + Channels * 0x40u > offset)
         {
             int channel = (int)((offset - 0x800) / 0x40);
-            return 0x04 == (offset & 0x3F) ? reload[channel] : 0;
+            return (offset & 0x3F) switch { 0x00 => (uint)credits[channel], 0x04 => reload[channel], _ => 0 };
         }
         uint local = offset - 0x400;
         uint all = (uint)((1L << Channels) - 1);
@@ -391,7 +405,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         if (0x800 <= offset && 0x800 + Channels * 0x40u > offset)
         {
             int channel = (int)((offset - 0x800) / 0x40);
-            if (0 == (offset & 0x3F)) credits[(control[channel] >> TreqShift) & 0x3F] = 0;
+            if (0 == (offset & 0x3F)) credits[channel] = 0;
             return;
         }
         uint local = offset - 0x400;
