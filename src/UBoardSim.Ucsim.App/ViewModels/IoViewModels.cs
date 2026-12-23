@@ -233,8 +233,13 @@ public sealed partial class PeripheralViewModel(string name, bool isOpen, IReadO
     }
 }
 
-/// <summary>An I/O register: its value in hex, and a button for each of its bits (blank where it has none).</summary>
-public sealed partial class PeripheralRegisterViewModel : ObservableObject
+/// <summary>An I/O register of 32 bits, shown on two lines: its name and value, and under them its bits.</summary>
+public sealed class WidePeripheralRegisterViewModel(UBoardSim.Ucsim.Processors.PeripheralRegister register, string hexPrefix, Func<int> read, Action<int> write,
+    Action<string> report) : PeripheralRegisterViewModel(register, hexPrefix, read, write, report);
+
+/// <summary>An I/O register: its value in hex, and a button for each of its bits (blank where it has none; a row of 8 with
+/// none is left out).</summary>
+public partial class PeripheralRegisterViewModel : ObservableObject
 {
     private readonly UBoardSim.Ucsim.Processors.PeripheralRegister register;
     private readonly Func<int> read;
@@ -243,11 +248,14 @@ public sealed partial class PeripheralRegisterViewModel : ObservableObject
     private readonly string hexPrefix;
     private bool refreshing;
 
+    private const int BitsInRow = 8;
+
     public PeripheralRegisterViewModel(UBoardSim.Ucsim.Processors.PeripheralRegister register, string hexPrefix, Func<int> read, Action<int> write, Action<string> report)
     {
         (this.register, this.hexPrefix, this.read, this.write, this.report) = (register, hexPrefix, read, write, report);
-        Bits = 0 == register.Bits.Count ? [] : Enumerable.Range(0, register.Width).Reverse().Select(position =>
-            new PeripheralBitViewModel(register.Bits.FirstOrDefault(bit => position == bit.Position), () => write(register.Inverted(read(), position)))).ToArray();
+        Bits = 0 == register.Bits.Count ? [] : Enumerable.Range(0, register.Width).Reverse()
+            .Where(position => register.Bits.Any(bit => position / BitsInRow == bit.Position / BitsInRow)).Select(position =>
+            new PeripheralBitViewModel(register.Bits.FirstOrDefault(bit => position == bit.Position), position, () => write(register.Inverted(read(), position)))).ToArray();
     }
 
     public string Name => register.Name;
@@ -269,7 +277,7 @@ public sealed partial class PeripheralRegisterViewModel : ObservableObject
         refreshing = true;
         int value = read();
         Text = VariableViewModel.Format(value, register.Width / 8, NumberBase.Hex, hexPrefix);
-        for (int i = 0; Bits.Count > i; ++i) Bits[i].IsSet = 0 != (value >> (Bits.Count - 1 - i) & 1);
+        foreach (var bit in Bits) bit.IsSet = 0 != (value >> bit.Position & 1);
         refreshing = false;
     }
 
@@ -283,8 +291,10 @@ public sealed partial class PeripheralRegisterViewModel : ObservableObject
 }
 
 /// <summary>A bit of an I/O register, a button that inverts it.</summary>
-public sealed partial class PeripheralBitViewModel(UBoardSim.Ucsim.Processors.PeripheralBit? bit, Action invert) : ObservableObject
+public sealed partial class PeripheralBitViewModel(UBoardSim.Ucsim.Processors.PeripheralBit? bit, int position, Action invert) : ObservableObject
 {
+    public int Position { get; } = position;
+
     public string Name { get; } = bit?.Name ?? "";
 
     /// <summary>False where the register has no bit.</summary>

@@ -386,6 +386,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <StackPanel IsVisible="{Binding HasFlags}">
                 <TextBlock Text="{Binding FlagsTitle}" FontWeight="SemiBold" Margin="0,6,0,0" />
                 <ItemsControl ItemsSource="{Binding Flags}">
                   <ItemsControl.ItemsPanel>
@@ -407,6 +408,7 @@
                 </ItemsControl>
                 <TextBlock Classes="header" FontFamily="{StaticResource HelpFont}" TextWrapping="Wrap"
                            Text="↕ set or cleared by the result.  0 always cleared.  1 always set.  – not changed.  ↓ can be cleared, cannot be set." />
+                </StackPanel>
                 </StackPanel>
 
                 <Expander Header="How to write each addressing mode" HorizontalAlignment="Stretch" Margin="0,8,0,0">
@@ -625,7 +627,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,0" IsVisible="{Binding FlagsName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <TextBlock Classes="mono" Text="{Binding FlagsName}" Width="48" VerticalAlignment="Center" />
                 <ItemsControl ItemsSource="{Binding Flags}">
                   <ItemsControl.ItemsPanel>
@@ -655,17 +657,18 @@
               </Grid>
             </Expander.Header>
             <StackPanel>
-              <Grid ColumnDefinitions="110,70,*,Auto" Margin="0,0,0,4">
+              <Grid ColumnDefinitions="110,Auto,*,Auto" Margin="0,0,0,4">
                 <TextBlock Classes="header" Text="name" />
-                <TextBlock Grid.Column="1" Classes="header" Text="addr" />
+                <TextBlock Grid.Column="1" Classes="header" Text="addr" Width="{Binding WatchAddressWidth}" />
                 <TextBlock Grid.Column="2" Classes="header" Text="{Binding WatchValueHeader}" />
               </Grid>
               <ItemsControl ItemsSource="{Binding Variables}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:VariableViewModel">
-                    <Grid ColumnDefinitions="110,70,*,Auto" Margin="0,0,0,2">
+                    <Grid ColumnDefinitions="110,Auto,*,Auto" Margin="0,0,0,2">
                       <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="1" Classes="mono" Text="{Binding AddressText}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Classes="mono" Text="{Binding AddressText}" VerticalAlignment="Center"
+                                 Width="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).WatchAddressWidth}" />
                       <TextBox Grid.Column="2" Classes="mono" Text="{Binding ValueText, UpdateSourceTrigger=LostFocus}"
                                Margin="0,0,6,0" MinHeight="28" Padding="4,2"
                                ToolTip.Tip="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).NumberTip}" />
@@ -679,7 +682,7 @@
                 <TextBox Classes="mono" Text="{Binding NewWatchName}" PlaceholderText="name" Width="90" />
                 <TextBox Classes="mono" Text="{Binding NewWatchAddress}" PlaceholderText="hex address" Width="110" />
                 <ToggleButton Content="Word" IsChecked="{Binding NewWatchIsWord}"
-                              ToolTip.Tip="On: watch 2 bytes (a word). Off: 1 byte." />
+                              ToolTip.Tip="{Binding WordTip}" />
                 <Button Content="Add" Command="{Binding AddWatchCommand}"
                         ToolTip.Tip="Watch a byte or word at any address, until the program is assembled again" />
                 <Button Content="{Binding WatchBaseLabel}" Command="{Binding CycleWatchBaseCommand}"
@@ -725,15 +728,15 @@
               </Grid>
             </Expander.Header>
             <StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+              <WrapPanel ItemSpacing="6" LineSpacing="6" Margin="0,0,0,6">
                 <TextBlock Text="Jump to address" VerticalAlignment="Center" />
                 <ComboBox x:Name="MemorySpaceSelector" ItemsSource="{Binding MemorySpaceNames}" SelectedIndex="{Binding MemorySpaceIndex}"
                           IsVisible="{Binding HasMemorySpaces}" ToolTip.Tip="Which of the processor's memories to show" />
-                <TextBox Classes="mono" Text="{Binding MemoryAddressText}" Width="72" />
+                <TextBox Classes="mono" Text="{Binding MemoryAddressText}" Width="{Binding AddressBoxWidth}" />
                 <Button Content="Go" Command="{Binding GoToMemoryCommand}" />
                 <Button Content="▲" Command="{Binding MemoryPageUpCommand}" ToolTip.Tip="Previous 256 bytes" />
                 <Button Content="▼" Command="{Binding MemoryPageDownCommand}" ToolTip.Tip="Next 256 bytes" />
-              </StackPanel>
+              </WrapPanel>
               <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,6">
                 <CheckBox Content="Decimal" IsChecked="{Binding MemoryDecimal}"
                           ToolTip.Tip="Show the bytes in decimal (0-255) instead of hex. The addresses and the column headings stay in hex. Set takes a decimal value too ($ or % for hex or binary)." />
@@ -745,7 +748,7 @@
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                    <TextBlock Classes="mono header" Text="addr" Width="40" />
+                    <TextBlock Classes="mono header" Text="addr" Width="{Binding MemoryAddressWidth}" />
                     <ItemsControl ItemsSource="{Binding MemoryOffsets}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -765,7 +768,7 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:MemoryRowViewModel">
                         <StackPanel Orientation="Horizontal">
-                          <TextBlock Classes="mono header" Text="{Binding AddressText}" Width="40" />
+                          <TextBlock Classes="mono header" Text="{Binding AddressText}" Width="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).MemoryAddressWidth}" />
                           <ItemsControl ItemsSource="{Binding Cells}">
                             <ItemsControl.ItemsPanel>
                               <ItemsPanelTemplate>
@@ -795,7 +798,7 @@
                          Text="X = no memory mapped. Faded = never written. Red = changed by the last step or run." />
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Text="Set address" VerticalAlignment="Center" />
-                <TextBox Classes="mono" Text="{Binding PokeAddressText}" Width="72" PlaceholderText="0100" />
+                <TextBox Classes="mono" Text="{Binding PokeAddressText}" Width="{Binding AddressBoxWidth}" PlaceholderText="{Binding MemoryAddressText}" />
                 <TextBlock Text="to" VerticalAlignment="Center" />
                 <TextBox Classes="mono" Text="{Binding PokeValueText}" Width="50" PlaceholderText="00"
                          ToolTip.Tip="The value in hex (in decimal with Decimal checked); a leading $ or % enters hex or binary" />
@@ -936,7 +939,39 @@
                     </Panel>
                     </Panel>
                     <ItemsControl ItemsSource="{Binding Registers}" IsVisible="{Binding IsOpen}" Margin="6,0,0,0">
-                      <ItemsControl.ItemTemplate>
+                      <ItemsControl.DataTemplates>
+                        <DataTemplate x:DataType="vm:WidePeripheralRegisterViewModel">
+                          <StackPanel Margin="0,1,0,5">
+                            <Grid ColumnDefinitions="*,96">
+                              <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding Tip}">
+                                <TextBlock Classes="mono" Text="{Binding Name}" TextWrapping="Wrap" />
+                                <TextBlock Classes="header" Text="{Binding Meaning}" TextWrapping="Wrap" FontSize="11" />
+                              </StackPanel>
+                              <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}" MinHeight="0" Padding="4,3"
+                                       VerticalAlignment="Center" ToolTip.Tip="{Binding Tip}" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding Bits}" IsVisible="{Binding HasBits}" Margin="0,1,0,0">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <UniformGrid Columns="8" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PeripheralBitViewModel">
+                                  <Button Command="{Binding InvertCommand}" IsVisible="{Binding Exists}" ToolTip.Tip="{Binding Tip}" Padding="0,1" Margin="1"
+                                          MinHeight="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes.bitset="{Binding IsSet}">
+                                    <StackPanel>
+                                      <TextBlock Text="{Binding Digit}" Classes="mono" HorizontalAlignment="Center" />
+                                      <Viewbox MaxHeight="10" StretchDirection="DownOnly">
+                                        <TextBlock Text="{Binding Name}" FontSize="9" HorizontalAlignment="Center" />
+                                      </Viewbox>
+                                    </StackPanel>
+                                  </Button>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </DataTemplate>
                         <DataTemplate x:DataType="vm:PeripheralRegisterViewModel">
                           <Grid ColumnDefinitions="60,68,*" Margin="0,1">
                             <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding Tip}">
@@ -968,7 +1003,7 @@
                             <TextBlock Grid.Column="2" Classes="header" Text="{Binding Meaning}" IsVisible="{Binding !HasBits}" Margin="8,0,0,0" VerticalAlignment="Center" />
                           </Grid>
                         </DataTemplate>
-                      </ItemsControl.ItemTemplate>
+                      </ItemsControl.DataTemplates>
                     </ItemsControl>
                   </StackPanel>
                 </DataTemplate>

@@ -159,13 +159,15 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 
     // ------------------------------------------------------------------ assembler
 
+    private static readonly GnuDialect Dialect = new(AvrInstructionHelp.Docs.ContainsKey, SemicolonSeparates: false);
+
     public AssembledProgram Assemble(string source)
     {
         var result = Chip.Assemble(source);
         var messagesOf = result.Errors.Select(message => new AssemblerMessage(message.Line, false, message.Text))
             .Concat(result.Warnings.Select(message => new AssemblerMessage(message.Line, true, message.Text)))
             .ToLookup(message => message.LineNumber);
-        var fieldsOf = AvrSourceLine.Split(result.Listing.Select(line => line.Source).ToArray());
+        var fieldsOf = GnuSourceLine.Split(result.Listing.Select(line => line.Source).ToArray(), Dialect);
         var lines = new List<ProgramLine>(result.Listing.Count);
         var lineOfAddress = new Dictionary<int, int>();
         for (int i = 0; result.Listing.Count > i; ++i)
@@ -268,40 +270,9 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     /// <summary>The bytes the List View shows on a row; a longer line goes on in rows below it.</summary>
     private const int BytesPerRow = 4;
 
-    public IReadOnlyList<ListingRow> Listing(AssembledProgram program, string fileName, int tabWidth)
-    {
-        var rows = new List<ListingRow>();
-        foreach (var line in program.Lines)
-        {
-            string Bytes(int from) => string.Join(" ", line.Bytes.Skip(from).Take(BytesPerRow).Select(value => value.ToString("x2", CultureInfo.InvariantCulture)));
-            string address = line.Address is int at ? at.ToString("x4", CultureInfo.InvariantCulture) : "";
-            rows.Add(new ListingRow($"{line.LineNumber,4} {address,-4} {Bytes(0),-11}  {Expanded(line.Source, tabWidth)}", line.LineNumber,
-                line.IsInstruction ? line.Address : null, false, null, line.Cycles));
-            for (int from = BytesPerRow; line.Bytes.Count > from; from += BytesPerRow)
-            {
-                rows.Add(new ListingRow($"     {line.Address + from:x4} {Bytes(from)}", null, null, false, null, null));
-            }
-            foreach (var message in line.Messages)
-            {
-                rows.Add(new ListingRow($"     {(message.IsWarning ? "Warning" : "Error")}: {message.Text}", null, null, true, line.LineNumber, null));
-            }
-        }
-        return rows;
-    }
+    public IReadOnlyList<ListingRow> Listing(AssembledProgram program, string fileName, int tabWidth) => GnuListing.Rows(program, BytesPerRow, 4, tabWidth);
 
-    private static string Expanded(string text, int tabWidth)
-    {
-        var expanded = new StringBuilder();
-        foreach (char c in text)
-        {
-            if ('\t' != c) expanded.Append(c);
-            else expanded.Append(' ', tabWidth - expanded.Length % tabWidth);
-        }
-        return expanded.ToString();
-    }
-
-    public string ListingText(AssembledProgram program, string fileName) =>
-        string.Join("\n", Listing(program, fileName, 8).Select(row => row.Text.TrimEnd())) + "\n";
+    public string ListingText(AssembledProgram program, string fileName) => GnuListing.Text(Listing(program, fileName, 8));
 
     public string? ObjectText(AssembledProgram program) => program.Success ? Native(program).ToIntelHex() : null;
 

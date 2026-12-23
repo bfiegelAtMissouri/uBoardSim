@@ -146,11 +146,11 @@ public sealed class ExerciseChecker
     private static readonly Regex HeaderLine = new(@"^\s*\*", RegexOptions.Compiled);
     private static readonly Regex Border = new(@"^\s*\*{5,}\s*$", RegexOptions.Compiled);
 
-    private static readonly Regex GnuHeaderLine = new(@"^\s*(;+|//+|/\*+|\*+/?)", RegexOptions.Compiled);
+    private static readonly Regex GnuHeaderLine = new(@"^\s*(;+|//+|/\*+|\*+/?|#+(?!\s*(?:include|define|undef|if|ifdef|ifndef|elif|else|endif|error)\b))", RegexOptions.Compiled);
     private static readonly Regex GnuBorder = new(@"^\s*[;/*=#-]{5,}\s*$", RegexOptions.Compiled);
 
     /// <summary>The leading block of comment and blank lines, without what starts a comment: '*', or for a GNU assembler
-    /// ';' or "//", or a /* comment */ over several lines.</summary>
+    /// ';', '#', or "//", or a /* comment */ over several lines.</summary>
     private List<string> HeaderBlock(string source)
     {
         var lines = new List<string>();
@@ -344,7 +344,7 @@ public sealed class ExerciseChecker
     }
 
     private bool EndsSection(string mnemonic) => spec.IsFor68HC11 ? mnemonic.ToUpperInvariant() is "ORG" or "END"
-        : mnemonic.ToLowerInvariant() is ".global" or ".globl" or ".text" or ".data" or ".section" or ".end";
+        : mnemonic.ToLowerInvariant() is ".global" or ".globl" or ".text" or ".data" or ".bss" or ".section" or ".end";
 
     private void CheckSubroutineStatic(AssembledProgram asm, ExerciseReport report)
     {
@@ -499,7 +499,7 @@ public sealed class ExerciseChecker
             var bytes = new List<byte>();
             foreach (var item in ExpandRepeat(text).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
-                int v = ParseNumber(item);
+                long v = ParseNumber(item);
                 for (int k = size - 1; k >= 0; --k) bytes.Add((byte)(v >> (8 * k)));
             }
             result[label] = bytes.ToArray();
@@ -644,14 +644,14 @@ public sealed class ExerciseChecker
 
     private string Hex(byte[] bytes) => 0 == bytes.Length ? "(none)" : Prefix + string.Concat(bytes.Select(b => b.ToString("X2")));
 
-    private static int ParseNumber(string s)
+    private static long ParseNumber(string s)
     {
         s = s.Trim();
-        if (s.StartsWith('$')) return int.Parse(s[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-        if (s.StartsWith('%')) return Convert.ToInt32(s[1..], 2);
-        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return int.Parse(s[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-        if (s.StartsWith("0b", StringComparison.OrdinalIgnoreCase)) return Convert.ToInt32(s[2..], 2);
-        return int.Parse(s, CultureInfo.InvariantCulture);
+        if (s.StartsWith('$')) return long.Parse(s[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        if (s.StartsWith('%')) return Convert.ToInt64(s[1..], 2);
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return long.Parse(s[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        if (s.StartsWith("0b", StringComparison.OrdinalIgnoreCase)) return Convert.ToInt64(s[2..], 2);
+        return long.Parse(s, CultureInfo.InvariantCulture);
     }
 
     // ------------------------------------------------------------------ source patching
@@ -692,32 +692,44 @@ public sealed class ExerciseChecker
         @"^(?<label>[A-Za-z_.][A-Za-z0-9_.$]*):?(?<ws1>[ \t]+)(?<dir>FCB|FDB|EQU|RMB|FCC)(?<ws2>[ \t]+)(?<op>[^ \t,]+(?:,[ \t]*[^ \t,]+)*)(?<rest>.*)$",
         RegexOptions.IgnoreCase);
 
-    private const string GnuOperand = @"(?<op>(?:""[^""]*""|'.'?|(?!//|/\*)[^;""'])*?)(?<rest>\s*(?:(?:;|//|/\*).*)?)$";
+    /// <summary>How the data of a program for a GNU assembler is found in its source. <paramref name="ends"/> has the characters
+    /// that end an operand: ';' starts a comment for the AVR and ends a statement for RISC-V, whose comments start with '#'.
+    /// </summary>
+    private sealed class GnuPatterns(string ends)
+    {
+        private const string Name = "[A-Za-z_.][A-Za-z0-9_.$]*";
 
-    /// <summary>A data line of a GNU assembler program, whose label can be on a line above: NAME: .byte 1, 2.</summary>
-    private static readonly Regex GnuDataLine = new(@"^(?<before>\s*(?:(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*:\s*)?\.(?:byte|word|short|hword|2byte|4byte|int|long|space|skip|zero|ascii|asciz|string)\s+)" + GnuOperand,
-        RegexOptions.IgnoreCase);
+        private readonly string operand = $@"(?<op>(?:""[^""]*""|'.'?|(?!//|/\*)[^{ends}""'])*?)(?<rest>\s*(?:(?:[{ends}]|//|/\*).*)?)$";
 
-    /// <summary>A constant of a GNU assembler program: .equ NAME, 1; NAME = 1; or #define NAME 1.</summary>
-    private static readonly Regex GnuConstant = new(@"^(?<before>\s*(?:\.(?:equ|set)\s+(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*,|(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*=(?!=)|#\s*define\s+(?<label>[A-Za-z_][A-Za-z0-9_]*)(?=\s))\s*)" + GnuOperand,
-        RegexOptions.IgnoreCase);
+        /// <summary>A data line, whose label can be on a line above: NAME: .byte 1, 2.</summary>
+        public Regex DataLine => dataLine ??= new($@"^(?<before>\s*(?:(?<label>{Name})\s*:\s*)?\.(?:byte|half|word|short|hword|2byte|4byte|8byte|int|long|dword|quad|space|skip|zero|ascii|asciz|string)\s+)" + operand,
+            RegexOptions.IgnoreCase);
 
-    private static readonly Regex GnuLabelAlone = new(@"^\s*(?<label>[A-Za-z_.][A-Za-z0-9_.$]*)\s*:\s*(?:(?:;|//|/\*).*)?$");
+        /// <summary>A constant: .equ NAME, 1; NAME = 1; or #define NAME 1.</summary>
+        public Regex Constant => constant ??= new($@"^(?<before>\s*(?:\.(?:equ|set)\s+(?<label>{Name})\s*,|(?<label>{Name})\s*=(?!=)|#\s*define\s+(?<label>[A-Za-z_][A-Za-z0-9_]*)(?=\s))\s*)" + operand,
+            RegexOptions.IgnoreCase);
 
-    private static readonly Regex GnuBlank = new(@"^\s*(?:(?:;|//|/\*).*)?$");
+        public Regex LabelAlone => labelAlone ??= new($@"^\s*(?<label>{Name})\s*:\s*(?:(?:[{ends}]|//|/\*).*)?$");
+
+        public Regex Blank => blank ??= new($@"^\s*(?:(?:[{ends}]|//|/\*).*)?$");
+
+        private Regex? dataLine, constant, labelAlone, blank;
+    }
+
+    private static readonly GnuPatterns SemicolonComments = new(";"), HashComments = new(";#");
 
     /// <summary>Applies a test case to a program for a GNU assembler, as <see cref="Patch"/> does.</summary>
-    private static string PatchGnu(string source, IReadOnlyDictionary<string, string> values, IReadOnlyList<Replacement> replacements)
+    private static string PatchGnu(GnuPatterns patterns, string source, IReadOnlyDictionary<string, string> values, IReadOnlyList<Replacement> replacements)
     {
         var lines = source.Replace("\r", "").Split('\n');
         string above = "";
         for (int i = 0; lines.Length > i; ++i)
         {
-            var data = GnuDataLine.Match(lines[i]);
-            var match = data.Success ? data : GnuConstant.Match(lines[i]);
+            var data = patterns.DataLine.Match(lines[i]);
+            var match = data.Success ? data : patterns.Constant.Match(lines[i]);
             string label = match.Groups["label"].Success ? match.Groups["label"].Value : data.Success ? above : "";
-            if (GnuLabelAlone.Match(lines[i]) is { Success: true } alone) above = alone.Groups["label"].Value;
-            else if (!GnuBlank.IsMatch(lines[i])) above = "";
+            if (patterns.LabelAlone.Match(lines[i]) is { Success: true } alone) above = alone.Groups["label"].Value;
+            else if (!patterns.Blank.IsMatch(lines[i])) above = "";
             if (match.Success && values.TryGetValue(label, out var value))
             {
                 lines[i] = match.Groups["before"].Value + value + match.Groups["rest"].Value;
@@ -729,7 +741,7 @@ public sealed class ExerciseChecker
 
     /// <summary>The program with a test case's data, in the exercise's processor's syntax.</summary>
     private string WithData(string source, IReadOnlyDictionary<string, string> values, List<Replacement> replacements) =>
-        spec.IsFor68HC11 ? Patch(source, values, replacements) : PatchGnu(source, values, replacements);
+        spec.IsFor68HC11 ? Patch(source, values, replacements) : PatchGnu("#" == spec.CommentStart ? HashComments : SemicolonComments, source, values, replacements);
 
     /// <summary>Applies a test case: new operands for labeled data lines, then regular-expression replacements.</summary>
     public static string Patch(string source, IReadOnlyDictionary<string, string> values, IEnumerable<Replacement> replacements)

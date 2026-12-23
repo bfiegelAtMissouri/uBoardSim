@@ -5,11 +5,17 @@ using UBoardSim.Avr;
 
 namespace UBoardSim.Ucsim.Processors;
 
+/// <summary>How a processor's GNU assembler reads a line: what its instructions are, and whether ';' ends a statement and '#'
+/// starts a comment (RISC-V) or ';' starts a comment (AVR).</summary>
+internal sealed record GnuDialect(Func<string, bool> IsInstruction, bool SemicolonSeparates);
+
 /// <summary>
 /// A line of GNU assembler source in its parts: a label with its colon, an instruction or directive (with a
-/// preprocessor directive such as #include), the operands, and comments, among them those that go over several lines.
+/// preprocessor directive such as #include), the operands, and comments, among them those that go over several lines. Of
+/// several statements on a line, the first with an instruction or directive gives <see cref="Mnemonic"/> and
+/// <see cref="Operand"/>.
 /// </summary>
-internal sealed class AvrSourceLine
+internal sealed class GnuSourceLine
 {
     private readonly List<(int Start, int Length, SourceFieldKind Kind)> parts = [];
 
@@ -22,13 +28,13 @@ internal sealed class AvrSourceLine
 
     public string Comment { get; private set; } = "";
 
-    public static IReadOnlyList<AvrSourceLine> Split(IReadOnlyList<string> lines)
+    public static IReadOnlyList<GnuSourceLine> Split(IReadOnlyList<string> lines, GnuDialect dialect)
     {
-        var split = new List<AvrSourceLine>(lines.Count);
+        var split = new List<GnuSourceLine>(lines.Count);
         bool inComment = false;
         foreach (string line in lines)
         {
-            split.Add(Read(line, ref inComment));
+            split.Add(Read(line, dialect, ref inComment));
         }
         return split;
     }
@@ -52,11 +58,12 @@ internal sealed class AvrSourceLine
         return fields;
     }
 
-    private static AvrSourceLine Read(string text, ref bool inComment)
+    private static GnuSourceLine Read(string text, GnuDialect dialect, ref bool inComment)
     {
-        var line = new AvrSourceLine();
-        // Comments first: what is left, with spaces in their place, is the statement.
+        var line = new GnuSourceLine();
+        // Comments first: what is left, with spaces in their place, is the statements.
         var code = text.ToCharArray();
+        var ends = new List<int>();
         var comments = new List<(int Start, int Length)>();
         for (int i = 0; text.Length > i;)
         {
@@ -70,7 +77,13 @@ internal sealed class AvrSourceLine
                 continue;
             }
             char c = text[i];
-            if (';' == c || ('/' == c && text.Length > i + 1 && '/' == text[i + 1]))
+            if (';' == c && dialect.SemicolonSeparates)
+            {
+                ends.Add(i++);
+                continue;
+            }
+            if (';' == c || ('/' == c && text.Length > i + 1 && '/' == text[i + 1])
+                || ('#' == c && dialect.SemicolonSeparates && !string.IsNullOrWhiteSpace(text[..i])))
             {
                 comments.Add((i, text.Length - i));
                 break;
@@ -95,12 +108,38 @@ internal sealed class AvrSourceLine
         {
             Array.Fill(code, ' ', start, length);
         }
-        string statement = new(code);
-        int at = 0;
+        ends.Add(text.Length);
+        int from = 0;
+        foreach (int end in ends)
+        {
+            if (!line.ReadStatement(new string(code, 0, end), from, dialect))
+            {
+                line.Comment = text.Trim();
+                line.parts.Clear();
+                line.parts.Add((0, text.Length, SourceFieldKind.CommentLine));
+                return line;
+            }
+            from = end + 1;
+        }
+        bool alone = 0 == line.parts.Count;
+        foreach (var (start, length) in comments)
+        {
+            line.parts.Add((start, length, alone ? SourceFieldKind.CommentLine : SourceFieldKind.Comment));
+        }
+        line.Comment = string.Join(" ", comments.Select(comment => text.Substring(comment.Start, comment.Length).Trim()));
+        line.parts.Sort((a, b) => a.Start.CompareTo(b.Start));
+        return line;
+    }
+
+    /// <summary>Reads the statement from <paramref name="at"/> to the end of <paramref name="statement"/>; false when it is a
+    /// comment that starts with '#'.</summary>
+    private bool ReadStatement(string statement, int at, GnuDialect dialect)
+    {
         void Skip()
         {
             while (statement.Length > at && char.IsWhiteSpace(statement[at])) ++at;
         }
+        string? mnemonic = null;
         Skip();
         bool directive = statement.Length > at && '#' == statement[at];
         if (directive)
@@ -111,12 +150,10 @@ internal sealed class AvrSourceLine
             while (statement.Length > at && char.IsAsciiLetter(statement[at])) ++at;
             if (statement[word..at] is not ("include" or "define" or "undef" or "if" or "ifdef" or "ifndef" or "elif" or "else" or "endif" or "error"))
             {
-                line.Comment = text.Trim();
-                line.parts.Add((0, text.Length, SourceFieldKind.CommentLine));
-                return line;
+                return false;
             }
-            line.Mnemonic = "#" + statement[word..at];
-            line.parts.Add((hash, at - hash, SourceFieldKind.Directive));
+            mnemonic = "#" + statement[word..at];
+            parts.Add((hash, at - hash, SourceFieldKind.Directive));
         }
         while (!directive && statement.Length > at)
         {
@@ -128,8 +165,8 @@ internal sealed class AvrSourceLine
             {
                 break;
             }
-            line.Label ??= statement[at..end];
-            line.parts.Add((at, colon + 1 - at, SourceFieldKind.Label));
+            Label ??= statement[at..end];
+            parts.Add((at, colon + 1 - at, SourceFieldKind.Label));
             at = colon + 1;
             Skip();
         }
@@ -137,24 +174,20 @@ internal sealed class AvrSourceLine
         {
             int start = at;
             while (statement.Length > at && !char.IsWhiteSpace(statement[at])) ++at;
-            line.Mnemonic = statement[start..at];
-            line.parts.Add((start, at - start, AvrInstructionHelp.Docs.ContainsKey(line.Mnemonic) ? SourceFieldKind.Instruction
-                : '.' == line.Mnemonic[0] || statement[at..].TrimStart().StartsWith('=') ? SourceFieldKind.Directive : SourceFieldKind.Unknown));
+            mnemonic = statement[start..at];
+            parts.Add((start, at - start, dialect.IsInstruction(mnemonic) ? SourceFieldKind.Instruction
+                : '.' == mnemonic[0] || statement[at..].TrimStart().StartsWith('=') ? SourceFieldKind.Directive : SourceFieldKind.Unknown));
         }
         Skip();
         string operand = statement[Math.Min(at, statement.Length)..].TrimEnd();
         if (0 < operand.Length)
         {
-            line.Operand = operand;
-            line.parts.Add((at, operand.Length, SourceFieldKind.Operand));
+            parts.Add((at, operand.Length, SourceFieldKind.Operand));
         }
-        bool alone = 0 == line.parts.Count;
-        foreach (var (start, length) in comments)
+        if (null == Mnemonic && null != mnemonic)
         {
-            line.parts.Add((start, length, alone ? SourceFieldKind.CommentLine : SourceFieldKind.Comment));
+            (Mnemonic, Operand) = (mnemonic, operand);
         }
-        line.Comment = string.Join(" ", comments.Select(comment => text.Substring(comment.Start, comment.Length).Trim()));
-        line.parts.Sort((a, b) => a.Start.CompareTo(b.Start));
-        return line;
+        return true;
     }
 }

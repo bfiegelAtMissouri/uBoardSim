@@ -55,7 +55,7 @@ public class MainViewTests
         });
     }
 
-    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P, then the ESP32-C3 as coming next, and names the processor in the title and About")]
+    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P and the ESP32-C3, then the RP2040 as coming next, and names the processor in the title and About")]
     public void ProcessorSelector()
     {
         Gui.Run((window, vm) =>
@@ -64,7 +64,7 @@ public class MainViewTests
             Assert.True(selector.IsEffectivelyVisible);
             Assert.Equal(0, selector.SelectedIndex);
             Assert.Equal("68HC11", vm.ProcessorName);
-            Assert.Equal(["68HC11", "ATmega328P (AVR)", "ESP32-C3 (RISC-V), coming next", "RP2040 (Cortex-M0+), planned"],
+            Assert.Equal(["68HC11", "ATmega328P (AVR)", "ESP32-C3 (RISC-V)", "RP2040 (Cortex-M0+), coming next"],
                 vm.ProcessorChoices.Select(c => c.Text));
             Assert.Contains("(68HC11)", vm.WindowTitle);
             Assert.Contains("(68HC11)", window.Title);
@@ -79,16 +79,16 @@ public class MainViewTests
             var items = Enumerable.Range(0, vm.ProcessorChoices.Count).Select(k => selector.ContainerFromIndex(k)).ToList();
             Assert.All(items, Assert.NotNull);
             Assert.True(items[0]!.IsEnabled);
-            Assert.All(items.Skip(2), item => Assert.False(item!.IsEnabled));
+            Assert.All(items.Skip(3), item => Assert.False(item!.IsEnabled));
             Gui.Screenshot(window, "ucsim-processor-selector");
             selector.IsDropDownOpen = false;
             Gui.Settle();
 
             // A processor that is not available cannot be chosen: the selector goes back to the 68HC11.
-            vm.SelectedProcessorIndex = 2;
+            vm.SelectedProcessorIndex = 3;
             Gui.Settle();
             Assert.Equal(0, vm.SelectedProcessorIndex);
-            Assert.StartsWith("ESP32-C3 (RISC-V) is not available yet", vm.StatusText);
+            Assert.StartsWith("RP2040 (Cortex-M0+) is not available yet", vm.StatusText);
             Assert.False(vm.SelectProcessor("hc11"));
             Assert.Equal("68HC11", vm.ProcessorName);
         });
@@ -357,6 +357,98 @@ public class MainViewTests
             Assert.Contains("ORG\t$B000", vm.SourceText);
             Assert.Equal(["IRQ", "XIRQ"], vm.InterruptLines.Select(line => line.Name));
             Assert.StartsWith("$", vm.Registers[0].Text);
+        });
+    }
+
+    [Fact(DisplayName = "uCSim: the ESP32-C3 is chosen in the selector; its sample assembles, runs, and steps back, with 32-bit registers, watches, and stack, its four memories, and its registers' bits")]
+    public void Esp32C3()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.True(vm.SelectProcessor("rv32imc"));
+            Assert.Contains("soc/gpio_reg.h", vm.SourceText);
+            Assert.Contains("uCSim (ESP32-C3 (RISC-V))", vm.WindowTitle);
+            Assert.False(vm.HasKeypadAndDisplay || vm.HasStrictSyntaxOption);
+            Assert.Equal(("", 0), (vm.FlagsName, vm.Flags.Count));
+            Assert.Equal(33, vm.OtherRegisters.Count);
+            Assert.Equal(["GPIO9"], vm.InterruptLines.Select(line => line.Name));
+            Assert.Equal("3FC80000", vm.MemoryAddressText);
+            Assert.Equal(("GPIO10", "GPIO9"), (vm.ScopePinNames[vm.ScopeChannels[0].PinIndex], vm.ScopePinNames[vm.ScopeChannels[1].PinIndex]));
+            vm.AssembleCommand.Execute(null);
+            Assert.StartsWith("Assembled ", vm.StatusText);
+            Assert.Contains("Program starts at 0x42", vm.StatusText);
+            Assert.Equal("0x3FCE0000", vm.Registers.Single(register => "sp" == register.Name).Text);
+            Assert.DoesNotContain(vm.Help.Results, result => result.Contains("Wookie") || result.Contains("LDAA"));
+            Assert.Equal(["table", "table+1", "table+2", "table+3", "table+4", "sum"], vm.Variables.Select(variable => variable.Name));
+            vm.ShowCycles = true;
+            Assert.Contains(vm.Listing, row => row.Text.Contains("main:") && row.Display.Contains('~'));
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-c3-assembled");
+            for (int step = 0; 12 > step; ++step) vm.StepCommand.Execute(null);
+            string[] Values() => vm.Registers.Select(register => register.Text).ToArray();
+            var after = Values();
+            vm.StepBackCommand.Execute(null);
+            vm.StepCommand.Execute(null);
+            Assert.Equal(after, Values());
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-c3-stepping");
+            for (int step = 0; 1000 > step && vm.StepCommand.CanExecute(null) && !vm.StatusText.StartsWith("The program ended", StringComparison.Ordinal); ++step)
+                vm.StepCommand.Execute(null);
+            Assert.StartsWith("The program ended", vm.StatusText);
+
+            // A value of 32 bits in each base, and an entry that does not fit.
+            var a7 = vm.Registers.Single(register => "a7" == register.Name);
+            a7.Text = "FEDCBA98";
+            Assert.Equal("0xFEDCBA98", a7.Text);
+            a7.Text = "123456789";
+            Assert.True(vm.StatusIsError);
+            Assert.Equal("0xFEDCBA98", a7.Text);
+            vm.RegisterBase = NumberBase.Decimal;
+            Assert.Equal("4275878552", a7.Text);
+            a7.Text = "-2";
+            Assert.Equal("4294967294", a7.Text);
+            vm.RegisterBase = NumberBase.Hex;
+            Assert.Equal("0xFFFFFFFE", a7.Text);
+            Assert.DoesNotContain("a7", vm.LastInstructionText);
+
+            // The memories are parts of one address space: Go shows the one an address is in.
+            Assert.Equal(["Data (SRAM)", "Program (flash)", "Constants (flash)", "RTC memory"], vm.MemorySpaceNames);
+            vm.MemoryAddressText = "0x42000020";
+            vm.GoToMemoryCommand.Execute(null);
+            Assert.Equal((1, "42000020"), (vm.MemorySpaceIndex, vm.MemoryRows[0].AddressText));
+            vm.PokeAddressText = "3FC80104";
+            vm.PokeValueText = "5A";
+            vm.PokeCommand.Execute(null);
+            Assert.Equal((0, "Memory 0x3FC80104 = 0x5A."), (vm.MemorySpaceIndex, vm.StatusText));
+            vm.MemoryPageUpCommand.Execute(null);
+            Assert.Equal("3FCDFF00", vm.MemoryRows[0].AddressText);
+            vm.NewWatchAddress = "3FC80104";
+            vm.NewWatchIsWord = true;
+            vm.AddWatchCommand.Execute(null);
+            Assert.Equal("0x0000005A", vm.Variables[^1].ValueText);
+            vm.ConverterInput = "0x12345678";
+            Assert.Contains(vm.ConverterForms, form => "Signed, 32 bits" == form.Name && "305,419,896" == form.Text);
+
+            // The I/O Registers panel: the pins open, a bit's button, and only the rows of 8 bits that a register has.
+            Assert.Equal(["Pins (GPIO)"], vm.Peripherals.Where(peripheral => peripheral.IsOpen).Select(peripheral => peripheral.Name));
+            var enable = vm.Peripherals[0].Registers.Single(register => "GPIO_ENABLE" == register.Name);
+            Assert.Equal(24, enable.Bits.Count);
+            bool was = enable.Bits.Single(bit => "GPIO3" == bit.Name).IsSet;
+            enable.Bits.Single(bit => "GPIO3" == bit.Name).InvertCommand.Execute(null);
+            Assert.Equal(!was, enable.Bits.Single(bit => "GPIO3" == bit.Name).IsSet);
+            vm.Peripherals.Single(peripheral => peripheral.Name.StartsWith("LED PWM", StringComparison.Ordinal)).IsOpen = true;
+            vm.Help.Show("add");
+            Assert.False(vm.Help.HasFlags);
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-c3-registers");
+            vm.SelectedTab = 2;
+            Expand(window, false, "Cpu", "Peripherals");
+            Expand(window, true, "Memory", "Stack", "Scope", "Serial");
+            Gui.Screenshot(window, "ucsim-c3-memory");
+            Expand(window, true, "Cpu", "Peripherals");
+            Expand(window, false, "Memory", "Stack", "Scope", "Serial");
+            Assert.True(vm.SelectProcessor("hc11"));
+            Assert.Equal(("CCR", "C000", 40.0), (vm.FlagsName, vm.MemoryAddressText, vm.MemoryAddressWidth));
         });
     }
 }

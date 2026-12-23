@@ -316,6 +316,17 @@ public class UcsimTests
         Eq("Hex: 0x00", Show("0").Split(" | ")[0], "0");
     }
 
+    [Fact(DisplayName = "Number Converter: 32 bits for the ESP32-C3")]
+    public void NumberConverter32Bits()
+    {
+        string Show(string input) => string.Join(" | ", NumberConverter.Convert(input, out string? error, "0x", 32).Select(f => $"{f.Name}: {f.Text}")) + (error ?? "");
+        Eq("Hex: 0xFFFFFFFE | Decimal (unsigned): 4,294,967,294 | Signed, 32 bits: −2 | Binary: 0b1111 1111 1111 1111 1111 1111 1111 1110", Show("0xFFFFFFFE"), "0xFFFFFFFE");
+        Eq("Hex: 0xFF38 | Decimal (unsigned): 65,336 | Signed, 16 bits: −200 | Signed, 32 bits: −200 | Binary: 0b1111 1111 0011 1000", Show("-200"), "-200");
+        Eq("Hex: 0x00011170 | Decimal (unsigned): 70,000 | Signed, 32 bits: 70,000 | Binary: 0b0000 0000 0000 0001 0001 0001 0111 0000", Show("70000"), "70000");
+        Eq("The value must fit in 32 bits: -2,147,483,648 to 4,294,967,295 (0x00000000-0xFFFFFFFF).", Show("0x100000000"), "too large");
+        Eq("The value must fit in 32 bits: -2,147,483,648 to 4,294,967,295 (0x00000000-0xFFFFFFFF).", Show("-2147483649"), "too small");
+    }
+
     /// <summary>"Using uCSim" topics exist and have no dash in place of a comma.</summary>
     [Fact(DisplayName = "Help: Using uCSim topics")]
     public void AppGuideTopics()

@@ -38,15 +38,16 @@ public class UcsimProcessorTests
         "\tSTOP\n" +
         "RESULT\tRMB\t1\n";
 
-    [Fact(DisplayName = "uCSim processors: the catalog lists the 68HC11, the default, and the ATmega328P as available, then RISC-V and Cortex-M0+ as not yet")]
+    [Fact(DisplayName = "uCSim processors: the catalog lists the 68HC11, the default, the ATmega328P, and the ESP32-C3 as available, then Cortex-M0+ as not yet")]
     public void Catalog()
     {
         Assert.Equal(["hc11", "avr", "rv32imc", "cortex-m0plus"], ProcessorCatalog.All.Select(p => p.Id));
-        Assert.Equal(["hc11", "avr"], ProcessorCatalog.Available.Select(p => p.Id));
+        Assert.Equal(["hc11", "avr", "rv32imc"], ProcessorCatalog.Available.Select(p => p.Id));
         Assert.Equal("hc11", ProcessorCatalog.DefaultId);
         Assert.StartsWith("ATmega328P", ProcessorCatalog.All[1].Name);
         Assert.IsType<AvrProcessor>(ProcessorCatalog.Create("avr"));
-        Assert.Null(ProcessorCatalog.Create("rv32imc"));
+        Assert.IsType<RiscVProcessor>(ProcessorCatalog.Create("rv32imc"));
+        Assert.Null(ProcessorCatalog.Create("cortex-m0plus"));
         Assert.Null(ProcessorCatalog.Create("z80"));
         var hc11 = ProcessorCatalog.Create("HC11");
         Assert.IsType<Hc11Processor>(hc11);

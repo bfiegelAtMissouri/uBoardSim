@@ -144,7 +144,7 @@ public class UcsimAvrExerciseTests
 
     [Theory(DisplayName = "Exercise files: an unknown processor, and the 68HC11's rules for another processor, are errors")]
     [InlineData("""{ "id": "x", "processor": "z80" }""", "there is no processor \"z80\"")]
-    [InlineData("""{ "id": "x", "processor": "rv32imc" }""", "there is no processor")]
+    [InlineData("""{ "id": "x", "processor": "cortex-m0plus" }""", "there is no processor")]
     [InlineData("""{ "id": "x", "processor": "avr", "maxStop": 1 }""", "maxStop")]
     [InlineData("""{ "exercises": [ { "id": "x", "processor": "avr", "subroutine": { "orgPattern": "a", "insDesOnlyInSubroutine": true } } ] }""", "insDesOnlyInSubroutine")]
     public void Refused(string json, string message) =>

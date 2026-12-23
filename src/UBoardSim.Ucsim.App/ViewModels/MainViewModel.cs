@@ -46,7 +46,8 @@ public sealed partial class MainViewModel : ObservableObject
     private ListingRowViewModel? currentRow;
     private bool halted;
     private bool sourceDirty;
-    private int memoryStart = 0xC000;
+    private const int FirstMemoryStart = 0xC000;
+    private int memoryStart = FirstMemoryStart;
 
     public MainViewModel()
     {
@@ -83,7 +84,26 @@ public sealed partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------------ the processor
 
     /// <summary>A number in hexadecimal as the processor's assembler writes it ($C000, 0x0100).</summary>
-    private string Hx(int? value, int digits = 4) => processor.HexPrefix + (value ?? 0).ToString("X" + digits, System.Globalization.CultureInfo.InvariantCulture);
+    private string Hx(int value, int digits) => processor.HexPrefix + value.ToString("X" + digits, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>An address in hexadecimal, as <see cref="Hx(int, int)"/>.</summary>
+    private string Hx(int? address) => Hx(address ?? 0, AddressDigits);
+
+    /// <summary>The hex digits of an address: 4, or 8 for a 32-bit processor.</summary>
+    private int AddressDigits => processor.MemorySpaces.Max(space => space.AddressDigits);
+
+    /// <summary>The bytes of a word, as the processor's documents use the term: 2, or 4 for a 32-bit processor.</summary>
+    private int WordBytes => processor.Registers.Max(register => register.Bytes);
+
+    /// <summary>The widths of an address: in the Memory panel's rows, with its prefix in Variable Watch, and in a text
+    /// box.</summary>
+    public double MemoryAddressWidth => 4 < AddressDigits ? 72 : 40;
+
+    public double WatchAddressWidth => 4 < AddressDigits ? 96 : 70;
+
+    public double AddressBoxWidth => 4 < AddressDigits ? 104 : 72;
+
+    public string WordTip => $"On: watch {WordBytes} bytes (a word). Off: 1 byte.";
 
     /// <summary>The chosen processor.</summary>
     public IProcessor Processor => processor;
@@ -162,6 +182,8 @@ public sealed partial class MainViewModel : ObservableObject
         BuildPeripherals();
         BuildMemoryMap();
         MemorySpaceIndex = 0;
+        memoryStart = null != Hc11 ? FirstMemoryStart : processor.MemorySpaces[0].Start;
+        MemoryAddressText = AddressText(memoryStart);
         OnConverterInputChanged(ConverterInput);
         ExerciseCheck.ProcessorChanged();
         if (sample) LoadSource(processor.SampleProgram, FileName);
@@ -170,7 +192,8 @@ public sealed partial class MainViewModel : ObservableObject
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(HasKeypadAndDisplay),
                      nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialName), nameof(HasStrictSyntaxOption),
                      nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ConverterHint), nameof(ConverterTip),
-                     nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip) })
+                     nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip),
+                     nameof(MemoryAddressWidth), nameof(WatchAddressWidth), nameof(AddressBoxWidth), nameof(WordTip) })
             OnPropertyChanged(name);
         RefreshSimulationCommands();
         RefreshAll(markChanges: false);
@@ -190,7 +213,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasStopEndsProgramOption => processor.Options.Any(o => Hc11Processor.StopEndsProgramOption == o.Id);
 
-    /// <summary>The name of the flags register, shown before its bits ("CCR").</summary>
+    /// <summary>The name of the flags register, shown before its bits ("CCR"); empty for a processor without flags.</summary>
     [ObservableProperty] private string flagsName = "";
 
     /// <summary>The registers a register breakpoint can watch, by short name, in the order of
@@ -202,6 +225,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Registers.Clear();
         Flags.Clear();
+        FlagsName = "";
         breakRegisters.Clear();
         BreakSources.Clear();
         for (int k = 0; processor.Registers.Count > k; ++k)
@@ -222,7 +246,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             bool isPc = RegisterRole.ProgramCounter == register.Role;
             Registers.Add(new RegisterViewModel(register.Name, register.Digits, () => (int)processor.ReadRegister(index),
-                Edit(v => { processor.WriteRegister(index, v); if (isPc) halted = false; }), Report) { HexPrefix = processor.HexPrefix, Base = RegisterBase });
+                Edit(v => { processor.WriteRegister(index, (uint)v); if (isPc) halted = false; }), Report) { HexPrefix = processor.HexPrefix, Base = RegisterBase });
             if (!isPc)
             {
                 breakRegisters.Add(register.ShortName);
@@ -243,14 +267,14 @@ public sealed partial class MainViewModel : ObservableObject
         Keypad = Hc11 is { } hc11 ? new KeypadViewModel(hc11.Simulator, () => RefreshAll(scroll: false)) : null;
     }
 
-    /// <summary>Lists the processor's pins in the Pin Scope, with the first two of the port programs use first on it.</summary>
+    /// <summary>Lists the processor's pins in the Pin Scope, with the two that programs use first on it.</summary>
     private void SetScopePins()
     {
         ScopePinNames.Clear();
         ScopePinNames.Add("(off)");
         foreach (string pin in processor.ScopePins) ScopePinNames.Add(pin);
-        string port = null != Hc11 ? "PC" : "PB";
-        for (int i = 0; ScopeChannels.Count > i; ++i) ScopeChannels[i].PinIndex = Math.Max(0, 2 > i ? ScopePinNames.IndexOf(port + i) : 0);
+        string[] first = ProcessorId switch { "hc11" => ["PC0", "PC1"], "avr" => ["PB0", "PB1"], _ => ["GPIO10", "GPIO9"] };
+        for (int i = 0; ScopeChannels.Count > i; ++i) ScopeChannels[i].PinIndex = Math.Max(0, first.Length > i ? ScopePinNames.IndexOf(first[i]) : 0);
     }
 
     /// <summary>Raised when the current List View row changes and should be scrolled into view.</summary>
@@ -469,7 +493,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnConverterInputChanged(string value)
     {
         ConverterForms.Clear();
-        var forms = UBoardSim.Ucsim.NumberConverter.Convert(value, out string? error, processor.HexPrefix);
+        var forms = UBoardSim.Ucsim.NumberConverter.Convert(value, out string? error, processor.HexPrefix, 8 * WordBytes);
         foreach (var f in forms) ConverterForms.Add(f);
         ConverterError = error ?? "";
     }
@@ -601,15 +625,24 @@ public sealed partial class MainViewModel : ObservableObject
         var open = OpenPeripherals.GetValueOrDefault(ProcessorId);
         foreach (var peripheral in processor.Peripherals)
             Peripherals.Add(new PeripheralViewModel(peripheral.Name, open?.Contains(peripheral.Name) ?? peripheral.OpenAtFirst,
-                peripheral.Registers.Select(register => new PeripheralRegisterViewModel(register, processor.HexPrefix, () => processor.ReadPeripheral(register), value =>
-                {
-                    processor.WritePeripheral(register, value);
-                    RefreshAll(scroll: false, markChanges: false);
-                }, Report)).ToArray(), () =>
+                peripheral.Registers.Select(RowOf).ToArray(), () =>
                 {
                     OpenPeripherals[ProcessorId] = Peripherals.Where(shown => shown.IsOpen).Select(shown => shown.Name).ToList();
                     OpenPeripheralsChanged?.Invoke();
                 }, peripheral.Note, PortOf(peripheral.Name)));
+    }
+
+    private PeripheralRegisterViewModel RowOf(PeripheralRegister register)
+    {
+        const int WideRegister = 32;
+        int Read() => processor.ReadPeripheral(register);
+        void Write(int value)
+        {
+            processor.WritePeripheral(register, value);
+            RefreshAll(scroll: false, markChanges: false);
+        }
+        return WideRegister == register.Width ? new WidePeripheralRegisterViewModel(register, processor.HexPrefix, Read, Write, Report)
+            : new PeripheralRegisterViewModel(register, processor.HexPrefix, Read, Write, Report);
     }
 
     /// <summary>The LEDs of the 68HC11's port with this name ("Port A"), or null.</summary>
@@ -651,7 +684,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ApplyDataBreakpoint()
     {
         if (!BreakEnabled || 0 > BreakSourceIndex || BreakSources.Count <= BreakSourceIndex) { processor.DataBreakpoint = null; return; }
-        if (!Hex.TryParse(BreakValueText, 4, out int value))
+        if (!Hex.TryParse(BreakValueText, 2 * WordBytes, out int value))
         {
             processor.DataBreakpoint = null;
             SetStatus($"Breakpoint value \"{BreakValueText}\" is not a hex number; data breakpoint disabled.", true);
@@ -730,8 +763,9 @@ public sealed partial class MainViewModel : ObservableObject
             processor.Load(result);
             ApplyDataBreakpoint();
             if (0 != MemorySpaceIndex) MemorySpaceIndex = 0;
-            memoryStart = (result.Variables.FirstOrDefault()?.Address ?? (0 == processor.CodeSpace ? result.StartAddress : null) ?? processor.StackPointer) & 0xFFF0;
-            MemoryAddressText = memoryStart.ToString("X4");
+            memoryStart = (result.Variables.FirstOrDefault()?.Address ?? (0 == processor.CodeSpace ? result.StartAddress : null) ?? processor.StackPointer) & ~0xF;
+            memoryStart = Wrapped(memoryStart);
+            MemoryAddressText = AddressText(memoryStart);
             string warnings = 0 < result.WarningCount
                 ? $" {result.WarningCount} warning{(1 == result.WarningCount ? "" : "s")}; might not run correctly."
                 : "";
@@ -822,12 +856,14 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void GoToMemory()
     {
-        if (!Hex.TryParse(MemoryAddressText, 4, out int a))
+        if (!Hex.TryParse(MemoryAddressText, AddressDigits, out int a))
         {
             SetStatus("invalid address!", true);
             return;
         }
-        memoryStart = a & 0xFFF0;
+        ShowSpaceOf(a);
+        memoryStart = a & ~0xF;
+        MemoryAddressText = AddressText(a);
         RefreshMemory(markChanges: false);
     }
 
@@ -835,7 +871,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void MemoryPageUp()
     {
         memoryStart = Wrapped(memoryStart - MemoryRowCount * 16);
-        MemoryAddressText = memoryStart.ToString("X4");
+        MemoryAddressText = AddressText(memoryStart);
         RefreshMemory(markChanges: false);
     }
 
@@ -843,7 +879,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void MemoryPageDown()
     {
         memoryStart = Wrapped(memoryStart + MemoryRowCount * 16);
-        MemoryAddressText = memoryStart.ToString("X4");
+        MemoryAddressText = AddressText(memoryStart);
         RefreshMemory(markChanges: false);
     }
 
@@ -851,7 +887,8 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void Poke()
     {
-        if (!Hex.TryParse(PokeAddressText, 4, out int a)) { SetStatus("invalid address!", true); return; }
+        if (!Hex.TryParse(PokeAddressText, AddressDigits, out int a)) { SetStatus("invalid address!", true); return; }
+        ShowSpaceOf(a);
         if (!VariableViewModel.TryParse(PokeValueText, 1, MemoryDecimal ? NumberBase.Decimal : NumberBase.Hex, out int v))
         { SetStatus("invalid value!", true); return; }
         if (!processor.IsMapped(a, ShownSpace)) { SetStatus($"No memory is mapped at {Hx(a)} in this processor mode.", true); return; }
@@ -1149,7 +1186,7 @@ public sealed partial class MainViewModel : ObservableObject
         StackHeader = $"SP points here: {Hx(processor.StackPointer)}";
         // The values follow the registers' base (hex, decimal, or binary).
         foreach (var e in processor.StackContents())
-            StackRows.Add($"{e.Index}: {Hx(e.Address)}: {VariableViewModel.Format(e.Value, 1, RegisterBase, processor.HexPrefix)}: {e.Tag}");
+            StackRows.Add($"{e.Index}: {Hx(e.Address)}: {VariableViewModel.Format(e.Value, e.Size, RegisterBase, processor.HexPrefix)}: {e.Tag}");
         if (0 == StackRows.Count) StackRows.Add("(empty)");
     }
 
@@ -1160,7 +1197,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             int rowAddr = Wrapped(memoryStart + r * 16);
             var row = MemoryRows[r];
-            row.AddressText = rowAddr.ToString("X4");
+            row.AddressText = AddressText(rowAddr);
             ascii.Fill('.');
             for (int c = 0; c < 16; ++c)
             {
@@ -1207,8 +1244,8 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnMemorySpaceIndexChanged(int value)
     {
         if (0 > value) return; // the list is being filled again
-        memoryStart = 0;
-        MemoryAddressText = memoryStart.ToString("X4");
+        memoryStart = processor.MemorySpaces[ShownSpace].Start;
+        MemoryAddressText = AddressText(memoryStart);
         Array.Clear(shownMemory);
         RefreshMemory(markChanges: false);
     }
@@ -1216,8 +1253,25 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>An address of the shown space, wrapped at its end.</summary>
     private int Wrapped(int address)
     {
-        int size = processor.MemorySpaces[ShownSpace].Size;
-        return ((address % size) + size) % size;
+        var space = processor.MemorySpaces[ShownSpace];
+        return ((address - space.Start) % space.Size + space.Size) % space.Size + space.Start;
+    }
+
+    /// <summary>An address as the Memory panel writes it, without a prefix.</summary>
+    private string AddressText(int address) => address.ToString("X" + AddressDigits);
+
+    /// <summary>Shows the space that an address is in, where the spaces are parts of one address space, as an ESP32-C3's.</summary>
+    private void ShowSpaceOf(int address)
+    {
+        bool Has(MemorySpace space) => space.Start <= address && space.Start + space.Size > address;
+        var spaces = processor.MemorySpaces;
+        if (spaces.All(space => 0 == space.Start) || Has(spaces[ShownSpace])) return;
+        for (int k = 0; spaces.Count > k; ++k)
+        {
+            if (!Has(spaces[k])) continue;
+            MemorySpaceIndex = k;
+            return;
+        }
     }
 
     private void BuildListing(AssembledProgram result)
@@ -1230,6 +1284,7 @@ public sealed partial class MainViewModel : ObservableObject
             var row = new ListingRowViewModel(r.Text, r.LineNumber, r.Address, r.IsMessage, r.MessageLine)
             {
                 Cycles = r.Cycles,
+                CycleColumn = r.CycleColumn,
                 ShowCycles = ShowCycles,
             };
             if (r.Address is int a)
@@ -1338,19 +1393,19 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Hex address for a watch added by hand.</summary>
     [ObservableProperty] private string newWatchAddress = "";
 
-    /// <summary>True for a 2-byte (word) watch, false for one byte.</summary>
+    /// <summary>True to watch a word, false for one byte.</summary>
     [ObservableProperty] private bool newWatchIsWord;
 
     /// <summary>Wookie's Add: watches a byte or word at any address, until the program is assembled again.</summary>
     [RelayCommand]
     private void AddWatch()
     {
-        if (!Hex.TryParse(NewWatchAddress, 4, out int address))
+        if (!Hex.TryParse(NewWatchAddress, AddressDigits, out int address))
         {
-            Report($"Add watch: \"{NewWatchAddress}\" is not a hex address ({Hx(0)}-{Hx(0xFFFF)})");
+            Report($"Add watch: \"{NewWatchAddress}\" is not a hex address ({Hx(0)}-{processor.HexPrefix}{new string('F', AddressDigits)})");
             return;
         }
-        var info = new WatchVariable(NewWatchName.Trim(), address, NewWatchIsWord ? 2 : 1, "watch");
+        var info = new WatchVariable(NewWatchName.Trim(), address, NewWatchIsWord ? WordBytes : 1, "watch");
         var row = NewWatchRow(info);
         Variables.Add(row);
         row.Refresh();

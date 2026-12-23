@@ -31,6 +31,7 @@ public sealed partial class HelpViewModel : ObservableObject
             OnPropertyChanged(nameof(SyntaxEntries));
             OnPropertyChanged(nameof(ModeEntries));
             OnPropertyChanged(nameof(FlagsTitle));
+            OnPropertyChanged(nameof(HasFlags));
             OnPropertyChanged(nameof(SearchHint));
             Filter();
             ShowGuide(0);
@@ -58,6 +59,9 @@ public sealed partial class HelpViewModel : ObservableObject
 
     /// <summary>The title over an instruction's flags, such as "Condition codes".</summary>
     public string FlagsTitle => reference.FlagsTitle;
+
+    /// <summary>False for a processor without flags, such as a RISC-V.</summary>
+    public bool HasFlags => 0 < FlagsTitle.Length;
 
     /// <summary>The search box's hint.</summary>
     public string SearchHint => reference.SearchHint;

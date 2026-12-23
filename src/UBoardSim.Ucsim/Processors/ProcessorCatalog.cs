@@ -4,9 +4,8 @@
 namespace UBoardSim.Ucsim.Processors;
 
 /// <summary>
-/// The processors uCSim lists, in the selector's order: the 68HC11 and the ATmega328P, then the processors of
-/// uBoardSim's boards that are to follow on the same cores (GAPS.md, U1), listed but not yet available: the ESP32-C3's
-/// RISC-V core and the RP2040's Cortex-M0+.
+/// The processors uCSim lists, in the selector's order: the 68HC11, the ATmega328P, and the ESP32-C3's RISC-V
+/// core, then the one that is to follow (GAPS.md, U1), listed but not yet available: the RP2040's Cortex-M0+.
 /// </summary>
 public static class ProcessorCatalog
 {
@@ -17,7 +16,7 @@ public static class ProcessorCatalog
     [
         Hc11Processor.Description,
         AvrProcessor.Description,
-        new("rv32imc", "ESP32-C3 (RISC-V)", "RV32IMC CPU", "The 32-bit RISC-V core (RV32IMC) of the ESP32-C3.", Available: false),
+        RiscVProcessor.Description,
         new("cortex-m0plus", "RP2040 (Cortex-M0+)", "Cortex-M0+ CPU", "The 32-bit Arm Cortex-M0+ core of the RP2040 (Raspberry Pi Pico).", Available: false),
     ];
 
@@ -32,6 +31,7 @@ public static class ProcessorCatalog
     {
         { Id: Hc11Processor.Id } => new Hc11Processor(),
         { Id: AvrProcessor.Id } => new AvrProcessor(),
+        { Id: RiscVProcessor.Id } => new RiscVProcessor(),
         _ => null,
     };
 }

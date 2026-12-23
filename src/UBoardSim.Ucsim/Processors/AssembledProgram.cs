@@ -100,11 +100,12 @@ public sealed class ProgramLine
 }
 
 /// <summary>One row of the List View. <see cref="LineNumber"/> is null for message and summary rows;
-/// <see cref="MessageLine"/> is the source line a message row is about.</summary>
-public sealed record ListingRow(string Text, int? LineNumber, int? Address, bool IsMessage, int? MessageLine, int? Cycles);
+/// <see cref="MessageLine"/> is the source line a message row is about. From <see cref="CycleColumn"/> on, an instruction's
+/// row has room for its cycles after its bytes.</summary>
+public sealed record ListingRow(string Text, int? LineNumber, int? Address, bool IsMessage, int? MessageLine, int? Cycles, int CycleColumn = 25);
 
-/// <summary>A data label (from the 68HC11's RMB, FCB, FDB, or FCC), shown in Variable Watch. <see cref="Size"/> is 1 or
-/// 2 bytes.</summary>
+/// <summary>A data label (from the 68HC11's RMB, FCB, FDB, or FCC), shown in Variable Watch. <see cref="Size"/> is 1,
+/// 2, or 4 bytes.</summary>
 public sealed record WatchVariable(string Name, int Address, int Size, string Directive);
 
 /// <summary>An assembled program, as the processor that assembled it gives it to the app and the checker.</summary>

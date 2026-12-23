@@ -7,7 +7,7 @@ Fio; the AVR core is a C# port of
 displays) work on any board; see [Boards and parts](#boards-and-parts). The "u" stands for μ (micro).
 
 The repository also holds uCSim, an app for assembly programming without a board, built on the same processor cores;
-it runs the 68HC11 (see [uCSim](#ucsim)).
+it runs the 68HC11, the ATmega328P, and the ESP32-C3 (see [uCSim](#ucsim)).
 
 uBoardSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 
@@ -1095,8 +1095,8 @@ microcontroller chip runs only once each has a program.
 ## uCSim
 
 uCSim is a second app in this repository, for assembly programming without a board: an assembler and simulator of the
-68HC11 (see [The 68HC11 core](#the-68hc11-core)) and of the ATmega328P (see [The ATmega328P](#the-atmega328p)). It
-includes an instruction reference (Help tab) and an exercise checker driven by exercise files (Check Exercise tab).
+68HC11 (see [The 68HC11 core](#the-68hc11-core)), of the ATmega328P (see [The ATmega328P](#the-atmega328p)), and of the
+ESP32-C3 (see [The ESP32-C3](#the-esp32-c3)). It includes an instruction reference (Help tab) and an exercise checker driven by exercise files (Check Exercise tab).
 The app, the checker, and the command-line tool reach the processor through one interface, so other processors can
 follow on the same cores as uBoardSim's boards; the toolbar's **Processor** selector lists them (`GAPS.md`, U1). uCSim is not affiliated with
 or endorsed by the authors of Wookie, or by Motorola, Freescale, or NXP.
@@ -1133,6 +1133,25 @@ peripherals, at 16 MHz.
   since the peripherals' state cannot be saved. It is offered for the first 20 million instructions.
 - `ucsim -p avr asm FILE.S` writes the listing and an Intel HEX file; `ucsim -p avr run FILE.S` runs the program and prints
   the registers and variables.
+
+### The ESP32-C3
+
+Choosing **ESP32-C3 (RISC-V)** changes the same things to the RV32IMC core's. The assembler takes the GNU assembler's
+syntax, with ESP-IDF's register names (`#include "soc/gpio_reg.h"`), and gives the bytes the GNU assembler and linker do
+without linker relaxation. The simulator is uBoardSim's chip at 160 MHz, with the cycles measured on a real one.
+
+- A program starts at `main` with `sp` at the end of SRAM, `.bss` cleared, interrupts off, and the watchdogs off. It ends
+  when `main` returns, or at a loop or a `wfi` that nothing can interrupt, once the LED PWM controller drives no pin, no
+  byte is on its way out of the serial port, and no watchdog is about to reset the chip.
+- Registers, addresses, and words are 32 bits. The Memory panel shows SRAM, the program in flash, the constants in flash,
+  or RTC memory, and changes to the one that holds the address typed. GPIO9 holds that pin low while pressed in.
+- The I/O Registers panel lists the pins, their IO MUX, interrupts, and outputs, the interrupt controller, the timers, the
+  LED PWM controller, UART0, the clocks, and the CPU's control registers, with the pins open at first.
+- A program stops with a message at what a chip does without a sign, among them a peripheral used without its clock and a
+  byte or halfword written to an I/O register. Once the program sets `mtvec`, exceptions go to its own routine instead.
+- Back is offered for the first 10 million instructions.
+- `ucsim -p rv32imc asm FILE.S` writes the listing and an Intel HEX file; `ucsim -p rv32imc run FILE.S` runs the program
+  and prints the registers and variables.
 
 ### Running uCSim
 
@@ -1213,13 +1232,13 @@ Toolbar: New, Open, Recent (the 8 files opened or saved most recently; desktop v
 chosen processor and which part of it uCSim simulates, and Report a problem; crash reports are described under
 [The app](#the-app)).
 
-**Processor** (toolbar) chooses the processor the program is written for: the 68HC11, with which uCSim starts, or
-the ATmega328P. The list also shows the ESP32-C3's RISC-V core as coming next and the RP2040's Cortex-M0+ as planned,
-grayed out so they cannot be chosen. The window title names the chosen processor ("untitled.asm - uCSim
+**Processor** (toolbar) chooses the processor the program is written for: the 68HC11, with which uCSim starts,
+the ATmega328P, or the ESP32-C3. The list also shows the RP2040's Cortex-M0+ as coming next, grayed out so it cannot be
+chosen. The window title names the chosen processor ("untitled.asm - uCSim
 (68HC11) ..."), as do About and the CPU panel's title. What belongs to a processor comes from it: the CPU panel's
 registers and flags, the processor modes and the processor's own choices in Settings, the Help tab's instructions,
 directives, and syntax, the Source editor's coloring and tips, the peripherals in the I/O Registers panel, and the
-Serial Port panel (for the ATmega328P). The rest of the window stays as it is.
+Serial Port panel (for the ATmega328P and the ESP32-C3). The rest of the window stays as it is.
 
 **Settings** holds the choices that are usually set once: the processor mode (Full Memory, Briefcase, Rug Warrior
 Bootstrap, or Rug Warrior Expanded, the default), the Run speed, **Strict Motorola syntax**, **STOP ends the program**
@@ -1447,8 +1466,8 @@ complete or correct, and shows the exercise file's `notChecked` text (what the e
 check). No exercise is built into uCSim; the program supplies general checks, and each exercise file turns on the ones it
 needs.
 
-An exercise is for one processor, named by its `processor` field: `hc11` (the 68HC11, also when the field is missing) or
-`avr` (the ATmega328P). The app checks it with that processor chosen in the toolbar, and otherwise says which one to
+An exercise is for one processor, named by its `processor` field: `hc11` (the 68HC11, also when the field is missing),
+`avr` (the ATmega328P), or `rv32imc` (the ESP32-C3). The app checks it with that processor chosen in the toolbar, and otherwise says which one to
 choose. For the ATmega328P, a program ends when main returns or at a loop that nothing interrupts, where the table below
 says STOP; `set` changes `.byte`, `.word`, `.space`, `.ascii`, `.equ`, `NAME =`, and `#define` lines; outputs can be
 `@R0` to `@R31`, `@X`, `@Y`, `@Z`, `@SP`, and `@SREG`; a value of two bytes has its low byte first in memory; the header
@@ -1773,7 +1792,7 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `tests/Hc11Quirks/` | Programs that show where Wookie 2.3.6 differs from the Motorola documents, with Wookie's results (`README.md`) |
 | `tools/measurements/wookie/` | The programs run in Wookie to find its behavior, the probes of its memory map, the scripts that wrote `tests/Hc11Golden`, and the list of every difference (`WookieQuirks.md`) |
 | `tools/hc11_opcodes/` | Writes `src/UBoardSim.Hc11/Hc11OpcodeTable.g.cs` from the instruction table of the M68HC11 Programming Reference Guide (`instruction_set_erg.json`, parsed by `parse_erg.py`); `difftest.py` runs every opcode from random states through the core and through an independent Python emulator |
-| `src/UBoardSim.Ucsim/` | uCSim's layer under the app: the exercise checker (`Checking/`), the guide (`AppGuide`), and the number converter. Depends on `UBoardSim.Mc68hc11`. |
+| `src/UBoardSim.Ucsim/` | uCSim's layer under the app: the processors (`Processors/`, `RiscV/`), the exercise checker (`Checking/`), the guide (`AppGuide`), and the number converter. Depends on `UBoardSim.Mc68hc11`, `UBoardSim.Avr`, `UBoardSim.RiscV`, and `UBoardSim.Esp32`, among others. |
 | `src/UBoardSim.Ucsim.App/` | uCSim's user interface (Avalonia), shared by its desktop and browser heads |
 | `src/UBoardSim.Reporting/` | Crash reports for both apps: the session log, the report and recovery files, and the panel that offers to send a report as a GitHub issue; and the work store that keeps the open work in the browser versions (`Browser/BrowserWorkStore.cs`, compiled into the browser hosts) |
 | `src/UBoardSim.Ucsim.Desktop/` | uCSim's desktop app (Windows, macOS, Linux) |
@@ -1781,6 +1800,8 @@ internal reference (such as 1.1 V to 2.56 V on the Mega) was not measured; the s
 | `src/UBoardSim.Ucsim.Cli/` | `ucsim`, uCSim's developer command-line tool: assembles and runs programs for the processor `--processor` names (`hc11`, the default), and is the C# side of `tools/hc11_opcodes/difftest.py` |
 | `tests/UBoardSim.Ucsim.App.Tests/` | Tests of uCSim's user interface, run without a screen (Avalonia's headless platform) |
 | `tests/RiscVGolden/` | llvm-objdump's text for a sample of RV32 encodings (`disassembly.txt`) |
+| `tests/RiscVGolden/Assembler/` | RISC-V programs with the bytes the GNU assembler and linker give them (`tools/gen_riscv_assembler_golden.py`) |
+| `tools/gen_esp32c3_register_names.py` | Writes `src/UBoardSim.Ucsim/RiscV/esp32c3.names` from ESP-IDF's register headers |
 | `tools/gen_riscv_golden.py` | Writes `tests/RiscVGolden` with llvm-objdump |
 | `tools/gen_riscv_test_vectors.py` | Writes `tests/UBoardSim.Tests/RiscVTestVectors.cs` from the riscv-tests suite |
 | `tools/gen_xtensa_golden.py` | Writes `tests/XtensaGolden` with the Xtensa binutils |
@@ -2737,6 +2758,10 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `AvrRegisterTests` | The AVR's I/O registers: a second owner refused, flags cleared by writing 1, watchers told of each write; what the core keeps to itself; an interrupt waiting exactly while its flag and enable bits are set; and no peripheral using the whole data space |
 | `UcsimAvrPinsTests` | The ATmega328P's serial port and Pin Scope in uCSim: text sent and received at the program's baud rate, the frames on PD0 and PD1, both taken back by Step Back, a timer's PWM measured while the CPU stays in its last loop (where the exercise checker ends the program), and a program ending once its last byte is out |
 | `UcsimAvrTests` | The ATmega328P in uCSim: a program starting at main with its variables; 60 steps back through timer interrupts giving each earlier state, timers and cycles included; saved states; the message at each run-time error; how a program ends; breakpoints, a register breakpoint, a debugger's halt, and INT0; the explanation of a step; the source's parts for coloring; the help's example, flags, and cycles for each instruction against the assembler and the simulator; and a guide of its own; and the I/O registers: each listed once, written as the program would, a pin driven from outside, and none changed by being looked at |
+| `UcsimRiscVAssemblerTests` | uCSim's RISC-V assembler: every byte of `tests/RiscVGolden/Assembler`'s programs as the GNU assembler and linker give it, the messages, and the Intel HEX file |
+| `UcsimRiscVExerciseTests` | The exercise checker with ESP32-C3 programs: a correct program passing, each mistake failing its check, constants set by a test case, and the starter exercise |
+| `UcsimRiscVPinsTests` | The ESP32-C3's serial port and Pin Scope in uCSim: text sent and received, the frames on GPIO21 and GPIO20, both taken back by Step Back, an LED PWM wave measured after `main` returns, and a program ending once its last byte is out |
+| `UcsimRiscVTests` | The ESP32-C3 in uCSim: how a program starts and ends, Step Back through timer interrupts, saved states, run-time messages, traps, WFI, a watchdog's reset, breakpoints, GDB, step explanations, coloring, the help against the assembler and the simulator, and the I/O registers |
 | `Hc11WookieQuirkTests` | Each program in `tests/Hc11Quirks` giving Wookie's results with `Hc11Behavior.Wookie` and the Motorola documents' with `Hc11Behavior.Specification` |
 | `XtensaTests` | The Xtensa decoder and disassembler against xtensa-esp32s3-elf-objdump (every 16-bit encoding, and four words for each combination of the op0, op1, op2, and r fields of the 24-bit encodings); `core_test.c` built for the core and for the build computer, giving the same output (32-bit and 64-bit integer arithmetic, single precision and double arithmetic, recursion that spills and reloads register windows, variable-length arrays, loops, a switch table, and timer interrupts); and `system_test.S`: a divide by zero resumed by its handler, the floating point coprocessor disabled and then enabled, CALL4 and CALL12 windows, LOOP and LOOPNEZ, S32C1I, a level 3 software interrupt, WAITI woken by the timer, MAC16, and the four rounding modes |
 | `FirmwareLoadingTests` | An ELF file made into an application image whose flash segments line up with their addresses, with its checksum and digest; the plans for Arduino's merged image, sketch.ino.bin, and sketch.ino.elf, PlatformIO's firmware.bin, ESP-IDF's build folder and flasher_args.json, and an application with the board's bootloader and partition table; files refused for another chip, as a bootloader, as not a program, with a partition past the flash, and too large for their partition; and, with `UBOARDSIM_ESP32S3_HELLO` (and `UBOARDSIM_ESP32S3_ROM_ELF` for booting), ESP-IDF's hello_world image made again from its ELF byte for byte, and booting on the Feather from separate files, a merged image, and its ELF |
@@ -3126,4 +3151,5 @@ with or endorsed by the authors of avr8js, or by Microchip Technology or Atmel.
   user interface.
 - AvaloniaEdit (MIT; uCSim's Source editor), CommunityToolkit.Mvvm (MIT), and the DejaVu fonts (Bitstream Vera
   license; `src/UBoardSim.Ucsim.App/Assets/Fonts/DejaVu-LICENSE.txt`; uCSim's code font): uCSim only.
+- ESP-IDF's register headers (Apache License 2.0): the ESP32-C3's register names in uCSim.
 - .NET runtime (MIT).

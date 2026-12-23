@@ -38,8 +38,8 @@ public sealed partial class ListingRowViewModel(string text, int? lineNumber, in
     [NotifyPropertyChangedFor(nameof(Display))]
     private bool showCycles;
 
-    /// <summary>The column after an instruction's bytes (at most 5 bytes end at column 24), free on instruction rows.</summary>
-    private const int CycleColumn = 25;
+    /// <summary>The column after an instruction's bytes, free on instruction rows.</summary>
+    public int CycleColumn { get; init; }
 
     /// <summary>As in Wookie, "BKPT" replaces the line number on a row that has a breakpoint.</summary>
     public string Display
@@ -64,6 +64,9 @@ public sealed partial class RegisterViewModel(string name, int digits, Func<int>
     public string Name { get; } = name;
     public int Digits { get; } = digits;
 
+    /// <summary>The register's size in bytes.</summary>
+    private int Size => (Digits + 1) / 2;
+
     /// <summary>What stands before a hexadecimal value.</summary>
     public string HexPrefix { get; init; } = "$";
 
@@ -84,14 +87,14 @@ public sealed partial class RegisterViewModel(string name, int digits, Func<int>
     public void Refresh()
     {
         refreshing = true;
-        Text = VariableViewModel.Format(read(), 2 == Digits ? 1 : 2, numberBase, HexPrefix);
+        Text = VariableViewModel.Format(read(), Size, numberBase, HexPrefix);
         refreshing = false;
     }
 
     partial void OnTextChanged(string value)
     {
         if (refreshing) return;
-        if (VariableViewModel.TryParse(value, 2 == Digits ? 1 : 2, numberBase, out int v)) write(v);
+        if (VariableViewModel.TryParse(value, Size, numberBase, out int v)) write(v);
         else report($"invalid value for {Name}: \"{value}\"");
         Refresh();
     }
@@ -171,10 +174,10 @@ public sealed partial class VariableViewModel(string name, int address, int size
     /// 0b00010010 10101011.</summary>
     public static string Format(int value, int size, NumberBase numberBase, string hexPrefix = "$") => numberBase switch
     {
-        NumberBase.Decimal => value.ToString(CultureInfo.InvariantCulture),
+        NumberBase.Decimal => (4 == size ? (long)(uint)value : value).ToString(CultureInfo.InvariantCulture),
         NumberBase.Binary => ("$" == hexPrefix ? "%" : "0b") + string.Join(" ", Enumerable.Range(0, size).Reverse()
             .Select(b => Convert.ToString((value >> (8 * b)) & 0xFF, 2).PadLeft(8, '0'))),
-        _ => hexPrefix + value.ToString(2 == size ? "X4" : "X2"),
+        _ => hexPrefix + value.ToString("X" + 2 * size),
     };
 
     /// <summary>Parses an entered value in the given base; a leading $ or 0x means hex, and % or 0b binary
@@ -190,22 +193,25 @@ public sealed partial class VariableViewModel(string name, int address, int size
         else if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) { b = NumberBase.Hex; s = s[2..]; }
         else if (NumberBase.Hex != b && s.StartsWith("0b", StringComparison.OrdinalIgnoreCase)) { b = NumberBase.Binary; s = s[2..]; }
         if (0 == s.Length) return false;
+        long number;
         try
         {
-            value = b switch
+            number = b switch
             {
-                NumberBase.Hex => Convert.ToInt32(s, 16),
-                NumberBase.Binary => Convert.ToInt32(s, 2),
-                _ => int.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture),
+                NumberBase.Hex => Convert.ToInt64(s, 16),
+                NumberBase.Binary => Convert.ToInt64(s, 2),
+                _ => long.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture),
             };
         }
         catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
         {
             return false;
         }
-        int max = 2 == size ? 0xFFFF : 0xFF;
-        if (0 > value && value >= -(max + 1) / 2) value &= max;     // a negative decimal entry as two's complement
-        return 0 <= value && value <= max;
+        long max = (1L << (8 * size)) - 1;
+        if (NumberBase.Decimal == b && 0 > number && number >= -(max + 1) / 2) number &= max;     // a negative decimal entry as two's complement
+        if (0 > number || max < number) return false;
+        value = (int)number;
+        return true;
     }
 
     partial void OnValueTextChanged(string value)

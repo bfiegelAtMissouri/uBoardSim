@@ -13,6 +13,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="UBoardSim.Ucsim.LICENSE.txt" />
     <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="UBoardSim.Ucsim.THIRD-PARTY-NOTICES.txt" />
+    <EmbeddedResource Include="RiscV\esp32c3.names" LogicalName="UBoardSim.Ucsim.esp32c3.names" />
   </ItemGroup>
 
   <ItemGroup>
@@ -20,6 +21,8 @@
     <ProjectReference Include="..\UBoardSim.Mc68hc11\UBoardSim.Mc68hc11.csproj" />
     <ProjectReference Include="..\UBoardSim.Avr\UBoardSim.Avr.csproj" />
     <ProjectReference Include="..\UBoardSim.Core\UBoardSim.Core.csproj" />
+    <ProjectReference Include="..\UBoardSim.RiscV\UBoardSim.RiscV.csproj" />
+    <ProjectReference Include="..\UBoardSim.Esp32\UBoardSim.Esp32.csproj" />
     <ProjectReference Include="..\UBoardSim.Debug\UBoardSim.Debug.csproj" />
   </ItemGroup>
 

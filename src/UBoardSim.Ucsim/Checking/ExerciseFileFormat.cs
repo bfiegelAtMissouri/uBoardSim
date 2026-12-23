@@ -53,8 +53,37 @@ public static class ExerciseFileFormat
         }
         """;
 
+    /// <summary>The same exercise for the ESP32-C3.</summary>
+    public const string RiscVStarter = """
+        // An exercise file for the uCSim checker. Lines starting with // are comments.
+        {
+          "id": "add",
+          "title": "Add first and second",
+          "processor": "rv32imc",
+          "notChecked": "the header, the comments, and the program structure",
+
+          // What the program leaves at its end: registers (@a0, @s1, @sp, and so on) and variables.
+          "outputs": [
+            { "label": "@a0" },
+            { "label": "sum", "bytes": 4 }
+          ],
+
+          // Each case gives labeled data lines new values, runs the program to its end,
+          // and compares the outputs with the expected values.
+          "cases": [
+            { "name": "2 + 3", "set": { "first": "2", "second": "3" }, "expect": { "@a0": "5", "sum": "5" } },
+            { "name": "carry", "set": { "first": "0xFFFFFFFF", "second": "1" }, "expect": { "@a0": "0", "sum": "0" } }
+          ]
+        }
+        """;
+
     /// <summary>A small exercise to start from, for a processor.</summary>
-    public static string StarterFor(string processorId) => "avr" == processorId ? AvrStarter : Starter;
+    public static string StarterFor(string processorId) => processorId switch
+    {
+        Processors.AvrProcessor.Id => AvrStarter,
+        Processors.RiscVProcessor.Id => RiscVStarter,
+        _ => Starter,
+    };
 
     /// <summary>The format reference, as plain text.</summary>
     public const string Reference = """
@@ -81,14 +110,16 @@ public static class ExerciseFileFormat
 
         THE PROCESSOR
 
-        processor        "hc11" (default; the 68HC11) or "avr" (the ATmega328P). For "avr":
+        processor        "hc11" (default; the 68HC11), "avr" (the ATmega328P), or "rv32imc" (the ESP32-C3). For
+                         "avr" and "rv32imc":
                            a program ends when main returns, or at a loop that nothing interrupts, where the
                            text below says STOP; "mode" and "maxStop" do not apply
-                           registers are @R0 to @R31, @X, @Y, @Z, @SP, and @SREG
-                           "set" changes NAME: .byte (or .word, .space, .ascii), .equ NAME, NAME =, and
+                           registers of "avr" are @R0 to @R31, @X, @Y, @Z, @SP, and @SREG; those of
+                           "rv32imc" are @a0 to @a7, @t0 to @t6, @s0 to @s11, @ra, and @sp, of 4 bytes
+                           "set" changes NAME: .byte (or .half, .word, .space, .ascii), .equ NAME, NAME =, and
                            #define NAME lines, with values as the GNU assembler writes them (0xFF)
-                           a value of 2 "bytes" has its low byte first in memory; "expect" gives the number
-                           header lines start with ; or // or are in a /* comment */
+                           a value of 2 or 4 "bytes" has its lowest byte first in memory; "expect" gives the number
+                           header lines start with ; ("avr" only), #, or // or are in a /* comment */
                            "subroutine": "orgPattern" matches the subroutine's label line, for example
                            "^average:"; the subroutine goes on to the next .global, .text, .data, or
                            .section, or to a line that "endPattern" matches; "maxRts" counts RET
@@ -159,7 +190,8 @@ public static class ExerciseFileFormat
         requiredMnemonics        instructions the program must use, for example [ "JSR" ]
         maxStop                  at most this many STOP instructions (and at least one)
         noHardcodedAddresses     true: no number as a direct or extended operand (LDAA $B000), and no number
-                                 of $0100 or more loaded into X or Y
+                                 of $0100 or more loaded into X or Y; for "avr", no number in LDS or STS; for
+                                 "rv32imc", no address of SRAM in LI or LUI
         requiredLines            lines that must stay as provided: list of { "pattern": "...", "description": "..." }
         subroutine               rules for the code after an ORG line:
           orgPattern             regular expression for that ORG line, for example "^\\s+ORG\\s+\\$E000\\b"

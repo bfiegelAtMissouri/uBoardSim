@@ -25,7 +25,7 @@ public sealed partial class ExerciseSpec
     public string? NotChecked { get; set; }
 
     /// <summary>The processor the exercise is for: its id in <see cref="Processors.ProcessorCatalog"/>, "hc11" (the 68HC11,
-    /// the default) or "avr" (the ATmega328P).</summary>
+    /// the default), "avr" (the ATmega328P), or "rv32imc" (the ESP32-C3).</summary>
     public string Processor { get; set; } = Processors.ProcessorCatalog.DefaultId;
 
     /// <summary>"FullMemory", "Briefcase", "RugWarriorBootstrap", or "RugWarriorExpanded".</summary>
@@ -109,6 +109,10 @@ public sealed partial class ExerciseSpec
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsFor68HC11 => Processors.Hc11Processor.Id.Equals(Processor, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>What starts a comment line in the syntax of the exercise's processor.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CommentStart => IsFor68HC11 ? "*" : Processors.RiscVProcessor.Id.Equals(Processor, StringComparison.OrdinalIgnoreCase) ? "#" : ";";
+
     private static readonly HashSet<string> KnownChecks = typeof(CheckIds).GetFields()
         .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToHashSet(StringComparer.Ordinal);
 }
@@ -190,11 +194,11 @@ public sealed class SubroutineRule
     public string OrgPattern { get; set; } = "";
 
     /// <summary>Regular expression for the line that ends the subroutine section, when it is not the next ORG or END; the
-    /// line is not part of it. For the ATmega328P without it, the section goes on to the next .global or section, or to the
+    /// line is not part of it. For another processor without it, the section goes on to the next .global or section, or to the
     /// end.</summary>
     public string? EndPattern { get; set; }
 
-    /// <summary>Maximum RTS instructions (RET on the AVR) in the subroutine section (0 disables the check).</summary>
+    /// <summary>Maximum RTS instructions (RET on the other processors) in the subroutine section (0 disables the check).</summary>
     public int MaxRts { get; set; }
 
     /// <summary>Main-program variables the subroutine must not read or write.</summary>

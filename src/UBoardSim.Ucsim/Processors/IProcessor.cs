@@ -214,7 +214,7 @@ public interface IProcessor
     /// <summary>Sets every byte of the data space to 0 without loading the program again.</summary>
     void ClearMemory();
 
-    /// <summary>Whether a 16-bit value has its low byte first in memory.</summary>
+    /// <summary>Whether a value of several bytes has its low byte first in memory.</summary>
     bool LittleEndian { get; }
 
     /// <summary>A variable's value, as Variable Watch shows it.</summary>
@@ -232,7 +232,7 @@ public interface IProcessor
     /// <summary>The stack pointer's value when the stack was defined.</summary>
     int StackBase { get; }
 
-    /// <summary>The bytes on the stack, labeled by their source.</summary>
+    /// <summary>What is on the stack, a byte or a word at a time, labeled by its source.</summary>
     IReadOnlyList<StackSlot> StackContents();
 
     // ------------------------------------------------------------------ saved states
@@ -259,6 +259,7 @@ public interface IProcessor
     /// <summary>A debugger's breakpoints, watchpoints, steps, and halts, which halt before an instruction.</summary>
     CoreExecutionControl Execution { get; }
 
-    /// <summary>The core family's debug target (<c>IHc11DebugTarget</c> or <c>IAvrDebugTarget</c>).</summary>
+    /// <summary>The core family's debug target (<c>IHc11DebugTarget</c>, <c>IAvrDebugTarget</c>, or
+    /// <c>IRiscVDebugTarget</c>).</summary>
     object DebugTarget { get; }
 }

@@ -11,35 +11,38 @@ public sealed record NumberForm(string Name, string Text);
 /// <summary>
 /// Converts a number written as the assembler writes numbers ($7F, %01111111, @177, 'A, 127, -1, or for a GNU assembler
 /// 0x7F, 0b01111111, 0177, 'A', 127, -1) to the forms a
-/// program uses: hex, unsigned decimal, signed decimal (8-bit and 16-bit), binary, and the ASCII character.
-/// A value from -128 to 255 is treated as a byte; up to 65,535 (or down to -32,768) as a 16-bit word.
+/// program uses: hex, unsigned decimal, signed decimal (8-bit, 16-bit, and, for a 32-bit processor, 32-bit), binary, and the ASCII character.
+/// A value from -128 to 255 is treated as a byte; up to 65,535 (or down to -32,768) as 16 bits; and a larger one, which only a
+/// 32-bit processor takes, as 32.
 /// </summary>
 public static class NumberConverter
 {
     /// <summary>The forms of the value, or an error message in <paramref name="error"/>.</summary>
     /// <param name="hexPrefix">What the chosen processor's assembler writes before a hex number: "$", or "0x" for a GNU
     /// assembler, which also writes 0b before a binary one. Either form is read.</param>
-    public static List<NumberForm> Convert(string? input, out string? error, string hexPrefix = "$")
+    /// <param name="wordBits">The width of the processor's largest registers: 16 or 32.</param>
+    public static List<NumberForm> Convert(string? input, out string? error, string hexPrefix = "$", int wordBits = 16)
     {
         var forms = new List<NumberForm>();
         error = null;
         string s = (input ?? "").Trim().Replace("_", "");
         if (0 == s.Length) return forms;
         bool gnu = "$" != hexPrefix;
-        if (!TryParse(s, gnu, out long value, out error)) return forms;
-        if (-32768 > value || 0xFFFF < value)
+        if (!TryParse(s, gnu, wordBits, out long value, out error)) return forms;
+        if (-(1L << (wordBits - 1)) > value || 1L << wordBits <= value)
         {
-            error = $"The value must fit in 16 bits: -32,768 to 65,535 ({hexPrefix}0000-{hexPrefix}FFFF).";
+            error = TooLarge(hexPrefix, wordBits);
             return forms;
         }
-        bool isByte = value is >= -128 and <= 255;
-        int bits = isByte ? 8 : 16;
-        int raw = (int)(value & (isByte ? 0xFF : 0xFFFF));
-        string hex = hexPrefix + raw.ToString(isByte ? "X2" : "X4");
+        bool isByte = value is >= -128 and <= 255, fits16 = value is >= -32768 and <= 0xFFFF;
+        int bits = isByte ? 8 : fits16 ? 16 : 32;
+        long raw = value & ((1L << bits) - 1);
+        string hex = hexPrefix + raw.ToString("X" + bits / 4);
         forms.Add(new NumberForm("Hex", hex));
         forms.Add(new NumberForm("Decimal (unsigned)", raw.ToString("N0", CultureInfo.InvariantCulture)));
         if (isByte) forms.Add(new NumberForm("Signed, 8 bits", Signed((sbyte)(byte)raw)));
-        forms.Add(new NumberForm("Signed, 16 bits", Signed((short)(ushort)(value & 0xFFFF))));
+        if (fits16) forms.Add(new NumberForm("Signed, 16 bits", Signed((short)(ushort)(value & 0xFFFF))));
+        if (32 == wordBits) forms.Add(new NumberForm("Signed, 32 bits", Signed((int)(uint)(value & 0xFFFF_FFFF))));
         string binary = System.Convert.ToString(raw, 2).PadLeft(bits, '0');
         forms.Add(new NumberForm("Binary", (gnu ? "0b" : "%") + string.Join(" ", Enumerable.Range(0, bits / 4).Select(k => binary.Substring(4 * k, 4)))));
         if (isByte)
@@ -47,9 +50,13 @@ public static class NumberConverter
         return forms;
     }
 
-    private static string Signed(int v) => 0 > v ? "−" + (-v).ToString("N0", CultureInfo.InvariantCulture) : v.ToString("N0", CultureInfo.InvariantCulture);
+    private static string TooLarge(string hexPrefix, int wordBits) => 32 == wordBits
+        ? $"The value must fit in 32 bits: -2,147,483,648 to 4,294,967,295 ({hexPrefix}00000000-{hexPrefix}FFFFFFFF)."
+        : $"The value must fit in 16 bits: -32,768 to 65,535 ({hexPrefix}0000-{hexPrefix}FFFF).";
 
-    private static bool TryParse(string s, bool gnu, out long value, out string? error)
+    private static string Signed(long v) => 0 > v ? "−" + (-v).ToString("N0", CultureInfo.InvariantCulture) : v.ToString("N0", CultureInfo.InvariantCulture);
+
+    private static bool TryParse(string s, bool gnu, int wordBits, out long value, out string? error)
     {
         value = 0;
         error = null;
@@ -113,7 +120,7 @@ public static class NumberConverter
                 return false;
             }
             v = v * radix + d;
-            if (1_000_000 < v) { error = $"The value must fit in 16 bits: -32,768 to 65,535 ({hexPrefix}0000-{hexPrefix}FFFF)."; return false; }
+            if (1L << wordBits <= v) { error = TooLarge(hexPrefix, wordBits); return false; }
         }
         value = negative ? -v : v;
         return true;

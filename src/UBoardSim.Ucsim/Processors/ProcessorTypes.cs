@@ -55,10 +55,11 @@ public sealed record ProcessorRegister(string Name, string ShortName, int Width,
 /// </summary>
 /// <param name="Id">A short name, such as "data" or "program".</param>
 /// <param name="Name">The Memory panel's name, such as "Memory", "Data (SRAM and I/O)", or "Program (flash)".</param>
-public sealed record MemorySpace(string Id, string Name, int Size, int BytesPerAddress = 1)
+/// <param name="Start">The first address, for a space that is a part of a larger address space.</param>
+public sealed record MemorySpace(string Id, string Name, int Size, int BytesPerAddress = 1, int Start = 0)
 {
     /// <summary>The hex digits of an address in this space.</summary>
-    public int AddressDigits => Math.Max(4, (int)Math.Ceiling(Math.Log2(Math.Max(2, Size / BytesPerAddress)) / 4));
+    public int AddressDigits => Math.Max(4, (int)Math.Ceiling(Math.Log2(Math.Max(2, (Start + Size) / BytesPerAddress)) / 4));
 }
 
 /// <summary>A processor mode (a memory map and where a program starts), with the status line shown when it is chosen.
@@ -103,8 +104,9 @@ public enum BreakCondition { Equal, NotEqual, Greater, Less }
 /// condition.</summary>
 public sealed record DataBreak(string Source, bool IsVariable, BreakCondition Condition, int Value);
 
-/// <summary>One labeled byte of the stack, from the top of the stack to its base.</summary>
-public sealed record StackSlot(int Index, int Address, byte Value, string Tag);
+/// <summary>One labeled place of the stack, from the top of the stack to its base: a byte, or a word of
+/// <paramref name="Size"/> bytes.</summary>
+public sealed record StackSlot(int Index, int Address, int Value, string Tag, int Size = 1);
 
 /// <summary>The instruction at the program counter, for the line under the List View.</summary>
 public sealed record NextInstruction(int Address, string Mnemonic);
