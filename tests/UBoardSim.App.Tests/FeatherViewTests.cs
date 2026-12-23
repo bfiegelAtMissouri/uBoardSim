@@ -43,9 +43,10 @@ public class FeatherViewTests
         Gui.Screenshot(window, "feather-reverse-no-firmware");
     }, layout: FeatherLayout.ReverseTft);
 
-    [Theory(DisplayName = "App: a Feather's or a XIAO's properties set the design's Wi-Fi network, password, and board ports, which are saved, and whether other devices may connect, which is off and is not")]
+    [Theory(DisplayName = "App: a Feather's, a XIAO's, or a Nano ESP32's properties set the design's Wi-Fi network, password, and board ports, which are saved, and whether other devices may connect, which is off and is not")]
     [InlineData(UBoardSim.Circuit.Boards.EspParts.FeatherS3Tft)]
     [InlineData(UBoardSim.Circuit.Boards.EspParts.XiaoEsp32C3)]
+    [InlineData(UBoardSim.Circuit.Boards.EspParts.NanoEsp32)]
     public void WifiProperties(string type) => Gui.Run(window =>
     {
         var view = window.View;

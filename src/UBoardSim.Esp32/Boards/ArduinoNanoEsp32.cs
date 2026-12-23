@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Brian Fiegel.
 // References: Arduino's ABX00083 (Nano ESP32) datasheet and full pinout; the arduino-esp32 core's variant files for
 // the board (variants/arduino_nano_nora: pins_arduino.h, io_pin_remap.cpp, variant.cpp) and its boards.txt entry
-// (nano_nora); u-blox's NORA-W10 data sheet (UBX-21036702) for the module's PSRAM.
+// (nano_nora); Arduino's schematic for the board (ABX00083-schematics.pdf, V0.3); u-blox's NORA-W10 data sheet (UBX-21036702) for the module's PSRAM.
 
+using System.Text;
 using UBoardSim.Components;
+using UBoardSim.Esp32.Network;
 using UBoardSim.Esp32.Usb;
 
 namespace UBoardSim.Esp32.Boards;
@@ -31,6 +33,10 @@ public sealed class ArduinoNanoEsp32
 
     /// <summary>The B0 and B1 header pins (GPIO46 and GPIO0); grounding B1 at reset enters the bootloader.</summary>
     public const int BootPin0 = 46, BootPin1 = 0;
+
+    /// <summary>VIN with the board powered from USB: 5 V less the drop of the Schottky diode between VBUS and VIN (a
+    /// PMEG6020AELR; about 0.3 V).</summary>
+    public const double UsbPoweredVin = 4.7;
 
     /// <summary>TX (D1) and RX (D0): UART0's pins.</summary>
     public const int SerialTx = 43, SerialRx = 44;
@@ -129,12 +135,16 @@ public sealed class ArduinoNanoEsp32
 
     public Esp32S3 Chip { get; }
 
+    /// <summary>The board's Wi-Fi and Bluetooth.</summary>
+    public BoardRadio Radio { get; }
+
     /// <param name="romElf">The ESP32-S3 mask ROM (<see cref="Firmware.FirmwareStore.Esp32S3Rom"/>).</param>
     /// <param name="mac">The MAC address in eFuse; null for the chip's default.</param>
     public ArduinoNanoEsp32(byte[] romElf, byte[]? mac = null)
     {
         Chip = new Esp32S3(FlashSize, PsramSize, mac);
         Chip.LoadRom(romElf);
+        Radio = new BoardRadio(RadioChip.Of(Chip));
         Connect();
         Chip.Rebooted += () =>
         {
@@ -155,6 +165,9 @@ public sealed class ArduinoNanoEsp32
             controller.Devices.AddRange(i2cDevices);
         }
         foreach (var host in peripherals.GpSpi) host.Device = spiDevice;
+        // 976 kΩ from each of the RGB LED's cathodes to 3.3 V, and from LED_BUILTIN's pin to ground.
+        foreach (int cathode in new[] { LedRed, LedGreen, LedBlue }) peripherals.Gpio.SetWeakBoardPullUp(cathode);
+        peripherals.Gpio.SetDrained(LedBuiltin);
         peripherals.Rtc.PinVolts = pin => pinVolts.TryGetValue(pin, out double volts) ? volts : 0;
     }
 
@@ -218,14 +231,15 @@ public sealed class ArduinoNanoEsp32
 
     /// <summary>
     /// The RGB LED's red, green, and blue brightness, each from 0 to 1. The LED's common anode is on 3.3 V and each
-    /// cathode on a GPIO, so a color lights while its pin drives low (by the fraction of time it is low under PWM) and
-    /// is dark while the pin drives high or is not an output.
+    /// cathode on a GPIO, so a color lights while its pin is low, driven by the chip (by the fraction of time it is low
+    /// under PWM) or by a wire on its header pin, and is dark while the pin is high.
     /// </summary>
     public (double Red, double Green, double Blue) RgbLed => (CathodeBrightness(LedRed), CathodeBrightness(LedGreen),
         CathodeBrightness(LedBlue));
 
     double CathodeBrightness(int gpio) =>
-        PwmOutput(gpio) is var (_, duty) ? 1 - duty / 65535.0 : OutputLevel(gpio) is false ? 1 : 0;
+        PwmOutput(gpio) is var (_, duty) ? 1 - duty / 65535.0
+            : OutputLevel(gpio) ?? Chip.Bus.Peripherals.Gpio.OutsideLevel(gpio) ?? true ? 0 : 1;
 
     /// <summary>Grounds (true) or frees the B1 header pin (GPIO0), as a wire from B1 to GND does.</summary>
     public void SetB1Grounded(bool grounded)
@@ -241,6 +255,29 @@ public sealed class ArduinoNanoEsp32
 
     /// <summary>Plugs a computer into the USB-C port, which goes to the chip's USB-OTG controller.</summary>
     public void PlugIn(UsbHostPort host) => Chip.Bus.Peripherals.UsbOtg.Attach(host);
+
+    /// <summary>What the board sends over USB, as it arrives, once <see cref="ConnectComputer"/> has plugged a computer in:
+    /// from the program's USB serial device, and from the USB Serial/JTAG port, whichever it uses.</summary>
+    public event Action<byte[]>? UsbWritten;
+
+    UsbComputer? computer;
+
+    /// <summary>Plugs a computer with its serial monitor open into the USB-C port.</summary>
+    public void ConnectComputer()
+    {
+        computer = new UsbComputer { Received = bytes => UsbWritten?.Invoke(bytes) };
+        Chip.UsbConsoleWritten += packet => UsbWritten?.Invoke(packet);
+        PlugIn(computer);
+    }
+
+    /// <summary>Types text at the computer's serial monitor: to the program's USB serial device, and to the USB Serial/JTAG
+    /// port, whichever the program reads.</summary>
+    public void Type(string text)
+    {
+        computer?.Type(text);
+        Chip.Bus.Peripherals.UsbSerialJtag.HostInput(Encoding.UTF8.GetBytes(text));
+        Chip.Bus.InterruptsDirty = true;
+    }
 
     /// <summary>Writes a flash image (bootloader, partition table and application, or a full image) at
     /// <paramref name="offset"/>.</summary>

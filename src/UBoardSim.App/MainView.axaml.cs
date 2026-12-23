@@ -802,6 +802,14 @@ public partial class MainView : UserControl
                     FlashLoader.FromFile(localPath, EspChip.Esp32S3, FeatherEsp32S3Tft.FlashSize);
                 }
             }
+            else if (EspParts.NanoEsp32 == board.Type)
+            {
+                if (CircuitSimulation.IsCircuitPythonCode(localPath))
+                {
+                    throw new InvalidDataException("the Arduino Nano ESP32 runs compiled programs here, not CircuitPython code.");
+                }
+                FlashLoader.FromFile(localPath, EspChip.Esp32S3, ArduinoNanoEsp32.FlashSize);
+            }
             else
             {
                 FlashLoader.FromFile(localPath, EspChip.Esp32C3, XiaoEsp32C3.FlashSize);
@@ -1111,21 +1119,25 @@ public partial class MainView : UserControl
         {
             feather.Board.PressReset();
         }
+        else if (simulation.Nanos.Values.FirstOrDefault() is { } nano)
+        {
+            nano.PressReset();
+        }
     }
 
-    /// <summary>The firmware the design's Feather boards need that is not on this computer yet: the ESP32-S3's mask
+    /// <summary>The firmware the design's ESP32-S3 boards need that is not on this computer yet: the ESP32-S3's mask
     /// ROM, and CircuitPython for a board whose program is CircuitPython code.</summary>
-    private List<FirmwareFile> MissingFeatherFirmware()
+    private List<FirmwareFile> MissingS3Firmware()
     {
         var missing = new List<FirmwareFile>();
         foreach (var part in Canvas.Project.Parts)
         {
-            if (EspParts.FeatherLayout(part.Type) is not { } layout)
+            if (!EspParts.HasEsp32S3(part.Type))
             {
                 continue;
             }
             var needed = new List<FirmwareFile> { FirmwareStore.Esp32S3Rom };
-            if (null != part.Program && CircuitSimulation.IsCircuitPythonCode(part.Program))
+            if (EspParts.FeatherLayout(part.Type) is { } layout && null != part.Program && CircuitSimulation.IsCircuitPythonCode(part.Program))
             {
                 needed.Add(CircuitSimulation.CircuitPythonFor(layout));
             }
@@ -1136,8 +1148,8 @@ public partial class MainView : UserControl
 
     private bool downloadingFirmware;
 
-    /// <summary>Downloads the firmware files the Feather boards need, then runs the design.</summary>
-    private async void DownloadFeatherFirmware(List<FirmwareFile> missing)
+    /// <summary>Downloads the firmware files the ESP32-S3 boards need, then runs the design.</summary>
+    private async void DownloadS3Firmware(List<FirmwareFile> missing)
     {
         if (downloadingFirmware)
         {
@@ -1157,7 +1169,7 @@ public partial class MainView : UserControl
         catch (Exception exception) when (exception is System.Net.Http.HttpRequestException or InvalidDataException
             or IOException or TaskCanceledException)
         {
-            Message($"The Feather's firmware could not be downloaded: {exception.Message}");
+            Message($"The ESP32-S3 board's firmware could not be downloaded: {exception.Message}");
             BottomTabs.SelectedIndex = 1;
             return;
         }
@@ -1173,9 +1185,9 @@ public partial class MainView : UserControl
     {
         CrashLog.Note($"run, {Canvas.Project.Parts.Count} parts and {Canvas.Project.Wires.Count} wires");
         Stop();
-        if (MissingFeatherFirmware() is { Count: > 0 } missing)
+        if (MissingS3Firmware() is { Count: > 0 } missing)
         {
-            DownloadFeatherFirmware(missing);
+            DownloadS3Firmware(missing);
             return;
         }
         CircuitSimulation simulation;

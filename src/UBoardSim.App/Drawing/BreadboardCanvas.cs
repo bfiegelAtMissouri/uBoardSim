@@ -579,7 +579,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "dc-supply" => "ps",
             "arduino-uno-r3" => "uno",
             "arduino-mega-2560" => "mega",
-            "arduino-nano" => "nano",
+            "arduino-nano" or "arduino-nano-esp32" => "nano",
             "raspberry-pi-pico" or "raspberry-pi-pico-2" => "pico",
             "seeed-xiao-esp32c3" => "xiao",
             "keypad-4x4" => "keypad",
@@ -1099,6 +1099,12 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
                     return true;
                 }
             }
+        }
+        if (Run?.Part<UBoardSim.Esp32.Boards.ArduinoNanoEsp32>(part.Id) is { } nano && PartArt.NanoEsp32Reset.Contains(local))
+        {
+            nano.PressReset();
+            Status?.Invoke("Reset.");
+            return true;
         }
         if ("pushbutton" == part.Type && Run?.Pushbutton(part.Id) is { } button)
         {

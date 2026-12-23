@@ -55,6 +55,7 @@ public sealed class PartLibrary
         library.Add(Categorized(ArduinoNano(), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico, "Raspberry Pi Pico"), "Boards"));
         library.Add(Categorized(RaspberryPiPico(Boards.PicoParts.Pico2, "Raspberry Pi Pico 2"), "Boards"));
+        library.Add(Categorized(ArduinoNanoEsp32(), "Boards"));
         library.Add(Categorized(XiaoEsp32C3(), "Boards"));
         library.Add(Feather(Boards.EspParts.FeatherS3Tft, "Adafruit Feather ESP32-S3 TFT"));
         library.Add(Feather(Boards.EspParts.FeatherS3ReverseTft, "Adafruit Feather ESP32-S3 Reverse TFT"));
@@ -361,6 +362,22 @@ public sealed class PartLibrary
             Title = dip.Title,
             Pins = dip.Pins,
             InternalConnections = [["GND", "GND2", "GND3", "GND4", "GND5", "GND6", "GND7", "AGND"]],
+        };
+    }
+
+    /// <summary>
+    /// The Arduino Nano ESP32: two rows of 15 pins 0.6 in apart (Arduino's pinout and board outline), D13 to VIN down
+    /// one side from the USB connector's end and D12 to D1 down the other, by the names on the pinout. Its two GND pins
+    /// are joined.
+    /// </summary>
+    private static PartDefinition ArduinoNanoEsp32()
+    {
+        var digital = Esp32.Boards.ArduinoNanoEsp32.DigitalHeader.Select(pin => "GND" == pin.Label ? "GND2" : pin.Label);
+        var dip = Dip(Boards.EspParts.NanoEsp32, "Arduino Nano ESP32", 6,
+            [.. Esp32.Boards.ArduinoNanoEsp32.AnalogHeader.Select(pin => pin.Label), .. digital.Reverse()]);
+        return new PartDefinition
+        {
+            Type = dip.Type, Title = dip.Title, Pins = dip.Pins, InternalConnections = [["GND", "GND2"]],
         };
     }
 

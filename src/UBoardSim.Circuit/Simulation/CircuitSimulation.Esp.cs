@@ -13,7 +13,7 @@ namespace UBoardSim.Circuit.Simulation;
 
 /// <summary>
 /// The ESP32 boards in a design: the Seeed Studio XIAO ESP32C3 here, the Feather ESP32-S3 boards in
-/// CircuitSimulation.Feather.cs. Each runs with the other microcontrollers in turns (see the class summary), a round
+/// CircuitSimulation.Feather.cs, and the Arduino Nano ESP32 in CircuitSimulation.NanoEsp32.cs. Each runs with the other microcontrollers in turns (see the class summary), a round
 /// of its chip at a time. After each round the pads of the header pins that something is wired to drive their
 /// nets: an output (GPIO_OUT, or an output signal the GPIO matrix routes there that is modeled as a level, such as an
 /// LEDC channel) through the resistance of its drive strength, a pull-up or pull-down through its resistor. Each net's
@@ -45,6 +45,10 @@ public sealed partial class CircuitSimulation
     public IReadOnlyDictionary<string, FeatherSession> Feathers => esps.Values.OfType<FeatherInCircuit>()
         .ToDictionary(esp => esp.Id, esp => esp.Session);
 
+    /// <summary>Every Arduino Nano ESP32 that runs, by part id.</summary>
+    public IReadOnlyDictionary<string, ArduinoNanoEsp32> Nanos => esps.Values.OfType<NanoInCircuit>()
+        .ToDictionary(esp => esp.Id, esp => esp.Board);
+
     private readonly Dictionary<string, EspInCircuit> esps = [];
 
     private readonly Func<FirmwareFile, byte[]?>? espFirmware;
@@ -66,6 +70,9 @@ public sealed partial class CircuitSimulation
         protected abstract uint Pad(int gpio);
 
         protected abstract int DriveMilliamps(int gpio);
+
+        /// <summary>The resistor the board has between a pad and its header pin.</summary>
+        protected virtual double SeriesOhms(int gpio) => 0;
 
         /// <summary>Tells the chip that its interrupt inputs may have changed.</summary>
         protected abstract void MarkInterrupts();
@@ -169,7 +176,7 @@ public sealed partial class CircuitSimulation
                 {
                     Gpio.ReleaseInput(gpio);
                 }
-                driver.Drive(high ? Xiao3V3Volts : 0, Esp32C3OutputOhms(milliamps));
+                driver.Drive(high ? Xiao3V3Volts : 0, Esp32C3OutputOhms(milliamps) + SeriesOhms(gpio));
                 return;
             }
             if (pullUp && pullDown)
@@ -236,6 +243,42 @@ public sealed partial class CircuitSimulation
         }
     }
 
+    /// <summary>An ESP32-S3 board in the design.</summary>
+    private abstract class S3InCircuit(string id, Esp32S3 chip) : EspInCircuit(id)
+    {
+        protected Esp32S3 Chip { get; } = chip;
+
+        private ulong origin;
+
+        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge;
+
+        public override bool Halted => Chip.Execution.Halted;
+
+        protected override UBoardSim.Esp32.Peripherals.Gpio Gpio => Chip.Bus.Peripherals.Gpio;
+
+        protected override uint Pad(int gpio) => Chip.Bus.Peripherals.IoMux.Read(0x04 + 4 * (uint)gpio);
+
+        protected override int DriveMilliamps(int gpio) => Chip.Bus.Peripherals.DriveMilliamps(gpio);
+
+        protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
+
+        public override byte[] Flash => Chip.Bus.Flash;
+
+        protected override void RunRound()
+        {
+            // An idle chip skips no further than its turn.
+            double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
+            Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
+            Chip.RunRound();
+        }
+
+        public override void PowerOn()
+        {
+            origin = Chip.Cycles;
+            Reconnect();
+        }
+    }
+
     /// <summary>The supplies of the ESP32 boards, powered from USB: 3V3 from the regulator, 5V from USB, and ground.
     /// </summary>
     private void FixEspSupplies()
@@ -260,6 +303,11 @@ public sealed partial class CircuitSimulation
         if (EspParts.FeatherLayout(part.Type) is { } layout)
         {
             AddFeather(part, layout);
+            return;
+        }
+        if (EspParts.NanoEsp32 == part.Type)
+        {
+            AddNanoEsp32(part);
             return;
         }
         if (espFirmware?.Invoke(FirmwareStore.Esp32C3Rom) is not { } rom)

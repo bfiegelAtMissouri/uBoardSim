@@ -24,41 +24,22 @@ namespace UBoardSim.Circuit.Simulation;
 public sealed partial class CircuitSimulation
 {
     /// <summary>A Feather ESP32-S3 board in the design.</summary>
-    private sealed class FeatherInCircuit(string id, FeatherSession session) : EspInCircuit(id)
+    private sealed class FeatherInCircuit(string id, FeatherSession session) : S3InCircuit(id, session.Board.Chip)
     {
         public FeatherSession Session { get; } = session;
 
-        private ulong origin;
-
-        private Esp32S3 Chip => Session.Board.Chip;
-
-        public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge;
-
-        public override bool Halted => Chip.Execution.Halted || true == Python?.Paused;
+        public override bool Halted => base.Halted || true == Python?.Paused;
 
         /// <summary>The debugger of the board's CircuitPython program, when it has one.</summary>
         public PythonMailbox? Python { get; init; }
 
-        protected override UBoardSim.Esp32.Peripherals.Gpio Gpio => Chip.Bus.Peripherals.Gpio;
-
-        protected override uint Pad(int gpio) => Chip.Bus.Peripherals.IoMux.Read(0x04 + 4 * (uint)gpio);
-
-        protected override int DriveMilliamps(int gpio) => Chip.Bus.Peripherals.DriveMilliamps(gpio);
-
-        protected override void MarkInterrupts() => Chip.Bus.InterruptsDirty = true;
-
         public override BoardRadio Radio => Session.Radio;
-
-        public override byte[] Flash => Session.Board.Chip.Bus.Flash;
 
         public override void PressReset() => Session.Board.PressReset();
 
         protected override void RunRound()
         {
-            // An idle chip skips no further than its turn.
-            double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
-            Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
-            Chip.RunRound();
+            base.RunRound();
             Python?.Poll();
         }
 
@@ -91,12 +72,6 @@ public sealed partial class CircuitSimulation
                     pullUp.Release();
                 }
             }
-        }
-
-        public override void PowerOn()
-        {
-            origin = Chip.Cycles;
-            Reconnect();
         }
     }
 

@@ -426,7 +426,7 @@ opens the example, `?project=URL` opens a project file, `?hex=URL` loads the boa
 assembly), and `&run=1` starts it; URLs may be relative to the page. For example,
 `index.html?example=tic-tac-toe&hex=sketch.hex&run=1`.
 
-**Boards.** The boards are the Uno R3, the Mega 2560 R3, the Nano, the Raspberry Pi Pico, the Raspberry Pi Pico 2,
+**Boards.** The boards are the Uno R3, the Mega 2560 R3, the Nano, the Raspberry Pi Pico, the Raspberry Pi Pico 2, the Arduino Nano ESP32,
 the Seeed XIAO ESP32C3, and the Adafruit Feather ESP32-S3 TFT and Reverse TFT.
 The Mega's headers are in the Uno's places, with the communication header, A8 to A15, and the double header (D22 to
 D53) added; its SPI is on D50 to D53. The Nano has 30 legs 0.6 in apart and sits across the breadboard's center gap;
@@ -471,6 +471,17 @@ port (Arduino's Serial, and the ROM's and bootloader's messages) and sends to it
 The board runs a round of its chip at a time (64 instructions, or 3.2 µs while the core waits) in turns with the
 design's other microcontrollers. See GAPS.md, B1, for what does not reach the pins yet.
 
+The Arduino Nano ESP32 has 30 legs in two rows 0.6 in apart, as Arduino's pinout gives them from the USB end: D13, 3V3, B0,
+A0 to A7, VBUS, B1, GND, and VIN down one side, and D12 to D2, GND, RST, D0, and D1 down the other. Program > Load program
+gives it a program compiled for it, in the forms its window takes; it does not run CircuitPython. It needs the ESP32-S3 mask
+ROM, which running the design downloads. Powered from USB, 3V3 is 3.3 V, VBUS 5 V, and VIN 4.7 V. Its pins drive and read
+their nets as the Feathers' do, with what Arduino's schematic puts on them: 976 kΩ from D13 to ground, 976 kΩ and an LED
+behind 499 Ω from 3V3 to B0 (red) and to B1 (green), so a button from B0 to GND lights the red LED, and 499 Ω in series with
+TX (D1). RST has 5.1 kΩ to 3V3, and held low it holds the chip in reset. The drawing shows LED_BUILTIN and the RGB LED, and a
+click on RESET presses it. The core fades the RGB LED for about 0.9 s before setup(); a second reset in that time asks for
+Arduino's recovery program, which a sketch build does not contain, so the board does not start again until the design is run
+again. It has Wi-Fi and Bluetooth as the Feathers do.
+
 The Feather ESP32-S3 TFT and Reverse TFT have Adafruit's Feather headers seen from the display side, USB at the left:
 the long one RST, 3V (twice, joined), GND, A0 to A5 (GPIO18, 17, 16, 15, 14, and 8), SCK, MOSI, MISO, RX, TX, and DB
 (GPIO43, UART0's TX); the short one BAT, EN, USB, D13, D12, D11, D10, D9, D6, D5, SCL, and SDA. RX, TX, SCL, and SDA
@@ -501,7 +512,7 @@ These boards and the Feathers have STEMMA QT sockets. Drag from one board's sock
 power, SDA, and SCL; each socket takes one cable. The header pins work too, on the breadboard. (The Feather's socket is always
 powered here; on the board, TFT_I2C_POWER switches it.)
 
-A Feather or a XIAO ESP32C3 on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
+A Feather, a XIAO ESP32C3, or a Nano ESP32 on the breadboard has Wi-Fi. The design's boards share one room: a router that leads to this computer's
 network and the internet, and any access point a board starts. The board's properties hold the design's network name and
 password: with a name set, a board that asks for another does not find it, and a wrong password is refused, as on a real
 network; without one, any name and password work. Boards that joined the same name reach one another (192.168.50.2, .3,
@@ -510,7 +521,7 @@ starts, and loses it when that stops. CircuitPython takes the name and password 
 `code.py`, which is copied to the CIRCUITPY drive; a compiled program needs its .elf file beside it. The Messages show
 when each board joins and its address, and where the servers it runs are on this computer.
 
-The Feathers and XIAOs in a design have Bluetooth LE too, among themselves: a board advertises, scans, connects as a client or a
+The Feathers, XIAOs, and Nano ESP32s in a design have Bluetooth LE too, among themselves: a board advertises, scans, connects as a client or a
 server, reads, writes, notifies, and pairs with another, with Arduino's BLE library or CircuitPython's `_bleio` (on which
 `adafruit_ble` is built). A compiled program needs its .elf file beside it, as for Wi-Fi. Two things a real
 board does as well: a program with Arduino-ESP32 3.3.12's library cannot connect to a
@@ -1075,8 +1086,8 @@ high) and the RGB LED (red GPIO46, green GPIO0, blue GPIO45; common anode, so a 
 The USB (Serial) tab shows what the sketch's Serial sends through the USB-C port (the chip's USB-OTG controller with
 TinyUSB, the board's default USB mode) and what the USB Serial/JTAG port sends, and text typed in the box goes to
 both; the UART0 (Serial0) tab shows what UART0 sends on D1 (TX), where the bootloader writes. A GDB server serves the
-chip as in the Feather window. An Arduino IDE build for the board has not been run in the window, and the core's DFU
-interface and double-tap reset are not modeled (see GAPS.md, S3-25).
+chip as in the Feather window. The core's DFU interface is not modeled (see
+GAPS.md, S3-25). The Nano ESP32 also goes on the breadboard (see Boards).
 
 **Limits.** The parts list holds the parts above and the Tic-Tac-Toe build's parts. A design with a board or a
 microcontroller chip runs only once each has a program.
@@ -1922,7 +1933,8 @@ repository.
   LED on GPIO46, GPIO0, and GPIO45 (`RgbLed`, lit while a pin drives low), the B1 pin on GPIO0 (`SetB1Grounded`), the
   RESET button (`PressReset`), the USB-C port to the USB-OTG controller (`PlugIn`), I2C and SPI devices
   (`AddI2cDevice`, `SpiDevice`), and voltages for the ADC (`SetVoltage`). The app opens it in a window (Boards >
-  Arduino Nano ESP32).
+  Arduino Nano ESP32), and a design has it on the breadboard: `ConnectComputer`, `UsbWritten`, and `Type` are a computer's
+  serial monitor on the USB-C port, and `Radio` is the board's Wi-Fi and Bluetooth.
 - Programs: `FlashLoader` plans what to write into flash from the files a build makes (see the Feather window's Load
   program), `AppImage` reads program images and makes one from an ELF file as esptool's elf2image does, and
   `FirmwareFeather` runs the plan on the Feather with the STEMMA QT sensors and the USB port, as `CircuitPythonFeather`
@@ -1931,7 +1943,7 @@ repository.
   driver's functions through the program's symbol table (`FirmwareHooks`), on the ESP32-S3, the classic ESP32, and the ESP32-C3. The
   frames the program's network stack hands the driver go to a `NetworkHost`, and the host's frames go in as the driver
   would deliver them, into memory from the program's own `malloc`. Each of the program's two interfaces has a host
-  (`BoardRadio.EnableWifi`, which a Feather's session and `XiaoEsp32C3` have as `Radio`, and `MksDlc32.EnableWifi`). A `VirtualStation` joins the program's own access point once
+  (`BoardRadio.EnableWifi`, which a Feather's session, `XiaoEsp32C3`, and `ArduinoNanoEsp32` have as `Radio`, and `MksDlc32.EnableWifi`). A `VirtualStation` joins the program's own access point once
   the driver has started it. The program's station joins a `VirtualAccessPoint`: `esp_wifi_connect`,
   `esp_wifi_disconnect`, and `esp_wifi_stop` post the events the driver would (`WIFI_EVENT_STA_CONNECTED` and
   `WIFI_EVENT_STA_DISCONNECTED`, with reason 202 for a password the access point refuses and 201 for a network name it
@@ -2729,6 +2741,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt`, log times aside (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; the slow clock and its calibration following their selections; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
 | `EspStrapTests` | A software reset keeping the strapping register; and, with the ESP32-S3's, C3's, and C6's mask ROMs, the boot mode each prints for its strapping pins' levels, and a XIAO in a design whose D9 is wired to ground waiting for a download |
 | `EspCacheErrorTests` | The cache controller's access interrupts, bus switches, and reject registers; and, with `UBOARDSIM_ESP32S3_ROM_ELF` and tests/Sketches/CacheErrors built for esp32:esp32:adafruit_feather_esp32s3_tft (`UBOARDSIM_S3_CACHE_ERRORS_SKETCH`), a store to flash, a load without an MMU page, and a call into flash with the caches off ending in ESP-IDF's cache error panics |
+| `NanoEsp32CircuitTests` | The Arduino Nano ESP32's 30 legs against Arduino's pinout; a board without the mask ROM doing nothing; and, with `UBOARDSIM_ESP32S3_ROM_ELF` and tests/Sketches/NanoEsp32Check built for esp32:esp32:nano_nora (`UBOARDSIM_NANO_ESP32_SKETCH`), digital, PWM, and analog pins, Wire, SPI, Serial0, the LEDs, a button on B0, RST held low, and a debugger; with BleBoards and WifiBoards built for it (`UBOARDSIM_NANO_ESP32_BLE_SKETCH`, `UBOARDSIM_NANO_ESP32_WIFI_SKETCH`), Bluetooth and Wi-Fi with a Feather |
 | `NanoEsp32Tests` | The Arduino Nano ESP32's Arduino pin numbers against the core's io_pin_remap.cpp; its two 15-pin headers against Arduino's datasheet, with the core's GPIO for each label and no header pin on the module's flash and PSRAM pins (GPIO26 to GPIO37) or the USB pins; the octal PSRAM's MR2 density for 4, 8, 16, and 32 MB, also read through SPI1's 0x4040 command; and, with `UBOARDSIM_ESP32S3_ROM_ELF`, LED_BUILTIN lit by a high GPIO48, the RGB LED's colors lit by low pins and dark when undriven, and B1 grounded; with `UBOARDSIM_ESP32S3_HELLO` too (esp32sim's `web/wasm/fw/public`), hello_world booting from 16 MB of flash, and esp32sim's pocket-tank (an ESP-IDF v5.4.1 program built for an ESP32-S3R8 board) finding 8 MB of octal PSRAM and adding it to the heap |
 | `Esp32S2Tests` | The ESP32-S2's cache MMU mapping flash pages into the instruction and data buses above the internal memories, and its peripherals refusing byte accesses; the CPU clock following SOC_CLK_SEL and CPUPERIOD_SEL, with a turn of 64 instructions at 160 MHz taking 96 reference ticks; the system timer counting 80 a microsecond on the PLL, the crystal step off it, and an alarm set behind the counter; the UART's and timer group's registers at the S2's offsets on both peripheral buses and a timer alarm reaching its CPU interrupt line through the interrupt matrix; the RTC ADCs' 13-bit codes, saturating at 8191, reading back through ESP-IDF's line-fitting calibration; and, with `UBOARDSIM_ESP32S2_ROM_ELF` naming `esp32s2_rev0_rom.elf` and `UBOARDSIM_ESP32S2_HELLO` a folder with `bootloader.bin`, `partition-table.bin`, and `hello_world.bin` (ESP-IDF's hello_world built for the esp32s2 target), hello_world booting at 160 MHz, its countdown lines one second apart, and its restart through RTC_SW_CPU_RST to a second boot |
 | `Esp32C6PeripheralTests` | The ESP32-C6's GPIO matrix fields (6-bit pin field, constants 0x38 and 0x3C, 8-bit output signal); LEDC clocked from PCR_LEDC_SCLK_CONF with a 5-bit DUTY_RES making a 5 kHz wave, a two-range gamma RAM fade from 100 to 120 raising its end interrupt, and the gamma RAM read back; I2C0 at 0x60004000 reading an MPU-6050's WHO_AM_I and raising TRANS_COMPLETE on source 50; the GDMA's IN interrupts at 0x10 x n and OUT interrupts at 0x30 + 0x10 x n on their own sources, and a link into HP SRAM; and, with `UBOARDSIM_ESP32C6_ROM_ELF` and `UBOARDSIM_ESP32C6_PERIPHERALS` a folder with `bootloader.bin`, `partition-table.bin`, and `periph.bin` (the program of `Esp32C3PeripheralTests` built for the esp32c6 target, with LEDC on GPIO1, I2C on GPIO6 and GPIO7, SPI2 on GPIO18 to GPIO20, the RMT on GPIO8, and ADC1 channel 0), on the ESP32-C6-DevKitC-1: the same results, the RGB LED showing 0x201030 |

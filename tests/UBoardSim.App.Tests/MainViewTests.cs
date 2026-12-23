@@ -436,6 +436,67 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: an Arduino Nano ESP32 on the breadboard refuses CircuitPython code, runs its sketch, lights an LED in the breadboard, and starts again at a click on its RESET button")]
+    public void NanoEsp32OnBreadboard() => Gui.Run(window =>
+    {
+        string? rom = Environment.GetEnvironmentVariable("UBOARDSIM_ESP32S3_ROM_ELF");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "UBOARDSIM_ESP32S3_ROM_ELF does not name the mask ROM.");
+        string? program = Environment.GetEnvironmentVariable("UBOARDSIM_NANO_ESP32_SKETCH");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_NANO_ESP32_SKETCH does not name a built sketch.");
+        var view = window.View;
+        string folder = Path.Combine(Path.GetTempPath(), "uboardsim-firmware-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.Copy(rom!, Path.Combine(folder, UBoardSim.Esp32.Firmware.FirmwareStore.Esp32S3Rom.Name));
+        view.Firmware = new UBoardSim.Esp32.Firmware.FirmwareStore(folder, "");
+        // The Nano across the gap with D12 at d11 and D13 at h11, so D2 is d21 and GND d22. D2 drives the LED through 330 ohms.
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "bb", "type": "breadboard-830", "x": 0, "y": 0 },
+                { "id": "nano", "type": "arduino-nano-esp32", "x": 10, "y": 3 },
+                { "id": "r1", "type": "resistor", "x": 20, "y": 1, "legs": { "1": { "x": 20, "y": 1 }, "2": { "x": 27, "y": 1 } }, "params": { "ohms": 330 } },
+                { "id": "led1", "type": "led", "x": 27, "y": 0, "legs": { "A": { "x": 27, "y": 0 }, "K": { "x": 28, "y": 0 } } }
+              ],
+              "wires": [
+                { "from": "bb.b29", "to": "bb.b22", "color": "black" }
+              ]
+            }
+            """);
+        view.Show(project, "nano.ubsim", null);
+        string python = Path.Combine(folder, "code.py");
+        File.WriteAllText(python, "pass");
+        Assert.False(view.SetEspProgram(project.Part("nano"), "code.py", python));
+        Assert.True(view.SetEspProgram(project.Part("nano"), "NanoEsp32Check.ino.merged.bin", program!));
+        Assert.True(view.Board.Nets!.Connected(new PinRef("bb", "d21"), new PinRef("nano", "D2")));
+        Assert.True(view.Board.Nets!.Connected(new PinRef("bb", "a29"), new PinRef("nano", "GND")));
+        view.Run();
+        Assert.NotNull(view.Runner);
+        Assert.Empty(view.Runner!.Simulation.Warnings);
+        var led = view.Runner.Simulation.Part<UBoardSim.Circuit.Simulation.LedState>("led1");
+        bool sawOn = false, sawOff = false;
+        for (int step = 0; 100 > step && !(sawOn && sawOff); ++step)
+        {
+            view.Runner.Advance(25);
+            if (1.6 < view.Runner.Simulation.Time)
+            {
+                sawOn |= led.IsOn;
+                sawOff |= !led.IsOn;
+            }
+        }
+        Assert.True(sawOn && sawOff);
+        Gui.Settle();
+        Gui.Screenshot(window, "nano-esp32-breadboard");
+        var chip = view.Runner.Simulation.Nanos["nano"].Chip;
+        Assert.Equal(0, chip.Resets);
+        var button = PartArt.NanoEsp32Reset.Center;
+        var at = WindowPoint(window, new Point(10 + button.X, 3 + button.Y));
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Assert.Equal(1, chip.Resets);
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: a bare ATtiny85 on the breadboard, powered by the Uno, runs its program at 8 MHz and lights its LED")]
     public void TinyChipRuns() => Gui.Run(window =>
     {

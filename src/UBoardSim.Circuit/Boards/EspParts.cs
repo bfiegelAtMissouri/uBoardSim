@@ -17,8 +17,14 @@ public static class EspParts
     /// <summary>The Adafruit Feather ESP32-S3 Reverse TFT.</summary>
     public const string FeatherS3ReverseTft = "adafruit-feather-esp32s3-reverse-tft";
 
+    /// <summary>The Arduino Nano ESP32.</summary>
+    public const string NanoEsp32 = "arduino-nano-esp32";
+
     /// <summary>Whether <paramref name="type"/> is an ESP32 board.</summary>
-    public static bool IsEsp(string type) => XiaoEsp32C3 == type || null != FeatherLayout(type);
+    public static bool IsEsp(string type) => XiaoEsp32C3 == type || HasEsp32S3(type);
+
+    /// <summary>Whether <paramref name="type"/> is a board with an ESP32-S3, which needs that chip's mask ROM.</summary>
+    public static bool HasEsp32S3(string type) => NanoEsp32 == type || null != FeatherLayout(type);
 
     /// <summary>The Feather a part type is, or null for another part.</summary>
     public static FeatherLayout? FeatherLayout(string type) => type switch
@@ -29,8 +35,11 @@ public static class EspParts
     };
 
     /// <summary>The pins of an ESP32 board that its USB cable powers, and their voltages: the regulator's 3.3 V, the
-    /// cable's 5 V, and ground.</summary>
-    public static IReadOnlyList<(string Pin, double Volts)> Supplies(string type) => null != FeatherLayout(type)
-        ? [("3V", 3.3), ("3V_2", 3.3), ("USB", 5.0), ("GND", 0.0)]
-        : [("3V3", 3.3), ("5V", 5.0), ("GND", 0.0)];
+    /// cable's 5 V, and ground; on the Nano ESP32 also VIN, which a Schottky diode feeds from the cable.</summary>
+    public static IReadOnlyList<(string Pin, double Volts)> Supplies(string type) => type switch
+    {
+        NanoEsp32 => [("3V3", 3.3), ("VBUS", 5.0), ("VIN", ArduinoNanoEsp32.UsbPoweredVin), ("GND", 0.0)],
+        XiaoEsp32C3 => [("3V3", 3.3), ("5V", 5.0), ("GND", 0.0)],
+        _ => [("3V", 3.3), ("3V_2", 3.3), ("USB", 5.0), ("GND", 0.0)],
+    };
 }

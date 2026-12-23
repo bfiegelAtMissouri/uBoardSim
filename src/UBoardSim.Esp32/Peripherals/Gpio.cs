@@ -268,7 +268,7 @@ public sealed partial class Gpio : EspDevice
         Resolve(ended);
     }
 
-    ulong boardPullUps;
+    ulong boardPullUps, weakBoardPullUps;
 
     /// <summary>Turns on or off a pull-up resistor the board puts on a pin outside the chip, stronger than the pad's
     /// pull-down: the pin reads high while nothing drives it, whatever its pulls.</summary>
@@ -280,6 +280,17 @@ public sealed partial class Gpio : EspDevice
         drainedPins |= bit; // the resistor leads to the supply, which is off when it does not pull up
         Resolve(bit);
     }
+
+    /// <summary>A pull-up resistor on the board, weaker than the pad's pull-down: the pin reads high while nothing drives it and
+    /// its pull-down is off.</summary>
+    public void SetWeakBoardPullUp(int pin)
+    {
+        weakBoardPullUps |= 1ul << pin;
+        Resolve(1ul << pin);
+    }
+
+    /// <summary>The level that something outside drives a pin to, or null.</summary>
+    public bool? OutsideLevel(int pin) => 0 == (externalMask & 1ul << pin) ? null : 0 != (externalLevels & 1ul << pin);
 
     readonly Dictionary<uint, Func<bool>> signalSources = [];
 
@@ -344,8 +355,8 @@ public sealed partial class Gpio : EspDevice
         mask &= PinMask;
         // An open-drain pin releases the pin for high.
         ulong enabled = Enable & ~(openDrainPins & Output);
-        if (0 < FloatingHold) HoldFloating(~(enabled | externalMask | pullUp | pullDown | boardPullUps | drainedPins) & PinMask, mask);
-        ulong passive = pullUp | boardPullUps | heldPins | (FloatingHigh ? ~pullDown : 0);
+        if (0 < FloatingHold) HoldFloating(~(enabled | externalMask | pullUp | pullDown | boardPullUps | weakBoardPullUps | drainedPins) & PinMask, mask);
+        ulong passive = pullUp | boardPullUps | weakBoardPullUps & ~pullDown | heldPins | (FloatingHigh ? ~pullDown : 0);
         ulong driven = (Output & enabled) | (passive & ~enabled);
         ulong levels = (externalLevels & externalMask) | (driven & ~externalMask);
         ulong changed = (Input ^ levels) & mask;

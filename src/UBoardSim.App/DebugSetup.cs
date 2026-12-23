@@ -29,6 +29,7 @@ public static class DebugSetup
         EspParts.XiaoEsp32C3 => new("riscv32-esp-elf-gdb", "esp32", "riscv32-esp-elf-gdb", "esp32:esp32:XIAO_ESP32C3"),
         EspParts.FeatherS3Tft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_tft"),
         EspParts.FeatherS3ReverseTft => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:adafruit_feather_esp32s3_reversetft"),
+        EspParts.NanoEsp32 => new("xtensa-esp32s3-elf-gdb", "esp32", "xtensa-esp-elf-gdb", "esp32:esp32:nano_nora"),
         _ => new("avr-gdb", "", "", ""),
     };
 

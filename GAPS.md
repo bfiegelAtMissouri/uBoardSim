@@ -993,24 +993,16 @@ measurement; the others follow from the manual and the headers.
   NORA-W106-10B's ESP32-S3R8 with 8 MB of octal PSRAM), and its RGB LED's polarity from variant.cpp (which turns the
   colors off by driving the pins high) and Arduino's support article on boards with swapped green and blue pins (LOW
   turns a color on). Not checked or not modeled:
-  - Not run: an Arduino IDE build for the board (esp32:esp32:nano_nora: USB-OTG with TinyUSB, CDC on boot, QIO
-    bootloader with OPI PSRAM). ESP-IDF's hello_world and esp32sim's pocket-tank (built for another ESP32-S3R8 board)
-    ran on it instead. Untried with such a build: the TinyUSB composite device (CDC-ACM with the core's DFU runtime
-    interface, dfu_callbacks.cpp) enumerating on `UsbComputer`, and the sketch's Serial on it; variant.cpp's start-up,
-    which before setup() reads the running partition, checks the double-tap marker (double_tap.c, not among the variant
-    files read), and fades the RGB LED by analogWrite for about 0.9 s.
+  - Arduino builds for the board (esp32:esp32:nano_nora, core 3.3.12, default options) run on the breadboard: the QIO
+    bootloader with OPI PSRAM, variant.cpp's fade of about 0.9 s before setup(), and Serial over TinyUSB. None has been
+    run in the board's own window.
   - DFU and the double tap: nothing on the computer's side speaks DFU, so a DFU upload (the IDE's default for the board)
-    has no counterpart; a program is loaded from its files. If two presses of Reset within the start-up fade are
-    detected, the sketch switches to the factory (recovery) partition, which Arduino ships on the board but a sketch
-    build does not contain, so the bootloader would find no program there; whether the marker survives Reset here is
-    untried.
-  - B1 low at a reset starts the ROM's download mode only with B0 low too: B0's 976 kΩ to 3.3 V reads high here even
-    against the pad's pull-down, which on the board keeps GPIO46 low. GPIO45's strapping role is not modeled.
-  - The header's orientation: the datasheet lists JP1 and JP2 without saying which end pin 1 is at; the board view puts
-    D13 and D12 (pin 1) at the USB connector's end, as the order of the full pinout's labels suggests, and JP1 on the
-    left; neither is checked against the board.
-  - LED_BUILTIN lighting while GPIO48 drives high is Arduino's convention (Blink), not checked against the schematic;
-    the boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
+    has no counterpart; a program is loaded from its files. Two presses of RESET within the start-up fade are detected, as
+    on the board, and the sketch switches to the factory (recovery) partition. Arduino ships a program there, but a sketch
+    build does not contain it, so the bootloader finds none ("image at 0xf70000 has invalid magic byte") and the chip
+    restarts over and over until the design is run again.
+  - B1 low at a reset starts the ROM's download mode, but nothing sends it a program; GPIO45's strapping role is not modeled.
+  - The boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
 - **S3-26. Bluetooth LE.** `BleController` stands in for Espressif's controller. Phones reach a board through the
   computer's own Bluetooth (`BluetoothGateway`), which on Windows has not been run. What it asks of Windows has
   (`tools/windows_bluetooth_check`, on a Windows 11 PC): every service tried was allowed but Generic Access, Generic Attribute, and
@@ -1450,16 +1442,16 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 
 ## Boards outside the breadboard
 
-The parts list's boards are the Arduino boards and the Raspberry Pi Pico and Pico 2. The XIAO ESP32C3, the Feather
+The parts list's boards are the Arduino boards (the Nano ESP32 among them), the Raspberry Pi Pico and Pico 2, the XIAO
+ESP32C3, and the Feather ESP32-S3 TFT and Reverse TFT. The XIAO ESP32C3, the Feather
 ESP32-S3 TFT and Reverse TFT, the Nano ESP32, and the MKS DLC32 open from the Boards menu in windows of their own,
-each with its own program loader and run loop, and their pins reach no net. The XIAO ESP32C3 and both Feathers are
-also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot be simulated with its circuit.
+each with its own program loader and run loop, and their pins reach no net. All but the DLC32
+are also parts on the breadboard; a lab built on the DLC32 cannot be simulated with its circuit.
 
-- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 (`CircuitSimulation.Esp.cs`) and the Feather ESP32-S3
-  TFT and Reverse TFT (`CircuitSimulation.Feather.cs`) are on the breadboard. The Nano ESP32 and the MKS DLC32 are
-  not: each needs a part definition with its pins and an adapter as the Feathers' (`EspInCircuit`), and the DLC32's
-  classic ESP32 is to be checked for what the C3 and S3 needed first (pads starting as the silicon's, and matrix output
-  signals driving the pins). The Fio is simulated but not in the parts list either.
+- **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 (`CircuitSimulation.Esp.cs`), the Feather ESP32-S3
+  TFT and Reverse TFT (`CircuitSimulation.Feather.cs`), and the Arduino Nano ESP32 (`CircuitSimulation.NanoEsp32.cs`) are
+  on the breadboard. The MKS DLC32 is not: its classic ESP32 first needs its output signals on the pads and its
+  peripherals reading them (ESP32-10 to ESP32-14). The Fio is simulated but not in the parts list either.
   On the Feathers:
   - SPI2, SPI3, and the RMT's transmitters drive the pins edge by edge, and SPI reads MISO from its pin (S3-17, S3-18). A
     chip select, clock, or data line wired on the breadboard makes every transfer on that bus go bit by bit, the board's
@@ -1478,6 +1470,12 @@ also parts on the breadboard; a lab built on the Nano ESP32 or the DLC32 cannot 
     it does not find the board by name (mDNS, as in http://feather.local).
   - The TFT's pads at setup() start were measured; the Reverse TFT's are taken to be the same (same chip and module).
   - A wired Feather runs about 4 times slower than one with nothing wired (B2).
+  On the Nano ESP32:
+  - Not compared with a real board. The circuit on its header pins is from Arduino's schematic (ABX00083 V0.3); VIN's
+    4.7 V (the Schottky diode's drop) and the RGB LED's forward voltages (2.0 V red, 3.2 V green) are assumed.
+  - VIN is an output only: a supply wired to it is reported as a short circuit, where the board would run from it.
+  - It runs compiled programs only, not CircuitPython.
+  - A debugger's files for VS Code and the Arduino IDE are written for it, but were not tried.
   On the XIAO:
   - Wi-Fi and Bluetooth LE work in a design as the Feathers' do, with the same gaps (S3-24, S3-26); the XIAO's own window has
     neither. The controller's answers and times are those measured on a Feather.
@@ -1677,7 +1675,7 @@ accuracy or appearance.
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests.
 6. D6 on the Xtensa chips; then what D4 leaves.
-7. The other ESP32 boards, U1's ESP32-C3 RISC-V
+7. The other ESP32 boards (what is left of B1), U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.
 8. What is left of the component limits.

@@ -5,6 +5,7 @@ using UBoardSim.Circuit;
 using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Esp32;
+using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.C3;
 using UBoardSim.Esp32.C6;
 using UBoardSim.Esp32.Peripherals;
@@ -86,5 +87,15 @@ public class EspStrapTests
         simulation.PowerOn();
         simulation.RunMilliseconds(100);
         Assert.Contains(expected, simulation.EspBoards["board"].Chip.UsbConsole.ToString());
+    }
+
+    [Fact(DisplayName = "Arduino Nano ESP32: B1 grounded at a reset starts the bootloader, though B0 has a resistor to 3.3 V")]
+    public void NanoBootloader()
+    {
+        var board = new ArduinoNanoEsp32(Rom("UBOARDSIM_ESP32S3_ROM_ELF"));
+        board.SetB1Grounded(true);
+        board.PressReset();
+        while (24_000_000 > board.Chip.Cycles) board.Chip.RunRound();
+        Assert.Contains("waiting for download", board.Chip.Console.ToString());
     }
 }
