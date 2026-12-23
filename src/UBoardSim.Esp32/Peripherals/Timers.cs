@@ -6,8 +6,11 @@
 namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
-/// The system timer: two 52-bit units counting at 16 MHz and three comparators, each a one-shot alarm armed by its LOAD
-/// register (it fires once the unit reaches the target, also when armed behind it) or periodic.
+/// The system timer: two 52-bit units counting at 16 MHz and three comparators. A comparator that is on (TARGETn_WORK_EN) fires when
+/// its unit's count comes to be at or past its target: by counting, by a new target, or by being turned on, and not again while
+/// that stays so. COMPn_LOAD gives it TARGETn's value and its period. In one-shot mode the first is its target; in period mode,
+/// the count when the mode was chosen plus the period, and one period more each time it fires. As measured on an ESP32-S3
+/// (tools/measurements/s3_timers).
 /// </summary>
 public sealed class Systimer : EspDevice
 {
@@ -19,15 +22,22 @@ public sealed class Systimer : EspDevice
     readonly ulong[] load = new ulong[2];
     readonly ulong[] target = new ulong[3];
     readonly uint[] targetConf = new uint[3];
-    readonly ulong[] periodStart = new ulong[3];
-    readonly bool[] armed = new bool[3];
+    // What COMPn_LOAD last took from the registers, the target each comparator compares with, and whether it is at or past it.
+    readonly ulong[] loadedTarget = new ulong[3], realTarget = new ulong[3];
+    readonly uint[] loadedPeriod = new uint[3];
+    readonly bool[] reached = new bool[3];
     uint interruptEnable;
     uint interruptRaw;
+
+    // The ticks the units have just counted, or 0 while a register changes.
+    ulong counted;
+
+    const uint PeriodMode = 1u << 30, PeriodMask = 0x03FF_FFFF;
 
     protected override void Clear()
     {
         conf = ConfAtReset;
-        foreach (Array state in new Array[] { unit, unitLatch, load, target, targetConf, periodStart, armed }) Array.Clear(state);
+        foreach (Array state in new Array[] { unit, unitLatch, load, target, targetConf, loadedTarget, realTarget, loadedPeriod, reached }) Array.Clear(state);
         interruptEnable = interruptRaw = 0;
     }
 
@@ -49,25 +59,38 @@ public sealed class Systimer : EspDevice
     {
         for (int u = 0; 2 > u; ++u)
             if (Counts(u)) unit[u] = (unit[u] + ticks) & UnitMask;
+        counted = ticks;
+        Compare();
+        counted = 0;
+    }
+
+    bool IsOn(int t) => 0 != (conf & (1u << (24 - t)));
+
+    bool IsPeriodic(int t) => 0 != (targetConf[t] & PeriodMode);
+
+    ulong Now(int t) => unit[(int)(targetConf[t] >> 31)];
+
+    /// <summary>Fires each comparator whose unit has come to its target since the last time.</summary>
+    void Compare()
+    {
         for (int t = 0; 3 > t; ++t)
         {
-            if (0 == (conf & (1u << (24 - t)))) continue;
-            ulong now = unit[(int)(targetConf[t] >> 31)];
-            if (0 != (targetConf[t] & (1u << 30)))
+            if (!IsOn(t))
             {
-                ulong period = targetConf[t] & 0x03FF_FFFF;
-                ulong elapsed = now - periodStart[t];
-                if (0 < period && elapsed >= period)
-                {
-                    periodStart[t] = now - elapsed % period;
-                    interruptRaw |= 1u << t;
-                }
+                reached[t] = false;
+                continue;
             }
-            else if (armed[t] && now >= target[t])
+            ulong now = Now(t);
+            while (now >= realTarget[t] && !reached[t])
             {
-                armed[t] = false;
                 interruptRaw |= 1u << t;
+                reached[t] = true;
+                if (!IsPeriodic(t) || 0 == loadedPeriod[t]) break;
+                // The time counted since the last comparison may hold more than one period; a unit set ahead passes them all at once.
+                realTarget[t] = realTarget[t] + loadedPeriod[t] & UnitMask;
+                reached[t] = now - Math.Min(now, counted) >= realTarget[t];
             }
+            if (now < realTarget[t]) reached[t] = false;
         }
     }
 
@@ -78,20 +101,8 @@ public sealed class Systimer : EspDevice
             ulong? best = null;
             for (int t = 0; 3 > t; ++t)
             {
-                if (0 == (conf & (1u << (24 - t)))) continue;
-                int u = (int)(targetConf[t] >> 31);
-                if (!Counts(u)) continue;
-                ulong now = unit[u];
-                ulong ticks;
-                if (0 != (targetConf[t] & (1u << 30)))
-                {
-                    ulong period = targetConf[t] & 0x03FF_FFFF;
-                    if (0 == period) continue;
-                    ulong elapsed = now - periodStart[t];
-                    ticks = elapsed >= period ? 0 : period - elapsed;
-                }
-                else if (armed[t]) ticks = target[t] > now ? target[t] - now : 0;
-                else continue;
+                if (!IsOn(t) || reached[t] || !Counts((int)(targetConf[t] >> 31))) continue;
+                ulong now = Now(t), ticks = realTarget[t] > now ? realTarget[t] - now : 0;
                 best = null == best ? ticks : Math.Min(best.Value, ticks);
             }
             return best;
@@ -117,9 +128,8 @@ public sealed class Systimer : EspDevice
         0x40 => High(unitLatch[0]), 0x44 => (uint)unitLatch[0],
         0x48 => High(unitLatch[1]), 0x4C => (uint)unitLatch[1],
         0x64 => interruptEnable, 0x68 => interruptRaw, 0x70 => interruptRaw & interruptEnable,
-        0x74 => (uint)target[0], 0x78 => High(target[0]),
-        0x7C => (uint)target[1], 0x80 => High(target[1]),
-        0x84 => (uint)target[2], 0x88 => High(target[2]),
+        // A comparator that is off compares with 0.
+        >= 0x74 and <= 0x88 when (int)(offset - 0x74) / 8 is var t => !IsOn(t) ? 0 : 0 == (offset - 0x74) % 8 ? (uint)realTarget[t] : High(realTarget[t]),
         0xFC => 0x0200_6171,
         _ => 0,
     };
@@ -141,12 +151,20 @@ public sealed class Systimer : EspDevice
             case 0x28: target[1] = WithLow(target[1], value); break;
             case 0x2C: target[2] = WithHigh(target[2], value); break;
             case 0x30: target[2] = WithLow(target[2], value); break;
-            case 0x34: case 0x38: case 0x3C: targetConf[(offset - 0x34) / 4] = value; break;
+            case 0x34: case 0x38: case 0x3C:
+            {
+                int t = (int)((offset - 0x34) / 4);
+                bool wasPeriodic = IsPeriodic(t);
+                targetConf[t] = value & (1u << 31 | PeriodMode | PeriodMask);
+                if (!IsPeriodic(t)) realTarget[t] = loadedTarget[t];
+                else if (!wasPeriodic) realTarget[t] = Now(t) + loadedPeriod[t] & UnitMask;
+                break;
+            }
             case 0x50: case 0x54: case 0x58:
             {
                 int t = (int)((offset - 0x50) / 4);
-                periodStart[t] = unit[(int)(targetConf[t] >> 31)];
-                armed[t] = true;
+                (loadedTarget[t], loadedPeriod[t]) = (target[t], targetConf[t] & PeriodMask);
+                if (!IsPeriodic(t)) realTarget[t] = loadedTarget[t];
                 break;
             }
             case 0x5C: unit[0] = load[0]; break;
@@ -154,6 +172,7 @@ public sealed class Systimer : EspDevice
             case 0x64: interruptEnable = value & 7; break;
             case 0x6C: interruptRaw &= ~value; break;
         }
+        Compare();
         return WriteEffect.None;
     }
 
@@ -162,7 +181,9 @@ public sealed class Systimer : EspDevice
 
 /// <summary>A timer group: two 54-bit timers on the APB clock or the crystal with a prescaler and an alarm (one on the ESP32-C3, see
 /// <see cref="Timers"/>), the main system watchdog with its four stages (interrupt, CPU reset, or system reset; its
-/// flash boot mode is not modeled), and the RTC slow clock calibration register.</summary>
+/// flash boot mode is not modeled), and the RTC slow clock calibration register. As measured on an ESP32-S3
+/// (tools/measurements/s3_timers), a prescaler counts up to its divider, so one made smaller than the count so far waits for the
+/// 16-bit counter to come round.</summary>
 public sealed class TimerGroup : EspDevice
 {
     const ulong WidthMask = (1ul << 54) - 1;
@@ -207,71 +228,71 @@ public sealed class TimerGroup : EspDevice
     sealed class Timer
     {
         public uint Config = 0x6000_2000;
-        public ulong Count, Latch, Alarm, Load, PrescaleTicks;
+        public ulong Count, Latch, Alarm, Load;
+
+        /// <summary>The clock's ticks counted toward the divider, each <see cref="per"/> of these; negative while the counter goes on to
+        /// its 16-bit end first.</summary>
+        long prescaleTicks;
+        ulong per = 1;
+
+        /// <summary>The bits of TnCONFIG that read as written.</summary>
+        public uint ConfigMask { get; init; } = ~0u;
 
         /// <summary>TIMG_T0_USE_XTAL: the timer counts the crystal, not the APB clock.</summary>
         public bool OnCrystal => 0 != (Config & (1u << 9));
 
         static ulong Divisor(uint config) => ((config >> 13) & 0xFFFF) switch { 0 => 65536, 1 => 2, var d => d };
 
+        const uint On = 1u << 31, Increase = 1u << 30, Autoreload = 1u << 29, AlarmOn = 1u << 10;
+
+        bool Reached => 0 != (Config & Increase) ? Count >= Alarm : Count <= Alarm;
+
+        /// <summary>An alarm turns itself off, also with autoreload, which starts the count again from the loaded value.</summary>
+        void Ring(Action onAlarm)
+        {
+            onAlarm();
+            Config &= ~AlarmOn;
+            Count = 0 != (Config & Autoreload) ? Load : Count;
+        }
+
         /// <summary>Advances by APB ticks, each <paramref name="rate"/> ticks of the clock the timer counts.</summary>
         public void Step(ulong apbTicks, (ulong Ticks, ulong Per) rate, Action onAlarm)
         {
-            if (0 == (Config & (1u << 31))) return;
-            ulong divisor = Divisor(Config) * rate.Per;
-            PrescaleTicks += apbTicks * rate.Ticks;
-            bool increase = 0 != (Config & (1u << 30));
-            ulong alarm = Alarm;
-            bool reached = increase ? Count >= alarm : Count <= alarm;
-            if (0 != (Config & (1u << 10)) && 0 == (Config & (1u << 29)) && reached)
+            if (0 == (Config & On)) return;
+            if (per != rate.Per) (prescaleTicks, per) = (prescaleTicks * (long)rate.Per / (long)per, rate.Per);
+            long divisor = (long)(Divisor(Config) * per);
+            if (0 != (Config & AlarmOn) && Reached) Ring(onAlarm);
+            prescaleTicks += (long)(apbTicks * rate.Ticks);
+            if (prescaleTicks < divisor) return;
+            ulong steps = (ulong)(prescaleTicks / divisor);
+            prescaleTicks %= divisor;
+            bool increase = 0 != (Config & Increase);
+            if (0 != (Config & AlarmOn) && (increase ? Alarm - Count : Count - Alarm) is var distance && distance <= steps)
             {
-                onAlarm();
-                Config &= ~(1u << 10);
-            }
-            if (PrescaleTicks < divisor) return;
-            ulong steps = PrescaleTicks / divisor;
-            PrescaleTicks %= divisor;
-            ulong? Gap(ulong c)
-            {
-                ulong? d = increase ? (alarm >= c ? alarm - c : null) : (c >= alarm ? c - alarm : null);
-                return 0 < d ? d : null;
-            }
-            if (0 != (Config & (1u << 10)) && Gap(Count) is ulong distance && distance <= steps)
-            {
-                onAlarm();
                 steps -= distance;
-                if (0 != (Config & (1u << 29)))
-                {
-                    Count = Load;
-                    if (Gap(Load) is ulong period) steps %= period;
-                }
-                else
-                {
-                    Count = Alarm;
-                    Config &= ~(1u << 10);
-                }
+                Count = Alarm;
+                Ring(onAlarm);
             }
             Count = (increase ? Count + steps : Count - steps) & WidthMask;
         }
 
         public ulong? Deadline((ulong Ticks, ulong Per) rate)
         {
-            if (0 == (Config & (1u << 31)) || 0 == (Config & (1u << 10))) return null;
-            ulong divisor = Divisor(Config) * rate.Per;
-            bool oneShot = 0 == (Config & (1u << 29));
-            ulong steps;
-            if (0 != (Config & (1u << 30)))
-            {
-                if (Count >= Alarm) return oneShot ? 0 : null;
-                steps = Alarm - Count;
-            }
-            else
-            {
-                if (Count <= Alarm) return oneShot ? 0 : null;
-                steps = Count - Alarm;
-            }
-            ulong ticks = steps * divisor;
-            return ticks > PrescaleTicks ? (ticks - PrescaleTicks + rate.Ticks - 1) / rate.Ticks : 0;
+            if (0 == (Config & On) || 0 == (Config & AlarmOn)) return null;
+            if (Reached) return 0;
+            ulong steps = 0 != (Config & Increase) ? Alarm - Count : Count - Alarm;
+            // An alarm too far off to count in clock ticks comes in no run.
+            if (1ul << 40 < steps) return null;
+            long ticks = (long)(steps * Divisor(Config) * rate.Per) - prescaleTicks;
+            return 0 < ticks ? ((ulong)ticks + rate.Ticks - 1) / rate.Ticks : 0;
+        }
+
+        /// <summary>A timer that is off keeps its prescaler at 0; DIVCNT_RST does no more.</summary>
+        void SetConfig(uint value)
+        {
+            Config = value;
+            if (0 == (value & On)) prescaleTicks = 0;
+            else if (prescaleTicks >= (long)(Divisor(value) * per)) prescaleTicks -= 0x10000 * (long)per;
         }
 
         public uint Read(uint o) => o switch
@@ -284,7 +305,7 @@ public sealed class TimerGroup : EspDevice
         {
             switch (o)
             {
-                case 0x0: Config = v; break;
+                case 0x0: SetConfig(v & ConfigMask); break;
                 case 0xC: Latch = Count; break;
                 case 0x10: Alarm = (Alarm & ~0xFFFF_FFFFul) | v; break;
                 case 0x14: Alarm = (Alarm & 0xFFFF_FFFF) | ((v & (WidthMask >> 32)) << 32); break;
@@ -298,6 +319,20 @@ public sealed class TimerGroup : EspDevice
     readonly RegRam ram = new();
     readonly Timer[] timers = [new(), new()];
 
+    /// <summary>The bits of TnCONFIG that read as written.</summary>
+    public uint TimerConfigMask
+    {
+        get;
+        init
+        {
+            field = value;
+            for (int n = 0; timers.Length > n; ++n) timers[n] = new() { ConfigMask = value };
+        }
+    } = ~0u;
+
+    /// <summary>Whether WDTCONFIG0's bit 21 has the watchdog count the crystal. An ESP32-S3's counts the APB clock whatever it says.</summary>
+    public bool WatchdogCrystalByConfig { get; init; } = true;
+
     public TimerGroup()
     {
         ram.Set(CalibrationConfig, CalibrationConfigAtReset);
@@ -310,12 +345,11 @@ public sealed class TimerGroup : EspDevice
         ram.Set(CalibrationConfig, CalibrationConfigAtReset);
         ram.Set(CalibrationTimeoutOffset, CalibrationTimeoutAtReset);
         (calibrates, calibrationStart) = (false, now);
-        timers[0] = new();
-        timers[1] = new();
+        for (int n = 0; timers.Length > n; ++n) timers[n] = new() { ConfigMask = TimerConfigMask };
         interruptRaw = interruptEnable = 0;
         (watchdogConfig0, watchdogConfig1, watchdogProtect) = (WatchdogConfig0AtReset, WatchdogConfig1AtReset, WatchdogKey);
         WatchdogHoldAtReset.CopyTo(watchdogHold, 0);
-        (watchdogTicks, watchdogStage) = (0, 0);
+        RestartWatchdog();
     }
 
     // RTCCALICFG, whose reset value has the group calibrate over and over (RTC_CALI_START_CYCLING), a cycle at a time.
@@ -359,8 +393,14 @@ public sealed class TimerGroup : EspDevice
     static readonly uint[] WatchdogHoldAtReset = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
     uint watchdogConfig0 = WatchdogConfig0AtReset, watchdogConfig1 = WatchdogConfig1AtReset, watchdogProtect = WatchdogKey;
     readonly uint[] watchdogHold = [.. WatchdogHoldAtReset];
-    ulong watchdogTicks;
+
+    // The APB ticks counted toward the prescaler (negative while its counter goes on to its 16-bit end first), the stage, and its
+    // prescaled ticks so far.
+    long watchdogPrescaleTicks;
     int watchdogStage;
+    uint watchdogHeld;
+
+    void RestartWatchdog() => (watchdogPrescaleTicks, watchdogStage, watchdogHeld) = (0, 0, 0);
 
     /// <summary>The reset causes this group's watchdog gives: (CPU reset, system reset).</summary>
     public (uint Cpu, uint System) WatchdogResetCauses { get; init; } = (11, 7);
@@ -372,11 +412,20 @@ public sealed class TimerGroup : EspDevice
 
     bool WatchdogOn => 0 != (watchdogConfig0 & (1u << 31));
 
-    ulong WatchdogPrescale => Math.Max(1, watchdogConfig1 >> 16);
+    long WatchdogPrescale => 0 == watchdogConfig1 >> 16 ? 0x10000 : watchdogConfig1 >> 16;
 
-    /// <summary>APB ticks per watchdog tick: the prescaler counts the APB clock, or the 40 MHz XTAL clock when
-    /// USE_XTAL (WDTCONFIG0 bit 21) is set.</summary>
-    ulong WatchdogTickLength => 0 != (watchdogConfig0 & (1u << 21)) ? WatchdogPrescale * 2 : WatchdogPrescale;
+    /// <summary>The APB ticks of each tick the prescaler counts: 1, or 2 when it counts the 40 MHz crystal
+    /// (USE_XTAL, WDTCONFIG0 bit 21).</summary>
+    long WatchdogClockLength => WatchdogCrystalByConfig && 0 != (watchdogConfig0 & (1u << 21)) ? 2 : 1;
+
+    uint WatchdogAction(int stage) => watchdogConfig0 >> (29 - 2 * stage) & 3;
+
+    /// <summary>Whether the watchdog stays in a stage it comes to: one without an action or a time is over at once.</summary>
+    bool WatchdogActs(int stage) => 0 != WatchdogAction(stage) && 0 != watchdogHold[stage];
+
+    /// <summary>The prescaled ticks until the stage is over. The count is compared for equality, so a stage made shorter than the
+    /// time spent in it goes on until the 32-bit count comes round.</summary>
+    ulong WatchdogLeft => Math.Max(1, watchdogHold[watchdogStage]) is var hold && hold > watchdogHeld ? hold - watchdogHeld : (1ul << 32) - watchdogHeld + hold;
 
     public override void Tick(ulong apbTicks)
     {
@@ -391,18 +440,43 @@ public sealed class TimerGroup : EspDevice
 
     void StepWatchdog(ulong apbTicks)
     {
-        watchdogTicks += apbTicks;
-        for (int guard = 0; 8 > guard; ++guard)
+        watchdogPrescaleTicks += (long)apbTicks;
+        long length = WatchdogPrescale * WatchdogClockLength;
+        if (watchdogPrescaleTicks < length) return;
+        ulong ticks = (ulong)(watchdogPrescaleTicks / length);
+        watchdogPrescaleTicks %= length;
+        while (0 < ticks)
         {
-            ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
-            if (watchdogTicks < timeout) return;
-            watchdogTicks -= timeout;
-            uint action = (watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3;
+            // No stage to wait in: the watchdog stands until one has an action.
+            if (0 == watchdogHeld && 0 != watchdogStage && !WatchdogActs(watchdogStage) && !NextWatchdogStage()) return;
+            ulong left = WatchdogLeft;
+            if (ticks < left)
+            {
+                watchdogHeld += (uint)ticks;
+                return;
+            }
+            ticks -= left;
+            uint action = WatchdogAction(watchdogStage);
             if (1 == action) interruptRaw |= WatchdogInterrupt;
             else if (2 == action) ResetRequested?.Invoke(WatchdogResetCauses.Cpu);
             else if (3 == action) ResetRequested?.Invoke(WatchdogResetCauses.System);
-            watchdogStage = (watchdogStage + 1) & 3;
+            watchdogHeld = 0;
+            int ended = watchdogStage;
+            watchdogStage = ended + 1 & 3;
+            if (!WatchdogActs(watchdogStage)) NextWatchdogStage();
         }
+    }
+
+    /// <summary>Goes on to the next stage that has an action and a time. Returns false, staying, if none has.</summary>
+    bool NextWatchdogStage()
+    {
+        for (int ahead = 1; 4 > ahead; ++ahead)
+        {
+            if (!WatchdogActs(watchdogStage + ahead & 3)) continue;
+            watchdogStage = watchdogStage + ahead & 3;
+            return true;
+        }
+        return false;
     }
 
     public override ulong? NextDeadline
@@ -411,11 +485,10 @@ public sealed class TimerGroup : EspDevice
         {
             ulong? a = timers[0].Deadline(RateOf(timers[0])), b = 1 < Timers ? timers[1].Deadline(RateOf(timers[1])) : null;
             ulong? best = null == a ? b : null == b ? a : Math.Min(a.Value, b.Value);
-            if (WatchdogOn && 0 != ((watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3))
+            if (WatchdogOn && WatchdogActs(watchdogStage))
             {
-                ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
-                ulong left = timeout > watchdogTicks ? timeout - watchdogTicks : 0;
-                best = null == best ? left : Math.Min(best.Value, left);
+                long left = (long)WatchdogLeft * WatchdogPrescale * WatchdogClockLength - watchdogPrescaleTicks;
+                best = Math.Min(best ?? ulong.MaxValue, (ulong)Math.Max(0, left));
             }
             return best;
         }
@@ -456,17 +529,17 @@ public sealed class TimerGroup : EspDevice
             if (WatchdogKey != watchdogProtect) return WriteEffect.None;
             if (0x48 == offset)
             {
-                // A write that changes the configuration starts again at stage 0.
-                if (value != watchdogConfig0) (watchdogStage, watchdogTicks) = (0, 0);
+                // WDT_CONF_UPDATE_EN (bit 22) is not needed for a change to take effect. A watchdog turned off starts again when it is on.
                 watchdogConfig0 = value & ~(1u << 22);
+                if (!WatchdogOn) RestartWatchdog();
             }
             else if (0x4C == offset)
             {
-                // WDT_DIVCNT_RST (bit 0) restarts the prescaler.
-                watchdogConfig1 = value & ~1u;
-                if (0 != (value & 1)) watchdogTicks = 0;
+                // WDT_DIVCNT_RST (bit 0) does not restart the prescaler of a watchdog that runs.
+                watchdogConfig1 = value & 0xFFFF_0000;
+                if (watchdogPrescaleTicks >= WatchdogPrescale * WatchdogClockLength) watchdogPrescaleTicks -= 0x10000 * WatchdogClockLength;
             }
-            else if (0x60 == offset) (watchdogStage, watchdogTicks) = (0, 0);
+            else if (0x60 == offset) (watchdogStage, watchdogHeld) = (0, 0); // the prescaler goes on
             else watchdogHold[(offset - 0x50) / 4] = value;
         }
         else if (0x70 == offset) interruptEnable = value;

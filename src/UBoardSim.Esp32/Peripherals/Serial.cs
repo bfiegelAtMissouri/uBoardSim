@@ -806,26 +806,47 @@ public sealed class Uart : EspDevice
 
 /// <summary>
 /// The USB Serial/JTAG controller with a host connected: a start-of-frame interrupt every millisecond, the
-/// transmit FIFO flushed to the host at 64 bytes or WR_DONE, and host bytes delivered as 64-byte packets, one
-/// SERIAL_OUT_RECV_PKT interrupt per packet.
+/// transmit FIFO sent to the host at 64 bytes or WR_DONE, and host bytes delivered as 64-byte packets, one
+/// SERIAL_OUT_RECV_PKT interrupt per packet, each packet in the time a real one takes.
 /// </summary>
 public sealed class UsbSerialJtag : EspDevice
 {
     const int PacketSize = 64;
+
+    // INT_RAW's bits: a frame of the host's, a packet received, the IN endpoint empty again, and a poll it had no data for.
+    const uint FrameInterrupt = 1u << 1, ReceivedInterrupt = 1u << 2, SentInterrupt = 1u << 3, PollInterrupt = 1u << 8;
+
+    // FRAM_NUM: the number of the host's last frame, one a millisecond.
+    const uint InStatus = 0x2C, OutStatus = 0x3C, FrameNumber = 0x24;
+
+    // What the endpoints' status registers count beside a received packet's bytes: its CRC.
+    const uint CrcBytes = 2;
+
     readonly RegRam ram = new();
-    readonly ulong sofPeriod;
-    ulong sofCycles;
+    readonly ulong cpuHz;
+    ulong frameCycles, pollCycles;
+
+    // A packet on its way to the host, and the cycles until it has it.
     readonly List<byte> transmitFifo = [];
-    readonly Queue<byte> receive = new();
+    bool sending;
+    ulong sendCycles;
+
+    // The packet the host sent last, how much of it the program has read, and the cycles until the next one waiting is here.
+    byte[] received = [];
+    int taken;
     readonly Queue<byte[]> receivePackets = new();
+    ulong receiveCycles;
+
     uint interruptRaw;
     uint interruptEnable;
     uint conf0;
-    // FRAM_NUM: the number of the host's last frame, one a millisecond.
-    const uint FrameNumber = 0x24;
     uint frame;
 
     public bool Connected = true;
+
+    /// <summary>Whether a program on the computer has the port open. While none has, the host takes no packet, and the first one the
+    /// chip's program sends keeps the endpoint full.</summary>
+    public bool PortOpen { get; set; } = true;
 
     /// <summary>The bytes the program has sent to the host, in order.</summary>
     public readonly List<byte> Transmitted = [];
@@ -833,75 +854,133 @@ public sealed class UsbSerialJtag : EspDevice
     /// <summary>Called with each packet of bytes the program sends.</summary>
     public Action<byte[]>? Transmit;
 
-    public UsbSerialJtag(ulong cpuHz) => sofPeriod = cpuHz / 1000;
+    public UsbSerialJtag(ulong cpuHz) => this.cpuHz = cpuHz;
 
     public override ClockDomain? Clock => ClockDomain.Cpu;
+
+    /// <summary>The time a packet takes from the program to the host or back, as a Feather ESP32-S3 TFT on a computer's full-speed port
+    /// measured it (tools/measurements/s3_usb): 9 us, and 0.71 us for each byte.</summary>
+    ulong PacketCycles(int bytes) => cpuHz / 1_000_000 * (ulong)(900 + 71 * bytes) / 100;
+
+    ulong FramePeriod => cpuHz / 1000;
+
+    // The host asks an endpoint without data about 142 times a millisecond.
+    ulong PollPeriod => cpuHz / 142_000;
 
     public override void Tick(ulong cycles)
     {
         if (!Connected) return;
-        sofCycles += cycles;
-        if (sofCycles >= sofPeriod)
+        frameCycles += cycles;
+        if (FramePeriod <= frameCycles)
         {
-            sofCycles -= sofPeriod;
-            interruptRaw |= 1u << 1;
-            ++frame;
+            frame += (uint)(frameCycles / FramePeriod);
+            frameCycles %= FramePeriod;
+            interruptRaw |= FrameInterrupt;
+        }
+        if (0 < receivePackets.Count && AllTaken)
+        {
+            if (cycles < receiveCycles) receiveCycles -= cycles;
+            else PresentPacket();
+        }
+        if (!PortOpen) return;
+        if (sending)
+        {
+            if (cycles < sendCycles) sendCycles -= cycles;
+            else EndSending();
+        }
+        else if (PollPeriod <= (pollCycles += cycles))
+        {
+            pollCycles = 0;
+            interruptRaw |= PollInterrupt;
         }
     }
+
+    public override ulong? NextDeadline
+    {
+        get
+        {
+            if (!Connected) return null;
+            ulong? best = PortOpen && sending ? sendCycles : null;
+            if (0 < receivePackets.Count && AllTaken) best = Math.Min(best ?? ulong.MaxValue, receiveCycles);
+            return best;
+        }
+    }
+
+    bool AllTaken => taken >= received.Length;
 
     public void HostInput(ReadOnlySpan<byte> data)
     {
         for (int i = 0; data.Length > i; i += PacketSize)
             receivePackets.Enqueue(data.Slice(i, Math.Min(PacketSize, data.Length - i)).ToArray());
-        PresentPacket();
+        if (AllTaken && 0 == receiveCycles) PresentPacket();
     }
 
     void PresentPacket()
     {
-        if (0 != receive.Count || !receivePackets.TryDequeue(out byte[]? packet)) return;
-        foreach (byte b in packet) receive.Enqueue(b);
-        interruptRaw |= 1u << 2;
+        receiveCycles = 0;
+        if (!receivePackets.TryDequeue(out byte[]? packet)) return;
+        (received, taken) = (packet, 0);
+        interruptRaw |= ReceivedInterrupt;
     }
 
-    void Flush()
+    /// <summary>Gives the host the bytes written so far, which may be none.</summary>
+    void Send()
     {
-        byte[] packet = transmitFifo.ToArray();
-        Transmitted.AddRange(packet);
+        if (sending) return;
+        sending = true;
+        sendCycles = PacketCycles(transmitFifo.Count);
+    }
+
+    void EndSending()
+    {
+        byte[] packet = [.. transmitFifo];
         transmitFifo.Clear();
-        interruptRaw |= 1u << 3;
+        (sending, sendCycles, pollCycles) = (false, 0, 0);
+        interruptRaw |= SentInterrupt;
+        if (0 == packet.Length) return;
+        Transmitted.AddRange(packet);
         Transmit?.Invoke(packet);
     }
 
-    public override uint Read(uint offset)
+    byte Take()
     {
-        switch (offset)
-        {
-            case 0x0:
-            {
-                uint b = receive.TryDequeue(out byte value) ? value : 0u;
-                PresentPacket();
-                return b;
-            }
-            case 0x4: return (1u << 1) | (0 == receive.Count ? 0 : 1u << 2);
-            case 0x8: return interruptRaw;
-            case 0xC: return interruptRaw & interruptEnable;
-            case 0x10: return interruptEnable;
-            case 0x18: return conf0;
-            case FrameNumber: return frame & 0x7FF;
-            default: return ram.Read(offset);
-        }
+        // An empty endpoint gives the last byte again.
+        if (AllTaken) return 0 < received.Length ? received[^1] : (byte)0;
+        byte value = received[taken++];
+        if (AllTaken && 0 < receivePackets.Count) receiveCycles = PacketCycles(receivePackets.Peek().Length);
+        return value;
     }
+
+    // Each endpoint's state in bits 0 and 1, and the addresses of its buffer the packet was written and read up to.
+    uint ReceiveStatus() => 0 == received.Length ? ram.Read(OutStatus)
+        : (AllTaken ? 0u : 2) | (uint)received.Length + CrcBytes << 2 | (uint)taken << 9 | (uint)received.Length << 16;
+
+    public override uint Read(uint offset) => offset switch
+    {
+        0x0 => Take(),
+        0x4 => (sending ? 0 : 1u << 1) | (AllTaken ? 0 : 1u << 2),
+        0x8 => interruptRaw,
+        0xC => interruptRaw & interruptEnable,
+        0x10 => interruptEnable,
+        0x18 => conf0,
+        FrameNumber => frame & 0x7FF,
+        InStatus => sending ? 2 : 1 | (uint)transmitFifo.Count << 2,
+        OutStatus => ReceiveStatus(),
+        _ => ram.Read(offset),
+    };
 
     public override WriteEffect Write(uint offset, uint value)
     {
         switch (offset)
         {
             case 0x0:
+                // A byte written while a packet is on its way is lost, and a full packet leaves by itself.
+                if (sending) break;
                 transmitFifo.Add((byte)value);
-                if (PacketSize <= transmitFifo.Count) Flush();
+                if (PacketSize <= transmitFifo.Count) Send();
                 break;
             case 0x4:
-                if (0 != (value & 1)) Flush();
+                if (0 != (value & 1)) Send();
                 break;
             case 0x10: interruptEnable = value; break;
             case 0x14: interruptRaw &= ~value; break;

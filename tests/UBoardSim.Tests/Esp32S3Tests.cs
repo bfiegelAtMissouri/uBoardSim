@@ -722,9 +722,11 @@ public class Esp32S3Tests
         ((EspDevice)systimer).Tick(100);
         systimer.Write(0x20, 50);                    // target 50, behind the counter
         systimer.Write(0x50, 1);                     // load: arm
-        Assert.Equal(0ul, ((EspDevice)systimer).InterruptSources);
-        ((EspDevice)systimer).Tick(1);
         Assert.Equal(1ul, ((EspDevice)systimer).InterruptSources);
+        systimer.Write(0x6C, 1);
+        systimer.Write(0x50, 1);                     // still behind: it fires no second time
+        ((EspDevice)systimer).Tick(1);
+        Assert.Equal(0ul, ((EspDevice)systimer).InterruptSources);
 
         var group = new TimerGroup();
         group.Write(0x0, (1u << 31) | (1u << 30) | (2u << 13) | (1u << 10));   // enabled, counting up, divider 2, alarm on

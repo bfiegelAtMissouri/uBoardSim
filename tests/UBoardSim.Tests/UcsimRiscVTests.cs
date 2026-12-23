@@ -34,7 +34,7 @@ public class UcsimRiscVTests
                 li   a1, 1 << 3
                 sw   a1, 0(a0)
                 li   a0, TIMG_T0ALARMLO_REG(0)
-                li   a1, 20             # counts of 2 APB cycles
+                li   a1, 60             # counts of 2 APB cycles
                 sw   a1, 0(a0)
                 li   a0, TIMG_INT_ENA_TIMERS_REG(0)
                 li   a1, 1
@@ -261,7 +261,7 @@ public class UcsimRiscVTests
     [Fact(DisplayName = "uCSim ESP32-C3: WFI passes the time to the next interrupt: a timer of 1 ms wakes it 100 times in 100 ms")]
     public void Waits()
     {
-        var processor = Loaded(Counter.Replace("lw   s0, count", "wfi").Replace("li   a1, 20 ", "li   a1, 40000 "));
+        var processor = Loaded(Counter.Replace("lw   s0, count", "wfi").Replace("li   a1, 60 ", "li   a1, 40000 "));
         while (105 > processor.ReadVariable(processor.Program!.Variables[0])) Assert.Equal(RunOutcome.Running, processor.Run(10));
         Assert.InRange(processor.Cycles, 100 * 160_000, 100 * 160_000 + 100_000);
         Assert.True(50_000 > processor.InstructionCount);

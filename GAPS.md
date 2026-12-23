@@ -729,7 +729,7 @@ lists with their reasons: times, counters, levels of open pins, touch readings, 
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
 and no measurement below needs wiring. Every entry changes what some program can see. S3-6, S3-7, S3-9, and
 S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
-S3-6, S3-7, S3-10, S3-11, S3-12, and S3-15, each with a proposed
+S3-6, S3-7, S3-10, and S3-11, each with a proposed
 measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** The cores follow a Feather's measured cycles, with what is left in S3-27. An interrupt is taken at the
@@ -844,8 +844,11 @@ measurement; the others follow from the manual and the headers.
   watchdog (chapter 14) are storage. The flash boot protection of
   section 13.2.2.4, which enables the RWDT and timer group 0's MWDT at a flash boot, is not modeled.
 - **S3-12. Timer groups and the system timer.** The MWDT's flash boot mode is not modeled (S3-11), and
-  its CPU reset stage resets both cores (S3-7). The system
-  timer's VALUE_VALID (bit 29 of UNITn_OP) is set at all times.
+  its CPU reset stage resets both cores (S3-7). The dividers, alarms, prescalers, watchdog stages, and system timer comparators
+  act as a Feather's did (`tools/measurements/s3_timers`), and the ESP32-S2's, C3's, C6's, and ESP32's timer groups, and the
+  C3's and C6's system timers, follow them unmeasured. A watchdog none of whose stages acts goes round them on the chip, so
+  the one it is in when an action is set varies; here it is the one after the last that ended. What a stage 0 of 0 ticks
+  does when the watchdog is turned on was not tried (it ends after a tick here).
 - **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the RTC IO
   output), the LEDC channels, the UARTs' TXD, and I2C0's and I2C1's SCL and SDA drive it, and U0TXD also reaches GPIO43
   through its IO MUX function 0 (U0RXD is read from GPIO44 the same way). GPIO_IN and a peripheral's input signal read
@@ -880,11 +883,14 @@ measurement; the others follow from the manual and the headers.
   its 80 clock cycles short in LOWPULSE and its neighbors; and RS485, IrDA, and wakeup from light sleep are not modeled.
   Until a program routes pins to UART2, its RXD and CTSN read high, where a Feather's read
   low, so that its receiver sees a break after a reset.
-- **S3-15. USB Serial/JTAG.** A packet the program flushes reaches the host at once, as if a
-  terminal always read it, so the IN endpoint is always free and section 33.4.2's buffer that a host never empties does
-  not arise. The JTAG endpoints and the JTAG command processor (sections 33.3.4 to 33.3.8) are not modeled (a debugger
+- **S3-15. USB Serial/JTAG.** Packets take the time that a Feather's did on a computer's port (`tools/measurements/s3_usb`: 9 us
+  and 0.71 us a byte), a full buffer leaves by itself, bytes written while a packet is on its way are lost, and the endpoints'
+  status registers read as the Feather's. The simulated computer always has the port open; with it closed (`PortOpen`, which
+  only the tests use) the first packet stays and the endpoint is full, as on the Feather, whose Arduino core then drops what a
+  sketch prints. The JTAG endpoints and the JTAG command processor (sections 33.3.4 to 33.3.8) are not modeled (a debugger
   uses the GDB server), nor are the RTS and DTR controls (S3-7). The host's bus reset never sets
-  USB_BUS_RESET (INT_RAW bit 9), as it is on a Feather, and OUT_EP0_ST reads 0.
+  USB_BUS_RESET (INT_RAW bit 9), as it is on a Feather, and OUT_EP0_ST reads 0. The ESP32-C3's and C6's controllers use the
+  same times, unmeasured.
 - **S3-16. SPI2 and SPI3.** As masters they have a Feather ESP32-S3 TFT's lines (`tools/measurements/s3_spi`): the four clock
   modes, CLKCNT_H and CLKCNT_L's duty cycle, chip select's setup and hold and the clock cycle that a transaction lasts after it,
   CS_KEEP_ACTIVE, the bit orders, dual and quad phases, the lines' idle levels (D_POL and the like), and which lines
@@ -1599,7 +1605,7 @@ accuracy or appearance.
 | C9 | ILI9341 TFT | Reads other than the power mode, MADCTL, pixel format, image format, self-diagnosis, ID4, and memory (RDDID and RDDST among them); COLMOD's 18-bit reads on a parallel bus; partial mode. The ST7789V is taken to scroll as the ILI9341 does (data sheet V1.11, sections 8.2.26, 8.2.30, and 9.2.2) |
 | C10 | MFRC522 RFID | The time a card takes to program its memory, and the crystal's start-up; how long a CRC, the self-test, and the Mem command take (the data sheet does not say; none here); whether the CRC bytes of an answer enter the FIFO with RxCRCEn set (they do not here); collisions and RxAlign (there is one card); speeds above 106 kBd; the timer's gating by MFIN and AUX1; the test signals; the registers' effect on the reading distance; the cipher itself (Crypto1), which no register shows; other kinds of cards. The card is blank at each start of a run |
 | C12 | MPU6050 | XDA, XCL (auxiliary I2C bus), and the DMP. Not given by the documents: the low-pass filter's order (first order here, with the listed bandwidths), what an axis in standby reads (its last value here), the output while the gyroscope starts (right from the first sample here), the time of a device reset (none here), and whether a real one sets INT_STATUS's bits with their interrupts disabled (it does here) |
-| C13 | LSM6DSOX | The finite state machine, the machine learning core, the sensor hub, OIS, DEN, and SPI. The step counter counts the steps set in the part's settings, not the acceleration, since ST does not publish its algorithm. Not given by the data sheet: the filters' order (first order here), the accelerometer self-test's typical value (0.5 g here), and what an empty FIFO reads (0 here). The Feather window's sensor has no clock: each read finds a new sample |
+| C13 | LSM6DSOX | The finite state machine, the machine learning core, the sensor hub, OIS, DEN, and SPI. The step counter counts the steps set in the part's settings, not the acceleration, since ST does not publish its algorithm. Not given by the data sheet: the filters' order (first order here), the accelerometer self-test's typical value (0.5 g here), and what an empty FIFO reads (0 here). |
 | C14 | BME280 | Noise |
 | C15 | Gas sensor (MQ-2) | Heater warm-up |
 | C17 | A4988 | The current limit |
@@ -1630,8 +1636,8 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the timers (S3-12),
-   the USB serial port (S3-15), and the clocks (S3-6); then the other S3 entries.
+1. The ESP32-S3, measured on the Feather ESP32-S3 TFT:
+   the clocks (S3-6); then the other S3 entries.
 2. The RP2350: the DMA's security (RP2350-4) and its time on the bus (RP2350-16),
    then what is left of the other RP2350 entries.
 3. The sensors and parts: what is left of the component limits.

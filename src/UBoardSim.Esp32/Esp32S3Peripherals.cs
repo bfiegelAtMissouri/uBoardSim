@@ -37,7 +37,11 @@ public sealed class Esp32S3Peripherals
         new() { Timed = true, Memory = (0x100, 0x300) }];
     public readonly UsbSerialJtag UsbSerialJtag = new(CpuHz);
     public readonly Systimer Systimer = new();
-    public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
+    public readonly TimerGroup[] TimerGroup =
+        [
+            new() { TimerConfigMask = 0xFFFF_E600, WatchdogCrystalByConfig = false },
+            new() { TimerConfigMask = 0xFFFF_E600, WatchdogCrystalByConfig = false, WatchdogResetCauses = (17, 8) },
+        ];
     public readonly InterruptMatrix InterruptMatrix = new(date: 0x0201_2300);
     /// <summary>The GPIO matrix. A pin with no pull, no output, and nothing driving it reads low, as the Feather
     /// ESP32-S3 TFT's header pins did with INPUT (tools/measurements/s3_pads).</summary>

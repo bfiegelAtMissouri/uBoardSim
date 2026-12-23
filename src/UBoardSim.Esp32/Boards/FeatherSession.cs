@@ -25,7 +25,8 @@ public abstract class FeatherSession
     /// <summary>The VL53L1X, timed by the board's emulated clock.</summary>
     public Vl53l1x Distance { get; }
 
-    public Lsm6dsox Motion { get; } = new();
+    /// <summary>The LSM6DSOX, timed by the board's emulated clock.</summary>
+    public Lsm6dsox Motion { get; }
 
     public Pmsa003i AirQuality { get; } = new();
 
@@ -63,6 +64,7 @@ public abstract class FeatherSession
         Environment = new Bme280(now: Now);
         Distance = new Vl53l1x(now: Now);
         Light = new Ltr390(Now);
+        Motion = new Lsm6dsox(now: Now);
         prepare(Board);
         if (sensors)
         {

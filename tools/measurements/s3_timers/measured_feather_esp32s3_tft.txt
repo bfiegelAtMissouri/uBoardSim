@@ -1,0 +1,120 @@
+S3Timers
+rate APB divider 0: 36 ticks in 7200249 cycles
+rate APB divider 1: 40017 ticks in 240102 cycles
+rate APB divider 2: 40017 ticks in 240102 cycles
+rate APB divider 3: 26678 ticks in 240102 cycles
+rate APB divider 4: 20009 ticks in 240102 cycles
+rate APB divider 5: 16007 ticks in 240108 cycles
+rate APB divider 7: 11435 ticks in 240105 cycles
+rate APB divider 80: 1000 ticks in 240102 cycles
+rate APB divider 40000: 60 ticks in 7200102 cycles
+rate APB divider 65535: 36 ticks in 7200105 cycles
+rate crystal divider 0: 18 ticks in 7200102 cycles
+rate crystal divider 1: 20007 ticks in 240105 cycles
+rate crystal divider 2: 20007 ticks in 240102 cycles
+rate crystal divider 3: 13338 ticks in 240102 cycles
+rate crystal divider 4: 10004 ticks in 240105 cycles
+rate crystal divider 5: 8003 ticks in 240102 cycles
+rate crystal divider 7: 5716 ticks in 240102 cycles
+rate crystal divider 80: 500 ticks in 240102 cycles
+rate crystal divider 40000: 30 ticks in 7200108 cycles
+rate crystal divider 65535: 18 ticks in 7200105 cycles
+alarm up +50 ahead: raw stopped 0, 20 us 0, 100 us 1, cleared 0, alarm_en 0, count 5100
+alarm up +1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 5100
+alarm up +0 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 5100
+alarm up -1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 5100
+alarm up -10 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 5100
+alarm up reload +50 ahead: raw stopped 0, 20 us 0, 100 us 1, cleared 0, alarm_en 0, count 3050
+alarm up reload +1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 3099
+alarm up reload +0 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 3100
+alarm up reload -1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 3100
+alarm up reload -10 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 3100
+alarm down +50 ahead: raw stopped 0, 20 us 0, 100 us 1, cleared 0, alarm_en 0, count 4900
+alarm down +1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 4900
+alarm down +0 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 4900
+alarm down -1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 4900
+alarm down -10 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 4900
+alarm down reload +50 ahead: raw stopped 0, 20 us 0, 100 us 1, cleared 0, alarm_en 0, count 2950
+alarm down reload +1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 2901
+alarm down reload +0 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 2900
+alarm down reload -1 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 2900
+alarm down reload -10 ahead: raw stopped 0, 20 us 1, 100 us 1, cleared 0, alarm_en 0, count 2900
+alarm passed 1, armed behind 1 (alarm_en 0), ahead 0, moved behind 1 (alarm_en 0)
+alarm off 0, on 1, INT_ST with INT_ENA 0: 0
+prescaler alone: 1 at 120 us, 1 at 170 us
+prescaler stopped and started: 0 at 120 us, 1 at 170 us
+prescaler DIVCNT_RST running: 1 at 120 us, 1 at 170 us
+prescaler DIVCNT_RST stopped: 0 at 120 us, 1 at 170 us
+prescaler loaded: 1 at 120 us, 1 at 170 us
+prescaler divider 4000: 0 at 120 us, 0 at 170 us
+prescaler divider 16000: 0 at 120 us, 0 at 170 us
+latch held 0, UPDATE 0 gives 22 (reads 0), bit 31 gives 45 (reads 0 0 0 0)
+wraps up: 0 0000000f
+wraps down: 3fffff fffffff1
+register 10 written ffffffff reads ffffffff
+register 14 written ffffffff reads 003fffff
+register 18 written ffffffff reads ffffffff
+register 1c written ffffffff reads 003fffff
+register 04 written ffffffff reads fffffff1
+register 08 written ffffffff reads 003fffff
+register 20 written ffffffff reads 00000000
+T0CONFIG written 7fffffff reads 7fffe600
+watchdog registers 381f8000 9c400000 00002710 00004e20 000fffff 000fffff 00000000
+watchdog stages 100 200 300 50: 99 299 349 449 649 699 799 999 1049 1149 1349 1399
+watchdog fed at 60: 159 359 409
+watchdog fed at 60 with 0: 160 359 410
+watchdog fed at 60 without the key: 99 299 349 449
+watchdog fed at 150: 152 250 450 500
+watchdog stage 0 to 200 at 60: 200 400 450
+watchdog stage 0 to 200 at 60 and updated: 200 400 449
+watchdog stage 0 to 30 at 60:
+watchdog prescaler 160 at 60: 140 540 640 840
+watchdog prescaler 160 at 60 and updated: 138 538 638 838
+watchdog prescaler 160 and DIVCNT_RST at 60: 139 539 638 838
+watchdog crystal at 60 and updated: 100 300 350 450 650 700 800 1000 1050
+watchdog stopped at 60 to 200: 302 502 552 652 852
+watchdog stopped without update at 60:
+watchdog actions off without update at 60:
+watchdog stage 1 of 0 ticks: 100 150 250 300 400 450 550 600 700 750 850
+watchdog prescaler 0:
+register 4c written fffffffe reads ffff0000
+register 50 written fffffffe reads fffffffe
+register 54 written fffffffe reads fffffffe
+register 58 written fffffffe reads fffffffe
+register 5c written fffffffe reads fffffffe
+register 60 written fffffffe reads 00000000
+register 64 written fffffffe reads fffffffe
+systimer conf ff800000, target confs c0003e80 c0003e80 00000000, ena 7
+UNIT0_OP idle 20000000, after UPDATE 2 2 2 2 2 2 2 2, later 2 2 2 2; value held 1, UPDATE 0 ignored 1
+one-shot loaded, cleared at 33, 10 us: 3 us 1, 33 us 1, then 0
+one-shot loaded, cleared at 33, 0 us: 3 us 1, 33 us 1, then 0
+one-shot loaded, cleared at 33, -10 us: 3 us 1, 33 us 1, then 0
+one-shot loaded, cleared at 33, -100000 us: 3 us 1, 33 us 1, then 0
+one-shot ahead by 2^51, 0 us: 3 us 1, 33 us 1, then 0
+one-shot ahead by 2^51 less 1 s, 0 us: 3 us 1, 33 us 1, then 0
+one-shot ahead by 2^51 and 1 s, 0 us: 3 us 1, 33 us 1, then 0
+one-shot not loaded, 10 us: 3 us 0, 33 us 0, then 0
+one-shot stopped, then started, 10 us: 3 us 0, 33 us 0, then 1
+one-shot ahead, stopped at 33, 40 us: 3 us 1, 33 us 1, then 1
+one-shot stopped and started again at 33, 40 us: 3 us 1, 33 us 1, then 1
+one-shot fired, stopped and started again, 10 us: 3 us 1, 33 us 1, then 1
+period of 30 us: 29 59 89 119 149 179; REAL_TARGET2 - unit 143
+period of 30 us, started 20 us after COMP2_LOAD: 30 60 90 120 150 180; REAL_TARGET2 - unit 154
+period of 30 us, enabled before the mode: 0 30 60 90 120 150 180; REAL_TARGET2 - unit 146
+period of 30 us, COMP2_LOAD at 50: 30 60 90 120 150 180; REAL_TARGET2 - unit 146
+period of 30 us, 45 us at 50: 30 60 90 120 150 180 210 240; REAL_TARGET2 - unit 313
+period of 30 us, 45 us and COMP2_LOAD at 50: 30 60 105 150 195 240; REAL_TARGET2 - unit 555
+period of 30 us, stopped and started at 50: 29 59 89 119 149 179; REAL_TARGET2 - unit 135
+period of 0: 0; REAL_TARGET2 - unit -1614
+unit 1 stopped 0, load alone 0, UNIT1_LOAD 16000, runs 10 us after 10
+systimer register 0c written ffffffff reads 000fffff
+systimer register 10 written ffffffff reads ffffffff
+systimer register 2c written ffffffff reads 000fffff
+systimer register 30 written ffffffff reads ffffffff
+systimer register 5c written ffffffff reads 00000000
+systimer register 58 written ffffffff reads 00000000
+systimer register 74 written ffffffff reads 05f0ff01
+systimer register 84 written ffffffff reads 00000000
+systimer register 88 written ffffffff reads 00000000
+TARGET2_CONF written 3fffffff reads 03ffffff
+end

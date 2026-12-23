@@ -1,0 +1,34 @@
+S3TimersMore
+watchdog crystal from the start: 101 301 351 451 651 701 801 1001 1051
+watchdog crystal from the start without update: 101 301 351 451 651 701 801 1001 1051
+watchdog prescaler 0, stages of 3: 2461 4919 7376
+watchdog prescaler 1, stages of 8000: 104 204 304 404 504 604 704 804
+watchdog prescaler 8000, stages of 2, prescaler 4000 at 60: 923 1023 1123 1223 1323 1423 1523 1623 1723 1823 1923 2023
+watchdog prescaler 8000, stages of 2, fed at 60: 204 404 604 804 1004 1204 1404
+watchdog prescaler 8000, stages of 2, DIVCNT_RST at 60: 204 404 604 804 1004 1204 1404
+watchdog prescaler 8000, stages of 2, stopped and started at 60: 265 465 665 865 1065 1265 1465
+watchdog no stage acts: 202 302 502 552 652 852
+watchdog stage 0 off: 299 349 549 599 799 849
+fired 1 (REAL_TARGET2 -10 us ahead), cleared 0, nothing: at once 0 (-18), after 60 us 0 (-79)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, loaded behind: at once 0 (-6), after 60 us 0 (-67)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, loaded 20 us ahead: at once 0 (16), after 60 us 1 (-44)
+fired 1 (REAL_TARGET2 -4 us ahead), cleared 0, loaded 2^51 ahead: at once 0 (2000000000), after 60 us 0 (2000000000)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, work off for 2 us: at once 1 (-11), after 60 us 1 (-72)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, work off for an instant: at once 1 (-10), after 60 us 1 (-71)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, work off: at once 0 (-6030938), after 60 us 0 (-6030999)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, off, loaded 2^51 less 1 s ahead, on: at once 0 (2000000000), after 60 us 0 (2000000000)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, off, loaded 2^51 and 1 s ahead, on: at once 0 (2000000000), after 60 us 0 (2000000000)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, off, loaded 2^52 less 1 s ahead, on: at once 1 (-1000004), after 60 us 1 (-1000065)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, period of 30 us with COMP2_LOAD: at once 0 (27), after 60 us 1 (26)
+fired 1 (REAL_TARGET2 -4 us ahead), cleared 0, period of 40 us without COMP2_LOAD: at once 0 (-2), after 60 us 0 (-63)
+fired 1 (REAL_TARGET2 -4 us ahead), cleared 0, off, period of 40 us without COMP2_LOAD, on: at once 1 (-2), after 60 us 1 (-63)
+fired 1 (REAL_TARGET2 -4 us ahead), cleared 0, off, period of 50 us, then COMP2_LOAD, on: at once 1 (47), after 60 us 1 (36)
+fired 1 (REAL_TARGET2 -5 us ahead), cleared 0, off, period of 50 us, COMP2_LOAD before the mode, on: at once 0 (47), after 60 us 1 (36)
+fired 1 (REAL_TARGET2 -4 us ahead), cleared 0, unit 1: at once 0 (-9), after 60 us 0 (-70)
+period of 30 us, work off for 2 us at 50: 30 60 90 120 150 180
+period of 30 us, mode off and on at 50: 30 52 82 112 142 172
+period of 30 us, target loaded 10 us ahead at 50: 30 60 90 120 150 180
+period of 30 us, unit's update at 50: 30 60 90 120 150 180
+period of 30 us, unit 0 moved 100 us on at 50: 30 51
+period of 30 us, unit 0 moved 65 us back at 50: 30 125 155 185
+end
