@@ -17,7 +17,8 @@ namespace UBoardSim.Esp32;
 /// 6) takes its blocks from its OUT channel and returns the result to its IN channel; the SHA accelerator (trigger 7)
 /// takes its blocks from its OUT channel. The LCD and camera controller (trigger 5) and the ADC's digital controller
 /// (trigger 8) stream as the I2S controllers do. UHCI0 (trigger 2) carries frames between its OUT and IN channels
-/// and the UART it is linked to (see <see cref="Uhci"/>). Moves are instantaneous.
+/// and the UART it is linked to (see <see cref="Uhci"/>). Moves are instantaneous, but for copies
+/// from memory to memory and the engines' own times (<see cref="Esp32S3EngineTimes"/>).
 /// </summary>
 public sealed partial class Esp32S3Bus : IUsbDmaMemory
 {
@@ -99,9 +100,26 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             && gdma.InFor(DmaTriggerAes) is { } aesIn)
         {
             var data = new List<byte>(blocks * 16);
-            if (GatherOut(aesOut, blocks * 16, data)) ScatterIn(aesIn, aes.RunDma(data.ToArray()));
+            if (GatherOut(aesOut, blocks * 16, data)) aes.RunDma(data.ToArray(), result => ScatterIn(aesIn, result));
             InterruptsDirty = true;
         }
+        for (int n = 0; gdma.Channels > n; ++n) CopyMemory(gdma, n);
+    }
+
+    /// <summary>Starts a channel's copy from memory to memory, of its OUT list up to a descriptor marked EOF, when both halves run.</summary>
+    void CopyMemory(Gdma gdma, int n)
+    {
+        var (input, output, copy) = (gdma.In[n], gdma.Out[n], gdma.Copies[n]);
+        if (0 == (input.Conf0 & Gdma.MemoryToMemory) || !input.Running || !output.Running || copy.Busy) return;
+        byte[] data = GatherStream(output, int.MaxValue, true, out bool endOfFrame);
+        InterruptsDirty = true;
+        if (0 == data.Length && !endOfFrame) return;
+        const uint OutDataBurst = 1u << 5, InDataBurst = 1u << 3;
+        copy.Start(Esp32S3EngineTimes.Copy(data.Length, 0 != (output.Conf0 & OutDataBurst), 0 != (input.Conf0 & InDataBurst)), () =>
+        {
+            ScatterFrame(input, data, endOfFrame);
+            CopyMemory(gdma, n); // the lists may hold another frame
+        });
     }
 
     /// <summary>GDMA peripheral selections (PERI_IN_SEL and PERI_OUT_SEL) of the I2S controllers.</summary>
@@ -217,7 +235,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
     byte[] GatherStream(Gdma.Half channel, int wanted, bool stopAtEof, out bool reachedEof)
     {
         reachedEof = false;
-        var data = new List<byte>(wanted);
+        var data = new List<byte>(Math.Min(wanted, 4096));
         bool writeBack = 0 != (channel.Conf0 & AutoWriteBack);
         bool checkOwner = 0 != (channel.Conf1 & CheckOwner);
         for (int step = 0; data.Count < wanted && channel.Running && 0 != channel.Descriptor; ++step)

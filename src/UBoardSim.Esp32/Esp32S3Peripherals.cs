@@ -105,7 +105,7 @@ public sealed class Esp32S3Peripherals
 
     public readonly SpiMemory Spi0 = new(false, FlashChip.FeatherEsp32S3) { Missing = Esp32S3ResetValues.MissingInSpi0 };
     public readonly SpiMemory Spi1 = new(true, FlashChip.FeatherEsp32S3) { Missing = Esp32S3ResetValues.MissingInSpi1 };
-    public readonly Sha Sha = new();
+    public readonly Sha Sha = new() { BlockTime = Esp32S3EngineTimes.Sha, DmaTime = Esp32S3EngineTimes.ShaByDma };
     public readonly I2cMaster I2cMaster = new();
     public readonly Wdev Wdev = new();
     public readonly WifiMac WifiMac = new();
@@ -157,8 +157,11 @@ public sealed class Esp32S3Peripherals
     /// <summary>The sigma-delta modulator, whose channels are GPIO_SD0_OUT_IDX (93) and on.</summary>
     public readonly SigmaDelta SigmaDelta = new(93, Esp32S3ResetValues.SigmaDelta);
     public readonly Mcpwm[] Mcpwm = [new(0), new(1)];
-    public readonly Aes Aes = new();
-    public readonly Rsa Rsa = new();
+    public readonly Aes Aes = new() { BlockTime = Esp32S3EngineTimes.Aes, DmaTime = Esp32S3EngineTimes.AesByDma };
+    public readonly Rsa Rsa = new()
+    {
+        ProductTime = Esp32S3EngineTimes.RsaProduct, ModularProductTime = Esp32S3EngineTimes.RsaModularProduct, PowerTime = Esp32S3EngineTimes.RsaPower,
+    };
     public readonly Hmac Hmac;
     public readonly DigitalSignature DigitalSignature;
     public readonly Twai Twai = new();
@@ -412,8 +415,8 @@ public sealed class Esp32S3Peripherals
     /// </summary>
     bool Unclocked(uint block) => 256 > block && clockEnable[block] is (var register, > 0 and var mask) && 0 == (System.ClocksOn(register) & mask);
 
-    /// <summary>Whether a block reads 0: SHA without its clock, and RSA without power for its memory.</summary>
-    bool Unreadable(uint block) => ShaBlock == block && Unclocked(block) || RsaBlock == block && System.RsaPoweredDown;
+    /// <summary>Whether a register reads 0: SHA's without its clock, and RSA's memory (below 0x800) without its power.</summary>
+    bool Unreadable(uint block, uint offset) => ShaBlock == block && Unclocked(block) || RsaBlock == block && 0x800 > offset && System.RsaPoweredDown;
 
     static void Reset((int Bit, EspDevice Device)[] devices, uint bits)
     {
@@ -450,8 +453,8 @@ public sealed class Esp32S3Peripherals
     public uint Read32(uint address)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (Unreadable(block, offset)) return 0;
         if (0xC2 == block) InterruptMatrix.Status = (uint[])SourceStatus().Clone();
-        if (Unreadable(block)) return 0;
         return Version(address) ?? (Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset));
     }
 

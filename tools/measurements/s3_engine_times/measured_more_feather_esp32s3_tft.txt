@@ -1,0 +1,21 @@
+S3EngineMore
+AES state, IN raw, OUT raw, cipher 0, blocks 16: b01 at 1104 b32 at 1257
+AES state, IN raw, OUT raw, cipher 0, blocks 32: 1 at 85 b01 at 1342 b02 at 1741 b32 at 1828
+AES state, IN raw, OUT raw, cipher 0, blocks 64: 1 at 85 b01 at 3292 b02 at 3379 b32 at 3700
+AES state, IN raw, OUT raw, cipher 0, blocks 128: 1 at 85 b01 at 7114 b02 at 7201 b32 at 7522
+AES state, IN raw, OUT raw, cipher 1, blocks 16: 1 at 85 b01 at 406 b02 at 961 b32 at 1048
+AES state, IN raw, OUT raw, cipher 1, blocks 32: 1 at 85 b01 at 1342 b02 at 1741 b32 at 1828
+AES state, IN raw, OUT raw, cipher 1, blocks 64: 1 at 85 b01 at 3292 b02 at 3379 b32 at 3700
+AES state, IN raw, OUT raw, cipher 1, blocks 128: 1 at 85 b01 at 7114 b02 at 7201 b32 at 7522
+AES state, IN raw, OUT raw, cipher 3, blocks 16: 1 at 85 b01 at 406 b02 at 961 b32 at 1048
+AES state, IN raw, OUT raw, cipher 3, blocks 32: 1 at 85 b01 at 1420 b02 at 1741 b32 at 1828
+AES state, IN raw, OUT raw, cipher 3, blocks 64: 1 at 85 b01 at 3292 b02 at 3379 b32 at 3700
+AES state, IN raw, OUT raw, cipher 3, blocks 128: 1 at 85 b02 at 7192 b32 at 7591
+RSA memory cleared, power back 0: 249
+RSA memory cleared, power back 1: 26
+RSA M 1234, M' 5678, without power 0 5678, after 1234 5678
+memory to memory, bursts reading, bytes 256: 1166
+memory to memory, bursts reading, bytes 4092: 17008
+memory to memory, bursts writing, bytes 256: 1220
+memory to memory, bursts writing, bytes 4092: 17008
+end

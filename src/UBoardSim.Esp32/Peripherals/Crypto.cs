@@ -12,7 +12,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// chip moves from the GDMA OUT channel bound to the AES (trigger 6) and back to its IN channel (see
 /// <see cref="Esp32S3Bus"/>), in the BLOCK_MODE (ECB, CBC, OFB, CTR, CFB8, CFB128) with the IV in IV_MEM; the IV
 /// memory then holds the chained IV, STATE reads 2 (done) and the interrupt is raised until DMA_EXIT. Registers hold
-/// bytes in little-endian order. Operations finish at once; GCM is not modeled.
+/// bytes in little-endian order. An operation takes the time that <see cref="BlockTime"/> or <see cref="DmaTime"/> gives, and is done at
+/// once without it; GCM is not modeled.
 /// </summary>
 public sealed class Aes : EspDevice
 {
@@ -25,6 +26,20 @@ public sealed class Aes : EspDevice
     readonly RegRam registers = new();
     uint state;
     bool interrupt;
+
+    /// <summary>The APB ticks that a block from TEXT_IN takes, by MODE; none by default.</summary>
+    public Func<uint, ulong>? BlockTime { get; init; }
+
+    /// <summary>The APB ticks that blocks by DMA take, by MODE and their number; none by default.</summary>
+    public Func<uint, int, ulong>? DmaTime { get; init; }
+
+    readonly EngineTimer timer = new();
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks) => timer.Tick(ticks);
+
+    public override ulong? NextDeadline => timer.Deadline;
 
     /// <summary>Blocks a DMA-mode operation waits to move, or null.</summary>
     public int? DmaBlocksPending { get; private set; }
@@ -49,7 +64,11 @@ public sealed class Aes : EspDevice
                     state = 1;
                     DmaBlocksPending = (int)registers.Read(BlockNum);
                 }
-                else RunTypical();
+                else
+                {
+                    state = 1;
+                    timer.Start(BlockTime?.Invoke(registers.Read(Mode)) ?? 0, RunTypical);
+                }
                 break;
             case IntClear: interrupt = false; break;
             case DmaExit:
@@ -93,8 +112,15 @@ public sealed class Aes : EspDevice
         state = StateIdle;
     }
 
-    /// <summary>Processes the blocks of a DMA-mode operation; called by the bus with the bytes from the OUT channel.
-    /// Returns the bytes for the IN channel.</summary>
+    /// <summary>Works on the blocks of a DMA-mode operation, called by the bus with the bytes from the OUT channel, and gives the bytes
+    /// for the IN channel when they are done.</summary>
+    public void RunDma(byte[] input, Action<byte[]> deliver)
+    {
+        DmaBlocksPending = null;
+        timer.Start(DmaTime?.Invoke(registers.Read(Mode), input.Length / 16) ?? 0, () => deliver(RunDma(input)));
+    }
+
+    /// <summary>Processes the blocks of a DMA-mode operation at once. Returns the bytes for the IN channel.</summary>
     public byte[] RunDma(byte[] input)
     {
         DmaBlocksPending = null;
@@ -190,15 +216,34 @@ public sealed class Aes : EspDevice
 /// SEARCH_ENABLE is set;</item>
 /// <item>MULT_START: Z = X Z', where X is the low half of the LENGTH + 1 words and Z' the high half of Z.</item>
 /// </list>
-/// An even M has no Montgomery form, so Rinv is not applied. Operations finish at once: QUERY_INTERRUPT reads 1
-/// until CLEAR_INTERRUPT, and QUERY_CLEAN reads 1 (memory ready). M_PRIME is not needed and is ignored.
+/// An even M has no Montgomery form, so Rinv is not applied. An operation takes the time that the properties for
+/// it give, and none without them; QUERY_INTERRUPT then reads 1 until CLEAR_INTERRUPT, and QUERY_CLEAN reads 1 (memory ready). M_PRIME is not needed and is ignored.
 /// </summary>
 public sealed class Rsa : EspDevice
 {
     const uint BlockM = 0x000, BlockZ = 0x200, BlockY = 0x400, BlockX = 0x600, BlockWords = 128;
     const uint Length = 0x804, QueryClean = 0x808, ModExpStart = 0x80C, ModMultStart = 0x810, MultStart = 0x814;
     const uint QueryInterrupt = 0x818, ClearInterrupt = 0x81C, SearchEnable = 0x824, SearchPosition = 0x828;
-    const uint InterruptEnable = 0x82C, Date = 0x830;
+    const uint InterruptEnable = 0x82C, Date = 0x830, ConstantTime = 0x820;
+
+    /// <summary>The APB ticks of a product and of a modular product by the words of their operands; none by default.</summary>
+    public Func<long, ulong>? ProductTime { get; init; }
+
+    /// <inheritdoc cref="ProductTime"/>
+    public Func<long, ulong>? ModularProductTime { get; init; }
+
+    /// <summary>The APB ticks of a modular power by its words, exponent, the exponent's bits that it uses, and CONSTANT_TIME.</summary>
+    public Func<long, BigInteger, long, bool, ulong>? PowerTime { get; init; }
+
+    readonly EngineTimer timer = new();
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks) => timer.Tick(ticks);
+
+    public override ulong? NextDeadline => timer.Deadline;
+
+    public Rsa() => registers.Set(ConstantTime, 1);
 
     readonly uint[] memory = new uint[4 * BlockWords];
     readonly RegRam registers = new();
@@ -227,9 +272,9 @@ public sealed class Rsa : EspDevice
         }
         switch (offset)
         {
-            case ModExpStart: ModExp(); break;
-            case ModMultStart: ModMult(); break;
-            case MultStart: Mult(); break;
+            case ModExpStart: timer.Start(TimeOfPower(), ModExp); break;
+            case ModMultStart: timer.Start(ModularProductTime?.Invoke(Words) ?? 0, ModMult); break;
+            case MultStart: timer.Start(ProductTime?.Invoke(Words / 2) ?? 0, Mult); break;
             case ClearInterrupt: done = false; break;
             default: registers.Write(offset, value); break;
         }
@@ -292,15 +337,20 @@ public sealed class Rsa : EspDevice
         SetZ(Convert(x * y % m, rinv, m, n), n);
     }
 
+    /// <summary>The bits of the exponent that a power uses: up to SEARCH_POS with SEARCH_ENABLE, else all.</summary>
+    int ExponentBits => 0 != (registers.Read(SearchEnable) & 1) ? Math.Min(32 * Words, (int)(registers.Read(SearchPosition) & 0xFFF) + 1) : 32 * Words;
+
+    BigInteger Exponent() => Number(BlockY, 0, Words) & ((BigInteger.One << ExponentBits) - 1);
+
+    ulong TimeOfPower() => PowerTime?.Invoke(Words, Exponent(), ExponentBits, 0 != (registers.Read(ConstantTime) & 1)) ?? 0;
+
     void ModExp()
     {
         int n = Words;
         var m = Number(BlockM, 0, n);
         if (m.IsZero) return;
         var x = Number(BlockX, 0, n);
-        var y = Number(BlockY, 0, n);
-        if (0 != (registers.Read(SearchEnable) & 1))
-            y &= (BigInteger.One << (int)((registers.Read(SearchPosition) & 0xFFF) + 1)) - 1;
+        var y = Exponent();
         var rinv = Number(BlockZ, 0, n);
         SetZ(BigInteger.ModPow(Convert(x, rinv, m, n), y, m), n);
     }

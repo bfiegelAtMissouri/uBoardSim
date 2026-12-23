@@ -60,6 +60,7 @@ public sealed class Gdma : EspDevice
         Channels = Layout.Channels;
         In = Enumerable.Range(0, Channels).Select(_ => new Half(Layout.AddressBase)).ToArray();
         Out = Enumerable.Range(0, Channels).Select(_ => new Half(Layout.AddressBase)).ToArray();
+        Copies = Enumerable.Range(0, Channels).Select(_ => new EngineTimer()).ToArray();
     }
 
     /// <summary>The chip's register layout.</summary>
@@ -106,6 +107,30 @@ public sealed class Gdma : EspDevice
 
     public readonly Half[] In;
     public readonly Half[] Out;
+
+    /// <summary>The copies from memory to memory under way, a channel each.</summary>
+    public readonly EngineTimer[] Copies;
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks)
+    {
+        foreach (var copy in Copies) copy.Tick(ticks);
+    }
+
+    public override ulong? NextDeadline
+    {
+        get
+        {
+            ulong? best = null;
+            foreach (var copy in Copies)
+                if (copy.Deadline is ulong left && !(best <= left)) best = left;
+            return best;
+        }
+    }
+
+    /// <summary>MEM_TRANS_EN in IN_CONF0: the channel copies what its OUT half reads to where its IN half writes.</summary>
+    public const uint MemoryToMemory = 1u << 4;
     readonly RegRam other = new();
     uint misc;
 
@@ -114,6 +139,7 @@ public sealed class Gdma : EspDevice
         other.ModuleReset();
         foreach (var half in In) half.ModuleReset();
         foreach (var half in Out) half.ModuleReset();
+        foreach (var copy in Copies) copy.Cancel();
         misc = 0;
         LinkChanged = true;
     }
@@ -242,9 +268,17 @@ public sealed class Gdma : EspDevice
     /// </summary>
     public bool LinkChanged { get; set; }
 
-    public Half? OutFor(uint peripheral) => Array.Find(Out, h => h.Running && peripheral == h.PeripheralSelect);
+    public Half? OutFor(uint peripheral) => Find(Out, peripheral);
 
-    public Half? InFor(uint peripheral) => Array.Find(In, h => h.Running && peripheral == h.PeripheralSelect);
+    public Half? InFor(uint peripheral) => Find(In, peripheral);
+
+    // A channel that copies from memory to memory serves no peripheral.
+    Half? Find(Half[] halves, uint peripheral)
+    {
+        for (int n = 0; Channels > n; ++n)
+            if (halves[n].Running && peripheral == halves[n].PeripheralSelect && 0 == (In[n].Conf0 & MemoryToMemory)) return halves[n];
+        return null;
+    }
 
     uint ReadS3(uint offset)
     {
@@ -295,7 +329,12 @@ public sealed class Gdma : EspDevice
         switch (offset % ChannelStride)
         {
             // IN_RST and OUT_RST clear themselves.
-            case 0x00: input.Conf0 = value & ~1u; if (0 != (value & 1)) input.Reset(); break;
+            case 0x00:
+                input.Conf0 = value & ~1u;
+                if (0 == (value & 1)) break;
+                input.Reset();
+                Copies[offset / ChannelStride].Cancel();
+                break;
             case 0x04: input.Conf1 = value; break;
             case 0x10: input.InterruptEnable = value; break;
             case 0x14: input.InterruptRaw &= ~value; break;

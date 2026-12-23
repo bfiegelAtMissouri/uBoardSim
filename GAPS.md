@@ -952,9 +952,14 @@ measurement; the others follow from the manual and the headers.
   digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8). The touch sensor's benchmark is the untouched reading, 20,000; its filter (RTC_CNTL_TOUCH_FILTER_CTRL), the approach
   and waterproof modes, the timeout, and the measurement time are not modeled, and the pads' readings are 20,000 at
   reset, where a Feather's hold leftovers. The temperature sensor reads the set temperature at once.
-- **S3-20. GDMA and the cryptographic accelerators.** Transfers take no time, and channels never wait for each other or
-  for the cores: the priorities, the weights, the external memory
-  block size, and the FIFO status are not modeled. AES, SHA, RSA, HMAC, and the digital signature finish at once.
+- **S3-20. GDMA and the cryptographic accelerators.** AES, SHA, and RSA take a Feather's times
+  (`tools/measurements/s3_engine_times`), by the block or by DMA, within a turn of the cores (64 cycles) or 2 %, and so
+  do copies from memory to memory (MEM_TRANS_EN), whose first 32 bytes took up to 90 cycles longer there. The result and
+  the DMA's IN interrupts come at the end; the OUT channel's come at the start, where the board's came in between. The
+  engines' clock is taken as twice APB, which is so while the CPU runs from the PLL. Other DMA transfers take no time of
+  their own, and channels never wait for each other or for the cores: the priorities, the weights, the external memory
+  block size, and the FIFO status are not modeled. RSA's memory is ready at once, where it took about 250 cycles the
+  first time its power came on. HMAC and the digital signature finish at once.
 - **S3-21. Random number generator.** RNG_DATA_REG (0x6003507C) returns a xorshift
   sequence that starts from another state at every run and reset. Sections 25.3 and 25.4 give true
   random numbers from thermal noise and clock mismatch while the SAR ADC, the high-speed ADC, or RC_FAST_CLK runs, and
@@ -1326,7 +1331,7 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   model does not read. The offset map sends 0x134, which the S2's header leaves empty, to the S3's
   RTC_CNTL_INT_ENA_W1TS. 29 SENS, 24 RTC IO, and 21 RTC I2C registers read other values at reset than the header gives.
 - **S2-13. Cryptographic accelerators.** AES, SHA, and RSA are the S3's models with the S2's layout (the headers match)
-  and finish at once (S3-20). The S2 moves AES's and SHA's DMA data through its crypto DMA (0x6003F000), which is
+  and finish at once, without the S3's times (S3-20). The S2 moves AES's and SHA's DMA data through its crypto DMA (0x6003F000), which is
   storage, and nothing runs the AES model's DMA blocks, so an AES operation in DMA mode never finishes.
 - **S2-14. Random number generator and eFuse.** As S3-21: WDEV_RND (0x60035110) returns a xorshift sequence that starts
   from another state at every run and reset. As S3-22 for eFuse, with the MAC address 7C:DF:A1:00:00:02 unless the program's board gives

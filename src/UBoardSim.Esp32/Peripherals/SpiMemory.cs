@@ -345,6 +345,20 @@ public sealed class Sha : EspDevice
     bool interrupt;
     bool fromInitial;
 
+    /// <summary>The APB ticks that a block from the message registers takes, by MODE; none by default.</summary>
+    public Func<uint, ulong>? BlockTime { get; init; }
+
+    /// <summary>The APB ticks that blocks by DMA take, by MODE and their number; none by default.</summary>
+    public Func<uint, int, ulong>? DmaTime { get; init; }
+
+    readonly EngineTimer timer = new();
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks) => timer.Tick(ticks);
+
+    public override ulong? NextDeadline => timer.Deadline;
+
     /// <summary>Bytes a DMA-mode operation waits to read, or null.</summary>
     public int? DmaBytesPending { get; private set; }
 
@@ -352,10 +366,15 @@ public sealed class Sha : EspDevice
 
     int BlockBytes => 3 <= mode ? 128 : 64;
 
-    /// <summary>Hashes the blocks of a DMA-mode operation; called by the bus with the bytes from the OUT channel.</summary>
-    public void RunDma(ReadOnlySpan<byte> data)
+    /// <summary>Works on the blocks of a DMA-mode operation; called by the bus with the bytes from the OUT channel.</summary>
+    public void RunDma(byte[] data)
     {
         DmaBytesPending = null;
+        timer.Start(DmaTime?.Invoke(mode, data.Length / BlockBytes) ?? 0, () => Hash(data));
+    }
+
+    void Hash(ReadOnlySpan<byte> data)
+    {
         if (fromInitial) Initialize();
         for (int at = 0; data.Length >= at + BlockBytes; at += BlockBytes)
         {
@@ -431,7 +450,7 @@ public sealed class Sha : EspDevice
         {
             0x0 => mode,
             0xC => blockCount,
-            0x18 => 0,
+            0x18 => timer.Busy || null != DmaBytesPending ? 1u : 0,
             0x2C => 0x2019_0402,
             _ => ram.Read(offset),
         };
@@ -446,9 +465,9 @@ public sealed class Sha : EspDevice
         else if (0x10 == offset)
         {
             Initialize();
-            Compress();
+            timer.Start(BlockTime?.Invoke(mode) ?? 0, Compress);
         }
-        else if (0x14 == offset) Compress();
+        else if (0x14 == offset) timer.Start(BlockTime?.Invoke(mode) ?? 0, Compress);
         else if (0x1C == offset || 0x20 == offset)
         {
             fromInitial = 0x1C == offset;

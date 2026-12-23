@@ -153,10 +153,10 @@ public class Esp32S3BlockTests
         sha.Write(0x0C, 2);                                // DMA_BLOCK_NUM
         sha.Write(0x1C, 1);                                // DMA_START
         Assert.Equal(128, sha.DmaBytesPending);
-        sha.RunDma(padded.AsSpan(0, 128));
+        sha.RunDma(padded[..128]);
         sha.Write(0x0C, 2);
         sha.Write(0x20, 1);                                // DMA_CONTINUE
-        sha.RunDma(padded.AsSpan(128, 128));
+        sha.RunDma(padded[128..]);
         Assert.Equal(SHA256.HashData(message), ReadBytes(sha, 0x40, 32));
         sha.Write(0x00, 6);                                // SHA-512/256 of "abc", from FIPS 180-4's examples
         sha.Write(0x0C, 1);
