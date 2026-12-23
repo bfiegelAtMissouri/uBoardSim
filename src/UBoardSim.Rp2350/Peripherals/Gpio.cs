@@ -50,7 +50,7 @@ public sealed class Gpio : IPinBank
     {
         get
         {
-            ulong watched = null != PinChanged ? PinWatchMask : 0;
+            ulong watched = CountedPins | (null != PinChanged ? PinWatchMask : 0);
             foreach (var registers in InterruptEnable)
                 foreach (uint value in registers)
                     if (0 != value) return ulong.MaxValue;
@@ -126,11 +126,25 @@ public sealed class Gpio : IPinBank
         var (output, enable) = PadOutput(pin);
         if (enable) return output;
         if (external[pin] is bool driven) return driven;
-        return 0 != (Pad[pin] & 8);
+        // Both pulls enabled make a bus keeper, which holds the pad's last level.
+        const uint pullUp = 8, bothPulls = 0xC;
+        if (bothPulls == (Pad[pin] & bothPulls)) return 0 != (levels >> pin & 1);
+        return 0 != (Pad[pin] & pullUp);
     }
 
     /// <summary>The input to the peripherals and SIO, after INOVER, while the pad's input is enabled.</summary>
     public bool Input(int pin) => InputFromLevel(pin, Level(pin));
+
+    /// <summary>The signal the interrupts take: the pad's input, while it is enabled, after IRQOVER. INOVER does not reach
+    /// it, and setting IRQOVER makes edges (both measured on a Pico 2 W, tools/measurements/rp2350_shared).</summary>
+    bool InterruptSignal(int pin, bool level)
+    {
+        level = 0 != (Pad[pin] & 0x40) && level;
+        return ((Control[pin] >> 28) & 3) switch { 0 => level, 1 => !level, 2 => false, _ => true };
+    }
+
+    /// <summary>The signal the interrupts take from a pin now.</summary>
+    public bool InterruptSignal(int pin) => InterruptSignal(pin, Level(pin));
 
     bool InputFromLevel(int pin, bool level)
     {
@@ -149,6 +163,7 @@ public sealed class Gpio : IPinBank
             if (Input(pin)) now |= 1UL << pin;
         }
         history.Record(CycleCount, WithoutPwm(mask), now);
+        if (0 != (mask & CountedPins)) CountedPinsChanged?.Invoke();
     }
 
     public ulong InputsAt(ulong cycle, ulong current) => history.At(cycle, current);
@@ -169,6 +184,10 @@ public sealed class Gpio : IPinBank
 
     public ulong LastInputChange => history.LastChange;
 
+    public ulong CountedPins { get; set; }
+
+    public Action? CountedPinsChanged { get; set; }
+
     public ulong InputBits
     {
         get
@@ -186,26 +205,39 @@ public sealed class Gpio : IPinBank
     /// <summary>Recomputes the levels of the pins in <paramref name="mask"/> only.</summary>
     public void Update(ulong mask)
     {
-        ulong now = levels & ~mask, inputs = 0;
+        ulong now = levels & ~mask, inputs = 0, signals = interruptSignals & ~mask;
         for (ulong rest = mask & ((1UL << Pins) - 1); 0 != rest; rest &= rest - 1)
         {
             int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
             bool level = Level(pin);
             if (level) now |= 1UL << pin;
             if (InputFromLevel(pin, level)) inputs |= 1UL << pin;
+            if (InterruptSignal(pin, level)) signals |= 1UL << pin;
         }
         history.Record(CycleCount, WithoutPwm(mask), inputs);
+        LatchEdges(signals);
         ulong changed = now ^ levels;
-        if (0 == changed) return;
-        ulong falling = changed & levels;
         levels = now;
-        for (int pin = 0; Pins > pin; ++pin)
+        for (ulong rest = changed; 0 != rest; rest &= rest - 1)
         {
-            ulong bit = 1UL << pin;
-            if (0 == (changed & bit)) continue;
-            int shift = 4 * (pin % 8);
-            edges[pin / 8] |= (0 != (falling & bit) ? 4u : 8u) << shift;
-            PinChanged?.Invoke(pin, 0 != (now & bit));
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            PinChanged?.Invoke(pin, 0 != (now & 1UL << pin));
+        }
+        if (0 != (mask & CountedPins)) CountedPinsChanged?.Invoke();
+    }
+
+    /// <summary>The signals the interrupts took at the last update.</summary>
+    ulong interruptSignals;
+
+    void LatchEdges(ulong signals)
+    {
+        const uint edgeLow = 4, edgeHigh = 8;
+        ulong changed = signals ^ interruptSignals;
+        interruptSignals = signals;
+        for (; 0 != changed; changed &= changed - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(changed);
+            edges[pin / 8] |= (0 != (signals & 1UL << pin) ? edgeHigh : edgeLow) << (4 * (pin % 8));
         }
     }
 
@@ -217,7 +249,7 @@ public sealed class Gpio : IPinBank
         {
             int pin = register * 8 + i;
             if (Pins <= pin) break;
-            value |= (Input(pin) ? 2u : 1u) << (4 * i);
+            value |= (InterruptSignal(pin) ? 2u : 1u) << (4 * i);
         }
         return value;
     }
@@ -259,9 +291,8 @@ public sealed class Gpio : IPinBank
                 if (gpio.Pins <= pin) return 0;
                 if (4 == (offset & 7)) return gpio.Control[pin];
                 var (output, enable) = gpio.PadOutput(pin);
-                bool interrupt = 0 != ((gpio.Status(0, pin / 8) | gpio.Status(1, pin / 8)) & (0xFu << (4 * (pin % 8))));
                 return (output ? 1u << 9 : 0) | (enable ? 1u << 13 : 0) | (gpio.Level(pin) ? 1u << 17 : 0)
-                    | (interrupt ? 1u << 26 : 0);
+                    | (gpio.InterruptSignal(pin) ? 1u << 26 : 0);
             }
             switch (offset)
             {

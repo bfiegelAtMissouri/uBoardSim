@@ -44,6 +44,13 @@ public interface IPinBank
 
     /// <summary>The cycle of the last input change recorded.</summary>
     ulong LastInputChange { get; }
+
+    /// <summary>The pins that a block counts the changes of as they happen, added to <see cref="WatchedPins"/>.</summary>
+    ulong CountedPins { get; set; }
+
+    /// <summary>Called, as of cycle <see cref="CycleCount"/>, when the inputs of pins in <see cref="CountedPins"/> may have
+    /// changed.</summary>
+    Action? CountedPinsChanged { get; set; }
 }
 
 /// <summary>

@@ -40,7 +40,7 @@ public sealed class Gpio : IPinBank
     {
         get
         {
-            ulong watched = null != PinChanged ? PinWatchMask : 0;
+            ulong watched = CountedPins | (null != PinChanged ? PinWatchMask : 0);
             foreach (var registers in InterruptEnable)
                 foreach (uint value in registers)
                     if (0 != value) return ulong.MaxValue;
@@ -62,7 +62,8 @@ public sealed class Gpio : IPinBank
         Update();
     }
 
-    (bool Output, bool Enable) PeripheralOutput(int pin)
+    /// <summary>The output and output enable of the pin's selected function, before the overrides.</summary>
+    public (bool Output, bool Enable) PeripheralOutput(int pin)
     {
         uint function = Control[pin] & 0x1F;
         if (FunctionSio == function) return (0 != (SioOut & (1u << pin)), 0 != (SioOutputEnable & (1u << pin)));
@@ -88,11 +89,25 @@ public sealed class Gpio : IPinBank
         var (output, enable) = PadOutput(pin);
         if (enable) return output;
         if (external[pin] is bool driven) return driven;
-        return 0 != (Pad[pin] & 8);
+        // Both pulls enabled make a bus keeper, which holds the pad's last level.
+        const uint pullUp = 8, bothPulls = 0xC;
+        if (bothPulls == (Pad[pin] & bothPulls)) return 0 != (levels >> pin & 1);
+        return 0 != (Pad[pin] & pullUp);
     }
 
     /// <summary>The input to the peripherals and SIO, after INOVER, while the pad's input is enabled.</summary>
     public bool Input(int pin) => InputFromLevel(pin, Level(pin));
+
+    /// <summary>The signal the interrupts take: the pad's input, while it is enabled, after IRQOVER. INOVER does not reach
+    /// it, and setting IRQOVER makes edges (both measured on a Pico 2 W, tools/measurements/rp2350_shared).</summary>
+    bool InterruptSignal(int pin, bool level)
+    {
+        level = 0 != (Pad[pin] & 0x40) && level;
+        return ((Control[pin] >> 28) & 3) switch { 0 => level, 1 => !level, 2 => false, _ => true };
+    }
+
+    /// <summary>The signal the interrupts take from a pin now.</summary>
+    public bool InterruptSignal(int pin) => InterruptSignal(pin, Level(pin));
 
     bool InputFromLevel(int pin, bool level)
     {
@@ -111,6 +126,7 @@ public sealed class Gpio : IPinBank
             if (Input(pin)) now |= 1UL << pin;
         }
         history.Record(CycleCount, WithoutPwm(mask), now);
+        if (0 != (mask & CountedPins)) CountedPinsChanged?.Invoke();
     }
 
     public ulong InputsAt(ulong cycle, ulong current) => history.At(cycle, current);
@@ -130,6 +146,10 @@ public sealed class Gpio : IPinBank
     }
 
     public ulong LastInputChange => history.LastChange;
+
+    public ulong CountedPins { get; set; }
+
+    public Action? CountedPinsChanged { get; set; }
 
     /// <summary>GPIO_IN as SIO reads it in cycle <see cref="CycleCount"/>: through the 2-cycle input synchronizer,
     /// except for the pins set in <paramref name="bypass"/> (SYSCFG PROC_IN_SYNC_BYPASS).</summary>
@@ -158,26 +178,39 @@ public sealed class Gpio : IPinBank
     /// <summary>Recomputes the levels of the pins in <paramref name="mask"/> only.</summary>
     public void Update(ulong mask)
     {
-        uint now = levels & ~(uint)mask, inputs = 0;
+        uint now = levels & ~(uint)mask, inputs = 0, signals = interruptSignals & ~(uint)mask;
         for (uint rest = (uint)mask & ((1u << Pins) - 1); 0 != rest; rest &= rest - 1)
         {
             int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
             bool level = Level(pin);
             if (level) now |= 1u << pin;
             if (InputFromLevel(pin, level)) inputs |= 1u << pin;
+            if (InterruptSignal(pin, level)) signals |= 1u << pin;
         }
         uint changed = now ^ levels;
-        uint rising = changed & now, falling = changed & levels;
         levels = now;
+        LatchEdges(signals);
         history.Record(CycleCount, WithoutPwm(mask), inputs);
-        for (int pin = 0; Pins > pin; ++pin)
+        for (uint rest = changed; 0 != rest; rest &= rest - 1)
         {
-            uint bit = 1u << pin;
-            if (0 == (changed & bit)) continue;
-            int shift = 4 * (pin % 8);
-            if (0 != (falling & bit)) edges[pin / 8] |= 4u << shift;
-            if (0 != (rising & bit)) edges[pin / 8] |= 8u << shift;
-            PinChanged?.Invoke(pin, 0 != (now & bit));
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            PinChanged?.Invoke(pin, 0 != (now & 1u << pin));
+        }
+        if (0 != (mask & CountedPins)) CountedPinsChanged?.Invoke();
+    }
+
+    /// <summary>The signals the interrupts took at the last update.</summary>
+    uint interruptSignals;
+
+    void LatchEdges(uint signals)
+    {
+        const uint edgeLow = 4, edgeHigh = 8;
+        uint changed = signals ^ interruptSignals;
+        interruptSignals = signals;
+        for (; 0 != changed; changed &= changed - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(changed);
+            edges[pin / 8] |= (0 != (signals & 1u << pin) ? edgeHigh : edgeLow) << (4 * (pin % 8));
         }
     }
 
@@ -189,7 +222,7 @@ public sealed class Gpio : IPinBank
         {
             int pin = register * 8 + i;
             if (Pins <= pin) break;
-            value |= (Input(pin) ? 2u : 1u) << (4 * i);
+            value |= (InterruptSignal(pin) ? 2u : 1u) << (4 * i);
         }
         return value;
     }
@@ -219,8 +252,13 @@ public sealed class IoBank0(Gpio gpio) : IRpDevice
             if (0 != (offset & 4)) return gpio.Control[pin];
             var (output, enable) = gpio.PadOutput(pin);
             bool input = gpio.Input(pin);
-            // STATUS: OUTTOPAD (9), OETOPAD (13), INFROMPAD (17), INTOPERI (19).
-            return (output ? 1u << 9 : 0) | (enable ? 1u << 13 : 0) | (gpio.Level(pin) ? 1u << 17 : 0) | (input ? 1u << 19 : 0);
+            var (peripheralOutput, peripheralEnable) = gpio.PeripheralOutput(pin);
+            bool pad = gpio.Level(pin), enabledPad = 0 != (gpio.Pad[pin] & 0x40) && pad;
+            // STATUS: OUTFROMPERI (8), OUTTOPAD (9), OEFROMPERI (12), OETOPAD (13), INFROMPAD (17), INTOPERI (19),
+            // IRQFROMPAD (24), and IRQTOPROC (26), which on a Pico 2 W is the signal the interrupts take.
+            return (peripheralOutput ? 1u << 8 : 0) | (output ? 1u << 9 : 0) | (peripheralEnable ? 1u << 12 : 0)
+                | (enable ? 1u << 13 : 0) | (pad ? 1u << 17 : 0) | (input ? 1u << 19 : 0) | (enabledPad ? 1u << 24 : 0)
+                | (gpio.InterruptSignal(pin) ? 1u << 26 : 0);
         }
         return offset switch
         {

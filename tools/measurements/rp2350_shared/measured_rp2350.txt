@@ -1,0 +1,61 @@
+Raspberry Pi Pico 2 W (RP2350, stepping A2), 150 MHz, tools/measurements/rp2350_shared, the second repetition after a
+reset. GPIO 12 to 19 had nothing connected.
+
+RP2350 shared blocks, clk_sys 150000000 Hz, clk_peri 150000000 Hz
+GPIO 12 to 19 read 0xff pulled up and 0x00 pulled down
+irqover 0: pin 0 STATUS 0x00002000 INTR 5, cleared 1, pin 1 STATUS 0x04022200 INTR a, cleared 2, pin 0 again INTR 5, override cleared INTR 1
+irqover 1: pin 0 STATUS 0x04002000 INTR a, cleared 2, pin 1 STATUS 0x00022200 INTR 5, cleared 1, pin 0 again INTR a, override cleared INTR 5
+irqover 2: pin 0 STATUS 0x00002000 INTR 1, cleared 1, pin 1 STATUS 0x00022200 INTR 1, cleared 1, pin 0 again INTR 1, override cleared INTR 1
+irqover 3: pin 0 STATUS 0x04002000 INTR a, cleared 2, pin 1 STATUS 0x04022200 INTR 2, cleared 2, pin 0 again INTR 2, override cleared INTR 5
+inover 0: pin 0 INTR 1 GPIO_IN 0, pin 1 INTR 2 GPIO_IN 1,
+inover 1: pin 0 INTR 1 GPIO_IN 1, pin 1 INTR 2 GPIO_IN 0,
+inover 2: pin 0 INTR 1 GPIO_IN 0, pin 1 INTR 2 GPIO_IN 0,
+inover 3: pin 0 INTR 1 GPIO_IN 1, pin 1 INTR 2 GPIO_IN 1,
+pin 1, input disabled: INTR 5, enabled and cleared 2
+LEVEL_HIGH enabled, pin 1: STATUS 0x04022200 INTS 2
+bus keeper, pin left at 0: after 0 us 0, 100 us 0, 10 ms 0
+bus keeper, pin left at 1: after 0 us 1, 100 us 1, 10 ms 1
+DMA EN cleared: count 6, 200 us later 6, BUSY 1, INTR 0, CTDREQ 20
+EN set: 1 us later count 0, CTDREQ 57, 200 us later 0, BUSY 0, INTR 1
+60 transfers paused 200 us: CTDREQ 20; EN set, 1 us later count 40, CTDREQ 0; 100 us later 30, CTDREQ 0
+idle 105 us: CTDREQ 11; started, 2 us later count 12, CTDREQ 0
+aborted: count 0, CTDREQ 63
+triggered with EN clear: BUSY 0, count 0, TCR 12
+DMA into a full PIO FIFO: count 6, CTDREQ 0, level 4; paused, FIFO cleared: count 6, CTDREQ 0, level 0
+PWM CSR 1 TOP 3 A 1 B 3 DIV 16/16: 00* 03*1 02*2 00*1 03*1 02*2 00*1 03*1 02*2 00*1 03*1 02*2 00*1 03*1 02*2 00*1 03*1 02*2 00*1 03*1 02*2 00*1 03*1 02*2 00*1 03*1
+PWM CSR 3 TOP 3 A 1 B 3 DIV 16/16: 02* 03*1 02*2 00*2 02*2 03*2 02*2 00*2 02*2 03*2 02*2 00*2 02*2 03*2 02*2 00*2 02*2 03*2 02*2 00*2 02*2 03*2 02*2 00*2 02*2 03*2
+PWM CSR 3 TOP 3 A 2 B 4 DIV 16/16: 00* 03*2 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4 02*4 03*4
+PWM CSR 3 TOP 3 A 0 B 4 DIV 16/16: 02*
+PWM CSR 3 TOP 0 A 1 B 0 DIV 16/16: 02* 01*2 03*
+PWM CSR 3 TOP 5 A 1 B 5 DIV 24/16: 01* 03*1 02*6 00*3 02*6 03*3 02*6 00*3 02*6 03*3 02*6 00*3 02*6 03*3 02*6 00*3 02*6 03*3 02*6 00*3 02*6 03*3 02*6 00*3 02*6 03*3
+PWM phase-correct TOP 4 counter each 200 cycles: 3 4 4 3 2 1 0 0 1 2 3 4 4 3 2 1 0 0 1 2 3 4 4 3
+PWM PH_RET: CSR 0x41, counter 5, 500 cycles later CSR 0x1, about 25500 cycles after the start counter 102
+PWM PH_ADV: CSR 0x1, counter 6, 500 cycles later CSR 0x1, about 25500 cycles after the start counter 104
+PWM slice 1 counting rising edges on GPIO 19: 10 edges, counter 10
+ADC: READY 55 cycles after EN, a conversion 345, 355 cycles (clk_adc 48000000 Hz)
+ADC DIV 0 + 0/256: 64 samples in 19200 cycles
+ADC DIV 95 + 0/256: 64 samples in 38400 cycles
+ADC DIV 96 + 0/256: 64 samples in 19400 cycles
+ADC DIV 99 + 0/256: 64 samples in 20000 cycles
+ADC DIV 99 + 128/256: 64 samples in 20100 cycles
+ADC DIV 99 + 64/256: 64 samples in 20050 cycles
+ADC DIV 100 + 0/256: 64 samples in 20200 cycles
+ADC DIV 50 + 0/256: 64 samples in 20400 cycles
+SPI mode 0: 20* 00*2 80*2 c0*2 00*2 40*2 80*2 c0*2 00*2 40*2 00*2 40*2 80*2 c0*2 00*2 40*2 80*2 c0*2 00*2 20*16 00*4 40*2 00*2 40*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 00*2 40*2 00*2 40*2 00*2 20*
+SPI mode 1: 20* 00*2 c0*2 80*2 40*2 00*2 c0*2 80*2 40*2 00*2 40*2 00*2 c0*2 80*2 40*2 00*2 c0*2 80*2 40*2 00*2 40*2 00*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 40*2 00*2 40*2 00*4 20*
+SPI mode 2: 60* 40*2 c0*2 80*2 40*2 00*2 c0*2 80*2 40*2 00*2 40*2 00*2 c0*2 80*2 40*2 00*2 c0*2 80*2 40*2 60*2 40*4 00*2 40*2 00*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 40*2 00*2 40*2 00*2 40*2 60*
+SPI mode 3: 60* 40*2 80*2 c0*2 00*2 40*2 80*2 c0*2 00*2 40*2 00*2 40*2 80*2 c0*2 00*2 40*2 80*2 c0*2 00*2 40*2 00*2 40*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 00*2 40*2 00*2 40*4 60*
+SPI TI: 00* 60*2 20*2 c0*2 80*2 40*2 00*2 c0*2 80*2 40*2 00*2 40*2 00*2 c0*2 80*2 40*2 00*2 e0*2 a0*2 40*2 00*2 40*2 00*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 40*2 00*2 40*2 00*
+SPI Microwire: 20* 00*2 80*2 c0*2 00*2 40*2 80*2 c0*2 00*2 40*2 00*2 40*2 80*2 c0*2 00*2 40*2 80*2 c0*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 20*
+SPI mode 0, 0xFF: 20* 00*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 00*2 20*
+SPI mode 1, 0xFF: 20* 00*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 00*2 20*
+SPI mode 2, 0xFF: 60* 40*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 40*2 60*
+SPI mode 3, 0xFF: 60* 40*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 40*2 60*
+SPI TI, 0xFF: 00* 60*2 20*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*
+SPI Microwire, 0xFF: a0* 00*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 80*2 c0*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 40*2 00*2 20*
+SPI prescale 4: RNE after 55 cycles, RTRIS after 188; RIS after ICR 0x8, 200 bits later 0xa, read 0x8
+SPI prescale 16: RNE after 151 cycles, RTRIS after 683; RIS after ICR 0x8, 200 bits later 0xa, read 0xa
+SPI prescale 64: RNE after 550 cycles, RTRIS after 2668; RIS after ICR 0x8, 200 bits later 0xa, read 0xa
+PIO SM0 sets 1 once, SM1 sets 0, SM0 restarted, SM1 sets 0: 00* 01*133 00*
+PIO SM0 sets 1 sticky, SM1 sets 0, SM0 restarted, SM1 sets 0: 00* 01*61 00*1 01*147 00*
+PIO SM1 sets 1 sticky, SM0 sets 0, SM1 restarted, SM0 sets 0: 00* 01*209 00*
