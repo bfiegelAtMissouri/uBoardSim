@@ -278,7 +278,8 @@ public static class ModuleCatalog
                         { Minimum = 0, Maximum = 100, Unit = "%", Decimals = 0 },
                 ],
                 "I2C address 0x77 (as Adafruit's breakout), the sensor of the Feather projects." + I2cNote),
-            new(StemmaRow("lsm6dsox", "LSM6DSOX accelerometer and gyroscope", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("lsm6dsox", "LSM6DSOX accelerometer and gyroscope", Sensors, "VIN", "GND", "SCL", "SDA", "DO", "INT1",
+                    "INT2"),
                 [
                     Axis("ax", "Acceleration X", 0, 157, "m/s²", 2),
                     Axis("ay", "Acceleration Y", 0, 157, "m/s²", 2),
@@ -287,8 +288,11 @@ public static class ModuleCatalog
                     Axis("gy", "Rotation Y", 0, 2000, "°/s", 0),
                     Axis("gz", "Rotation Z", 0, 2000, "°/s", 0),
                     Temperature(25),
+                    new ControlSpec("steps", "Steps", ControlKind.Slider, 0) { Minimum = 0, Maximum = 200, Unit = "/min", Decimals = 0 },
+                    new ControlSpec("", "Tap the board", ControlKind.Momentary, 0),
                 ],
-                "I2C address 0x6A (as Adafruit's breakout)." + I2cNote),
+                "I2C address 0x6A (as Adafruit's breakout), or 0x6B with DO connected to 3.3 V. INT1 and INT2 show what a program " +
+                "routes to them. The step counter counts the steps set here: they do not show in the acceleration." + I2cNote),
             new(StemmaRow("vl53l1x", "VL53L1X time-of-flight distance sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
                 [new ControlSpec("distance", "Distance to the target", ControlKind.Slider, 500)
                     { Minimum = 0, Maximum = 5000, Unit = "mm", Decimals = 0 }],

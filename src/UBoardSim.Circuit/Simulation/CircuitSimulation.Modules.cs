@@ -247,10 +247,22 @@ public sealed partial class CircuitSimulation
             }
             case "lsm6dsox":
             {
-                var sensor = new Lsm6dsox();
-                AddI2cModule(part, sensor, "VIN", "GND");
+                const double AddressPullDownOhms = 10_000;
+                var sensor = new Lsm6dsox(now: () => Time);
+                var powered = AddI2cModule(part, sensor, "VIN", "GND");
+                Network.Add(new Conductance(N("DO"), N("GND"), AddressPullDownOhms));
+                var address = LogicFamily.Avr.Input(N("DO"));
+                sensor.Sa0High = address.Level;
+                address.Changed += signal => sensor.Sa0High = signal.Level;
+                WireInterrupt(part, "INT1", sensor, () => sensor.Interrupt1, powered);
+                WireInterrupt(part, "INT2", sensor, () => sensor.Interrupt2, powered);
+                const int Steps = 7, Tap = 8;
+                bool tapped = false;
                 behaviors[part.Id] = new SensorControls(spec, part, values =>
                 {
+                    sensor.StepsPerMinute = values[Steps];
+                    if (0 != values[Tap] && !tapped) sensor.Tap();
+                    tapped = 0 != values[Tap];
                     sensor.Acceleration = (values[0], values[1], values[2]);
                     sensor.AngularRate = (values[3], values[4], values[5]);
                     sensor.Temperature = values[6];
@@ -463,6 +475,22 @@ public sealed partial class CircuitSimulation
         });
     }
 
+    /// <summary>An LSM6DSOX's interrupt pin, when it is wired: 3.3 V or low, open, or INT1's pull-down.</summary>
+    private void WireInterrupt(PartInstance part, string pin, Lsm6dsox sensor, Func<Lsm6dsoxPin> state, Func<bool> powered)
+    {
+        const double PullDownOhms = 40_000;     // data sheet, table 20
+        if (!IsWired(new PinRef(part.Id, pin))) return;
+        Node supply = NodeOf(new PinRef(part.Id, "VIN")), ground = NodeOf(new PinRef(part.Id, "GND"));
+        var driver = Network.Add(new Driver(NodeOf(new PinRef(part.Id, pin))));
+        WireInterrupt(sensor, powered, supply, on =>
+        {
+            var driven = on ? state() : Lsm6dsoxPin.Open;
+            if (Lsm6dsoxPin.Open == driven) driver.Release();
+            else if (Lsm6dsoxPin.High == driven) driver.Drive(Math.Min(RegulatorVolts, supply.Volts), InterruptOhms);
+            else driver.Drive(ground.Volts, Lsm6dsoxPin.Low == driven ? InterruptOhms : PullDownOhms);
+        });
+    }
+
     /// <summary>Has <paramref name="drive"/> set a part's output pin, given whether the part is powered, whenever the part
     /// or its supply changes, and runs the part at each of its times.</summary>
     private void WireInterrupt(ISelfTimedPart part, Func<bool> powered, Node supply, Action<bool> drive)
@@ -489,10 +517,15 @@ public sealed partial class CircuitSimulation
             {
                 return;
             }
-            After(at - Time, () =>
-            {
-                if (at == due) part.Update();
-            });
+            After(at - Time, () => RunPart(at));
+        }
+        void RunPart(double at)
+        {
+            // A timer can run less than a clock cycle before its time: the part, which then has nothing to do yet, runs again after.
+            const double RetrySeconds = 1e-6;
+            if (at != due) return;
+            part.Update();
+            if (at == part.NextChange) After(RetrySeconds, () => RunPart(at));
         }
         part.Changed += Apply;
         return Apply;
