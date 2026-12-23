@@ -906,7 +906,7 @@ public class XtensaPieTests
         Execute("ee.fft.vst.r32.decp q0, a2, 1");
         Assert.Equal(new short[] { -7, 8, -5, 6, -3, 4, -1, 2 }, S16(Peek(Data + 0x60)));
         Assert.Equal(Data + 0x50, cpu.GetA(2));
-        cpu.WriteUser(XtensaCpu.FFT_BIT_WIDTH, 1);
+        cpu.WriteUser(XtensaCpu.FFT_BIT_WIDTH, 4);
         cpu.SetA(2, 8);
         Execute("ee.bitrev q0, a2");
         int[] reversed = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];

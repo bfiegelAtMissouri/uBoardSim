@@ -12,7 +12,8 @@ namespace UBoardSim.Xtensa;
 /// ACCX_1 (0 and 1, the 40-bit ACCX), QACC_H_0 to 4 (2 to 6) and QACC_L_0 to 4 (7 to 11, each a 160-bit half of
 /// QACC), GPIO_OUT (12), SAR_BYTE (13), FFT_BIT_WIDTH (14), and UA_STATE_0 to 3 (15 to 18). All of it but GPIO_OUT
 /// belongs to coprocessor 3 (ESP-IDF's tie.h, "cop_ai"); the FR registers the LDF and STF instructions move belong to
-/// coprocessor 0. Each instruction takes one cycle.
+/// coprocessor 0. Each instruction takes one cycle. The results are those of a Feather ESP32-S3 TFT
+/// (tools/measurements/s3_pie), also where the manual says otherwise or nothing.
 /// </summary>
 public sealed partial class XtensaCpu
 {
@@ -192,7 +193,7 @@ public sealed partial class XtensaCpu
                 break;
             }
             case PieOp.LD_QR:
-                Load128(Ar(v[1]) + (uint)v[2], data);
+                LoadBytes(Ar(v[1]) + (uint)v[2], data);
                 data.CopyTo(Q(v[0]));
                 break;
             case PieOp.VLD_H_64_IP: case PieOp.VLD_H_64_XP: case PieOp.VLD_L_64_IP: case PieOp.VLD_L_64_XP:
@@ -223,11 +224,8 @@ public sealed partial class XtensaCpu
                 var lanes = U16(data);
                 var low = U16(Q(v[0]));
                 var high = U16(Q(v[1]));
-                for (int k = 0; 4 > k; ++k)
-                {
-                    low[2 * k] = low[2 * k + 1] = lanes[k];
-                    high[2 * k] = high[2 * k + 1] = lanes[4 + k];
-                }
+                for (int k = 0; 4 > k; ++k) high[2 * k] = high[2 * k + 1] = lanes[4 + k];
+                for (int k = 0; 4 > k; ++k) low[2 * k] = low[2 * k + 1] = lanes[k];
                 SetAr(v[2], address + 16);
                 break;
             }
@@ -274,7 +272,8 @@ public sealed partial class XtensaCpu
             {
                 uint address = Ar(v[4]);
                 Load128(address, data);
-                for (int k = 0; 4 > k; ++k) floatRegisters[v[3 - k]] = U32(data)[k];
+                // When operands name one register, the one written last here keeps it.
+                foreach (int k in (ReadOnlySpan<int>)[0, 2, 3, 1]) floatRegisters[v[3 - k]] = U32(data)[k];
                 SetAr(v[4], address + PostIncrement(op, v[5]));
                 break;
             }
@@ -304,7 +303,7 @@ public sealed partial class XtensaCpu
                 break;
             }
             case PieOp.ST_QR:
-                Store128(Ar(v[1]) + (uint)v[2], Q(v[0]));
+                StoreBytes(Ar(v[1]) + (uint)v[2], Q(v[0]));
                 break;
             case PieOp.VST_H_64_IP: case PieOp.VST_H_64_XP: case PieOp.VST_L_64_IP: case PieOp.VST_L_64_XP:
             {
@@ -459,8 +458,8 @@ public sealed partial class XtensaCpu
                 uint address = Ar(v[1]);
                 Load128(address, data);
                 ElementWise(PieBase[(int)op], Q(v[3]), Q(v[4]), sar, result);
-                result.CopyTo(Q(v[2]));
                 data.CopyTo(Q(v[0]));
+                result.CopyTo(Q(v[2]));
                 SetAr(v[1], address + 16);
                 break;
             }
@@ -487,14 +486,14 @@ public sealed partial class XtensaCpu
                     long scale = (sbyte)Ar(v[1]);
                     var lanes = S8(s);
                     for (int k = 0; 16 > k; ++k)
-                        if (0 >= lanes[k]) lanes[k] = (sbyte)((lanes[k] * scale) >> (shift & 0x1F));
+                        if (0 >= lanes[k]) lanes[k] = (sbyte)ShiftProduct(lanes[k] * scale, shift & 0x1F, 16);
                 }
                 else
                 {
                     long scale = (short)Ar(v[1]);
                     var lanes = S16(s);
                     for (int k = 0; 8 > k; ++k)
-                        if (0 >= lanes[k]) lanes[k] = (short)((lanes[k] * scale) >> (shift & 0x3F));
+                        if (0 >= lanes[k]) lanes[k] = (short)ShiftProduct(lanes[k] * scale, shift & 0x3F, 32);
                 }
                 break;
             }
@@ -507,7 +506,7 @@ public sealed partial class XtensaCpu
                     var y = S8(Q(v[2]));
                     var z = S8(result);
                     for (int k = 0; 16 > k; ++k)
-                        z[k] = 0 >= x[k] ? (sbyte)(((long)x[k] * y[k]) >> (shift & 0x1F)) : x[k];
+                        z[k] = 0 >= x[k] ? (sbyte)ShiftProduct((long)x[k] * y[k], shift & 0x1F, 16) : x[k];
                 }
                 else
                 {
@@ -515,7 +514,7 @@ public sealed partial class XtensaCpu
                     var y = S16(Q(v[2]));
                     var z = S16(result);
                     for (int k = 0; 8 > k; ++k)
-                        z[k] = 0 >= x[k] ? (short)(((long)x[k] * y[k]) >> (shift & 0x3F)) : x[k];
+                        z[k] = 0 >= x[k] ? (short)ShiftProduct((long)x[k] * y[k], shift & 0x3F, 32) : x[k];
                 }
                 result.CopyTo(Q(v[0]));
                 break;
@@ -524,7 +523,9 @@ public sealed partial class XtensaCpu
             {
                 var s = S32(Q(v[1]));
                 var a = S32(result);
-                for (int k = 0; 4 > k; ++k) a[k] = (int)(PieOp.VSL_32 == op ? (long)s[k] << sar : (long)s[k] >> sar);
+                for (int k = 0; 4 > k; ++k) 
+                    a[k] = 32 <= sar ? PieOp.VSR_32 == op ? 0 : 0 > s[k] ? int.MinValue : int.MaxValue
+                        : PieOp.VSL_32 == op ? s[k] << sar : s[k] >> sar;
                 result.CopyTo(Q(v[0]));
                 break;
             }
@@ -557,12 +558,9 @@ public sealed partial class XtensaCpu
                 uint address = Ar(v[1]);
                 Load128(address, data);
                 MultiplyAccumulate(PieBase[(int)op], Q(v[3]), Q(v[4]));
-                if (PieAligns[(int)op])
-                {
-                    ShiftRightPair(Q(v[5]), Q(v[6]), sarByte, result);
-                    result.CopyTo(Q(v[5]));
-                }
+                if (PieAligns[(int)op]) ShiftRightPair(Q(v[5]), Q(v[6]), sarByte, result);
                 data.CopyTo(Q(v[0]));
+                if (PieAligns[(int)op]) result.CopyTo(Q(v[5]));
                 SetAr(v[1], address + PostIncrement(op, v[2]));
                 break;
             }
@@ -577,12 +575,9 @@ public sealed partial class XtensaCpu
                     or PieOp.VMULAS_U8_QACC_LDBC_INCP or PieOp.VMULAS_U8_QACC_LDBC_INCP_QUP ? 1 : 2;
                 LoadBroadcast(size, address, data);
                 MultiplyAccumulate(PieBase[(int)op], Q(v[2]), Q(v[3]));
-                if (PieAligns[(int)op])
-                {
-                    ShiftRightPair(Q(v[4]), Q(v[5]), sarByte, result);
-                    result.CopyTo(Q(v[4]));
-                }
+                if (PieAligns[(int)op]) ShiftRightPair(Q(v[4]), Q(v[5]), sarByte, result);
                 data.CopyTo(Q(v[0]));
+                if (PieAligns[(int)op]) result.CopyTo(Q(v[4]));
                 SetAr(v[1], address + (uint)size);
                 break;
             }
@@ -600,7 +595,7 @@ public sealed partial class XtensaCpu
             }
             case PieOp.SRS_ACCX:
             {
-                long shifted = Accx >> (int)(Ar(v[1]) & 0x3F);
+                long shifted = ShiftAccumulator(Accx, Ar(v[1]), 0x3F, 40, 0 != v[2]);
                 Accx = shifted;
                 SetAr(v[0], (uint)Saturate(shifted, int.MinValue, int.MaxValue));
                 break;
@@ -611,10 +606,9 @@ public sealed partial class XtensaCpu
                 int count = bytes ? 16 : 8, width = bytes ? 20 : 40;
                 Span<long> segments = stackalloc long[count];
                 ReadQacc(segments, width, true);
-                int shift = (int)(Ar(v[1]) & (bytes ? 0x1Fu : 0x3Fu));
                 for (int k = 0; count > k; ++k)
                 {
-                    segments[k] >>= shift;
+                    segments[k] = ShiftAccumulator(segments[k], Ar(v[1]), bytes ? 0x1Fu : 0x3Fu, width, 0 != v[2]);
                     if (bytes) S8(result)[k] = (sbyte)Saturate(segments[k], sbyte.MinValue, sbyte.MaxValue);
                     else S16(result)[k] = (short)Saturate(segments[k], short.MinValue, short.MaxValue);
                 }
@@ -631,10 +625,11 @@ public sealed partial class XtensaCpu
             {
                 // qu or qv, as, qz, qx, qy, sel4.
                 uint address = Ar(v[1]);
-                if (PieOp.CMUL_S16_LD_INCP == op) Load128(address, data);
+                Q(v[4]).CopyTo(result);
+                Q(v[3]).CopyTo(data);
+                if (PieOp.CMUL_S16_LD_INCP == op) Load128(address, Q(v[0]));
                 else Store128(address, Q(v[0]));
-                ComplexMultiply(Q(v[3]), Q(v[4]), v[5], sar, Q(v[2]));
-                if (PieOp.CMUL_S16_LD_INCP == op) data.CopyTo(Q(v[0]));
+                ComplexMultiply(data, result, v[5], sar, Q(v[2]));
                 SetAr(v[1], address + 16);
                 break;
             }
@@ -643,9 +638,10 @@ public sealed partial class XtensaCpu
                 // qu, as, ad, qz, qx, qy, sel8.
                 uint address = Ar(v[1]);
                 Load128(address, data);
-                var z = S16(Q(v[3]));
-                (z[2 * (v[6] >> 1)], z[2 * (v[6] >> 1) + 1]) = FftComplexProduct(S16(Q(v[4])), S16(Q(v[5])), v[6], sar);
+                var product = FftComplexProduct(S16(Q(v[4])), S16(Q(v[5])), v[6], sar);
                 data.CopyTo(Q(v[0]));
+                var z = S16(Q(v[3]));
+                (z[2 * (v[6] >> 1)], z[2 * (v[6] >> 1) + 1]) = product;
                 SetAr(v[1], address + Ar(v[2]));
                 break;
             }
@@ -672,8 +668,12 @@ public sealed partial class XtensaCpu
                         stored[4] = (short)(x[2] >> scale);
                         stored[5] = (short)(x[3] >> scale);
                         break;
-                    default:
+                    case 0:
                         for (int k = 0; 3 > k; ++k) words[k] = qv[k];
+                        break;
+                    default:
+                        real = imaginary = 0;
+                        words.Clear();
                         break;
                 }
                 stored[6] = real;
@@ -696,7 +696,7 @@ public sealed partial class XtensaCpu
                 for (int k = 0; 8 > k; ++k)
                 {
                     difference[k] = (short)(x[k] - y[k]);
-                    sum[k] = (short)((x[k] + y[k]) >> v[4]);
+                    sum[k] = (short)((short)(x[k] + y[k]) >> v[4]);
                 }
                 Store128(address, result);
                 data.CopyTo(Q(v[0]));
@@ -725,10 +725,6 @@ public sealed partial class XtensaCpu
                 int pair = PieOp.FFT_AMS_S16_LD_INCP_UAUP == op ? 0 : PieOp.FFT_AMS_S16_LD_INCP == op ? 1 : 2;
                 AddMultiplySubtract(pair, Q(v[4]), Q(v[5]), Q(v[6]), v[7], sar, out short z0, out short z1,
                     out short w0, out short w1);
-                var z = S16(Q(v[2]));
-                (z[2 * pair], z[2 * pair + 1]) = (z0, z1);
-                var w = S16(Q(v[3]));
-                (w[2 * pair], w[2 * pair + 1]) = (w0, w1);
                 var u = U32(Q(v[0]));
                 var loaded = U32(data);
                 if (PieOp.FFT_AMS_S16_LD_INCP_UAUP == op)
@@ -743,6 +739,10 @@ public sealed partial class XtensaCpu
                     for (int k = 0; 4 > k; ++k) u[k] = loaded[3 - k];
                 }
                 else data.CopyTo(Q(v[0]));
+                var z = S16(Q(v[2]));
+                (z[2 * pair], z[2 * pair + 1]) = (z0, z1);
+                var w = S16(Q(v[3]));
+                (w[2 * pair], w[2 * pair + 1]) = (w0, w1);
                 SetAr(v[1], PieOp.FFT_AMS_S16_LD_R32_DECP == op ? address - 16 : address + 16);
                 break;
             }
@@ -769,14 +769,15 @@ public sealed partial class XtensaCpu
                     out short w0, out short w1);
                 var w = S16(Q(v[1]));
                 (w[6], w[7]) = (w0, w1);
-                SetAr(v[2], ((uint)(ushort)z1 << 16) | (ushort)z0);
                 SetAr(v[3], address + 16);
+                SetAr(v[2], ((uint)(ushort)z1 << 16) | (ushort)z0);
                 break;
             }
             case PieOp.BITREV:
             {
                 uint base16 = Ar(v[1]);
-                int width = (int)(userRegisters[FFT_BIT_WIDTH] & 7) + 3;
+                int width = (int)(userRegisters[FFT_BIT_WIDTH] & 7);
+                if (3 > width) width += 8;
                 result.Clear();
                 var a = U16(result);
                 for (int k = 0; 8 > k; ++k)
@@ -834,6 +835,27 @@ public sealed partial class XtensaCpu
 
     /// <summary>The address increment of a load or store's .IP immediate (already scaled) or .XP register.</summary>
     uint PostIncrement(PieOp op, int operand) => PieIndexed[(int)op] ? Ar(operand) : (uint)operand;
+
+    /// <summary>A signed product shifted right: one shifted by <paramref name="width"/>, the product's width, or more is
+    /// 0, also when it is negative.</summary>
+    static long ShiftProduct(long product, int shift, int width) => width > shift ? product >> shift : 0;
+
+    /// <summary>An accumulator of <paramref name="width"/> bits shifted right by the bits of <paramref name="amount"/> under
+    /// <paramref name="mask"/>, 0 when that is the width or more. If <paramref name="round"/>, half of the whole register
+    /// <paramref name="amount"/> is first added to a number that is not negative and subtracted from a negative one, without
+    /// a carry out of the accumulator. That half has the accumulator's width too, with the register's bit 31 as its sign.</summary>
+    static long ShiftAccumulator(long value, uint amount, uint mask, int width, bool round)
+    {
+        int shift = (int)(amount & mask);
+        if (width <= shift) return 0;
+        if (round)
+        {
+            long low = (1L << (width - 1)) - 1;
+            long half = 0 > (int)amount ? ((int)amount >> 1) | ~low : ((int)amount >> 1) & low;
+            value = (value + (0 > value ? -half : half)) << (64 - width) >> (64 - width);
+        }
+        return value >> shift;
+    }
 
     void LoadBroadcast(int size, uint address, Span<byte> q)
     {
@@ -911,7 +933,8 @@ public sealed partial class XtensaCpu
         PieOp.VSUBS_S8 or PieOp.VSUBS_S16 or PieOp.VSUBS_S32 => Saturate(x - y, min, max),
         PieOp.VMAX_S8 or PieOp.VMAX_S16 or PieOp.VMAX_S32 => x >= y ? x : y,
         PieOp.VMIN_S8 or PieOp.VMIN_S16 or PieOp.VMIN_S32 => x <= y ? x : y,
-        PieOp.VMUL_S8 or PieOp.VMUL_S16 => (x * y) >> sar,
+        PieOp.VMUL_S8 => ShiftProduct(x * y, sar, 16),
+        PieOp.VMUL_S16 => ShiftProduct(x * y, sar, 32),
         PieOp.VCMP_EQ_S8 or PieOp.VCMP_EQ_S16 or PieOp.VCMP_EQ_S32 => x == y ? -1 : 0,
         PieOp.VCMP_GT_S8 or PieOp.VCMP_GT_S16 or PieOp.VCMP_GT_S32 => x > y ? -1 : 0,
         _ => x < y ? -1 : 0,
@@ -973,8 +996,8 @@ public sealed partial class XtensaCpu
             int re = 2 * pair, im = re + 1;
             long real = (long)x[re] * y[re] + (conjugate ? 1 : -1) * (long)x[im] * y[im];
             long imaginary = (long)x[re] * y[im] - (conjugate ? 1 : -1) * (long)x[im] * y[re];
-            z[re] = (short)(real >> sar);
-            z[im] = (short)(imaginary >> sar);
+            z[re] = (short)ShiftProduct(real, sar, 32);
+            z[im] = (short)ShiftProduct(imaginary, sar, 32);
         }
         z.CopyTo(S16(qz));
     }
@@ -987,7 +1010,7 @@ public sealed partial class XtensaCpu
         int sign = 0 == (select & 1) ? 1 : -1;
         long real = (long)x[re] * y[re] + sign * (long)x[im] * y[im];
         long imaginary = (long)x[im] * y[re] - sign * (long)x[re] * y[im];
-        return ((short)(real >> sar), (short)(imaginary >> sar));
+        return ((short)ShiftProduct(real, sar, 32), (short)ShiftProduct(imaginary, sar, 32));
     }
 
     void Radix2Butterfly(int qa0, int qa1, Span<byte> qx, Span<byte> qy, int select)
@@ -1019,8 +1042,8 @@ public sealed partial class XtensaCpu
             high[k] = (short)(opA[4 + k] + opB[4 + k]);
             high[4 + k] = (short)(opA[4 + k] - opB[4 + k]);
         }
-        low.CopyTo(first);
         high.CopyTo(second);
+        low.CopyTo(first);
     }
 
     /// <summary>The add, multiply, and subtract of the EE.FFT.AMS instructions on halfwords 2p and 2p + 1:
@@ -1033,17 +1056,10 @@ public sealed partial class XtensaCpu
         long xr = S16(qx)[re], xi = S16(qx)[im], yr = S16(qy)[re], yi = S16(qy)[im];
         long mr = S16(qm)[re], mi = S16(qm)[im];
         short temp0 = (short)(xr + yr), temp1 = (short)(xi - yi);
-        short temp2, temp3;
-        if (0 == select)
-        {
-            temp2 = (short)(((xr - yr) * mr - (xi + yi) * mi) >> sar);
-            temp3 = (short)(((xr - yr) * mi + (xi + yi) * mr) >> sar);
-        }
-        else
-        {
-            temp2 = (short)(((xi + yi) * mi + (xr - yr) * mr) >> sar);
-            temp3 = (short)(((xi + yi) * mr - (xr - yr) * mi) >> sar);
-        }
+        long dr = (short)(xr - yr), di = (short)(xi + yi);
+        long real = 0 == select ? dr * mr - di * mi : di * mi + dr * mr;
+        long imaginary = 0 == select ? dr * mi + di * mr : di * mr - dr * mi;
+        short temp2 = (short)ShiftProduct(real, sar, 32), temp3 = (short)ShiftProduct(imaginary, sar, 32);
         z0 = (short)(temp0 + temp2);
         z1 = (short)(temp1 + temp3);
         w0 = (short)(temp0 - temp2);

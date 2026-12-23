@@ -741,30 +741,25 @@ measurement; the others follow from the manual and the headers.
   the peripherals see time at the start of each turn.
 - **S3-2. Processor Instruction Extensions (PIE).** All 217 EE instructions of chapter 1 (manual version 1.8, section
   1.8) and the compiler's LD.QR, ST.QR, and MV.QR are modeled on the ESP32-S3's cores, with the state of section 1.5:
-  the eight QR registers, ACCX, QACC_H and QACC_L, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE (user registers 0 to 11 and 13
-  to 18, the low word first in each), and GPIO_OUT (12). The encodings come from Espressif's toolchain, not the manual
-  (`tools/gen_xtensa_pie.py`: the overlay's encode functions and objdump, checked over every 24-bit word of op0 0 and
-  4 and a million random 32-bit words). Using that state with CPENABLE bit 3 clear takes Coprocessor3Disabled (cause
-  35), and EE.LDF and EE.STF, which move FR registers, take Coprocessor0Disabled with bit 0 clear, by the state lists
-  of `tie.h` (the fast GPIO instructions use no coprocessor). Each instruction takes one cycle, an estimate: Table
-  1.7-2 gives the pipeline stages at which each operand is read and written, from which interlocks follow (S3-1), but
-  no instruction takes more than one issue cycle by itself. Where the manual leaves something open, the simulator
-  does as follows (unverified): the multiplications of EE.CMUL, EE.FFT.CMUL, and EE.FFT.AMS keep their sums and
-  products at full precision and keep the low 16 bits after the shift; EE.FFT.CMUL.S16.LD.XP's sel8 6 and 7 and
-  EE.FFT.CMUL.S16.ST.XP's sel8 0 to 5 follow the pattern of the values the manual gives, and ST.XP's upd4 3 stores as
-  upd4 0; the halfwords of qz that EE.CMUL and EE.FFT.CMUL do not compute keep their values; the 1-bit immediates of
-  EE.SRS.ACCX and EE.SRCMB change nothing; EE.MOV.S16.QACC extends each halfword's own sign (the manual's lines for
-  segments 6 and 7 name the sign bits of segments 4 and 5); EE.VSL.32 and EE.VSR.32 shift by SAR's 6 bits; a .ST.INCP
-  form stores qv's value from before the instruction; LD.QR and ST.QR (not in the manual) access as plus the offset
-  without changing as; WUR keeps 8 bits of ACCX_1 and GPIO_OUT and 4 of SAR_BYTE and FFT_BIT_WIDTH. GPIO_OUT is not
-  connected to the GPIO matrix (pro_alonegpio_out0 to 7, core1_gpio_out0 to 7), GPIO_IN reads `XtensaCpu.GpioIn`,
-  which nothing drives, and SYSTEM_CPU_PERI_CLK_EN's and CPU_PERI_RST_EN's DEDICATED_GPIO bits are storage, so ESP-IDF's
-  dedicated GPIO driver runs but moves no pin. ESP-DSP's ESP32-S3 kernels (dsps_fft2r_sc16 and _fc32, dsps_fird_s16,
-  dspi_dotprod_s16, dsps_dp_s8, dsps_dotprod_f32, dsps_add_s16, and dsps_mul_s16) give the results of its ANSI C
-  versions (`tests/XtensaPrograms/esp_dsp`), dsps_fft2r_sc16 within 16 (the largest difference is 9; ESP-DSP's own
-  test allows 16 between its optimized and ANSI C FFTs); ESP-NN and TFLite have not been run. To measure: print
-  dsps_fft2r_sc16_aes3's output for the program's 256-point input on the Feather and compare it with the simulator's,
-  value for value.
+  the eight QR registers, ACCX, QACC_H and QACC_L, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE (user registers 0 to 11 and
+  13 to 18, the low word first in each), and GPIO_OUT (12). The encodings come from Espressif's toolchain, not the
+  manual (`tools/gen_xtensa_pie.py`: the overlay's encode functions and objdump, checked over every 24-bit word of op0
+  0 and 4 and a million random 32-bit words). Using that state with CPENABLE bit 3 clear takes Coprocessor3Disabled
+  (cause 35), and EE.LDF and EE.STF, which move FR registers, take Coprocessor0Disabled with bit 0 clear, by the state
+  lists of `tie.h` (the fast GPIO instructions use no coprocessor). Each instruction takes one cycle, an estimate:
+  Table 1.7-2 gives the pipeline stages at which each operand is read and written, from which interlocks follow
+  (S3-1), but no instruction takes more than one issue cycle by itself. Each instruction gives a Feather ESP32-S3
+  TFT's results for 4526 cases (`tools/measurements/s3_pie`), also where the manual is silent or differs: a shift by
+  the product's or accumulator's width or more gives 0, EE.VSL.32 by 32 or more the largest or smallest word, the
+  1-bit immediates of EE.SRS.ACCX and EE.SRCMB round by half of the whole register, EE.BITREV's FFT_BIT_WIDTH of 0 to
+  2 means 8 to 10 bits, upd4 3 stores zeros, and LD.QR and ST.QR reach any address. LD.QR and ST.QR on flash and PSRAM
+  were not tried. GPIO_OUT is not connected to the GPIO matrix (pro_alonegpio_out0 to 7, core1_gpio_out0 to 7),
+  GPIO_IN reads `XtensaCpu.GpioIn`, which nothing drives, and SYSTEM_CPU_PERI_CLK_EN's and CPU_PERI_RST_EN's
+  DEDICATED_GPIO bits are storage, so ESP-IDF's dedicated GPIO driver runs but moves no pin. ESP-DSP's ESP32-S3
+  kernels (dsps_fft2r_sc16 and _fc32, dsps_fird_s16, dspi_dotprod_s16, dsps_dp_s8, dsps_dotprod_f32, dsps_add_s16, and
+  dsps_mul_s16) give the results of its ANSI C versions (`tests/XtensaPrograms/esp_dsp`), dsps_fft2r_sc16 within 16
+  (the largest difference is 9; ESP-DSP's own test allows 16 between its optimized and ANSI C FFTs); ESP-NN and TFLite
+  have not been run.
 - **S3-3. Debug module, breakpoints, and watchpoints.** A program's own breakpoints and watchpoints (IBREAKA, DBREAKA, and
   their controls), and ESP-IDF's watchpoint at the end of each task's stack, take the debug exception at the instruction
   where a Feather's do (`tools/measurements/s3_faults`). ICOUNT and ICOUNTLEVEL do not single-step. RER reads 0 and WER is
@@ -1637,7 +1632,7 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the vector instructions' differences and the dedicated GPIO (S3-2),
+1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the dedicated GPIO (S3-2),
    the pins (S3-13), the timers (S3-12), the USB serial port (S3-15), and the clocks (S3-6); then the other S3 entries.
 2. The RP2350: the RISC-V cores (RP2350-1) and the Non-secure state (RP2350-4), then the DMA's time on the bus (RP2350-16)
    and what is left of the other RP2350 entries.
