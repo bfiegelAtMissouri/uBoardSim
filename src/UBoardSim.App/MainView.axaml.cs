@@ -20,6 +20,7 @@ using UBoardSim.Circuit.Boards;
 using UBoardSim.Circuit.Modules;
 using UBoardSim.Circuit.Simulation;
 using UBoardSim.Core.Debugging;
+using UBoardSim.Esp32.PythonDebug;
 using UBoardSim.Avr;
 using UBoardSim.Core.Boards;
 using UBoardSim.Core.Peripherals;
@@ -53,8 +54,13 @@ public partial class MainView : UserControl
     /// <summary>The first GDB server's port; each further microcontroller's server takes the next.</summary>
     public const int GdbFirstPort = 3333;
 
+    /// <summary>The first CircuitPython program's port for an editor's Python debugger; the next programs' follow it.</summary>
+    public const int PythonFirstPort = 3433;
+
     /// <summary>A GDB server for each microcontroller while the design runs, on the desktop.</summary>
     private readonly List<(string Id, GdbServer Server)> gdbServers = [];
+
+    private readonly List<(string Id, PythonDebugServer Server)> pythonServers = [];
 
     /// <summary>The window title: the project's name, marked when it has unsaved changes.</summary>
     public string WindowTitle => $"{(unsaved ? "*" : "")}{projectName} - uBoardSim";
@@ -86,6 +92,7 @@ public partial class MainView : UserControl
     {
         InitializeComponent();
         DebugSetupItem.IsVisible = !OperatingSystem.IsBrowser(); // it writes in the sketch's folder
+        DebugPythonItem.IsVisible = !OperatingSystem.IsBrowser(); // which has no TCP server for the editor to reach
         Analyzer = new LogicAnalyzerView(() =>
         {
             var simulation = runner?.Simulation;
@@ -949,7 +956,10 @@ public partial class MainView : UserControl
             .Order(StringComparer.Ordinal).ToList().IndexOf(board.Id);
         try
         {
-            var result = DebugSetup.Write(board.Id, board.Type, path, GdbFirstPort + place, arduinoFolder);
+            bool python = CircuitSimulation.IsCircuitPythonCode(path);
+            var result = python ? DebugSetup.WritePython(board.Id, path, PythonPort(board.Id))
+                : DebugSetup.Write(board.Id, board.Type, path, GdbFirstPort + place, arduinoFolder);
+            DebugPythonItem.IsChecked |= python && result.Succeeded;
             Message(result.Message);
             BottomTabs.SelectedIndex = 1;
             return result.Succeeded;
@@ -960,6 +970,11 @@ public partial class MainView : UserControl
             return false;
         }
     }
+
+    // The ports follow the order of the names of the boards with a CircuitPython program.
+    private int PythonPort(string id) => PythonFirstPort + Canvas.Project.Parts
+        .Where(part => null != part.Program && EspParts.IsEsp(part.Type) && CircuitSimulation.IsCircuitPythonCode(part.Program))
+        .Select(part => part.Id).Order(StringComparer.Ordinal).ToList().IndexOf(id);
 
     private IStorageFile? lastProgram;
 
@@ -1176,7 +1191,8 @@ public partial class MainView : UserControl
             simulation = new CircuitSimulation(project, Canvas.Library,
                 serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs,
                 picoRom: model => PicoView.LoadStoredRom(Firmware, model), binaryPrograms: uf2Programs,
-                espFirmware: Firmware.TryLoad, bluetoothRadio: OpenRadio());
+                espFirmware: Firmware.TryLoad, bluetoothRadio: OpenRadio(),
+                debugPython: DebugPythonItem.IsChecked);
         }
         catch (Exception exception) when (exception is FormatException or NotSupportedException or ArgumentException)
         {
@@ -1240,6 +1256,10 @@ public partial class MainView : UserControl
         {
             bool active = false;
             foreach (var (_, server) in gdbServers)
+            {
+                active |= server.Poll();
+            }
+            foreach (var (_, server) in pythonServers)
             {
                 active |= server.Poll();
             }
@@ -1375,6 +1395,18 @@ public partial class MainView : UserControl
                 Message($"{id}: the GDB server could not use port {port}, which another program has.");
             }
             ++port;
+        }
+        foreach (var (id, program) in simulation.PythonPrograms)
+        {
+            port = PythonPort(id);
+            try
+            {
+                pythonServers.Add((id, new PythonDebugServer(program, port)));
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                Message($"{id}: the Python debugger could not use port {port}, which another program has.");
+            }
         }
     }
 
@@ -1575,6 +1607,11 @@ public partial class MainView : UserControl
             server.Dispose();
         }
         gdbServers.Clear();
+        foreach (var (_, server) in pythonServers)
+        {
+            server.Dispose();
+        }
+        pythonServers.Clear();
     }
 
     /// <summary>The number of reserved opcodes each microcontroller reports in Messages in a run.</summary>
@@ -1611,10 +1648,13 @@ public partial class MainView : UserControl
     }
 
     /// <summary>"   GDB: U1 on 3333 (connected)": where each GDB server listens, for the status line.</summary>
-    private string GdbText() => 0 == gdbServers.Count
+    private string GdbText() => (0 == gdbServers.Count
         ? ""
         : "   GDB: " + string.Join(", ", gdbServers.Select(entry =>
-            $"{entry.Id} on {entry.Server.Port}{(entry.Server.Connected ? " (connected)" : "")}"));
+            $"{entry.Id} on {entry.Server.Port}{(entry.Server.Connected ? " (connected)" : "")}"))) + (0 == pythonServers.Count
+        ? ""
+        : "   Python: " + string.Join(", ", pythonServers.Select(entry =>
+            $"{entry.Id} on {entry.Server.Port}{(entry.Server.Connected ? " (connected)" : "")}")));
 
     private const int SerialKeepCharacters = 50_000;
 

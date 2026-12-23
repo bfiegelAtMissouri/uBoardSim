@@ -110,11 +110,13 @@ public sealed partial class CircuitSimulation
     /// </param>
     /// <param name="bluetoothRadio">A real Bluetooth radio (<see cref="UBoardSim.Esp32.Bluetooth.RadioBoard"/>) for the first
     /// board whose program has Bluetooth; the others hear one another, and not that board. Null for none.</param>
+    /// <param name="debugPython">Whether CircuitPython programs run as copies that a debugger can stop (see
+    /// <see cref="PythonPrograms"/>).</param>
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
         int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null,
         Func<UBoardSim.Circuit.Boards.PicoModel, byte[]?>? picoRom = null, IReadOnlyDictionary<string, byte[]>? binaryPrograms = null,
         Func<UBoardSim.Esp32.Firmware.FirmwareFile, byte[]?>? espFirmware = null,
-        UBoardSim.Esp32.Bluetooth.IHciController? bluetoothRadio = null)
+        UBoardSim.Esp32.Bluetooth.IHciController? bluetoothRadio = null, bool debugPython = false)
     {
         freeBluetoothRadio = bluetoothRadio;
         this.library = library;
@@ -122,6 +124,7 @@ public sealed partial class CircuitSimulation
         this.picoRom = picoRom;
         this.binaryPrograms = binaryPrograms;
         this.espFirmware = espFirmware;
+        this.debugPython = debugPython;
         // Packaged parts run as the parts inside them.
         Packages.PartPackages.Register(library, project);
         project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);

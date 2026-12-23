@@ -23,6 +23,7 @@ public sealed class ProgramWatch
         public string? Text = Read(path);
     }
 
+    private readonly CircuitSimulation simulation;
     private readonly List<Watched> programs = [];
     private readonly Action<string> say;
     private DateTime next = DateTime.UtcNow + Interval;
@@ -31,6 +32,7 @@ public sealed class ProgramWatch
     /// <param name="say">Tells the user.</param>
     public ProgramWatch(CircuitSimulation simulation, IReadOnlyDictionary<string, string> programPaths, Action<string> say)
     {
+        this.simulation = simulation;
         this.say = say;
         foreach (var (id, session) in simulation.Feathers)
         {
@@ -74,7 +76,9 @@ public sealed class ProgramWatch
                 continue;
             }
             program.Text = text;
-            program.Board.SaveFile("code.py", text, done =>
+            var files = simulation.PythonPrograms.TryGetValue(program.Id, out var debugged) ? debugged.Replace(text)
+                : [("code.py", System.Text.Encoding.UTF8.GetBytes(text))];
+            program.Board.SaveFiles(files, done =>
                 say(done ? $"{program.Id}: {Path.GetFileName(program.Path)} was saved, so CircuitPython runs it anew."
                     : $"{program.Id}: the saved {Path.GetFileName(program.Path)} did not reach the board. Press Run to start with it."));
         }

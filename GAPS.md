@@ -186,8 +186,10 @@ which a simulator can provide in place of a hardware debugger.
   "Disassembler and debugger"), and the editors' debug adapters work with them. Left: the editors' windows were not
   tried; the command serves boards in a design, not the Pico, Feather, XIAO, and DLC32 windows; and an AVR board needs an
   avr-gdb that Arduino does not supply, and is not debugged by the Arduino IDE.
-- **D4. CircuitPython debugging.** GDB debugs the CircuitPython interpreter, not the student's Python. CircuitPython
-  has the REPL and print but no step debugger. What the simulator should offer is an open design question.
+- **D4. CircuitPython debugging.** VS Code steps through a Feather's `code.py` in a design (README, "Disassembler and
+  debugger"). Missing: the callers of the function that is stopped, stepping into the student's other modules and
+  Adafruit's libraries, changing a variable, expressions in Watch, variables from a block that has ended, conditional
+  breakpoints, and the Feather's own window.
 - **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT, and the ESP32-C3's
   mpccr), and the peripherals run on; whether CCOUNT counts while an Xtensa core is halted for debugging, and whether
   mpccr counts while the ESP32-C3's core is halted, are not established. Espressif's OpenOCD also enables the
@@ -1036,7 +1038,9 @@ measurement; the others follow from the manual and the headers.
   radio's time. A sketch on a XIAO that connects, pairs, and
   searches for services at once can wait for ever (4 of 24 simulated tries): NimBLE sends the request before it lists it, and on
   one core its own task can take the processor between the two, for some 120 ms of pairing arithmetic, and then finds no request for the
-  answer. By the program's code a real one does the same, which was not tried (a XIAO needs its antenna for it).
+  answer. A real XIAO ESP32C3 did it in
+  none of 24 tries with an ESP32-C6 (pairing anew each time, -71 dBm), so the simulator's times differ there: which one, the pairing
+  arithmetic's or the packets', is not established.
   Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
 - **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
@@ -1686,7 +1690,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
    try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
    phone's place in the tests.
-6. D4, debugging a student's CircuitPython code, which must not break with each CircuitPython release; then D6.
+6. D6; then what D4 leaves.
 7. The other ESP32 boards, U1's ESP32-C3 RISC-V
    core and Cortex-M0+, and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
    keep time with one another, not with the clock on the wall.

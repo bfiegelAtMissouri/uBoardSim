@@ -2615,6 +2615,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
 | `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
 | `DebugSetupTests` (`UBoardSim.App.Tests`) | The menu command that sets up debugging in the editors: `launch.json` and `debug_custom.json` with the newest installed GDB, in the sketch's folder and not the export's; a second use changing only its own entries and keeping comments; an AVR board with and without avr-gdb; and what it says when it cannot |
+| `PythonDebugTests` | Debugging CircuitPython code: the checks put into a program, and its lines kept, for every kind of statement and for a program cut off anywhere; and an editor's session with CircuitPython in a design: breakpoints, steps into, over, and out of a recursive function, variables, a pause, RESET and a saved change while stopped, and disconnecting |
 | `SimulationRunnerTests` (`UBoardSim.App.Tests`) | A debugger stepping many times within a tick of the window's loop, and a halted design standing still |
 | `ArmGdbStubTests` | The GDB server for the RP2040 and RP2350: attaching halting both cores while time goes on, the timers and the watchdog's countdown pausing for debug as their pause bits say, the cores as threads, the target description read in pieces, registers per core, a breakpoint and continuing past it, a step of each core, BKPT halting with the PC at it, write and access watchpoints, memory in SRAM, the flash through its XIP window, and holes, "monitor reset", and detaching |
 | `RiscVGdbStubTests` | The GDB server for the ESP32-C3: attaching halting the core, the core as thread 1, the target description with GDB's RISC-V register numbers (the ABI names, the CSRs the core has from 65 with the chip's own CSRs named as OpenOCD names them, and priv at 4161), the 'g' and 'G' packets of x0 to x31 and the PC, CSR and priv reads and writes (read-only and absent registers refused), memory in SRAM1 on both buses with 'X' binary escapes and holes refused, a breakpoint and continuing past it, steps (also through vCont and from an address), C.EBREAK and EBREAK halting with the PC at them, write, read, and access watchpoints and the watching bus coming and going, the watchdogs disabled at a halt, a halted core's mpccr standing still while time goes on, and "monitor reset halt" |
@@ -2882,6 +2883,33 @@ Uno with avr-gdb 16.2: a breakpoint in a function of the sketch, its variables, 
 pause, and disconnecting. The editors' windows were not clicked through. A step out of `loop()` on an Uno can take minutes:
 the compiler puts `loop()` and `delay()` into `main()`, and GDB leaves such a function one instruction at a time, the delay
 included. A breakpoint is quicker.
+
+A Feather's CircuitPython program is debugged in VS Code with Microsoft's Python extension, line by line in the student's own
+code:
+
+1. Select the Feather and choose the same menu command. It writes `.vscode/launch.json` beside `code.py` and turns on
+   **Program > Pause CircuitPython code at breakpoints**.
+2. Run the design (stop it first if it is running).
+3. In VS Code, open the folder that holds `code.py`, click left of a line's number to set a breakpoint, and start
+   "uBoardSim: NAME (CircuitPython)" in Run and Debug. Continue, Step Over, Step Into, Step Out, Pause, the Variables
+   panel, and a variable's value under the pointer work. To stop at a line that runs once at the start, press the board's
+   RESET after VS Code connects.
+
+While the program is stopped, the whole design waits. Saving `code.py` runs it anew, with the breakpoints where they were. The
+file is never changed: the board runs a copy of it with a check before each statement (`PythonInstrumenter`), and a small module on the
+CIRCUITPY drive that holds a flag for each line and reports the variables (`PythonMailbox`). It is all ordinary Python, so
+nothing depends on the CircuitPython release. A check takes about 2 µs, measured on a real Feather too: a loop of arithmetic takes 2.7
+times as long, which matters little to a program that mostly waits. With the menu item off, the program runs as it is.
+`PythonDebugServer` speaks the Debug Adapter Protocol, on port 3433 for the first program and the next ports for others. VS Code
+1.149.1 with the Python Debugger extension 2026.6.0 was run against the six-board example: a breakpoint, steps, the variables, and
+disconnecting. Limits:
+
+- Adafruit's libraries, and modules of the student's own beside `code.py`, run without stopping.
+- The call stack shows the function that is stopped, not its callers: Python on the board has no way to ask for them.
+- In a function, a variable that first gets its value in an `if`, a loop, or another block is listed only within that
+  block, and one that a `del` or an `except ... as` names is not listed. Values cannot be changed, and Watch takes a
+  variable's name, not an expression.
+- The board's own window has no debugger; a design does.
 
 The Pico window has a GDB server too while its board runs: on port 3333, or the next free port when a running design has
 that one, as its status line shows. arm-none-eabi-gdb (or gdb-multiarch) connects with `target remote localhost:3333`

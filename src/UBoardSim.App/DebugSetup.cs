@@ -49,10 +49,6 @@ public static class DebugSetup
     /// <param name="port">Its GDB server's port while the design runs.</param>
     public static Result Write(string id, string type, string programPath, int port, string? arduinoFolder = null, IEnumerable<string>? programFolders = null)
     {
-        if (programPath.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
-        {
-            return new(false, "CircuitPython code cannot be stepped through in an editor. Use print, or a sketch compiled for the board.");
-        }
         string folder = Path.GetDirectoryName(Path.GetFullPath(programPath))!;
         if (FindElf(folder, Path.GetFileName(programPath)) is not { } elf)
         {
@@ -118,6 +114,32 @@ public static class DebugSetup
                 ? " In the Arduino IDE, press Start Debugging; while debug_custom.json is in the folder, that debugs the board here, not a real one."
                 : 0 == debugger.Fqbn.Length ? " The Arduino IDE does not debug AVR boards." : "") +
             " After changing the sketch, export and load it again.");
+    }
+
+    /// <summary>Writes the launch.json with which VS Code's Python extension debugs a board's CircuitPython program.</summary>
+    /// <param name="port">Its <see cref="UBoardSim.Esp32.PythonDebug.PythonDebugServer"/>'s port while the design runs.</param>
+    public static Result WritePython(string id, string programPath, int port)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(programPath))!, name = $"uBoardSim: {id} (CircuitPython)";
+        string launch = $$"""
+                    {
+                        "name": {{Quoted(name)}},
+                        "type": "debugpy",
+                        "request": "attach",
+                        "connect": { "host": "127.0.0.1", "port": {{port}} }
+                    }
+            """;
+        string launchPath = Path.Combine(folder, ".vscode", "launch.json");
+        if (JsonList.Set(ReadOr(launchPath, "{\n    \"version\": \"0.2.0\",\n    \"configurations\": [\n    ]\n}\n"), "configurations", "name", name, launch) is not { } text)
+        {
+            return new(false, $"{launchPath} is not a launch.json that can be read. Correct it or move it away, and choose this again.");
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(launchPath)!);
+        File.WriteAllText(launchPath, text);
+        return new(true, $"Ready to debug {id}'s {Path.GetFileName(programPath)}. Press Run here first (again, if the design is running). In VS Code (with Microsoft's Python " +
+            $"extension), open the folder {folder}, click left of a line's number to set a breakpoint, and start \"{name}\" in Run and Debug. To stop at a line that " +
+            "runs once at the start, press the board's RESET here after VS Code connects. Program > Pause CircuitPython code at breakpoints turns this off, and the " +
+            "program runs at its full speed again.");
     }
 
     /// <summary>The ELF file of a program: beside it, with the name of its sketch or project.</summary>

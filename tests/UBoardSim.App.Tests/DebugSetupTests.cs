@@ -92,7 +92,6 @@ public sealed class DebugSetupTests : IDisposable
         File("S/build/S.ino.elf");
         Assert.Contains("avr-gdb was not found", DebugSetup.Write("uno", "arduino-uno-r3", program, 3333, folder, []).Message);
         Assert.Contains("Boards Manager", DebugSetup.Write("pico", PicoParts.Pico, program, 3333, folder, []).Message);
-        Assert.Contains("CircuitPython", DebugSetup.Write("feather", EspParts.FeatherS3Tft, File("code.py"), 3333, folder, []).Message);
         Assert.False(Directory.Exists(Path.Combine(folder, "S", ".vscode")));
         string gdb = File(Path.Combine("bin", Program("avr-gdb")));
         Assert.True(DebugSetup.Write("uno", "arduino-uno-r3", program, 3333, folder, [Path.Combine(folder, "bin")]).Succeeded);
@@ -121,4 +120,22 @@ public sealed class DebugSetupTests : IDisposable
         Assert.Contains("localhost:3334", Read("S/.vscode/launch.json"));
         Assert.Contains("\"server\": \"external\"", Read("S/debug_custom.json"));
     });
+
+    [Fact(DisplayName = "Debugging setup: a CircuitPython program gets a launch.json for VS Code's Python extension, in its own folder; again, with another port, changes only its own")]
+    public void CircuitPython()
+    {
+        string program = File("drive/code.py", "pass");
+        File("drive/.vscode/launch.json", "{ \"version\": \"0.2.0\", \"configurations\": [ { \"name\": \"mine\" } ] }");
+        Assert.True(DebugSetup.WritePython("feather", program, 3433).Succeeded);
+        var result = DebugSetup.WritePython("feather", program, 3434);
+        Assert.True(result.Succeeded, result.Message);
+        var configurations = Parse(Read("drive/.vscode/launch.json")).GetProperty("configurations");
+        Assert.Equal(2, configurations.GetArrayLength());
+        var ours = configurations.EnumerateArray().Single(item => "mine" != item.GetProperty("name").GetString());
+        Assert.Equal("debugpy", ours.GetProperty("type").GetString());
+        Assert.Equal("attach", ours.GetProperty("request").GetString());
+        Assert.Equal(3434, ours.GetProperty("connect").GetProperty("port").GetInt32());
+        File("drive/.vscode/launch.json", "nothing");
+        Assert.False(DebugSetup.WritePython("feather", program, 3433).Succeeded);
+    }
 }

@@ -8,6 +8,7 @@ using UBoardSim.Components;
 using UBoardSim.Esp32;
 using UBoardSim.Esp32.Boards;
 using UBoardSim.Esp32.Firmware;
+using UBoardSim.Esp32.PythonDebug;
 
 namespace UBoardSim.Circuit.Simulation;
 
@@ -33,7 +34,10 @@ public sealed partial class CircuitSimulation
 
         public override double TimeSeconds => (Chip.Cycles - origin) / (double)Esp32S3Peripherals.CpuHz - EdgeAge;
 
-        public override bool Halted => Chip.Execution.Halted;
+        public override bool Halted => Chip.Execution.Halted || true == Python?.Paused;
+
+        /// <summary>The debugger of the board's CircuitPython program, when it has one.</summary>
+        public PythonMailbox? Python { get; init; }
 
         protected override UBoardSim.Esp32.Peripherals.Gpio Gpio => Chip.Bus.Peripherals.Gpio;
 
@@ -53,6 +57,7 @@ public sealed partial class CircuitSimulation
             double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
             Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
             Chip.RunRound();
+            Python?.Poll();
         }
 
         /// <summary>The board's 10 kΩ pull-ups on SCL and SDA, where those pins are wired: powered by the regulator that
@@ -105,6 +110,13 @@ public sealed partial class CircuitSimulation
     public static bool IsCircuitPythonCode(string program) =>
         program.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || program.EndsWith(".txt", StringComparison.OrdinalIgnoreCase);
 
+    private readonly bool debugPython;
+
+    private readonly Dictionary<string, PythonMailbox> pythonPrograms = [];
+
+    /// <summary>The CircuitPython programs a debugger can stop, by board part id.</summary>
+    public IReadOnlyDictionary<string, PythonMailbox> PythonPrograms => pythonPrograms;
+
     private void AddFeather(PartInstance part, FeatherLayout layout)
     {
         string boardName = layout.Name;
@@ -116,6 +128,7 @@ public sealed partial class CircuitSimulation
         }
         byte[] mac = NextMac();
         FeatherSession? session = null;
+        PythonMailbox? python = null;
         if (null == part.Program)
         {
             Warnings.Add($"{part.Id} has no program. Program > Load program gives it a CircuitPython code.py, or a " +
@@ -136,7 +149,19 @@ public sealed partial class CircuitSimulation
             }
             try
             {
-                session = new CircuitPythonFeather(rom, image, DriveFiles(ProgramPath(part.Program)), null, layout, false, mac);
+                string path = ProgramPath(part.Program);
+                var files = DriveFiles(path);
+                var prepared = debugPython ? new PythonInstrumenter(File.ReadAllText(path)) : null;
+                if (null != prepared)
+                {
+                    foreach (var (name, bytes) in PythonMailbox.Files(prepared)) files[name] = bytes;
+                }
+                session = new CircuitPythonFeather(rom, image, files, null, layout, false, mac);
+                if (null != prepared)
+                {
+                    python = new PythonMailbox(session, prepared, Path.GetFullPath(path));
+                    pythonPrograms[part.Id] = python;
+                }
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -158,17 +183,17 @@ public sealed partial class CircuitSimulation
         // With no program, the chip runs its ROM over an erased flash, as a blank board does.
         session ??= new FirmwareFeather(rom, new FlashPlan([], "an erased flash"), layout, false, mac);
         // The board's Wi-Fi, on the design's network, and its Bluetooth. A compiled program needs its symbol table beside it (sketch.ino.elf).
-        if (session is CircuitPythonFeather python)
+        if (session is CircuitPythonFeather circuitPython)
         {
-            python.EnableWifi(WifiNetwork);
-            GiveBluetooth(part.Id, python.EnableBluetooth, python.EnableBluetooth);
+            circuitPython.EnableWifi(WifiNetwork);
+            GiveBluetooth(part.Id, circuitPython.EnableBluetooth, circuitPython.EnableBluetooth);
         }
         else if (null != part.Program && FirmwareSymbols.Beside(ProgramPath(part.Program)) is { } symbols)
         {
             GiveRadio(part.Id, session.Radio, symbols);
         }
         var board = session.Board;
-        var esp = new FeatherInCircuit(part.Id, session);
+        var esp = new FeatherInCircuit(part.Id, session) { Python = python };
         esps[part.Id] = esp;
         roundBoards.Add(esp);
         behaviors[part.Id] = session;
