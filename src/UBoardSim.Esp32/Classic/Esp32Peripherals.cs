@@ -30,7 +30,8 @@ public sealed class Esp32Peripherals
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Offset = 0);
 
     public readonly Dport Dport = new();
-    public readonly ClassicUart[] Uart = [new(), new(), new()];
+    /// <summary>The UARTs, with their FIFOs' places in the memory they share (TRM Figure 19.3-2).</summary>
+    public readonly ClassicUart[] Uart = [new(0, 384), new(128, 512), new(256, 640)];
     public readonly ClassicSpiFlash Spi0, Spi1;
     public readonly ClassicGpio Gpio = new();
     public readonly ClassicRtc Rtc;
@@ -222,20 +223,42 @@ public sealed class Esp32Peripherals
         clocked = ClockedDevices();
     }
 
-    /// <summary>GPIO matrix output signals (ESP-IDF soc/esp32/include/soc/gpio_sig_map.h) of the UARTs' TXD, the I2C
-    /// controllers' SCL and SDA, the TWAI controller's TX, and the RMT channels.</summary>
+    /// <summary>GPIO matrix signals (ESP-IDF soc/esp32/include/soc/gpio_sig_map.h) of the UARTs' TXD and RXD, the I2C
+    /// controllers' SCL and SDA, the TWAI controller's TX, and the RMT channels. A UART's RTS and CTS have the number after its TXD's
+    /// and RXD's, and UART0's DTR and DSR the one after that.</summary>
     public const int SignalU0Txd = 14, SignalU1Txd = 17, SignalU2Txd = 198, SignalI2c0Scl = 29, SignalI2c0Sda = 30,
         SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalTwaiTx = 123, SignalRmt0 = OlderRmt.TxSignal0;
 
-    /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix. A UART's TXD stays at its idle
-    /// level, high, since a byte leaves at once (ESP32-11); I2C's SCL and SDA are released, high, since a transaction's
-    /// bits are not drawn; the TWAI controller's TX stays recessive, high, since a frame's are not either; an RMT channel gives
+    /// <summary>Joins a UART's lines to the GPIO matrix's signals.</summary>
+    void ConnectUart(ClassicUart uart, int signal)
+    {
+        void Report(int output, double age)
+        {
+            if (Gpio.Watched(output)) Gpio.Report(output, age);
+        }
+        (uart.ApbHz, uart.ReferenceTickHz) = (() => ApbHz, () => ReferenceTickHz);
+        Gpio.ConnectSignal(signal, () => uart.TxLevel);
+        Gpio.ConnectSignal(signal + 1, () => uart.RtsLevel);
+        uart.TxWatched = () => Gpio.Watched(signal);
+        uart.TxChanged = age => Report(signal, age);
+        uart.RtsChanged = () => Report(signal + 1, 0);
+        Gpio.ListenOn(signal, level => uart.RxChanged(level, Gpio.EdgeAge), unrouted: true);
+        Gpio.ListenOn(signal + 1, uart.CtsChangedTo, unrouted: true);
+        if (SignalU0Txd != signal) return;
+        Gpio.ConnectSignal(signal + 2, () => uart.DtrLevel);
+        uart.DtrChanged = () => Report(signal + 2, 0);
+        Gpio.ListenOn(signal + 2, uart.DsrChangedTo, unrouted: true);
+    }
+
+    /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix, and the UARTs their input signals. I2C's SCL
+    /// and SDA are released, high, since a transaction's bits are not drawn; the TWAI controller's TX stays recessive, high, since a frame's bits are not drawn; an RMT channel gives
     /// the level of the symbol it sends, or its idle level; a LEDC channel its PWM wave; and a MCPWM generator its output. The
     /// MCPWM units follow their sync and capture inputs.</summary>
     void ConnectSignals()
     {
-        foreach (int signal in new[] { SignalU0Txd, SignalU1Txd, SignalU2Txd, SignalI2c0Scl, SignalI2c0Sda,
-                     SignalI2c1Scl, SignalI2c1Sda, SignalTwaiTx })
+        foreach (var (uart, signal) in Uart.Zip([SignalU0Txd, SignalU1Txd, SignalU2Txd])) ConnectUart(uart, signal);
+        (Uart[0].ResetsFifosOf, Uart[1].ResetsFifosOf) = ([Uart[0]], [Uart[1], Uart[2]]);
+        foreach (int signal in new[] { SignalI2c0Scl, SignalI2c0Sda, SignalI2c1Scl, SignalI2c1Sda, SignalTwaiTx })
             Gpio.ConnectSignal(signal, () => true);
         for (int n = 0; 8 > n; ++n)
         {
@@ -258,7 +281,7 @@ public sealed class Esp32Peripherals
                 for (int n = 0; 3 > n; ++n)
                 {
                     int signal = first + n;
-                    Gpio.ListenOn(signal, level => unit.InputChanged(signal, level));
+                    Gpio.ListenOn(signal, level => unit.InputChanged(signal, level, Gpio.EdgeAge));
                 }
         }
     }
@@ -291,6 +314,18 @@ public sealed class Esp32Peripherals
             return SourceStatus(core)[word];
         }
         return 128 > block && byBlock[block] is { } e ? e.Device.Read(e.Offset + offset) : Generic(block).Read(offset);
+    }
+
+    /// <summary>Reads a register, and tells whether the read changed its device's interrupts, as one that takes a byte from a FIFO
+    /// can.</summary>
+    public uint Read32(uint address, out bool interruptsChanged)
+    {
+        uint block = (address - Base) >> 12;
+        var device = 128 > block ? byBlock[block]?.Device : null;
+        ulong before = device?.InterruptSources ?? 0;
+        uint value = Read32(address);
+        interruptsChanged = null != device && before != device.InterruptSources;
+        return value;
     }
 
     public void Write32(uint address, uint value)
@@ -343,6 +378,7 @@ public sealed class Esp32Peripherals
     public void Tick(ulong reference)
     {
         Elapsed += reference;
+        Gpio.Collect();
         for (int d = 0; Clocks.Length > d; ++d)
         {
             // While the chip sleeps, the APB clock stops.
@@ -351,7 +387,8 @@ public sealed class Esp32Peripherals
             if (0 == ticks) continue;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
-        if (Gpio.FollowsLevels) Gpio.NoteEdges();
+        Gpio.Deliver();
+        foreach (var uart in Uart) uart.Settle();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>
@@ -369,7 +406,7 @@ public sealed class Esp32Peripherals
         {
             if (Rtc.Sleeping && ClockDomain.Apb == Clocks[d]) continue;
             foreach (var device in clocked[d]) Consider(d, device.NextDeadline);
-            if (ClockDomain.Apb == Clocks[d] && Gpio.FollowsLevels) Consider(d, Gpio.TicksToEdge());
+            if (ClockDomain.Apb == Clocks[d]) Consider(d, Gpio.TicksToEdge());
         }
         return best;
     }

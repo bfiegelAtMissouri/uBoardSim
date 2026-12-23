@@ -260,8 +260,8 @@ public sealed class Esp32Bus : IXtensaBus
     {
         if (0 <= MmuSlot(address, out int cpu)) return Mmu[cpu][MmuSlot(address, out _)];
         FlushTicks();
-        InterruptsDirty = true;
-        uint value = Peripherals.Read32(address);
+        uint value = Peripherals.Read32(address, out bool interruptsChanged);
+        InterruptsDirty |= interruptsChanged;
         PeripheralAccess?.Invoke(address, value, false);
         return value;
     }

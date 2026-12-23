@@ -35,8 +35,7 @@ public sealed partial class MksDlc32
     /// (<see cref="Seconds"/>); a change the program makes is placed at the start of the 64-instruction slice that
     /// makes it. Some signals are drawn from what the peripherals send rather than from pad levels: I2S0's BCK, WS,
     /// and DATA one BCK period at a time from each frame; the laser's LEDC PWM from its frequency and duty (as a level
-    /// above 1 MHz); UART0's TX and RX bytes at the baud rate, each starting when the line is free (8 data bits, no
-    /// parity, one stop bit); and the SD card's SPI bytes in mode 0 at SPI2's clock, each transfer starting when the
+    /// above 1 MHz); the bytes from the USB converter on RX as their frames end (8 data bits, no parity, one stop bit); and the SD card's SPI bytes in mode 0 at SPI2's clock, each transfer starting when the
     /// program starts it or when the transfer before it ends. Only one probe records at a time.
     /// </summary>
     public ILogicProbe CreateLogicProbe() => new BoardProbe(this);
@@ -45,7 +44,7 @@ public sealed partial class MksDlc32
     {
         LogicCapture? capture;
         int[] slotOf = [];
-        double txFree, rxFree, spiFree, laserDrawn;
+        double rxFree, spiFree, laserDrawn;
         ClassicLedc.Output laserOutput;
         bool sckLevel, mosiLevel = true, misoLevel = true;
 
@@ -63,7 +62,8 @@ public sealed partial class MksDlc32
                 ChannelData => gpio.Level(DataPin),
                 < ChannelLaser => 0 != (board.Outputs & (1 << (channel - ChannelOutput0))),
                 ChannelLaser => LaserLevel(new(board.Laser.Hz, board.Laser.Duty), Now),
-                ChannelTx or ChannelRx => true,
+                ChannelTx => gpio.Level(TxPin),
+                ChannelRx => true,
                 ChannelProbe => gpio.Level(ProbePin),
                 < ChannelProbe => gpio.Level(LimitPins[channel - ChannelLimit0]),
                 ChannelCardSelect => gpio.Level(CardSelectPin),
@@ -81,9 +81,10 @@ public sealed partial class MksDlc32
                 channels.Select(LevelOf).ToArray(), now);
             slotOf = Enumerable.Repeat(-1, ProbeChannels.Length).ToArray();
             for (int slot = 0; channels.Count > slot; ++slot) slotOf[channels[slot]] = slot;
-            txFree = rxFree = spiFree = laserDrawn = now;
+            rxFree = spiFree = laserDrawn = now;
             laserOutput = new(board.Laser.Hz, board.Laser.Duty);
             board.probe = this;
+            board.FollowPads();
             return capture;
         }
 
@@ -92,9 +93,11 @@ public sealed partial class MksDlc32
             if (null == capture) return;
             DrawLaser();
             // Bytes drawn ahead of time end after now.
-            capture.Extend(Math.Max(Math.Max(Now, txFree), Math.Max(rxFree, spiFree)));
+            capture.Extend(Math.Max(Now, Math.Max(rxFree, spiFree)));
             capture = null;
-            if (ReferenceEquals(board.probe, this)) board.probe = null;
+            if (!ReferenceEquals(board.probe, this)) return;
+            board.probe = null;
+            board.FollowPads();
         }
 
         public bool Records(int channel) => null != capture && 0 <= slotOf[channel];
@@ -146,13 +149,6 @@ public sealed partial class MksDlc32
             for (int k = 0; 8 > k; ++k) Record(channel, start + (1 + k) * bit, 0 != ((value >> k) & 1));
             Record(channel, start + 9 * bit, true);
             return start + 10 * bit;
-        }
-
-        public void Transmitted(byte value)
-        {
-            if (!Records(ChannelTx)) return;
-            double baud = board.Peripherals.Uart[0].Baud;
-            txFree = Uart(ChannelTx, Math.Max(Now, txFree), value, baud);
         }
 
         public void Received(byte value, double lagApbTicks)
@@ -233,16 +229,19 @@ public sealed partial class MksDlc32
 
     void RecordPad(int pin, bool? level)
     {
-        if (null == probe || level is not bool high) return;
+        if (null == probe) return;
+        // A pad the chip releases has the level of its pull resistor or of what drives it outside.
+        bool high = level ?? Peripherals.Gpio.Level(pin);
         int channel = pin switch
         {
             BckPin => ChannelBck,
             WsPin => ChannelWs,
             DataPin => ChannelData,
             CardSelectPin => ChannelCardSelect,
+            TxPin => ChannelTx,
             _ => -1,
         };
-        if (0 <= channel && !IsI2sSignal(SignalAt(pin))) probe.Record(channel, Seconds, high);
+        if (0 <= channel && !IsI2sSignal(SignalAt(pin))) probe.Record(channel, Seconds - Peripherals.Gpio.EdgeAge, high);
     }
 
     void RecordOutputs(byte before, byte after, double seconds)

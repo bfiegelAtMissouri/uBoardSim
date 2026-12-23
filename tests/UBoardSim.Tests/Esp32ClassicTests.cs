@@ -271,7 +271,8 @@ public class Esp32ClassicTests
         Assert.InRange(int.Parse(light), 200_000 - 476, 200_000 + 476);
         Assert.Contains("rst:0x5 (DEEPSLEEP_RESET)", console);
         Assert.Equal("reset 8 wakeup 4", After(console, "boot 2 "));
-        Assert.InRange(secondBootAt - deepSleepAt, 0.3, 0.5);
+        // The sleep, and the ROM's, the bootloader's, and ESP-IDF's messages at 115200 baud.
+        Assert.InRange(secondBootAt - deepSleepAt, 0.3, 0.7);
         Assert.Contains("done", console);
     }
 
@@ -988,13 +989,16 @@ public class Esp32ClassicTests
         Assert.SkipUnless(null != image && File.Exists(image), $"{Dlc32SketchVariable} does not name the sketch's merged image.");
         var board = new MksDlc32(rom, File.ReadAllBytes(image));
         var console = new StringBuilder();
-        // The outputs when each phase's line arrives: what the phase before it left latched.
+        // The outputs when each phase's line begins to arrive: what the phase before it left latched.
         var atPhase = new List<byte>();
+        bool lineBegins = true;
+        byte atLine = 0;
         board.SerialReceived += text =>
         {
             console.Append(text);
-            if (text.Contains('\n') && console.ToString().TrimEnd('\n').Split('\n')[^1].StartsWith("Phase"))
-                atPhase.Add(board.Outputs);
+            if (lineBegins) atLine = board.Outputs;
+            lineBegins = text.Contains('\n');
+            if (lineBegins && console.ToString().TrimEnd('\n').Split('\n')[^1].StartsWith("Phase")) atPhase.Add(atLine);
         };
         long farthest = 0;
         board.Stepped += _ => farthest = Math.Max(farthest, board.Position[0]);
@@ -1030,12 +1034,15 @@ public class Esp32ClassicTests
         spi.Write(0x28, 15);
         spi.Write(0x80, 0x5AA5);
         spi.Write(0x00, 1u << 18);
+        // Two characters of 10 bits at 115200 baud (CLKDIV's reset value) on the 40 MHz clock out of reset, begun at the first round.
+        board.Run(20 / peripherals.Uart[0].Baud + 1e-5);
         probe.Stop();
         var uart = LogicDecoders.Uart(capture, 0, peripherals.Uart[0].Baud);
         Assert.Equal(new long?[] { 'H', 'i' }, uart.Select(item => item.Value));
         Assert.All(uart, item => Assert.Null(item.Problem));
-        // Two characters of 10 bits back to back: the line's last change is the second stop bit, 19 bits in.
-        Assert.Equal(19 / peripherals.Uart[0].Baud, capture.EdgesOf(0)[^1].Seconds, 9);
+        // Two characters of 10 bits back to back: the line's last change is the second stop bit, 19 bits after its first.
+        var line = capture.EdgesOf(0);
+        Assert.Equal(19 / peripherals.Uart[0].Baud, line[^1].Seconds - line.First(edge => !edge.Level).Seconds, 7);
         var bytes = LogicDecoders.Spi(capture, 1, 2, 3);
         Assert.Equal(new long?[] { 0xA5, 0x5A }, bytes.Where(item => "MOSI" == item.Row).Select(item => item.Value));
         Assert.Equal(new long?[] { 0xFF, 0xFF }, bytes.Where(item => "MISO" == item.Row).Select(item => item.Value));

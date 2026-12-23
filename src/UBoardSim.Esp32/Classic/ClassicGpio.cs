@@ -16,7 +16,8 @@ namespace UBoardSim.Esp32.Classic;
 /// input signals and FUNCn_OUT_SEL_CFG routing peripheral output signals (or the GPIO output register, signal 256) to
 /// pads, and the pin interrupts (PINn INT_TYPE and INT_ENA, STATUS for edges, levels while they hold), shown to the
 /// APP and PRO CPUs separately. An edge interrupt sees the pad's level whatever drives it: a part outside, GPIO_OUT, a pull
-/// resistor, or a peripheral's signal. Pull-ups and pull-downs set the level of a pad nothing drives. A peripheral
+/// resistor, or a peripheral's signal. The UARTs' and SPI controllers' signals also reach their own pads through IO_MUX's
+/// functions, past the matrix. Pull-ups and pull-downs set the level of a pad nothing drives. A peripheral
 /// output signal's level comes from <see cref="ConnectSignal"/>'s source when one is connected, else from
 /// <see cref="SetSignal"/> (low until set); GPIO_PINn's PAD_DRIVER (bit 2) makes the pad open drain, releasing it
 /// instead of driving it high.
@@ -26,6 +27,10 @@ public sealed partial class ClassicGpio : EspDevice
     public const int Pins = 40;
     public const uint IoMuxOffset = 0x1000;
     const uint GpioSignal = 256;
+    /// <summary>The IO_MUX function that gives a pad to the GPIO matrix.</summary>
+    const int MatrixFunction = 2;
+    /// <summary>FUNCn_IN_SEL_CFG's SIG_IN_SEL.</summary>
+    const uint ThroughMatrix = 1u << 7;
 
     /// <summary>Each pad's IO_MUX register offset (ESP-IDF io_mux_reg.h); 0 for GPIO20 and 24 and 28 to 31, which the
     /// chip does not have.</summary>
@@ -74,7 +79,7 @@ public sealed partial class ClassicGpio : EspDevice
     readonly Func<ulong?>?[] ticksToEdge = new Func<ulong?>?[512];
 
     /// <summary>Called when a pad's driven level changes: the pin and its level, or null when nothing on the chip
-    /// drives it.</summary>
+    /// drives it. A pad that carries a peripheral's signal tells only if it is among <see cref="FollowedPins"/>.</summary>
     public Action<int, bool?>? PadChanged;
 
     /// <summary>Called after each register write, which may have routed a pad to another signal.</summary>
@@ -129,10 +134,10 @@ public sealed partial class ClassicGpio : EspDevice
     int Function(int pin)
     {
         int f = (int)((Mux(pin) >> 12) & 7);
-        return 0 == f && 0 != (GpioAtFunction0 & (1ul << pin)) ? 2 : f;
+        return 0 == f && 0 != (GpioAtFunction0 & (1ul << pin)) ? MatrixFunction : f;
     }
 
-    bool MatrixPad(int pin) => 2 == Function(pin);
+    bool MatrixPad(int pin) => MatrixFunction == Function(pin);
 
     bool InputEnabled(int pin) => 0 != (Mux(pin) & (1u << 9)) && !OnRtcMux(pin);
 
@@ -141,15 +146,15 @@ public sealed partial class ClassicGpio : EspDevice
     {
         if (heldPads[pin] is { } held) return held.Drive;
         if (OnRtcMux(pin)) return RtcDriven(pin);
-        if (34 <= pin || !MatrixPad(pin) || DigitalDomainOff()) return null;
-        uint config = OutSelect[pin];
-        uint signal = config & 0x1FF;
+        if (34 <= pin || CarriedSignal(pin) is not int signal || DigitalDomainOff()) return null;
+        // A signal that comes through IO_MUX passes none of the matrix's settings.
+        uint config = MatrixPad(pin) ? OutSelect[pin] : 0;
         bool gpioEnable = 0 != (Enable & (1ul << pin));
         bool level, enable;
         if (GpioSignal == signal) (level, enable) = (0 != (Out & (1ul << pin)), gpioEnable);
         else
             (level, enable) = (signalSource[signal]?.Invoke() ?? signalOut[signal],
-                0 != (config & (1u << 10)) ? gpioEnable : signalEnable[signal]);
+                0 != (config & (1u << 10)) ? gpioEnable : signalDrives[signal]?.Invoke() ?? signalEnable[signal]);
         level ^= 0 != (config & (1u << 9));
         enable ^= 0 != (config & (1u << 11));
         // PAD_DRIVER: an open-drain pad drives only low.
@@ -199,29 +204,37 @@ public sealed partial class ClassicGpio : EspDevice
         if (follow == followed) return;
         edgePins ^= bit;
         seenLevels = follow && InputLevel(pin) ? seenLevels | bit : seenLevels & ~bit;
+        routesChanged = true;
     }
 
-    /// <summary>A peripheral's input signal that a pad or a constant is routed to, and what to tell of its level.</summary>
-    sealed class Listener(int signal, Action<bool> changed)
+    /// <summary>A peripheral's input signal, what to tell of its level, and its level while nothing is routed to it.</summary>
+    sealed class Listener(int signal, Action<bool> changed, bool unrouted)
     {
         public int Signal => signal;
         public Action<bool> Changed => changed;
-        public bool Level;
+        public readonly bool Unrouted = unrouted;
+        public bool Level = unrouted;
     }
 
     readonly List<Listener> listeners = [];
     Listener[] routedListeners = [];
 
     /// <summary>Calls <paramref name="changed"/> with each new level of peripheral input signal <paramref name="signal"/>,
-    /// which starts low and is low while nothing is routed to it.</summary>
-    public void ListenOn(int signal, Action<bool> changed) => listeners.Add(new(signal, changed));
-
-    /// <summary>FUNCn_IN_SEL_CFG of <paramref name="signal"/> was written.</summary>
-    void RouteInput(int signal)
+    /// which starts at <paramref name="unrouted"/> and is that while nothing is routed to it.</summary>
+    public void ListenOn(int signal, Action<bool> changed, bool unrouted = false)
     {
-        if (listeners.Find(listener => signal == listener.Signal) is not { } written) return;
+        listeners.Add(new(signal, changed, unrouted));
+        RouteInputs();
+    }
+
+    /// <summary>FUNCn_IN_SEL_CFG of a signal, or a pad's IO_MUX function, was written.</summary>
+    void RouteInputs()
+    {
+        var before = routedListeners;
         routedListeners = listeners.Where(listener => null != SignalInput(listener.Signal)).ToArray();
-        if (null == SignalInput(signal)) Hear(written, false);
+        routesChanged = true;
+        foreach (var listener in before)
+            if (!routedListeners.Contains(listener)) Hear(listener, listener.Unrouted);
     }
 
     static void Hear(Listener listener, bool level)
@@ -232,43 +245,48 @@ public sealed partial class ClassicGpio : EspDevice
     }
 
     /// <summary>Sets GPIO_STATUS for the edges since the levels last seen, and tells the peripherals of their input signals'.
-    /// </summary>
-    public void NoteEdges()
+    /// Pads whose edges are being handed over (<see cref="Deliver"/>) wait for those.</summary>
+    void NoteEdges()
     {
-        foreach (var listener in routedListeners) Hear(listener, SignalInput(listener.Signal) ?? false);
-        for (ulong pins = edgePins; 0 != pins; pins &= pins - 1)
+        missedLook |= 0 != delivering;
+        foreach (var listener in routedListeners)
+            if (InputPad(listener.Signal) is not int pad || 0 == (delivering & 1ul << pad))
+                Hear(listener, SignalInput(listener.Signal) ?? listener.Unrouted);
+        for (ulong pins = edgePins & ~delivering; 0 != pins; pins &= pins - 1)
         {
             int pin = BitOperations.TrailingZeroCount(pins);
-            ulong bit = 1ul << pin;
-            bool now = InputLevel(pin);
-            if (now == (0 != (seenLevels & bit))) continue;
-            seenLevels ^= bit;
-            if (InterruptType(pin) is var type && (3 == type || (1 == type) == now)) Status |= bit;
+            NoteEdge(pin, InputLevel(pin));
         }
     }
 
-    /// <summary>Whether a pin has an edge interrupt or a peripheral listens to one.</summary>
-    public bool FollowsLevels => 0 != edgePins || 0 < routedListeners.Length;
+    /// <summary>A pin's input level is <paramref name="now"/>: an edge of its interrupt type sets its GPIO_STATUS bit.</summary>
+    void NoteEdge(int pin, bool now)
+    {
+        ulong bit = 1ul << pin;
+        if (0 == (edgePins & bit) || now == (0 != (seenLevels & bit))) return;
+        seenLevels ^= bit;
+        if (InterruptType(pin) is var type && (3 == type || (1 == type) == now)) Status |= bit;
+    }
 
-    /// <summary>The pads whose level changes matter: those with an edge interrupt and those a peripheral listens to.</summary>
-    ulong FollowedPins()
+    /// <summary>The pads whose level changes matter inside the chip: those with an edge interrupt and those a peripheral listens
+    /// to.</summary>
+    ulong FollowedInside()
     {
         ulong pins = edgePins;
         foreach (var listener in routedListeners)
-            if ((InSelect[listener.Signal] & 0x3F) is var pin && Pins > pin) pins |= 1ul << (int)pin;
+            if (InputPad(listener.Signal) is int pin) pins |= 1ul << pin;
         return pins;
     }
 
     /// <summary>APB ticks until the next level change of a signal that varies with time on a followed pin, or null.</summary>
     public ulong? TicksToEdge()
     {
+        Refresh();
+        if (!looksAtSignals) return null;
         ulong? soonest = null;
-        for (ulong pins = FollowedPins(); 0 != pins; pins &= pins - 1)
-        {
-            int pin = BitOperations.TrailingZeroCount(pins);
-            int signal = (int)(OutSelect[pin] & 0x1FF);
-            if (MatrixPad(pin) && ticksToEdge[signal]?.Invoke() is ulong ticks && !(soonest <= ticks)) soonest = ticks;
-        }
+        for (ulong pins = carrying & (followedPins | FollowedInside()); 0 != pins; pins &= pins - 1)
+            if (CarriedSignal(BitOperations.TrailingZeroCount(pins)) is int signal && ticksToEdge[signal]?.Invoke() is ulong ticks
+                && !(soonest <= ticks)) soonest = ticks;
         return soonest;
     }
 
@@ -317,22 +335,19 @@ public sealed partial class ClassicGpio : EspDevice
     /// <summary>The GPIO interrupt to <paramref name="core"/>.</summary>
     public bool Interrupt(int core, bool nmi) => 0 != InterruptStatus(core, nmi);
 
-    /// <summary>A peripheral's input signal: the pad routed to it, if its input is on (inverted if so
-    /// configured), a constant, or null when the signal is not routed through the matrix.</summary>
+    /// <summary>A peripheral's input signal: the level of the pad routed to it through the matrix, if its input is on (inverted
+    /// if so configured), or a constant; or of the pad whose IO_MUX function gives it the signal. Null when nothing is routed to
+    /// it.</summary>
     public bool? SignalInput(int signal)
     {
         uint config = InSelect[signal];
-        if (0 == (config & (1u << 7))) return null;
-        uint source = config & 0x3F;
-        bool level = source switch
-        {
-            0x30 => false,
-            0x38 => true,
-            < Pins => InputLevel((int)source),
-            _ => false,
-        };
-        return level ^ (0 != (config & (1u << 6)));
+        if (InputPad(signal) is int pin) return InputLevel(pin) ^ Inverted(signal);
+        if (0 == (config & ThroughMatrix)) return null;
+        return 0x38 == (config & 0x3F) ^ Inverted(signal);
     }
+
+    /// <summary>FUNCn_IN_INV_SEL, for a signal that comes through the matrix.</summary>
+    bool Inverted(int signal) => (ThroughMatrix | 1u << 6) == (InSelect[signal] & (ThroughMatrix | 1u << 6));
 
     /// <summary>The pads a peripheral's output signal is routed to.</summary>
     public IEnumerable<int> SignalPins(int signal)
@@ -342,13 +357,15 @@ public sealed partial class ClassicGpio : EspDevice
     }
 
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>, asked whenever a
-    /// pad's level is read. A source that varies with time (a PWM wave, a frame being sent) comes with
-    /// <paramref name="untilEdge"/>, the APB ticks until its level next changes or null while it does not;
-    /// <see cref="PadChanged"/> does not report its changes.</summary>
-    public void ConnectSignal(int signal, Func<bool> level, Func<ulong?>? untilEdge = null)
+    /// pad's level is read, and its enable from <paramref name="drives"/>, on without one. The peripheral reports its edges
+    /// (<see cref="Report"/>), or comes with <paramref name="untilEdge"/>, the APB ticks until its level next changes or null
+    /// while it does not; <see cref="PadChanged"/> does not tell of the changes of such a source.</summary>
+    public void ConnectSignal(int signal, Func<bool> level, Func<ulong?>? untilEdge = null, Func<bool>? drives = null)
     {
         signalSource[signal] = level;
         ticksToEdge[signal] = untilEdge;
+        signalDrives[signal] = drives;
+        routesChanged = true;
     }
 
     /// <summary>A peripheral drives its output signal.</summary>
@@ -363,12 +380,11 @@ public sealed partial class ClassicGpio : EspDevice
     {
         for (int pin = 0; Pins > pin; ++pin)
         {
-            if (34 > pin && MatrixPad(pin) && null != ticksToEdge[OutSelect[pin] & 0x1FF])
-                continue;
-            bool? now = Driven(pin);
-            if (now == lastDriven[pin]) continue;
-            lastDriven[pin] = now;
-            PadChanged?.Invoke(pin, now);
+            // A peripheral's signal tells of its edges itself, where they are followed.
+            ulong bit = 1ul << pin;
+            if (0 != (delivering & bit) || 34 > pin && CarriedSignal(pin) is int signal
+                && (null != ticksToEdge[signal] || null != signalSource[signal] && 0 == (followedPins & bit))) continue;
+            NotePad(pin, Driven(pin));
         }
         NoteEdges();
     }
@@ -407,6 +423,7 @@ public sealed partial class ClassicGpio : EspDevice
         if (IoMuxOffset <= offset)
         {
             ioMux.Set(offset - IoMuxOffset, value);
+            RouteInputs();
             NoteChanges();
             Written?.Invoke();
             return WriteEffect.None;
@@ -438,9 +455,12 @@ public sealed partial class ClassicGpio : EspDevice
                 break;
             case >= 0x130 and <= 0x52C:
                 InSelect[(offset - 0x130) / 4] = value;
-                RouteInput((int)(offset - 0x130) / 4);
+                RouteInputs();
                 break;
-            case >= 0x530 and <= 0x5CC: OutSelect[(offset - 0x530) / 4] = value; break;
+            case >= 0x530 and <= 0x5CC:
+                OutSelect[(offset - 0x530) / 4] = value;
+                routesChanged = true;
+                break;
             default: ram.Set(offset, value); break;
         }
         Enable &= (1ul << 34) - 1;

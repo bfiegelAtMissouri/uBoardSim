@@ -28,7 +28,7 @@ namespace UBoardSim.Esp32.Boards;
 /// </summary>
 public sealed partial class MksDlc32
 {
-    public const int BckPin = 16, WsPin = 17, DataPin = 21, LaserPin = 32, ProbePin = 22, CardSelectPin = 15;
+    public const int BckPin = 16, WsPin = 17, DataPin = 21, TxPin = 1, LaserPin = 32, ProbePin = 22, CardSelectPin = 15;
     public const int EnableBit = 0, BeeperBit = 7;
     /// <summary>The GPIO matrix output signals of I2S0's BCK, WS, and serial data.</summary>
     const int I2sBckSignal = 23, I2sWsSignal = 25, I2sDataSignal = 163;
@@ -218,7 +218,6 @@ public sealed partial class MksDlc32
         cardSelect = new CardSelect(this);
         Chip.ConsoleWritten += b =>
         {
-            probe?.Transmitted(b);
             if (upload is { } sender)
             {
                 sender.Receive(b);
@@ -245,9 +244,10 @@ public sealed partial class MksDlc32
         Peripherals.I2s0.FrameSent = OnI2sFrame;
         Peripherals.I2s0.FrameTimed = OnI2sTimed;
         Peripherals.Gpio.PadChanged = PadChanged;
+        FollowPads();
         Peripherals.Gpio.Written = () => probe?.DrawLaser();
         Peripherals.Ledc.Written = () => probe?.DrawLaser();
-        Peripherals.Uart[0].Received = (b, lag) => probe?.Received(b, lag);
+        Peripherals.Uart[0].HostByteReceived = (b, lag) => probe?.Received(b, lag);
         Peripherals.Spi[0].Device = mosi =>
         {
             byte[] miso = cardBus.Exchange(mosi);
@@ -259,6 +259,11 @@ public sealed partial class MksDlc32
         lastBck = Peripherals.Gpio.Level(BckPin);
         lastWs = Peripherals.Gpio.Level(WsPin);
     }
+
+    /// <summary>The pads on which a peripheral's edges matter: the card's chip select, which SPI2 can drive, and UART0's TXD while
+    /// the probe draws it.</summary>
+    void FollowPads() =>
+        Peripherals.Gpio.FollowedPins = 1ul << CardSelectPin | (true == probe?.Records(ChannelTx) ? 1ul << TxPin : 0);
 
     static bool IsI2sSignal(int signal) => I2sBckSignal == signal || I2sWsSignal == signal || I2sDataSignal == signal;
 
