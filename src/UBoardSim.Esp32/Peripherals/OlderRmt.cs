@@ -94,15 +94,24 @@ public sealed class OlderRmt : EspDevice
 
     void SetResetValues(uint conf0, uint date, uint apbConf)
     {
-        for (uint n = 0; Channels > n; ++n)
-        {
-            registers.Write(layout.Conf + 8 * n, conf0);
-            registers.Write(layout.Conf + 4 + 8 * n, 0xF20);
-            registers.Write(layout.Carrier + 4 * n, 0x0040_0040);
-            registers.Write(layout.TxLimit + 4 * n, 0x80);
-        }
-        registers.Write(ApbConf, apbConf);
-        registers.Write(Date, date);
+        registers.ResetValues =
+        [
+            .. Enumerable.Range(0, Channels).SelectMany(n => new (uint, uint)[]
+            {
+                (layout.Conf + 8 * (uint)n, conf0), (layout.Conf + 4 + 8 * (uint)n, 0xF20), (layout.Carrier + 4 * (uint)n, 0x0040_0040),
+                (layout.TxLimit + 4 * (uint)n, 0x80),
+            }),
+            (ApbConf, apbConf), (Date, date),
+        ];
+        registers.ModuleReset();
+    }
+
+    /// <summary>The registers and the channels' work; the channel RAM keeps what it holds.</summary>
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        for (int n = 0; Channels > n; ++n) channel[n] = new Channel();
+        interruptRaw = interruptEnable = 0;
     }
 
     public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;

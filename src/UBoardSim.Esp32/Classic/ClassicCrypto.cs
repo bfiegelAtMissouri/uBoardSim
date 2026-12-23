@@ -20,6 +20,8 @@ public sealed class ClassicAes : EspDevice
 
     readonly RegRam registers = new();
 
+    protected override void Clear() => registers.ModuleReset();
+
     public override uint Read(uint offset) => Idle == offset ? 1u : registers.Read(offset);
 
     public override WriteEffect Write(uint offset, uint value)
@@ -79,6 +81,13 @@ public sealed class ClassicRsa : EspDevice
     readonly uint[] memory = new uint[4 * BlockWords];
     readonly RegRam registers = new();
     bool done;
+
+    protected override void Clear()
+    {
+        Array.Clear(memory);
+        registers.ModuleReset();
+        done = false;
+    }
 
     public override ulong InterruptSources => done ? 1ul : 0ul;
 

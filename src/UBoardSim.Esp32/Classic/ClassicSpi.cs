@@ -32,6 +32,15 @@ public sealed class ClassicSpi(SpiLayout? layout = null) : EspDevice
     readonly RegRam ram = new();
     bool outStarted, inStarted;
 
+    protected override void Clear()
+    {
+        ram.ModuleReset();
+        ResetDma();
+    }
+
+    /// <summary>Ends the DMA engine's work on both links.</summary>
+    public void ResetDma() => outStarted = inStarted = false;
+
     /// <summary>The device on the bus: given the bytes the controller sends, the bytes it receives at the same time.
     /// </summary>
     public Func<byte[], byte[]>? Device { get; set; }

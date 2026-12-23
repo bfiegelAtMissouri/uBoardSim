@@ -46,8 +46,8 @@ public sealed class Esp32 : IXtensaDebugTarget
     /// <summary>Called with each byte UART0 sends.</summary>
     public event Action<byte>? ConsoleWritten;
 
-    /// <summary>Raised after a chip reset, when the peripherals are new objects: a board connects to them again.
-    /// </summary>
+    /// <summary>Raised after a reset of the chip or of the PRO CPU, when the program starts again. After a chip reset the
+    /// peripherals are new objects: a board connects to them again.</summary>
     public event Action? Rebooted;
 
     public int Resets { get; private set; }
@@ -103,7 +103,7 @@ public sealed class Esp32 : IXtensaDebugTarget
     /// gives): the cores and peripherals reset and the ROM boots again from flash. Memory and time are kept.</summary>
     public void Reset(uint cause = 1)
     {
-        Bus.Reset(cause, 1 != cause && 16 != cause);
+        Bus.Reset(cause);
         foreach (var core in Cores)
         {
             core.Reset();
@@ -111,6 +111,19 @@ public sealed class Esp32 : IXtensaDebugTarget
         }
         ConnectConsoles();
         ConnectAnalogInputs();
+        ++Resets;
+        Rebooted?.Invoke();
+    }
+
+    /// <summary>A CPU reset (TRM section 7.1.1): <paramref name="index"/>'s core alone starts again at the ROM's reset
+    /// vector, with its cause; the other core runs on, and the peripherals stay as they are.</summary>
+    void ResetCore(int index, uint cause)
+    {
+        Bus.Peripherals.Rtc.SetCoreResetCause(index, cause);
+        Cores[index].Reset();
+        Cores[index].InvalidateCode();
+        Bus.InterruptsDirty = true;
+        if (0 != index) return;
         ++Resets;
         Rebooted?.Invoke();
     }
@@ -157,7 +170,7 @@ public sealed class Esp32 : IXtensaDebugTarget
         Cores[1].SetInterruptLines(Bus.Peripherals.CpuLines(1));
     }
 
-    bool appWasReset = true;
+    const uint ResetByProCpu = 14;
 
     /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
     public ulong RunRound()
@@ -165,17 +178,14 @@ public sealed class Esp32 : IXtensaDebugTarget
         bool debugging = Execution.Attached;
         if (debugging || Cores[0].Bus is XtensaWatchingBus) XtensaDebugSupport.UpdateWatching(Cores, Execution);
         bool halted = Execution.Halted;
-        var (clock, reset, stall) = Bus.Peripherals.Dport.AppCpuControl;
-        if (reset)
-        {
-            if (!appWasReset) Cores[1].Reset();
-            appWasReset = true;
-        }
-        else appWasReset = false;
-        bool appRunning = !reset && clock && !stall;
+        var dport = Bus.Peripherals.Dport;
+        var rtc = Bus.Peripherals.Rtc;
+        if (dport.TakeAppCpuReset()) ResetCore(1, ResetByProCpu);
+        var (clock, reset, stall) = dport.AppCpuControl;
+        bool proRunning = !rtc.Stalled(0), appRunning = !reset && clock && !stall && !rtc.Stalled(1);
         if (Bus.InterruptsDirty) UpdateInterruptLines();
-        bool sleeping = Bus.Peripherals.Rtc.Sleeping;
-        bool idle = halted || sleeping || (Cores[0].Waiting && !Cores[0].InterruptPending
+        bool sleeping = rtc.Sleeping;
+        bool idle = halted || sleeping || ((!proRunning || (Cores[0].Waiting && !Cores[0].InterruptPending))
             && (!appRunning || (Cores[1].Waiting && !Cores[1].InterruptPending)));
         ulong cycles;
         if (idle)
@@ -195,7 +205,7 @@ public sealed class Esp32 : IXtensaDebugTarget
         {
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
-                if (1 == c && !appRunning) continue;
+                if (!(0 == c ? proRunning : appRunning)) continue;
                 var core = Cores[c];
                 for (int i = 0; Quantum > i;)
                 {
@@ -228,6 +238,8 @@ public sealed class Esp32 : IXtensaDebugTarget
             Bus.InterruptsDirty = true;
         }
         if (Bus.Peripherals.ResetRequest is uint cause) Reset(cause);
+        for (int c = 0; 2 > c; ++c)
+            if (Bus.Peripherals.Rtc.TakeCoreReset(c) is uint coreCause) ResetCore(c, coreCause);
         return cycles;
     }
 

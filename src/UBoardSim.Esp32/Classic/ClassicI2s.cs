@@ -64,50 +64,53 @@ public sealed class ClassicI2s : EspDevice
     const uint OutDone = 1u << 11, OutEof = 1u << 12, OutDscrErr = 1u << 14, OutTotalEof = 1u << 16;
     const uint DramBase = 0x3FF0_0000;
 
-    readonly RegRam ram = new();
+    /// <summary>The reset values of ESP-IDF's i2s_reg.h: CONF (TX_RIGHT_FIRST, RX_RIGHT_FIRST, TX_MSB_RIGHT,
+    /// RX_MSB_RIGHT), FIFO_CONF (DSCR_EN; TX_DATA_NUM and RX_DATA_NUM 32), RXEOF_NUM, LC_CONF (OUT_EOF_MODE), LC_HUNG_CONF,
+    /// the CVSD and PLC registers, CONF1 (the PCM bypasses), PD_CONF, CLKM_CONF (CLKM_DIV_NUM 4), SAMPLE_RATE_CONF (16-bit
+    /// slots, BCK dividers 6), the PDM registers, and DATE.</summary>
+    static readonly (uint, uint)[] ClassicResetValues =
+    [
+        (0x08, 0x0003_0300), (0x20, 0x1820), (0x24, 0x40), (0x60, 0x100), (0x74, 0x810), (0x80, 0x8000_7FFF), (0x84, 0x000A_0500),
+        (0x88, 0x0005_02A4), (0x8C, 0x08A8_0339), (0x90, 0xA017_8A05), (0x94, 0x28), (0xA0, 0x89), (0xA4, 0xA), (0xAC, 4),
+        (0xB0, 0x0041_0186), (0xB4, 0x0155_0020), (0xB8, 0x000F_01E0), (0xFC, 0x0160_4201),
+    ];
+
+    /// <summary>The ESP32-S2's, which lacks the CVSD, PLC, and PDM registers.</summary>
+    static readonly (uint, uint)[] Esp32S2ResetValues =
+    [
+        (0x08, 0x000C_0300), (0x20, 0x1820), (0x24, 0x40), (0x60, 0x100), (0x74, 0x810), (0xA4, 0x2A), (0xAC, 4), (0xB0, 0x0041_0186),
+        (0xBC, 1), (0xFC, 0x1905_2500),
+    ];
+
+    readonly RegRam ram;
     readonly Queue<uint> fifo = new();
 
     /// <summary>The ESP32-S2's I2S0 (ESP-IDF soc/esp32s2/register/soc/i2s_reg.h) has the classic chip's registers and
     /// fields for what this model does, apart from its reset values; CLKM_CONF's CLK_SEL 2, which ESP-IDF sets for
     /// the 160 MHz PLL clock, leaves bit 21 clear as the classic CLKA_ENA does. CONF's TX_BIG_ENDIAN,
     /// TX_LSB_FIRST_DMA, and TX_DMA_EQUAL are not modeled.</summary>
-    public static ClassicI2s ForEsp32S2()
+    public static ClassicI2s ForEsp32S2() => new(Esp32S2ResetValues);
+
+    public ClassicI2s() : this(ClassicResetValues) { }
+
+    ClassicI2s((uint, uint)[] resetValues)
     {
-        var i2s = new ClassicI2s();
-        // The CVSD, PLC, and PDM registers the S2 lacks.
-        foreach (uint offset in new uint[] { 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0xA0, 0xB4, 0xB8 }) i2s.ram.Set(offset, 0);
-        foreach (var (offset, value) in new (uint, uint)[]
-            { (0x08, 0x000C_0300), (0x20, 0x1820), (0x24, 0x40), (0x60, 0x100), (0x74, 0x810), (0xA4, 0x2A), (0xAC, 4),
-              (0xB0, 0x0041_0186), (0xBC, 1), (0xFC, 0x1905_2500) })
-            i2s.ram.Set(offset, value);
-        return i2s;
+        ram = new RegRam { ResetValues = resetValues };
+        ram.ModuleReset();
     }
 
-    public ClassicI2s()
+    protected override void Clear()
     {
-        // The reset values of ESP-IDF's i2s_reg.h: CONF (TX_RIGHT_FIRST, RX_RIGHT_FIRST, TX_MSB_RIGHT, RX_MSB_RIGHT),
-        // FIFO_CONF (DSCR_EN; TX_DATA_NUM and RX_DATA_NUM 32), RXEOF_NUM, LC_CONF (OUT_EOF_MODE), LC_HUNG_CONF, the
-        // CVSD and PLC registers, CONF1 (the PCM bypasses), PD_CONF, CLKM_CONF (CLKM_DIV_NUM 4), SAMPLE_RATE_CONF
-        // (16-bit slots, BCK dividers 6), the PDM registers, and DATE.
-        ram.Set(0x08, 0x0003_0300);
-        ram.Set(0x20, 0x1820);
-        ram.Set(0x24, 0x40);
-        ram.Set(0x60, 0x100);
-        ram.Set(0x74, 0x810);
-        ram.Set(0x80, 0x8000_7FFF);
-        ram.Set(0x84, 0x000A_0500);
-        ram.Set(0x88, 0x0005_02A4);
-        ram.Set(0x8C, 0x08A8_0339);
-        ram.Set(0x90, 0xA017_8A05);
-        ram.Set(0x94, 0x28);
-        ram.Set(0xA0, 0x89);
-        ram.Set(0xA4, 0xA);
-        ram.Set(0xAC, 4);
-        ram.Set(0xB0, 0x0041_0186);
-        ram.Set(0xB4, 0x0155_0020);
-        ram.Set(0xB8, 0x000F_01E0);
-        ram.Set(0xFC, 0x0160_4201);
+        ram.ModuleReset();
+        fifo.Clear();
+        pendingEof.Clear();
+        dmaActive = carry = false;
+        scaledTicks = pushed = popped = 0;
+        secondHalf = null;
+        left = right = 0;
+        last = beforeLast = null;
     }
+
     ulong scaledTicks;
 
     // DMA: the descriptor being read, how far into its buffer, and the EOF descriptors waiting for their last word to

@@ -86,14 +86,17 @@ public sealed class Esp32Bus : IXtensaBus
         Peripherals.Rtc.FastMemory = RtcFast;
     }
 
-    /// <summary>A chip reset: the peripherals return to their reset state (the RTC domain too unless
-    /// <paramref name="keepRtc"/>) and the MMU maps nothing; memory keeps its contents.</summary>
-    public void Reset(uint cause, bool keepRtc)
+    /// <summary>A core reset or a system reset (TRM section 7.1.1) with its cause: the peripherals return to their reset
+    /// state and the MMU maps nothing; memory keeps its contents. A system reset (power-on, brown-out, or the RTC
+    /// watchdog's) resets the RTC domain too and samples the strapping pins.</summary>
+    public void Reset(uint cause)
     {
         var old = Peripherals;
-        Peripherals = new Esp32Peripherals(mac, Flash.Length, keepRtc ? old.Rtc : null, old.Efuse);
+        bool wholeChip = cause is 1 or 15 or 16;
+        Peripherals = new Esp32Peripherals(mac, Flash.Length, wholeChip ? null : old.Rtc, old.Efuse);
         Peripherals.Rtc.SetResetCause(cause);
-        Peripherals.Gpio.KeepInputs(old.Gpio);
+        Peripherals.Rtc.ReleaseStalls();
+        Peripherals.Gpio.ContinueFrom(old.Gpio, wholeChip);
         ConnectDma();
         foreach (var table in Mmu) Array.Fill(table, MmuInvalid);
         CodeMapChanged?.Invoke();

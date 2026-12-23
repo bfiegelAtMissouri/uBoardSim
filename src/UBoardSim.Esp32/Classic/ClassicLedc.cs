@@ -20,19 +20,23 @@ public sealed class ClassicLedc : EspDevice
     /// <summary>The GPIO matrix output signals of the high-speed channel 0 and the low-speed channel 0.</summary>
     public const int HighSpeedSignal0 = 71, LowSpeedSignal0 = 79;
 
-    readonly RegRam ram = new();
+    /// <summary>The reset values of ESP-IDF's ledc_reg.h: each channel's CONF1 with DUTY_INC set, each timer's CONF with its
+    /// RST bit set, and DATE.</summary>
+    static readonly (uint, uint)[] LedcResetValues =
+    [
+        .. Enumerable.Range(0, 16).Select(channel => (0x14 * (uint)channel + 0xC, 1u << 30)),
+        .. Enumerable.Range(0, 8).Select(timer => (0x140 + 8 * (uint)timer, 1u << 24)),
+        (0x1FC, 0x1603_1700),
+    ];
 
-    public ClassicLedc()
+    readonly RegRam ram = new() { ResetValues = LedcResetValues };
+
+    public ClassicLedc() => ram.ModuleReset();
+
+    protected override void Clear()
     {
-        // The reset values of ESP-IDF's ledc_reg.h: each channel's CONF1 with DUTY_INC set, each timer's CONF with its
-        // RST bit set, and DATE.
-        for (int channel = 0; 8 > channel; ++channel)
-        {
-            ram.Set(ChannelBase(false, channel) + 0xC, 1u << 30);
-            ram.Set(ChannelBase(true, channel) + 0xC, 1u << 30);
-        }
-        for (uint timer = 0; 8 > timer; ++timer) ram.Set(0x140 + 8 * timer, 1u << 24);
-        ram.Set(0x1FC, 0x1603_1700);
+        ram.ModuleReset();
+        Written?.Invoke();
     }
 
     /// <summary>A channel's output: its PWM frequency in hertz and the fraction of each period it is high, or its idle

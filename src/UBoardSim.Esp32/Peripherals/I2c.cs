@@ -151,10 +151,11 @@ public sealed partial class I2c : EspDevice
     /// soc/esp32/register/soc/i2c_reg.h).</summary>
     public static I2c ForEsp32()
     {
-        var i2c = new I2c(true, true);
-        foreach (var (offset, value) in new (uint, uint)[]
-            { (0x04, 3), (0x18, 0x0155_408B), (0x40, 8), (0x44, 8), (0x50, 8), (0x54, 8), (0xF8, 0x1604_2000) })
-            i2c.registers.Write(offset, value);
+        var i2c = new I2c(true, true)
+        {
+            ResetValues = [(0x04, 3), (0x18, 0x0155_408B), (0x40, 8), (0x44, 8), (0x50, 8), (0x54, 8), (0xF8, 0x1604_2000)],
+        };
+        i2c.ModuleReset();
         return i2c;
     }
 

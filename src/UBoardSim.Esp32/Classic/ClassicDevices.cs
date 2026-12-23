@@ -11,7 +11,8 @@ namespace UBoardSim.Esp32.Classic;
 /// <summary>
 /// DPORT: the interrupt matrix (PRO_*_MAP at 0x104 and APP_*_MAP at 0x218, one word per source), the four
 /// cross-core interrupts (CPU_INTR_FROM_CPU_n at 0xDC to 0xE8, bit 0), the APP CPU's reset, clock gate, and stall
-/// (APPCPU_CTRL_A to C at 0x2C to 0x34, bit 0), and the cache controllers, whose invalidation finishes at once.
+/// (APPCPU_CTRL_A to C at 0x2C to 0x34, bit 0), the peripherals' resets, and the cache controllers, whose
+/// invalidation finishes at once.
 /// </summary>
 public sealed class Dport : EspDevice
 {
@@ -61,10 +62,25 @@ public sealed class Dport : EspDevice
     public (bool Clock, bool Reset, bool Stall) AppCpuControl =>
         (0 != (ram.Read(0x30) & 1), 0 != (ram.Read(0x2C) & 1), 0 != (ram.Read(0x34) & 1));
 
-    /// <summary>The peripheral clock enables (PERIP_CLK_EN) and resets (PERIP_RST_EN).</summary>
-    public uint PeripheralClocks => ram.Read(0xC0);
+    bool appCpuReset;
 
-    public Action<uint>? PeripheralReset { get; set; }
+    /// <summary>Whether the program wrote APPCPU_RESETTING as 1 since the last call, however briefly it stayed so. The bit is
+    /// already 1 after a reset of the chip, and ESP-IDF writes it again before it clears it.</summary>
+    public bool TakeAppCpuReset()
+    {
+        bool taken = appCpuReset;
+        appCpuReset = false;
+        return taken;
+    }
+
+    const uint AppCpuControlA = 0x2C;
+
+    /// <summary>PERI_RST_EN, the cryptographic accelerators' resets, and PERIP_RST_EN, the other peripherals'.
+    /// </summary>
+    public const uint CryptoResets = 0x20, PeripheralResets = 0xC4;
+
+    /// <summary>Called when PERI_RST_EN or PERIP_RST_EN is written.</summary>
+    public Action? ResetsWritten { get; set; }
 
     public override uint Read(uint offset)
     {
@@ -94,8 +110,9 @@ public sealed class Dport : EspDevice
             // PRO and APP CACHE_CTRL: an invalidation (bit 4) is done (bit 5) at once.
             if (0 != (value & (1u << 4))) value = (value & ~(1u << 4)) | (1u << 5);
         }
-        if (0xC4 == offset && 0 != value) PeripheralReset?.Invoke(value);
+        if (AppCpuControlA == offset && 0 != (value & 1)) appCpuReset = true;
         ram.Set(offset, value);
+        if (offset is CryptoResets or PeripheralResets) ResetsWritten?.Invoke();
         return WriteEffect.None;
     }
 
@@ -124,7 +141,17 @@ public sealed class ClassicUart : EspDevice
         TxDone = 1u << 14;
     const uint RxFifoReset = 1u << 17;
 
-    readonly RegRam ram = new();
+    /// <summary>The reset values of ESP-IDF's uart_reg.h: CLKDIV, AUTOBAUD, CONF0 (TICK_REF_ALWAYS_ON), CONF1, the pulse
+    /// counters (LOWPULSE, HIGHPULSE, POSPULSE, and NEGPULSE, at their maximum count), SLEEP_CONF, SWFC_CONF, IDLE_CONF, the
+    /// AT command registers, MEM_CONF (128 bytes for each FIFO), DATE, and ID.</summary>
+    static readonly (uint, uint)[] UartResetValues =
+    [
+        (0x14, 0x2B6), (0x18, 0x1000), (0x20, 0x0800_001C), (0x24, 0x0000_6060), (0x28, 0xF_FFFF), (0x2C, 0xF_FFFF),
+        (0x38, 0xF0), (0x3C, 0x1311_E000), (0x40, 0x00A4_0100), (0x48, 0x0018_6A00), (0x4C, 0x0018_6A00), (0x50, 0x1E00),
+        (0x54, 0x32B), (0x58, 0x88), (0x68, 0xF_FFFF), (0x6C, 0xF_FFFF), (0x78, 0x1505_0700), (0x7C, 0x500),
+    ];
+
+    readonly RegRam ram = new() { ResetValues = UartResetValues };
     readonly Queue<byte> receive = new();
     readonly Queue<byte> incoming = new();
     ulong lineTicks;
@@ -141,26 +168,17 @@ public sealed class ClassicUart : EspDevice
     /// current <see cref="Tick"/> its stop bit ended.</summary>
     public Action<byte, double>? Received;
 
-    public ClassicUart()
+    public ClassicUart() => Clear();
+
+    /// <summary>The registers and the receive FIFO; bytes still on their way from the host arrive afterwards.</summary>
+    protected override void Clear()
     {
-        ram.Set(0x20, 0x0800_001C | (1u << 27));
-        ram.Set(0x24, 0x0000_6060);
-        ram.Set(0x14, 0x2B6);
-        ram.Set(0x78, 0x1505_0700);
-        // The other reset values of ESP-IDF's uart_reg.h: AUTOBAUD, the pulse counters (LOWPULSE, HIGHPULSE, POSPULSE,
-        // and NEGPULSE, at their maximum count), SLEEP_CONF, SWFC_CONF, IDLE_CONF, the AT command registers,
-        // MEM_CONF (128 bytes for each FIFO), and ID.
-        ram.Set(0x18, 0x1000);
-        foreach (uint pulse in new uint[] { 0x28, 0x2C, 0x68, 0x6C }) ram.Set(pulse, 0xF_FFFF);
-        ram.Set(0x38, 0xF0);
-        ram.Set(0x3C, 0x1311_E000);
-        ram.Set(0x40, 0x00A4_0100);
-        ram.Set(0x48, 0x0018_6A00);
-        ram.Set(0x4C, 0x0018_6A00);
-        ram.Set(0x50, 0x1E00);
-        ram.Set(0x54, 0x32B);
-        ram.Set(0x58, 0x88);
-        ram.Set(0x7C, 0x500);
+        ram.ModuleReset();
+        receive.Clear();
+        lineTicks = 0;
+        interruptRaw = TxFifoEmpty | TxDone;
+        interruptEnable = 0;
+        txDoneCleared = false;
     }
 
     /// <summary>The bytes waiting in the receive FIFO.</summary>
@@ -275,9 +293,11 @@ public sealed class ClassicUart : EspDevice
 
 /// <summary>
 /// The classic ESP32's RTC_CNTL block (0x3FF48000), with RTC IO at +0x400 and SENS at +0x800: the reset cause
-/// (RESET_STATE), software resets (OPTIONS0 SW_SYS_RST and SW_PROCPU_RST), the RTC slow clock time (150 kHz, latched by
+/// (RESET_STATE, for each core), software resets (OPTIONS0 SW_SYS_RST, and SW_PROCPU_RST and SW_APPCPU_RST for one
+/// core), software stalls of a core (OPTIONS0 and SW_CPU_STALL), the RTC slow clock time (150 kHz, latched by
 /// TIME_UPDATE), the RTC interrupt (INT_ENA at 0x3C to INT_CLR at 0x48), the RTC watchdog (WDTCONFIG0 at 0x8C to
-/// WDTWPROTECT at 0xA4), which ESP-IDF's esp_restart arms and the bootloader uses, the RTC memory CRC (RTC_MEM_CONF at
+/// WDTWPROTECT at 0xA4), which ESP-IDF's esp_restart arms and the bootloader uses and which runs by itself at a flash
+/// boot (section 11.3.4: WDT_FLASHBOOT_MOD_EN, with a reset of the chip and its RTC domain at stage 0), the RTC memory CRC (RTC_MEM_CONF at
 /// 0x100, a CRC-32 of the RTC fast memory words it names, in RTC_MEM_CRC_RES), the SAR ADCs (see
 /// <see cref="ClassicAdc"/>), and sleep. STATE0's SLEEP_EN puts the chip to sleep: deep sleep if DIG_PWC's
 /// DG_WRAP_PD_EN powers the digital domain down, light sleep otherwise. While it sleeps, the CPUs and the APB clock
@@ -360,6 +380,12 @@ public sealed class ClassicRtc : EspDevice
     /// <summary>A reset the program asked for (a reset cause), or null.</summary>
     public uint? ResetRequest { get; private set; }
 
+    readonly uint?[] coreResets = new uint?[2];
+
+    /// <summary>Whether the chip started from the flash (the strapping pins), so that the watchdog's flash boot protection
+    /// works.</summary>
+    public Func<bool> FlashBoot { get; set; } = () => false;
+
     public ClassicRtc()
     {
         foreach (var (offset, value) in ResetValues) Ram.Set(offset, value);
@@ -375,16 +401,55 @@ public sealed class ClassicRtc : EspDevice
         Ram.Set(WatchdogBase + 0x18, WatchdogKey);
     }
 
-    /// <summary>Records the cause of the reset that started the chip (1 power-on).</summary>
+    /// <summary>Records the cause of the reset that started the chip (1 power-on), for both cores.</summary>
     public void SetResetCause(uint cause)
     {
-        Ram.Set(0x34, (Ram.Read(0x34) & ~0xFFFu) | cause | (cause << 6));
+        for (int core = 0; 2 > core; ++core) SetCoreResetCause(core, cause);
         ResetRequest = null;
+        Array.Clear(coreResets);
         Sleeping = false;
         waking = null;
     }
 
+    const uint ResetState = 0x34, ResetCauses = 0xFFF;
+
+    /// <summary>Records why <paramref name="core"/> was reset last (0 the PRO CPU).</summary>
+    public void SetCoreResetCause(int core, uint cause)
+    {
+        int shift = 6 * core;
+        Ram.Set(ResetState, (Ram.Read(ResetState) & ~(0x3Fu << shift)) | cause << shift);
+    }
+
     void Request(uint cause) => ResetRequest ??= cause;
+
+    /// <summary>Asks for a reset of one core with its cause; the first request stands.</summary>
+    public void RequestCoreReset(int core, uint cause) => coreResets[core] ??= cause;
+
+    /// <summary>The cause of a reset asked for one core, or null; the request ends.</summary>
+    public uint? TakeCoreReset(int core)
+    {
+        uint? cause = coreResets[core];
+        coreResets[core] = null;
+        return cause;
+    }
+
+    const uint Options0 = 0x00, SoftwareStall = 0xAC;
+
+    /// <summary>Whether software stalls a core: OPTIONS0's SW_STALL C0 field and SW_CPU_STALL's C1 field together hold
+    /// 0x86, as ESP-IDF's esp_cpu_stall writes them.</summary>
+    public bool Stalled(int core)
+    {
+        uint first = Ram.Read(Options0) >> (0 == core ? 2 : 0) & 3, second = Ram.Read(SoftwareStall) >> (0 == core ? 26 : 20) & 0x3F;
+        return 0x86 == (second << 2 | first);
+    }
+
+    /// <summary>Ends the software stalls. ESP-IDF ends a stall itself around a reset of a core; that a reset of the whole
+    /// chip ends it is unverified.</summary>
+    public void ReleaseStalls()
+    {
+        Ram.Set(Options0, Ram.Read(Options0) & ~0xFu);
+        Ram.Set(SoftwareStall, Ram.Read(SoftwareStall) & 0x000F_FFFF);
+    }
 
     ulong TimerTarget => Ram.Read(0x04) | (ulong)(Ram.Read(0x08) & 0xFFFF) << 32;
 
@@ -535,6 +600,10 @@ public sealed class ClassicRtc : EspDevice
         : null != waking ? (wakeAt > slowTicks ? wakeAt - slowTicks : 1)
         : 0 != (WakeupEnable & TimerWakeup) ? (TimerTarget > slowTicks ? TimerTarget - slowTicks : 1) : null;
 
+    // WDTCONFIG0: WDT_FLASHBOOT_MOD_EN, which core the CPU reset stage resets, and the stage actions.
+    const uint FlashBootProtection = 1u << 10, WatchdogResetsAppCpu = 1u << 8, WatchdogResetsProCpu = 1u << 9;
+    const uint ResetRtc = 4;
+
     /// <summary>A CRC-32 (the IEEE polynomial) of RTC fast memory words <paramref name="first"/> to
     /// <paramref name="first"/> + <paramref name="length"/>.</summary>
     uint FastMemoryCrc(int first, int length)
@@ -556,7 +625,11 @@ public sealed class ClassicRtc : EspDevice
         TickTouch();
         if (Sleeping) CheckWakeup();
         uint config = Ram.Read(WatchdogBase);
-        if (0 == (config & (1u << 31))) return;
+        if (0 == (config & (1u << 31)))
+        {
+            if (0 == (config & FlashBootProtection) || !FlashBoot()) return;
+            config = (config & 0x7_FFFF) | ResetRtc << 28;
+        }
         // WDT_PAUSE_IN_SLP stops the watchdog while the chip sleeps.
         if (Sleeping && 0 != (config & (1u << 7))) return;
         watchdogCount += ticks;
@@ -575,9 +648,12 @@ public sealed class ClassicRtc : EspDevice
             switch (action)
             {
                 case 1: Ram.Set(0x40, Ram.Read(0x40) | (1u << 3)); break;
-                case 2: Request(13); break;
+                case 2:
+                    if (0 != (config & WatchdogResetsProCpu)) RequestCoreReset(0, 13);
+                    if (0 != (config & WatchdogResetsAppCpu)) RequestCoreReset(1, 13);
+                    break;
                 case 3: Request(9); break;
-                case 4: Request(16); break;
+                case ResetRtc: Request(16); break;
             }
             if (null != ResetRequest) break;
         }
@@ -599,14 +675,15 @@ public sealed class ClassicRtc : EspDevice
         {
             case 0x0:
                 if (0 != (value & (1u << 31))) Request(3);
-                else if (0 != (value & (1u << 5))) Request(12);
+                if (0 != (value & (1u << 5))) RequestCoreReset(0, 12);
+                if (0 != (value & (1u << 4))) RequestCoreReset(1, 12);
                 Ram.Set(offset, value & ~((1u << 31) | (1u << 5) | (1u << 4)));
                 break;
             case 0x0C:
                 if (0 != (value & (1u << 31))) timeLatch = slowTicks;
                 Ram.Set(offset, value & ~(1u << 31));
                 break;
-            case 0x34: break;
+            case ResetState: Ram.Set(offset, (value & ~ResetCauses) | (Ram.Read(offset) & ResetCauses)); break;
             case 0x48: Ram.Set(0x40, Ram.Read(0x40) & ~value); break;
             case State0:
             {
@@ -681,7 +758,8 @@ public sealed class ClassicRtc : EspDevice
 /// <summary>
 /// A classic timer group: timers T0 and T1 (64-bit, CONFIG at 0x00 and 0x24), the LACT timer ESP-IDF's esp_timer
 /// counts with (CONFIG 0x70, RTC 0x74, the rest from 0x78), the main system watchdog (WDTCONFIG0 0x48 to WDTWPROTECT
-/// 0x64), the RTC slow clock calibration (RTCCALICFG 0x68, which finishes at once), and the interrupt registers
+/// 0x64), which in timer group 0 runs by itself at a flash boot (section 11.3.4: WDT_FLASHBOOT_MOD_EN, with a system reset
+/// at stage 0), the RTC slow clock calibration (RTCCALICFG 0x68, which finishes at once), and the interrupt registers
 /// (INT_ENA 0x98, INT_RAW 0x9C, INT_ST 0xA0, INT_CLR 0xA4). As on the classic chip, a timer's interrupt lines follow
 /// its raw status and its CONFIG LEVEL_INT_EN (bit 11) and EDGE_INT_EN (bit 12), not INT_ENA.
 /// </summary>
@@ -697,6 +775,15 @@ public sealed class ClassicTimerGroup : EspDevice
     {
         public uint Config;
         public ulong Count, Latch, Alarm, Load, PrescaleTicks;
+
+        public Timer(uint config) => Reset(config);
+
+        /// <summary>The registers' reset values, with <paramref name="config"/> in CONFIG.</summary>
+        public void Reset(uint config)
+        {
+            Config = config;
+            Count = Latch = Alarm = Load = PrescaleTicks = 0;
+        }
 
         static ulong Divisor(uint config) => ((config >> 13) & 0xFFFF) switch { 0 => 65536, 1 => 2, var d => d };
 
@@ -784,26 +871,55 @@ public sealed class ClassicTimerGroup : EspDevice
     }
 
     readonly RegRam ram = new();
-    readonly Timer[] timers = [new() { Config = 0x6000_2000 }, new() { Config = 0x6000_2000 }];
     // LACTCONFIG resets with LACT_CPST_EN (bit 8) and LACT_USE_REFTICK (bit 9) set (ESP-IDF timer_group_reg.h).
-    readonly Timer lact = new() { Config = 0x6000_2300 };
+    const uint TimerConfigAtReset = 0x6000_2000, LactConfigAtReset = 0x6000_2300;
+    readonly Timer[] timers = [new(TimerConfigAtReset), new(TimerConfigAtReset)];
+    readonly Timer lact = new(LactConfigAtReset);
     uint lactRtc, interruptRaw, interruptEnable;
 
-    const uint WatchdogKey = 0x50D8_3AA1;
-    // WDTWPROTECT resets to the key (TRM section 11.3.3), so the watchdog takes writes until a program locks it.
-    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect = WatchdogKey;
-    readonly uint[] watchdogHold = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
+    const uint WatchdogKey = 0x50D8_3AA1, FlashBootProtection = 1u << 14;
+    uint watchdogConfig0, watchdogConfig1, watchdogProtect;
+    readonly uint[] watchdogHold = new uint[4];
     ulong watchdogTicks;
     int watchdogStage;
 
-    /// <summary>The reset causes this group's watchdog gives: (CPU reset, system reset).</summary>
-    public (uint Cpu, uint System) WatchdogResetCauses { get; init; } = (11, 7);
+    public ClassicTimerGroup() => Clear();
+
+    protected override void Clear()
+    {
+        ram.ModuleReset();
+        foreach (var timer in timers) timer.Reset(TimerConfigAtReset);
+        lact.Reset(LactConfigAtReset);
+        lactRtc = interruptRaw = interruptEnable = 0;
+        // WDTWPROTECT resets to the key (TRM section 11.3.3), so the watchdog takes writes until a program locks it.
+        (watchdogConfig0, watchdogConfig1, watchdogProtect) = (0x0004_C000, 1u << 16, WatchdogKey);
+        uint[] holds = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
+        holds.CopyTo(watchdogHold, 0);
+        (watchdogTicks, watchdogStage) = (0, 0);
+    }
+
+    /// <summary>The cause of the whole system's reset by this group's watchdog.</summary>
+    public uint SystemResetCause { get; init; } = 7;
+
+    /// <summary>The watchdog's CPU reset stage: timer group 0's resets the PRO CPU, and group 1's the APP CPU.</summary>
+    public Action? CoreResetRequested { get; set; }
+
+    /// <summary>Whether the chip started from the flash, so that the watchdog's flash boot protection works; false for
+    /// timer group 1, which has none.</summary>
+    public Func<bool> FlashBoot { get; set; } = () => false;
 
     public Action<uint>? ResetRequested { get; set; }
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
-    bool WatchdogOn => 0 != (watchdogConfig0 & (1u << 31));
+    const uint WatchdogEnable = 1u << 31, ResetSystem = 3;
+
+    /// <summary>WDTCONFIG0 as the watchdog works by it, or null while it does not run. The flash boot protection has a
+    /// system reset at stage 0.</summary>
+    uint? WatchdogActions => 0 != (watchdogConfig0 & WatchdogEnable) ? watchdogConfig0
+        : 0 != (watchdogConfig0 & FlashBootProtection) && FlashBoot() ? ResetSystem << 29 : null;
+
+    static uint Action(uint config, int stage) => (config >> (29 - 2 * stage)) & 3;
 
     ulong WatchdogTickLength => Math.Max(1, watchdogConfig1 >> 16);
 
@@ -812,17 +928,17 @@ public sealed class ClassicTimerGroup : EspDevice
         timers[0].Step(apbTicks, () => interruptRaw |= 1);
         timers[1].Step(apbTicks, () => interruptRaw |= 2);
         lact.Step(apbTicks, () => interruptRaw |= 8);
-        if (!WatchdogOn) return;
+        if (WatchdogActions is not uint config) return;
         watchdogTicks += apbTicks;
         for (int guard = 0; 8 > guard; ++guard)
         {
             ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
             if (watchdogTicks < timeout) return;
             watchdogTicks -= timeout;
-            uint action = (watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3;
+            uint action = Action(config, watchdogStage);
             if (1 == action) interruptRaw |= 4;
-            else if (2 == action) ResetRequested?.Invoke(WatchdogResetCauses.Cpu);
-            else if (3 == action) ResetRequested?.Invoke(WatchdogResetCauses.System);
+            else if (2 == action) CoreResetRequested?.Invoke();
+            else if (ResetSystem == action) ResetRequested?.Invoke(SystemResetCause);
             watchdogStage = (watchdogStage + 1) & 3;
         }
     }
@@ -834,7 +950,7 @@ public sealed class ClassicTimerGroup : EspDevice
             ulong? best = null;
             foreach (var t in new[] { timers[0], timers[1], lact })
                 if (t.Deadline is ulong d) best = null == best ? d : Math.Min(best.Value, d);
-            if (WatchdogOn && 0 != ((watchdogConfig0 >> (29 - 2 * watchdogStage)) & 3))
+            if (WatchdogActions is uint config && 0 != Action(config, watchdogStage))
             {
                 ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
                 ulong left = timeout > watchdogTicks ? timeout - watchdogTicks : 0;
@@ -1026,6 +1142,14 @@ public sealed class ClassicSpiFlash : EspDevice
         engine.SetFlashSize(flashSize);
     }
 
+    /// <summary>The registers; the flash keeps its own state.</summary>
+    protected override void Clear()
+    {
+        engine.Registers.ModuleReset();
+        for (uint word = 0; 16 > word; ++word) engine.Write(0x58 + 4 * word, 0);
+        sram.ModuleReset();
+    }
+
     static uint Translate(uint offset) => offset switch
     {
         0x10 => 0x2C, 0x14 => 0x10, 0x18 => 0x14, 0x1C => 0x18, 0x20 => 0x1C, 0x24 => 0x20, 0x28 => 0x24, 0x2C => 0x28,
@@ -1054,6 +1178,12 @@ public sealed class ClassicSpiFlash : EspDevice
 public sealed class ClassicSha : EspDevice
 {
     readonly uint[] text = new uint[32];
+
+    protected override void Clear()
+    {
+        foreach (Array state in new Array[] { text, sha1, sha256, sha512 }) Array.Clear(state);
+    }
+
     readonly uint[] sha1 = new uint[5];
     readonly uint[] sha256 = new uint[8];
     readonly ulong[] sha512 = new ulong[8];

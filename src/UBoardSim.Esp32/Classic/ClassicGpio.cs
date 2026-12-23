@@ -58,17 +58,45 @@ public sealed class ClassicGpio : EspDevice
     /// <summary>Called after each register write, which may have routed a pad to another signal.</summary>
     public Action? Written;
 
-    /// <summary>The strapping pins as sampled at reset (GPIO_STRAP): a normal boot from SPI flash with the ROM's
-    /// messages on.</summary>
-    public uint Strap = 0x13;
+    /// <summary>The strapping pins, GPIO_STRAP's bit 0 first, and the level each one's own pull resistor gives it: GPIO5
+    /// up, MTDO (GPIO15) up, GPIO4 down, GPIO2 down, GPIO0 up, and MTDI (GPIO12) down.</summary>
+    static readonly (int Pin, bool Pull)[] StrapPins = [(5, true), (15, true), (4, false), (2, false), (0, true), (12, false)];
+
+    uint? strap;
+
+    /// <summary>The strapping pins as sampled at a power-on or another reset of the whole chip (GPIO_STRAP), which later
+    /// resets keep. The sample is taken when it is first asked for, so that a board can connect its parts first. With nothing
+    /// on the pins it is 0x13: a boot from SPI flash with the ROM's messages on.</summary>
+    public uint Strap => strap ??= SampleStraps();
+
+    uint SampleStraps()
+    {
+        uint sample = 0;
+        for (int bit = 0; StrapPins.Length > bit; ++bit)
+        {
+            var (pin, pull) = StrapPins[bit];
+            bool level = 0 != (external & (1ul << pin)) ? 0 != (externalLevel & (1ul << pin)) : pull;
+            if (level) sample |= 1u << bit;
+        }
+        return sample;
+    }
+
+    /// <summary>Whether the strapping pins choose a boot from flash (ESP-IDF soc/esp32/include/soc/boot_mode.h
+    /// ETS_IS_FLASH_BOOT): GPIO0 high, or GPIO0 low, GPIO2 high, and GPIO4 low (HSPI), or 0x0C (the older boot).</summary>
+    public bool FlashBoot => 0 != (Strap & 0x10) || 0x08 == (Strap & 0x1C) || 0x0C == (Strap & 0x1F);
 
     public ClassicGpio()
     {
         for (int pin = 0; Pins > pin; ++pin) OutSelect[pin] = GpioSignal;
     }
 
-    /// <summary>Keeps the levels that parts outside the chip drive across a chip reset.</summary>
-    public void KeepInputs(ClassicGpio old) => (external, externalLevel) = (old.external, old.externalLevel);
+    /// <summary>Keeps across a reset the levels that parts outside the chip drive, and the strapping pins' sample unless
+    /// <paramref name="samplesStraps"/>.</summary>
+    public void ContinueFrom(ClassicGpio old, bool samplesStraps)
+    {
+        (external, externalLevel) = (old.external, old.externalLevel);
+        if (!samplesStraps) strap = old.Strap;
+    }
 
     uint Mux(int pin) => 0 == PadOffsets[pin] ? 0 : ioMux.Read(PadOffsets[pin]);
 

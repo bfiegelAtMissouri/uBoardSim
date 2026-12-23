@@ -49,11 +49,13 @@ public sealed class Esp32Peripherals
     /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
     public readonly ClassicSpi[] Spi = [new(), new()];
     public readonly ClassicFrontEnd FrontEnd = new();
-    public readonly ClassicTimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
+    public readonly ClassicTimerGroup[] TimerGroup = [new(), new() { SystemResetCause = 8 }];
 
     readonly Entry?[] byBlock = new Entry?[128];
     readonly Dictionary<uint, RegRam> generic = [];
-    readonly EspDevice[][] clocked;
+    readonly EspDevice[] devices;
+    // The devices each clock drives, but for those held in reset.
+    EspDevice[][] clocked;
     readonly Entry[] sources;
 
     static readonly ClockDomain[] Clocks = [ClockDomain.Apb, ClockDomain.RtcSlow];
@@ -82,7 +84,6 @@ public sealed class Esp32Peripherals
         Spi0 = new ClassicSpiFlash(false, flashSize);
         Spi1 = new ClassicSpiFlash(true, flashSize);
         Syscon.Set(0x7C, 0x1604_2000 | (1u << 31));
-        foreach (var uart in Uart) uart.Write(0x20, 0x0800_001C | (1u << 27));
         Entry[] entries =
         [
             new(0x00, "DPORT", Dport, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
@@ -120,10 +121,62 @@ public sealed class Esp32Peripherals
         foreach (var e in entries) byBlock[e.Block] = e;
         ConnectSignals();
         Rtc.GpioWakeupPending = Gpio.WakeupPending;
-        foreach (var group in TimerGroup) group.ResetRequested = cause => RequestReset(cause);
-        clocked = Clocks.Select(c => entries.Where(e => 0 == e.Offset && c == e.Device.Clock)
-            .Select(e => e.Device).ToArray()).ToArray();
+        for (int n = 0; TimerGroup.Length > n; ++n)
+        {
+            int core = n;
+            TimerGroup[n].ResetRequested = RequestReset;
+            TimerGroup[n].CoreResetRequested = () => Rtc.RequestCoreReset(core, 11);
+        }
+        TimerGroup[0].FlashBoot = Rtc.FlashBoot = () => Gpio.FlashBoot;
+        devices = entries.Where(e => 0 == e.Offset).Select(e => e.Device).ToArray();
+        clocked = ClockedDevices();
+        Dport.ResetsWritten = ApplyResets;
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
+    }
+
+    /// <summary>The bits of DPORT_PERIP_RST_EN and DPORT_PERI_RST_EN (ESP-IDF soc/esp32/register/soc/dport_reg.h) and the
+    /// blocks each resets: the FRC timers, SPI0 and SPI1, UART0, I2S0, UART1, SPI2, I2C0, UHCI0, the RMT, PCNT, LEDC, UHCI1,
+    /// timer groups 0 and 1, SPI3, PWM0, I2C1, TWAI, PWM1, I2S1, UART2, PWM2, and PWM3; and AES, SHA, and RSA.</summary>
+    static readonly (uint Register, int Bit, uint[] Blocks)[] Resettable =
+    [
+        (Dport.PeripheralResets, 0, [0x47]), (Dport.PeripheralResets, 1, [0x42, 0x43]), (Dport.PeripheralResets, 2, [0x40]),
+        (Dport.PeripheralResets, 4, [0x4F]), (Dport.PeripheralResets, 5, [0x50]), (Dport.PeripheralResets, 6, [0x64]),
+        (Dport.PeripheralResets, 7, [0x53]), (Dport.PeripheralResets, 8, [0x54]), (Dport.PeripheralResets, 9, [0x56]),
+        (Dport.PeripheralResets, 10, [0x57]), (Dport.PeripheralResets, 11, [0x59]), (Dport.PeripheralResets, 12, [0x4C]),
+        (Dport.PeripheralResets, 13, [0x5F]), (Dport.PeripheralResets, 15, [0x60]), (Dport.PeripheralResets, 16, [0x65]),
+        (Dport.PeripheralResets, 17, [0x5E]), (Dport.PeripheralResets, 18, [0x67]), (Dport.PeripheralResets, 19, [0x6B]),
+        (Dport.PeripheralResets, 20, [0x6C]), (Dport.PeripheralResets, 21, [0x6D]), (Dport.PeripheralResets, 23, [0x6E]),
+        (Dport.PeripheralResets, 25, [0x6F]), (Dport.PeripheralResets, 26, [0x70]),
+        (Dport.CryptoResets, 0, [0x01]), (Dport.CryptoResets, 1, [0x03]), (Dport.CryptoResets, 2, [0x02]),
+    ];
+    const uint SpiDmaReset = 1u << 22;
+
+    readonly bool[] held = new bool[128];
+
+    EspDevice DeviceAt(uint block) => byBlock[block]?.Device ?? Generic(block);
+
+    EspDevice[][] ClockedDevices()
+    {
+        var stopped = Enumerable.Range(0, held.Length).Where(block => held[block]).Select(block => DeviceAt((uint)block)).ToHashSet();
+        return Clocks.Select(clock => devices.Where(d => clock == d.Clock && !stopped.Contains(d)).ToArray()).ToArray();
+    }
+
+    /// <summary>Resets the peripherals whose reset bit was set, and holds them, stopped and taking no writes, until it is
+    /// cleared.</summary>
+    void ApplyResets()
+    {
+        foreach (var (register, bit, blocks) in Resettable)
+        {
+            bool isSet = 0 != (Dport.Read(register) & (1u << bit));
+            foreach (uint block in blocks)
+            {
+                if (isSet && !held[block]) DeviceAt(block).ModuleReset();
+                held[block] = isSet;
+            }
+        }
+        if (0 != (Dport.Read(Dport.PeripheralResets) & SpiDmaReset))
+            foreach (var spi in Spi) spi.ResetDma();
+        clocked = ClockedDevices();
     }
 
     /// <summary>GPIO matrix output signals (ESP-IDF soc/esp32/include/soc/gpio_sig_map.h) of the UARTs' TXD, the I2C
@@ -183,6 +236,7 @@ public sealed class Esp32Peripherals
     public void Write32(uint address, uint value)
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
+        if (128 > block && held[block]) return;
         if (128 > block && byBlock[block] is { } e)
         {
             if (0 != (e.Device.Write(e.Offset + offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
