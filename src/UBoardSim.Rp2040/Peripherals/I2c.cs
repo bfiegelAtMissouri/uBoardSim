@@ -42,8 +42,9 @@ public sealed class I2cBus
 /// target (at IC_SAR, on <see cref="Bus"/>, where another controller can reach it). As a controller, IC_DATA_CMD
 /// commands go out one byte at a time: a START with the address (IC_TAR) before the first byte, a repeated START when
 /// the command asks for one or the direction changes, and a STOP after a command that asks for one. Each byte (and
-/// the address) takes 9 periods of SCL (see <see cref="PeriodCycles"/>, with the pull-ups' rise time), a START
-/// HCNT cycles more, and a STOP one more period and a rise. A target that does not acknowledge its address or a
+/// the address) takes 9 periods of SCL (see <see cref="PeriodCycles"/>, with the pull-ups' rise time), and
+/// <see cref="StartCycles"/> and <see cref="StopCycles"/> give a START's and a STOP's times, all as measured on a Pico 2 W
+/// (tools/measurements/rp2350_bus). A target that does not acknowledge its address or a
 /// written byte aborts the transfer after that byte's acknowledge (TX_ABRT with the reason in IC_TX_ABRT_SOURCE, the
 /// transmit FIFO flushed, then a STOP). As a target, written bytes go to the receive FIFO (the controller waits while
 /// it is full) and a read raises RD_REQ once and waits until software writes a byte. Interrupts, IC_STATUS, and the DMA
@@ -72,10 +73,15 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     ushort command;
     ulong cyclesLeft;
 
-    /// <summary>The time SCL and SDA take to rise through the pads' pull-ups to the input threshold once released,
-    /// fitted to a Raspberry Pi Pico's write to an absent address at 400 kHz with only the pads' pull-ups (50 to 80
-    /// kOhm). Every bus is taken to have only those pull-ups.</summary>
-    public const double RiseNanoseconds = 500;
+    /// <summary>The time from SCL's or SDA's release until the controller sees it high, through the pads' pull-ups: a
+    /// Pico 2 W's with nothing wired. Every bus is taken to have only those pull-ups.</summary>
+    public const double RiseNanoseconds = 250;
+
+    /// <summary>The cycles from a command written to an idle controller until SDA falls.</summary>
+    const int LaunchCycles = 10;
+
+    /// <summary>The cycles from SDA's rise at a STOP to STOP_DET, beyond twice the spike filter's length.</summary>
+    const int StopDetectCycles = 10;
 
     /// <summary>The frequency of clk_sys, which the controller counts, for the rise time.</summary>
     public ulong SystemHz { get; set; }
@@ -184,11 +190,12 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     /// <summary>A byte and its acknowledge: 9 periods of SCL.</summary>
     ulong ByteCycles => 9 * PeriodCycles;
 
-    /// <summary>A START: SDA falls, and SCL follows HCNT cycles later.</summary>
-    ulong StartCycles => HighCount;
+    /// <summary>A START: SDA falls, and SCL follows HCNT + SPKLEN + 7 cycles later.</summary>
+    ulong StartCycles => HighCount + spikeLength + 7;
 
-    /// <summary>A STOP after the last acknowledge: one more period of SCL, then SDA's rise.</summary>
-    ulong StopCycles => PeriodCycles + RiseCycles;
+    /// <summary>A STOP after the last acknowledge: one more period of SCL, SDA's rise, and the time until STOP_DET.
+    /// </summary>
+    ulong StopCycles => PeriodCycles + RiseCycles + 2 * spikeLength + StopDetectCycles;
 
     /// <summary>Takes the next command and sends the START and address if it needs them. Returns false after an
     /// address that no target acknowledged.</summary>
@@ -197,7 +204,7 @@ public sealed class I2c : IRpDevice, IRpReadEffects
         command = transmit.Peek();
         bool read = 0 != (command & 0x100);
         bool restart = 0 != (command & 0x400) || (active && read != reading && 0 != (control & 0x20));
-        cyclesLeft = ByteCycles;
+        cyclesLeft = ByteCycles + (active ? 0u : LaunchCycles);
         if (!active || restart)
         {
             int address = (int)(targetAddress & 0x7F);

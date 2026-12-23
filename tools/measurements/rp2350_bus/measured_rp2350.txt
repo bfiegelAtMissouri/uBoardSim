@@ -1,0 +1,135 @@
+Raspberry Pi Pico 2 W (RP2350 A2), pico-sdk 2.3.1, rp2350_bus.bin loaded with picotool, one repetition of the output:
+
+last test before the reset: 0x0
+RP2350 bus, clk_sys 150000000 Hz, empty run 1 cycles
+chip: ROM byte 0x13 2, CHIP_ID 0x20004927, ROSC at start CTRL 0x00fabaa0 FREQA 0x00000000 FREQB 0x00000000 DIV 0x0000aa08 STATUS 0x81011000
+chip: ROSC DIV 8: 11719 kHz
+chip: ROSC DIV 4: 23445 kHz
+chip: ROSC DIV 2: 46870 kHz
+chip: ROSC DIV 16: 5859 kHz
+chip: ROSC DIV 32: 2930 kHz
+chip: ROSC DIV 0: 366 kHz
+bus: 32 of ldr SRAM: 38
+bus: 32 of str SRAM: 38
+bus: 32 of ldr ROM: 34
+bus: 32 of ldr boot RAM: 98
+bus: 32 of ldr SIO GPIO_IN: 34
+bus: 32 of ldr XIP hit: 34
+bus: 32 of ldr SYSINFO: 98
+bus: 32 of ldr SYSCFG: 98
+bus: 32 of ldr CLOCKS: 98
+bus: 32 of ldr PSM DONE: 98
+bus: 32 of ldr RESETS: 98
+bus: 32 of ldr IO_BANK0: 98
+bus: 32 of ldr PADS_BANK0: 98
+bus: 32 of ldr XOSC STATUS: 98
+bus: 32 of ldr PLL_SYS CS: 98
+bus: 32 of ldr ACCESSCTRL: 98
+bus: 32 of ldr BUSCTRL: 98
+bus: 32 of ldr UART0 FR: 98
+bus: 32 of str UART0 IBRD: 130
+bus: 32 of set UART0 IBRD: 194
+bus: 32 of ldr SPI0 SR: 98
+bus: 32 of str SPI0 CPSR: 130
+bus: 32 of set SPI0 CPSR: 194
+bus: 32 of ldr I2C0 STATUS: 98
+bus: 32 of ldr I2C0 RAW_INTR_STAT: 98
+bus: 32 of str I2C0 INTR_MASK: 130
+bus: 32 of set I2C0 INTR_MASK: 194
+bus: 32 of ldr ADC CS: 800
+bus: 32 of str ADC DIV: 801
+bus: 32 of ldr PWM CC: 98
+bus: 32 of str PWM CC: 130
+bus: 32 of set PWM CC: 130
+bus: 32 of ldr TIMER0 TIMERAWL: 98
+bus: 32 of ldr HSTX_CTRL CSR: 450
+bus: 32 of str HSTX_CTRL BIT0: 482
+bus: 32 of ldr XIP_CTRL STAT: 98
+bus: 32 of ldr QMI M0_TIMING: 98
+bus: 32 of ldr WATCHDOG SCRATCH0: 98
+bus: 32 of str WATCHDOG SCRATCH0: 130
+bus: 32 of set WATCHDOG SCRATCH0: 130
+bus: 32 of ldr ROSC STATUS: 98
+bus: 32 of ldr TRNG VERSION: 98
+bus: 32 of ldr SHA256 CSR: 98
+bus: 32 of ldr POWMAN STATE: 3172
+bus: 32 of ldr TICKS: 98
+bus: 32 of ldr OTP CTRL: 3172
+bus: 32 of ldr OTP_DATA row 0: 5572
+bus: 32 of ldr GLITCH_DETECTOR ARM: 98
+bus: 32 of ldr DMA CH11 READ_ADDR: 34
+bus: 32 of str DMA CH11 READ_ADDR: 34
+bus: 32 of ldr USB RAM: 66
+bus: 32 of str USB RAM: 34
+bus: 32 of ldr USB SIE_STATUS: 34
+bus: 32 of ldr PIO0 FSTAT: 34
+bus: 32 of str PIO0 SM0_CLKDIV: 34
+bus: 32 of ldr HSTX_FIFO STAT: 34
+bus: 32 of ldr SCRATCH0; adds: 129
+bus: 32 of str SCRATCH0; adds; adds; adds: 225
+bus: 32 of str SRAM; adds; adds; adds: 129
+xip: M0_TIMING 0x60007203 M0_RFMT 0x000492a8 M0_RCMD 0x000000eb CTRL 0x00000083
+xip: uncached word: CLKDIV 3 89, 4 117, 5 144 cycles (0 hits of 0)
+xip: uncached word at +4: CLKDIV 3 89, 4 117, 5 144 cycles (0 hits of 0)
+xip: uncached halfword: CLKDIV 3 77, 4 101, 5 124 cycles (0 hits of 0)
+xip: uncached ldrd: CLKDIV 3 116, 4 152, 5 186 cycles (0 hits of 0)
+xip: uncached 2 words of a line: CLKDIV 3 116, 4 152, 5 186 cycles (0 hits of 0)
+xip: uncached 2 words of 2 lines: CLKDIV 3 186, 4 242, 5 297 cycles (0 hits of 0)
+xip: uncached 8 words: CLKDIV 3 278, 4 362, 5 438 cycles (0 hits of 0)
+xip: miss 1 word: CLKDIV 3 113, 4 149, 5 184 cycles (0 hits of 1)
+xip: miss 1 word at +4: CLKDIV 3 113, 4 149, 5 184 cycles (0 hits of 1)
+xip: miss ldrd: CLKDIV 3 114, 4 150, 5 185 cycles (1 hits of 2)
+xip: miss, the line's other word: CLKDIV 3 114, 4 150, 5 185 cycles (1 hits of 2)
+xip: miss, the next line: CLKDIV 3 164, 4 216, 5 266 cycles (0 hits of 2)
+xip: miss, 40 adds, the next line: CLKDIV 3 204, 4 256, 5 306 cycles (0 hits of 2)
+xip: miss, 400 adds, the next line: CLKDIV 3 624, 4 696, 5 766 cycles (0 hits of 2)
+xip: miss 8 words (4 lines): CLKDIV 3 270, 4 354, 5 434 cycles (4 hits of 8)
+xip: hit 1 word: CLKDIV 3 3, 4 3, 5 3 cycles (1 hits of 1)
+xip: hit 8 words: CLKDIV 3 10, 4 10, 5 10 cycles (8 hits of 8)
+xip: store to a missing line: CLKDIV 3 113, 4 149, 5 184 cycles (0 hits of 1)
+xip: 64 adds in flash, cold: CLKDIV 3 882, 4 1154, 5 1409 cycles (22 hits of 45)
+xip: 64 adds in flash, warm: CLKDIV 3 64, 4 64, 5 64 cycles (45 hits of 45)
+xip: 128 adds in flash, cold: CLKDIV 3 1714, 4 2242, 5 2737 cycles (38 hits of 77)
+xip: 128 adds in flash, warm: CLKDIV 3 128, 4 128, 5 128 cycles (77 hits of 77)
+xip: 64 add.w in flash, cold: CLKDIV 3 1714, 4 2242, 5 2737 cycles (38 hits of 77)
+xip: 64 add.w in flash, warm: CLKDIV 3 64, 4 64, 5 64 cycles (77 hits of 77)
+cache: A, B, A of an empty set: A lost, of 1000: 0x000001ec (492)
+cache: A, B, A of a full set: A lost, of 1000: 0x00000000 (0)
+cache: counters after a maintenance write: 0x00000000 (0)
+cache: read after clean by address: 0x00010001 (65537)
+cache: read after clean by set/way of both ways: 0x00010001 (65537)
+cache: read after invalidate by another address of the set: 0x00010001 (65537)
+cache: read after invalidate by address: 0x00000001 (1)
+cache: read after invalidate by set/way of both ways: 0x00000001 (1)
+cache: write to a missing line: 0x00000001 (1)
+cache: read after it: 0x11111111 (286331153)
+cache: counters of that read: 0x00010001 (65537)
+cache: write to a present line: 0x00010001 (65537)
+cache: read after it: 0x11111111 (286331153)
+cache: write to the uncached window: 0x00000000 (0)
+cache: two writes to a pinned line: 0x00020002 (131074)
+cache: its first word: 0x12345678 (305419896)
+cache: its second word: 0x9abcdef0 (2596069104)
+cache: its first word after 128 other lines of the set: 0x12345678 (305419896)
+cache: counters of that read: 0x00010001 (65537)
+cache: A, A with the set's other line pinned: second A missed, of 1000: 0x000001dd (477)
+cache: the pinned word after a clean: 0x12345678 (305419896)
+cache: two reads with EN_SECURE clear: 0x00000000 (0)
+cache: the pinned word after that: 0x12345678 (305419896)
+cache: a pinned flash line's word: 0x11111111 (286331153)
+cache: counters of that read: 0x00010001 (65537)
+cache: the word after a write to it: 0x11111111 (286331153)
+cache: the uncached word: 0x11111111 (286331153)
+cache: the word after an invalidate: 0x11111111 (286331153)
+cache: XIP_CTRL STAT: 0x00000003 (3)
+stream: words at 102 124 153 175 204 226 255 284 306 335 357 386 408 437 466 488
+i2c: HCNT 500 LCNT 750 SPKLEN 46: TX_ABRT 12639 STOP_DET 14119; 6000 samples in 48008; edges 8:Cd 568:cd 648:cD 1352:CD 1904:cD 2696:CD 3248:cD 4032:CD 4584:cD 5376:CD 5928:cD 6721:CD 7273:cD 8057:CD 8609:cD 9401:CD 9953:cD 9993:cd 10737:Cd 11289:cd 11369:cD 12082:CD 12634:cD 12674:cd 13418:Cd 14058:CD
+i2c: HCNT 126 LCNT 187 SPKLEN 11: TX_ABRT 3483 STOP_DET 3920; 6000 samples in 48008; edges 8:Cd 152:cd 240:cD 376:CD 520:cD 744:CD 888:cD 1112:CD 1264:cD 1488:CD 1632:cD 1856:CD 2000:cD 2224:CD 2368:cD 2592:CD 2736:cD 2784:cd 2960:Cd 3104:cd 3184:cD 3328:CD 3472:cD 3520:cd 3696:Cd 3896:CD
+i2c: HCNT 126 LCNT 187 SPKLEN 11: TX_ABRT 3476 STOP_DET 3913; 6000 samples in 48008; edges 8:Cd 152:cd 240:cD 376:CD 520:cD 744:CD 888:cD 1112:CD 1256:cD 1480:CD 1624:cD 1848:CD 1992:cD 2216:CD 2360:cD 2584:CD 2728:cD 2776:cd 2952:Cd 3096:cd 3184:cD 3320:CD 3464:cD 3512:cd 3688:Cd 3888:CD
+i2c: HCNT 300 LCNT 400 SPKLEN 11: TX_ABRT 7137 STOP_DET 7966; 6000 samples in 48008; edges 8:Cd 328:cd 408:cD 768:CD 1088:cD 1520:CD 1840:cD 2280:CD 2600:cD 3032:CD 3352:cD 3792:CD 4112:cD 4544:CD 4864:cD 5304:CD 5624:cD 5664:cd 6057:Cd 6377:cd 6457:cD 6817:CD 7137:cD 7177:cd 7569:Cd 7945:CD
+i2c: HCNT 400 LCNT 400 SPKLEN 11: TX_ABRT 8131 STOP_DET 9058; 6000 samples in 48008; edges 8:Cd 432:cd 512:cD 864:CD 1288:cD 1720:CD 2144:cD 2576:CD 3000:cD 3432:CD 3856:cD 4288:CD 4712:cD 5144:CD 5568:cD 6001:CD 6425:cD 6465:cd 6857:Cd 7281:cd 7361:cD 7713:CD 8137:cD 8177:cd 8569:Cd 9041:CD
+i2c: HCNT 300 LCNT 500 SPKLEN 11: TX_ABRT 8033 STOP_DET 8960; 6000 samples in 48008; edges 8:Cd 328:cd 408:cD 864:CD 1184:cD 1720:CD 2040:cD 2576:CD 2896:cD 3432:CD 3752:cD 4288:CD 4608:cD 5144:CD 5464:cD 6001:CD 6321:cD 6369:cd 6857:Cd 7177:cd 7257:cD 7713:CD 8033:cD 8081:cd 8569:Cd 8945:CD
+i2c: HCNT 300 LCNT 400 SPKLEN 1: TX_ABRT 7032 STOP_DET 7833; 6000 samples in 48008; edges 8:Cd 320:cd 400:cD 760:CD 1064:cD 1504:CD 1808:cD 2248:CD 2552:cD 2992:CD 3296:cD 3736:CD 4048:cD 4480:CD 4792:cD 5224:CD 5536:cD 5584:cd 5968:Cd 6281:cd 6361:cD 6721:CD 7025:cD 7073:cd 7465:Cd 7817:CD
+i2c: HCNT 300 LCNT 400 SPKLEN 60: TX_ABRT 7627 STOP_DET 8603; 6000 samples in 48008; edges 8:Cd 376:cd 464:cD 816:CD 1184:cD 1624:CD 1992:cD 2424:CD 2792:cD 3232:CD 3600:cD 4040:CD 4400:cD 4840:CD 5208:cD 5648:CD 6017:cD 6057:cd 6449:Cd 6817:cd 6905:cD 7257:CD 7625:cD 7673:cd 8065:Cd 8529:CD
+i2c: i2c_write_timeout_us 100 kHz cold 20440 warm 17908, 400 kHz cold 8202 warm 4993
+== end

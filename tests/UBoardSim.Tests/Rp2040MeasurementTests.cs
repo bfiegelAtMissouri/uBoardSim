@@ -309,8 +309,9 @@ public class Rp2040MeasurementTests
         i2c.Write(0x04, 0x7F);
         i2c.Write(0x6C, 1);
         i2c.Write(0x10, 0x200);                                // one byte, then STOP
-        // START hold 126, then 9 periods of 188 low + 63 rise (500 ns) + 144 high.
-        const ulong period = 188 + 63 + 144, abort = 126 + 9 * period, stop = period + 63;
+        // 10 cycles, START hold 126 + 11 + 7, then 9 periods of 188 low + 31 rise (250 ns) + 144 high; STOP_DET twice the
+        // spike filter's length and 10 cycles after SDA's rise.
+        const ulong period = 188 + 31 + 144, abort = 10 + 144 + 9 * period, stop = period + 31 + 2 * 11 + 10;
         i2c.Tick(abort - 1);
         Assert.Equal(0u, i2c.Read(0x34) & 0x240);
         i2c.Tick(1);
