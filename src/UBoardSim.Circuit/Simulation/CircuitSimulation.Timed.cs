@@ -1032,14 +1032,26 @@ public sealed class InfraredRemote(IReadOnlyList<InfraredReceiver> receivers, IR
 /// <summary>
 /// A hobby servo (as the SG90): the width of each high pulse on PWM sets the horn's angle, 544 µs for 0° to 2400 µs
 /// for 180° (the Arduino Servo library's defaults), held between pulses; a pulse outside 400 µs to 2600 µs is ignored.
-/// The horn moves at once. It needs 4 V or more on V+.
+/// The horn turns at a steady 60° in 0.1 s, the SG90's commonly quoted speed at 4.8 V with no load, whatever the supply.
+/// It needs 4 V or more on V+, and stops where it is without it.
 /// </summary>
 public sealed class ServoMotor
 {
-    private double rose = double.NaN;
+    private const double DegreesPerSecond = 600;
+
+    private readonly CircuitSimulation simulation;
+    private double rose = double.NaN, from = 90, target = 90, started;
 
     public ServoMotor(CircuitSimulation simulation, Node supply, Node ground, Node pwm)
     {
+        this.simulation = simulation;
+        supply.Changed += _ =>
+        {
+            if (4.0 > supply.Volts - ground.Volts)
+            {
+                TurnTo(Angle);
+            }
+        };
         var signal = TimedInputs.Family.Input(pwm);
         signal.Changed += changed =>
         {
@@ -1051,14 +1063,28 @@ public sealed class ServoMotor
             double width = simulation.Time - rose;
             if (400e-6 <= width && 2600e-6 >= width && 4.0 <= supply.Volts - ground.Volts)
             {
-                Angle = Math.Clamp((width - 544e-6) / (2400e-6 - 544e-6) * 180, 0, 180);
+                TurnTo(Math.Clamp((width - 544e-6) / (2400e-6 - 544e-6) * 180, 0, 180));
                 PulseMicroseconds = width * 1e6;
             }
         };
     }
 
     /// <summary>The horn's angle in degrees, 0 to 180; 90 until the first pulse.</summary>
-    public double Angle { get; private set; } = 90;
+    public double Angle
+    {
+        get
+        {
+            double most = Math.Max(0, simulation.Time - started) * DegreesPerSecond;
+            return from + Math.Clamp(target - from, -most, most);
+        }
+    }
+
+    private void TurnTo(double angle)
+    {
+        from = Angle;
+        started = simulation.Time;
+        target = angle;
+    }
 
     /// <summary>The width of the last pulse, in microseconds.</summary>
     public double PulseMicroseconds { get; private set; }

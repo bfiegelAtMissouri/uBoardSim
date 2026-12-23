@@ -409,7 +409,7 @@ public static class ModuleCatalog
                 "holding it sends no repeat codes. While running, click a button."),
             new(Row("servo", "Servo motor (SG90)", Motors, "GND", "V+", "PWM"), [],
                 "The width of each pulse on PWM sets the horn: 544 µs for 0° to 2400 µs for 180°, as the Servo " +
-                "library writes. It needs 4 V or more on V+, and moves at once."),
+                "library writes. It turns 60° in 0.1 s and needs 4 V or more on V+."),
             new(DipPart("a4988", "Stepper motor driver (A4988)", Motors, 5,
                     ["EN", "MS1", "MS2", "MS3", "RST", "SLP", "STEP", "DIR", "GND", "VDD", "1B", "1A", "2A", "2B",
                         "GND2", "VMOT"]),

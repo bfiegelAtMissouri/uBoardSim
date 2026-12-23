@@ -534,19 +534,23 @@ public class TimedPartTests
         Assert.Equal(0xFFu - 168, frame >> 24);
     }
 
-    [Fact(DisplayName = "Timed parts: a servo's horn follows the pulse width, 544 µs for 0° to 2400 µs for 180°")]
+    [Fact(DisplayName = "Timed parts: a servo's horn follows the pulse width, 544 µs for 0° to 2400 µs for 180°, and turns 60° in 0.1 s")]
     public void Servo()
     {
         var bench = new Bench().Part("s", "servo").Wire("s.V+", "vcc.+").Wire("s.GND", "vcc.-").Output("pwm", "s.PWM");
         var servo = bench.Sim.Part<ServoMotor>("s");
         Assert.Equal(90, servo.Angle);
+        double before = 90;
         foreach (var (width, angle) in new[] { (544.0, 0.0), (2400.0, 180.0), (1472.0, 90.0), (3000.0, 90.0) })
         {
             bench.Set("pwm", true);
             bench.Run(width);
             bench.Set("pwm", false);
-            bench.Run(18_000);
+            bench.Run(50_000);
+            Assert.Equal(before + Math.Clamp(angle - before, -30, 30), servo.Angle, 0.2);
+            bench.Run(300_000);
             Assert.Equal(angle, servo.Angle, 1);
+            before = angle;
         }
     }
 
