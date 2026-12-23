@@ -223,8 +223,18 @@ public sealed partial class ClassicGpio : EspDevice
     /// which starts at <paramref name="unrouted"/> and is that while nothing is routed to it.</summary>
     public void ListenOn(int signal, Action<bool> changed, bool unrouted = false)
     {
-        listeners.Add(new(signal, changed, unrouted));
+        var listener = new Listener(signal, changed, unrouted);
+        listeners.Add(listener);
         RouteInputs();
+        Hear(listener, SignalInput(signal) ?? unrouted);
+    }
+
+    /// <summary>Ends what <see cref="ListenOn"/> began for <paramref name="changed"/>.</summary>
+    public void StopListening(Action<bool> changed)
+    {
+        listeners.RemoveAll(listener => changed == listener.Changed);
+        routedListeners = [.. routedListeners.Where(listener => changed != listener.Changed)];
+        routesChanged = true;
     }
 
     /// <summary>FUNCn_IN_SEL_CFG of a signal, or a pad's IO_MUX function, was written.</summary>
@@ -345,6 +355,9 @@ public sealed partial class ClassicGpio : EspDevice
         if (0 == (config & ThroughMatrix)) return null;
         return 0x38 == (config & 0x3F) ^ Inverted(signal);
     }
+
+    /// <summary>Whether a peripheral's input signal comes through the matrix, not by a pad's IO_MUX function.</summary>
+    public bool FromMatrix(int signal) => 0 != (InSelect[signal] & ThroughMatrix);
 
     /// <summary>FUNCn_IN_INV_SEL, for a signal that comes through the matrix.</summary>
     bool Inverted(int signal) => (ThroughMatrix | 1u << 6) == (InSelect[signal] & (ThroughMatrix | 1u << 6));

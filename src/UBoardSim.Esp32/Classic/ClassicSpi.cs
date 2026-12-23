@@ -10,17 +10,18 @@ namespace UBoardSim.Esp32.Classic;
 
 /// <summary>
 /// One of the classic ESP32's general-purpose SPI controllers (SPI2 at 0x3FF64000, SPI3 at 0x3FF65000) as a master,
-/// with its own DMA engine. Setting SPI_CMD_REG's USR bit (18) runs a transaction: the command phase
+/// with its DMA channel (ClassicSpi.Slave.cs has the slave). Setting SPI_CMD_REG's USR bit (18) runs a transaction: the command phase
 /// (SPI_USER_REG bit 31; SPI_USER2_REG's length in bits 28 to 31 and value, low byte first, as ESP-IDF swaps it), the
 /// address phase (bit 30; SPI_USER1_REG's length in bits 26 to 31, SPI_ADDR_REG most significant byte first), the dummy
 /// phase (bit 29; SPI_USER1_REG's length in bits 0 to 7), the
 /// MOSI phase (bit 27; SPI_MOSI_DLEN_REG + 1 bits), and the MISO phase (bit 28; SPI_MISO_DLEN_REG + 1 bits), which in
 /// full duplex (SPI_USER_REG DOUTDIN, bit 0) is clocked during the MOSI phase and otherwise after it with the line
 /// idle high. A phase may have any number of bits; each byte goes most significant bit first, or least with SPI_CTRL_REG's
-/// WR_BIT_ORDER and RD_BIT_ORDER. MOSI data comes from the descriptors at SPI_DMA_OUT_LINK_REG when OUTLINK_START (bit 29)
+/// WR_BIT_ORDER and RD_BIT_ORDER. The bytes of a buffer word go from the lowest, or with SPI_USER_REG's WR_BYTE_ORDER (11) and
+/// RD_BYTE_ORDER (10) from the highest, as the command's two do; the address and the data of DMA keep their order. MOSI data comes from the descriptors at SPI_DMA_OUT_LINK_REG when OUTLINK_START (bit 29)
 /// was set since
-/// the last transaction, else from W0 to W15 (0x80 to 0xBC); MISO data goes to the descriptors at SPI_DMA_IN_LINK_REG
-/// when INLINK_START was set, else into W0 to W15. A descriptor (lldesc_t) holds its size, length, EOF and owner bits,
+/// the last transaction, else from W0 to W15 (0x80 to 0xBC), or W8 to W15 with USR_MOSI_HIGHPART; MISO data goes to the descriptors at SPI_DMA_IN_LINK_REG
+/// when INLINK_START was set, else into W0 to W15, or W8 to W15 with USR_MISO_HIGHPART. A descriptor (lldesc_t) holds its size, length, EOF and owner bits,
 /// buffer address, and next descriptor; the link registers hold its address's low 20 bits, in DRAM at 0x3FF00000.
 /// The transaction takes its bits at SPI_CLOCK_REG's rate and the chip select's setup and hold times
 /// (<see cref="SpiLayout.Timed"/>), and then SPI_SLAVE_REG's TRANS_DONE (bit 4) is set, the received data is stored, and USR
@@ -30,7 +31,11 @@ namespace UBoardSim.Esp32.Classic;
 /// </summary>
 public sealed partial class ClassicSpi : EspDevice
 {
-    const uint TransDone = 1u << 4, TransInten = 1u << 9;
+    const uint TransDone = 1u << 4, InterruptBits = 0x1F;
+    const int InterruptEnables = 5;
+    const uint OperationCount = 0xFu << 23, SlaveReadOnly = 0x3FFu << 17;
+    const uint WriteBigEndian = 1u << 11, ReadBigEndian = 1u << 10, MosiHighPart = 1u << 25, MisoHighPart = 1u << 24;
+    const uint DmaConfig = 0x100, OutReset = 1u << 3, InReset = 1u << 2;
     const uint DramBase = 0x3FF0_0000;
     const uint LeastBitFirstOut = 1u << 26, LeastBitFirstIn = 1u << 25;
 
@@ -51,8 +56,15 @@ public sealed partial class ClassicSpi : EspDevice
         answer = null;
         keptSelected = onLines = false;
         ResetDma();
+        FollowSlaveLines();
         if (null != gpio) ReportLines(0);
     }
+
+    /// <summary>Whether DPORT_SPI_DMA_CHAN_SEL gives the controller a DMA channel; without one its links move nothing.</summary>
+    public Func<bool> HasDmaChannel { get; set; } = () => true;
+
+    bool OutByDma => outStarted && HasDmaChannel();
+    bool InByDma => inStarted && HasDmaChannel();
 
     /// <summary>Ends the DMA engine's work on both links.</summary>
     public void ResetDma() => outStarted = inStarted = false;
@@ -73,10 +85,13 @@ public sealed partial class ClassicSpi : EspDevice
 
     /// <summary>The controller's interrupt, and in bit 1 its DMA engine's.</summary>
     public override ulong InterruptSources =>
-        ((TransDone | TransInten) == (ram.Read(layout.Slave) & (TransDone | TransInten)) ? 1ul : 0) | (0 != DmaInterrupts ? 2ul : 0);
+        (0 != (ram.Read(layout.Slave) & ram.Read(layout.Slave) >> InterruptEnables & Interrupts) ? 1ul : 0) | (0 != DmaInterrupts ? 2ul : 0);
+
+    /// <summary>SPI_SLAVE_REG's interrupts: TRANS_DONE, and on the classic chip the slave's four in half duplex too.</summary>
+    uint Interrupts => layout.HasSlave ? InterruptBits : TransDone;
 
     public override uint Read(uint offset) =>
-        0 == offset && Running ? ram.Read(offset) | layout.UserBit
+        0 == offset && (Running || armed) ? ram.Read(offset) | layout.UserBit
         : layout.DmaInterruptRaw + 4 == offset ? DmaInterrupts : ram.Read(offset);
 
     /// <summary>APB ticks one SPI clock takes by SPI_CLOCK_REG: 1 with CLK_EQU_SYSCLK (bit 31), else (CLKDIV_PRE + 1) *
@@ -86,10 +101,13 @@ public sealed partial class ClassicSpi : EspDevice
 
     public override ClockDomain? Clock => layout.Timed ? ClockDomain.Apb : null;
 
-    public override ulong? NextDeadline => !Running ? null : (ulong)Math.Max(1, Math.Ceiling(deselectAt - passed));
+    // What drives an input may answer an edge of the transaction, so each one is an event of its own while the inputs are sampled.
+    public override ulong? NextDeadline => SlaveMode ? SlaveDeadline
+        : !Running ? null : (ulong)Math.Max(1, Math.Ceiling((onLines && null != sampled ? Math.Min(TimeOf(nextStep), deselectAt) : deselectAt) - passed));
 
     public override void Tick(ulong ticks)
     {
+        if (SlaveMode) SlaveTick(ticks);
         if (!Running) return;
         passed += ticks;
         if (onLines) TakeStepsTo(passed);
@@ -109,7 +127,9 @@ public sealed partial class ClassicSpi : EspDevice
         if (0 == offset)
         {
             ram.Set(offset, value & ~layout.UserBit);
-            if (0 != (value & layout.UserBit) && !Running) Start();
+            if (0 == (value & layout.UserBit) || Running) return WriteEffect.None;
+            if (SlaveMode) Arm();
+            else Start();
         }
         else if (layout.OutLink == offset || layout.InLink == offset)
         {
@@ -119,9 +139,15 @@ public sealed partial class ClassicSpi : EspDevice
             ram.Set(offset, value & 0xFFFFF);
         }
         else if (layout.DmaInterruptClear == offset) ram.Set(layout.DmaInterruptRaw, ram.Read(layout.DmaInterruptRaw) & ~value);
+        else if (layout.HasSlave && layout.Slave == offset) WriteSlave(value);
         else
         {
             ram.Set(offset, value);
+            if (layout.HasSlave && DmaConfig == offset)
+            {
+                outStarted &= 0 == (value & OutReset);
+                inStarted &= 0 == (value & InReset);
+            }
             // The idle levels of the clock and the chip selects are in PIN.
             if (Pin == offset && Watched) ReportLines(0);
         }
@@ -153,7 +179,9 @@ public sealed partial class ClassicSpi : EspDevice
         uint user = ram.Read(layout.User), user1 = ram.Read(layout.User + 4), user2 = ram.Read(layout.User + 8);
         bool fullDuplex = 0 != (user & 1), leastFirst = 0 != (ram.Read(8) & LeastBitFirstOut);
         sent.Clear();
-        if (0 != (user & (1u << 31))) AppendBits(sent, [(byte)user2, (byte)(user2 >> 8)], (int)(user2 >> 28) + 1, leastFirst);
+        if (0 != (user & (1u << 31)))
+            AppendBits(sent, 0 == (user & WriteBigEndian) ? [(byte)user2, (byte)(user2 >> 8)] : [(byte)(user2 >> 8), (byte)user2],
+                (int)(user2 >> 28) + 1, leastFirst);
         int commandBits = sent.Count;
         if (0 != (user & (1u << 30)))
         {
@@ -167,7 +195,8 @@ public sealed partial class ClassicSpi : EspDevice
         for (int i = 0; dummyBits > i; ++i) sent.Add(true);
         int prefix = sent.Count, mosiBits = DataBits(1u << 27, layout.MosiLength), misoBits = MisoBits;
         int mosiBytes = (mosiBits + 7) / 8;
-        AppendBits(sent, outStarted ? ReadDescriptors(ram.Read(layout.OutLink), mosiBytes) : ReadWords(mosiBytes), mosiBits, leastFirst);
+        AppendBits(sent, OutByDma ? ReadDescriptors(ram.Read(layout.OutLink), mosiBytes)
+            : ReadWords(mosiBytes, MosiHighPart), mosiBits, leastFirst);
         misoStart = fullDuplex ? prefix : sent.Count;
         while (sent.Count < misoStart + misoBits) sent.Add(true);
         LayPhases(user, commandBits, addressBits, dummyBits, mosiBits, misoBits);
@@ -201,34 +230,47 @@ public sealed partial class ClassicSpi : EspDevice
         sampled = null;
         if (0 < miso.Length)
         {
-            if (inStarted) WriteDescriptors(ram.Read(layout.InLink), miso);
-            else WriteWords(miso);
+            if (InByDma) WriteDescriptors(ram.Read(layout.InLink), miso);
+            else WriteWords(miso, MisoHighPart);
         }
+        RaiseDone(OutByDma, InByDma, TransDone);
+    }
+
+    /// <summary>A transaction has ended: raises its interrupts and the links' that it used, and counts it.</summary>
+    void RaiseDone(bool outDone, bool inDone, uint interrupts)
+    {
         uint dmaRaw = ram.Read(layout.DmaInterruptRaw);
-        if (outStarted) dmaRaw |= layout.OutDone;
-        if (inStarted) dmaRaw |= layout.InDone;
+        if (outDone) dmaRaw |= layout.OutDone;
+        if (inDone) dmaRaw |= layout.InDone;
         ram.Set(layout.DmaInterruptRaw, dmaRaw);
         outStarted = inStarted = false;
-        ram.Set(layout.Slave, ram.Read(layout.Slave) | TransDone);
+        uint slave = ram.Read(layout.Slave) | interrupts;
+        if (layout.HasSlave) slave = slave & ~OperationCount | slave + (1u << 23) & OperationCount;
+        ram.Set(layout.Slave, slave);
         ++Transfers;
     }
 
-    byte[] ReadWords(int count)
+    /// <summary>The buffer word's place and the shift of byte <paramref name="i"/> of a transfer, or null past the buffer.</summary>
+    (uint At, int Shift)? BufferPlace(int i, uint highPart, uint bigEndian)
+    {
+        uint user = ram.Read(layout.User);
+        int at = i + (0 != (user & highPart) ? 32 : 0);
+        if (layout.BufferBytes <= at) return null;
+        return (layout.Buffer + (uint)(at & ~3), 8 * (0 != (user & bigEndian) ? 3 - (at & 3) : at & 3));
+    }
+
+    /// <summary>Bytes to send from the buffer words, from W8 on if SPI_USER_REG's bit <paramref name="highPart"/> is set.</summary>
+    byte[] ReadWords(int count, uint highPart)
     {
         var bytes = new byte[count];
-        for (int i = 0; count > i && layout.BufferBytes > i; ++i)
-            bytes[i] = (byte)(ram.Read(layout.Buffer + (uint)(i & ~3)) >> (8 * (i & 3)));
+        for (int i = 0; count > i && BufferPlace(i, highPart, WriteBigEndian) is var (at, shift); ++i) bytes[i] = (byte)(ram.Read(at) >> shift);
         return bytes;
     }
 
-    void WriteWords(byte[] data)
+    void WriteWords(byte[] data, uint highPart)
     {
-        for (int i = 0; data.Length > i && layout.BufferBytes > i; ++i)
-        {
-            uint at = layout.Buffer + (uint)(i & ~3);
-            int shift = 8 * (i & 3);
+        for (int i = 0; data.Length > i && BufferPlace(i, highPart, ReadBigEndian) is var (at, shift); ++i)
             ram.Set(at, (ram.Read(at) & ~(0xFFu << shift)) | (uint)data[i] << shift);
-        }
     }
 
     uint Word(uint address) => (uint)(ReadMemory!(address) | ReadMemory(address + 1) << 8 | ReadMemory(address + 2) << 16
@@ -258,8 +300,9 @@ public sealed partial class ClassicSpi : EspDevice
     }
 
     /// <summary>Stores <paramref name="data"/> in the descriptor chain at <paramref name="link"/>, setting each used
-    /// descriptor's length, giving it back to the CPU (owner 0), and marking the last one EOF.</summary>
-    void WriteDescriptors(uint link, byte[] data)
+    /// descriptor's length, giving it back to the CPU (owner 0), and marking the last one EOF. A transfer that was cut short
+    /// (<paramref name="ends"/> false) leaves the descriptor it had not filled with the DMA engine.</summary>
+    void WriteDescriptors(uint link, byte[] data, bool ends = true)
     {
         if (null == ReadMemory || null == WriteMemory || 0 == link) return;
         uint descriptor = DramBase | link;
@@ -272,7 +315,8 @@ public sealed partial class ClassicSpi : EspDevice
             int take = Math.Min(size, data.Length - at);
             for (int i = 0; take > i; ++i) WriteMemory(buffer + (uint)i, data[at + i]);
             at += take;
-            bool last = data.Length <= at;
+            bool last = data.Length <= at && ends;
+            if (!last && size > take) return;
             control = (control & 0xFFF) | (uint)take << 12 | (last ? 1u << 30 : 0);
             PutWord(descriptor, control);
             if (last) return;
@@ -297,9 +341,10 @@ public sealed partial class ClassicSpi : EspDevice
 /// <param name="InDone">DMA_INT_RAW's bits for a finished IN link.</param>
 /// <param name="OutDone">DMA_INT_RAW's bits for a finished OUT link.</param>
 /// <param name="Timed">A transaction takes its time; else it ends as it starts.</param>
+/// <param name="HasSlave">SLAVE_MODE makes the controller a slave on its lines, with the classic chip's slave registers.</param>
 public sealed record SpiLayout(uint UserBit, uint User, int AddressBitsShift, bool AddressLowWord, uint MosiLength,
     uint Slave, uint Buffer, int BufferBytes, uint OutLink, uint InLink, uint DmaInterruptRaw, uint DmaInterruptClear,
-    uint InDone, uint OutDone, bool Timed, (uint, uint)[] ResetValues)
+    uint InDone, uint OutDone, bool Timed, bool HasSlave, (uint, uint)[] ResetValues)
 {
     /// <summary>The reset values of the classic ESP32's spi_reg.h, which all four controllers share: CTRL, CTRL1, CTRL2, CLOCK
     /// (the APB clock), USER, USER1, USER2, PIN, SLAVE (TRANS_INTEN), SLAVE1, CACHE_SCTRL, EXT0, EXT1, DMA_CONF, and DATE.
@@ -314,9 +359,9 @@ public sealed record SpiLayout(uint UserBit, uint User, int AddressBitsShift, bo
     /// <summary>The classic ESP32's (ESP-IDF v4.4.7 soc/esp32/include/soc/spi_reg.h), with IN_DONE and IN_SUC_EOF, and OUT_DONE,
     /// OUT_EOF, and OUT_TOTAL_EOF.</summary>
     public static readonly SpiLayout Classic = new(1u << 18, 0x1C, 26, true, 0x28, 0x38, 0x80, 64, 0x104, 0x108, 0x114,
-        0x11C, 1u << 3 | 1u << 5, 7u << 6, true, ClassicResetValues);
+        0x11C, 1u << 3 | 1u << 5, 7u << 6, true, true, ClassicResetValues);
 
     /// <summary>The ESP32-S2's (ESP-IDF soc/esp32s2/register/soc/spi_reg.h).</summary>
     public static readonly SpiLayout Esp32S2 = new(1u << 24, 0x18, 27, false, 0x24, 0x30, 0x98, 72, 0x50, 0x54, 0x5C,
-        0x64, 1u << 3 | 1u << 5, 3u << 6, false, []);
+        0x64, 1u << 3 | 1u << 5, 3u << 6, false, false, []);
 }

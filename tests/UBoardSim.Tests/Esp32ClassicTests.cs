@@ -822,6 +822,7 @@ public class Esp32ClassicTests
         chip.Bus.Write32(Spi2 + 0x18, 3u << 12);                               // APB / 4
         chip.Bus.Write32(Spi2 + 0x28, 31);
         chip.Bus.Write32(Spi2 + 0x110, 1u << 7);
+        chip.Bus.Write32(0x3FF0_05A8, 1u << 2);                                // DPORT_SPI_DMA_CHAN_SEL: SPI2 has channel 1
         chip.Bus.Write32(Spi2 + 0x104, Descriptor & 0xFFFFF | 1u << 29);
         chip.Bus.Write32(Spi2, 1u << 18);
         bool Asserted() => 0 != (chip.Bus.Peripherals.SourceStatus(0)[1] & (1u << (53 - 32)));

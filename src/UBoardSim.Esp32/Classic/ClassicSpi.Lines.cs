@@ -9,8 +9,9 @@ namespace UBoardSim.Esp32.Classic;
 
 /// <summary>
 /// The classic chip's transactions on their lines. Chip select falls as the transaction starts. Each clock cycle begins with the
-/// change of the data, and the data is sampled at the cycle's other clock edge, where CLKCNT_L and CLKCNT_H put it; CK_IDLE_EDGE and
-/// CK_OUT_EDGE give the clock its polarity and phase (Table 20.4-1). With CS_SETUP a cycle comes between chip select and the first
+/// change of the data, MOSI's delayed by CTRL2's MOSI_DELAY_MODE and MOSI_DELAY_NUM, and the data is taken as the cycle ends, as it was
+/// MISO_DELAY_MODE and MISO_DELAY_NUM before: half a cycle in Table 20.4-1, which is the cycle's other clock edge. CK_IDLE_EDGE and
+/// CK_OUT_EDGE give the clock its polarity and phase. With CS_SETUP a cycle comes between chip select and the first
 /// one, and in half duplex SETUP_TIME more; with CS_HOLD, HOLD_TIME cycles come between the last and chip select's rise. In a dual
 /// or quad phase, D, Q, WP, and HD carry a cycle's bits, HD or Q the first. The controller lets go of the lines it reads, and of all
 /// data lines in a dummy phase, as the ESP32-S3's was measured to (tools/measurements/s3_spi).
@@ -31,8 +32,14 @@ public sealed partial class ClassicSpi
     // ends at lastEnd, and the transaction ends as chip select rises at deselectAt.
     readonly List<Phase> phases = [];
     readonly List<bool> sent = [];
-    double period, otherEdge, sampleAfter, firstCycle, lastEnd, deselectAt;
+    double period, otherEdge, dataDelay, firstCycle, lastEnd, deselectAt;
     int cycles, nextStep;
+
+    /// <summary>What comes in each cycle, by its time since the cycle began: edges on the lines, or the sample of the inputs, which goes
+    /// before edges at the same time.</summary>
+    readonly List<(double After, bool Samples)> cycleSteps = [];
+    // The times after the last cycle at which delayed data still changes.
+    readonly List<double> tailSteps = [];
     ulong passed;
     double? stepAt;
     bool onLines, keptSelected;
@@ -56,6 +63,7 @@ public sealed partial class ClassicSpi
             var line = (SpiLine)n;
             gpio.ConnectSignal(signals[n], () => Level(line), null, () => Drives(line));
         }
+        slaveListeners = [(SpiLine.Select0, SelectHeard), (SpiLine.Clock, ClockHeard), (SpiLine.Mosi, DataHeard)];
         lastLevels = Levels();
     }
 
@@ -92,18 +100,40 @@ public sealed partial class ClassicSpi
 
         uint clock = ram.Read(ClockRegister), control2 = ram.Read(Control2);
         period = ClockDivider(clock);
-        if (0 != (clock & 1u << 31)) otherEdge = sampleAfter = period / 2;
+        if (0 != (clock & 1u << 31)) otherEdge = period / 2;
         else
         {
             int count = (int)(clock >> 12 & 0x3F) + 1, high = (int)(clock >> 6 & 0x3F), low = (int)(clock & 0x3F);
             int apart = ((low - high) % count + count) % count;
             // Where both edges fall together the clock keeps the level it has as a cycle begins.
             otherEdge = 0 == apart ? period : period / count * apart;
-            sampleAfter = 0 == apart ? period / 2 : otherEdge;
         }
         firstCycle = 0 == (user & SelectSetup) ? 0 : (1 + (fullDuplex ? 0 : control2 & 0xF)) * period;
         lastEnd = firstCycle + cycles * period;
         deselectAt = lastEnd + (0 == (user & SelectHold) ? 0 : (control2 >> 4 & 0xF) * period);
+        LaySteps(user, control2);
+    }
+
+    /// <summary>The half cycles by which a delay mode of CTRL2 (MISO_DELAY_MODE or MOSI_DELAY_MODE) delays its signal, which depend on
+    /// CK_OUT_EDGE in a master and CK_I_EDGE in a slave.</summary>
+    static int HalfCycles(uint mode, bool edge) => (mode & 3) switch { 0 => 0, 1 => edge ? 1 : 2, 2 => edge ? 2 : 1, _ => 2 };
+
+    void LaySteps(uint user, uint control2)
+    {
+        bool outEdge = 0 != (user & ClockOutEdge);
+        dataDelay = HalfCycles(control2 >> 21, outEdge) * period / 2 + (control2 >> 23 & 7);
+        double sampleAfter = Math.Max(0, period - HalfCycles(control2 >> 16, outEdge) * period / 2 - (control2 >> 18 & 7));
+        cycleSteps.Clear();
+        cycleSteps.Add((0, false));
+        if (period > otherEdge) cycleSteps.Add((otherEdge, false));
+        if (dataDelay % period is var data && 0 < data && data != otherEdge) cycleSteps.Add((data, false));
+        cycleSteps.Add((sampleAfter, true));
+        cycleSteps.Sort((a, b) => a.After != b.After ? a.After.CompareTo(b.After) : b.Samples.CompareTo(a.Samples));
+        tailSteps.Clear();
+        tailSteps.Add(lastEnd);
+        if (0 == dataDelay) return;
+        for (int cycle = Math.Max(0, cycles - (int)(dataDelay / period) - 1); cycles >= cycle; ++cycle)
+            if (firstCycle + cycle * period + dataDelay is var at && lastEnd < at && deselectAt > at) tailSteps.Add(at);
     }
 
     /// <summary>The transaction starts on the lines: chip select falls, before a device is asked for its answer.</summary>
@@ -125,13 +155,13 @@ public sealed partial class ClassicSpi
 
     bool LeadsCycle => (0 != (ram.Read(Pin) & ClockIdleHigh)) != (0 != (ram.Read(layout.User) & ClockOutEdge));
 
-    /// <summary>The phase that has the lines now: the last keeps them until the transaction ends. Null before the first cycle, and
+    /// <summary>The phase that has the lines at a time: the last keeps them until the transaction ends. Null before the first cycle, and
     /// without one.</summary>
-    Phase? Current(out int cycle)
+    Phase? Current(double at, out int cycle)
     {
         cycle = 0;
-        if (!Running || firstCycle > Now || 0 == phases.Count) return null;
-        cycle = lastEnd <= Now ? cycles : (int)((Now - firstCycle) / period);
+        if (!Running || firstCycle > at || 0 == phases.Count) return null;
+        cycle = lastEnd <= at ? cycles : (int)((at - firstCycle) / period);
         for (int n = phases.Count - 1; 0 < n; --n)
             if (phases[n].Start <= cycle) return phases[n];
         return phases[0];
@@ -148,7 +178,8 @@ public sealed partial class ClassicSpi
             bool selected = Running ? deselectAt > Now || 0 != (pin & KeepsSelected) : keptSelected;
             return (selected && 0 == (pin & 1u << n)) == (0 != (pin >> SelectPolarity & 1u << n));
         }
-        var current = Current(out int cycle);
+        if (SlaveMode) return SpiLine.Miso != line || SlaveLevel;
+        var current = Current(SpiLine.Clock == line ? Now : Now - dataDelay, out int cycle);
         bool clocks = current is not null && cycles > cycle;
         if (SpiLine.Clock == line)
         {
@@ -172,8 +203,9 @@ public sealed partial class ClassicSpi
 
     bool Drives(SpiLine line)
     {
+        if (SlaveMode) return SpiLine.Miso == line && SlaveDrives;
         if (SpiLine.Clock == line || SpiLine.Select0 <= line) return true;
-        if (Current(out _) is not { } phase) return SpiLine.Miso != line;
+        if (Current(Now - dataDelay, out _) is not { } phase) return SpiLine.Miso != line;
         uint user = ram.Read(layout.User);
         return phase.Kind switch
         {
@@ -205,17 +237,32 @@ public sealed partial class ClassicSpi
             if (0 != (changed >> (2 * n) & 3)) gpio!.Report(signals[n], age / apbHz());
     }
 
-    /// <summary>When a step of the transaction comes: chip select, two for each cycle, the end of the last, and chip select.</summary>
-    double TimeOf(int step) => 0 == step ? 0 : 2 * cycles + 2 == step ? deselectAt
-        : firstCycle + (step - 1) / 2 * period + (0 == step % 2 ? sampleAfter : 0);
+    const double JustBefore = 1.0 / 1024;
+
+    /// <summary>The steps of the transaction: chip select, those of each cycle, those after the last, and chip select.</summary>
+    int LastStep => cycles * cycleSteps.Count + tailSteps.Count + 1;
+
+    double TimeOf(int step)
+    {
+        if (0 == step) return 0;
+        if (LastStep == step) return deselectAt;
+        var (cycle, place) = Math.DivRem(step - 1, cycleSteps.Count);
+        return cycles > cycle ? firstCycle + cycle * period + cycleSteps[place].After : tailSteps[step - 1 - cycles * cycleSteps.Count];
+    }
 
     void TakeStepsTo(double end)
     {
-        for (; 2 * cycles + 2 >= nextStep && TimeOf(nextStep) <= end; ++nextStep)
+        for (; LastStep >= nextStep && TimeOf(nextStep) <= end; ++nextStep)
         {
             stepAt = TimeOf(nextStep);
-            if (0 < nextStep && 2 * cycles >= nextStep && 0 == nextStep % 2) Sample(nextStep / 2 - 1);
-            ReportLines(end - stepAt.Value);
+            var (cycle, place) = Math.DivRem(nextStep - 1, cycleSteps.Count);
+            if (0 < nextStep && cycles > cycle && cycleSteps[place].Samples)
+            {
+                // The level before any change at the same time.
+                stepAt -= JustBefore;
+                Sample(cycle);
+            }
+            else ReportLines(end - stepAt.Value);
         }
         stepAt = null;
     }

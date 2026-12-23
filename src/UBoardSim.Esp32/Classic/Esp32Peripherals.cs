@@ -284,6 +284,12 @@ public sealed class Esp32Peripherals
             ConnectI2c(i2c, scl, sda);
         Spi[0].Connect(Gpio, HspiSignals, () => ApbHz);
         Spi[1].Connect(Gpio, VspiSignals, () => ApbHz);
+        // DPORT_SPI_DMA_CHAN_SEL: SPI2's channel in bits 2 and 3 and SPI3's in bits 4 and 5, 0 for none.
+        for (int n = 0; Spi.Length > n; ++n)
+        {
+            int shift = 2 + 2 * n;
+            Spi[n].HasDmaChannel = () => 0 != (Dport.Read(0x5A8) >> shift & 3);
+        }
         I2s0.Connect(Gpio, SignalI2s0Bck, SignalI2s0Ws, SignalI2s0Data, () => ApbHz);
         I2s1.Connect(Gpio, SignalI2s1Bck, SignalI2s1Ws, SignalI2s1Data, () => ApbHz);
         Gpio.ConnectSignal(SignalTwaiTx, () => true);

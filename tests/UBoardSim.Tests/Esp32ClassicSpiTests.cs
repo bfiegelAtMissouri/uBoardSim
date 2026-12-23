@@ -139,4 +139,62 @@ public class Esp32ClassicSpiTests
         Set(Pins, 7);
         Assert.True(chip.Gpio.Level(Cs));
     }
+
+    [Fact(DisplayName = "ESP32: SPI2 sends and stores a word's highest byte first with WR_BYTE_ORDER and RD_BYTE_ORDER, and uses the buffer's upper half with the HIGHPART bits")]
+    public void ByteOrder()
+    {
+        byte[] sent = [];
+        chip.Spi[0].Device = mosi =>
+        {
+            sent = mosi;
+            return [0, 0, 1, 2, 3, 4, 5];
+        };
+        Set(MosiLength, 39);
+        Set(MisoLength, 39);
+        Set(Data, 0x1122_3344);
+        Set(Data + 4, 0x5566_7788);
+        Set(0x24, 15u << 28 | 0xABCD);
+        Set(User, 1u << 31 | FullDuplex | Mosi | Miso | 1u << 11 | 1u << 10);
+        Send();
+        Assert.Equal([0xAB, 0xCD, 0x11, 0x22, 0x33, 0x44, 0x55], sent);
+        Assert.Equal(0x0102_0304u, chip.Read32(Spi + Data));
+        Assert.Equal(0x0566_7788u, chip.Read32(Spi + Data + 4));
+
+        Set(User, FullDuplex | Mosi | Miso | 1u << 25 | 1u << 24);
+        Set(MosiLength, 7);
+        Set(MisoLength, 23);
+        Set(Data + 0x20, 0x99);
+        Send();
+        Assert.Equal(0x99, sent[0]);
+        Assert.Equal(0x01_0000u, chip.Read32(Spi + Data + 0x20));
+        Assert.Equal(0x0102_0304u, chip.Read32(Spi + Data));
+    }
+
+    [Fact(DisplayName = "ESP32: CTRL2's MOSI delay moves SPI2's data after its clock's edges, and its MISO delay moves the time Q is sampled")]
+    public void Delays()
+    {
+        Set(Control2, 2u << 4 | 3u << 23);
+        Set(MosiLength, 7);
+        Set(Data, 0xA6);
+        Set(User, FullDuplex | Mosi | Setup | Hold);
+        Send();
+        Assert.Equal([23, 33, 43, 63, 83, 93], Times(D));
+        Assert.Equal(15, Times(Clk)[0]);
+        // MOSI_DELAY_MODE 2 without CK_OUT_EDGE: half a cycle.
+        Set(Control2, 2u << 4 | 2u << 21);
+        Send();
+        Assert.Equal([25, 35, 45, 65, 85, 95], Times(D));
+
+        // Q follows D, which comes 6 APB cycles late: read at the cycle's end it is this bit, and half a cycle before still the last one.
+        chip.Write32(Gpio + 0x130 + 4 * 9, D | 1u << 7);
+        Set(MisoLength, 7);
+        Set(User, FullDuplex | Mosi | Miso | Setup | Hold);
+        Set(Control2, 2u << 4 | 6u << 23);
+        Send();
+        Assert.Equal(0xA6u, chip.Read32(Spi + Data) & 0xFF);
+        Set(Data, 0xA6);
+        Set(Control2, 2u << 4 | 6u << 23 | 2u << 16);
+        Send();
+        Assert.Equal(0xD3u, chip.Read32(Spi + Data) & 0xFF);
+    }
 }
