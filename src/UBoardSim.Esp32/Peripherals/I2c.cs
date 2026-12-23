@@ -36,7 +36,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// the transmit FIFO empty ends the transaction with a STOP (MST_TXFIFO_UDF), and a byte that finds the receive FIFO full is lost.
 /// SCL_SP_CONF's SCL_RST_SLV_EN makes only a STOP, whatever SCL_RST_SLV_NUM is, and stays set, as the Feather showed.
 /// The classic ESP32 does the same by its own registers (its TRM's section 21.3.3): SCL is high for SCL_HIGH_PERIOD and 7 cycles or
-/// more, by the filter; SCL_STOP_HOLD_TIME follows the STOP; and TIME_OUT comes with SCL at one level for TIME_OUT_REG cycles.
+/// more, by the filter; SCL_STOP_HOLD_TIME follows the STOP; TIME_OUT comes with SCL at one level for TIME_OUT_REG cycles; and it
+/// arbitrates always, having no ARBITRATION_EN.
 /// </para>
 /// </summary>
 public sealed partial class I2c : EspDevice
@@ -563,7 +564,7 @@ public sealed partial class I2c : EspDevice
     {
         lineByte = TakeTransmit();
         mainState = MainWrite;
-        bool lowestFirst = 0 != (registers.Read(0x04) & (1u << 6)), arbitrates = 0 != (registers.Read(0x04) & (1u << 9));
+        bool lowestFirst = 0 != (registers.Read(0x04) & (1u << 6)), arbitrates = apbOnly || 0 != (registers.Read(0x04) & (1u << 9));
         for (int bit = 0; 8 > bit; ++bit)
         {
             bool one = 0 != (lineByte & (lowestFirst ? 1 << bit : 0x80 >> bit));

@@ -185,6 +185,21 @@ public class Esp32ClassicI2cTests
         Assert.Equal(TransComplete, Raw & TransComplete);
     }
 
+    [Fact(DisplayName = "ESP32: I2C0 lets go of the bus with ARBITRATION_LOST when another controller holds SDA low under a 1")]
+    public void Arbitration()
+    {
+        Start([0xF0], Restart, WriteBytes | 1, Stop);
+        Run(1400);                                                             // SCL is low between the first two bits
+        chip.Gpio.SetInput(SdaPin, false);
+        Run(1200);
+        Assert.Equal(1u << 5, Raw & (1u << 5));
+        Assert.True(chip.Gpio.Level(SclPin));
+        chip.Gpio.ReleaseInput(SdaPin);
+        Run(100);
+        Assert.True(chip.Gpio.Level(SdaPin));
+        Assert.Equal(TransComplete, Raw & (TransComplete | ByteDone));
+    }
+
     [Fact(DisplayName = "ESP32: devices connected to I2C0 directly answer while the lines follow the acknowledgments")]
     public void AttachedDevice()
     {
