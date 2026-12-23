@@ -608,14 +608,15 @@ public class Esp32ClassicTests
         // LEDC low-speed channel 0 on GPIO 5: timer 0 at 10 bits from the 80 MHz APB clock divided by 1, 78125 Hz
         // (12.8 us), half duty.
         Route(5, 0x6C, ClassicLedc.LowSpeedSignal0);
-        peripherals.Write32(0x3FF5_9160, 10 | 256u << 5 | 1u << 25);
+        peripherals.Write32(0x3FF5_9190, 1);                  // APB_CLK_SEL
+        peripherals.Write32(0x3FF5_9160, 10 | 256u << 5 | 1u << 25 | 1u << 26);  // TICK_SEL, PARA_UP
         peripherals.Write32(0x3FF5_90A8, 512 * 16);
+        peripherals.Write32(0x3FF5_90AC, 1u << 31);           // DUTY_START
         peripherals.Write32(0x3FF5_90A0, 1u << 2 | 1u << 4);  // SIG_OUT_EN, PARA_UP
-        double period = Esp32Peripherals.ReferenceHz / 78125.0;
-        ulong Until(double fraction) => (ulong)(Math.Ceiling(peripherals.Elapsed / period) * period + fraction * period) - peripherals.Elapsed;
-        peripherals.Tick(Until(0.25));
+        Assert.False(Pad(5));
+        peripherals.Tick(Apb(1024 + 256));                    // the duty comes in at the first overflow
         Assert.True(Pad(5));
-        peripherals.Tick(Until(0.75));
+        peripherals.Tick(Apb(512));
         Assert.False(Pad(5));
 
         // I2C0's SDA on GPIO 21 with PAD_DRIVER set: released, the pad is high unless a part outside pulls it low.
@@ -683,7 +684,7 @@ public class Esp32ClassicTests
         Assert.NotEqual(0u, peripherals.SourceStatus(0)[1] & (1u << (Esp32Peripherals.SourceI2c0 - 32)));
     }
 
-    [Fact(DisplayName = "ESP32: a LEDC channel's frequency and duty come from its timer and DUTY, which DUTY_START applies and then clears")]
+    [Fact(DisplayName = "ESP32: a LEDC channel's frequency and duty come from its timer and DUTY, which DUTY_START applies at the timer's overflow and then clears")]
     public void LedcChannel()
     {
         var ledc = new ClassicLedc();
@@ -693,6 +694,7 @@ public class Esp32ClassicTests
         ledc.Write(0x8, 4096u << 4);
         Assert.Equal(0, ledc.ChannelOutput(false, 0).Duty);
         ledc.Write(0xC, 1u << 31);
+        ledc.Tick(80_000_000 / 5000);
         Assert.Equal(0u, ledc.Read(0xC) & (1u << 31));
         var output = Assert.NotNull(ledc.SignalOutput(ClassicLedc.HighSpeedSignal0));
         Assert.Equal(5000, output.Hz, 6);

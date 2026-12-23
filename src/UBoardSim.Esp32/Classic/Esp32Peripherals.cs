@@ -42,7 +42,7 @@ public sealed class Esp32Peripherals
     public readonly ClassicAes Aes = new();
     public readonly ClassicRsa Rsa = new();
     public readonly ClassicI2s I2s0 = new();
-    public readonly ClassicLedc Ledc = new();
+    public readonly ClassicLedc Ledc;
     /// <summary>I2C0 and I2C1.</summary>
     public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32(), Peripherals.I2c.ForEsp32()];
     public readonly OlderRmt Rmt = OlderRmt.ForEsp32();
@@ -86,6 +86,7 @@ public sealed class Esp32Peripherals
         Gpio.DigitalDomainOff = () => Rtc.DigitalDomainOff;
         Gpio.RtcWritten();
         Efuse = efuse ?? new ClassicEfuse(mac);
+        Ledc = new ClassicLedc { ApbHz = () => ApbHz };
         Spi0 = new ClassicSpiFlash(false, flashSize);
         Spi1 = new ClassicSpiFlash(true, flashSize);
         Syscon.Set(0x7C, 0x1604_2000 | (1u << 31));
@@ -108,7 +109,7 @@ public sealed class Esp32Peripherals
             new(0x53, "I2C0", I2c[0], [SourceI2c0]),
             new(0x56, "RMT", Rmt, [SourceRmt]),
             new(0x58, "SLC", Slc, []),
-            new(0x59, "LEDC", Ledc, []),
+            new(0x59, "LEDC", Ledc, [SourceLedc]),
             new(0x5A, "EFUSE", Efuse, []),
             new(0x5F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0T0 + 1, SourceTg0T0 + 2, SourceTg0T0 + 3,
                 SourceTg0T0Edge, SourceTg0T0Edge + 1, SourceTg0T0Edge + 2, SourceTg0T0Edge + 3]),
@@ -206,7 +207,7 @@ public sealed class Esp32Peripherals
         for (int signal = ClassicLedc.HighSpeedSignal0; ClassicLedc.LowSpeedSignal0 + 8 > signal; ++signal)
         {
             int ledcSignal = signal;
-            Gpio.ConnectSignal(signal, () => Ledc.SignalLevel(ledcSignal, (double)Elapsed / ReferenceHz), () => null);
+            Gpio.ConnectSignal(signal, () => Ledc.SignalLevel(ledcSignal), () => Ledc.TicksToEdge(ledcSignal));
         }
     }
 
