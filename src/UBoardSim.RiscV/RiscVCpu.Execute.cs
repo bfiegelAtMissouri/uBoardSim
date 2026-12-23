@@ -72,7 +72,7 @@ public sealed partial class RiscVCpu
                 x[0] = 0;
                 Pc = target;
                 redirected = true;
-                return timing.Jump;
+                return JumpCycles(pc);
             }
 
             case OpcodeJalr:
@@ -84,7 +84,7 @@ public sealed partial class RiscVCpu
                 x[0] = 0;
                 Pc = target;
                 redirected = true;
-                return timing.Jump;
+                return timing.JumpRegister ?? timing.Jump;
             }
 
             case OpcodeBranch:
@@ -152,6 +152,7 @@ public sealed partial class RiscVCpu
                 x[rd] = value;
                 loadDestination = rd;
                 cycles = timing.Load + (null == memoryTiming ? 0 : LoadTime(address, rd));
+                if (IsMisaligned(address, funct3)) cycles += timing.MisalignedAccess;
                 break;
             }
 
@@ -186,6 +187,7 @@ public sealed partial class RiscVCpu
                         return RaiseIllegalInstruction(pc);
                 }
                 cycles = timing.Store + (null == memoryTiming ? 0 : AccessWait() + memoryTiming.Store(address));
+                if (IsMisaligned(address, funct3)) cycles += timing.MisalignedAccess;
                 break;
             }
 
@@ -251,12 +253,23 @@ public sealed partial class RiscVCpu
         return cycles;
     }
 
+    // A halfword at an odd address, or a word not at a multiple of 4: function 0 is a byte, 1 a halfword, and 2 a word.
+    static bool IsMisaligned(uint address, int function) => 0 != (address & (1u << (function & 3)) - 1);
+
     uint ReadMisaligned32(uint address) =>
         (uint)(bus.Read8(address) | (bus.Read8(address + 1) << 8) | (bus.Read8(address + 2) << 16) |
             (bus.Read8(address + 3) << 24));
 
     int BranchCycles(uint pc, bool taken, bool backward)
     {
+        if (timing.PredictsByDirection)
+        {
+            int cycles = taken == backward ? timing.BranchNotTaken : timing.BranchTaken;
+            if (!backward) return cycles;
+            if (followsPrediction) ++cycles;
+            predictedRedirect = taken;
+            return cycles;
+        }
         if (!timing.PredictsBackwardBranches) return taken ? timing.BranchTaken : timing.BranchNotTaken;
         bool predictedTaken = predictionValid && predictedBranch == pc;
         if (taken)
@@ -274,6 +287,28 @@ public sealed partial class RiscVCpu
             return timing.BranchTaken;
         }
         return timing.BranchNotTaken;
+    }
+
+    // A jump that the core remembers takes 1 cycle.
+    int JumpCycles(uint pc)
+    {
+        if (0 == timing.RememberedJumps) return timing.Jump;
+        rememberedJumps ??= NoJumps(timing.RememberedJumps);
+        if (0 <= Array.IndexOf(rememberedJumps, pc))
+        {
+            predictedRedirect = true;
+            return followsPrediction ? 2 : 1;
+        }
+        rememberedJumps[oldestJump] = pc;
+        oldestJump = (oldestJump + 1) % rememberedJumps.Length;
+        return timing.Jump;
+    }
+
+    static uint[] NoJumps(int count)
+    {
+        var none = new uint[count];
+        Array.Fill(none, uint.MaxValue);
+        return none;
     }
 
     bool HasBitManipulation(RiscVExtensions either) => 0 != (extensions & either);
@@ -618,9 +653,9 @@ public sealed partial class RiscVCpu
             reservationAddress = address;
             x[rd] = value;
             x[0] = 0;
-            loadDestination = rd;
+            if (null == timing.LoadReserved) loadDestination = rd;
             Pc = next;
-            return timing.Load;
+            return timing.LoadReserved ?? timing.Load;
         }
         if (funct5 is not (0x00 or 0x01 or 0x03 or 0x04 or 0x08 or 0x0C or 0x10 or 0x14 or 0x18 or 0x1C))
             return RaiseIllegalInstruction(pc);
@@ -633,7 +668,7 @@ public sealed partial class RiscVCpu
             x[rd] = success ? 0u : 1u;
             x[0] = 0;
             Pc = next;
-            return timing.Store;
+            return timing.StoreConditional ?? timing.Store;
         }
         uint old;
         try

@@ -170,6 +170,13 @@ public sealed partial class RiscVCpu
         if (0 == (counterInhibit & CounterCycle)) cycleCounter += (ulong)cycles;
     }
 
+    // A core that predicts by direction (RiscVTiming.PredictsByDirection) and remembers jumps (RiscVTiming.RememberedJumps):
+    // the addresses of the jumps, the one to forget next, whether this instruction went elsewhere as predicted, and whether the
+    // one before it did.
+    uint[]? rememberedJumps;
+    int oldestJump;
+    bool predictedRedirect, followsPrediction;
+
     // The branch predictor of a core that predicts backward branches (RiscVTiming.PredictsBackwardBranches).
     bool predictionValid;
     uint predictedBranch;
@@ -563,6 +570,14 @@ public sealed partial class RiscVCpu
 
     bool NeedsLoaded(uint word, int register) => ReadsRegister(word, register) || (timing.StoresWaitForLoads && StoresRegister(word, register));
 
+    // The stall of an instruction that follows a load into a register.
+    int LoadStall(uint word, int register)
+    {
+        if (!NeedsLoaded(word, register)) return 0;
+        bool isAddress = OpcodeLoad == (word & 0x7F) || (OpcodeStore == (word & 0x7F) && register == (int)((word >> 15) & 31));
+        return isAddress ? timing.LoadUseStall + timing.LoadAddressStall : timing.LoadUseStall;
+    }
+
     int StepNow()
     {
         trapped = cycleCounterWritten = instructionCounterWritten = false;
@@ -591,6 +606,8 @@ public sealed partial class RiscVCpu
             return Tick(1);
         }
         int cycles = 0;
+        followsPrediction = predictedRedirect;
+        predictedRedirect = false;
         bool afterRedirect = redirected;
         redirected = false;
         int previousLoad = loadDestination;
@@ -626,7 +643,7 @@ public sealed partial class RiscVCpu
                     if (awaiting) AwaitLoad(word);
                 }
                 if (afterRedirect && 0 != (pc & 2)) cycles += timing.MisalignedTargetPenalty;
-                if (0 != previousLoad && NeedsLoaded(word, previousLoad)) cycles += timing.LoadUseStall;
+                if (0 != previousLoad) cycles += LoadStall(word, previousLoad);
                 cycles += Execute(word, pc, 4);
             }
             else
@@ -638,7 +655,7 @@ public sealed partial class RiscVCpu
                 if (0 != instruction.Expanded)
                 {
                     if (awaiting) AwaitLoad(instruction.Expanded);
-                    if (0 != previousLoad && NeedsLoaded(instruction.Expanded, previousLoad)) cycles += timing.LoadUseStall;
+                    if (0 != previousLoad) cycles += LoadStall(instruction.Expanded, previousLoad);
                     cycles += Execute(instruction.Expanded, pc, 2);
                 }
                 else

@@ -130,7 +130,7 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         Csrs = NewCsrs();
         Core.CustomCsrs = Csrs;
         ConnectConsoles();
-        timing.Reset();
+        timing.Clear();
         ConnectCache();
         ++Resets;
         Rebooted?.Invoke();

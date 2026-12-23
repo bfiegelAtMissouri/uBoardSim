@@ -106,13 +106,13 @@ public sealed record RiscVCoreConfiguration
     /// mtvec vectored only, with its base aligned to 256 bytes (Register 1.9); mie and mip for all 32 interrupts
     /// (Registers 1.8 and 1.14: the CLINT's 0, 3, 4, and 7 and the 28 external interrupts); no standard counter CSRs
     /// (section 1.5.1 does not list them); and 16 PMP regions (section 1.2). The manual lists the misaligned store or
-    /// AMO cause and no misaligned load cause (Register 1.12), and section 5.3.1 says the data bus takes byte,
-    /// halfword, and word accesses; the core is assumed to perform misaligned loads and stores (unverified). The manual
-    /// does not state the reset vector; 0x40000000 is the entry point of Espressif's ROM ELF file for the chip
-    /// (esp-rom-elfs). Instruction timing is estimated.
+    /// AMO cause and no misaligned load cause (Register 1.12); an ESP32-C6 board performs misaligned loads and
+    /// stores, and mcycle is an illegal instruction there (tools/measurements/c6_cycles). The manual does not state the reset vector; 0x40000000 is the entry point of Espressif's ROM ELF file for the chip
+    /// (esp-rom-elfs). Instruction timing is <see cref="RiscVTiming.Esp32C6"/>, measured on the board.
     /// </summary>
     public static RiscVCoreConfiguration Esp32C6 { get; } = new()
     {
+        Timing = RiscVTiming.Esp32C6,
         Extensions = RiscVExtensions.Esp32C6,
         VendorId = 0x612,
         ArchitectureId = 0x8000_0002,

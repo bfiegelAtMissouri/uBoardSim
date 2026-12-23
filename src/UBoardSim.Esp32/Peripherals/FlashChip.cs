@@ -46,10 +46,12 @@ public sealed record FlashChip(byte Manufacturer, byte MemoryType)
     /// <summary>The flash of an ESP32-C6 development board, which erases a blank sector as slowly as a written one.</summary>
     public static readonly FlashChip Esp32C6Board = new(0x1C, 0x30)
     {
-        ProgramBase = 32, ProgramPerByte = 3.55, SectorErase = 24_500, BlankSectorErase = 24_500, BlockErase = 180_200, BlankBlockErase = 180_200,
+        ProgramBase = 0, ProgramPerByte = 3.4, SectorErase = 24_500, BlankSectorErase = 24_500, BlockErase = 180_200, BlankBlockErase = 180_200,
     };
 
-    /// <summary>An ESP32-S3 board's flash: the ID of <see cref="Untimed"/> with the XIAO ESP32C3's times (not measured on an
-    /// ESP32-S3 board).</summary>
-    public static readonly FlashChip Esp32S3Board = XiaoEsp32C3 with { Manufacturer = 0x20 };
+    /// <summary>The flash of a Feather ESP32-S3 TFT, a chip as the XIAO's.</summary>
+    public static readonly FlashChip FeatherEsp32S3 = new(0x46, 0x40)
+    {
+        ProgramBase = 2, ProgramPerByte = 0.5, SectorErase = 15_500, BlankSectorErase = 1_690, BlockErase = 83_000, BlankBlockErase = 5_000,
+    };
 }

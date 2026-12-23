@@ -387,8 +387,8 @@ public sealed class Esp32C6PowerClockReset : EspDevice
 /// <summary>
 /// The ESP32-C6's cache controller (ESP-IDF's EXTMEM, 0x600C8000): every operation reads as done at once, so
 /// L1_CACHE_LOCK_CTRL's LOCK_DONE, L1_CACHE_SYNC_CTRL's SYNC_DONE, L1_CACHE_PRELOAD_CTRL's PRELOAD_DONE, and
-/// L1_CACHE_AUTOLOAD_CTRL's AUTOLOAD_DONE read 1, and L1_CACHE_FREEZE_CTRL's FREEZE_DONE follows FREEZE_EN. Cache
-/// timing is not modeled.
+/// L1_CACHE_AUTOLOAD_CTRL's AUTOLOAD_DONE read 1, and L1_CACHE_FREEZE_CTRL's FREEZE_DONE follows FREEZE_EN. An
+/// invalidation reaches <see cref="Esp32C6Timing"/>.
 /// </summary>
 public sealed class Esp32C6CacheController : EspDevice
 {
@@ -408,7 +408,20 @@ public sealed class Esp32C6CacheController : EspDevice
         };
     }
 
-    public override WriteEffect Write(uint offset, uint value) => Ram.Write(offset, value);
+    /// <summary>Told the address and the size in bytes when L1_CACHE_SYNC_CTRL invalidates part of the cache (its
+    /// INVALIDATE_ENA or WRITEBACK_INVALIDATE_ENA bit), by L1_CACHE_SYNC_ADDR and _SIZE.</summary>
+    public Action<uint, uint>? Invalidated { get; set; }
+
+    public override WriteEffect Write(uint offset, uint value)
+    {
+        if (0x098 == offset && 0 != (value & 0x9))
+        {
+            uint size = Ram.Read(0x0A4) & 0xFF_FFFF;
+            // A size of 0 is taken for the whole cache.
+            Invalidated?.Invoke(0 == size ? 0 : Ram.Read(0x0A0), 0 == size ? uint.MaxValue : size);
+        }
+        return Ram.Write(offset, value);
+    }
 }
 
 /// <summary>

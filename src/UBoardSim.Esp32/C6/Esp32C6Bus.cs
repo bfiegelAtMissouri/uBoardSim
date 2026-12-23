@@ -20,8 +20,8 @@ namespace UBoardSim.Esp32.C6;
 /// (0x6000237C): an entry holds a flash page number in bits 0 to 8 and is valid while bit 9 is set (ESP-IDF's
 /// SOC_MMU_VALID). SPI_MEM_MMU_POWER_CTRL (0x60002384) bits 3 and 4 set the page size: 0 64 KB, 1 32 KB, 2 16 KB, 3
 /// 8 KB; bits 13 to 23 of an address (for 64 KB pages; one more low bit for each halving) select the entry. Bit 10
-/// (SOC_MMU_SENSITIVE, flash encryption) is kept and has no effect. The chip has no PSRAM. Cache timing and the
-/// Permission Control module are not modeled.
+/// (SOC_MMU_SENSITIVE, flash encryption) is kept and has no effect. The chip has no PSRAM. <see cref="Esp32C6Timing"/> has the
+/// cache's timing; the Permission Control module is not modeled.
 /// <para>
 /// The peripherals take 8, 16, and 32-bit accesses: a narrow read returns its part of the register, and a narrow write
 /// merges into the register's value (except at the UART FIFO registers, whose reads take a received byte: there the

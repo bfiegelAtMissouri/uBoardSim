@@ -79,8 +79,16 @@ public sealed class Esp32C6 : IRiscVDebugTarget
         debugCores = [Core];
         Execution = new CoreExecutionControl(1, address => RiscVDebugSupport.IsBreakInstruction(address, DebugRead));
         Bus.CodeMapChanged += Core.InvalidateCode;
+        timing = new Esp32C6Timing(Bus);
+        timing.Cleared += Core.ForgetLine;
+        Core.MemoryTiming = timing;
+        ConnectCache();
         ConnectConsoles();
     }
+
+    readonly Esp32C6Timing timing;
+
+    void ConnectCache() => Bus.Peripherals.Cache.Invalidated = timing.Clear;
 
     Esp32C6CoreCsrs NewCsrs() => new(() => Core.Cycles - idleCycles + haltedCycles);
 
@@ -126,6 +134,8 @@ public sealed class Esp32C6 : IRiscVDebugTarget
         Core.CustomCsrs = Csrs;
         if (Esp32C6LowPower.ResetPowerOn == cause) LpCore.Stop();
         ConnectConsoles();
+        timing.Clear();
+        ConnectCache();
         ++Resets;
         Rebooted?.Invoke();
     }

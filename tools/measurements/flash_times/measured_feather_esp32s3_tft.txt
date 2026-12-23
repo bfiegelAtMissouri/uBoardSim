@@ -1,0 +1,12 @@
+ESP32-S3, JEDEC ID 464016, CPU 240 MHz
+erase 64 KB, first: 6171 us (6171 to 6171, 1 times)
+erase 4 KB, blank: 2198 us (1810 to 3772, 16 times)
+write 4 KB: 6383 us (5474 to 7679, 16 times)
+read 4 KB: 354 us (350 to 359, 16 times)
+erase 4 KB, written: 17315 us (15745 to 19420, 16 times)
+write 1 bytes: 398 us (132 to 2259, 8 times)
+write 4 bytes: 132 us (132 to 138, 8 times)
+write 16 bytes: 135 us (134 to 142, 8 times)
+write 64 bytes: 169 us (167 to 173, 8 times)
+write 256 bytes: 423 us (422 to 427, 8 times)
+erase 64 KB, written: 83181 us (83181 to 83181, 1 times)

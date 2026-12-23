@@ -3,6 +3,9 @@
 
 using System.Globalization;
 using System.Text.RegularExpressions;
+using UBoardSim.Circuit;
+using UBoardSim.Circuit.Boards;
+using UBoardSim.Circuit.Simulation;
 using UBoardSim.Esp32.C3;
 using UBoardSim.Esp32.C6;
 using UBoardSim.Esp32.Peripherals;
@@ -10,9 +13,9 @@ using UBoardSim.Esp32.Peripherals;
 namespace UBoardSim.Tests;
 
 /// <summary>What erasing, writing, and reading the flash takes, against the least times in the boards' printouts
-/// (tools/measurements/flash_times). The sketches' tests are skipped unless UBOARDSIM_ESP32C3_ROM_ELF and
-/// UBOARDSIM_ESP32C6_ROM_ELF name the mask ROMs, and UBOARDSIM_XIAO_FLASH_SKETCH and UBOARDSIM_C6_FLASH_SKETCH FlashTimes's
-/// .ino.merged.bin for each.</summary>
+/// (tools/measurements/flash_times). The sketches' tests are skipped unless UBOARDSIM_ESP32C3_ROM_ELF,
+/// UBOARDSIM_ESP32C6_ROM_ELF, and UBOARDSIM_ESP32S3_ROM_ELF name the mask ROMs, and UBOARDSIM_XIAO_FLASH_SKETCH,
+/// UBOARDSIM_C6_FLASH_SKETCH, and UBOARDSIM_FEATHER_FLASH_SKETCH FlashTimes's .ino.merged.bin for each.</summary>
 public partial class EspFlashTimeTests
 {
     private const uint Command = 0x0, Address = 0x4, User = 0x18, User1 = 0x1C, User2 = 0x20, MisoBits = 0x28, ReadStatus = 0x2C, Data = 0x58;
@@ -60,8 +63,28 @@ public partial class EspFlashTimeTests
         chip.Reset();
         while (2_000_000_000 > chip.Cycles && !chip.UsbConsole.ToString().Contains("\nend", StringComparison.Ordinal)) chip.RunRound();
         Compare(chip.UsbConsole.ToString(), ("erase 64 KB, first", 179802), ("erase 4 KB, blank", 23719), ("write 4 KB", 20468),
-            ("erase 4 KB, written", 24791), ("write 1 bytes", 99), ("write 16 bytes", 159), ("write 64 bytes", 347),
+            ("read 4 KB", 689), ("erase 4 KB, written", 24791), ("write 1 bytes", 99), ("write 16 bytes", 159), ("write 64 bytes", 347),
             ("write 256 bytes", 1241), ("erase 64 KB, written", 180821));
+    }
+
+    [Fact(DisplayName = "ESP32-S3: the flash's erases, writes, and reads take a Feather ESP32-S3 TFT's times")]
+    public void S3()
+    {
+        byte[] rom = Fixture("UBOARDSIM_ESP32S3_ROM_ELF");
+        Fixture("UBOARDSIM_FEATHER_FLASH_SKETCH");
+        var project = new Project();
+        project.Parts.Add(new PartInstance
+        {
+            Id = "board", Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = Environment.GetEnvironmentVariable("UBOARDSIM_FEATHER_FLASH_SKETCH"),
+        });
+        var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), espFirmware: _ => rom);
+        var said = new List<string>();
+        simulation.Terminal!.LineReceived += line => said.Add(line.Trim());
+        simulation.PowerOn();
+        for (int t = 0; 60 > t && !said.Contains("end"); ++t) simulation.RunMilliseconds(100);
+        Compare(string.Join('\n', said), ("erase 64 KB, first", 6171), ("erase 4 KB, blank", 1810), ("write 4 KB", 5474),
+            ("read 4 KB", 350), ("erase 4 KB, written", 15745), ("write 1 bytes", 132), ("write 16 bytes", 134), ("write 64 bytes", 167),
+            ("write 256 bytes", 422), ("erase 64 KB, written", 83181));
     }
 
     private static void Run(SpiMemory spi, byte[] flash, uint command)

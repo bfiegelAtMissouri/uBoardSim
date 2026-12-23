@@ -836,12 +836,12 @@ measurement; the others follow from the manual and the headers.
   SRAM2 that section 4.3.2 lets serve as the ICache (16 or 32 KB) and the DCache (32 or 64 KB) stay ordinary RAM whatever
   EXTMEM's cache sizes.
 - **S3-10. SPI memory controllers, flash, and PSRAM.** The flash's erases and programs need the write-enable latch and take
-  the times measured on a XIAO ESP32C3 (`tools/measurements/flash_times`), with WIP set; SPI1's command bit stays set for
-  the transaction's clocks (SPI_MEM_CLOCK, the dummy cycles, and the number of lines). No ESP32-S3 board's flash has been
-  timed, and boards differ widely: 4 KB is erased in 15 ms on the XIAO and 26 ms on an ESP32-C6 board, 1.7 ms and 26 ms when
-  it was blank. Each time is the same at every erase, where the chips' vary by some 15 %; a status register write takes no
+  the times measured on a Feather ESP32-S3 TFT (`tools/measurements/flash_times`), with WIP set; SPI1's command bit stays set
+  for the transaction's clocks (SPI_MEM_CLOCK, the dummy cycles, and the number of lines). Boards differ widely: 4 KB is
+  erased in 16 ms on the Feather, in 15 on a XIAO ESP32C3, and in 26 on an ESP32-C6 board, or 1.8, 1.7, and 26 ms when it was
+  blank. Each time is the same at every erase, where the chips' vary by some 15 %; a status register write takes no
   time; what a busy flash returns to the cache is its data; and a reset of the ESP32 ends an erase. The flash answers the
-  JEDEC ID 0x20 0x40 with its size; erase suspend (SPI_MEM_FLASH_SUS_CTRL) and the DDR modes are ignored. The PSRAM answers the AP Memory quad commands and the
+  Feather's JEDEC ID on every ESP32-S3 board; erase suspend (SPI_MEM_FLASH_SUS_CTRL) and the DDR modes are ignored. The PSRAM answers the AP Memory quad commands and the
   octal commands ESP-IDF's octal driver sends (mode register read and write, sync read and write) with no timing (MSPI
   timing tuning passes whatever delays it tries); the octal mode registers other than MR2's density (MR0's latency and
   drive strength, MR8's burst length) are storage, and a 2 MB array keeps MR2's reset density of 8 MB, which only an
@@ -849,8 +849,7 @@ measurement; the others follow from the manual and the headers.
   `soc.h`, and SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored. 19
   SPI0 registers read other values at reset than the header gives: CTRL, CTRL1, CTRL2, CLOCK, USER, USER1, USER2,
   MISC, CACHE_SCTRL, SRAM_CLK, and others read 0 (CTRL 0x2CA000, CLOCK 0x30103, and USER1 0x5C000007 in the header),
-  TX_CRC reads 0 (0xFFFFFFFF), and RD_STATUS reads 0x200 (0). To measure: run FlashTimes on
-  the Feather ESP32-S3 TFT.
+  TX_CRC reads 0 (0xFFFFFFFF), and RD_STATUS reads 0x200 (0).
 - **S3-11. RTC_CNTL: sleep, power, and the low-power watchdogs.** In deep sleep the internal SRAM keeps its contents
   (the README's Reset entry), where ESP-IDF's sleep modes guide has the CPUs, most of the RAM, and the digital
   peripherals powered off, so that only the RTC memories keep data. GPIO outputs keep driving through light and deep
@@ -1611,18 +1610,22 @@ them reach the classes.
     LP IO, and ETM), its debug module, and the stall and clock gating of its sleep flow; sleep and the PMU's power
     states for the chip; delegation of interrupts to user mode (mideleg holds its value, and the user trap CSRs never
     take a trap); what a computer sends the ROM in download boot mode; the triggers,
-    debug mode, and PMP and PMA checks; the performance counter's events other than CYCLE; and cache and flash timing.
+    debug mode, and PMP and PMA checks; and the performance counter's events other than CYCLE.
   - Unchecked against the C6: whether INTPRI's controller registers (section 1.6.2 names them) are the same registers
     as those at 0x20001000, which the ROM and ESP-IDF use and which the manual does not list; the CLINT timer's clock
     (the CPU clock here); the SPI memory controllers' addresses (0x60002000 and 0x60003000, from ESP-IDF, where Table
     5.3-2 lists XTS_AES and a reserved block); the strapping value 0x6C apart from its GPIO8 and GPIO9 bits; the timer
-    groups and watchdogs counting TG0_TIMER_CLK_SEL's clock whatever their own selections; whether the HP core
-    performs misaligned loads and stores; the LP core's mvendorid, marchid, and mimpid (0 here); how the hardware
+    groups and watchdogs counting TG0_TIMER_CLK_SEL's clock whatever their own selections; the LP core's mvendorid, marchid, and mimpid (0 here); how the hardware
     takes 8 and 16-bit peripheral accesses; and the eFuse values (chip revision v0.1, block revision v0.3), which are
     not read from a module.
-  - Not run: an Arduino-ESP32 program, an app window for either board, the Arduino Nesso N1, and Espressif's
-    riscv32-esp-elf-gdb against `RiscVGdbStub`; the LP core is not a GDB thread. The instruction timing of both cores
-    is estimated, since the manual does not give it.
+  - Not run: an app window for either board, the Arduino Nesso N1, and Espressif's
+    riscv32-esp-elf-gdb against `RiscVGdbStub`; the LP core is not a GDB thread. The LP core's instruction timing
+    is estimated, since the manual does not give it. The HP core's instructions, its waits for peripherals, and its cache
+    take the cycles an ESP32-C6 board measured at 160 MHz (`tools/measurements/c6_cycles`), with these left out: the
+    fraction of a cycle that some loads, stores, and AMOs wait because the core fetches from the same memory (1.25 cycles
+    a 32-bit load where the simulator takes 1); the cycle more that a backward branch takes until the core has seen it;
+    and the time an invalidation of the cache takes. A program reads 4 KB of the flash through SPI1 in 0.8 ms, where the
+    board takes 0.7. The peripherals' waits at other CPU speeds were not measured.
 
 ## Limits within existing parts
 

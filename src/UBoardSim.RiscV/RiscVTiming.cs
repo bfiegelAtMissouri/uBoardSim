@@ -26,6 +26,18 @@ public sealed record RiscVTiming
     /// <summary>Whether a store of the value just loaded stalls too.</summary>
     public bool StoresWaitForLoads { get; init; }
 
+    /// <summary>Added to <see cref="LoadUseStall"/> when a load or store takes its address from the loaded register.</summary>
+    public int LoadAddressStall { get; init; }
+
+    /// <summary>Added to a load or store that is not aligned to its size.</summary>
+    public int MisalignedAccess { get; init; }
+
+    /// <summary>LR.W, or null for a <see cref="Load"/>'s time. With a value, the instruction after it never stalls.</summary>
+    public int? LoadReserved { get; init; }
+
+    /// <summary>SC.W, or null for a <see cref="Store"/>'s time.</summary>
+    public int? StoreConditional { get; init; }
+
     /// <summary>A store (SB, SH, SW, SC.W).</summary>
     public int Store { get; init; } = 1;
 
@@ -41,8 +53,20 @@ public sealed record RiscVTiming
     /// </summary>
     public bool PredictsBackwardBranches { get; init; }
 
-    /// <summary>JAL and JALR.</summary>
+    /// <summary>True for a core that expects every backward branch to be taken and every forward branch not to be: a branch that
+    /// does as expected takes <see cref="BranchNotTaken"/> cycles, and any other <see cref="BranchTaken"/>. A backward branch
+    /// takes one more right after a backward branch or a remembered jump that went as predicted.</summary>
+    public bool PredictsByDirection { get; init; }
+
+    /// <summary>How many JAL instructions the core remembers, the first of them forgotten first: one that it remembers takes 1
+    /// cycle, or 2 right after a backward branch or a remembered jump that went as predicted.</summary>
+    public int RememberedJumps { get; init; }
+
+    /// <summary>JAL.</summary>
     public int Jump { get; init; } = 2;
+
+    /// <summary>JALR, or null for a <see cref="Jump"/>'s time.</summary>
+    public int? JumpRegister { get; init; }
 
     /// <summary>MRET.</summary>
     public int TrapReturn { get; init; } = 2;
@@ -134,8 +158,40 @@ public sealed record RiscVTiming
     };
 
     /// <summary>
-    /// Estimates for a core whose manual gives no instruction timing, such as the ESP32-C6's (its Technical Reference
-    /// Manual does not list cycle counts): one cycle per instruction, 2 for loads, taken branches,
+    /// The ESP32-C6's high-performance core as measured on an ESP32-C6 board with the cycle counter, from internal memory
+    /// (tools/measurements/c6_cycles): 1 cycle for most instructions, MUL among them, 2 for MULH and its like, 10 for a division
+    /// of any operands, 2 for JAL and 1 for one of the last four, 3 for JALR, 3 for a branch that is not taken backward or is taken
+    /// forward and 1 for any other, 1 more for a prediction right after another, 1 more when a jump or branch goes to a 32-bit instruction that is not 4-byte aligned, 1 stall when the next instruction
+    /// uses a load's result and 2 when it takes its address from it, 1 more for a misaligned load or store, 5 for a fence, 4 for mstatus, 3 each for LR.W and SC.W, 6 for
+    /// an AMO, 5 to enter a trap, and 6 to leave it. Not modeled: the cycle more that a backward branch takes until the core has seen
+    /// it once or twice, or after many others, and the fraction of a cycle that some loads and stores wait because the core fetches from the same memory.
+    /// </summary>
+    public static RiscVTiming Esp32C6 { get; } = new()
+    {
+        LoadUseStall = 1,
+        LoadAddressStall = 1,
+        MisalignedAccess = 1,
+        StoresWaitForLoads = true,
+        LoadReserved = 3,
+        StoreConditional = 3,
+        BranchTaken = 3,
+        PredictsByDirection = true,
+        RememberedJumps = 4,
+        JumpRegister = 3,
+        MisalignedTargetPenalty = 1,
+        MultiplyHigh = 2,
+        Divide = 10,
+        DivideSigned = 10,
+        AtomicMemoryOperation = 6,
+        Fence = 5,
+        StatusRegister = 4,
+        TrapEntry = 5,
+        TrapReturn = 6,
+    };
+
+    /// <summary>
+    /// Estimates for a core whose manual gives no instruction timing, such as the ESP32-C6's low-power core (its Technical
+    /// Reference Manual does not list cycle counts): one cycle per instruction, 2 for loads, taken branches,
     /// and jumps, 18 for division, 2 for AMOs, and 3 for trap entry. None of these is measured.
     /// </summary>
     public static RiscVTiming Estimated { get; } = new()

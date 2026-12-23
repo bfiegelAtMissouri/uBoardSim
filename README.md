@@ -2176,9 +2176,10 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   flash through the cache at 0x42000000 (a 16 MB window, read-only), mapped by 256 MMU entries that the program
   reaches through SPI0's SPI_MEM_MMU_ITEM_INDEX and SPI_MEM_MMU_ITEM_CONTENT, with pages of 64, 32, 16, or 8 KB
   (SPI_MEM_MMU_PAGE_SIZE). The instruction and data buses see the same addresses. The chip has no PSRAM. The
-  peripherals take 8, 16, and 32-bit accesses; a narrow write merges into the register. Cache timing and the
-  Permission Control module are not modeled.
-- Timing: each instruction takes the core's estimated cycles at the CPU clock the PCR selects (the 40 MHz crystal or
+  peripherals take 8, 16, and 32-bit accesses; a narrow write merges into the register. The Permission
+  Control module is not modeled.
+- Timing: the high-performance core's instructions, cache misses, and accesses to peripherals take the cycles measured on
+  an ESP32-C6 board (`RiscVTiming.Esp32C6`, `Esp32C6Timing`, tools/measurements/c6_cycles), at the CPU clock the PCR selects (the 40 MHz crystal or
   17.5 MHz fast RC oscillator with its dividers, or the 480 MHz PLL divided to 160, 120, or 80 MHz), in turns of 64
   steps. Time is kept in ticks of a 160 MHz reference clock; the timer groups count the clock TG0_TIMER_CLK_SEL picks,
   the system timer counts at 16 MHz, and the RTC slow clock runs at 136 kHz. While the core waits in WFI with no
@@ -2518,9 +2519,9 @@ documentation. The ESP32-C3 and ESP32-C6 chips use the core (see [The ESP32-C3 c
   order the chip chooses (`RiscVCpu.SelectInterrupt`), as the ESP32-C3's interrupt controller does. A chip either
   performs misaligned loads and stores or traps them.
 - Timing: Hazard3's cycle counts from its documentation, with its load-use stall, its backward branch predictor, and
-  the extra cycle for a jump to a 32-bit instruction that is not 4-byte aligned. The ESP32-C3's and ESP32-C6's
-  manuals give no instruction timing, so those chips use estimates: one cycle per instruction, two for loads, taken
-  branches, and jumps, 18 for division, and 3 for trap entry.
+  the extra cycle for a jump to a 32-bit instruction that is not 4-byte aligned. The ESP32-C3's and
+  ESP32-C6's manuals give no instruction timing, so theirs was measured on real ones; the ESP32-C6's low-power core uses
+  estimates: one cycle per instruction, two for loads, taken branches, and jumps, 18 for division, and 3 for trap entry.
 - Debugging: EBREAK and C.EBREAK are break instructions to `CoreExecutionControl`, `RiscVWatchingBus` reports data
   accesses to its watchpoints, and `RiscVCpu.ReadGdbRegister` numbers the registers as GDB does for RISC-V (x0 to
   x31, the PC, then the CSRs from 65), as `RiscVGdbStub` gives them to GDB.
@@ -2643,6 +2644,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `XtensaGdbStubTests` | The GDB server for the ESP32, ESP32-S2, and ESP32-S3: the 'g' packet in Espressif's GDB's order for each chip, register writes, the cores as threads, a breakpoint at an odd address, steps, BREAK halting with the PC at it, a write watchpoint and its bus coming and going, the watchdogs disabled at a halt, and a halted core's cycle counter standing still while time goes on |
 | `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes and mode 3 reading 0xFF until a chip erase, SCK periods too short to see, RESET high ending programming, the ATtiny85's signature on its pins, the flags for a written flash and fuses, and the flash written back as Intel HEX |
 | `Esp32C3TimingTests` | An ESP32-C3's cache misses in QIO and DIO flash modes, as a XIAO took them: each word of a line, a line after another, the eighth and ninth line of a set, code, and loads that nothing waits for; divisions, traps, and peripheral accesses |
+| `Esp32C6TimingTests` | An ESP32-C6's instructions, branches, peripheral accesses, and cache misses, line by line against what an ESP32-C6 board printed for the same sketches |
+| `EspFlashTimeTests` | The flash of an ESP32-C3, C6, and S3: erases, writes, and reads against the times real boards printed; the write-enable latch, WIP, and a busy flash; and the time of SPI1's transactions |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (PINC6 reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone); OSCCAL loading the calibration byte at reset and moving the internal oscillator along the measured curve; DWEN making RESET the debugWIRE line; and OCDR's IDRD on the ATmega2560 |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |
 | `SpiTests` | Clock rates, data order, modes, master mode, transfers from a program, write collisions, the transfer complete interrupt, and the datasheet rules for SPIF and WCOL (the avr8js SPI tests, and tests of the differences below) |
