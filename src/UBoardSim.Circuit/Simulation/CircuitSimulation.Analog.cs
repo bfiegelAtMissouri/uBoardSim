@@ -373,11 +373,15 @@ public sealed partial class CircuitSimulation
     /// and of 10 V.</summary>
     public const double MosfetThresholdVolts = 2.1, MosfetOhmsAt4V5 = 1.8, MosfetOhmsAt10V = 1.2;
 
+    /// <summary>The 2N7000's body diode, a straight line through its typical forward voltage at 25 °C: 0.68 V at 10 mA and
+    /// 0.77 V at 100 mA (onsemi's data sheet, figure 8; at 1 mA it gives 0.05 V too much).</summary>
+    public const double BodyDiodeVolts = 0.67, BodyDiodeOhms = 1;
+
     /// <summary>
     /// An N-channel MOSFET as a switch from D to S: open with VGS at the threshold or below; above it, a conductance
     /// that rises in a straight line to the datasheet's typical on resistance at 4.5 V, then to its value at 10 V, and
-    /// stays there. The gate draws no current. The saturation region (current limiting near the threshold) and the
-    /// body diode are not modeled.
+    /// stays there. Its body diode conducts from S to D. The gate draws no current. The saturation region (current
+    /// limiting near the threshold) is not modeled.
     /// </summary>
     private void AddMosfet(PartInstance part)
     {
@@ -385,6 +389,7 @@ public sealed partial class CircuitSimulation
         var gate = N("G");
         var source = N("S");
         var channel = Network.Add(new Conductance(N("D"), source, OpenOhms));
+        var body = Network.Add(new Diode(source, N("D"), BodyDiodeVolts, BodyDiodeOhms));
         void Update()
         {
             double vgs = gate.Volts - source.Volts;
@@ -397,7 +402,7 @@ public sealed partial class CircuitSimulation
         gate.Changed += _ => Update();
         source.Changed += _ => Update();
         analogUpdates.Add(Update);
-        currentElements[part.Id] = (() => channel.Amps, (new PinRef(part.Id, "D"), new PinRef(part.Id, "S")));
+        currentElements[part.Id] = (() => channel.Amps - body.Amps, (new PinRef(part.Id, "D"), new PinRef(part.Id, "S")));
     }
 
     /// <summary>The C106B1's typical gate trigger current and holding current.</summary>

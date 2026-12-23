@@ -222,4 +222,33 @@ public class PartLimitTests
         Assert.Contains("VEE", Assert.Single(high.Warnings));
         Assert.InRange(V(high, "load.1"), 0, 0.01);
     }
+
+    [Fact(DisplayName = "Part limits: a 2N7000's body diode conducts from source to drain with the gate off")]
+    public void MosfetBodyDiode()
+    {
+        CircuitSimulation Bench(string positive, string negative) => new Design().Part("supply", "dc-supply", ("volts", 5))
+            .Part("q1", "2n7000").Part("r1", "resistor", ("ohms", 432)).Wire("supply.+", "r1.1").Wire("r1.2", $"q1.{positive}")
+            .Wire("supply.-", $"q1.{negative}").Wire($"q1.S", "q1.G").Build();
+        var forward = Bench("S", "D");
+        Assert.Equal(0.68, V(forward, "q1.S") - V(forward, "q1.D"), 0.01); // 10 mA
+        var blocked = Bench("D", "S");
+        Assert.InRange(V(blocked, "q1.D"), 4.9, 5);
+    }
+
+    [Fact(DisplayName = "Part limits: a 2N7000 between two pull-ups shifts levels both ways between 3.3 V and 5 V")]
+    public void MosfetLevelShifter()
+    {
+        var simulation = new Design().Part("low", "dc-supply", ("volts", 3.3)).Part("high", "dc-supply", ("volts", 5))
+            .Part("q1", "2n7000").Part("r1", "resistor", ("ohms", 10_000)).Part("r2", "resistor", ("ohms", 10_000))
+            .Part("lowSide", "slide-switch", ("position", 1)).Part("highSide", "slide-switch", ("position", 1))
+            .Wire("low.-", "high.-", "lowSide.1", "highSide.1").Wire("low.+", "q1.G", "r1.1").Wire("high.+", "r2.1")
+            .Wire("q1.S", "r1.2", "lowSide.2").Wire("q1.D", "r2.2", "highSide.2").Build();
+        Assert.InRange(V(simulation, "q1.S"), 3.2, 3.31);
+        Assert.InRange(V(simulation, "q1.D"), 4.9, 5);
+        simulation.Part<IPartControls>("lowSide").Set(0, 0);
+        Assert.InRange(V(simulation, "q1.D"), 0, 0.1);
+        simulation.Part<IPartControls>("lowSide").Set(0, 1);
+        simulation.Part<IPartControls>("highSide").Set(0, 0);
+        Assert.InRange(V(simulation, "q1.S"), 0, 0.1);
+    }
 }
