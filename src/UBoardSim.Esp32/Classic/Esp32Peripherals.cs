@@ -229,6 +229,10 @@ public sealed class Esp32Peripherals
     public const int SignalU0Txd = 14, SignalU1Txd = 17, SignalU2Txd = 198, SignalI2c0Scl = 29, SignalI2c0Sda = 30,
         SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalTwaiTx = 123, SignalRmt0 = OlderRmt.TxSignal0;
 
+
+    /// <summary>SPI2's (HSPI) and SPI3's (VSPI) signals: CLK, D, Q, WP, HD, CS0, CS1, and CS2.</summary>
+    public static readonly int[] HspiSignals = [8, 10, 9, 13, 12, 11, 61, 62], VspiSignals = [63, 65, 64, 67, 66, 68, 69, 70];
+
     /// <summary>Joins a UART's lines to the GPIO matrix's signals.</summary>
     void ConnectUart(ClassicUart uart, int signal)
     {
@@ -276,6 +280,8 @@ public sealed class Esp32Peripherals
         (Uart[0].ResetsFifosOf, Uart[1].ResetsFifosOf) = ([Uart[0]], [Uart[1], Uart[2]]);
         foreach (var (i2c, scl, sda) in new[] { (I2c[0], SignalI2c0Scl, SignalI2c0Sda), (I2c[1], SignalI2c1Scl, SignalI2c1Sda) })
             ConnectI2c(i2c, scl, sda);
+        Spi[0].Connect(Gpio, HspiSignals, () => ApbHz);
+        Spi[1].Connect(Gpio, VspiSignals, () => ApbHz);
         Gpio.ConnectSignal(SignalTwaiTx, () => true);
         for (int n = 0; 8 > n; ++n)
         {

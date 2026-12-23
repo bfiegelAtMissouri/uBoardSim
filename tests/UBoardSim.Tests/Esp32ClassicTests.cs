@@ -784,7 +784,8 @@ public class Esp32ClassicTests
         var spi = new ClassicSpi();
         byte[] sent = [];
         spi.Device = mosi => { sent = mosi; return [0xFF, 0xF6, 0x80]; };
-        // A 4-bit command, a 9-bit address, 3 dummy cycles, and 8 bits each way, 2 clocks of setup and 3 of hold.
+        // A 4-bit command, a 9-bit address, 3 dummy cycles, and 8 bits each way, with CS_SETUP, whose time in full duplex is one
+        // clock before the first cycle whatever SETUP_TIME says (register 20.8), and 3 clocks of hold.
         spi.Write(0x18, 9u << 12);                                             // APB / 10
         spi.Write(0x14, 2 | 3u << 4);
         spi.Write(0x24, 3u << 28 | 0xA0);
@@ -796,7 +797,7 @@ public class Esp32ClassicTests
         spi.Write(0x1C, 1u << 31 | 1u << 30 | 1u << 29 | 1u << 28 | 1u << 27 | 3u << 4 | 1);
         spi.Write(0x00, 1u << 18);
         Assert.Equal([0b1010_1100, 0b1100_1111, 0x53], sent);
-        spi.Tick(10 * (4 + 9 + 3 + 8 + 5) - 1);
+        spi.Tick(10 * (1 + 4 + 9 + 3 + 8 + 3) - 1);
         Assert.NotEqual(0u, spi.Read(0x00));
         spi.Tick(1);
         Assert.Equal(0u, spi.Read(0x00));

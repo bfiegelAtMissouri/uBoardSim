@@ -96,6 +96,11 @@ public sealed partial class ClassicGpio
         return DirectInputs[signal] is var (direct, function) && function == Function(direct) ? direct : null;
     }
 
+    /// <summary>Whether a peripheral's input signal is a constant or comes from a pad that the chip itself drives and nothing outside
+    /// does.</summary>
+    public bool ComesFromInside(int signal) =>
+        InputPad(signal) is int pin ? null != Driven(pin) && 0 == (external & 1ul << pin) : 0 != (InSelect[signal] & ThroughMatrix);
+
     void Refresh()
     {
         if (!routesChanged) return;

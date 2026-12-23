@@ -28,7 +28,7 @@ namespace UBoardSim.Esp32.Classic;
 /// ESP32-S2's SPI2 and SPI3 work the same way at other offsets and bits (<see cref="SpiLayout.Esp32S2"/>, from ESP-IDF
 /// soc/esp32s2/register/soc/spi_reg.h).
 /// </summary>
-public sealed class ClassicSpi : EspDevice
+public sealed partial class ClassicSpi : EspDevice
 {
     const uint TransDone = 1u << 4, TransInten = 1u << 9;
     const uint DramBase = 0x3FF0_0000;
@@ -48,8 +48,10 @@ public sealed class ClassicSpi : EspDevice
     protected override void Clear()
     {
         ram.ModuleReset();
-        running = null;
+        answer = null;
+        keptSelected = onLines = false;
         ResetDma();
+        if (null != gpio) ReportLines(0);
     }
 
     /// <summary>Ends the DMA engine's work on both links.</summary>
@@ -74,7 +76,7 @@ public sealed class ClassicSpi : EspDevice
         ((TransDone | TransInten) == (ram.Read(layout.Slave) & (TransDone | TransInten)) ? 1ul : 0) | (0 != DmaInterrupts ? 2ul : 0);
 
     public override uint Read(uint offset) =>
-        0 == offset && null != running ? ram.Read(offset) | layout.UserBit
+        0 == offset && Running ? ram.Read(offset) | layout.UserBit
         : layout.DmaInterruptRaw + 4 == offset ? DmaInterrupts : ram.Read(offset);
 
     /// <summary>APB ticks one SPI clock takes by SPI_CLOCK_REG: 1 with CLK_EQU_SYSCLK (bit 31), else (CLKDIV_PRE + 1) *
@@ -84,25 +86,30 @@ public sealed class ClassicSpi : EspDevice
 
     public override ClockDomain? Clock => layout.Timed ? ClockDomain.Apb : null;
 
-    public override ulong? NextDeadline => null == running ? null : Math.Max(1, ticksLeft);
+    public override ulong? NextDeadline => !Running ? null : (ulong)Math.Max(1, Math.Ceiling(deselectAt - passed));
 
     public override void Tick(ulong ticks)
     {
-        if (null == running) return;
-        if (ticksLeft > ticks) ticksLeft -= ticks;
-        else Finish();
+        if (!Running) return;
+        passed += ticks;
+        if (onLines) TakeStepsTo(passed);
+        if (deselectAt > passed) return;
+        double age = passed - deselectAt;
+        Finish();
+        EndOnLines(age);
     }
 
-    /// <summary>The bits the running transaction received, whose data comes in when it ends.</summary>
-    bool[]? running;
-    ulong ticksLeft;
+    /// <summary>The bits a device sends during the running transaction, whose data comes in when it ends; null between transactions.
+    /// </summary>
+    bool[]? answer;
+    bool Running => null != answer;
 
     public override WriteEffect Write(uint offset, uint value)
     {
         if (0 == offset)
         {
             ram.Set(offset, value & ~layout.UserBit);
-            if (0 != (value & layout.UserBit) && null == running) Start();
+            if (0 != (value & layout.UserBit) && !Running) Start();
         }
         else if (layout.OutLink == offset || layout.InLink == offset)
         {
@@ -112,7 +119,12 @@ public sealed class ClassicSpi : EspDevice
             ram.Set(offset, value & 0xFFFFF);
         }
         else if (layout.DmaInterruptClear == offset) ram.Set(layout.DmaInterruptRaw, ram.Read(layout.DmaInterruptRaw) & ~value);
-        else ram.Set(offset, value);
+        else
+        {
+            ram.Set(offset, value);
+            // The idle levels of the clock and the chip selects are in PIN.
+            if (Pin == offset && Watched) ReportLines(0);
+        }
         return WriteEffect.None;
     }
 
@@ -140,7 +152,7 @@ public sealed class ClassicSpi : EspDevice
     {
         uint user = ram.Read(layout.User), user1 = ram.Read(layout.User + 4), user2 = ram.Read(layout.User + 8);
         bool fullDuplex = 0 != (user & 1), leastFirst = 0 != (ram.Read(8) & LeastBitFirstOut);
-        var sent = new List<bool>();
+        sent.Clear();
         if (0 != (user & (1u << 31))) AppendBits(sent, [(byte)user2, (byte)(user2 >> 8)], (int)(user2 >> 28) + 1, leastFirst);
         int commandBits = sent.Count;
         if (0 != (user & (1u << 30)))
@@ -158,13 +170,13 @@ public sealed class ClassicSpi : EspDevice
         AppendBits(sent, outStarted ? ReadDescriptors(ram.Read(layout.OutLink), mosiBytes) : ReadWords(mosiBytes), mosiBits, leastFirst);
         misoStart = fullDuplex ? prefix : sent.Count;
         while (sent.Count < misoStart + misoBits) sent.Add(true);
-        var answer = new List<bool>();
-        byte[] received = Device?.Invoke(ToBytes(sent, 0, sent.Count, false)) ?? [];
-        AppendBits(answer, received, 8 * received.Length, false);
-        running = [.. answer];
-        uint dataBits = (uint)(fullDuplex ? Math.Max(mosiBits, misoBits) : 0);
-        ticksLeft = ClockDivider(ram.Read(0x18)) * (ulong)(commandBits + dummyBits + addressBits / AddressLines(user) + SelectTicks(user)
-            + (fullDuplex ? dataBits : mosiBits / OutputLines(user) + misoBits / InputLines()));
+        LayPhases(user, commandBits, addressBits, dummyBits, mosiBits, misoBits);
+        answer = [];
+        if (layout.Timed) StartOnLines();
+        var received = new List<bool>();
+        byte[] bytes = Device?.Invoke(ToBytes(sent, 0, sent.Count, false)) ?? [];
+        AppendBits(received, bytes, 8 * bytes.Length, false);
+        answer = [.. received];
         if (!layout.Timed) Finish();
     }
 
@@ -181,18 +193,12 @@ public sealed class ClassicSpi : EspDevice
         return 0 != (control & (1u << 24 | 1u << 20)) ? 4 : 0 != (control & (1u << 23 | 1u << 14)) ? 2 : 1;
     }
 
-    /// <summary>The SPI clocks of the chip select's setup (CS_SETUP, SPI_CTRL2_REG's SETUP_TIME) and hold (CS_HOLD, HOLD_TIME).
-    /// </summary>
-    int SelectTicks(uint user)
-    {
-        uint control2 = ram.Read(0x14);
-        return (int)((0 != (user & (1u << 5)) ? control2 & 0xF : 0) + (0 != (user & (1u << 4)) ? (control2 >> 4) & 0xF : 0));
-    }
-
     void Finish()
     {
-        byte[] miso = ToBytes(running!, misoStart, MisoBits, 0 != (ram.Read(8) & LeastBitFirstIn));
-        running = null;
+        bool leastFirst = 0 != (ram.Read(8) & LeastBitFirstIn);
+        byte[] miso = null != sampled ? ToBytes(sampled, 0, MisoBits, leastFirst) : ToBytes(answer!, misoStart, MisoBits, leastFirst);
+        answer = null;
+        sampled = null;
         if (0 < miso.Length)
         {
             if (inStarted) WriteDescriptors(ram.Read(layout.InLink), miso);
