@@ -704,7 +704,7 @@ public class Esp32ClassicTests
         Assert.Null(ledc.SignalOutput(70));
     }
 
-    [Fact(DisplayName = "ESP32: an SPI2 transaction sends its MOSI bytes from DMA descriptors and stores the MISO bytes through the IN link, or uses W0 to W15")]
+    [Fact(DisplayName = "ESP32: an SPI2 transaction takes its bits' time, sends its MOSI bytes from DMA descriptors and stores the MISO bytes through the IN link, or uses W0 to W15")]
     public void SpiTransactions()
     {
         var memory = new byte[0x10000];
@@ -733,7 +733,13 @@ public class Esp32ClassicTests
         spi.Write(0x104, (Dram + 0x10) & 0xFFFFF | 1u << 29);
         spi.Write(0x108, (Dram + 0x30) & 0xFFFFF | 1u << 29);
         Assert.Equal(0ul, ((EspDevice)spi).InterruptSources);
+        spi.Write(0x18, 9u << 18 | 7u << 12);       // 1 MHz
+        spi.Write(0x14, 0x11);
         spi.Write(0x00, 1u << 18);
+        spi.Tick(48 * 80 - 1);
+        Assert.Equal(1u << 18, spi.Read(0x00));
+        Assert.Equal(0ul, ((EspDevice)spi).InterruptSources);
+        spi.Tick(1);
         Assert.Equal(0u, spi.Read(0x00));
         Assert.Equal(1ul, ((EspDevice)spi).InterruptSources);
         Assert.Equal(new byte[] { 2, 3, 4, 5, 6, 7 }, memory[0x200..0x206]);
@@ -756,10 +762,75 @@ public class Esp32ClassicTests
         spi.Write(0x2C, 15);
         spi.Write(0x80, 0x41);
         spi.Write(0x00, 1u << 18);
+        spi.Tick(24 * 80);
         Assert.Equal(new byte[] { 0x41, 0xFF, 0xFF }, sent);
         Assert.Equal(0xA2A1u, spi.Read(0x80));
         Assert.Equal(0ul, ((EspDevice)spi).InterruptSources);
         Assert.Equal(2ul, spi.Transfers);
+    }
+
+    [Fact(DisplayName = "ESP32: SPI2 and SPI3 read their header reset values, send phases of any length in either bit order with the dummy and chip select times, and raise their DMA interrupts at sources 53 and 54")]
+    public void SpiPhases()
+    {
+        var peripherals = new Esp32Peripherals([0x24, 0x0A, 0xC4, 0, 0, 1], 4 << 20);
+        foreach (uint controller in new uint[] { 0x3FF6_4000, 0x3FF6_5000 })
+        {
+            Assert.Equal(0x0020_A400u, peripherals.Read32(controller + 0x08));
+            Assert.Equal(0x8000_3043u, peripherals.Read32(controller + 0x18));
+            Assert.Equal(0x5C00_0007u, peripherals.Read32(controller + 0x20));
+            Assert.Equal(0x200u, peripherals.Read32(controller + 0x38));
+        }
+        var spi = new ClassicSpi();
+        byte[] sent = [];
+        spi.Device = mosi => { sent = mosi; return [0xFF, 0xF6, 0x80]; };
+        // A 4-bit command, a 9-bit address, 3 dummy cycles, and 8 bits each way, 2 clocks of setup and 3 of hold.
+        spi.Write(0x18, 9u << 12);                                             // APB / 10
+        spi.Write(0x14, 2 | 3u << 4);
+        spi.Write(0x24, 3u << 28 | 0xA0);
+        spi.Write(0x20, 8u << 26 | 2);
+        spi.Write(0x04, 0b1100_1100_1u << 23);
+        spi.Write(0x28, 7);
+        spi.Write(0x2C, 7);
+        spi.Write(0x80, 0x53);
+        spi.Write(0x1C, 1u << 31 | 1u << 30 | 1u << 29 | 1u << 28 | 1u << 27 | 3u << 4 | 1);
+        spi.Write(0x00, 1u << 18);
+        Assert.Equal([0b1010_1100, 0b1100_1111, 0x53], sent);
+        spi.Tick(10 * (4 + 9 + 3 + 8 + 5) - 1);
+        Assert.NotEqual(0u, spi.Read(0x00));
+        spi.Tick(1);
+        Assert.Equal(0u, spi.Read(0x00));
+        Assert.Equal(0x80u, spi.Read(0x80));
+        // The least significant bit first, both ways.
+        spi.Write(0x08, 1u << 26 | 1u << 25);
+        spi.Write(0x1C, 1u << 28 | 1u << 27 | 1);
+        spi.Write(0x80, 0x01);
+        spi.Device = mosi => { sent = mosi; return [0x40]; };
+        spi.Write(0x00, 1u << 18);
+        spi.Tick(80);
+        Assert.Equal([0x80], sent);
+        Assert.Equal(0x02u, spi.Read(0x80));
+
+        // OUT_EOF from an OUT link, at SPI2's DMA source.
+        var chip = new ClassicEsp32();
+        const uint Spi2 = 0x3FF6_4000, Descriptor = 0x3FFB_0000;
+        chip.Bus.Write32(Descriptor, 4 | 4u << 12 | 3u << 30);
+        chip.Bus.Write32(Descriptor + 4, Descriptor + 0x10);
+        chip.Bus.Write32(Descriptor + 8, 0);
+        chip.Bus.Write32(Spi2 + 0x1C, 1u << 27);
+        chip.Bus.Write32(Spi2 + 0x18, 3u << 12);                               // APB / 4
+        chip.Bus.Write32(Spi2 + 0x28, 31);
+        chip.Bus.Write32(Spi2 + 0x110, 1u << 7);
+        chip.Bus.Write32(Spi2 + 0x104, Descriptor & 0xFFFFF | 1u << 29);
+        chip.Bus.Write32(Spi2, 1u << 18);
+        bool Asserted() => 0 != (chip.Bus.Peripherals.SourceStatus(0)[1] & (1u << (53 - 32)));
+        Assert.False(Asserted());
+        chip.Bus.Peripherals.Tick(100 * 6);
+        Assert.False(Asserted());
+        chip.Bus.Peripherals.Tick(28 * 6);
+        Assert.True(Asserted());
+        Assert.Equal(1u << 7, chip.Bus.Read32(Spi2 + 0x118));
+        chip.Bus.Write32(Spi2 + 0x11C, 1u << 7);
+        Assert.False(Asserted());
     }
 
     [Fact(DisplayName = "SD card: a block read in SPI mode ends with its CRC-16, which ESP-IDF's sdspi driver checks")]

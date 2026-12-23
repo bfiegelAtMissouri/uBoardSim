@@ -24,7 +24,7 @@ public sealed class Esp32Peripherals
 
     public const int SourceWifiMac = 0, SourceTg0T0 = 14, SourceTg1T0 = 18, SourceGpio = 22, SourceGpioNmi = 23, SourceFromCpu0 = 24,
         SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
-        SourceLedc = 43, SourceRtcCore = 46, SourceRmt = 47, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
+        SourceLedc = 43, SourceRtcCore = 46, SourceRmt = 47, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceSpi2Dma = 53, SourceSpi3Dma = 54, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Offset = 0);
 
@@ -115,8 +115,8 @@ public sealed class Esp32Peripherals
                 SourceTg0T0Edge, SourceTg0T0Edge + 1, SourceTg0T0Edge + 2, SourceTg0T0Edge + 3]),
             new(0x60, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T0 + 1, SourceTg1T0 + 2, SourceTg1T0 + 3,
                 SourceTg1T0Edge, SourceTg1T0Edge + 1, SourceTg1T0Edge + 2, SourceTg1T0Edge + 3]),
-            new(0x64, "SPI2", Spi[0], [SourceSpi2]),
-            new(0x65, "SPI3", Spi[1], [SourceSpi3]),
+            new(0x64, "SPI2", Spi[0], [SourceSpi2, SourceSpi2Dma]),
+            new(0x65, "SPI3", Spi[1], [SourceSpi3, SourceSpi3Dma]),
             new(0x66, "SYSCON", Syscon, []),
             new(0x67, "I2C1", I2c[1], [SourceI2c1]),
             new(0x6E, "UART2", Uart[2], [SourceUart2]),
