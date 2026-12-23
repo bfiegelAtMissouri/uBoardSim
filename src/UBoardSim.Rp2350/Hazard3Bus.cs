@@ -30,8 +30,21 @@ public sealed class Hazard3Bus(CoreBus bus, Hazard3Pmp protection) : IRiscVBus
         return cycles;
     }
 
+    /// <summary>User mode is Non-secure and unprivileged on the bus, and Machine mode Secure and privileged (datasheet section
+    /// 10.6.2).</summary>
+    void SetPrivilege(RiscVPrivilege privilege)
+    {
+        bool machine = RiscVPrivilege.Machine == privilege;
+        if (machine == machineAccess) return;
+        machineAccess = machine;
+        bus.SetSecurity(!machine, machine);
+    }
+
+    bool machineAccess = true;
+
     void Check(uint address, int size, bool write)
     {
+        SetPrivilege(Cpu!.LoadStorePrivilege);
         if (!protection.AllowsData(address, write, Cpu!.LoadStorePrivilege)) throw new RiscVBusException(address, write);
         waitCycles += bus.AccessWaitCycles(address, size, write);
     }
@@ -85,6 +98,7 @@ public sealed class Hazard3Bus(CoreBus bus, Hazard3Pmp protection) : IRiscVBus
         // The second halfword of a 32-bit instruction is the one 2 past the PC.
         if (firstPeripheral <= address || !protection.AllowsFetch(address, cpu.Privilege)
             || (cpu.Pc + 2 == address && protection.Straddles(cpu.Pc))) throw new RiscVBusException(address);
+        SetPrivilege(cpu.Privilege);
         try { return bus.Fetch16(address); }
         catch (ArmBusException) { throw new RiscVBusException(address); }
     }

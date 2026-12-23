@@ -275,49 +275,6 @@ public sealed class Watchdog : IRpDevice
     }
 }
 
-/// <summary>
-/// The access control registers: writes need the password 0xACCE in their upper half, except to GPIO_NSMASK0 and
-/// GPIO_NSMASK1 (datasheet section 10.6); CFGRESET restores every register but LOCK and FORCE_CORE_NS. The
-/// permissions are kept but not enforced.
-/// </summary>
-public sealed class Accessctrl : IRpAtomicDevice
-{
-    const uint Password = 0xACCE;
-    const uint GpioNsMask0 = 0x0C, GpioNsMask1 = 0x10;
-    readonly RegisterBlock registers = new(RegisterTables.Accessctrl);
-
-    public void Reset() => registers.Reset();
-
-    public uint Read(uint offset) => registers.Read(offset);
-
-    public void Write(uint offset, uint value) => WriteAtomic(offset, value, 0);
-
-    public void WriteAtomic(uint offset, uint value, int alias)
-    {
-        if (GpioNsMask0 == offset || GpioNsMask1 == offset)
-        {
-            // All 32 bits are the mask, so these take no password.
-            uint mask = registers[offset];
-            registers.Write(offset, alias switch { 1 => mask ^ value, 2 => mask | value, 3 => mask & ~value, _ => value });
-            return;
-        }
-        if (Password != value >> 16) return;
-        uint low = value & 0xFFFF;
-        if (0x08 == offset)
-        {
-            if (0 == (low & 1)) return;
-            uint lockValue = registers[0x00], forceNs = registers[0x04];
-            registers.Reset();
-            registers[0x00] = lockValue;
-            registers[0x04] = forceNs;
-            return;
-        }
-        uint current = registers[offset];
-        uint result = alias switch { 1 => current ^ low, 2 => current | low, 3 => current & ~low, _ => low };
-        registers.Write(offset, (current & 0xFFFF_0000) | result);
-    }
-}
-
 /// <summary>SYSINFO: the chip ID (an RP2350 at the revision pico-sdk's headers give), the package (QFN60, the
 /// RP2350A), and the platform (ASIC).</summary>
 public sealed class Sysinfo(bool qfn60 = true) : IRpDevice

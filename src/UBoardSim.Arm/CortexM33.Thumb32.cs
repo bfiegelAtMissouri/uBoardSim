@@ -580,7 +580,7 @@ public sealed partial class CortexM33
         else if (0 != (second & 0x800))
         {
             bool index = 0 != (second & 0x400), add = 0 != (second & 0x200), wback = 0 != (second & 0x100);
-            unprivilegedAccess = index && add && !wback;
+            SetUnprivilegedAccess(index && add && !wback);
             uint offset = (uint)(second & 0xFF);
             uint offsetAddress = add ? r[rn] + offset : r[rn] - offset;
             target = index ? offsetAddress : r[rn];
@@ -616,7 +616,7 @@ public sealed partial class CortexM33
         else if (0 != (second & 0x800))
         {
             bool index = 0 != (second & 0x400), add = 0 != (second & 0x200), wback = 0 != (second & 0x100);
-            unprivilegedAccess = index && add && !wback;
+            SetUnprivilegedAccess(index && add && !wback);
             uint offset = (uint)(second & 0xFF);
             uint offsetAddress = add ? r[rn] + offset : r[rn] - offset;
             target = index ? offsetAddress : r[rn];

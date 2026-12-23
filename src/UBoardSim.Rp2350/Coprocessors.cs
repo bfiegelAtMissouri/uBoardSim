@@ -17,6 +17,12 @@ namespace UBoardSim.Rp2350;
 /// </summary>
 public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
 {
+    /// <summary>The pins the present security state reaches (datasheet section 3.6.1); null for all of them. Writes leave the
+    /// others alone, and they read as zero.</summary>
+    public Func<ulong>? Reachable { get; init; }
+
+    ulong Reached => Reachable?.Invoke() ?? ulong.MaxValue;
+
     const ulong HighMask = 0xFFFF_0000_0000;
 
     ref ulong Target(int crm, out bool high)
@@ -26,7 +32,9 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
         return ref gpio.SioOutputEnable;
     }
 
-    static ulong Apply(ulong current, ulong bits, ulong mask, int operation) => operation switch
+    ulong Apply(ulong current, ulong bits, ulong mask, int operation) => Combine(current, bits, mask & Reached, operation);
+
+    static ulong Combine(ulong current, ulong bits, ulong mask, int operation) => operation switch
     {
         0 => (current & ~mask) | (bits & mask),
         1 => current ^ (bits & mask),
@@ -53,12 +61,12 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
 
     public uint Read(int opc1, int crn, int crm, int opc2, bool alternate) => crm switch
     {
-        0 => (uint)gpio.SioOut,
-        1 => (uint)(gpio.SioOut >> 32),
-        4 => (uint)gpio.SioOutputEnable,
-        5 => (uint)(gpio.SioOutputEnable >> 32),
-        8 => (uint)gpio.InputBits,
-        9 => (uint)(gpio.InputBits >> 32),
+        0 => (uint)(gpio.SioOut & Reached),
+        1 => (uint)((gpio.SioOut & Reached) >> 32),
+        4 => (uint)(gpio.SioOutputEnable & Reached),
+        5 => (uint)((gpio.SioOutputEnable & Reached) >> 32),
+        8 => (uint)(gpio.InputBits & Reached),
+        9 => (uint)((gpio.InputBits & Reached) >> 32),
         _ => throw new ArmCoprocessorException($"GPIO coprocessor MRC c{crm}"),
     };
 
@@ -89,9 +97,9 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
 
     public (uint Low, uint High) Read64(int opc1, int crm, bool alternate) => crm switch
     {
-        0 => ((uint)gpio.SioOut, (uint)(gpio.SioOut >> 32)),
-        4 => ((uint)gpio.SioOutputEnable, (uint)(gpio.SioOutputEnable >> 32)),
-        8 => ((uint)gpio.InputBits, (uint)(gpio.InputBits >> 32)),
+        0 => ((uint)(gpio.SioOut & Reached), (uint)((gpio.SioOut & Reached) >> 32)),
+        4 => ((uint)(gpio.SioOutputEnable & Reached), (uint)((gpio.SioOutputEnable & Reached) >> 32)),
+        8 => ((uint)(gpio.InputBits & Reached), (uint)((gpio.InputBits & Reached) >> 32)),
         _ => throw new ArmCoprocessorException($"GPIO coprocessor MRRC c{crm}"),
     };
 

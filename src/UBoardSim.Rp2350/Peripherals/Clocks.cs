@@ -237,7 +237,7 @@ public sealed class Clocks(Xosc xosc, Rosc rosc, Pll pllSys, Pll pllUsb) : IRpDe
 }
 
 /// <summary>The reset controller: a block is out of reset (RESET_DONE) as soon as its RESET bit is cleared.</summary>
-public sealed class Resets : IRpDevice
+public sealed class Resets : IRpDevice, ISecurityFilter
 {
     public const uint AllBlocks = 0x1FFF_FFFF;
     readonly RegisterBlock registers = new(RegisterTables.Resets);
@@ -251,6 +251,11 @@ public sealed class Resets : IRpDevice
 
     /// <summary>Called after RESET is written, with the blocks newly put into reset.</summary>
     public Action<uint>? BlocksReset { get; set; }
+
+    /// <summary>The blocks whose resets the Non-secure state reaches: those that it may use.</summary>
+    public Func<uint>? NonSecureBlocks { get; init; }
+
+    public uint NonSecureBits(uint offset) => NonSecureBlocks?.Invoke() ?? 0;
 
     public void Write(uint offset, uint value)
     {

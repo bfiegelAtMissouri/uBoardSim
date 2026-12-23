@@ -134,7 +134,7 @@ public sealed partial class CortexM33
         floatingDivideDestination = singleResult = -1;
         comparesSingles = false;
         accessWaitCycles = extraTransfers = 0;
-        unprivilegedAccess = false;
+        if (unprivilegedAccess) SetUnprivilegedAccess(false);
         flowChanged = false;
         int cycles;
         try

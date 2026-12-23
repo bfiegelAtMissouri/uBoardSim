@@ -335,4 +335,37 @@ public class Rp2350RiscVTests
         stub.Attach();
         Assert.Contains("org.gnu.gdb.arm", stub.Handle("qXfer:features:read:target.xml:0,ffff"));
     }
+
+    [Fact(DisplayName = "RP2350: a RISC-V core's User mode is Non-secure on the bus: it has the Non-secure SIO, and ACCESSCTRL refuses it a UART")]
+    public void UserModeBusAccess()
+    {
+        const uint user = Sram + 0x100, handler = Sram + 0x200, uart0Control = 0x4007_0030, doorbellInSet = 0x188;
+        const int loadFault = 5, everything = 0x1F;
+        var chip = RunProgram(
+            RiscVEncoder.Csr(1, 0, RiscVCpu.Mtvec, 5),
+            RiscVEncoder.Csr(1, 0, Hazard3Pmp.Pmpaddr0, 6),
+            RiscVEncoder.Csr(1, 0, Hazard3Pmp.Pmpcfg0, 7),
+            RiscVEncoder.Csr(1, 0, RiscVCpu.Mepc, 8),
+            RiscVEncoder.Csr(1, 0, RiscVCpu.Mstatus, 0),   // MPP: User mode
+            RiscVEncoder.Mret);
+        var bus = new CoreBus(chip.Bus, 0);
+        bus.Write32(user, RiscVEncoder.Store("sw", 9, 10, 0));
+        bus.Write32(user + 4, RiscVEncoder.I(0, 11, 2, 12, 0x03)); // lw x12, 0(x11)
+        bus.Write32(handler, RiscVEncoder.J(0, 0));
+        var core = chip.RiscVCores[0];
+        core.SetX(5, handler);
+        core.SetX(6, uint.MaxValue);
+        core.SetX(7, everything);
+        core.SetX(8, user);
+        core.SetX(9, 1);
+        core.SetX(10, Sio + doorbellInSet);
+        core.SetX(11, uart0Control);
+        uint Csr(int number) => core.TryReadCsr(number, out uint value) ? value : throw new ArgumentOutOfRangeException(nameof(number));
+        chip.RunRound();
+        Assert.True(chip.Bus.Sio.DoorbellInterrupt(0, true));
+        Assert.False(chip.Bus.Sio.DoorbellInterrupt(0, false));
+        Assert.Equal(handler, core.Pc);
+        Assert.Equal((uint)loadFault, Csr(RiscVCpu.Mcause));
+        Assert.Equal(user + 4, Csr(RiscVCpu.Mepc));
+    }
 }

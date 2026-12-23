@@ -54,7 +54,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     const int DreqSha256 = 54, DreqHstx = 52, DreqXipStream = 49;
 
     public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPowmanTimer = 45, IrqPio0 = 15,
-        IrqIoBank0 = 21, IrqSioFifo = 25, IrqSioBell = 26, IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
+        IrqIoBank0 = 21, IrqIoBank0NonSecure = 22, IrqSioFifo = 25, IrqSioBell = 26, IrqSioFifoNonSecure = 27, IrqSioBellNonSecure = 28,
+        IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
         IrqUart0 = 33, IrqUart1 = 34, IrqAdcFifo = 35, IrqI2c0 = 36, IrqI2c1 = 37;
 
     /// <summary>The system-level interrupts, on both the NVIC and the Hazard3's controller.</summary>
@@ -188,6 +189,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Qmi = new Qmi(Flash);
         Xip = new Xip(Qmi) { Cycle = () => SystemCycles + (ulong)turnCycles };
         Bus = new Rp2350Bus(Xip, Otp, sio);
+        sio.NonSecureGpios = () => Bus.AccessControl.NonSecureGpios;
+        Bus.AccessControl.Changed += () => Gpio.ApplySecurity(Bus.AccessControl.NonSecureGpios, Bus.AccessControl.NonSecureMayUse);
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
         Xosc = new Xosc();
@@ -195,7 +198,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         PllSys = new Pll();
         PllUsb = new Pll();
         Clocks = new Clocks(Xosc, Rosc, PllSys, PllUsb);
-        Resets = new Resets();
+        Resets = new Resets { NonSecureBlocks = () => Bus.AccessControl.NonSecureResets };
         Ticks = new Ticks();
         Timers = [new Timer(), new Timer()];
         Uart = [new Uart(0, Gpio, true), new Uart(1, Gpio, true)];
@@ -216,12 +219,11 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Bus.Map(0x4004_8000, Xosc);
         Bus.Map(0x4005_0000, PllSys);
         Bus.Map(0x4005_8000, PllUsb);
-        Bus.Map(0x4006_0000, new Accessctrl());
         Bus.Map(0x4006_8000, Bus.Control);
         Bus.Map(0x4007_0000, Uart[0]);
         Bus.Map(0x4007_8000, Uart[1]);
         Peripherals?.Detach();
-        Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
+        Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0, true), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
         var hstxPins = new HstxPins(Hstx, Gpio, Clocks, Peripherals) { InReset = () => 0 != (Resets.InReset & HstxResetBit) };
         Peripherals.ChipBlock = hstxPins;
         Gpio.FunctionOutput = (pin, function) =>
@@ -286,10 +288,11 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
                 systemResetRequested = true;
                 resetRequested = true;
             };
-            core.Coprocessors[0] = new GpioCoprocessor(Gpio);
+            core.Coprocessors[0] = new GpioCoprocessor(Gpio) { Reachable = () => core.NonSecure ? Gpio.NonSecurePins : ulong.MaxValue };
             core.Coprocessors[4] = new DoubleCoprocessor();
             core.Coprocessors[5] = new DoubleCoprocessor();
             core.Coprocessors[7] = Redundancy[c];
+            coreBus.MemoryIsNonSecure = core.AccessIsNonSecure;
             int number = c;
             core.ExclusiveRead = address => Bus.Exclusives.Read(number, address);
             core.ExclusiveWrite = address => Bus.Exclusives.Write(number, address);
@@ -406,9 +409,12 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     void InterruptLines(int core)
     {
         ulong bits = Timers[0].InterruptLines | (ulong)Timers[1].InterruptLines << IrqTimer1;
-        if (Gpio.Interrupt(core)) bits |= 1UL << IrqIoBank0;
-        if (Bus.Sio.FifoInterrupt(core)) bits |= 1UL << IrqSioFifo;
-        if (Bus.Sio.DoorbellInterrupt(core)) bits |= 1UL << IrqSioBell;
+        if (Gpio.Interrupt(core, false)) bits |= 1UL << IrqIoBank0;
+        if (Gpio.Interrupt(core, true)) bits |= 1UL << IrqIoBank0NonSecure;
+        if (Bus.Sio.FifoInterrupt(core, false)) bits |= 1UL << IrqSioFifo;
+        if (Bus.Sio.FifoInterrupt(core, true)) bits |= 1UL << IrqSioFifoNonSecure;
+        if (Bus.Sio.DoorbellInterrupt(core, false)) bits |= 1UL << IrqSioBell;
+        if (Bus.Sio.DoorbellInterrupt(core, true)) bits |= 1UL << IrqSioBellNonSecure;
         if (Bus.Sio.TimerInterrupt(core)) bits |= 1UL << IrqSioMtimecmp;
         if (Uart[0].Interrupt) bits |= 1UL << IrqUart0;
         if (Uart[1].Interrupt) bits |= 1UL << IrqUart1;

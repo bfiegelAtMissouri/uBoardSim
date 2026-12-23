@@ -404,7 +404,7 @@ public class Rp2350Tests
         Assert.Equal(0x8001_0000u, bus.Read32(NsMask0));
         bus.Write32(NsMask1, 0xFFFF_FFFF);
         Assert.Equal(0xFF00_FFFFu, bus.Read32(NsMask1));
-        bus.Write32(Rom, 0x0000_0000);
+        Assert.Throws<ArmBusException>(() => bus.Write32(Rom, 0x0000_0000));
         Assert.Equal(0xFFu, bus.Read32(Rom));
         bus.Write32(Rom, 0xACCE_0000);
         Assert.Equal(0u, bus.Read32(Rom));

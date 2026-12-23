@@ -18,7 +18,7 @@ namespace UBoardSim.Rp2350;
 /// The RP2350's address map, shared by both cores: the 32 KB boot ROM at 0 (writes are ignored, which the boot ROM
 /// relies on); the XIP subsystem's windows at 0x10000000 (<see cref="Peripherals.Xip"/>); 520 KB of SRAM at 0x20000000; the APB and AHB peripherals at 0x40000000 and 0x50000000 with
 /// their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000 clear), including the boot RAM and its registers, the
-/// OTP data windows, and the USB RAM; and SIO at 0xD0000000 (and its non-secure alias at 0xD0020000), which
+/// OTP data windows, and the USB RAM; and SIO at 0xD0000000 (and, for the Secure state, the Non-secure bank at 0xD0020000), which
 /// <see cref="CoreBus"/> gives each core its own view of. The private peripheral bus beyond what the core handles
 /// itself reads as 0 and ignores writes. An 8 or 16-bit write to a peripheral writes the byte or
 /// halfword to every lane of the word. An address with nothing behind it faults.
@@ -39,6 +39,9 @@ public sealed class Rp2350Bus
 
     /// <summary>BUSCTRL.</summary>
     public BusControl Control { get; } = new();
+
+    /// <summary>ACCESSCTRL.</summary>
+    public Accessctrl AccessControl { get; } = new();
     readonly Dictionary<uint, IRpDevice> devices = [];
 
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
@@ -103,6 +106,20 @@ public sealed class Rp2350Bus
 
     static bool IsSio(uint address) => 0xD000_0000 == (address & 0xFFFD_F000);
 
+    /// <summary>An access to SIO, whose bank is the one of the access's security state, or at +0x20000 the Non-secure one, which only
+    /// the Secure state reaches there.</summary>
+    BusAccess SioView(BusAccess access, uint address, bool write)
+    {
+        const uint nonSecureMirror = 0x2_0000;
+        bool mirror = 0 != (address & nonSecureMirror);
+        if (mirror && access.NonSecure) throw new ArmBusException(address, write);
+        var view = access with { NonSecure = access.NonSecure || mirror };
+        if (Sio.Refuses(view.Core, address & 0xFFF, view.NonSecure)) throw new ArmBusException(address, write);
+        return view;
+    }
+
+    static bool IsAccessControl(uint address) => Accessctrl.Base == (address & 0xFFFF_C000);
+
     static bool IsOtpData(uint address) => 0x4013_0000 <= address && 0x4014_0000 > address;
 
     uint ReadOtp(uint address)
@@ -119,12 +136,13 @@ public sealed class Rp2350Bus
         return 0x400E_0000 == (address & 0xFFFF_C000) && 0 != alias && BootRamSize > offset;
     }
 
-    public uint Read32(int core, uint address)
+    public uint Read32(BusAccess access, uint address)
     {
         if (IsSio(address))
         {
             InterruptsDirty = true;
-            return Sio.Read(core, address & 0xFFF);
+            var view = SioView(access, address, false);
+            return Sio.Read(view.Core, address & 0xFFF, view.NonSecure);
         }
         var memory = Memory(address, out int offset, out _);
         if (null != memory)
@@ -134,23 +152,26 @@ public sealed class Rp2350Bus
         }
         if (InXip(address)) return Xip.Read(address, 4) ?? throw new ArmBusException(address);
         if (IsOtpData(address)) return ReadOtp(address);
+        if (IsAccessControl(address)) return AccessControl.Read(address & 0xFFF);
         if (BootRamAlias(address, out int bootOffset, out _)) return BitConverter.ToUInt32(BootRam, bootOffset);
         if (Device(address, out uint deviceOffset, out _) is { } device)
         {
             if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
-            return device.Read(deviceOffset);
+            uint value = device.Read(deviceOffset);
+            return access.NonSecure && device is ISecurityFilter filter ? value & filter.NonSecureBits(deviceOffset) : value;
         }
         // The private peripheral bus outside the core's own System Control Space (including its non-secure alias).
         if (0xE000_0000 == (address & 0xF000_0000)) return 0;
         throw new ArmBusException(address);
     }
 
-    public void Write32(int core, uint address, uint value)
+    public void Write32(BusAccess access, uint address, uint value)
     {
         if (IsSio(address))
         {
             InterruptsDirty = true;
-            Sio.Write(core, address & 0xFFF, value);
+            var view = SioView(access, address, true);
+            Sio.Write(view.Core, address & 0xFFF, value, view.NonSecure);
             return;
         }
         var memory = Memory(address, out int offset, out bool writable);
@@ -169,9 +190,23 @@ public sealed class Rp2350Bus
             BitConverter.TryWriteBytes(BootRam.AsSpan(bootOffset), result);
             return;
         }
+        if (IsAccessControl(address))
+        {
+            InterruptsDirty = true;
+            AccessControl.Write(access, address & 0xFFF, value, (int)((address >> 12) & 3));
+            return;
+        }
         if (Device(address, out uint deviceOffset, out int alias) is { } device)
         {
             InterruptsDirty = true;
+            if (access.NonSecure && device is ISecurityFilter filter)
+            {
+                // The bits of the Secure state keep their value; a write of 1 to clear must not reach them either.
+                uint reached = filter.NonSecureBits(deviceOffset), before = device.Read(deviceOffset);
+                uint result = alias switch { 0 => value, 1 => before ^ value, 2 => before | value, _ => before & ~value };
+                device.Write(deviceOffset, (result & reached) | (filter.WriteClears(deviceOffset) ? 0 : before & ~reached));
+                return;
+            }
             if (device is IRpAtomicDevice atomic)
             {
                 atomic.WriteAtomic(deviceOffset, value, alias);
@@ -190,23 +225,23 @@ public sealed class Rp2350Bus
         throw new ArmBusException(address, true);
     }
 
-    public byte Read8(int core, uint address)
+    public byte Read8(BusAccess access, uint address)
     {
         var memory = Memory(address, out int offset, out _);
         if (null != memory) return memory[offset];
         if (InXip(address)) return (byte)(Xip.Read(address, 1) ?? throw new ArmBusException(address));
-        return (byte)(Read32(core, address & ~3u) >> (int)(8 * (address & 3)));
+        return (byte)(Read32(access, address & ~3u) >> (int)(8 * (address & 3)));
     }
 
-    public ushort Read16(int core, uint address)
+    public ushort Read16(BusAccess access, uint address)
     {
         var memory = Memory(address, out int offset, out _);
         if (null != memory) return BitConverter.ToUInt16(memory, offset);
         if (InXip(address)) return (ushort)(Xip.Read(address, 2) ?? throw new ArmBusException(address));
-        return (ushort)(Read32(core, address & ~3u) >> (int)(8 * (address & 2)));
+        return (ushort)(Read32(access, address & ~3u) >> (int)(8 * (address & 2)));
     }
 
-    public void Write8(int core, uint address, byte value)
+    public void Write8(BusAccess access, uint address, byte value)
     {
         var memory = Memory(address, out int offset, out bool writable);
         if (null != memory)
@@ -215,10 +250,10 @@ public sealed class Rp2350Bus
             return;
         }
         if (WriteXip(address, value, 1) || WriteNarrow(address, value, 1)) return;
-        Write32(core, address & ~3u, value * 0x0101_0101u);
+        Write32(access, address & ~3u, value * 0x0101_0101u);
     }
 
-    public void Write16(int core, uint address, ushort value)
+    public void Write16(BusAccess access, uint address, ushort value)
     {
         var memory = Memory(address, out int offset, out bool writable);
         if (null != memory)
@@ -227,7 +262,7 @@ public sealed class Rp2350Bus
             return;
         }
         if (WriteXip(address, value, 2) || WriteNarrow(address, value, 2)) return;
-        Write32(core, address & ~3u, value * 0x0001_0001u);
+        Write32(access, address & ~3u, value * 0x0001_0001u);
     }
 
     /// <summary>A plain (not atomic-alias) byte or halfword write to a device that takes them as such.</summary>
@@ -241,11 +276,55 @@ public sealed class Rp2350Bus
     }
 }
 
-/// <summary>One core's view of the bus: the same memory and peripherals, its own SIO. With
+/// <summary>One core's view of the bus, or the DMA's: the same memory and peripherals, the core's own SIO. Each access has the
+/// core's security state and privilege, and ACCESSCTRL refuses those without permission. With
 /// <see cref="Watcher"/> set, the core's data accesses (not its instruction fetches) are reported to a debugger's
 /// watchpoints.</summary>
-public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
+public sealed class CoreBus : IArmBus
 {
+    readonly Rp2350Bus bus;
+    readonly int core;
+
+    public CoreBus(Rp2350Bus bus, int core, bool dma = false)
+    {
+        this.bus = bus;
+        this.core = core;
+        present = access = new BusAccess(core, dma);
+        bus.AccessControl.Changed += ApplyAccessControl;
+        ApplyAccessControl();
+    }
+
+    // The accesses as the core makes them, and as they are on the bus, after FORCE_CORE_NS.
+    BusAccess present, access;
+
+    /// <summary>Whether ACCESSCTRL may refuse an access. The Secure state's privileged code needs no check while no register
+    /// restricts it.</summary>
+    bool filtered;
+
+    /// <summary>Whether the Secure state accesses an address as Non-secure memory, by the core's SAU; null for a RISC-V core.
+    /// </summary>
+    public Func<uint, bool>? MemoryIsNonSecure { get; set; }
+
+    public void SetSecurity(bool nonSecure, bool privileged)
+    {
+        present = present with { NonSecure = nonSecure, Privileged = privileged };
+        ApplyAccessControl();
+    }
+
+    void ApplyAccessControl()
+    {
+        access = present with { NonSecure = present.NonSecure || (!present.Dma && bus.AccessControl.ForcesNonSecure(core)) };
+        filtered = access.Dma || access.NonSecure || !access.Privileged || bus.AccessControl.RestrictsSecure;
+    }
+
+    void Check(uint address, bool write)
+    {
+        const uint memoryEnd = 0x3000_0000;
+        var checkedAccess = memoryEnd > address && !access.NonSecure && true == MemoryIsNonSecure?.Invoke(address)
+            ? access with { NonSecure = true } : access;
+        if (!bus.AccessControl.Allows(checkedAccess, address)) throw new ArmBusException(address, write);
+    }
+
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
     public CoreExecutionControl? Watcher { get; init; }
 
@@ -302,45 +381,51 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
     public byte Read8(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);
+        if (filtered) Check(address, false);
         LookUp(address, 1);
-        return bus.Read8(core, address);
+        return bus.Read8(access, address);
     }
 
     public ushort Read16(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, false);
+        if (filtered) Check(address, false);
         LookUp(address, 2);
-        return bus.Read16(core, address);
+        return bus.Read16(access, address);
     }
 
     public uint Read32(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, false);
+        if (filtered) Check(address, false);
         LookUp(address, 4);
-        return bus.Read32(core, address);
+        return bus.Read32(access, address);
     }
 
     public void Write8(uint address, byte value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, true);
+        if (filtered) Check(address, true);
         LookUp(address, 1);
-        bus.Write8(core, address, value);
+        bus.Write8(access, address, value);
         ReportWrite(address);
     }
 
     public void Write16(uint address, ushort value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, true);
+        if (filtered) Check(address, true);
         LookUp(address, 2);
-        bus.Write16(core, address, value);
+        bus.Write16(access, address, value);
         ReportWrite(address);
     }
 
     public void Write32(uint address, uint value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, true);
+        if (filtered) Check(address, true);
         LookUp(address, 4);
-        bus.Write32(core, address, value);
+        bus.Write32(access, address, value);
         ReportWrite(address);
     }
 
@@ -468,6 +553,7 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
             if (0x1 == address >> 28 || bus.Control.Counting) Enter(word);
             else if (NoWord != enteredWord) Leave();
         }
-        return bus.Read16(core, address);
+        if (filtered) Check(address, false);
+        return bus.Read16(access, address);
     }
 }

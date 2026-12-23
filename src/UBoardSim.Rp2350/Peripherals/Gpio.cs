@@ -36,6 +36,68 @@ public sealed class Gpio : IPinBank
 
     public Gpio(int pins = 30) => Pins = pins;
 
+    /// <summary>The pins that the Non-secure state reaches (ACCESSCTRL's GPIO_NSMASK0 and GPIO_NSMASK1), whose interrupts go to
+    /// IO_IRQ_BANK0_NS.</summary>
+    public ulong NonSecurePins { get; private set; }
+
+    Func<uint, bool>? nonSecureMayUse;
+
+    /// <summary>Takes a change of ACCESSCTRL: the Non-secure state's pins, and which peripherals (by their permission
+    /// register) it may use. A pin of the Non-secure state that has a Secure peripheral selected changes to the null
+    /// function (datasheet section 10.6.1).</summary>
+    public void ApplySecurity(ulong pins, Func<uint, bool> mayUse)
+    {
+        NonSecurePins = pins & ((1UL << Pins) - 1);
+        nonSecureMayUse = mayUse;
+        ulong changed = 0;
+        for (ulong rest = NonSecurePins; 0 != rest; rest &= rest - 1)
+        {
+            int pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
+            uint allowed = AllowedControl(pin, Control[pin]);
+            if (allowed == Control[pin]) continue;
+            Control[pin] = allowed;
+            changed |= 1UL << pin;
+        }
+        if (0 != changed) Update(changed);
+    }
+
+    /// <summary><paramref name="control"/> for a pin, with the null function in place of one it may not select.</summary>
+    uint AllowedControl(int pin, uint control)
+    {
+        const uint nullFunction = 0x1F;
+        return 0 == (NonSecurePins & 1UL << pin) || PeripheralPermissions(pin, control & nullFunction) is not uint register
+            || true == nonSecureMayUse?.Invoke(register) ? control : control | nullFunction;
+    }
+
+    /// <summary>The ACCESSCTRL register of the peripheral behind a pin's function (datasheet table 677). Null for SIO, and for
+    /// F9's trace, clock, and QMI signals, of which the data sheet does not say whether the rule holds.</summary>
+    static uint? PeripheralPermissions(int pin, uint function)
+    {
+        const uint hstx = 0x80, spi0 = 0x90, uart0 = 0xA0, i2c0 = 0x84, pwm = 0x8C, pio0 = 0x4C, usb = 0x48;
+        uint number = (uint)pin;
+        return function switch
+        {
+            0 => hstx,
+            1 => spi0 + 4 * (number / 8 & 1),
+            FunctionUart or FunctionUartAux => uart0 + 4 * ((number + 4) / 8 & 1),
+            3 => i2c0 + 4 * (number / 2 & 1),
+            4 => pwm,
+            6 or 7 or 8 => pio0 + 4 * (function - 6),
+            10 => usb,
+            _ => null,
+        };
+    }
+
+    /// <summary>The bits of an interrupt register (four for each of eight pins) that belong to the Non-secure state's pins.
+    /// </summary>
+    uint NonSecureInterruptBits(int register)
+    {
+        uint bits = 0;
+        for (int i = 0; 8 > i; ++i)
+            if (0 != (NonSecurePins >> (8 * register + i) & 1)) bits |= 0xFu << (4 * i);
+        return bits;
+    }
+
     int IPinBank.Count => Pins;
 
     public ulong CycleCount { get; set; }
@@ -259,13 +321,17 @@ public sealed class Gpio : IPinBank
     uint Status(int core, int register) => (RawInterrupts(register) & InterruptEnable[core][register])
         | InterruptForce[core][register];
 
-    /// <summary>Whether IO_IRQ_BANK0 is asserted to core <paramref name="core"/>.</summary>
-    public bool Interrupt(int core)
+    /// <summary>Whether IO_IRQ_BANK0, or with <paramref name="nonSecure"/> IO_IRQ_BANK0_NS, is asserted to core
+    /// <paramref name="core"/>.</summary>
+    public bool Interrupt(int core, bool nonSecure = false)
     {
+        if (nonSecure && 0 == NonSecurePins) return false;
         for (int r = 0; 6 > r; ++r)
         {
-            if (0 != InterruptForce[core][r]) return true;
-            if (0 != InterruptEnable[core][r] && 0 != Status(core, r)) return true;
+            if (0 == (InterruptForce[core][r] | InterruptEnable[core][r])) continue;
+            uint status = Status(core, r);
+            if (0 != NonSecurePins) status &= nonSecure ? NonSecureInterruptBits(r) : ~NonSecureInterruptBits(r);
+            if (0 != status) return true;
         }
         return false;
     }
@@ -279,9 +345,20 @@ public sealed class Gpio : IPinBank
     public IRpDevice PadsBank0 => padsBank0 ??= new PadsBank0Device(this);
     IRpDevice? padsBank0;
 
-    sealed class IoBank0Device(Gpio gpio) : IRpDevice
+    sealed class IoBank0Device(Gpio gpio) : IRpDevice, ISecurityFilter
     {
         readonly uint[] dormantWake = new uint[18];
+
+        public uint NonSecureBits(uint offset) => offset switch
+        {
+            < 8 * MaxPins => 0 != (gpio.NonSecurePins >> (int)(offset / 8) & 1) ? uint.MaxValue : 0,
+            // The Non-secure state's own summaries, and the interrupt registers' bits of its pins.
+            >= 0x200 and <= 0x22C => 0 != (offset & 8) ? uint.MaxValue : 0,
+            >= 0x230 and <= 0x31C => gpio.NonSecureInterruptBits((int)(offset - 0x230) / 4 % 6),
+            _ => 0,
+        };
+
+        public bool WriteClears(uint offset) => offset is >= 0x230 and <= 0x244;
 
         public uint Read(uint offset)
         {
@@ -298,14 +375,15 @@ public sealed class Gpio : IPinBank
             {
                 case >= 0x200 and <= 0x21C:
                 {
-                    // IRQSUMMARY_PROCn_SECUREm: a bit per pin with an interrupt to that core.
+                    // IRQSUMMARY_PROCn_SECUREm and NONSECUREm: a bit per pin of the state with an interrupt to that core.
                     int core = (int)((offset - 0x200) / 16), half = (int)((offset >> 2) & 1);
-                    if (0 != ((offset >> 3) & 1)) return 0;
+                    bool nonSecure = 0 != ((offset >> 3) & 1);
                     uint summary = 0;
                     for (int i = 0; 32 > i; ++i)
                     {
                         int pin = half * 32 + i;
                         if (gpio.Pins <= pin) break;
+                        if (nonSecure != (0 != (gpio.NonSecurePins >> pin & 1))) continue;
                         if (0 != (gpio.Status(core, pin / 8) & (0xFu << (4 * (pin % 8))))) summary |= 1u << i;
                     }
                     return summary;
@@ -334,7 +412,7 @@ public sealed class Gpio : IPinBank
                 int pin = (int)(offset / 8);
                 if (4 == (offset & 7) && gpio.Pins > pin)
                 {
-                    gpio.Control[pin] = value & 0x3003_F01F;
+                    gpio.Control[pin] = gpio.AllowedControl(pin, value & 0x3003_F01F);
                     gpio.Update();
                 }
                 return;
@@ -355,8 +433,16 @@ public sealed class Gpio : IPinBank
         }
     }
 
-    sealed class PadsBank0Device(Gpio gpio) : IRpDevice
+    sealed class PadsBank0Device(Gpio gpio) : IRpDevice, ISecurityFilter
     {
+        /// <summary>A pad's register for the pins of the Non-secure state. (Stepping A2's erratum RP2350-E3, which takes the wrong
+        /// bits of the mask on the RP2350A, is fixed in the stepping simulated here.)</summary>
+        public uint NonSecureBits(uint offset)
+        {
+            int pin = (int)(offset / 4) - 1;
+            return 0 <= pin && MaxPins > pin && 0 != (gpio.NonSecurePins >> pin & 1) ? uint.MaxValue : 0;
+        }
+
         uint voltageSelect;
         readonly uint[] debug = [0x5A, 0x5A];
 

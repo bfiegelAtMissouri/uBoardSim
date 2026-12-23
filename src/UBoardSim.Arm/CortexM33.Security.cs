@@ -219,6 +219,13 @@ public sealed partial class CortexM33
     /// <summary>The instruction is an LDRT, a STRT, or one of their relatives, whose access is an unprivileged one.</summary>
     bool unprivilegedAccess;
 
+    void SetUnprivilegedAccess(bool unprivileged)
+    {
+        if (unprivileged == unprivilegedAccess) return;
+        unprivilegedAccess = unprivileged;
+        bus.SetSecurity(nonSecure, Privileged && !unprivileged);
+    }
+
     void CheckData(uint address, int size, bool write)
     {
         CheckDataAt(address, write);
