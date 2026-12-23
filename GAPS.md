@@ -724,9 +724,9 @@ reset (`tools/measurements/s3_audit`), and the simulator reads the same in all b
 lists with their reasons: times, counters, levels of open pins, touch readings, and internal states.
 
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
-and no measurement below needs wiring. Every entry changes what some program can see. S3-3, S3-6, S3-7, S3-9, and
+and no measurement below needs wiring. Every entry changes what some program can see. S3-6, S3-7, S3-9, and
 S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
-S3-2, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-15, and S3-16, each with a proposed
+S3-2, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-15, and S3-16, each with a proposed
 measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** The cores follow a Feather's measured cycles, with what is left in S3-27. An interrupt is taken at the
@@ -758,30 +758,25 @@ measurement; the others follow from the manual and the headers.
   test allows 16 between its optimized and ANSI C FFTs); ESP-NN and TFLite have not been run. To measure: print
   dsps_fft2r_sc16_aes3's output for the program's 256-point input on the Feather and compare it with the simulator's,
   value for value.
-- **S3-3. Debug module, breakpoints, and watchpoints.** `core-isa.h` gives the core 2 instruction breakpoints, 2 data
-  breakpoints, the OCD option, TRAX, and a debug module reached through ERI. IBREAKENABLE, IBREAKA0 and 1, DBREAKA0 and
-  1, and DBREAKC0 and 1 hold what WSR writes, but no fetch, load, or store is compared with them, so a program's own
-  breakpoints and watchpoints never take the debug exception, and ICOUNT and ICOUNTLEVEL do not single-step. RER reads 0
-  and WER is ignored, so the debug module, TRAX, and the performance monitor (whose profiling interrupt, 11, never
-  rises) are absent. ESP-IDF's watchpoint at the end of a task's stack (CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK) and
-  `esp_cpu_set_watchpoint` therefore do nothing. A debugger on the GDB server sets its breakpoints and watchpoints there
-  instead (D6). To measure: set a store watchpoint with `esp_cpu_set_watchpoint(0, &value, 4, ESP_CPU_WATCHPOINT_STORE)`
-  and write `value`; the chip takes the debug exception and ESP-IDF's panic handler reports it, and the simulator runs
-  on.
-- **S3-4. Region protection, permission control, and bus errors.** The core has the region protection option
-  (`core-isa.h`: XCHAL_HAVE_MIMIC_CACHEATTR): WITLB and WDTLB set an access mode for each 512 MB region, and RITLB1 and
-  RDTLB1 read it back, but no access is checked against the modes. An access to an address with no memory or register
-  takes InstructionFetchError (cause 2) for a fetch and LoadProhibited or StoreProhibited (28 or 29) for data, whatever
-  the region's mode; ESP-IDF sets the regions it does not use to no access, for which the architecture's cause on a
-  fetch is InstFetchProhibited (20) (unverified on the S3). A byte or 16-bit access to a peripheral register takes
-  LoadProhibited or StoreProhibited, except in the radio's FE, FE2, NRX, and BB blocks; the manual does not say what the
-  chip does (unverified). The permission control registers (SENSITIVE at 0x600C1000, Table 4.3-3's PMS registers) are
-  storage, so their limits on IRAM, DRAM, the peripherals, the cache, and DMA never block an access, the PMS interrupt
-  sources (84 to 93) never rise, and 20 of the registers read other values at reset than the header gives (0 for each
-  EDMA_PMS register, where the header gives 0xF, for example). The World Controller (0x600D0000 to 0x600D0FFF, Table
-  4.3-3) is outside the simulator's peripheral range, so every access to it takes LoadProhibited or StoreProhibited. To
-  measure: call a null function pointer and print the cause in ESP-IDF's panic message; the simulator prints
-  InstructionFetchError.
+- **S3-3. Debug module, breakpoints, and watchpoints.** A program's own breakpoints and watchpoints (IBREAKA, DBREAKA, and
+  their controls), and ESP-IDF's watchpoint at the end of each task's stack, take the debug exception at the instruction
+  where a Feather's do (`tools/measurements/s3_faults`). ICOUNT and ICOUNTLEVEL do not single-step. RER reads 0 and WER is
+  ignored, so the debug module, TRAX, and the performance monitor (whose profiling interrupt, 11, never rises) are absent. A
+  DBREAKC mask that is not a power of two's watches the bytes of its lowest zero bits only up to its highest (unverified).
+  A debugger on the GDB server sets its breakpoints and watchpoints there instead (D6).
+
+- **S3-4. Region protection, permission control, and bus errors.** Refused accesses take the causes a Feather's do
+  (`tools/measurements/s3_faults`): the regions that ESP-IDF closes, an address with nothing there (loads give 0, stores do
+  nothing, and code there is ILL), the instruction bus, which takes only whole aligned words, and parts of peripheral
+  registers. Mode 15 of WITLB and WDTLB is the only one that refuses an access; the others are taken as full access
+  (unverified, and none of them is in use). An unaligned 32-bit store to registers does nothing (unverified). A fetch from
+  the data bus is reported by the cache a few instructions later on the Feather. The ROM's data at 0x3FF00000 to 0x3FF18BFF
+  reads 0, since Espressif's ELF file does not hold it. The permission control registers (SENSITIVE at 0x600C1000, Table
+  4.3-3's PMS registers) are storage, so their limits on IRAM, DRAM, the peripherals, the cache, and DMA never block an
+  access, the PMS interrupt sources (84 to 93) never rise, and 20 of the registers read other values at reset than the header
+  gives (0 for each EDMA_PMS register, where the header gives 0xF, for example). The World Controller (0x600D0000 to
+  0x600D0FFF, Table 4.3-3) reads 0, as on the Feather, and does nothing.
+
 - **S3-5. Floating point unit.** FSR's exception flags are never set. Division and square root are modeled by the
   results of their instruction sequences (`XtensaCpu.Float.cs`): DIV0.S, SQRT0.S, NEXP01.S, ADDEXP.S, MADDN.S, and
   DIVN.S do nothing, so the registers those sequences use along the way do not hold the chip's values, while the
@@ -799,8 +794,8 @@ measurement; the others follow from the manual and the headers.
 - **S3-7. Resets, SYSTEM, and the boot mode.** A CPU reset (RTC_CNTL_SW_PROCPU_RST, and the CPU reset
   stage of a timer group watchdog or of the RTC watchdog) leaves the peripherals and the memory as they are, as on a
   Feather (tools/measurements/s3_sleep), but it resets both cores, where section 7.1.3's resets only its own, whatever
-  RTC_CNTL_WDT_PROCPU_RESET_EN and APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. After such a reset the
-  Feather's ROM also prints `Saved PC:` with the address where the core was, and here it does not. SYSTEM_PERIP_RST_EN0 and 1 reset the UARTs, I2S0 and 1, SPI2 and
+  RTC_CNTL_WDT_PROCPU_RESET_EN and APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing.
+  SYSTEM_PERIP_RST_EN0 and 1 reset the UARTs, I2S0 and 1, SPI2 and
   3, I2C0 and 1, UHCI0, the RMT, PCNT, LEDC, the timer groups, MCPWM0 and 1, TWAI, USB-OTG, the SAR ADCs' digital controller,
   the GDMA, and LCD_CAM at the moment their bit is set, to the values a Feather's have; a peripheral held in reset still takes
   writes, and the system timer, AES, SHA, RSA, and the SD/MMC host keep their registers. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
@@ -1234,8 +1229,9 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
   (the S2's are unverified). The S2's dedicated GPIO instructions (`tie.h`; ESP-IDF's `dedic_gpio_cpu_ll.h` issues
   `get_gpio_in`, `rur.gpio_out`, `wur.gpio_out`, and `wr_mask_gpio_out`) are not modeled; whether their encodings take
   IllegalInstruction or decode as ESP32-S3 instructions is unverified. The dedicated GPIO registers (0x3F4CF000) are
-  storage. Otherwise as S3-1 for timing (one core), S3-3 for the debug option, and S3-4 for region protection, the
-  permission control registers (SENSITIVE at 0x3F4C1000, chapter 14; 16 of its registers read 0 at reset where the
+  storage. Otherwise as S3-1 for timing (one core), S3-3 for the debug option, and S3-4 for region protection
+  (an address with nothing there takes InstructionFetchError, LoadProhibited, or StoreProhibited here, and so does a part of a
+  peripheral register, which the S2 may not do; unverified), the permission control registers (SENSITIVE at 0x3F4C1000, chapter 14; 16 of its registers read 0 at reset where the
   header's values are not), and bus errors.
 - **S2-2. USB-OTG.** The ESP32-S3's `UsbOtg` model is attached (interrupt source 48, SYSTEM_PERIP_RST_EN0's USB_RST,
   and USB_WRAP_OTG_CONF's PHY_SEL), and `Esp32S2.PlugIn` connects a host: CircuitPython for the LOLIN S2 Mini
@@ -1651,7 +1647,7 @@ accuracy or appearance.
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
 12. The ESP32-S3: S3-11 and what is left of S3-7; then S3-6, S3-1,
-    S3-15, S3-14, S3-16, S3-13, S3-12, S3-3, S3-4, and S3-2's open points measured on the Feather ESP32-S3
+    S3-15, S3-14, S3-16, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
 13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, and ESP32-7
     measured on the DevKit; then the other ESP32 entries.

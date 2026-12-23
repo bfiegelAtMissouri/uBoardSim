@@ -412,6 +412,7 @@ public sealed partial class XtensaCpu
             case XtensaOp.S32C1I:
             {
                 uint address = s + (uint)i.Imm;
+                bus.CheckExchange(address);
                 uint old = Load32(address);
                 if (old == specialRegisters[SCOMPARE1]) Store32(address, t);
                 value = old;
@@ -560,22 +561,5 @@ public sealed partial class XtensaCpu
             2 => Accumulator + product,
             _ => Accumulator - product,
         };
-    }
-
-    // The ESP32-S3 core has the region protection option: 8 regions of 512 MB, each with a 4-bit access mode, for
-    // instruction and data accesses. The modes are kept and read back; accesses are not checked against them.
-    readonly uint[] instructionRegionModes = Enumerable.Repeat(2u, 8).ToArray();
-    readonly uint[] dataRegionModes = Enumerable.Repeat(2u, 8).ToArray();
-
-    uint ReadTlb(uint address, bool instruction, bool attributes)
-    {
-        int region = (int)(address >> 29);
-        if (!attributes) return address & 0xE000_0000;
-        return (address & 0xE000_0000) | (instruction ? instructionRegionModes : dataRegionModes)[region];
-    }
-
-    void WriteTlb(uint address, uint value, bool instruction)
-    {
-        (instruction ? instructionRegionModes : dataRegionModes)[(int)(address >> 29)] = value & 0xF;
     }
 }

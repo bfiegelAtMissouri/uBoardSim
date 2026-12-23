@@ -25,6 +25,10 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     public const uint RtcFastLow = 0x600F_E000, RtcFastHigh = 0x6010_0000;
     public const uint RtcSlowLow = 0x5000_0000, RtcSlowHigh = 0x5000_2000;
     public const uint DbusLow = 0x3C00_0000, DbusHigh = 0x3E00_0000;
+    /// <summary>The addresses above the flash's data window from which a fetch takes no exception (measured at 0x3FC00000; at
+    /// 0x3E000000 it does).</summary>
+    const uint UnmappedDataLow = 0x3F00_0000;
+    const uint InstructionBusLow = 0x4000_0000, InstructionBusHigh = 0x4400_0000;
     public const uint IbusLow = 0x4200_0000, IbusHigh = 0x4400_0000;
     public const uint MmuTable = 0x600C_5000;
     public const int MmuEntries = 512;
@@ -83,6 +87,8 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// <summary>The core that runs, whose accesses go through the caches; null for the debugger, the DMA controller, and the
     /// host, which reach the external memory with the caches off.</summary>
     internal int? RunningCore { get; set; }
+
+    static bool IsData(uint address) => 3 == address >> 28;
 
     static bool IsCode(uint address) => IbusLow <= address && IbusHigh > address;
 
@@ -259,6 +265,70 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         return null;
     }
 
+    /// <summary>What the bus does with a core's access where there is no memory and no register: a load gives 0, and a store
+    /// nothing, as on a Feather (tools/measurements/s3_faults). For the debugger and the host such an access fails.</summary>
+    void Nothing(uint address, bool write = false)
+    {
+        if (null == RunningCore) throw new XtensaBusException(address, write);
+    }
+
+    /// <summary>The instruction bus takes a core's loads and stores only as whole aligned words.</summary>
+    void CheckInstructionBus(uint address, uint size, bool write = false)
+    {
+        if (InstructionBusLow > address || InstructionBusHigh <= address || null == RunningCore) return;
+        if (0 != (address & (size - 1))) throw new XtensaBusException(address, write) { Cause = XtensaCpu.LoadStoreAlignmentCause };
+        if (4 != size) throw new XtensaBusException(address, write) { Cause = XtensaCpu.LoadStoreErrorCause };
+    }
+
+    public void CheckExchange(uint address)
+    {
+        if (null == RunningCore) return;
+        if (0 != (address & 3)) throw new XtensaBusException(address) { Cause = XtensaCpu.LoadStoreAlignmentCause };
+        if (InstructionBusLow <= address && InstructionBusHigh > address) throw new XtensaBusException(address) { Cause = XtensaCpu.LoadStoreErrorCause };
+    }
+
+    /// <summary>A byte as the host reads it from a function it took over, while the core is still running: from any memory,
+    /// whatever a core may reach.</summary>
+    public byte HostRead8(uint address)
+    {
+        int? core = RunningCore;
+        RunningCore = null;
+        try
+        {
+            return Read8(address);
+        }
+        finally
+        {
+            RunningCore = core;
+        }
+    }
+
+    /// <summary>As <see cref="HostRead8"/>, for a write.</summary>
+    public void HostWrite8(uint address, byte value)
+    {
+        int? core = RunningCore;
+        RunningCore = null;
+        try
+        {
+            Write8(address, value);
+        }
+        finally
+        {
+            RunningCore = core;
+        }
+    }
+
+    /// <summary>The registers' bus gives whole words: a load of part of an aligned word reads 0, and one that crosses the word's
+    /// middle or end takes its bytes from the whole words that hold them.</summary>
+    uint PeripheralPart(uint address, uint size)
+    {
+        uint offset = address & 3;
+        if (4 != size && 0 == (address & (size - 1))) return 0;
+        ulong words = PeripheralRead(address & ~3u);
+        if (4 < offset + size) words |= (ulong)PeripheralRead((address & ~3u) + 4) << 32;
+        return (uint)(words >> (int)(8 * offset)) & (4 == size ? uint.MaxValue : 0xFFFF);
+    }
+
     static bool IsPeripheral(uint address) => Esp32S3Peripherals.Base <= address && Esp32S3Peripherals.End > address;
 
     /// <summary>The radio's analog blocks FE2, FE, NRX, and BB, whose registers are 8 bits wide.</summary>
@@ -305,18 +375,27 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     public byte Read8(uint address)
     {
         if (IsNarrowRadio(address)) return (byte)(PeripheralRead(address & ~3u) >> (int)(8 * (address & 3)));
-        if (IsPeripheral(address)) throw new XtensaBusException(address);
+        if (IsPeripheral(address)) return 0;
+        CheckInstructionBus(address, 1);
         if (Refuse(address)) return 0;
-        byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
-        return memory[offset];
+        byte[]? memory = Resolve(address, out int offset, out _);
+        if (null != memory) return memory[offset];
+        Nothing(address);
+        return 0;
     }
 
     public ushort Read16(uint address)
     {
         if (IsNarrowRadio(address) && 0 == (address & 1)) return (ushort)(PeripheralRead(address & ~3u) >> (int)(8 * (address & 2)));
-        if (IsPeripheral(address)) throw new XtensaBusException(address);
+        if (IsPeripheral(address)) return (ushort)PeripheralPart(address, 2);
+        CheckInstructionBus(address, 2);
         if (Refuse(address)) return 0;
-        byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
+        byte[]? memory = Resolve(address, out int offset, out _);
+        if (null == memory)
+        {
+            Nothing(address);
+            return 0;
+        }
         if (memory.Length - 2 >= offset && 0xFFFE >= (offset & 0xFFFF))
             return BinaryPrimitives.ReadUInt16LittleEndian(memory.AsSpan(offset));
         return (ushort)(Read8(address) | Read8(address + 1) << 8);
@@ -324,13 +403,15 @@ public sealed partial class Esp32S3Bus : IXtensaBus
 
     public uint Read32(uint address)
     {
-        if (IsPeripheral(address))
-        {
-            if (0 != (address & 3)) throw new XtensaBusException(address);
-            return PeripheralRead(address);
-        }
+        if (IsPeripheral(address)) return 0 == (address & 3) ? PeripheralRead(address) : PeripheralPart(address, 4);
+        CheckInstructionBus(address, 4);
         if (Refuse(address)) return 0;
-        byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
+        byte[]? memory = Resolve(address, out int offset, out _);
+        if (null == memory)
+        {
+            Nothing(address);
+            return 0;
+        }
         if (memory.Length - 4 >= offset && 0xFFFC >= (offset & 0xFFFF))
             return BinaryPrimitives.ReadUInt32LittleEndian(memory.AsSpan(offset));
         return (uint)(Read8(address) | Read8(address + 1) << 8 | Read8(address + 2) << 16 | Read8(address + 3) << 24);
@@ -345,11 +426,12 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             PeripheralWrite(word, (PeripheralRead(word) & ~(0xFFu << shift)) | ((uint)value << shift));
             return;
         }
-        if (IsPeripheral(address)) throw new XtensaBusException(address, true);
+        if (IsPeripheral(address)) return;
+        CheckInstructionBus(address, 1, true);
         if (RefuseWrite(address)) return;
-        byte[] memory = Resolve(address, out int offset, out bool writable);
-        if (null == memory || !writable) throw new XtensaBusException(address, true);
-        memory[offset] = value;
+        byte[]? memory = Resolve(address, out int offset, out bool writable);
+        if (null != memory && writable) memory[offset] = value;
+        else Nothing(address, true);
     }
 
     public void Write16(uint address, ushort value)
@@ -361,6 +443,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             PeripheralWrite(word, (PeripheralRead(word) & ~(0xFFFFu << shift)) | ((uint)value << shift));
             return;
         }
+        CheckInstructionBus(address, 2, true);
         Write8(address, (byte)value);
         Write8(address + 1, (byte)(value >> 8));
     }
@@ -369,13 +452,17 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     {
         if (IsPeripheral(address))
         {
-            if (0 != (address & 3)) throw new XtensaBusException(address, true);
-            PeripheralWrite(address, value);
+            if (0 == (address & 3)) PeripheralWrite(address, value);
             return;
         }
+        CheckInstructionBus(address, 4, true);
         if (RefuseWrite(address)) return;
-        byte[] memory = Resolve(address, out int offset, out bool writable);
-        if (null == memory || !writable) throw new XtensaBusException(address, true);
+        byte[]? memory = Resolve(address, out int offset, out bool writable);
+        if (null == memory || !writable)
+        {
+            Nothing(address, true);
+            return;
+        }
         if (memory.Length - 4 >= offset && 0xFFFC >= (offset & 0xFFFF))
         {
             BinaryPrimitives.WriteUInt32LittleEndian(memory.AsSpan(offset), value);
@@ -387,7 +474,21 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     public uint Fetch(uint address)
     {
         if (Refuse(address)) throw new XtensaBusException(address) { Interrupts = true };
-        byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
+        byte[]? memory = Resolve(address, out int offset, out _);
+        if (IsData(address))
+        {
+            // The data bus holds no code: the core fetches zeros, which are ILL, and the cache reports an address that it does not
+            // map; from the caches' own addresses the fetch fails.
+            if (null == RunningCore || (DbusLow <= address && UnmappedDataLow > address)) throw new XtensaBusException(address);
+            Peripherals.Extmem.EntryFault(address, MmuInvalid, true);
+            InterruptsDirty = true;
+            return 0;
+        }
+        if (null == memory)
+        {
+            Nothing(address);
+            return 0;
+        }
         if (memory.Length - 4 >= offset && 0xFFFC >= (offset & 0xFFFF))
             return BinaryPrimitives.ReadUInt32LittleEndian(memory.AsSpan(offset));
         uint word = 0;
@@ -432,11 +533,12 @@ public sealed partial class Esp32S3Bus : IXtensaBus
 
     public bool TryMapData(uint address, out byte[] memory, out int offset, out uint start, out uint end, out bool writable)
     {
-        // The SRAM on its data bus; else the 64 KB page, which the flash and PSRAM map by and no other memory straddles.
+        // The SRAM on its data bus; else the 64 KB page, which the flash and PSRAM map by and no other memory straddles. The
+        // instruction bus is left to Read32 and the others, which check what it takes.
         bool sram = DramLow <= address && DramHigh > address;
         start = sram ? DramLow : address & ~(uint)(Page - 1);
         end = sram ? DramHigh : start + Page;
-        bool mapped = (DbusLow <= address && DbusHigh > address) || (IbusLow <= address && IbusHigh > address);
+        bool mapped = DbusLow <= address && DbusHigh > address;
         memory = [];
         offset = 0;
         writable = false;

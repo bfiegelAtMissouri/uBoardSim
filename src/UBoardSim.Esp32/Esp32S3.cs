@@ -117,7 +117,11 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// </summary>
     public void Reset(uint cause = RtcControl.ResetPowerOn)
     {
-        if (RtcControl.IsCpuReset(cause)) Bus.ResetCores(cause);
+        if (RtcControl.IsCpuReset(cause))
+        {
+            SaveProgramCounter();
+            Bus.ResetCores(cause);
+        }
         else Bus.Reset(cause);
         Bus.Peripherals.Rtc.ReleaseStalls();
         Array.Clear(ahead);
@@ -129,6 +133,13 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         ConnectConsoles();
         ++Resets;
         Rebooted?.Invoke();
+    }
+
+    // Assist Debug keeps where core 0 was at the reset, once the program (ESP-IDF's bootloader) has it record, and the ROM prints it.
+    void SaveProgramCounter()
+    {
+        const uint Enable = 0x600C_E048, Recording = 0x600C_E04C, RecordedPc = 0x600C_E05C;
+        if (0 != (Bus.Peripherals.Read32(Enable) & Bus.Peripherals.Read32(Recording) & 1)) Bus.Peripherals.Write32(RecordedPc, Cores[0].Pc);
     }
 
     /// <summary>Loads the mask ROM from Espressif's ROM ELF file (esp32s3_rev0_rom.elf from espressif/esp-rom-elfs):

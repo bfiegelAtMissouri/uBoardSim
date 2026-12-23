@@ -62,9 +62,9 @@ public sealed class RadioChip
 
     public static RadioChip Of(Esp32S3 chip) => new()
     {
-        Cores = Xtensa(chip.Cores, chip.Bus.Read8, chip.Bus.Write8),
-        Read8 = chip.Bus.Read8,
-        Write8 = chip.Bus.Write8,
+        Cores = Xtensa(chip.Cores, chip.Bus.HostRead8, chip.Bus.HostWrite8),
+        Read8 = chip.Bus.HostRead8,
+        Write8 = chip.Bus.HostWrite8,
         Mac = () => chip.Bus.Mac,
         Seconds = () => (double)chip.Cycles / Esp32S3Peripherals.CpuHz,
         OnReboot = action => chip.Rebooted += action,

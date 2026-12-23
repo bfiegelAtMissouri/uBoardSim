@@ -1,0 +1,354 @@
+region 00000000: instruction mode f, data mode f
+region 20000000: instruction mode 1, data mode 0
+region 40000000: instruction mode 1, data mode 1
+region 60000000: instruction mode 2, data mode 2
+region 80000000: instruction mode f, data mode f
+region a0000000: instruction mode f, data mode f
+region c0000000: instruction mode f, data mode f
+region e0000000: instruction mode f, data mode f
+null, load32 at 00000000: cause 28, address 00000000
+null, store32 at 00000000: cause 29, address 00000000
+null, jump at 00000000: cause 20, address 00000000, PC there
+a small address, load8 at 00000005: cause 28, address 00000005
+nothing, load32 at 20000000: 00000000
+nothing, store32 at 20000000: done
+nothing, jump at 20000000: cause 0, address 00000005, PC there
+nothing, load32 at 3b000000: 00000000
+nothing, store32 at 3b000000: done
+Guru Meditation Error: Core  / panic'ed (Cache error).
+MMU entry fault error
+PC      : 0x40378be6  PS      : 0x00060334
+PC      : 0x3b000000  PS      : 0x00060334
+Saved PC:0x4037b979
+nothing, load32 at 3fc00000: 00000000
+nothing, store32 at 3fc00000: done
+Guru Meditation Error: Core  / panic'ed (Cache error).
+MMU entry fault error
+PC      : 0x40378be6  PS      : 0x00060334
+PC      : 0x40374340  PS      : 0x00060334
+Saved PC:0x4037b979
+nothing, load32 at 3fd00000: 00000000
+nothing, store32 at 3fd00000: done
+Guru Meditation Error: Core  / panic'ed (Cache error).
+MMU entry fault error
+PC      : 0x40378be6  PS      : 0x00060334
+PC      : 0x40374340  PS      : 0x00060334
+Saved PC:0x4037b979
+nothing, load32 at 3ff80000: 00000000
+nothing, store32 at 3ff80000: done
+Guru Meditation Error: Core  / panic'ed (Cache error).
+MMU entry fault error
+PC      : 0x40378be6  PS      : 0x00060334
+PC      : 0x40374340  PS      : 0x00060334
+Saved PC:0x4037b979
+nothing, load32 at 40060000: 00000000
+nothing, store32 at 40060000: done
+nothing, jump at 40060000: cause 0, address 00000000, PC there
+nothing, load32 at 40300000: 00000000
+nothing, store32 at 40300000: done
+nothing, jump at 40300000: cause 0, address 00000000, PC there
+nothing, load32 at 403e0000: 00000000
+nothing, store32 at 403e0000: done
+nothing, jump at 403e0000: cause 0, address 00000000, PC there
+nothing, load32 at 44000000: 00000000
+nothing, store32 at 44000000: done
+nothing, jump at 44000000: cause 0, address 00000000, PC there
+nothing, load32 at 50002000: 00000000
+nothing, jump at 50002000: cause 0, address 00000000, PC there
+nothing, load32 at 600fe000: 3fc9b338
+nothing, load32 at 600ff000: efbb3e3f
+nothing, load32 at 60100000: 00000000
+nothing, jump at 60100000: cause 0, address 00000000, PC there
+nothing, load32 at 61000000: 00000000
+nothing, jump at 61000000: cause 0, address 00000000, PC there
+nothing, load32 at 70000000: 00000000
+nothing, store32 at 70000000: done
+nothing, jump at 70000000: cause 0, address 00000000, PC there
+nothing, load32 at 80000000: cause 28, address 80000000
+nothing, store32 at 80000000: cause 29, address 80000000
+nothing, jump at 80000000: cause 20, address 80000000, PC there
+nothing, load32 at c0000000: cause 28, address c0000000
+nothing, store32 at c0000000: cause 29, address c0000000
+nothing, jump at c0000000: cause 20, address c0000000, PC there
+nothing, load32 at fffffff0: cause 28, address fffffff0
+nothing, store32 at fffffff0: cause 29, address fffffff0
+nothing, jump at fffffff0: cause 20, address fffffff0, PC there
+code in SRAM, load8 at 40377ec4: cause 3, address 40377ec4
+code in SRAM, load16 at 40377ec4: cause 3, address 40377ec4
+code in SRAM, load32 at 40377ec4: done
+code in SRAM, unaligned, load32 at 40377ec5: cause 9, address 40377ec5
+SRAM0, load8 at 40374000: cause 3, address 40374000
+SRAM0, load16 at 40374000: cause 3, address 40374000
+SRAM0, load32 at 40374000: done
+the ROM's code, load8 at 40000400: cause 3, address 40000400
+the ROM's code, load16 at 40000400: cause 3, address 40000400
+the ROM's code, load32 at 40000400: 00001406
+the ROM's code, store8 at 40000400: cause 3, address 40000400
+the ROM's code, store16 at 40000400: cause 3, address 40000400
+the ROM's code, store32 at 40000400: done
+the ROM's data, load8 at 3ff00000: 00000000
+the ROM's data, load16 at 3ff00000: 0000a200
+the ROM's data, load32 at 3ff00000: 0102a200
+the ROM's data, store8 at 3ff00000: done
+the ROM's data, store16 at 3ff00000: done
+the ROM's data, store32 at 3ff00000: done
+code in flash, load8 at 420021b8: cause 3, address 420021b8
+code in flash, load16 at 420021b8: cause 3, address 420021b8
+code in flash, load32 at 420021b8: done
+constant in flash, unaligned, load32 at 3c03a05d: e6123456
+data in SRAM, unaligned, load16 at 3fc95401: 00002211
+data in SRAM, unaligned, load16 at 3fc95403: 00004433
+data in SRAM, unaligned, load32 at 3fc95402: 55443322
+data in SRAM, unaligned, store32 at 3fc95402: done
+RTC slow memory, load8 at 50000200: 00000000
+RTC slow memory, load16 at 50000200: 00001100
+RTC slow memory, load32 at 50000200: 33221100
+RTC slow memory, unaligned, load32 at 50000201: 44332211
+Guru Meditation Error: Core  / panic'ed (Cache error).
+MMU entry fault error
+PC      : 0x40378be6  PS      : 0x00060334
+PC      : 0x40385166  PS      : 0x00060334
+Saved PC:0x4037b979
+constant in flash, jump at 3c03a05c: cause 2, address 3c03a05c, PC there
+nothing, load8 at 44000000: 00000000
+nothing, load8 at 40060000: cause 3, address 40060000
+nothing, store8 at 44000000: done
+nothing, store8 at 20000000: done
+code in SRAM, unaligned, load16 at 40377ec5: cause 9, address 40377ec5
+code in SRAM, unaligned, load16 at 40377ec7: cause 9, address 40377ec7
+code in flash, unaligned, load32 at 420021b9: cause 9, address 420021b9
+the ROM's code, unaligned, store32 at 40000401: cause 9, address 40000401
+the peripherals, jump at 60100000: cause 0, address 40000401, PC there
+a jump to data that is no address of the flash, jump at 3e000000: cause 2, address 3e000000, PC there
+the unmapped end of the flash's data window, jump at 3dff0000: cause 2, address 3dff0000, PC there
+nothing, load8 at 61000000: 00000000
+RTC fast memory, load8 at 600fe000: done
+RTC fast memory, load16 at 600fe000: done
+RTC fast memory, load32 at 600fe000: done
+a word in IRAM, store8 at 40388e00: cause 3, address 40388e00
+  holds 11223344 11223344
+a word in IRAM, store8 at 40388e01: cause 3, address 40388e01
+  holds 11223344 11223344
+a word in IRAM, store16 at 40388e00: cause 3, address 40388e00
+  holds 11223344 11223344
+a word in IRAM, store16 at 40388e01: cause 9, address 40388e01
+  holds 11223344 11223344
+a word in IRAM, store32 at 40388e00: done
+  holds a5a5a5a5 11223344
+a word in IRAM, store32 at 40388e01: cause 9, address 40388e01
+  holds 11223344 11223344
+a word in IRAM, swap32 at 40388e00: cause 3, address 40388e00
+  holds 11223344 11223344
+a word in IRAM, swap32 at 40388e01: cause 9, address 40388e01
+  holds 11223344 11223344
+data in SRAM, swap32 at 3fc95400: done
+data in SRAM, unaligned, swap32 at 3fc95402: cause 9, address 3fc95402
+RTC slow memory, swap32 at 50000200: done
+constant in flash, swap32 at 3c03a05c: done
+RTC_CNTL_STORE1, load8 at 60008054: 00000000
+RTC_CNTL_STORE1, load8 at 60008055: 00000000
+RTC_CNTL_STORE1, load8 at 60008056: 00000000
+RTC_CNTL_STORE1, load8 at 60008057: 00000000
+RTC_CNTL_STORE1, load16 at 60008054: 00000000
+RTC_CNTL_STORE1, load16 at 60008055: 00002233
+RTC_CNTL_STORE1, load16 at 60008056: 00000000
+RTC_CNTL_STORE1, load16 at 60008057: 00000081
+RTC_CNTL_STORE1, load32 at 60008054: 81223344
+RTC_CNTL_STORE1, load32 at 60008055: 00812233
+RTC_CNTL_STORE1, load32 at 60008056: 00008122
+RTC_CNTL_STORE1, load32 at 60008057: 00000081
+RTC_CNTL_STORE1, store8 at 60008054: done
+  holds 81223344
+RTC_CNTL_STORE1, store8 at 60008055: done
+  holds 81223344
+RTC_CNTL_STORE1, store8 at 60008056: done
+  holds 81223344
+RTC_CNTL_STORE1, store8 at 60008057: done
+  holds 81223344
+RTC_CNTL_STORE1, store16 at 60008054: done
+  holds 81223344
+RTC_CNTL_STORE1, store16 at 60008055: done
+  holds 81223344
+RTC_CNTL_STORE1, store16 at 60008056: done
+  holds 81223344
+RTC_CNTL_STORE1, store32 at 60008054: done
+  holds a5a5a5a5
+RTC_CNTL_STORE1, swap32 at 60008054: done
+  holds 81223344
+GPIO_FUNC47_OUT_SEL_CFG, load8 at 60004610: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load8 at 60004611: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load8 at 60004612: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load8 at 60004613: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load16 at 60004610: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load16 at 60004611: 00000001
+GPIO_FUNC47_OUT_SEL_CFG, load16 at 60004612: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load16 at 60004613: 00000000
+GPIO_FUNC47_OUT_SEL_CFG, load32 at 60004610: 00000101
+GPIO_FUNC47_OUT_SEL_CFG, load32 at 60004611: 00000001
+GPIO_FUNC47_OUT_SEL_CFG, load32 at 60004612: 01000000
+GPIO_FUNC47_OUT_SEL_CFG, load32 at 60004613: 00010000
+GPIO_FUNC47_OUT_SEL_CFG, store8 at 60004610: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store8 at 60004611: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store8 at 60004612: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store8 at 60004613: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store16 at 60004610: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store16 at 60004611: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store16 at 60004612: done
+  holds 00000101
+GPIO_FUNC47_OUT_SEL_CFG, store32 at 60004610: done
+  holds 000005a5
+GPIO_FUNC47_OUT_SEL_CFG, swap32 at 60004610: done
+  holds 00000101
+GPSPI3_W0, load8 at 60025098: 00000000
+GPSPI3_W0, load8 at 60025099: 00000000
+GPSPI3_W0, load8 at 6002509a: 00000000
+GPSPI3_W0, load8 at 6002509b: 00000000
+GPSPI3_W0, load16 at 60025098: 00000000
+GPSPI3_W0, load16 at 60025099: 00002233
+GPSPI3_W0, load16 at 6002509a: 00000000
+GPSPI3_W0, load16 at 6002509b: 00000081
+GPSPI3_W0, load32 at 60025098: 81223344
+GPSPI3_W0, load32 at 60025099: 00812233
+GPSPI3_W0, load32 at 6002509a: 00008122
+GPSPI3_W0, load32 at 6002509b: 00000081
+GPSPI3_W0, store8 at 60025098: done
+  holds 81223344
+GPSPI3_W0, store8 at 60025099: done
+  holds 81223344
+GPSPI3_W0, store8 at 6002509a: done
+  holds 81223344
+GPSPI3_W0, store8 at 6002509b: done
+  holds 81223344
+GPSPI3_W0, store16 at 60025098: done
+  holds 81223344
+GPSPI3_W0, store16 at 60025099: done
+  holds 81223344
+GPSPI3_W0, store16 at 6002509a: done
+  holds 81223344
+GPSPI3_W0, store32 at 60025098: done
+  holds a5a5a5a5
+GPSPI3_W0, swap32 at 60025098: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, load8 at 60016080: 00000000
+RMT_CH0CARRIER_DUTY, load8 at 60016081: 00000000
+RMT_CH0CARRIER_DUTY, load8 at 60016082: 00000000
+RMT_CH0CARRIER_DUTY, load8 at 60016083: 00000000
+RMT_CH0CARRIER_DUTY, load16 at 60016080: 00000000
+RMT_CH0CARRIER_DUTY, load16 at 60016081: 00002233
+RMT_CH0CARRIER_DUTY, load16 at 60016082: 00000000
+RMT_CH0CARRIER_DUTY, load16 at 60016083: 00004081
+RMT_CH0CARRIER_DUTY, load32 at 60016080: 81223344
+RMT_CH0CARRIER_DUTY, load32 at 60016081: 40812233
+RMT_CH0CARRIER_DUTY, load32 at 60016082: 00408122
+RMT_CH0CARRIER_DUTY, load32 at 60016083: 40004081
+RMT_CH0CARRIER_DUTY, store8 at 60016080: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store8 at 60016081: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store8 at 60016082: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store8 at 60016083: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store16 at 60016080: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store16 at 60016081: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store16 at 60016082: done
+  holds 81223344
+RMT_CH0CARRIER_DUTY, store32 at 60016080: done
+  holds a5a5a5a5
+RMT_CH0CARRIER_DUTY, swap32 at 60016080: done
+  holds 81223344
+AES_TEXT_IN_0, load8 at 6003a020: 00000000
+AES_TEXT_IN_0, load8 at 6003a021: 00000000
+AES_TEXT_IN_0, load8 at 6003a022: 00000000
+AES_TEXT_IN_0, load8 at 6003a023: 00000000
+AES_TEXT_IN_0, load16 at 6003a020: 00000000
+AES_TEXT_IN_0, load16 at 6003a021: 00002233
+AES_TEXT_IN_0, load16 at 6003a022: 00000000
+AES_TEXT_IN_0, load16 at 6003a023: 00000081
+AES_TEXT_IN_0, load32 at 6003a020: 81223344
+AES_TEXT_IN_0, load32 at 6003a021: 00812233
+AES_TEXT_IN_0, load32 at 6003a022: 00008122
+AES_TEXT_IN_0, load32 at 6003a023: 00000081
+AES_TEXT_IN_0, store8 at 6003a020: done
+  holds 81223344
+AES_TEXT_IN_0, store8 at 6003a021: done
+  holds 81223344
+AES_TEXT_IN_0, store8 at 6003a022: done
+  holds 81223344
+AES_TEXT_IN_0, store8 at 6003a023: done
+  holds 81223344
+AES_TEXT_IN_0, store16 at 6003a020: done
+  holds 81223344
+AES_TEXT_IN_0, store16 at 6003a021: done
+  holds 81223344
+AES_TEXT_IN_0, store16 at 6003a022: done
+  holds 81223344
+AES_TEXT_IN_0, store32 at 6003a020: done
+  holds a5a5a5a5
+AES_TEXT_IN_0, swap32 at 6003a020: done
+  holds 81223344
+SHA_M_0, load8 at 6003b080: 00000000
+SHA_M_0, load8 at 6003b081: 00000000
+SHA_M_0, load8 at 6003b082: 00000000
+SHA_M_0, load8 at 6003b083: 00000000
+SHA_M_0, load16 at 6003b080: 00000000
+SHA_M_0, load16 at 6003b081: 00002233
+SHA_M_0, load16 at 6003b082: 00000000
+SHA_M_0, load16 at 6003b083: 00000081
+SHA_M_0, load32 at 6003b080: 81223344
+SHA_M_0, load32 at 6003b081: 00812233
+SHA_M_0, load32 at 6003b082: 00008122
+SHA_M_0, load32 at 6003b083: 00000081
+SHA_M_0, store8 at 6003b080: done
+  holds 81223344
+SHA_M_0, store8 at 6003b081: done
+  holds 81223344
+SHA_M_0, store8 at 6003b082: done
+  holds 81223344
+SHA_M_0, store8 at 6003b083: done
+  holds 81223344
+SHA_M_0, store16 at 6003b080: done
+  holds 81223344
+SHA_M_0, store16 at 6003b081: done
+  holds 81223344
+SHA_M_0, store16 at 6003b082: done
+  holds 81223344
+SHA_M_0, store32 at 6003b080: done
+  holds a5a5a5a5
+SHA_M_0, swap32 at 6003b080: done
+  holds 81223344
+division by zero: 1 fault, cause 6
+ILL: 1 fault, cause 0
+a store watchpoint
+Guru Meditation Error: Core  1 panic'ed (Unhandled debug exception).
+Debug exception reason: Watchpoint 0 triggered
+PC      : 0x42001fe0  PS      : 0x00060336
+Saved PC:0x40378be6
+start 1
+a load watchpoint
+Guru Meditation Error: Core  1 panic'ed (Unhandled debug exception).
+Debug exception reason: Stack canary watchpoint triggered (loopTask)
+PC      : 0x42001fd9  PS      : 0x00060336
+Saved PC:0x40378be6
+start 2
+a breakpoint
+Guru Meditation Error: Core  1 panic'ed (Unhandled debug exception).
+Debug exception reason: HwBreakpoint
+PC      : 0x42001fd0  PS      : 0x00060336
+Saved PC:0x40378be6
+start 3
+a stack that overflows
+Guru Meditation Error: Core  1 panic'ed (Unhandled debug exception).
+Debug exception reason: Stack canary watchpoint triggered (overflow)
+PC      : 0x42001ffb  PS      : 0x00060036
+Saved PC:0x40378be6
+start 4
+end

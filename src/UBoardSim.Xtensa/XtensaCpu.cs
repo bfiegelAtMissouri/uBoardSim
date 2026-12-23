@@ -41,13 +41,15 @@ public sealed partial class XtensaCpu
     public const int Level1InterruptCause = 4;
     public const int AllocaCause = 5;
     public const int IntegerDivideByZeroCause = 6;
+    public const int LoadStoreAlignmentCause = 9;
+    public const int InstructionFetchProhibitedCause = 20;
     public const int LoadProhibitedCause = 28;
     public const int StoreProhibitedCause = 29;
     public const int Coprocessor0DisabledCause = 32;
 
     // Special register numbers.
     public const int LBEG = 0, LEND = 1, LCOUNT = 2, SAR = 3, BR = 4, LITBASE = 5, SCOMPARE1 = 12, ACCLO = 16,
-        ACCHI = 17, M0 = 32, WINDOWBASE = 72, WINDOWSTART = 73, ATOMCTL = 99, MEMCTL = 97, CONFIGID0 = 176, CONFIGID1 = 208, ICOUNTLEVEL = 237, EPC1 = 177, DEPC = 192, EPS2 = 194,
+        ACCHI = 17, M0 = 32, WINDOWBASE = 72, WINDOWSTART = 73, ATOMCTL = 99, MEMCTL = 97, IBREAKENABLE = 96, IBREAKA0 = 128, DBREAKA0 = 144, DBREAKC0 = 160, CONFIGID0 = 176, CONFIGID1 = 208, ICOUNTLEVEL = 237, EPC1 = 177, DEPC = 192, EPS2 = 194,
         EXCSAVE1 = 209, CPENABLE = 224, INTERRUPT = 226, INTCLEAR = 227, INTENABLE = 228, PS = 230, VECBASE = 231,
         EXCCAUSE = 232, DEBUGCAUSE = 233, CCOUNT = 234, PRID = 235, EXCVADDR = 238, CCOMPARE0 = 240;
 
@@ -194,6 +196,8 @@ public sealed partial class XtensaCpu
         uint prid = specialRegisters[PRID];
         Array.Clear(physical);
         Array.Clear(specialRegisters);
+        BreakpointsChanged();
+        WatchpointsChanged();
         Array.Clear(userRegisters);
         Array.Clear(floatRegisters);
         Array.Clear(qRegisters);
@@ -317,6 +321,14 @@ public sealed partial class XtensaCpu
             case VECBASE: specialRegisters[sr] = value & ~0x3FFu; break;
             case EXCCAUSE: specialRegisters[sr] = value & 0x3F; break;
             case ICOUNTLEVEL: specialRegisters[sr] = value & 0xF; break;
+            case IBREAKENABLE: case IBREAKA0: case IBREAKA0 + 1:
+                specialRegisters[sr] = IBREAKENABLE == sr ? value & 3 : value;
+                BreakpointsChanged();
+                break;
+            case DBREAKA0: case DBREAKA0 + 1: case DBREAKC0: case DBREAKC0 + 1:
+                specialRegisters[sr] = value;
+                WatchpointsChanged();
+                break;
             case PRID: case CONFIGID0: case CONFIGID1: case DEBUGCAUSE: break;
             default: specialRegisters[sr] = value; break;
         }
@@ -482,11 +494,13 @@ public sealed partial class XtensaCpu
         GeneralException(cause);
     }
 
-    /// <summary>Takes the debug exception (for BREAK) if PS.INTLEVEL is below the debug level.</summary>
+    bool CanDebug => DebugLevel > (specialRegisters[PS] & PsIntLevel);
+
+    /// <summary>Takes the debug exception if PS.INTLEVEL is below the debug level.</summary>
     void DebugException(uint cause)
     {
         uint ps = specialRegisters[PS];
-        if (DebugLevel <= (ps & PsIntLevel)) return;
+        if (!CanDebug) return;
         specialRegisters[DEBUGCAUSE] = cause;
         specialRegisters[EPC1 + DebugLevel - 1] = Pc;
         specialRegisters[EPS2 + DebugLevel - 2] = ps;
@@ -539,8 +553,9 @@ public sealed partial class XtensaCpu
                 // bus holds, which is no instruction.
                 bool waitsForInterrupt = error.Interrupts && refusedFetch != Pc;
                 refusedFetch = waitsForInterrupt ? Pc : NoLine;
-                if (error.Interrupts && !waitsForInterrupt) GeneralException(IllegalInstructionCause);
-                else if (!waitsForInterrupt) GeneralException(fetching ? InstructionFetchErrorCause : error.Write ? StoreProhibitedCause : LoadProhibitedCause,
+                if (error.Watchpoint is int watchpoint) DebugException(DebugCauseWatchpoint | (uint)watchpoint << 8);
+                else if (error.Interrupts && !waitsForInterrupt) GeneralException(IllegalInstructionCause);
+                else if (!waitsForInterrupt) GeneralException(error.Cause ?? (fetching ? InstructionFetchErrorCause : error.Write ? StoreProhibitedCause : LoadProhibitedCause),
                     fetching ? Pc : error.Address);
                 fetching = false;
                 waited = 0;
@@ -578,8 +593,15 @@ public sealed partial class XtensaCpu
                             traits = entry.Traits;
                         }
                         if (0 != (traits & (InstructionTraits.Stops | InstructionTraits.Hooked))) stopAt = 0;
-                        if (0 != (traits & InstructionTraits.Hooked) && hooks!.TryGetValue(pc, out var hook) && hook(this))
+                        if (0 != (traits & InstructionTraits.Hooked) && true == hooks?.TryGetValue(pc, out var hook) && hook(this))
                         {
+                            taken = 1;
+                            ++cycles;
+                            break;
+                        }
+                        if (0 != (traits & InstructionTraits.Hooked) && IsBreakpoint(pc) && CanDebug)
+                        {
+                            DebugException(DebugCauseBreakpoint);
                             taken = 1;
                             ++cycles;
                             break;
@@ -627,8 +649,101 @@ public sealed partial class XtensaCpu
         hooks ??= [];
         if (null == hook) hooks.Remove(address);
         else hooks[address] = hook;
+        ForgetInstructions();
+    }
+
+    void ForgetInstructions()
+    {
         Array.Clear(codeLines);
         scratch.Start = NoLine;
+    }
+
+    // ------------------------------------------------------------------------------------------------ Debug option
+
+    // DEBUGCAUSE's bits for a match of IBREAKA, and of DBREAKA, whose number is in bits 8 to 11.
+    const uint DebugCauseBreakpoint = 1 << 1, DebugCauseWatchpoint = 1 << 2;
+
+    // DBREAKC: the accesses that match, and the address bits compared, of the low 6.
+    const uint WatchStores = 1u << 31, WatchLoads = 1u << 30, WatchMask = 0x3F;
+
+    bool IsBreakpoint(uint pc) => (0 != (specialRegisters[IBREAKENABLE] & 1) && pc == specialRegisters[IBREAKA0])
+        || (0 != (specialRegisters[IBREAKENABLE] & 2) && pc == specialRegisters[IBREAKA0 + 1]);
+
+    uint breakpointsMarked;
+
+    // The decoded instructions carry the breakpoints as they do the host's hooks.
+    void BreakpointsChanged()
+    {
+        uint enabled = specialRegisters[IBREAKENABLE];
+        if (0 == (enabled | breakpointsMarked)) return;
+        breakpointsMarked = enabled;
+        ForgetInstructions();
+    }
+
+    // The addresses where a store of up to 4 bytes could reach a watchpoint, and whether a watchpoint waits for loads: then the
+    // core takes every load through the bus.
+    uint watchedFirst, watchedSpan;
+    bool watchesLoads;
+
+    static (uint First, uint Size) WatchedBytes(uint address, uint control)
+    {
+        uint size = (~control & WatchMask) + 1;
+        return (address & ~(size - 1), size);
+    }
+
+    void WatchpointsChanged()
+    {
+        uint first = uint.MaxValue, last = 0;
+        bool watchedLoads = watchesLoads;
+        watchesLoads = false;
+        for (int n = 0; 2 > n; ++n)
+        {
+            uint control = specialRegisters[DBREAKC0 + n];
+            if (0 != (control & WatchLoads)) watchesLoads = true;
+            if (0 == (control & WatchStores)) continue;
+            var (start, size) = WatchedBytes(specialRegisters[DBREAKA0 + n], control);
+            first = Math.Min(first, start - Math.Min(start, 3));
+            last = Math.Max(last, start + (size - 1));
+        }
+        watchedFirst = first;
+        watchedSpan = last >= first ? last - first + 1 : 0;
+        if (watchesLoads != watchedLoads) ForgetData();
+    }
+
+    // Before a load or store: its watchpoint's debug exception.
+    void CheckWatchpoints(uint address, uint size, bool write)
+    {
+        if (!CanDebug) return;
+        for (int n = 0; 2 > n; ++n)
+        {
+            uint control = specialRegisters[DBREAKC0 + n];
+            if (0 == (control & (write ? WatchStores : WatchLoads))) continue;
+            var (first, watched) = WatchedBytes(specialRegisters[DBREAKA0 + n], control);
+            if (address - first < watched || first - address < size) throw new XtensaBusException(address, write) { Watchpoint = n };
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ Region protection
+
+    // Each 512 MB of the address space has a 4-bit mode for instructions and one for data. The one that ESP-IDF gives the regions
+    // with nothing in them allows no access; the others differ in what a cache would do, and take every access here.
+    const uint NoAccess = 15;
+
+    readonly uint[] instructionRegionModes = [2, 2, 2, 2, 2, 2, 2, 2], dataRegionModes = [2, 2, 2, 2, 2, 2, 2, 2];
+
+    uint ReadTlb(uint address, bool instruction, bool attributes) =>
+        (address & 0xE000_0000) | (attributes ? (instruction ? instructionRegionModes : dataRegionModes)[address >> 29] : 0);
+
+    void WriteTlb(uint address, uint value, bool instruction)
+    {
+        (instruction ? instructionRegionModes : dataRegionModes)[address >> 29] = value & 0xF;
+        InvalidateCode();
+    }
+
+    void CheckRegion(uint address, bool write)
+    {
+        if (NoAccess == dataRegionModes[address >> 29])
+            throw new XtensaBusException(address, write) { Cause = write ? StoreProhibitedCause : LoadProhibitedCause };
     }
 
     /// <summary>
@@ -668,7 +783,7 @@ public sealed partial class XtensaCpu
 
     // The regions used last, and those of each 64 KB of the address space, by the low bits of its number.
     const int RegionSlots = 1024;
-    Region code = NoRegion, data = NoRegion;
+    Region code = NoRegion, data = NoRegion, literals = NoRegion;
     readonly Region[] codeRegions = NewRegions(), dataRegions = NewRegions();
 
     static Region[] NewRegions()
@@ -697,7 +812,7 @@ public sealed partial class XtensaCpu
     /// <summary>The bus's mapping of code changed: the core stops fetching from the regions it holds.</summary>
     public void InvalidateCode()
     {
-        code = NoRegion;
+        code = literals = NoRegion;
         Array.Fill(codeRegions, NoRegion);
         ForgetData();
     }
@@ -714,6 +829,7 @@ public sealed partial class XtensaCpu
         ref var slot = ref Slot(dataRegions, address);
         if (address - slot.Start >= slot.Span)
         {
+            if (watchesLoads || NoAccess == dataRegionModes[address >> 29]) return false;
             if (!bus.TryMapData(address, out var memory, out int offset, out uint start, out uint end, out bool writable) || 4 > end - start) return false;
             slot = new(memory, offset, start, end - start - 3, writable, true == Timing?.IsCached(start));
         }
@@ -733,43 +849,81 @@ public sealed partial class XtensaCpu
             return true;
         }
         stopAt = 0;
+        CheckRegion(address, write);
         if (write) SlowWrite(address);
         else SlowRead(address);
         return false;
     }
 
-    uint Load32(uint address) => IsDirect(address, false) ? Unsafe.ReadUnaligned<uint>(ref Data(address)) : bus.Read32(address);
+    uint Load32(uint address) => IsDirect(address, false) ? Unsafe.ReadUnaligned<uint>(ref Data(address)) : BusLoad32(address);
 
-    ushort Load16(uint address) => IsDirect(address, false) ? Unsafe.ReadUnaligned<ushort>(ref Data(address)) : bus.Read16(address);
+    ushort Load16(uint address) => IsDirect(address, false) ? Unsafe.ReadUnaligned<ushort>(ref Data(address)) : BusLoad16(address);
 
-    byte Load8(uint address) => IsDirect(address, false) ? Data(address) : bus.Read8(address);
+    byte Load8(uint address) => IsDirect(address, false) ? Data(address) : BusLoad8(address);
 
-    // A literal of code in internal memory comes with the code's fetches.
+    uint BusLoad32(uint address)
+    {
+        if (watchesLoads) CheckWatchpoints(address, 4, false);
+        return bus.Read32(address);
+    }
+
+    ushort BusLoad16(uint address)
+    {
+        if (watchesLoads) CheckWatchpoints(address, 2, false);
+        return bus.Read16(address);
+    }
+
+    byte BusLoad8(uint address)
+    {
+        if (watchesLoads) CheckWatchpoints(address, 1, false);
+        return bus.Read8(address);
+    }
+
+    // A literal is in the memory that holds the code, and comes with the code's fetches from internal memory.
     uint LoadLiteral(uint address)
     {
-        if (address - data.Start >= data.Span && !FindData(address))
+        if (address - literals.Start >= literals.Span && !FindLiterals(address))
         {
             stopAt = 0;
+            CheckRegion(address, false);
             return bus.Read32(address);
         }
-        if (data.Cached) UseDataLine(address, false);
-        return Unsafe.ReadUnaligned<uint>(ref Data(address));
+        if (literals.Cached) UseDataLine(address, false);
+        return Unsafe.ReadUnaligned<uint>(ref literals.At(address));
+    }
+
+    bool FindLiterals(uint address)
+    {
+        ref var slot = ref Slot(codeRegions, address);
+        if (address - slot.Start >= slot.Span && !MapCode(address, ref slot)) return false;
+        literals = slot;
+        return address - literals.Start < literals.Span;
+    }
+
+    bool MapCode(uint address, ref Region slot)
+    {
+        if (!bus.TryMapCode(address, out var memory, out int offset, out uint start, out uint end) || 4 > end - start) return false;
+        slot = new(memory, offset, start, end - start - 3, false, true == Timing?.IsCached(start));
+        return true;
     }
 
     void Store32(uint address, uint value)
     {
+        if (address - watchedFirst < watchedSpan) CheckWatchpoints(address, 4, true);
         if (IsDirect(address, true)) Unsafe.WriteUnaligned(ref Data(address), value);
         else bus.Write32(address, value);
     }
 
     void Store16(uint address, ushort value)
     {
+        if (address - watchedFirst < watchedSpan) CheckWatchpoints(address, 2, true);
         if (IsDirect(address, true)) Unsafe.WriteUnaligned(ref Data(address), value);
         else bus.Write16(address, value);
     }
 
     void Store8(uint address, byte value)
     {
+        if (address - watchedFirst < watchedSpan) CheckWatchpoints(address, 1, true);
         if (IsDirect(address, true)) Data(address) = value;
         else bus.Write8(address, value);
     }
@@ -788,10 +942,10 @@ public sealed partial class XtensaCpu
         if (pc - slot.Start >= slot.Span)
         {
             fetching = true;
+            if (NoAccess == instructionRegionModes[pc >> 29]) throw new XtensaBusException(pc) { Cause = InstructionFetchProhibitedCause };
             fetchedWord = bus.Fetch(pc);
             fetching = false;
-            if (!bus.TryMapCode(pc, out var memory, out int offset, out uint start, out uint end) || 4 > end - start) return null;
-            slot = new(memory, offset, start, end - start - 3, false, true == Timing?.IsCached(start));
+            if (!MapCode(pc, ref slot)) return null;
         }
         code = slot;
         return pc - code.Start < code.Span ? code : null;
@@ -810,7 +964,7 @@ public sealed partial class XtensaCpu
         /// <summary>It can let an interrupt in, move a timer, or make the core wait, or the program changed code before it (ISYNC).
         /// </summary>
         Stops = 2,
-        /// <summary>The host has a hook at its address.</summary>
+        /// <summary>The host has a hook at its address, or the program a breakpoint.</summary>
         Hooked = 4,
         /// <summary>The line does not hold it decoded yet.</summary>
         Undecoded = 8,
@@ -984,7 +1138,7 @@ public sealed partial class XtensaCpu
     ref DecodedInstruction AddDecoded(CodeLine line, uint pc, uint word)
     {
         ref var entry = ref line.Add(pc, in Decoded(word));
-        if (true == hooks?.ContainsKey(pc)) entry.Traits |= InstructionTraits.Hooked;
+        if (true == hooks?.ContainsKey(pc) || IsBreakpoint(pc)) entry.Traits |= InstructionTraits.Hooked;
         entry.WordFetch = 4 < (pc & 3) + (uint)entry.Instruction.Length ? FetchWait.AfterJump | FetchWait.AfterLiteral
             : 0 == (pc & 3) ? FetchWait.AfterLiteral : FetchWait.None;
         return ref entry;

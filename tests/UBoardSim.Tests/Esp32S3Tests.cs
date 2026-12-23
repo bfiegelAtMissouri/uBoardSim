@@ -693,7 +693,7 @@ public class Esp32S3Tests
         Assert.Equal(0x5A, chip.Bus.Read8(0x3C001234));
         Assert.Equal(0xA55Au, chip.Bus.Read16(0x42051234));
         Assert.Throws<UBoardSim.Xtensa.XtensaBusException>(() => chip.Bus.Write8(0x3C001234, 0));
-        Assert.Throws<UBoardSim.Xtensa.XtensaBusException>(() => chip.Bus.Read8(0x60000000));   // peripherals: 32-bit only
+        Assert.Equal(0, chip.Bus.Read8(0x60000000));   // a part of a peripheral register reads 0
     }
 
     [Fact(DisplayName = "ESP32-S3: the SHA accelerator gives the SHA-256 of \"abc\"")]

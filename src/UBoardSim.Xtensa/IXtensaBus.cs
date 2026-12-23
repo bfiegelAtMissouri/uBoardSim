@@ -18,6 +18,11 @@ public interface IXtensaBus
     void Write16(uint address, ushort value);
     void Write32(uint address, uint value);
 
+    /// <summary>Throws for an address where the core cannot exchange a word in one access (S32C1I).</summary>
+    void CheckExchange(uint address)
+    {
+    }
+
     /// <summary>The 4 bytes at <paramref name="address"/>, the first in bits 0 to 7 (an instruction is 2, 3, or 4 of
     /// them).</summary>
     uint Fetch(uint address);
@@ -68,4 +73,10 @@ public sealed class XtensaBusException(uint address, bool write = false)
 
     /// <summary>For an instruction fetch: the bus raises an interrupt, and the core takes no exception for the fetch.</summary>
     public bool Interrupts { get; init; }
+
+    /// <summary>The exception's cause (EXCCAUSE), or null for the cause of an address that the core may not reach.</summary>
+    public int? Cause { get; init; }
+
+    /// <summary>The number of the core's own watchpoint that the access reached, if one stopped it.</summary>
+    public int? Watchpoint { get; init; }
 }

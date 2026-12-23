@@ -1910,8 +1910,9 @@ repository.
   measurements, so they are approximate. Not modeled: the Wi-Fi radio (the MAC answers only what
   ESP-IDF waits for during start-up; see Wi-Fi and Bluetooth below); UHCI's FIFO timeouts (HUNG_CONF), beyond
   the RX_HUNG an incomplete packet raises; and the STATE0 values the chip showed for packet headers giving lengths
-  near 3000 bytes. Blocks not listed from 0x60000000 to 0x600CFFFF are register memory; the World Controller at
-  0x600D0000 is not mapped, and an access to it takes a LoadProhibited or StoreProhibited exception.
+  near 3000 bytes. Blocks not listed from 0x60000000 to 0x600CFFFF are register memory; an address with
+  nothing there, the World Controller's at 0x600D0000 among them, reads 0 and ignores writes, as on a Feather
+  (`tools/measurements/s3_faults`).
   `Esp32S3.ScheduleIn` runs an action at a time in emulated time, as a part driving a waveform on a pin does.
 - Reset: a software or watchdog reset the program requests, a wake from deep sleep, or `Esp32S3.Reset` (a board's reset
   button) resets the cores and all peripherals and boots the ROM again. A CPU reset (`esp_restart`,
@@ -2273,8 +2274,8 @@ the Wi-Fi bridge (`FirmwareHooks`) runs host code in place of a program's functi
   windows of 16, with the window overflow check, the overflow and underflow exceptions, ENTRY, RETW, MOVSP and its
   Alloca exception, and ROTW; zero-overhead loops; MUL16, MULL, MULUH, MULSH, and the 32-bit divides with their
   divide-by-zero exception; MIN and MAX, NSA, SEXT, CLAMPS, SALT; the boolean registers; MAC16 with its 40-bit
-  accumulator; S32C1I; L32R with LITBASE; the region protection TLB instructions (their modes are kept but accesses
-  are not checked); and single precision floating point with its coprocessor enable (CPENABLE bit 0).
+  accumulator; S32C1I; L32R with LITBASE; the region protection option, whose closed regions refuse a
+  core's accesses; the debug option's two breakpoints and two watchpoints, among them ESP-IDF's at the end of each stack; and single precision floating point with its coprocessor enable (CPENABLE bit 0).
 - Exceptions and interrupts: exception architecture 2 (the user, kernel, and double exception vectors, EPC1, DEPC,
   EXCCAUSE, and EXCVADDR); 32 interrupts at the ESP32-S3's levels and types (level, edge, software, timer, and the
   NMI) with PS.INTLEVEL, PS.EXCM, and INTENABLE; the high-priority interrupt levels 2 to 7 with EPCn and EPSn and
@@ -2671,6 +2672,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `Esp32C6TimingTests` | An ESP32-C6's instructions, branches, peripheral accesses, and cache misses, line by line against what an ESP32-C6 board printed for the same sketches |
 | `Esp32S3RegisterAuditTests` | An ESP32-S3's registers in 28 blocks, as a sketch finds them and after each peripheral's reset, against those a Feather ESP32-S3 TFT printed |
 | `Esp32S3SleepTests` | A sketch's light sleeps, deep sleep, and restart on a Feather ESP32-S3 TFT taking the times, and keeping or losing the memory and the pins' outputs, that the real board printed; random numbers that differ at every start |
+| `Esp32S3FaultTests` | A sketch's accesses to closed regions, to addresses with nothing there, to the instruction bus, and to parts of registers, and its store and load watchpoints, breakpoint, and stack overflow, each ending on a Feather ESP32-S3 TFT with the exception, value, and panic message that the real board printed |
 | `EspFlashTimeTests` | The flash of an ESP32-C3, C6, and S3: erases, writes, and reads against the times real boards printed; the write-enable latch, WIP, and a busy flash; and the time of SPI1's transactions |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (PINC6 reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone); OSCCAL loading the calibration byte at reset and moving the internal oscillator along the measured curve; DWEN making RESET the debugWIRE line; and OCDR's IDRD on the ATmega2560 |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |

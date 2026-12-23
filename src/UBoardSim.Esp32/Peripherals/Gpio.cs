@@ -500,7 +500,7 @@ public sealed partial class Gpio : EspDevice
                 }
                 else if (0x554 <= offset && 0x614 >= offset)
                 {
-                    FunctionOutSelect[(offset - 0x554) / 4] = value;
+                    FunctionOutSelect[(offset - 0x554) / 4] = value & 0xFFF;
                     routesChanged = true;
                 }
                 else ram.Set(offset, value);
