@@ -4,8 +4,9 @@
 namespace UBoardSim.Core.Peripherals;
 
 /// <summary>What a register that does not store all of its bits has: the bits an instruction can write (the others ignore the
-/// write), and its value after a reset where no peripheral gives it one.</summary>
-public readonly record struct AvrRegisterBits(byte Writable, byte AtReset = 0);
+/// write), its value after a reset where no peripheral gives it one, and, in a reserved register that stores nothing, the bits
+/// that always read 1.</summary>
+public readonly record struct AvrRegisterBits(byte Writable, byte AtReset = 0, byte FixedOnes = 0);
 
 /// <summary>The registers of each part that lack bits, by data address. A register that is not in a part's table has all
 /// eight, or its peripheral decides.</summary>
@@ -117,7 +118,7 @@ public static class AvrRegisterBitsConfigs
             [0x42] = new(0x0F), // EEARH
             [0x44] = new(0xF3), // TCCR0A
             [0x45] = new(0xCF), // TCCR0B
-            [0x52] = new(0x00), // reserved, 0x80 on the chip
+            [0x52] = new(0x00, FixedOnes: 0x80), // reserved
             [0x53] = new(0x0F), // SMCR
             [0x64] = new(0xEF), // PRR0
             [0x65] = new(0x3F), // PRR1

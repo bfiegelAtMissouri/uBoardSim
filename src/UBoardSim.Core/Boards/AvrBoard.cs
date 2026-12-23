@@ -229,6 +229,10 @@ public abstract class AvrBoard : IBoard, IAvrDebugTarget
         foreach (var (address, bits) in chip.RegisterBits)
         {
             Io[address].WritableBits = bits.Writable;
+            if (0 != bits.FixedOnes)
+            {
+                Io[address].OnRead(() => bits.FixedOnes);
+            }
         }
         Cpu = new AvrCpu(flash, Io)
         {

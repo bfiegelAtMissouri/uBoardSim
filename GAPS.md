@@ -173,8 +173,7 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   an ATtiny84A (`tools/measurements/t84_audit`, for the ATtiny24/44/84), an ATtiny85 (`tools/measurements/t85_audit`, for the
   ATtiny25/45/85), and an ATmega2560 (`tools/measurements/m2560_audit`) showed which bits of each register store a write. The
   ATmega48PA, 88PA, and 168PA are taken as the ATmega328P. The measured ATtiny85 is of a revision without BODS and BODSE; the
-  simulated one has them, as the datasheet gives the later revisions. The ATmega2560's reserved address 0x52 reads 0x80, and 0
-  here. RXB8 with an empty receive buffer was measured only before any character came. At the start of a program an
+  simulated one has them, as the datasheet gives the later revisions. RXB8 with an empty receive buffer was measured only before any character came. At the start of a program an
   ATmega328P's reserved addresses read the byte the bus last carried, where the simulator reads 0.
 
 ## Debugging

@@ -121,9 +121,8 @@ public class AvrRegisterBitsTests
             byte before = Read(board, address);
             var read = (WriteAndRead(board, address, Hex(match.Groups[3].Value)), WriteAndRead(board, address, 0));
             Write(board, address, before);
-            // ACO is the level on AIN1's open pin. ASSR's low five bits, read only, show the writes to Timer/Counter2 before it. 0x52's
-            // 0x80 is not simulated (GAPS.md, G24).
-            byte mask = address switch { 0x50 => 0xFF & ~ACO, 0x52 => 0x7F, 0xB6 => 0xE0, _ => 0xFF };
+            // ACO is the level on AIN1's open pin. ASSR's low five bits, read only, show the writes to Timer/Counter2 before it.
+            byte mask = address switch { 0x50 => 0xFF & ~ACO, 0xB6 => 0xE0, _ => 0xFF };
             Compare($"0x{address:X3} {match.Groups[2].Value}", (Hex(match.Groups[4].Value), Hex(match.Groups[5].Value)), read, mask);
         }
         AssertAllCompared(438);
