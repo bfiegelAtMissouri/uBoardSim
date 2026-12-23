@@ -1,0 +1,33 @@
+UartDetails
+XONs at 100000 baud, with RXD high
+  XON_THRESHOLD 0:
+  XON_THRESHOLD 1: -0.0 +5.9 -16.0 +45.9 -56.0 +86.0
+  XON_THRESHOLD 2: -0.0 +1.1 -11.1 +41.0 -51.1 +81.0
+  XON_THRESHOLD 5: -0.0 +30.1 -40.0 +70.0
+  looped back, XON_THRESHOLD 1: RXFIFO_CNT 1, with FORCE_XON 1
+  looped back, XON_THRESHOLD 2: RXFIFO_CNT 1, with FORCE_XON 1
+  looped back, XON_THRESHOLD 5: RXFIFO_CNT 1, with FORCE_XON 1
+RXFIFO_FULL at a threshold of 3
+  1 received: raw 0, cleared 0
+  2 received: raw 0, cleared 0
+  3 received: raw 1, cleared 1
+  4 received: raw 1, cleared 1
+  5 received: raw 1, cleared 1
+  4 left: raw 1, cleared 1
+  3 left: raw 1, cleared 1
+  2 left: raw 1, cleared 0
+  1 left: raw 0, cleared 0
+  0 left: raw 0, cleared 0
+Shortest low that makes the first data bit low, in CPU cycles
+  57600 baud, bit 4166, CLKDIV 00e0056c: high up to 6241, low from 6283
+  100000 baud, bit 2400, CLKDIV 00000320: high up to 3589, low from 3613
+  115200 baud, bit 2083, CLKDIV 007002b6: high up to 3103, low from 3127
+  250000 baud, bit 960, CLKDIV 00000140: high up to 1435, low from 1447
+  1000000 baud, bit 240, CLKDIV 00000050: high up to 355, low from 361
+  2000000 baud, bit 120, CLKDIV 00000028: high up to 175, low from 181
+Lows that start a frame, in CPU cycles
+  9600 baud, bit 25000: 250 fff 12733 ff
+  57600 baud, bit 4166: 13 fff 2107 ff
+  115200 baud, bit 2083: 13 fff 1063 ff
+  1000000 baud, bit 240: 13 fff 127 ff
+end

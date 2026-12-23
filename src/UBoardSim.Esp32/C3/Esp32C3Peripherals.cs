@@ -216,6 +216,13 @@ public sealed class Esp32C3Peripherals
             uart.ApbHz = () => ApbHz;
             uart.TxWatched = () => Gpio.Watched(signal);
             uart.TxChanged = age => Gpio.Report(signal, age);
+            // CTS and RTS have the number after RXD's and TXD's.
+            Gpio.ConnectSignal(signal + 1, () => uart.RtsLevel);
+            uart.CtsLine = () => Gpio.InputSignal(signal + 1);
+            uart.RtsChanged = () =>
+            {
+                if (Gpio.Watched(signal + 1)) Gpio.Report(signal + 1, 0);
+            };
         }
         Uart[0].RxLine = () => Gpio.InputSignal(Uart0Signal);
         Uart[1].RxLine = () => Gpio.InputSignal(Uart1Signal);

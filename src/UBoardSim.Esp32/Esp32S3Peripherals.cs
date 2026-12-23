@@ -33,7 +33,8 @@ public sealed class Esp32S3Peripherals
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
     /// <summary>UART0 to UART2, working on their lines in time.</summary>
-    public readonly Uart[] Uart = [new() { Timed = true }, new() { Timed = true }, new() { Timed = true }];
+    public readonly Uart[] Uart = [new() { Timed = true, Memory = (0x000, 0x200) }, new() { Timed = true, Memory = (0x080, 0x280) },
+        new() { Timed = true, Memory = (0x100, 0x300) }];
     public readonly UsbSerialJtag UsbSerialJtag = new(CpuHz);
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
@@ -217,6 +218,13 @@ public sealed class Esp32S3Peripherals
             uart.RxLine = () => Gpio.InputSignal(signal);
             uart.TxWatched = () => Gpio.Watched(signal);
             uart.TxChanged = age => Gpio.Report(signal, age);
+            // CTS and RTS have the number after RXD's and TXD's.
+            Gpio.ConnectSignal(signal + 1, () => uart.RtsLevel);
+            uart.CtsLine = () => Gpio.InputSignal(signal + 1);
+            uart.RtsChanged = () =>
+            {
+                if (Gpio.Watched(signal + 1)) Gpio.Report(signal + 1, 0);
+            };
         }
         // The I2C controllers' lines, open drain when the program sets PAD_DRIVER, as ESP-IDF does.
         for (int n = 0; I2c.Length > n; ++n)

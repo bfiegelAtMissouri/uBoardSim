@@ -872,12 +872,15 @@ measurement; the others follow from the manual and the headers.
   pins, with parity, frame, and break errors from the line. A Feather ESP32-S3 TFT and the simulator gave the same
   pins, registers, and data for UART1 at 9600 and 115200 baud reading its own TX back (tools/measurements/feather_bus);
   ten bytes and a flush took 35 us longer on the board at both rates, time the program spends outside the UART. Bytes a
-  board's window sends (`SendSerial`) still arrive at once. The receive and transmit FIFOs hold 128 bytes whatever
-  UART_MEM_CONF's RX_SIZE and TX_SIZE (section 26.2: 1024 bytes of RAM shared by the three UARTs' FIFOs). TX_IDLE_NUM's
-  gap between frames, sending a break, baud rate detection from the line (only a host's bytes count), hardware and
-  software flow control, RS485, IrDA, AT command detection, the receive filter (RX_FILT), and wakeup from light sleep
-  are not modeled. MEM_TX_STATUS and MEM_RX_STATUS, the
-  FIFOs' places in that RAM, read 0. Until a program routes pins to UART2, its RXD and CTSN read high, where a Feather's read
+  board's window sends (`SendSerial`) still arrive at once. The FIFOs' sizes and overflow, a break,
+  baud rate detection, hardware and software flow control, AT command detection, and the glitch filter follow a Feather
+  ESP32-S3 TFT (`tools/measurements/s3_uart`); there, TX_IDLE_NUM made no gap between frames. The ESP32-C3's UARTs work the same
+  way, unmeasured. Left: the board sent two XONs in the one
+  measurement that set SW_FLOW_CON_EN and FORCE_XON in the same write (the simulator sends one, as the board did when
+  SW_FLOW_CON_EN came first), and whether that is the reason was not tried; FIFOs larger than 128 bytes do not run into the next UART's part of the
+  shared RAM; the receiver sees the line's edges to within one turn of the CPU, so at 1,000,000 baud a pulse can measure 16 of
+  its 80 clock cycles short in LOWPULSE and its neighbors; and RS485, IrDA, and wakeup from light sleep are not modeled.
+  Until a program routes pins to UART2, its RXD and CTSN read high, where a Feather's read
   low, so that its receiver sees a break after a reset.
 - **S3-15. USB Serial/JTAG.** A packet the program flushes reaches the host at once, as if a
   terminal always read it, so the IN endpoint is always free and section 33.4.2's buffer that a host never empties does
@@ -1442,8 +1445,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     neither. The controller's answers and times are those measured on a Feather.
   - Of the output signals the GPIO matrix routes to a pin, GPIO_OUT, the LEDC channels, UART0's and UART1's TX, I2C0's SDA
     and SCL, SPI2's, and the RMT's transmitters' drive it; I2S's and the sigma-delta modulator's leave it undriven.
-  - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; not modeled:
-    TX_IDLE_NUM's gap between frames, the RX glitch filter, hardware flow control, and sending a break. On the ESP32-S2,
+  - The UARTs send and receive bit by bit at their baud rate, through the matrix or UART0's IO MUX pins; what S3-14
+    measured holds here too, untried on a XIAO. On the ESP32-S2,
     the ESP32-C6, and the classic ESP32 a UART still sends its bytes at once and reaches no pin.
   - I2C0 drives SCL and SDA bit by bit from its timing registers and reads the acknowledge and the bits read from SDA;
     not modeled: clock stretching (SCL is not read back), arbitration, and the bus clear. A loopback and a BME280 on
@@ -1650,7 +1653,7 @@ accuracy or appearance.
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
 12. The ESP32-S3: S3-11 and what is left of S3-7; then S3-6, S3-1,
-    S3-15, S3-14, S3-16, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
+    S3-15, S3-16, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
 13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, and ESP32-7
     measured on the DevKit; then the other ESP32 entries.

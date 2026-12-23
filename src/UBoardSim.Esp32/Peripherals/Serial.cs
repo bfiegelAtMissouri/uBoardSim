@@ -14,20 +14,22 @@ namespace UBoardSim.Esp32.Peripherals;
 /// is elsewhere (<see cref="AutobaudControl"/>).
 /// <para>
 /// With <see cref="Timed"/> (the ESP32-C3's and the ESP32-S3's), the UART works on its TX and RX lines in time instead.
-/// Bytes written to the FIFO register wait in the 128-byte transmit FIFO and go out one frame at a time on <see cref="TxLevel"/>: a
+/// Bytes written to the FIFO register wait in the transmit FIFO, of the size MEM_CONF gives, and go out one frame at a time on <see cref="TxLevel"/>: a
 /// start bit, BIT_NUM + 5 data bits from the lowest, a parity bit with PARITY_EN (odd with PARITY set), and 1, 1.5, or
 /// 2 stop bits (STOP_BIT_NUM 1, 2, 3), each bit lasting the clock CLK_CONF selects divided by SCLK_DIV_NUM + 1 and by
 /// CLKDIV + CLKDIV_FRAG / 16 (TXD_INV inverts the line). <see cref="Transmit"/> receives each byte when its stop bit
 /// ends. STATUS gives TXFIFO_CNT and the TXD and RXD levels; TXFIFO_EMPTY is raised while the transmit FIFO holds fewer
 /// bytes than TXFIFO_EMPTY_THRHD, and TX_DONE when the last frame ends with the FIFO empty. The receiver takes a
-/// falling edge on <see cref="RxLine"/> (inverted by RXD_INV, or the transmitter's line with LOOPBACK) as a start bit
-/// and samples each bit in its middle: a start bit high again at its middle is ignored, a parity mismatch raises
-/// PARITY_ERR, a low stop bit raises FRM_ERR (and BRK_DET when the data bits were all 0 too), and the byte enters the
-/// receive FIFO. With RX_TOUT_EN, RXFIFO_TOUT is raised once the line has been idle for RX_TOUT_THRHD bit times after
+/// falling edge on <see cref="RxLine"/> (inverted by RXD_INV, or the transmitter's line with LOOPBACK) as a start bit,
+/// unless the line is low for less than RX_FILT's time or is high again by the start bit's middle, and samples each data bit in its middle: a parity mismatch raises
+/// PARITY_ERR, a low stop bit raises FRM_ERR (or BRK_DET when the data bits were all 0 too), and the byte enters the
+/// receive FIFO, where RXFIFO_FULL stays raised until the program clears it with fewer bytes left than its threshold. With RX_TOUT_EN, RXFIFO_TOUT is raised once the line has been idle for RX_TOUT_THRHD bit times after
 /// a byte while the FIFO holds bytes. FSM_STATUS gives the transmitter's state (ST_UTX_OUT: 0 idle, 1 the start bit, 2
 /// to 9 the data bits, 10 parity, 11 and 12 the stop bits) and the receiver's (ST_URX_OUT, numbered the same way),
-/// which the ROM's uart_tx_wait_idle polls before a restart. Not modeled: TX_IDLE_NUM, the RX filter, flow control,
-/// and breaks sent.
+/// which the ROM's uart_tx_wait_idle polls before a restart. The transmitter sends TXD_BRK's break after its last byte, and
+/// waits for CTS with TX_FLOW_EN and for XON with SW_FLOW_CON_EN; RTS and the XON and XOFF it sends follow the receive FIFO;
+/// AT_CMD_CHAR_DET finds a run of characters with silence around it; and AUTOBAUD_EN measures the line's shortest pulses. All
+/// are as a Feather ESP32-S3 TFT showed (tools/measurements/s3_uart). Not modeled: RS485, IrDA, and wakeup from sleep.
 /// </para>
 /// </summary>
 public sealed class Uart : EspDevice
@@ -40,7 +42,18 @@ public sealed class Uart : EspDevice
     /// ESP32-S2's are bits 0 to 8, with TXFIFO_EMPTY_THRHD from bit 9.</summary>
     public uint ReceiveThresholdMask { get; init; } = 0x3FF;
 
-    const int ReceiveFifoSize = 128, TransmitFifoSize = 128;
+    const int FifoBlock = 128;
+
+    // MEM_CONF gives each FIFO a number of 128-byte blocks of the memory that the UARTs share.
+    int FifoSize(int shift) => FifoBlock * (Timed ? Math.Max(1, (int)(ram.Read(0x60) >> shift) & 7) : 1);
+
+    int ReceiveFifoSize => FifoSize(1);
+    int TransmitFifoSize => FifoSize(4);
+
+    /// <summary>Where this UART's transmit and receive FIFOs begin in the shared memory, which MEM_TX_STATUS and
+    /// MEM_RX_STATUS tell; null leaves those registers as they are.</summary>
+    public (uint Transmit, uint Receive)? Memory { get; init; }
+
     const uint RxFifoFull = 1u << 0;
     const uint TxFifoEmpty = 1u << 1;
     const uint ParityError = 1u << 2;
@@ -48,6 +61,11 @@ public sealed class Uart : EspDevice
     const uint RxFifoOverflow = 1u << 4;
     const uint BreakDetected = 1u << 7;
     const uint RxFifoTimeout = 1u << 8;
+    const uint CtsChanged = 1u << 6;
+    const uint XonReceived = 1u << 9;
+    const uint XoffReceived = 1u << 10;
+    const uint BreakSent = 1u << 12;
+    const uint CommandDetected = 1u << 18;
     const uint TxDone = 1u << 14;
     const uint TimedAlwaysRaised = 0;
     uint AlwaysRaised => Timed ? TimedAlwaysRaised : TxFifoEmpty | TxDone;
@@ -66,6 +84,12 @@ public sealed class Uart : EspDevice
     /// <summary>The level of the RX input signal, for <see cref="Timed"/>; null reads an idle (high) line.</summary>
     public Func<bool>? RxLine { get; set; }
 
+    /// <summary>The level of the CTS input signal, for <see cref="Timed"/>; null reads it high.</summary>
+    public Func<bool>? CtsLine { get; set; }
+
+    /// <summary>Called when the RTS line has changed its level, for <see cref="Timed"/>.</summary>
+    public Action? RtsChanged { get; set; }
+
     /// <summary>Whether something follows the edges of the TX line now, for <see cref="Timed"/>.</summary>
     public Func<bool>? TxWatched { get; set; }
 
@@ -75,6 +99,14 @@ public sealed class Uart : EspDevice
     public override ClockDomain? Clock => Timed ? ClockDomain.Apb : null;
 
     readonly Queue<byte> transmitFifo = new();
+    // How far the program has written and the transmitter has read, for MEM_TX_STATUS.
+    int transmitWritten, transmitRead;
+    // The byte taken from the FIFO to follow the frame on the line, and the flow control character to send before it.
+    byte? nextByte, control;
+    // The transmitter holds the line low for a break, which follows the last frame.
+    bool breaking, breakDue;
+    // An XOFF received stops the transmitter.
+    bool stopped;
     // APB ticks since the UART was made, at the end of the last Tick.
     ulong now;
     // The frame on the TX line: its byte, when its start bit began, and its bit time in APB ticks.
@@ -94,21 +126,175 @@ public sealed class Uart : EspDevice
     ulong? bridgeIdleAt;
 
     readonly RegRam ram = new();
-    readonly Queue<byte> receive = new();
-    uint edges;
+
+    // The receive FIFO is a ring: a byte that comes when it is full takes the place after the last, though the count and the
+    // place to read stay as they are.
+    byte[] received = new byte[FifoBlock];
+    int receiveWritten, receiveRead, receiveCount;
+
+    // The baud rate detection: the line's edges since AUTOBAUD_EN, of which the first two do not count, and the shortest times
+    // in the UART's clock cycles, less 1, between them.
+    const uint LongestPulse = 0xFFF;
+    uint edges, shortestLow = LongestPulse, shortestHigh = LongestPulse, shortestRise = LongestPulse, shortestFall = LongestPulse;
+    int edgesSeen;
+    bool detected;
+    ulong roseAt, fellAt;
+
+    // The run of AT_CMD_CHAR now being received; null after a character that spoiled it, until the line is idle long enough.
+    int? commandLength = 0;
+    ulong? lastCharacterEnd;
+
+    bool ctsWasHigh, rtsWasHigh = true, wantedXon, wantedXoff;
 
     protected override void Clear()
     {
         ram.ModuleReset();
-        receive.Clear();
-        transmitFifo.Clear();
+        EmptyReceiver();
+        EmptyTransmitter();
         edges = InterruptEnable = 0;
+        edgesSeen = 0;
+        detected = false;
         InterruptRaw = TxFifoEmpty;
-        shifting = receiving = false;
+        shifting = receiving = breaking = breakDue = stopped = wantedXon = wantedXoff = false;
+        nextByte = control = null;
+        commandLength = 0;
+        lastCharacterEnd = null;
         rxWasHigh = true;
         rxIdleSince = bridgeIdleAt = null;
         TxChanged?.Invoke(0);
+        RefreshRts();
     }
+
+    void EmptyReceiver() => receiveWritten = receiveRead = receiveCount = 0;
+
+    void EmptyTransmitter()
+    {
+        transmitFifo.Clear();
+        transmitWritten = transmitRead = 0;
+    }
+
+    /// <summary>Puts a byte in the receive FIFO.</summary>
+    void Store(byte value)
+    {
+        int size = ReceiveFifoSize;
+        if (size > received.Length) Array.Resize(ref received, size);
+        received[receiveWritten % size] = value;
+        receiveWritten = (receiveWritten + 1) % size;
+        if (size > receiveCount) ++receiveCount;
+        else InterruptRaw |= RxFifoOverflow;
+        ReceiveCountChanged();
+    }
+
+    byte TakeOne()
+    {
+        if (0 == receiveCount) return 0;
+        byte value = received[receiveRead % received.Length];
+        receiveRead = (receiveRead + 1) % ReceiveFifoSize;
+        --receiveCount;
+        ReceiveCountChanged();
+        return value;
+    }
+
+    void ReceiveCountChanged()
+    {
+        RefreshRts();
+        RefreshXonXoff();
+    }
+
+    uint Conf1 => ram.Read(0x24);
+
+    /// <summary>RTSN: with RX_FLOW_EN high while the receive FIFO holds RX_FLOW_THRHD bytes or more, else SW_RTS's opposite.
+    /// </summary>
+    public bool RtsLevel
+    {
+        get
+        {
+            // RX_FLOW_EN is just below RX_TOUT_EN.
+            bool flow = 0 != (Conf1 & (1u << (2 * ThresholdBits + 2)));
+            bool high = flow ? receiveCount >= ((ram.Read(0x60) >> 7) & ReceiveThresholdMask) : 0 == (Conf0 & (1u << 6));
+            return high != (0 != (Conf0 & (1u << 23)));
+        }
+    }
+
+    void RefreshRts()
+    {
+        if (!Timed || RtsLevel == rtsWasHigh) return;
+        rtsWasHigh = !rtsWasHigh;
+        RtsChanged?.Invoke();
+    }
+
+    bool CtsLevel => (CtsLine?.Invoke() ?? true) != (0 != (Conf0 & (1u << 20)));
+
+    // FLOW_CONF: SW_FLOW_CON_EN, XONOFF_DEL, FORCE_XON, FORCE_XOFF.
+    uint FlowControl => ram.Read(0x34);
+    bool SoftwareFlow => 0 != (FlowControl & 1);
+
+    // An XON goes out when the receive FIFO comes to hold fewer than XON_THRESHOLD bytes, and an XOFF when it comes to hold more
+    // than XOFF_THRESHOLD.
+    void RefreshXonXoff()
+    {
+        if (!Timed) return;
+        uint xoff = ram.Read(0x3C), xon = ram.Read(0x40);
+        bool wantsXon = SoftwareFlow && receiveCount < (xon & ReceiveThresholdMask), wantsXoff = SoftwareFlow && receiveCount > (xoff & ReceiveThresholdMask);
+        if (wantsXon && !wantedXon) control = (byte)(xon >> ThresholdBits);
+        if (wantsXoff && !wantedXoff) control = (byte)(xoff >> ThresholdBits);
+        (wantedXon, wantedXoff) = (wantsXon, wantsXoff);
+    }
+
+    bool TransmitterHeld => (0 != (Conf0 & (1u << 15)) && CtsLevel)
+        || (SoftwareFlow && (0 != (FlowControl & 8) || (stopped && 0 == (FlowControl & 4))));
+
+    void TakeNextByte()
+    {
+        if (null != nextByte || 0 == transmitFifo.Count || TransmitterHeld) return;
+        nextByte = transmitFifo.Dequeue();
+        transmitRead = (transmitRead + 1) % TransmitFifoSize;
+        RefreshTransmit();
+    }
+
+    void Queue(byte value)
+    {
+        transmitFifo.Enqueue(value);
+        transmitWritten = (transmitWritten + 1) % TransmitFifoSize;
+    }
+
+    /// <summary>Starts what the transmitter sends next; false if there is nothing, or flow control holds it.</summary>
+    bool StartFrame()
+    {
+        if (control is byte character)
+        {
+            control = null;
+            frameByte = character;
+        }
+        else
+        {
+            TakeNextByte();
+            if (nextByte is byte next)
+            {
+                if (TransmitterHeld) return false;
+                nextByte = null;
+                frameByte = next;
+                breakDue = true;
+            }
+            else
+            {
+                if (!breakDue || 0 == (Conf0 & (1u << 8)) || 0 < transmitFifo.Count) return false;
+                breaking = true;
+                breakDue = false;
+            }
+        }
+        frameStart = now;
+        frameBitTicks = BitTicks;
+        shifting = true;
+        nextBit = 1;
+        return true;
+    }
+
+    // The bits of the frame after which the transmitter takes the byte that follows it (measured between 3 and 5.5).
+    const double BitsBeforeNextByte = 4;
+
+    /// <summary>The bits the transmitter is busy with: a frame's, or TX_BRK_NUM of a break.</summary>
+    double FrameBits => breaking ? ram.Read(0x44) & 0xFF : BitsBeforeStop + StopBits;
 
     /// <summary>The bytes the program has sent, in order.</summary>
     public readonly List<byte> Transmitted = [];
@@ -130,7 +316,7 @@ public sealed class Uart : EspDevice
     {
         if (Timed)
         {
-            if (TransmitFifoSize > transmitFifo.Count) transmitFifo.Enqueue(value);
+            if (TransmitFifoSize > transmitFifo.Count) Queue(value);
             RefreshTransmit();
             return;
         }
@@ -144,7 +330,7 @@ public sealed class Uart : EspDevice
     {
         foreach (byte value in bytes)
         {
-            if (Timed) transmitFifo.Enqueue(value);
+            if (Timed) Queue(value);
             else Send(value);
         }
     }
@@ -188,7 +374,7 @@ public sealed class Uart : EspDevice
     /// <paramref name="end"/>.</summary>
     void ReportBits(ulong until, ulong end)
     {
-        while (shifting && BitsBeforeStop + StopBits >= nextBit)
+        while (shifting && !breaking && BitsBeforeStop + StopBits >= nextBit)
         {
             ulong at = frameStart + (ulong)Math.Ceiling(nextBit * frameBitTicks);
             if (at > until) return;
@@ -206,6 +392,7 @@ public sealed class Uart : EspDevice
     bool FrameLevel()
     {
         if (!shifting) return true;
+        if (breaking) return false;
         int bit = (int)((now - frameStart) / frameBitTicks);
         if (0 == bit) return false;
         if (DataBits >= bit) return 0 != ((frameByte >> (bit - 1)) & 1);
@@ -251,34 +438,48 @@ public sealed class Uart : EspDevice
     {
         if (!Timed) return;
         ulong end = now + ticks;
-        bool watched = (shifting || 0 < transmitFifo.Count) && true == TxWatched?.Invoke();
+        if (CtsLevel != ctsWasHigh)
+        {
+            ctsWasHigh = !ctsWasHigh;
+            InterruptRaw |= CtsChanged;
+        }
+        bool watched = (shifting || null != nextByte || null != control || 0 < transmitFifo.Count) && true == TxWatched?.Invoke();
         // The transmitter: frames that end in this interval leave the FIFO, and the next one starts.
         while (true)
         {
             if (!shifting)
             {
-                if (0 == transmitFifo.Count) break;
-                frameByte = transmitFifo.Dequeue();
-                frameStart = now;
-                frameBitTicks = BitTicks;
-                shifting = true;
-                nextBit = 1;
+                if (!StartFrame()) break;
                 if (watched) ReportTx(end);
-                RefreshTransmit();
             }
-            ulong frameEnd = frameStart + (ulong)Math.Ceiling((BitsBeforeStop + StopBits) * frameBitTicks);
+            ulong frameEnd = frameStart + (ulong)Math.Ceiling(FrameBits * frameBitTicks);
             if (watched) ReportBits(Math.Min(end, frameEnd), end);
+            if (!breaking && end >= frameStart + (ulong)(BitsBeforeNextByte * frameBitTicks)) TakeNextByte();
             if (frameEnd > end) break;
             shifting = false;
             now = Math.Max(now, frameEnd);
             if (watched) ReportTx(end);
+            if (breaking)
+            {
+                breaking = false;
+                InterruptRaw |= BreakSent;
+                continue;
+            }
             Transmitted.Add(frameByte);
             Transmit?.Invoke(frameByte);
-            if (0 == transmitFifo.Count) InterruptRaw |= TxDone;
+            if (0 == transmitFifo.Count && null == nextByte) InterruptRaw |= TxDone;
         }
         // The receiver: the line holds one level for the interval (the pins change between the chip's rounds).
         now = end - ticks;
         bool high = RxLevel;
+        if (high != rxWasHigh && AutobaudOn) MeasureEdge(high);
+        if (receiving && high && !startSeen)
+        {
+            startSeen = true;
+            // RX_FILT: GLITCH_FILT_EN, and the clock cycles below which a pulse is none.
+            uint filter = ram.Read(0x18);
+            if (0 != (filter & 0x100) && now - rxStart < (filter & 0xFF) * ClockTicks) receiving = false;
+        }
         if (!receiving && !high && rxWasHigh)
         {
             receiving = true;
@@ -287,6 +488,7 @@ public sealed class Uart : EspDevice
             rxBitsSampled = 0;
             rxShift = 0;
             rxIdleSince = null;
+            startSeen = false;
         }
         while (receiving)
         {
@@ -295,7 +497,12 @@ public sealed class Uart : EspDevice
             Sample(high, sampleAt);
         }
         rxWasHigh = high;
-        if (TimeoutBits is int bits && rxIdleSince is ulong idle && 0 < receive.Count &&
+        if (CommandEnds is ulong silence && !receiving && end >= silence)
+        {
+            commandLength = null;
+            InterruptRaw |= CommandDetected;
+        }
+        if (TimeoutBits is int bits && rxIdleSince is ulong idle && 0 < receiveCount &&
             end >= idle + (ulong)(bits * rxBitTicks))
         {
             InterruptRaw |= RxFifoTimeout;
@@ -309,12 +516,70 @@ public sealed class Uart : EspDevice
         now = end;
     }
 
+    bool startSeen; // the line has been high again since the start bit began
+
+    /// <summary>A cycle of the UART's clock, which CLKDIV divides, in APB ticks.</summary>
+    double ClockTicks
+    {
+        get
+        {
+            uint clock = ram.Read(0x78);
+            double apb = ApbHz?.Invoke() ?? 80_000_000;
+            return (((clock >> 12) & 255) + 1) * apb / (((clock >> 20) & 3) switch { 2 => 17_500_000, 3 => 40_000_000, _ => apb });
+        }
+    }
+
+    void MeasureEdge(bool rising)
+    {
+        if (0 == edgesSeen)
+        {
+            detected = true;
+            edges = 0;
+            shortestLow = shortestHigh = shortestRise = shortestFall = LongestPulse;
+        }
+        ++edgesSeen;
+        if (2 < edgesSeen) edges = Math.Min(0x3FF, edges + 1);
+        // The pulses count from the third edge on: that edge is the first after which one is measured.
+        uint Shortest(uint shortest, ulong since, int edgesApart) => 2 >= edgesSeen - edgesApart ? shortest
+            : Math.Min(shortest, (uint)Math.Clamp(Math.Round((now - since) / ClockTicks) - 1, 0, LongestPulse));
+        if (rising)
+        {
+            shortestLow = Shortest(shortestLow, fellAt, 1);
+            shortestRise = Shortest(shortestRise, roseAt, 2);
+            roseAt = now;
+        }
+        else
+        {
+            shortestHigh = Shortest(shortestHigh, roseAt, 1);
+            shortestFall = Shortest(shortestFall, fellAt, 2);
+            fellAt = now;
+        }
+    }
+
+    // AT_CMD_PRECNT, POSTCNT, and GAPTOUT, in bit times, and AT_CMD_CHAR with the number of them that make the command.
+    ulong CommandTicks(uint offset) => (ulong)((ram.Read(offset) & 0xFFFF) * rxBitTicks);
+
+    int CommandCharacters => (int)(ram.Read(0x5C) >> 8) & 0xFF;
+
+    /// <summary>When the silence after a whole command will have lasted long enough.</summary>
+    ulong? CommandEnds => 0 < CommandCharacters && commandLength == CommandCharacters && lastCharacterEnd is ulong last ? last + CommandTicks(0x54) : null;
+
+    void FollowCommand(byte value, ulong at)
+    {
+        ulong silence = lastCharacterEnd is ulong last ? rxStart - Math.Min(rxStart, last) : ulong.MaxValue;
+        lastCharacterEnd = at;
+        if ((byte)ram.Read(0x5C) != value) commandLength = null;
+        else if (silence >= CommandTicks(0x50)) commandLength = 1;
+        else if (0 < commandLength && silence <= CommandTicks(0x58)) ++commandLength;
+        else commandLength = null;
+    }
+
     void Sample(bool high, ulong at)
     {
         int bit = rxBitsSampled++;
         if (0 == bit)
         {
-            // A start bit high again at its middle was a glitch.
+            // A line high again by the middle of the start bit began no frame.
             if (high) receiving = false;
             return;
         }
@@ -331,15 +596,18 @@ public sealed class Uart : EspDevice
         // The stop bit.
         receiving = false;
         bool lineBreak = !high && 0 == rxShift;
-        if (!high)
+        if (!high) InterruptRaw |= lineBreak ? BreakDetected : FrameError;
+        byte value = (byte)rxShift;
+        FollowCommand(value, at);
+        bool xon = SoftwareFlow && (byte)(ram.Read(0x40) >> ThresholdBits) == value, xoff = SoftwareFlow && (byte)(ram.Read(0x3C) >> ThresholdBits) == value;
+        if (xon || xoff)
         {
-            InterruptRaw |= FrameError;
-            if (lineBreak) InterruptRaw |= BreakDetected;
+            stopped = xoff;
+            InterruptRaw |= xoff ? XoffReceived : XonReceived;
         }
-        if (ReceiveFifoSize <= receive.Count) InterruptRaw |= RxFifoOverflow;
-        else receive.Enqueue((byte)rxShift);
+        if (!(xon || xoff) || 0 == (FlowControl & 2)) Store(value);
         rxIdleSince = at;
-        if (receive.Count >= Threshold) InterruptRaw |= RxFifoFull;
+        if (receiveCount >= Threshold) InterruptRaw |= RxFifoFull;
         if (null == Received) return;
         bridgeIdleAt = at + (ulong)(10 * rxBitTicks);
         Received(lineBreak, false);
@@ -355,11 +623,12 @@ public sealed class Uart : EspDevice
             if (shifting)
             {
                 ulong bit = (ulong)((now - frameStart) / frameBitTicks) + 1;
-                Consider(frameStart + (ulong)Math.Ceiling(bit * frameBitTicks));
+                Consider(frameStart + (ulong)Math.Ceiling((breaking ? FrameBits : bit) * frameBitTicks));
             }
-            else if (0 < transmitFifo.Count) Consider(now + 1);
+            else if (null != control || ((0 < transmitFifo.Count || null != nextByte) && !TransmitterHeld)) Consider(now + 1);
+            if (CommandEnds is ulong silence && !receiving) Consider(silence);
             if (receiving) Consider(rxStart + (ulong)((rxBitsSampled + 0.5) * rxBitTicks) + 1);
-            if (TimeoutBits is int bits && rxIdleSince is ulong idle && 0 < receive.Count) Consider(idle + (ulong)(bits * rxBitTicks));
+            if (TimeoutBits is int bits && rxIdleSince is ulong idle && 0 < receiveCount) Consider(idle + (ulong)(bits * rxBitTicks));
             if (bridgeIdleAt is ulong idleAt && !receiving) Consider(idleAt);
             return best;
         }
@@ -368,8 +637,8 @@ public sealed class Uart : EspDevice
     /// <summary>Takes all the bytes in the receive FIFO.</summary>
     public byte[] TakeReceived()
     {
-        byte[] bytes = receive.ToArray();
-        receive.Clear();
+        var bytes = new byte[receiveCount];
+        for (int n = 0; bytes.Length > n; ++n) bytes[n] = TakeOne();
         InterruptRaw &= ~(RxFifoFull | RxFifoTimeout);
         return bytes;
     }
@@ -384,15 +653,23 @@ public sealed class Uart : EspDevice
     /// <summary>Bytes from the host into the receive FIFO; what does not fit is dropped and flagged RXFIFO_OVF.</summary>
     public void HostInput(ReadOnlySpan<byte> data)
     {
-        if (AutobaudOn) edges = Math.Min(0x3FF, edges + 9 * (uint)data.Length);
+        if (AutobaudOn)
+        {
+            // The host's bytes do not come on the line: they are taken as sent at 115200 baud.
+            if (!detected) edges = 0;
+            detected = true;
+            shortestLow = shortestHigh = AutobaudPulse;
+            shortestRise = shortestFall = Math.Min(LongestPulse, 2 * AutobaudPulse + 1);
+            edges = Math.Min(0x3FF, edges + 9 * (uint)data.Length);
+        }
         foreach (byte b in data)
         {
-            if (ReceiveFifoSize <= receive.Count)
+            if (ReceiveFifoSize <= receiveCount)
             {
                 InterruptRaw |= RxFifoOverflow;
                 break;
             }
-            receive.Enqueue(b);
+            Store(b);
         }
         if (Timed && 0 < data.Length)
         {
@@ -409,9 +686,9 @@ public sealed class Uart : EspDevice
 
     void RefreshReceive()
     {
-        if (receive.Count >= Threshold) InterruptRaw |= RxFifoFull;
+        if (receiveCount >= Threshold) InterruptRaw |= RxFifoFull;
         // Timed, RXFIFO_TOUT waits for the line to be idle (see Tick).
-        if (!Timed && 0 != receive.Count) InterruptRaw |= RxFifoTimeout;
+        if (!Timed && 0 != receiveCount) InterruptRaw |= RxFifoTimeout;
     }
 
     /// <summary>One bit time at 115200 baud in UART core-clock cycles, less one, for the ROM's baud rate detection.
@@ -446,27 +723,31 @@ public sealed class Uart : EspDevice
 
     public override uint Read(uint offset)
     {
-        if (AutobaudRegisters <= offset && AutobaudRegisters + 8 >= offset)
-        {
-            if (AutobaudRegisters + 8 == offset) return edges;
-            return AutobaudOn || 0 < edges ? AutobaudPulse : ram.Read(offset);
-        }
         switch (offset)
         {
+            case AutobaudRegisters when detected: return shortestLow;
+            case AutobaudRegisters + 4 when detected: return shortestHigh;
+            case AutobaudRegisters + 8: return edges;
+            case 0x64 when null != Memory: return (Memory.Value.Transmit + (uint)transmitRead) << 11 | (Memory.Value.Transmit + (uint)transmitWritten);
+            case 0x68 when null != Memory: return (Memory.Value.Receive + (uint)receiveWritten) << 11 | (Memory.Value.Receive + (uint)receiveRead);
+            case 0x70 when detected: return shortestRise;
+            case 0x74 when detected: return shortestFall;
             case 0x0:
             {
-                uint b = receive.TryDequeue(out byte value) ? value : 0u;
-                if (receive.Count < Threshold) InterruptRaw &= ~RxFifoFull;
+                uint b = TakeOne();
+                // Timed, the raw bit stays until the program clears it with fewer bytes left.
+                if (!Timed && receiveCount < Threshold) InterruptRaw &= ~RxFifoFull;
                 return b;
             }
             case 0x4: return InterruptRaw;
             case 0x8: return InterruptRaw & InterruptEnable;
             case 0xC: return InterruptEnable;
             case 0x1C:
-                if (!Timed) return 0xE000_C000 | ((uint)receive.Count & 0x3FF);
+                if (!Timed) return 0xE000_C000 | ((uint)receiveCount & 0x3FF);
                 // RXFIFO_CNT (bits 0 to 9), CTSN (14), RXD (15), TXFIFO_CNT (16 to 25), DTRN and RTSN
                 // (29, 30), TXD (31).
-                return 0x6000_4000 | ((uint)receive.Count & 0x3FF) | (RxLevel ? 1u << 15 : 0) |
+                return (0 == (Conf0 & (1u << 7)) ? 1u << 29 : 0) | (RtsLevel ? 1u << 30 : 0) | (CtsLevel ? 1u << 14 : 0) |
+                    ((uint)receiveCount & 0x3FF) | (RxLevel ? 1u << 15 : 0) |
                     (uint)Math.Min(TransmitFifoSize, transmitFifo.Count) << 16 | (TxLevel ? 1u << 31 : 0);
             case 0x6C when Timed: return MachineStates;
             default: return ram.Read(offset);
@@ -475,7 +756,15 @@ public sealed class Uart : EspDevice
 
     public override WriteEffect Write(uint offset, uint value)
     {
-        if (AutobaudControl.Offset == offset && 0 != (value & AutobaudControl.Mask) && !AutobaudOn) edges = 0;
+        if (AutobaudControl.Offset == offset && 0 != (value & AutobaudControl.Mask) && !AutobaudOn)
+        {
+            edgesSeen = 0;
+            if (!Timed)
+            {
+                edges = 0;
+                detected = false;
+            }
+        }
         switch (offset)
         {
             case 0x0:
@@ -488,15 +777,24 @@ public sealed class Uart : EspDevice
                 RefreshTransmit();
                 break;
             case 0x20:
-                if (0 != (value & RxFifoReset)) receive.Clear();
-                if (0 != (value & TxFifoReset)) transmitFifo.Clear();
+                if (0 != (value & RxFifoReset)) EmptyReceiver();
+                if (0 != (value & TxFifoReset)) EmptyTransmitter();
                 ram.Set(offset, value);
                 RefreshTransmit();
+                ReceiveCountChanged();
                 break;
             case 0x24:
                 ram.Set(offset, value);
                 RefreshReceive();
                 RefreshTransmit();
+                RefreshRts();
+                break;
+            // UART_ID's REG_UPDATE clears itself once the registers have reached the UART's clock.
+            case 0x80 when Timed: ram.Set(offset, value & 0x7FFF_FFFF); break;
+            case 0x34: case 0x3C: case 0x40: case 0x60:
+                ram.Set(offset, value);
+                if (!SoftwareFlow) stopped = false;
+                ReceiveCountChanged();
                 break;
             default: ram.Set(offset, value); break;
         }
