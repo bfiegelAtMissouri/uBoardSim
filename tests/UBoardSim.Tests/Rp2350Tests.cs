@@ -517,4 +517,34 @@ public class Rp2350Tests
         Assert.Equal(0u, bus.Read32(0x400D_8008));
         Assert.Equal(0x1234_5678u, bus.Read32(0x400D_800C));
     }
+
+    [Fact(DisplayName = "RP2350: core 1's or the DMA's write between a Cortex-M33's LDREX and STREX fails the STREX, and one outside SRAM stores but reports failure")]
+    public void ExclusiveStoresAcrossCores()
+    {
+        const uint sram = 0x2000_0000, data = 0x2000_0100, watchdogScratch = 0x400D_800C;
+        var chip = new Rp2350Chip();
+        var bus = new CoreBus(chip.Bus, 0);
+        bus.Write32(sram, 0x0F00_E851);     // ldrex r0, [r1]
+        bus.Write32(sram + 4, 0x3200_E841); // strex r2, r3, [r1]
+        var core = chip.Cores[0];
+
+        uint Swap(uint address, Action between)
+        {
+            core.Pc = sram;
+            core.SetRegister(1, address);
+            core.SetRegister(3, 42);
+            core.Step();
+            between();
+            core.Step();
+            return core.GetRegister(2);
+        }
+
+        Assert.Equal(1u, Swap(data, () => new CoreBus(chip.Bus, 1) { Cycle = () => 0 }.Write32(data + 8, 7)));
+        Assert.Equal(0u, bus.Read32(data));
+        Assert.Equal(1u, Swap(data, () => bus.Write8(data, 0))); // a bus without a cycle count is the DMA's
+        Assert.Equal(0u, Swap(data, () => bus.Write32(data + 16, 7)));
+        Assert.Equal(42u, bus.Read32(data));
+        Assert.Equal(1u, Swap(watchdogScratch, () => { }));
+        Assert.Equal(42u, bus.Read32(watchdogScratch));
+    }
 }

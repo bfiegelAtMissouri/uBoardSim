@@ -59,12 +59,31 @@ public sealed class Otp : IRpDevice
 
     public uint Row(int row) => rows[row];
 
-    /// <summary>Restores the control registers and latches the architecture ARCHSEL selected.</summary>
-    public void ChipReset()
+    const uint ArchitectureSelect = 0x158, BothCores = 3;
+
+    /// <summary>
+    /// Restores the control registers. ARCHSEL is reset only with the whole switched core power domain
+    /// (<paramref name="keepArchitecture"/> false): the watchdog's and SYSRESETREQ's resets of the power-on state machine
+    /// leave it as software wrote it, and the cores sample it as they start again (datasheet section 3.9).
+    /// </summary>
+    public void ChipReset(bool keepArchitecture = false)
     {
-        archselStatus = registers[0x158] & 1;
+        uint selected = registers[ArchitectureSelect];
         registers.Reset();
+        registers[ArchitectureSelect] = AllowedArchitecture(keepArchitecture ? selected : 0 != (Critical(Crit1Row) & BootArchitecture) ? BothCores : 0);
+        archselStatus = registers[ArchitectureSelect];
     }
+
+    // CRIT0's and CRIT1's flags (datasheet section 13.10, rows 0x038 and 0x040).
+    const uint ArmDisable = 1u << 0, RiscVDisable = 1u << 1, SecureBootEnable = 1u << 0, BootArchitecture = 1u << 3;
+
+    /// <summary>What ARCHSEL holds when <paramref name="selected"/> is written or loaded, given the critical flags. ARM_DISABLE
+    /// has no effect from the A3 stepping on (section 3.9), which the simulated A4 is.</summary>
+    uint AllowedArchitecture(uint selected) =>
+        0 != (Critical(Crit0Row) & RiscVDisable) || 0 != (Critical(Crit1Row) & SecureBootEnable) ? 0 : selected & BothCores;
+
+    /// <summary>Whether core <paramref name="core"/> is a Hazard3 (ARCHSEL_STATUS) rather than a Cortex-M33.</summary>
+    public bool IsRiscV(int core) => 0 != (archselStatus & (1u << core));
 
     /// <summary>An 8-copy critical flag row: each bit set if set in at least 3 copies.</summary>
     uint Critical(int row)
@@ -97,6 +116,7 @@ public sealed class Otp : IRpDevice
                 if (0 != (value & (1u << 30))) ExecuteSbpi(value);
                 break;
             case 0x124: sbpiStatus &= ~value; break;
+            case ArchitectureSelect: registers.Write(offset, AllowedArchitecture(value)); break;
             default: registers.Write(offset, value); break;
         }
     }

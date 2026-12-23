@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: RP2350 Datasheet, sections 5.2 (boot sequence), 3.2 (interrupts), and 10.2 (IDAU).
+// Reference: RP2350 Datasheet, sections 5.2 (boot sequence), 3.2 (interrupts), 3.4 (RISC-V event signals), 3.9 (switching
+// between Arm and RISC-V), and 10.2 (IDAU).
 
 using System.Text;
 using UBoardSim.Arm;
@@ -20,19 +21,21 @@ using Watchdog = UBoardSim.Rp2350.Peripherals.Watchdog;
 using Sio = UBoardSim.Rp2350.Peripherals.Sio;
 using Timer = UBoardSim.Rp2350.Peripherals.Timer;
 using UBoardSim.Debug;
+using UBoardSim.RiscV;
 
 namespace UBoardSim.Rp2350;
 
 /// <summary>
-/// An RP2350 with its Arm cores: two Cortex-M33s on an <see cref="Rp2350Bus"/>, booting from the boot ROM the way the
+/// An RP2350: two core sockets on an <see cref="Rp2350Bus"/>, each with a Cortex-M33 or a Hazard3 as OTP's ARCHSEL selects
+/// when the cores come out of reset, booting from the boot ROM the way the
 /// chip does (core 0 runs the boot path, which finds the IMAGE_DEF in flash and enters the program; core 1 waits in
 /// the ROM for core 0 to start it through the FIFO). Each core has the GPIO, double-precision, and redundancy
-/// coprocessors. The cores take turns of 64 cycles of clk_sys, whose frequency follows the clock registers. Time is
+/// coprocessors on the Arm side; the boot ROM changes to the RISC-V cores by itself when the flash holds a RISC-V program.
+/// The cores take turns of 64 cycles of clk_sys, whose frequency follows the clock registers. Time is
 /// kept in picoseconds; the tick generators divide clk_ref into the timers', the watchdog's, and SysTick's ticks.
-/// While both cores sleep, time skips to the next timer alarm (at most 1 ms at a time). The RISC-V cores are not
-/// modeled.
+/// While both cores sleep, time skips to the next timer alarm (at most 1 ms at a time).
 /// </summary>
-public sealed class Rp2350Chip : IArmDebugTarget
+public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
 {
     public const int Quantum = 64;
     const ulong PicosecondsPerSecond = 1_000_000_000_000;
@@ -41,7 +44,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
     const ulong ActiveIdleLimitPicoseconds = 10_000_000;
 
     public const uint FlashBase = 0x1000_0000;
-    public const uint Uf2FamilyRp2350ArmSecure = 0xE48B_FF59, Uf2FamilyAbsolute = 0xE48B_FF57,
+    public const uint Uf2FamilyRp2350ArmSecure = 0xE48B_FF59, Uf2FamilyRp2350RiscV = 0xE48B_FF5A,
+        Uf2FamilyAbsolute = 0xE48B_FF57,
         Uf2FamilyData = 0xE48B_FF58;
 
     // NVIC interrupt numbers.
@@ -53,11 +57,27 @@ public sealed class Rp2350Chip : IArmDebugTarget
         IrqIoBank0 = 21, IrqSioFifo = 25, IrqSioBell = 26, IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
         IrqUart0 = 33, IrqUart1 = 34, IrqAdcFifo = 35, IrqI2c0 = 36, IrqI2c1 = 37;
 
+    /// <summary>The system-level interrupts, on both the NVIC and the Hazard3's controller.</summary>
+    const int InterruptCount = 52;
+
     // RESETS bits.
     const int ResetTimer0 = 23, ResetTimer1 = 24;
 
     public Rp2350Bus Bus { get; private set; } = null!;
+
+    /// <summary>The sockets' Cortex-M33s, whether or not they are selected (<see cref="IsRiscV"/>).</summary>
     public CortexM33[] Cores { get; private set; } = null!;
+
+    /// <summary>The sockets' Hazard3s, whether or not they are selected (<see cref="IsRiscV"/>).</summary>
+    public RiscVCpu[] RiscVCores { get; private set; } = null!;
+
+    /// <summary>The interrupt controllers, memory protection, and other CSRs of <see cref="RiscVCores"/>.</summary>
+    public Hazard3Csrs[] RiscVCsrs { get; private set; } = null!;
+
+    /// <summary>Whether core <paramref name="core"/> runs as a Hazard3 rather than a Cortex-M33.</summary>
+    public bool IsRiscV(int core) => riscV[core];
+
+    readonly bool[] riscV = new bool[2];
     public QspiFlash Flash { get; }
     public Otp Otp { get; } = new();
     public Gpio Gpio { get; private set; } = null!;
@@ -112,6 +132,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
 
     bool resetRequested;
     uint resetReason = 1u << 16;
+    const uint WatchdogReset = 1u << 28;
     const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17, HstxResetBit = 1u << 3;
     bool systemResetRequested;
 
@@ -132,7 +153,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Connections = new PeripheralConnections(qfn60 ? 4 : 8);
         Watchdog.ResetRequested = _ =>
         {
-            resetReason = 1u << 28;
+            resetReason = WatchdogReset;
             resetRequested = true;
         };
         Build();
@@ -246,7 +267,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         {
             // SYST_CALIB as measured on a Pico 2 W: TENMS 10000 (where the RP2040 reads 9999), NOREF and SKEW clear.
             var coreBus = new CoreBus(Bus, c) { Watcher = Execution, Clocks = Clocks, Cycle = () => SystemCycles + (ulong)turnCycles };
-            var core = new CortexM33(coreBus, 52) { Idau = Idau, SysTickCalibration = 0x2710 };
+            var core = new CortexM33(coreBus, InterruptCount) { Idau = Idau, SysTickCalibration = 0x2710 };
             core.SystemResetRequested = () =>
             {
                 systemResetRequested = true;
@@ -256,12 +277,53 @@ public sealed class Rp2350Chip : IArmDebugTarget
             core.Coprocessors[4] = new DoubleCoprocessor();
             core.Coprocessors[5] = new DoubleCoprocessor();
             core.Coprocessors[7] = Redundancy[c];
+            int number = c;
+            core.ExclusiveRead = address => Bus.Exclusives.Read(number, address);
+            core.ExclusiveWrite = address => Bus.Exclusives.Write(number, address);
             cores[c] = core;
         }
+        BuildRiscVCores();
+        Bus.Exclusives.Lost = SignalEvent;
         cores[0].SentEvent = () => cores[1].SignalEvent();
         cores[1].SentEvent = () => cores[0].SignalEvent();
         Cores = cores;
         Gpio.Update();
+    }
+
+    void BuildRiscVCores()
+    {
+        RiscVCores = new RiscVCpu[2];
+        RiscVCsrs = new Hazard3Csrs[2];
+        for (int c = 0; 2 > c; ++c)
+        {
+            int number = c;
+            var protection = new Hazard3Pmp();
+            var bus = new Hazard3Bus(
+                new CoreBus(Bus, c) { Watcher = Execution, Clocks = Clocks, Cycle = () => SystemCycles + (ulong)turnCycles }, protection);
+            var core = new RiscVCpu(bus, RiscVCoreConfiguration.Hazard3 with { HartId = (uint)c })
+            {
+                TakeBusWaits = bus.TakeWaitCycles,
+                ExclusiveRead = address => Bus.Exclusives.Read(number, address),
+                ExclusiveWrite = address => Bus.Exclusives.Write(number, address),
+                // Each core's unblock output reaches both cores, itself included (datasheet section 3.4).
+                UnblockSent = () =>
+                {
+                    RiscVCores[0].SignalUnblock();
+                    RiscVCores[1].SignalUnblock();
+                },
+            };
+            bus.Cpu = core;
+            RiscVCsrs[c] = new Hazard3Csrs(core, InterruptCount, protection);
+            RiscVCores[c] = core;
+        }
+    }
+
+    /// <summary>An event for core <paramref name="core"/>: what WFE waits for on the Arm side, and H3.BLOCK on the RISC-V
+    /// side.</summary>
+    void SignalEvent(int core)
+    {
+        if (riscV[core]) RiscVCores[core].SignalUnblock();
+        else Cores[core].SignalEvent();
     }
 
     /// <summary>Loads the 32 KB boot ROM image and resets the chip.</summary>
@@ -279,7 +341,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         data.CopyTo(Flash.Data, offset);
     }
 
-    /// <summary>Writes the RP2350 Arm blocks of a UF2 file (and its data and absolute blocks that fall in the flash)
+    /// <summary>Writes the RP2350 Arm and RISC-V blocks of a UF2 file (and its data and absolute blocks that fall in the flash)
     /// into the flash. Returns the number of blocks written.</summary>
     public int LoadUf2(byte[] file)
     {
@@ -290,8 +352,8 @@ public sealed class Rp2350Chip : IArmDebugTarget
             if (0x0A32_4655 != Word(0) || 0x9E5D_5157 != Word(4) || 0x0AB1_6F30 != Word(508)) continue;
             uint flags = Word(8), target = Word(12), size = Word(16);
             if (0 != (flags & 1)) continue;
-            if (0 != (flags & 0x2000) && Uf2FamilyRp2350ArmSecure != Word(28) && Uf2FamilyAbsolute != Word(28)
-                && Uf2FamilyData != Word(28)) continue;
+            if (0 != (flags & 0x2000) && Word(28) is not (Uf2FamilyRp2350ArmSecure or Uf2FamilyRp2350RiscV or Uf2FamilyAbsolute
+                or Uf2FamilyData)) continue;
             if (FlashBase > target || 476 < size || FlashBase + (uint)Flash.Data.Length < target + size) continue;
             LoadFlash(target - FlashBase, file.AsSpan(block + 32, (int)size).ToArray());
             ++written;
@@ -309,13 +371,20 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Watchdog.ChipReset();
         // Measured on a Pico 2 W: SYSRESETREQ left POWMAN.CHIP_RESET as it was (HAD_POR from the power-on before it)
         // and cleared the watchdog's REASON.
+        Otp.ChipReset(keepArchitecture: systemResetRequested
+            || (WatchdogReset == resetReason && !Powman.WatchdogResetsSwitchedCore));
         if (systemResetRequested) Watchdog.ClearReason();
         else Powman.ChipReset(resetReason);
         systemResetRequested = false;
-        Otp.ChipReset();
         resetReason = 1u << 16;
         Build();
-        foreach (var core in Cores) core.Reset();
+        for (int c = 0; 2 > c; ++c)
+        {
+            riscV[c] = Otp.IsRiscV(c);
+            Cores[c].Reset();
+            RiscVCsrs[c].Reset();
+            RiscVCores[c].Reset();
+        }
         ++ResetCount;
     }
 
@@ -327,7 +396,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         if (Gpio.Interrupt(core)) bits |= 1UL << IrqIoBank0;
         if (Bus.Sio.FifoInterrupt(core)) bits |= 1UL << IrqSioFifo;
         if (Bus.Sio.DoorbellInterrupt(core)) bits |= 1UL << IrqSioBell;
-        if (Bus.Sio.TimerInterrupt) bits |= 1UL << IrqSioMtimecmp;
+        if (Bus.Sio.TimerInterrupt(core)) bits |= 1UL << IrqSioMtimecmp;
         if (Uart[0].Interrupt) bits |= 1UL << IrqUart0;
         if (Uart[1].Interrupt) bits |= 1UL << IrqUart1;
         var p = Peripherals;
@@ -356,7 +425,14 @@ public sealed class Rp2350Chip : IArmDebugTarget
         for (int c = 0; 2 > c; ++c)
         {
             InterruptLines(c);
-            Cores[c].SetInterruptLines(lines);
+            if (!riscV[c])
+            {
+                Cores[c].SetInterruptLines(lines);
+                continue;
+            }
+            RiscVCsrs[c].Interrupts.SetLines(lines[0] | (ulong)lines[1] << 32);
+            RiscVCores[c].SetInterruptLine(RiscVCpu.MachineTimerInterrupt, Bus.Sio.TimerInterrupt(c));
+            RiscVCores[c].SetInterruptLine(RiscVCpu.MachineSoftwareInterrupt, Bus.Sio.SoftwareInterrupt(c));
         }
     }
 
@@ -369,14 +445,15 @@ public sealed class Rp2350Chip : IArmDebugTarget
         if (Execution.Halted) return RunHalted();
         if (!fifoEventsConnected || Bus.Sio.FifoWritten is null)
         {
-            Bus.Sio.FifoWritten = core => Cores[core].SignalEvent();
+            Bus.Sio.FifoWritten = core =>
+            {
+                if (!riscV[core]) Cores[core].SignalEvent();
+            };
             fifoEventsConnected = true;
         }
         ulong sysHz = Math.Max(1, Clocks.SystemHz);
         UpdateInterruptLines();
-        bool allAsleep = true;
-        foreach (var core in Cores)
-            if ((!core.Sleeping && !core.LockedUp) || core.InterruptPending) allAsleep = false;
+        bool allAsleep = Asleep(0) && Asleep(1);
         ulong elapsed;
         if (allAsleep)
         {
@@ -384,13 +461,23 @@ public sealed class Rp2350Chip : IArmDebugTarget
             elapsed = limit;
             if (TimerDeadlinePicoseconds() is ulong deadline) elapsed = Math.Clamp(deadline, 1, limit);
             ulong cycles = (ulong)((UInt128)elapsed * sysHz / PicosecondsPerSecond);
-            foreach (var core in Cores) core.SkipSleep((int)Math.Min(int.MaxValue, Math.Max(1, cycles)));
+            int skipped = (int)Math.Min(int.MaxValue, Math.Max(1, cycles));
+            for (int c = 0; 2 > c; ++c)
+            {
+                if (riscV[c]) RiscVCores[c].SkipWait(skipped);
+                else Cores[c].SkipSleep(skipped);
+            }
         }
         else
         {
             bool debugging = Execution.Attached;
             for (int c = 0; 2 > c && !Execution.Halted; ++c)
             {
+                if (riscV[c])
+                {
+                    RunRiscVTurn(c, debugging);
+                    continue;
+                }
                 var core = Cores[c];
                 if (core.LockedUp) continue;
                 int used = overrunCycles[c];
@@ -425,6 +512,33 @@ public sealed class Rp2350Chip : IArmDebugTarget
             Reset();
         }
         return elapsed;
+    }
+
+    /// <summary>Whether core <paramref name="core"/> sleeps with nothing pending to wake it, or is locked up.</summary>
+    bool Asleep(int core) => riscV[core] ? RiscVCores[core].Asleep
+        : (Cores[core].Sleeping || Cores[core].LockedUp) && !Cores[core].InterruptPending;
+
+    void RunRiscVTurn(int c, bool debugging)
+    {
+        var core = RiscVCores[c];
+        int used = overrunCycles[c];
+        while (Quantum > used)
+        {
+            if (Bus.InterruptsDirty) UpdateInterruptLines();
+            int skipped = core.SkipWait(Quantum - used);
+            if (0 < skipped)
+            {
+                used += skipped;
+                continue;
+            }
+            if (debugging && Execution.HaltBefore(c, core.Pc)) break;
+            turnCycles = used;
+            used += core.Step();
+            if (!debugging) continue;
+            Execution.AfterStep(c);
+            if (Execution.Halted) break;
+        }
+        overrunCycles[c] = Math.Max(0, used - Quantum);
     }
 
     /// <summary>A round with the cores halted by a debugger: the cores run nothing, while time, the peripherals, and
@@ -477,7 +591,28 @@ public sealed class Rp2350Chip : IArmDebugTarget
             ulong value = picoseconds > ulong.MaxValue ? ulong.MaxValue : (ulong)picoseconds;
             best = null == best ? value : Math.Min(best.Value, value);
         }
+        for (int c = 0; 2 > c; ++c)
+        {
+            if (PicosecondsToTimerInterrupt(c, refHz) is ulong value) best = null == best ? value : Math.Min(best.Value, value);
+        }
         return best;
+    }
+
+    /// <summary>Picoseconds until the RISC-V platform timer reaches the comparator of core <paramref name="core"/>, or null
+    /// when it does not run toward it.</summary>
+    ulong? PicosecondsToTimerInterrupt(int core, ulong refHz)
+    {
+        if ((Execution.Halted && Bus.Sio.TimerPausesForDebug) || Bus.Sio.TicksToTimerInterrupt(core) is not ulong ticks) return null;
+        UInt128 picoseconds;
+        if (Bus.Sio.TimerFullSpeed) picoseconds = (UInt128)ticks * PicosecondsPerSecond / Math.Max(1, Clocks.SystemHz) + 1;
+        else
+        {
+            const int generator = UBoardSim.Rp2350.Peripherals.Ticks.RiscV;
+            if (Ticks.CyclesToNextTick(generator) is not ulong first) return null;
+            UInt128 cycles = first + (UInt128)(ticks - 1) * (Ticks.Read((uint)(12 * generator + 4)) & 0x1FF);
+            picoseconds = cycles * PicosecondsPerSecond / refHz + 1;
+        }
+        return picoseconds > ulong.MaxValue ? ulong.MaxValue : (ulong)picoseconds;
     }
 
     void Advance(ulong picoseconds, ulong sysHz)
@@ -526,9 +661,11 @@ public sealed class Rp2350Chip : IArmDebugTarget
     /// A halt ends the round it happens in, which still counts as a whole turn of 64 cycles.</summary>
     public CoreExecutionControl Execution { get; }
 
-    /// <summary>True when the instruction at <paramref name="address"/> is BKPT (1011 1110 xxxx xxxx).</summary>
+    /// <summary>True when the instruction at <paramref name="address"/> is BKPT (1011 1110 xxxx xxxx), or EBREAK or C.EBREAK
+    /// while the cores are RISC-V.</summary>
     bool IsBreakInstruction(uint address)
     {
+        if (riscV[0]) return RiscVDebugSupport.IsBreakInstruction(address, ((IRiscVDebugTarget)this).DebugRead);
         try
         {
             return 0xBE00 == (Bus.Read16(0, address) & 0xFF00);
@@ -580,4 +717,15 @@ public sealed class Rp2350Chip : IArmDebugTarget
     }
 
     void IArmDebugTarget.DebugReset() => Reset();
+
+    IReadOnlyList<RiscVCpu> IRiscVDebugTarget.DebugCores => RiscVCores;
+
+    byte? IRiscVDebugTarget.DebugRead(uint address) => ((IArmDebugTarget)this).DebugRead(address);
+
+    bool IRiscVDebugTarget.DebugWrite(uint address, byte value) => ((IArmDebugTarget)this).DebugWrite(address, value);
+
+    void IRiscVDebugTarget.DebugReset() => Reset();
+
+    /// <summary>The watchdog pauses by itself while the cores are halted (CTRL.PAUSE_DBG0 and PAUSE_DBG1).</summary>
+    void IRiscVDebugTarget.DisableWatchdogs() { }
 }

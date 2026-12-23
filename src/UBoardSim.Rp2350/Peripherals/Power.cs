@@ -41,6 +41,10 @@ public sealed class Powman : IRpAtomicDevice
 
     bool Running => 0 != (registers[Timer] & Run);
 
+    /// <summary>Whether a watchdog reset resets the whole switched core power domain (WDSEL's RESET_SWCORE, RESET_POWMAN, or
+    /// RESET_POWMAN_ASYNC) and not only the power-on state machine.</summary>
+    public bool WatchdogResetsSwitchedCore => 0 != (registers[0x30] & 0x111);
+
     /// <summary>POWMAN_IRQ_TIMER.</summary>
     public bool TimerInterruptRaised => 0 != (ReadInterrupts() & registers[InterruptEnable] & TimerInterrupt);
 

@@ -10,7 +10,7 @@ namespace UBoardSim.Arm;
 
 public sealed partial class CortexM33
 {
-    bool exclusiveSet;
+    bool exclusiveSet, exclusiveSupported;
     uint exclusiveAddress;
 
     /// <summary>ThumbExpandImm_C: the modified immediate of i:imm3:imm8, with the carry out.</summary>
@@ -506,6 +506,7 @@ public sealed partial class CortexM33
     uint LoadExclusive(uint target, int size)
     {
         uint value = LoadSized(target, size);
+        exclusiveSupported = null == ExclusiveRead || ExclusiveRead(target);
         exclusiveSet = true;
         exclusiveAddress = target;
         return value;
@@ -520,10 +521,23 @@ public sealed partial class CortexM33
             exclusiveSet = false;
             return 1;
         }
-        StoreSized(target, value, size);
         exclusiveSet = false;
-        return 0;
+        bool held = null == ExclusiveWrite || ExclusiveWrite(target);
+        // Memory without exclusive accesses takes the write and still reports failure.
+        if (held || !exclusiveSupported) StoreSized(target, value, size);
+        return held ? 0u : 1;
     }
+
+    /// <summary>
+    /// The chip's global monitor of exclusive accesses, for a core that shares memory: called for the read of an LDREX, it
+    /// reserves the address and returns true, or returns false where the memory takes no exclusive accesses. Null for a
+    /// memory that nothing else writes: the core's own monitor decides alone.
+    /// </summary>
+    public Func<uint, bool>? ExclusiveRead { get; set; }
+
+    /// <summary>With <see cref="ExclusiveRead"/>: the write of a STREX that the core's own monitor lets through. True if the
+    /// global monitor holds the reservation too; it ends the reservation.</summary>
+    public Func<uint, bool>? ExclusiveWrite { get; set; }
 
     int StoreSingle(uint address, ushort first, ushort second)
     {

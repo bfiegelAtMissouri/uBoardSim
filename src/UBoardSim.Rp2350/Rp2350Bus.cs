@@ -34,6 +34,9 @@ public sealed class Rp2350Bus
     public Otp Otp { get; }
     public Sio Sio { get; }
 
+    /// <summary>The cores' exclusive reservations.</summary>
+    public ExclusiveMonitor Exclusives { get; } = new();
+
     /// <summary>BUSCTRL.</summary>
     public BusControl Control { get; } = new();
     readonly Dictionary<uint, IRpDevice> devices = [];
@@ -322,6 +325,7 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, true);
         LookUp(address, 1);
         bus.Write8(core, address, value);
+        ReportWrite(address);
     }
 
     public void Write16(uint address, ushort value)
@@ -329,6 +333,7 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, true);
         LookUp(address, 2);
         bus.Write16(core, address, value);
+        ReportWrite(address);
     }
 
     public void Write32(uint address, uint value)
@@ -336,6 +341,13 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, true);
         LookUp(address, 4);
         bus.Write32(core, address, value);
+        ReportWrite(address);
+    }
+
+    /// <summary>Tells the exclusive monitor of a write. Only the DMA's bus has no <see cref="Cycle"/>.</summary>
+    void ReportWrite(uint address)
+    {
+        if (bus.Exclusives.Reserved) bus.Exclusives.Written(null == Cycle ? ExclusiveMonitor.Dma : core, address);
     }
 
     /// <summary>The cycle of the present instruction, and the waits its fetch and its data accesses have taken.</summary>

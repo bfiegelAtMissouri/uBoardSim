@@ -10,7 +10,8 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// The single-cycle IO block, which each core sees at 0xD0000000 with its own CPUID and interpolators: the GPIO
 /// registers (shared; GPIO_HI covers GPIO 32 to 47 and, for input, the QSPI and USB pins), the two inter-core FIFOs
 /// (4 words each way), the 32 spinlocks, the doorbells, and the RISC-V platform timer (MTIME, counting the TICKS
-/// block's RISC-V ticks while MTIME_CTRL.EN is set). Each core has two <see cref="Interpolator"/>s and a
+/// block's RISC-V ticks while MTIME_CTRL.EN is set, with a comparator for each core), and the RISC-V cores' software
+/// interrupts. Each core has two <see cref="Interpolator"/>s and a
 /// <see cref="TmdsEncoder"/>. The RP2040's hardware divider is gone. The spinlocks' registers are decoded at +0x80 too for
 /// writes, so a write to a register from 0x180 to 0x1FC also releases a spinlock (erratum RP2350-E2, seen on a Pico 2 W).
 /// </summary>
@@ -20,8 +21,9 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
     readonly Queue<uint>[] fifoTo = [new(), new()];
     readonly bool[] writeOverflow = new bool[2], readUnderflow = new bool[2];
     readonly uint[] doorbells = new uint[2];
-    uint spinlocks, mtimeControl = 0xD, softIrq;
-    ulong mtime, mtimeCompare = ulong.MaxValue;
+    uint spinlocks, mtimeControl = 0xD, softwareInterrupts;
+    ulong mtime;
+    readonly ulong[] mtimeCompare = [ulong.MaxValue, ulong.MaxValue];
     Interpolator[][] interpolators = NewInterpolators();
     TmdsEncoder[] encoders = [new(), new()];
 
@@ -33,10 +35,10 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
         Array.Clear(writeOverflow);
         Array.Clear(readUnderflow);
         Array.Clear(doorbells);
-        spinlocks = softIrq = 0;
+        spinlocks = softwareInterrupts = 0;
         mtimeControl = 0xD;
         mtime = 0;
-        mtimeCompare = ulong.MaxValue;
+        Array.Fill(mtimeCompare, ulong.MaxValue);
         interpolators = NewInterpolators();
         encoders = [new(), new()];
     }
@@ -51,8 +53,16 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
     /// <summary>SIO_IRQ_BELL for a core: a doorbell is set.</summary>
     public bool DoorbellInterrupt(int core) => 0 != doorbells[core];
 
-    /// <summary>SIO_IRQ_MTIMECMP: MTIME has reached MTIMECMP.</summary>
-    public bool TimerInterrupt => mtime >= mtimeCompare;
+    /// <summary>SIO_IRQ_MTIMECMP and, for a RISC-V core, mip.MTIP: MTIME has reached the core's MTIMECMP.</summary>
+    public bool TimerInterrupt(int core) => mtime >= mtimeCompare[core];
+
+    /// <summary>mip.MSIP for a RISC-V core: its bit in RISCV_SOFTIRQ is set.</summary>
+    public bool SoftwareInterrupt(int core) => 0 != (softwareInterrupts & (1u << core));
+
+    /// <summary>The ticks (or cycles, at full speed) until MTIME reaches the MTIMECMP of <paramref name="core"/>; null while
+    /// it is past it or stands still.</summary>
+    public ulong? TicksToTimerInterrupt(int core) =>
+        0 != (mtimeControl & 1) && mtime < mtimeCompare[core] ? mtimeCompare[core] - mtime : null;
 
     /// <summary>Counts <paramref name="ticks"/> RISC-V platform timer ticks (or clk_sys cycles at full speed).
     /// </summary>
@@ -109,12 +119,13 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
             }
             case 0x180 or 0x184: return doorbells[1 - core];
             case 0x188 or 0x18C: return doorbells[core];
-            case 0x1A0: return softIrq;
+            // The set bits and the clear bits both read the flags.
+            case 0x1A0: return softwareInterrupts << 8 | softwareInterrupts;
             case 0x1A4: return mtimeControl;
             case 0x1B0: return (uint)mtime;
             case 0x1B4: return (uint)(mtime >> 32);
-            case 0x1B8: return (uint)mtimeCompare;
-            case 0x1BC: return (uint)(mtimeCompare >> 32);
+            case 0x1B8: return (uint)mtimeCompare[core];
+            case 0x1BC: return (uint)(mtimeCompare[core] >> 32);
             case >= 0x1C0 and <= 0x1E4: return encoders[core].Read(offset - 0x1C0);
             default: return 0;
         }
@@ -163,12 +174,12 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
             case 0x184: doorbells[1 - core] &= ~value; break;
             case 0x188: doorbells[core] |= value & 0xFF; break;
             case 0x18C: doorbells[core] &= ~value; break;
-            case 0x1A0: softIrq = value & 3; break;
+            case 0x1A0: softwareInterrupts = (softwareInterrupts & ~(value >> 8) | value) & 3; break;
             case 0x1A4: mtimeControl = value & 0xF; break;
             case 0x1B0: mtime = (mtime & ~Low) | value; break;
             case 0x1B4: mtime = (mtime & Low) | (ulong)value << 32; break;
-            case 0x1B8: mtimeCompare = (mtimeCompare & ~Low) | value; break;
-            case 0x1BC: mtimeCompare = (mtimeCompare & Low) | (ulong)value << 32; break;
+            case 0x1B8: mtimeCompare[core] = (mtimeCompare[core] & ~Low) | value; break;
+            case 0x1BC: mtimeCompare[core] = (mtimeCompare[core] & Low) | (ulong)value << 32; break;
             case >= 0x1C0 and <= 0x1E4: encoders[core].Write(offset - 0x1C0, value); break;
         }
     }
