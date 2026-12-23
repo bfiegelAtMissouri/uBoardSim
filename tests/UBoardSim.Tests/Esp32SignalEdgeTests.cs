@@ -86,6 +86,7 @@ public class Esp32SignalEdgeTests
         for (int i = 0; 240_000 / 64 > i; ++i)
         {
             chip.Tick(64);
+            chip.Write32(Gpio + 0x4C, 1u << Pin); // the status keeps a level that has ended until it is cleared
             low += (int)chip.Gpio.InterruptSources;
         }
         Assert.InRange(low * 64 / 240_000.0, 0.74, 0.76);

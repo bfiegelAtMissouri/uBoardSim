@@ -507,22 +507,19 @@ RP2350-8, RP2350-9, RP2350-11, RP2350-12, RP2350-13, RP2350-14, RP2350-15, and R
 (tools/measurements/rp2350_audit, rp2350_audit2, rp2350_audit3, rp2350_timing, rp2350_timing2, rp2350_bus, rp2350_sio,
 rp2350_hstx, and rp2350_shared).
 
-- **RP2350-1. Hazard3 cores and RISC-V boot.** The RISC-V cores are not modeled. `Rp2350Chip` holds only the
-  Cortex-M33s, `LoadUf2` skips blocks of the rp2350-riscv family (0xE48BFF5A, pico-sdk's `boot/uf2.h`), and OTP's
-  ARCHSEL is latched into ARCHSEL_STATUS at a reset but the Arm cores start whatever it says, so a RISC-V program never
-  runs. `UBoardSim.RiscV` has the base instructions and cycle counts of Hazard3 (`RiscVCoreConfiguration.Hazard3`) but
-  none of its custom extensions: Xh3irq (the MEIEA, MEIPA, MEIFA, MEIPRA, MEINEXT, and MEICONTEXT CSRs of `rvcsr.h`,
-  through which the RP2350's interrupts reach a RISC-V core), Xh3pmpm (PMPCFGM0), Xh3power (MSLEEP), and Xh3bextm; nor
-  the RISC-V debug module (`riscv_dm.h`) or the RISC-V APB-AP at 0x4014A000. SIO's RISCV_SOFTIRQ holds a plain 2-bit
-  value, where the header gives set bits (0 and 1) and clear bits (8 and 9), and drives no interrupt. Errata E6, E7,
-  E29, and E31 (Hazard3's PMPCFG fields, U-mode and mstatus.MIE, CSR writes under breakpoints, and cm.popret's mepc) are
-  therefore not modeled.
+- **RP2350-1. Hazard3 cores and RISC-V boot.** The Hazard3 cores run RISC-V programs, which the boot ROM starts after
+  changing the architecture itself. Not modeled: the RISC-V debug module (`riscv_dm.h`) and the RISC-V APB-AP at
+  0x4014A000 (the GDB server reaches the cores directly), and erratum E31 (cm.popret's mepc). Errata E6, E7, and E29 are
+  modeled. Unverified: the time of instruction fetches from flash, which follows the Cortex-M33's measured rules; the low
+  bits of PMPADDR, which follow Hazard3's source where the datasheet differs; and the debug module's ndmreset, taken as
+  SYSRESETREQ's reset. Of pico-examples, slave_mem_i2c stops after its first round on these cores, as the toolchain's
+  memcmp loads words from an odd address, which Hazard3 answers with an exception (section 3.8.4.1).
 - **RP2350-2. Boot path inputs and UF2 loading.** The boot ROM runs unchanged, so IMAGE_DEF, partition table, and
   signature handling are the ROM's own; what it reads from the chip differs. OTP holds a Pico 2 W's factory rows
   (CHIPID0 to CHIPID3, RANDID0 to RANDID7, ROSC_CALIB, LPOSC_CALIB, NUM_GPIOS, INFO_CRC0, and INFO_CRC1, read raw with
   their error correction bits, tools/measurements/rp2350_audit3), so every simulated chip has that board's unique ID,
-  452ED68DA86C4FB4, and its other rows are blank (RP2350-3). `LoadUf2` writes each block of the rp2350-arm-s, absolute,
-  and data families at its own address; it skips the rp2350-arm-ns family (0xE48BFF5B) and does not place blocks in a
+  452ED68DA86C4FB4, and its other rows are blank (RP2350-3). `LoadUf2` writes each block of the rp2350-arm-s, rp2350-riscv,
+  absolute, and data families at its own address; it skips the rp2350-arm-ns family (0xE48BFF5B) and does not place blocks in a
   partition as the ROM's UF2 download would (how the ROM places them is unverified here). BOOTSEL mode's mass storage
   and PICOBOOT interfaces take no transfers (as RP-18), UART boot is never chosen (the QSPI data lines read low), and
   there is no RUN pin, so CHIP_RESET's HAD_RUN_LOW and DOUBLE_TAP never set.
@@ -534,16 +531,15 @@ rp2350_hstx, and rp2350_shared).
   effect. CRT_KEY_W0 to W3, KEY_VALID, DEBUGEN, DEBUGEN_LOCK, BOOTDIS, and BIST are storage: a programmed debug key or
   DEBUGEN changes nothing, since there is no debug port to lock. Errata E16 and E17 (USB_OTP_VDD disruption and guarded
   reads next to a non-ECC row) are not modeled.
-- **RP2350-4. Security extension and ACCESSCTRL.** The cores run in the Secure state only: there is no Non-secure state,
-  so SG, BXNS, BLXNS, the Non-secure stack pointers, CONTROL, VTOR, and the other banked registers, SecureFault, and the
-  Non-secure PPB alias at 0xE0020000 (which reads 0) are not modeled, and a program that switches to the Non-secure
-  state cannot run. The IDAU and the SAU attribute addresses only for TT; the MPU, the SAU, and ACCESSCTRL check no
-  access. ACCESSCTRL ignores a write without the 0xACCE password, where section 10.6 says it returns a bus fault; LOCK,
-  FORCE_CORE_NS, and the per-block registers change nothing, so a denied access (a bus error from the bus fabric,
-  section 10.6) never faults. The Non-secure SIO at 0xD0020000 is the Secure SIO: section 10.6.2.3 says a GPIO whose
-  GPIO_NSMASK bit is clear reads as 0 there, and the simulator shows every GPIO there. SIO's PERI_NONSEC reads 0 and
-  ignores writes. The DMA's SECCFG and MPU registers hold what is written (README), and IO_IRQ_BANK0_NS (22),
-  IO_IRQ_QSPI_NS (24), SIO_IRQ_FIFO_NS (27), and SIO_IRQ_BELL_NS (28) are never raised.
+- **RP2350-4. Security extension and ACCESSCTRL.** The Cortex-M33's Non-secure state, the checks of the SAU, the IDAU, and
+  the MPU, ACCESSCTRL's filters, the Non-secure SIO, and GPIO_NSMASK follow the Armv8-M manual and the datasheet; none
+  of it is measured. Not modeled: the DMA's SECCFG and MPU registers, which hold what is written (every channel's
+  accesses are Secure and privileged, and any code that reaches the DMA controls every channel); the separation of the
+  peripherals' DREQs, of PIO blocks from one another, and of a Non-secure PIO from Secure GPIOs (sections 10.6.1 and
+  10.6.2.2); GPIO_NSMASK for the QSPI pins' IO and pad registers, and IO_IRQ_QSPI_NS (24); the OTP pages' Non-secure
+  locks; and the checks of exception stacking against the MPU and the SAU. VLSTM stores the registers at once. A
+  debugger's accesses are not checked. DFT and the glitch detector, for which the datasheet names no permission
+  register, are taken as Secure only, and function 9's signals as open to a Non-secure pin.
 - **RP2350-5. Cortex-M33 core.** Measured on a Pico 2 W (tools/measurements/rp2350_audit): CPUID reads 0x411FD210, FPCCR
   0xC0000004, and MVFR0 to MVFR2 0x10110021, 0x11000011, and 0x00000040, as the simulator reads them, where `m33.h`
   gives an FPCCR reset of 0x20000472 and MVFRs of 0x60540601, 0x85000089, and 0x00000060; SYST_CALIB reads 0x00002710
@@ -696,7 +692,7 @@ rp2350_hstx, and rp2350_shared).
   GPIO 12 to 19 is RP2350-13's) and function 9 (QMI chip select 1, the trace port, and the clock inputs and outputs)
   drive and read nothing. Erratum E9 (input leakage with the pad's input enabled) affects only the A2 stepping and is
   not modeled; the Pico 2 W has it (a pin that was high stays high against its pull-down while its input is enabled); E3
-  (A2) is moot while ACCESSCTRL is not enforced.
+  (the wrong GPIO_NSMASK bits for the pads of an RP2350A) affects only the A2 too, and is not modeled.
 - **RP2350-19. Timers.** Measured on a Pico 2 W (tools/measurements/rp2350_audit): with TIMER1's LOCKED set, writes to
   ALARM0 and INTE took effect (ALARM0 0x11111111, ARMED 0x1, INTE 0x1) and writes to TIMELW and TIMEHW did not change
   the time, as the simulator does: LOCKED blocks only TIMEHW, and so the time written through TIMELW. Which other
@@ -1601,23 +1597,23 @@ accuracy or appearance.
 | C7 | HD44780 LCD (1602, 2004, I2C backpack) | What V0's voltage does to the contrast (only an open V0 is reported; the TC1602A sheet gives 4.8 to 5.2 V from V0 to VDD as the operating voltage, and nothing on how the characters fade outside it); the oscillator's spread (the times are the data sheet's at 270 kHz, and a controller may run from 190 to 350 kHz or be another make); the 4 µs the address counter takes after the busy flag clears; and points the data sheet leaves open, taken as follows: an instruction sent while busy is lost but its halves are counted, the busy flag read is the one at E's rise even if E stays high, and a data read after a data write gives the byte written |
 | C8 | SSD1306, SH1107 OLED | The SSD1306's other oscillator settings (0xD5's upper half: the data sheet, Rev 1.1, gives only 370 kHz typical, which sets the scrolling speed), and what its RAM holds after 0x2E stops the scrolling (the columns stay moved and the rows go back; the sheet says only to write the RAM again). The SH1107's display offset and multiplex ratio are taken to work as the SSD1306's (tables 10-1 and 10-2); its data sheet was not checked |
 | C9 | ILI9341 TFT | Reads other than the power mode, MADCTL, pixel format, image format, self-diagnosis, ID4, and memory (RDDID and RDDST among them); COLMOD's 18-bit reads on a parallel bus; partial mode. The ST7789V is taken to scroll as the ILI9341 does (data sheet V1.11, sections 8.2.26, 8.2.30, and 9.2.2) |
-| C10 | MFRC522 RFID | The time its commands and the card take; the IRQ pin; automatic CRCs (TxModeReg and RxModeReg); the cipher itself (Crypto1), which no register shows; cards with a 7-byte UID, and other kinds. The card is blank at each start of a run |
-| C12 | MPU6050 | XDA, XCL (auxiliary I2C bus); the FIFO, the DMP, the low-pass filter's effect on the readings, motion detection, cycle mode, standby, and the gyroscope's start-up time; INT's other sources; whether a real one sets INT_STATUS's data ready with its interrupt disabled (it does here) |
-| C13 | LSM6DSOX | Filtering, the FIFO, and the embedded functions |
+| C10 | MFRC522 RFID | The time a card takes to program its memory, and the crystal's start-up; how long a CRC, the self-test, and the Mem command take (the data sheet does not say; none here); whether the CRC bytes of an answer enter the FIFO with RxCRCEn set (they do not here); collisions and RxAlign (there is one card); speeds above 106 kBd; the timer's gating by MFIN and AUX1; the test signals; the registers' effect on the reading distance; the cipher itself (Crypto1), which no register shows; other kinds of cards. The card is blank at each start of a run |
+| C12 | MPU6050 | XDA, XCL (auxiliary I2C bus), and the DMP. Not given by the documents: the low-pass filter's order (first order here, with the listed bandwidths), what an axis in standby reads (its last value here), the output while the gyroscope starts (right from the first sample here), the time of a device reset (none here), and whether a real one sets INT_STATUS's bits with their interrupts disabled (it does here) |
+| C13 | LSM6DSOX | The finite state machine, the machine learning core, the sensor hub, OIS, DEN, and SPI. The step counter counts the steps set in the part's settings, not the acceleration, since ST does not publish its algorithm. Not given by the data sheet: the filters' order (first order here), the accelerometer self-test's typical value (0.5 g here), and what an empty FIFO reads (0 here). The Feather window's sensor has no clock: each read finds a new sample |
 | C14 | BME280 | Noise |
 | C15 | Gas sensor (MQ-2) | Heater warm-up |
 | C17 | A4988 | The current limit |
 | C18 | Static RAM | Access times |
 | C19 | Op amps | Offset, bandwidth, and slew rate (inputs draw no current) |
-| C20 | LM317, LM337 | Minimum load current, current limit, and thermal shutdown |
+| C20 | LM317, LM337 | Thermal shutdown (the data sheets give no temperature for it). Between 15 V and 40 V from IN to OUT (35 V for the LM317LZ), the current limit is a straight line between the typical values |
 | C21 | LM386 | BYPASS and bandwidth |
 | C22 | MC1488, MC1489 | Short-circuit current limit; MC1489 response-control pins |
 | C23 | MAX232 | Charge pumps (VS+ and VS- are not driven) |
 | C24 | 74LS122, 74LS123, 74LS221, CD4538B | Pulse width change for small capacitors |
-| C25 | CD4046B | The source follower (SFOUT) and the zener |
-| C26 | LM336Z-2.5 | The ADJ pin |
+| C25 | CD4046B | SFOUT's output resistance, which the data sheet does not give (100 Ω here) |
+| C26 | LM336Z-2.5 | ADJ's effect is proportional to its current, set to give the data sheet's typical ±120 mV over a 10 kΩ potentiometer |
 | C27 | Bipolar transistors | Breakdown, leakage, the Early effect, and hFE change with current |
-| C28 | MOSFETs | The saturation region: a real 2N7000 passes about 0.08 A at a VGS of 3 V and 0.4 A at 4 V (onsemi's data sheet, figure 1), where the simulator's current goes on rising with the voltage |
+| C28 | MOSFETs | Above a VGS of 7 V the saturation current continues onsemi's figure 1 in a straight line; the gate's capacitance and the effect of temperature |
 | C29 | Arduino Uno breadboard footprint | The 0.16 in offset between D7 and D8 |
 | C30 | DLC32 machine axes | Acceleration limits and switch bounce |
 | C31 | DLC32 | The touch screen |
@@ -1636,8 +1632,8 @@ What the simulator's own code still needs, first to last:
 
 1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the timers (S3-12),
    the USB serial port (S3-15), and the clocks (S3-6); then the other S3 entries.
-2. The RP2350: the RISC-V cores (RP2350-1) and the Non-secure state (RP2350-4), then the DMA's time on the bus (RP2350-16)
-   and what is left of the other RP2350 entries.
+2. The RP2350: the DMA's security (RP2350-4) and its time on the bus (RP2350-16),
+   then what is left of the other RP2350 entries.
 3. The sensors and parts: what is left of the component limits.
 4. The ESP32: the UART (ESP32-11) and the signals on the pads (ESP32-10), then the other ESP32 entries.
 5. The RP2040: RP-1's 4 or 5 extra cold misses and RP-7's APB times, against the Pico; then what is left of the other RP
