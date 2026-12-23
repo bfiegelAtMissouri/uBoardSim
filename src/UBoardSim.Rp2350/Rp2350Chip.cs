@@ -53,7 +53,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     /// DREQ_XIP_STREAM).</summary>
     const int DreqSha256 = 54, DreqHstx = 52, DreqXipStream = 49;
 
-    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPowmanTimer = 45, IrqPio0 = 15,
+    public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPowmanTimer = 45, IrqOtp = 38, IrqPio0 = 15,
         IrqIoBank0 = 21, IrqIoBank0NonSecure = 22, IrqIoQspi = 23, IrqIoQspiNonSecure = 24, IrqSioFifo = 25, IrqSioBell = 26, IrqSioFifoNonSecure = 27, IrqSioBellNonSecure = 28,
         IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
         IrqUart0 = 33, IrqUart1 = 34, IrqAdcFifo = 35, IrqI2c0 = 36, IrqI2c1 = 37;
@@ -449,6 +449,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         if (p.I2c[0].Interrupt) bits |= 1UL << IrqI2c0;
         if (p.I2c[1].Interrupt) bits |= 1UL << IrqI2c1;
         if (p.Usb.Interrupt) bits |= 1UL << IrqUsbctrl;
+        if (Otp.Interrupt) bits |= 1UL << IrqOtp;
         if (Powman.TimerInterruptRaised) bits |= 1UL << IrqPowmanTimer;
         lines[0] = (uint)bits;
         lines[1] = (uint)(bits >> 32);

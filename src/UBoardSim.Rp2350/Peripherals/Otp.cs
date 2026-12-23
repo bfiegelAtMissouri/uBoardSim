@@ -11,18 +11,18 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// The one-time-programmable memory: 4096 rows of 24 bits, blank (zero) but for the factory information rows (see
 /// <see cref="FactoryRows"/>) unless a test or the board programs them with <see cref="Program"/>. Such a chip has no
 /// secure boot, no debug restrictions, and the boot ROM's defaults.
-/// Software reads a row's 16 data bits through OTP_DATA (two rows a word, with error correction taken as always
-/// succeeding) or all 24 bits through OTP_DATA_RAW (one row a word); the guarded windows read the same. The control
+/// Software reads a row's 16 data bits through OTP_DATA (two rows a word) or all 24 bits through OTP_DATA_RAW (one row a word),
+/// and through their guarded windows, as far as the pages' locks let it. The control
 /// registers report the critical flags from rows CRIT0 and CRIT1 (each bit set if set in at least three of the eight
 /// copies). Rows with error correction hold 16 data bits, 6 bits of a Hamming code that corrects one wrong bit and
 /// detects two, and 2 bit-repair bits (BRP) that, both set, mean the rest of the row is stored inverted; a read
 /// through OTP_DATA corrects one wrong bit, and a row with two wrong bits reads its stored data bits uncorrected
 /// through OTP_DATA and faults through OTP_DATA_GUARDED. Programming goes through the SBPI bridge as the boot ROM
 /// drives it: register writes and reads to the data access port (DAP) and the programming controller (PMC), and the
-/// PMC's START, which ORs DR0, DR1, and ECC into the row CQ0 and CQ1 address, at once (the status never reads busy).
+/// PMC's START, which ORs DR0, DR1, and ECC into the row CQ0 and CQ1 address, if its page's lock permits, at once (the status never reads busy).
 /// The programming voltages and timings written to the DAP and PMC registers are kept but have no effect.
 /// </summary>
-public sealed class Otp : IRpDevice
+public sealed partial class Otp : IRpDevice
 {
     public const int Rows = 4096;
     const int Crit0Row = 0x38, Crit1Row = 0x40;
@@ -52,9 +52,12 @@ public sealed class Otp : IRpDevice
     public Otp()
     {
         foreach (var (row, raw) in FactoryRows) rows[row] = raw;
+        foreach (var (page, locks) in factoryLocks) rows[LockWords + 2 * page + 1] = Tripled(locks);
+        LoadLocks();
     }
 
-    /// <summary>Sets a row's 24 bits (as the factory or a programmer would).</summary>
+    /// <summary>Sets a row's 24 bits, whatever its lock (as the factory or a programmer would). The hardware reads lock words and keys
+    /// at a reset.</summary>
     public void Program(int row, uint value) => rows[row] = value & 0xFF_FFFF;
 
     public uint Row(int row) => rows[row];
@@ -68,8 +71,11 @@ public sealed class Otp : IRpDevice
     /// </summary>
     public void ChipReset(bool keepArchitecture = false)
     {
-        uint selected = registers[ArchitectureSelect];
+        uint selected = registers[ArchitectureSelect], bootDisable = registers[BootDisable];
         registers.Reset();
+        // BOOTDIS.NEXT becomes NOW, for the boot ROM of the start that follows.
+        registers[BootDisable] = 0 == bootDisable ? 0 : BootDisableNow;
+        LoadLocks();
         registers[ArchitectureSelect] = AllowedArchitecture(keepArchitecture ? selected : 0 != (Critical(Crit1Row) & BootArchitecture) ? BothCores : 0);
         archselStatus = registers[ArchitectureSelect];
     }
@@ -101,10 +107,14 @@ public sealed class Otp : IRpDevice
 
     public uint Read(uint offset) => offset switch
     {
-        0x114 => sbpiReadData,
-        0x124 => sbpiStatus,
-        0x148 => (Critical(Crit0Row) & 3) << 16 | (Critical(Crit1Row) & 0x7F),
-        0x15C => archselStatus,
+        < SoftwareLockEnd => 0 == (offset & 3) ? softwareLock[offset / 4] : 0u,
+        SbpiReadData => sbpiReadData,
+        SbpiStatus => sbpiStatus,
+        Debug => registers.Read(offset) | (InRmaMode ? RmaModeFlag : 0),
+        CriticalFlags => (Critical(Crit0Row) & 3) << 16 | (Critical(Crit1Row) & 0x7F),
+        KeyValid => validKeys,
+        ArchitectureStatus => archselStatus,
+        InterruptStatus => Interrupts,
         _ => registers.Read(offset),
     };
 
@@ -112,10 +122,20 @@ public sealed class Otp : IRpDevice
     {
         switch (offset)
         {
-            case 0x100:
+            case < SoftwareLockEnd: softwareLock[offset / 4] |= (byte)(value & 0xF); break;
+            case SbpiInstruction:
                 if (0 != (value & (1u << 30))) ExecuteSbpi(value);
                 break;
-            case 0x124: sbpiStatus &= ~value; break;
+            case SbpiStatus: sbpiStatus &= ~value; break;
+            case >= EnteredKey and < EnteredKeyEnd: enteredKey[(offset - EnteredKey) / 4] = value; break;
+            case DebugEnable:
+            {
+                uint locked = registers[DebugEnableLock];
+                registers.Write(offset, (value & ~locked) | (registers[DebugEnable] & locked));
+                break;
+            }
+            case DebugEnableLock: registers.Write(offset, value | registers[offset]); break;
+            case BootDisable: registers.Write(offset, value | (registers[offset] & BootDisableNext)); break;
             case ArchitectureSelect: registers.Write(offset, AllowedArchitecture(value)); break;
             default: registers.Write(offset, value); break;
         }
@@ -143,7 +163,7 @@ public sealed class Otp : IRpDevice
         else if (TargetPmc == target && 1 == command)
         {
             int row = (dapRegisters[0x3C] | dapRegisters[0x3D] << 8) & (Rows - 1);
-            rows[row] |= (uint)(dapRegisters[0x00] | dapRegisters[0x01] << 8 | dapRegisters[0x20] << 16);
+            ProgramLocked(row, (uint)(dapRegisters[0x00] | dapRegisters[0x01] << 8 | dapRegisters[0x20] << 16));
         }
         sbpiStatus |= 0x10;
     }
@@ -178,13 +198,8 @@ public sealed class Otp : IRpDevice
         return (ushort)code;
     }
 
-    /// <summary>A read of OTP_DATA (two rows' 16 corrected data bits a word) at <paramref name="offset"/> from its
-    /// base; through the guarded window (<paramref name="guarded"/>) a row with two wrong bits faults.</summary>
-    public uint ReadData(uint offset, bool guarded = false)
-    {
-        int row = (int)(offset / 2) & (Rows - 1);
-        return Data(row, guarded) | Data((row + 1) & (Rows - 1), guarded) << 16;
-    }
+    /// <summary>A row's 16 data bits, corrected where one bit is wrong, and as stored where two are.</summary>
+    ushort Corrected(int row) => EccDecode(rows[row]) ?? (ushort)rows[row];
 
     uint Data(int row, bool guarded)
     {
@@ -192,7 +207,4 @@ public sealed class Otp : IRpDevice
         if (guarded) throw new UBoardSim.Arm.ArmBusException(0x4013_8000 + (uint)row * 2);
         return rows[row] & 0xFFFF;
     }
-
-    /// <summary>A read of OTP_DATA_RAW (one row's 24 bits a word) at <paramref name="offset"/> from its base.</summary>
-    public uint ReadRaw(uint offset) => rows[(int)(offset / 4) & (Rows - 1)];
 }

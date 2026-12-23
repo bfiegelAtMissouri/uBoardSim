@@ -123,12 +123,6 @@ public sealed class Rp2350Bus
 
     static bool IsOtpData(uint address) => 0x4013_0000 <= address && 0x4014_0000 > address;
 
-    uint ReadOtp(uint address)
-    {
-        uint offset = address & 0x3FFF;
-        return 0 == (address & 0x4000) ? Otp.ReadData(offset, 0 != (address & 0x8000)) : Otp.ReadRaw(offset);
-    }
-
     /// <summary>The boot RAM's atomic aliases (0x400E1000 to 0x400E3FFF over its 1 KB).</summary>
     bool BootRamAlias(uint address, out int offset, out int alias)
     {
@@ -152,7 +146,11 @@ public sealed class Rp2350Bus
             return BitConverter.ToUInt32(memory, offset);
         }
         if (InXip(address)) return Xip.Read(address, 4) ?? throw new ArmBusException(address);
-        if (IsOtpData(address)) return ReadOtp(address);
+        if (IsOtpData(address))
+        {
+            InterruptsDirty = true;
+            return Otp.ReadWindow(address, access.NonSecure);
+        }
         if (IsAccessControl(address)) return AccessControl.Read(address & 0xFFF);
         if (BootRamAlias(address, out int bootOffset, out _)) return BitConverter.ToUInt32(BootRam, bootOffset);
         if (Device(address, out uint deviceOffset, out _) is { } device)
@@ -230,7 +228,7 @@ public sealed class Rp2350Bus
             }
             return;
         }
-        if (IsOtpData(address) || 0xE000_0000 == (address & 0xF000_0000)) return;
+        if (0xE000_0000 == (address & 0xF000_0000)) return;
         throw new ArmBusException(address, true);
     }
 
