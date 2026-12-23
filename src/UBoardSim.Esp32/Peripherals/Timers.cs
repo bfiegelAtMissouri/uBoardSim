@@ -12,7 +12,8 @@ namespace UBoardSim.Esp32.Peripherals;
 public sealed class Systimer : EspDevice
 {
     const ulong UnitMask = (1ul << 52) - 1;
-    uint conf = 0x4600_0000;
+    const uint ConfAtReset = 0x4600_0000;
+    uint conf = ConfAtReset;
     readonly ulong[] unit = new ulong[2];
     readonly ulong[] unitLatch = new ulong[2];
     readonly ulong[] load = new ulong[2];
@@ -22,6 +23,13 @@ public sealed class Systimer : EspDevice
     readonly bool[] armed = new bool[3];
     uint interruptEnable;
     uint interruptRaw;
+
+    protected override void Clear()
+    {
+        conf = ConfAtReset;
+        foreach (Array state in new Array[] { unit, unitLatch, load, target, targetConf, periodStart, armed }) Array.Clear(state);
+        interruptEnable = interruptRaw = 0;
+    }
 
     public override ClockDomain? Clock => ClockDomain.Systimer;
 
@@ -154,7 +162,7 @@ public sealed class Systimer : EspDevice
 
 /// <summary>A timer group: two 54-bit timers on the APB clock or the crystal with a prescaler and an alarm (one on the ESP32-C3, see
 /// <see cref="Timers"/>), the main system watchdog with its four stages (interrupt, CPU reset, or system reset; its
-/// flash boot mode is not modeled), and the RTC slow clock calibration register (always ready).</summary>
+/// flash boot mode is not modeled), and the RTC slow clock calibration register.</summary>
 public sealed class TimerGroup : EspDevice
 {
     const ulong WidthMask = (1ul << 54) - 1;
@@ -172,7 +180,7 @@ public sealed class TimerGroup : EspDevice
     public ulong RtcSlowHz { get; init; } = 136_000;
 
     /// <summary>The frequency of the clock that RTCCALICFG's RTC_CALI_CLK_SEL names: 0 the RTC slow clock, 1 the fast RC
-    /// oscillator over 256, 2 the 32 kHz crystal. A clock that does not run, 0, ends the calibration in a timeout. Null
+    /// oscillator over 256, 2 the 32 kHz crystal. A clock that does not run, 0, gives no result. Null
     /// calibrates <see cref="RtcSlowHz"/> whatever is selected.</summary>
     public Func<uint, ulong>? CalibratedHz { get; set; }
 
@@ -292,9 +300,40 @@ public sealed class TimerGroup : EspDevice
 
     public TimerGroup()
     {
-        ram.Set(0x68, 0x0001_3000); // RTCCALICFG
+        ram.Set(CalibrationConfig, CalibrationConfigAtReset);
         ram.Set(CalibrationTimeoutOffset, CalibrationTimeoutAtReset);
     }
+
+    protected override void Clear()
+    {
+        ram.ModuleReset();
+        ram.Set(CalibrationConfig, CalibrationConfigAtReset);
+        ram.Set(CalibrationTimeoutOffset, CalibrationTimeoutAtReset);
+        (calibrates, calibrationStart) = (false, now);
+        timers[0] = new();
+        timers[1] = new();
+        interruptRaw = interruptEnable = 0;
+        (watchdogConfig0, watchdogConfig1, watchdogProtect) = (WatchdogConfig0AtReset, WatchdogConfig1AtReset, WatchdogKey);
+        WatchdogHoldAtReset.CopyTo(watchdogHold, 0);
+        (watchdogTicks, watchdogStage) = (0, 0);
+    }
+
+    // RTCCALICFG, whose reset value has the group calibrate over and over (RTC_CALI_START_CYCLING), a cycle at a time.
+    const uint CalibrationConfig = 0x68, CalibrationConfigAtReset = 0x0001_3000;
+
+    // The APB ticks counted, and when the reset or RTC_CALI_START was. RTC_CALI_START's result comes after RTC_CALI_MAX cycles of
+    // the clock calibrated; the calibrations that the reset value starts give none (tools/measurements/s3_audit).
+    ulong now, calibrationStart;
+    bool calibrates;
+
+    /// <summary>Whether the calibrations that RTC_CALI_START_CYCLING repeats give results, as ESP-IDF expects of an ESP32-S2.</summary>
+    public bool CyclesGiveResults { get; init; }
+
+    bool IsCalibrated => (calibrates || CyclesGiveResults) && CalibrationHz is var hz and > 0
+        && now - calibrationStart >= (ram.Read(CalibrationConfig) >> 16 & 0x7FFF) * ApbHz() / hz;
+
+    // RTC_CALI_TIMEOUT_THRES (bits 7 to 31) counts the crystal.
+    bool TimedOut => !IsCalibrated && now - calibrationStart >= (ram.Read(CalibrationTimeoutOffset) >> 7) * ApbHz() / XtalHz;
 
     /// <summary>The APB clock's frequency, which <see cref="Tick"/> counts.</summary>
     public Func<ulong> ApbHz { get; set; } = () => 80_000_000;
@@ -316,8 +355,10 @@ public sealed class TimerGroup : EspDevice
     // prescaler (bits 16 to 31); WDTCONFIG2 to 5 each stage's timeout in prescaled ticks. WDTFEED (0x60) restarts it
     // at stage 0, and WDTWPROTECT (0x64) must hold 0x50D83AA1, its reset value, for the registers to take writes.
     const uint WatchdogKey = 0x50D8_3AA1;
-    uint watchdogConfig0 = 0x0004_C000, watchdogConfig1 = 1u << 16, watchdogProtect = WatchdogKey;
-    readonly uint[] watchdogHold = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
+    const uint WatchdogConfig0AtReset = 0x0004_C000, WatchdogConfig1AtReset = 1u << 16;
+    static readonly uint[] WatchdogHoldAtReset = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
+    uint watchdogConfig0 = WatchdogConfig0AtReset, watchdogConfig1 = WatchdogConfig1AtReset, watchdogProtect = WatchdogKey;
+    readonly uint[] watchdogHold = [.. WatchdogHoldAtReset];
     ulong watchdogTicks;
     int watchdogStage;
 
@@ -339,6 +380,7 @@ public sealed class TimerGroup : EspDevice
 
     public override void Tick(ulong apbTicks)
     {
+        now += apbTicks;
         for (int i = 0; Timers > i; ++i)
         {
             int bit = i;
@@ -383,15 +425,15 @@ public sealed class TimerGroup : EspDevice
     {
         if (0x24 > offset) return timers[0].Read(offset);
         if (0x48 > offset) return 1 < Timers ? timers[1].Read(offset - 0x24) : ram.Read(offset);
-        if (CalibrationTimeoutOffset == offset) return ram.Read(offset) & ~1u | (0 == CalibrationHz ? 1u : 0);
+        if (CalibrationTimeoutOffset == offset) return ram.Read(offset) & ~1u | (TimedOut ? 1u : 0);
         return offset switch
         {
             0x48 => watchdogConfig0,
             0x4C => watchdogConfig1,
             >= 0x50 and <= 0x5C => watchdogHold[(offset - 0x50) / 4],
             0x64 => watchdogProtect,
-            0x68 => ram.Read(offset) & ~(1u << 15) | (0 == CalibrationHz ? 0 : 1u << 15),
-            0x6C => CalibrationValue(CalibrationHz),
+            CalibrationConfig => ram.Read(offset) & ~(1u << 15) | (IsCalibrated ? 1u << 15 : 0),
+            0x6C => IsCalibrated ? CalibrationValue(CalibrationHz) : 0,
             0x70 => interruptEnable,
             0x74 => interruptRaw,
             0x78 => interruptRaw & interruptEnable,
@@ -429,7 +471,11 @@ public sealed class TimerGroup : EspDevice
         }
         else if (0x70 == offset) interruptEnable = value;
         else if (0x7C == offset) interruptRaw &= ~value;
-        else ram.Set(offset, value);
+        else
+        {
+            ram.Set(offset, value);
+            if (CalibrationConfig == offset && 0 != (value & 1u << 31)) (calibrates, calibrationStart) = (true, now);
+        }
         return WriteEffect.None;
     }
 
@@ -467,6 +513,10 @@ public sealed class RtcControl : EspDevice
 {
     public const uint ResetPowerOn = 1, ResetSoftwareSystem = 3, ResetDeepSleep = 5, ResetRtcWatchdogSystem = 9,
         ResetSoftwareCpu = 12, ResetRtcWatchdogCpu = 13, ResetRtcWatchdogRtc = 16;
+    /// <summary>Whether <paramref name="cause"/> is a reset of the cores alone: a timer group watchdog's (11 and 17), software's, or
+    /// the RTC watchdog's.</summary>
+    public static bool IsCpuReset(uint cause) => cause is 11 or 17 or ResetSoftwareCpu or ResetRtcWatchdogCpu;
+
     // Wakeup sources (WAKEUP_STATE bits 15 and up, and the cause in SLP_WAKEUP_CAUSE; ESP-IDF soc/rtc.h).
     const uint WakeExt0 = 1u << 0, WakeExt1 = 1u << 1, WakeGpio = 1u << 2, WakeTimer = 1u << 3, WakeTouch = 1u << 8,
         WakeUlp = 1u << 9;
@@ -493,6 +543,9 @@ public sealed class RtcControl : EspDevice
     public ulong SlowClockDivider(ulong referenceHz) => 0 == SlowClockHz ? 1ul << 62 : referenceHz / SlowClockHz;
     const uint WatchdogBase = 0x98;
 
+    /// <summary>What RTC_CNTL_RESET_STATE holds beside the cores' reset causes.</summary>
+    public uint ResetStateFlags { get; init; }
+
     public readonly RegRam Ram = new();
 
     // RTC_CNTL_INT_RAW bits of the touch sensor.
@@ -510,6 +563,7 @@ public sealed class RtcControl : EspDevice
 
     uint touchActivePrevious;
     uint touchCurrent;
+    bool touchMeasured;
     ulong touchElapsed;
 
     /// <summary>The RTC_CORE interrupt: RTC_CNTL_INT_RAW and INT_ENA.</summary>
@@ -583,6 +637,7 @@ public sealed class RtcControl : EspDevice
     /// </summary>
     void TouchScan()
     {
+        touchMeasured = true;
         uint map = (Ram.Read(0x110) >> 10) & 0x7FFE;
         uint active = TouchActive & map;
         uint interrupts = IntTouchDone | IntTouchScanDone, cocpu = CocpuTouchDone | CocpuTouchScanDone;
@@ -682,6 +737,8 @@ public sealed class RtcControl : EspDevice
     {
         DeepSleep = 0 != (Ram.Read(0x90) & (1u << 31));
         Sleeping = true;
+        wakeCause = 0;
+        runsAgainAt = null;
         uint enables = Ram.Read(0x3C) >> 15;
         wakeTime = null;
         if (0 != (enables & WakeTimer) && 0 != (Ram.Read(0x08) & (1u << 16)))
@@ -691,7 +748,7 @@ public sealed class RtcControl : EspDevice
 
     void CheckWake()
     {
-        if (!Sleeping) return;
+        if (!Sleeping || null != runsAgainAt) return;
         uint enables = Ram.Read(0x3C) >> 15;
         uint cause = 0;
         if (wakeTime is ulong t && slowTicks >= t) cause |= WakeTimer;
@@ -720,11 +777,38 @@ public sealed class RtcControl : EspDevice
         EndSleep(cause);
     }
 
+    // The wakeup under way: its cause, and when the chip runs again.
+    uint wakeCause;
+    ulong? runsAgainAt;
+
+    /// <summary>The slow clock's cycles from a wakeup until the chip runs, for its clocks (RTC_CNTL_TIMER1's CK8M_WAIT, XTL_BUF_WAIT,
+    /// and PLL_BUF_WAIT) and its power domains (the pairs of a wait and a power-up time in TIMER3, TIMER4, and TIMER6). A
+    /// Feather ESP32-S3 TFT took their sum (tools/measurements/s3_sleep).</summary>
+    ulong WakeCycles
+    {
+        get
+        {
+            uint clocks = Ram.Read(0x1C);
+            ulong cycles = (clocks >> 6 & 0xFF) + (clocks >> 14 & 0x3FF) + (clocks >> 24);
+            foreach (uint domains in new[] { Ram.Read(0x24), Ram.Read(0x28), Ram.Read(0x30) })
+                cycles += (domains & 0x1FF) + (domains >> 9 & 0x7F) + (domains >> 16 & 0x1FF) + (domains >> 25);
+            return cycles;
+        }
+    }
+
     void EndSleep(uint cause)
     {
-        Sleeping = false;
         wakeTime = null;
-        Ram.Set(0x130, cause);
+        wakeCause |= cause;
+        runsAgainAt ??= slowTicks + WakeCycles;
+        if (runsAgainAt <= slowTicks) Run();
+    }
+
+    void Run()
+    {
+        Sleeping = false;
+        runsAgainAt = null;
+        Ram.Set(0x130, wakeCause);
         if (DeepSleep) RequestReset(ResetDeepSleep);
         // SLP_WAKEUP_INT_RAW.
         else Ram.Set(0x44, Ram.Read(0x44) | 1);
@@ -867,15 +951,15 @@ public sealed class RtcControl : EspDevice
         ResetRequest = null;
         Sleeping = false;
         DeepSleep = false;
-        wakeTime = null;
-        Ram.Set(0x38, cause | cause << 6);
+        wakeTime = runsAgainAt = null;
+        Ram.Set(0x38, ResetStateFlags | cause | cause << 6);
     }
 
     public override ulong? NextDeadline
     {
         get
         {
-            ulong? best = Sleeping && wakeTime is ulong t ? (t > slowTicks ? t - slowTicks : 0) : null;
+            ulong? best = Sleeping && (runsAgainAt ?? wakeTime) is ulong t ? (t > slowTicks ? t - slowTicks : 0) : null;
             if (Ulp.Running) return 1;
             if (TouchTimerOn && TouchWatched)
             {
@@ -895,7 +979,7 @@ public sealed class RtcControl : EspDevice
     public RtcControl()
     {
         Ram.Set(0x38, 1 | (1u << 6));
-        Ram.Set(0x74, 0);
+        Ram.Set(0x1FC, 0x0200_7270);
         Ram.Set(WatchdogBase + 0x18, 0x50D8_3AA1);
         Ulp.ReadRegister = Read;
         Ulp.WriteRegister = (offset, value) => Write(offset, value);
@@ -970,7 +1054,9 @@ public sealed class RtcControl : EspDevice
     public override void Tick(ulong ticks)
     {
         slowTicks += ticks;
+        bool sleeping = Sleeping;
         if (Sleeping && null != wakeTime) CheckWake();
+        if (runsAgainAt <= slowTicks) Run();
         if (TouchTimerOn)
         {
             touchElapsed += ticks;
@@ -984,7 +1070,8 @@ public sealed class RtcControl : EspDevice
         else touchElapsed = 0;
         RunCoprocessor(ticks);
         uint conf0 = Ram.Read(WatchdogBase);
-        if (0 == (conf0 & (1u << 31))) return;
+        // WDT_EN (bit 31) and WDT_PAUSE_IN_SLP (bit 9).
+        if (0 == (conf0 & (1u << 31)) || (sleeping && 0 != (conf0 & 1u << 9))) return;
         watchdogCount += ticks;
         while (4 > watchdogStage)
         {
@@ -1014,10 +1101,10 @@ public sealed class RtcControl : EspDevice
     {
         0x10 => (uint)timeLatch,
         0x14 => (uint)(timeLatch >> 32),
-        0xC => Ram.Read(offset) | (1u << 30),
+        // TIME_UPDATE is a command.
+        0xC => Ram.Read(offset) & ~(1u << 31),
         // RTC_CNTL_INT_ST.
         0x48 => Ram.Read(0x44) & Ram.Read(0x40),
-        0x1FC => 0x0200_7270,
         0x400 => rtcGpioOutput << 10,
         0x40C => rtcGpioEnable << 10,
         // RTC_GPIO_IN: the pads' levels in bits 10 to 31.
@@ -1036,9 +1123,12 @@ public sealed class RtcControl : EspDevice
         0xC28 => rtcI2cInterrupt,
         0xC2C => rtcI2cInterrupt & Ram.Read(0xC30),
         0xC34 => rtcI2cData,
-        0x850 => (Ram.Read(offset) & ~0x1FFu) | (1u << 8) | TemperatureCode,
+        // SENS_SAR_TSENS_CTRL: the reading, with TSENS_READY (bit 8), while TSENS_POWER_UP (bit 22) is set.
+        0x850 => Ram.Read(offset) & ~0x1FFu | (0 != (Ram.Read(offset) & 1u << 22) ? 1u << 8 | TemperatureCode : 0),
+        // SENS_SAR_TOUCH_CONF: TOUCH_DENOISE_END (bit 18).
+        0x85C => Ram.Read(offset) | 1u << 18,
         // SENS_SAR_TOUCH_CHN_ST: TOUCH_MEAS_DONE (bit 31) and the active pads.
-        0x89C => 1u << 31 | TouchActive,
+        0x89C => (touchMeasured ? 1u << 31 : 0) | TouchActive,
         // SENS_SAR_TOUCH_STATUS1 to 14: the pad's reading, or its benchmark when TOUCH_DATA_SEL (SENS_SAR_TOUCH_CONF
         // bits 16 and 17) is 2.
         >= 0x8A4 and <= 0x8D8 => 2 == ((Ram.Read(0x85C) >> 16) & 3) ? TouchUntouched : TouchReading((int)(offset - 0x8A4) / 4 + 1),
@@ -1108,6 +1198,8 @@ public sealed class RtcControl : EspDevice
             else if (0 != (value & (1u << 5))) RequestReset(ResetSoftwareCpu);
             Ram.Set(offset, value & ~((1u << 31) | (1u << 5)));
         }
+        // RTC_CNTL_DIG_ISO: CLR_DG_PAD_AUTOHOLD (bit 10) is a command.
+        else if (0x94 == offset) Ram.Set(offset, value & ~(1u << 10));
         else if (0xC == offset)
         {
             if (0 != (value & (1u << 31))) timeLatch = slowTicks;

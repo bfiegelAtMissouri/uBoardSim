@@ -35,7 +35,13 @@ public class Esp32S3Tests
         chip.RunSeconds(3);
         // esp32sim's strapping register holds 0xf; here it follows the pins, and GPIO0 alone is high.
         string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Esp32Golden", "hello-s3.console.txt"))
-            .Replace("boot:0xf ", "boot:0x8 ", StringComparison.Ordinal);
+            .Replace("boot:0xf ", "boot:0x8 ", StringComparison.Ordinal)
+            // Its eFuse names pins for the flash, where a chip with the flash in its package has none.
+            .Replace("configspi:0x00000008\r\nSPIWP:0x00", "SPIWP:0xee", StringComparison.Ordinal)
+            .Replace("chip revision: v0.0", "chip revision: v0.2", StringComparison.Ordinal)
+            .Replace("Chip rev:         v0.0", "Chip rev:         v0.2", StringComparison.Ordinal)
+            .Replace("efuse block revision: v1.0", "efuse block revision: v1.4", StringComparison.Ordinal)
+            .Replace("silicon revision v0.0", "silicon revision v0.2", StringComparison.Ordinal);
         // esp32sim's log times are not compared: it sends the ROM's messages at once, and here they take their time at
         // 115200 baud (GAPS.md, S3-6, for the times' scale).
         static string WithoutTimes(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?m)^([EWID]) \(\d+\)", "$1 ()");
@@ -92,7 +98,7 @@ public class Esp32S3Tests
         i2c.Write(0x04, 1u << 5);
         device.Tick(100_000);
         Assert.Equal(I2c.Nack, i2c.Read(0x2C));
-        Assert.Equal(0u, i2c.Read(0x08) & 1);
+        Assert.Equal(1u, i2c.Read(0x08) & 1);
     }
 
     [Fact(DisplayName = "ESP32-S3: an LEDC channel's wave on its pin, with a new duty taking effect at the timer overflow")]
@@ -540,6 +546,8 @@ public class Esp32S3Tests
         double Calibrate(uint selection)
         {
             group.Write(0x68, 1u << 31 | 1024u << 16 | selection << 13);
+            Assert.Equal(0u, group.Read(0x68) & 1u << 15);
+            peripherals.Tick(Esp32S3Peripherals.CpuHz / 50);     // more than 1024 cycles
             Assert.Equal(1u << 15, group.Read(0x68) & 1u << 15); // RTC_CALI_RDY
             Assert.Equal(0u, group.Read(0x80) & 1);
             return 1024 * 40e6 / (group.Read(0x6C) >> 7);
@@ -562,6 +570,9 @@ public class Esp32S3Tests
         Assert.InRange(Calibrate(0), 68_300, 68_400);
         Assert.InRange(Ticks(0.1), 6_830ul, 6_842ul);
         group.Write(0x68, 1u << 31 | 1024u << 16 | 2u << 13);  // the crystal, which the boards do not have
+        group.Write(0x80, 100_000u << 7);                      // RTC_CALI_TIMEOUT_THRES
+        Assert.Equal(0u, group.Read(0x80) & 1);
+        peripherals.Tick(Esp32S3Peripherals.CpuHz / 100);
         Assert.Equal(0u, group.Read(0x68) & 1u << 15);
         Assert.Equal(1u, group.Read(0x80) & 1);                // RTC_CALI_TIMEOUT
         peripherals.Rtc.Write(0x74, 1u << 30);
@@ -604,6 +615,20 @@ public class Esp32S3Tests
         Assert.Null(rtc.ResetRequest);
         rtc.Write(0x4C, 1);
         Assert.Equal(0u, rtc.Read(0x44) & 1);
+
+        // With the waits that ESP-IDF sets, the chip runs 51 cycles after the wakeup.
+        foreach (var (offset, value) in new (uint, uint)[] { (0x1C, 0x0108_8103), (0x24, 0x0201_0201), (0x28, 0x0201_0201), (0x30, 0x0201_0201) })
+            rtc.Write(offset, value);
+        rtc.Write(0x04, 2000);
+        rtc.Write(0x18, 1u << 31);
+        device.Tick(1000);
+        Assert.True(rtc.Sleeping);
+        Assert.Equal(51ul, device.NextDeadline);
+        device.Tick(50);
+        Assert.True(rtc.Sleeping);
+        device.Tick(1);
+        Assert.False(rtc.Sleeping);
+        foreach (uint offset in new uint[] { 0x1C, 0x24, 0x28, 0x30 }) rtc.Write(offset, 0);
 
         // Deep sleep with EXT1 on GPIO3, any high.
         rtc.Write(0x90, 1u << 31);                         // DG_WRAP_PD_EN

@@ -105,7 +105,12 @@ public sealed class SpiMemory : EspDevice
         return (ulong)Math.Round(clocks * divider * TicksPerMicrosecond / 80);
     }
 
-    public override uint Read(uint offset)
+    /// <summary>The bits of this controller's registers that read 0 whatever is written, by offset.</summary>
+    public IReadOnlyDictionary<uint, uint> Missing { get; init; } = new Dictionary<uint, uint>();
+
+    public override uint Read(uint offset) => ReadWhole(offset) & ~Missing.GetValueOrDefault(offset);
+
+    uint ReadWhole(uint offset)
     {
         if (0x58 <= offset && 0x94 >= offset) return w[(offset - 0x58) / 4];
         return offset switch

@@ -62,7 +62,7 @@ public sealed partial class I2s : EspDevice
     protected override void Clear()
     {
         registers.ModuleReset();
-        interruptRaw = interruptEnable = 0;
+        (interruptRaw, interruptEnable) = (TxDone, 0);
         txFramesOwed = rxFramesOwed = 0;
         txStarved = false;
         (tx, rx) = (new(), new());
@@ -158,7 +158,7 @@ public sealed partial class I2s : EspDevice
             case IntSt: return interruptRaw & interruptEnable;
             case IntEna: return interruptEnable;
             case State: return TxRunning ? 0u : 1u;
-            case Date: return 0x0200_7220;
+            case Date: return 0x0200_9070;
             default: return registers.Read(offset);
         }
     }

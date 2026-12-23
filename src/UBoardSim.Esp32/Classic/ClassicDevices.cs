@@ -1158,7 +1158,7 @@ public sealed class ClassicWifiMac : EspDevice
     uint events, transmitDone;
     readonly ulong[] tsfOffset = new ulong[3], tsfLatched = new ulong[3];
     readonly List<int> transmitting = [];
-    ulong random = 0x9E37_79B9_7F4A_7C15;
+    ulong random = (ulong)Random.Shared.NextInt64() | 1;
 
     uint Get(uint offset) => ram[offset >> 12].Read(offset);
     void Set(uint offset, uint value) => ram[offset >> 12].Set(offset, value);

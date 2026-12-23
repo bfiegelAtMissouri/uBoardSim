@@ -1914,10 +1914,13 @@ repository.
   0x600D0000 is not mapped, and an access to it takes a LoadProhibited or StoreProhibited exception.
   `Esp32S3.ScheduleIn` runs an action at a time in emulated time, as a part driving a waveform on a pin does.
 - Reset: a software or watchdog reset the program requests, a wake from deep sleep, or `Esp32S3.Reset` (a board's reset
-  button) resets the cores and all peripherals and boots the ROM again; memory keeps its contents. Resets other than
-  power-on and the RTC watchdog's RTC reset keep the RTC domain (its registers, memory, and time). The USB-OTG
+  button) resets the cores and all peripherals and boots the ROM again. A CPU reset (`esp_restart`,
+  or a watchdog's CPU reset stage) leaves the peripherals as they are. Memory keeps its contents in all but a power-on
+  and a deep sleep, which lose the internal SRAM. Resets other than power-on and the RTC watchdog's RTC reset keep the RTC domain (its registers, memory, and time). The USB-OTG
   controller is reset in place, so that the host on its cable sees the device disconnect and enumerates it again. While
-  the chip sleeps, its cores stop and only the RTC slow clock runs.
+  the chip sleeps, its cores stop and only the RTC slow clock runs; it wakes after the waits that RTC_CNTL's TIMER
+  registers set, and light sleep, deep sleep, and a restart take the times measured on a Feather
+  (`tools/measurements/s3_sleep`).
 - USB: `UsbLink` is the cable, splitting transfers into transactions in 1 ms frames and retrying NAKed ones in the
   next frame. `UsbComputer` is a computer with a terminal open and the device's drive mounted: it enumerates the
   device, finds its CDC-ACM serial interface, raises DTR, polls for output, and sends typed input; and it reads and
@@ -2666,6 +2669,8 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `SerialProgrammingTests` | Serial programming with RESET low: Programming Enable's echo, the echo of each byte, instructions ignored before it, the signature, calibration, fuse, and lock bytes, a flash page and an EEPROM byte written and read back with RDY/BSY busy for tWD_FLASH, chip erase with and without EESAVE, fuse and lock bit writes, lock bit mode 2 stopping writes and mode 3 reading 0xFF until a chip erase, SCK periods too short to see, RESET high ending programming, the ATtiny85's signature on its pins, the flags for a written flash and fuses, and the flash written back as Intel HEX |
 | `Esp32C3TimingTests` | An ESP32-C3's cache misses in QIO and DIO flash modes, as a XIAO took them: each word of a line, a line after another, the eighth and ninth line of a set, code, and loads that nothing waits for; divisions, traps, and peripheral accesses |
 | `Esp32C6TimingTests` | An ESP32-C6's instructions, branches, peripheral accesses, and cache misses, line by line against what an ESP32-C6 board printed for the same sketches |
+| `Esp32S3RegisterAuditTests` | An ESP32-S3's registers in 28 blocks, as a sketch finds them and after each peripheral's reset, against those a Feather ESP32-S3 TFT printed |
+| `Esp32S3SleepTests` | A sketch's light sleeps, deep sleep, and restart on a Feather ESP32-S3 TFT taking the times, and keeping or losing the memory and the pins' outputs, that the real board printed; random numbers that differ at every start |
 | `EspFlashTimeTests` | The flash of an ESP32-C3, C6, and S3: erases, writes, and reads against the times real boards printed; the write-enable latch, WIP, and a busy flash; and the time of SPI1's transactions |
 | `ClockSourceTests` | The ATmega328P family's clock fuses: each CKSEL and SUT setting's source, frequency, and start-up times (19 CK and the reset delay; the power-down start-up), RSTDISBL lengthening the internal oscillators' shortest start-up, the internal oscillator at 8 MHz and CKDIV8 starting CLKPR at 8, the 128 kHz oscillator, XTAL1 and XTAL2 as port pins or the oscillator's, PC6 as RESET (PINC6 reading 0) or, with RSTDISBL, a port pin that external reset leaves alone, a reserved setting holding the chip in reset, and CKOUT's clock on CLKO following CLKPR and stopping in power-down, the EEPROM's programming time, the baud, SPI, and SCL rates, and the wake-up from power-down following CLKPR; and the ATmega2560's clock fuses (14 CK, the 128 kHz oscillator's 4 ms and 64 ms, and the Mega's crystal leaving Timer2's TOSC pins alone); OSCCAL loading the calibration byte at reset and moving the internal oscillator along the measured curve; DWEN making RESET the debugWIRE line; and OCDR's IDRD on the ATmega2560 |
 | `TimerTests` | Prescalers, overflow and compare match flags and interrupts, CTC, fast PWM, and phase correct modes, output compare pins, force output compare, 16-bit register access, and the external clock (the avr8js timer tests, with each compare match at the timer clock after the match, as the datasheet says) |

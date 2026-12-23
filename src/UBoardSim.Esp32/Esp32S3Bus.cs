@@ -160,15 +160,27 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Peripherals.Gpio.ContinueFrom(old.Gpio, rtcReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
-        if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
+        if (rtcReset) Peripherals.Rtc.ChipReset(cause);
         Peripherals.RouteUsbPhy();
         ConnectStreams();
         ConnectCaches();
         Array.Fill(Mmu, MmuInvalid);
+        if (RtcControl.ResetPowerOn == cause || RtcControl.ResetDeepSleep == cause) LoseSram();
         Timing.Connect();
         CodeMapChanged?.Invoke();
         InterruptsDirty = true;
     }
+
+    /// <summary>A reset of the cores alone, with its cause.</summary>
+    public void ResetCores(uint cause)
+    {
+        Peripherals.Rtc.ChipReset(cause);
+        InterruptsDirty = true;
+    }
+
+    /// <summary>Gives the internal SRAM what it holds when its power comes on: no particular values, the same each time.
+    /// </summary>
+    internal void LoseSram() => new Random(SramSize).NextBytes(Sram);
 
     /// <summary>Adds CPU cycles to device time; the devices receive them at the next register access or flush.</summary>
     public void AddCycles(ulong cycles) => pendingCycles += cycles;

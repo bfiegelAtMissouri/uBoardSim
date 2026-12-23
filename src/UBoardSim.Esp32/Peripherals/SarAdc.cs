@@ -163,6 +163,13 @@ public sealed class DigitalAdc : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        Array.Clear(pointer);
+        (owed, nextUnit2) = (0, false);
+    }
+
     bool Running => 0 != (registers.Read(Control2) & (1u << 24)) && 0 != (registers.Read(DmaConf) & (1u << 31));
 
     /// <summary>Conversions a second.</summary>
@@ -181,7 +188,7 @@ public sealed class DigitalAdc : EspDevice
 
     public override ulong? NextDeadline => Running && 0 < SampleRate ? (ulong)Math.Ceiling(80_000_000 / SampleRate) : null;
 
-    public override uint Read(uint offset) => 0x3FC == offset ? 0x0201_0170 : registers.Read(offset);
+    public override uint Read(uint offset) => 0x3FC == offset ? 0x0210_1180 : registers.Read(offset);
 
     public override WriteEffect Write(uint offset, uint value)
     {

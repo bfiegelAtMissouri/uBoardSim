@@ -144,8 +144,8 @@ public sealed partial class Mcpwm : EspDevice
             IntRaw => interruptRaw,
             IntSt => interruptRaw & interruptEnable,
             IntEna => interruptEnable,
-            Version => 0x0100_0000,
-            >= OperatorBase and < CapTimerCfg when 0 == (offset - OperatorBase) % OperatorStride =>
+            Version => 0x0150_9110,
+            >= OperatorBase and < OperatorBase + 3 * OperatorStride when 0 == (offset - OperatorBase) % OperatorStride =>
                 registers.Read(offset) | ShadowsFull((int)((offset - OperatorBase) / OperatorStride)),
             _ => registers.Read(offset),
         };

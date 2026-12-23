@@ -97,6 +97,19 @@ public sealed class Uart : EspDevice
     readonly Queue<byte> receive = new();
     uint edges;
 
+    protected override void Clear()
+    {
+        ram.ModuleReset();
+        receive.Clear();
+        transmitFifo.Clear();
+        edges = InterruptEnable = 0;
+        InterruptRaw = TxFifoEmpty;
+        shifting = receiving = false;
+        rxWasHigh = true;
+        rxIdleSince = bridgeIdleAt = null;
+        TxChanged?.Invoke(0);
+    }
+
     /// <summary>The bytes the program has sent, in order.</summary>
     public readonly List<byte> Transmitted = [];
 
@@ -451,9 +464,9 @@ public sealed class Uart : EspDevice
             case 0xC: return InterruptEnable;
             case 0x1C:
                 if (!Timed) return 0xE000_C000 | ((uint)receive.Count & 0x3FF);
-                // RXFIFO_CNT (bits 0 to 9), DSRN and CTSN (13, 14), RXD (15), TXFIFO_CNT (16 to 25), DTRN and RTSN
+                // RXFIFO_CNT (bits 0 to 9), CTSN (14), RXD (15), TXFIFO_CNT (16 to 25), DTRN and RTSN
                 // (29, 30), TXD (31).
-                return 0x6000_6000 | ((uint)receive.Count & 0x3FF) | (RxLevel ? 1u << 15 : 0) |
+                return 0x6000_4000 | ((uint)receive.Count & 0x3FF) | (RxLevel ? 1u << 15 : 0) |
                     (uint)Math.Min(TransmitFifoSize, transmitFifo.Count) << 16 | (TxLevel ? 1u << 31 : 0);
             case 0x6C when Timed: return MachineStates;
             default: return ram.Read(offset);
@@ -494,7 +507,7 @@ public sealed class Uart : EspDevice
 }
 
 /// <summary>
-/// The USB Serial/JTAG controller with a host connected: a start-of-frame interrupt every 1/4000 s of CPU time, the
+/// The USB Serial/JTAG controller with a host connected: a start-of-frame interrupt every millisecond, the
 /// transmit FIFO flushed to the host at 64 bytes or WR_DONE, and host bytes delivered as 64-byte packets, one
 /// SERIAL_OUT_RECV_PKT interrupt per packet.
 /// </summary>
@@ -510,6 +523,9 @@ public sealed class UsbSerialJtag : EspDevice
     uint interruptRaw;
     uint interruptEnable;
     uint conf0;
+    // FRAM_NUM: the number of the host's last frame, one a millisecond.
+    const uint FrameNumber = 0x24;
+    uint frame;
 
     public bool Connected = true;
 
@@ -519,7 +535,7 @@ public sealed class UsbSerialJtag : EspDevice
     /// <summary>Called with each packet of bytes the program sends.</summary>
     public Action<byte[]>? Transmit;
 
-    public UsbSerialJtag(ulong cpuHz) => sofPeriod = cpuHz / 4000;
+    public UsbSerialJtag(ulong cpuHz) => sofPeriod = cpuHz / 1000;
 
     public override ClockDomain? Clock => ClockDomain.Cpu;
 
@@ -531,6 +547,7 @@ public sealed class UsbSerialJtag : EspDevice
         {
             sofCycles -= sofPeriod;
             interruptRaw |= 1u << 1;
+            ++frame;
         }
     }
 
@@ -572,6 +589,7 @@ public sealed class UsbSerialJtag : EspDevice
             case 0xC: return interruptRaw & interruptEnable;
             case 0x10: return interruptEnable;
             case 0x18: return conf0;
+            case FrameNumber: return frame & 0x7FF;
             default: return ram.Read(offset);
         }
     }

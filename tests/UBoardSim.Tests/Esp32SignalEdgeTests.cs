@@ -198,7 +198,7 @@ public class Esp32SignalEdgeTests
             var said = new List<string>();
             simulation.Terminal!.LineReceived += line => said.Add(line.Trim());
             simulation.PowerOn();
-            simulation.RunMilliseconds(700);
+            simulation.RunMilliseconds(1000);
             foreach (var (command, hz, seconds) in wired ? [('w', 100_000, 0.1)] : new[] { ('1', 1_000, 0.1), ('2', 100_000, 0.1), ('3', 1_000_000, 0.01) })
             {
                 said.Clear();

@@ -207,10 +207,13 @@ public class CircuitPythonResetTests
             if (0 == states.Count || states[^1] != computer.Open) states.Add(computer.Open);
         }
         Assert.Equal(1, board.Chip.Resets);
-        // The serial port opened, closed when the device went away, and opens again after the reboot.
-        for (double t = 0; 8 > t && !computer.Open; t += 0.05) board.RunSeconds(0.05);
-        Assert.True(computer.Open);
-        Assert.Equal([false, true, false], states.Take(3));
+        // The serial port opened, closes when CircuitPython resets the USB controller as it starts again, and then opens.
+        for (double t = 0; 8 > t && 4 > states.Count; t += 0.01)
+        {
+            board.RunSeconds(0.01);
+            if (states[^1] != computer.Open) states.Add(computer.Open);
+        }
+        Assert.Equal([false, true, false, true], states);
         // ESP-IDF's esp_restart ends in a software CPU reset, which the ROM reports on UART0 (RTC_SW_CPU_RST, 0xC).
         Assert.Contains("rst:0xc (RTC_SW_CPU_RST)", board.Chip.Console.ToString());
     }

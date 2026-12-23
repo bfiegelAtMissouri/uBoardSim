@@ -69,7 +69,7 @@ public sealed class Esp32C6LowPower : EspDevice
 
     readonly uint[] registers = new uint[0x4000 / 4];
     ulong slowTicks;
-    ulong randomState = 0x9E37_79B9_7F4A_7C15;
+    ulong randomState = (ulong)Random.Shared.NextInt64() | 1;
     ulong watchdogCount;
     int watchdogStage;
 

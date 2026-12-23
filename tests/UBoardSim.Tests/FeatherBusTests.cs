@@ -54,7 +54,7 @@ public class FeatherBusTests
         var lines = new List<string>();
         simulation.Terminal!.LineReceived += line => lines.Add(line.Trim());
         simulation.PowerOn();
-        simulation.RunMilliseconds(700);
+        simulation.RunMilliseconds(1000);
         lines.Clear(); // the boot messages
         simulation.Terminal.Send(command);
         for (int step = 0; 100 > step && !done(lines); ++step)

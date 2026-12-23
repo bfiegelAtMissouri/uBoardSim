@@ -209,7 +209,7 @@ public sealed class Esp32C3Syscon : EspDevice
 {
     const uint RandomOffset = 0xB0;
     readonly RegRam ram = new();
-    ulong state = 0x9E37_79B9_7F4A_7C15;
+    ulong state = (ulong)Random.Shared.NextInt64() | 1;
 
     public Esp32C3Syscon()
     {

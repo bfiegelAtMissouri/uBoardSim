@@ -1,0 +1,21 @@
+SleepTimes
+SOF in 100 ms 100, frames 100
+slow clock 142279 Hz
+light sleep of 1000 us took 161 us by the RTC, 159 us by esp_timer; returned 102, cause 0
+light sleep of 1000 us took 119 us by the RTC, 115 us by esp_timer; returned 102, cause 0
+light sleep of 10000 us took 1539 us by the RTC, 1534 us by esp_timer; returned 103, cause 0
+light sleep of 10000 us took 1567 us by the RTC, 1568 us by esp_timer; returned 0, cause 4
+light sleep of 100000 us took 100133 us by the RTC, 100130 us by esp_timer; returned 0, cause 4
+light sleep of 100000 us took 100140 us by the RTC, 100136 us by esp_timer; returned 0, cause 4
+light sleep of 500000 us took 500142 us by the RTC, 500139 us by esp_timer; returned 0, cause 4
+light sleep of 500000 us took 500136 us by the RTC, 500129 us by esp_timer; returned 0, cause 4
+start 1: reset causes 1 1, esp_reset_reason 1, wakeup cause 0, SRAM d7d5bbfc, RTC memory 7
+  GPIO_OUT 00200000, GPIO_ENABLE 00200000, setup() at 6740 us, 0 us after the start before
+  random eb8eb08b e7861660 19ac90d7
+start 2: reset causes 5 5, esp_reset_reason 8, wakeup cause 4, SRAM d7d5b9fc, RTC memory 41
+  GPIO_OUT 00200000, GPIO_ENABLE 00200000, setup() at 6747 us, 1266114 us after the start before
+  random 67beba34 65522335 2106e143
+start 3: reset causes 12 12, esp_reset_reason 3, wakeup cause 0, SRAM c0de0002, RTC memory 7
+  GPIO_OUT 00202000, GPIO_ENABLE 00202000, setup() at 6744 us, 321272 us after the start before
+  random ca315902 417e972f 31331945
+end

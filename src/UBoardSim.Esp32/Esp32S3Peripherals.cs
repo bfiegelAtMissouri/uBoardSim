@@ -37,7 +37,7 @@ public sealed class Esp32S3Peripherals
     public readonly UsbSerialJtag UsbSerialJtag = new(CpuHz);
     public readonly Systimer Systimer = new();
     public readonly TimerGroup[] TimerGroup = [new(), new() { WatchdogResetCauses = (17, 8) }];
-    public readonly InterruptMatrix InterruptMatrix = new();
+    public readonly InterruptMatrix InterruptMatrix = new(date: 0x0201_2300);
     /// <summary>The GPIO matrix. A pin with no pull, no output, and nothing driving it reads low, as the Feather
     /// ESP32-S3 TFT's header pins did with INPUT (tools/measurements/s3_pads).</summary>
     public readonly Gpio Gpio = new()
@@ -93,8 +93,8 @@ public sealed class Esp32S3Peripherals
     /// <summary>U0TXD's and U0RXD's pins, whose IO MUX function 0 is UART0.</summary>
     public const int Uart0TxPin = 43, Uart0RxPin = 44;
 
-    public readonly SpiMemory Spi0 = new(false, FlashChip.FeatherEsp32S3);
-    public readonly SpiMemory Spi1 = new(true, FlashChip.FeatherEsp32S3);
+    public readonly SpiMemory Spi0 = new(false, FlashChip.FeatherEsp32S3) { Missing = Esp32S3ResetValues.MissingInSpi0 };
+    public readonly SpiMemory Spi1 = new(true, FlashChip.FeatherEsp32S3) { Missing = Esp32S3ResetValues.MissingInSpi1 };
     public readonly Sha Sha = new();
     public readonly I2cMaster I2cMaster = new();
     public readonly Wdev Wdev = new();
@@ -171,22 +171,35 @@ public sealed class Esp32S3Peripherals
     {
         // eFuses keep what was burned across resets.
         Efuse = efuse ?? new Efuse(mac);
+        if (null == efuse)
+        {
+            // As in a Feather's ESP32-S3FN4R2: WAFER_VERSION_MINOR 2, BLK_VERSION_MINOR 4, FLASH_CAP 2 (4 MB), FLASH_TEMP 1;
+            // FLASH_VENDOR 1, PSRAM_CAP 2 (2 MB), PSRAM_TEMP 1, and PSRAM_VENDOR 1.
+            Efuse.SetFactoryWord(1, 3, 0x5408_0000);
+            Efuse.SetFactoryWord(1, 4, 0xB1);
+        }
         Hmac = new Hmac(Efuse);
         DigitalSignature = new DigitalSignature(Hmac);
         UsbOtg = usbOtg ?? new UsbOtg();
-        Rtc = rtc ?? new RtcControl();
+        Rtc = rtc!;
+        if (null == rtc)
+        {
+            Rtc = new RtcControl { ResetStateFlags = 0xF000, ResetValues = Esp32S3ResetValues.Rtc };
+            Rtc.ModuleReset();
+            Rtc.ChipReset(RtcControl.ResetPowerOn);
+        }
         foreach (var group in TimerGroup)
         {
             group.CalibratedHz = Rtc.CalibratedHz;
             group.ApbHz = () => System.ApbHz;
         }
-        // SYSCON_FLASH_ACEn: every use of the flash's four areas of 256 MB is allowed.
-        for (uint area = 0; 4 > area; ++area)
-        {
-            Generic(0x26).Set(0x28 + 4 * area, 0xFF);
-            Generic(0x26).Set(0x38 + 4 * area, area << 28);
-            Generic(0x26).Set(0x48 + 4 * area, 0x1000);
-        }
+        foreach (var (offset, value) in Esp32S3ResetValues.Syscon) Generic(0x26).Set(offset, value);
+        foreach (var (offset, value) in Esp32S3ResetValues.SigmaDelta) Gpio.Write(offset, value);
+        for (int signal = 0; Gpio.FunctionInSelect.Length > signal; ++signal) Gpio.FunctionInSelect[signal] = Esp32S3ResetValues.InputSelect(signal);
+        // GPIO_FUNC49_OUT_SEL_CFG to GPIO_FUNC53_OUT_SEL_CFG, of pins that the chip does not have, and GPIO_CLOCK_GATE.
+        for (uint offset = 0x618; 0x628 >= offset; offset += 4) Gpio.Write(offset, Gpio.Matrix.SimpleOutput);
+        Gpio.Write(0x62C, 1);
+        InterruptMatrix.Write(0x19C, 1); // INTERRUPT_CORE0_CLOCK_GATE
         for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
         {
             IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
@@ -300,21 +313,50 @@ public sealed class Esp32S3Peripherals
         (int Bit, EspDevice Device)[] resettable =
         [
             (4, I2s[0]), (6, GpSpi[0]), (7, I2c[0]), (8, Uhci), (9, Rmt), (10, Pcnt), (11, Ledc), (16, GpSpi[1]), (17, Mcpwm[0]),
-            (18, I2c[1]), (19, Twai), (20, Mcpwm[1]), (21, I2s[1]),
+            (18, I2c[1]), (19, Twai), (20, Mcpwm[1]), (21, I2s[1]), (2, Uart[0]), (5, Uart[1]), (13, TimerGroup[0]), (15, TimerGroup[1]),
+            (28, DigitalAdc), (29, Systimer),
         ];
+        // SYSTEM_PERIP_RST_EN1's.
+        (int Bit, EspDevice Device)[] resettable1 = [(6, Gdma), (8, LcdCam), (9, Uart[2])];
         (Ledc.ResetValues, Pcnt.ResetValues, Rmt.ResetValues) = (Esp32S3ResetValues.Ledc, Esp32S3ResetValues.Pcnt, Esp32S3ResetValues.Rmt);
         foreach (var i2c in I2c) i2c.ResetValues = Esp32S3ResetValues.I2c;
         foreach (var spi in GpSpi) spi.ResetValues = Esp32S3ResetValues.Spi;
         foreach (var i2s in I2s) i2s.ResetValues = Esp32S3ResetValues.I2s;
-        foreach (var (_, device) in resettable) device.ModuleReset();
-        System.PeripheralReset0 = bits =>
-        {
-            foreach (var (bit, device) in resettable)
-                if (0 != (bits & (1u << bit))) device.ModuleReset();
-        };
+        foreach (var uart in Uart) uart.ResetValues = Esp32S3ResetValues.Uart;
+        (DigitalAdc.ResetValues, LcdCam.ResetValues) = (Esp32S3ResetValues.DigitalAdc, Esp32S3ResetValues.LcdCam);
+        (Spi0.ResetValues, Spi1.ResetValues) = (Esp32S3ResetValues.SpiMemory, Esp32S3ResetValues.SpiMemory);
+        UsbSerialJtag.ResetValues = Esp32S3ResetValues.UsbSerialJtag;
+        Gdma.ResetValues =
+        [
+            .. Enumerable.Range(0, Gdma.Channels).SelectMany(n => Esp32S3ResetValues.Gdma.Where(r => Gdma.ChannelStride > r.Offset)
+                .Select(r => (r.Offset + Gdma.ChannelStride * (uint)n, r.Value))),
+            .. Esp32S3ResetValues.Gdma.Where(r => Gdma.ChannelStride <= r.Offset),
+        ];
+        foreach (var (_, device) in resettable.Concat(resettable1)) device.ModuleReset();
+        foreach (EspDevice device in new EspDevice[] { Spi0, Spi1, UsbSerialJtag }) device.ModuleReset();
+        System.PeripheralReset0 = bits => Reset(resettable, bits);
+        System.PeripheralReset1 = bits => Reset(resettable1, bits);
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
+
+    static void Reset((int Bit, EspDevice Device)[] devices, uint bits)
+    {
+        foreach (var (bit, device) in devices)
+            if (0 != (bits & (1u << bit))) device.ModuleReset();
+    }
+
+    // The version registers of the models that other chips share, by their address.
+    static uint? Version(uint address) => address switch
+    {
+        0x6000_46FC => 0x0190_7040,              // GPIO
+        0x6001_60CC => 0x0210_1181,              // RMT
+        0x6002_30FC => 0x0201_2251,              // SYSTIMER
+        0x6001_F0F8 or 0x6002_00F8 => 0x0200_3071, // timer groups
+        0x6002_40F0 or 0x6002_50F0 => 0x0210_1190, // SPI2 and SPI3
+        0x6003_F40C => 0x0210_1180,              // GDMA
+        _ => null,
+    };
 
     Entry? Find(uint block, uint offset)
     {
@@ -334,7 +376,7 @@ public sealed class Esp32S3Peripherals
     {
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (0xC2 == block) InterruptMatrix.Status = (uint[])SourceStatus().Clone();
-        return Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset);
+        return Version(address) ?? (Find(block, offset) is { } e ? e.Device.Read(offset) : Generic(block).Read(offset));
     }
 
     public void Write32(uint address, uint value)

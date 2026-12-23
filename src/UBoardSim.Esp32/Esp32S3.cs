@@ -110,13 +110,15 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>
     /// Resets the chip with reset cause <paramref name="cause"/> (an <see cref="RtcControl"/> Reset value; a board's
     /// reset button gives power-on): the cores and peripherals reset and the ROM boots again from flash. Memory and
-    /// time are kept. A software or watchdog reset the program requests runs through here at the end of the round. A
-    /// software CPU reset, which ESP-IDF's esp_restart ends with after resetting the peripherals it uses, also resets
-    /// all peripherals here.
+    /// time are kept, but for the internal SRAM's contents at a power-on and in deep sleep. A software or watchdog reset the
+    /// program requests runs through here at the end of the round. A CPU reset, which ESP-IDF's esp_restart ends with after
+    /// resetting the peripherals it uses, leaves the peripherals as they are, so that pins keep their levels, as a Feather's do
+    /// (tools/measurements/s3_sleep).
     /// </summary>
     public void Reset(uint cause = RtcControl.ResetPowerOn)
     {
-        Bus.Reset(cause);
+        if (RtcControl.IsCpuReset(cause)) Bus.ResetCores(cause);
+        else Bus.Reset(cause);
         Bus.Peripherals.Rtc.ReleaseStalls();
         Array.Clear(ahead);
         foreach (var core in Cores)
@@ -158,6 +160,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             }
         }
         foreach (var (name, address) in elf.Symbols) RomSymbols.TryAdd(name, address);
+        Bus.LoseSram();
     }
 
     /// <summary>Writes <paramref name="data"/> into the flash at <paramref name="offset"/>.</summary>

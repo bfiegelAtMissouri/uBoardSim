@@ -43,7 +43,7 @@ public sealed class Pcnt : EspDevice
         16 * Units + 8 => interruptEnable,
         >= 16 * Units + 0x10 and < 20 * Units + 0x10 => status[(offset - 16 * Units - 0x10) / 4],
         20 * Units + 0x10 => control,
-        0xFC => 0x1912_0400,
+        0xFC => 0x1807_2600,
         _ => other.Read(offset),
     };
 

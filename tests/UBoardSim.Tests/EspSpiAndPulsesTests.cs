@@ -44,7 +44,7 @@ public class EspSpiAndPulsesTests
         var simulation = new CircuitSimulation(project, PartLibrary.Builtin(), espFirmware: _ => romImage);
         Assert.Empty(simulation.Warnings);
         simulation.PowerOn();
-        simulation.RunMilliseconds(700);
+        simulation.RunMilliseconds(1000);
         return simulation;
     }
 

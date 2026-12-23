@@ -48,6 +48,13 @@ public sealed class LcdCam : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        interruptRaw = 0;
+        rgbRunning = false;
+    }
+
     public override ulong InterruptSources => 0 != (interruptRaw & registers.Read(IntEna)) ? 1ul : 0ul;
 
     /// <summary>Pixel clocks a second.</summary>
@@ -88,7 +95,7 @@ public sealed class LcdCam : EspDevice
     {
         IntRaw => interruptRaw,
         IntSt => interruptRaw & registers.Read(IntEna),
-        Date => 0x0210_1180,
+        Date => 0x0200_3020,
         // START stays set while an RGB stream runs; UPDATE completes at once.
         LcdUser => (registers.Read(LcdUser) & ~(1u << 20 | 1u << 27)) | (rgbRunning ? 1u << 27 : 0),
         _ => registers.Read(offset),

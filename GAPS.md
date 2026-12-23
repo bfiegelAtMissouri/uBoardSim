@@ -718,26 +718,20 @@ Technical Reference Manual (version 1.8; sections, tables, and registers below a
 descriptions. The core was checked against ESP-IDF's configuration of it (`components/xtensa/esp32s3`, `core-isa.h` and
 `tie.h`, LX7.0.12): the windowed registers, zero-overhead loops, MAC16, the 32-bit multiply and divide, booleans, the
 single precision FPU, exception architecture 2, and the 32 interrupts' levels and types match `XtensaCpu`. A hardware
-fact that neither the manual nor the headers state is marked unverified. Version registers (DATE) that read another
-value than the header's are not listed one by one: several modeled blocks return other values, and register memory
-returns 0.
+fact that neither the manual nor the headers state is marked unverified. A Feather ESP32-S3 TFT then printed the 1808
+registers that the headers name in 28 blocks, the system's as an Arduino sketch finds them and the peripherals' after their
+reset (`tools/measurements/s3_audit`), and the simulator reads the same in all but the 51 that `Esp32S3RegisterAuditTests`
+lists with their reasons: times, counters, levels of open pins, touch readings, and internal states.
 
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
 and no measurement below needs wiring. Every entry changes what some program can see. S3-3, S3-6, S3-7, S3-9, and
 S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
-S3-2, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-15, S3-16, and S3-21, each with a proposed
+S3-2, S3-3, S3-4, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-15, and S3-16, each with a proposed
 measurement; the others follow from the manual and the headers.
 
-- **S3-1. Core timing.** Each core executes one instruction per CPU cycle, and CCOUNT counts instructions. The manual's
-  pipeline (section 1.7: five stages, I, R, E, M, and W) stalls on data hazards through interlocks (1.7.1) and on
-  contention for the multiplier (1.7.2), and a taken branch or jump leaves it idle for 2 cycles (1.7.3); none of this is
-  modeled, nor are cycles that loads, multiplies, divides, and floating point operations may take beyond one (the manual
-  gives no table for the base instructions; unverified). Memory adds no cycles: peripheral registers, flash and PSRAM
-  (S3-9), and the internal SRAM that the two cores and the GDMA share all answer at once. An interrupt is taken at the
-  next instruction boundary (the hardware's entry latency is unverified). The two cores run in turns of 64 instructions
-  each rather than together, and the peripherals see time at the start of each turn. To measure: read
-  `ESP.getCycleCount()` around 1,000 iterations of an `addi`/`bnez` loop in inline assembly; section 1.7.3 gives at
-  least 4 cycles an iteration, and the simulator counts 2.
+- **S3-1. Core timing.** The cores follow a Feather's measured cycles, with what is left in S3-27. An interrupt is taken at the
+  next instruction boundary (the hardware's entry latency is unverified). The two cores run in turns rather than together, and
+  the peripherals see time at the start of each turn.
 - **S3-2. Processor Instruction Extensions (PIE).** All 217 EE instructions of chapter 1 (manual version 1.8, section
   1.8) and the compiler's LD.QR, ST.QR, and MV.QR are modeled on the ESP32-S3's cores, with the state of section 1.5:
   the eight QR registers, ACCX, QACC_H and QACC_L, SAR_BYTE, FFT_BIT_WIDTH, and UA_STATE (user registers 0 to 11 and 13
@@ -799,16 +793,17 @@ measurement; the others follow from the manual and the headers.
   160 MHz) slows with APB when the CPU leaves the PLL, except a UART or I2C controller; an APB clock that does not divide
   240 MHz (the RC oscillator's) is rounded; the system timer's 16 MHz is fixed. The RTC slow clock follows RTC_CNTL's
   choice, with RC_SLOW_CLK at its nominal 136 kHz (section 7.2.3); a Feather's own start-up calibration found 141.9 kHz,
-  and the oscillator's spread and drift are not modeled. No board has a 32 kHz crystal, so that clock never runs. The timer
-  groups' RTC calibration (TIMG_RTCCALICFG) finishes, or times out, at once. A peripheral whose clock SYSTEM_PERIP_CLK_EN0 or
+  and the oscillator's spread and drift are not modeled. No board has a 32 kHz crystal, so that clock never runs. The timer groups' RTC calibration
+  takes the time of the cycles it counts.  A peripheral whose clock SYSTEM_PERIP_CLK_EN0 or
   1 gates keeps running and answering.
-- **S3-7. Resets, SYSTEM, and the boot mode.** Section 7.1.3's CPU reset resets only its core. Here a software CPU reset
-  (RTC_CNTL_SW_PROCPU_RST) and the CPU reset stage of a timer group watchdog or of the RTC watchdog reset both cores and
-  every peripheral and run the ROM again, as a core reset does, whatever RTC_CNTL_WDT_PROCPU_RESET_EN and
-  APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. SYSTEM_PERIP_RST_EN0 resets I2S0 and 1, SPI2 and 3, I2C0 and 1,
-  UHCI0, the RMT, PCNT, LEDC, MCPWM0 and 1, TWAI, and USB-OTG at the moment their bit is set, to the header's reset values; a
-  peripheral held in reset still takes writes, and the UARTs, the timer groups, the system timer, SAR ADC, and the
-  peripherals of PERIP_RST_EN1 (AES, SHA, RSA, the GDMA, the SD/MMC host, LCD_CAM, and UART2) keep their registers. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
+- **S3-7. Resets, SYSTEM, and the boot mode.** A CPU reset (RTC_CNTL_SW_PROCPU_RST, and the CPU reset
+  stage of a timer group watchdog or of the RTC watchdog) leaves the peripherals and the memory as they are, as on a
+  Feather (tools/measurements/s3_sleep), but it resets both cores, where section 7.1.3's resets only its own, whatever
+  RTC_CNTL_WDT_PROCPU_RESET_EN and APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. After such a reset the
+  Feather's ROM also prints `Saved PC:` with the address where the core was, and here it does not. SYSTEM_PERIP_RST_EN0 and 1 reset the UARTs, I2S0 and 1, SPI2 and
+  3, I2C0 and 1, UHCI0, the RMT, PCNT, LEDC, the timer groups, MCPWM0 and 1, TWAI, USB-OTG, the SAR ADCs' digital controller,
+  the GDMA, and LCD_CAM at the moment their bit is set, to the values a Feather's have; a peripheral held in reset still takes
+  writes, and the system timer, AES, SHA, RSA, and the SD/MMC host keep their registers. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
   computes nothing, and RTC_MEM_CRC_FINISH never sets. GPIO_STRAP samples GPIO0 and GPIO46 when the ROM first
   reads it after a power-on reset or an RTC watchdog's, and the ROM then waits for a download as the chip's does; GPIO3 and
   GPIO45 (the JTAG source and the flash's voltage) are not sampled. Nothing sends the ROM a program, and the USB
@@ -820,9 +815,8 @@ measurement; the others follow from the manual and the headers.
   I2C_MASTER, and SDIO's (0 to 13), UHCI1 (15), GPIO_NMI and the second GPIO pair (17 to 19), SPI1 (20), EFUSE (36),
   SPI2_DMA and SPI3_DMA (44 and 45), WDT (47), TIMER1 and TIMER2 (48 and 49), SPI_MEM_REJECT_CACHE and
   the cache preload and sync sources (60 to 64), APB_ADC (65), ASSIST_DEBUG (83), the permission
-  sources (84 to 93), PERI_BACKUP (97), and DMA_EXTMEM_REJECT (98). Each map register reads 6 at reset where the header
-  gives 16 (both are internal CPU interrupts, so neither routes a source; the manual's registers show no value), and
-  INTERRUPT_CORE0_CLOCK_GATE and CORE1's read 0 where Registers 9.89 and 9.179 give 1.
+  sources (84 to 93), PERI_BACKUP (97), and DMA_EXTMEM_REJECT (98). Each map register reads 6 until a
+  program sets it, as a Feather's do, where the header gives 16 (both are internal CPU interrupts, so neither routes a source).
 - **S3-9. Cache and MMU.** An access while a cache or the core's bus to it is off, an access through an invalid MMU entry,
   and a store to flash raise CACHE_COREn_ACS or CACHE_IA, which ESP-IDF reports as its three cache errors
   (`tests/Sketches/CacheErrors`, checked against the messages that ESP-IDF's own tests expect of a chip, not on a board). What the
@@ -846,25 +840,20 @@ measurement; the others follow from the manual and the headers.
   timing tuning passes whatever delays it tries); the octal mode registers other than MR2's density (MR0's latency and
   drive strength, MR8's burst length) are storage, and a 2 MB array keeps MR2's reset density of 8 MB, which only an
   octal driver would read. Flash encryption is not modeled (the external memory encryption block at 0x600CC000,
-  `soc.h`, and SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored. 19
-  SPI0 registers read other values at reset than the header gives: CTRL, CTRL1, CTRL2, CLOCK, USER, USER1, USER2,
-  MISC, CACHE_SCTRL, SRAM_CLK, and others read 0 (CTRL 0x2CA000, CLOCK 0x30103, and USER1 0x5C000007 in the header),
-  TX_CRC reads 0 (0xFFFFFFFF), and RD_STATUS reads 0x200 (0).
-- **S3-11. RTC_CNTL: sleep, power, and the low-power watchdogs.** In deep sleep the internal SRAM keeps its contents
-  (the README's Reset entry), where ESP-IDF's sleep modes guide has the CPUs, most of the RAM, and the digital
-  peripherals powered off, so that only the RTC memories keep data. GPIO outputs keep driving through light and deep
-  sleep, and pad hold (RTC_CNTL_DIG_PAD_HOLD, RTC_IO's hold bits, and each pad's sleep configuration) is not modeled.
+  `soc.h`, and SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored.
+  SPI_MEM_INT_RAW stays 0, and RD_STATUS reads 0x200 (the flash's QE bit) where a Feather's reads 0.
+- **S3-11. RTC_CNTL: sleep, power, and the low-power watchdogs.** Light sleep, deep sleep, and a restart take a
+  Feather's times within 3 % (tools/measurements/s3_sleep), but for a light sleep of 10 ms, which returned
+  after 1.6 ms both times on the Feather, for a reason not found, and does so only the first time here. The internal SRAM loses its contents in deep
+  sleep; which bits a chip's keeps for a while is its own, and here every bit is lost at once. GPIO outputs keep driving
+  through light and deep sleep, and pad hold (RTC_CNTL_DIG_PAD_HOLD, RTC_IO's hold bits, and each pad's sleep configuration) is not modeled.
   UART wakeup and the radios' wakeups are not modeled. The power control registers (RTC_CNTL_PWC and DIG_PWC apart from
   PD_EN and DG_WRAP_PD_EN, DIG_ISO, ANA_CONF, and the regulator), the brown-out detector (RTC_CNTL_BROWN_OUT), the super
   watchdog (section 13.3: a timeout slightly under one second; SWD_CONF and SWD_WPROTECT are storage), and the XTAL32K
-  watchdog (chapter 14) are storage. The RTC watchdog ignores WDT_PAUSE_IN_SLP (set at reset) and keeps counting in
-  sleep. The flash boot protection of section 13.2.2.4, which enables the RWDT and timer group 0's MWDT at a flash boot,
-  is not modeled. 42 RTC_CNTL registers read other values at reset than the header gives, among them WDTCONFIG0 (0,
-  where the header gives 0x13214 with WDT_FLASHBOOT_MOD_EN set), WDTCONFIG1 to 4, CLK_CONF, OPTIONS0, and SWD_WPROTECT
-  (0, where the header gives 0x8F1D312A). To measure: store a value in a `__NOINIT_ATTR` variable, sleep 1 s with
-  `esp_deep_sleep()`, and print the variable after the wake; the simulator prints the value stored.
+  watchdog (chapter 14) are storage. The flash boot protection of
+  section 13.2.2.4, which enables the RWDT and timer group 0's MWDT at a flash boot, is not modeled.
 - **S3-12. Timer groups and the system timer.** The MWDT's flash boot mode is not modeled (S3-11), and
-  its CPU reset stage resets the chip (S3-7). TIMG_RTCCALICFG has its result, or its timeout, at all times (S3-6). The system
+  its CPU reset stage resets both cores (S3-7). The system
   timer's VALUE_VALID (bit 29 of UNITn_OP) is set at all times.
 - **S3-13. GPIO, IO_MUX, and RTC IO.** Of the output signals GPIO_FUNCn_OUT_SEL routes to a pin, GPIO_OUT (or the RTC IO
   output), the LEDC channels, the UARTs' TXD, and I2C0's and I2C1's SCL and SDA drive it, and U0TXD also reaches GPIO43
@@ -879,8 +868,7 @@ measurement; the others follow from the manual and the headers.
   driver, and no outside level reads low, as its header pins did. IO_MUX is storage apart from FUN_WPU, FUN_WPD, FUN_DRV
   (the breadboard's output resistance), and MCU_SEL on GPIO43 and 44: FUN_IE (input enable), the other pins' MCU_SEL,
   the sleep fields, and FILTER_EN do nothing. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's GPIO_LL_INTR_ENA)
-  acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0. GPIO_FUNCn_IN_SEL_CFG
-  reads 0x3C (constant low) at reset where the header gives 0 (which the chip holds is unverified). A Feather
+  acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0.  A Feather
   ESP32-S3 TFT and a XIAO ESP32C3 counted and timed their own waves as the simulator does (tests/Sketches/SignalLoop,
   tools/measurements/signal_loop): 100 edges at 1 kHz; at 100 kHz for 100 ms 9995 by PCNT and 10004 interrupts (10000 and
   10001 in the simulator); at 1 MHz for 10 ms 9989 (9999); 80 of UART1's; and the same periods and high times by the RMT, but for
@@ -893,26 +881,16 @@ measurement; the others follow from the manual and the headers.
   UART_MEM_CONF's RX_SIZE and TX_SIZE (section 26.2: 1024 bytes of RAM shared by the three UARTs' FIFOs). TX_IDLE_NUM's
   gap between frames, sending a break, baud rate detection from the line (only a host's bytes count), hardware and
   software flow control, RS485, IrDA, AT command detection, the receive filter (RX_FILT), and wakeup from light sleep
-  are not modeled. 23 registers read other values at reset than the header gives: CLKDIV, CONF0, CONF1, CLK_CONF,
-  MEM_CONF, ID, DATE, and 11 others read 0 (CLKDIV 0x2B6, CONF0 0x1000001C, and CLK_CONF 0x03701000 in the header), and
-  LOWPULSE, HIGHPULSE, POSPULSE, and NEGPULSE read 0 where the header gives 0xFFF.
-- **S3-15. USB Serial/JTAG.** The start-of-frame interrupt (SOF_INT) rises every 1/4000 s of CPU time, where a
-  full-speed USB host sends one start of frame each 1 ms frame (the manual gives no period), and
-  USB_SERIAL_JTAG_FRAM_NUM (Register 33.12) reads 0. A packet the program flushes reaches the host at once, as if a
+  are not modeled. MEM_TX_STATUS and MEM_RX_STATUS, the
+  FIFOs' places in that RAM, read 0. Until a program routes pins to UART2, its RXD and CTSN read high, where a Feather's read
+  low, so that its receiver sees a break after a reset.
+- **S3-15. USB Serial/JTAG.** A packet the program flushes reaches the host at once, as if a
   terminal always read it, so the IN endpoint is always free and section 33.4.2's buffer that a host never empties does
   not arise. The JTAG endpoints and the JTAG command processor (sections 33.3.4 to 33.3.8) are not modeled (a debugger
-  uses the GDB server), nor are the RTS and DTR controls (S3-7). INT_RAW reads 0 at reset where the header gives 0x8
-  (SERIAL_IN_EMPTY), CONF0 0 where it gives 0x4200 (USB_PAD_ENABLE and DP_PULLUP), and IN_EP0_ST to IN_EP3_ST, JFIFO_ST,
-  MEM_CONF, and DATE 0 where the header's values are not. To measure: print FRAM_NUM twice, 100 ms apart, on the USB
-  Serial/JTAG console; the index advances by 100 with 1 ms frames, and the simulator's stays 0.
-- **S3-16. SPI2 and SPI3.** A transaction ends as soon as USR is set (or its DMA data arrives): TRANS_DONE rises with no
-  bus time, whatever SPI_CLOCK's divider and the data length. The pins are neither driven nor read: the data reaches a
-  device only through the board's SPI bus (`ISpiDevice`), and the CS setup, hold, and idle times are not modeled. The
-  model reads none of the dual, quad, and octal data mode bits or the segmented transfer configuration
-  (SPI_DMA_SEG_TRANS_EN), and a slave works only in full duplex. CTRL, CLOCK, USER, USER1, USER2, MISC, DMA_CONF, and
-  SLAVE read 0 at reset where the header's values are not (CLOCK 0x80003043, for example), and DATE reads 0x21010100
-  (0x02101190). To measure: time `SPI.transferBytes()` of 1,000 bytes at 1 MHz with `micros()`; the bus needs 8 ms, and
-  the simulator takes only the CPU's time.
+  uses the GDB server), nor are the RTS and DTR controls (S3-7). The host's bus reset never sets
+  USB_BUS_RESET (INT_RAW bit 9), as it is on a Feather, and OUT_EP0_ST reads 0.
+- **S3-16. SPI2 and SPI3.** What is left is in S3-17. The CS setup, hold, and idle times are not modeled, and a slave works only
+  in full duplex.
 - **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 take their time and put single-line
   transfers on their pins; a dual or quad phase takes its time and is not on the pins, a slave exchanges whole transactions
   with no lines, and segmented transfers, CLKCNT_H's duty cycle, and the chip selects' delays (CS_HOLD_DELAY) are not modeled.
@@ -922,14 +900,10 @@ measurement; the others follow from the manual and the headers.
   driven and SDA read bit by bit through the GPIO matrix, but a device the board model attaches (`AddI2cDevice`: the
   fuel gauge and the window's sensors) sees every transaction whatever pins the program routes. Reads of the fuel gauge
   at 100 and 400 kHz had the same timing registers and data on a Feather ESP32-S3 TFT, and took 12 to 24 us longer there
-  (tools/measurements/feather_bus), time the program spends outside the controller; 14 I2C registers read other values
-  at reset than the header gives (CTR 0, where the header gives 0x20B, and FIFO_CONF 0, where it gives 0x408B, for
-  example). The I2S controllers' bit clock, word select, and data are on the pins
+  (tools/measurements/feather_bus), time the program spends outside the controller. The I2S controllers' bit clock, word select, and data are on the pins
   in the standard and TDM modes, as a Feather's were (tools/measurements/motor_and_sound), but MCLK and the PDM modes' lines are
-  not, and a slave moves no frames unless it shares its own transmitter's clocks (SIG_LOOPBACK); 15 of
-  their registers read other values at reset than the header gives (RX_CONF and TX_CONF 0, where the header gives 0x9600
-  and 0xB200, for example). TWAI never loses arbitration and does not count stuff bits. LCD_CAM's YUV and RGB
-  converters, delay modes, and line interrupt are not modeled, and LCD_MISC reads 0 where the header gives 0x22. The
+  not, and a slave moves no frames unless it shares its own transmitter's clocks (SIG_LOOPBACK). TWAI never loses arbitration and does not count stuff bits. LCD_CAM's YUV and RGB
+  converters, delay modes, and line interrupt are not modeled. The
   SD/MMC host transfers at once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT,
   VERID, and HCON read the model's values where the header gives 0 (which the chip reads is unverified).
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator's outputs are not pin levels
@@ -938,52 +912,38 @@ measurement; the others follow from the manual and the headers.
   frame as WS2812 bits to a board's own NeoPixel. The RMT's transmit channels count the APB clock over their
   DIV_CNT and ignore RMT_SYS_CONF's group clock (SCLK_SEL and SCLK_DIV_NUM), which the receive channels read; a DIV_CNT
   of 0 divides by 1 for transmit and by 256 for receive (the chip's meaning of 0 is unverified). The RMT's DMA
-  connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) and its receive filter are not modeled, and 33 RMT registers read other
-  values at reset than the header gives (CH0CONF0 to CH3CONF0 0, where the header gives 0x710200, and SYS_CONF 0, where
-  it gives 0x05000010, for example). MCPWM drives its pins
+  connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) and its receive filter are not modeled. MCPWM drives its pins
   edge by edge, with its shadow registers, dead time, synchronization, and software forces, as a Feather's did
   (tools/measurements/motor_and_sound); the order of events at one count and the dead time's output swaps (S6 and S7) come from
   the header's descriptions alone. Its carrier and fault handling are not modeled. PCNT's glitch filter
-  is not modeled, and UNITn_CONF0 reads 0 where the header gives 0x3C10 (a filter threshold of 16). LEDC's CHn_CONF1 and
-  TIMERn_CONF read 0 where the header gives 0x40000000 and 0x800000, and the sigma-delta registers 0 where it gives
-  0xFF00.
+  is not modeled.
 - **S3-19. ADC, touch sensor, and temperature sensor.** Conversions take no time and are exact, as the README says. The
-  digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8);
-  10 APB_SARADC registers read other values at reset than the header gives (CTRL 0, where the header gives 0x407F8240,
-  for example). SENS_SAR_ATTEN1 and ATTEN2 read 0 (0 dB on every channel) where the header gives 0xFFFFFFFF, and
-  SENS_SAR_READER1_CTRL, READER2_CTRL, the amplifier controls, and TSENS_CTRL2 read 0 where the header's values are not.
-  The touch sensor's benchmark is the untouched reading, 20,000; its filter (RTC_CNTL_TOUCH_FILTER_CTRL), the approach
+  digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8). The touch sensor's benchmark is the untouched reading, 20,000; its filter (RTC_CNTL_TOUCH_FILTER_CTRL), the approach
   and waterproof modes, the timeout, and the measurement time are not modeled, and the pads' readings are 20,000 at
-  reset where the header's status registers read 0. The temperature sensor reads the set temperature at once.
+  reset, where a Feather's hold leftovers. The temperature sensor reads the set temperature at once.
 - **S3-20. GDMA and the cryptographic accelerators.** Transfers take no time, and channels never wait for each other or
-  for the cores: the priorities, the weights (IN_WEIGHT and OUT_WEIGHT read 0 where the header gives 0xF00), the
-  external memory block size, and the FIFO status are not modeled (INFIFO_STATUS and OUTFIFO_STATUS read 0x1F, where the
-  header gives 0x0F00003A and 0x0780002A). PERI_SEL reads 0 (SPI2) at reset where the header gives 0x3F (no peripheral),
-  and IN_CONF1, OUT_CONF0, IN_POP, IN_LINK, OUT_LINK, PD_CONF, and the SRAM_SIZE registers read 0 where the header's
-  values are not. AES, SHA, RSA, HMAC, and the digital signature finish at once.
-- **S3-21. Random number generator.** RNG_DATA_REG (0x6003507C) returns a xorshift sequence that starts from the same
-  state at every reset, so `esp_random()` returns the same numbers after each one. Sections 25.3 and 25.4 give true
+  for the cores: the priorities, the weights, the external memory
+  block size, and the FIFO status are not modeled. AES, SHA, RSA, HMAC, and the digital signature finish at once.
+- **S3-21. Random number generator.** RNG_DATA_REG (0x6003507C) returns a xorshift
+  sequence that starts from another state at every run and reset. Sections 25.3 and 25.4 give true
   random numbers from thermal noise and clock mismatch while the SAR ADC, the high-speed ADC, or RC_FAST_CLK runs, and
   pseudo-random numbers otherwise. The read rates that section 25.3 recommends (500 kHz with the SAR ADC, 5 MHz with the
-  high-speed ADC) do not apply. To measure: print the first three `esp_random()` values in `setup()` after two presses
-  of RESET; the simulator prints the same three both times.
+  high-speed ADC) do not apply.
 - **S3-22. eFuse.** The write-disable and read-disable bits and the Reed-Solomon check values are not enforced, a
   program command burns at once, and the timing registers are not read. The factory values are the model's, not a
-  module's: the MAC address 7C:DF:A1:00:00:01 unless the board gives one, and fixed chip revision, block revision, and
-  calibration fields. EFUSE_CLK, DAC_CONF, RD_TIM_CONF, WR_TIM_CONF1, WR_TIM_CONF2, and DATE read 0 at reset where the
+  module's: the MAC address 7C:DF:A1:00:00:01 unless the board gives one, a Feather's chip revision (0.2), flash,
+  and PSRAM, and fixed calibration fields. EFUSE_CLK, DAC_CONF, RD_TIM_CONF, WR_TIM_CONF1, WR_TIM_CONF2, and DATE read 0 at reset where the
   header's values are not, CONF reads 0x8C and STATUS 1 where the header gives 0, and the EFUSE interrupt source never
   rises (S3-8).
 - **S3-23. ULP coprocessors and the RTC I2C controller.** The ULP-FSM's instruction times follow ESP-IDF's guide, its
   ADC, temperature sensor, and I2C instructions take fixed times, and the ULP-RISC-V's times are fitted to two
   measurements (the README). The RTC fast clock is a fixed 17.5 MHz, whatever RTC_CNTL's RC_FAST_CLK tuning.
-  RTC_CNTL_ULP_CP_CTRL, COCPU_CTRL, and ULP_CP_TIMER_1 read 0 at reset where the header gives 0x100200, 0x8A0810, and
-  0xC800. The RTC I2C controller's SCL timing registers and its command registers CMD0 to CMD13 read 0 at reset where
+  The RTC I2C controller's SCL timing registers and its command registers CMD0 to CMD13 read 0 at reset where
   the header's values are not (CMD0 0x903, for example); 21 of its registers in all.
 - **S3-24. Blocks with no model.** The Wi-Fi radio answers only what ESP-IDF's driver waits for at start-up (the
   README's Wi-Fi entry), and Bluetooth is modeled at the controller's functions (S3-26), not its radio. These blocks are register memory: the SDIO slave (HINF at 0x6000B000,
   SLC at 0x60018000, and SLCHOST at 0x60015000), APB_CTRL (SYSCON, 0x60026000: the flash and SRAM access attributes,
-  CLK_OUT_EN, SPI_MEM_ECC_CTRL, and the retention controls; 31 registers read 0 at reset where the header's values are
-  not), PERI_BACKUP (0x6002A000, which saves peripheral registers in light sleep), and Assist Debug (0x600CE000: the
+  CLK_OUT_EN, SPI_MEM_ECC_CTRL, and the retention controls), PERI_BACKUP (0x6002A000, which saves peripheral registers in light sleep), and Assist Debug (0x600CE000: the
   stack pointer and memory region monitors and PC logging). USB_WRAP (0x60039000) acts only through OTG_CONF's PHY_SEL,
   and OTG_CONF reads 0 at reset where the header gives 0x1C0000. The USB-OTG controller has no host mode. Table 4.3-3 lists the RTC slow memory at 0x60021000 to
   0x60022FFF as well as at 0x50000000; here 0x60021000 to 0x60022FFF is register memory, separate from the memory at
@@ -1228,10 +1188,8 @@ ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from
   `mbedtls_aes_crypt_ecb` on one block and `mbedtls_mpi_exp_mod` on 2048-bit numbers with `esp_cpu_get_cycle_count()`;
   the simulator gives a few hundred cycles for the AES block.
 - **ESP32-17. Random number generator.** WDEV_RND (0x3FF75144, and 0x60035144 on the AHB bus) returns a xorshift
-  sequence from the same state at every reset, so `esp_random()` returns the same numbers after each one; section 18.3
-  describes each value read as a true random number from thermal noise and asynchronous clock mismatch. To measure: as
-  S3-21, print the first three `esp_random()` values in `setup()` after two presses of EN; the simulator prints the same
-  three both times.
+  sequence that starts from another state at every run and reset; section 18.3 describes each value read as a true random
+  number from thermal noise and asynchronous clock mismatch.
 - **ESP32-18. eFuse.** As S3-22: the write-disable and read-disable bits and the 3/4 coding scheme (section 5.3.1.3) are
   not enforced, a program command burns at once, and the timing registers are not read. The factory values are the
   model's: the MAC address 24:0A:C4:00:00:01 unless the board gives one, chip revision 3, and the ESP32-D0WD-V3 package;
@@ -1350,8 +1308,8 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 - **S2-13. Cryptographic accelerators.** AES, SHA, and RSA are the S3's models with the S2's layout (the headers match)
   and finish at once (S3-20). The S2 moves AES's and SHA's DMA data through its crypto DMA (0x6003F000), which is
   storage, and nothing runs the AES model's DMA blocks, so an AES operation in DMA mode never finishes.
-- **S2-14. Random number generator and eFuse.** As S3-21: WDEV_RND (0x60035110) returns the xorshift sequence from the
-  same state at every reset. As S3-22 for eFuse, with the MAC address 7C:DF:A1:00:00:02 unless the program's board gives
+- **S2-14. Random number generator and eFuse.** As S3-21: WDEV_RND (0x60035110) returns a xorshift sequence that starts
+  from another state at every run and reset. As S3-22 for eFuse, with the MAC address 7C:DF:A1:00:00:02 unless the program's board gives
   one; EFUSE_CLK, DAC_CONF, RD_TIM_CONF, and WR_TIM_CONF0 to 2 read 0 at reset where the header's values are not, and
   CONF reads 0x8C and STATUS 1 where the header gives 0.
 - **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (README), and the S2's Wi-Fi MAC is
@@ -1693,9 +1651,9 @@ accuracy or appearance.
    RP2350-5's unverified timing, measured on the Pico 2 W; then RP2350-4 and RP2350-1, the Non-secure state and the
    RISC-V cores; then the other RP2350 entries.
 12. The ESP32-S3: S3-11 and what is left of S3-7; then S3-6, S3-1,
-    S3-15, S3-14, S3-16, S3-13, S3-12, S3-3, S3-4, S3-21, and S3-2's open points measured on the Feather ESP32-S3
+    S3-15, S3-14, S3-16, S3-13, S3-12, S3-3, S3-4, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
-13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, ESP32-7, and ESP32-17
+13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, and ESP32-7
     measured on the DevKit; then the other ESP32 entries.
 14. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
 15. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of

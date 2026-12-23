@@ -110,14 +110,15 @@ public sealed partial class Rmt : EspDevice
             {
                 int n = (int)((offset - 0x50) / 4);
                 var c = channel[n];
-                return (uint)(c.WriteIndex + n * MemoryWords) << 11 | (c.MemoryEmpty ? 1u << 25 : 0) | (c.Running ? 2u << 22 : 0);
+                return (uint)(c.WriteIndex + n * MemoryWords) << 11 | (uint)(c.ReadIndex + n * MemoryWords) | (c.MemoryEmpty ? 1u << 25 : 0) | (c.Running ? 2u << 22 : 0);
             }
-            case >= 0x30 and <= 0x4C: return other.Read(offset) & ~(1u << 1 | 1u << 2 | 1u << 14 | 1u << 15);
+            case >= 0x30 and <= 0x4C when 4 == offset % 8: return other.Read(offset) & ~(1u << 1 | 1u << 2 | 1u << 14 | 1u << 15);
             case >= 0x60 and <= 0x6C:
             {
-                // CHnSTATUS: MEM_WADDR_EX (bits 0 to 9), the absolute RAM word the receiver writes next.
+                // CHnSTATUS: MEM_WADDR_EX (bits 0 to 9), the absolute RAM word the receiver writes next, and APB_MEM_RADDR
+                // (bits 11 to 20), the one that the FIFO reads next.
                 int n = (int)((offset - 0x60) / 4);
-                return (uint)((n + 4) * MemoryWords + rx[n].WriteOffset) | (rx[n].Receiving ? 2u << 22 : 0);
+                return (uint)((n + 4) * MemoryWords + rx[n].WriteOffset) | (uint)((n + 4) * MemoryWords) << 11 | (rx[n].Receiving ? 2u << 22 : 0);
             }
             case 0x70: return interruptRaw;
             case 0x74: return interruptRaw & interruptEnable;

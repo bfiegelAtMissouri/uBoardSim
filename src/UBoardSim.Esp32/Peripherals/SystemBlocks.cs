@@ -26,7 +26,7 @@ public sealed class Efuse : EspDevice
     public Efuse(byte[] mac)
     {
         blocks[1][0] = (uint)(mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5]);
-        blocks[1][1] = (uint)(mac[0] << 8 | mac[1]) | (2u << 18);
+        blocks[1][1] = (uint)(mac[0] << 8 | mac[1]);
         blocks[2][4] = 1;
         Ram.Set(0x1CC, 0x8C);
         Load();
@@ -166,6 +166,9 @@ public sealed class SystemRegisters : EspDevice
     /// <summary>SYSTEM_PERIP_RST_EN0 (0x20): called with the reset bits a write sets.</summary>
     public Action<uint>? PeripheralReset0 { get; set; }
 
+    /// <summary>As <see cref="PeripheralReset0"/>, for SYSTEM_PERIP_RST_EN1 (0x24).</summary>
+    public Action<uint>? PeripheralReset1 { get; set; }
+
     public override WriteEffect Write(uint offset, uint value)
     {
         if (SoftwareBit(offset) is int bit)
@@ -174,6 +177,7 @@ public sealed class SystemRegisters : EspDevice
             else softwareInterrupts &= ~(1u << bit);
         }
         if (0x20 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset0?.Invoke(value & ~Ram.Read(offset));
+        if (0x24 == offset && 0 != (value & ~Ram.Read(offset))) PeripheralReset1?.Invoke(value & ~Ram.Read(offset));
         Ram.Set(offset, SystemClockConfig == offset ? CrystalFrequency | value & 0xFFF : value);
         return WriteEffect.None;
     }
@@ -214,6 +218,8 @@ public sealed class Extmem : EspDevice
 
     // What happened, for the illegal operations and the accesses of core 0 and core 1.
     readonly uint[] raised = new uint[3];
+    const uint SyncInterrupt = 0x144;
+    uint syncEnded;
 
     public Extmem()
     {
@@ -243,15 +249,17 @@ public sealed class Extmem : EspDevice
         uint v = Ram.Read(offset);
         return offset switch
         {
-            0x28 => v | (1u << 3),
-            0x88 => v | (1u << 1),
+            // The operations' enable bits clear themselves.
+            0x28 => v & ~7u | 1u << 3,
+            0x88 => v & ~1u | 1u << 1,
             0x40 or 0x94 => v | (1u << 1),
             0x4C or 0xA0 => v | (1u << 3),
             0x34 => v | (1u << 1),
             0x150 or 0x154 => 0 != (v & 1) ? v | (1u << 2) : v & ~(1u << 2),
             0x1C or 0x7C => v | (1u << 2),
             0x130 => 0x1001,
-            0x3FC => 0x0210_1070,
+            SyncInterrupt => v | syncEnded,
+            0x3FC => 0x0201_2310,
             _ => v,
         };
     }
@@ -275,6 +283,14 @@ public sealed class Extmem : EspDevice
         uint before = Ram.Read(offset);
         var effect = Ram.Write(offset, value);
         if (offset is DataControl or 0x28 or CodeControl or 0x88) CacheControlled?.Invoke(offset);
+        // CACHE_SYNC_INT_CTRL: DCACHE_SYNC_INT_ST (bit 3) and ICACHE_SYNC_INT_ST (bit 0), and the bits that clear them (5 and 2).
+        if (0x28 == offset && 0 != (value & 7)) syncEnded |= 1 << 3;
+        else if (0x88 == offset && 0 != (value & 1)) syncEnded |= 1;
+        else if (SyncInterrupt == offset)
+        {
+            syncEnded &= ~(value >> 2 & 9);
+            Ram.Set(offset, value & (1u << 4 | 1u << 1));
+        }
         uint access = offset is DataControl or CodeControl ? 1u : offset is DataControl1 or CodeControl1 ? 3u : 0;
         if (0 != ((before ^ Ram.Read(offset)) & access)) AccessChanged?.Invoke();
         return effect;
@@ -318,7 +334,7 @@ public sealed class Extmem : EspDevice
 public sealed class Wdev(uint randomOffset = 0x7C) : EspDevice
 {
     readonly RegRam ram = new();
-    ulong state = 0x9E37_79B9_7F4A_7C15;
+    ulong state = (ulong)Random.Shared.NextInt64() | 1;
 
     public override uint Read(uint offset)
     {

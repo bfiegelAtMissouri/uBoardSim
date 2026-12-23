@@ -96,12 +96,27 @@ public sealed class Gdma : EspDevice
             Descriptor = 0;
             BufferPosition = 0;
         }
+
+        internal void ModuleReset()
+        {
+            Reset();
+            Conf0 = Conf1 = InterruptRaw = InterruptEnable = Link = PeripheralSelect = Priority = EofDescriptor = 0;
+        }
     }
 
     public readonly Half[] In;
     public readonly Half[] Out;
     readonly RegRam other = new();
     uint misc;
+
+    protected override void Clear()
+    {
+        other.ModuleReset();
+        foreach (var half in In) half.ModuleReset();
+        foreach (var half in Out) half.ModuleReset();
+        misc = 0;
+        LinkChanged = true;
+    }
 
     /// <summary>Source bits 0 to n - 1: the OUT halves of channels 0 to n - 1; bits n to 2n - 1: the IN halves. With
     /// one interrupt per channel (<see cref="GdmaInterrupts.PerChannel"/>), bit i is channel i, either half.</summary>
@@ -243,8 +258,9 @@ public sealed class Gdma : EspDevice
             0x08 => input.InterruptRaw,
             0x0C => input.InterruptRaw & input.InterruptEnable,
             0x10 => input.InterruptEnable,
-            0x18 => 1u << 1 | 0x1F,
-            0x20 => input.Link & 0xF_FFFF,
+            0x18 => 0 == Layout.ChannelBase ? 0x0F00_003Au : 1u << 1 | 0x1F,
+            // PARK: the channel has nothing to do. IN_LINK also has AUTO_RET.
+            0x20 => input.Link | (input.Running ? 0 : 1u << 24),
             0x24 => input.Running ? (input.Descriptor & 0x3FFFF) | 1u << 20 : 0,
             0x28 or 0x2C => input.EofDescriptor,
             0x30 => input.Descriptor,
@@ -255,8 +271,8 @@ public sealed class Gdma : EspDevice
             0x68 => output.InterruptRaw,
             0x6C => output.InterruptRaw & output.InterruptEnable,
             0x70 => output.InterruptEnable,
-            0x78 => output.Running && 0 != output.Descriptor ? 0 : 0x1Fu | 1u << 1,
-            0x80 => output.Link & 0xF_FFFF,
+            0x78 => output.Running && 0 != output.Descriptor ? 0 : 0 == Layout.ChannelBase ? 0x0780_002Au : 0x1Fu | 1u << 1,
+            0x80 => output.Link | (output.Running ? 0 : 1u << 23),
             0x84 => output.Running ? (output.Descriptor & 0x3FFFF) | 1u << 20 : 0,
             0x88 or 0x8C => output.EofDescriptor,
             0x90 => output.Descriptor,
@@ -284,7 +300,7 @@ public sealed class Gdma : EspDevice
             case 0x10: input.InterruptEnable = value; break;
             case 0x14: input.InterruptRaw &= ~value; break;
             case 0x20:
-                input.Link = value & 0xF_FFFF;
+                input.Link = value & 0x1F_FFFF;
                 if (0 != (value & (1u << 22 | 1u << 23))) input.Start(value);
                 if (0 != (value & (1u << 21))) input.Running = false;
                 LinkChanged = true;

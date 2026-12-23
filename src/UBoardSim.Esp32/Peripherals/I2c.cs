@@ -86,7 +86,7 @@ public sealed class I2c : EspDevice
 
     bool Active => null != remaining;
 
-    public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
+    public override ulong InterruptSources => 0 != (Raw & interruptEnable) ? 1ul : 0ul;
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
@@ -140,6 +140,10 @@ public sealed class I2c : EspDevice
         LinesChanged?.Invoke(0);
     }
 
+    // RXFIFO_WM (bit 0) and TXFIFO_WM (bit 1) hold while the FIFOs pass FIFO_CONF's thresholds (bits 0 to 4 and 5 to 9).
+    uint Raw => olderLayout ? interruptRaw : interruptRaw | (receive.Count > (registers.Read(0x18) & 0x1F) ? 1u : 0)
+        | (transmit.Count < (registers.Read(0x18) >> 5 & 0x1F) ? 2u : 0);
+
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
     public override ulong? NextDeadline =>
@@ -147,14 +151,14 @@ public sealed class I2c : EspDevice
 
     public override uint Read(uint offset) => offset switch
     {
-        // SR: RESP_REC (bit 0, set for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
-        // 18 to 23).
-        0x08 => (nacked ? 0u : 1u) | (Active ? 1u << 4 : 0) | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
+        // SR: RESP_REC (bit 0, clear for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
+        // 18 to 23). STRETCH_CAUSE (bits 14 and 15) is 3 without a stretch.
+        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : 3u << 14) | (Active ? 1u << 4 : 0) | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
         0x14 => ((uint)receive.Count & 0x1F) << 5 | ((uint)transmit.Count & 0x1F) << 15,
         0x1C => 0 < receive.Count ? receive.Dequeue() : 0u,
-        0x20 => interruptRaw,
+        0x20 => Raw,
         0x28 => interruptEnable,
-        0x2C => interruptRaw & interruptEnable,
+        0x2C => Raw & interruptEnable,
         >= 0x58 when LastCommand >= offset => command[(offset - 0x58) / 4],
         _ => registers.Read(offset),
     };

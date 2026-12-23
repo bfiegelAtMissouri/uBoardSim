@@ -97,7 +97,7 @@ public sealed class Esp32C3Bus : IRiscVBus
         Peripherals.Gpio.ContinueFrom(old.Gpio, rtcReset);
         Peripherals.Spi0.SetFlashSize(Flash.Length);
         Peripherals.Spi1.SetFlashSize(Flash.Length);
-        if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
+        if (rtcReset) Peripherals.Rtc.ChipReset(cause);
         Array.Fill(Mmu, MmuInvalid);
         CodeMapChanged?.Invoke();
         InterruptsDirty = true;
