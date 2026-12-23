@@ -154,4 +154,22 @@ public class PartLimitTests
             simulation.Part<IPartControls>("data").Set(0, 0);
         }
     }
+
+    [Theory(DisplayName = "Part limits: a 555's output is as far from its supplies as in the data sheet, at the current its load takes")]
+    [InlineData("ne555", 360, 1.40, 495, 0.05)]      // 10 mA each way
+    [InlineData("ne555", 180, 1.43, 245, 0.10)]      // 20 mA each way
+    [InlineData("lmc555", 2350, 0.3, 587.5, 0.3)]    // 2 mA high, 8 mA low
+    public void TimerOutput(string type, double highOhms, double highDrop, double lowOhms, double low)
+    {
+        // Each switch position puts one load across the output; TRIG and THR together make the timer an inverter.
+        var simulation = new Design().Part("supply", "dc-supply", ("volts", 5)).Part("u1", type).Part("input", "slide-switch")
+            .Part("side", "slide-switch").Part("up", "resistor", ("ohms", lowOhms)).Part("down", "resistor", ("ohms", highOhms))
+            .Wire("supply.+", "u1.VCC", "u1.RESET", "input.1", "up.1").Wire("supply.-", "u1.GND", "input.3", "down.1")
+            .Wire("input.2", "u1.TRIG", "u1.THR").Wire("u1.OUT", "side.2").Wire("side.1", "up.2").Wire("side.3", "down.2").Build();
+        Assert.Empty(simulation.Warnings);
+        Assert.Equal(low, V(simulation, "u1.OUT"), 0.01);
+        simulation.Part<IPartControls>("side").Set(0, 1);
+        simulation.Part<IPartControls>("input").Set(0, 1);
+        Assert.Equal(highDrop, 5 - V(simulation, "u1.OUT"), 0.03);
+    }
 }

@@ -10,16 +10,34 @@ namespace UBoardSim.Circuit.Simulation;
 /// <summary>The analog parts: bench supplies, regulators, timers, comparators, op-amps, and Darlington arrays.</summary>
 public sealed partial class CircuitSimulation
 {
+    /// <summary>
+    /// An LMC555's output resistance, high and low, from the data sheet's typical output voltages (SNAS558O section 5.5):
+    /// high, 0.25 V down at 0.25 mA from 1.5 V, 0.3 V at 2 mA from 5 V, and 0.7 V at 10 mA from 12 V; low, 0.2 V at 1 mA,
+    /// 0.3 V at 8 mA, and 1.0 V at 50 mA. Between those supplies the conductance follows a straight line.
+    /// </summary>
+    private static (double High, double Low) CmosTimerOhms(double supplyVolts)
+    {
+        double At(double siemens1V5, double siemens5V, double siemens12V)
+        {
+            double low = Math.Clamp((supplyVolts - 1.5) / 3.5, 0, 1), high = Math.Max(0, (supplyVolts - 5) / 7);
+            return 1 / (siemens1V5 + low * (siemens5V - siemens1V5) + high * (siemens12V - siemens5V));
+        }
+        return (At(0.25e-3 / 0.25, 2e-3 / 0.3, 10e-3 / 0.7), At(1e-3 / 0.2, 8e-3 / 0.3, 50e-3 / 1.0));
+    }
+
     /// <summary>A 555's internal divider resistors.</summary>
     public const double TimerDividerOhms = 5000;
 
     /// <summary>A 555's RESET input resets it below this voltage (the datasheet's typical reset threshold).</summary>
     public const double TimerResetVolts = 0.7;
 
-    /// <summary>How far an NE555's high output sits below VCC (typical, at light loads).</summary>
-    public const double BipolarTimerHeadroom = 1.5;
+    /// <summary>An NE555's output: high, this far below VCC behind <see cref="BipolarTimerHighOhms"/>, a straight line
+    /// within 0.07 V of the data sheet's typical drop at 25 °C from 1 to 100 mA (SLFS022K figure 5-4: 1.30 V at 1 mA,
+    /// 1.40 V at 10 mA, 1.61 V at 100 mA); low, 0 V behind <see cref="BipolarTimerLowOhms"/> (figure 5-1, at VCC = 5 V:
+    /// 0.05 V at 10 mA and 0.1 V at 20 mA; above 40 mA a real one's rises faster).</summary>
+    public const double BipolarTimerHeadroom = 1.37, BipolarTimerHighOhms = 2.5, BipolarTimerLowOhms = 5;
 
-    /// <summary>A 555's discharge transistor when on, and its output resistance.</summary>
+    /// <summary>A 555's discharge transistor when on.</summary>
     public const double TimerSwitchOhms = 10;
 
     /// <summary>A comparator's or Darlington array's output when it sinks current.</summary>
@@ -266,8 +284,8 @@ public sealed partial class CircuitSimulation
     /// <summary>
     /// A 555: three 5 kΩ resistors from VCC through CV to ground set the comparators' references (2/3 and 1/3 of VCC
     /// unless CV is driven). TRIG below the lower reference sets the flip-flop; THR above CV resets it, unless TRIG
-    /// is still low; RESET below 0.7 V resets it first. Set, the output is high (VCC less 1.5 V for the NE555, VCC for
-    /// the LMC555) and the discharge transistor is off; reset, the output is low and DIS is shorted to ground.
+    /// is still low; RESET below 0.7 V resets it first. Set, the output is high (<see cref="BipolarTimerHeadroom"/> below VCC for
+    /// the NE555, VCC for the LMC555) and the discharge transistor is off; reset, the output is low and DIS is shorted to ground.
     /// RESET left open reads high.
     /// </summary>
     private void AddTimer(PartInstance part, IReadOnlyDictionary<string, string> unit, bool cmos, double vcc,
@@ -286,6 +304,8 @@ public sealed partial class CircuitSimulation
         Network.Add(new Driver(reset)).Drive(vcc, 1e6); // open reads high
         var output = Network.Add(new Driver(node(unit["OUT"])));
         var discharge = Network.Add(new Conductance(node(unit["DIS"]), ground, OpenOhms));
+        var (highOhms, lowOhms) = cmos ? CmosTimerOhms(vcc - gnd) : (BipolarTimerHighOhms, BipolarTimerLowOhms);
+        double highVolts = cmos ? vcc : vcc - BipolarTimerHeadroom;
         bool set = false;
         void Update()
         {
@@ -301,7 +321,7 @@ public sealed partial class CircuitSimulation
             {
                 set = false;
             }
-            output.Drive(set ? (cmos ? vcc : vcc - BipolarTimerHeadroom) : gnd, TimerSwitchOhms);
+            output.Drive(set ? highVolts : gnd, set ? highOhms : lowOhms);
             discharge.SetOhms(set ? OpenOhms : TimerSwitchOhms);
         }
         foreach (var watched in new[] { thr, trig, cv, lower, reset })
