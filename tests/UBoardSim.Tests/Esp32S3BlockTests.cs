@@ -566,6 +566,7 @@ public class Esp32S3InterruptAndBridgeTests
         var chip = new UBoardSim.Esp32.Esp32S3();
         var bus = chip.Bus;
         var uart = bus.Peripherals.Uart[0];
+        foreach (uint clocks in new[] { 0x600C_0018u, 0x600C_001Cu }) bus.Write32(clocks, uint.MaxValue);
         bus.Write32(Uhci + 0x00, 1u << 11 | 1u << 5 | 1u << 2); // CLK_EN, SEPER_EN, UART0_CE
         bus.Write32(Uhci + 0x0C, 3);                        // INT_ENA: RX_START, TX_START
         // OUT channel 0: one descriptor, owned by DMA, EOF, 5 bytes.
