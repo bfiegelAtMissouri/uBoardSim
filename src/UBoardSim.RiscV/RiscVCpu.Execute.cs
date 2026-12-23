@@ -791,12 +791,23 @@ public sealed partial class RiscVCpu
             Pc = next;
             return timing.PushPopBase + registers.Count;
         }
+        const int popReturn = 0x1E;
         uint top = sp + adjustment - 4;
         if (0 != (sp & 3)) return RaiseException(LoadAddressMisaligned, top, pc);
-        // Load every register before writing any, so that a fault leaves the registers as they were.
-        Span<uint> values = stackalloc uint[registers.Count];
-        for (int i = 0; registers.Count > i; ++i) values[i] = bus.Read32(top - 4 * (uint)i);
-        for (int i = 0; registers.Count > i; ++i) x[registers[i]] = values[i];
+        // Upward from ra. A fault leaves the registers loaded before it with their new values, as Hazard3 does.
+        for (int i = registers.Count - 1; 0 <= i; --i)
+        {
+            try
+            {
+                x[registers[i]] = bus.Read32(top - 4 * (uint)i);
+            }
+            catch (RiscVBusException error) when (0 == i && popReturn == kind && 1 < registers.Count && !error.Protection
+                && configuration.PopReturnFaultsAtReturnAddress)
+            {
+                // The core has jumped by the time the last load fails.
+                return RaiseException(LoadAccessFault, error.Address, x[1] & ~1u);
+            }
+        }
         x[2] = sp + adjustment;
         switch (kind)
         {

@@ -45,7 +45,8 @@ public sealed class Hazard3Bus(CoreBus bus, Hazard3Pmp protection) : IRiscVBus
     void Check(uint address, int size, bool write)
     {
         SetPrivilege(Cpu!.LoadStorePrivilege);
-        if (!protection.AllowsData(address, write, Cpu!.LoadStorePrivilege)) throw new RiscVBusException(address, write);
+        if (!protection.AllowsData(address, write, Cpu!.LoadStorePrivilege))
+            throw new RiscVBusException(address, write) { Protection = true };
         waitCycles += bus.AccessWaitCycles(address, size, write);
     }
 

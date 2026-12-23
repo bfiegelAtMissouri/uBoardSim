@@ -8,7 +8,8 @@ namespace UBoardSim.Tests;
 /// <summary>
 /// The parts of a Hazard3 core that the standard RISC-V core lacks, as the RP2350 has them: the Xh3 instructions, the
 /// interrupt controller, the memory protection, the triggers, and the CSRs' reset values. References: RP2350 Datasheet,
-/// section 3.8 and errata RP2350-E6, E7, and E29; Hazard3's documentation.
+/// section 3.8 and errata RP2350-E6, E7, E29, and E31; Hazard3's documentation and its commit 617a7f6e, which describes the
+/// cause of E31.
 /// </summary>
 public class Hazard3Tests
 {
@@ -291,5 +292,29 @@ public class Hazard3Tests
         cpu.Step();
         Assert.Equal((uint)RiscVCpu.StoreAccessFault, Csr(cpu, RiscVCpu.Mcause));
         Assert.Equal(42u, bus.Word(Data));
+    }
+
+    [Theory(DisplayName = "Hazard3: a load of CM.POPRET that faults keeps the registers before it, and the last one gives mepc the return address (E31)")]
+    [InlineData(0xBE52, 1, true)]                           // cm.popret {ra, s0}, 16
+    [InlineData(0xBE52, 0, false)]
+    [InlineData(0xBE42, 0, false)]                          // cm.popret {ra}, 16
+    [InlineData(0xBC52, 1, false)]                          // cm.popretz {ra, s0}, 16
+    [InlineData(0xBA52, 1, false)]                          // cm.pop {ra, s0}, 16
+    public void PopReturnFault(ushort instruction, int failing, bool erratum)
+    {
+        // The frame's failing word is the first one past the RAM.
+        const uint returnAddress = Start + 0x80, ramEnd = RiscVTestBus.RamStart + (64 << 10);
+        var (cpu, bus, _) = Core();
+        int registers = 0x50 == (instruction & 0xF0) ? 2 : 1;
+        uint stack = ramEnd - 16 + 4 * (uint)(registers - failing);
+        bus.Load16(Start, instruction);
+        if (0 < failing) bus.Load(ramEnd - 4, returnAddress);
+        cpu.SetX(2, stack);
+        cpu.SetX(1, 0x55);
+        cpu.SetX(8, 0x88);
+        cpu.Step();
+        Assert.Equal((uint)RiscVCpu.LoadAccessFault, Csr(cpu, RiscVCpu.Mcause));
+        Assert.Equal(erratum ? returnAddress : Start, Csr(cpu, RiscVCpu.Mepc));
+        Assert.Equal((stack, 0 < failing ? returnAddress : 0x55, 0x88u), (cpu.GetX(2), cpu.GetX(1), cpu.GetX(8)));
     }
 }

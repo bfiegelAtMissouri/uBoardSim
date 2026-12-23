@@ -44,6 +44,9 @@ public sealed class RiscVBusException(uint address, bool write = false)
 
     /// <summary>True for a store or an AMO.</summary>
     public bool Write { get; } = write;
+
+    /// <summary>True when memory protection stopped the access before it reached the bus.</summary>
+    public bool Protection { get; init; }
 }
 
 /// <summary>

@@ -91,6 +91,10 @@ public sealed record RiscVCoreConfiguration
     /// them always enabled there: the RP2350's erratum E7.</summary>
     public bool InterruptEnableGatesUserMode { get; init; }
 
+    /// <summary>True when a CM.POPRET of two or more registers whose last load the bus refuses gives mepc the return address in
+    /// place of its own: the RP2350's erratum E31.</summary>
+    public bool PopReturnFaultsAtReturnAddress { get; init; }
+
     /// <summary>True when ECALL and EBREAK count in minstret, as on Hazard3 (x_except_counts_as_retire in its
     /// source).</summary>
     public bool TrapInstructionsRetire { get; init; }
@@ -206,6 +210,7 @@ public sealed record RiscVCoreConfiguration
         ResetPreviousPrivilege = RiscVPrivilege.Machine,
         PreviousPrivilegeRoundsToNearest = true,
         InterruptEnableGatesUserMode = true,
+        PopReturnFaultsAtReturnAddress = true,
         TrapInstructionsRetire = true,
         TrapValueReadsZero = true,
         Misa = 0x4090_1105,
