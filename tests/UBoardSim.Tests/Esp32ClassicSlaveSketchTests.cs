@@ -12,7 +12,7 @@ namespace UBoardSim.Tests;
 /// </summary>
 public class Esp32ClassicSlaveSketchTests
 {
-    static readonly (int, int)[] Wires = [(14, 18), (12, 19), (13, 23), (15, 5)];
+    static readonly (int, int)[] Wires = [(14, 18), (12, 19), (13, 23), (15, 5), (26, 32), (25, 33), (27, 35), (4, 34)];
 
     static readonly Lazy<string?> Printout = new(Run);
 
@@ -55,5 +55,18 @@ public class Esp32ClassicSlaveSketchTests
         Assert.Equal(16, lines.Length);
         Assert.All(lines, line => Assert.EndsWith("slave right, master right", line));
         Assert.Contains("SPI mode 1 DMA, 200 bytes: ESP_OK, 1600 bits, slave right, master right", lines);
+    }
+
+    [Fact(DisplayName = "ESP32: ESP-IDF's i2s_std driver sends and receives on I2S0 as the master and on I2S1 as its slave at once, in Philips, MSB, and PCM format, and with the audio PLL")]
+    public void I2s()
+    {
+        foreach (string format in new[] { "Philips 16-bit stereo", "MSB 32-bit stereo", "PCM 16-bit stereo", "APLL 16-bit stereo" })
+        {
+            var lines = Lines($"I2S {format}, at");
+            Assert.Equal(4, lines.Length);
+            Assert.All(lines, line => Assert.EndsWith(", 0 breaks", line));
+        }
+        // Two samples of one channel change places as they are sent, and again as they are received; the first word received holds one.
+        Assert.Contains("I2S Philips 16-bit mono, at the slave, buffer 23: 41 42 43 44 45 46 47 48, 0 breaks", Lines("I2S Philips 16-bit mono"));
     }
 }

@@ -14,7 +14,7 @@ namespace UBoardSim.Esp32.Classic;
 /// with no model is register memory. Time is counted in ticks of a 240 MHz reference clock: the CPU clock is the
 /// PLL's 80, 160, or 240 MHz (DPORT_CPU_PER_CONF CPUPERIOD_SEL) when RTC_CNTL_CLK_CONF SOC_CLK_SEL picks the PLL, with
 /// an 80 MHz APB clock, or else the 40 MHz crystal or the 8 MHz RC clock divided by SYSCON_PRE_DIV_CNT + 1, which the APB
-/// clock equals. The audio PLL is not modeled, and SOC_CLK_SEL 3, which picks it, is taken as the crystal.
+/// clock equals. SOC_CLK_SEL 3, which picks the audio PLL, is taken as the crystal.
 /// </summary>
 public sealed class Esp32Peripherals
 {
@@ -290,8 +290,10 @@ public sealed class Esp32Peripherals
             int shift = 2 + 2 * n;
             Spi[n].HasDmaChannel = () => 0 != (Dport.Read(0x5A8) >> shift & 3);
         }
-        I2s0.Connect(Gpio, SignalI2s0Bck, SignalI2s0Ws, SignalI2s0Data, () => ApbHz);
-        I2s1.Connect(Gpio, SignalI2s1Bck, SignalI2s1Ws, SignalI2s1Data, () => ApbHz);
+        // RTC_CNTL_ANA_CONF's PLLA_FORCE_PD (bit 23) and PLLA_FORCE_PU (bit 24).
+        I2s0.AudioPllHz = I2s1.AudioPllHz = () => 1u << 24 == (Rtc.Read(0x30) & 3u << 23) ? Analog.AudioPllHz : 0;
+        I2s0.Connect(Gpio, new(SignalI2s0Bck, SignalI2s0Ws, SignalI2s0Data, 27, 28, 155), () => ApbHz);
+        I2s1.Connect(Gpio, new(SignalI2s1Bck, SignalI2s1Ws, SignalI2s1Data, 164, 165, 181), () => ApbHz);
         Gpio.ConnectSignal(SignalTwaiTx, () => true);
         for (int n = 0; 8 > n; ++n)
         {
@@ -423,6 +425,8 @@ public sealed class Esp32Peripherals
         }
         Gpio.Deliver();
         foreach (var uart in Uart) uart.Settle();
+        I2s0.Settle();
+        I2s1.Settle();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>

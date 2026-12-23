@@ -1045,9 +1045,18 @@ public sealed class ClassicSlc : EspDevice
 }
 
 /// <summary>The analog I2C master the ROM and ESP-IDF set the PLL and bias through (hosts at 0x0 to 0x10): writes are
-/// kept and read back, and the RF PLL's calibration reads as done.</summary>
+/// kept and read back, and the RF PLL's and the audio PLL's calibrations read as done.</summary>
 public sealed class ClassicAnalog : EspDevice
 {
+    const uint AudioPll = 0x6D, AudioPllHost = 0xC, CalibrationEnds = 1u << 23;
+
+    uint AudioPllRegister(uint register) => registers.GetValueOrDefault(AudioPllHost << 16 | register << 8 | AudioPll);
+
+    /// <summary>What the audio PLL makes of the 40 MHz crystal while it has power: 40 MHz * (4 + SDM2 + SDM1 / 256 + SDM0 / 65536) /
+    /// (2 * (ODIV + 2)) (TRM section 7.2.7), from its registers DSDM2, DSDM1, DSDM0, and OR_OUTPUT_DIV.</summary>
+    public double AudioPllHz => 40e6 * (4 + (AudioPllRegister(7) & 0x3F) + AudioPllRegister(8) / 256.0 + AudioPllRegister(9) / 65536.0)
+        / (2 * ((AudioPllRegister(4) & 0x1F) + 2));
+
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> registers = [];
 
@@ -1059,7 +1068,9 @@ public sealed class ClassicAnalog : EspDevice
             if (0 != (value & (1u << 24))) return value & ~(1u << 25);
             uint data = registers.GetValueOrDefault((offset << 16) | (value & 0xFFFF));
             uint result = (value & ~(0xFFu << 16) & ~(1u << 25)) | (data << 16);
-            return 4 == offset && 0x0762 == (value & 0xFFFF) ? result | (1u << 23) : result;
+            // I2C_APLL_OR_CAL_END is the top bit of the audio PLL's register 3.
+            bool isDone = 4 == offset && 0x0762 == (value & 0xFFFF) || AudioPllHost == offset && (3u << 8 | AudioPll) == (value & 0xFFFF);
+            return isDone ? result | CalibrationEnds : result;
         }
         return offset switch
         {

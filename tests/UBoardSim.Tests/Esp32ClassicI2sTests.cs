@@ -99,4 +99,137 @@ public class Esp32ClassicI2sTests
         Assert.Equal(63, edges.Count(edge => Bck == edge.Pin));                // 32 rises, and BCK stays high after the last
         Assert.Equal(157.5, edges.Last().At);
     }
+
+    const uint Loopback = 1u << 18, ReceiverStart = 1u << 5, ReceiverSlave = 1u << 7, ReceiverRightHigh = 1u << 17, ReceiverPhilips = 1u << 11;
+    const uint SenderSlave = 1u << 6;
+
+    void Pad(int pin, uint mux, uint? output, params uint[] inputs)
+    {
+        chip.Write32(IoMux + mux, 2u << 12 | 1u << 9);
+        if (output is uint signal)
+        {
+            chip.Write32(Gpio + 0x24, 1u << pin);
+            chip.Write32(Gpio + 0x530 + 4 * (uint)pin, signal);
+        }
+        foreach (uint input in inputs) chip.Write32(Gpio + 0x130 + 4 * input, 1u << 7 | (uint)pin);
+    }
+
+    void Clocks(uint i2s, uint slotBits, uint fifoConf)
+    {
+        chip.Write32(i2s + ClockDivider, 5);
+        chip.Write32(i2s + SampleRate, 2 | 2 << 6 | slotBits << 12 | slotBits << 18);
+        chip.Write32(i2s + FifoConf, fifoConf);
+    }
+
+    uint[] Received(uint i2s) => [.. Enumerable.Range(0, (int)Count(i2s)).Select(_ => chip.Read32(i2s + 4))];
+
+    int Count(uint i2s) => I2s1 == i2s ? chip.I2s1.ReceivedCount : chip.I2s0.ReceivedCount;
+
+    const uint I2s0 = 0x3FF4_F000, I2s1 = 0x3FF6_D000;
+
+    [Theory(DisplayName = "ESP32: I2S1's slave receiver takes from its pads what I2S0 sends, in MSB-aligned and Philips format")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlaveReceiver(bool philips)
+    {
+        chip.Write32(ClockConfig, 1u << 27);
+        Pad(Bck, 0x28, 23, 164);
+        Pad(Ws, 0x24, 25, 165);
+        Pad(Data, 0x2C, 163, 181);
+        Clocks(I2s0, 16, 0);
+        Clocks(I2s1, 16, 0);
+        foreach (uint word in new[] { 0x1111_2222u, 0xC001_9234u, 0x0F0F_5555u, 0x8000_0001u }) chip.Write32(I2s0 + Fifo, word);
+        chip.Write32(I2s1 + Conf, ReceiverStart | ReceiverSlave | ReceiverRightHigh | (philips ? ReceiverPhilips : 0));
+        chip.Write32(I2s0 + Conf, Start | RightInHighHalf | (philips ? Philips : 0));
+        Run(4 * 160 + 6);
+        // The first frame's left slot begins without a change of WS.
+        Assert.Equal([0xC001_9234u, 0x0F0F_5555u, 0x8000_0001u], Received(I2s1).Take(3));
+    }
+
+    [Theory(DisplayName = "ESP32: I2S1's slave transmitter answers I2S0's master receiver on the clocks that I2S0 drives")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlaveTransmitter(bool philips)
+    {
+        chip.Write32(ClockConfig, 1u << 27);
+        Pad(Bck, 0x28, 27, 24);
+        Pad(Ws, 0x24, 28, 26);
+        Pad(Data, 0x2C, 189, 155);
+        Clocks(I2s0, 32, 2u << 16);
+        Clocks(I2s1, 32, 2u << 13);
+        foreach (uint word in new[] { 0x8000_0003u, 0x1234_5678u, 0xFFFF_0001u, 0x0000_FFFFu }) chip.Write32(I2s1 + Fifo, word);
+        chip.Write32(I2s1 + Conf, Start | SenderSlave | (philips ? Philips : 0));
+        chip.Write32(I2s0 + Conf, ReceiverStart | (philips ? ReceiverPhilips : 0));
+        Run(3 * 320 + 6);
+        // The slave begins at WS's first fall, the master's second frame.
+        Assert.Equal([0u, 0u, 0x8000_0003u, 0x1234_5678u, 0xFFFF_0001u, 0x0000_FFFFu], Received(I2s0).Take(6));
+        Assert.Equal(0, chip.I2s1.Count);
+    }
+
+    [Fact(DisplayName = "ESP32: one-channel 16-bit samples come in ESP-IDF's order, and I2S_SIG_LOOPBACK gives the receiver the transmitter's clocks")]
+    public void OneChannelAndSharedClocks()
+    {
+        chip.Write32(ClockConfig, 1u << 27);
+        Pad(Data, 0x2C, 163, 155);
+        Clocks(I2s0, 16, 1u << 16);
+        chip.Write32(I2s0 + 0x2C, 2u << 3);
+        for (uint n = 0; 6 > n; ++n) chip.Write32(I2s0 + Fifo, 2 * n + 2 << 16 | 2 * n + 1);
+        chip.Write32(I2s0 + Conf, Start | RightInHighHalf | Loopback | ReceiverStart | ReceiverSlave | ReceiverRightHigh);
+        Run(6 * 160 + 6);
+        // The left samples 3, 5, 7, 9, 11: the first alone in its word, then the earlier of two in the high half.
+        Assert.Equal([0x0000_0003u, 0x0005_0007u, 0x0009_000Bu], Received(I2s0));
+    }
+
+    [Fact(DisplayName = "ESP32: I2S's receive DMA fills a descriptor ring and ends one with IN_SUC_EOF at each RXEOF_NUM words")]
+    public void ReceiveDma()
+    {
+        const uint Dram = 0x3FFB_0000;
+        var memory = new byte[0x1000];
+        (chip.I2s0.ReadMemory, chip.I2s0.WriteMemory) = (at => memory[at - Dram], (at, value) => memory[at - Dram] = value);
+        void Put(uint at, uint value) => BitConverter.GetBytes(value).CopyTo(memory, at - Dram);
+        uint Get(uint at) => BitConverter.ToUInt32(memory, (int)(at - Dram));
+        for (uint n = 0; 2 > n; ++n)
+        {
+            Put(Dram + 0x10 * n, 1u << 31 | 32);
+            Put(Dram + 0x10 * n + 4, Dram + 0x100 + 0x40 * n);
+            Put(Dram + 0x10 * n + 8, Dram + 0x10 * (1 - n));
+        }
+        chip.Write32(ClockConfig, 1u << 27);
+        Pad(Data, 0x2C, 163, 155);
+        Clocks(I2s0, 16, 1u << 12);
+        for (uint n = 1; 13 > n; ++n) chip.Write32(I2s0 + Fifo, 0x1_0001 * n);
+        chip.Write32(I2s0 + 0x24, 5);
+        chip.Write32(I2s0 + 0x34, 1u << 29 | Dram & 0xFFFFF);
+        chip.Write32(I2s0 + Conf, Start | RightInHighHalf | Loopback | ReceiverStart | ReceiverSlave | ReceiverRightHigh);
+        Run(6 * 160 + 6);
+        const uint Done = 1u << 8, SucEof = 1u << 9;
+        Assert.Equal(Done | SucEof, chip.Read32(I2s0 + 0x0C) & (Done | SucEof));
+        Assert.Equal(Dram, chip.Read32(I2s0 + 0x3C));
+        Assert.Equal(1u << 30 | 20u << 12 | 32, Get(Dram));
+        Assert.Equal([0x2_0002u, 0x3_0003u, 0x4_0004u, 0x5_0005u, 0x6_0006u], Enumerable.Range(0, 5).Select(n => Get(Dram + 0x100 + 4 * (uint)n)));
+        chip.Write32(I2s0 + 0x18, Done | SucEof);
+        Run(5 * 160);
+        Assert.Equal(Dram + 0x10, chip.Read32(I2s0 + 0x3C));
+        Assert.Equal(0x7_0007u, Get(Dram + 0x140));
+        Assert.Equal(0, chip.I2s0.ReceivedCount);
+    }
+
+    [Fact(DisplayName = "ESP32: with CLKA_ENA, I2S0's clock is the audio PLL's, at the frequency its registers set, and stands still without its power")]
+    public void AudioPll()
+    {
+        const uint AnalogHost3 = 0x3FF4_E00C, AnalogPower = 0x3FF4_8030;
+        Route(I2s0, 23, 25, 163);
+        // SDM2 5, SDM1 2, SDM0 0, and ODIV 3: 40 MHz * (4 + 5 + 2 / 256) / 10.
+        foreach (var (register, value) in new[] { (7u, 5u), (8u, 2u), (9u, 0u), (4u, 3u) }) chip.Write32(AnalogHost3, 1u << 24 | value << 16 | register << 8 | 0x6D);
+        chip.Write32(I2s0 + ClockDivider, 1u << 21 | 2);
+        chip.Write32(I2s0 + SampleRate, 4 | 16u << 12);
+        Begin(I2s0, Start);
+        Run(2000);
+        Assert.Empty(edges);
+        chip.Write32(AnalogPower, 1u << 24);
+        begun = chip.Elapsed / 3.0;
+        Run(2000);
+        double[] rises = [.. edges.Where(edge => Bck == edge.Pin && edge.Level).Select(edge => edge.At)];
+        Assert.Equal(80 * 8 / (40 * (9 + 2 / 256.0) / 10), (rises[100] - rises[0]) / 100, 1e-3);
+    }
 }

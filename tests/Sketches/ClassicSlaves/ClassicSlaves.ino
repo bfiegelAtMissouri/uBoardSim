@@ -2,13 +2,15 @@
 // Copyright (c) 2026 Brian Fiegel.
 //
 // The slave and receiver sides of a classic ESP32's serial peripherals with ESP-IDF's drivers, each beside its master on the same chip.
-// Board: ESP32 Dev Module (esp32:esp32:esp32). Wires, for a DevKit: GPIO14 to GPIO18, 12 to 19, 13 to 23, and 15 to 5 for SPI.
+// Board: ESP32 Dev Module (esp32:esp32:esp32). Wires, for a DevKit: GPIO14 to GPIO18, 12 to 19, 13 to 23, and 15 to 5 for SPI, and 26 to
+// 32, 25 to 33, 27 to 35, and 4 to 34 for I2S.
 //
 // Prints a line for each check, "name: result", and "Done." at the end.
 
 #include <Arduino.h>
 #include <driver/spi_master.h>
 #include <driver/spi_slave.h>
+#include <driver/i2s_std.h>
 
 static void printBytes(const char *name, const uint8_t *bytes, size_t count) {
   Serial.printf("%s:", name);
@@ -74,6 +76,81 @@ static void checkSpi(int mode, bool dma, size_t length) {
   spi_slave_free(SPI3_HOST);
 }
 
+// Counts where samples (the high half of a 32-bit one) do not go up by one; the last of a ring is followed by the first.
+static int breaks(const uint16_t *samples, size_t count, size_t step, uint16_t ring) {
+  int found = 0;
+  for (size_t i = step; count > i; i += step) {
+    uint16_t expected = samples[i - step] + 1;
+    if (ring < expected) expected = 1;
+    if (samples[i] != expected) ++found;
+  }
+  return found;
+}
+
+// I2S0 as the master and I2S1 as the slave, both sending and receiving. Each sends 1, 2, 3 ... from its DMA buffers, round and round.
+static void checkI2s(const char *name, i2s_std_slot_config_t slots, bool apll) {
+  const size_t Buffers = 3, Frames = 40;
+  i2s_chan_handle_t send[2], receive[2];
+  size_t bytes = I2S_DATA_BIT_WIDTH_32BIT == slots.data_bit_width ? 4 : 2, channels = I2S_SLOT_MODE_STEREO == slots.slot_mode ? 2 : 1;
+  uint16_t ring = Buffers * Frames * channels;
+  static uint16_t sent[Buffers * Frames * 4], got[2][Frames * 4];
+  size_t length = ring * bytes;
+  for (size_t i = 0; ring > i; ++i) {
+    if (4 == bytes) {
+      sent[2 * i] = 0;
+      sent[2 * i + 1] = i + 1;
+    } else {
+      sent[i] = i + 1;
+    }
+  }
+  for (int n = 0; 2 > n; ++n) {
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(0 == n ? I2S_NUM_0 : I2S_NUM_1, 0 == n ? I2S_ROLE_MASTER : I2S_ROLE_SLAVE);
+    channel.dma_desc_num = Buffers;
+    channel.dma_frame_num = Frames;
+    ESP_ERROR_CHECK(i2s_new_channel(&channel, &send[n], &receive[n]));
+    i2s_std_config_t config = {};
+    config.clk_cfg = (i2s_std_clk_config_t)I2S_STD_CLK_DEFAULT_CONFIG(16000);
+    if (apll) config.clk_cfg.clk_src = I2S_CLK_SRC_APLL;
+    config.slot_cfg = slots;
+    config.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+    config.gpio_cfg.bclk = 0 == n ? GPIO_NUM_26 : GPIO_NUM_32;
+    config.gpio_cfg.ws = 0 == n ? GPIO_NUM_25 : GPIO_NUM_33;
+    config.gpio_cfg.dout = 0 == n ? GPIO_NUM_27 : GPIO_NUM_4;
+    config.gpio_cfg.din = 0 == n ? GPIO_NUM_34 : GPIO_NUM_35;
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(send[n], &config));
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(receive[n], &config));
+    size_t loaded = 0;
+    ESP_ERROR_CHECK(i2s_channel_preload_data(send[n], sent, length, &loaded));
+    if (length != loaded) Serial.printf("  %u bytes loaded\n", (unsigned)loaded);
+  }
+  for (int n = 1; 0 <= n; --n) {
+    ESP_ERROR_CHECK(i2s_channel_enable(receive[n]));
+    ESP_ERROR_CHECK(i2s_channel_enable(send[n]));
+  }
+  size_t read = 0;
+  uint32_t began = 0, took = 0;
+  // The first buffers hold the start; the later ones come at the sample rate.
+  for (int buffer = 0; 24 > buffer; ++buffer) {
+    if (4 == buffer) began = micros();
+    for (int n = 0; 2 > n; ++n) ESP_ERROR_CHECK(i2s_channel_read(receive[n], got[n], Frames * bytes * channels, &read, 1000));
+    if (23 == buffer) took = micros() - began;
+    if (0 == buffer || 23 == buffer) {
+      for (int n = 0; 2 > n; ++n) {
+        Serial.printf("I2S %s, %s, buffer %d:", name, 0 == n ? "at the master" : "at the slave", buffer);
+        for (int i = 0; 8 > i; ++i) Serial.printf(" %u", got[n][4 == bytes ? 2 * i + 1 : i]);
+        Serial.printf(", %d breaks\n", breaks(got[n] + (4 == bytes), read / 2 - (4 == bytes), 4 == bytes ? 2 : 1, ring));
+      }
+    }
+  }
+  Serial.printf("I2S %s, time of 20 buffers: %u us\n", name, (unsigned)took);
+  for (int n = 0; 2 > n; ++n) {
+    i2s_channel_disable(send[n]);
+    i2s_channel_disable(receive[n]);
+    i2s_del_channel(send[n]);
+    i2s_del_channel(receive[n]);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(100);
@@ -81,6 +158,11 @@ void setup() {
     checkSpi(mode, false, 16);
     checkSpi(mode, true, 200);
   }
+  checkI2s("Philips 16-bit stereo", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), false);
+  checkI2s("MSB 32-bit stereo", I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO), false);
+  checkI2s("PCM 16-bit stereo", I2S_STD_PCM_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), false);
+  checkI2s("Philips 16-bit mono", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO), false);
+  checkI2s("APLL 16-bit stereo", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), true);
   Serial.println("Done.");
 }
 

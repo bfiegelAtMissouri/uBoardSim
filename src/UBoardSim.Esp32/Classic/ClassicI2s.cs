@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Register layout from ESP-IDF v4.4.7 components/soc/esp32/include/soc/i2s_reg.h; the meaning of the transmit modes
 // from the ESP32 Technical Reference Manual (chapter 22, I2S) and from how ESP-IDF's drivers (v4.4 driver/i2s.c and
-// v5.1 driver/i2s) configure them.
+// v5.1 driver/i2s) configure them, with the tables of sent and received data in ESP-IDF v5.1's I2S guide.
 
 using UBoardSim.Esp32.Peripherals;
 
@@ -21,23 +21,23 @@ public readonly record struct I2sFrame(ulong Data, ulong Ws, int Length)
 }
 
 /// <summary>
-/// The transmitter of the classic ESP32's I2S0 (0x3FF4F000) or I2S1 (0x3FF6D000) as a standard (non-PDM) master:
-/// its 64-word transmit FIFO, fed by the CPU through I2S_FIFO_WR_REG or by its DMA engine, and the serial frames it sends.
+/// The classic ESP32's I2S0 (0x3FF4F000) or I2S1 (0x3FF6D000). This part is the transmitter: its 64-word FIFO, fed by the CPU
+/// through I2S_FIFO_WR_REG or by its DMA engine, and the serial frames it sends as a master. ClassicI2s.Lines.cs has its lines and
+/// the slave transmitter, and ClassicI2s.Receiver.cs the receiver.
 ///
-/// Clock: BCK is the 160 MHz PLL_D2 clock divided by I2S_CLKM_DIV_NUM + DIV_B / DIV_A and then by
+/// Clock: BCK is the 160 MHz PLL_D2 clock, or with I2S_CLKA_ENA the audio PLL's, divided by I2S_CLKM_DIV_NUM + DIV_B / DIV_A and then by
 /// I2S_TX_BCK_DIV_NUM. A frame has two channel slots of I2S_TX_BITS_MOD BCK periods each (16 when the field is 0).
 ///
 /// Data: I2S_TX_FIFO_MOD says how FIFO words become samples. Mode 0 (16-bit, two channels): one word per frame, the
 /// left sample in the low half when I2S_TX_MSB_RIGHT is set, else in the high half. Mode 1 (16-bit, one channel):
-/// each word holds two samples, sent in turn, the low half first when I2S_TX_MSB_RIGHT is set. Mode 2 (32-bit, two
-/// channels): two words per frame, the left sample first unless I2S_TX_MSB_RIGHT is set. Mode 3 (32-bit, one
+/// each word holds two samples, sent in turn, the high half first when I2S_TX_MSB_RIGHT is set (on the ESP32-S2 the low).
+/// Mode 2 (32-bit, two channels): two words per frame, the left sample first unless I2S_TX_MSB_RIGHT is set. Mode 3 (32-bit, one
 /// channel): one word per frame. Each slot sends its sample's top I2S_TX_BITS_MOD bits, most significant first. In the
 /// one-channel modes, I2S_TX_CHAN_MOD 3 sends the sample on the right channel and I2S_CONF_SINGLE_DATA_REG on the left,
-/// 4 the reverse, and other values the sample on both. In the two-channel modes, I2S_TX_CHAN_MOD 1 holds the left
-/// channel at its last value and 2 the right; 3 and 4 send I2S_CONF_SINGLE_DATA_REG on the left or right. These are
-/// the meanings ESP-IDF's drivers rely on (for example, 16-bit stereo samples stored left, right in memory with
-/// I2S_TX_MSB_RIGHT set), which ESP-IDF notes differ from the manual's description of I2S_TX_MSB_RIGHT; they have not
-/// been checked against the hardware here.
+/// 4 the reverse, and other values the sample on both. In the two-channel modes, I2S_TX_CHAN_MOD 1 sends on both channels the
+/// sample from the word's high half (the first word in mode 2), and 2 the other; 3 and 4 send I2S_CONF_SINGLE_DATA_REG on the
+/// left or right. The orders are those of ESP-IDF's guide, whose tables show the data on the line for each setting; they have
+/// not been checked against the hardware here.
 ///
 /// Format: WS is low during the left slot and high during the right; I2S_TX_RIGHT_FIRST sends the right slot first.
 /// I2S_TX_MSB_SHIFT (the Philips standard) delays the data one BCK period after WS, so each slot's last bit goes out
@@ -92,7 +92,7 @@ public sealed partial class ClassicI2s : EspDevice
     /// TX_LSB_FIRST_DMA, and TX_DMA_EQUAL are not modeled.</summary>
     public static ClassicI2s ForEsp32S2() => new(Esp32S2ResetValues);
 
-    public ClassicI2s() : this(Esp32ResetValues) => hasResetState = true;
+    public ClassicI2s() : this(Esp32ResetValues) => hasResetState = sendsHighHalfFirst = true;
 
     ClassicI2s((uint, uint)[] resetValues)
     {
@@ -112,6 +112,8 @@ public sealed partial class ClassicI2s : EspDevice
         left = right = 0;
         last = beforeLast = null;
         MoveLines(default, 0, 0);
+        ResetReceiver();
+        ResetSlave();
     }
 
     /// <summary>I2S_STATE on the classic chip (0xBC): TX_IDLE while the transmitter is stopped, and TX_FIFO_RESET_BACK and
@@ -123,7 +125,7 @@ public sealed partial class ClassicI2s : EspDevice
         return (Started ? 0u : 1) | (~fifoResets & 3) << 1;
     }
 
-    readonly bool hasResetState;
+    readonly bool hasResetState, sendsHighHalfFirst;
 
     ulong scaledTicks;
 
@@ -167,6 +169,10 @@ public sealed partial class ClassicI2s : EspDevice
     public override ClockDomain? Clock => ClockDomain.Apb;
 
     bool Started => 0 != (ram.Read(0x08) & (1u << 4));
+    bool IsSlave => 0 != (ram.Read(0x08) & (1u << 6));
+
+    /// <summary>I2S_SIG_LOOPBACK: the transmitter and the receiver share BCK and WS.</summary>
+    bool SharesClocks => 0 != (ram.Read(0x08) & (1u << 18));
     bool StopWhenEmpty => 0 != (ram.Read(0xA0) & (1u << 8));
     uint Threshold => (ram.Read(0x20) >> 6) & 0x3F;
     bool DmaEnabled => 0 != (ram.Read(0x20) & (1u << 12));
@@ -192,20 +198,35 @@ public sealed partial class ClassicI2s : EspDevice
 
     /// <summary>The time one frame takes, in units of 1 / (2 * DIV_A) APB ticks (an 80 MHz APB clock, half the 160
     /// MHz I2S clock), and that unit's size.</summary>
-    (ulong Period, ulong Scale) FrameTime()
+    (ulong Period, ulong Scale) FrameTime() => FrameTime(SlotBits, ram.Read(0xB0) & 0x3F);
+
+    (ulong Period, ulong Scale) FrameTime(int slotBits, ulong bck)
     {
         uint clkm = ram.Read(0xAC);
         ulong n = clkm & 0xFF, b = (clkm >> 8) & 0x3F, a = (clkm >> 14) & 0x3F;
         if (0 == a) (a, b) = (1, 0);
         if (2 > n) n = 2;
-        ulong bck = ram.Read(0xB0) & 0x3F;
         if (2 > bck) bck = 2;
-        return (2 * (ulong)SlotBits * bck * (n * a + b), 2 * a);
+        ulong period = 2 * (ulong)slotBits * bck * (n * a + b);
+        if (!OnAudioPll) return (period, 2 * a);
+        // The audio PLL's clock is no simple fraction of the APB clock's.
+        const ulong Fine = 1 << 20;
+        return ((ulong)Math.Round(period * apbHz() / (a * AudioPllHz()) * Fine), Fine);
     }
+
+    const uint AudioPllEnable = 1u << 21;
+
+    bool OnAudioPll => hasResetState && 0 != (ram.Read(0xAC) & AudioPllEnable);
+
+    /// <summary>The audio PLL's frequency, or 0 without power.</summary>
+    public Func<double> AudioPllHz { get; set; } = () => 0;
+
+    /// <summary>Whether I2S_CLK's source runs.</summary>
+    bool HasClock => !OnAudioPll || 0 < AudioPllHz();
 
     uint Raw()
     {
-        uint raw = ram.Read(0x0C) & ~(PutDataBit | EmptyBit);
+        uint raw = ram.Read(0x0C) & ~(PutDataBit | EmptyBit | TakeDataBit | NothingReceivedBit) | ReceiverRaw();
         if (Started && Threshold >= fifo.Count) raw |= PutDataBit;
         if (0 == fifo.Count) raw |= EmptyBit;
         return raw;
@@ -215,6 +236,7 @@ public sealed partial class ClassicI2s : EspDevice
 
     public override uint Read(uint offset) => offset switch
     {
+        0x04 => TakeReceived(),
         0x0C => Raw(),
         0x10 => Raw() & ram.Read(0x14),
         0xBC when hasResetState => State(),
@@ -240,8 +262,12 @@ public sealed partial class ClassicI2s : EspDevice
                     frameWords = 0;
                     pendingEof.Clear();
                     popped = pushed;
+                    ResetSlave();
                 }
+                var (sends, receives) = (Started, ReceiverStarted);
                 ram.Set(offset, value);
+                if (!sends && Started) ResetSlave();
+                WriteReceiverControl(value, receives);
                 Refill();
                 BeginFrame(0);
                 return WriteEffect.None;
@@ -260,7 +286,12 @@ public sealed partial class ClassicI2s : EspDevice
                     BeginFrame(0);
                 }
                 return WriteEffect.None;
+            case 0x34:
+                WriteInLink(value);
+                return WriteEffect.None;
             case 0x60:
+                // IN_RST (bit 0) resets the receive DMA.
+                if (0 != (value & 1)) inActive = false;
                 // OUT_RST (bit 1) resets the transmit DMA.
                 if (0 != (value & (1u << 1)))
                 {
@@ -275,6 +306,7 @@ public sealed partial class ClassicI2s : EspDevice
         {
             Refill();
             BeginFrame(0);
+            StoreReceived();
         }
         return WriteEffect.None;
     }
@@ -381,7 +413,7 @@ public sealed partial class ClassicI2s : EspDevice
                 if (0 == fifo.Count) return false;
                 uint pair = fifo.Peek();
                 frameWords = 1;
-                (sample, secondHalf) = MsbRight ? (pair << 16, pair & 0xFFFF_0000) : (pair & 0xFFFF_0000, pair << 16);
+                (sample, secondHalf) = MsbRight == sendsHighHalfFirst ? (pair & 0xFFFF_0000, pair << 16) : (pair << 16, pair & 0xFFFF_0000);
                 break;
             case 2:
                 if (2 > fifo.Count) return false;
@@ -410,10 +442,10 @@ public sealed partial class ClassicI2s : EspDevice
         switch (ChannelMode)
         {
             case 1:
-                right = second;
+                left = right = MsbRight ? second : sample;
                 break;
             case 2:
-                left = sample;
+                left = right = MsbRight ? sample : second;
                 break;
             case 3:
                 (left, right) = (single, second);
@@ -448,20 +480,21 @@ public sealed partial class ClassicI2s : EspDevice
             if (64 > length) data &= (1ul << length) - 1;
             carry = 0 != ((stream >> (length - 1)) & 1);
         }
-        ulong ws;
-        if (ShortSync) ws = 1;
-        else
-        {
-            // WS high during the right slot.
-            ulong firstSlot = (1ul << bits) - 1, secondSlot = ((64 == length ? ulong.MaxValue : (1ul << length) - 1)) & ~firstSlot;
-            ws = rightFirst ? firstSlot : secondSlot;
-        }
-        return new I2sFrame(data, ws, length);
+        return new I2sFrame(data, WordSelect(bits, rightFirst, ShortSync), length);
+    }
+
+    /// <summary>WS in each period of a frame: high during the right slot, or with a short sync in the first period.</summary>
+    static ulong WordSelect(int bits, bool rightFirst, bool shortSync)
+    {
+        if (shortSync) return 1;
+        ulong firstSlot = (1ul << bits) - 1, all = 32 == bits ? ulong.MaxValue : (1ul << 2 * bits) - 1;
+        return rightFirst ? firstSlot : all & ~firstSlot;
     }
 
     public override void Tick(ulong ticks)
     {
-        if (!Started) return;
+        TickReceiver(ticks);
+        if (!Started || IsSlave || !HasClock) return;
         var (period, scale) = FrameTime();
         scaledTicks += ticks * scale;
         while (sending || BeginFrame((double)scaledTicks / scale))
@@ -487,18 +520,20 @@ public sealed partial class ClassicI2s : EspDevice
     /// a word.</summary>
     bool BeginFrame(double age)
     {
-        if (sending || !Started || (!TakeSamples() && StopWhenEmpty)) return false;
+        if (sending || !Started || IsSlave || (!TakeSamples() && StopWhenEmpty)) return false;
         sending = true;
         MoveLines(BuildFrame(), 0, age);
         return true;
     }
 
-    public override ulong? NextDeadline
+    public override ulong? NextDeadline => ReceiverDeadline is ulong receives && !(TransmitterDeadline <= receives) ? receives : TransmitterDeadline;
+
+    ulong? TransmitterDeadline
     {
         get
         {
             uint enabled = ram.Read(0x14);
-            if (!Started || 0 == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof))) return null;
+            if (!Started || IsSlave || !HasClock || 0 == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof))) return null;
             var (period, scale) = FrameTime();
             if (PutDataBit == (enabled & (PutDataBit | OutDone | OutEof | OutTotalEof)))
             {
