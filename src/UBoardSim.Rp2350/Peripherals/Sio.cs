@@ -16,7 +16,7 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// <see cref="TmdsEncoder"/>. The RP2040's hardware divider is gone. The spinlocks' registers are decoded at +0x80 too for
 /// writes, so a write to a register from 0x180 to 0x1FC also releases a spinlock (erratum RP2350-E2, seen on a Pico 2 W).
 /// </summary>
-public sealed class Sio(Gpio gpio, QspiPins qspi)
+public sealed class Sio(Gpio gpio, QspiBank qspi)
 {
     const int FifoDepth = 4;
 
@@ -121,6 +121,7 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
     {
         change();
         gpio.Update();
+        qspi.Update();
     }
 
     public uint Read(int core, uint offset, bool nonSecure = false)
@@ -178,7 +179,7 @@ public sealed class Sio(Gpio gpio, QspiPins qspi)
     {
         var bank = Of(nonSecure);
         const ulong Low = 0xFFFF_FFFF;
-        ulong reached = Reached(nonSecure), lowPins = 0xFFFF_FFFF & reached, highPins = 0xFFFF_0000_0000 & reached;
+        ulong reached = Reached(nonSecure), lowPins = 0xFFFF_FFFF & reached, highPins = Gpio.SioPins & ~0xFFFF_FFFFUL & reached;
         ulong low = value & lowPins, high = (ulong)value << 32 & highPins;
         if (0x180 <= offset && 0x1FC >= offset) bank.Spinlocks &= ~(1u << (int)((offset - 0x180) / 4));
         if (nonSecure && SecureOnly(offset)) return;

@@ -335,7 +335,7 @@ public class Rp2350Tests
     public void GpioCoprocessorPins()
     {
         var gpio = new Gpio();
-        var unit = new GpioCoprocessor(gpio);
+        var unit = new GpioCoprocessor(gpio, new QspiBank(gpio, new QspiPins()));
         gpio.Control[5] = Gpio.FunctionSio;
         gpio.Pad[5] = 0x40;
         unit.Write(0, 0, 4, 0, 1u << 5);        // gpioc_lo_oe_put

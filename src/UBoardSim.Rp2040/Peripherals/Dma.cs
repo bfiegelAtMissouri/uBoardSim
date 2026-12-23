@@ -19,10 +19,10 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// requests of its DREQ, up to 63, whether it runs or not; a start clears the count, and a channel resumed after a pause
 /// makes the transfers it counted at once (measured on a Pico 2 W, tools/measurements/rp2350_shared). DBG_CTDREQ reads the count
 /// for the DREQs that pulse (PWM wraps and timers) and 0 for a FIFO's, whose level is read instead. Transfers take one cycle of clk_sys each, the channels taking turns (high
-/// priority channels first), as many as the cycles of a step allow. The RP2350's security and MPU registers hold what
-/// is written and are not enforced.
+/// priority channels first), as many as the cycles of a step allow. On the RP2350, a channel with
+/// READ_ERROR or WRITE_ERROR set does not start again until they are cleared.
 /// </summary>
-public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
+public sealed partial class Dma : IRpDevice, IDreqSink, IRpReadEffects
 {
     public bool ReadHasEffects(uint offset) => false;
 
@@ -61,6 +61,10 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         enable = new uint[rp2350 ? 4 : 2];
         force = new uint[rp2350 ? 4 : 2];
         for (int channel = 0; Channels > channel; ++channel) control[channel] = ChainBits(channel) | TreqBits(DreqPermanent);
+        channelSecurity = Enumerable.Repeat(LevelBits, Channels).ToArray();
+        interruptSecurity = Enumerable.Repeat(LevelBits, enable.Length).ToArray();
+        ChannelLevelsChanged();
+        if (rp2350) bus.SetSecurity(false, true);
     }
 
     // CTRL fields, which moved on the RP2350.
@@ -77,7 +81,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
     uint ControlMask => rp2350 ? 0x03FF_FFFFu : 0x00FF_FFFFu;
     uint CountMask => rp2350 ? 0x0FFF_FFFFu : 0xFFFF_FFFFu;
 
-    public bool Interrupt(int line) => line < enable.Length && 0 != ((raw | force[line]) & enable[line]);
+    public bool Interrupt(int line) => line < enable.Length && 0 != ((raw | force[line]) & enable[line] & channelsUpTo[InterruptLevel(line)]);
 
     /// <summary>Whether a channel is running.</summary>
     public bool Busy(int channel) => busy[channel];
@@ -121,7 +125,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
     {
         if (0 == pulses) return;
         for (int channel = 0; Channels > channel; ++channel)
-            if (dreq == DreqOf(channel)) credits[channel] = (int)Math.Min(CreditLimit, (ulong)credits[channel] + pulses);
+            if (dreq == DreqOf(channel) && Connected(channel)) credits[channel] = (int)Math.Min(CreditLimit, (ulong)credits[channel] + pulses);
     }
 
     /// <summary>Lets channels make up to <paramref name="systemCycles"/> transfers.</summary>
@@ -168,7 +172,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
             --credits[channel];
             return true;
         }
-        return DreqTimer0 > dreq && (DreqLevel?.Invoke(dreq) ?? false);
+        return DreqTimer0 > dreq && Connected(channel) && (DreqLevel?.Invoke(dreq) ?? false);
     }
 
     void Transfer(int channel)
@@ -177,6 +181,15 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         int size = 1 << (int)((ctrl >> 2) & 3);
         if (8 == size) size = 4;
         uint value;
+        if (rp2350)
+        {
+            PresentLevel(channel);
+            if (!MpuAllows(channel, readAddress[channel]))
+            {
+                Fail(channel, ReadErrorBit);
+                return;
+            }
+        }
         try
         {
             value = 4 == size ? bus.Read32(readAddress[channel] & ~3u)
@@ -185,12 +198,17 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         }
         catch (ArmBusException)
         {
-            Fail(channel, 30);
+            Fail(channel, ReadErrorBit);
             return;
         }
         if (0 != (ctrl & (1u << SwapBit)))
             value = 4 == size ? System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(value)
                 : 2 == size ? (uint)System.Buffers.Binary.BinaryPrimitives.ReverseEndianness((ushort)value) : value;
+        if (!MpuAllows(channel, writeAddress[channel]))
+        {
+            Fail(channel, WriteErrorBit);
+            return;
+        }
         try
         {
             if (4 == size) bus.Write32(writeAddress[channel] & ~3u, value);
@@ -199,10 +217,11 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         }
         catch (ArmBusException)
         {
-            Fail(channel, 29);
+            Fail(channel, WriteErrorBit);
             return;
         }
-        if (0 != (ctrl & (1u << SniffBit)) && 0 != (sniffControl & 1) && channel == (int)((sniffControl >> 1) & 0xF))
+        if (0 != (ctrl & (1u << SniffBit)) && 0 != (sniffControl & 1) && channel == (int)((sniffControl >> 1) & 0xF)
+            && SnifferLevel >= LevelOf(channel))
             Sniff(value, size);
         uint ring = (ctrl >> RingShift) & 0xF;
         bool ringOnWrite = 0 != (ctrl & (1u << RingSelectBit));
@@ -226,6 +245,9 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         return (address & ~mask) | (next & mask);
     }
 
+    const int ReadErrorBit = 30, WriteErrorBit = 29;
+    const uint Errors = 1u << ReadErrorBit | 1u << WriteErrorBit;
+
     void Fail(int channel, int bit)
     {
         control[channel] |= 1u << bit;
@@ -240,12 +262,12 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
         if (0 == (ctrl & (1u << QuietBit))) raw |= 1u << channel;
         if (rp2350 && 1 == reload[channel] >> 28) Trigger(channel);
         int chain = (int)((ctrl >> ChainShift) & 0xF);
-        if (chain != channel && Channels > chain) Trigger(chain);
+        if (chain != channel && Channels > chain && LevelOf(channel) >= LevelOf(chain)) Trigger(chain);
     }
 
     void Trigger(int channel)
     {
-        if (0 == (control[channel] & 1) || busy[channel]) return;
+        if (0 == (control[channel] & 1) || busy[channel] || (rp2350 && 0 != (control[channel] & Errors))) return;
         SetBusy(channel, true);
         credits[channel] = 0;
         count[channel] = reload[channel];
@@ -310,7 +332,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
                 0 => readAddress[channel],
                 1 => writeAddress[channel],
                 2 => count[channel],
-                _ => control[channel] | (busy[channel] ? 1u << BusyBit : 0) | (0 != (control[channel] & 0x6000_0000) ? 0x8000_0000u : 0),
+                _ => control[channel] | (busy[channel] ? 1u << BusyBit : 0) | (0 != (control[channel] & Errors) ? 0x8000_0000u : 0),
             };
         }
         if (0x800 <= offset && 0x800 + Channels * 0x40u > offset)
@@ -330,9 +352,10 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
                     0x0 => raw,
                     0x4 => enable[line],
                     0x8 => force[line],
-                    _ => (raw | force[line]) & enable[line] & all,
+                    _ => (raw | force[line]) & enable[line] & all & channelsUpTo[InterruptLevel(line)],
                 };
             }
+            if (InSecuritySettings(offset) || InMpu(offset)) return ReadSecurity(offset);
             local -= 0x20;
         }
         else
@@ -381,6 +404,7 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
             int field = Aliases[block][(offset >> 2) & 3];
             bool trigger = 3 == ((offset >> 2) & 3);
             bool quiet = 0 != (control[channel] & (1u << QuietBit));
+            if (rp2350) channelSecurity[channel] |= LockBit;
             switch (field)
             {
                 case 0: readAddress[channel] = value; break;
@@ -388,8 +412,9 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
                 case 2: reload[channel] = value & (rp2350 ? 0xFFFF_FFFFu : CountMask); break;
                 default:
                     // READ_ERROR and WRITE_ERROR (bits 30 and 29) clear when 1 is written.
-                    uint errors = control[channel] & 0x6000_0000 & ~value;
+                    uint errors = control[channel] & Errors & ~value;
                     control[channel] = (value & ControlMask & ~(1u << BusyBit)) | errors;
+                    connectionsKnown = false;
                     break;
             }
             if (!trigger) return;
@@ -417,10 +442,21 @@ public sealed class Dma : IRpDevice, IDreqSink, IRpReadEffects
                 int line = (int)(local >> 4);
                 switch (local & 0xF)
                 {
-                    case 0x0: case 0xC: raw &= ~value; break;
+                    case 0x0: raw &= ~value; break;
+                    case 0xC: raw &= ~(value & channelsUpTo[InterruptLevel(line)]); break;
                     case 0x4: enable[line] = value & all; break;
                     case 0x8: force[line] = value & all; break;
                 }
+                return;
+            }
+            if (InSecuritySettings(offset))
+            {
+                WriteSecuritySettings(offset, value, HighestLevel);
+                return;
+            }
+            if (InMpu(offset))
+            {
+                WriteMpu(offset, value, HighestLevel);
                 return;
             }
             local -= 0x20;

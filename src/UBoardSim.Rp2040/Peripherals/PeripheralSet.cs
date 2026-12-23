@@ -100,7 +100,7 @@ public sealed class PeripheralSet
     public void Rebuild(uint blocks)
     {
         bool Has(int bit) => 0 != (blocks & (1u << bit));
-        if (Has(resetBits.Dma)) Dma = new Dma(dmaBus, rp2350) { DreqLevel = DreqLevel };
+        if (Has(resetBits.Dma)) Dma = new Dma(dmaBus, rp2350) { DreqLevel = DreqLevel, DreqLevelNeeded = DreqLevelNeeded };
         if (Has(resetBits.Pwm)) Pwm = new Pwm(pins, rp2350) { Dreq = Dma };
         if (Has(resetBits.Adc))
             Adc = new Adc(pins, rp2350, adcBasePin, Connections.AdcVoltages.Length, Connections.AdcVoltages)
@@ -128,6 +128,7 @@ public sealed class PeripheralSet
                 Pio[i].Previous = Pio[(i + Pio.Length - 1) % Pio.Length];
                 Pio[i].Next = Pio[(i + 1) % Pio.Length];
             }
+        if (pioRebuilt) ApplyPioPermissions();
         if (Has(resetBits.Dma)) Pwm.Dreq = Dma;
         if (Has(resetBits.Usb))
         {
@@ -147,7 +148,7 @@ public sealed class PeripheralSet
     /// <summary>The device slots to map on the bus.</summary>
     public IRpDevice PwmSlot => new Slot(() => Pwm);
     public IRpDevice AdcSlot => new Slot(() => Adc);
-    public IRpDevice DmaSlot => new Slot(() => Dma);
+    public IRpDevice DmaSlot => rp2350 ? new DmaPort(this) : new Slot(() => Dma);
     public IRpDevice SpiSlot(int index) => new Slot(() => Spi[index]);
     public IRpDevice I2cSlot(int index) => new Slot(() => I2c[index]);
     public IRpDevice PioSlot(int index) => new Slot(() => Pio[index]);
@@ -176,6 +177,39 @@ public sealed class PeripheralSet
         public uint Read(uint offset) => device().Read(offset);
         public void Write(uint offset, uint value) => device().Write(offset, value);
     }
+
+    /// <summary>The RP2350's DMA, which takes the security level of each access.</summary>
+    sealed class DmaPort(PeripheralSet peripherals) : ISecurityLevelDevice, IRpReadEffects
+    {
+        public bool ReadHasEffects(uint offset) => peripherals.Dma.ReadHasEffects(offset);
+        public uint Read(uint offset) => peripherals.Dma.Read(offset);
+        public void Write(uint offset, uint value) => peripherals.Dma.Write(offset, value);
+        public bool Refuses(uint offset, int level, bool write) => peripherals.Dma.Refuses(offset, level, write);
+        public uint Read(uint offset, int level) => peripherals.Dma.Read(offset, level);
+        public void WriteAtomic(uint offset, uint value, int alias, int level) => peripherals.Dma.WriteAtomic(offset, value, alias, level);
+    }
+
+    /// <summary>The RP2350's access permissions as the blocks take them: the least security level of a DMA channel that sees a
+    /// DREQ, whether the Non-secure state may use a PIO block, and the pins it reaches.</summary>
+    public readonly record struct Permissions(Func<int, int> DreqLevelNeeded, Func<int, bool> PioIsNonSecure, ulong NonSecurePins);
+
+    Permissions? permissions;
+
+    /// <summary>Takes the RP2350's access permissions, which the DMA's requests and the PIO blocks follow.</summary>
+    public void ApplyPermissions(Permissions value)
+    {
+        permissions = value;
+        Dma.PermissionsChanged();
+        ApplyPioPermissions();
+    }
+
+    void ApplyPioPermissions()
+    {
+        if (permissions is not { } given) return;
+        for (int i = 0; Pio.Length > i; ++i) Pio[i].SetSecurity(given.PioIsNonSecure(i), given.NonSecurePins);
+    }
+
+    int DreqLevelNeeded(int dreq) => permissions?.DreqLevelNeeded(dreq) ?? 0;
 
     /// <summary>The output of a pin whose function is one of these peripherals', or null.</summary>
     public (bool Output, bool Enable)? FunctionOutput(int pin, uint function)

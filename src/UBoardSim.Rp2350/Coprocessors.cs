@@ -15,7 +15,7 @@ namespace UBoardSim.Rp2350;
 /// XOR, set, and clear of a whole register (opc1 0-3), of one pin (opc1 4-7), and of a register chosen by index
 /// (MCRR opc1 8-11).
 /// </summary>
-public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
+public sealed class GpioCoprocessor(Gpio gpio, QspiBank qspi) : IArmCoprocessor
 {
     /// <summary>The pins the present security state reaches (datasheet section 3.6.1); null for all of them. Writes leave the
     /// others alone, and they read as zero.</summary>
@@ -23,7 +23,15 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
 
     ulong Reached => Reachable?.Invoke() ?? ulong.MaxValue;
 
-    const ulong HighMask = 0xFFFF_0000_0000;
+    const ulong LowMask = 0xFFFF_FFFF, HighMask = Gpio.SioPins & ~LowMask;
+
+    ulong Inputs => (gpio.InputBits | (ulong)qspi.InputBits << 32) & Reached;
+
+    void Update()
+    {
+        gpio.Update();
+        qspi.Update();
+    }
 
     ref ulong Target(int crm, out bool high)
     {
@@ -47,17 +55,19 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
         ref ulong target = ref Target(crm, out bool high);
         if (4 > opc1)
         {
-            ulong bits = high ? (ulong)(value & 0xFFFF) << 32 : value;
-            target = Apply(target, bits, high ? HighMask : 0xFFFF_FFFF, opc1);
+            ulong bits = high ? (ulong)value << 32 : value;
+            target = Apply(target, bits, high ? HighMask : LowMask, opc1);
         }
-        else if (8 > opc1 && 4 < opc1 && Gpio.MaxPins > (int)value)
+        else if (8 > opc1 && 4 < opc1 && IsPin(value))
         {
             ulong bit = 1UL << (int)value;
             target = Apply(target, bit, bit, opc1 - 4);
         }
         else throw new ArmCoprocessorException($"GPIO coprocessor MCR opc1 {opc1}");
-        gpio.Update();
+        Update();
     }
+
+    static bool IsPin(uint number) => 64 > number && 0 != (Gpio.SioPins >> (int)number & 1);
 
     public uint Read(int opc1, int crn, int crm, int opc2, bool alternate) => crm switch
     {
@@ -65,21 +75,20 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
         1 => (uint)((gpio.SioOut & Reached) >> 32),
         4 => (uint)(gpio.SioOutputEnable & Reached),
         5 => (uint)((gpio.SioOutputEnable & Reached) >> 32),
-        8 => (uint)(gpio.InputBits & Reached),
-        9 => (uint)((gpio.InputBits & Reached) >> 32),
+        8 => (uint)Inputs,
+        9 => (uint)(Inputs >> 32),
         _ => throw new ArmCoprocessorException($"GPIO coprocessor MRC c{crm}"),
     };
 
     public void Write64(int opc1, int crm, uint low, uint high)
     {
         ref ulong target = ref Target(crm, out _);
-        const ulong All = 0xFFFF_FFFF_FFFF;
-        if (4 > opc1) target = Apply(target, (ulong)high << 32 | low, All, opc1);
+        if (4 > opc1) target = Apply(target, (ulong)high << 32 | low, Gpio.SioPins, opc1);
         else if (8 > opc1)
         {
             // Pin in the first register, value in the second: put the pin to the value, or XOR, set, or clear it if
             // the value is true.
-            if (Gpio.MaxPins <= (int)low) return;
+            if (!IsPin(low)) return;
             ulong bit = 1UL << (int)low;
             if (4 == opc1) target = Apply(target, 0 != high ? bit : 0, bit, 0);
             else if (0 != high) target = Apply(target, bit, bit, opc1 - 4);
@@ -87,19 +96,19 @@ public sealed class GpioCoprocessor(Gpio gpio) : IArmCoprocessor
         else if (12 > opc1)
         {
             // Value in the first register, register index (0 low, 1 high) in the second.
-            ulong bits = 0 == high ? low : (ulong)(low & 0xFFFF) << 32;
-            ulong mask = 0 == high ? 0xFFFF_FFFF : HighMask;
+            ulong bits = 0 == high ? low : (ulong)low << 32;
+            ulong mask = 0 == high ? LowMask : HighMask;
             target = Apply(target, bits, mask, opc1 - 8);
         }
         else throw new ArmCoprocessorException($"GPIO coprocessor MCRR opc1 {opc1}");
-        gpio.Update();
+        Update();
     }
 
     public (uint Low, uint High) Read64(int opc1, int crm, bool alternate) => crm switch
     {
         0 => ((uint)(gpio.SioOut & Reached), (uint)((gpio.SioOut & Reached) >> 32)),
         4 => ((uint)(gpio.SioOutputEnable & Reached), (uint)((gpio.SioOutputEnable & Reached) >> 32)),
-        8 => ((uint)(gpio.InputBits & Reached), (uint)((gpio.InputBits & Reached) >> 32)),
+        8 => ((uint)Inputs, (uint)(Inputs >> 32)),
         _ => throw new ArmCoprocessorException($"GPIO coprocessor MRRC c{crm}"),
     };
 

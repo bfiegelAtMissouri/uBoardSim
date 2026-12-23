@@ -11,6 +11,9 @@ namespace UBoardSim.Rp2350.Peripherals;
 /// alone stands for its Secure, privileged accesses.</summary>
 public readonly record struct BusAccess(int Core, bool Dma = false, bool NonSecure = false, bool Privileged = true)
 {
+    /// <summary>The access's level, as <see cref="UBoardSim.Rp2040.Peripherals.ISecurityLevelDevice"/> counts them.</summary>
+    public int Level => (NonSecure ? 0 : 2) + (Privileged ? 1 : 0);
+
     public static implicit operator BusAccess(int core) => new(core);
 }
 
@@ -96,6 +99,47 @@ public sealed class Accessctrl
                 if (0 != resetRegisters[i] && NonSecureMayUse(resetRegisters[i])) bits |= 1u << i;
             return bits;
         }
+    }
+
+    /// <summary>The permission registers of the PIO blocks.</summary>
+    const uint FirstPio = 0x4C;
+
+    /// <summary>Whether the Non-secure state may use PIO block <paramref name="block"/>.</summary>
+    public bool NonSecureMayUsePio(int block) => NonSecureMayUse(FirstPio + 4 * (uint)block);
+
+    /// <summary>The permission register of the peripheral that raises a DREQ (datasheet section 12.6.4.1). The XIP stream's and the
+    /// QMI's requests are taken to belong to XIP_AUX, which holds their FIFOs.</summary>
+    static uint DreqRegister(int dreq)
+    {
+        const uint adc = 0x7C, hstx = 0x80, i2c0 = 0x84, pwm = 0x8C, spi0 = 0x90, uart0 = 0xA0, sha256 = 0xB8, coreSightTrace = 0x58, xipAux = 0xE8;
+        uint number = (uint)dreq;
+        return number switch
+        {
+            < 24 => FirstPio + 4 * (number / 8),
+            < 28 => spi0 + 4 * ((number - 24) / 2),
+            < 32 => uart0 + 4 * ((number - 28) / 2),
+            < 44 => pwm,
+            < 48 => i2c0 + 4 * ((number - 44) / 2),
+            48 => adc,
+            49 or 50 or 51 => xipAux,
+            52 => hstx,
+            53 => coreSightTrace,
+            54 => sha256,
+            _ => Open,
+        };
+    }
+
+    /// <summary>The least security level (3 for Secure and privileged, to 0 for Non-secure and unprivileged) of a DMA channel
+    /// that sees a DREQ: the lowest permission that its peripheral grants, where the unprivileged ones count only with the
+    /// privileged one of the same state (datasheet section 10.7.3). Without any, no channel sees it.</summary>
+    public int DreqLevelNeeded(int dreq)
+    {
+        uint register = DreqRegister(dreq);
+        if (Open == register) return 0;
+        uint granted = registers[register] & 0xF;
+        if (0 == (granted & SecurePrivileged)) granted &= ~SecureUnprivileged;
+        if (0 == (granted & NonSecurePrivileged)) granted &= ~NonSecureUnprivileged;
+        return System.Numerics.BitOperations.TrailingZeroCount(granted);
     }
 
     /// <summary>The permission register of the endpoint at an address, or <see cref="SecureOnly"/> or <see cref="Open"/>.</summary>

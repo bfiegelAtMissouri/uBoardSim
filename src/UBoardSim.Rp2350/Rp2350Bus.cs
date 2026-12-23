@@ -6,6 +6,7 @@ using UBoardSim.Arm;
 using IRpDevice = UBoardSim.Rp2040.Peripherals.IRpDevice;
 using IRpReadEffects = UBoardSim.Rp2040.Peripherals.IRpReadEffects;
 using IRpAtomicDevice = UBoardSim.Rp2040.Peripherals.IRpAtomicDevice;
+using ISecurityLevelDevice = UBoardSim.Rp2040.Peripherals.ISecurityLevelDevice;
 using IRpNarrowWriteDevice = UBoardSim.Rp2040.Peripherals.IRpNarrowWriteDevice;
 using QspiFlash = UBoardSim.Rp2040.Peripherals.QspiFlash;
 using Uart = UBoardSim.Rp2040.Peripherals.Uart;
@@ -157,6 +158,8 @@ public sealed class Rp2350Bus
         if (Device(address, out uint deviceOffset, out _) is { } device)
         {
             if (device is not IRpReadEffects effects || effects.ReadHasEffects(deviceOffset)) InterruptsDirty = true;
+            if (device is ISecurityLevelDevice graded)
+                return graded.Refuses(deviceOffset, access.Level, false) ? throw new ArmBusException(address) : graded.Read(deviceOffset, access.Level);
             uint value = device.Read(deviceOffset);
             return access.NonSecure && device is ISecurityFilter filter ? value & filter.NonSecureBits(deviceOffset) : value;
         }
@@ -199,6 +202,12 @@ public sealed class Rp2350Bus
         if (Device(address, out uint deviceOffset, out int alias) is { } device)
         {
             InterruptsDirty = true;
+            if (device is ISecurityLevelDevice graded)
+            {
+                if (graded.Refuses(deviceOffset, access.Level, true)) throw new ArmBusException(address, true);
+                graded.WriteAtomic(deviceOffset, value, alias, access.Level);
+                return;
+            }
             if (access.NonSecure && device is ISecurityFilter filter)
             {
                 // The bits of the Secure state keep their value; a write of 1 to clear must not reach them either.

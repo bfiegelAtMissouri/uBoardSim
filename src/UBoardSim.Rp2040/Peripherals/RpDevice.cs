@@ -42,6 +42,22 @@ public interface IRpNarrowWriteDevice : IRpDevice
     void WriteNarrow(uint offset, uint value, int size);
 }
 
+/// <summary>
+/// A peripheral of the RP2350 that decides itself which accesses reach which of its registers, by their security level: 3 for
+/// Secure and privileged, 2 for Secure and unprivileged, 1 for Non-secure and privileged, and 0 for Non-secure and
+/// unprivileged.
+/// </summary>
+public interface ISecurityLevelDevice : IRpDevice
+{
+    /// <summary>Whether an access of the level ends in a bus error.</summary>
+    bool Refuses(uint offset, int level, bool write);
+
+    uint Read(uint offset, int level);
+
+    /// <summary>A write, with the alias as for <see cref="IRpAtomicDevice"/>.</summary>
+    void WriteAtomic(uint offset, uint value, int alias, int level);
+}
+
 /// <summary>Registers that hold what is written, with reset values.</summary>
 public sealed class RegisterMemory : IRpDevice
 {

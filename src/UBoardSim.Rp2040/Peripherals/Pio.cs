@@ -51,6 +51,21 @@ public sealed class Pio : IRpDevice, IRpReadEffects
 
     public Pio? Next { get; set; }
 
+    // Whether the Non-secure state may use the block, and the GPIOs the block can read.
+    bool nonSecure;
+    ulong readablePins = ulong.MaxValue;
+
+    /// <summary>Takes the RP2350's permissions: a block that the Non-secure state may use reads the Secure state's GPIOs as 0,
+    /// and works together only with blocks that the Non-secure state may use too (datasheet section 10.6.2.2).</summary>
+    public void SetSecurity(bool nonSecureMayUse, ulong nonSecurePins)
+    {
+        nonSecure = nonSecureMayUse;
+        readablePins = nonSecureMayUse ? nonSecurePins : ulong.MaxValue;
+    }
+
+    /// <summary>A neighbor that this block can work together with, or null.</summary>
+    Pio? Partner(Pio? neighbor) => null != neighbor && nonSecure == neighbor.nonSecure ? neighbor : null;
+
     public Pio(int index, IPinBank pins, bool rp2350)
     {
         Index = index;
@@ -185,7 +200,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
             int gpio = i + (int)gpioBase;
             if (count > gpio && pins.Input(gpio)) value |= 1u << i;
         }
-        return Synchronized(value);
+        return Synchronized(value) & (uint)(readablePins >> (int)gpioBase);
     }
 
     bool PinInput(int index)
@@ -193,6 +208,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         int gpio = (index & 31) + (int)gpioBase;
         bool level = pins.Count > gpio && pins.Input(gpio);
         uint bit = 1u << (index & 31);
+        if (0 == (readablePins >> gpio & 1)) return false;
         return 0 != (Synchronized(level ? bit : 0) & bit);
     }
 
@@ -237,8 +253,9 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         WritePins(Rotate(value & mask, pinBase), Rotate(mask, pinBase), directions);
     }
 
-    /// <summary>The IRQ flag index and block an IRQ or WAIT IRQ instruction addresses.</summary>
-    (Pio Block, int Flag) IrqTarget(uint index, int sm)
+    /// <summary>The IRQ flag index and block an IRQ or WAIT IRQ instruction addresses; no block for a neighbor
+    /// that this one is separated from.</summary>
+    (Pio? Block, int Flag) IrqTarget(uint index, int sm)
     {
         if (!rp2350)
         {
@@ -249,9 +266,9 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         int value = (int)(index & 7);
         return ((index >> 3) & 3) switch
         {
-            1 => (Previous ?? this, value),
+            1 => (Partner(Previous), value),
             2 => (this, (value & 4) | ((value + sm) & 3)),
-            3 => (Next ?? this, value),
+            3 => (Partner(Next), value),
             _ => (this, value),
         };
     }
@@ -529,9 +546,9 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                         case 2:
                         {
                             var (block, flag) = pio.IrqTarget(idx, index);
-                            bool set = 0 != (block.flags & (1u << flag));
+                            bool set = null != block && 0 != (block.flags & (1u << flag));
                             if (set != polarity) return Outcome.Stall;
-                            if (polarity) block.flags &= ~(1u << flag);
+                            if (polarity) block!.flags &= ~(1u << flag);
                             return Outcome.Done;
                         }
                         default:
@@ -718,6 +735,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
                 case 6: // IRQ
                 {
                     var (block, flag) = pio.IrqTarget(args & 31, index);
+                    if (null == block) return Outcome.Done;
                     uint bit = 1u << flag;
                     if (0 != (args & 0x40))
                     {
@@ -776,7 +794,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         bool IrqStatus(uint n)
         {
             var (block, flag) = pio.IrqTarget(n & 0x1F, index);
-            return 0 != (block.flags & (1u << flag));
+            return null != block && 0 != (block.flags & (1u << flag));
         }
 
         void WriteOutPins(uint data, bool directions)
@@ -972,7 +990,7 @@ public sealed class Pio : IRpDevice, IRpReadEffects
         if (!rp2350) return;
         // NEXTPREV_SM_ENABLE, NEXTPREV_SM_DISABLE, and NEXTPREV_CLKDIV_RESTART apply the same masks to the neighbors.
         uint previousMask = (value >> 16) & 0xF, nextMask = (value >> 20) & 0xF;
-        foreach (var (block, mask) in new[] { (Previous, previousMask), (Next, nextMask) })
+        foreach (var (block, mask) in new[] { (Partner(Previous), previousMask), (Partner(Next), nextMask) })
         {
             if (null == block || 0 == mask) continue;
             if (0 != (value & (1u << 24))) block.enabled |= mask;

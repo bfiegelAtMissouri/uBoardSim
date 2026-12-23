@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
-// Reference: RP2350 Datasheet, section 9 (GPIO: IO_BANK0, IO_QSPI, and the pad controls); pico-sdk
+// Reference: RP2350 Datasheet, section 9 (GPIO: IO_BANK0 and its pad controls); pico-sdk
 // src/rp2350/hardware_regs (io_bank0.h, pads_bank0.h).
 
 using UBoardSim.Rp2040.Peripherals;
@@ -24,7 +24,12 @@ public sealed class Gpio : IPinBank
     static readonly int[] UartAuxTxPins = [2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 42, 46];
 
     public int Pins { get; }
+    /// <summary>SIO's output and output enable registers: GPIO 0 to 47, and at 56 to 63 the USB and QSPI pins (see
+    /// <see cref="QspiBank"/>).</summary>
     public ulong SioOut, SioOutputEnable;
+
+    /// <summary>The bits of <see cref="SioOut"/> and <see cref="SioOutputEnable"/> that exist.</summary>
+    public const ulong SioPins = 0xFF00_FFFF_FFFF_FFFF;
     public readonly uint[] Control = Enumerable.Repeat(0x1Fu, MaxPins).ToArray();
     public readonly uint[] Pad = Enumerable.Repeat(0x116u, MaxPins).ToArray();
     readonly bool?[] external = new bool?[MaxPins];
@@ -469,18 +474,4 @@ public sealed class Gpio : IPinBank
             else if (2 > pin - MaxPins) debug[pin - MaxPins] = value & 0x1FF;
         }
     }
-}
-
-/// <summary>
-/// The QSPI pins seen as GPIOs (SIO GPIO_HI_IN bits 24 to 31): QSPI CSn reads high (the flash's pull-up) unless the
-/// BOOTSEL button is held, which pulls it low; the data lines read low, which the boot ROM takes as USB rather than
-/// UART boot.
-/// </summary>
-public sealed class QspiPins
-{
-    /// <summary>Whether the BOOTSEL button is held.</summary>
-    public bool BootselPressed { get; set; }
-
-    /// <summary>GPIO_HI_IN bits 24 to 31: USB DP and DM, SCK, CSn, SD0 to SD3.</summary>
-    public uint InputBits => BootselPressed ? 0 : 1u << 27;
 }

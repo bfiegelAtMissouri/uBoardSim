@@ -54,7 +54,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     const int DreqSha256 = 54, DreqHstx = 52, DreqXipStream = 49;
 
     public const int IrqTimer0 = 0, IrqTimer1 = 4, IrqPwmWrap0 = 8, IrqDma0 = 10, IrqUsbctrl = 14, IrqPowmanTimer = 45, IrqPio0 = 15,
-        IrqIoBank0 = 21, IrqIoBank0NonSecure = 22, IrqSioFifo = 25, IrqSioBell = 26, IrqSioFifoNonSecure = 27, IrqSioBellNonSecure = 28,
+        IrqIoBank0 = 21, IrqIoBank0NonSecure = 22, IrqIoQspi = 23, IrqIoQspiNonSecure = 24, IrqSioFifo = 25, IrqSioBell = 26, IrqSioFifoNonSecure = 27, IrqSioBellNonSecure = 28,
         IrqSioMtimecmp = 29, IrqSpi0 = 31, IrqSpi1 = 32,
         IrqUart0 = 33, IrqUart1 = 34, IrqAdcFifo = 35, IrqI2c0 = 36, IrqI2c1 = 37;
 
@@ -83,6 +83,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     public Otp Otp { get; } = new();
     public Gpio Gpio { get; private set; } = null!;
     public QspiPins QspiPins { get; } = new();
+    public QspiBank QspiBank { get; private set; } = null!;
     public Xosc Xosc { get; private set; } = null!;
     public Rosc Rosc { get; private set; } = null!;
     public Pll PllSys { get; private set; } = null!;
@@ -134,7 +135,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     bool resetRequested;
     uint resetReason = 1u << 16;
     const uint WatchdogReset = 1u << 28;
-    const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17, HstxResetBit = 1u << 3;
+    const uint TrngResetBit = 1u << 25, Sha256ResetBit = 1u << 17, HstxResetBit = 1u << 3,
+        IoQspiResetBit = 1u << 7, PadsQspiResetBit = 1u << 10;
     bool systemResetRequested;
 
     /// <param name="flashSize">The flash size: 4 MB, as the Raspberry Pi Pico 2 carries.</param>
@@ -185,12 +187,18 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
     void Build()
     {
         Gpio = new Gpio(qfn60 ? 30 : 48);
-        var sio = new Sio(Gpio, QspiPins);
+        QspiBank = new QspiBank(Gpio, QspiPins);
+        var sio = new Sio(Gpio, QspiBank);
         Qmi = new Qmi(Flash);
         Xip = new Xip(Qmi) { Cycle = () => SystemCycles + (ulong)turnCycles };
         Bus = new Rp2350Bus(Xip, Otp, sio);
         sio.NonSecureGpios = () => Bus.AccessControl.NonSecureGpios;
-        Bus.AccessControl.Changed += () => Gpio.ApplySecurity(Bus.AccessControl.NonSecureGpios, Bus.AccessControl.NonSecureMayUse);
+        Bus.AccessControl.Changed += () =>
+        {
+            Gpio.ApplySecurity(Bus.AccessControl.NonSecureGpios, Bus.AccessControl.NonSecureMayUse);
+            QspiBank.ApplySecurity(Bus.AccessControl.NonSecureGpios, Bus.AccessControl.NonSecureMayUse);
+        };
+        Bus.AccessControl.Changed += ApplyPermissions;
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
         Xosc = new Xosc();
@@ -213,9 +221,9 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Bus.Map(0x4001_8000, new Psm());
         Bus.Map(0x4002_0000, Resets);
         Bus.Map(0x4002_8000, Gpio.IoBank0);
-        Bus.Map(0x4003_0000, new RegisterBlock(RegisterTables.IoQspi));
+        Bus.Map(0x4003_0000, QspiBank);
         Bus.Map(0x4003_8000, Gpio.PadsBank0);
-        Bus.Map(0x4004_0000, new RegisterBlock(RegisterTables.PadsQspi));
+        Bus.Map(0x4004_0000, QspiBank.Pads);
         Bus.Map(0x4004_8000, Xosc);
         Bus.Map(0x4005_0000, PllSys);
         Bus.Map(0x4005_8000, PllUsb);
@@ -226,6 +234,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0, true), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
         var hstxPins = new HstxPins(Hstx, Gpio, Clocks, Peripherals) { InReset = () => 0 != (Resets.InReset & HstxResetBit) };
         Peripherals.ChipBlock = hstxPins;
+        ApplyPermissions();
         Gpio.FunctionOutput = (pin, function) =>
             Hstx.Function == function ? hstxPins.Output(pin) : Peripherals.FunctionOutput(pin, function);
         var trng = new Trng { SystemCycles = () => SystemCycles };
@@ -244,6 +253,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
             if (0 != (blocks & TrngResetBit)) trng.Reset();
             if (0 != (blocks & Sha256ResetBit)) sha256.Reset();
             if (0 != (blocks & HstxResetBit)) Hstx.Reset();
+            if (0 != (blocks & IoQspiResetBit)) QspiBank.ResetControls();
+            if (0 != (blocks & PadsQspiResetBit)) QspiBank.ResetPads();
         };
         Bus.Map(0x4008_0000, Peripherals.SpiSlot(0));
         Bus.Map(0x4008_8000, Peripherals.SpiSlot(1));
@@ -288,7 +299,7 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
                 systemResetRequested = true;
                 resetRequested = true;
             };
-            core.Coprocessors[0] = new GpioCoprocessor(Gpio) { Reachable = () => core.NonSecure ? Gpio.NonSecurePins : ulong.MaxValue };
+            core.Coprocessors[0] = new GpioCoprocessor(Gpio, QspiBank) { Reachable = () => core.NonSecure ? Bus.AccessControl.NonSecureGpios : ulong.MaxValue };
             core.Coprocessors[4] = new DoubleCoprocessor();
             core.Coprocessors[5] = new DoubleCoprocessor();
             core.Coprocessors[7] = Redundancy[c];
@@ -305,6 +316,9 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Cores = cores;
         Gpio.Update();
     }
+
+    void ApplyPermissions() => Peripherals.ApplyPermissions(new PeripheralSet.Permissions(Bus.AccessControl.DreqLevelNeeded,
+        Bus.AccessControl.NonSecureMayUsePio, Bus.AccessControl.NonSecureGpios));
 
     void BuildRiscVCores()
     {
@@ -411,6 +425,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         ulong bits = Timers[0].InterruptLines | (ulong)Timers[1].InterruptLines << IrqTimer1;
         if (Gpio.Interrupt(core, false)) bits |= 1UL << IrqIoBank0;
         if (Gpio.Interrupt(core, true)) bits |= 1UL << IrqIoBank0NonSecure;
+        if (QspiBank.Interrupt(core, false)) bits |= 1UL << IrqIoQspi;
+        if (QspiBank.Interrupt(core, true)) bits |= 1UL << IrqIoQspiNonSecure;
         if (Bus.Sio.FifoInterrupt(core, false)) bits |= 1UL << IrqSioFifo;
         if (Bus.Sio.FifoInterrupt(core, true)) bits |= 1UL << IrqSioFifoNonSecure;
         if (Bus.Sio.DoorbellInterrupt(core, false)) bits |= 1UL << IrqSioBell;
