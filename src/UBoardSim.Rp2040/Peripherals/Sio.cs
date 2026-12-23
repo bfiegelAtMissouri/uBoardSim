@@ -8,8 +8,7 @@ namespace UBoardSim.Rp2040.Peripherals;
 /// The single-cycle IO block, which each core sees at 0xD0000000 with its own CPUID, divider, and interpolators: the
 /// GPIO registers (shared; GPIO_IN reads each input through a 2-cycle synchronizer unless SYSCFG PROC_IN_SYNC_BYPASS
 /// bypasses it), the two inter-core FIFOs (8 words each way), the 32 spinlocks, and each core's divider
-/// (<see cref="SioDivider"/>), which takes 8 cycles of its core. The interpolators' registers are memory: their lanes do
-/// not compute.
+/// (<see cref="SioDivider"/>), which takes 8 cycles of its core, and two interpolators (<see cref="Interpolator"/>).
 /// </summary>
 public sealed class Sio(Gpio gpio, IoQspi qspi)
 {
@@ -18,7 +17,7 @@ public sealed class Sio(Gpio gpio, IoQspi qspi)
     uint spinlocks;
     uint highOut, highOutputEnable;
     readonly SioDivider?[] dividers = new SioDivider?[2];
-    readonly RegisterMemory[] interpolators = [new(), new()];
+    readonly Interpolator[][] interpolators = [[new(0, false), new(1, false)], [new(0, false), new(1, false)]];
 
     /// <summary>Called when a core writes its outbound FIFO, with the receiving core; the chip signals its event input.
     /// </summary>
@@ -69,7 +68,7 @@ public sealed class Sio(Gpio gpio, IoQspi qspi)
             case 0x070: return divider.ReadQuotient();
             case 0x074: return divider.Remainder;
             case 0x078: return (divider.Ready ? 1u : 0) | (divider.Dirty ? 2u : 0);
-            case >= 0x080 and <= 0x0FC: return interpolators[core].Read(offset);
+            case >= 0x080 and <= 0x0FC: return interpolators[core][(offset - 0x080) / Interpolator.Size].Read(offset % Interpolator.Size);
             case >= 0x100 and <= 0x17C:
             {
                 uint bit = 1u << (int)((offset - 0x100) / 4);
@@ -131,7 +130,9 @@ public sealed class Sio(Gpio gpio, IoQspi qspi)
             // Writing QUOTIENT or REMAINDER restores a saved divider state.
             case 0x070: divider.RestoreQuotient(value); break;
             case 0x074: divider.RestoreRemainder(value); break;
-            case >= 0x080 and <= 0x0FC: interpolators[core].Write(offset, value); break;
+            case >= 0x080 and <= 0x0FC:
+                interpolators[core][(offset - 0x080) / Interpolator.Size].Write(offset % Interpolator.Size, value);
+                break;
             case >= 0x100 and <= 0x17C: spinlocks &= ~(1u << (int)((offset - 0x100) / 4)); break;
         }
     }
