@@ -172,4 +172,54 @@ public class PartLimitTests
         simulation.Part<IPartControls>("input").Set(0, 1);
         Assert.Equal(highDrop, 5 - V(simulation, "u1.OUT"), 0.03);
     }
+
+    [Theory(DisplayName = "Part limits: a closed analog switch has the data sheet's typical resistance at its supply, VEE included")]
+    [InlineData("cd4066", "1A", "1B", 5, 0, 470)]
+    [InlineData("cd4066", "1A", "1B", 10, 0, 180)]
+    [InlineData("cd4066", "1A", "1B", 15, 0, 125)]
+    [InlineData("cd4016", "1A", "1B", 10, 0, 250)]
+    [InlineData("cd4051", "COM", "CH0", 5, 0, 470)]
+    [InlineData("cd4051", "COM", "CH0", 5, 5, 180)]
+    [InlineData("cd4053", "ACOM", "AX", 5, 10, 125)]
+    public void SwitchResistance(string type, string from, string to, double supplyVolts, double negativeVolts, double ohms)
+    {
+        bool multiplexer = type is "cd4051" or "cd4053";
+        var design = new Design().Part("supply", "dc-supply", ("volts", supplyVolts)).Part("u1", type)
+            .Part("load", "resistor", ("ohms", 1000))
+            .Wire("supply.+", "u1.VDD", $"u1.{from}").Wire("supply.-", "u1.VSS", "load.2").Wire($"u1.{to}", "load.1");
+        if (!multiplexer)
+        {
+            design.Wire("supply.+", "u1.1CTRL");
+        }
+        else
+        {
+            design.Wire("supply.-", "u1.INH", "u1.A", "u1.B", "u1.C");
+            if (0 < negativeVolts)
+            {
+                design.Part("negative", "dc-supply", ("volts", negativeVolts)).Wire("negative.+", "supply.-")
+                    .Wire("negative.-", "u1.VEE");
+            }
+            else
+            {
+                design.Wire("supply.-", "u1.VEE");
+            }
+        }
+        var simulation = design.Build();
+        Assert.Empty(simulation.Warnings);
+        Assert.Equal(supplyVolts * 1000 / (1000 + ohms), V(simulation, "load.1"), 0.01);
+    }
+
+    [Fact(DisplayName = "Part limits: a multiplexer with VEE open works with a warning, and with VEE above VSS does nothing")]
+    public void MultiplexerNegativeSupply()
+    {
+        Design Mux() => new Design().Part("supply", "dc-supply", ("volts", 5)).Part("u1", "cd4051")
+            .Part("load", "resistor", ("ohms", 1000)).Wire("supply.+", "u1.VDD", "u1.COM")
+            .Wire("supply.-", "u1.VSS", "u1.INH", "u1.A", "u1.B", "u1.C", "load.2").Wire("u1.CH0", "load.1");
+        var open = Mux().Build();
+        Assert.Contains("VEE", Assert.Single(open.Warnings));
+        Assert.InRange(V(open, "load.1"), 3.3, 3.5);
+        var high = Mux().Wire("supply.+", "u1.VEE").Build();
+        Assert.Contains("VEE", Assert.Single(high.Warnings));
+        Assert.InRange(V(high, "load.1"), 0, 0.01);
+    }
 }

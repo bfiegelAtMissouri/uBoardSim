@@ -848,7 +848,25 @@ public sealed partial class CircuitSimulation
             Warnings.Add($"{part.Id}: a 74LS chip needs 4.75 to 5.25 V on VCC; it has {volts} V, so it does nothing.");
             return;
         }
-        var binding = new ChipBinding(Network, pin => NodeOf(new PinRef(part.Id, pin)), spec, volts, chips.Count);
+        double switchVolts = volts;
+        if (spec.Pins.Contains("VEE"))
+        {
+            if (NodeOf(new PinRef(part.Id, "VEE")).FixedVolts is { } negativeVolts)
+            {
+                switchVolts -= negativeVolts;
+            }
+            else
+            {
+                Warnings.Add($"{part.Id}: VEE is not connected to a supply or GND; it is taken as connected to VSS. A real " +
+                    "chip's switches do not work reliably without it.");
+            }
+            if (volts > switchVolts || 20 < switchVolts)
+            {
+                Warnings.Add($"{part.Id}: VEE must be at VSS or below it, and at most 20 V below VDD, so the chip does nothing.");
+                return;
+            }
+        }
+        var binding = new ChipBinding(Network, pin => NodeOf(new PinRef(part.Id, pin)), spec, volts, switchVolts, chips.Count);
         chips.Add(binding);
         behaviors[part.Id] = binding.Chip;
     }

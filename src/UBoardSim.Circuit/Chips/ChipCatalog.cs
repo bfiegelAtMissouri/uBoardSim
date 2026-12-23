@@ -33,8 +33,20 @@ public sealed record ChipSpec(string Type, string Marking, string Title, ChipFam
 
     public IReadOnlyList<(string A, string B)> Switches { get; init; } = [];
 
-    /// <summary>A closed switch's resistance.</summary>
-    public double SwitchOhms { get; init; }
+    /// <summary>A closed switch's typical resistance with 5, 10, and 15 V from VSS (or VEE, on a chip that has it) to
+    /// VDD.</summary>
+    public (double At5V, double At10V, double At15V) SwitchOhms { get; init; }
+
+    /// <summary>A closed switch's resistance at a supply: its conductance follows a straight line between the data
+    /// sheet's supplies. Below 5 V the line goes on, which no data sheet confirms.</summary>
+    public double ClosedOhms(double supplyVolts)
+    {
+        double low = 1 / SwitchOhms.At5V, middle = 1 / SwitchOhms.At10V, high = 1 / SwitchOhms.At15V;
+        double siemens = 10 > supplyVolts
+            ? low + (middle - low) * (supplyVolts - 5) / 5
+            : middle + (high - middle) * (Math.Min(supplyVolts, 15) - 10) / 5;
+        return 1 / Math.Max(siemens, 1e-5);
+    }
 
     /// <summary>What a high output is at a supply, as volts below the supply behind a resistance, for a chip whose
     /// outputs are not its family's; null for the family's.</summary>
@@ -256,26 +268,28 @@ public static class ChipCatalog
                 ["LD", "C", "B", "D", "A", "PH", "BI", "VSS", "a", "b", "c", "d", "e", "g", "f", "VDD"],
                 ["a", "b", "c", "d", "e", "f", "g"], () => new Decoder4543()),
 
-            // CD4000 analog switches and multiplexers (closed resistance: TI's typical figure at VDD = 5 V).
+            // CD4000 analog switches and multiplexers (closed resistances: TI's typical figures, SCHS051J for the
+            // CD4066B and SCHS047O for the CD4051B and CD4053B).
             new("cd4066", "CD4066B", "CD4066B quad bilateral switch", cmos,
                 ["1A", "1B", "2B", "2A", "2CTRL", "3CTRL", "VSS", "3A", "3B", "4B", "4A", "4CTRL", "1CTRL", "VDD"],
                 [], () => new QuadSwitch(["1CTRL", "2CTRL", "3CTRL", "4CTRL"]))
             {
-                Switches = [("1A", "1B"), ("2A", "2B"), ("3A", "3B"), ("4A", "4B")], SwitchOhms = 470,
+                Switches = [("1A", "1B"), ("2A", "2B"), ("3A", "3B"), ("4A", "4B")], SwitchOhms = (470, 180, 125),
             },
-            // The CD4016B has the CD4066B's pins; its switches are 580 Ω typical at VDD = 5 V (TI SCHS026E).
+            // The CD4016B has the CD4066B's pins. Its resistances are TI's (SCHS026E); at 10 V and 15 V they are for
+            // signals at VSS or VDD, and nearer the middle a real one's is higher.
             new("cd4016", "CD4016B", "CD4016B quad bilateral switch", cmos,
                 ["1A", "1B", "2B", "2A", "2CTRL", "3CTRL", "VSS", "3A", "3B", "4B", "4A", "4CTRL", "1CTRL", "VDD"],
                 [], () => new QuadSwitch(["1CTRL", "2CTRL", "3CTRL", "4CTRL"]))
             {
-                Switches = [("1A", "1B"), ("2A", "2B"), ("3A", "3B"), ("4A", "4B")], SwitchOhms = 580,
+                Switches = [("1A", "1B"), ("2A", "2B"), ("3A", "3B"), ("4A", "4B")], SwitchOhms = (580, 250, 200),
             },
             new("cd4051", "CD4051B", "CD4051B 8-channel analog multiplexer", cmos,
                 ["CH4", "CH6", "COM", "CH7", "CH5", "INH", "VEE", "VSS", "C", "B", "A", "CH3", "CH0", "CH1", "CH2", "VDD"],
                 [], () => new AnalogMultiplexer([.. Enumerable.Range(0, 8).Select(i =>
                     (i, (Func<AnalogMultiplexer, bool>)(chip => !chip.Input("INH") && i == chip.Select("A", "B", "C"))))]))
             {
-                Switches = [.. Enumerable.Range(0, 8).Select(i => ("COM", $"CH{i}"))], SwitchOhms = 470,
+                Switches = [.. Enumerable.Range(0, 8).Select(i => ("COM", $"CH{i}"))], SwitchOhms = (470, 180, 125),
             },
             new("cd4053", "CD4053B", "CD4053B triple 2-channel analog multiplexer", cmos,
                 ["BY", "BX", "CY", "CCOM", "CX", "INH", "VEE", "VSS", "C", "B", "A", "AX", "AY", "ACOM", "BCOM", "VDD"],
@@ -287,7 +301,7 @@ public static class ChipCatalog
                 ]))
             {
                 Switches = [("ACOM", "AX"), ("ACOM", "AY"), ("BCOM", "BX"), ("BCOM", "BY"), ("CCOM", "CX"), ("CCOM", "CY")],
-                SwitchOhms = 470,
+                SwitchOhms = (470, 180, 125),
             },
         };
         var hc = ChipFamily.Hc;

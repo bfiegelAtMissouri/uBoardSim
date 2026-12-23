@@ -41,7 +41,7 @@ public sealed class ChipBinding : IChipIo
     public const double HcOutputOhms = 50;
 
     private readonly ChipSpec spec;
-    private readonly double supplyVolts;
+    private readonly double supplyVolts, closedOhms;
     private readonly Dictionary<string, DigitalSignal> inputs = [];
     private readonly Dictionary<string, Output> outputs = [];
     private readonly ElectricalNetwork network;
@@ -64,11 +64,14 @@ public sealed class ChipBinding : IChipIo
     /// <param name="place">The chip's place among the design's: no two real chips are equally fast, so each is slower than
     /// the one before it by a thousandth of a nanosecond, and each gate in a package by a hundredth of that, which decides a
     /// race between equals.</param>
-    public ChipBinding(ElectricalNetwork network, Func<string, Node> nodeOf, ChipSpec spec, double supplyVolts, int place)
+    /// <param name="switchVolts">The supply across the analog switches: VDD less VEE on a chip with VEE.</param>
+    public ChipBinding(ElectricalNetwork network, Func<string, Node> nodeOf, ChipSpec spec, double supplyVolts,
+        double switchVolts, int place)
     {
         this.network = network;
         this.spec = spec;
         this.supplyVolts = supplyVolts;
+        closedOhms = 0 < spec.Switches.Count ? spec.ClosedOhms(switchVolts) : 0;
         var family = ChipFamily.Ttl == spec.Family
             ? Ttl
             : LogicFamily.Cmos(ChipFamily.Hc == spec.Family ? "74HC" : "CD4000", supplyVolts);
@@ -148,5 +151,5 @@ public sealed class ChipBinding : IChipIo
     }
 
     public void Switch(int index, bool closed) =>
-        switches[index].SetOhms(closed ? spec.SwitchOhms : CircuitSimulation.OpenOhms);
+        switches[index].SetOhms(closed ? closedOhms : CircuitSimulation.OpenOhms);
 }
