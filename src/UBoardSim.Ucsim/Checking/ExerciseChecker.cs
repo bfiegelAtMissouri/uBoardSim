@@ -146,8 +146,8 @@ public sealed class ExerciseChecker
     private static readonly Regex HeaderLine = new(@"^\s*\*", RegexOptions.Compiled);
     private static readonly Regex Border = new(@"^\s*\*{5,}\s*$", RegexOptions.Compiled);
 
-    private static readonly Regex GnuHeaderLine = new(@"^\s*(;+|//+|/\*+|\*+/?|#+(?!\s*(?:include|define|undef|if|ifdef|ifndef|elif|else|endif|error)\b))", RegexOptions.Compiled);
-    private static readonly Regex GnuBorder = new(@"^\s*[;/*=#-]{5,}\s*$", RegexOptions.Compiled);
+    private static readonly Regex GnuHeaderLine = new(@"^\s*(;+|@+|//+|/\*+|\*+/?|#+(?!\s*(?:include|define|undef|if|ifdef|ifndef|elif|else|endif|error)\b))", RegexOptions.Compiled);
+    private static readonly Regex GnuBorder = new(@"^\s*[;@/*=#-]{5,}\s*$", RegexOptions.Compiled);
 
     /// <summary>The leading block of comment and blank lines, without what starts a comment: '*', or for a GNU assembler
     /// ';', '#', or "//", or a /* comment */ over several lines.</summary>
@@ -354,12 +354,12 @@ public sealed class ExerciseChecker
 
         if (0 < rule.MaxRts)
         {
-            string ret = spec.IsFor68HC11 ? "RTS" : "RET";
-            var rts = asm.Lines.Where(l => ret == l.Instruction && InSub(l)).ToList();
+            string ret = spec.IsFor68HC11 ? "RTS" : Processors.ArmProcessor.Id.Equals(spec.Processor, StringComparison.OrdinalIgnoreCase) ? "return (BX LR or POP {PC})" : "RET";
+            var rts = asm.Lines.Where(l => l.IsReturn && InSub(l)).ToList();
             Add(report, CheckIds.MultipleRts, $"Subroutine has a single {ret}", null != range && rts.Count == rule.MaxRts,
                 null == range ? [spec.IsFor68HC11 ? "no subroutine section found (ORG for the subroutine missing?)" : "no subroutine found (its label missing?)"]
                 : 0 == rts.Count ? [$"no {ret} in the subroutine"]
-                : rts.Count > rule.MaxRts ? rts.Select(l => $"line {l.LineNumber}: {ret}").ToList() : []);
+                : rts.Count > rule.MaxRts ? rts.Select(l => $"line {l.LineNumber}: {l.Source.Trim()}").ToList() : []);
         }
         if (rule.InsDesOnlyInSubroutine)
         {
@@ -693,7 +693,8 @@ public sealed class ExerciseChecker
         RegexOptions.IgnoreCase);
 
     /// <summary>How the data of a program for a GNU assembler is found in its source. <paramref name="ends"/> has the characters
-    /// that end an operand: ';' starts a comment for the AVR and ends a statement for RISC-V, whose comments start with '#'.
+    /// that end an operand: ';' starts a comment for the AVR and ends a statement for the others, whose comments start with '#' (RISC-V)
+    /// or '@' (Arm).
     /// </summary>
     private sealed class GnuPatterns(string ends)
     {
@@ -716,7 +717,8 @@ public sealed class ExerciseChecker
         private Regex? dataLine, constant, labelAlone, blank;
     }
 
-    private static readonly GnuPatterns SemicolonComments = new(";"), HashComments = new(";#");
+    /// <summary>The patterns for each <see cref="ExerciseSpec.CommentStart"/>.</summary>
+    private static readonly Dictionary<string, GnuPatterns> PatternsOf = new() { [";"] = new(";"), ["#"] = new(";#"), ["@"] = new(";@") };
 
     /// <summary>Applies a test case to a program for a GNU assembler, as <see cref="Patch"/> does.</summary>
     private static string PatchGnu(GnuPatterns patterns, string source, IReadOnlyDictionary<string, string> values, IReadOnlyList<Replacement> replacements)
@@ -741,7 +743,7 @@ public sealed class ExerciseChecker
 
     /// <summary>The program with a test case's data, in the exercise's processor's syntax.</summary>
     private string WithData(string source, IReadOnlyDictionary<string, string> values, List<Replacement> replacements) =>
-        spec.IsFor68HC11 ? Patch(source, values, replacements) : PatchGnu("#" == spec.CommentStart ? HashComments : SemicolonComments, source, values, replacements);
+        spec.IsFor68HC11 ? Patch(source, values, replacements) : PatchGnu(PatternsOf[spec.CommentStart], source, values, replacements);
 
     /// <summary>Applies a test case: new operands for labeled data lines, then regular-expression replacements.</summary>
     public static string Patch(string source, IReadOnlyDictionary<string, string> values, IEnumerable<Replacement> replacements)

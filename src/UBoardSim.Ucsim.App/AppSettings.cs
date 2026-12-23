@@ -34,6 +34,7 @@ public sealed class AppSettings
     public int BehaviorIndex { get; set; } = (int)Hc11Behavior.Specification;
     public bool StrictSyntax { get; set; }
     public bool StopEndsProgram { get; set; } = true;
+    public bool PeripheralsInReset { get; set; }
     public double CodeFontSize { get; set; } = 14;
     public bool ShowWhitespace { get; set; }
     public int TabWidth { get; set; } = 8;

@@ -30,7 +30,7 @@ public sealed partial class ListingRowViewModel(string text, int? lineNumber, in
     [ObservableProperty]
     private bool isCurrent;
 
-    /// <summary>E-clock cycles of the instruction on this row (null for other rows).</summary>
+    /// <summary>The cycles of the instruction on this row (null for other rows).</summary>
     public int? Cycles { get; init; }
 
     /// <summary>Shows <see cref="Cycles"/> after the instruction's bytes, as "4~".</summary>
@@ -101,7 +101,7 @@ public sealed partial class RegisterViewModel(string name, int digits, Func<int>
 }
 
 /// <summary>One condition-code bit, shown as a toggle so it can be set or cleared.</summary>
-public sealed partial class FlagViewModel(string name, int mask, Func<byte> read, Action<byte> write) : ObservableObject
+public sealed partial class FlagViewModel(string name, long mask, Func<long> read, Action<long> write) : ObservableObject
 {
     private bool refreshing;
 
@@ -113,15 +113,15 @@ public sealed partial class FlagViewModel(string name, int mask, Func<byte> read
     public void Refresh()
     {
         refreshing = true;
-        IsSet = (read() & mask) != 0;
+        IsSet = 0 != (read() & mask);
         refreshing = false;
     }
 
     partial void OnIsSetChanged(bool value)
     {
         if (refreshing) return;
-        byte ccr = read();
-        write((byte)(value ? ccr | mask : ccr & ~mask));
+        long flags = read();
+        write(value ? flags | mask : flags & ~mask);
     }
 }
 

@@ -196,6 +196,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
     protected override InstructionFacts FactsOf(string instruction, string[] operands, byte[] bytes) => new(
         instruction.StartsWith('B') && instruction is not ("BL" or "BLX" or "BX" or "BICS" or "BKPT") ? LabelIn(operands[^1]) : null,
         instruction is "BL" or "BLX",
+        ("BX" == instruction && operands[0].ToLowerInvariant() is "lr" or "r14") || ("POP" == instruction && 0 != (bytes[1] & 1)),
         "LDR" == instruction && LoadsSramAddress(operands[^1]) ? NumericAddress.Pointer : NumericAddress.None,
         ArmInstructionHelp.Docs[instruction].LeastCycles);
 
@@ -573,7 +574,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
             core.SetRegister(LinkNumber, registersBefore[LinkNumber]);
             PendingError ??= faulted ? FaultText(address, opcode) + reason : $"{Rp2040Peripherals.ExceptionName(exception)} came{reason}";
         }
-        CheckStack();
+        AfterAccesses();
         RestartAfterReset();
         return new StepResult(!interrupted, 0 == exception && AtRest(address));
     }

@@ -176,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject
         BuildPeripheralRegisters();
         processor.SetOption(Hc11Processor.StrictSyntaxOption, StrictSyntax);
         processor.SetOption(Hc11Processor.StopEndsProgramOption, StopEndsProgram);
+        processor.SetOption(ArmProcessor.ResetsOption, PeripheralsInReset);
         OnPropertyChanged(nameof(Modes));
         ModeIndex = processor.ModeIndex;
         Help.Reference = processor.Reference;
@@ -191,8 +192,8 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var name in new[] { nameof(Processor), nameof(ProcessorId), nameof(ProcessorName), nameof(CpuTitle),
                      nameof(WindowTitle), nameof(AboutText), nameof(HasProgram), nameof(HasKeypadAndDisplay),
                      nameof(ScopeNote), nameof(ShowsSerial), nameof(SerialName), nameof(HasStrictSyntaxOption),
-                     nameof(HasStopEndsProgramOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ConverterHint), nameof(ConverterTip),
-                     nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip),
+                     nameof(HasStopEndsProgramOption), nameof(HasResetsOption), nameof(PortsBAndCWork), nameof(ProcessorModeName), nameof(VariablesNote), nameof(ConverterHint), nameof(ConverterTip),
+                     nameof(MemorySpaceNames), nameof(HasMemorySpaces), nameof(NumberTip), nameof(CyclesTip),
                      nameof(MemoryAddressWidth), nameof(WatchAddressWidth), nameof(AddressBoxWidth), nameof(WordTip) })
             OnPropertyChanged(name);
         RefreshSimulationCommands();
@@ -212,6 +213,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasStrictSyntaxOption => processor.Options.Any(o => Hc11Processor.StrictSyntaxOption == o.Id);
 
     public bool HasStopEndsProgramOption => processor.Options.Any(o => Hc11Processor.StopEndsProgramOption == o.Id);
+
+    public bool HasResetsOption => processor.Options.Any(o => ArmProcessor.ResetsOption == o.Id);
 
     /// <summary>The name of the flags register, shown before its bits ("CCR"); empty for a processor without flags.</summary>
     [ObservableProperty] private string flagsName = "";
@@ -236,7 +239,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 FlagsName = register.Name;
                 foreach (var bit in register.Bits)
-                    Flags.Add(new FlagViewModel(bit.Name, 1 << bit.Position, () => (byte)processor.ReadRegister(index), v =>
+                    Flags.Add(new FlagViewModel(bit.Name, 1L << bit.Position, () => processor.ReadRegister(index), v =>
                     {
                         processor.WriteRegister(index, v);
                         RefreshRegisters();
@@ -273,7 +276,13 @@ public sealed partial class MainViewModel : ObservableObject
         ScopePinNames.Clear();
         ScopePinNames.Add("(off)");
         foreach (string pin in processor.ScopePins) ScopePinNames.Add(pin);
-        string[] first = ProcessorId switch { "hc11" => ["PC0", "PC1"], "avr" => ["PB0", "PB1"], _ => ["GPIO10", "GPIO9"] };
+        string[] first = ProcessorId switch
+        {
+            Hc11Processor.Id => ["PC0", "PC1"],
+            AvrProcessor.Id => ["PB0", "PB1"],
+            RiscVProcessor.Id => ["GPIO10", "GPIO9"],
+            _ => ["GPIO15", "GPIO0"],
+        };
         for (int i = 0; ScopeChannels.Count > i; ++i) ScopeChannels[i].PinIndex = Math.Max(0, first.Length > i ? ScopePinNames.IndexOf(first[i]) : 0);
     }
 
@@ -298,7 +307,12 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The code text size for Settings, such as "Size 14" (Avalonia font size, in 1/96-inch units).</summary>
     public string CodeFontSizeText => $"Size {CodeFontSize:0}";
 
-    /// <summary>Shows each instruction's E-clock cycles in the List View (Wookie's counts with Wookie behavior).</summary>
+    /// <summary>What the List View's Cycles box does, with the length of a cycle.</summary>
+    public string CyclesTip => $"Show each instruction's {(ProcessorCatalog.DefaultId == processor.Info.Id ? "E-clock " : "")}cycles after its bytes (4~), " +
+        $"the fewest when they vary. At {processor.ClockHz / 1e6:0.###} MHz, one cycle is " +
+        (1e7 >= processor.ClockHz ? $"{1e6 / processor.ClockHz:0.###} µs." : $"{1e9 / processor.ClockHz:0.##} ns.");
+
+    /// <summary>Shows each instruction's cycles in the List View (Wookie's counts with Wookie behavior).</summary>
     [ObservableProperty] private bool showCycles;
 
     partial void OnShowCyclesChanged(bool value)
@@ -576,20 +590,33 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     [ObservableProperty] private bool stopEndsProgram = true;
 
-    partial void OnStopEndsProgramChanged(bool value)
+    partial void OnStopEndsProgramChanged(bool value) => ChangeRunOption(Hc11Processor.StopEndsProgramOption, value, value
+        ? "STOP ends the program. The program starts again."
+        : "STOP acts as on a 68HC11: reset sets S, and STOP does nothing until the program clears S. The program starts again.");
+
+    /// <summary>Sets an option that a run depends on, so the program starts again with it.</summary>
+    private void ChangeRunOption(string id, bool value, string status)
     {
         StopRunning();
-        processor.SetOption(Hc11Processor.StopEndsProgramOption, value);
+        processor.SetOption(id, value);
         if (program is { Success: true })
         {
             processor.Load(program);
             halted = false;
         }
         RefreshAll(markChanges: false);
-        SetStatus(value
-            ? "STOP ends the program. The program starts again."
-            : "STOP acts as on a 68HC11: reset sets S, and STOP does nothing until the program clears S. The program starts again.", false);
+        SetStatus(status, false);
     }
+
+    // ---- resets
+
+    /// <summary>Off (default): the RP2040 starts as the pico-sdk's start-up code leaves it, with every peripheral out of reset. On: a
+    /// program releases the peripherals that it uses itself.</summary>
+    [ObservableProperty] private bool peripheralsInReset;
+
+    partial void OnPeripheralsInResetChanged(bool value) => ChangeRunOption(ArmProcessor.ResetsOption, value, value
+        ? "The peripherals start in reset: a program releases those it uses through RESETS_RESET. The program starts again."
+        : "The peripherals start out of reset. The program starts again.");
 
     /// <summary>What to add to a status message about the run (a STOP that did nothing because S was set); empty
     /// otherwise.</summary>

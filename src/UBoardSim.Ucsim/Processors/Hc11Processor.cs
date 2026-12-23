@@ -193,6 +193,7 @@ public sealed class Hc11Processor : IProcessor
                 Instruction = info?.Mnemonic.ToUpperInvariant(),
                 JumpTarget = JumpTarget(line),
                 IsCall = info?.Mnemonic.ToUpperInvariant() is "JSR" or "BSR",
+                IsReturn = "RTS" == info?.Mnemonic.ToUpperInvariant(),
                 NumericAddress = AddressAsNumber(line),
                 Cycles = line.IsInstruction && null != info ? Simulator.Cpu.CyclesOf(info) : null,
                 Messages = messages,

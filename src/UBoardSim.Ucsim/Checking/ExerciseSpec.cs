@@ -25,7 +25,7 @@ public sealed partial class ExerciseSpec
     public string? NotChecked { get; set; }
 
     /// <summary>The processor the exercise is for: its id in <see cref="Processors.ProcessorCatalog"/>, "hc11" (the 68HC11,
-    /// the default), "avr" (the ATmega328P), or "rv32imc" (the ESP32-C3).</summary>
+    /// the default), "avr" (the ATmega328P), "rv32imc" (the ESP32-C3), or "cortex-m0plus" (the RP2040).</summary>
     public string Processor { get; set; } = Processors.ProcessorCatalog.DefaultId;
 
     /// <summary>"FullMemory", "Briefcase", "RugWarriorBootstrap", or "RugWarriorExpanded".</summary>
@@ -111,7 +111,13 @@ public sealed partial class ExerciseSpec
 
     /// <summary>What starts a comment line in the syntax of the exercise's processor.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public string CommentStart => IsFor68HC11 ? "*" : Processors.RiscVProcessor.Id.Equals(Processor, StringComparison.OrdinalIgnoreCase) ? "#" : ";";
+    public string CommentStart => Processor.ToLowerInvariant() switch
+    {
+        Processors.Hc11Processor.Id => "*",
+        Processors.RiscVProcessor.Id => "#",
+        Processors.ArmProcessor.Id => "@",
+        _ => ";",
+    };
 
     private static readonly HashSet<string> KnownChecks = typeof(CheckIds).GetFields()
         .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToHashSet(StringComparer.Ordinal);

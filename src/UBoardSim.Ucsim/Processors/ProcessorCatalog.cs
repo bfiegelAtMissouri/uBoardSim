@@ -4,8 +4,8 @@
 namespace UBoardSim.Ucsim.Processors;
 
 /// <summary>
-/// The processors uCSim lists, in the selector's order: the 68HC11, the ATmega328P, and the ESP32-C3's RISC-V
-/// core, then the one that is to follow (GAPS.md, U1), listed but not yet available: the RP2040's Cortex-M0+.
+/// The processors uCSim lists, in the selector's order: the 68HC11, the ATmega328P, the ESP32-C3's RISC-V core, and the
+/// RP2040's Cortex-M0+.
 /// </summary>
 public static class ProcessorCatalog
 {

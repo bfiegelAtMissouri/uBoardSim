@@ -87,6 +87,9 @@ public sealed class ProgramLine
     /// <summary>True for a subroutine call (the 68HC11's JSR and BSR).</summary>
     public bool IsCall { get; init; }
 
+    /// <summary>Whether the instruction returns from a subroutine.</summary>
+    public bool IsReturn { get; init; }
+
     /// <summary>Whether the operand gives a data address as a number.</summary>
     public NumericAddress NumericAddress { get; init; }
 

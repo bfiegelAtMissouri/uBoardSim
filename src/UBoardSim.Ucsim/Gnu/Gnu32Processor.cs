@@ -53,7 +53,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     protected abstract InstructionFacts FactsOf(string instruction, string[] operands, byte[] bytes);
 
     /// <summary>What a line's instruction does with addresses, and the fewest cycles it takes.</summary>
-    protected sealed record InstructionFacts(string? JumpTarget, bool IsCall, NumericAddress NumericAddress, int Cycles);
+    protected sealed record InstructionFacts(string? JumpTarget, bool IsCall, bool IsReturn, NumericAddress NumericAddress, int Cycles);
 
     /// <summary>Puts bytes in the chip's flash or SRAM, as no program could.</summary>
     protected abstract void PutInMemory(int address, byte[] bytes);
@@ -107,6 +107,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
                 Instruction = mnemonic,
                 JumpTarget = facts?.JumpTarget,
                 IsCall = facts?.IsCall ?? false,
+                IsReturn = facts?.IsReturn ?? false,
                 NumericAddress = facts?.NumericAddress ?? NumericAddress.None,
                 Cycles = facts?.Cycles,
                 Messages = messages,
@@ -256,7 +257,6 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         Accesses.Add(new DataAccess(address, size, write, value));
         if (Replaying) return;
         if (Execution.HasWatches) Execution.Accessed(0, address, size, write);
-        AccessObserver?.Invoke(CurrentInstruction, (int)address, write);
     }
 
     /// <summary>Whether the instruction that runs, or that ran last, finds its data by sp.</summary>
@@ -277,11 +277,13 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         }
     }
 
-    /// <summary>Stops the program when its stack has grown into the variables, or what comes before them.</summary>
-    protected void CheckStack()
+    /// <summary>Tells <see cref="IProcessor.AccessObserver"/> of the instruction's accesses, when sp is where the instruction has
+    /// left it, and stops the program when its stack has grown into the variables, or what comes before them.</summary>
+    protected void AfterAccesses()
     {
         foreach (var access in Accesses)
         {
+            if (!Replaying) AccessObserver?.Invoke(CurrentInstruction, (int)access.Address, access.Write);
             if (access.Write && VariablesEnd > access.Address && sramStart <= access.Address && UsesStackPointer)
             {
                 PendingError ??= $"Stack overflow: the stack has grown down into the {(variablesStart > access.Address ? "vector table" : "variables")}, at {Hex(access.Address)}{Named((int)access.Address)}";

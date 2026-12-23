@@ -164,6 +164,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
                 Instruction = mnemonic,
                 JumpTarget = instruction ? JumpTarget(mnemonic!, fields.Operand) : null,
                 IsCall = mnemonic is "RCALL" or "CALL" or "ICALL",
+                IsReturn = "RET" == mnemonic,
                 NumericAddress = mnemonic switch
                 {
                     "LDS" when IsNumber(fields.Operand.Split(',')[^1]) => NumericAddress.Operand,

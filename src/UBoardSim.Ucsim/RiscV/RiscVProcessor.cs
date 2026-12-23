@@ -171,6 +171,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     protected override InstructionFacts FactsOf(string instruction, string[] operands, byte[] bytes) => new(
         "J" == instruction || "TAIL" == instruction || (instruction.StartsWith('B') && 2 < instruction.Length) ? LabelIn(operands[^1]) : null,
         "CALL" == instruction || (instruction is "JAL" or "JALR" && !(1 < operands.Length && operands[0] is "zero" or "x0")),
+        "RET" == instruction,
         instruction is "LI" or "LUI" && 0 < operands[^1].Length && char.IsAsciiDigit(operands[^1][0]) && LoadsSramAddress(bytes) ? NumericAddress.Pointer : NumericAddress.None,
         RiscVInstructionHelp.Docs[instruction].LeastCycles);
 
@@ -450,7 +451,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
                 PendingError ??= TrapText(address, interrupted);
                 Core.Pc = address; // where the program is, not where the chip would go
             }
-            CheckStack();
+            AfterAccesses();
         }
         if (Devices.Rtc.ResetRequest is uint cause)
         {

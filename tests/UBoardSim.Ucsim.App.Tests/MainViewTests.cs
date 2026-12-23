@@ -55,7 +55,7 @@ public class MainViewTests
         });
     }
 
-    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P and the ESP32-C3, then the RP2040 as coming next, and names the processor in the title and About")]
+    [Fact(DisplayName = "uCSim: the toolbar's processor selector shows the 68HC11, lists the ATmega328P, the ESP32-C3, and the RP2040, and names the processor in the title and About")]
     public void ProcessorSelector()
     {
         Gui.Run((window, vm) =>
@@ -64,31 +64,26 @@ public class MainViewTests
             Assert.True(selector.IsEffectivelyVisible);
             Assert.Equal(0, selector.SelectedIndex);
             Assert.Equal("68HC11", vm.ProcessorName);
-            Assert.Equal(["68HC11", "ATmega328P (AVR)", "ESP32-C3 (RISC-V)", "RP2040 (Cortex-M0+), coming next"],
+            Assert.Equal(["68HC11", "ATmega328P (AVR)", "ESP32-C3 (RISC-V)", "RP2040 (Cortex-M0+)"],
                 vm.ProcessorChoices.Select(c => c.Text));
             Assert.Contains("(68HC11)", vm.WindowTitle);
             Assert.Contains("(68HC11)", window.Title);
             Assert.Contains("Processor: 68HC11.", vm.AboutText);
             Assert.Equal("M68HC11 CPU", vm.CpuTitle);
             Assert.Equal("CCR", vm.FlagsName);
+            Assert.EndsWith("At 2 MHz, one cycle is 0.5 µs.", vm.CyclesTip);
             Assert.True(vm.HasKeypadAndDisplay);
             Assert.Equal("hc11", new AppSettings().Processor);
 
             selector.IsDropDownOpen = true;
             Gui.Settle();
             var items = Enumerable.Range(0, vm.ProcessorChoices.Count).Select(k => selector.ContainerFromIndex(k)).ToList();
-            Assert.All(items, Assert.NotNull);
-            Assert.True(items[0]!.IsEnabled);
-            Assert.All(items.Skip(3), item => Assert.False(item!.IsEnabled));
+            Assert.All(items, item => Assert.True(item is { IsEnabled: true }));
             Gui.Screenshot(window, "ucsim-processor-selector");
             selector.IsDropDownOpen = false;
             Gui.Settle();
 
-            // A processor that is not available cannot be chosen: the selector goes back to the 68HC11.
-            vm.SelectedProcessorIndex = 3;
-            Gui.Settle();
-            Assert.Equal(0, vm.SelectedProcessorIndex);
-            Assert.StartsWith("RP2040 (Cortex-M0+) is not available yet", vm.StatusText);
+            // Choosing the processor already shown changes nothing.
             Assert.False(vm.SelectProcessor("hc11"));
             Assert.Equal("68HC11", vm.ProcessorName);
         });
@@ -449,6 +444,95 @@ public class MainViewTests
             Expand(window, false, "Memory", "Stack", "Scope", "Serial");
             Assert.True(vm.SelectProcessor("hc11"));
             Assert.Equal(("CCR", "C000", 40.0), (vm.FlagsName, vm.MemoryAddressText, vm.MemoryAddressWidth));
+        });
+    }
+
+    [Fact(DisplayName = "uCSim: the RP2040 is chosen in the selector; its sample assembles, runs, and steps back, with xPSR's flags, its memories, its registers' bits, and the setting that holds the peripherals in reset")]
+    public void Rp2040()
+    {
+        Gui.Run((window, vm) =>
+        {
+            Assert.False(vm.HasResetsOption);
+            Assert.True(vm.SelectProcessor("cortex-m0plus"));
+            Assert.Contains("hardware/regs/sio.h", vm.SourceText);
+            Assert.Contains("uCSim (RP2040 (Cortex-M0+))", vm.WindowTitle);
+            Assert.False(vm.HasKeypadAndDisplay || vm.HasStrictSyntaxOption);
+            Assert.True(vm.HasResetsOption);
+            Assert.Equal("xPSR", vm.FlagsName);
+            Assert.EndsWith("At 125 MHz, one cycle is 8 ns.", vm.CyclesTip);
+            Assert.Equal(["N", "Z", "C", "V"], vm.Flags.Select(flag => flag.Name));
+            Assert.Equal(["GPIO15"], vm.InterruptLines.Select(line => line.Name));
+            Assert.Equal("20000000", vm.MemoryAddressText);
+            Assert.Equal(("GPIO15", "GPIO0"), (vm.ScopePinNames[vm.ScopeChannels[0].PinIndex], vm.ScopePinNames[vm.ScopeChannels[1].PinIndex]));
+            vm.AssembleCommand.Execute(null);
+            Assert.StartsWith("Assembled ", vm.StatusText);
+            Assert.Contains("Program starts at 0x10000200", vm.StatusText);
+            Assert.Equal("0x20042000", vm.Registers.Single(register => "sp" == register.Name).Text);
+            Assert.DoesNotContain(vm.Help.Results, result => result.Contains("Wookie") || result.Contains("LDAA"));
+            vm.ShowCycles = true;
+            Assert.Contains(vm.Listing, row => row.Text.Contains("main:") && row.Display.Contains('~'));
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-rp2040-assembled");
+            for (int step = 0; 12 > step; ++step) vm.StepCommand.Execute(null);
+            string[] Values() => vm.Registers.Select(register => register.Text).ToArray();
+            var after = Values();
+            vm.StepBackCommand.Execute(null);
+            vm.StepCommand.Execute(null);
+            Assert.Equal(after, Values());
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-rp2040-stepping");
+
+            // A flag's button changes xPSR.
+            var negative = vm.Flags.Single(flag => "N" == flag.Name);
+            bool wasNegative = negative.IsSet;
+            negative.IsSet = !wasNegative;
+            Assert.Equal(!wasNegative, negative.IsSet);
+            for (int step = 0; 2000 > step && !vm.StatusText.StartsWith("The program ended", StringComparison.Ordinal); ++step)
+                vm.StepCommand.Execute(null);
+            Assert.StartsWith("The program ended", vm.StatusText);
+
+            // The memories are parts of one address space: Go shows the one an address is in.
+            Assert.Equal(3, vm.MemorySpaceNames.Count());
+            vm.MemoryAddressText = "0x10000200";
+            vm.GoToMemoryCommand.Execute(null);
+            Assert.Equal((1, "10000200"), (vm.MemorySpaceIndex, vm.MemoryRows[0].AddressText));
+            vm.PokeAddressText = "20000104";
+            vm.PokeValueText = "5A";
+            vm.PokeCommand.Execute(null);
+            Assert.Equal((0, "Memory 0x20000104 = 0x5A."), (vm.MemorySpaceIndex, vm.StatusText));
+            vm.NewWatchAddress = "20000104";
+            vm.NewWatchIsWord = true;
+            vm.AddWatchCommand.Execute(null);
+            Assert.Equal("0x0000005A", vm.Variables[^1].ValueText);
+
+            // SIO's registers lie above 0x80000000.
+            Assert.Contains(vm.Peripherals, peripheral => peripheral.IsOpen);
+            var enable = vm.Peripherals.SelectMany(peripheral => peripheral.Registers).Single(register => "SIO_GPIO_OE" == register.Name);
+            Assert.Contains("D0000020", enable.AddressText);
+            Assert.Equal(32, enable.Bits.Count); // 30 pins, and 2 places without a bit
+            var bit = enable.Bits.Single(candidate => "GPIO3" == candidate.Name);
+            bool was = bit.IsSet;
+            bit.InvertCommand.Execute(null);
+            Assert.Equal(!was, enable.Bits.Single(candidate => "GPIO3" == candidate.Name).IsSet);
+            vm.Peripherals.Single(peripheral => peripheral.Name.StartsWith("PWM", StringComparison.Ordinal)).IsOpen = true;
+            vm.Help.Show("adds");
+            Gui.Settle();
+            Gui.Screenshot(window, "ucsim-rp2040-registers");
+            vm.SelectedTab = 2;
+            Expand(window, false, "Cpu", "Peripherals");
+            Expand(window, true, "Memory", "Stack", "Scope", "Serial");
+            Gui.Screenshot(window, "ucsim-rp2040-memory");
+            Expand(window, true, "Cpu", "Peripherals");
+            Expand(window, false, "Memory", "Stack", "Scope", "Serial");
+
+            // With the peripherals held in reset, the sample stops at the first one it uses.
+            vm.PeripheralsInReset = true;
+            vm.AssembleCommand.Execute(null);
+            for (int step = 0; 100 > step && !vm.StatusText.Contains("reset"); ++step) vm.StepCommand.Execute(null);
+            Assert.Contains("reset", vm.StatusText);
+            vm.PeripheralsInReset = false;
+            Assert.True(vm.SelectProcessor("hc11"));
+            Assert.Equal(("CCR", false), (vm.FlagsName, vm.HasResetsOption));
         });
     }
 }

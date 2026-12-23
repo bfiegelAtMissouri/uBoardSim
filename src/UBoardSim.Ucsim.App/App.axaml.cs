@@ -108,6 +108,7 @@ public sealed class SimulatorApp : Application
             vm.BehaviorIndex = Settings.BehaviorIndex;
         vm.StrictSyntax = Settings.StrictSyntax;
         vm.StopEndsProgram = Settings.StopEndsProgram;
+        vm.PeripheralsInReset = Settings.PeripheralsInReset;
         if (Settings.CodeFontSize is >= 8 and <= 40) vm.CodeFontSize = Settings.CodeFontSize;
         vm.ShowWhitespace = Settings.ShowWhitespace;
         if (vm.TabWidths.Contains(Settings.TabWidth)) vm.TabWidth = Settings.TabWidth;
@@ -125,6 +126,7 @@ public sealed class SimulatorApp : Application
                 case nameof(MainViewModel.BehaviorIndex): Settings.BehaviorIndex = vm.BehaviorIndex; break;
                 case nameof(MainViewModel.StrictSyntax): Settings.StrictSyntax = vm.StrictSyntax; break;
                 case nameof(MainViewModel.StopEndsProgram): Settings.StopEndsProgram = vm.StopEndsProgram; break;
+                case nameof(MainViewModel.PeripheralsInReset): Settings.PeripheralsInReset = vm.PeripheralsInReset; break;
                 case nameof(MainViewModel.CodeFontSize): Settings.CodeFontSize = vm.CodeFontSize; break;
                 case nameof(MainViewModel.ShowWhitespace): Settings.ShowWhitespace = vm.ShowWhitespace; break;
                 case nameof(MainViewModel.TabWidth): Settings.TabWidth = vm.TabWidth; break;

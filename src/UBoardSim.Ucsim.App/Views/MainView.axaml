@@ -308,7 +308,7 @@
                 <TextBlock Classes="header" TextWrapping="Wrap" VerticalAlignment="Center"
                            Text="Double-click (or double-tap) an instruction to set or delete a breakpoint, or an error or warning to show its line in Source." />
                 <CheckBox Grid.Column="1" Content="Cycles" IsChecked="{Binding ShowCycles}" Margin="8,0,0,0"
-                          ToolTip.Tip="Show each instruction's E-clock cycles after its bytes (4~). At 2 MHz, one cycle is 0.5 µs." />
+                          ToolTip.Tip="{Binding CyclesTip}" />
               </Grid>
               <Border DockPanel.Dock="Bottom" Padding="6,4" IsVisible="{Binding NextInstructionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                       BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,1,0,0">
@@ -619,8 +619,12 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:RegisterViewModel">
-                    <Grid ColumnDefinitions="48,*" Margin="0,0,8,4">
-                      <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" />
+                    <Grid Margin="0,0,8,4">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="48" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Classes="mono" Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,4,0" />
                       <TextBox Grid.Column="1" Classes="mono" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
                                ToolTip.Tip="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).NumberTip}" />
                     </Grid>
@@ -1190,6 +1194,9 @@
 
           <CheckBox Content="STOP ends the program" IsChecked="{Binding StopEndsProgram}" IsVisible="{Binding HasStopEndsProgramOption}" Margin="0,6,0,0" />
           <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasStopEndsProgramOption}" Text="On (default): STOP ends the program. Off: as on a 68HC11, reset sets the S bit (CCR = $D0) and STOP does nothing while S is set, so the program must clear S (TPA, ANDA #$7F, TAP) before STOP stops it." />
+
+          <CheckBox Content="Peripherals start in reset" IsChecked="{Binding PeripheralsInReset}" IsVisible="{Binding HasResetsOption}" Margin="0,6,0,0" />
+          <TextBlock Classes="header" TextWrapping="Wrap" IsVisible="{Binding HasResetsOption}" Text="Off (default): the pico-sdk's start-up code has released every peripheral before main. On: as after the chip's reset, a program releases each peripheral that it uses through RESETS_RESET." />
 
           <TextBlock Text="Code text size" FontWeight="SemiBold" Margin="0,6,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="8">

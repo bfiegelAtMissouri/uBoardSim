@@ -10,7 +10,8 @@ using UBoardSim.Ucsim.Processors;
 // Developer tool for uCSim. Most people use the uCSim app; checking programs against an exercise file is on its Check
 // Exercise tab. Every command takes the processor as --processor NAME (or -p NAME), a processor ProcessorCatalog lists
 // as available; hc11, the 68HC11, is the default.
-// With another processor, avr (the ATmega328P) or rv32imc (the ESP32-C3), the commands are these two:
+// With another processor, avr (the ATmega328P), rv32imc (the ESP32-C3), or cortex-m0plus (the RP2040), the commands are
+// these two:
 // ucsim -p avr asm <file.S>                   assemble; write <file>.lst and the object file (<file>.hex) next to it
 // ucsim -p avr run <file.S> [--max N]         assemble and run until the program ends, an error, or N instructions
 // With hc11:
@@ -72,8 +73,8 @@ static int Usage()
                             "       ucsim [--processor hc11] run <file.asm> [--mode MODE] [--strict] [--wookie] [--chip-stop] [--max N] [--input C=03 ...] [--dump AAAA:N] [--used]\n" +
                             "       ucsim [--processor hc11] difftest\n" +
                             "       ucsim [--processor hc11] labcases <exercises.json> <exercise id> <file.asm> <folder>\n" +
-                            "       ucsim --processor avr|rv32imc asm <file.S>\n" +
-                            "       ucsim --processor avr|rv32imc run <file.S> [--max N]\n" +
+                            "       ucsim --processor avr|rv32imc|cortex-m0plus asm <file.S>\n" +
+                            "       ucsim --processor avr|rv32imc|cortex-m0plus run <file.S> [--max N]\n" +
                             "MODE: expanded (Rug Warrior Expanded, the default), bootstrap (Rug Warrior Bootstrap), briefcase, or full (Full Memory)");
     return 2;
 }
