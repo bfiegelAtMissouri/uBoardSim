@@ -784,11 +784,9 @@ measurement; the others follow from the manual and the headers.
   gives (0 for each EDMA_PMS register, where the header gives 0xF, for example). The World Controller (0x600D0000 to
   0x600D0FFF, Table 4.3-3) reads 0, as on the Feather, and does nothing.
 
-- **S3-5. Floating point unit.** FSR's exception flags are never set. Division and square root are modeled by the
-  results of their instruction sequences (`XtensaCpu.Float.cs`): DIV0.S, SQRT0.S, NEXP01.S, ADDEXP.S, MADDN.S, and
-  DIVN.S do nothing, so the registers those sequences use along the way do not hold the chip's values, while the
-  quotient or root is the correctly rounded result. Whether the FPU flushes subnormal operands and results to zero is
-  unverified; the simulator keeps them.
+- **S3-5. Floating point unit.** Every instruction gives the results and FSR flags of a Feather ESP32-S3 TFT, the steps of
+  the division and square root sequences too (`tools/measurements/s3_float`). Left: what FCR's enable bits (2 to 6) do was not
+  tried, and here they do nothing. The classic ESP32's LX6 cores follow the same rules, unmeasured there.
 - **S3-6. Clocks.** The CPU and APB clocks follow SYSTEM_SYSCLK_CONF and SYSTEM_CPU_PER_CONF (Tables 7.2-2 and 7.2-4),
   and a sketch that selects 240, 160, 80, 40, 20, and 10 MHz (`tests/Sketches/CpuSpeeds`) counts the cycles each
   gives, as a real Feather does (`tools/measurements/cpu_speeds`). Left: a peripheral that takes another clock than APB (the crystal, or the PLL's
@@ -1637,31 +1635,27 @@ accuracy or appearance.
 
 ## Order of work
 
-1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
-   show when they are written.
-2. Register simulation: what is left of G24.
-3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
-4. B2 for those labs: the Feather's speed with the six boards, measured on a Windows computer as students have.
-5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
-   try a real phone with it, with the Mac's, and with a radio board. There is no simulated phone; an ESP32 board takes a
-   phone's place in the tests.
-6. D6 on the Xtensa chips; then what D4 leaves.
-7. The other ESP32 boards (what is left of B1), and U3 when it is wanted. B2, the speed against real time, comes last: parts and chips have to
-   keep time with one another, not with the clock on the wall.
-8. What is left of the component limits.
-9. M4 on the validation hardware; MC3 if exact multi-microcontroller timing becomes worth its cost.
-10. The RP2040: RP-1's 4 or 5 extra cold misses and RP-7's APB times, against the Pico; then what is left of the other RP
-    entries.
-11. The RP2350: RP2350-4 and RP2350-1, the Non-secure state and the RISC-V cores; then the DMA's time on the bus (RP2350-16)
-    and what is left of the other RP2350 entries.
-12. The ESP32-S3: what is left of S3-7 and S3-11; then S3-6, S3-1,
-    S3-15, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
-    TFT; then the other S3 entries.
-13. The ESP32: ESP32-11, then ESP32-10's SPI, I2S, UART, and I2C signals on the pads; ESP32-4, ESP32-3, ESP32-7,
-    ESP32-12, and ESP32-14 measured on the DevKit; then the other ESP32 entries.
-14. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7 once a board is at hand; then the other S2 entries.
-15. E1's remaining peripherals and the C3 and C6 against the XIAO ESP32C3 and the ESP32-C6-DevKitC-1, then the rest of
-    E2.
-16. P4: the decision on the newer AVR chips, and the work if they are added.
-17. P1: the e-paper display.
-18. N1 if a lab circuit meets it (models with delays); N2 and N3 when another board family comes to the breadboard.
+What the simulator's own code still needs, first to last:
+
+1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the vector instructions' differences and the dedicated GPIO (S3-2),
+   the pins (S3-13), the timers (S3-12), the USB serial port (S3-15), and the clocks (S3-6); then the other S3 entries.
+2. The RP2350: the RISC-V cores (RP2350-1) and the Non-secure state (RP2350-4), then the DMA's time on the bus (RP2350-16)
+   and what is left of the other RP2350 entries.
+3. The sensors and parts: what is left of the component limits.
+4. The ESP32: the UART (ESP32-11) and the signals on the pads (ESP32-10), then the other ESP32 entries.
+5. The RP2040: RP-1's 4 or 5 extra cold misses and RP-7's APB times, against the Pico; then what is left of the other RP
+   entries.
+6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+7. Small leftovers: D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3 when a lab
+   circuit or another board family meets them.
+8. The e-paper display (P1).
+9. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, once a board is at hand; then the other S2 entries.
+
+What needs a person, another computer, or a decision:
+
+- The Windows version on a Windows computer as students have: Bluetooth LE (S3-26; tools/windows_bluetooth_check first), and
+  the Feather's speed with the six boards (B2). Then a real phone with it, with the Mac's Bluetooth, and with a radio board.
+- The first Feather labs: what the lab handouts show when they are written.
+- Whether the breadboard's switches bounce as real ones do.
+- The newer AVR chips (P4): whether to add them.
+- The PMSA003I's failed messages with the sensor on a supply of its own.

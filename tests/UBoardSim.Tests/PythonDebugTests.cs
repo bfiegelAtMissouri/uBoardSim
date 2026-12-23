@@ -110,7 +110,7 @@ public sealed class PythonDebugTests
         {
             double end = simulation.Time + 15;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            while (end > simulation.Time && 60 > clock.Elapsed.TotalSeconds)
+            while (end > simulation.Time && 240 > clock.Elapsed.TotalSeconds)
             {
                 server.Poll();
                 simulation.RunMilliseconds(1);

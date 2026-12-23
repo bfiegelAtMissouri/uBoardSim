@@ -4,16 +4,11 @@
 namespace UBoardSim.Xtensa;
 
 /// <summary>
-/// The single precision floating point unit. Arithmetic follows IEEE 754 with the rounding mode in FCR bits 1 and 0
-/// (0 to nearest even, 1 toward zero, 2 toward +infinity, 3 toward -infinity). A NaN result is the first NaN operand,
-/// made quiet, or the default NaN 0x7FC00000 when no operand is a NaN. FSR's exception flags are not set.
-///
-/// Division and square root are library sequences of DIV0.S, NEXP01.S, MADDN.S, MKDADJ.S, ADDEXP.S, ADDEXPM.S,
-/// DIVN.S, and their square root counterparts, whose intermediate values are not documented. They are modeled at the
-/// level of the sequence: MKDADJ.S fr, fs sets fr to fs / fr and MKSADJ.S fr, fs sets fr to the square root of fs, both
-/// correctly rounded; ADDEXPM.S copies; RECIP0.S and RSQRT0.S give 1 / fs and 1 / sqrt(fs); DIV0.S, SQRT0.S, NEXP01.S,
-/// ADDEXP.S, MADDN.S, and DIVN.S do nothing. The quotient or root that the libgcc sequences return is then the correctly
-/// rounded result, but the other registers those sequences write do not hold the values the hardware leaves in them.
+/// The single precision floating point unit. Arithmetic follows IEEE 754 with the rounding mode in FCR bits 1 and 0 (0 to nearest
+/// even, 1 toward zero, 2 toward +infinity, 3 toward -infinity), keeps subnormal numbers, and sets FSR's exception flags, which
+/// stay set until the program clears them; FCR's enable bits are kept but do nothing. A NaN result is a NaN operand made quiet (the
+/// addend of a multiply-add first, then ft, then fs), or the default NaN 0x7FC00000 when no operand is one. All as a Feather
+/// ESP32-S3 TFT gave it (tools/measurements/s3_float).
 /// </summary>
 public sealed partial class XtensaCpu
 {
@@ -27,35 +22,54 @@ public sealed partial class XtensaCpu
 
     int RoundingMode => (int)(userRegisters[FCR] & 3);
 
-    /// <summary>Rounds to single precision in the current rounding mode the exact value <paramref name="value"/> plus a
-    /// remainder far smaller than one unit in the last place of a double, whose sign is <paramref name="residual"/>.</summary>
+    // FSR's exception flags.
+    const uint Inexact = 1u << 7, Underflow = 1u << 8, Overflow = 1u << 9, DivideByZero = 1u << 10, Invalid = 1u << 11;
+
+    const double SmallestNormal = 1.1754943508222875e-38;
+
+    void Raise(uint flags) => userRegisters[FSR] |= flags;
+
+    static bool IsSignaling(uint bits) => IsNan(bits) && 0 == (bits & 0x0040_0000);
+
     uint Round(double value, int residual = 0)
     {
-        if (double.IsNaN(value) || double.IsInfinity(value)) return FromFloat((float)value);
+        uint result = Round(value, residual, RoundingMode, out uint flags);
+        if (0 != flags) Raise(flags);
+        return result;
+    }
+
+    /// <summary>Rounds to single precision the exact value <paramref name="value"/> plus a remainder far smaller than one unit in
+    /// the last place of a double, whose sign is <paramref name="residual"/>.</summary>
+    static uint Round(double value, int residual, int mode, out uint flags)
+    {
         float nearest = (float)value;
-        float below = (double)nearest > value ? MathF.BitDecrement(nearest) : nearest;
-        float above = (double)nearest < value ? MathF.BitIncrement(nearest) : nearest;
-        if ((double)below == value && 0 > residual) below = MathF.BitDecrement(below);
-        if ((double)above == value && 0 < residual) above = MathF.BitIncrement(above);
-        float result;
-        switch (RoundingMode)
+        flags = 0;
+        if ((0 == residual && (double)nearest == value) || !double.IsFinite(value)) return FromFloat(nearest);
+        flags = SmallestNormal > Math.Abs(value) ? Inexact | Underflow : Inexact;
+        float result = nearest;
+        if (0 != mode || 0 != residual)
         {
-            case 0:
-                result = nearest;
-                if (below != above && ((double)below + above) / 2 == value && 0 != residual)
-                    result = 0 < residual ? above : below;
-                break;
-            case 1:
-                result = 0 < value || (0 == value && 0 < residual) ? below : above;
-                if (float.IsInfinity(result)) result = 0 < value ? float.MaxValue : float.MinValue;
-                break;
-            case 2:
-                result = above;
-                break;
-            default:
-                result = below;
-                break;
+            float below = (double)nearest > value ? MathF.BitDecrement(nearest) : nearest;
+            float above = (double)nearest < value ? MathF.BitIncrement(nearest) : nearest;
+            if ((double)below == value && 0 > residual) below = MathF.BitDecrement(below);
+            if ((double)above == value && 0 < residual) above = MathF.BitIncrement(above);
+            switch (mode)
+            {
+                case 0:
+                    if (below != above && ((double)below + above) / 2 == value && 0 != residual) result = 0 < residual ? above : below;
+                    break;
+                case 1:
+                    result = 0 < value || (0 == value && 0 < residual) ? below : above;
+                    break;
+                case 2:
+                    result = above;
+                    break;
+                default:
+                    result = below;
+                    break;
+            }
         }
+        if (float.IsInfinity(nearest) || float.IsInfinity(result)) flags |= Overflow;
         return FromFloat(result);
     }
 
@@ -63,18 +77,64 @@ public sealed partial class XtensaCpu
 
     static uint Quiet(uint bits) => bits | 0x0040_0000;
 
-    uint Result(double value, uint a, uint b, int residual = 0)
+    /// <summary>The first operand that is a NaN, made quiet; a signaling one among them is an invalid operation.</summary>
+    uint NanOf(uint first, uint second)
     {
-        if (IsNan(a)) return Quiet(a);
-        if (IsNan(b)) return Quiet(b);
-        if (double.IsNaN(value)) return DefaultNan;
-        return Round(value, residual);
+        if (IsSignaling(first) || IsSignaling(second)) Raise(Invalid);
+        return Quiet(IsNan(first) ? first : second);
     }
 
-    uint Result(double value, uint a, uint b, uint c, int residual)
+    uint Add(uint a, uint b, uint sign)
     {
-        if (IsNan(a)) return Quiet(a);
-        return Result(value, b, c, residual);
+        if (IsNan(a) || IsNan(b)) return NanOf(b, a);
+        b ^= sign;
+        var (sum, residual) = TwoSum(ToFloat(a), ToFloat(b));
+        return Sum(sum, residual, 0 == (a | b));
+    }
+
+    /// <summary>Rounds a sum of numbers, none a NaN: opposite infinities are an invalid operation, and an exact zero is negative
+    /// only when both are, or when rounding toward -infinity and not both are +0.</summary>
+    uint Sum(double sum, int residual, bool ofPositiveZeros)
+    {
+        if (double.IsNaN(sum))
+        {
+            Raise(Invalid);
+            return DefaultNan;
+        }
+        return 0 == sum && 3 == RoundingMode && !ofPositiveZeros ? SignBit : Round(sum, residual);
+    }
+
+    uint Multiply(uint a, uint b)
+    {
+        if (IsNan(a) || IsNan(b)) return NanOf(b, a);
+        // The product of two singles is exact in a double.
+        double product = (double)ToFloat(a) * ToFloat(b);
+        if (!double.IsNaN(product)) return Round(product);
+        Raise(Invalid);
+        return DefaultNan;
+    }
+
+    uint MultiplyAdd(uint addend, uint a, uint b, uint sign)
+    {
+        double product = (double)ToFloat(a) * ToFloat(b);
+        if (IsNan(addend) || IsNan(a) || IsNan(b))
+        {
+            // Zero times infinity is invalid whatever the addend.
+            if (double.IsNaN(product) && !IsNan(a) && !IsNan(b)) Raise(Invalid);
+            if (IsSignaling(addend) || IsSignaling(a) || IsSignaling(b)) Raise(Invalid);
+            return Quiet(IsNan(addend) ? addend : IsNan(b) ? b : a);
+        }
+        if (0 != sign) product = -product;
+        var (sum, residual) = TwoSum(ToFloat(addend), product);
+        return Sum(sum, residual, 0 == addend && 0 == product && !double.IsNegative(product));
+    }
+
+    /// <summary>MADDN.S: a multiply-add that rounds to nearest whatever FCR says, and sets no flags.</summary>
+    uint MultiplyAddNearest(uint addend, uint a, uint b)
+    {
+        if (IsNan(addend) || IsNan(a) || IsNan(b)) return Quiet(IsNan(addend) ? addend : IsNan(b) ? b : a);
+        var (sum, residual) = TwoSum(ToFloat(addend), (double)ToFloat(a) * ToFloat(b));
+        return double.IsNaN(sum) ? DefaultNan : Round(sum, residual, 0, out _);
     }
 
     /// <summary>x + y as a double and the sign of the part of the exact sum that the double leaves out (Knuth's
@@ -88,9 +148,15 @@ public sealed partial class XtensaCpu
         return (sum, SignOf(error));
     }
 
+    /// <summary>A number too large for the integer, or a NaN, is an invalid operation, as is one that rounds below 0 for an
+    /// unsigned integer, which gets the signed integer's bits.</summary>
     uint ToInteger(uint bits, int scale, int rounding, bool unsigned)
     {
-        if (IsNan(bits)) return unsigned ? 0xFFFF_FFFF : 0x7FFF_FFFF;
+        if (IsNan(bits))
+        {
+            Raise(Invalid);
+            return unsigned ? 0xFFFF_FFFF : 0x7FFF_FFFF;
+        }
         double value = Math.ScaleB((double)ToFloat(bits), scale);
         double rounded = rounding switch
         {
@@ -99,17 +165,30 @@ public sealed partial class XtensaCpu
             2 => Math.Ceiling(value),
             _ => Math.Floor(value),
         };
-        if (unsigned && !(0 > ToFloat(bits)))
+        bool isUnsigned = unsigned && 0 <= rounded;
+        if ((isUnsigned ? 4294967295.0 : 2147483647.0) < rounded)
         {
-            if (4294967295.0 < rounded) return 0xFFFF_FFFF;
-            return (uint)rounded;
+            Raise(Invalid);
+            return isUnsigned ? 0xFFFF_FFFF : 0x7FFF_FFFF;
         }
-        if (2147483647.0 < rounded) return 0x7FFF_FFFF;
-        if (-2147483648.0 > rounded) return 0x8000_0000;
-        return (uint)(int)rounded;
+        if (-2147483648.0 > rounded)
+        {
+            Raise(Invalid);
+            return 0x8000_0000;
+        }
+        if (unsigned && !isUnsigned) Raise(Invalid);
+        else if (rounded != value) Raise(Inexact);
+        return isUnsigned ? (uint)rounded : (uint)(int)rounded;
     }
 
-    bool Unordered(uint a, uint b) => IsNan(a) || IsNan(b);
+    /// <summary>Whether an operand is a NaN. A signaling one is an invalid operation, and with <paramref name="ordered"/> (OLT.S
+    /// and OLE.S) a quiet one too.</summary>
+    bool Unordered(uint a, uint b, bool ordered = false)
+    {
+        if (!IsNan(a) && !IsNan(b)) return false;
+        if (ordered || IsSignaling(a) || IsSignaling(b)) Raise(Invalid);
+        return true;
+    }
 
     void ExecuteFloat(in XtensaInstruction i, uint pc)
     {
@@ -152,52 +231,22 @@ public sealed partial class XtensaCpu
                 SetAr(i.S, address + Ar(i.T));
                 break;
             }
-            case XtensaOp.ADD_S:
-            {
-                var (sum, residual) = TwoSum(ToFloat(fs), ToFloat(ft));
-                f[i.R] = Result(sum, fs, ft, residual);
-                break;
-            }
-            case XtensaOp.SUB_S:
-            {
-                var (sum, residual) = TwoSum(ToFloat(fs), -(double)ToFloat(ft));
-                f[i.R] = Result(sum, fs, ft, residual);
-                break;
-            }
-            case XtensaOp.MUL_S: f[i.R] = Result((double)ToFloat(fs) * ToFloat(ft), fs, ft); break;
-            case XtensaOp.MADD_S:
-            case XtensaOp.MSUB_S:
-            {
-                // The product of two singles is exact in a double.
-                double product = (double)ToFloat(fs) * ToFloat(ft);
-                var (sum, residual) = TwoSum(ToFloat(fr), XtensaOp.MADD_S == i.Op ? product : -product);
-                f[i.R] = Result(sum, fr, fs, ft, residual);
-                break;
-            }
-            case XtensaOp.MADDN_S: case XtensaOp.DIVN_S: case XtensaOp.DIV0_S: case XtensaOp.SQRT0_S:
-            case XtensaOp.NEXP01_S: case XtensaOp.ADDEXP_S:
-                break;
-            case XtensaOp.MKDADJ_S:
-            {
-                double dividend = ToFloat(fs);
-                double divisor = ToFloat(fr);
-                double quotient = dividend / divisor;
-                int residual = double.IsFinite(quotient) && 0 != divisor
-                    ? SignOf(Math.FusedMultiplyAdd(-quotient, divisor, dividend)) * SignOf(divisor) : 0;
-                f[i.R] = Result(quotient, fs, fr, residual);
-                break;
-            }
-            case XtensaOp.MKSADJ_S:
-            {
-                double value = ToFloat(fs);
-                double root = Math.Sqrt(value);
-                int residual = double.IsFinite(root) ? SignOf(Math.FusedMultiplyAdd(-root, root, value)) : 0;
-                f[i.R] = Result(root, fs, fs, residual);
-                break;
-            }
-            case XtensaOp.ADDEXPM_S: f[i.R] = fs; break;
-            case XtensaOp.RECIP0_S: f[i.R] = Result(1.0 / ToFloat(fs), fs, fs); break;
-            case XtensaOp.RSQRT0_S: f[i.R] = Result(1.0 / Math.Sqrt(ToFloat(fs)), fs, fs); break;
+            case XtensaOp.ADD_S: f[i.R] = Add(fs, ft, 0); break;
+            case XtensaOp.SUB_S: f[i.R] = Add(fs, ft, SignBit); break;
+            case XtensaOp.MUL_S: f[i.R] = Multiply(fs, ft); break;
+            case XtensaOp.MADD_S: f[i.R] = MultiplyAdd(fr, fs, ft, 0); break;
+            case XtensaOp.MSUB_S: f[i.R] = MultiplyAdd(fr, fs, ft, SignBit); break;
+            case XtensaOp.MADDN_S: f[i.R] = MultiplyAddNearest(fr, fs, ft); break;
+            case XtensaOp.DIV0_S: f[i.R] = FirstReciprocal(fs); break;
+            case XtensaOp.SQRT0_S: f[i.R] = FirstRoot(fs); break;
+            case XtensaOp.RECIP0_S: f[i.R] = ApproximateReciprocal(fs); break;
+            case XtensaOp.RSQRT0_S: f[i.R] = ApproximateRoot(fs); break;
+            case XtensaOp.NEXP01_S: f[i.R] = ScaleToOne(fs); break;
+            case XtensaOp.MKDADJ_S: f[i.R] = DivisionScale(fr, fs); break;
+            case XtensaOp.MKSADJ_S: f[i.R] = RootScale(fs); break;
+            case XtensaOp.ADDEXP_S: f[i.R] = AddExponent(fr, fs); break;
+            case XtensaOp.ADDEXPM_S: f[i.R] = AddExponent(fr, fs << 9); break;
+            case XtensaOp.DIVN_S: f[i.R] = FinishDivision(fr, fs, ft); break;
             case XtensaOp.ROUND_S: SetAr(i.R, ToInteger(fs, i.Imm, 0, false)); break;
             case XtensaOp.TRUNC_S: SetAr(i.R, ToInteger(fs, i.Imm, 1, false)); break;
             case XtensaOp.CEIL_S: SetAr(i.R, ToInteger(fs, i.Imm, 2, false)); break;
@@ -216,9 +265,9 @@ public sealed partial class XtensaCpu
             case XtensaOp.UN_S: SetBit(i.R, Unordered(fs, ft)); break;
             case XtensaOp.OEQ_S: SetBit(i.R, !Unordered(fs, ft) && ToFloat(fs) == ToFloat(ft)); break;
             case XtensaOp.UEQ_S: SetBit(i.R, Unordered(fs, ft) || ToFloat(fs) == ToFloat(ft)); break;
-            case XtensaOp.OLT_S: SetBit(i.R, !Unordered(fs, ft) && ToFloat(fs) < ToFloat(ft)); break;
+            case XtensaOp.OLT_S: SetBit(i.R, !Unordered(fs, ft, true) && ToFloat(fs) < ToFloat(ft)); break;
             case XtensaOp.ULT_S: SetBit(i.R, Unordered(fs, ft) || ToFloat(fs) < ToFloat(ft)); break;
-            case XtensaOp.OLE_S: SetBit(i.R, !Unordered(fs, ft) && ToFloat(fs) <= ToFloat(ft)); break;
+            case XtensaOp.OLE_S: SetBit(i.R, !Unordered(fs, ft, true) && ToFloat(fs) <= ToFloat(ft)); break;
             case XtensaOp.ULE_S: SetBit(i.R, Unordered(fs, ft) || ToFloat(fs) <= ToFloat(ft)); break;
             case XtensaOp.MOVEQZ_S: if (0 == Ar(i.T)) f[i.R] = fs; break;
             case XtensaOp.MOVNEZ_S: if (0 != Ar(i.T)) f[i.R] = fs; break;

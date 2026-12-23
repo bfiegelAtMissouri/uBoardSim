@@ -340,8 +340,7 @@ public sealed partial class XtensaCpu
     /// <summary>A user register as WUR writes it.</summary>
     public void WriteUser(int ur, uint value) => userRegisters[ur] = ur switch
     {
-        FCR => value & 0xFFFF_F07F,
-        FSR => value & 0x0000_0F80,
+        FCR or FSR => value,
         _ => HasPie ? MaskUser(ur, value) : value,
     };
 
