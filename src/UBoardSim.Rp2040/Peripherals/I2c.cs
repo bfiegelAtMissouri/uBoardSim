@@ -46,7 +46,7 @@ public sealed class I2cBus
 /// HCNT cycles more, and a STOP one more period and a rise. A target that does not acknowledge its address or a
 /// written byte aborts the transfer after that byte's acknowledge (TX_ABRT with the reason in IC_TX_ABRT_SOURCE, the
 /// transmit FIFO flushed, then a STOP). As a target, written bytes go to the receive FIFO (the controller waits while
-/// it is full) and a read raises RD_REQ and waits until software writes a byte. Interrupts, IC_STATUS, and the DMA
+/// it is full) and a read raises RD_REQ once and waits until software writes a byte. Interrupts, IC_STATUS, and the DMA
 /// requests follow the FIFO levels and the thresholds. 10-bit addressing and general calls are not modeled.
 /// </summary>
 public sealed class I2c : IRpDevice, IRpReadEffects
@@ -294,12 +294,17 @@ public sealed class I2c : IRpDevice, IRpReadEffects
     /// <summary>This controller as a target on its bus.</summary>
     sealed class TargetPort(I2c owner) : II2cTarget
     {
+        /// <summary>RD_REQ was raised for the byte the controller waits for: it rises once for each byte, however long
+        /// software takes to clear it and write the byte.</summary>
+        bool requested;
+
         public bool Start(int address, bool read)
         {
             if (!owner.Enabled || !owner.TargetMode || (owner.ownAddress & 0x7F) != address) return false;
             owner.raw |= owner.targetActive ? RestartDetected | StartDetected : StartDetected;
             owner.targetActive = true;
             owner.firstByte = true;
+            requested = false;
             return true;
         }
 
@@ -316,9 +321,11 @@ public sealed class I2c : IRpDevice, IRpReadEffects
             value = 0;
             if (0 == owner.transmit.Count)
             {
-                owner.raw |= ReadRequest;
+                if (!requested) owner.raw |= ReadRequest;
+                requested = true;
                 return I2cReply.Stretch;
             }
+            requested = false;
             value = (byte)owner.transmit.Dequeue();
             owner.raw |= RxDone;
             return I2cReply.Ack;
