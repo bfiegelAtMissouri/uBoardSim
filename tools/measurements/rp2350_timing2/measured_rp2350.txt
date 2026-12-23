@@ -1,0 +1,227 @@
+Raspberry Pi Pico 2 W (RP2350 A2), pico-sdk 2.3.1, rp2350_timing2.bin loaded with picotool, one repetition of the output:
+
+RP2350 timing 2, clk_sys 150000000 Hz, 1000 iterations from SRAM, SysTick cycles per loop total
+  0     2999  (empty body)
+  1     5001  ldr r2,[SCRATCH0]
+  2     7000  ldr r2,[SCRATCH0]; adds
+  3     8000  ldr r2,[SCRATCH0]; adds; adds
+  4     9000  ldr r2,[SCRATCH0]; adds; adds; adds
+  5    10000  ldr r2,[SCRATCH0]; adds; adds; adds; adds
+  6     6001  str r2,[SCRATCH0]
+  7     8000  str r2,[SCRATCH0]; adds
+  8     9000  str r2,[SCRATCH0]; adds; adds
+  9    10000  str r2,[SCRATCH0]; adds; adds; adds
+ 10    11000  str r2,[SCRATCH0]; adds; adds; adds; adds
+ 11     8001  ldr; ldr SCRATCH0
+ 12    11001  ldr; ldr; ldr SCRATCH0
+ 13    10001  str; str SCRATCH0
+ 14     5001  ldr SCRATCH0; nop
+ 15     8000  ldr SCRATCH0; adds r2 (used)
+ 16     6000  adds; ldr SCRATCH0
+ 17     8000  ldr SCRATCH0; b to next; adds
+ 18     7000  ldr SCRATCH0; ldr SRAM
+ 19     8000  str SCRATCH0; ldr SRAM
+ 20    25002  ldr ADC CS
+ 21    16001  ldr HSTX CSR
+ 22     4000  ldr DMA CH11 READ_ADDR
+ 23     4000  str DMA CH11 READ_ADDR
+ 24     4000  ldr PIO0 FSTAT
+ 25     4001  ldr USB RAM
+ 26     4000  str USB RAM
+ 27     4000  ldr SRAM4 word
+ 28     3999  adds r3,r3,#1
+ 29     3999  adds r3,r3,#1; nop
+ 30     3999  lsls r3,r3,#1
+ 31     3999  lsls r3,r3,#1; nop
+ 32     3999  uxtb r3,r2
+ 33     3999  uxtb r3,r2; nop
+ 34     3999  rev r3,r2
+ 35     3999  rev r3,r2; nop
+ 36     3999  mov r3,r2
+ 37     3999  mov r3,r2; nop
+ 38     3999  movs r3,#1
+ 39     3999  movs r3,#1; nop
+ 40     4000  add r3,r2 (high-register form)
+ 41     4000  add r3,r2 (high-register form); nop
+ 42     3999  cmp r2,#0
+ 43     3999  cmp r2,#0; nop
+ 44     3999  tst r2,r2
+ 45     3999  tst r2,r2; nop
+ 46     4999  muls r3,r2,r3
+ 47     4999  muls r3,r2,r3; nop
+ 48     4000  str r2,[r1]
+ 49     4000  str r2,[r1]; nop
+ 50     4000  ldrb r2,[r1]
+ 51     4000  ldrb r2,[r1]; nop
+ 52     3999  add.w r3,r3,#1
+ 53     4999  add.w r3,r3,#1; nop
+ 54     3999  movw r3,#1
+ 55     4999  movw r3,#1; nop
+ 56     3999  mul r3,r2,r2
+ 57     4999  mul r3,r2,r2; nop
+ 58     4000  ldr.w r2,[r1]
+ 59     5000  ldr.w r2,[r1]; nop
+ 60     4000  str.w r2,[r1]
+ 61     5000  str.w r2,[r1]; nop
+ 62     3999  vadd.f32 s0,s1,s2
+ 63     4999  vadd.f32 s0,s1,s2; nop
+ 64     4000  vldr s0,[r1]
+ 65     5000  vldr s0,[r1]; nop
+ 66     3999  nop.w
+ 67     4999  nop.w; nop
+ 68     3999  sev
+ 69     3999  sev; nop
+ 70     3999  yield
+ 71     3999  yield; nop
+ 72     4999  nop; nop.w
+ 73     4999  nop; adds r3,r3,#1
+ 74     4999  nop; ldr r2,[r1]
+ 75     3999  nop; cbz r2 (not taken)
+ 76     3999  nop; cbz r5 (taken, to next)
+ 77     3999  nop; cbnz r5 (not taken)
+ 78        5  nop; beq.w (not taken)
+ 79        3  nop; beq (not taken)
+ 80     4999  nop; yield
+ 81     6000  nop; dmb
+ 82     4999  nop; nop; nop; nop
+ 83     4999  adds; beq (not taken); nop; nop
+ 84     3999  beq.w (not taken)
+ 85     6000  cmp r2,#1; beq.w (taken, to next)
+ 86     5999  cmp r2,#1; beq (taken, to next)
+ 87     3999  cbnz r2 (taken, to next)
+ 88     4999  cmp r2,#0; it eq; muleq r3,r2,r3 (16-bit)
+ 89     4999  cmp r2,#0; it eq; mul not done
+ 90     5000  ldrex r2,[r1]; clrex
+ 91     3999  clrex
+ 92     4000  ldrex r2,[r1]
+ 93     6000  ldrex; strex r3,r2,[r1]
+ 94     4000  strex r3,r2,[r1] (fails)
+ 95     4000  lda r2,[r1]
+ 96     4000  stl r2,[r1]
+ 97     6000  ldaex; stlex
+ 98     4999  dmb
+ 99     4999  dsb
+100     4999  isb
+101     3999  mrs r2,apsr
+102     3999  mrs r2,primask
+103     3999  mrs r2,basepri
+104     3999  mrs r2,msp
+105     3999  msr apsr_nzcvq,r2
+106     3999  msr basepri,r2 (0)
+107     3999  msr primask,r5 (1)
+108     3999  mrs r2,control
+109     3999  cpsid i
+110     3999  smull r2,r3,r4,r5
+111     3999  umlal r2,r3,r4,r5
+112     3999  umaal r2,r3,r4,r5
+113     3999  smlad r2,r3,r4,r5
+114     3999  clz r2,r3
+115     3999  bfi r2,r3,#4,#8
+116     3999  ubfx r2,r3,#4,#8
+117     3999  ssat r2,#8,r3
+118     3999  uadd8 r2,r3,r4
+119     3999  add.w r2,r3,r4,lsl #3
+120     3999  lsl.w r2,r3,r5
+121     4999  movw; movt
+122     4000  ldr.w r2,[r1,r5,lsl #2]
+123     4000  ldr r2,[r1],#0 (post-indexed)
+124     4000  ldrsb.w r2,[r1]
+125     5000  ldr.w at [r1,#1] (unaligned word)
+126     4000  ldrh.w at [r1,#1] (unaligned, in a word)
+127     5000  ldrh.w at [r1,#3] (unaligned, across words)
+128     6000  str.w at [r1,#1] (unaligned word)
+129     5000  vldm r1,{s0-s1}
+130     7000  vldm r1,{s0-s3}
+131     5000  vstm r1,{s0-s1}
+132     7000  vstm r1,{s0-s3}
+133     5000  vldr d0,[r1]
+134     4000  vstr s0,[r1]
+135     4999  vmov r2,r3,s0,s1
+136     3999  vmov s0,s1,r2,r3
+137     4999  vmov r2,r3,d0
+138     3999  vmov s0,r2
+139     3999  vmov.f32 s0,s1
+140     3999  vfma.f32 s0,s1,s2
+141     3999  vmla.f32 s0,s1,s2
+142     6999  vfma s0; vfma s0 (dependent)
+143     4999  vmul s0; vadd s3,s0,s2
+144     3999  vcvt.s32.f32 s0,s1
+145     3999  vcvt.f32.u32 s0,s3
+146     3999  vcmp.f32 s1,s2
+147     5999  vcmp; vmrs apsr_nzcv,fpscr
+148     3999  vmrs r2,fpscr
+149     3999  vmsr fpscr,r6
+150     3999  vabs.f32 s0,s1
+151     5999  vadd; vmov r2,s0
+152    17999  vdiv s0; vmov.f32 s0,s1 (same register)
+153    17999  vdiv s0; vadd s3,s1,s2 (independent)
+154    27989  vdiv s0; vdiv s3
+155    18999  vdiv s0; vmrs r2,fpscr
+156    18999  vdiv s0; vstr s0,[r1]
+157    23999  vdiv; 20 adds
+158     7000  push {r4}; pop {r4}; adds r4
+159     7000  ldrd r2,r3,[r1]; adds r3
+160     6000  ldrd r2,r3,[r1]; adds r2
+161     9000  ldm r1,{r2-r5}; adds r5
+162     8000  ldm r1,{r2-r5}; adds r2
+163     7000  ldr; ldr; adds r3 (the later)
+164     6000  ldr; ldr; adds r2 (the earlier)
+165     6000  ldr r2; adds r2; nop
+166     6999  muls r2; muls r2 (dependent)
+167     5999  mul r2; adds r2
+168     5999  umull r2,r3; adds r3
+169     4999  mla r2; mla r2 (accumulating)
+170     4999  add.w r2,r3,r4,lsl #3; adds r2
+171     6000  ldr r2,[r1]; add.w r2,r3,r2,lsl #3
+172     7998  ldr r2,[r1]; str r3,[r2] ([r1] = r1)
+173     4999  adds r2; ldr r3,[r2] (address just computed)
+174     7001  tbb [pc,r2] (r2 = 0, to next)
+175     7001  tbh [pc,r2,lsl #1] (r2 = 0, to next)
+176    11999  bl f; f: push {r4, lr}; pop {r4, pc}
+UDIV, 16 in a row; columns are divisors: 0 1 2 3 5 7 8 f 10 55 ff 100 1234 ffff 10000 123456 ffffff 12345678 7fffffff 80000000 ffffff9c ffffffff
+       0 17 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       1 17 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       2 17 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       3 17 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       5 17 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       7 17 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       8 17 65 65 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+       f 17 65 65 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+      10 17 81 65 65 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33
+      55 17 81 81 81 81 81 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33
+      ff 17 81 81 81 81 81 81 81 65 65 65 33 33 33 33 33 33 33 33 33 33 33
+     100 17 97 81 81 81 81 81 81 81 65 65 65 33 33 33 33 33 33 33 33 33 33
+    1234 17 113 97 97 97 97 97 97 97 81 81 81 65 33 33 33 33 33 33 33 33 33
+    ffff 17 113 113 113 113 113 113 113 97 97 97 81 65 65 33 33 33 33 33 33 33 33
+   10000 17 129 113 113 113 113 113 113 113 97 97 97 81 65 65 33 33 33 33 33 33 33
+  123456 17 145 129 129 129 129 129 129 129 113 113 113 97 81 81 65 33 33 33 33 33 33
+  ffffff 17 145 145 145 145 145 145 145 129 129 129 113 97 97 81 65 65 33 33 33 33 33
+12345678 17 177 161 161 161 161 161 161 161 145 145 145 129 113 113 97 81 65 33 33 33 33
+7fffffff 17 177 177 177 177 177 161 161 161 161 145 145 129 113 113 97 81 65 65 33 33 33
+80000000 17 177 177 177 177 177 177 177 161 161 161 145 129 129 113 97 97 65 65 65 65 65
+ffffff9c 17 177 177 177 177 177 177 177 161 161 161 145 129 129 113 97 97 65 65 65 65 65
+ffffffff 17 177 177 177 177 177 177 177 161 161 161 145 129 129 113 97 97 65 65 65 65 65
+SDIV, 16 in a row; columns are divisors: 0 1 2 3 5 7 8 f 10 55 ff 100 1234 ffff 10000 123456 ffffff 12345678 7fffffff 80000000 ffffff9c ffffffff
+       0 17 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+       1 17 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+       2 17 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+       3 17 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+       5 17 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+       7 17 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+       8 17 65 65 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 81
+       f 17 65 65 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 33 81
+      10 17 81 65 65 65 65 65 65 65 33 33 33 33 33 33 33 33 33 33 33 33 81
+      55 17 81 81 81 81 81 65 65 65 65 33 33 33 33 33 33 33 33 33 33 65 81
+      ff 17 81 81 81 81 81 81 81 65 65 65 33 33 33 33 33 33 33 33 33 65 97
+     100 17 97 81 81 81 81 81 81 81 65 65 65 33 33 33 33 33 33 33 33 65 97
+    1234 17 113 97 97 97 97 97 97 97 81 81 81 65 33 33 33 33 33 33 33 81 113
+    ffff 17 113 113 113 113 113 113 113 97 97 97 81 65 65 33 33 33 33 33 33 97 129
+   10000 17 129 113 113 113 113 113 113 113 97 97 97 81 65 65 33 33 33 33 33 97 129
+  123456 17 145 129 129 129 129 129 129 129 113 113 113 97 81 81 65 33 33 33 33 113 145
+  ffffff 17 145 145 145 145 145 145 145 129 129 129 113 97 97 81 65 65 33 33 33 129 161
+12345678 17 177 161 161 161 161 161 161 161 145 145 145 129 113 113 97 81 65 33 33 145 177
+7fffffff 17 177 177 177 177 177 161 161 161 161 145 145 129 113 113 97 81 65 65 65 161 177
+80000000 17 177 177 177 177 177 177 177 161 161 161 145 129 129 113 97 97 65 65 65 161 177
+ffffff9c 17 81 81 81 81 81 65 65 65 65 33 33 33 33 33 33 33 33 33 33 65 81
+ffffffff 17 65 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 65
+== end

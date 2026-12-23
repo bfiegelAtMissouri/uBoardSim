@@ -517,15 +517,4 @@ public class Rp2350Tests
         Assert.Equal(0u, bus.Read32(0x400D_8008));
         Assert.Equal(0x1234_5678u, bus.Read32(0x400D_800C));
     }
-
-    [Fact(DisplayName = "RP2350: a core's access to an APB peripheral waits 1 cycle for a read and 2 for a write; SRAM and SIO none")]
-    public void ApbWaitStates()
-    {
-        var bus = new CoreBus(new Rp2350Chip().Bus, 0);
-        Assert.Equal(1, bus.AccessWaitCycles(0x400B_0028, false));     // TIMER0 TIMERAWL
-        Assert.Equal(2, bus.AccessWaitCycles(0x400D_800C, true));      // WATCHDOG SCRATCH0
-        Assert.Equal(0, bus.AccessWaitCycles(0x2000_0000, false));
-        Assert.Equal(0, bus.AccessWaitCycles(0x2008_0100, true));      // SRAM8
-        Assert.Equal(0, bus.AccessWaitCycles(0xD000_0004, false));     // SIO GPIO_IN
-    }
 }

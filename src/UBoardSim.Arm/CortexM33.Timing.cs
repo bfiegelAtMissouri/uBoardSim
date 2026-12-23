@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: Armv8-M Architecture Reference Manual (DDI 0553), chapter C2 (the encodings, for the registers each
-// instruction reads); the timing rules are fitted to measurements on an RP2350 (tools/measurements/rp2350_timing).
+// instruction reads); the timing rules are fitted to measurements on an RP2350 (tools/measurements/rp2350_timing and
+// rp2350_timing2).
 
 using System.Numerics;
 
@@ -13,21 +14,40 @@ public sealed partial class CortexM33
     /// </summary>
     const int FloatingDivideLatency = 15;
 
-    /// <summary>Cycles from the issue of a VDIV or VSQRT until another can issue.</summary>
+    /// <summary>Cycles from the issue of a VDIV or VSQRT until another floating-point operation or move can issue.
+    /// </summary>
     const int FloatingDivideOccupancy = 14;
 
-    /// <summary>For each core register, the first cycle an instruction can read it: a load's or a division's result
-    /// arrives one cycle after the instruction's last cycle.</summary>
+    /// <summary>Cycles from the issue of a floating-point operation to the first cycle a move to a core register can
+    /// read its result, and VMRS the flags of a comparison.</summary>
+    const int SingleToCoreLatency = 2;
+
+    /// <summary>Cycles from the issue of VFMA, VFMS, VFNMA, VFNMS, VMLA, VMLS, VNMLA, or VNMLS to the first cycle any
+    /// instruction can read its result.</summary>
+    const int MultiplyAddLatency = 3;
+
+    /// <summary>A taken branch that issues within this many cycles of the end of an access with wait states takes a cycle
+    /// less.</summary>
+    const int BranchOverlapCycles = 1;
+
+    /// <summary>For each core register, the first cycle an instruction can read it: the result of a load, a division,
+    /// or a 32-bit multiplication arrives one cycle after the instruction's last cycle.</summary>
     readonly ulong[] registerReady = new ulong[16];
     ulong latestRegisterReady;
 
-    /// <summary>For each single-precision register, the first cycle an instruction can read it (VDIV and VSQRT).
-    /// </summary>
-    readonly ulong[] singleReady = new ulong[32];
+    /// <summary>For each single-precision register, the first cycle a floating-point instruction can read it, and the
+    /// first cycle a move to a core register can.</summary>
+    readonly ulong[] singleReady = new ulong[32], singleReadyForCore = new ulong[32];
     ulong latestSingleReady;
 
-    /// <summary>The first cycle a VDIV or VSQRT can issue.</summary>
+    /// <summary>The first cycle a floating-point operation or move can issue after a VDIV or VSQRT.</summary>
     ulong floatingDividerFree;
+
+    /// <summary>The first cycle VMRS can read the flags of the last comparison.</summary>
+    ulong floatingFlagsReady;
+
+    /// <summary>The cycle after the last access with wait states.</summary>
+    ulong slowAccessEnd;
 
     /// <summary>The core registers the instruction being run loads (or divides into), whose values arrive late.
     /// </summary>
@@ -36,11 +56,21 @@ public sealed partial class CortexM33
     /// <summary>The single-precision register a VDIV or VSQRT being run writes, or -1.</summary>
     int floatingDivideDestination = -1;
 
+    /// <summary>The single-precision register any other floating-point operation being run writes, or -1, and the cycles
+    /// from its issue until a floating-point instruction can read it.</summary>
+    int singleResult = -1, singleResultLatency;
+
+    /// <summary>The instruction being run is VCMP or VCMPE.</summary>
+    bool comparesSingles;
+
     /// <summary>Bus wait cycles of the data accesses of the instruction being run.</summary>
     int accessWaitCycles;
 
-    /// <summary>The last instruction can be the first of a dual-issued pair: a 16-bit instruction that took one cycle,
-    /// did not change the flow, and was not itself the second of a pair.</summary>
+    /// <summary>The bus transfers beyond the first that the instruction's unaligned access takes, a cycle each.</summary>
+    int extraTransfers;
+
+    /// <summary>The last instruction can be the first of a dual-issued pair: a 16-bit instruction that did
+    /// not change the flow and was not itself the second of a pair.</summary>
     bool mayPairNext;
 
     /// <summary>The instruction being run wrote PC: a taken branch, a load or ALU write to PC, or an exception entry or
@@ -55,8 +85,8 @@ public sealed partial class CortexM33
     void ForgetPairing() => mayPairNext = false;
 
     /// <summary>The cycles the instruction waits before it issues: for a core register it reads early (an operand or
-    /// an address, not the data of a store) whose load or division result has not arrived, for a single-precision
-    /// register it reads or writes that a VDIV or VSQRT has not written yet, and for the floating-point divider.
+    /// an address, not the data of a store or the accumulator of a multiplication) whose late result has not arrived,
+    /// for a single-precision register it reads whose result has not arrived, and for the floating-point divider.
     /// </summary>
     int IssueStall(bool wide, ushort first, ushort second)
     {
@@ -67,15 +97,20 @@ public sealed partial class CortexM33
             uint reads = (wide ? CoreReads32(first, second) : CoreReads16(first)) & 0x7FFF;
             for (; 0 != reads; reads &= reads - 1) ready = Math.Max(ready, registerReady[BitOperations.TrailingZeroCount(reads)]);
         }
-        if (wide && (latestSingleReady > now || floatingDividerFree > now) && IsFloatingPoint(first, second))
+        if (wide && latestSingleReady > now && IsFloatingPoint(first, second))
         {
-            // A write to a register a VDIV or VSQRT has yet to write waits too, so that the results arrive in order;
-            // another VDIV or VSQRT is kept in order by the divider instead (measured: 14 cycles between two VDIVs to
-            // the same register).
-            bool divide = IsFloatingDivide(first, second);
-            uint used = SingleReads(first, second) | (divide ? 0 : SingleWrites(first, second));
-            for (; 0 != used; used &= used - 1) ready = Math.Max(ready, singleReady[BitOperations.TrailingZeroCount(used)]);
-            if (divide) ready = Math.Max(ready, floatingDividerFree);
+            bool loadOrStore = 0xEC00 == (first & 0xFE00) && 0xEC40 != (first & 0xFFE0) || 0xED00 == (first & 0xFF00);
+            if (!loadOrStore) ready = Math.Max(ready, floatingDividerFree);
+            // VMRS waits for a comparison's flags and for a division.
+            if (0xEEF1 == first && 0 != (second & 0x10))
+            {
+                ready = Math.Max(ready, floatingFlagsReady);
+                if (floatingDividerFree > now) ready = Math.Max(ready, floatingDividerFree + FloatingDivideLatency - FloatingDivideOccupancy);
+            }
+            bool toCore = 0xEE10 == (first & 0xFF10) && 0 != (second & 0x10) || 0xEC50 == (first & 0xFFF0);
+            var arrival = toCore ? singleReadyForCore : singleReady;
+            for (uint used = SingleReads(first, second); 0 != used; used &= used - 1)
+                ready = Math.Max(ready, arrival[BitOperations.TrailingZeroCount(used)]);
         }
         return (int)(ready - now);
     }
@@ -93,9 +128,21 @@ public sealed partial class CortexM33
         }
         if (0 <= floatingDivideDestination)
         {
-            singleReady[floatingDivideDestination] = issue + FloatingDivideLatency;
+            singleReady[floatingDivideDestination] = singleReadyForCore[floatingDivideDestination] = issue + FloatingDivideLatency;
             latestSingleReady = Math.Max(latestSingleReady, issue + FloatingDivideLatency);
             floatingDividerFree = issue + FloatingDivideOccupancy;
+        }
+        else if (0 <= singleResult || comparesSingles)
+        {
+            ulong forCore = issue + SingleToCoreLatency;
+            if (comparesSingles) floatingFlagsReady = forCore;
+            else
+            {
+                singleReady[singleResult] = issue + (ulong)singleResultLatency;
+                singleReadyForCore[singleResult] = Math.Max(forCore, singleReady[singleResult]);
+                forCore = singleReadyForCore[singleResult];
+            }
+            latestSingleReady = Math.Max(latestSingleReady, forCore);
         }
     }
 
@@ -189,7 +236,8 @@ public sealed partial class CortexM33
     }
 
     /// <summary>The core registers a 32-bit instruction reads before it executes. A store's data registers are read
-    /// late and are left out; PC may be included and is masked by the caller.</summary>
+    /// late and are left out, and so is a multiplication's accumulator; PC may be included and is masked by the caller.
+    /// </summary>
     static uint CoreReads32(ushort first, ushort second)
     {
         uint op1 = (uint)(first >> 11) & 3, op2 = (uint)(first >> 4) & 0x7F;
@@ -226,13 +274,8 @@ public sealed partial class CortexM33
                     return Bit(rn) | (registerOffset ? Bit(rm) : 0);
                 }
                 if (0x20 == (op2 & 0x70)) return Bit(rn) | Bit(rm);
-                if (0x30 == (op2 & 0x78)) return Bit(rn) | Bit(rm) | Bit(rt);
-                if (0x38 == (op2 & 0x78))
-                {
-                    // SMLAL, UMLAL, UMAAL, SMLALxy, SMLALD, and SMLSLD (op1 4 to 6) also read RdLo and RdHi.
-                    bool accumulates = 4 <= ((first >> 4) & 7);
-                    return Bit(rn) | Bit(rm) | (accumulates ? Bit(rt) | Bit(rd) : 0);
-                }
+                if (0x30 == (op2 & 0x78)) return Bit(rn) | Bit(rm);
+                if (0x38 == (op2 & 0x78)) return Bit(rn) | Bit(rm);
                 return 0;
         }
     }
@@ -351,51 +394,6 @@ public sealed partial class CortexM33
         return 0;
     }
 
-    /// <summary>The single-precision registers a floating-point instruction writes (a double's two halves for the
-    /// double-precision loads and moves).</summary>
-    static uint SingleWrites(ushort first, ushort second)
-    {
-        bool doublePrecision = 0 != (second & 0x100);
-        int singleD = SingleD(first, second), singleM = SingleM(second);
-        int doubleD = ((first >> 6) & 1) << 4 | ((second >> 12) & 15), doubleM = ((second >> 5) & 1) << 4 | (second & 15);
-        if (0xEC00 == (first & 0xFE00) || 0xED00 == (first & 0xFF00))
-        {
-            if (0xEC40 == (first & 0xFFE0))
-            {
-                // VMOV of two core registers to two singles or a double.
-                if (0 != (first & 0x10)) return 0;
-                return Range(doublePrecision ? 2 * doubleM : singleM, 2);
-            }
-            // VLDR, VLDM, and VPOP write the registers they load.
-            if (0 == (first & 0x10)) return 0;
-            int firstRegister = doublePrecision ? 2 * doubleD : singleD;
-            bool index = 0 != (first & 0x100), writeBack = 0 != (first & 0x20);
-            int count = index && !writeBack ? (doublePrecision ? 2 : 1) : second & 0xFF;
-            return Range(firstRegister, count);
-        }
-        if (0xEE00 == (first & 0xFF00))
-        {
-            if (0 != (second & 0x10))
-            {
-                // VMOV from a core register to a single, or to half a double.
-                if (0 != (first & 0x10)) return 0;
-                int coprocessor = (second >> 8) & 15;
-                if (10 == coprocessor && 0xEE00 == (first & 0xFFF0)) return Bit(SingleN(first, second));
-                if (11 == coprocessor && 0xEE00 == (first & 0xFF90) && 0 == (second & 0x6F))
-                    return Bit(2 * (((second >> 7) & 1) << 4 | (first & 15)) + ((first >> 5) & 1));
-                return 0;
-            }
-            if (doublePrecision) return 0;
-            uint opc1 = (uint)((first >> 4) & 3) | (uint)((first >> 7) & 1) << 2;
-            uint opc2 = (uint)first & 15, opc3 = (uint)(second >> 6) & 3;
-            // VCMP and VCMPE write only FPSCR.
-            if (7 == opc1 && 1 == (opc3 & 1) && (4 == opc2 || 5 == opc2)) return 0;
-            return Bit(singleD);
-        }
-        if (0xFE00 == (first & 0xFF00)) return Bit(singleD);
-        return 0;
-    }
-
     static uint Range(int start, int count)
     {
         if (0 >= count || 32 <= start) return 0;
@@ -403,15 +401,19 @@ public sealed partial class CortexM33
         return (32 == end ? 0xFFFF_FFFFu : (1u << end) - 1) & ~((1u << start) - 1);
     }
 
-    /// <summary>Division takes 2 cycles when the divisor has more significant bits than the dividend, otherwise
-    /// 3 + ceil((d + 1) / 4), where d is the dividend's significant bits less the divisor's (4 to 11 cycles). The
-    /// operands are magnitudes; division by zero takes 2.</summary>
-    static int DivideCycles(uint dividend, uint divisor)
+    /// <summary>The significant bits of a signed divisor as the divider's early termination counts them: below its sign
+    /// bits, so none for -1 and 7 for -100.</summary>
+    static int SignedDivisorBits(uint divisor) => 32 - BitOperations.LeadingZeroCount(0 != (divisor & 0x8000_0000) ? ~divisor : divisor);
+
+    static int SignificantBits(uint value) => 32 - BitOperations.LeadingZeroCount(value);
+
+    /// <summary>Division takes 1 cycle by zero, 2 cycles when the divisor has more significant bits than the dividend, and
+    /// otherwise 4 + d / 4 (at most 11), where d is the dividend's significant bits less the divisor's.</summary>
+    static int DivideCycles(uint divisor, int dividendBits, int divisorBits)
     {
-        if (0 == divisor) return 2;
-        int difference = BitOperations.LeadingZeroCount(divisor) - BitOperations.LeadingZeroCount(dividend);
-        if (0 > difference) return 2;
-        return 3 + (difference + 4) / 4;
+        if (0 == divisor) return 1;
+        int difference = dividendBits - divisorBits;
+        return 0 > difference ? 2 : Math.Min(11, 4 + difference / 4);
     }
 
     static uint Magnitude(uint value) => 0 != (value & 0x8000_0000) ? 0u - value : value;

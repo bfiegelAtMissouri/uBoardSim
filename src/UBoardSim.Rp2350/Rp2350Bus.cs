@@ -36,6 +36,9 @@ public sealed class Rp2350Bus
     public Qmi Qmi { get; }
     public Otp Otp { get; }
     public Sio Sio { get; }
+
+    /// <summary>BUSCTRL.</summary>
+    public BusControl Control { get; } = new();
     readonly Dictionary<uint, IRpDevice> devices = [];
 
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
@@ -263,10 +266,49 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
     public CoreExecutionControl? Watcher { get; init; }
 
-    /// <summary>The APB peripherals (0x40000000 to 0x4FFFFFFF) take 1 more cycle for a core's read and 2 more for a
-    /// write, as measured from SRAM on TIMER0 and WATCHDOG (tools/measurements/rp2350_timing); SRAM, SIO, and the other
-    /// regions take none.</summary>
-    public int AccessWaitCycles(uint address, bool write) => 0x4 == address >> 28 ? (write ? 2 : 1) : 0;
+    /// <summary>The clocks, for the wait states of the peripherals in another clock domain; null takes each at clk_sys.
+    /// </summary>
+    public Clocks? Clocks { get; init; }
+
+    /// <summary>The wait states of a core's access, as measured on a Pico 2 W from SRAM (tools/measurements/rp2350_bus):
+    /// an APB read takes 3 cycles and a write 4, an atomic write to a UART, SPI, or I2C register 6, and a read of the USB
+    /// RAM 2. ADC, HSTX_CTRL, POWMAN, and OTP registers and the OTP's data windows are behind asynchronous crossings
+    /// whose time follows their clocks. SRAM, SIO, and the other regions take none.</summary>
+    public int AccessWaitCycles(uint address, bool write)
+    {
+        int cycles = (address >> 28) switch
+        {
+            0x4 => ApbCycles(address, write) - 1,
+            0x5 => !write && 0x5010_0000 == (address & 0xFFFF_0000) ? 1 : 0,
+            _ => 0,
+        };
+        if (bus.Control.Counting && BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, cycles);
+        return cycles;
+    }
+
+    int ApbCycles(uint address, bool write)
+    {
+        const uint blockMask = 0xFFFF_8000, uart0 = 0x4007_0000, adc = 0x400A_0000, hstx = 0x400C_0000,
+            powman = 0x4010_0000, otp = 0x4012_0000, otpData = 0x4013_0000, otpDataHigh = 0x4013_8000;
+        const int readCycles = 3, writeCycles = 4, atomicCycles = 6;
+        switch (address & blockMask)
+        {
+            case adc: return CrossingCycles(0, 8, Clocks?.AdcHz);
+            case hstx: return CrossingCycles(write ? 11 : 10, 4, Clocks?.HstxHz);
+            case powman: case otp: return CrossingCycles(0, 8, Clocks?.ReferenceHz);
+            case otpData: case otpDataHigh: return CrossingCycles(0, 14, Clocks?.ReferenceHz);
+        }
+        if (!write) return readCycles;
+        return uart0 <= address && adc > address && 0 != (address & 0x3000) ? atomicCycles : writeCycles;
+    }
+
+    /// <summary>The time of an access through a crossing into another clock domain, in cycles of clk_sys. A clock that
+    /// does not run counts as clk_sys, where the chip's access would never end.</summary>
+    int CrossingCycles(int systemCycles, int otherCycles, ulong? otherHz)
+    {
+        double ratio = otherHz is ulong hz and not 0 ? (double)Clocks!.SystemHz / hz : 1;
+        return systemCycles + (int)Math.Round(otherCycles * ratio, MidpointRounding.AwayFromZero);
+    }
 
     public byte Read8(uint address)
     {
@@ -304,5 +346,16 @@ public sealed class CoreBus(Rp2350Bus bus, int core) : IArmBus
         bus.Write32(core, address, value);
     }
 
-    public ushort Fetch16(uint address) => bus.Read16(core, address);
+    uint countedWord = uint.MaxValue;
+
+    public ushort Fetch16(uint address)
+    {
+        // The core fetches 32-bit words.
+        if (bus.Control.Counting && countedWord != address >> 2)
+        {
+            countedWord = address >> 2;
+            if (BusControl.Port(core, address) is BusPort port) bus.Control.Count(port, 0);
+        }
+        return bus.Read16(core, address);
+    }
 }

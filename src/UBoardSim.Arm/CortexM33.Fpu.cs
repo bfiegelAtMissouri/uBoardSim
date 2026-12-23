@@ -348,7 +348,7 @@ public sealed partial class CortexM33
                     s[index] = r[rt];
                     s[index + 1] = r[rt2];
                 }
-                return 2;
+                return 0 != (first & 0x10) ? 2 : 1;
             }
             return LoadStoreExtension(address, first, second, doublePrecision ? 2 * doubleD : singleD, doublePrecision);
         }
@@ -360,6 +360,8 @@ public sealed partial class CortexM33
         uint opc2 = (uint)first & 15, opc3 = (uint)(second >> 6) & 3;
         bool op = 0 != (opc3 & 1);
         uint sd = s[singleD], sn = s[singleN], sm = s[singleM];
+        singleResult = singleD;
+        singleResultLatency = 0 == opc1 || 1 == opc1 || 5 == opc1 || 6 == opc1 ? MultiplyAddLatency : 1;
         switch (opc1)
         {
             case 0:
@@ -436,9 +438,11 @@ public sealed partial class CortexM33
                 return 1;
             }
             case 4:
+                comparesSingles = true;
                 Compare(s[singleD], sm, opBit);
                 return 1;
             case 5:
+                comparesSingles = true;
                 Compare(s[singleD], 0, opBit);
                 return 1;
             case 6:

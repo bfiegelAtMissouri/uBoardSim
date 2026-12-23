@@ -210,7 +210,7 @@ public class CortexM33Tests
     [InlineData("ldr r2; adds r2 (use at distance 1)", "0A680132", new[] { 1, 2 })]
     [InlineData("ldr r2; nop (pairs); adds r2: still the next cycle", "0A6800BF0132", new[] { 1, 0, 2 })]
     [InlineData("ldr r2; nop; nop; adds r2: no wait", "0A6800BF00BF0132", new[] { 1, 0, 1, 1 })]
-    [InlineData("ldr r2; ldr r3, [r2] (address); ldr r4; str r4 (store data is read late)", "0A6813680C684C60", new[] { 1, 2, 1, 1 })]
+    [InlineData("ldr r2; ldr r3, [r2] (address, across a word); ldr r4; str r4 (store data is read late)", "0A6813680C684C60", new[] { 1, 3, 1, 1 })]
     [InlineData("ldm.w 4; stm.w 4; ldrd; strd; push 4; pop 4", "91E83C0081E83C00D1E90023C1E90023F0B4F0BC", new[] { 4, 4, 2, 2, 4, 4 })]
     public void LoadStoreTiming(string description, string code, int[] expected)
     {
@@ -231,14 +231,14 @@ public class CortexM33Tests
     public void MultiplyTiming() =>
         Assert.Equal([1, 2, 1, 1, 1], StepCycles("03235A4303FB04F203FB0422A4FB0523", 0, 5));
 
-    [Theory(DisplayName = "Cortex-M33 timing: UDIV and SDIV take 2 cycles, or 3 + ceil((d + 1) / 4) for d the difference in significant bits")]
+    [Theory(DisplayName = "Cortex-M33 timing: UDIV and SDIV take 1 cycle by zero, 2, or 4 + d / 4 for d the difference in significant bits")]
     [InlineData(100u, 7u, false, 5)]
     [InlineData(7u, 100u, false, 2)]
     [InlineData(0xFFFF_FFFFu, 1u, false, 11)]
     [InlineData(0xFFFF_FFFFu, 3u, false, 11)]
     [InlineData(0xFFFF_FFFFu, 0x1_0000u, false, 7)]
     [InlineData(0xFFFF_FF9Cu, 7u, true, 5)]
-    [InlineData(5u, 0u, false, 2)]
+    [InlineData(5u, 0u, false, 1)]
     public void DivideTiming(uint dividend, uint divisor, bool signed, int expected)
     {
         string code = signed ? "93FBF4F2" : "B3FBF4F2";
@@ -261,9 +261,9 @@ public class CortexM33Tests
     public void FloatingPointTiming()
     {
         // Setup: CPACR full access to CP10 and CP11; s1 = 1.5, s2 = 2.25. Then vdiv s0; vmov r2, s0 (waits);
-        // vsqrt s3; vsqrt s0 (waits for the divider); vadd; vldr s5; vadd reading s5 (no wait).
+        // vsqrt s3; vsqrt s0 (waits for the divider); vadd (waits for the divider); vldr s5; vadd reading s5 (no wait).
         string code = "0B484FF470010160F7EE080AB0EE021A80EE810A10EE102AF1EEE01AB1EEE00A30EE812AD6ED002A32EE813AFEE7000088ED00E0";
-        Assert.Equal([1, 15, 1, 14, 1, 1, 1], StepCycles(code, 5, 7));
+        Assert.Equal([1, 15, 1, 14, 14, 1, 1], StepCycles(code, 5, 7));
     }
 
     [Fact(DisplayName = "Cortex-M33 timing: the bus's wait states add to a load's and a store's cycles")]

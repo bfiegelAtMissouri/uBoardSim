@@ -17,26 +17,30 @@ namespace UBoardSim.Arm;
 /// to the chip's <see cref="IArmCoprocessor"/>s. The MPU and SAU registers are memory: accesses are not checked, and
 /// there is no non-secure state.
 /// <para>
-/// Cycles follow measurements on an RP2350 running from SRAM (tools/measurements/rp2350_timing; the Cortex-M33 manual
-/// does not list instruction timing). An instruction takes 1 cycle, except: a taken branch (B, B&lt;c&gt;, CBZ, CBNZ,
-/// BL, BX, BLX, and a write to PC by MOV or ADD) takes 2; a load to PC (LDR, POP, or LDM with PC) takes 3 more than its
-/// load; LDRD and STRD take 2; LDM, STM, PUSH, POP, VLDM, and VSTM take 1 per register; 16-bit MULS takes 2; UDIV and
-/// SDIV take 2 when the divisor's magnitude has more significant bits than the dividend's, otherwise
-/// 3 + ceil((d + 1) / 4), d being the difference in significant bits (at most 11). A data access to a region the bus
-/// gives wait states (on the RP2350, APB: 1 for a read, 2 for a write) adds them.
+/// Cycles follow measurements on an RP2350 running from SRAM (tools/measurements/rp2350_timing and rp2350_timing2; the
+/// Cortex-M33 manual does not list instruction timing). An instruction takes 1 cycle, except: a taken branch (B,
+/// B&lt;c&gt;, CBZ, CBNZ, BL, BX, BLX, and a write to PC by MOV or ADD) takes 2; TBB and TBH take 4; a load to PC (LDR,
+/// POP, or LDM with PC) takes 3 more than its load; LDRD, STRD, a STREX that stores, VMOV of two registers to the core,
+/// DMB, DSB, ISB, and 16-bit MULS take 2; LDM, STM, PUSH, POP, VLDM, and VSTM take 1 per register; an unaligned load that
+/// crosses a word takes 1 more, and an unaligned store 1 more for each transfer beyond the first; UDIV and SDIV take 1
+/// by zero, 2 when the divisor has more significant bits than the dividend, otherwise 4 + d / 4 (at most 11), d being the
+/// difference in significant bits. A data access to a region the bus gives wait states adds them, and a taken branch
+/// that issues within a cycle of the end of such an access takes 1 less.
 /// </para>
 /// <para>
-/// The result of a load to a core register, or of UDIV or SDIV, can be read from the cycle after the instruction's
-/// last: an instruction that reads it earlier, as an operand or an address, waits (the data of a store is read late and
-/// does not). Loads to the floating-point registers do not delay their results. VDIV and VSQRT issue in 1 cycle; an
-/// instruction can read the result 15 cycles after issue, and the next VDIV or VSQRT can issue 14 cycles after it. Any
-/// other floating-point instruction that writes a register a VDIV or VSQRT has yet to write waits for that result.
+/// The result of a load to a core register (the last register's of LDRD, LDM, and POP), of UDIV or SDIV, or of a 32-bit
+/// multiplication can be read from the cycle after the instruction's last: an instruction that reads it earlier, as an
+/// operand or an address, waits (the data of a store and the accumulator of a multiplication are read late and do not).
+/// Loads to the floating-point registers do not delay their results. A move to a core register reads the result of a
+/// floating-point operation, and VMRS the flags of a comparison, 2 cycles after its issue; the result of VFMA and its
+/// relatives can be read 3 cycles after issue. VDIV and VSQRT issue in 1 cycle; an instruction can read the result 15
+/// cycles after issue, and the next floating-point operation or move can issue 14 cycles after it.
 /// </para>
 /// <para>
 /// Two 16-bit instructions issue in the same cycle when the second is NOP, IT, B, or B&lt;c&gt; (a taken B&lt;c&gt;
-/// only when the first did not write the flags) and the first took 1 cycle, did not branch, and was not itself the
-/// second of a pair; the second then takes a cycle less. An instruction skipped in an IT block takes 1 cycle. Exception
-/// entry and return take 12 cycles each (estimates).
+/// only when the first did not write the flags) and the first did not branch and was not itself the second of a pair; the
+/// second then takes a cycle less. An instruction skipped in an IT block takes 1 cycle. Exception entry and return take
+/// 12 cycles each (estimates).
 /// </para>
 /// </summary>
 public sealed partial class CortexM33
@@ -734,6 +738,7 @@ public sealed partial class CortexM33
         accessWaitCycles += bus.AccessWaitCycles(address, false);
         if (0 == (address & 3)) return bus.Read32(address);
         if (UnalignedTrap) throw new UnalignedAccess();
+        ++extraTransfers;
         return (uint)(bus.Read8(address) | bus.Read8(address + 1) << 8 | bus.Read8(address + 2) << 16 | bus.Read8(address + 3) << 24);
     }
 
@@ -743,6 +748,7 @@ public sealed partial class CortexM33
         accessWaitCycles += bus.AccessWaitCycles(address, false);
         if (0 == (address & 1)) return bus.Read16(address);
         if (UnalignedTrap) throw new UnalignedAccess();
+        if (3 == (address & 3)) ++extraTransfers;
         return (uint)(bus.Read8(address) | bus.Read8(address + 1) << 8);
     }
 
@@ -767,6 +773,7 @@ public sealed partial class CortexM33
             return;
         }
         if (UnalignedTrap) throw new UnalignedAccess();
+        extraTransfers += 0 != (address & 1) ? 2 : 1;
         for (int i = 0; 4 > i; ++i) bus.Write8(address + (uint)i, (byte)(value >> (8 * i)));
     }
 
@@ -784,6 +791,7 @@ public sealed partial class CortexM33
             return;
         }
         if (UnalignedTrap) throw new UnalignedAccess();
+        if (3 == (address & 3)) ++extraTransfers;
         bus.Write8(address, (byte)value);
         bus.Write8(address + 1, (byte)(value >> 8));
     }

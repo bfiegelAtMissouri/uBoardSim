@@ -113,20 +113,21 @@ public sealed partial class CortexM33
         uint address = r[15];
         ushort op = bus.Fetch16(address);
         bool wide = 0b11101 <= op >> 11;
+        ushort second = wide ? bus.Fetch16(address + 2) : (ushort)0;
         if (InItBlock && !ConditionPassed(itState >> 4))
         {
             r[15] = address + (wide ? 4u : 2u);
             ItAdvance();
             ForgetPairing();
-            return 1;
+            return 1 + bus.TakeWaitCycles();
         }
-        ushort second = wide ? bus.Fetch16(address + 2) : (ushort)0;
-        int stall = IssueStall(wide, op, second);
+        int stall = Math.Max(bus.TakeWaitCycles(), IssueStall(wide, op, second));
         bool setsFlags = !wide && SetsFlags16(op);
         keepItState = false;
         lateResults = 0;
-        floatingDivideDestination = -1;
-        accessWaitCycles = 0;
+        floatingDivideDestination = singleResult = -1;
+        comparesSingles = false;
+        accessWaitCycles = extraTransfers = 0;
         flowChanged = false;
         int cycles;
         try
@@ -140,12 +141,18 @@ public sealed partial class CortexM33
             return Fault(ExceptionUsageFault, FaultUnaligned);
         }
         if (!keepItState && InItBlock) ItAdvance();
+        ulong issue = Cycles + (ulong)stall;
+        cycles += extraTransfers;
+        if (0 != accessWaitCycles) slowAccessEnd = issue + (ulong)(cycles + accessWaitCycles);
         cycles += accessWaitCycles;
         bool paired = !wide && mayPairNext && 0 == stall && IssuesAsSecond(op, flowChanged, previousSetFlags);
-        if (paired) --cycles;
-        RecordResults(Cycles + (ulong)stall, cycles);
+        // A taken branch: one that did not load its target or enter or leave an exception.
+        bool overlaps = flowChanged && 2 == cycles && 0 == accessWaitCycles && 0 != slowAccessEnd
+            && slowAccessEnd + BranchOverlapCycles >= issue;
+        if (paired || overlaps) --cycles;
+        RecordResults(issue, cycles);
         cycles += stall;
-        mayPairNext = !wide && !paired && !flowChanged && 1 == cycles;
+        mayPairNext = !wide && !paired && !flowChanged;
         previousSetFlags = setsFlags;
         return cycles;
     }
@@ -249,7 +256,7 @@ public sealed partial class CortexM33
                 {
                     if (0 == (op & (1 << i))) continue;
                     r[i] = LoadAligned32(target);
-                    LateResult(i);
+                    lateResults = Bit(i);
                     target += 4;
                     ++count;
                 }
@@ -438,7 +445,7 @@ public sealed partial class CortexM33
                 {
                     if (0 == (op & (1 << i))) continue;
                     r[i] = LoadAligned32(cursor);
-                    LateResult(i);
+                    lateResults = Bit(i);
                     cursor += 4;
                 }
                 if (0 != (op & 0x100))

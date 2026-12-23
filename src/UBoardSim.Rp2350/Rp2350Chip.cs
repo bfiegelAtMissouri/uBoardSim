@@ -180,7 +180,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Bus.Map(0x4005_0000, PllSys);
         Bus.Map(0x4005_8000, PllUsb);
         Bus.Map(0x4006_0000, new Accessctrl());
-        Bus.Map(0x4006_8000, new RegisterBlock(RegisterTables.Busctrl));
+        Bus.Map(0x4006_8000, Bus.Control);
         Bus.Map(0x4007_0000, Uart[0]);
         Bus.Map(0x4007_8000, Uart[1]);
         Peripherals?.Detach();
@@ -239,7 +239,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
         for (int c = 0; 2 > c; ++c)
         {
             // SYST_CALIB as measured on a Pico 2 W: TENMS 10000 (where the RP2040 reads 9999), NOREF and SKEW clear.
-            var core = new CortexM33(new CoreBus(Bus, c) { Watcher = Execution }, 52) { Idau = Idau, SysTickCalibration = 0x2710 };
+            var core = new CortexM33(new CoreBus(Bus, c) { Watcher = Execution, Clocks = Clocks }, 52) { Idau = Idau, SysTickCalibration = 0x2710 };
             core.SystemResetRequested = () =>
             {
                 systemResetRequested = true;

@@ -251,17 +251,18 @@ public sealed partial class CortexM33
         {
             case 0x38: case 0x39:
                 WriteSpecial(second & 0xFF, r[first & 15], (uint)(second >> 10) & 3);
-                return 3;
+                return 1;
             case 0x3A:
                 // NOP.W, YIELD.W, WFE.W, WFI.W, SEV.W: the same as the 16-bit hints.
                 return Miscellaneous16(address, (ushort)(0xBF00 | (second & 0xF0)));
             case 0x3B:
                 // CLREX, DSB, DMB, ISB.
-                if (2 == ((second >> 4) & 15)) exclusiveSet = false;
-                return 3;
+                if (2 != ((second >> 4) & 15)) return 2;
+                exclusiveSet = false;
+                return 1;
             case 0x3E: case 0x3F:
                 r[(second >> 8) & 15] = ReadSpecial(second & 0xFF);
-                return 3;
+                return 1;
             default:
                 return Undefined(address, first);
         }
@@ -376,7 +377,7 @@ public sealed partial class CortexM33
                 {
                     if (i == rn) baseLoaded = true;
                     SetRegister(i, value);
-                    LateResult(i);
+                    lateResults = Bit(i);
                 }
             }
             else StoreAligned32(cursor, Operand(i, address));
@@ -403,7 +404,7 @@ public sealed partial class CortexM33
             // STREX.
             uint target = r[rn] + (uint)(second & 0xFF) * 4;
             r[rt2] = StoreExclusive(target, r[rt], 4);
-            return 1;
+            return 0 == r[rt2] ? 2 : 1;
         }
         if (0 == op1 && 1 == op2)
         {
@@ -426,7 +427,6 @@ public sealed partial class CortexM33
                 uint low = LoadAligned32(target), high = LoadAligned32(target + 4);
                 r[rt] = low;
                 r[rt2] = high;
-                LateResult(rt);
                 LateResult(rt2);
             }
             else
@@ -464,7 +464,11 @@ public sealed partial class CortexM33
                     r[rt] = LoadExclusive(r[rn], size);
                     LateResult(rt);
                 }
-                else r[rd] = StoreExclusive(r[rn], r[rt], size);
+                else
+                {
+                    r[rd] = StoreExclusive(r[rn], r[rt], size);
+                    if (0 == r[rd]) return 2;
+                }
                 return 1;
             case 2: // LDAB, LDAH, LDA, STLB, STLH, STL
                 if (loadForm)
@@ -749,6 +753,7 @@ public sealed partial class CortexM33
         int rn = first & 15, ra = (second >> 12) & 15, rd = (second >> 8) & 15, rm = second & 15;
         uint a = r[rn], b = r[rm];
         long accumulate = 15 == ra ? 0 : (int)r[ra];
+        LateResult(rd);
         switch (op1)
         {
             case 0:
@@ -821,6 +826,8 @@ public sealed partial class CortexM33
         {
             r[rdLo] = (uint)value;
             r[rdHi] = (uint)((ulong)value >> 32);
+            LateResult(rdLo);
+            LateResult(rdHi);
         }
         switch (op1)
         {
@@ -853,7 +860,7 @@ public sealed partial class CortexM33
                 }
                 else r[rdHi] = int.MinValue == dividend && -1 == divisor ? 0x8000_0000 : (uint)(dividend / divisor);
                 LateResult(rdHi);
-                return DivideCycles(Magnitude(a), Magnitude(b));
+                return DivideCycles(b, SignificantBits(Magnitude(a)), SignedDivisorBits(b));
             }
             case 3 when 15 == op2:
                 if (0 == b)
@@ -863,7 +870,7 @@ public sealed partial class CortexM33
                 }
                 else r[rdHi] = a / b;
                 LateResult(rdHi);
-                return DivideCycles(a, b);
+                return DivideCycles(b, SignificantBits(a), SignificantBits(b));
             default:
                 return Undefined(address, first);
         }
