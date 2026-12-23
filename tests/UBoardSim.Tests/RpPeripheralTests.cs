@@ -123,6 +123,8 @@ public class RpPeripheralTests
         pwm.Tick(64);
         Assert.Equal(0u, pwm.Read(0x14 + 0x08));
         gpio.Pad[3] = 0x40;
+        gpio.Control[3] = Pwm.Function;
+        gpio.CycleCount = 25 + 64;
         gpio.Drive(3, true);
         pwm.Tick(64);
         Assert.Equal(64u, pwm.Read(0x14 + 0x08));
@@ -184,28 +186,32 @@ public class RpPeripheralTests
         spi.Write(0x04, 2);                 // SSE
         spi.Write(0x08, 0xA5);
         Assert.True(spi.Busy);
-        // GPIO 17 (the device's chip select) is low: selected. The frame takes 8 × 4 cycles.
+        // GPIO 17 (the device's chip select) is low: selected. The frame takes half a bit of 4 cycles before
+        // its 8 bits, and half a bit with the select low and one with it high after them.
         var clock = new List<bool>();
         gpio.PinChanged = (pin, level) =>
         {
             if (18 == pin) clock.Add(level);
         };
-        spi.Tick(31);
+        spi.Tick(33);
         Assert.Empty(exchanged);
         spi.Tick(1);
         Assert.Equal([(ushort)0xA5], exchanged);
         Assert.Equal(0x5Au, spi.Read(0x08));
+        spi.Tick(3);
+        Assert.True(spi.Busy);
+        spi.Tick(1);
         Assert.False(spi.Busy);
         Assert.Equal(16, clock.Count);
         // Deselected (GPIO 17 high) and not looped back: the answer is read from the RX pin (low).
         gpio.SioOut = 1u << 17;
         gpio.Update();
         spi.Write(0x08, 0x3C);
-        spi.Tick(32);
+        spi.Tick(38);
         Assert.Equal(0u, spi.Read(0x08));
         spi.Write(0x04, 3);                 // LBM
         spi.Write(0x08, 0x3C);
-        spi.Tick(32);
+        spi.Tick(38);
         Assert.Equal(0x3Cu, spi.Read(0x08));
     }
 

@@ -68,7 +68,8 @@ public sealed class PeripheralSet
     /// <summary>How many cycles the blocks run at a time while a DMA channel moves data to or from a FIFO.</summary>
     const ulong FifoTurnCycles = 16;
 
-    /// <summary>How often a PWM slice samples its B input, and a UART's TX pin changes, while the cores sleep.</summary>
+    /// <summary>How often a UART's and another PWM slice's outputs change while a PWM slice takes its B pin as an input or
+    /// the cores sleep.</summary>
     const ulong InputSampleCycles = 64;
 
     public PeripheralConnections Connections { get; }
@@ -248,7 +249,7 @@ public sealed class PeripheralSet
             foreach (var pio in Pio)
                 if (pio.Active) return true;
             foreach (var spi in Spi)
-                if (spi.Busy) return true;
+                if (spi.Busy || spi.TimingReceive) return true;
             foreach (var i2c in I2c)
                 if (i2c.Busy) return true;
             foreach (var uart in uarts)
@@ -268,7 +269,7 @@ public sealed class PeripheralSet
     /// <summary>Advances the peripherals by <paramref name="systemCycles"/> cycles of clk_sys. clk_peri and clk_adc
     /// advance in proportion to their frequencies. While a DMA channel paced by a peripheral's FIFO runs, the blocks take
     /// turns 16 cycles at a time, so the channel keeps up with the block on the other side; while a PWM slice takes its B
-    /// pin as an input, they take turns 64 cycles at a time. Cycles that <see cref="RunTo"/> has already run are not run
+    /// pin as an input, they take turns 64 cycles at a time, for the blocks whose outputs change only as a turn ends. Cycles that <see cref="RunTo"/> has already run are not run
     /// again.</summary>
     public void Tick(ulong systemCycles, ulong systemHz, ulong peripheralHz, ulong adcHz, uint inReset, ulong firstCycle)
     {

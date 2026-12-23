@@ -27,16 +27,24 @@ public class SpiDevice(IPinBank pins, int chipSelectPin, Func<ushort, int, ushor
 
 /// <summary>
 /// A PL022 SPI controller with its 8-frame transmit and receive FIFOs. As the controller (MS clear), each frame takes
-/// its data size times the bit period, clk_peri / (CPSDVSR × (1 + SCR)); at its end the frame is exchanged with the
+/// its data size times the bit period, clk_peri / (CPSDVSR × (1 + SCR)), and what its format adds; after its last bit the frame is exchanged with the
 /// selected devices on the bus (<see cref="Devices"/>: the first selected one answers) or, with LBM set, looped
 /// back. As a device (MS set), it is itself an <see cref="ISpiDevice"/> that another
 /// controller can put on its bus: each frame it receives goes to its receive FIFO and it answers from its transmit
-/// FIFO. The Motorola, TI, and Microwire formats all exchange whole frames this way; their signal timing is not
-/// modeled. Interrupts: transmit FIFO half empty or less, receive FIFO half full or more, receive timeout (data waiting
-/// while the controller is idle), and receive overrun. DREQs: transmit while the transmit FIFO has room and receive
+/// FIFO. Interrupts: transmit FIFO half empty or less, receive FIFO half full or more, receive timeout (data waiting
+/// for 32 bit periods while no frame is under way, and again 32 bit periods after SSPICR clears it), and receive overrun. DREQs: transmit while the transmit FIFO has room and receive
 /// while the receive FIFO holds data, each while enabled in SSPDMACR. Its pins (GPIO 4n to 4n + 3 for RX, CSn, SCK,
-/// TX) carry each frame bit by bit: SCK at the bit rate with its polarity and phase, TX the data MSB first, and CSn
-/// low during the frame; with no device selected and no loopback, the controller reads its answer from the RX pin, so
+/// TX) carry each frame half a bit at a time, MSB first, as a Pico 2 W's do (tools/measurements/rp2350_shared):
+/// <list type="bullet">
+/// <item>Motorola, SPH 0: CSn falls half a bit before the first bit, rises half a bit after the last, and stays high for
+/// half a bit before the next frame.</item>
+/// <item>Motorola, SPH 1: the same around a group of frames, which follow one another without a gap.</item>
+/// <item>TI: CSn, idle low, is high for one period of SCK before the first bit, during the last bit of the frame before
+/// if one is under way.</item>
+/// <item>Microwire: 8 control bits, a bit period in which the device turns the line around, then the bits received, with CSn
+/// as in SPH 1.</item>
+/// </list>
+/// TX is low outside the bits sent, but stays at the last bit after TI's. With no device selected and no loopback, the controller reads its answer from the RX pin, so
 /// wires to another peripheral's pins work as they would.
 /// </summary>
 public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
@@ -48,10 +56,20 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
     static readonly uint[] Identification = [0x22, 0x10, 0x34, 0x00, 0x0D, 0xF0, 0x05, 0xB1];
     readonly Queue<ushort> transmit = new(), receive = new();
     uint control0, control1, prescale, mask, dmaControl;
-    bool overrun, shifting, frameChipSelect = true, pinsChanged;
+    bool overrun, shifting, frameFollows, receiveTimeout, pinsChanged;
+    bool chipSelectLine, clockLine, transmitLine;
     ushort shiftValue, sampled;
     int halfBit, rxPin = -1;
+
+    /// <summary>The half bits the frame under way takes before its first bit and for its bits.</summary>
+    int leadHalves, bitHalves;
     ulong halfCycles, cyclesIntoHalf, pinMask;
+
+    /// <summary>The cycle of clk_sys of the last change of the lines that is still to be reported.</summary>
+    ulong lastChangeCycle;
+
+    /// <summary>The cycles of clk_peri for which received data has waited with no frame under way.</summary>
+    ulong waitedCycles;
     readonly IPinBank? pins;
 
     /// <summary>The devices on this controller's bus.</summary>
@@ -71,18 +89,32 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
         TransmitDreq = (rp2350 ? 24 : 16) + 2 * index;
     }
 
+    enum FrameFormat { Motorola, Ti, Microwire }
+
+    const int ControlBits = 8, TurnaroundBits = 1, TimeoutBits = 32;
+
     int Bits => Math.Max(4, (int)(control0 & 0xF) + 1);
+    FrameFormat Format => ((control0 >> 4) & 3) switch { 1 => FrameFormat.Ti, 2 => FrameFormat.Microwire, _ => FrameFormat.Motorola };
+    bool Phase => FrameFormat.Motorola == Format && 0 != (control0 & 0x80);
+    bool Polarity => FrameFormat.Motorola == Format && 0 != (control0 & 0x40);
+
+    /// <summary>The cycles of clk_peri in half a bit period.</summary>
+    ulong HalfBitCycles => Math.Max(1UL, Math.Max(2u, prescale & 0xFE) * (1 + ((control0 >> 8) & 0xFF)) / 2);
     bool Enabled => 0 != (control1 & 2);
     bool Peripheral => 0 != (control1 & 4);
 
-    /// <summary>Whether the controller is shifting a frame or has frames waiting.</summary>
+    /// <summary>Whether received data waits for its timeout interrupt.</summary>
+    public bool TimingReceive => Enabled && 0 != (mask & 2) && !receiveTimeout && 0 != receive.Count;
+
+    /// <summary>Whether the controller is shifting a frame, to the end of CSn's high time after it, or has frames
+    /// waiting.</summary>
     public bool Busy => Enabled && (shifting || 0 != transmit.Count);
 
     public bool TransmitDreqReady => 0 != (dmaControl & 2) && FifoDepth > transmit.Count;
     public bool ReceiveDreqReady => 0 != (dmaControl & 1) && 0 != receive.Count;
 
     uint RawInterrupts =>
-        (overrun ? 1u : 0) | (0 != receive.Count && !Busy ? 2u : 0) | (FifoDepth / 2 <= receive.Count ? 4u : 0)
+        (overrun ? 1u : 0) | (receiveTimeout ? 2u : 0) | (FifoDepth / 2 <= receive.Count ? 4u : 0)
         | (FifoDepth / 2 >= transmit.Count ? 8u : 0);
 
     public bool Interrupt => 0 != mask && 0 != (RawInterrupts & mask);
@@ -91,14 +123,14 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
     public (bool Output, bool Enable)? Output(int pin)
     {
         if (Index != ((pin >> 3) & 1)) return null;
-        bool controller = Enabled && !Peripheral;
-        return (pin & 3) switch
+        if (0 == (pin & 3) || !Enabled || Peripheral) return (false, false);
+        bool idleChipSelect = FrameFormat.Ti != Format;
+        return ((pin & 3) switch
         {
-            1 => controller ? (!shifting && frameChipSelect, true) : (false, false),
-            2 => controller ? (shifting ? ClockLine : Polarity, true) : (false, false),
-            3 => controller ? (shifting && TransmitLine, true) : (false, false),
-            _ => (false, false),
-        };
+            1 => shifting ? chipSelectLine : idleChipSelect,
+            2 => shifting ? clockLine : Polarity,
+            _ => transmitLine,
+        }, true);
     }
 
     /// <summary>Advances the controller by <paramref name="peripheralCycles"/> cycles of clk_peri, from clk_sys cycle
@@ -108,12 +140,32 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
     /// from the RX pin.</summary>
     public void Tick(ulong peripheralCycles, ulong firstCycle = 0, double systemPerPeripheral = 1)
     {
-        if (!Enabled || Peripheral) return;
+        if (!Enabled) return;
+        if (Peripheral)
+        {
+            Wait(peripheralCycles);
+            return;
+        }
         TickFrames(peripheralCycles, firstCycle, systemPerPeripheral);
         if (!pinsChanged || null == pins) return;
         pinsChanged = false;
-        pins.CycleCount = firstCycle + (ulong)(peripheralCycles * systemPerPeripheral);
+        pins.CycleCount = lastChangeCycle;
         pins.Update(pinMask);
+        pins.CycleCount = firstCycle + (ulong)(peripheralCycles * systemPerPeripheral);
+    }
+
+    /// <summary>Counts <paramref name="peripheralCycles"/> cycles without a frame toward the receive timeout.</summary>
+    void Wait(ulong peripheralCycles)
+    {
+        if (0 == receive.Count || receiveTimeout) return;
+        waitedCycles += peripheralCycles;
+        if (2 * TimeoutBits * HalfBitCycles <= waitedCycles) receiveTimeout = true;
+    }
+
+    void EndTimeout()
+    {
+        receiveTimeout = false;
+        waitedCycles = 0;
     }
 
     void TickFrames(ulong peripheralCycles, ulong firstCycle, double systemPerPeripheral)
@@ -123,17 +175,13 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
         {
             if (!shifting)
             {
-                if (0 == transmit.Count) return;
-                shiftValue = transmit.Dequeue();
-                shifting = true;
-                halfBit = 0;
-                halfCycles = Math.Max(1UL, Math.Max(2u, prescale & 0xFE) * (1 + ((control0 >> 8) & 0xFF)) / 2);
-                cyclesIntoHalf = 0;
-                sampled = 0;
+                if (0 == transmit.Count)
+                {
+                    Wait(peripheralCycles - elapsed);
+                    return;
+                }
                 FindPins();
-                frameChipSelect = false;
-                ClockLine = Polarity;
-                if (!Phase) TransmitLine = Bit(Bits - 1);
+                Begin(FrameFormat.Ti == Format ? 2 : 1);
                 Emit(firstCycle, elapsed, systemPerPeripheral);
             }
             ulong step = Math.Min(peripheralCycles - elapsed, halfCycles - cyclesIntoHalf);
@@ -141,42 +189,78 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
             elapsed += step;
             if (halfCycles > cyclesIntoHalf) return;
             cyclesIntoHalf = 0;
-            Edge();
-            ++halfBit;
-            if (2 * Bits > halfBit)
-            {
-                Emit(firstCycle, elapsed, systemPerPeripheral);
-                continue;
-            }
-            shifting = false;
-            ushort answer = Exchange(shiftValue);
-            if (FifoDepth <= receive.Count) overrun = true;
-            else receive.Enqueue(answer);
-            frameChipSelect = true;
+            EndHalfBit();
             Emit(firstCycle, elapsed, systemPerPeripheral);
         }
     }
 
-    bool Phase => 0 != (control0 & 0x80);
-    bool Polarity => 0 != (control0 & 0x40);
-    bool Bit(int index) => 0 != (shiftValue & (1 << index));
-
-    /// <summary>Takes the clock edge that ends half-bit <see cref="halfBit"/>.</summary>
-    void Edge()
+    /// <summary>Starts the next frame of the transmit FIFO, <paramref name="lead"/> half bits before its first
+    /// bit.</summary>
+    void Begin(int lead)
     {
-        int bit = Bits - 1 - halfBit / 2;
-        bool firstHalf = 0 == (halfBit & 1);
-        // The first half of each bit ends with the leading edge, the second with the trailing edge.
-        ClockLine = firstHalf ? !Polarity : Polarity;
-        if (firstHalf != Phase)
+        shiftValue = transmit.Dequeue();
+        shifting = true;
+        frameFollows = false;
+        halfBit = 0;
+        leadHalves = lead;
+        bitHalves = 2 * (FrameFormat.Microwire == Format ? ControlBits + TurnaroundBits + Bits : Bits);
+        halfCycles = HalfBitCycles;
+        cyclesIntoHalf = 0;
+        sampled = 0;
+        EndTimeout();
+        SetLines();
+    }
+
+    void EndHalfBit()
+    {
+        int half = halfBit - leadHalves;
+        // Each format samples RX at the clock edge in the middle of the bit.
+        if (0 <= half && bitHalves > half && 0 == (half & 1) && 0 <= rxPin && pins!.Input(rxPin))
         {
-            // Sampling edge: the leading edge with CPHA clear, the trailing edge with it set.
-            if (0 <= rxPin && pins!.Input(rxPin)) sampled |= (ushort)(1 << bit);
+            int received = half / 2 - (FrameFormat.Microwire == Format ? ControlBits + TurnaroundBits : 0);
+            if (0 <= received) sampled |= (ushort)(1 << (Bits - 1 - received));
         }
-        else if (!firstHalf && 0 < bit)
-            TransmitLine = Bit(bit - 1);
-        else if (firstHalf && Phase)
-            TransmitLine = Bit(bit);
+        ++halfBit;
+        ++half;
+        if (bitHalves == half)
+        {
+            ushort answer = Exchange(shiftValue);
+            if (FifoDepth <= receive.Count) overrun = true;
+            else receive.Enqueue(answer);
+            bool continues = FrameFormat.Ti == Format ? frameFollows
+                : 0 != transmit.Count && (Phase || FrameFormat.Microwire == Format);
+            if (continues)
+            {
+                Begin(0);
+                return;
+            }
+        }
+        // TI's frame ends with its last bit; the others' with half a bit of CSn low and half a bit of it high.
+        int trailHalves = FrameFormat.Ti == Format ? 0 : 2;
+        if (bitHalves + trailHalves == half)
+        {
+            shifting = false;
+            return;
+        }
+        if (FrameFormat.Ti == Format && bitHalves - 2 == half) frameFollows = 0 != transmit.Count;
+        SetLines();
+    }
+
+    /// <summary>Sets the lines for the half bit that begins.</summary>
+    void SetLines()
+    {
+        int half = halfBit - leadHalves;
+        bool withinBits = 0 <= half && bitHalves > half, firstHalf = 0 == (half & 1);
+        int sent = FrameFormat.Microwire == Format ? ControlBits : Bits, bit = sent - 1 - half / 2;
+        transmitLine = withinBits && 0 <= bit && 0 != (shiftValue & (1 << bit));
+        if (FrameFormat.Ti == Format)
+        {
+            chipSelectLine = !withinBits || (frameFollows && bitHalves - 2 <= half);
+            clockLine = firstHalf;
+            return;
+        }
+        chipSelectLine = bitHalves + 1 == half;
+        clockLine = Polarity ^ (withinBits && firstHalf == Phase);
     }
 
     /// <summary>Reports the pins' new levels now if something watches them; otherwise they are reported at the end of
@@ -184,12 +268,14 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
     void Emit(ulong firstCycle, ulong elapsed, double systemPerPeripheral)
     {
         if (null == pins) return;
+        ulong cycle = firstCycle + (ulong)(elapsed * systemPerPeripheral);
         if (0 == (pins.WatchedPins & pinMask))
         {
             pinsChanged = true;
+            lastChangeCycle = cycle;
             return;
         }
-        pins.CycleCount = firstCycle + (ulong)(elapsed * systemPerPeripheral);
+        pins.CycleCount = cycle;
         pins.Update(pinMask);
     }
 
@@ -206,16 +292,10 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
         }
     }
 
-    /// <summary>The level of SCK.</summary>
-    public bool ClockLine { get; private set; }
-
-    /// <summary>The level of TX.</summary>
-    public bool TransmitLine { get; private set; }
-
     ushort Exchange(ushort value)
     {
         ushort frameMask = (ushort)((1 << Bits) - 1);
-        value &= frameMask;
+        value &= FrameFormat.Microwire == Format ? (ushort)0xFF : frameMask;
         if (0 != (control1 & 1)) return value;
         ushort? answer = null;
         bool anySelected = false;
@@ -235,6 +315,7 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
     {
         if (FifoDepth <= receive.Count) overrun = true;
         else receive.Enqueue((ushort)(value & ((1 << Bits) - 1)));
+        EndTimeout();
         return 0 != transmit.Count ? transmit.Dequeue() : (ushort)0;
     }
 
@@ -244,7 +325,13 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
         {
             case 0x00: return control0;
             case 0x04: return control1;
-            case 0x08: return 0 != receive.Count ? receive.Dequeue() : 0u;
+            case 0x08:
+            {
+                if (0 == receive.Count) return 0;
+                uint value = receive.Dequeue();
+                if (0 == receive.Count) EndTimeout();
+                return value;
+            }
             case 0x0C:
                 return (0 == transmit.Count ? 1u : 0) | (FifoDepth > transmit.Count ? 2u : 0) | (0 != receive.Count ? 4u : 0)
                     | (FifoDepth <= receive.Count ? 8u : 0) | (Busy ? 0x10u : 0);
@@ -258,12 +345,25 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
         }
     }
 
+    /// <summary>Reports the lines' levels after a change of format or mode.</summary>
+    void UpdatePins()
+    {
+        FindPins();
+        if (0 != pinMask) pins!.Update(pinMask);
+    }
+
     public void Write(uint offset, uint value)
     {
         switch (offset)
         {
-            case 0x00: control0 = value & 0xFFFF; break;
-            case 0x04: control1 = value & 0xF; break;
+            case 0x00:
+                control0 = value & 0xFFFF;
+                UpdatePins();
+                break;
+            case 0x04:
+                control1 = value & 0xF;
+                UpdatePins();
+                break;
             case 0x08:
                 if (FifoDepth > transmit.Count) transmit.Enqueue((ushort)value);
                 break;
@@ -271,6 +371,7 @@ public sealed class Spi : IRpDevice, ISpiDevice, IRpReadEffects
             case 0x14: mask = value & 0xF; break;
             case 0x20:
                 if (0 != (value & 1)) overrun = false;
+                if (0 != (value & 2)) EndTimeout();
                 break;
             case 0x24: dmaControl = value & 3; break;
         }
