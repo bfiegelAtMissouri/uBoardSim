@@ -103,16 +103,21 @@ public static class AvrRegisterBitsConfigs
             [0x5E] = new(0x03), // SPH
         });
 
-    /// <summary>The ATmega2560's: not measured: the bits that avr-libc's header names, which on the measured
-    /// parts are the ones a chip stores, but for reserved bits that do store (the ATmega328P's PRR bit 4), and the datasheet's EEAR and
-    /// UBRRn, 12 bits each.</summary>
+    /// <summary>The ATmega2560's, as one measured (tools/measurements/m2560_audit). Its reserved addresses store nothing.</summary>
     public static readonly IReadOnlyDictionary<int, AvrRegisterBits> Atmega2560 = Table(
-        reserved: [],
+        reserved:
+        [
+            (0x49, 0x49), (0x4E, 0x4F), (0x56, 0x56), (0x58, 0x5A), (0x62, 0x63), (0x67, 0x67), (0x76, 0x77),
+            (0x83, 0x83), (0x8E, 0x8F), (0x93, 0x93), (0x9E, 0x9F), (0xA3, 0xA3), (0xAE, 0xAF), (0xB5, 0xB5),
+            (0xB7, 0xB7), (0xBE, 0xBF), (0xC3, 0xC3), (0xC7, 0xC7), (0xCB, 0xCB), (0xCF, 0xCF), (0xD3, 0xD3),
+            (0xD7, 0xFF), (0x10C, 0x11F), (0x123, 0x123), (0x12E, 0x12F), (0x133, 0x133), (0x137, 0x1FF),
+        ],
         new()
         {
             [0x42] = new(0x0F), // EEARH
             [0x44] = new(0xF3), // TCCR0A
             [0x45] = new(0xCF), // TCCR0B
+            [0x52] = new(0x00), // reserved, 0x80 on the chip
             [0x53] = new(0x0F), // SMCR
             [0x64] = new(0xEF), // PRR0
             [0x65] = new(0x3F), // PRR1

@@ -9,8 +9,8 @@ using UBoardSim.Core.Boards;
 namespace UBoardSim.Tests;
 
 /// <summary>
-/// The bits of the I/O registers, against what an ATmega328P, an ATtiny2313A, an ATtiny84A, and an ATtiny85 read back
-/// (tools/measurements/m328_audit, t2313_audit, t84_audit, and t85_audit): each register is written and read as those programs did, with two cycles for each ST and LD.
+/// The bits of the I/O registers, against what an ATmega328P, an ATtiny2313A, an ATtiny84A, an ATtiny85, and an ATmega2560 read back
+/// (tools/measurements/m328_audit, t2313_audit, t84_audit, t85_audit, and m2560_audit): each register is written and read as those programs did, with two cycles for each ST and LD.
 /// </summary>
 public class AvrRegisterBitsTests
 {
@@ -103,6 +103,30 @@ public class AvrRegisterBitsTests
             Compare($"0x{address:X2} {match.Groups[2].Value}", (Hex(match.Groups[3].Value), Hex(match.Groups[4].Value)), read, mask);
         }
         AssertAllCompared(86);
+    }
+
+    [Fact(DisplayName = "ATmega2560: every register and reserved address reads back the bits a chip's did after a write of 1s and of 0")]
+    public void Atmega2560()
+    {
+        var board = new ArduinoMega2560();
+        Write(board, 0x54, 0); // MCUSR
+        foreach (string line in Measured("m2560_audit", "measured_atmega2560.txt"))
+        {
+            var match = Regex.Match(line, @"^0x(\w{3}) (\S+) +\w\w (\w\w) (\w\w) (\w\w)$");
+            if (!match.Success)
+            {
+                continue;
+            }
+            int address = int.Parse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            byte before = Read(board, address);
+            var read = (WriteAndRead(board, address, Hex(match.Groups[3].Value)), WriteAndRead(board, address, 0));
+            Write(board, address, before);
+            // ACO is the level on AIN1's open pin. ASSR's low five bits, read only, show the writes to Timer/Counter2 before it. 0x52's
+            // 0x80 is not simulated (GAPS.md, G24).
+            byte mask = address switch { 0x50 => 0xFF & ~ACO, 0x52 => 0x7F, 0xB6 => 0xE0, _ => 0xFF };
+            Compare($"0x{address:X3} {match.Groups[2].Value}", (Hex(match.Groups[4].Value), Hex(match.Groups[5].Value)), read, mask);
+        }
+        AssertAllCompared(438);
     }
 
     [Fact(DisplayName = "ATmega328P: RXB8, ASSR, BODS, GTCCR, TWWC, and SPMCSR read back as a chip's did, write by write")]

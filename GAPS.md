@@ -169,14 +169,13 @@ measurement may program RSTDISBL or DWEN, so every part stays programmable over 
   writes. On an ATtiny84A (`tools/measurements/t84_audit`) SRAM repeats from 0x260 and the whole space every 0x400, for
   reads. The simulator does the same on the ATtiny2313A and, each at the next power of 2 past its end, the
   ATtiny24/44/84. Not measured on the other chips, where the simulator reads 0 past the end and writes nothing.
-- **G24. Register bits not measured.** An ATmega328P (`tools/measurements/m328_audit`), an ATtiny2313A
-  (`tools/measurements/t2313_audit`), an ATtiny84A (`tools/measurements/t84_audit`, for the ATtiny24/44/84), and an ATtiny85
-  (`tools/measurements/t85_audit`, for the ATtiny25/45/85) showed which bits of each register store a write. The measured
-  ATtiny85 is of a revision without BODS and BODSE; the simulated one has them, as the datasheet gives the later revisions.
-  The ATmega2560 takes its bits from avr-libc's header, which cannot show a reserved bit that stores (as the ATmega328P's PRR
-  bit 4 does); reserved addresses store what is written there, and nothing on the ATmega328P. The ATmega48PA, 88PA, and 168PA are
-  taken as the ATmega328P. RXB8 with an empty receive buffer was measured only before any character came. At the start of a
-  program an ATmega328P's reserved addresses read the byte the bus last carried, where the simulator reads 0.
+- **G24. Register bits.** An ATmega328P (`tools/measurements/m328_audit`), an ATtiny2313A (`tools/measurements/t2313_audit`),
+  an ATtiny84A (`tools/measurements/t84_audit`, for the ATtiny24/44/84), an ATtiny85 (`tools/measurements/t85_audit`, for the
+  ATtiny25/45/85), and an ATmega2560 (`tools/measurements/m2560_audit`) showed which bits of each register store a write. The
+  ATmega48PA, 88PA, and 168PA are taken as the ATmega328P. The measured ATtiny85 is of a revision without BODS and BODSE; the
+  simulated one has them, as the datasheet gives the later revisions. The ATmega2560's reserved address 0x52 reads 0x80, and 0
+  here. RXB8 with an empty receive buffer was measured only before any character came. At the start of a program an
+  ATmega328P's reserved addresses read the byte the bus last carried, where the simulator reads 0.
 
 ## Debugging
 
@@ -1681,7 +1680,7 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 
 1. The first Feather labs: CircuitPython with Adafruit's I2C boards (File > Examples has a design). Left: what the lab handouts
    show when they are written.
-2. Register simulation: G24's register bits on the chips not measured.
+2. Register simulation: what is left of G24.
 3. The peripherals the labs' ESP32 boards lack: what is left of S3-6's clocks.
 4. B2 for those labs: the Feather's speed with the six boards, measured on a Windows computer as students have.
 5. Bluetooth LE for the Feathers and the XIAO (S3-26): run the Windows version on a Windows computer (tools/windows_bluetooth_check first), and
