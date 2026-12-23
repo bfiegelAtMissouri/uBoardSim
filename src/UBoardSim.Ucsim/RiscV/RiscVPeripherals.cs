@@ -168,7 +168,7 @@ internal static class RiscVPeripherals
         return (list, names);
     }
 
-    private static PeripheralRegister Register(Group group, Esp32C3Register register, string meaning)
+    private static PeripheralRegister Register(Group group, ChipRegister register, string meaning)
     {
         // A register of large fields holds a number; a small field's bits have buttons.
         var bits = register.Fields.Where(field => 4 > field.Size).SelectMany(field =>

@@ -1,0 +1,932 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brian Fiegel.
+
+using System.Globalization;
+using System.Text;
+using UBoardSim.Avr;
+
+namespace UBoardSim.Ucsim.Processors;
+
+/// <summary>The part of memory a line's bytes are in: the program and constants in flash (<see cref="Text"/> and
+/// <see cref="ReadOnly"/>), and variables in SRAM with values (<see cref="Data"/>) and without (<see cref="Bss"/>).</summary>
+public enum GnuSection { Text, ReadOnly, Data, Bss }
+
+/// <summary>One source line of the listing: its line number, the address of its first byte, its bytes, and its
+/// text.</summary>
+public sealed record GnuListingLine(int Line, int Address, byte[] Bytes, string Source, GnuSection Section);
+
+/// <summary>A label outside .text: its address and the bytes up to the next one.</summary>
+public sealed record GnuVariable(string Name, int Address, int Size, GnuSection Section);
+
+/// <summary>Where the sections start and how large they can be.</summary>
+public sealed record GnuMemoryLayout(int TextStart, int TextEnd, int ReadOnlyStart, int ReadOnlyEnd, int DataStart, int DataEnd);
+
+/// <summary>A value the assembler put in the program for an instruction that loads it (a literal pool's word), in the source
+/// after <paramref name="Line"/>, with the expression it is the value of.</summary>
+public sealed record GnuLiteral(int Line, int Address, byte[] Bytes, string Expression);
+
+/// <summary>The result of an assembler in GNU as syntax.</summary>
+public sealed class GnuAssemblyResult
+{
+    /// <summary>The program's bytes with their addresses, by address: .text, .rodata, and .data's values.</summary>
+    public required IReadOnlyList<IntelHexBlock> Blocks { get; init; }
+
+    /// <summary>The errors and warnings, by line.</summary>
+    public required IReadOnlyList<AssemblerMessage> Messages { get; init; }
+
+    /// <summary>One entry for each source line, including blank and comment lines (with no bytes).</summary>
+    public required IReadOnlyList<GnuListingLine> Listing { get; init; }
+
+    /// <summary>The literal pools' values, by address.</summary>
+    public required IReadOnlyList<GnuLiteral> Literals { get; init; }
+
+    /// <summary>Labels and .equ/.set symbols with their values.</summary>
+    public required IReadOnlyDictionary<string, long> Symbols { get; init; }
+
+    /// <summary>The labels in .rodata, .data, and .bss, by address.</summary>
+    public required IReadOnlyList<GnuVariable> Variables { get; init; }
+
+    /// <summary>Whether the program has a global main (or app_main), at <see cref="Start"/>.</summary>
+    public required bool HasMain { get; init; }
+
+    /// <summary>The address the program starts at: main, or the first instruction.</summary>
+    public required int Start { get; init; }
+
+    /// <summary>The end of .bss (or of .data, without one).</summary>
+    public required int VariablesEnd { get; init; }
+
+    public bool Succeeded => Messages.All(message => message.IsWarning);
+}
+
+/// <summary>
+/// The part of an assembler in GNU as syntax that does not depend on the processor: the preprocessor, statements, labels and
+/// numeric local labels, symbols and expressions, sections, and data directives, for one source file. A processor's assembler
+/// adds its instructions, its registers' names, and its own directives.
+/// <para>
+/// Passes over the source go on until every address stays the same; then the last pass reports errors and keeps the bytes.
+/// </para>
+/// </summary>
+public abstract class GnuAssembler
+{
+    /// <summary>One statement: a source line can hold several, separated by ';'.</summary>
+    private sealed record Statement(int Line, string Text);
+
+    protected sealed class Section(int start, int end)
+    {
+        public readonly int Start = start;
+        public readonly int End = end;
+        public readonly List<byte> Bytes = [];
+        public long Location = start;
+        public long Alignment = 1;
+    }
+
+    private const int MostPasses = 60;
+
+    private readonly GnuMemoryLayout layout;
+    private readonly GnuLanguage language;
+    private List<Statement> statements = [];
+
+    /// <summary>The symbols this pass has come to.</summary>
+    private readonly HashSet<string> defined = new(StringComparer.Ordinal);
+    private readonly HashSet<string> globals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (GnuSection Section, int Line)> labels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> commonSize = new(StringComparer.Ordinal);
+
+    /// <summary>The symbols whose values are addresses: the labels, and what .equ makes of them.</summary>
+    private readonly HashSet<string> addresses = new(StringComparer.Ordinal);
+
+    /// <summary>The addresses of each numeric local label, in source order, from the pass before and from this
+    /// one.</summary>
+    private Dictionary<int, List<(int Statement, long Address)>> localLabels = [];
+    private Dictionary<int, List<(int Statement, long Address)>> localLabelsNow = [];
+
+    private readonly List<AssemblerMessage> messages = [];
+    private readonly List<GnuLiteral> literals = [];
+    private readonly Dictionary<int, List<byte>> lineBytes = [];
+    private readonly Dictionary<int, (int Address, GnuSection Section)> linePlace = [];
+    private Section[] sections = [];
+    private long bssStart;
+    private bool changed, ended;
+
+    private protected GnuAssembler(GnuMemoryLayout layout, GnuLanguage language)
+    {
+        (this.layout, this.language) = (layout, language);
+        bssStart = layout.DataStart;
+    }
+
+    /// <summary>The symbols as the pass before left them, and with this pass's definitions so far.</summary>
+    protected Dictionary<string, long> Symbols { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Whether this is the pass that reports errors and keeps the bytes, once the addresses are settled.</summary>
+    protected bool Last { get; private set; }
+
+    /// <summary>Whether lengths that depend on addresses may only grow from the pass before, which ends lengths that go on
+    /// changing one another.</summary>
+    protected bool OnlyGrows { get; private set; }
+
+    protected GnuSection Current { get; private set; }
+
+    protected int StatementIndex { get; private set; }
+
+    /// <summary>The source line being assembled.</summary>
+    protected int Line { get; private set; }
+
+    protected Section Here => sections[(int)Current];
+
+    protected long Location => Here.Location;
+
+    // ------------------------------------------------------------------ what a processor's assembler gives
+
+    protected abstract void Instruction(string mnemonic, string operands);
+
+    /// <summary>Whether a name is a register's, which no symbol can be.</summary>
+    protected abstract bool IsRegisterName(string name);
+
+    /// <summary>Carries out a directive that only this processor's assembler has; false for one it does not know.</summary>
+    protected abstract bool ProcessorDirective(string directive, List<string> args, string operands);
+
+    /// <summary>Fills <paramref name="count"/> bytes of code with instructions that do nothing.</summary>
+    protected abstract void FillCode(long count);
+
+    protected virtual void BeginPass()
+    {
+    }
+
+    /// <summary>Called at the end of the source, before the sections' sizes count.</summary>
+    protected virtual void EndPass()
+    {
+    }
+
+    /// <summary>Called for each label defined, with its name.</summary>
+    protected virtual void LabelDefined(string name)
+    {
+    }
+
+    /// <summary>A label's address as data holds it, where a processor marks some addresses.</summary>
+    protected virtual long Marked(string label, long address) => address;
+
+    /// <summary>The operand of .align without one.</summary>
+    protected virtual string DefaultAlignment => "";
+
+    /// <summary>The program's warnings, once it has assembled.</summary>
+    protected virtual IEnumerable<AssemblerMessage> Warnings() => [];
+
+    /// <summary>The line a label is defined on, or null.</summary>
+    protected int? LineOfLabel(string name) => labels.TryGetValue(name, out var place) ? place.Line : null;
+
+    protected bool IsGlobal(string name) => globals.Contains(name);
+
+    /// <summary>Whether a name is a label in .text.</summary>
+    protected bool IsCodeLabel(string name) => labels.TryGetValue(name, out var place) && GnuSection.Text == place.Section;
+
+    /// <summary>Assembles what follows as if it stood in another section, and comes back.</summary>
+    protected void InSection(GnuSection section, Action assemble)
+    {
+        var current = Current;
+        Current = section;
+        try
+        {
+            assemble();
+        }
+        finally
+        {
+            Current = current;
+        }
+    }
+
+    private void Set(string name, long value, bool isAddress)
+    {
+        changed |= !Symbols.TryGetValue(name, out long before) || before != value;
+        Symbols[name] = value;
+        defined.Add(name);
+        if (isAddress)
+        {
+            addresses.Add(name);
+        }
+        else
+        {
+            addresses.Remove(name);
+        }
+    }
+
+    protected GnuAssemblyResult Run(string source)
+    {
+        string[] sourceLines = source.Replace("\r\n", "\n").Split('\n');
+        string[] lines = GnuPreprocessor.Process(sourceLines, language, (line, text) => messages.Add(new AssemblerMessage(line, false, text)));
+        statements = SplitStatements(lines);
+        // Each pass knows the addresses of the one before, until they stay the same.
+        for (int pass = 0; MostPasses > pass; ++pass)
+        {
+            OnlyGrows = MostPasses / 2 < pass;
+            RunPass();
+            if (!changed)
+            {
+                break;
+            }
+        }
+        Last = true;
+        RunPass();
+        bool succeeded = 0 == messages.Count;
+
+        string? main = language.MainNames.FirstOrDefault(labels.ContainsKey);
+        bool hasMain = null != main && globals.Contains(main);
+        if (null != main && !hasMain)
+        {
+            messages.Add(new AssemblerMessage(labels[main].Line, true, $"{main} is not .global, so the program starts at its first instruction: add .global {main}"));
+        }
+        messages.AddRange(Warnings());
+        var text = sections[(int)GnuSection.Text];
+        var listing = new List<GnuListingLine>();
+        for (int i = 0; sourceLines.Length > i; ++i)
+        {
+            var (address, section) = linePlace.GetValueOrDefault(i + 1);
+            byte[] bytes = lineBytes.TryGetValue(i + 1, out var list) ? [.. list] : [];
+            listing.Add(new GnuListingLine(i + 1, address, bytes, sourceLines[i], section));
+        }
+        return new GnuAssemblyResult
+        {
+            Blocks = !succeeded ? [] : new[] { GnuSection.ReadOnly, GnuSection.Data, GnuSection.Text }
+                .Select(section => sections[(int)section]).Where(section => 0 < section.Bytes.Count)
+                .Select(section => new IntelHexBlock(section.Start, [.. section.Bytes])).ToArray(),
+            Messages = messages.Distinct().OrderBy(message => message.LineNumber).ToArray(),
+            Listing = listing,
+            Literals = literals,
+            Symbols = Symbols,
+            Variables = VariablesOf(),
+            HasMain = hasMain,
+            Start = hasMain ? (int)Symbols[main!] : text.Start,
+            VariablesEnd = (int)sections[(int)GnuSection.Bss].Location,
+        };
+    }
+
+    private List<GnuVariable> VariablesOf()
+    {
+        var data = labels.Where(label => GnuSection.Text != label.Value.Section && Symbols.ContainsKey(label.Key))
+            .Select(label => (Name: label.Key, Address: Symbols[label.Key], label.Value.Section)).OrderBy(label => label.Address).ToList();
+        return data.Select(label =>
+        {
+            long end = commonSize.TryGetValue(label.Name, out long size) ? label.Address + size
+                : data.Where(other => label.Section == other.Section && label.Address < other.Address).Select(other => other.Address)
+                    .Append(sections[(int)label.Section].Location).Min();
+            return new GnuVariable(label.Name, (int)label.Address, (int)(end - label.Address), label.Section);
+        }).ToList();
+    }
+
+    /// <summary>Removes the assembler's own comments and splits each line into statements at ';', outside strings and character
+    /// constants.</summary>
+    private List<Statement> SplitStatements(string[] lines)
+    {
+        var split = new List<Statement>();
+        for (int index = 0; lines.Length > index; ++index)
+        {
+            string line = lines[index];
+            int start = 0, i = 0;
+            while (line.Length > i && language.CommentStart != line[i])
+            {
+                if ('"' == line[i] || '\'' == line[i])
+                {
+                    i = GnuPreprocessor.QuotedEnd(line, i);
+                    continue;
+                }
+                if (';' == line[i])
+                {
+                    split.Add(new Statement(index + 1, line[start..i]));
+                    start = i + 1;
+                }
+                ++i;
+            }
+            split.Add(new Statement(index + 1, line[start..i]));
+        }
+        return split;
+    }
+
+    private void RunPass()
+    {
+        sections =
+        [
+            new Section(layout.TextStart, layout.TextEnd) { Alignment = 2 }, new Section(layout.ReadOnlyStart, layout.ReadOnlyEnd),
+            new Section(layout.DataStart, layout.DataEnd), new Section((int)bssStart, layout.DataEnd),
+        ];
+        Current = GnuSection.Text;
+        ended = false;
+        changed = false;
+        defined.Clear();
+        labels.Clear();
+        localLabels = localLabelsNow;
+        localLabelsNow = [];
+        BeginPass();
+        for (int i = 0; statements.Count > i && !ended; ++i)
+        {
+            var statement = statements[i];
+            StatementIndex = i;
+            Line = statement.Line;
+            linePlace.TryAdd(statement.Line, default);
+            if (0 == i || statements[i - 1].Line != statement.Line)
+            {
+                linePlace[statement.Line] = ((int)Location, Current);
+            }
+            Attempt(statement.Line, () => AssembleStatement(statement.Text.Trim()));
+        }
+        StatementIndex = statements.Count;
+        EndPass();
+        foreach (var (number, places) in localLabelsNow)
+        {
+            changed |= !localLabels.TryGetValue(number, out var before) || !before.SequenceEqual(places);
+        }
+        long bss = Aligned(sections[(int)GnuSection.Data].Location, Math.Max(4, sections[(int)GnuSection.Bss].Alignment));
+        changed |= bss != bssStart;
+        bssStart = bss;
+    }
+
+    /// <summary>Does something whose mistakes are about a line; only the last pass reports them.</summary>
+    protected void Attempt(int line, Action assemble)
+    {
+        try
+        {
+            assemble();
+        }
+        catch (AssemblerException exception)
+        {
+            if (Last)
+            {
+                messages.Add(new AssemblerMessage(line, false, exception.Message));
+            }
+        }
+    }
+
+    protected static long Aligned(long address, long alignment) => (address + alignment - 1) / alignment * alignment;
+
+    private void AssembleStatement(string text)
+    {
+        while (LabelLength(text) is > 0 and int length)
+        {
+            DefineLabel(text[..length].Trim());
+            text = text[(length + 1)..].Trim();
+        }
+        if (0 == text.Length)
+        {
+            return;
+        }
+        int equals = AssignmentEquals(text);
+        if (0 < equals)
+        {
+            DefineSymbol(text[..equals].Trim(), text[(equals + 1)..], redefine: true);
+            return;
+        }
+        int split = 0;
+        while (text.Length > split && !char.IsWhiteSpace(text[split]))
+        {
+            ++split;
+        }
+        string word = text[..split].ToLowerInvariant(), operands = text[split..].Trim();
+        if (word.StartsWith('.'))
+        {
+            Directive(word, operands);
+        }
+        else
+        {
+            Instruction(word, operands);
+        }
+    }
+
+    /// <summary>The length of a label name at the start of <paramref name="text"/> followed by ':', or 0.</summary>
+    internal static int LabelLength(string text)
+    {
+        int i = 0;
+        if (0 < text.Length && char.IsAsciiDigit(text[0]))
+        {
+            while (text.Length > i && char.IsAsciiDigit(text[i]))
+            {
+                ++i;
+            }
+        }
+        else if (0 < text.Length && ExpressionEvaluator.IsSymbolStart(text[0]))
+        {
+            while (text.Length > i && ExpressionEvaluator.IsSymbolChar(text[i]))
+            {
+                ++i;
+            }
+        }
+        int nameEnd = i;
+        while (text.Length > i && ' ' == text[i])
+        {
+            ++i;
+        }
+        return 0 < nameEnd && text.Length > i && ':' == text[i] ? i : 0;
+    }
+
+    /// <summary>The position of '=' in "name = expression", or 0 if the statement is not an assignment.</summary>
+    internal static int AssignmentEquals(string text)
+    {
+        int i = 0;
+        if (0 == text.Length || !ExpressionEvaluator.IsSymbolStart(text[0]))
+        {
+            return 0;
+        }
+        while (text.Length > i && ExpressionEvaluator.IsSymbolChar(text[i]))
+        {
+            ++i;
+        }
+        while (text.Length > i && char.IsWhiteSpace(text[i]))
+        {
+            ++i;
+        }
+        return text.Length > i && '=' == text[i] && (text.Length <= i + 1 || '=' != text[i + 1]) ? i : 0;
+    }
+
+    private void DefineLabel(string name)
+    {
+        if (char.IsAsciiDigit(name[0]))
+        {
+            int number = int.Parse(name, CultureInfo.InvariantCulture);
+            if (!localLabelsNow.TryGetValue(number, out var list))
+            {
+                localLabelsNow[number] = list = [];
+            }
+            list.Add((StatementIndex, Location));
+            return;
+        }
+        if (labels.TryGetValue(name, out var place))
+        {
+            throw new AssemblerException($"symbol \"{name}\" is already defined, on line {place.Line}");
+        }
+        if (defined.Contains(name))
+        {
+            throw new AssemblerException($"symbol \"{name}\" is already defined");
+        }
+        labels[name] = (Current, Line);
+        Set(name, Location, isAddress: true);
+        LabelDefined(name);
+    }
+
+    private static void RequireSymbolName(string name)
+    {
+        if (0 == name.Length || !ExpressionEvaluator.IsSymbolStart(name[0]) || name.Any(c => !ExpressionEvaluator.IsSymbolChar(c)))
+        {
+            throw new AssemblerException($"\"{name}\" is not a valid symbol name");
+        }
+    }
+
+    private void DefineSymbol(string name, string expression, bool redefine)
+    {
+        RequireSymbolName(name);
+        if (labels.ContainsKey(name))
+        {
+            throw new AssemblerException($"symbol \"{name}\" is already defined as a label");
+        }
+        if (!redefine && defined.Contains(name))
+        {
+            throw new AssemblerException($"symbol \"{name}\" is already defined");
+        }
+        var (value, isAddress, _, _) = Evaluate(expression);
+        Set(name, value, isAddress);
+    }
+
+    // ------------------------------------------------------------------ expressions
+
+    /// <summary>An expression's value, whether it is an address (it moves with the program), whether it uses only symbols the
+    /// program has already come to, and, for an address, the last label in it.</summary>
+    protected (long Value, bool IsAddress, bool Known, string? Label) Evaluate(string expression)
+    {
+        const long Moved = 0x10_0000;
+        bool usesAddress = false, known = true;
+        string? undefined = null, label = null;
+        long Run(long move)
+        {
+            var evaluator = new ExpressionEvaluator(name =>
+            {
+                known &= defined.Contains(name);
+                if (!Symbols.TryGetValue(name, out long value))
+                {
+                    undefined ??= name;
+                    return null;
+                }
+                bool address = addresses.Contains(name);
+                usesAddress |= address;
+                label = address ? name : label;
+                return address ? value + move : value;
+            }, (number, forward) =>
+            {
+                usesAddress = true;
+                known &= !forward;
+                long? address = LocalLabel(number, forward);
+                if (null == address)
+                {
+                    undefined ??= $"{number}{(forward ? 'f' : 'b')}";
+                }
+                return address + move;
+            }, Location + move);
+            return evaluator.Evaluate(expression);
+        }
+        long value = Run(0);
+        if (null != undefined)
+        {
+            throw new AssemblerException(Undefined(undefined));
+        }
+        usesAddress |= expression.Contains('.');
+        bool isAddress = usesAddress && value != Run(Moved);
+        return (value, isAddress, known, isAddress ? label : null);
+    }
+
+    private string Undefined(string name)
+    {
+        if (IsRegisterName(name))
+        {
+            return $"\"{name}\" is a register, where a number or a label goes";
+        }
+        if (language.Headers.FileThatDefines(name) is { } header)
+        {
+            return $"{name} is not defined: put #include \"{header}\" at the top of the program";
+        }
+        return $"\"{name}\" is not defined";
+    }
+
+    private long? LocalLabel(int number, bool forward)
+    {
+        if (forward)
+        {
+            return localLabels.TryGetValue(number, out var before)
+                ? before.Where(label => StatementIndex < label.Statement).Select(label => (long?)label.Address).FirstOrDefault() : null;
+        }
+        return localLabelsNow.TryGetValue(number, out var now) ? now[^1].Address : null;
+    }
+
+    protected long Value(string expression) => Evaluate(expression).Value;
+
+    /// <summary>What a word of data holds for an expression: its value, or a label's address with the processor's mark.</summary>
+    protected long DataValue(string expression)
+    {
+        var (value, _, _, label) = Evaluate(expression);
+        return null == label ? value : Marked(label, value);
+    }
+
+    /// <summary>A constant that decides a size or an instruction's length, so it cannot use what comes later.</summary>
+    protected long Constant(string expression, string hint = "")
+    {
+        var (value, isAddress, known, _) = Evaluate(expression);
+        if (isAddress)
+        {
+            throw new AssemblerException($"\"{expression.Trim()}\" is an address, where a constant goes{hint}");
+        }
+        if (!known)
+        {
+            throw new AssemblerException($"\"{expression.Trim()}\" must use only symbols defined above it");
+        }
+        return value;
+    }
+
+    /// <summary>Splits operands at commas that are outside parentheses, strings, and character constants.</summary>
+    protected static List<string> SplitOperands(string operands)
+    {
+        var result = new List<string>();
+        if (0 == operands.Trim().Length)
+        {
+            return result;
+        }
+        int depth = 0, start = 0;
+        for (int i = 0; operands.Length > i;)
+        {
+            char c = operands[i];
+            if ('"' == c || '\'' == c)
+            {
+                i = GnuPreprocessor.QuotedEnd(operands, i);
+                continue;
+            }
+            depth += '(' == c ? 1 : ')' == c ? -1 : 0;
+            if (',' == c && 0 == depth)
+            {
+                result.Add(operands[start..i].Trim());
+                start = i + 1;
+            }
+            ++i;
+        }
+        result.Add(operands[start..].Trim());
+        return result;
+    }
+
+    // ------------------------------------------------------------------ bytes
+
+    protected void Emit(long value, int count)
+    {
+        var section = Here;
+        if (section.End < section.Location + count - 1)
+        {
+            throw new AssemblerException(GnuSection.Text == Current || GnuSection.ReadOnly == Current
+                ? "the program is larger than the part of the flash uCSim maps for it" : "the variables are larger than SRAM");
+        }
+        if (GnuSection.Bss == Current)
+        {
+            if (0 != value)
+            {
+                throw new AssemblerException("a variable in .bss has no value: use .space for its size, or .data for a variable with a value");
+            }
+        }
+        else if (Last)
+        {
+            if (!lineBytes.TryGetValue(Line, out var line))
+            {
+                lineBytes[Line] = line = [];
+            }
+            for (int k = 0; count > k; ++k)
+            {
+                byte part = (byte)(value >> (8 * k));
+                section.Bytes.Add(part);
+                line.Add(part);
+            }
+        }
+        section.Location += count;
+    }
+
+    protected void Fill(long count, long value, string directive)
+    {
+        if (0 > count)
+        {
+            throw new AssemblerException($"{directive} size cannot be negative");
+        }
+        if (Here.End < Location + count - 1)
+        {
+            throw new AssemblerException($"{directive} {count} is larger than the memory left");
+        }
+        if (GnuSection.Bss == Current && 0 == value)
+        {
+            Here.Location += count;
+            return;
+        }
+        for (long i = 0; count > i; ++i)
+        {
+            Emit(value & 0xFF, 1);
+        }
+    }
+
+    /// <summary>Puts a value for an instruction in the program; the listing shows it after the line, not as the line's own
+    /// bytes.</summary>
+    protected void EmitLiteral(long value, int count, string expression)
+    {
+        int address = (int)Location;
+        var before = lineBytes.GetValueOrDefault(Line);
+        lineBytes[Line] = [];
+        Emit(value, count);
+        if (Last)
+        {
+            literals.Add(new GnuLiteral(Line, address, [.. lineBytes[Line]], expression));
+        }
+        if (null == before) lineBytes.Remove(Line);
+        else lineBytes[Line] = before;
+    }
+
+    // ------------------------------------------------------------------ directives
+
+    /// <summary>What carries nothing into the program: the linker's and the debugger's information.</summary>
+    private static readonly HashSet<string> WithoutEffect =
+        [".extern", ".type", ".size", ".file", ".ident", ".loc", ".attribute", ".local", ".weak", ".hidden", ".cfi_startproc",
+        ".cfi_endproc", ".cfi_def_cfa_offset", ".cfi_offset", ".cfi_restore", ".cfi_sections"];
+
+    private void Directive(string directive, string operands)
+    {
+        var args = SplitOperands(operands);
+        switch (directive)
+        {
+            case ".byte":
+                Numbers(args, 1, "byte");
+                break;
+            case ".half":
+            case ".short":
+            case ".hword":
+            case ".2byte":
+                Numbers(args, 2, "halfword");
+                break;
+            case ".word":
+            case ".long":
+            case ".int":
+            case ".4byte":
+                Numbers(args, 4, "word");
+                break;
+            case ".dword":
+            case ".quad":
+            case ".8byte":
+                Numbers(args, 8, "doubleword");
+                break;
+            case ".ascii":
+            case ".asciz":
+            case ".string":
+                foreach (string arg in args)
+                {
+                    foreach (int c in ParseString(arg))
+                    {
+                        Emit(c, 1);
+                    }
+                    if (".ascii" != directive)
+                    {
+                        Emit(0, 1);
+                    }
+                }
+                break;
+            case ".space":
+            case ".skip":
+            case ".zero":
+                if (args.Count is < 1 or > 2)
+                {
+                    throw new AssemblerException($"{directive} takes a size and an optional fill value");
+                }
+                Fill(Constant(args[0]), 2 == args.Count ? Value(args[1]) : 0, directive);
+                break;
+            case ".align":
+            case ".p2align":
+            case ".balign":
+                Align(directive, args);
+                break;
+            case ".equ":
+            case ".set":
+            case ".equiv":
+                if (2 != args.Count)
+                {
+                    throw new AssemblerException($"{directive} takes a symbol and a value: {directive} name, value");
+                }
+                DefineSymbol(args[0], args[1], redefine: ".equiv" != directive);
+                break;
+            case ".text":
+            case ".data":
+            case ".bss":
+                Current = ".text" == directive ? GnuSection.Text : ".data" == directive ? GnuSection.Data : GnuSection.Bss;
+                break;
+            case ".section":
+            {
+                string name = 0 < args.Count ? args[0].Trim('"') : "";
+                Current = SectionNamed(name) ?? throw new AssemblerException($"section {name} is not supported: use .text, .rodata, .data, or .bss");
+                break;
+            }
+            case ".comm":
+            case ".lcomm":
+                Common(directive, args);
+                break;
+            case ".global":
+            case ".globl":
+                foreach (string name in args)
+                {
+                    globals.Add(name);
+                }
+                break;
+            case ".end":
+                ended = true;
+                break;
+            case ".include":
+                throw new AssemblerException(".include is not supported; put everything in one source file");
+            case ".macro":
+                throw new AssemblerException(".macro is not supported; use #define, or a subroutine");
+            default:
+                if (!WithoutEffect.Contains(directive) && !ProcessorDirective(directive, args, operands))
+                {
+                    throw new AssemblerException($"unknown directive {directive}");
+                }
+                break;
+        }
+    }
+
+    private static GnuSection? SectionNamed(string name)
+    {
+        foreach (var (prefix, section) in new[]
+        {
+            (".text", GnuSection.Text), (".rodata", GnuSection.ReadOnly), (".srodata", GnuSection.ReadOnly), (".data", GnuSection.Data),
+            (".sdata", GnuSection.Data), (".bss", GnuSection.Bss), (".sbss", GnuSection.Bss),
+        })
+        {
+            if (prefix == name || name.StartsWith(prefix + ".", StringComparison.Ordinal))
+            {
+                return section;
+            }
+        }
+        return null;
+    }
+
+    private void Numbers(List<string> args, int size, string what)
+    {
+        if (0 == args.Count)
+        {
+            throw new AssemblerException($"a {what} needs a value");
+        }
+        foreach (string arg in args)
+        {
+            long value;
+            try
+            {
+                value = DataValue(arg);
+            }
+            catch (AssemblerException) when (!Last)
+            {
+                value = 0; // a label further down, which the next pass knows
+            }
+            if (8 > size && (-(1L << (8 * size - 1)) > value || (1L << (8 * size)) <= value))
+            {
+                throw new AssemblerException($"{what} value {value} is out of range ({-(1L << (8 * size - 1))} to {(1L << (8 * size)) - 1})");
+            }
+            Emit(value, size);
+        }
+    }
+
+    private void Align(string directive, List<string> args)
+    {
+        long amount = Constant(0 < args.Count && 0 < args[0].Length ? args[0] : DefaultAlignment);
+        long boundary = ".balign" == directive ? amount : 0 <= amount && 16 > amount ? 1L << (int)amount : 0;
+        if (0 >= boundary || 0 != (boundary & (boundary - 1)))
+        {
+            throw new AssemblerException($"{directive} needs a power of 2");
+        }
+        Here.Alignment = Math.Max(Here.Alignment, boundary);
+        long count = Aligned(Location, boundary) - Location;
+        if (1 < args.Count && 0 < args[1].Length)
+        {
+            Fill(count, Value(args[1]), directive);
+            return;
+        }
+        if (GnuSection.Text != Current)
+        {
+            Fill(count, 0, directive);
+            return;
+        }
+        if (0 != (count & 1))
+        {
+            Emit(0, 1);
+        }
+        FillCode(count & ~1);
+    }
+
+    private void Common(string directive, List<string> args)
+    {
+        if (args.Count is < 2 or > 3)
+        {
+            throw new AssemblerException($"{directive} takes a name and a size: {directive} name, size");
+        }
+        RequireSymbolName(args[0]);
+        long size = Constant(args[1]), alignment = 3 == args.Count ? Constant(args[2]) : 4;
+        if (0 >= alignment || 0 != (alignment & (alignment - 1)))
+        {
+            throw new AssemblerException($"{directive} needs a power of 2 for its alignment");
+        }
+        InSection(GnuSection.Bss, () =>
+        {
+            Here.Alignment = Math.Max(Here.Alignment, alignment);
+            Fill(Aligned(Location, alignment) - Location, 0, directive);
+            DefineLabel(args[0]);
+            commonSize[args[0]] = size;
+            Fill(size, 0, directive);
+        });
+    }
+
+    private static List<int> ParseString(string text)
+    {
+        if (2 > text.Length || '"' != text[0] || '"' != text[^1])
+        {
+            throw new AssemblerException("expected a string in double quotes");
+        }
+        // The file's characters are UTF-8, as the GNU tools read it.
+        var result = new List<int>();
+        for (int i = 1; text.Length - 1 > i;)
+        {
+            if (0x80 <= text[i])
+            {
+                int length = char.IsSurrogatePair(text, i) ? 2 : 1;
+                result.AddRange(Encoding.UTF8.GetBytes(text.Substring(i, length)).Select(value => (int)value));
+                i += length;
+                continue;
+            }
+            result.Add(ExpressionEvaluator.ReadCharacter(ref i, text));
+        }
+        return result;
+    }
+
+    /// <summary>The program as Intel HEX, in the layout GNU objcopy writes: extended linear address records and
+    /// 16 bytes to a line.</summary>
+    public static string ToIntelHex(IEnumerable<IntelHexBlock> blocks)
+    {
+        var text = new StringBuilder();
+        void Record(int address, int type, ReadOnlySpan<byte> data)
+        {
+            int sum = data.Length + (address >> 8 & 0xFF) + (address & 0xFF) + type;
+            text.Append(CultureInfo.InvariantCulture, $":{data.Length:X2}{address & 0xFFFF:X4}{type:X2}");
+            foreach (byte value in data)
+            {
+                text.Append(value.ToString("X2", CultureInfo.InvariantCulture));
+                sum += value;
+            }
+            text.Append((-sum & 0xFF).ToString("X2", CultureInfo.InvariantCulture)).Append('\n');
+        }
+        int upper = 0;
+        foreach (var block in blocks)
+        {
+            for (int offset = 0; block.Bytes.Length > offset;)
+            {
+                int address = block.Address + offset;
+                if (upper != address >> 16)
+                {
+                    upper = address >> 16;
+                    Record(0, 4, [(byte)(upper >> 8), (byte)upper]);
+                }
+                int count = Math.Min(16, Math.Min(block.Bytes.Length - offset, 0x10000 - (address & 0xFFFF)));
+                Record(address, 0, block.Bytes.AsSpan(offset, count));
+                offset += count;
+            }
+        }
+        Record(0, 1, []);
+        return text.ToString();
+    }
+}

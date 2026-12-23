@@ -7,13 +7,12 @@ using UBoardSim.Avr;
 namespace UBoardSim.Ucsim.Processors;
 
 /// <summary>
-/// The C preprocessor as far as assembly programs (.S files) use it, before <see cref="RiscVAssembler"/> reads the lines:
-/// #include of ESP-IDF's register names for the ESP32-C3 ("soc/gpio_reg.h" and the others <see cref="Esp32C3Names"/>
-/// has), #define with and without parameters, #undef, #if, #ifdef, #ifndef, #elif, #else, and #endif, and // and /* */
+/// The C preprocessor as far as assembly programs (.S files) use it, before <see cref="GnuAssembler"/> reads the lines:
+/// #include of the headers with the chip's register names (<see cref="GnuLanguage.Headers"/>), #define with and without parameters, #undef, #if, #ifdef, #ifndef, #elif, #else, and #endif, and // and /* */
 /// comments. Every line stays on its number. Another line that starts with '#' is a comment, as in GNU as. An #if's
 /// expression has GNU as's operator precedence (see <see cref="ExpressionEvaluator"/>), not C's.
 /// </summary>
-internal sealed class RiscVPreprocessor
+internal sealed class GnuPreprocessor
 {
     private sealed record Macro(string[]? Parameters, string Body);
 
@@ -29,21 +28,22 @@ internal sealed class RiscVPreprocessor
     }
 
     private readonly Dictionary<string, Macro> macros = new(StringComparer.Ordinal);
+    private readonly GnuLanguage language;
     private readonly Action<int, string> error;
 
-    private RiscVPreprocessor(Action<int, string> error)
+    private GnuPreprocessor(GnuLanguage language, Action<int, string> error)
     {
-        this.error = error;
-        foreach (string name in new[] { "__ASSEMBLER__", "__riscv", "__riscv_compressed", "__riscv_mul", "__riscv_div" })
+        (this.language, this.error) = (language, error);
+        foreach (var (name, body) in language.Macros)
         {
-            macros[name] = new(null, "1");
+            macros[name] = new(null, body);
         }
-        macros["__riscv_xlen"] = new(null, "32");
     }
 
     /// <summary>The lines with the directives carried out and the macros replaced; <paramref name="error"/> is called
     /// with a line number and a message.</summary>
-    public static string[] Process(string[] lines, Action<int, string> error) => new RiscVPreprocessor(error).Run(lines);
+    public static string[] Process(string[] lines, GnuLanguage language, Action<int, string> error) =>
+        new GnuPreprocessor(language, error).Run(lines);
 
     private string[] Run(string[] lines)
     {
@@ -135,9 +135,9 @@ internal sealed class RiscVPreprocessor
 
     private void Include(int line, string name)
     {
-        if (Esp32C3Names.Header(name.Trim('<', '>', '"')) is not { } definitions)
+        if (language.Headers.Header(name.Trim('<', '>', '"')) is not { } definitions)
         {
-            error(line, $"#include {name} is not available: a program can include ESP-IDF's {string.Join(", ", Esp32C3Names.Files)}, and is otherwise in one file");
+            error(line, $"#include {name} is not available: a program can include {language.HeadersOf} {string.Join(", ", language.Headers.Files)}, and is otherwise in one file");
             return;
         }
         foreach (string definition in definitions)
@@ -199,7 +199,7 @@ internal sealed class RiscVPreprocessor
         return end;
     }
 
-    /// <summary>Replaces the macros in <paramref name="text"/>, outside strings, character constants, and '#' comments;
+    /// <summary>Replaces the macros in <paramref name="text"/>, outside strings, character constants, and the assembler's own comments;
     /// <paramref name="hidden"/> names the macros being replaced, which are not replaced again.</summary>
     private string Expand(string text, HashSet<string> hidden)
     {
@@ -207,7 +207,7 @@ internal sealed class RiscVPreprocessor
         for (int i = 0; text.Length > i;)
         {
             char c = text[i];
-            if ('#' == c)
+            if (language.CommentStart == c)
             {
                 return result.Append(text, i, text.Length - i).ToString();
             }
@@ -337,8 +337,8 @@ internal sealed class RiscVPreprocessor
         return text.Length;
     }
 
-    /// <summary>The line without /* */ and // comments; a '#' comment stays, for the assembler.</summary>
-    private static string WithoutComments(string line, ref bool inBlockComment)
+    /// <summary>The line without /* */ and // comments; a comment in the assembler's own form stays, for the assembler.</summary>
+    private string WithoutComments(string line, ref bool inBlockComment)
     {
         var result = new StringBuilder();
         bool started = false;
@@ -357,7 +357,7 @@ internal sealed class RiscVPreprocessor
                 continue;
             }
             char c = line[i];
-            if ('#' == c && started && (line.Length <= i + 1 || '#' != line[i + 1]) && '#' != line[i - 1])
+            if (language.CommentStart == c && started && (line.Length <= i + 1 || c != line[i + 1]) && c != line[i - 1])
             {
                 result.Append(line, i, line.Length - i);
                 break;

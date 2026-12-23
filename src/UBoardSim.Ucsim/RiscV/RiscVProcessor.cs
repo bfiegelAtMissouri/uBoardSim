@@ -59,7 +59,7 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
 
     /// <summary>The program after the hidden loop, the constants on flash pages of their own (one MMU table maps both
     /// windows), and the variables from the start of SRAM.</summary>
-    internal static readonly RiscVMemoryLayout Layout = new(ProgramStart + 0x20, ProgramStart + ProgramSize - 1,
+    internal static readonly GnuMemoryLayout Layout = new(ProgramStart + 0x20, ProgramStart + ProgramSize - 1,
         ConstantsStart, ConstantsStart + ConstantsSize - 1, SramStart, SramEnd - 1);
 
     public static ProcessorInfo Description { get; } = new(Id, "ESP32-C3 (RISC-V)", "RV32IMC CPU",
@@ -128,7 +128,7 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
 
     private Esp32C3Peripherals Devices => chip.Bus.Peripherals;
 
-    private static RiscVAssemblyResult Native(AssembledProgram program) => (RiscVAssemblyResult)program.Native;
+    private static GnuAssemblyResult Native(AssembledProgram program) => (GnuAssemblyResult)program.Native;
 
     public ProcessorInfo Info => Description;
 
@@ -209,7 +209,7 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
             var listed = result.Listing[i];
             var fields = fieldsOf[i];
             var messages = messagesOf[listed.Line].ToArray();
-            string? mnemonic = null != fields.Mnemonic && RiscVSection.Text == listed.Section && 0 < listed.Bytes.Length ? RiscVInstructionHelp.KeyOf(fields.Mnemonic) : null;
+            string? mnemonic = null != fields.Mnemonic && GnuSection.Text == listed.Section && 0 < listed.Bytes.Length ? RiscVInstructionHelp.KeyOf(fields.Mnemonic) : null;
             if (null != mnemonic)
             {
                 // A pseudo-instruction can be two instructions, and a line can hold several statements.
@@ -277,10 +277,10 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
 
     /// <summary>The variables in SRAM as Variable Watch lists them: each element of a table on a row of its own, as large as
     /// its directive makes it.</summary>
-    private static List<WatchVariable> Variables(RiscVAssemblyResult result, List<ProgramLine> lines)
+    private static List<WatchVariable> Variables(GnuAssemblyResult result, List<ProgramLine> lines)
     {
         var watched = new List<WatchVariable>();
-        foreach (var variable in result.Variables.Where(variable => RiscVSection.ReadOnly != variable.Section && 0 < variable.Size))
+        foreach (var variable in result.Variables.Where(variable => GnuSection.ReadOnly != variable.Section && 0 < variable.Size))
         {
             int index = lines.FindIndex(line => variable.Name == line.Label);
             string directive = "";
@@ -315,7 +315,7 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
 
     public string ListingText(AssembledProgram program, string fileName) => GnuListing.Text(Listing(program, fileName, 8));
 
-    public string? ObjectText(AssembledProgram program) => program.Success ? RiscVAssembler.ToIntelHex(Native(program).Blocks) : null;
+    public string? ObjectText(AssembledProgram program) => program.Success ? GnuAssembler.ToIntelHex(Native(program).Blocks) : null;
 
     public string ObjectExtension => ".hex";
 
@@ -348,7 +348,7 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
         return native.Blocks.Where(block => ProgramStart <= block.Address && ProgramStart + ProgramSize > block.Address && 0 < block.Bytes.Length)
             .Select(block => new MapBlock(block.Address, block.Address + block.Bytes.Length - 1, true, true, LineAt(block.Address), false))
             .Concat(native.Variables.Where(variable => 0 < variable.Size).Select(variable => new MapBlock(variable.Address, variable.Address + variable.Size - 1, false, true,
-                program.Lines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, RiscVSection.Bss == variable.Section))).ToArray();
+                program.Lines.FirstOrDefault(line => variable.Name == line.Label)?.LineNumber ?? 1, GnuSection.Bss == variable.Section))).ToArray();
     }
 
     // ------------------------------------------------------------------ running
@@ -429,7 +429,7 @@ public sealed partial class RiscVProcessor : IProcessor, IRiscVDebugTarget
             {
                 bus.Load((uint)block.Address, block.Bytes);
             }
-            foreach (var variable in native.Variables.Where(variable => RiscVSection.Bss == variable.Section))
+            foreach (var variable in native.Variables.Where(variable => GnuSection.Bss == variable.Section))
             {
                 bus.Load((uint)variable.Address, new byte[variable.Size]);
             }

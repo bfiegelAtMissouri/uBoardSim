@@ -10,7 +10,7 @@ namespace UBoardSim.Tests;
 public class UcsimRiscVAssemblerTests
 {
     // Where the golden files' sections were linked.
-    private static readonly RiscVMemoryLayout Layout = new(0x4200_0020, 0x423F_FFFF, 0x3C40_0000, 0x3C40_FFFF, 0x3FC8_0000, 0x3FCD_FFFF);
+    private static readonly GnuMemoryLayout Layout = new(0x4200_0020, 0x423F_FFFF, 0x3C40_0000, 0x3C40_FFFF, 0x3FC8_0000, 0x3FCD_FFFF);
 
     [Theory(DisplayName = "uCSim RISC-V assembler: every byte is the GNU assembler's and linker's")]
     [InlineData("instructions")]
