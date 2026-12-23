@@ -262,6 +262,55 @@ public class SpiModuleTests
         Assert.Null(Command(0x00, 0)[0]);
     }
 
+    [Theory(DisplayName = "ILI9341: vertical scrolling shows the scroll area from another row on, between the fixed areas, until NORON")]
+    [InlineData(0x48, 2, 318, 0, 3)]    // the data sheet's first example, section 9.2.2
+    [InlineData(0x48, 2, 316, 2, 3)]    // its second
+    [InlineData(0x58, 2, 316, 2, 3)]    // the rows counted from the last one
+    [InlineData(0x48, 2, 316, 4, 3)]    // areas that do not add up to 320: no scrolling
+    public void Ili9341Scrolls(byte access, int top, int scroll, int bottom, int start)
+    {
+        TestPin select = new(true), dataCommand = new(true);
+        var screen = new St7789Display(null, select, dataCommand)
+        {
+            MirrorRows = false, PanelNeedsInversion = false, PanelIsBgr = true, Readable = true,
+        };
+        void Command(byte command, params byte[] data)
+        {
+            select.Apply(false);
+            dataCommand.Apply(false);
+            screen.Transfer(command);
+            dataCommand.Apply(true);
+            foreach (byte value in data) screen.Transfer(value);
+            select.Apply(true);
+        }
+        Command(0x11);
+        Command(0x29);
+        Command(0x36, access);
+        Command(0x3A, 0x66);
+        Command(0x2A, 0, 0, 0, 0);
+        Command(0x2B, 0, 0, 1, 0x3F);
+        // Each row's number in its color: the upper bits in green, the lower in red.
+        Command(0x2C, Enumerable.Range(0, 320).SelectMany(row => new byte[] { (byte)(row << 2), (byte)(row >> 6 << 2), 0 }).ToArray());
+        int Row(int y)
+        {
+            int color = screen.GetPixel(0, y);
+            return (color >> 18 & 0x3F) | (color >> 10 & 0x3F) << 6;
+        }
+        Assert.Equal(Enumerable.Range(0, 320), Enumerable.Range(0, 320).Select(Row));
+        Command(0x33, 0, (byte)top, (byte)(scroll >> 8), (byte)scroll, 0, (byte)bottom);
+        Command(0x37, 0, (byte)start);
+        int[] fixedTop = [.. Enumerable.Range(0, top)], fixedBottom = [.. Enumerable.Range(320 - bottom, bottom)];
+        int[] expected = 320 != top + scroll + bottom ? [.. Enumerable.Range(0, 320)]
+            : [.. fixedTop, .. Enumerable.Range(start, top + scroll - start), .. Enumerable.Range(top, start - top), .. fixedBottom];
+        if (0 != (access & 0x10))
+        {
+            expected = [.. expected.Reverse().Select(row => 319 - row)];
+        }
+        Assert.Equal(expected, Enumerable.Range(0, 320).Select(Row));
+        Command(0x13);
+        Assert.Equal(Enumerable.Range(0, 320), Enumerable.Range(0, 320).Select(Row));
+    }
+
     [Fact(DisplayName = "SPI modules: the microSD card answers CMD0 with R1 idle (0x01) on MISO")]
     public void SdCardAnswers()
     {

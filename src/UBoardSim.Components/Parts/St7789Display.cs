@@ -2,13 +2,17 @@
 // Copyright (c) 2026 Brian Fiegel.
 // Reference: Sitronix ST7789V datasheet, system function commands (SWRESET, SLPIN, SLPOUT, NORON, INVOFF, INVON,
 // DISPOFF, DISPON, CASET, RASET, RAMWR, MADCTL, COLMOD) and their reset values. For the reads: ILI9341 data sheet V1.11
-// (Ilitek), sections 7.1.7 and 8.2, and 0xD9, which the data sheet lacks, as Adafruit_ILI9341 uses it.
+// (Ilitek), sections 7.1.7 and 8.2; for vertical scrolling: its sections 8.2.26, 8.2.30, and 9.2.2.
+// 0xD9, which the data sheet lacks, is as Adafruit_ILI9341 uses it.
 
 namespace UBoardSim.Components;
 
 /// <summary>
 /// A TFT display module with an ST7789V controller on an SPI connection (240 x 320 by default), write-only but on ILI9341 modules: chip
 /// select and data/command pins, the commands that set up the display and write pixels, and the frame memory.
+/// Vertical scrolling (0x33 and 0x37) shows the scroll area's lines from another row of the frame memory on, until NORON;
+/// with fixed and scroll areas that do not add up to the height, where the ILI9341's data sheet leaves it undefined, the
+/// picture stays as it is. The ST7789V is taken to scroll as the ILI9341 does.
 /// Commands not listed in the reference are accepted and ignored, with their parameters. Timing (such as the waits
 /// after SWRESET and SLPOUT) is not checked.
 /// </summary>
@@ -30,11 +34,11 @@ public sealed class St7789Display : ISpiDevice
     // Commands
     private const byte SWRESET = 0x01, SLPIN = 0x10, SLPOUT = 0x11, NORON = 0x13, INVOFF = 0x20, INVON = 0x21,
         DISPOFF = 0x28, DISPON = 0x29, CASET = 0x2A, RASET = 0x2B, RAMWR = 0x2C, MADCTL = 0x36, COLMOD = 0x3A,
-        RAMRD = 0x2E, ReadPowerMode = 0x0A, ReadMadctl = 0x0B, ReadPixelFormat = 0x0C, ReadImageFormat = 0x0D,
+        VSCRDEF = 0x33, VSCRSADD = 0x37, RAMRD = 0x2E, ReadPowerMode = 0x0A, ReadMadctl = 0x0B, ReadPixelFormat = 0x0C, ReadImageFormat = 0x0D,
         ReadSelfDiagnosis = 0x0F, ReadId4 = 0xD3, ReadIndex = 0xD9;
 
     // MADCTL bits
-    private const byte MY = 0x80, MX = 0x40, MV = 0x20, BGR = 0x08;
+    private const byte MY = 0x80, MX = 0x40, MV = 0x20, ML = 0x10, BGR = 0x08;
 
     private readonly IDigitalPin chipSelect;
     private readonly IDigitalPin dataCommand;
@@ -44,6 +48,8 @@ public sealed class St7789Display : ISpiDevice
     private readonly List<byte> parameters = [];
     private int columnStart, columnEnd, rowStart, rowEnd;
     private int column, row;
+    private int topFixedRows, scrollRows, bottomFixedRows, scrollStart;
+    private bool scrolling;
     private readonly List<byte> pixelBytes = [];
 
     /// <summary>What the module sends for the read command under way, one byte at a time.</summary>
@@ -150,8 +156,27 @@ public sealed class St7789Display : ISpiDevice
         {
             return 0;
         }
-        int color = frame[(MirrorRows ? Height - 1 - y : y) * Width + (MirrorColumns ? Width - 1 - x : x)];
+        int color = frame[ShownRow(MirrorRows ? Height - 1 - y : y) * Width + (MirrorColumns ? Width - 1 - x : x)];
         return Inverted == PanelNeedsInversion ? color : color ^ 0xFFFFFF;
+    }
+
+    /// <summary>The frame memory row that the panel's line <paramref name="line"/> shows.</summary>
+    private int ShownRow(int line)
+    {
+        if (!scrolling || 0 == scrollRows || Height != topFixedRows + scrollRows + bottomFixedRows)
+        {
+            return line;
+        }
+        // With MADCTL's ML bit, the rows count from the last one.
+        bool fromLast = 0 != (MemoryAccessControl & ML);
+        int counted = (fromLast ? Height - 1 - line : line) - topFixedRows;
+        if (0 > counted || scrollRows <= counted)
+        {
+            return line;
+        }
+        int offset = (scrollStart - topFixedRows) % scrollRows + scrollRows;
+        int shown = topFixedRows + (counted + offset) % scrollRows;
+        return fromLast ? Height - 1 - shown : shown;
     }
 
     /// <summary>The color in frame memory at <paramref name="memoryColumn"/>, <paramref name="memoryRow"/>, as 0xRRGGBB.</summary>
@@ -175,6 +200,7 @@ public sealed class St7789Display : ISpiDevice
         columnEnd = Width - 1;
         rowStart = 0;
         rowEnd = Height - 1;
+        (topFixedRows, scrollRows, bottomFixedRows, scrollStart, scrolling) = (0, Height, 0, 0, false);
         Changed?.Invoke(this);
     }
 
@@ -218,6 +244,8 @@ public sealed class St7789Display : ISpiDevice
                 Changed?.Invoke(this);
                 break;
             case NORON:
+                scrolling = false;
+                Changed?.Invoke(this);
                 break;
             case INVOFF:
                 Inverted = false;
@@ -303,6 +331,25 @@ public sealed class St7789Display : ISpiDevice
                     {
                         (rowStart, rowEnd) = (start, end);
                     }
+                }
+                break;
+            case VSCRDEF:
+                parameters.Add(value);
+                if (6 == parameters.Count)
+                {
+                    topFixedRows = (parameters[0] << 8) | parameters[1];
+                    scrollRows = (parameters[2] << 8) | parameters[3];
+                    bottomFixedRows = (parameters[4] << 8) | parameters[5];
+                    Changed?.Invoke(this);
+                }
+                break;
+            case VSCRSADD:
+                parameters.Add(value);
+                if (2 == parameters.Count)
+                {
+                    scrollStart = (parameters[0] << 8) | parameters[1];
+                    scrolling = true;
+                    Changed?.Invoke(this);
                 }
                 break;
             case MADCTL:
