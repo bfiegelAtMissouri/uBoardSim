@@ -902,8 +902,15 @@ measurement; the others follow from the manual and the headers.
   phases, DIN_MODE's and DOUT_MODE's delays, and SPI3 differing from SPI2. A slave works only in full duplex, and exchanges
   whole transactions with no lines. The ESP32-C3's SPI2 uses the same rules, unmeasured there.
 - **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 are in S3-16.
-  The ESP32-C6's SPI2 still completes at once. I2C0 and I2C1 work
-  only as masters (slave mode and 10-bit addressing are not modeled), as a Feather ESP32-S3 TFT showed
+  The ESP32-C6's SPI2 still completes at once. As slaves I2C0 and I2C1 do what a
+  Feather ESP32-S3 TFT's I2C0 did (`tools/measurements/s3_i2c_slave`): 7-bit and 10-bit addresses, the general call, the
+  registers after each edge, the FIFOs' ends, and SCL held low for each cause. Left there: with FIFO_ADDR_CFG_EN the bytes go to
+  and come from the memory as on the board, but FIFO_ST and the memory's own registers read other values there, by no rule that
+  was found. With an RP2040 board as its master over a cable, the Feather running Arduino's Wire as a slave answered without a
+  fault from 50 to 530 kHz (SCL low for 1.13 us), and from 540 kHz (1.11 us) took its own acknowledgment for a START, since its
+  SDA_HOLD_TIME puts SDA's change after SCL has risen; the slave here has the same limit by the same rule, but without a rise time on
+  SCL, and what the controller does after such a fault (it holds SDA, and a stale byte comes first in later reads until the chip
+  is reset) was not compared. As masters they do what the same board showed
   (`tools/measurements/s3_i2c`): a stretched SCL, lines that stay low or high, the time-outs TO and SCL_ST_TIME_OUT, the bus
   clear (only a STOP), arbitration, and the FIFOs' ends. Left there: SCL_MAIN_ST_TIME_OUT rose in one stuck transaction
   and not in others, unexplained; a transaction right after a stuck one began with some of its flags, commands, and data

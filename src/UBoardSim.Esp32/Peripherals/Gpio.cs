@@ -198,6 +198,23 @@ public sealed partial class Gpio : EspDevice
         return Resolve(bit);
     }
 
+    /// <summary>Drives a pin from outside with a level it has had for <paramref name="age"/> seconds; returns whether its level
+    /// changed.</summary>
+    public bool SetInput(int pin, bool level, double age)
+    {
+        double? outer = reportAge;
+        // A change that a reported edge caused outside the chip is as old as that edge.
+        reportAge ??= age;
+        try
+        {
+            return SetInput(pin, level);
+        }
+        finally
+        {
+            reportAge = outer;
+        }
+    }
+
     /// <summary>Stops driving a pin from outside; returns whether its level changed.</summary>
     public bool ReleaseInput(int pin)
     {

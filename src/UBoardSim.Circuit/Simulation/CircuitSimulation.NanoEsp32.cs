@@ -133,7 +133,7 @@ public sealed partial class CircuitSimulation
             var node = NodeOf(partPin);
             var level = Esp32C3Gpio.Input(node);
             esp.WiredPins.Add((gpio, Network.Add(new Driver(node)), level));
-            level.Changed += signal => esp.Apply(gpio, signal.Level);
+            level.Changed += signal => esp.Apply(gpio, signal.Level, Time);
             node.Changed += changed => board.SetVoltage(gpio, changed.Volts);
             analogUpdates.Add(() => board.SetVoltage(gpio, node.Volts));
             switch (gpio)

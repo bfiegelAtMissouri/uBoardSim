@@ -280,6 +280,7 @@ public sealed class Esp32C3Peripherals
         {
             Rmt.Model.Edge(Gpio, pin, level);
             Rtc.PinChanged();
+            I2c.FollowLines(Gpio.EdgeAge);
         };
         Rtc.PinLevel = Gpio.Level;
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;

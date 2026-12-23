@@ -9,7 +9,8 @@ namespace UBoardSim.Tests;
 /// <summary>An ESP32-S3's I2C0 as a master against what a Feather ESP32-S3 TFT printed (tools/measurements/s3_i2c): the edges of its
 /// lines and its raw interrupts in transactions with nothing on the bus, with a line held low, and with one that stays high; the
 /// bus clear; a lost arbitration; the FIFOs' ends; and what Wire returns. Skipped unless UBOARDSIM_ESP32S3_ROM_ELF names the mask
-/// ROM and UBOARDSIM_FEATHER_I2C_BUS_SKETCH and UBOARDSIM_FEATHER_I2C_MORE_SKETCH the folder's sketches.</summary>
+/// ROM and UBOARDSIM_FEATHER_I2C_BUS_SKETCH and UBOARDSIM_FEATHER_I2C_MORE_SKETCH the folder's sketches. I2C0 as a slave is compared with
+/// tools/measurements/s3_i2c_slave's printout, with UBOARDSIM_FEATHER_I2C_SLAVE_SKETCH.</summary>
 public partial class Esp32S3I2cTests
 {
     /// <summary>One transaction of a printout: its name, its lines' edges, when each raw interrupt rose, and what followed.</summary>
@@ -113,5 +114,37 @@ public partial class Esp32S3I2cTests
         static string[] Fifos(IEnumerable<string> lines) =>
             [.. lines.SkipWhile(line => !line.StartsWith("two bytes of four", StringComparison.Ordinal)).Where(line => line.Contains("FIFO_ST", StringComparison.Ordinal) || line.Contains("received", StringComparison.Ordinal) || line.Contains("two more", StringComparison.Ordinal))];
         Assert.Equal(Fifos(printed), Fifos(said));
+    }
+
+    [GeneratedRegex(@" after (\d+) us$")]
+    private static partial Regex Held();
+
+    [Fact(DisplayName = "ESP32-S3: I2C0 as a slave answers its address, takes and sends bytes, and holds SCL as a real Feather does, register by register")]
+    public void SlaveAsMeasured()
+    {
+        List<string> said = FeatherMeasurement.Run("UBOARDSIM_FEATHER_I2C_SLAVE_SKETCH", "I2cSlave");
+        string[] printed = FeatherMeasurement.Printed("s3_i2c_slave", "measured_feather_esp32s3_tft.txt");
+        // The last two transactions address the FIFOs' memory, where FIFO_ST and the memory's own registers read what no rule was
+        // found for (GAPS.md S3-17): of those, what went over the lines.
+        int memory = Array.FindIndex(printed, line => line.StartsWith("RAM", StringComparison.Ordinal));
+        Assert.True(memory < said.Count);
+        for (int n = 1; 5 > n; ++n)
+        {
+            double[] wanted = Times(printed[n]), had = Times(said[n]);
+            Assert.InRange(had[0], wanted[0] - 0.3, wanted[0] + 0.3);
+            Assert.InRange(had[1], wanted[1] - 0.5, wanted[1] + 0.3);
+        }
+        for (int n = 5; memory > n; ++n)
+        {
+            Match wanted = Held().Match(printed[n]), had = Held().Match(said[n]);
+            Assert.True(Held().Replace(printed[n], "") == Held().Replace(said[n], ""), $"line {n + 1}: {said[n]}, {printed[n]} on the board");
+            Assert.Equal(wanted.Success, had.Success);
+            if (wanted.Success) Assert.InRange(int.Parse(had.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(wanted.Groups[1].Value, CultureInfo.InvariantCulture) - 4, int.Parse(wanted.Groups[1].Value, CultureInfo.InvariantCulture) + 4);
+        }
+        static string[] Memory(IEnumerable<string> lines) => [.. lines.Where(line => line.StartsWith("RAM", StringComparison.Ordinal))];
+        Assert.Equal(Memory(printed), Memory(said));
+
+        static double[] Times(string line) =>
+            [.. Regex.Matches(line, @"(\d+\.\d+) us").Select(match => double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))];
     }
 }

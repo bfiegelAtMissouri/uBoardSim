@@ -316,6 +316,7 @@ public sealed class Esp32S3Peripherals
             Pcnt.Edge(Gpio, pin, level);
             Rmt.Edge(Gpio, pin, level);
             foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
+            foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
             Rtc.PinChanged();
         };
         Rtc.PinLevel = Gpio.Level;

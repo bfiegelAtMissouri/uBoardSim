@@ -1,0 +1,24 @@
+low 2400 high 1600 of 200000000 Hz; 50000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06000002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 1200 high 800 of 200000000 Hz; 100000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06000002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 600 high 400 of 200000000 Hz; 200000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06000002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 300 high 200 of 200000000 Hz; 400000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06004002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 266 high 178 of 200000000 Hz; 450000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06004002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 240 high 160 of 200000000 Hz; 500000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06004002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 231 high 154 of 200000000 Hz; 520000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06004002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 226 high 151 of 200000000 Hz; 530000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 0, last 96 03 5a c3
+    state: SDA 1 SCL 1 SR 06004002 FIFO_ST 000002d6 INT_RAW 00008412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 222 high 148 of 200000000 Hz; 540000 Hz (SDA 1, SCL 1 before, 0 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 50, wrong reads 0, last 00 00 00 00
+    state: SDA 1 SCL 1 SR 04800023 FIFO_ST 000086d6 INT_RAW 00008010 INT_ENA 00010083 STRETCH 000007ff CTR 00000203 receives 50 requests 50
+low 218 high 146 of 200000000 Hz; 550000 Hz (SDA 0, SCL 1 before, 1 pulses): writes ok 0, errors 1 to 5: 0 0 0 0 50; short reads 50, wrong reads 0, last 00 00 00 00
+    state: SDA 0 SCL 1 SR 04000023 FIFO_ST 00000000 INT_RAW 0000c002 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 0 requests 0
+low 199 high 134 of 200000000 Hz; 600000 Hz (SDA 0, SCL 1 before, 1 pulses): writes ok 0, errors 1 to 5: 0 0 0 0 50; short reads 50, wrong reads 0, last 00 00 00 00
+    state: SDA 0 SCL 1 SR 02000021 FIFO_ST 00000000 INT_RAW 0000c012 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 0 requests 0
+low 1200 high 800 of 200000000 Hz; 100000 Hz (SDA 0, SCL 1 before, 1 pulses): writes ok 50, errors 1 to 5: 0 0 0 0 0; short reads 0, wrong reads 50, last 53 96 03 5a
+    state: SDA 1 SCL 1 SR 06000002 FIFO_ST 000002d6 INT_RAW 0000c412 INT_ENA 00010081 STRETCH 000007ff CTR 00000203 receives 50 requests 50

@@ -97,6 +97,7 @@ public sealed partial class CircuitSimulation
         public void Reconnect()
         {
             Array.Clear(applied);
+            arrivals.Clear();
             Gpio.FollowedPins = WiredPins.Aggregate(0ul, (pins, pin) => pins | 1ul << pin.Gpio);
             Gpio.SignalEdge = (signal, age) =>
             {
@@ -123,6 +124,7 @@ public sealed partial class CircuitSimulation
             do
             {
                 RunRound();
+                TakeArrivals();
                 if (nextRadioPoll <= TimeSeconds)
                 {
                     nextRadioPoll = TimeSeconds + RadioPollSeconds;
@@ -137,16 +139,39 @@ public sealed partial class CircuitSimulation
             while (TimeSeconds < Limit - 1e-12);
         }
 
-        /// <summary>Applies a net's level to its pin, unless the pin drives the net itself: an output reads its own
-        /// level back.</summary>
-        public void Apply(int gpio, bool level)
+        // The levels that came from microcontrollers ahead of this one in time, until it reaches their times.
+        private readonly Queue<(double Time, int Gpio, bool Level)> arrivals = [];
+
+        /// <summary>Applies a net's level to its pin at the time it changed, unless the pin drives the net itself: an
+        /// output reads its own level back. The microcontrollers run in turns, so the change can be some time ago for this
+        /// one, or still to come.</summary>
+        public void Apply(int gpio, bool level, double time)
+        {
+            if (0 < arrivals.Count || time > TimeSeconds + 1e-12)
+            {
+                arrivals.Enqueue((time, gpio, level));
+                return;
+            }
+            Arrive(gpio, level, time);
+        }
+
+        private void Arrive(int gpio, bool level, double time)
         {
             if (null != Gpio.DrivenLevel(gpio))
             {
                 return;
             }
-            Gpio.SetInput(gpio, level);
+            Gpio.SetInput(gpio, level, Math.Max(0, TimeSeconds - time));
             MarkInterrupts();
+        }
+
+        private void TakeArrivals()
+        {
+            while (arrivals.TryPeek(out var next) && next.Time <= TimeSeconds + 1e-12)
+            {
+                arrivals.Dequeue();
+                Arrive(next.Gpio, next.Level, next.Time);
+            }
         }
 
         /// <summary>Drives each wired pin's net as its pad drives the pin, where that changed.</summary>
@@ -361,7 +386,7 @@ public sealed partial class CircuitSimulation
             var node = NodeOf(partPin);
             var level = Esp32C3Gpio.Input(node);
             esp.WiredPins.Add((gpio, Network.Add(new Driver(node)), level));
-            level.Changed += signal => esp.Apply(gpio, signal.Level);
+            level.Changed += signal => esp.Apply(gpio, signal.Level, Time);
             // The ADC reads the net's voltage (A0 to A2 are D0 to D2; GPIO5, D3, is ADC2's channel 0).
             node.Changed += changed => board.SetVoltage(gpio, changed.Volts);
             analogUpdates.Add(() => board.SetVoltage(gpio, node.Volts));

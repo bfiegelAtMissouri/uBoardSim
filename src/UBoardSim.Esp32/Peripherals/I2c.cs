@@ -8,7 +8,7 @@ using UBoardSim.Components;
 namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
-/// An I2C controller as a master: the program fills the transmit FIFO and the 8 command registers (RSTART, WRITE,
+/// An I2C controller. As a master (I2c.Slave.cs has the slave), the program fills the transmit FIFO and the 8 command registers (RSTART, WRITE,
 /// READ, STOP, END) and sets TRANS_START; the controller runs the commands one at a time, each taking the bus time its
 /// SCL timing registers give, against the devices in <see cref="Devices"/>. A WRITE of the byte after RSTART addresses
 /// a device; a byte no device acknowledges ends the transaction with NACK when the command checks the acknowledge.
@@ -37,7 +37,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// SCL_SP_CONF's SCL_RST_SLV_EN makes only a STOP, whatever SCL_RST_SLV_NUM is, and stays set, as the Feather showed.
 /// </para>
 /// </summary>
-public sealed class I2c : EspDevice
+public sealed partial class I2c : EspDevice
 {
     public const uint EndDetect = 1u << 3, TransComplete = 1u << 7, Nack = 1u << 10;
     const uint ByteDone = 1u << 4, TimeOut = 1u << 8, TransStarted = 1u << 9, ArbitrationLost = 1u << 5, TransmitEmpty = 1u << 6, ReceiveOverflow = 1u << 2, Stretched = 1u << 16, StateTimeOut = 1u << 13, StartDetected = 1u << 15;
@@ -51,8 +51,6 @@ public sealed class I2c : EspDevice
     readonly uint[] command;
     readonly int Commands;
     readonly bool olderLayout, apbOnly;
-    // SR's STRETCH_CAUSE reads 2 once the receive FIFO has been full with another byte coming.
-    bool receiveFilled;
     uint transmitRead, receiveRead;
     uint interruptRaw, interruptEnable;
     // SCL_SP_CONF, whose bit 0 is SCL_RST_SLV_EN.
@@ -86,6 +84,8 @@ public sealed class I2c : EspDevice
 
     /// <summary>Called when SCL or SDA may have changed its level, with how long ago, in seconds.</summary>
     public Action<double>? LinesChanged { get; set; }
+
+    double Hz => ApbHz?.Invoke() ?? 80_000_000;
 
     /// <summary>What the lines' sequence waits for: a number of the controller's clock cycles, then a line's level.</summary>
     readonly record struct Pause(ulong Cycles, Until Until = Until.Over);
@@ -167,7 +167,10 @@ public sealed class I2c : EspDevice
         transmitRead = receiveRead = 0;
         addressed.Clear();
         sequence = null;
-        busBusy = stateTimedOut = timedOut = arbitrationLost = receiveFilled = stopDue = false;
+        busBusy = stateTimedOut = timedOut = arbitrationLost = stopDue = false;
+        stretchSettings = 0;
+        stretchCause = CauseNone;
+        ResetSlave();
         lowSpent = 0;
         mainState = sclState = 0;
         interruptRaw = interruptEnable = 0;
@@ -178,13 +181,13 @@ public sealed class I2c : EspDevice
         LinesChanged?.Invoke(0);
     }
 
-    // RXFIFO_WM (bit 0) and TXFIFO_WM (bit 1) rise while the FIFOs pass FIFO_CONF's thresholds (bits 0 to 4 and 5 to 9), and
+    // RXFIFO_WM (bit 0) rises with as many bytes as FIFO_CONF's bits 0 to 4 say, and TXFIFO_WM (bit 1) with fewer than bits 5 to 9; both
     // stay until the program clears them with the FIFOs back within the thresholds.
     void RefreshWatermarks()
     {
         if (olderLayout) return;
         uint thresholds = registers.Read(0x18);
-        if (receive.Count > (thresholds & 0x1F)) interruptRaw |= 1;
+        if (0 < receive.Count && receive.Count >= (thresholds & 0x1F)) interruptRaw |= 1;
         if (transmit.Count < (thresholds >> 5 & 0x1F)) interruptRaw |= 2;
     }
 
@@ -200,13 +203,13 @@ public sealed class I2c : EspDevice
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
     public override ulong? NextDeadline =>
-        !OnLines ? remaining : null == sequence ? null : pauseOver > now ? pauseOver - now : ClockTicks(LineLatency);
+        !OnLines ? remaining : null == sequence ? SlaveDeadline : pauseOver > now ? pauseOver - now : ClockTicks(LineLatency);
 
     public override uint Read(uint offset) => offset switch
     {
         // SR: RESP_REC (bit 0, clear for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
-        // 18 to 23). STRETCH_CAUSE (bits 14 and 15) is 3 without a stretch.
-        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : receiveFilled ? 2u << 14 : 3u << 14) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
+        // 18 to 23). STRETCH_CAUSE (bits 14 and 15) is 3 until there is one. SLAVE_RW (bit 1) and SLAVE_ADDRESSED (bit 5).
+        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : stretchCause << 14) | (slaveReads ? 2u : 0) | (slaveAddressed ? 1u << 5 : 0) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy && !startAfterStop : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
         // FIFO_ST: the places in the FIFOs where the next byte is read from and written to.
         0x14 => receiveRead & 0x1F | (receiveRead + (uint)receive.Count & 0x1F) << 5 | (transmitRead & 0x1F) << 10 | (transmitRead + (uint)transmit.Count & 0x1F) << 15,
         0x1C => 0 < receive.Count ? TakeReceived() : 0u,
@@ -214,6 +217,8 @@ public sealed class I2c : EspDevice
         0x28 => interruptEnable,
         0x2C => Raw & interruptEnable,
         >= 0x58 when LastCommand >= offset => command[(offset - 0x58) / 4],
+        >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout => transmitRam[(offset - TransmitRam) / 4],
+        >= ReceiveRam and < ReceiveRam + 4 * RamBytes when !olderLayout => receiveRam[(offset - ReceiveRam) / 4],
         _ => registers.Read(offset),
     };
 
@@ -233,11 +238,15 @@ public sealed class I2c : EspDevice
                     if (!OnLines) nacked = false;
                     sequence = null;
                     busBusy = stopDue = false;
+                    ResetSlave();
                     lowSpent = 0;
                     SclOut = SdaOut = true;
                     LinesChanged?.Invoke(0);
                 }
-                if (0 != (value & (1u << 5))) Start();
+                if (0 != (value & (1u << 11))) stretchSettings = registers.Read(StretchRegister);
+                if (0 == (value & (1u << 5))) break;
+                if (IsSlave) interruptRaw |= TransStarted;
+                else Start();
                 break;
             }
             case 0x18:
@@ -255,8 +264,15 @@ public sealed class I2c : EspDevice
                 registers.Write(offset, value & ~(3u << 12));
                 break;
             case 0x1C:
-                if (32 > transmit.Count) transmit.Enqueue((byte)value);
+                if (32 <= transmit.Count) break;
+                transmitRam[(transmitRead + transmit.Count) % RamBytes] = (byte)value;
+                transmit.Enqueue((byte)value);
                 break;
+            case StretchRegister when !olderLayout:
+                registers.Write(offset, value & ~(1u << 11));
+                if (0 != (value & (1u << 11))) LetGo();
+                break;
+            case >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout: transmitRam[(offset - TransmitRam) / 4] = (byte)value; break;
             case 0x24: interruptRaw &= ~value; break;
             case BusClear when OnLines:
                 if (0 != (value & 1) && 0 == (registers.Read(offset) & 1) && null == sequence)
@@ -272,6 +288,12 @@ public sealed class I2c : EspDevice
             default: registers.Write(offset, value); break;
         }
         return WriteEffect.None;
+    }
+
+    void Receive(byte value)
+    {
+        receiveRam[(receiveRead + receive.Count) % RamBytes] = value;
+        receive.Enqueue(value);
     }
 
     uint TakeReceived()
@@ -302,7 +324,7 @@ public sealed class I2c : EspDevice
         ulong denominator = Math.Max(1, a);
         ulong divisor = ((c & 255) + 1) * denominator + (0 < a ? b : 0);
         ulong hz = 0 != (c & (1u << 20)) ? 17_500_000u : 40_000_000u;
-        ulong apb = (ulong)(ApbHz?.Invoke() ?? 80_000_000);
+        ulong apb = (ulong)Hz;
         return Math.Max(1, (cycles * divisor * apb + hz * denominator - 1) / (hz * denominator));
     }
 
@@ -614,6 +636,13 @@ public sealed class I2c : EspDevice
         if (OnLines)
         {
             ulong end = now + ticks;
+            if (null == sequence)
+            {
+                FollowLines();
+                SlaveUntil(end);
+                now = end;
+                return;
+            }
             WatchScl();
             while (null != sequence && pauseOver <= end)
             {
@@ -622,7 +651,7 @@ public sealed class I2c : EspDevice
                 var before = (SclOut, SdaOut);
                 Advance();
                 if (before == (SclOut, SdaOut)) continue;
-                LinesChanged?.Invoke((end - now) / (ApbHz?.Invoke() ?? 80_000_000));
+                LinesChanged?.Invoke((end - now) / Hz);
                 WatchScl();
             }
             now = end;
@@ -695,11 +724,11 @@ public sealed class I2c : EspDevice
                 bool more = 0 == (c & (1u << 10));
                 byte b = OnLines ? lineByte : (byte)0xFF;
                 foreach (var device in addressed) b &= device.Read(more);
-                if (32 > receive.Count) receive.Enqueue(b);
+                if (32 > receive.Count) Receive(b);
                 else if (OnLines)
                 {
                     interruptRaw |= ReceiveOverflow | Stretched;
-                    receiveFilled = true;
+                    stretchCause = CauseReceiveFull;
                 }
                 if (++byteIndex < count) return;
                 break;

@@ -99,4 +99,33 @@ public class FeatherBusTests
             Assert.InRange(simulated, measured - 25, measured + 25);
         }
     }
+
+    [Fact(DisplayName = "Two Feathers on one I2C bus: one's Arduino Wire program is the other's slave at 100 and 400 kHz")]
+    public void WireSlave()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, program = Environment.GetEnvironmentVariable("UBOARDSIM_FEATHER_WIRE_SLAVE_SKETCH");
+        Assert.SkipUnless(null != rom && File.Exists(rom), "The ESP32-S3 mask ROM is not available.");
+        Assert.SkipUnless(null != program && File.Exists(program), "UBOARDSIM_FEATHER_WIRE_SLAVE_SKETCH does not name tests/Sketches/WireSlave.");
+        var project = new Project();
+        foreach (string id in new[] { "master", "slave" })
+        {
+            project.Parts.Add(new PartInstance { Id = id, Type = EspParts.FeatherS3Tft, X = 0, Y = 0, Program = program });
+        }
+        foreach (var (from, to) in new[] { ("master.SDA", "slave.SDA"), ("master.SCL", "slave.SCL"), ("master.GND", "slave.GND"), ("slave.D5", "slave.GND") })
+        {
+            project.Wires.Add(new Wire { From = from, To = to });
+        }
+        byte[] romImage = File.ReadAllBytes(rom!);
+        var simulation = new CircuitSimulation(project, Library, espFirmware: _ => romImage);
+        var lines = new List<string>();
+        simulation.Terminal!.LineReceived += line => lines.Add(line.Trim());
+        simulation.PowerOn();
+        for (int step = 0; 60 > step && !lines.Contains("end"); ++step)
+        {
+            simulation.RunMilliseconds(50);
+        }
+        Assert.Equal(
+            ["100000 Hz: write 0, read 4: 21 03 5a c3", "100000 Hz: write 0, read 4: 3f 03 5a c3", "400000 Hz: write 0, read 4: 21 03 5a c3", "400000 Hz: write 0, read 4: 3f 03 5a c3", "another address: 2", "end"],
+            lines.SkipWhile(line => !line.StartsWith("100000", StringComparison.Ordinal)));
+    }
 }
