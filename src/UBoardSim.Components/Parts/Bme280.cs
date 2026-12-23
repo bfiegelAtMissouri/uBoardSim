@@ -11,12 +11,14 @@ namespace UBoardSim.Components;
 /// datasheet's compensation formulas, with this sensor's calibration words, turn back into those values. Forced mode
 /// measures once when ctrl_meas is written and returns to sleep; normal mode goes on, with config's standby time between. A
 /// measurement takes the datasheet's typical time for its oversampling (section 9.1), while status shows it and the registers
-/// hold the one before. The IIR filter and oversampling noise are not modeled; an oversampling setting of 0 skips the reading,
-/// as on the chip.
+/// hold the one before. With config's filter off, a temperature or pressure reading has 16 bits and one more for each
+/// doubling of its oversampling, to 20; with it on, 20 bits, and each new reading moves the filter's memory by its
+/// coefficient's share of the difference (section 3.4.4). Writing config empties the filter. Noise is not modeled; an
+/// oversampling setting of 0 skips the reading, as on the chip.
 /// </summary>
 public sealed class Bme280 : II2cDevice
 {
-    const byte ChipId = 0xD0, SoftReset = 0xE0, CtrlHum = 0xF2, Status = 0xF3, CtrlMeas = 0xF4, PressureMsb = 0xF7;
+    const byte ChipId = 0xD0, SoftReset = 0xE0, CtrlHum = 0xF2, Status = 0xF3, CtrlMeas = 0xF4, Configuration = 0xF5;
 
     // Calibration words: Bosch's example values for temperature and pressure (BME280 datasheet, appendix 8) and values
     // read from a production sensor for humidity.
@@ -33,6 +35,7 @@ public sealed class Bme280 : II2cDevice
     bool expectPointer;
     byte humidityOversampling;
     readonly Func<double>? now;
+    double? filteredTemperature, filteredPressure;
     double done = double.PositiveInfinity; // when the measurement under way ends
 
     public byte Address { get; }
@@ -59,6 +62,7 @@ public sealed class Bme280 : II2cDevice
         Array.Clear(registers);
         registers[ChipId] = 0x60;
         humidityOversampling = 0;
+        filteredTemperature = filteredPressure = null;
         done = double.PositiveInfinity;
         WriteWord(0x88, T1);
         WriteWord(0x8A, T2);
@@ -112,7 +116,7 @@ public sealed class Bme280 : II2cDevice
             done = double.PositiveInfinity;
             return;
         }
-        double cycle = MeasurementSeconds + 0.001 * Standby[registers[0xF5] >> 5];
+        double cycle = MeasurementSeconds + 0.001 * Standby[registers[Configuration] >> 5];
         done = null == now ? 0 : done + cycle * (1 + Math.Floor((time - done) / cycle));
     }
 
@@ -157,8 +161,9 @@ public sealed class Bme280 : II2cDevice
                 else Start();
                 Update();
                 break;
-            case 0xF5:
-                registers[0xF5] = value;
+            case Configuration:
+                registers[Configuration] = value;
+                filteredTemperature = filteredPressure = null;
                 break;
         }
         expectPointer = true;
@@ -182,10 +187,15 @@ public sealed class Bme280 : II2cDevice
         int adcT = 0x80000, adcP = 0x80000, adcH = 0x8000;
         if (temperature)
         {
-            // Pressure and humidity compensate with the temperature the driver computes from the reported reading.
-            adcT = FindAdc(0, (1 << 20) - 1, a => TemperatureFine(a) / 5120.0, Temperature);
-            double tFine = TemperatureFine(adcT);
-            if (pressure) adcP = FindAdc(0, (1 << 20) - 1, a => -CompensatePressure(a, tFine), -Pressure * 100);
+            // The raw pressure and humidity depend on the temperature itself, not on the reading reported for it.
+            int rawT = FindAdc(0, (1 << 20) - 1, a => TemperatureFine(a) / 5120.0, Temperature);
+            double tFine = TemperatureFine(rawT);
+            if (pressure)
+            {
+                int rawP = FindAdc(0, (1 << 20) - 1, a => -CompensatePressure(a, tFine), -Pressure * 100);
+                adcP = Reported(rawP, (registers[CtrlMeas] >> 2) & 7, ref filteredPressure);
+            }
+            adcT = Reported(rawT, registers[CtrlMeas] >> 5, ref filteredTemperature);
             if (0 != humidityOversampling) adcH = FindAdc(0, 0xFFFF, a => CompensateHumidity(a, tFine), Humidity);
         }
         registers[0xF7] = (byte)(adcP >> 12);
@@ -196,6 +206,21 @@ public sealed class Bme280 : II2cDevice
         registers[0xFC] = (byte)(adcT << 4);
         registers[0xFD] = (byte)(adcH >> 8);
         registers[0xFE] = (byte)adcH;
+    }
+
+    /// <summary>A 20-bit reading as the output registers show it: through the filter, or with the resolution that the
+    /// oversampling gives.</summary>
+    int Reported(int raw, int oversampling, ref double? memory)
+    {
+        int filter = (registers[Configuration] >> 2) & 7;
+        if (0 == filter)
+        {
+            int step = 1 << (4 - Math.Min(oversampling - 1, 4));
+            return Math.Min((raw + step / 2) / step * step, (1 << 20) - step);
+        }
+        double share = 1.0 / (1 << Math.Min(filter, 4));
+        memory = memory is { } before ? before + (raw - before) * share : raw;
+        return (int)Math.Round(memory.Value);
     }
 
     /// <summary>The raw reading in [low, high] whose compensated value, which rises with the reading, is closest to

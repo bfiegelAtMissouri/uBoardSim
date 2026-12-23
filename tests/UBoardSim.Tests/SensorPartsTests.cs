@@ -82,7 +82,7 @@ public class SensorPartsTests
         var1 = (1.0 + var1 / 32768.0) * U(6);
         double p = (1048576.0 - adcP - var2 / 4096.0) * 6250.0 / var1;
         p += (S(22) * p * p / 2147483648.0 + p * S(20) / 32768.0 + S(18)) / 16.0;
-        Assert.Equal(987.6, p / 100, 0.01);
+        Assert.Equal(987.6, p / 100, 0.02);
         short h2 = BinaryPrimitives.ReadInt16LittleEndian(h);
         int h4 = h[3] << 4 | (h[4] & 0x0F), h5 = h[5] << 4 | h[4] >> 4;
         double x = tFine - 76800.0;
@@ -163,5 +163,43 @@ public class SensorPartsTests
         Assert.True(gauge.Write(0x54));
         Assert.False(gauge.Write(0x00));                   // the chip resets and does not acknowledge
         Assert.Equal([0x97, 0x1C], Read(gauge, [0x0C], 2));
+    }
+
+    [Fact(DisplayName = "BME280: with the filter off, a reading has 16 to 20 bits by its oversampling; with it on, 20 bits that follow a change by the coefficient")]
+    public void Bme280Filter()
+    {
+        var sensor = new Bme280 { Temperature = 21.37, Pressure = 1001.3 };
+        (int Pressure, int Temperature) Measure(byte config, byte control)
+        {
+            Write(sensor, 0xF5, config);
+            return Again(control);
+        }
+        (int Pressure, int Temperature) Again(byte control)
+        {
+            Write(sensor, 0xF4, control);
+            var raw = Read(sensor, [0xF7], 6);
+            return (raw[0] << 12 | raw[1] << 4 | raw[2] >> 4, raw[3] << 12 | raw[4] << 4 | raw[5] >> 4);
+        }
+        var fine = Measure(0x00, 0xB5);                     // both 16 times
+        for (int oversampling = 1; 5 >= oversampling; ++oversampling)
+        {
+            int step = 1 << (5 - oversampling);
+            var reading = Measure(0x00, (byte)(oversampling << 5 | oversampling << 2 | 1));
+            Assert.Equal(0, reading.Pressure % step);
+            Assert.Equal(0, reading.Temperature % step);
+            Assert.InRange(reading.Pressure - fine.Pressure, -step / 2, step / 2);
+        }
+        foreach (var (code, coefficient) in new[] { (1, 2), (2, 4), (3, 8), (4, 16), (7, 16) })
+        {
+            sensor.Temperature = 21.37;
+            var start = Measure((byte)(code << 2), 0x25);   // each once
+            Assert.Equal(fine, start);
+            sensor.Temperature = 40;
+            int first = Again(0x25).Temperature, second = Again(0x25).Temperature;
+            int end = Measure(0x00, 0xB5).Temperature;
+            double share = 1.0 / coefficient, distance = end - start.Temperature;
+            Assert.Equal(share * distance, first - start.Temperature, 1.0);
+            Assert.Equal((1 - (1 - share) * (1 - share)) * distance, second - start.Temperature, 1.0);
+        }
     }
 }
