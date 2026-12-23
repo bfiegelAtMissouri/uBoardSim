@@ -21,7 +21,7 @@ namespace UBoardSim.Components;
 /// acknowledged. All as measured on Adafruit's breakout (tools/measurements/feather_i2c_boards). Noise and the window factor are not
 /// modeled.
 /// </summary>
-public sealed class Ltr390 : II2cDevice, IInterruptingSensor
+public sealed class Ltr390 : II2cDevice, ISelfTimedPart
 {
     const int MainCtrl = 0x00, MeasRate = 0x04, Gain = 0x05, PartId = 0x06, MainStatus = 0x07, AlsData = 0x0D,
         UvsData = 0x10, IntCfg = 0x19, IntPst = 0x1A, UpperThreshold = 0x21, LowerThreshold = 0x24, LastRegister = 0x2E;

@@ -20,6 +20,7 @@ public abstract class MonochromeOled : II2cDevice
         Height = height;
         Address = address;
         Ram = new byte[height / 8, width];
+        MultiplexRows = height;
     }
 
     public byte Address { get; }
@@ -52,6 +53,15 @@ public abstract class MonochromeOled : II2cDevice
 
     /// <summary>The RAM row shown on the first row (display start line).</summary>
     public int StartLine { get; protected set; }
+
+    /// <summary>How many rows the controller scans (the multiplex ratio).</summary>
+    public int MultiplexRows { get; protected set; }
+
+    /// <summary>Which of the scanned rows the first row line (COM0) shows (display offset).</summary>
+    public int DisplayOffset { get; protected set; }
+
+    /// <summary>The RAM row that scanned row <paramref name="row"/> shows.</summary>
+    protected virtual int RamRow(int row) => (row + StartLine) % Height;
 
     /// <summary>Raised after display data or a command that changes what shows.</summary>
     public event Action? Changed;
@@ -114,12 +124,19 @@ public abstract class MonochromeOled : II2cDevice
         {
             return false;
         }
+        int column = SegmentRemap == UprightWhenRemapped ? x : Width - 1 - x;
+        // The row line at y, and the scanned row it shows; a line past the multiplex ratio stays dark.
+        int line = UprightWhenRemapped ? Height - 1 - y : y;
+        int scanned = ((ComReversed ? MultiplexRows - 1 - line : line) + DisplayOffset + Height) % Height;
+        if (MultiplexRows <= scanned)
+        {
+            return false;
+        }
         if (EntireOn)
         {
             return true;
         }
-        int column = SegmentRemap == UprightWhenRemapped ? x : Width - 1 - x;
-        int row = ((ComReversed == UprightWhenRemapped ? y : Height - 1 - y) + StartLine) % Height;
+        int row = RamRow(scanned);
         bool on = 0 != (Ram[row / 8, column] >> (row % 8) & 1);
         return on != Inverted;
     }
@@ -139,13 +156,78 @@ public abstract class MonochromeOled : II2cDevice
 /// An SSD1306 128x64 OLED controller (Solomon Systech) on I2C, address 0x3C (0x3D with SA0 high). Modeled: display on
 /// and off, contrast, normal and inverse display, entire display on, the three addressing modes (page, horizontal,
 /// vertical) with the column and page address ranges, the page-mode page and column commands, display start line,
-/// segment remap, COM scan direction, and the other setup commands as accepted. As on the common modules, the glass
-/// shows upright with segment remap and reversed COM scan (commands 0xA1 and 0xC8), as Adafruit's and U8g2's
-/// libraries set them. Scrolling and display offset are not modeled.
+/// display offset, multiplex ratio, segment remap, COM scan direction, continuous scrolling, and the other setup
+/// commands as accepted. As on the common modules, the glass shows upright with segment remap and reversed COM scan
+/// (commands 0xA1 and 0xC8), as Adafruit's and U8g2's libraries set them.
+/// <para>
+/// A scroll step moves the pages set by a column in the display RAM, and with the vertical commands also moves the rows
+/// of the scroll area up by the offset set. The steps are 2 to 256 frames apart, a frame being the multiplex ratio times
+/// the display clocks a row (the two pre-charge phases and 50), times the clock divider, at the data sheet's typical
+/// 370 kHz. The data sheet gives no frequency for the other oscillator settings, so 0xD5's upper half changes nothing.
+/// It says only that the RAM needs to be written again after 0x2E stops the scrolling: here the columns stay where they
+/// are and the rows go back.
+/// </para>
 /// </summary>
-public sealed class Ssd1306(byte address = 0x3C) : MonochromeOled(128, 64, address)
+/// <param name="now">The time in seconds; without it, the display does not scroll.</param>
+public sealed class Ssd1306(byte address = 0x3C, Func<double>? now = null) : MonochromeOled(128, 64, address), ISelfTimedPart
 {
+    private const double OscillatorHertz = 370_000;
+
+    /// <summary>The frames between scroll steps, by the interval's code.</summary>
+    private static readonly int[] ScrollFrames = [5, 64, 128, 256, 3, 4, 25, 2];
+
+    private int clockDivider = 1, prechargeClocks = 4;
+    private int scrollColumns, scrollRows, scrollStartPage, scrollEndPage, scrollInterval;
+    private int fixedRows, scrollAreaRows = 64, scrolledRows;
+
     protected override bool UprightWhenRemapped => true;
+
+    public double NextChange { get; private set; } = double.PositiveInfinity;
+
+    private double ScrollSeconds => ScrollFrames[scrollInterval] * (prechargeClocks + 50.0) * clockDivider * MultiplexRows
+        / OscillatorHertz;
+
+    /// <summary>Takes the scroll steps due by now.</summary>
+    public void Update()
+    {
+        bool moved = false;
+        // A nanosecond covers the rounding of a timer's time.
+        while (null != now && NextChange <= now() + 1e-9)
+        {
+            NextChange += ScrollSeconds;
+            Scroll();
+            moved = true;
+        }
+        if (moved)
+        {
+            OnChanged();
+        }
+    }
+
+    private void Scroll()
+    {
+        var before = new byte[Width];
+        for (int scrolled = scrollStartPage; scrollEndPage >= scrolled; ++scrolled)
+        {
+            for (int i = 0; Width > i; ++i)
+            {
+                before[i] = Ram[scrolled, i];
+            }
+            for (int i = 0; Width > i; ++i)
+            {
+                Ram[scrolled, (i + scrollColumns + Width) % Width] = before[i];
+            }
+        }
+        scrolledRows = 0 < scrollAreaRows ? (scrolledRows + scrollRows) % scrollAreaRows : 0;
+    }
+
+    protected override int RamRow(int row)
+    {
+        int shown = base.RamRow(row), inArea = shown - fixedRows;
+        return 0 <= inArea && scrollAreaRows > inArea
+            ? (fixedRows + (inArea + scrolledRows) % scrollAreaRows) % Height
+            : shown;
+    }
 
     private int mode = 2;
     private int column, page;
@@ -177,6 +259,37 @@ public sealed class Ssd1306(byte address = 0x3C) : MonochromeOled(128, 64, addre
                 pageStart = bytes[1] & 7;
                 pageEnd = bytes[2] & 7;
                 page = pageStart;
+                break;
+            case 0x26 or 0x27 or 0x29 or 0x2A:
+                scrollColumns = command is 0x26 or 0x29 ? 1 : -1;
+                scrollStartPage = bytes[2] & 7;
+                scrollInterval = bytes[3] & 7;
+                scrollEndPage = bytes[4] & 7;
+                scrollRows = command is 0x29 or 0x2A ? bytes[5] & 0x3F : 0;
+                break;
+            case 0x2E:
+                NextChange = double.PositiveInfinity;
+                scrolledRows = 0;
+                break;
+            case 0x2F:
+                NextChange = null == now ? double.PositiveInfinity : now() + ScrollSeconds;
+                break;
+            case 0xA3:
+                fixedRows = bytes[1] & 0x3F;
+                scrollAreaRows = Math.Min(bytes[2] & 0x7F, Height);
+                break;
+            case 0xA8:
+                // 16 to 64 rows; the smaller settings are invalid.
+                if (15 <= (bytes[1] & 0x3F)) MultiplexRows = (bytes[1] & 0x3F) + 1;
+                break;
+            case 0xD3:
+                DisplayOffset = bytes[1] & 0x3F;
+                break;
+            case 0xD5:
+                clockDivider = (bytes[1] & 0x0F) + 1;
+                break;
+            case 0xD9:
+                prechargeClocks = (bytes[1] & 0x0F) + (bytes[1] >> 4);
                 break;
             case 0x81:
                 Contrast = bytes[1];
@@ -252,7 +365,7 @@ public sealed class Ssd1306(byte address = 0x3C) : MonochromeOled(128, 64, addre
 /// entire display on, page and vertical addressing modes, the page (0xB0 to 0xBF) and column (0x00 to 0x0F, 0x10 to
 /// 0x17) commands, display start line (0xDC), segment remap, COM scan direction, and the other setup commands as
 /// accepted. The glass shows upright without segment remap and COM reversal (commands 0xA0 and 0xC0). Display offset
-/// is not modeled.
+/// (0xD3) and multiplex ratio (0xA8) are taken to work as the SSD1306's do.
 /// </summary>
 public sealed class Sh1107(byte address = 0x3C) : MonochromeOled(128, 128, address)
 {
@@ -292,6 +405,12 @@ public sealed class Sh1107(byte address = 0x3C) : MonochromeOled(128, 128, addre
                 break;
             case 0xC0 or 0xC8:
                 ComReversed = 0xC8 == command;
+                break;
+            case 0xA8:
+                MultiplexRows = (bytes[1] & 0x7F) + 1;
+                break;
+            case 0xD3:
+                DisplayOffset = bytes[1] & 0x7F;
                 break;
             case 0xDC:
                 StartLine = bytes[1] & 0x7F;

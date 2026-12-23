@@ -13,7 +13,7 @@ namespace UBoardSim.Components;
 /// increments in a multi-byte read or write. The FIFO, the digital low-pass filter, self-test, and the auxiliary I2C
 /// bus are not modeled.
 /// </summary>
-public sealed class Mpu6050 : II2cDevice, IInterruptingSensor
+public sealed class Mpu6050 : II2cDevice, ISelfTimedPart
 {
     const int SampleRateDivider = 0x19, Config = 0x1A, InterruptPinConfig = 0x37, InterruptEnable = 0x38;
     const int GyroConfig = 0x1B, AccelConfig = 0x1C, IntStatus = 0x3A, AccelXoutH = 0x3B,

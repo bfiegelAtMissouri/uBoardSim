@@ -202,4 +202,98 @@ public class SensorPartsTests
             Assert.Equal((1 - (1 - share) * (1 - share)) * distance, second - start.Temperature, 1.0);
         }
     }
+
+    [Theory(DisplayName = "DS1307: SQW/OUT gives the square wave its rate bits select, and the level of OUT without one")]
+    [InlineData(0x10, 1)]
+    [InlineData(0x11, 4096)]
+    [InlineData(0x12, 8192)]
+    [InlineData(0x13, 32768)]
+    public void Ds1307SquareWave(byte control, double hertz)
+    {
+        double now = 0;
+        var clock = new Ds1307(() => now, new DateTime(2026, 1, 1));
+        Assert.Equal([0x03], Read(clock, [0x07], 1));
+        Assert.True(clock.OutputLow);
+        Write(clock, 0x07, 0x80);
+        Assert.False(clock.OutputLow);
+        Assert.Equal(double.PositiveInfinity, clock.NextChange);
+        now = 0.3;
+        Write(clock, 0x00, 0x00);                           // the second starts again here
+        Write(clock, 0x07, control);
+        bool low = true;
+        for (int change = 1; 9 > change; ++change)
+        {
+            Assert.Equal(low, clock.OutputLow);
+            Assert.Equal(0.3 + change / (2 * hertz), clock.NextChange, 1e-9);
+            now = clock.NextChange;
+            clock.Update();
+            low = !low;
+        }
+        if (1 == hertz)
+        {
+            Assert.Equal([0x04], Read(clock, [0x00], 1));   // the output fell as the seconds advanced
+        }
+    }
+
+    private static void Commands(Ssd1306 oled, params byte[] commands)
+    {
+        Assert.True(oled.Connect(false));
+        foreach (byte value in (byte[])[0x00, .. commands]) Assert.True(oled.Write(value));
+        oled.Stop();
+    }
+
+    [Fact(DisplayName = "SSD1306: scrolling moves the pages set by a column every 5 frames, and the scroll area's rows with the vertical commands")]
+    public void Ssd1306Scrolling()
+    {
+        double now = 0;
+        var oled = new Ssd1306(now: () => now);
+        Commands(oled, 0xAF, 0xA1, 0xC8, 0x20, 0x00);
+        Write(oled, 0x40, 0x01);                            // the top left pixel
+        // As Adafruit's startscrollright(0, 15) sends it, but for page 0 alone.
+        Commands(oled, 0x26, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x2F);
+        double step = 5 * 54 * 64 / 370_000.0;              // frames, clocks a row, rows, over the oscillator's rate
+        Assert.Equal(step, oled.NextChange, 1e-9);
+        for (int column = 1; 3 >= column; ++column)
+        {
+            now = oled.NextChange;
+            oled.Update();
+            Assert.True(oled.Pixel(column, 0));
+            Assert.False(oled.Pixel(column - 1, 0));
+        }
+        Commands(oled, 0x2E);
+        Assert.Equal(double.PositiveInfinity, oled.NextChange);
+        // Left, every 2 frames, wrapping round the edge.
+        Commands(oled, 0x27, 0x00, 0x00, 0x07, 0x07, 0x00, 0xFF, 0x2F);
+        for (int i = 0; 4 > i; ++i)
+        {
+            now = oled.NextChange;
+            oled.Update();
+        }
+        Assert.True(oled.Pixel(127, 0));
+        Commands(oled, 0x2E);
+        // Right and up one row a step, in all 64 rows: the top row comes round at the bottom.
+        Commands(oled, 0xA3, 0, 64, 0x29, 0x00, 0x00, 0x00, 0x07, 0x01, 0x2F);
+        now = oled.NextChange;
+        oled.Update();
+        Assert.True(oled.Pixel(0, 63));
+        Commands(oled, 0x2E);
+        Assert.True(oled.Pixel(0, 0));
+    }
+
+    [Fact(DisplayName = "SSD1306: display offset moves the picture by rows, and rows past the multiplex ratio stay dark")]
+    public void Ssd1306Offset()
+    {
+        var oled = new Ssd1306();
+        Commands(oled, 0xAF, 0xA1, 0xC8);
+        Write(oled, 0x40, 0x01);
+        int Lit() => Enumerable.Range(0, 64).Where(y => oled.Pixel(0, y)).DefaultIfEmpty(-1).Single();
+        Assert.Equal(0, Lit());
+        Commands(oled, 0xD3, 8);
+        Assert.Equal(56, Lit());
+        Commands(oled, 0xD3, 0, 0xA8, 31);                  // as for a 128x32 glass
+        Assert.Equal(32, Lit());
+        Commands(oled, 0xA5);                               // every scanned row lit
+        Assert.False(oled.Pixel(0, 31));
+        Assert.True(oled.Pixel(0, 32));
+    }
 }

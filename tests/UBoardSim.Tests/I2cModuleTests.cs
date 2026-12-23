@@ -269,7 +269,7 @@ public class I2cModuleTests
         clock.Stop();
         clock.Connect(true);
         byte[] read = Enumerable.Range(0, 9).Select(_ => clock.Read(true)).ToArray();
-        Assert.Equal([0x05, 0x00, 0x00, 0x06, 0x01, 0x01, 0x27, 0x00, 0xA5], read);
+        Assert.Equal([0x05, 0x00, 0x00, 0x06, 0x01, 0x01, 0x27, 0x03, 0xA5], read);
         Assert.Equal(new DateTime(2027, 1, 1, 0, 0, 5), clock.Now);
 
         // Over the wire, from the module: the seconds register reads, and the clock is running.
@@ -279,6 +279,33 @@ public class I2cModuleTests
         Assert.Equal(0x50, statuses[5]); // a byte read, ACK returned
         Assert.Equal(0, bytes[0] & 0x80); // clock halt clear
         Assert.InRange(bytes[2] & 0x3F, 0x00, 0x23);
+    }
+
+    [Fact(DisplayName = "I2C modules: a DS1307's SQW is an open drain, a square wave of the frequency a program selects")]
+    public void Ds1307Output()
+    {
+        var project = Bench("ds1307", "5V", null, ("m.SQW", "pull.1"), ("pull.2", "uno.3V3"));
+        project.Parts.Add(new PartInstance
+        {
+            Id = "pull", Type = "resistor", X = 200, Y = 0, Legs = new() { ["1"] = new(200, 0), ["2"] = new(204, 0) },
+            Params = new() { ["ohms"] = Project.Value(10_000) },
+        });
+        var simulation = new CircuitSimulation(project, Library);
+        double Output() => simulation.Volts(new PinRef("m", "SQW"));
+        Assert.InRange(Output(), 0, 0.1);
+        Run(simulation, new Script().Write(0x68, 0x07, 0x80));
+        Assert.InRange(Output(), 3.2, 3.4);
+        Run(simulation, new Script().Write(0x68, 0x07, 0x11));
+        int falls = 0;
+        bool high = 1.5 < Output();
+        for (int i = 0; 5000 > i; ++i)
+        {
+            simulation.RunMilliseconds(0.02);
+            bool now = 1.5 < Output();
+            falls += high && !now ? 1 : 0;
+            high = now;
+        }
+        Assert.InRange(falls, 408, 411); // 4.096 kHz for 100 ms
     }
 
     [Fact(DisplayName = "I2C modules: the BME280 and VL53L1X name themselves; an unpowered module does not answer")]

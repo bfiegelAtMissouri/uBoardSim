@@ -10,10 +10,14 @@ namespace UBoardSim.Components;
 /// to 2099), the control register (0x07), and 56 bytes of RAM (0x08 to 0x3F) are modeled; the register address wraps
 /// from 0x3F to 0x00. The clock keeps time from <see cref="Now"/>: it starts at the computer's local time and runs
 /// unless the clock-halt bit is set. As on the chip, the time is copied to the registers at the start of each read,
-/// and writing the time registers sets the clock when the transfer ends. The square-wave output is not modeled.
+/// and writing the time registers sets the clock when the transfer ends; writing the seconds starts the second again. The
+/// control register selects SQW/OUT: a square wave of 1 Hz, 4.096 kHz, 8.192 kHz, or 32.768 kHz, or a level. At 1 Hz it
+/// falls as the seconds advance; the faster ones are taken to fall then too, and to stay low while the clock is halted.
 /// </summary>
-public sealed class Ds1307 : II2cDevice
+public sealed class Ds1307 : II2cDevice, ISelfTimedPart
 {
+    const int Control = 0x07;
+    const byte OutputLevel = 0x80, SquareWaveEnable = 0x10;
     readonly byte[] registers = new byte[64];
     readonly Func<double> seconds;
     int pointer;
@@ -21,7 +25,7 @@ public sealed class Ds1307 : II2cDevice
     DateTime setTime;
     double setAt;
     int setDayOfWeek;
-    bool halted, twelveHour;
+    bool halted, twelveHour, secondsWritten;
 
     /// <param name="seconds">The simulation's time in seconds.</param>
     public Ds1307(Func<double> seconds, DateTime? start = null)
@@ -30,7 +34,25 @@ public sealed class Ds1307 : II2cDevice
         setTime = start ?? DateTime.Now;
         setAt = seconds();
         setDayOfWeek = (int)setTime.DayOfWeek + 1;
+        registers[Control] = 0x03; // OUT and SQWE 0, both rate bits 1
     }
+
+    public event Action? Changed;
+
+    bool SquareWave => 0 != (registers[Control] & SquareWaveEnable);
+
+    double SquareWaveHertz => (registers[Control] & 3) switch { 0 => 1, 1 => 4096, 2 => 8192, _ => 32_768 };
+
+    /// <summary>The half periods of the square wave since the clock was set; a millionth covers the rounding of a
+    /// timer's time.</summary>
+    double HalfPeriods => halted ? 0 : Math.Floor((seconds() - setAt) * 2 * SquareWaveHertz + 1e-6 * SquareWaveHertz);
+
+    /// <summary>Whether the open-drain SQW/OUT pin pulls low.</summary>
+    public bool OutputLow => SquareWave ? 0 == HalfPeriods % 2 : 0 == (registers[Control] & OutputLevel);
+
+    public double NextChange => SquareWave && !halted ? setAt + (HalfPeriods + 1) / (2 * SquareWaveHertz) : double.PositiveInfinity;
+
+    public void Update() => Changed?.Invoke();
 
     public byte Address => 0x68;
 
@@ -60,6 +82,7 @@ public sealed class Ds1307 : II2cDevice
         }
         if (7 > pointer)
         {
+            secondsWritten |= 0 == pointer;
             if (!timeWritten)
             {
                 Latch();
@@ -67,6 +90,10 @@ public sealed class Ds1307 : II2cDevice
             }
         }
         registers[pointer] = value;
+        if (Control == pointer)
+        {
+            Changed?.Invoke();
+        }
         pointer = (pointer + 1) & 0x3F;
         return true;
     }
@@ -84,6 +111,8 @@ public sealed class Ds1307 : II2cDevice
         {
             timeWritten = false;
             SetFromRegisters();
+            secondsWritten = false;
+            Changed?.Invoke();
         }
     }
 
@@ -116,6 +145,7 @@ public sealed class Ds1307 : II2cDevice
     /// <summary>Sets the clock from the time registers; a date that does not exist sets the first of its month.</summary>
     void SetFromRegisters()
     {
+        double fraction = secondsWritten || halted ? 0 : (seconds() - setAt) % 1;
         halted = 0 != (registers[0] & 0x80);
         int second = Math.Min(59, FromBcd(registers[0] & 0x7F)), minute = Math.Min(59, FromBcd(registers[1] & 0x7F));
         int hour;
@@ -132,6 +162,6 @@ public sealed class Ds1307 : II2cDevice
         int day = Math.Clamp(FromBcd(registers[4] & 0x3F), 1, DateTime.DaysInMonth(year, month));
         setTime = new DateTime(year, month, day, Math.Min(23, hour), minute, second);
         setDayOfWeek = Math.Clamp(registers[3] & 7, 1, 7);
-        setAt = seconds();
+        setAt = seconds() - fraction;
     }
 }

@@ -237,7 +237,7 @@ public static class ModuleCatalog
             },
             new(Row("ssd1306", "OLED 128x64, I2C (SSD1306)", Inputs, "GND", "VCC", "SCL", "SDA"), [],
                 "A monochrome OLED at address 0x3C (or as set), for Adafruit_SSD1306 or U8g2. Display data and the " +
-                "addressing modes are modeled; scrolling is not." + I2cNote)
+                "addressing modes are modeled, and so are scrolling and display offset." + I2cNote)
             {
                 Settings = new Dictionary<string, object> { ["address"] = 0x3C * 1.0 },
             },
@@ -324,7 +324,7 @@ public static class ModuleCatalog
                 "reads the status; the breakout pulls it up to 3.3 V." + I2cNote),
             new(Row("ds1307", "DS1307 real-time clock", Timing, "GND", "5V", "SDA", "SCL", "SQW"), [],
                 "I2C address 0x68. The clock starts at the computer's time when the design runs, and keeps the time " +
-                "that a program sets. SQW is not modeled." + I2cNote),
+                "that a program sets. SQW is an open-drain output, so it needs a pull-up resistor." + I2cNote),
             new(Row("max7219-matrix", "LED matrix 8x8 with MAX7219", Inputs, "VCC", "GND", "DIN", "CS", "CLK"), [],
                 "One or more 8x8 red LED matrices, each with a MAX7219, chained (as set). Words of 16 bits shift in at " +
                 "DIN on CLK's rising edge and latch when CS rises; matrix 0 is the one at DIN, at the left. Digit " +

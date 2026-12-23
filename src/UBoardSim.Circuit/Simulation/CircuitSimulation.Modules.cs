@@ -179,9 +179,13 @@ public sealed partial class CircuitSimulation
                 break;
             }
             case "ssd1306":
-                behaviors[part.Id] = new Ssd1306((byte)S("address"));
-                AddI2cModule(part, (II2cDevice)behaviors[part.Id], "VCC", "GND");
+            {
+                var oled = new Ssd1306((byte)S("address"), () => Time);
+                behaviors[part.Id] = oled;
+                AddI2cModule(part, oled, "VCC", "GND");
+                RunAtItsTimes(oled, () => { });
                 break;
+            }
             case "sh1107":
                 behaviors[part.Id] = new Sh1107((byte)S("address"));
                 AddI2cModule(part, (II2cDevice)behaviors[part.Id], "VCC", "GND");
@@ -400,9 +404,21 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new StepperMotor(this, N("A+"), N("A-"), N("B+"), N("B-"));
                 break;
             case "ds1307":
-                behaviors[part.Id] = new Ds1307(() => Time);
-                AddI2cModule(part, (II2cDevice)behaviors[part.Id], "5V", "GND");
+            {
+                var clock = new Ds1307(() => Time);
+                behaviors[part.Id] = clock;
+                var powered = AddI2cModule(part, clock, "5V", "GND");
+                if (IsWired(new PinRef(part.Id, "SQW")))
+                {
+                    var squareWave = Network.Add(new Driver(N("SQW")));
+                    WireInterrupt(clock, powered, N("5V"), on =>
+                    {
+                        if (on && clock.OutputLow) squareWave.Drive(N("GND").Volts, SquareWaveOhms);
+                        else squareWave.Release();
+                    });
+                }
                 break;
+            }
         }
     }
 
@@ -427,6 +443,9 @@ public sealed partial class CircuitSimulation
     /// <summary>The output of a sensor module's 3.3 V regulator, and an interrupt pin's resistance when driven.</summary>
     private const double RegulatorVolts = 3.3, InterruptOhms = 50;
 
+    /// <summary>The DS1307's SQW/OUT pulling low: 0.4 V at 5 mA, the data sheet's largest VOL.</summary>
+    private const double SquareWaveOhms = 80;
+
     /// <summary>Puts the LTR-390's open-drain INT on its net, with the breakout's 10 kΩ to its 3.3 V regulator.</summary>
     private void WireInterrupt(Ltr390 sensor, Func<bool> powered, Node supply, Driver pin)
     {
@@ -439,31 +458,39 @@ public sealed partial class CircuitSimulation
         });
     }
 
-    /// <summary>Has <paramref name="drive"/> set a sensor's interrupt pin, given whether the sensor is powered, whenever
-    /// the sensor or its supply changes, and runs the sensor at each of its times.</summary>
-    private void WireInterrupt(IInterruptingSensor sensor, Func<bool> powered, Node supply, Action<bool> drive)
+    /// <summary>Has <paramref name="drive"/> set a part's output pin, given whether the part is powered, whenever the part
+    /// or its supply changes, and runs the part at each of its times.</summary>
+    private void WireInterrupt(ISelfTimedPart part, Func<bool> powered, Node supply, Action<bool> drive)
+    {
+        var apply = RunAtItsTimes(part, () => drive(powered()));
+        supply.Changed += _ => apply();
+        analogUpdates.Add(apply);
+    }
+
+    /// <summary>Runs a part at each of its times, and <paramref name="changed"/> at each of its changes. Returns what it
+    /// does at a change.</summary>
+    private Action RunAtItsTimes(ISelfTimedPart part, Action changed)
     {
         double due = double.PositiveInfinity;
         void Apply()
         {
-            drive(powered());
-            if (due == sensor.NextChange)
+            changed();
+            if (due == part.NextChange)
             {
                 return;
             }
-            double at = due = sensor.NextChange;
+            double at = due = part.NextChange;
             if (double.IsPositiveInfinity(at))
             {
                 return;
             }
             After(at - Time, () =>
             {
-                if (at == due) sensor.Update();
+                if (at == due) part.Update();
             });
         }
-        sensor.Changed += Apply;
-        supply.Changed += _ => Apply();
-        analogUpdates.Add(Apply);
+        part.Changed += Apply;
+        return Apply;
     }
 
     /// <summary>An LED color's forward voltage, as for the LED part.</summary>
