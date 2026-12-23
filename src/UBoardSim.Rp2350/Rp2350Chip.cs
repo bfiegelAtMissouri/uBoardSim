@@ -159,14 +159,26 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         Build();
     }
 
-    /// <summary>The IDAU: ROM below 0x7E00 is exempt for data (its code attributes are not modeled), the secure
-    /// gateway region 0x7E00 to 0x7FFF is non-secure callable (region 2); everything else is attributed by the SAU.
+    /// <summary>
+    /// The IDAU's map (datasheet section 10.2.2): the boot ROM and the peripherals are exempt; the ROM's last 512 bytes are
+    /// Secure and Non-secure callable, as region 2; the ROM repeats every 32 KB up to 0x0FFFFFFF; and everything else is
+    /// Non-secure, so that the SAU alone attributes it.
     /// </summary>
     static IdauAttribution Idau(uint address)
     {
-        if (0x7E00 <= address && 0x8000 > address) return new IdauAttribution(false, false, true, 2, true);
-        if (0x8000 > address) return new IdauAttribution(true, false, false, 0, false);
-        return new IdauAttribution(false, true, false, 0, false);
+        const uint gateways = 0x7E00;
+        if (0x1000_0000 > address)
+            return gateways <= (address & (Rp2350Bus.RomSize - 1)) ? new IdauAttribution(false, false, true, 2, true)
+                : new IdauAttribution(true, false, false, 0, false);
+        return new IdauAttribution((address >> 28) is 0x4 or 0x5 or 0xD, true, false, 0, false);
+    }
+
+    /// <summary>The IDAU's map for instruction fetches, which has the ROM's USB boot and RISC-V part Non-secure.</summary>
+    static IdauAttribution InstructionIdau(uint address)
+    {
+        const uint nonSecureCode = 0x4300, gateways = 0x7E00;
+        return 0x1000_0000 > address && (address & (Rp2350Bus.RomSize - 1)) is >= nonSecureCode and < gateways
+            ? new IdauAttribution(false, true, false, 0, false) : Idau(address);
     }
 
     void Build()
@@ -267,7 +279,8 @@ public sealed class Rp2350Chip : IArmDebugTarget, IRiscVDebugTarget
         {
             // SYST_CALIB as measured on a Pico 2 W: TENMS 10000 (where the RP2040 reads 9999), NOREF and SKEW clear.
             var coreBus = new CoreBus(Bus, c) { Watcher = Execution, Clocks = Clocks, Cycle = () => SystemCycles + (ulong)turnCycles };
-            var core = new CortexM33(coreBus, InterruptCount) { Idau = Idau, SysTickCalibration = 0x2710 };
+            var core = new CortexM33(coreBus, InterruptCount) { Idau = Idau,
+                InstructionIdau = InstructionIdau, SysTickCalibration = 0x2710 };
             core.SystemResetRequested = () =>
             {
                 systemResetRequested = true;

@@ -28,10 +28,15 @@ public sealed partial class CortexM33
 
     uint RoundingMode => (fpscr >> 22) & 3;
 
-    /// <summary>Marks the floating-point context active (CONTROL.FPCA), so exceptions stack it.</summary>
+    /// <summary>Marks the floating-point context active (CONTROL.FPCA, and SFPA in the Secure state), so exceptions stack it. A
+    /// new context starts with the state's FPDSCR.</summary>
     void UseFloatingPoint()
     {
-        if (0 != (fpccr & 0x8000_0000)) Control |= 4;
+        const uint automatic = 0x8000_0000;
+        uint active = nonSecure ? FloatingPointActive : FloatingPointActive | SecureFloatingPointActive;
+        if (0 == (fpccr & automatic) || active == (floatingPointControl & active)) return;
+        floatingPointControl |= active;
+        fpscr = fpdscr;
     }
 
     static bool IsNaN(uint bits) => 0x7F80_0000 == (bits & 0x7F80_0000) && 0 != (bits & 0x7F_FFFF);

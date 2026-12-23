@@ -195,7 +195,7 @@ reset_handler:
     movs r0, #0
     str r0, [r1]
 
-    /* The floating-point context: once an FP instruction runs, CONTROL.FPCA is set and an exception stacks S0 to S15
+    /* The floating-point context: once an FP instruction runs, CONTROL.FPCA (and in the Secure state SFPA) is set and an exception stacks S0 to S15
      * and FPSCR too (EXC_RETURN 0xFFFFFFE9, a 0x68-byte frame); the handler's changes to S0 and FPSCR are undone on
      * return. The SVC handler logs IPSR, EXC_RETURN, the frame size, and the stacked xPSR's realignment bit. */
     mrs r0, control
@@ -204,7 +204,7 @@ reset_handler:
     ldr r0, =0x00C00000
     vmsr fpscr, r0
     mrs r0, control
-    LOG r0                       /* 00000004 */
+    LOG r0                       /* 0000000c */
     mov r11, sp
     svc #1                       /* 0000000b ffffffe9 00000068 00000000 */
     vmov r0, s0

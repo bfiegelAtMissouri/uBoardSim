@@ -40,6 +40,7 @@ public sealed partial class CortexM33
         switch (op1)
         {
             case 1:
+                if (SecureGateway == first && SecureGateway == second) return EnterSecureGateway(address);
                 if (0 == (op2 & 0x64)) return LoadStoreMultiple(address, first, second);
                 if (0x04 == (op2 & 0x64)) return LoadStoreDualExclusive(address, first, second);
                 if (0x20 == (op2 & 0x60)) return DataProcessingShifted(address, first, second);
@@ -287,9 +288,22 @@ public sealed partial class CortexM33
             17 or 18 => Basepri,
             19 => Faultmask ? 1u : 0,
             20 => Control,
+            _ when 0 == (sysm & 0x80) || nonSecure => 0,
+            0x88 => nonSecureBank.Msp,
+            0x89 => nonSecureBank.Psp,
+            0x8A => nonSecureBank.MspLimit,
+            0x8B => nonSecureBank.PspLimit,
+            0x90 => nonSecureBank.Primask ? 1u : 0,
+            0x91 => nonSecureBank.Basepri,
+            0x93 => nonSecureBank.Faultmask ? 1u : 0,
+            0x94 => ControlOf(nonSecureBank, true),
+            0x98 => NonSecureStackPointer,
             _ => 0,
         };
     }
+
+    /// <summary>SP_NS: the stack pointer the Non-secure state would use in the present mode.</summary>
+    ref uint NonSecureStackPointer => ref !HandlerMode && 0 != (nonSecureBank.Control & 2) ? ref nonSecureBank.Psp : ref nonSecureBank.Msp;
 
     /// <summary>MSR: <paramref name="mask"/> selects, for the APSR, the flags (bit 1) and GE bits (bit 0).</summary>
     void WriteSpecial(int sysm, uint value, uint mask)
@@ -335,21 +349,36 @@ public sealed partial class CortexM33
             case 19:
                 if (-1 < ExecutionPriority || 0 == (value & 1)) Faultmask = 0 != (value & 1);
                 break;
+            case >= 0x80 when !nonSecure: WriteNonSecureSpecial(sysm, value); break;
             case 20:
                 // FPCA (bit 2) is writable in either mode; SPSEL (bit 1) only in thread mode.
                 if (HandlerMode) Control = (Control & ~5u) | (value & 5);
                 else
                 {
-                    bool usePsp = 0 != (value & 2);
-                    if (usePsp != UsingPsp)
-                    {
-                        if (UsingPsp) psp = r[13];
-                        else msp = r[13];
-                        r[13] = usePsp ? psp : msp;
-                    }
+                    SaveStackPointer();
                     Control = value & 0xF;
+                    LoadStackPointer();
                 }
+                AccessRulesChanged();
                 break;
+        }
+    }
+
+    /// <summary>MSR of the Secure state to a Non-secure register.</summary>
+    void WriteNonSecureSpecial(int sysm, uint value)
+    {
+        uint priorityValue = value & (0xFFu << (8 - PriorityBits)) & 0xFF;
+        switch (sysm)
+        {
+            case 0x88: nonSecureBank.Msp = value & ~3u; break;
+            case 0x89: nonSecureBank.Psp = value & ~3u; break;
+            case 0x8A: nonSecureBank.MspLimit = value & ~7u; break;
+            case 0x8B: nonSecureBank.PspLimit = value & ~7u; break;
+            case 0x90: nonSecureBank.Primask = 0 != (value & 1); break;
+            case 0x91: nonSecureBank.Basepri = priorityValue; break;
+            case 0x93: nonSecureBank.Faultmask = 0 != (value & 1); break;
+            case 0x94: SetControl(nonSecureBank, true, value); break;
+            case 0x98: NonSecureStackPointer = value & ~3u; break;
         }
     }
 
@@ -397,8 +426,9 @@ public sealed partial class CortexM33
         {
             if (0xF000 == (second & 0xF000))
             {
-                // TT, TTT (unprivileged), TTA, TTAT (non-secure: no non-secure MPU is modeled).
-                r[rt2] = TestTarget(r[rn], 0 != (second & 0x40) || !Privileged, 0 != (second & 0x80));
+                // TT, TTT (unprivileged), and the Secure state's TTA and TTAT (of the Non-secure state).
+                if (nonSecure && 0 != (second & 0x80)) return Undefined(address, first);
+                r[rt2] = TestTarget(r[rn], 0 != (second & 0x40), 0 != (second & 0x80));
                 return 1;
             }
             // STREX.
@@ -550,6 +580,7 @@ public sealed partial class CortexM33
         else if (0 != (second & 0x800))
         {
             bool index = 0 != (second & 0x400), add = 0 != (second & 0x200), wback = 0 != (second & 0x100);
+            unprivilegedAccess = index && add && !wback;
             uint offset = (uint)(second & 0xFF);
             uint offsetAddress = add ? r[rn] + offset : r[rn] - offset;
             target = index ? offsetAddress : r[rn];
@@ -585,6 +616,7 @@ public sealed partial class CortexM33
         else if (0 != (second & 0x800))
         {
             bool index = 0 != (second & 0x400), add = 0 != (second & 0x200), wback = 0 != (second & 0x100);
+            unprivilegedAccess = index && add && !wback;
             uint offset = (uint)(second & 0xFF);
             uint offsetAddress = add ? r[rn] + offset : r[rn] - offset;
             target = index ? offsetAddress : r[rn];
@@ -910,6 +942,15 @@ public sealed partial class CortexM33
             r[15] = address;
             return Fault(ExceptionUsageFault, FaultNoCoprocessor);
         }
+        // NSACR allows the Non-secure state each coprocessor; the fault for one it lacks is the Secure state's.
+        if (nonSecure && 0 == (nsacr & (1u << coprocessor)))
+        {
+            r[15] = address;
+            return Fault(ExceptionUsageFault, FaultNoCoprocessor, null, true);
+        }
+        // VLSTM (0xEC2n 0x0A00) and VLLDM (0xEC3n 0x0A00).
+        if (0xEC20 == (first & 0xFFE0) && 0x0A00 == second)
+            return SaveOrLoadSecureFloatingPoint(address, first, first & 15, 0 != (first & 0x10));
         if (10 == (coprocessor & 14) && 0 == (first & 0x1000)) return FloatingPoint(address, first, second);
         if (10 == (coprocessor & 14)) return FloatingPointV8(address, first, second);
         if (8 <= coprocessor || Coprocessors[coprocessor] is not IArmCoprocessor unit)

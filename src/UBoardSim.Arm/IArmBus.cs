@@ -27,6 +27,10 @@ public interface IArmBus
     /// <summary>The wait states the accesses since the last call added, which the core adds to the instruction's
     /// cycles; the count starts again at 0.</summary>
     int TakeWaitCycles() => 0;
+
+    /// <summary>The core's security state and privilege from now on, which a chip's access control filters accesses by.
+    /// </summary>
+    void SetSecurity(bool nonSecure, bool privileged) { }
 }
 
 /// <summary>Thrown by a bus for an access it refuses.</summary>

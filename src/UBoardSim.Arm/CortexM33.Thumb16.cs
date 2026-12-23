@@ -111,8 +111,11 @@ public sealed partial class CortexM33
     int Execute()
     {
         uint address = r[15];
+        if (address >> BlockBits != checkedBlock) CheckFetch(address);
         ushort op = bus.Fetch16(address);
         bool wide = 0b11101 <= op >> 11;
+        // A 32-bit instruction can end in the next block. An SG's block is never a checked one.
+        if (wide && (address + 2) >> BlockBits != address >> BlockBits && SecureGateway != op) CheckFetch(address + 2);
         ushort second = wide ? bus.Fetch16(address + 2) : (ushort)0;
         // The fetch's wait passes before the instruction runs, so a counter it reads has counted the wait.
         fetchCycles = bus.TakeWaitCycles();
@@ -131,6 +134,7 @@ public sealed partial class CortexM33
         floatingDivideDestination = singleResult = -1;
         comparesSingles = false;
         accessWaitCycles = extraTransfers = 0;
+        unprivilegedAccess = false;
         flowChanged = false;
         int cycles;
         try
@@ -362,6 +366,7 @@ public sealed partial class CortexM33
             default:
             {
                 uint target = Operand(rm, address);
+                if (0 != (op & 4)) return BranchNonSecure(address, op, target);
                 if (0 != (op & 0x80)) r[14] = (address + 2) | 1;
                 return 2 + BranchWritePc(target);
             }
@@ -500,15 +505,9 @@ public sealed partial class CortexM33
 
     int SupervisorCall(uint address)
     {
-        if (GroupPriority(Priority(ExceptionSvCall)) < ExecutionPriority) return EnterException(ExceptionSvCall, address + 2);
+        int index = ExceptionIndex(ExceptionSvCall, nonSecure);
+        if (GroupPriorityOf(index) < ExecutionPriority) return EnterException(index, address + 2);
         r[15] = address;
-        hfsr |= 1u << 30;
-        return -1 < ExecutionPriority ? EnterException(ExceptionHardFault, address) : LockUp();
-    }
-
-    int LockUp()
-    {
-        LockedUp = true;
-        return 1;
+        return Fault(ExceptionHardFault, 0);
     }
 }
