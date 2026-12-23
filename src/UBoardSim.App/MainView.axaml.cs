@@ -2171,7 +2171,7 @@ public partial class MainView : UserControl
                             SetParam(part, name, Project.Value((uid.Text ?? "").Trim().ToUpperInvariant()));
                         }
                     };
-                    Field("Card UID (4 bytes in hexadecimal)", uid);
+                    Field("Card UID (4 or 7 bytes in hexadecimal)", uid);
                     break;
                 }
                 case "size":

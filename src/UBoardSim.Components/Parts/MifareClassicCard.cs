@@ -6,7 +6,7 @@
 namespace UBoardSim.Components;
 
 /// <summary>
-/// A MIFARE Classic 1K card with a 4-byte UID: 16 sectors of four 16-byte blocks, the last of each holding key A, the
+/// A MIFARE Classic 1K card with a 4-byte or a 7-byte UID: 16 sectors of four 16-byte blocks, the last of each holding key A, the
 /// access bits, and key B. It is delivered with both keys FF FF FF FF FF FF, the access bits FF 07 80 69, and zeros in the
 /// data blocks. It answers REQA, WUPA, anticollision, SELECT, HLTA, authentication with either key, and, in the sector
 /// authenticated, read, write, increment, decrement, restore, and transfer as the access bits allow. The cipher between
@@ -22,6 +22,7 @@ public sealed class MifareClassicCard
     {
         Idle,
         Ready,
+        ReadyForLevel2, // a 7-byte UID's first part selected
         Active,
         Halted,
     }
@@ -29,7 +30,7 @@ public sealed class MifareClassicCard
     /// <summary>The answers of 4 bits: done, an operation not allowed, and a frame whose CRC is wrong.</summary>
     private const byte Acknowledge = 0x0A, NotAllowed = 0x04, WrongCrc = 0x05;
 
-    private const byte RequestIdle = 0x26, WakeUp = 0x52, SelectCascade1 = 0x93, Halt = 0x50, ReadBlock = 0x30, WriteBlock = 0xA0,
+    private const byte RequestIdle = 0x26, WakeUp = 0x52, SelectCascade1 = 0x93, SelectCascade2 = 0x95, CascadeTag = 0x88, Halt = 0x50, ReadBlock = 0x30, WriteBlock = 0xA0,
         Decrement = 0xC0, Increment = 0xC1, Restore = 0xC2, Transfer = 0xB0;
 
     public const byte AuthenticateWithKeyA = 0x60, AuthenticateWithKeyB = 0x61;
@@ -54,19 +55,29 @@ public sealed class MifareClassicCard
         Uid = [0xDE, 0xAD, 0xBE, 0xEF];
     }
 
-    /// <summary>The 4-byte UID, which starts block 0 with its check byte, SAK, and ATQA.</summary>
+    /// <summary>The UID of 4 or 7 bytes, which starts block 0: 4 bytes with their check byte, and then the SAK and the ATQA.</summary>
     public byte[] Uid
     {
-        get => Block(0)[..4].ToArray();
+        get => Block(0)[..uidLength].ToArray();
         set
         {
-            value.CopyTo(Block(0));
-            Block(0)[4] = (byte)(value[0] ^ value[1] ^ value[2] ^ value[3]);
-            Block(0)[5] = 0x08;
-            Block(0)[6] = 0x04;
-            Block(0)[7] = 0x00;
+            uidLength = 7 == value.Length ? 7 : 4;
+            Block(0)[..8].Clear();
+            value.AsSpan(0, uidLength).CopyTo(Block(0));
+            int next = uidLength;
+            if (4 == uidLength) Block(0)[next++] = (byte)(value[0] ^ value[1] ^ value[2] ^ value[3]);
+            Block(0)[next++] = 0x08;
+            RequestAnswer.CopyTo(Block(0)[next..]);
         }
     }
+
+    private int uidLength = 4;
+
+    /// <summary>The ATQA: 0004h, or 0044h for a UID of two cascade levels.</summary>
+    private byte[] RequestAnswer => [(byte)(7 == uidLength ? 0x44 : 0x04), 0x00];
+
+    /// <summary>The card has been selected and waits for a command.</summary>
+    public bool IsSelected => State.Active == state;
 
     /// <summary>A block's 16 bytes as they are in the memory, whatever the access bits.</summary>
     public Span<byte> Block(int block) => memory.AsSpan(BlockLength * block, BlockLength);
@@ -91,7 +102,7 @@ public sealed class MifareClassicCard
             return false;
         }
         bool keyB = AuthenticateWithKeyB == command;
-        if (Blocks <= block || !uid.SequenceEqual(Block(0)[..4])
+        if (Blocks <= block || !uid.SequenceEqual(Block(0).Slice(uidLength - 4, 4))
             || !key.SequenceEqual(Block(block | 3).Slice(keyB ? KeyB : 0, KeyLength)))
         {
             Fail();
@@ -115,12 +126,12 @@ public sealed class MifareClassicCard
         {
             return Request(WakeUp == frame[0]);
         }
-        if (2 > frame.Length || 0 != lastBits && SelectCascade1 != frame[0])
+        if (2 > frame.Length || 0 != lastBits && frame[0] is not (SelectCascade1 or SelectCascade2))
         {
             Fail();
             return null;
         }
-        if (SelectCascade1 == frame[0] && !enciphered)
+        if (frame[0] is SelectCascade1 or SelectCascade2 && !enciphered)
         {
             return Select(frame);
         }
@@ -163,24 +174,29 @@ public sealed class MifareClassicCard
         }
         wokenFromHalt = State.Halted == state;
         state = State.Ready;
-        return new Reply([0x04, 0x00]);
+        return new Reply(RequestAnswer);
     }
 
     private Reply? Select(byte[] frame)
     {
-        if (State.Ready != state)
+        bool isLevel2 = SelectCascade2 == frame[0];
+        if ((isLevel2 ? State.ReadyForLevel2 : State.Ready) != state)
         {
             return Unexpected();
         }
-        byte[] uidAndCheck = Block(0)[..5].ToArray();
+        // A 7-byte UID comes in two parts: the cascade tag and 3 bytes, then the other 4 (ISO/IEC 14443-3).
+        bool hasMore = 7 == uidLength && !isLevel2;
+        byte[] part = hasMore ? [CascadeTag, .. Block(0)[..3]] : Block(0).Slice(uidLength - 4, 4).ToArray();
+        byte[] uidAndCheck = [.. part, (byte)(part[0] ^ part[1] ^ part[2] ^ part[3])];
         if (0x70 == frame[1])
         {
             if (7 > frame.Length || !frame.AsSpan(2, 5).SequenceEqual(uidAndCheck))
             {
                 return Unexpected();
             }
-            state = State.Active;
-            return new Reply(WithCrc([0x08]));
+            state = hasMore ? State.ReadyForLevel2 : State.Active;
+            // The SAK: 04h says that the UID goes on.
+            return new Reply(WithCrc([(byte)(hasMore ? 0x04 : 0x08)]));
         }
         // Anticollision: the card sends the bytes of its UID and check byte after the ones the reader names.
         int known = Math.Clamp((frame[1] >> 4) - 2, 0, 5);
@@ -377,9 +393,9 @@ public sealed class MifareClassicCard
 
     /// <summary>ISO/IEC 14443-3 CRC_A: preset 0x6363, polynomial x^16 + x^12 + x^5 + 1, bits least significant
     /// first.</summary>
-    public static ushort CrcA(ReadOnlySpan<byte> data)
+    public static ushort CrcA(ReadOnlySpan<byte> data, ushort preset = 0x6363)
     {
-        int crc = 0x6363;
+        int crc = preset;
         foreach (byte value in data)
         {
             int b = value ^ (crc & 0xFF);

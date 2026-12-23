@@ -503,6 +503,8 @@ public class SpiModuleTests
             return Enumerable.Range(0, Read(0x0A)).Select(_ => Read(0x09)).ToArray();
         }
         Assert.Equal(0x92, Read(0x37));
+        Write(0x2A, 0x80); // TModeReg: the timer starts at the end of each frame
+        Write(0x11, 0x3D); // ModeReg: the CRC starts from 6363h
         Assert.Empty(Transceive(7, 0x26)); // no card
         reader.CardPresent = true;
         Assert.Empty(Transceive(7, 0x26)); // the antenna is off
@@ -567,7 +569,7 @@ public class SpiModuleTests
             {
                 Write(0x0D, (byte)(0x80 | lastBits));
             }
-            return 0 == (Read(0x04) & 0x10) ? null : Enumerable.Range(0, Read(0x0A)).Select(_ => Read(0x09)).ToArray();
+            return 0 == (Read(0x04) & 0x30) ? null : Enumerable.Range(0, Read(0x0A)).Select(_ => Read(0x09)).ToArray();
         }
         byte[] WithCrc(params byte[] data)
         {

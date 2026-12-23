@@ -357,7 +357,7 @@ public static class ModuleCatalog
                 "An MFRC522 for the MFRC522 library: SDA is its SPI chip select (NSS). A card (MIFARE Classic 1K, UID " +
                 "as set) gives the library its UID and, with the key FF FF FF FF FF FF it is delivered with, its 1 KB of memory " +
                 "to read and write, blank at each start. While running, click the reader to hold the " +
-                "card at it or take it away. " + SpiNote)
+                "card at it or take it away. IRQ signals what a program enables, such as a card's answer. " + SpiNote)
             {
                 Settings = new Dictionary<string, object> { ["uid"] = "DE AD BE EF" },
             },

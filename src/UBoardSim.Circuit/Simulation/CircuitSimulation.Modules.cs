@@ -47,13 +47,13 @@ public sealed partial class CircuitSimulation
     /// <summary>The touch controller of a touch screen part, or null.</summary>
     public Ft6206? TouchScreen(string id) => touchScreens.GetValueOrDefault(id);
 
-    /// <summary>A UID written as hexadecimal bytes ("DE AD BE EF"); four bytes, or the default card's.</summary>
+    /// <summary>A UID written as hexadecimal bytes ("DE AD BE EF"); four or seven bytes, or the default card's.</summary>
     private static byte[] ParseUid(string text)
     {
         var bytes = text.Split([' ', ':', '-'], StringSplitOptions.RemoveEmptyEntries)
             .Select(part => byte.TryParse(part, System.Globalization.NumberStyles.HexNumber,
                 System.Globalization.CultureInfo.InvariantCulture, out byte value) ? (byte?)value : null).ToList();
-        return 4 == bytes.Count && bytes.All(value => null != value)
+        return bytes.Count is 4 or 7 && bytes.All(value => null != value)
             ? bytes.Select(value => value!.Value).ToArray()
             : [0xDE, 0xAD, 0xBE, 0xEF];
     }
@@ -360,7 +360,17 @@ public sealed partial class CircuitSimulation
             }
             case "rfid-rc522":
             {
-                var reader = new Mfrc522(InputPin(part, "SDA"), InputSignal(part, "RST"));
+                var reader = new Mfrc522(InputPin(part, "SDA"), InputSignal(part, "RST"), () => Time);
+                if (IsWired(new PinRef(part.Id, "IRQ")))
+                {
+                    Node supply = N("3.3V"), ground = N("GND");
+                    var interrupt = Network.Add(new Driver(N("IRQ")));
+                    WireInterrupt(reader, () => 1.8 <= supply.Volts - ground.Volts, supply, powered =>
+                    {
+                        if (!powered || (reader.InterruptPinHigh && reader.InterruptOpenDrain)) interrupt.Release();
+                        else interrupt.Drive(reader.InterruptPinHigh ? supply.Volts : ground.Volts, InterruptOhms);
+                    });
+                }
                 reader.Card.Uid = ParseUid(TextSetting(part, spec, "uid"));
                 AddSpi(part, reader, "MOSI", "SCK", "SDA", "MISO");
                 behaviors[part.Id] = new RfidControls(reader, S("card"));
