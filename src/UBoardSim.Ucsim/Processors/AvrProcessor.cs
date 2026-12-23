@@ -21,7 +21,7 @@ namespace UBoardSim.Ucsim.Processors;
 /// past the program into erased flash, a stack that grows into the variables or the registers, and a return with
 /// nothing on the stack.
 /// </summary>
-public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
+public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IProcessor, IAvrDebugTarget
 {
     public const string Id = "avr";
 
@@ -66,18 +66,10 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
         new("eeprom", "EEPROM", Chip.Eeprom.Size),
     ];
 
-    private readonly HashSet<int> breakpoints = [];
-    private readonly List<(long Before, Action<AvrProcessor> Change)> changes = [];
-
     private Atmega328pChip chip = new(FrequencyHz);
-    private AssembledProgram? program;
     private bool[] written = new bool[SramEnd + 1];
     private bool[] inProgram = [];
     private int variablesEnd = SramStart, stackBase = SramEnd;
-    private long historyStart;
-    private bool replaying, ended;
-    private string? pendingError;
-    private int currentInstruction;
     private LastInstruction? last;
 
     /// <summary>What an instruction changed, for its explanation.</summary>
@@ -85,12 +77,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 
     private readonly List<(int Address, bool Write)> accesses = [];
 
-    public AvrProcessor()
-    {
-        Execution = new CoreExecutionControl(1, address => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1)), resumesPastBreak: true);
-        Attach();
-        Record();
-    }
+    public AvrProcessor() : base(resumesPastBreak: true) => StartAgain();
 
     /// <summary>The chip with its peripherals, for the I/O registers' panel. <see cref="Load"/>, <see cref="StepBack"/>,
     /// and <see cref="RestoreState"/> make a new one.</summary>
@@ -107,14 +94,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
         "the Arduino Uno, at 16 MHz: the AVR CPU with the timing of the AVR Instruction Set Manual, 32 KB of flash, 2 KB of " +
         "SRAM, 1 KB of EEPROM, and the chip's ports, timers, serial ports, A/D converter, and other peripherals, from " +
         "uBoardSim. The names of the registers come from avr-libc.";
-
-    public string HexPrefix => "0x";
-
-    public bool LittleEndian => true;
-
-    public string VariablesNote => $"The labels in .data and .bss. A table shows one row per element (up to {MostElements}). Edit a value in place; Add watches any address.";
-
-    public string EndedText => "The program ended.";
 
     public string SampleProgram => """
         ; Adds the numbers in a table and shows the sum on port B.
@@ -146,16 +125,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     // ------------------------------------------------------------------ choices
 
     public IReadOnlyList<ProcessorModeChoice> Modes => ModeList;
-
-    public int ModeIndex { get => 0; set { } }
-
-    public IReadOnlyList<ProcessorOption> Options => [];
-
-    public bool GetOption(string id) => false;
-
-    public void SetOption(string id, bool on)
-    {
-    }
 
     // ------------------------------------------------------------------ assembler
 
@@ -241,9 +210,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
             ? target : null;
     }
 
-    /// <summary>At most this many elements of a table are listed.</summary>
-    private const int MostElements = 16;
-
     /// <summary>The variables as Variable Watch lists them: each element of a table on a row of its own, in words after
     /// .word and .short (or for two bytes of room), else in bytes.</summary>
     private static List<WatchVariable> Variables(AssemblyResult result, List<ProgramLine> lines)
@@ -276,8 +242,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 
     public string? ObjectText(AssembledProgram program) => program.Success ? Native(program).ToIntelHex() : null;
 
-    public string ObjectExtension => ".hex";
-
     public IReadOnlyList<MapRegion> MemoryRegions() =>
     [
         new(0, 0x1F, MapRegionKind.Registers, "R0 to R31", "The CPU's registers, which are also data addresses."),
@@ -295,32 +259,17 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 
     // ------------------------------------------------------------------ running
 
-    public AssembledProgram? Program => program;
-
-    public void Load(AssembledProgram program, bool isReset = false)
-    {
-        this.program = program;
-        changes.Clear();
-        historyStart = 0;
-        Restart();
-    }
-
     /// <summary>A new chip with the program in flash, at its start-up code's end: at main, with the stack pointer set and
     /// .data's values in SRAM.</summary>
-    private void Restart()
+    protected override void Restart()
     {
         chip = new Atmega328pChip(FrequencyHz);
         written = new bool[SramEnd + 1];
         variablesEnd = SramStart;
-        InstructionCount = 0;
-        LastError = null;
-        LastInstructionAddress = null;
         last = null;
-        ended = false;
-        pendingError = null;
-        if (null != program)
+        if (null != Program)
         {
-            var native = Native(program);
+            var native = Native(Program);
             byte[] flash = native.ToBinary();
             chip.LoadProgram(flash);
             inProgram = new bool[Chip.FlashBytes];
@@ -332,7 +281,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
         }
         Attach();
         stackBase = Cpu.SP;
-        if (program is { StartAddress: int main } && Native(program).HasStartup)
+        if (Program is { StartAddress: int main } && Native(Program).HasStartup)
         {
             // The start-up code runs before the first step: the student's program starts at main.
             for (int guard = 0; 1_000_000 > guard && main != ProgramCounter; ++guard)
@@ -340,7 +289,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
                 stackBase = Math.Max(stackBase, Cpu.SP);
                 chip.Step();
             }
-            pendingError = null;
+            PendingError = null;
         }
         startCycles = Cpu.Cycles;
         Record();
@@ -352,7 +301,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     private void Attach()
     {
         Cpu.DataAccessed = Accessed;
-        Cpu.UnsupportedInstruction += stop => pendingError ??= $"The ATmega328P does not have the instruction {stop.Mnemonic} (at {Hex(stop.ByteAddress)})";
+        Cpu.UnsupportedInstruction += stop => PendingError ??= $"The ATmega328P does not have the instruction {stop.Mnemonic} (at {Hex(stop.ByteAddress)})";
     }
 
     private void Accessed(int address, bool write)
@@ -366,54 +315,42 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
             }
             else if (!written[address])
             {
-                pendingError ??= $"Reading from uninitialized memory at {Hex(address)}{Named(address)}";
+                PendingError ??= $"Reading from uninitialized memory at {Hex(address)}{Named(address)}";
             }
         }
-        if (!replaying)
+        if (!Replaying)
         {
-            AccessObserver?.Invoke(currentInstruction, address, write);
+            AccessObserver?.Invoke(CurrentInstruction, address, write);
         }
     }
 
     private string Named(int address) =>
-        null != program && Native(program).Variables.FirstOrDefault(variable => variable.Address <= address && variable.Address + variable.Size > address) is { } found
+        null != Program && Native(Program).Variables.FirstOrDefault(variable => variable.Address <= address && variable.Address + variable.Size > address) is { } found
             ? $" ({found.Name}{(address == found.Address ? "" : $"+{address - found.Address}")})" : "";
 
     private static string Hex(int value, int digits = 4) => "0x" + value.ToString("X" + digits, CultureInfo.InvariantCulture);
 
-    public IReadOnlyList<int> UnmappedProgramBytes => [];
+    protected override long MostReplayed => ReplayLimit;
 
-    public string? UnmappedProgramWarning => null;
+    protected override bool IsBreakInstruction(uint address) => IAvrDebugTarget.BreakOpcode == Cpu.ProgramWord((int)(address >> 1));
 
-    public RunOutcome Step()
+    /// <summary>Watchpoints do not see the accesses of a replay.</summary>
+    protected override void ReplayingChanged(bool replaying) => Cpu.Execution = replaying ? null : Execution;
+
+    protected override string? Astray()
     {
-        if (null == program)
-        {
-            return RunOutcome.NotLoaded;
-        }
-        if (ended)
-        {
-            return RunOutcome.Stopped;
-        }
-        if (null != LastError)
-        {
-            return RunOutcome.Error;
-        }
-        if (!replaying && Execution.HaltBefore(0, (uint)ProgramCounter))
-        {
-            return RunOutcome.Halted;
-        }
         int address = ProgramCounter;
-        if (!Cpu.Sleeping && (inProgram.Length <= address || !inProgram[address]))
-        {
-            LastError = $"The program ran past its end, to {Hex(address)}, where flash is erased: end it with a loop, such as here: rjmp here";
-            return RunOutcome.Error;
-        }
+        return !Cpu.Sleeping && (inProgram.Length <= address || !inProgram[address])
+            ? $"The program ran past its end, to {Hex(address)}, where flash is erased: end it with a loop, such as here: rjmp here" : null;
+    }
+
+    protected override StepResult RunOne()
+    {
+        int address = CurrentInstruction;
         accesses.Clear();
-        currentInstruction = address;
         bool slept = Cpu.Sleeping;
-        byte[]? before = replaying ? null : Cpu.Data[..0x60];
-        var code = replaying ? null : AvrDisassembler.Disassemble(Cpu.ProgramMemory.AsSpan(Cpu.PC, Math.Min(2, Cpu.ProgramMemory.Length - Cpu.PC)), address);
+        byte[]? before = Replaying ? null : Cpu.Data[..0x60];
+        var code = Replaying ? null : AvrDisassembler.Disassemble(Cpu.ProgramMemory.AsSpan(Cpu.PC, Math.Min(2, Cpu.ProgramMemory.Length - Cpu.PC)), address);
         chip.Step();
         if (null != code && !slept)
         {
@@ -423,34 +360,10 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
         {
             last = null;
         }
-        ++InstructionCount;
         LastInstructionAddress = address;
         CheckStack();
-        if (!replaying)
-        {
-            Execution.AfterStep(0);
-        }
-        if (null != pendingError)
-        {
-            LastError = pendingError;
-            return RunOutcome.Error;
-        }
         // An endless loop with nothing to interrupt it, as after main returns, or a sleep nothing ends.
-        if (address == ProgramCounter && 0 == (Cpu.Data[AvrCpu.StatusRegisterAddress] & 0x80) && (slept || IsJumpToItself(address))
-            && !(PeripheralsRunOn && PeripheralsActive))
-        {
-            ended = true;
-            return RunOutcome.Stopped;
-        }
-        if (replaying)
-        {
-            return RunOutcome.Running;
-        }
-        if (breakpoints.Contains(address))
-        {
-            return RunOutcome.Breakpoint;
-        }
-        return DataBreakReached() ? RunOutcome.DataBreakpoint : RunOutcome.Running;
+        return new StepResult(true, address == ProgramCounter && 0 == (Cpu.Data[AvrCpu.StatusRegisterAddress] & 0x80) && (slept || IsJumpToItself(address)));
     }
 
     private bool IsJumpToItself(int address)
@@ -470,18 +383,18 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
         {
             if (SramEnd < address)
             {
-                pendingError ??= $"Stack underflow: the instruction took {Hex(address)}, past the end of SRAM, from an empty stack";
+                PendingError ??= $"Stack underflow: the instruction took {Hex(address)}, past the end of SRAM, from an empty stack";
             }
             else if (write && pointer < address && pointer + 3 > address && variablesEnd > address && SramStart < variablesEnd)
             {
                 if (IsPush())
                 {
-                    pendingError ??= $"Stack overflow: the stack has grown down into the variables, at {Hex(address)}{Named(address)}";
+                    PendingError ??= $"Stack overflow: the stack has grown down into the variables, at {Hex(address)}{Named(address)}";
                 }
             }
             else if (write && SramStart > address && IsPush())
             {
-                pendingError ??= $"Stack overflow: the stack has grown out of SRAM, into the registers at {Hex(address)}";
+                PendingError ??= $"Stack overflow: the stack has grown out of SRAM, into the registers at {Hex(address)}";
             }
         }
     }
@@ -489,140 +402,13 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     /// <summary>Whether the instruction that ran pushes on the stack.</summary>
     private bool IsPush()
     {
-        ushort opcode = Cpu.ProgramWord(currentInstruction / 2);
+        ushort opcode = Cpu.ProgramWord(CurrentInstruction / 2);
         return 0x920F == (opcode & 0xFE0F) || 0xD000 == (opcode & 0xF000) || 0x940E == (opcode & 0xFE0E) || 0x9509 == opcode;
     }
-
-    public RunOutcome Run(int maxInstructions)
-    {
-        for (int i = 0; maxInstructions > i; ++i)
-        {
-            var outcome = Step();
-            if (RunOutcome.Running != outcome)
-            {
-                return outcome;
-            }
-        }
-        return RunOutcome.Running;
-    }
-
-    public int HistoryLimit => (int)ReplayLimit;
-
-    public bool CanStepBack => null != program && historyStart < InstructionCount && ReplayLimit >= InstructionCount;
-
-    public bool StepBack()
-    {
-        if (!CanStepBack)
-        {
-            return false;
-        }
-        Replay(InstructionCount - 1);
-        return true;
-    }
-
-    /// <summary>Runs the program again from its start to <paramref name="count"/> instructions, with the user's changes.
-    /// The last one runs as a step does, so that it can be explained.</summary>
-    private void Replay(long count)
-    {
-        Restart();
-        Cpu.Execution = null;
-        int next = 0;
-        void Apply()
-        {
-            for (; changes.Count > next && changes[next].Before <= InstructionCount; ++next)
-            {
-                changes[next].Change(this);
-            }
-        }
-        replaying = true;
-        try
-        {
-            Apply();
-            while (count - 1 > InstructionCount)
-            {
-                Step();
-                Apply();
-            }
-        }
-        finally
-        {
-            replaying = false;
-            Cpu.Execution = Execution;
-        }
-        if (count > InstructionCount)
-        {
-            var (observer, attached) = (AccessObserver, Execution.Halted);
-            AccessObserver = null;
-            if (!attached)
-            {
-                Step();
-            }
-            AccessObserver = observer;
-            Apply();
-        }
-        changes.RemoveRange(next, changes.Count - next);
-        ended = false;
-        LastError = null;
-        pendingError = null;
-    }
-
-    /// <summary>A change the user makes, made again at the same place when the program runs again.</summary>
-    private void Change(Action<AvrProcessor> change)
-    {
-        changes.Add((InstructionCount, change));
-        change(this);
-    }
-
-    public void ClearHistory() => historyStart = InstructionCount;
-
-    public string? LastError { get; private set; }
-
-    public int? LastInstructionAddress { get; private set; }
-
-    public long InstructionCount { get; private set; }
 
     /// <summary>The clock cycles since the program's main (or its first instruction) started, without the start-up
     /// code's.</summary>
     public long Cycles => Cpu.Cycles - startCycles;
-
-    public string RunNote => "";
-
-    public ISet<int> Breakpoints => breakpoints;
-
-    public DataBreak? DataBreakpoint { get; set; }
-
-    private bool DataBreakReached()
-    {
-        if (DataBreakpoint is not { } wanted)
-        {
-            return false;
-        }
-        long value;
-        if (wanted.IsVariable)
-        {
-            if (program?.Variables.FirstOrDefault(variable => wanted.Source == variable.Name) is not { } variable)
-            {
-                return false;
-            }
-            value = ReadVariable(variable);
-        }
-        else
-        {
-            int index = Array.FindIndex(RegisterList, register => wanted.Source.Equals(register.ShortName, StringComparison.OrdinalIgnoreCase));
-            if (0 > index)
-            {
-                return false;
-            }
-            value = ReadRegister(index);
-        }
-        return wanted.Condition switch
-        {
-            BreakCondition.Equal => value == wanted.Value,
-            BreakCondition.NotEqual => value != wanted.Value,
-            BreakCondition.Greater => value > wanted.Value,
-            _ => value < wanted.Value,
-        };
-    }
 
     public IReadOnlyList<string> InterruptLines { get; } = ["INT0", "INT1"];
 
@@ -635,8 +421,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
             Change(processor => processor.chip.Port('D').SetPin(bit, !active));
         }
     }
-
-    public Action<int, int, bool>? AccessObserver { get; set; }
 
     // ------------------------------------------------------------------ registers
 
@@ -671,9 +455,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
                 case SpIndex: cpu.PokeWord(AvrCpu.StackPointerAddress, (int)value); break;
                 case PcIndex:
                     cpu.PC = (int)(value / 2) % (Chip.FlashBytes / 2);
-                    processor.ended = false;
-                    processor.LastError = null;
-                    processor.pendingError = null;
+                    processor.Revive();
                     break;
                 case SregIndex: cpu.Data[AvrCpu.StatusRegisterAddress] = (byte)value; break;
                 default: cpu.Data[index] = (byte)value; break;
@@ -824,16 +606,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
     public int ReadVariable(WatchVariable variable) =>
         2 == variable.Size ? Cpu.PeekWord(variable.Address) : Cpu.Peek(variable.Address);
 
-    public void WriteVariable(WatchVariable variable, int value)
-    {
-        for (int k = 0; variable.Size > k; ++k)
-        {
-            Poke(variable.Address + k, (byte)(value >> (8 * k)));
-        }
-    }
-
-    public bool StackDefined => null != program;
-
     public int StackPointer => Cpu.SP;
 
     public int StackBase => stackBase;
@@ -847,24 +619,6 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
             slots.Add(new StackSlot(slots.Count, address, Cpu.Data[address], ""));
         }
         return slots;
-    }
-
-    // ------------------------------------------------------------------ saved states
-
-    public ProcessorState SaveState() => new(Id, (program, InstructionCount, changes.ToArray(), historyStart));
-
-    public void RestoreState(ProcessorState state)
-    {
-        if (Id != state.ProcessorId ||
-            state.Snapshot is not ValueTuple<AssembledProgram?, long, (long Before, Action<AvrProcessor> Change)[], long>(var saved, var count, var made, var start))
-        {
-            throw new ArgumentException("The state is not an ATmega328P's.", nameof(state));
-        }
-        program = saved;
-        changes.Clear();
-        changes.AddRange(made);
-        Replay(count);
-        historyStart = start;
     }
 
     // ------------------------------------------------------------------ explaining
@@ -887,7 +641,7 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 
     /// <summary>The mnemonic in the source, which can be another name of the opcode (LSL for ADD).</summary>
     private string? WrittenMnemonic(int address) =>
-        null != program && program.LineOfAddress.TryGetValue(address, out int number) ? program.Line(number)?.Instruction : null;
+        null != Program && Program.LineOfAddress.TryGetValue(address, out int number) ? Program.Line(number)?.Instruction : null;
 
     public StepExplanation? ExplainLastStep()
     {
@@ -951,22 +705,11 @@ public sealed partial class AvrProcessor : IProcessor, IAvrDebugTarget
 
     // ------------------------------------------------------------------ debugging
 
-    /// <summary>The debugger's control, which outlives the chips that <see cref="Restart"/> makes.</summary>
-    public CoreExecutionControl Execution { get; }
-
-    public object DebugTarget => this;
-
     AvrCpu IAvrDebugTarget.DebugCpu => Cpu;
 
     byte? IAvrDebugTarget.DebugRead(uint address) => ((IAvrDebugTarget)chip).DebugRead(address);
 
     bool IAvrDebugTarget.DebugWrite(uint address, byte value) => ((IAvrDebugTarget)chip).DebugWrite(address, value);
 
-    void IAvrDebugTarget.DebugReset()
-    {
-        if (null != program)
-        {
-            Load(program, isReset: true);
-        }
-    }
+    void IAvrDebugTarget.DebugReset() => ReloadForDebugger();
 }

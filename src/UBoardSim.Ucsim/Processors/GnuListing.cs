@@ -10,9 +10,11 @@ namespace UBoardSim.Ucsim.Processors;
 /// and the source, with each message under its line.</summary>
 internal static class GnuListing
 {
-    /// <summary>The rows, with <paramref name="bytesPerRow"/> bytes on each: a longer line goes on in rows below it.</summary>
-    public static IReadOnlyList<ListingRow> Rows(AssembledProgram program, int bytesPerRow, int addressDigits, int tabWidth)
+    /// <summary>The rows, with <paramref name="bytesPerRow"/> bytes on each: a longer line goes on in rows below it. Each of
+    /// <paramref name="literals"/>, the values the assembler put in the program itself, has a row after its line.</summary>
+    public static IReadOnlyList<ListingRow> Rows(AssembledProgram program, int bytesPerRow, int addressDigits, int tabWidth, IReadOnlyList<GnuLiteral>? literals = null)
     {
+        var literalsOf = (literals ?? []).ToLookup(literal => literal.Line);
         const int LineNumberWidth = 5, CyclesWidth = 5; // " 12~" and a space
         int bytesEnd = LineNumberWidth + addressDigits + 3 * bytesPerRow;
         var rows = new List<ListingRow>();
@@ -25,6 +27,11 @@ internal static class GnuListing
             for (int from = bytesPerRow; line.Bytes.Count > from; from += bytesPerRow)
             {
                 rows.Add(new ListingRow($"     {Address(line.Address + from)} {Bytes(from)}", null, null, false, null, null));
+            }
+            foreach (var literal in literalsOf[line.LineNumber])
+            {
+                string bytes = string.Join(" ", literal.Bytes.Select(value => value.ToString("x2", CultureInfo.InvariantCulture)));
+                rows.Add(new ListingRow($"     {Address(literal.Address)} {bytes.PadRight(3 * bytesPerRow - 1 + CyclesWidth)}={literal.Expression}", null, null, false, null, null));
             }
             foreach (var message in line.Messages)
             {
