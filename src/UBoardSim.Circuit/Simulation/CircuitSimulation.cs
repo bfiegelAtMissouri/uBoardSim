@@ -112,11 +112,14 @@ public sealed partial class CircuitSimulation
     /// board whose program has Bluetooth; the others hear one another, and not that board. Null for none.</param>
     /// <param name="debugPython">Whether CircuitPython programs run as copies that a debugger can stop (see
     /// <see cref="PythonPrograms"/>).</param>
+    /// <param name="memories">What the boards remember of an earlier run (<see cref="Memories"/>), by part id; null for new boards.
+    /// </param>
     public CircuitSimulation(Project project, PartLibrary library, string? programDirectory = null,
         int serialBaud = 9600, IReadOnlyDictionary<string, string>? programs = null,
         Func<UBoardSim.Circuit.Boards.PicoModel, byte[]?>? picoRom = null, IReadOnlyDictionary<string, byte[]>? binaryPrograms = null,
         Func<UBoardSim.Esp32.Firmware.FirmwareFile, byte[]?>? espFirmware = null,
-        UBoardSim.Esp32.Bluetooth.IHciController? bluetoothRadio = null, bool debugPython = false)
+        UBoardSim.Esp32.Bluetooth.IHciController? bluetoothRadio = null, bool debugPython = false,
+        IReadOnlyDictionary<string, BoardMemory>? memories = null)
     {
         freeBluetoothRadio = bluetoothRadio;
         this.library = library;
@@ -125,6 +128,7 @@ public sealed partial class CircuitSimulation
         this.binaryPrograms = binaryPrograms;
         this.espFirmware = espFirmware;
         this.debugPython = debugPython;
+        this.memories = memories;
         // Packaged parts run as the parts inside them.
         Packages.PartPackages.Register(library, project);
         project = Packages.PartPackages.Flatten(project, programs, out var allPrograms, Warnings);
@@ -616,6 +620,7 @@ public sealed partial class CircuitSimulation
         BoardId ??= part.Id;
         boards[part.Id] = uno;
         behaviors[part.Id] = uno;
+        RememberEeprom(part, uno);
         if (null != programs && programs.TryGetValue(part.Id, out string? hex))
         {
             uno.LoadHex(hex);

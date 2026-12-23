@@ -1030,7 +1030,9 @@ measurement; the others follow from the manual and the headers.
   encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
   that changes when it starts again. An ESP32 board on
   USB can be the first board's radio (`RadioBoard`), without those limits; the other boards do not hear that one, the radio's
-  program has to be loaded with the Arduino IDE, and it was not tried from the app's window or on Windows. Left in the controller: the windows for one board (Feather, Nano ESP32, XIAO) have no Bluetooth; the resolving list is kept but
+  program has to be loaded with the Arduino IDE, and it was not tried on Windows. From the app's window, a simulated Feather and a
+  simulated XIAO were tried with a real XIAO ESP32C3 as the radio, and the Feather with a Mac's Bluetooth, an ESP32-C6 taking the
+  phone's place: connecting, notifications, writes, long reads, pairing, and coming back with the bond in the next run. Left in the controller: the windows for one board (Feather, Nano ESP32, XIAO) have no Bluetooth; the resolving list is kept but
   private addresses are not resolved, so a bonded peer that changes its address is not recognized; periodic advertising, the
   coded PHY's range, the test commands, LE Read Channel Map's real map, and Espressif's vendor commands are refused or fixed;
   the memory and time that `esp_bt_controller_init` and `_enable` take are not (a program sees more free heap than on the
@@ -1039,6 +1041,10 @@ measurement; the others follow from the manual and the headers.
   one connection event reach a program together, once a system tick at most; a real controller hands over each as it comes, about 0.5 ms
   apart.
   Unmeasured: the clock accuracy a peripheral is told, and when a peripheral's own data goes in the first event.
+- **S3-29. What boards keep between runs.** The boards of a design keep their EEPROM or flash from one run to the next
+  (`CircuitSimulation.Memories`), but not once the design or the app is closed. Left: files a CircuitPython program writes to its
+  drive, which starts each run as the program's folder has it; a microSD card's; and a phone that remembers a board whose memory was
+  erased must forget it first, as with a real board (an ESP32-C6 waits 30 s and gives up, with a real XIAO as with a simulated one).
 - **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
   with four data lines at 80 MHz whatever the program sets, and has no wait for the other core's miss; loads of data through

@@ -75,6 +75,9 @@ public sealed partial class CircuitSimulation
 
         public abstract BoardRadio Radio { get; }
 
+        /// <summary>The flash chip's contents.</summary>
+        public abstract byte[] Flash { get; }
+
         /// <summary>Starts the board again, as its RESET button does.</summary>
         public abstract void PressReset();
 
@@ -221,6 +224,8 @@ public sealed partial class CircuitSimulation
 
         public override BoardRadio Radio => Board.Radio;
 
+        public override byte[] Flash => Chip.Bus.Flash;
+
         public override void PressReset() => Board.PressReset();
 
         public override void PowerOn()
@@ -294,6 +299,7 @@ public sealed partial class CircuitSimulation
         }
         var esp = new XiaoInCircuit(part.Id, board);
         esps[part.Id] = esp;
+        RememberEspFlash(part, esp.Flash);
         roundBoards.Add(esp);
         behaviors[part.Id] = board;
         for (int index = 0; XiaoEsp32C3.HeaderPins.Length > index; ++index)

@@ -136,6 +136,9 @@ public sealed class PicoBoard
     /// the file holds nothing for this chip.</summary>
     public int LoadUf2(byte[] file) => null != rp2040 ? rp2040.LoadUf2(file) : rp2350!.LoadUf2(file);
 
+    /// <summary>The flash chip's contents.</summary>
+    public byte[] Flash => (null != rp2040 ? rp2040.Flash : rp2350!.Flash).Data;
+
     /// <summary>Resets the chip, as the RUN pin does. The flash keeps its program.</summary>
     public void Reset()
     {

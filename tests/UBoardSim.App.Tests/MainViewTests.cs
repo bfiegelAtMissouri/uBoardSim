@@ -225,6 +225,36 @@ public class MainViewTests
         Assert.Null(window.View.Board.Run);
     });
 
+    [Fact(DisplayName = "App: an Uno's EEPROM stays from one run to the next until Program > Erase what the boards saved, which a running design refuses")]
+    public void EepromStays() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""{ "format": 1, "parts": [ { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 } ], "wires": [] }""");
+        view.Show(project, "count.ubsim", null);
+        // Adds 1 to the EEPROM's first byte.
+        Assert.True(view.SetProgram(project.Part("uno"), "count.S", """
+            sbi 0x1F, 0
+            in r16, 0x20
+            inc r16
+            out 0x20, r16
+            sbi 0x1F, 2
+            sbi 0x1F, 1
+            loop: rjmp loop
+            """, null));
+        byte Count()
+        {
+            view.Run();
+            view.Runner!.Advance(100); // the start-up takes 65 ms
+            byte count = view.Runner.Simulation.Boards["uno"].EepromBackend.ReadMemory(0);
+            view.EraseMemories(); // does nothing now
+            view.Stop();
+            return count;
+        }
+        Assert.Equal([0, 1, 2], new[] { Count(), Count(), Count() });
+        view.EraseMemories();
+        Assert.Equal(0, Count());
+    });
+
     [Fact(DisplayName = "App: an LED wired in backwards draws a reverse-bias warning while running")]
     public void ReversedLedWarns() => Gui.Run(window =>
     {

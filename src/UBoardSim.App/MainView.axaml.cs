@@ -246,6 +246,7 @@ public partial class MainView : UserControl
         programs.Clear();
         uf2Programs.Clear();
         espPrograms.Clear();
+        memories.Clear();
         programNames.Clear();
         UBoardSim.Circuit.Packages.PartPackages.Register(Canvas.Library, project);
         PartArt.Remember(project);
@@ -1192,7 +1193,7 @@ public partial class MainView : UserControl
                 serialBaud: BaudRates[Math.Max(0, BaudBox.SelectedIndex)], programs: programs,
                 picoRom: model => PicoView.LoadStoredRom(Firmware, model), binaryPrograms: uf2Programs,
                 espFirmware: Firmware.TryLoad, bluetoothRadio: OpenRadio(),
-                debugPython: DebugPythonItem.IsChecked);
+                debugPython: DebugPythonItem.IsChecked, memories: memories);
         }
         catch (Exception exception) when (exception is FormatException or NotSupportedException or ArgumentException)
         {
@@ -1200,6 +1201,7 @@ public partial class MainView : UserControl
             BottomTabs.SelectedIndex = 1;
             return;
         }
+        extraMessages.RemoveAll(message => message.StartsWith("Bluetooth: ", StringComparison.Ordinal)); // the last run's
         UpdateMessages(simulation.Warnings);
         simulation.PowerOn();
         var run = new RunState(simulation);
@@ -1328,6 +1330,7 @@ public partial class MainView : UserControl
         radioBoard?.Dispose();
         radioBoard = null;
         KeepSerialProgramming(runner.Simulation);
+        foreach (var (id, memory) in runner.Simulation.Memories()) memories[id] = memory;
         FlushSerial();
         runner = null;
         Analyzer.Poll(); // the stopped run's probe goes now, so Record arms for the next run
@@ -1340,6 +1343,23 @@ public partial class MainView : UserControl
         ResetButton.IsEnabled = false;
         Palette.IsEnabled = true;
         ShowProperties();
+    }
+
+    /// <summary>What each board remembers with its power off, by part id. A new design has new boards; it is not saved.</summary>
+    private readonly Dictionary<string, BoardMemory> memories = [];
+
+    private void OnEraseMemories(object? sender, RoutedEventArgs e) => EraseMemories();
+
+    /// <summary>Makes the next run start with new boards: erased EEPROMs, and flash that holds only the programs.</summary>
+    public void EraseMemories()
+    {
+        if (null != runner)
+        {
+            StatusText.Text = "Stop the design first: its boards are using their memories.";
+            return;
+        }
+        memories.Clear();
+        Message("The boards' EEPROM, settings, and files from earlier runs are erased. Their programs stay.");
     }
 
     /// <summary>
@@ -2505,6 +2525,10 @@ public partial class MainView : UserControl
         if (programs.Remove(old, out string? hex))
         {
             programs[name] = hex;
+        }
+        if (memories.Remove(old, out var memory))
+        {
+            memories[name] = memory;
         }
         if (uf2Programs.Remove(old, out byte[]? uf2))
         {

@@ -49,6 +49,8 @@ public sealed partial class CircuitSimulation
 
         public override BoardRadio Radio => Session.Radio;
 
+        public override byte[] Flash => Session.Board.Chip.Bus.Flash;
+
         public override void PressReset() => Session.Board.PressReset();
 
         protected override void RunRound()
@@ -195,6 +197,7 @@ public sealed partial class CircuitSimulation
         var board = session.Board;
         var esp = new FeatherInCircuit(part.Id, session) { Python = python };
         esps[part.Id] = esp;
+        RememberEspFlash(part, esp.Flash);
         roundBoards.Add(esp);
         behaviors[part.Id] = session;
         foreach (var (name, gpio) in layout.HeaderPins)

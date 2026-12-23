@@ -25,7 +25,7 @@ public class XiaoRadioTests
 
         public CircuitSimulation Simulation => simulation;
 
-        public Pair(string xiaoSketch, string featherSketch)
+        public Pair(string xiaoSketch, string featherSketch, IReadOnlyDictionary<string, BoardMemory>? memories = null)
         {
             string File(string variable)
             {
@@ -38,7 +38,7 @@ public class XiaoRadioTests
             project.Parts.Add(new PartInstance { Id = "xiao", Type = EspParts.XiaoEsp32C3, X = 0, Y = 0, Program = File(xiaoSketch) });
             project.Parts.Add(new PartInstance { Id = "feather", Type = EspParts.FeatherS3Tft, X = 0, Y = 60, Program = File(featherSketch) });
             simulation = new CircuitSimulation(project, PartLibrary.Builtin(),
-                espFirmware: file => System.IO.File.ReadAllBytes(FirmwareStore.Esp32C3Rom == file ? c3Rom : s3Rom));
+                espFirmware: file => System.IO.File.ReadAllBytes(FirmwareStore.Esp32C3Rom == file ? c3Rom : s3Rom), memories: memories);
             Assert.Empty(simulation.Warnings);
             simulation.EspBoards["xiao"].Chip.UsbConsoleWritten += data => printed["xiao"].Append(Encoding.ASCII.GetString(data));
             simulation.Feathers["feather"].SerialReceived += text => printed["feather"].Append(text);
@@ -88,6 +88,27 @@ public class XiaoRadioTests
         said = Do(client, 1, "leave");
         Assert.Contains("client disconnected", said.Client);
         Assert.Contains("server disconnected", said.Server);
+    }
+
+    [Fact(DisplayName = "Bluetooth bonds stay from one run of a design to the next, as in the flash of real boards: the boards read what needs encryption without pairing again")]
+    public void Bond()
+    {
+        // The packets by which two boards agree on a new key: the Security Manager's Pairing Public Key.
+        const int ChannelAt = 7, SecurityManager = 6, CodeAt = 9, PairingPublicKey = 0x0C;
+        static (Pair Pair, int Keys) Connect(IReadOnlyDictionary<string, BoardMemory>? memories)
+        {
+            var pair = new Pair("UBOARDSIM_XIAO_BLE_SKETCH", "UBOARDSIM_BLE_BOARDS_SKETCH", memories);
+            int keys = 0;
+            pair.Simulation.EspRadios["feather"].Bluetooth!.Passed += (_, packet) =>
+                keys += CodeAt < packet.Length && 2 == packet[0] && SecurityManager == packet[ChannelAt] && 0 == packet[ChannelAt + 1] && PairingPublicKey == packet[CodeAt] ? 1 : 0;
+            pair.Do("xiao", 1, "serve uB one");
+            Assert.Contains("read hidden", pair.Do("feather", 4, "connect uB one").Feather + pair.Do("feather", 4, "read secret").Feather);
+            pair.Do("feather", 1, "leave");
+            return (pair, keys);
+        }
+        var (first, keys) = Connect(null);
+        Assert.Equal(2, keys);
+        Assert.Equal(0, Connect(first.Simulation.Memories()).Keys);
     }
 
     [Fact(DisplayName = "Wi-Fi in a design between a XIAO ESP32C3 and a Feather ESP32-S3: each reaches the other by TCP through the router, and the Feather joins the XIAO's access point and reaches it by TCP and UDP")]

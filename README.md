@@ -374,6 +374,12 @@ project keeps that place. Connections cannot be edited in the schematic, so it a
 Clicking a symbol selects the part, and while the design runs, LEDs light and the status bar gives the voltage of
 the pin under the mouse.
 
+**What boards keep.** A board remembers from one run to the next what a real one keeps with its power off: an AVR its EEPROM, a Pico
+the flash its program's UF2 file does not write, and an ESP32 board its data partitions (Arduino's Preferences and EEPROM libraries,
+Bluetooth bonds, a file system). Loading another program leaves them, as an upload does. **Program > Erase what the boards saved**
+starts them anew, and so does opening a design; they are not saved in the design's file. A phone that paired with a board before
+its memory was erased has to forget it first, as with a real board.
+
 **Running.** Program > Load HEX or assembly loads the board's program: an Intel HEX file, or GNU as assembly (`.S`,
 `.s`, or `.asm`), which is assembled with assembly errors listed under Messages. A project saved on the desktop
 records the program file's path, relative to the project file, and loads it when the project is opened. Run (F5)
@@ -531,7 +537,7 @@ first board in the design whose program has Bluetooth. Phones see just what the 
 data, its services, and its pairing, under the radio board's address. Load the sketch in `tools/bluetooth_radio` on the board
 once with the Arduino IDE (esp32 platform, **USB CDC On Boot** enabled), and choose its port. The radio keeps real time, so a
 design that runs slower than real time answers late; the other boards in the design do not hear the one with the radio. A real
-Feather was the radio and an ESP32-C6 the phone when this was tried, with an Arduino sketch.
+Feather and a real XIAO ESP32C3 were the radio and an ESP32-C6 the phone when this was tried, with an Arduino sketch.
 
 The properties also list the boards' TCP ports to offer on this computer (80 unless changed): a server on one
 is at localhost under the same port, or one from 8000 more when that is taken (http://localhost:8080). Checking "Let
@@ -2674,7 +2680,8 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `BleBoardsTests` | With the ESP32-S3 mask ROM and tests/Sketches/BleBoards built with the Arduino-ESP32 core for the Feather with its default settings (`.ino.merged.bin` with its `.elf` beside it, named by `UBOARDSIM_BLE_BOARDS_SKETCH`): two boards finding each other, connecting, reading (300 bytes too), writing with and without a response, notifying, reading what needs encryption, leaving, and connecting again; and, in a design, CircuitPython on a Reverse TFT finding the sketch on a TFT and connecting, and a stand-in for a phone using the sketch through `BluetoothGateway`. Its serial port is the USB-OTG controller through its FIFOs |
 | `RadioBoardTests` | An ESP32 board as the Bluetooth radio, with a stand-in for the board: the greeting, the reset, commands, events, and data whole however they are split, a board that runs something else, and one that is unplugged |
 | `WifiBoardsTests` | Three Feathers running tests/Sketches/WifiBoards (`UBOARDSIM_WIFI_BOARDS_SKETCH` names its `.ino.merged.bin`, with its `.elf` beside it), given the commands a Feather ESP32-S3 TFT, a XIAO ESP32C3, and an ESP32-C6 were given (tools/measurements/wifi_boards): an unknown name, a scan, joining a board's access point, TCP, UDP, and broadcasts between boards, a wrong password, losing the access point, and finding it again, with the same events and reasons at about the same times; and, on the router, boards under one name reaching one another, a board under another name not, and boards moving to an access point started later under their name |
-| `XiaoRadioTests` | A XIAO ESP32C3 and a Feather ESP32-S3 TFT in a design, with the sketches of `BleBoardsTests` and `WifiBoardsTests` built for each (`UBOARDSIM_XIAO_BLE_SKETCH` and `UBOARDSIM_XIAO_WIFI_SKETCH` for the XIAO): over Bluetooth, each as the server and as the client; over Wi-Fi, through the router and on the XIAO's access point |
+| `BoardMemoryTests` | An Uno's EEPROM and a Pico's flash staying from one run of a design to the next, but for the sectors a UF2 file writes, and not going to another part or kind of board |
+| `XiaoRadioTests` | A XIAO ESP32C3 and a Feather ESP32-S3 TFT in a design, with the sketches of `BleBoardsTests` and `WifiBoardsTests` built for each (`UBOARDSIM_XIAO_BLE_SKETCH` and `UBOARDSIM_XIAO_WIFI_SKETCH` for the XIAO): over Bluetooth, each as the server and as the client; over Wi-Fi, through the router and on the XIAO's access point; and bonds staying from one run to the next |
 | `PicoCircuitTests` | The Pico's and Pico 2's 40 legs and joined grounds; a board without its boot ROM doing nothing while the design runs; and, with the boot ROMs as for `Rp2040Tests` and `Rp2350Tests` and `UBOARDSIM_PICO_SKETCH_UF2` and `UBOARDSIM_PICO2_SKETCH_UF2` naming tests/Sketches/PicoCheck built with the Arduino-Pico core, the sketch on each board on the breadboard: an LED behind 330 Ω on GP15 changing every 50 ms, INPUT_PULLUP on GP14 reading a pushbutton to GND and GP16 following it, analogRead reading 1.00 V on A0 from a bench supply, and Serial answering the Serial Monitor with millis() keeping time |
 | `TwiSlaveTests` | With the I2C master part: the slave receiver (ACK, NOT ACK, another address, TWAMR, TWEA, the general call), the slave transmitter (each status, the last byte), clock stretching, waking from power-down, the interrupt keeping TWINT, the bus error, arbitration lost (0x38, 0x68, 0xB0), and a START waiting for the bus |
 | `TwiClockSynchronizationTests` | Another master sharing SCL with the TWI master: the longer low period and the shorter high period set the combined clock, the TWI's low period starts at the other master's fall, its high period counts from a late rise, and the transfer completes |

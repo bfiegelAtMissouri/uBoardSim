@@ -208,6 +208,10 @@ public sealed partial class CircuitSimulation
             Warnings.Add($"{part.Id}'s program holds no UF2 blocks for the {chipName}: build it for the " +
                 $"{(PicoModel.Pico == model ? "pico" : "pico2")} board.");
         }
+        else
+        {
+            RememberPicoFlash(part, board.Flash, program);
+        }
         var pico = new PicoInCircuit(part.Id, board);
         picos[part.Id] = pico;
         roundBoards.Add(pico);
