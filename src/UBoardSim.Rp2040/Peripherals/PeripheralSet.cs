@@ -20,6 +20,21 @@ public sealed class PeripheralConnections(int adcInputs)
     public UsbHost UsbHost { get; } = new();
 }
 
+/// <summary>A block that one chip has beyond the shared set, and that takes turns with it.</summary>
+public interface IChipBlock
+{
+    /// <summary>Whether the block is doing something that the cores sleeping through would delay.</summary>
+    bool Active { get; }
+
+    /// <summary>The most cycles of clk_sys that the blocks may run at a time for this one, given whether a PIO block runs
+    /// (and may read its pins) and whether a DMA channel is paced by a FIFO.</summary>
+    ulong TurnCycles(bool pioRunning, bool dmaPaced);
+
+    /// <summary>Runs the block for <paramref name="cycles"/> cycles of clk_sys from cycle <paramref name="firstCycle"/>.
+    /// </summary>
+    void Tick(ulong cycles, ulong firstCycle);
+}
+
 /// <summary>
 /// The peripherals both chips share in design: PWM, ADC, two SPI and two I2C controllers, DMA, and the PIO blocks.
 /// Each sits behind a fixed bus slot, so a block that is put into reset through RESETS is rebuilt in its reset state
@@ -182,6 +197,9 @@ public sealed class PeripheralSet
         }
     }
 
+    /// <summary>The RP2350's HSTX; null for a chip without it.</summary>
+    public IChipBlock? ChipBlock { get; set; }
+
     /// <summary>The level DREQs of blocks outside the set (the RP2350's SHA-256), by DREQ number.</summary>
     public Func<int, bool>? ChipDreqLevel { get; set; }
 
@@ -226,7 +244,7 @@ public sealed class PeripheralSet
     {
         get
         {
-            if (Dma.Active) return true;
+            if (Dma.Active || (ChipBlock?.Active ?? false)) return true;
             foreach (var pio in Pio)
                 if (pio.Active) return true;
             foreach (var spi in Spi)
@@ -269,12 +287,15 @@ public sealed class PeripheralSet
             if (pio.Active) pioRunning = true;
         bool spiShifting = Spi[0].Busy || Spi[1].Busy;
         ulong chunk = spiShifting && pioRunning ? PinTurnCycles : Dma.PacedByFifo ? FifoTurnCycles : Pwm.SamplesInput || uarts[0].Shifting || uarts[1].Shifting ? InputSampleCycles : systemCycles;
-        for (ulong done = 0; systemCycles > done; done += chunk)
+        ulong cycles;
+        for (ulong done = 0; systemCycles > done; done += cycles)
         {
-            ulong cycles = Math.Min(chunk, systemCycles - done);
+            cycles = Math.Min(chunk, systemCycles - done);
+            if (ChipBlock is { } block) cycles = Math.Min(cycles, block.TurnCycles(pioRunning, Dma.PacedByFifo));
             pins.CycleCount = firstCycle + done;
             for (int i = 0; Pio.Length > i; ++i)
                 if (0 == (inReset & (1u << (resetBits.Pio0 + i)))) Pio[i].Tick(cycles, firstCycle + done);
+            ChipBlock?.Tick(cycles, firstCycle + done);
             pins.CycleCount = firstCycle + done + cycles;
             if (0 == (inReset & (1u << resetBits.Dma))) Dma.Tick(cycles);
             UInt128 peripheralTotal = (UInt128)cycles * peripheralHz + peripheralRemainder;

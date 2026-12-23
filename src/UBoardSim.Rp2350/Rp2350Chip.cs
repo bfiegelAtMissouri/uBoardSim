@@ -93,7 +93,7 @@ public sealed class Rp2350Chip : IArmDebugTarget
     /// <summary>Time since power-on, in picoseconds.</summary>
     public ulong TimePicoseconds { get; private set; }
 
-    UInt128 cpuRemainder, referenceRemainder, systemRemainder, hstxRemainder;
+    UInt128 cpuRemainder, referenceRemainder, systemRemainder;
     /// <summary>Cycles each core ran past the end of the last round (its last instruction's extra cycles), which its
     /// next round starts with, so the cores' cycles and the chip's time stay equal.</summary>
     readonly int[] overrunCycles = new int[2];
@@ -189,7 +189,10 @@ public sealed class Rp2350Chip : IArmDebugTarget
         Bus.Map(0x4007_8000, Uart[1]);
         Peripherals?.Detach();
         Peripherals = new PeripheralSet(true, Gpio, new CoreBus(Bus, 0), Uart, Connections, Bus.UsbRam, qfn60 ? 26 : 40);
-        Gpio.FunctionOutput = Peripherals.FunctionOutput;
+        var hstxPins = new HstxPins(Hstx, Gpio, Clocks, Peripherals) { InReset = () => 0 != (Resets.InReset & HstxResetBit) };
+        Peripherals.ChipBlock = hstxPins;
+        Gpio.FunctionOutput = (pin, function) =>
+            Hstx.Function == function ? hstxPins.Output(pin) : Peripherals.FunctionOutput(pin, function);
         var trng = new Trng { SystemCycles = () => SystemCycles };
         var sha256 = new Sha256 { SystemCycles = () => SystemCycles };
         Hstx.Reset();
@@ -497,9 +500,6 @@ public sealed class Rp2350Chip : IArmDebugTarget
         }
         Watchdog.Count(Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.Watchdog, referenceCycles), debugHalted);
         Powman.Count(picoseconds, XoscHz);
-        UInt128 hstxTotal = (UInt128)picoseconds * Clocks.HstxHz + hstxRemainder;
-        hstxRemainder = hstxTotal % PicosecondsPerSecond;
-        if (0 == (inReset & HstxResetBit)) Hstx.Tick((ulong)(hstxTotal / PicosecondsPerSecond));
         ulong riscvTicks = Ticks.Count(UBoardSim.Rp2350.Peripherals.Ticks.RiscV, referenceCycles);
         if (!(debugHalted && Bus.Sio.TimerPausesForDebug))
             Bus.Sio.CountTimer(Bus.Sio.TimerFullSpeed ? systemCycles : riscvTicks);

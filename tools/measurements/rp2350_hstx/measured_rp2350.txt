@@ -1,0 +1,52 @@
+Raspberry Pi Pico 2 W (RP2350, stepping A2), pico-sdk 2.3.1, rp2350_hstx.bin loaded with picotool. One repetition of its
+output. A run of one sample between two bytes is the pins changing: at a 2 mA drive a falling edge takes longer than a
+rising one. The program's own time sets the lengths of the waits (a late word, EN clear).
+
+RP2350 HSTX pins, clk_sys 150000000 Hz, clk_hstx 50000000 Hz
+GPIO 12 to 19 read 0xff pulled up and 0x00 pulled down
+no expander, 2 words: 00* 11*3 33*1 22*2 33*3 54*1 44*2 55*3 77*1 66*2 77*3 dc*1 88*2 d5*1 55*
+no expander, N_SHIFTS 6: 00* 11*3 32*1 22*2 33*3 54*1 44*2 55*1 11*2 32*1 22*2 77*1 55*2 76*1 66*2 77*3 dc*1 88*2 d5*1 55*2 76*1 66*2 77*
+no expander, a late word: 00* 11*3 32*1 22*2 33*3 54*1 44*2 55*1 11*230 77*3 d8*1 88*2 99*3 ba*1 aa*2 f7*1 77*
+no expander, N_SHIFTS 1: 00* 11*3 33*1 22*2 33*3 54*1 44*2 40*1 00*
+DDR: SEL_P 0-7, SEL_N 8-15, SHIFT 16: 00* 11*1 32*1 22*1 33*1 54*1 44*1 55*1 76*1 66*1 77*1 d8*1 88*1 d5*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1 77*1 76*1 66*1
+inverted: f0* f1*1 e1*2 f3*1 d2*2 d3*1 c3*2 f6*1 b4*2 f5*1 e1*
+RAW 2: 00* 11*3 33*1 22*2 33*3 56*1 44*2 55*3 77*1 66*2 77*3 dc*1 88*2 dd*1 55*
+RAW 1, RAW 1, N_SHIFTS 1: 00* 11*3 10*1 00*2 22*3 02*1 00*2 33*3 10*1 00*
+RAW 1, RAW 1, N_SHIFTS 2: 00* 11*3 13*1 12*2 33*1 21*2 22*3 33*1 31*2 33*1 32*2 10*1 00*
+RAW 1, RAW 1, N_SHIFTS 3: 00* 11*3 13*1 12*2 13*3 33*1 21*2 23*1 22*2 23*3 31*3 33*1 32*2 33*3 10*1 00*
+RAW 5, N_SHIFTS 1: 00* 11*3 33*1 22*2 33*3 56*1 44*2 55*3 54*1 00*
+RAW 1, NOP, RAW 1, N_SHIFTS 1: 00* 11*3 10*1 00*5 22*3 00*
+RAW 1, 3 NOPs, RAW 1, N_SHIFTS 1: 00* 11*3 10*1 00*11 22*3 00*
+RAW 8, RAW_N_SHIFTS 4, RAW_SHIFT 8, N_SHIFTS 1: 00* 11*3 33*1 22*2 33*3 54*1 44*2 55*3 76*1 66*2 77*3 dc*1 88*2 d5*1 55*
+RAW 3 of RAW_N_SHIFTS 4, then RAW 2, N_SHIFTS 2: 00* 11*3 33*1 22*5 33*6 56*1 44*2 55*3 77*1 66*5 77*3 dc*1 88*
+RAW_REPEAT 6, RAW_SHIFT 4, RAW_N_SHIFTS 2, N_SHIFTS 1: 00* 21*3 33*1 32*2 33*1 21*2 32*3 33*1 21*2 33*1 32*2 76*1 54*2 fe*1 ee*2 80*1 00*
+RAW_REPEAT 0, N_SHIFTS 1, then RAW 1: 00* 11*
+RAW 0, 3 words: 00* 11*3 33*1 22*2 33*3 f0*
+opcode 4, count 2: 00* 11*3 33*1 22*2 33*3 54*1 44*2 55*3 77*1 66*2 77*3 dc*1 88*2 ee*3 80*1 00*8 ee*
+opcode 5, count 2: 00* 11*3 33*1 22*2 33*3 56*1 44*2 55*3 77*1 66*2 77*3 dc*1 88*2 ee*3 80*1 00*8 ee*
+opcode 14, count 2: 00* 11*3 33*1 22*2 33*3 56*1 44*2 55*3 77*1 66*2 77*3 dc*1 88*2 ee*3 c0*1 00*8 ee*
+command's upper half set: 00* 11*3 33*1 22*2 33*3 54*1 44*2 55*1 11*
+TMDS 4, 24-bit color: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 ff*3 fd*3 9d*1 0d*2 20*3 30*1 10*2 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 c3*1 83*2 87*1 07*2 1f*3 ff*1 ef*
+TMDS_REPEAT 6: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 ff*1 7f*2 1c*1 0c*2 1f*3 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 83*3 87*1 07*2 1f*3 10*3 7d*3 1c*1 0c*2 1f*3 ff*1 ef*2 83*3 87*1 07*2 1f*3 ff*1 ef*
+TMDS_REPEAT 2, TMDS_REPEAT 2: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 ff*1 7f*2 5c*1 0c*2 1f*3 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 83*3 87*1 07*2 1f*3 ff*1 ef*
+TMDS_REPEAT 1, NOP, TMDS_REPEAT 2: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 ff*1 7f*2 5c*1 0c*2 1f*3 10*3 91*1 81*2 87*1 07*2 1f*3 10*
+TMDS_REPEAT 1, RAW 1, TMDS_REPEAT 2: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 11*12 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 ff*1 7f*2 5c*1 0c*2 1f*3 ff*1 ef*
+TMDS 6, RGB565, ENC_N_SHIFTS 2, ENC_SHIFT 16: 00* d8*3 f5*3 dd*1 89*2 99*1 19*2 71*1 60*2 f1*3 d5*1 04*2 1f*3 ff*3 d7*1 07*2 fc*1 f8*2 ff*1 3f*2 12*1 02*2 fe*1 fc*2 ff*1 2f*2 00*3 ff*3 d7*1 03*2 06*1 04*2 14*1 10*2 12*1 02*2 06*1 04*2 dc*1 d8*2 ff*1 2f*2 02*
+clock, CLKDIV 4, CLKPHASE 0: 40* 51*3 73*1 62*2 f3*1 b3*2 96*1 84*2 d5*1 51*2 73*1 62*2 c7*1 85*2 87*1 86*2 c7*1 47*2 4c*1 48*2 c5*1 85*2 87*1 86*2 c7*1 47*
+clock, CLKDIV 4, CLKPHASE 2: 40* 51*3 f3*1 a2*2 b3*3 d6*1 44*2 55*1 51*2 f3*1 a2*2 87*1 85*2 c7*1 46*2 47*3 cc*1 88*2 85*3 c7*1 46*2 47*
+clock, CLKDIV 4, CLKPHASE 6: 40* c0*1 80*5 91*3 f3*1 62*2 73*3 d4*1 84*2 95*1 91*2 f2*1 62*2 47*1 45*2 c7*1 86*2 87*3 cc*1 48*2 45*3 c6*1 86*2 87*
+clock, CLKDIV 3, CLKPHASE 1: 40* 51*3 f3*1 a2*2 b3*1 f3*1 73*1 54*1 44*2 d5*1 91*2 b3*1 e2*1 62*1 47*1 45*2 c7*1 86*2 87*1 c7*1 47*1 4c*1 48*2 c5*1 85*2 87*1 c6*1 46*1 47*
+clock, CLKDIV 1, CLKPHASE 1: 40* c0*1 80*5 91*1 d1*1 51*1 f2*1 e2*1 62*1 f3*2 73*1 d4*1 c4*1 44*1 d5*1 d1*1 51*1 f2*1 e2*1 62*1 f3*1 b3*
+clock, CLKDIV 4, a late word: 40* 51*3 73*1 62*2 f3*1 b3*2 96*1 84*2 d5*1 51*2 73*1 62*2 f3*1 b3*224 97*1 85*2 87*1 86*2 c7*1 47*2 4c*1 48*2 cd*1 85*2 87*1 86*2 c7*1 47*
+RAW 3, a late word, N_SHIFTS 1: 00* 11*3 33*1 22*2 00*234 33*3 10*1 00*
+opcode 4, count 4, ENC 2 by 8, RAW 4 by 16: 00* 11*3 33*1 22*2 77*1 55*2 77*1 66*2 77*
+opcode 15 with a count, then RAW 1: 00* 55*3 54*1 00*
+TMDS_REPEAT 5, ENC_N_SHIFTS 2, ENC_SHIFT 8: 00* 10*3 91*1 81*2 87*1 07*2 1f*6 d7*1 c3*2 c7*1 07*2 14*1 10*2 ff*1 ef*2 ff*1 7f*2 5c*1 0c*2 1f*3 f0*1 e0*2 c1*3 f7*3 ff*1 3f*2 10*3 91*1 81*2 87*1 07*2 1f*3 10*
+TMDS_REPEAT 1, opcode 4, TMDS_REPEAT 2: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 11*12 10*3 91*1 81*2 87*1 07*2 1f*3 ff*1 ef*2 ff*1 7f*2 1c*1 0c*2 1f*3 ff*1 ef*
+TMDS_REPEAT 1, EN clear and set, TMDS_REPEAT 2: 00* 10*3 91*1 81*2 87*1 07*2 1f*3 10*241 00*194 10*3 91*
+RAW_REPEAT 0, EN clear and set, RAW 1: 00* 11*252 10*1 00*194 01*3 00*
+no expander, EN clear and set, 1 word: 00* 11*3 33*1 22*2 33*3 56*1 44*2 55*1 11*2 33*1 22*2 33*237 10*1 00*191 55*3 77*1 66*2 77*
+clock, CLKDIV 4, CLKPHASE 0, N_SHIFTS 5, EN clear and set: 40* 51*3 73*1 62*2 f3*1 b3*2 96*1 84*2 d5*1 51*2 73*1 62*240 40*191 45*3 47*1 46*2 c7*1 87*
+coupled to PIO1, EN clear: 00* f0*1 00*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2
+coupled to PIO1, EN set: 55* a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1 55*2 a5*2 aa*1 fa*1 0a*1 5f*1 50*1
+== end
