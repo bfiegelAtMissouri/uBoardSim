@@ -22,6 +22,10 @@ Avrian-Jump assembler, https://github.com/tadpol/Avrian-Jump
     The small assembler that the test suite uses (tests/UBoardSim.Tests/TestAssembler.cs) is a C# port of the
     avr8js version of this assembler. It is part of the tests only, not of the app.
 
+Waveshare's e-Paper library, https://github.com/waveshareteam/e-Paper
+    Copyright (C) Waveshare, Nov 9 2020
+    The four waveform tables in src/UBoardSim.Components/Parts/Ssd1680Waveform.cs come from its Arduino/epd2in9_V2/epd2in9_V2.cpp.
+
 Avalonia UI (user interface framework), https://github.com/AvaloniaUI/Avalonia
     Copyright (c) AvaloniaUI OÜ
 

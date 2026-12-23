@@ -9,7 +9,8 @@ using UBoardSim.Esp32.Firmware;
 
 namespace UBoardSim.Circuit.Simulation;
 
-/// <summary>What a board remembers with its power off: an AVR's EEPROM, or the flash of a Raspberry Pi or ESP32 board.
+/// <summary>What a board remembers with its power off: an AVR's EEPROM, the flash of a Raspberry Pi or ESP32 board, or the picture on
+/// an e-paper glass.
 /// </summary>
 /// <param name="PartType">The board's part type; the bytes go only to a board of the same type.</param>
 public sealed record BoardMemory(string PartType, byte[] Bytes);
@@ -34,6 +35,7 @@ public sealed partial class CircuitSimulation
         }
         foreach (var (id, pico) in picos) Add(id, pico.Board.Flash);
         foreach (var (id, esp) in esps) Add(id, esp.Flash);
+        foreach (var (id, epaper) in epapers) Add(id, epaper.Glass.Save());
         return now;
     }
 

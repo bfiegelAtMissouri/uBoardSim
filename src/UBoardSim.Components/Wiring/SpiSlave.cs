@@ -35,6 +35,16 @@ public sealed class SpiSlave
         Present();
     }
 
+    /// <summary>Call when something but SCK and the chip select changes whether the device answers: a data/command pin on a data line
+    /// used both ways.</summary>
+    public void AnswerChanged()
+    {
+        if (0 == bits)
+        {
+            Present();
+        }
+    }
+
     /// <summary>Call at each edge of SCK.</summary>
     public void ClockChanged(bool high)
     {

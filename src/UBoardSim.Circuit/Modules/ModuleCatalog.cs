@@ -354,6 +354,13 @@ public static class ModuleCatalog
                     "VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "LED", "MISO", "SCL", "SDA"), [],
                 "The ILI9341 TFT with an FT6206 touch controller on I2C (address 0x38) for Adafruit_FT6206. While " +
                 "running, hold the mouse button on the screen to touch it. " + SpiNote + I2cNote),
+            new(Row("epaper-29", "E-paper display 2.9 in 296x128 (Waveshare V2, SSD1680)", Inputs,
+                    "VCC", "GND", "DIN", "CLK", "CS", "DC", "RST", "BUSY"), [],
+                "Waveshare's 2.9inch e-Paper Module, black and white, for its e-Paper library (epd2in9_V2 or V3), GxEPD2, or " +
+                "Adafruit_EPD: DIN is MOSI and CLK is SCK. A full update takes about 2.2 s and flickers, a partial one 0.64 s, and BUSY " +
+                "is high meanwhile: wait for it to go low, since what is sent before is lost. The picture stays without power, and " +
+                "from one run to the next. RST must be driven high; low for a few milliseconds it resets the display, and for longer it " +
+                "takes its power and its memory. " + SpiNote),
             new(Row("microsd", "microSD card module", Timing, "CD", "DO", "GND", "SCK", "VCC", "DI", "CS"), [],
                 "A 16 MB card, blank and formatted FAT16 at each run, for the SD library in SPI mode: DI is MOSI and DO " +
                 "MISO. CD (card detect) is joined to GND, as with a card in the socket. " + SpiNote),

@@ -351,6 +351,9 @@ public sealed partial class CircuitSimulation
                 }
                 break;
             }
+            case "epaper-29":
+                AddEpaper(part);
+                break;
             case "microsd":
             {
                 var image = new byte[16 << 20];

@@ -1081,6 +1081,118 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: an Uno fills a 2.9 in e-paper display with a checkerboard; it turns through grays to paper white and black, and the next run starts with it")]
+    public void EpaperDisplay() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 40 },
+                { "id": "epd", "type": "epaper-29", "x": 10, "y": 34 }
+              ],
+              "wires": [
+                { "from": "epd.VCC", "to": "uno.5V", "color": "red" },
+                { "from": "epd.GND", "to": "uno.GND1", "color": "black" },
+                { "from": "epd.DIN", "to": "uno.D11", "color": "blue" },
+                { "from": "epd.CLK", "to": "uno.D13", "color": "yellow" },
+                { "from": "epd.CS", "to": "uno.D10", "color": "orange" },
+                { "from": "epd.DC", "to": "uno.D8", "color": "green" },
+                { "from": "epd.RST", "to": "uno.D9", "color": "white" },
+                { "from": "epd.BUSY", "to": "uno.D7", "color": "purple" }
+              ]
+            }
+            """);
+        view.Show(project, "e-paper.ubsim", null);
+        // SPI as master at f/4 with RST high. After 20 ms: the pattern of 64 x 64 steps, black first, in the black and white RAM; the
+        // sources from S8; the temperature register at 100 for the panel's fast waveform; and the update.
+        string program = """
+                  ldi r16, 0x2F
+                  out 0x04, r16
+                  sbi 0x05, 1
+                  sbi 0x05, 2
+                  ldi r16, 0x50
+                  out 0x2C, r16
+                  ldi r20, 100
+            wait: dec r21
+                  brne wait
+                  dec r22
+                  brne wait
+                  dec r20
+                  brne wait
+                  ldi r16, 0x47
+                  rcall cmd
+                  ldi r16, 0x33
+                  rcall dat
+                  ldi r16, 0x21
+                  rcall cmd
+                  ldi r16, 0x00
+                  rcall dat
+                  ldi r16, 0x80
+                  rcall dat
+                  ldi r16, 0x1A
+                  rcall cmd
+                  ldi r16, 100
+                  rcall dat
+                  ldi r16, 0x22
+                  rcall cmd
+                  ldi r16, 0xD7
+                  rcall dat
+                  ldi r16, 0x20
+                  rcall cmd
+            done: rjmp done
+            cmd:  cbi 0x05, 0
+                  rjmp send
+            dat:  sbi 0x05, 0
+            send: sbic 0x09, 7
+                  rjmp send
+                  cbi 0x05, 2
+                  out 0x2E, r16
+            busy: in r17, 0x2D
+                  sbrs r17, 7
+                  rjmp busy
+                  sbi 0x05, 2
+                  ret
+            """;
+        Assert.True(view.SetProgram(project.Part("uno"), "epaper.S", program, null));
+        int Shown(int x, int y)
+        {
+            using var buffer = view.Board.Run!.ScreenImage("epd")!.Lock();
+            return System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address + (y + 1) * buffer.RowBytes + (x + 1) * 4) & 0xFF;
+        }
+        int white = (int)(UBoardSim.App.Drawing.RunState.PaperColor(0) & 0xFF), black = (int)(UBoardSim.App.Drawing.RunState.PaperColor(1) & 0xFF);
+        Assert.InRange(white, 200, 240);
+        Assert.InRange(black, 40, 90);
+        view.Run();
+        var display = view.Board.Run!.Part<UBoardSim.Components.Ssd1680>("epd")!;
+        Assert.Equal(white, Shown(100, 10));
+        while (!display.Busy) view.Runner!.Advance(10);
+        while (0.4f > display.Glass.Blackness(100, 10)) view.Runner!.Advance(10); // on its way to black and back
+        view.Board.Run!.Refresh();
+        Assert.InRange(Shown(100, 10), black + 10, white - 10);
+        Gui.Screenshot(window, "epaper-updating");
+        view.Runner!.Advance(1500);
+        Assert.False(display.Busy);
+        view.Board.Run!.Refresh();
+        Assert.Equal([black, white, white, black], new[] { Shown(10, 10), Shown(100, 10), Shown(10, 70), Shown(100, 70) });
+
+        // The window draws it, upright above the pins, with the first pixel at the top left.
+        Gui.Settle();
+        Gui.Screenshot(window, "epaper");
+        var glass = PartArt.EpaperGlass;
+        int Drawn(double x, double y) => Gui.GreenAt(window, WindowPoint(window,
+            new Point(10 + glass.X + glass.Width * x / 128, 34 + glass.Y + glass.Height * y / 296)));
+        Assert.Equal(black, Drawn(32, 32));
+        Assert.Equal(white, Drawn(96, 32));
+        Assert.Equal(white, Drawn(32, 96));
+        Assert.Equal(black, Drawn(96, 96));
+        view.Stop();
+        view.Run();
+        Assert.Equal(black, Shown(10, 10));
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: an Uno drives a servo and a NeoPixel; the timed parts draw, and the infrared remote's buttons take clicks")]
     public void TimedParts() => Gui.Run(window =>
     {

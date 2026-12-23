@@ -57,6 +57,7 @@ public static partial class PartArt
                 new Point(Math.Max(4.6, MatrixPitch * Chain(part) - 0.6), 0.4)),
             "nokia5110" => new Rect(new Point(-4.5, -17.0), new Point(11.5, 0.4)),
             "ili9341" or "ili9341-cap-touch" => new Rect(new Point(-5.5, -33.5), new Point(14.2, 0.4)),
+            "epaper-29" => new Rect(new Point(-4.0, -34.8), new Point(11.0, 0.4)),
             "rfid-rc522" => new Rect(new Point(-4.4, -23.0), new Point(11.4, 0.4)),
             _ when TimedBody(definition, part) is { } timed => timed,
             _ when 0 < definition.Sockets.Count => new Rect(new Point(-1.7, -4.8), new Point(count + 0.7, 0.4)),
@@ -104,6 +105,9 @@ public static partial class PartArt
                 return;
             case "ili9341" or "ili9341-cap-touch":
                 DrawTft(context, part, definition, run);
+                return;
+            case "epaper-29":
+                DrawEpaper(context, part, definition, run);
                 return;
             case "rfid-rc522":
                 DrawRfid(context, part, spec, definition, run);
@@ -393,6 +397,26 @@ public static partial class PartArt
         else
         {
             context.DrawRectangle(Brushes.Black, null, TftGlass);
+        }
+        PinNames(context, definition, Brushes.White);
+    }
+
+    /// <summary>Where the pixels of a 2.9 in e-paper module are, upright above its pins: 29.06 x 66.9 mm on a board of 38 x 89.5 mm.</summary>
+    public static Rect EpaperGlass => new(new Point(-2.2, -31.5), new Point(9.2, -5.2));
+
+    /// <summary>An e-paper module: its board, and the glass with its frame, which reflects the light and has none of its own.</summary>
+    private static void DrawEpaper(DrawingContext context, PartInstance part, PartDefinition definition, RunState? run)
+    {
+        var body = ModuleBody(definition, part)!.Value;
+        context.DrawRectangle(ModuleBlue, Outline, body.Deflate(new Thickness(0, 0, 0, 0.4)), 0.3, 0.3);
+        DrawLegs(context, definition);
+        var paper = new SolidColorBrush(Color.FromUInt32(RunState.PaperColor(0)));
+        context.DrawRectangle(paper, Outline, new Rect(new Point(-3.7, -32.8), new Point(10.7, -1.8)));
+        // The picture has a pixel more on each side, the border's.
+        double pixel = EpaperGlass.Width / Ssd1680.Width;
+        if (run?.ScreenImage(part.Id) is { } image)
+        {
+            context.DrawImage(image, new Rect(image.Size), EpaperGlass.Inflate(pixel));
         }
         PinNames(context, definition, Brushes.White);
     }

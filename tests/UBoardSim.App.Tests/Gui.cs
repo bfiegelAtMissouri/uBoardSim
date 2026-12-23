@@ -197,4 +197,15 @@ public static class Gui
             frame.Save(Path.Combine(folder, name + ".png"), PngBitmapEncoderOptions.Default);
         }
     }
+
+    /// <summary>The second byte of a pixel that the window draws: its green, and all of a gray's.</summary>
+    public static byte GreenAt(Avalonia.Controls.Window window, Point at)
+    {
+        Settle();
+        window.InvalidateVisual();
+        using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("The window drew nothing.");
+        using var buffer = frame.Lock();
+        double scale = frame.PixelSize.Width / window.Width;
+        return System.Runtime.InteropServices.Marshal.ReadByte(buffer.Address + (int)(at.Y * scale) * buffer.RowBytes + (int)(at.X * scale) * 4 + 1);
+    }
 }

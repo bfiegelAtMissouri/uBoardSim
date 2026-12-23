@@ -129,6 +129,24 @@ public sealed class RunState(CircuitSimulation simulation)
             oled.Changed += () => screen.Stale = true;
             return screen;
         }
+        if (Behavior<Ssd1680>(id) is { } epaper)
+        {
+            const int Width = Ssd1680.Width + 2, Height = Ssd1680.Height + 2;
+            var screen = new Screen(Width, Height, pixels =>
+            {
+                for (int y = 0; Height > y; ++y)
+                {
+                    for (int x = 0; Width > x; ++x)
+                    {
+                        bool border = 0 == x || 0 == y || Width - 1 == x || Height - 1 == y;
+                        pixels[y * Width + x] = PaperColors[(int)Math.Round((PaperColors.Length - 1) *
+                            (border ? epaper.Glass.Border : epaper.Glass.Blackness(x - 1, y - 1)))];
+                    }
+                }
+            }, false);
+            epaper.Changed += () => screen.Stale = true;
+            return screen;
+        }
         if (Behavior<GlcdState>(id) is { } glcd)
         {
             // The backlight follows the run, so the picture is painted at every refresh.
@@ -151,6 +169,18 @@ public sealed class RunState(CircuitSimulation simulation)
             return new Screen(lcd.Lcd.Columns * 6 - 1, lcd.Lcd.Rows * 9 - 1, pixels => PaintLcd(lcd, pixels), true);
         }
         return null;
+    }
+
+    private static readonly int[] PaperColors = [.. Enumerable.Range(0, 256).Select(step => unchecked((int)PaperColor(step / 255.0)))];
+
+    /// <summary>The color to draw an e-paper glass so black with: its reflectance, seen beside a white page of 75 %.</summary>
+    public static uint PaperColor(double blackness)
+    {
+        const double PageLight = 0.75;
+        double light = PageLight * ElectrophoreticPanel.Reflectance(blackness) / ElectrophoreticPanel.Reflectance(0);
+        double coded = 0.0031308 >= light ? 12.92 * light : 1.055 * Math.Pow(light, 1 / 2.4) - 0.055; // sRGB
+        uint level = (uint)Math.Round(255 * coded);
+        return 0xFF000000 | level << 16 | level << 8 | level;
     }
 
     private const int OledLit = unchecked((int)0xFFE8F4FF), OledDark = unchecked((int)0xFF080810);

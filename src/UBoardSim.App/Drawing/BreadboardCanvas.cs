@@ -606,7 +606,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "ds1307" => "rtc",
             "mpu6050" or "bmp180" or "bme280" or "lsm6dsox" or "vl53l1x" or "pmsa003i" or "ltr390" => "sensor",
             "max7219-matrix" => "matrix",
-            "nokia5110" or "ili9341" or "ili9341-cap-touch" => "screen",
+            "nokia5110" or "ili9341" or "ili9341-cap-touch" or "epaper-29" => "screen",
             "microsd" => "sd",
             "rfid-rc522" => "rfid",
             "hc-sr04" or "dht22" or "ds18b20" or "hx711" => "sensor",
