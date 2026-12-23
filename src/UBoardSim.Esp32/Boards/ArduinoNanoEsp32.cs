@@ -210,7 +210,7 @@ public sealed class ArduinoNanoEsp32
     {
         var peripherals = Chip.Bus.Peripherals;
         return peripherals.Ledc.Output(peripherals.Gpio, gpio) ?? peripherals.Mcpwm[0].Output(peripherals.Gpio, gpio)
-            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, gpio) ?? peripherals.Gpio.SigmaDeltaOutput(gpio);
+            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, gpio) ?? peripherals.SigmaDelta.Output(peripherals.Gpio, gpio);
     }
 
     /// <summary>The level a GPIO drives (true high), or null if it is not an output.</summary>

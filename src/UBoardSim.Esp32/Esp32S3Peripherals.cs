@@ -48,6 +48,11 @@ public sealed class Esp32S3Peripherals
         FloatingHold = 6750,
         // GPIO0 and GPIO46 (datasheet v2.2, section 3): the ROM starts from the flash with GPIO0 high.
         StrapPins = [(0, 3), (46, 2)],
+        ReadsInputEnable = true,
+        PullDownWins = true,
+        // Measured with no peripheral in use (tools/measurements/s3_pad_logic).
+        Idle = new([0x1380_0000_001F_F7EF, 0xBF3F_C31F_FEE0_01E0, 0x0FFD_C000_F800_0010, 0x0400_0000_1FE0_0000],
+            [0, 0x4080_3FC0_0000_0078, 0x0FFC_0000_0000_0000, 0x1FE0_001C]),
     };
     public readonly RtcControl Rtc;
     public readonly Efuse Efuse;
@@ -108,17 +113,33 @@ public sealed class Esp32S3Peripherals
     static readonly SpiSignals[] SpiSignals =
         [new(101, 102, 103, [110, 111, 112, 113, 114, 115], 104, 105), new(66, 67, 68, [71, 72, 127], 69, 70)];
 
-    /// <summary>The SPI2 signal a pin's IO MUX function connects to it, bypassing the matrix (io_mux_reg.h: function 4 on
-    /// GPIO9 to 14, function 2 on GPIO33 to 38), or null.</summary>
-    uint? SpiSignalAt(int pin) => (pin, MuxFunction(pin)) switch
+    /// <summary>The output signal of a pin's IO MUX function (soc/io_mux_reg.h), or null where the pin carries what the GPIO matrix
+    /// gives it: function 1, and function 0 of the pins that have GPIO there too.</summary>
+    uint? FunctionSignal(int pin) => (pin, MuxFunction(pin)) switch
     {
+        (_, 1) or (< 26, 0) or ( > 32 and < 39, 0) or (45 or 46, 0) => null,
+        (43, 0) => UartSignals[0],
+        (15, 2) => UartSignals[0] + 1,
+        (17, 2) => UartSignals[1],
+        (19, 2) => UartSignals[1] + 1,
         (9, 4) or (33, 2) => 104,
         (10, 4) or (34, 2) => 110,
         (11, 4) or (35, 2) => 103,
         (12, 4) or (36, 2) => 101,
         (13, 4) or (37, 2) => 102,
         (14, 4) or (38, 2) => 105,
-        _ => null,
+        (>= 10 and <= 13, 2) => (uint)(106 + pin - 10), // FSPIIO4 to 7
+        (14, 2) => 126, // FSPIDQS
+        (12 or 36, 3) => 119, // SUBSPICLK
+        (13 or 37, 3) => 120, // SUBSPIQ
+        (11 or 35, 3) => 121, // SUBSPID
+        (9 or 33, 3) => 122, // SUBSPIHD
+        (14 or 38, 3) => 123, // SUBSPIWP
+        (10 or 34, 3) => 124, // SUBSPICS0
+        (8 or 39, 3) => 125, // SUBSPICS1
+        ( >= 33 and <= 36, 4) => (uint)(7 + pin - 33), // SPIIO4 to 7
+        (37, 4) => 11, // SPIDQS
+        _ => Gpio.NoSignal,
     };
     public readonly Gdma Gdma = new();
     /// <summary>I2C0 and I2C1, driving SCL and SDA bit by bit.</summary>
@@ -129,6 +150,8 @@ public sealed class Esp32S3Peripherals
 
     // soc/gpio_sig_map.h: I2SnO_BCK, I2SnO_WS, I2SnO_SD, I2SnI_BCK, I2SnI_WS, and I2SnI_SD.
     static readonly I2sSignals[] I2sSignals = [new(22, 24, 25, 26, 27, 25), new(28, 29, 30, 31, 32, 30)];
+    /// <summary>The sigma-delta modulator, whose channels are GPIO_SD0_OUT_IDX (93) and on.</summary>
+    public readonly SigmaDelta SigmaDelta = new(93, Esp32S3ResetValues.SigmaDelta);
     public readonly Mcpwm[] Mcpwm = [new(0), new(1)];
     public readonly Aes Aes = new();
     public readonly Rsa Rsa = new();
@@ -197,7 +220,6 @@ public sealed class Esp32S3Peripherals
             group.ApbHz = () => System.ApbHz;
         }
         foreach (var (offset, value) in Esp32S3ResetValues.Syscon) Generic(0x26).Set(offset, value);
-        foreach (var (offset, value) in Esp32S3ResetValues.SigmaDelta) Gpio.Write(offset, value);
         for (int signal = 0; Gpio.FunctionInSelect.Length > signal; ++signal) Gpio.FunctionInSelect[signal] = Esp32S3ResetValues.InputSelect(signal);
         // GPIO_FUNC49_OUT_SEL_CFG to GPIO_FUNC53_OUT_SEL_CFG, of pins that the chip does not have, and GPIO_CLOCK_GATE.
         for (uint offset = 0x618; 0x628 >= offset; offset += 4) Gpio.Write(offset, Gpio.Matrix.SimpleOutput);
@@ -244,10 +266,13 @@ public sealed class Esp32S3Peripherals
                 if (Gpio.Watched(sda)) Gpio.Report(sda, age);
             };
         }
-        Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : SpiSignalAt(pin);
-        Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
-            : signal switch
+        Gpio.DirectOutput = FunctionSignal;
+        Gpio.DirectInput = signal => signal switch
             {
+                12 => 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin : null,
+                13 => 2 == MuxFunction(16) ? 16 : null,
+                15 => 2 == MuxFunction(18) ? 18 : null,
+                16 => 2 == MuxFunction(20) ? 20 : null,
                 102 => 4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null,
                 103 => 4 == MuxFunction(11) ? 11 : 2 == MuxFunction(35) ? 35 : null,
                 104 => 4 == MuxFunction(9) ? 9 : 2 == MuxFunction(33) ? 33 : null,
@@ -259,6 +284,8 @@ public sealed class Esp32S3Peripherals
         // What counts and times edges: PCNT's pulse and control inputs, and MCPWM's capture and sync inputs.
         Gpio.ListenOn(Enumerable.Range(Peripherals.Pcnt.Signal0, 16));
         foreach (var unit in Mcpwm) unit.Connect(Gpio);
+        SigmaDelta.Connect(Gpio);
+        SigmaDelta.ApbHz = () => System.ApbHz;
         for (int n = 0; I2s.Length > n; ++n) I2s[n].Connect(Gpio, I2sSignals[n]);
         Rmt.Connect(Gpio, UBoardSim.Esp32.Peripherals.Rmt.RxSignal0, 80_000_000, UBoardSim.Esp32.Peripherals.Rmt.TransmitChannels);
         entries =
@@ -271,7 +298,8 @@ public sealed class Esp32S3Peripherals
             new(0x1F, "TIMG0", TimerGroup[0], [SourceTg0T0, SourceTg0T1, SourceTg0Wdt]),
             new(0x20, "TIMG1", TimerGroup[1], [SourceTg1T0, SourceTg1T1, SourceTg1Wdt]),
             new(0xC2, "INTERRUPT", InterruptMatrix, []),
-            new(0x04, "GPIO", Gpio, [SourceGpio]),
+            new(0x04, "GPIO_SD", SigmaDelta, [], 0xF00, 0xFFF),
+            new(0x04, "GPIO", Gpio, [SourceGpio, SourceGpio + 1]),
             new(0x08, "RTC", Rtc, [SourceRtcCore]),
             new(0x07, "EFUSE", Efuse, []),
             new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
@@ -313,10 +341,13 @@ public sealed class Esp32S3Peripherals
         foreach (var group in entries.GroupBy(e => e.Block)) byBlock[group.Key] = group.ToArray();
         Gpio.InputChanged = (pin, level) =>
         {
-            Pcnt.Edge(Gpio, pin, level);
-            Rmt.Edge(Gpio, pin, level);
-            foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
-            foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
+            if (Gpio.InputEnabled(pin))
+            {
+                Pcnt.Edge(Gpio, pin, level);
+                Rmt.Edge(Gpio, pin, level);
+                foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
+                foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
+            }
             Rtc.PinChanged();
         };
         Rtc.PinLevel = Gpio.Level;
@@ -400,13 +431,16 @@ public sealed class Esp32S3Peripherals
 
     public void Write32(uint address, uint value)
     {
-        if (0x6000_9004 <= address && 0x6000_90C4 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (Find(block, offset) is { } e)
         {
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }
         else Generic(block).Set(offset, value);
+        if (0x6000_9004 <= address && 0x6000_90C4 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
+        // RTC_CNTL_PAD_HOLD (GPIO0 to 21) and RTC_CNTL_DIG_PAD_HOLD (GPIO21 to 48).
+        else if (0x6000_80D8 == address || 0x6000_80DC == address)
+            Gpio.SetHold(Rtc.Read(0xD8) & 0x3F_FFFF | (ulong)Rtc.Read(0xDC) << 21);
         if (0x6000_8120 == address || 0x6003_9000 == address) RouteUsbPhy();
         else if (0x600C_0020 == address) UsbOtg.SetReset(0 != (value & (1u << 23)));
     }

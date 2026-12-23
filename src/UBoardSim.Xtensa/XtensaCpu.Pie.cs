@@ -29,8 +29,36 @@ public sealed partial class XtensaCpu
     /// state.</summary>
     public bool HasPie { get; init; }
 
-    /// <summary>The 8-bit GPIO_IN port that EE.GET_GPIO_IN reads (section 1.5.2.2).</summary>
-    public uint GpioIn { get; set; }
+    /// <summary>Gives the 8-bit GPIO_IN port that EE.GET_GPIO_IN reads (section 1.5.2.2).</summary>
+    public Func<uint>? GpioIn { get; set; }
+
+    /// <summary>Called with the bits of GPIO_OUT, the 8-bit output port, that changed.</summary>
+    public Action<uint>? GpioOutChanged { get; set; }
+
+    // An instruction reads what the pins were GpioInCycles before it: the latest changes of GPIO_OUT, each with GPIO_IN before it.
+    const int GpioInCycles = 5;
+    readonly (long Cycle, uint Before)[] gpioOutChanges = new (long, uint)[8];
+    int gpioOutChange;
+
+    void SetGpioOut(uint value)
+    {
+        uint changed = (value ^ userRegisters[GPIO_OUT]) & 0xFF;
+        if (0 == changed) return;
+        if (null != GpioIn) gpioOutChanges[gpioOutChange++ & 7] = (cycles, GpioIn() & 0xFF);
+        userRegisters[GPIO_OUT] = value & 0xFF;
+        GpioOutChanged?.Invoke(changed);
+    }
+
+    uint ReadGpioIn()
+    {
+        if (null == GpioIn) return 0;
+        for (int age = Math.Min(8, gpioOutChange); 0 < age; --age)
+        {
+            var (cycle, before) = gpioOutChanges[(gpioOutChange - age) & 7];
+            if (cycles > cycle - GpioInCycles && cycle + GpioInCycles > cycles) return before;
+        }
+        return GpioIn() & 0xFF;
+    }
 
     /// <summary>The QR register <paramref name="n"/>.</summary>
     public UInt128 GetQ(int n) => BinaryPrimitives.ReadUInt128LittleEndian(Q(n));
@@ -794,13 +822,13 @@ public sealed partial class XtensaCpu
             }
 
             // The fast GPIO interface (section 1.5.2).
-            case PieOp.GET_GPIO_IN: SetAr(v[0], GpioIn & 0xFF); break;
-            case PieOp.SET_BIT_GPIO_OUT: userRegisters[GPIO_OUT] |= (uint)v[0]; break;
-            case PieOp.CLR_BIT_GPIO_OUT: userRegisters[GPIO_OUT] &= ~(uint)v[0]; break;
+            case PieOp.GET_GPIO_IN: SetAr(v[0], ReadGpioIn()); break;
+            case PieOp.SET_BIT_GPIO_OUT: SetGpioOut(userRegisters[GPIO_OUT] | (uint)v[0]); break;
+            case PieOp.CLR_BIT_GPIO_OUT: SetGpioOut(userRegisters[GPIO_OUT] & ~(uint)v[0]); break;
             case PieOp.WR_MASK_GPIO_OUT:
             {
                 uint mask = Ar(v[1]) & 0xFF;
-                userRegisters[GPIO_OUT] = (userRegisters[GPIO_OUT] & ~mask) | (Ar(v[0]) & mask);
+                SetGpioOut((userRegisters[GPIO_OUT] & ~mask) | (Ar(v[0]) & mask));
                 break;
             }
 

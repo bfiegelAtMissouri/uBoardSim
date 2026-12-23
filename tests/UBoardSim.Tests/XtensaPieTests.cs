@@ -941,7 +941,7 @@ public class XtensaPieTests
         Assert.Equal(0xCDu, cpu.ReadUser(XtensaCpu.GPIO_OUT));
         Execute("ee.clr_bit_gpio_out 1");
         Assert.Equal(0xCCu, cpu.ReadUser(XtensaCpu.GPIO_OUT));
-        cpu.GpioIn = 0x1A5;
+        cpu.GpioIn = () => 0x1A5;
         Execute("ee.get_gpio_in a2");
         Assert.Equal(0xA5u, cpu.GetA(2));
     }

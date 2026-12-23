@@ -338,11 +338,11 @@ public sealed partial class XtensaCpu
     public uint ReadUser(int ur) => userRegisters[ur];
 
     /// <summary>A user register as WUR writes it.</summary>
-    public void WriteUser(int ur, uint value) => userRegisters[ur] = ur switch
+    public void WriteUser(int ur, uint value)
     {
-        FCR or FSR => value,
-        _ => HasPie ? MaskUser(ur, value) : value,
-    };
+        if (HasPie && GPIO_OUT == ur) SetGpioOut(value);
+        else userRegisters[ur] = HasPie && FCR != ur && FSR != ur ? MaskUser(ur, value) : value;
+    }
 
     // ------------------------------------------------------------------------------------------------ Interrupts
 

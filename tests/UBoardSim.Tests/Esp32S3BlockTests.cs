@@ -488,11 +488,20 @@ public class Esp32S3MoreBlockTests
     public void SigmaDelta()
     {
         var gpio = new Gpio();
-        gpio.Write(0xF20, 1u << 31);                       // clock on
-        gpio.Write(0xF04, 64 | 79u << 8);                  // channel 1: duty 64, prescale 79 (1 MHz)
-        gpio.Write(0x554 + 4 * 4, Gpio.SigmaDeltaSignal0 + 1);
+        var modulator = new SigmaDelta(93);
+        modulator.Connect(gpio);
+        modulator.Write(0xF24, 1u << 30);                  // clock on
+        modulator.Write(0xF04, 64 | 79u << 8);             // channel 1: duty 64, prescale 79 (1 MHz)
+        gpio.Write(0x554 + 4 * 4, 94);
         gpio.Write(0x24, 1u << 4);
-        Assert.Equal((1_000_000.0, (int)Math.Round(192 * 65535.0 / 256)), gpio.SigmaDeltaOutput(4));
+        Assert.Equal((1_000_000.0, (int)Math.Round(192 * 65535.0 / 256)), modulator.Output(gpio, 4));
+        int high = 0;
+        for (int clock = 0; 1024 > clock; ++clock)
+        {
+            modulator.Tick(80);
+            high += 0 != (gpio.Read(0x3C) & 1u << 4) ? 1 : 0;
+        }
+        Assert.InRange(high, 766, 770);
     }
 }
 

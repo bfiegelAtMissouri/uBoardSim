@@ -1,0 +1,104 @@
+S3PadLogic
+core 0 clock 0 reset 1 out 0 in 0
+ off, 00: out 00 pins 00 in 00
+ off, a5: out a5 pins a5 in a5
+ clock on, in reset: out a5 pins a5 in a5
+ in reset, 3c: out 3c pins 3c in 3c
+ out of reset: out 3c pins 3c in 3c
+ 81: out 81 pins 81 in 81
+ 1f2: out f2 pins f2 in f2
+ set 0d: out ff pins ff in ff
+ clear 82: out 7d pins 7d in 7d
+ mask f0 to 55: out 5d pins 5d in 5d
+ pin 0's output inverted: out 5d pins 5c in 5c
+ bit 0's input inverted: out 5d pins 5d in 5c
+ bit 0's input not through the matrix: out 5d pins 5d in 5d
+ the same, 5c: out 5c pins 5c in 5c
+ bit 0's input constant 38: out 5d pins 5d in 5d
+ bit 0's input constant 3c: out 5d pins 5d in 5c
+ pin 1 enabled by the CPU alone, ff: out ff pins ff in ff
+ pin 1 pulled up, 00: out 00 pins 00 in 00
+ its enable inverted: out 00 pins 02 in 02
+ in follows out after nops 0:00 1:00 2:00 3:00 4:44 5:44 6:44 8:44 10:44 12:44
+ 5a: out 5a pins 5a in 5a
+ clock off: out 5a pins 5a in 5a
+ clock off, c3: out c3 pins c3 in c3
+ clock on: out c3 pins c3 in c3
+ reset: out c3 pins c3 in c3
+ released: out c3 pins c3 in c3
+ clock off, reset: 0 1
+ bundle 0 masks f f 5 5 a a f f clock 1 reset 0 deleted: clock 0 reset 0
+core 1 clock 0 reset 0 out 0 in 0
+ off, 00: out 00 pins 00 in 00
+ off, a5: out a5 pins a5 in a5
+ clock on, in reset: out a5 pins a5 in a5
+ in reset, 3c: out 3c pins 3c in 3c
+ out of reset: out 3c pins 3c in 3c
+ 81: out 81 pins 81 in 81
+ 1f2: out f2 pins f2 in f2
+ set 0d: out ff pins ff in ff
+ clear 82: out 7d pins 7d in 7d
+ mask f0 to 55: out 5d pins 5d in 5d
+ pin 0's output inverted: out 5d pins 5c in 5c
+ bit 0's input inverted: out 5d pins 5d in 5c
+ bit 0's input not through the matrix: out 5d pins 5d in 5d
+ the same, 5c: out 5c pins 5c in 5c
+ bit 0's input constant 38: out 5d pins 5d in 5d
+ bit 0's input constant 3c: out 5d pins 5d in 5c
+ pin 1 enabled by the CPU alone, ff: out ff pins ff in ff
+ pin 1 pulled up, 00: out 00 pins 00 in 00
+ its enable inverted: out 00 pins 02 in 02
+ in follows out after nops 0:00 1:00 2:00 3:00 4:44 5:44 6:44 8:44 10:44 12:44
+ 5a: out 5a pins 5a in 5a
+ clock off: out 5a pins 5a in 5a
+ clock off, c3: out c3 pins c3 in c3
+ clock on: out c3 pins c3 in c3
+ reset: out c3 pins c3 in c3
+ released: out c3 pins c3 in c3
+ clock off, reset: 0 1
+ bundle 0 masks f f 5 5 a a f f clock 1 reset 0 deleted: clock 0 reset 0
+input selections 49 to 63: 0 0 0 0 0 0 0 1 1 1 1 0 0 0 0
+GPIO5 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 001 001 001 001 001 001
+GPIO6 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 001 001 001 001 001 001
+GPIO8 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 001 111 001 001 001 001
+GPIO12 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 001 001 000 001 001 001
+GPIO13 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 001 111 001 001 001 001
+GPIO17 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 111 001 001 001 001 001
+GPIO36 by MCU_SEL (out 0, out 1, out 1 pulled up): 010 010 000 001 111 001 001 001
+FUN_IE 0 out 0: GPIO_IN 0
+FUN_IE 0 out 1: GPIO_IN 0
+FUN_IE 1 out 0: GPIO_IN 0
+FUN_IE 1 out 1: GPIO_IN 1
+GPIO_OUT through the matrix, out 0 then 1, by OUT_INV, OEN_SEL, OEN_INV, pulled down then up: 01 10 01 10 00 00 00 00 01 10 01 10 11 11 11 11
+the same with GPIO_ENABLE clear: 00 00 00 00 01 10 01 10 11 11 11 11 01 10 01 10
+signals with no source (index:level, pulled up then down): 6:11 53:00 58:00 100:11 101:00 128:00 208:00 212:00 251:00 257:11 300:00 511:00
+GPIO5 INT_ENA 00 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [1 low 00000 rise 10000 clear 00000 fall 00000 clear 00000 set 10000] [2 low 00000 rise 00000 clear 00000 fall 10000 clear 00000 set 10000] [3 low 00000 rise 10000 clear 00000 fall 10000 clear 00000 set 10000] [4 low 10001 rise 10000 clear 00000 fall 10001 clear 10001 set 10001] [5 low 00000 rise 10001 clear 10001 fall 10000 clear 00000 set 10000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000]
+GPIO5 INT_ENA 01 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 11000] [1 low 00000 rise 11000 clear 00000 fall 00000 clear 00000 set 11000] [2 low 00000 rise 00000 clear 00000 fall 11000 clear 00000 set 11000] [3 low 00000 rise 11000 clear 00000 fall 11000 clear 00000 set 11000] [4 low 11001 rise 11000 clear 00000 fall 11001 clear 11001 set 11001] [5 low 00000 rise 11001 clear 11001 fall 11000 clear 00000 set 11000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 11000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 11000]
+GPIO5 INT_ENA 02 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10100] [1 low 00000 rise 10100 clear 00000 fall 00000 clear 00000 set 10100] [2 low 00000 rise 00000 clear 00000 fall 10100 clear 00000 set 10100] [3 low 00000 rise 10100 clear 00000 fall 10100 clear 00000 set 10100] [4 low 10101 rise 10100 clear 00000 fall 10101 clear 10101 set 10101] [5 low 00000 rise 10101 clear 10101 fall 10100 clear 00000 set 10100] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10100] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10100]
+GPIO5 INT_ENA 04 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10010] [1 low 00000 rise 10010 clear 00000 fall 00000 clear 00000 set 10010] [2 low 00000 rise 00000 clear 00000 fall 10010 clear 00000 set 10010] [3 low 00000 rise 10010 clear 00000 fall 10010 clear 00000 set 10010] [4 low 10011 rise 10010 clear 00000 fall 10011 clear 10011 set 10011] [5 low 00000 rise 10011 clear 10011 fall 10010 clear 00000 set 10010] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10010] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10010]
+GPIO5 INT_ENA 08 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [1 low 00000 rise 10000 clear 00000 fall 00000 clear 00000 set 10000] [2 low 00000 rise 00000 clear 00000 fall 10000 clear 00000 set 10000] [3 low 00000 rise 10000 clear 00000 fall 10000 clear 00000 set 10000] [4 low 10001 rise 10000 clear 00000 fall 10001 clear 10001 set 10001] [5 low 00000 rise 10001 clear 10001 fall 10000 clear 00000 set 10000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000]
+GPIO5 INT_ENA 10 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [1 low 00000 rise 10000 clear 00000 fall 00000 clear 00000 set 10000] [2 low 00000 rise 00000 clear 00000 fall 10000 clear 00000 set 10000] [3 low 00000 rise 10000 clear 00000 fall 10000 clear 00000 set 10000] [4 low 10001 rise 10000 clear 00000 fall 10001 clear 10001 set 10001] [5 low 00000 rise 10001 clear 10001 fall 10000 clear 00000 set 10000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000]
+GPIO36 INT_ENA 00 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [1 low 00000 rise 10000 clear 00000 fall 00000 clear 00000 set 10000] [2 low 00000 rise 00000 clear 00000 fall 10000 clear 00000 set 10000] [3 low 00000 rise 10000 clear 00000 fall 10000 clear 00000 set 10000] [4 low 10001 rise 10000 clear 00000 fall 10001 clear 10001 set 10001] [5 low 00000 rise 10001 clear 10001 fall 10000 clear 00000 set 10000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000]
+GPIO36 INT_ENA 01 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 11000] [1 low 00000 rise 11000 clear 00000 fall 00000 clear 00000 set 11000] [2 low 00000 rise 00000 clear 00000 fall 11000 clear 00000 set 11000] [3 low 00000 rise 11000 clear 00000 fall 11000 clear 00000 set 11000] [4 low 11001 rise 11000 clear 00000 fall 11001 clear 11001 set 11001] [5 low 00000 rise 11001 clear 11001 fall 11000 clear 00000 set 11000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 11000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 11000]
+GPIO36 INT_ENA 02 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10100] [1 low 00000 rise 10100 clear 00000 fall 00000 clear 00000 set 10100] [2 low 00000 rise 00000 clear 00000 fall 10100 clear 00000 set 10100] [3 low 00000 rise 10100 clear 00000 fall 10100 clear 00000 set 10100] [4 low 10101 rise 10100 clear 00000 fall 10101 clear 10101 set 10101] [5 low 00000 rise 10101 clear 10101 fall 10100 clear 00000 set 10100] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10100] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10100]
+GPIO36 INT_ENA 04 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10010] [1 low 00000 rise 10010 clear 00000 fall 00000 clear 00000 set 10010] [2 low 00000 rise 00000 clear 00000 fall 10010 clear 00000 set 10010] [3 low 00000 rise 10010 clear 00000 fall 10010 clear 00000 set 10010] [4 low 10011 rise 10010 clear 00000 fall 10011 clear 10011 set 10011] [5 low 00000 rise 10011 clear 10011 fall 10010 clear 00000 set 10010] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10010] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10010]
+GPIO36 INT_ENA 08 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [1 low 00000 rise 10000 clear 00000 fall 00000 clear 00000 set 10000] [2 low 00000 rise 00000 clear 00000 fall 10000 clear 00000 set 10000] [3 low 00000 rise 10000 clear 00000 fall 10000 clear 00000 set 10000] [4 low 10001 rise 10000 clear 00000 fall 10001 clear 10001 set 10001] [5 low 00000 rise 10001 clear 10001 fall 10000 clear 00000 set 10000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000]
+GPIO36 INT_ENA 10 (STATUS, PCPU_INT, NMI_INT, CPUSDIO_INT, STATUS_NEXT): [0 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [1 low 00000 rise 10000 clear 00000 fall 00000 clear 00000 set 10000] [2 low 00000 rise 00000 clear 00000 fall 10000 clear 00000 set 10000] [3 low 00000 rise 10000 clear 00000 fall 10000 clear 00000 set 10000] [4 low 10001 rise 10000 clear 00000 fall 10001 clear 10001 set 10001] [5 low 00000 rise 10001 clear 10001 fall 10000 clear 00000 set 10000] [6 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000] [7 low 00000 rise 00000 clear 00000 fall 00000 clear 00000 set 10000]
+GPIO5 pulled up 1, both ways 0, down 0, both ways 0
+GPIO13 pulled up 1, both ways 0, down 0, both ways 0
+GPIO36 pulled up 1, both ways 0, down 0, both ways 0
+GPIO5 hold: 1 out 0 1 input pulled down 1 released 0 pulled up 1 held, pulled down 1 released 0
+GPIO18 hold: 1 out 0 1 input pulled down 1 released 0 pulled up 1 held, pulled down 1 released 0
+GPIO36 hold: 1 out 0 1 input pulled down 1 released 0 pulled up 1 held, pulled down 1 released 0
+sigma-delta duty -128: 0 of 1024 high, runs up to 0 high and 1024 low, 0 edges
+sigma-delta duty -127: 4 of 1024 high, runs up to 1 high and 255 low, 8 edges
+sigma-delta duty -100: 112 of 1024 high, runs up to 1 high and 11 low, 224 edges
+sigma-delta duty -64: 256 of 1024 high, runs up to 1 high and 4 low, 512 edges
+sigma-delta duty -1: 504 of 1024 high, runs up to 3 high and 3 low, 688 edges
+sigma-delta duty 0: 512 of 1024 high, runs up to 2 high and 2 low, 667 edges
+sigma-delta duty 1: 512 of 1024 high, runs up to 2 high and 2 low, 663 edges
+sigma-delta duty 37: 656 of 1024 high, runs up to 4 high and 2 low, 655 edges
+sigma-delta duty 90: 868 of 1024 high, runs up to 8 high and 1 low, 312 edges
+sigma-delta duty 126: 1012 of 1024 high, runs up to 85 high and 1 low, 24 edges
+sigma-delta duty 127: 1024 of 1024 high, runs up to 1024 high and 0 low, 0 edges
+end

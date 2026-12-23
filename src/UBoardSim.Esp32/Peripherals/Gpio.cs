@@ -79,6 +79,9 @@ public sealed partial class Gpio : EspDevice
     /// says otherwise (the ESP32-C3's read low on a XIAO ESP32C3, tools/measurements/c3_pads).</summary>
     public bool FloatingHigh { get; init; } = true;
 
+    /// <summary>Whether a pin with both pulls reads low, as an ESP32-S3's does, and not high.</summary>
+    public bool PullDownWins { get; init; }
+
     readonly RegRam ram = new();
     /// <summary>The levels and output enables the pins are driven with: the GPIO registers', with the RTC GPIO
     /// controller's taking over the pins it enables (see <see cref="SetRtcDrive"/>).</summary>
@@ -102,18 +105,20 @@ public sealed partial class Gpio : EspDevice
     uint SampledStrap => sampledStrap ??= StrapPins.Aggregate(Strap, (value, strap) => Level(strap.Pin) ? value | 1u << strap.Bit : value);
 
     /// <summary>Takes over what a reset of the chip leaves as it was: the levels from outside and, unless the reset samples the
-    /// strapping pins (<paramref name="samplesStraps"/>), GPIO_STRAP.</summary>
+    /// strapping pins (<paramref name="samplesStraps"/>), the held pads and GPIO_STRAP.</summary>
     internal void ContinueFrom(Gpio old, bool samplesStraps)
     {
         if (!samplesStraps) sampledStrap = old.sampledStrap;
         externalMask = old.externalMask;
         externalLevels = old.externalLevels;
+        if (!samplesStraps) (padHold, heldEnables, heldLevels, heldPullUps, heldPullDowns) = (old.padHold, old.heldEnables, old.heldLevels, old.heldPullUps, old.heldPullDowns);
+        Drive(Output, Enable);
         Resolve(PinMask);
     }
 
     ulong pullUp, pullDown, externalMask, externalLevels;
-    // The pins whose interrupt is enabled (PinConfig bit 13), and the open-drain pins (PinConfig bit 2).
-    ulong interruptPins, openDrainPins;
+    // The open-drain pins (PinConfig bit 2).
+    ulong openDrainPins;
 
     /// <summary>Called with (pin, level) for each pin whose input level changes, for the peripherals that count or
     /// sample edges.</summary>
@@ -131,21 +136,30 @@ public sealed partial class Gpio : EspDevice
         uint field = select & Matrix.InputPinMask;
         bool invert = 0 != (select & Matrix.InputInvert);
         if (Matrix.PinCount > field) return ((int)field, PadLevel((int)field) != invert);
-        return (-1, (Matrix.ConstantHigh == field) != invert);
+        return (-1, (Matrix.ConstantHigh <= field && Matrix.ConstantLow > field) != invert);
     }
 
     /// <summary>A pin's level as a peripheral input reads it: what is outside drives it to, else the level of a connected
     /// output signal the pad carries (so a UART receives its own TX pin), else its pulls'. While edges are delivered, the level
-    /// is the one at the edge's time.</summary>
-    bool PadLevel(int pin) => 0 != (delivering & ~externalMask & (1ul << pin)) ? 0 != (carriedLevels & (1ul << pin)) : 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
-        ? driven : Level(pin);
+    /// is the one at the edge's time. A pad whose input is not enabled reads low.</summary>
+    bool PadLevel(int pin) => InputEnabled(pin) && (0 != (delivering & ~externalMask & (1ul << pin)) ? 0 != (carriedLevels & (1ul << pin)) : 0 == (externalMask & (1ul << pin)) && 0 < signalSources.Count && DrivenLevel(pin) is bool driven
+        ? driven : Level(pin));
 
     /// <summary>The pin whose level input signal <paramref name="index"/> takes through the matrix, or -1.</summary>
     public int SignalPin(int index) => Signal(index) is (int pin, _) ? pin : -1;
 
     /// <summary>The peripheral output signal a pin's IO MUX function connects to it directly, bypassing the matrix (on
-    /// the ESP32-C3, U0TXD on GPIO21 with MCU_SEL 0), or null for the matrix. Set by the chip.</summary>
-    public Func<int, uint?>? DirectOutput { get; set; }
+    /// the ESP32-C3, U0TXD on GPIO21 with MCU_SEL 0), or null for the matrix;
+    /// <see cref="NoSignal"/> for a function that puts nothing out. Set by the chip.</summary>
+    public Func<int, uint?>? DirectOutput
+    {
+        get;
+        set
+        {
+            field = value;
+            for (int pin = 0; Matrix.PinCount > pin; ++pin) Route(pin);
+        }
+    }
 
     /// <summary>The pin whose IO MUX function feeds a peripheral input signal directly when the signal does not come
     /// through the matrix (on the ESP32-C3, U0RXD from GPIO20 with MCU_SEL 0), or null. Set by the chip.</summary>
@@ -224,14 +238,16 @@ public sealed partial class Gpio : EspDevice
         return Resolve(1ul << pin);
     }
 
-    /// <summary>An IO_MUX pad register write: its pull-up (bit 8) and pull-down (bit 7).</summary>
+    /// <summary>An IO_MUX pad register write, after the register has its new value: its pull-up (bit 8), its pull-down (bit 7),
+    /// its input enable (bit 9), and its function.</summary>
     public void SetPad(int pin, uint value)
     {
         if (Pins <= pin) return;
         ulong bit = 1ul << pin;
         pullUp = 0 != (value & (1u << 8)) ? pullUp | bit : pullUp & ~bit;
         pullDown = 0 != (value & (1u << 7)) ? pullDown | bit : pullDown & ~bit;
-        routesChanged = true; // the pad's IO MUX function may have changed
+        if (ReadsInputEnable) SetInputEnable(pin, 0 != (value & (1u << 9)));
+        Route(pin);
         Resolve(bit);
     }
 
@@ -311,8 +327,6 @@ public sealed partial class Gpio : EspDevice
 
     readonly Dictionary<uint, Func<bool>> signalSources = [], signalEnables = [];
 
-    bool PeripheralEnables(uint signal) => !signalEnables.TryGetValue(signal, out var enabled) || enabled();
-
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
     /// routes it to, with its output enabled, drives that level (inverted as GPIO_FUNCn_OUT_INV_SEL says; see
     /// <see cref="DrivenLevel"/>), and GPIO_IN reads it while nothing outside drives the pin. The signal is sampled when
@@ -325,53 +339,7 @@ public sealed partial class Gpio : EspDevice
         routesChanged = true;
     }
 
-    /// <summary>The level <paramref name="pin"/>'s pad drives, or null if it does not drive the pin: its output is not
-    /// enabled, it is open drain and the level is high, or it carries an output signal that is not modeled as a level.
-    /// An IO MUX function's signal (<see cref="DirectOutput"/>) is enabled by the peripheral; through the matrix, GPIO_OUT's bit
-    /// for SIG_GPIO_OUT_IDX, enabled by GPIO_ENABLE, else the connected signal's level (see
-    /// <see cref="ConnectSignal"/>), enabled by GPIO_ENABLE when OEN_SEL is set and by the peripheral when it is clear, unless
-    /// OEN_INV_SEL inverts that.</summary>
-    public bool? DrivenLevel(int pin)
-    {
-        if (0 > pin || Matrix.PinCount <= pin) return null;
-        ulong bit = 1ul << pin;
-        bool level;
-        if (DirectOutput?.Invoke(pin) is uint direct)
-        {
-            if (!signalSources.TryGetValue(direct, out var directSource) || !PeripheralEnables(direct)) return null;
-            level = directSource();
-        }
-        else
-        {
-            uint signal = OutputSignal(pin);
-            uint select = FunctionOutSelect[pin];
-            bool enabled = Matrix.SimpleOutput == signal || 0 != (select & (1u << Matrix.OutputEnableSelectBit))
-                ? 0 != (Enable & bit)
-                : PeripheralEnables(signal) == (0 == (select & (1u << Matrix.OutputEnableInvertBit)));
-            if (!enabled) return null;
-            if (Matrix.SimpleOutput == signal) level = 0 != (Output & bit);
-            else if (!signalSources.TryGetValue(signal, out var source)) return null;
-            else level = source() != OutputInverted(pin);
-        }
-        return level && OpenDrain(pin) ? null : level;
-    }
-
-    /// <summary>GPIO_IN's pins with the levels of the connected output signals routed to them.</summary>
-    ulong InputWithSignals()
-    {
-        if (0 == signalSources.Count) return Input;
-        ulong input = Input;
-        for (int pin = 0; Matrix.PinCount > pin; ++pin)
-        {
-            ulong bit = 1ul << pin;
-            if (0 != (externalMask & bit)) continue;
-            if ((null == DirectOutput?.Invoke(pin) && Matrix.SimpleOutput == OutputSignal(pin)) || DrivenLevel(pin) is not bool level) continue;
-            input = level ? input | bit : input & ~bit;
-        }
-        return input;
-    }
-
-    // The pins to which the matrix routes a peripheral's output signal.
+    // The pins to which the matrix or the IO MUX routes a peripheral's output signal.
     ulong signalPins;
 
     bool Resolve(ulong mask)
@@ -379,9 +347,9 @@ public sealed partial class Gpio : EspDevice
         mask &= PinMask;
         // An open-drain pin releases the pin for high, and GPIO_OUT does not drive a pin that carries a peripheral's signal
         // (InputWithSignals adds the levels of those).
-        ulong enabled = Enable & ~(openDrainPins & Output) & ~signalPins;
-        if (0 < FloatingHold) HoldFloating(~(enabled | externalMask | pullUp | pullDown | boardPullUps | weakBoardPullUps | drainedPins) & PinMask, mask);
-        ulong passive = pullUp | boardPullUps | weakBoardPullUps & ~pullDown | heldPins | (FloatingHigh ? ~pullDown : 0);
+        ulong enabled = Enable & ~(openDrainPins & Output) & ~CarryingPins;
+        if (0 < FloatingHold) HoldFloating(~(enabled | externalMask | PullUps | PullDowns | boardPullUps | weakBoardPullUps | drainedPins) & PinMask, mask);
+        ulong passive = PullUps & ~(PullDownWins ? PullDowns : 0) | boardPullUps | weakBoardPullUps & ~PullDowns | heldPins | (FloatingHigh ? ~PullDowns : 0);
         ulong driven = (Output & enabled) | (passive & ~enabled);
         ulong levels = (externalLevels & externalMask) | (driven & ~externalMask);
         ulong changed = (Input ^ levels) & mask;
@@ -405,37 +373,6 @@ public sealed partial class Gpio : EspDevice
         return any;
     }
 
-    ulong StatusNow
-    {
-        get
-        {
-            ulong status = Status;
-            for (int p = 0; Pins > p; ++p)
-            {
-                uint type = (PinConfig[p] >> 7) & 7;
-                if ((4 == type && !InterruptLevel(p)) || (5 == type && InterruptLevel(p))) status |= 1ul << p;
-            }
-            return status;
-        }
-    }
-
-    public override ulong InterruptSources
-    {
-        get
-        {
-            if (0 == interruptPins) return 0;
-            Refresh();
-            for (ulong pins = interruptPins; 0 != pins; pins &= pins - 1)
-            {
-                int p = BitOperations.TrailingZeroCount(pins);
-                uint config = PinConfig[p];
-                uint type = (config >> 7) & 7;
-                if (0 != (Status & (1ul << p)) || (4 == type && !InterruptLevel(p)) || (5 == type && InterruptLevel(p))) return 1;
-            }
-            return 0;
-        }
-    }
-
     public override uint Read(uint offset)
     {
         switch (offset)
@@ -445,35 +382,20 @@ public sealed partial class Gpio : EspDevice
             case 0x20: return (uint)digitalEnable;
             case 0x2C: return (uint)(digitalEnable >> 32);
             case 0x38: return SampledStrap;
-            case 0x3C: return (uint)InputWithSignals();
-            case 0x40: return (uint)(InputWithSignals() >> 32);
-            case 0x44: case 0x5C: return (uint)StatusNow;
-            case 0x50: case 0x68: return (uint)(StatusNow >> 32);
+            case 0x3C: return (uint)(InputWithSignals() & inputEnables);
+            case 0x40: return (uint)((InputWithSignals() & inputEnables) >> 32);
+            case 0x44: return (uint)StatusNow;
+            case 0x50: return (uint)(StatusNow >> 32);
+            case 0x5C: case 0x60: case 0x64: return (uint)(StatusNow & interruptEnables[(offset - 0x5C) / 4]);
+            case 0x68: case 0x6C: case 0x70: return (uint)((StatusNow & interruptEnables[(offset - 0x68) / 4]) >> 32);
+            case 0x14C: return (uint)LevelsNow;
+            case 0x150: return (uint)(LevelsNow >> 32);
             case 0x6FC: return 0x0200_6130;
         }
         if (0x74 <= offset && 0x134 >= offset) return PinConfig[(offset - 0x74) / 4];
         if (0x154 <= offset && 0x550 >= offset) return FunctionInSelect[(offset - 0x154) / 4];
         if (0x554 <= offset && 0x614 >= offset) return FunctionOutSelect[(offset - 0x554) / 4];
         return ram.Read(offset);
-    }
-
-    /// <summary>GPIO matrix output signal of sigma-delta channel 0 (ESP-IDF soc/gpio_sig_map.h: GPIO_SD0_OUT_IDX);
-    /// channels 1 to 7 follow.</summary>
-    public const uint SigmaDeltaSignal0 = 100;
-
-    /// <summary>
-    /// The sigma-delta modulator on a pin, if the matrix routes one of its eight channels there and its clock runs
-    /// (GPIO_SIGMADELTA_MISC bit 31): the modulator's clock (80 MHz over SIGMADELTAn PRESCALE + 1, bits 8 to 15) and
-    /// its density of high bits, (DUTY + 128) / 256 with DUTY the signed byte in bits 0 to 7, as 0 to 65535.
-    /// </summary>
-    public (double Hz, int Duty)? SigmaDeltaOutput(int pin)
-    {
-        if (0 > pin || Pins <= pin || 0 == (Enable & (1ul << pin))) return null;
-        uint signal = FunctionOutSelect[pin] & 0x1FF;
-        if (SigmaDeltaSignal0 > signal || SigmaDeltaSignal0 + 8 <= signal || 0 == (ram.Read(0xF20) & (1u << 31))) return null;
-        uint config = ram.Read(0xF00 + 4 * (signal - SigmaDeltaSignal0));
-        int duty = (sbyte)(config & 0xFF);
-        return (80_000_000.0 / (((config >> 8) & 0xFF) + 1), (int)Math.Round((duty + 128) * 65535.0 / 256));
     }
 
     public override WriteEffect Write(uint offset, uint value)
@@ -505,18 +427,7 @@ public sealed partial class Gpio : EspDevice
                 else if (0x58 == offset) Status &= ~(v << 32);
                 else if (0x74 <= offset && 0x134 >= offset)
                 {
-                    int pin = (int)((offset - 0x74) / 4);
-                    PinConfig[pin] = value;
-                    // INT_ENA (bits 13 to 17) routes the pin's interrupt to a CPU; bit 13 is the one modeled.
-                    if (0 != ((value >> 13) & 1)) interruptPins |= 1ul << pin;
-                    else interruptPins &= ~(1ul << pin);
-                    routesChanged = true;
-                    ulong openDrain = 0 != (value & 4) ? openDrainPins | 1ul << pin : openDrainPins & ~(1ul << pin);
-                    if (openDrain != openDrainPins)
-                    {
-                        openDrainPins = openDrain;
-                        Resolve(1ul << pin);
-                    }
+                    Configure((int)((offset - 0x74) / 4), value);
                 }
                 else if (0x154 <= offset && 0x550 >= offset)
                 {
@@ -527,13 +438,7 @@ public sealed partial class Gpio : EspDevice
                 {
                     int pin = (int)((offset - 0x554) / 4);
                     FunctionOutSelect[pin] = value & 0xFFF;
-                    routesChanged = true;
-                    ulong signals = Matrix.SimpleOutput == OutputSignal(pin) ? signalPins & ~(1ul << pin) : signalPins | 1ul << pin;
-                    if (signals != signalPins)
-                    {
-                        signalPins = signals;
-                        Resolve(1ul << pin);
-                    }
+                    Route(pin);
                 }
                 else ram.Set(offset, value);
                 break;
@@ -554,8 +459,11 @@ public sealed partial class Gpio : EspDevice
 
     void Drive(ulong oldOutput, ulong oldEnable)
     {
-        Output = (digitalOutput & ~rtcEnable) | (rtcOutput & rtcEnable);
-        Enable = digitalEnable | rtcEnable;
+        ulong output = digitalOutput ^ (outputInverts & ~signalPins), enable = digitalEnable ^ (enableInverts & ~signalPins);
+        output = (output & ~rtcEnable) | (rtcOutput & rtcEnable);
+        enable |= rtcEnable;
+        Output = (output & ~padHold) | heldLevels;
+        Enable = (enable & ~padHold) | heldEnables;
         {
             ulong visible = Output & Enable, oldVisible = oldOutput & oldEnable;
             for (ulong diff = (visible ^ oldVisible) & PinMask; 0 != diff; diff &= diff - 1)

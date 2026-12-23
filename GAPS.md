@@ -733,7 +733,7 @@ lists with their reasons: times, counters, levels of open pins, touch readings, 
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
 and no measurement below needs wiring. Every entry changes what some program can see. S3-6, S3-7, S3-9, and
 S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
-S3-2, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, and S3-15, each with a proposed
+S3-6, S3-7, S3-10, S3-11, S3-12, and S3-15, each with a proposed
 measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** The cores follow a Feather's measured cycles, with what is left in S3-27. An interrupt is taken at the
@@ -753,9 +753,9 @@ measurement; the others follow from the manual and the headers.
   the product's or accumulator's width or more gives 0, EE.VSL.32 by 32 or more the largest or smallest word, the
   1-bit immediates of EE.SRS.ACCX and EE.SRCMB round by half of the whole register, EE.BITREV's FFT_BIT_WIDTH of 0 to
   2 means 8 to 10 bits, upd4 3 stores zeros, and LD.QR and ST.QR reach any address. LD.QR and ST.QR on flash and PSRAM
-  were not tried. GPIO_OUT is not connected to the GPIO matrix (pro_alonegpio_out0 to 7, core1_gpio_out0 to 7),
-  GPIO_IN reads `XtensaCpu.GpioIn`, which nothing drives, and SYSTEM_CPU_PERI_CLK_EN's and CPU_PERI_RST_EN's
-  DEDICATED_GPIO bits are storage, so ESP-IDF's dedicated GPIO driver runs but moves no pin. ESP-DSP's ESP32-S3
+  were not tried. GPIO_OUT and GPIO_IN, the dedicated GPIO, are on the GPIO matrix for each core as on the Feather
+  (`tools/measurements/s3_pad_logic`): a pin's level reaches GPIO_IN 5 cycles after GPIO_OUT's change, SYSTEM's
+  DEDICATED_GPIO clock and reset bits do not stop it, and GPIO_SIGn_IN_SEL does not disconnect an input. ESP-DSP's ESP32-S3
   kernels (dsps_fft2r_sc16 and _fc32, dsps_fird_s16, dspi_dotprod_s16, dsps_dp_s8, dsps_dotprod_f32, dsps_add_s16, and
   dsps_mul_s16) give the results of its ANSI C versions (`tests/XtensaPrograms/esp_dsp`), dsps_fft2r_sc16 within 16
   (the largest difference is 9; ESP-DSP's own test allows 16 between its optimized and ANSI C FFTs); ESP-NN and TFLite
@@ -856,14 +856,16 @@ measurement; the others follow from the manual and the headers.
   these levels, and while something listens to the pin their edges reach it, each at its own time: the pin's interrupt,
   PCNT, the RMT receivers, and MCPWM capture (`Gpio.Edges.cs`). A UART's RXD and I2C's SDA are read when the
   peripherals' time moves (every 64 to 512 CPU cycles, 2.1 us at most), so a UART above about 1 Mbaud can miss a start bit. GPIO_OUT's own edges reach the listeners at the time of the round in which the program made them.
-  SPI's, MCPWM's, the RMT's transmitters', and I2S's outputs drive their pins too, but for I2S's MCLK and PDM lines. The sigma-delta
-  modulator's never change a pin's level; the board takes them from the peripheral model instead. On a Feather ESP32-S3 TFT,
-  GPIO_IN read LEDC's wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's
+  SPI's, MCPWM's, the RMT's transmitters', I2S's (but for its MCLK and PDM lines), and the sigma-delta modulator's outputs
+  drive their pins too. A signal whose peripheral is not modeled has the level and output enable that a Feather ESP32-S3 TFT
+  has with nothing in use, and so do the pins' other IO MUX functions (`tools/measurements/s3_pad_logic`); SPI2's and SPI3's
+  data and chip select lines differ until their first transaction, signals 1 and 3 move with the flash, and CLK_OUT1 to 3 give
+  no clock. The output and enable inversions, FUN_IE (a pin whose input is off reads 0), both pulls at once (0), the pad holds
+  of RTC_CNTL, level interrupts (GPIO_STATUS latches them), and GPIO_PINn's enables of the CPU, NMI, and CPUSDIO interrupts
+  are the Feather's. The modulator has the chip's density of high bits (within 1 in 256), not its order of bits. GPIO_IN read
+  LEDC's wave on its pin and UART1's TX bits (tools/measurements/s3_pads). The pads start as that board's
   did at the start of an Arduino sketch (IO_MUX_GPIOn, `Esp32S3Peripherals.IoMuxAtStart`), and a pin with no pull, no
-  driver, and no outside level reads low, as its header pins did. IO_MUX is storage apart from FUN_WPU, FUN_WPD, FUN_DRV
-  (the breadboard's output resistance), and MCU_SEL on GPIO43 and 44: FUN_IE (input enable), the other pins' MCU_SEL,
-  the sleep fields, and FILTER_EN do nothing. Only GPIO_PINn's interrupt enable bit 13 (ESP-IDF's GPIO_LL_INTR_ENA)
-  acts; the NMI enable (bit 14) raises nothing, and GPIO_PCPU_NMI_INT and GPIO_CPUSDIO_INT read 0.  A Feather
+  driver, and no outside level reads low, as its header pins did. The sleep fields and FILTER_EN do nothing.  A Feather
   ESP32-S3 TFT and a XIAO ESP32C3 counted and timed their own waves as the simulator does (tests/Sketches/SignalLoop,
   tools/measurements/signal_loop): 100 edges at 1 kHz; at 100 kHz for 100 ms 9995 by PCNT and 10004 interrupts (10000 and
   10001 in the simulator); at 1 MHz for 10 ms 9989 (9999); 80 of UART1's; and the same periods and high times by the RMT, but for
@@ -918,8 +920,8 @@ measurement; the others follow from the manual and the headers.
   converters, delay modes, and line interrupt are not modeled. The
   SD/MMC host transfers at once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT,
   VERID, and HCON read the model's values where the header gives 0 (which the chip reads is unverified).
-- **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator's outputs are not pin levels
-  (S3-13): it and LEDC report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
+- **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator drives its pins (S3-13); it
+  and LEDC also report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
   symbols and the carrier (CARRIER_EFF_EN, which leaves the carrier on between frames, is not read), and report a finished
   frame as WS2812 bits to a board's own NeoPixel. The RMT's transmit channels count the APB clock over their
   DIV_CNT and ignore RMT_SYS_CONF's group clock (SCLK_SEL and SCLK_DIV_NUM), which the receive channels read; a DIV_CNT
@@ -1632,8 +1634,8 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the dedicated GPIO (S3-2),
-   the pins (S3-13), the timers (S3-12), the USB serial port (S3-15), and the clocks (S3-6); then the other S3 entries.
+1. The ESP32-S3, measured on the Feather ESP32-S3 TFT: the timers (S3-12),
+   the USB serial port (S3-15), and the clocks (S3-6); then the other S3 entries.
 2. The RP2350: the RISC-V cores (RP2350-1) and the Non-secure state (RP2350-4), then the DMA's time on the bus (RP2350-16)
    and what is left of the other RP2350 entries.
 3. The sensors and parts: what is left of the component limits.

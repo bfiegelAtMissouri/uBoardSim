@@ -326,14 +326,14 @@ public sealed class Esp32C3Peripherals
 
     public void Write32(uint address, uint value)
     {
-        // IO_MUX_GPIO0 to IO_MUX_GPIO21: the pads' pulls.
-        if (0x6000_9004 <= address && 0x6000_9058 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (Find(block, offset) is { } e)
         {
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }
         else Generic(block).Set(offset, value);
+        // IO_MUX_GPIO0 to IO_MUX_GPIO21: the pads' pulls.
+        if (0x6000_9004 <= address && 0x6000_9058 >= address) Gpio.SetPad((int)((address - 0x6000_9004) / 4), value);
     }
 
     /// <summary>The interrupt sources asserted now, one bit per source number.</summary>

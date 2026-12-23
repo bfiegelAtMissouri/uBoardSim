@@ -373,7 +373,7 @@ public sealed class FeatherEsp32S3Tft
     {
         var peripherals = Chip.Bus.Peripherals;
         return peripherals.Ledc.Output(peripherals.Gpio, pin) ?? peripherals.Mcpwm[0].Output(peripherals.Gpio, pin)
-            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, pin) ?? peripherals.Gpio.SigmaDeltaOutput(pin);
+            ?? peripherals.Mcpwm[1].Output(peripherals.Gpio, pin) ?? peripherals.SigmaDelta.Output(peripherals.Gpio, pin);
     }
 
     /// <summary>The level a GPIO drives (true high), or null if it is not an output.</summary>

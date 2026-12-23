@@ -248,15 +248,15 @@ public sealed class Esp32C6Peripherals
             WriteCpuRegister(address, value);
             return;
         }
-        // IO_MUX_GPIO0 to IO_MUX_GPIO30: the pads' pulls.
-        if (Esp32C6MemoryMap.IoMux + 0x04 <= address && Esp32C6MemoryMap.IoMux + 0x7C >= address)
-            Gpio.SetPad((int)((address - Esp32C6MemoryMap.IoMux - 0x04) / 4), value);
         uint block = (address - Base) >> 12, offset = address & 0xFFF;
         if (Find(block, offset) is { } e)
         {
             if (0 != (e.Device.Write(offset, value) & WriteEffect.SpiExecute)) SpiExecutePending = true;
         }
         else Generic(block).Set(offset, value);
+        // IO_MUX_GPIO0 to IO_MUX_GPIO30: the pads' pulls.
+        if (Esp32C6MemoryMap.IoMux + 0x04 <= address && Esp32C6MemoryMap.IoMux + 0x7C >= address)
+            Gpio.SetPad((int)((address - Esp32C6MemoryMap.IoMux - 0x04) / 4), value);
     }
 
     uint ReadCpuRegister(uint address)

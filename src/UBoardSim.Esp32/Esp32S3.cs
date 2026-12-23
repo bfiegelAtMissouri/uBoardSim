@@ -78,6 +78,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             foreach (var core in Cores) core.ForgetLines();
         };
         ConnectConsoles();
+        ConnectDedicatedGpio();
     }
 
     /// <summary>Called with each byte UART0 sends.</summary>
@@ -85,6 +86,38 @@ public sealed class Esp32S3 : IXtensaDebugTarget
 
     /// <summary>Called with each packet the USB Serial/JTAG port sends to the host.</summary>
     public event Action<byte[]>? UsbConsoleWritten;
+
+    // The matrix's signals of each core's GPIO_OUT and GPIO_IN ports (soc/gpio_sig_map.h: PRO_ALONEGPIO and CORE1_GPIO).
+    static readonly uint[][] DedicatedGpioSignals = [[221, 222, 223, 224, 225, 226, 227, 228], [129, 130, 131, 252, 253, 254, 255, 54]];
+
+    /// <summary>Puts each core's GPIO ports on the GPIO matrix. They work whether SYSTEM_CPU_PERI_CLK_EN's and
+    /// CPU_PERI_RST_EN's DEDICATED_GPIO bits are set or not, as a Feather's do (tools/measurements/s3_pad_logic).</summary>
+    void ConnectDedicatedGpio()
+    {
+        var gpio = Bus.Peripherals.Gpio;
+        for (int n = 0; Cores.Length > n; ++n)
+        {
+            var core = Cores[n];
+            uint[] signals = DedicatedGpioSignals[n];
+            for (int bit = 0; signals.Length > bit; ++bit)
+            {
+                uint mask = 1u << bit;
+                gpio.ConnectSignal(signals[bit], () => 0 != (core.ReadUser(XtensaCpu.GPIO_OUT) & mask));
+            }
+            core.GpioIn = () =>
+            {
+                uint levels = 0;
+                for (int bit = 0; signals.Length > bit; ++bit)
+                    if (gpio.MatrixSignal((int)signals[bit])) levels |= 1u << bit;
+                return levels;
+            };
+            core.GpioOutChanged = changed =>
+            {
+                for (int bit = 0; signals.Length > bit; ++bit)
+                    if (0 != (changed & 1u << bit) && gpio.Watched(signals[bit])) gpio.Report(signals[bit], 0);
+            };
+        }
+    }
 
     void ConnectConsoles()
     {
@@ -131,6 +164,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             core.InvalidateCode();
         }
         ConnectConsoles();
+        ConnectDedicatedGpio();
         ++Resets;
         Rebooted?.Invoke();
     }

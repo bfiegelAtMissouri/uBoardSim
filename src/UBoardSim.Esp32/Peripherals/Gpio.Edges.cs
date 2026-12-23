@@ -84,7 +84,7 @@ public sealed partial class Gpio
     {
         if (!routesChanged) return;
         routesChanged = false;
-        ulong listened = interruptPins, carriers = 0;
+        ulong listened = typedPins, carriers = 0;
         foreach (int signal in listeningInputs)
         {
             uint select = FunctionInSelect[signal];
@@ -119,7 +119,7 @@ public sealed partial class Gpio
         if (DrivenLevel(pin) is bool driven) return driven;
         ulong bit = 1ul << pin;
         // An open-drain output that releases the pin leaves it to the pulls, whatever GPIO_OUT holds.
-        return OpenDrain(pin) ? 0 != ((pullUp | boardPullUps | (FloatingHigh ? ~pullDown : 0)) & bit) : Level(pin);
+        return OpenDrain(pin) ? 0 != ((PullUps | boardPullUps | (FloatingHigh ? ~PullDowns : 0)) & bit) : Level(pin);
     }
 
     /// <summary>A peripheral's output signal may have changed its level, <paramref name="age"/> seconds ago.</summary>
@@ -171,13 +171,15 @@ public sealed partial class Gpio
         EdgeAge = 0;
     }
 
-    /// <summary>Sets a pin's interrupt status for an edge of its GPIO_PINn_INT_TYPE: 1 rising, 2 falling, 3 either.</summary>
+    /// <summary>Sets a pin's interrupt status for an edge of its GPIO_PINn_INT_TYPE: 1 rising, 2 falling, 3 either. The status of
+    /// a level interrupt (4 low, 5 high) stays set when its level ends.</summary>
     void NoteEdge(int pin, bool level)
     {
+        if (!InputEnabled(pin)) return;
         uint type = (PinConfig[pin] >> 7) & 7;
-        if ((level && 1 == type) || (!level && 2 == type) || 3 == type) Status |= 1ul << pin;
+        if (level ? type is 1 or 3 or 4 : type is 2 or 3 or 5) Status |= 1ul << pin;
     }
 
     /// <summary>A pin's input level, with the level a peripheral's signal gives it where something listens to it.</summary>
-    bool InterruptLevel(int pin) => 0 != (listenedPins & ~externalMask & 1ul << pin) ? 0 != (carriedLevels & 1ul << pin) : Level(pin);
+    bool InterruptLevel(int pin) => InputEnabled(pin) && (0 != (listenedPins & ~externalMask & 1ul << pin) ? 0 != (carriedLevels & 1ul << pin) : Level(pin));
 }
