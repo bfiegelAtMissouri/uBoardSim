@@ -1019,7 +1019,10 @@ measurement; the others follow from the manual and the headers.
   - LED_BUILTIN lighting while GPIO48 drives high is Arduino's convention (Blink), not checked against the schematic;
     the boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
 - **S3-26. Bluetooth LE.** `BleController` stands in for Espressif's controller. Phones reach a board through the
-  computer's own Bluetooth (`BluetoothGateway`), which on Windows has not been run. Left there: one board at a time; the
+  computer's own Bluetooth (`BluetoothGateway`), which on Windows has not been run. What it asks of Windows has
+  (`tools/windows_bluetooth_check`, on a Windows 11 PC): every service tried was allowed but Generic Access, Generic Attribute, and
+  Device Information; a phone read, wrote, and was notified; it saw the computer's name; and advertising was reported Aborted
+  without an error before it started. Left there: one board at a time; the
   computer's limits on names, advertising data, and services (README); pairing with a passkey or a bond, and what needs
   encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
   that changes when it starts again. An ESP32 board on

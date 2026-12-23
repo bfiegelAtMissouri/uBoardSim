@@ -19,6 +19,8 @@ public sealed class WindowsBluetooth : IComputerBluetooth
 {
     private const byte UnlikelyError = 0x0E, InvalidOffset = 0x07;
 
+    private static readonly TimeSpan TimeToStart = TimeSpan.FromSeconds(5);
+
     private readonly object gate = new();
     private readonly List<GattServiceProvider> providers = [];
     private readonly Dictionary<BleCharacteristic, GattLocalCharacteristic> offered = [];
@@ -80,11 +82,25 @@ public sealed class WindowsBluetooth : IComputerBluetooth
             {
                 providers.Add(provider);
             }
-            provider.AdvertisementStatusChanged += (_, change) =>
+            // Windows can report Aborted without an error just before it starts, when it advertises several services.
+            provider.AdvertisementStatusChanged += async (_, change) =>
             {
-                if (GattServiceProviderAdvertisementStatus.Aborted == change.Status)
+                if (GattServiceProviderAdvertisementStatus.Aborted != change.Status)
                 {
-                    Say($"Windows stopped advertising the service {service.Uuid} ({change.Error}).");
+                    return;
+                }
+                if (BluetoothError.Success == change.Error)
+                {
+                    await Task.Delay(TimeToStart).ConfigureAwait(false);
+                }
+                bool isOffered;
+                lock (gate)
+                {
+                    isOffered = providers.Contains(provider);
+                }
+                if (isOffered && GattServiceProviderAdvertisementStatus.Aborted == provider.AdvertisementStatus)
+                {
+                    Say($"Windows does not advertise the service {service.Uuid}, so phones may not find the board ({change.Error}).");
                 }
             };
             // Only what the board itself advertises; Windows has room for little more than one 128-bit service.
@@ -285,7 +301,7 @@ public sealed class WindowsBluetooth : IComputerBluetooth
             board = null;
             foreach (var provider in providers)
             {
-                if (GattServiceProviderAdvertisementStatus.Started == provider.AdvertisementStatus)
+                if (provider.AdvertisementStatus is GattServiceProviderAdvertisementStatus.Started or GattServiceProviderAdvertisementStatus.Aborted)
                 {
                     provider.StopAdvertising();
                 }
