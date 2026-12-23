@@ -110,7 +110,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Ssi = new Ssi(Flash);
         IoQspi = new IoQspi(Ssi);
         var sio = new Sio(Gpio, IoQspi);
-        var syscfg = new RegisterMemory((0x8, 0x1000_0000), (0x14, 0x66));
+        syscfg = new RegisterMemory((0x8, 0x1000_0000), (0x14, 0x66));
         sio.InputSyncBypass = () => syscfg.Read(0x0C);
         Bus = new Rp2040Bus(Flash, sio);
         rom.CopyTo(Bus.Rom, 0);
@@ -167,7 +167,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x4005_8000, Watchdog);
         Bus.Map(0x4005_C000, Rtc);
         Bus.Map(0x4006_0000, Rosc);
-        Bus.Map(0x4006_4000, new RegisterMemory((0x0, 0xB1), (0x4, 0x91), (0x8, 0x100)));       // VREG_AND_CHIP_RESET
+        Bus.Map(0x4006_4000, new VoltageRegulator());
         Bus.Map(0x4006_C000, new RegisterMemory((0x0, 5)));                                     // TBMAN: ASIC
         Bus.Map(0x5000_0000, Peripherals.DmaSlot);
         Bus.Map(0x5011_0000, Peripherals.UsbSlot);
@@ -309,6 +309,10 @@ public sealed class Rp2040Chip : IArmDebugTarget
         return lines;
     }
 
+    /// <summary>SYSCFG, whose PROCn_NMI_MASK (offsets 0 and 4) select the lines that assert each core's NMI.</summary>
+    RegisterMemory syscfg = null!;
+    readonly bool[] nonMaskableAsserted = new bool[2];
+
     void UpdateInterruptLines()
     {
         Bus.InterruptsDirty = false;
@@ -319,6 +323,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
             if (Gpio.Interrupt(c)) lines |= 1u << IrqIoBank0;
             if (Bus.Sio.Interrupt(c)) lines |= 1u << (IrqSioProc0 + c);
             Cores[c].SetInterruptLines(lines);
+            bool nonMaskable = 0 != (lines & syscfg[(uint)c * 4]);
+            if (nonMaskable && !nonMaskableAsserted[c]) Cores[c].RaiseNmi();
+            nonMaskableAsserted[c] = nonMaskable;
         }
     }
 
