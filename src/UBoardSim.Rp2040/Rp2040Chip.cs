@@ -38,6 +38,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// <summary>RESETS's RTC bit.</summary>
     const int ResetRtc = 15;
     const int ResetTimer = 21;
+    const int DreqXipStream = 37;
 
     public Rp2040Bus Bus { get; private set; } = null!;
     public CortexM0Plus[] Cores { get; private set; } = null!;
@@ -143,7 +144,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x4002_4000, Xosc);
         Bus.Map(0x4002_8000, PllSys);
         Bus.Map(0x4002_C000, PllUsb);
-        Bus.Map(0x4003_0000, new RegisterMemory());                                             // BUSCTRL
+        Bus.Map(0x4003_0000, Bus.Control);
         Bus.Map(0x4003_4000, Uart[0]);
         Bus.Map(0x4003_8000, Uart[1]);
         Peripherals?.Detach();
@@ -172,7 +173,9 @@ public sealed class Rp2040Chip : IArmDebugTarget
         Bus.Map(0x5011_0000, Peripherals.UsbSlot);
         Bus.Map(0x5020_0000, Peripherals.PioSlot(0));
         Bus.Map(0x5030_0000, Peripherals.PioSlot(1));
-        Bus.Map(0x5040_0000, new RegisterMemory());                                             // XIP_AUX
+        Bus.XipCache.Cycle = () => stepping ? instructionStart : SystemCycles;
+        Bus.Map(0x5040_0000, Bus.XipCache.Aux);
+        Peripherals.ChipDreqLevel = dreq => DreqXipStream == dreq && Bus.XipCache.StreamDreqReady;
         Bus.Map(0x1800_0000, Ssi);
         var cores = new CortexM0Plus[2];
         for (int c = 0; 2 > c; ++c)
@@ -329,13 +332,14 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// with the cycle the access takes effect in. For a write that the PIO blocks can see (to a PIO block, to SIO's
     /// GPIO output registers, or to IO_BANK0 or PADS_BANK0) while a state machine runs, or that can start one, it
     /// first runs the peripherals up to that cycle. A load or store of SIO takes one cycle (the core's IOPORT): a read
-    /// samples in that cycle, and a write takes effect in the next. A store to another register takes 2 cycles and
-    /// takes effect after them.</summary>
+    /// samples in that cycle, and a write takes effect in the next. A store to another register takes 2 cycles, or 4 on
+    /// the APB, and takes effect after them.</summary>
     void SynchronizeRegisters(uint address, bool write)
     {
         if (!stepping) return;
         bool sio = 0xD000_0000 == (address & 0xF000_0000);
-        ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : 2UL);
+        bool slowWrite = write && 0x4 == address >> 28;
+        ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : slowWrite ? 4UL : 2UL);
         bool pio = 0x5020_0000 == (address & 0xFFE0_0000);
         bool pins = sio ? 0x10 <= (address & 0xFFF) && 0x4C >= (address & 0xFFF)
             : 0x4001_4000 == (address & 0xFFFF_C000) || 0x4001_C000 == (address & 0xFFFF_C000);

@@ -11,7 +11,7 @@ namespace UBoardSim.Rp2040;
 /// <summary>
 /// The RP2040's address map, shared by both cores: the 16 KB boot ROM at 0, the flash through the XIP window at
 /// 0x10000000 (and its aliases to 0x13FFFFFF), XIP_CTRL and the cache's tags (<see cref="XipCache"/>), the 16 KB XIP
-/// cache as SRAM at 0x15000000, the SSI at 0x18000000, the 264 KB of SRAM (striped at 0x20000000, its four 64 KB banks
+/// cache as SRAM at 0x15000000 (mirrored through 0x15FFFFFF), the SSI at 0x18000000, the 264 KB of SRAM (striped at 0x20000000, its four 64 KB banks
 /// one after another at 0x21000000), the APB and AHB peripherals at 0x40000000 and 0x50000000 with their atomic aliases (+0x1000 XOR, +0x2000 set, +0x3000
 /// clear), and SIO at 0xD0000000, which <see cref="CoreBus"/> gives each core its own view of. An 8 or 16-bit write
 /// to a peripheral writes the byte or halfword to every lane of the word, as the hardware does. Writes to the ROM and
@@ -31,7 +31,10 @@ public sealed class Rp2040Bus
     readonly Dictionary<uint, IRpDevice> devices = [];
 
     /// <summary>XIP_CTRL and the XIP cache's tags, which count the cores' and the DMA's XIP accesses.</summary>
-    public XipCache XipCache { get; } = new();
+    public XipCache XipCache { get; }
+
+    /// <summary>BUSCTRL, whose performance counters count the cores' and the DMA's accesses.</summary>
+    public BusControl Control { get; } = new();
 
     /// <summary>A peripheral or SIO register was accessed since the chip last read the interrupt lines.</summary>
     public bool InterruptsDirty { get; set; } = true;
@@ -44,6 +47,7 @@ public sealed class Rp2040Bus
     {
         Flash = flash;
         Sio = sio;
+        XipCache = new XipCache(flash);
     }
 
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
@@ -83,9 +87,9 @@ public sealed class Rp2040Bus
             writable = false;
             return Flash.Data;
         }
-        if (0x1500_0000 <= address && 0x1500_4000 > address)
+        if (0x1500_0000 == (address & 0xFF00_0000))
         {
-            offset = (int)(address - 0x1500_0000);
+            offset = (int)(address & 0x3FFF);
             return XipSram;
         }
         if (0x5010_0000 <= address && 0x5010_1000 > address)
@@ -224,18 +228,68 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
 
     static bool InXipWindow(uint address) => 0x1000_0000 == (address & 0xFC00_0000);
 
-    /// <summary>Whether this bus is a core's, whose flash reads stall it (<see cref="TakeWaitCycles"/>); the DMA's is
+    /// <summary>Whether this bus is a core's, whose flash reads and flushes stall it (<see cref="TakeWaitCycles"/>); the DMA's is
     /// not.</summary>
     public bool StallsOnFlash { get; init; }
 
     int waitCycles;
 
-    /// <summary>Counts an access in the XIP cache when <paramref name="address"/> is in the XIP window, with its stall
-    /// when it reads the flash.</summary>
-    void CountXip(uint address)
+    /// <summary>
+    /// What an access costs and counts beyond its own cycle. An APB access waits 1 cycle to read and 2 to write
+    /// (RP2040 Datasheet, section 2.1.3: at least 3 and 4 cycles, where a zero-wait access takes 2), and a write to an
+    /// atomic alias of the UARTs, the SPI and I2C controllers, or the SSI 2 more for the read-modify-write (section 2.1.2). An
+    /// access to the XIP window is counted in the XIP cache, with its stall when it reads the flash or meets a flush.
+    /// </summary>
+    void Account(uint address, bool write)
     {
-        if (InXipWindow(address) && bus.XipCache.Access(address) && StallsOnFlash) waitCycles += XipCache.MissCycles;
+        switch (address >> 28)
+        {
+            case 0x4:
+                waitCycles += write ? 2 : 1;
+                if (write && 0x4003_4000 <= address && 0x4004_C000 > address && 0 != (address & 0x3000)) waitCycles += 2;
+                break;
+            case 0x1:
+                AccountXip(address, write);
+                break;
+        }
+        if (bus.Control.Counting && Port(address) is BusPort port) bus.Control.Count(port);
     }
+
+    void AccountXip(uint address, bool write)
+    {
+        const uint sram = 0x15, xipControl = 0x14, ssi = 0x18, flushOffset = 0x04;
+        if (InXipWindow(address))
+        {
+            if (write)
+            {
+                if (!bus.XipCache.WriteAccess(address)) throw new ArmBusException(address, true);
+                return;
+            }
+            if (StallsOnFlash) waitCycles += bus.XipCache.FlushWaitCycles;
+            if (bus.XipCache.Access(address) && StallsOnFlash) waitCycles += XipCache.MissCycles;
+            return;
+        }
+        switch (address >> 24)
+        {
+            case sram when !bus.XipCache.SramAccessible: throw new ArmBusException(address, write);
+            case xipControl when !write && flushOffset == (address & 0xFFF): waitCycles += bus.XipCache.FlushWaitCycles; break;
+            case ssi when write && 0 != (address & 0x3000): waitCycles += 2; break;
+        }
+    }
+
+    /// <summary>The crossbar port an address is behind, or null for SIO and addresses with nothing there.</summary>
+    static BusPort? Port(uint address) => (address >> 24) switch
+    {
+        0x00 => BusPort.Rom,
+        >= 0x10 and <= 0x18 => BusPort.Xip,
+        0x20 when 0x2004_0000 > address => BusPort.Sram0 - (int)((address >> 2) & 3),
+        0x20 => 0x2004_1000 > address ? BusPort.Sram4 : BusPort.Sram5,
+        0x21 => 0x2104_0000 > address ? BusPort.Sram0 - (int)((address >> 16) & 3)
+            : 0x2104_1000 > address ? BusPort.Sram4 : BusPort.Sram5,
+        0x40 => BusPort.Apb,
+        0x50 => BusPort.FastPeripherals,
+        _ => null,
+    };
 
     public int TakeWaitCycles()
     {
@@ -247,39 +301,42 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
     public byte Read8(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, false);
-        CountXip(address);
+        Account(address, false);
         return bus.Read8(core, address);
     }
 
     public ushort Read16(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, false);
-        CountXip(address);
+        Account(address, false);
         return bus.Read16(core, address);
     }
 
     public uint Read32(uint address)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, false);
-        CountXip(address);
+        Account(address, false);
         return bus.Read32(core, address);
     }
 
     public void Write8(uint address, byte value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 1, true);
+        Account(address, true);
         bus.Write8(core, address, value);
     }
 
     public void Write16(uint address, ushort value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 2, true);
+        Account(address, true);
         bus.Write16(core, address, value);
     }
 
     public void Write32(uint address, uint value)
     {
         if (Watcher is { HasWatches: true }) Watcher.Accessed(core, address, 4, true);
+        Account(address, true);
         bus.Write32(core, address, value);
     }
 
@@ -295,9 +352,9 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
     {
         bool sequential = lastFetch + 2 == address;
         bool sameWord = sequential && 0 != (address & 2);
-        if (!sequential && 0 != (lastFetch & 2)) CountXip(lastFetch + 2);
+        if (!sequential && 0 != (lastFetch & 2)) Account(lastFetch + 2, false);
         lastFetch = address;
-        if (!sameWord) CountXip(address);
+        if (!sameWord) Account(address, false);
         return bus.Read16(core, address);
     }
 }
