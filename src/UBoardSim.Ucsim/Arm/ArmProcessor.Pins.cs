@@ -47,16 +47,16 @@ public sealed partial class ArmProcessor
     {
         while (0 < pending && chip.ResetCount == resets)
         {
-            uint ticks = Rp2040Internals.ReadSystemRegister(chip.Cores[0], Rp2040Peripherals.SysTickCurrent);
+            uint ticks = chip.Cores[0].ReadSystemRegister(Rp2040Peripherals.SysTickCurrent);
             chip.OutsideDeadlinePicoseconds = chip.TimePicoseconds + Math.Min(pending, Math.Max(1, untilDeadline));
             pending -= Math.Min(pending, chip.RunRound());
             MarkTime();
-            ticks = ticks - Rp2040Internals.ReadSystemRegister(chip.Cores[0], Rp2040Peripherals.SysTickCurrent) & TickCounterMask;
+            ticks = ticks - chip.Cores[0].ReadSystemRegister(Rp2040Peripherals.SysTickCurrent) & TickCounterMask;
             if (0 != ticks) core.CountSysTickReference(ticks);
             if (0 < pending) UpdateDeadline();
         }
         UpdateDeadline();
-        core.SetInterruptLines(Rp2040Internals.PeripheralInterruptLines(chip)
+        core.SetInterruptLines(chip.SharedInterruptLines()
             | (chip.Gpio.Interrupt(0) ? 1u << Rp2040.Rp2040Chip.IrqIoBank0 : 0) | (chip.Bus.Sio.Interrupt(0) ? 1u << Rp2040.Rp2040Chip.IrqSioProc0 : 0));
     }
 

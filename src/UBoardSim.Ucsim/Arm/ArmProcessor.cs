@@ -265,8 +265,8 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
         resets = chip.ResetCount;
         coreResetRequested = false;
         // The chip's own core 0 counts the ticks of SysTick's reference clock for this one.
-        Rp2040Internals.WriteSystemRegister(chip.Cores[0], Rp2040Peripherals.SysTickReload, TickCounterMask);
-        Rp2040Internals.WriteSystemRegister(chip.Cores[0], Rp2040Peripherals.SysTickControl, 1);
+        chip.Cores[0].WriteSystemRegister(Rp2040Peripherals.SysTickReload, TickCounterMask);
+        chip.Cores[0].WriteSystemRegister(Rp2040Peripherals.SysTickControl, 1);
         chip.Bus.Write32(0, Rp2040Peripherals.Resets, startsInReset ? ~NeededBlocks : 0);
         foreach (var (address, value) in StartUpSettings) chip.Bus.Write32(0, address, value);
         const uint InputEnable = 1 << 6, Clear = 0x3000;
@@ -618,7 +618,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
 
     /// <summary>Whether an interrupt can still come: one is enabled, SysTick's or a peripheral's.</summary>
     private bool CanBeInterrupted =>
-        0 != Rp2040Internals.ReadSystemRegister(core, Rp2040Peripherals.InterruptEnable) || 3 == (Rp2040Internals.SysTickControl(core) & 3);
+        0 != core.ReadSystemRegister(Rp2040Peripherals.InterruptEnable) || 3 == (core.SysTickControl & 3);
 
     /// <summary>Whether the program does nothing more: it is in a loop of one instruction, or waits, and no interrupt can come.
     /// After main returns none can.</summary>
@@ -697,8 +697,8 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
 
     private uint ReadQuietly(uint address)
     {
-        if (Rp2040Peripherals.SysTickControl == address) return Rp2040Internals.SysTickControl(core);
-        if (Rp2040Peripherals.SystemControlLow <= address && Rp2040Peripherals.SystemControlHigh > address) return Rp2040Internals.ReadSystemRegister(core, address);
+        if (Rp2040Peripherals.SysTickControl == address) return core.SysTickControl;
+        if (Rp2040Peripherals.SystemControlLow <= address && Rp2040Peripherals.SystemControlHigh > address) return core.ReadSystemRegister(address);
         return Rp2040Peripherals.ReadingChanges(address) ? 0 : chip.Bus.Read32(0, address);
     }
 
@@ -724,7 +724,7 @@ public sealed partial class ArmProcessor : Gnu32Processor<ArmProcessor>, IProces
 
     private void WriteWord(uint address, uint value)
     {
-        if (Rp2040Peripherals.SystemControlLow <= address && Rp2040Peripherals.SystemControlHigh > address) Rp2040Internals.WriteSystemRegister(core, address, value);
+        if (Rp2040Peripherals.SystemControlLow <= address && Rp2040Peripherals.SystemControlHigh > address) core.WriteSystemRegister(address, value);
         else chip.Bus.Write32(0, address, value);
     }
 

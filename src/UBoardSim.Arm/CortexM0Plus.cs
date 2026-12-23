@@ -83,6 +83,9 @@ public sealed partial class CortexM0Plus
 
     uint sysTickControl, sysTickReload, sysTickCurrent;
 
+    /// <summary>SYST_CSR, whose COUNTFLAG a read as the program's would clear.</summary>
+    public uint SysTickControl => sysTickControl;
+
     /// <summary>Cycles the core has run.</summary>
     public ulong Cycles { get; private set; }
 
@@ -482,27 +485,27 @@ public sealed partial class CortexM0Plus
     {
         accessAddress = address;
         if (0 != (address & 3)) throw new ArmBusException(address);
-        return InScs(address) ? ReadScs(address) : bus.Read32(address);
+        return InScs(address) ? ReadSystemRegister(address) : bus.Read32(address);
     }
 
     uint Load16(uint address)
     {
         accessAddress = address;
         if (0 != (address & 1)) throw new ArmBusException(address);
-        return InScs(address) ? (ReadScs(address & ~3u) >> (int)(8 * (address & 2))) & 0xFFFF : bus.Read16(address);
+        return InScs(address) ? (ReadSystemRegister(address & ~3u) >> (int)(8 * (address & 2))) & 0xFFFF : bus.Read16(address);
     }
 
     uint Load8(uint address)
     {
         accessAddress = address;
-        return InScs(address) ? (ReadScs(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF : bus.Read8(address);
+        return InScs(address) ? (ReadSystemRegister(address & ~3u) >> (int)(8 * (address & 3))) & 0xFF : bus.Read8(address);
     }
 
     void Store32(uint address, uint value)
     {
         accessAddress = address;
         if (0 != (address & 3)) throw new ArmBusException(address, true);
-        if (InScs(address)) WriteScs(address, value);
+        if (InScs(address)) WriteSystemRegister(address, value);
         else bus.Write32(address, value);
     }
 
@@ -527,14 +530,15 @@ public sealed partial class CortexM0Plus
     {
         int shift = (int)(8 * (address & 3));
         uint word = address & ~3u;
-        uint old = 0xE000_E400 <= word && 0xE000_E41C >= word || 0xE000_ED1C == word || 0xE000_ED20 == word ? ReadScs(word) : 0;
-        WriteScs(word, (old & ~(mask << shift)) | ((value & mask) << shift));
+        uint old = 0xE000_E400 <= word && 0xE000_E41C >= word || 0xE000_ED1C == word || 0xE000_ED20 == word ? ReadSystemRegister(word) : 0;
+        WriteSystemRegister(word, (old & ~(mask << shift)) | ((value & mask) << shift));
     }
 
     uint PriorityWord(int first) =>
         (uint)(priority[first] | priority[first + 1] << 8 | priority[first + 2] << 16 | priority[first + 3] << 24);
 
-    uint ReadScs(uint address)
+    /// <summary>Reads a register of the System Control Space (0xE000E000 to 0xE000EFFF) as the program does.</summary>
+    public uint ReadSystemRegister(uint address)
     {
         uint offset = address - ScsLow;
         switch (offset)
@@ -583,7 +587,8 @@ public sealed partial class CortexM0Plus
         return bits;
     }
 
-    void WriteScs(uint address, uint value)
+    /// <summary>Writes a register of the System Control Space as the program does.</summary>
+    public void WriteSystemRegister(uint address, uint value)
     {
         uint offset = address - ScsLow;
         switch (offset)

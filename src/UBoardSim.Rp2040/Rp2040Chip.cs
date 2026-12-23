@@ -286,7 +286,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
     }
 
     /// <summary>The interrupt lines both cores see.</summary>
-    uint SharedInterruptLines()
+    public uint SharedInterruptLines()
     {
         uint lines = Timer.InterruptLines;
         if (Uart[0].Interrupt) lines |= 1u << IrqUart0;
