@@ -105,7 +105,7 @@ public class Drv2605Tests
         Assert.Equal(1, ReadRegister(chip, 0x0C));
         Assert.True(chip.Playing);
         double length = Drv2605.EffectSeconds(1);
-        Assert.Equal(0.050, length, 1e-9);
+        Assert.Equal(0.0685, length, 0.001);
         Assert.Equal(1.0 + length, chip.NextChange!.Value, 1e-9);
         clock.Now = 1.0 + length / 2;
         Assert.Equal(1.0, chip.DriveLevel);                // driven during the click
@@ -131,24 +131,25 @@ public class Drv2605Tests
         var clock = new Clock();
         var chip = new Drv2605(() => clock.Now);
         Begin(chip);
-        // Strong click 30 % (3), a 100 ms wait, Buzz 1 (47, 300 ms), then a ramp up from 0 to 100 % (82, long).
-        Write(chip, 0x04, 3, 0x80 | 10, 47, 82, 0);
+        // Strong click 30 % (3), a 100 ms wait, Buzz 1 (47, 200 ms), then a ramp down from 100 % (77, 1 s).
+        Write(chip, 0x04, 3, 0x80 | 10, 47, 77, 0);
         Write(chip, 0x0C, 1);
-        double end = 0.050 + 0.100 + 0.300 + 1.000;
-        Assert.Equal(end, Drv2605.EffectSeconds(3) + 0.100 + Drv2605.EffectSeconds(47) + Drv2605.EffectSeconds(82),
-            1e-9);
+        const double Tick = Drv2605.TickSeconds;           // 5 ms by the chip's clock
+        const double Wait = 14 * Tick, Buzz = Wait + 20 * Tick, Ramp = Buzz + 40 * Tick, End = Ramp + 200 * Tick;
         clock.Now = 0.025;
         Assert.Equal(0.3, chip.DriveLevel, 1e-9);
         clock.Now = 0.100;
         Assert.Equal(0, chip.DriveLevel);                  // the wait
         Assert.Equal(1, ReadRegister(chip, 0x0C));
-        clock.Now = 0.300;
+        clock.Now = Buzz + 0.010;
         Assert.Equal(1.0, chip.DriveLevel);                // the buzz
-        clock.Now = 0.450 + 0.500;
-        Assert.Equal(0.5, chip.DriveLevel, 1e-9);          // halfway up the ramp
+        clock.Now = Ramp + 100 * Tick;
+        Assert.Equal(0.5, chip.DriveLevel, 1e-9);          // halfway down the ramp
         // While a ramp plays, the next change is a ramp step away.
         Assert.Equal(clock.Now + Drv2605.RampStepSeconds, chip.NextChange!.Value, 1e-9);
-        clock.Now = end + 0.001;
+        clock.Now = End - 0.001;
+        Assert.Equal(1, ReadRegister(chip, 0x0C));
+        clock.Now = End + 0.001;
         Assert.Equal(0, ReadRegister(chip, 0x0C));
 
         // With the empty library, the sequence ends at once.
@@ -215,7 +216,7 @@ public class Drv2605Tests
         var clock = new Clock();
         var chip = new Drv2605(() => clock.Now);
         Begin(chip);
-        Write(chip, 0x04, 14, 0);                          // Strong Buzz, 400 ms
+        Write(chip, 0x04, 14, 0);                          // Strong Buzz, 200 ms
         Write(chip, 0x01, 0x01);                           // external trigger, edge
         chip.SetTrigger(true);
         clock.Now = 0.1;
@@ -230,7 +231,7 @@ public class Drv2605Tests
         Write(chip, 0x01, 0x02);                           // external trigger, level
         clock.Now = 1.0;
         chip.SetTrigger(true);
-        clock.Now = 1.2;
+        clock.Now = 1.1;
         Assert.Equal(1.0, chip.DriveLevel);
         Assert.Equal(1, ReadRegister(chip, 0x0C));
         chip.SetTrigger(false);                            // a falling edge cancels it
@@ -241,22 +242,30 @@ public class Drv2605Tests
         clock.Now = 2.0;
         Write(chip, 0x0C, 1);
         Assert.Equal(1, ReadRegister(chip, 0x0C));
-        clock.Now = 2.0 + 0.5 + 0.001;                     // AUTO_CAL_TIME 2 at reset
+        clock.Now = 2.0 + 0.705 + 0.001;                   // AUTO_CAL_TIME 2 at reset
         Assert.Equal(0, ReadRegister(chip, 0x0C));
         Assert.Equal(0, ReadRegister(chip, 0x00) & 0x08);  // DIAG_RESULT: passed
     }
 
-    [Fact(DisplayName = "DRV2605L: the effects list's strengths and approximate durations")]
+    [Fact(DisplayName = "DRV2605L: the effects list's strengths, and each library's times as measured on Adafruit's breakout")]
     public void EffectTable()
     {
-        Assert.Equal(0.750, Drv2605.EffectSeconds(15), 1e-9);   // 750 ms Alert
-        Assert.Equal(1.000, Drv2605.EffectSeconds(16), 1e-9);   // 1000 ms Alert
+        // The times GO read 1, in ms, less the 0.7 ms that polling it adds: tools/measurements/feather_i2c_boards/measured_drv2605l_go.txt.
+        foreach (var (library, effect, measured) in new[]
+                 {
+                     (1, 1, 69.2), (1, 14, 196.6), (1, 15, 734.8), (1, 16, 979.8), (1, 47, 196.4), (1, 58, 490.3), (1, 70, 1468.8),
+                     (1, 81, 196.5), (1, 118, 9783.8), (2, 1, 59.7), (3, 1, 64.5), (4, 1, 79.0), (5, 58, 505.0), (7, 52, 480.9), (7, 112, 715.0),
+                 })
+            Assert.Equal(measured - 0.7, 1000 * Drv2605.EffectSeconds(effect, library), 1.5);
+        var triple = Drv2605.Effect(12);                        // Triple Click 100 %: three pulses, two pauses
+        Assert.Equal(5, triple.Count);
+        Assert.Equal(Drv2605.EffectSeconds(12), triple.Sum(piece => piece.Seconds), 1e-9);
         Assert.Equal(0.6, Drv2605.Effect(2)[0].From, 1e-9);     // Strong Click 60 %
         Assert.Equal(0.1, Drv2605.Effect(69)[0].From, 1e-9);    // Transition Hum 6, 10 %
         var down = Drv2605.Effect(70)[0];                       // Ramp Down Long Smooth 1, 100 to 0 %
-        Assert.Equal((1.0, 1.0, 0.0), (down.Seconds, down.From, down.To));
+        Assert.Equal((Math.Round(300 * Drv2605.TickSeconds, 9), 1.0, 0.0), (Math.Round(down.Seconds, 9), down.From, down.To));
         var up = Drv2605.Effect(117)[0];                        // Ramp Up Short Sharp 2, 0 to 50 %
-        Assert.Equal((0.25, 0.0, 0.5), (up.Seconds, up.From, up.To));
+        Assert.Equal((Math.Round(40 * Drv2605.TickSeconds, 9), 0.0, 0.5), (Math.Round(up.Seconds, 9), up.From, up.To));
         Assert.Equal(0.1, Drv2605.Effect(123)[0].From, 1e-9);   // Smooth Hum 5, 10 %
         Assert.Empty(Drv2605.Effect(124));
         for (int effect = 1; 123 >= effect; ++effect) Assert.True(0 < Drv2605.EffectSeconds(effect));

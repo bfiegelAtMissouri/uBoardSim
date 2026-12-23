@@ -190,9 +190,10 @@ which a simulator can provide in place of a hardware debugger.
   debugger"). Missing: the callers of the function that is stopped, stepping into the student's other modules and
   Adafruit's libraries, changing a variable, expressions in Watch, variables from a block that has ended, conditional
   breakpoints, and the Feather's own window.
-- **D6. Espressif chips while halted.** A halt stops the cores and their cycle counters (CCOUNT, and the ESP32-C3's
-  mpccr), and the peripherals run on; whether CCOUNT counts while an Xtensa core is halted for debugging, and whether
-  mpccr counts while the ESP32-C3's core is halted, are not established. Espressif's OpenOCD also enables the
+- **D6. Espressif chips while halted.** A halt stops the cores; the system timer's units stop too when the program has set
+  their stall bits, as ESP-IDF does, the other peripherals run on, and the RISC-V chips' mpccr goes on, as measured on an ESP32-C3
+  and an ESP32-C6 over their USB JTAG (`tools/measurements/halted_chips`). The Xtensa chips' CCOUNT stops here; whether a real one's
+  does was not measured. Espressif's OpenOCD also enables the
   ESP32-S2's, ESP32-S3's, and ESP32-C3's super watchdog auto-feed at a halt; the simulator has no super watchdog. A
   step can enter an interrupt handler. GDB's `load` does not program the flash. The ESP32-C3's debug mode CSRs (dcsr,
   dpc, dscratch) are not in its target description, since the core does not have them.
@@ -1643,8 +1644,8 @@ them reach the classes.
 
 ## Limits within existing parts
 
-C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the standard-particle values), and C35
-(the interrupt pin) change what a program sees; the others change only analog accuracy or appearance.
+C1, C7 (reads), C9, C10, C12 (INT), C16, and C34 (the standard-particle values)
+change what a program sees; the others change only analog accuracy or appearance.
 
 | ID | Part | Not modeled |
 | --- | --- | --- |
@@ -1680,9 +1681,9 @@ C1, C7 (reads), C9, C10, C12 (INT), C16, C33 (how long GO stays set), C34 (the s
 | C30 | DLC32 machine axes | Acceleration limits and switch bounce |
 | C31 | DLC32 | The touch screen |
 | C32 | NE555, NE556 | The HIGH output's fall with load current: it is VCC less 1.5 V behind 10 Ω, which gives 3.45 V while an LED and 330 Ω hang on the output at VCC = 5 V, and 2.5 V at 100 mA (the datasheet gives only VOH at 100 mA: 2.75 V minimum, 3.3 V typical). That is below a CD4000 input's guaranteed VIH of 3.5 V (70 % of VDD), the margin the Lab 2 instructor sheet names on the bench (NE555 HIGH about 3.3 to 4 V); CMOS inputs switch from 0.45 to 0.55 of the supply in the simulator, a typical chip's switching point, so the Lab 2 and Lab 6 examples count and shift as the bench boards do. The datasheet's curve of HIGH-level output drop against current is unverified. |
-| C33 | DRV2605L haptic driver | The exact ROM waveforms: each effect is its strength from the datasheet's effects list (SLOS854 12.1.2) held, or ramped, for an approximate duration that is not verified against the chip (the datasheet gives none except effects 15 and 16, 750 ms and 1000 ms): clicks 50 ms, sharp clicks and ticks 30 ms, soft bumps 100 ms, multiple clicks 50 ms to 150 ms apart, buzzes and hums 200 ms to 500 ms, ramps 250 ms, 500 ms, or 1000 ms, effect 118 5 s; the differences between libraries A to F and the LRA library (rated and overdrive voltage, rise and brake times, Table 1); overdrive, braking, and the time offset registers (0x0D to 0x10); closed-loop back-EMF control, LRA resonance tracking and LRA_PERIOD, and the motor's own spin-up and spin-down; auto-calibration results (it passes after an approximate 150 ms to 1000 ms by AUTO_CAL_TIME and leaves A_CAL_COMP and A_CAL_BEMF unchanged) and diagnostics (pass after about 100 ms); audio-to-vibe; RATED_VOLTAGE and OD_CLAMP scaling (full scale is VIN); negative signed RTP values (braking, shown as no drive); the PWM input's filtering (OUT+ follows IN at once); VBAT; over-temperature and over-current flags; the OTP memory |
-| C34 | PMSA003I air quality sensor | The sensor's correction between standard-particle (CF=1) and environment concentrations (both read the values set), its once-a-second frame update, a new start after its supply is switched off and on during a run, why a real one's messages fail (3.6 % of the reads of the one measured with five other boards on its cables, whatever they did, and 1.4 % alone, with no dependence on the bus speed or its update; the sensor takes up to 100 mA at 5 V, which its board's charge pump makes from VIN, so about twice that at 3.3 V: a supply of its own was not tried; tools/measurements/feather_i2c_boards; they are simulated only when chosen), the counts' relation to the concentrations (each is set on its own), the version and error byte (0), the SET and RESET pins, the fan, and how its readings settle after power-up |
-| C35 | LTR-390UV light and UV sensor | Noise; the window factor; the light sensor's spectral response (lux and UV index are set directly); the interrupt pin and thresholds (stored only); the measurement timing beyond the datasheet's conversion times and rates; the software reset's missing acknowledge comes from Adafruit's Arduino driver's note, not the datasheet |
+| C33 | DRV2605L haptic driver | The exact ROM waveforms: each effect is its strength from the datasheet's effects list (SLOS854 12.1.2), held, ramped, or in pulses whose proportions are a guess, for the time that Adafruit's breakout takes (tools/measurements/feather_i2c_boards; libraries 1 to 5 and 7); the libraries' rated and overdrive voltages and rise and brake times (Table 1), and library 6's times (for LRAs); overdrive, braking, and the time offset registers (0x0D to 0x10); closed-loop back-EMF control, LRA resonance tracking and LRA_PERIOD, and the motor's own spin-up and spin-down; auto-calibration's results (it passes and leaves A_CAL_COMP and A_CAL_BEMF unchanged) and diagnostics' (which pass); a library written while an effect plays, which the chip does not take; audio-to-vibe; RATED_VOLTAGE and OD_CLAMP scaling (full scale is VIN); negative signed RTP values (braking, shown as no drive); the PWM input's filtering (OUT+ follows IN at once); VBAT; over-temperature and over-current flags; the OTP memory |
+| C34 | PMSA003I air quality sensor | The sensor's correction between standard-particle (CF=1) and environment concentrations (both read the values set; a real one's were equal up to 4 µg/m³, the most there was to measure), a new start after its supply is switched off and on during a run, why a real one's messages fail (3.6 % of the reads of the one measured with five other boards on its cables, whatever they did, and 1.4 % alone, with no dependence on the bus speed or its update; the sensor takes up to 100 mA at 5 V, which its board's charge pump makes from VIN, so about twice that at 3.3 V: a supply of its own was not tried; tools/measurements/feather_i2c_boards; they are simulated only when chosen), the counts' relation to the concentrations (each is set on its own), the SET and RESET pins, the fan, and how its readings settle after power-up |
+| C35 | LTR-390UV light and UV sensor | Noise; the window factor; the light sensor's spectral response (lux and UV index are set directly); INT's strength when low; the registers the data sheet does not describe (0x01 to 0x03, 0x1B to 0x20, 0x27 to 0x2E), which read their reset values and keep nothing: writing them moved a real one to address 0x52 |
 
 ## Order of work
 

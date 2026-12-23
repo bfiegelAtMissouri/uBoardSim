@@ -25,10 +25,22 @@ public sealed class Systimer : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Systimer;
 
+    /// <summary>The cores a debugger holds halted, a bit each. A unit whose stall bit for one of them is set stands still, as on an
+    /// ESP32-C3 and an ESP32-C6 (tools/measurements/halted_chips), so time in the program does not pass at a breakpoint.</summary>
+    public uint HaltedCores { get; set; }
+
+    bool Counts(int u)
+    {
+        // UNIT0_CORE0_STALL_EN is bit 28, UNIT0_CORE1's 27, UNIT1_CORE0's 26, and UNIT1_CORE1's 25.
+        int stallCore0 = 28 - 2 * u;
+        return 0 != (conf & (1u << (30 - u))) && !(0 != (HaltedCores & 1) && 0 != (conf & (1u << stallCore0)))
+            && !(0 != (HaltedCores & 2) && 0 != (conf & (1u << (stallCore0 - 1))));
+    }
+
     public override void Tick(ulong ticks)
     {
         for (int u = 0; 2 > u; ++u)
-            if (0 != (conf & (1u << (30 - u)))) unit[u] = (unit[u] + ticks) & UnitMask;
+            if (Counts(u)) unit[u] = (unit[u] + ticks) & UnitMask;
         for (int t = 0; 3 > t; ++t)
         {
             if (0 == (conf & (1u << (24 - t)))) continue;
@@ -60,7 +72,7 @@ public sealed class Systimer : EspDevice
             {
                 if (0 == (conf & (1u << (24 - t)))) continue;
                 int u = (int)(targetConf[t] >> 31);
-                if (0 == (conf & (1u << (30 - u)))) continue;
+                if (!Counts(u)) continue;
                 ulong now = unit[u];
                 ulong ticks;
                 if (0 != (targetConf[t] & (1u << 30)))

@@ -41,6 +41,9 @@ public sealed class Esp32C3 : IRiscVDebugTarget
     /// <summary>The core cycles counted while the core waited in WFI with no interrupt to take.</summary>
     ulong idleCycles;
 
+    // The cycles a debugger held the core halted, which mpccr counts, as on the chip (tools/measurements/halted_chips).
+    ulong haltedCycles;
+
     ulong referenceRemainder;
 
     /// <summary>The reference ticks <paramref name="cpuCycles"/> CPU cycles take at the current CPU clock.</summary>
@@ -84,7 +87,7 @@ public sealed class Esp32C3 : IRiscVDebugTarget
 
     void ConnectCache() => Bus.Peripherals.Extmem.Invalidated = timing.Clear;
 
-    Esp32C3CoreCsrs NewCsrs() => new(() => Core.Cycles - idleCycles);
+    Esp32C3CoreCsrs NewCsrs() => new(() => Core.Cycles - idleCycles + haltedCycles);
 
     /// <summary>Called with each byte UART0 sends.</summary>
     public event Action<byte>? ConsoleWritten;
@@ -194,6 +197,7 @@ public sealed class Esp32C3 : IRiscVDebugTarget
         bool debugging = Execution.Attached;
         if (debugging || Core.Bus is RiscVWatchingBus) RiscVDebugSupport.UpdateWatching(debugCores, Execution);
         bool halted = Execution.Halted;
+        Bus.Peripherals.Systimer.HaltedCores = halted ? 1u : 0;
         if (Bus.InterruptsDirty) UpdateInterruptLines();
         bool sleeping = Bus.Peripherals.Rtc.Sleeping;
         ulong cycles;
@@ -203,11 +207,12 @@ public sealed class Esp32C3 : IRiscVDebugTarget
             if (Bus.Peripherals.CyclesUntilDeadline() is ulong deadline) chunk = Math.Clamp(deadline, 1, IdleChunk);
             if (0 < scheduled.Count && scheduled.Peek().At > Cycles) chunk = Math.Min(chunk, scheduled.Peek().At - Cycles);
             cycles = chunk;
-            // A sleeping chip's core, and a halted core, do not count cycles.
-            if (!sleeping && !halted)
+            // A sleeping chip's core does not count cycles.
+            if (!sleeping)
             {
                 ulong cpuCycles = Math.Max(1, chunk * Bus.Peripherals.CpuHz / Esp32C3Peripherals.ReferenceHz);
-                idleCycles += (ulong)Core.SkipWait((int)cpuCycles);
+                if (halted) haltedCycles += cpuCycles;
+                else idleCycles += (ulong)Core.SkipWait((int)cpuCycles);
             }
         }
         else
@@ -247,8 +252,8 @@ public sealed class Esp32C3 : IRiscVDebugTarget
     }
 
     /// <summary>A debugger's control of the core: breakpoints, watchpoints, steps, and halts. While the core is halted,
-    /// <see cref="RunRound"/> does not run it and its cycle counter stands still, while time and the peripherals go
-    /// on. A halt ends the turn it happens in.</summary>
+    /// <see cref="RunRound"/> does not run it, while time and the peripherals go on, but for the system timer
+    /// (<see cref="Systimer.HaltedCores"/>). A halt ends the turn it happens in.</summary>
     public CoreExecutionControl Execution { get; }
 
     IReadOnlyList<RiscVCpu> IRiscVDebugTarget.DebugCores => debugCores;

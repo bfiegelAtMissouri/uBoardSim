@@ -252,7 +252,8 @@ public sealed partial class CircuitSimulation
             case "ltr390":
             {
                 var sensor = new Ltr390(() => Time);
-                AddI2cModule(part, sensor, "VIN", "GND");
+                var powered = AddI2cModule(part, sensor, "VIN", "GND");
+                if (IsWired(new PinRef(part.Id, "INT"))) WireInterrupt(sensor, powered, N("VIN"), Network.Add(new Driver(N("INT"))));
                 behaviors[part.Id] = new SensorControls(spec, part, values =>
                 {
                     sensor.Lux = values[0];
@@ -405,6 +406,37 @@ public sealed partial class CircuitSimulation
         bool Powered() => 1.8 <= supply.Volts - ground.Volts;
         wireDevices.Add(new WireI2cSlave(Network, sda, scl, device, Powered));
         return Powered;
+    }
+
+    /// <summary>Puts the LTR-390's open-drain INT on its net, with the breakout's 10 kΩ to its 3.3 V regulator.</summary>
+    private void WireInterrupt(Ltr390 sensor, Func<bool> powered, Node supply, Driver pin)
+    {
+        const double PullUpOhms = 10_000, LowOhms = 50, RegulatorVolts = 3.3;
+        (bool Low, bool Powered)? applied = null;
+        double due = double.PositiveInfinity;
+        void Apply()
+        {
+            (bool, bool) state = (sensor.InterruptLow, powered());
+            if (applied != state)
+            {
+                applied = state;
+                if (!state.Item2) pin.Release();
+                else if (state.Item1) pin.Drive(0, LowOhms);
+                else pin.Drive(Math.Min(RegulatorVolts, supply.Volts), PullUpOhms);
+            }
+            if (due == sensor.NextMeasurement || double.IsPositiveInfinity(sensor.NextMeasurement))
+            {
+                return;
+            }
+            double at = due = sensor.NextMeasurement;
+            After(at - Time, () =>
+            {
+                if (at == due) sensor.Update();
+            });
+        }
+        sensor.Changed += Apply;
+        supply.Changed += _ => Apply();
+        analogUpdates.Add(Apply);
     }
 
     /// <summary>An LED color's forward voltage, as for the LED part.</summary>

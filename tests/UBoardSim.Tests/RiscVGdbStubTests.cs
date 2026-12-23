@@ -275,7 +275,7 @@ public class RiscVGdbStubTests
         Assert.Equal(0u, chip.Bus.Read32(0x6000_8090) & (1u << 31));
     }
 
-    [Fact(DisplayName = "RISC-V GDB: while the core is halted, time goes on and the cycle counter (mpccr) stands still")]
+    [Fact(DisplayName = "RISC-V GDB: while the core is halted, the cycle counter (mpccr) goes on, and a system timer unit does unless its stall bit is set, as on a XIAO ESP32C3")]
     public void HaltedTime()
     {
         var (chip, stub) = Attached();
@@ -285,10 +285,23 @@ public class RiscVGdbStubTests
         RunToStop(chip, stub);
         string count = stub.Handle($"p{Csr(0x7E2)}")!;
         Assert.NotEqual(Hex32(0), count);
+        const uint Configuration = 0x6002_3000, Latch = 0x6002_3004, Low = 0x6002_3044, UnitOn = 1u << 30, StallUnit = 1u << 28;
+        uint Unit()
+        {
+            chip.Bus.Write32(Latch, 1u << 30);
+            return chip.Bus.Read32(Low);
+        }
+        chip.Bus.Write32(Configuration, UnitOn);
+        uint timer = Unit();
         ulong cycles = chip.Cycles;
-        Assert.True(0 < chip.RunRound());
+        for (int round = 0; 50 > round; ++round) Assert.True(0 < chip.RunRound());
         Assert.True(cycles < chip.Cycles);
-        Assert.Equal(count, stub.Handle($"p{Csr(0x7E2)}"));
+        Assert.NotEqual(count, stub.Handle($"p{Csr(0x7E2)}"));
+        Assert.True(timer < Unit());
+        chip.Bus.Write32(Configuration, UnitOn | StallUnit);
+        timer = Unit();
+        for (int round = 0; 50 > round; ++round) chip.RunRound();
+        Assert.Equal(timer, Unit());
         Assert.Equal(Code + 4, chip.Core.Pc);
     }
 

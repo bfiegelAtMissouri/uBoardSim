@@ -21,14 +21,12 @@ namespace UBoardSim.Components;
 /// selects ERM (0, the reset value) or LRA (<see cref="Lra"/>).
 /// </para>
 /// <para>
-/// The datasheet's effects list (12.1.2) names each effect and its strength in percent but gives no waveforms or
-/// durations (only effects 15 and 16 name theirs: 750 ms and 1000 ms). Each effect here is its strength held (or
-/// ramped, for the transition ramps) for a stated approximate time: a click 50 ms, a sharp click or tick 30 ms, a
-/// soft bump 100 ms, double and triple clicks as such pulses 100 ms apart (50 ms for "short", 150 ms for "long"),
-/// pulsing effects four pulses, buzzes and hums 300 ms (Strong Buzz 400 ms, Soft Fuzz 200 ms, Smooth Hum 500 ms),
-/// ramps 1000 ms long, 500 ms medium, and 250 ms short, and effect 118 (a long buzz meant to be stopped) 5 s. All
-/// non-empty libraries play the same; their rated voltages and rise and brake times (Table 1), the time offset
-/// registers (0x0D to 0x10), and overdrive and braking are not modeled.
+/// Each effect of the ERM libraries (1 to 5 and 7) lasts as long as on Adafruit's breakout
+/// (tools/measurements/feather_i2c_boards), a number of 5 ms ticks of the chip's own clock; library 6, for LRAs, was not measured
+/// and takes library 1's times. The datasheet's effects list (12.1.2) names each effect and its strength in percent but gives no
+/// waveforms. Each effect here is its strength held for the effect's time, ramped for the transition ramps, or in pulses with
+/// pauses between them in approximate proportion for the clicks and pulsing effects; the libraries' rated voltages and rise and
+/// brake times (Table 1), the time offset registers (0x0D to 0x10), and overdrive and braking are not modeled.
 /// </para>
 /// </summary>
 public sealed class Drv2605 : II2cDevice
@@ -47,12 +45,64 @@ public sealed class Drv2605 : II2cDevice
         0x33, 0x00, 0x00,
     ];
 
-    /// <summary>How long a diagnostics run takes, in seconds: an approximation.</summary>
-    public const double DiagnosticsSeconds = 0.1;
+    /// <summary>How long a diagnostics run takes, in seconds, as measured with an ERM selected.</summary>
+    public const double DiagnosticsSeconds = 0.705;
 
     /// <summary>How long auto-calibration takes for AUTO_CAL_TIME 0 to 3 (register 0x1E bits 5 and 4), in
-    /// seconds: an approximation.</summary>
-    static readonly double[] CalibrationSeconds = [0.15, 0.25, 0.5, 1.0];
+    /// seconds, as measured with an ERM selected.</summary>
+    static readonly double[] CalibrationSeconds = [0.362, 0.461, 0.705, 1.390];
+
+    /// <summary>The 5 ms the sequencer counts in, by the clock of the chip measured, in seconds.</summary>
+    public const double TickSeconds = 0.004892;
+
+    // How long effects 1 to 69 last in each library, in ticks.
+    static readonly Dictionary<int, byte[]> MeasuredTicks = new()
+    {
+        [1] =
+        [
+            14, 14, 14, 9, 7, 7, 16, 17, 16, 38, 38, 52, 40, 40, 150, 200, 13, 13, 13, 12, 11, 10, 9, 9, 8, 7, 23, 23, 23, 23,
+            23, 23, 23, 23, 23, 23, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 40, 40, 40, 40, 40, 60, 55, 46, 45, 40, 40, 100,
+            100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ],
+        [2] =
+        [
+            12, 10, 8, 7, 6, 4, 14, 14, 14, 33, 27, 49, 40, 40, 150, 200, 11, 11, 11, 10, 9, 9, 8, 8, 7, 6, 29, 27, 27, 27, 27,
+            25, 25, 25, 26, 24, 33, 31, 31, 31, 31, 29, 29, 29, 29, 29, 40, 40, 40, 40, 40, 64, 59, 54, 55, 50, 50, 100, 100,
+            100, 100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ],
+        [3] =
+        [
+            13, 11, 9, 8, 7, 5, 14, 14, 14, 35, 29, 52, 40, 40, 150, 200, 12, 12, 12, 11, 10, 10, 9, 9, 8, 7, 23, 23, 23, 23,
+            23, 23, 23, 23, 23, 23, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 40, 40, 40, 40, 40, 60, 55, 46, 45, 40, 40, 100,
+            100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ],
+        [4] =
+        [
+            16, 14, 13, 12, 11, 10, 14, 14, 14, 37, 31, 55, 40, 40, 150, 200, 17, 16, 15, 14, 13, 12, 10, 8, 8, 7, 33, 33, 33,
+            31, 33, 35, 29, 31, 33, 33, 37, 37, 37, 35, 37, 39, 33, 35, 37, 37, 40, 40, 40, 40, 40, 80, 75, 76, 75, 70, 60,
+            100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ],
+        [5] =
+        [
+            11, 10, 13, 12, 9, 7, 10, 10, 10, 35, 31, 55, 40, 40, 150, 200, 12, 13, 12, 11, 12, 11, 9, 10, 8, 7, 29, 29, 29,
+            31, 33, 33, 33, 33, 29, 25, 33, 33, 33, 35, 37, 37, 37, 35, 33, 29, 40, 40, 40, 40, 40, 80, 75, 76, 75, 70, 60,
+            103, 103, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100,
+        ],
+        [7] =
+        [
+            11, 9, 10, 9, 9, 9, 14, 14, 15, 26, 29, 47, 46, 46, 150, 200, 15, 11, 12, 16, 15, 15, 10, 12, 12, 12, 31, 31, 31,
+            31, 32, 33, 27, 27, 27, 27, 34, 34, 33, 33, 35, 35, 34, 36, 35, 35, 42, 42, 42, 42, 42, 98, 59, 89, 53, 54, 53, 58,
+            58, 58, 58, 58, 59, 53, 53, 53, 53, 53, 53,
+        ],
+    };
+
+    // The transition ramps, effects 70 to 117, in library 7. In the others, each group of six takes these.
+    static readonly byte[] Library7RampTicks =
+    [
+        100, 70, 57, 55, 55, 40, 107, 89, 73, 67, 60, 40, 100, 82, 69, 74, 61, 42, 128, 115, 104, 84, 64, 44, 102, 103, 51, 54,
+        33, 32, 109, 107, 100, 80, 60, 40, 101, 101, 57, 58, 43, 46, 146, 137, 104, 80, 65, 60,
+    ];
+    static readonly int[] RampTicks = [300, 200, 100, 80, 60, 40];
 
     /// <summary>How often a ramp's drive level is updated while it plays, in seconds.</summary>
     public const double RampStepSeconds = 0.005;
@@ -275,8 +325,8 @@ public sealed class Drv2605 : II2cDevice
             byte entry = registers[WaveformSequence + slot];
             if (0 == entry) break;
             IReadOnlyList<Piece> pieces = 0 != (entry & 0x80)
-                ? [new Piece(0.010 * (entry & 0x7F), 0, 0)]
-                : 0 == Library ? [] : Effect(entry & 0x7F);
+                ? [new Piece(2 * TickSeconds * (entry & 0x7F), 0, 0)]
+                : 0 == Library ? [] : Effect(entry & 0x7F, Library);
             foreach (var piece in pieces)
             {
                 sequence.Add((at, piece));
@@ -307,14 +357,29 @@ public sealed class Drv2605 : II2cDevice
         return 0;
     }
 
-    /// <summary>The duration of the sequence an effect makes, in seconds.</summary>
-    public static double EffectSeconds(int effect) => Effect(effect).Sum(piece => piece.Seconds);
+    /// <summary>The time an effect of a library takes, in seconds; 0 for 124 to 127, which play nothing.</summary>
+    public static double EffectSeconds(int effect, int library = 1) => TickSeconds * (effect switch
+    {
+        >= 1 and <= 69 => MeasuredTicks[MeasuredTicks.ContainsKey(library) ? library : 1][effect - 1],
+        >= 70 and <= 117 => 7 == library ? Library7RampTicks[effect - 70] : RampTicks[(effect - 70) % 6],
+        118 => 2000,
+        >= 119 and <= 123 => 100,
+        _ => 0,
+    });
 
     /// <summary>
-    /// The pieces of ROM effect <paramref name="effect"/> (1 to 123, as in the datasheet's list, 12.1.2): its
-    /// strength from the list, over an approximate duration (see the class summary). 124 to 127 play nothing.
+    /// The pieces of ROM effect <paramref name="effect"/> (1 to 123, as in the datasheet's list, 12.1.2) of a library: its strength
+    /// from the list, over the effect's time (see the class summary). 124 to 127 play nothing.
     /// </summary>
-    public static IReadOnlyList<Piece> Effect(int effect)
+    public static IReadOnlyList<Piece> Effect(int effect, int library = 1)
+    {
+        var shape = Shape(effect);
+        double scale = EffectSeconds(effect, library) / shape.Sum(piece => piece.Seconds);
+        return [.. shape.Select(piece => piece with { Seconds = scale * piece.Seconds })];
+    }
+
+    // The pieces of an effect, with their times in proportion to one another.
+    static IReadOnlyList<Piece> Shape(int effect)
     {
         const double Click = 0.050, Sharp = 0.030, Bump = 0.100;
         double Level(int first, params int[] percents) => percents[effect - first] / 100.0;

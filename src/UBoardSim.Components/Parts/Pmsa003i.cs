@@ -7,10 +7,10 @@ namespace UBoardSim.Components;
 /// A Plantower PMSA003I particulate matter sensor on I2C (address 0x12), as on Adafruit's PMSA003I breakout. Each read
 /// transfer returns the sensor's 32-byte frame from its start: "BM", the frame length 28, twelve big-endian 16-bit
 /// values (PM1.0, PM2.5, and PM10 in µg/m³ as standard particles, the same three in the atmospheric environment, then
-/// the counts per 0.1 L of particles larger than 0.3, 0.5, 1.0, 2.5, 5.0, and 10 µm), a reserved word, and the
-/// checksum (the sum of the first 30 bytes), as Adafruit's PM25 drivers parse it. The standard-particle and
-/// environment concentrations are both the values set here; the sensor's own correction between them, its version and
-/// error byte (read as 0), its once-a-second update, and its fan are not modeled. With <see cref="SpoilsReads"/> set,
+/// the counts per 0.1 L of particles larger than 0.3, 0.5, 1.0, 2.5, 5.0, and 10 µm), the version (0x97) and error (0) bytes, and
+/// the checksum (the sum of the first 30 bytes), as Adafruit's PM25 drivers parse it. The standard-particle and
+/// environment concentrations are both the values set here; the sensor's own correction between them and its fan are not modeled.
+/// The frame changes once a second. With <see cref="SpoilsReads"/> set,
 /// some reads fail as a real sensor's do.
 /// </summary>
 public sealed class Pmsa003i : II2cDevice
@@ -40,6 +40,13 @@ public sealed class Pmsa003i : II2cDevice
     const double StartSeconds = 0.95;
     readonly Func<double>? now;
 
+    // How often a real sensor's frame changes, in seconds (tools/measurements/feather_i2c_boards).
+    const double UpdateSeconds = 1.018;
+    double updates = double.NaN;
+
+    // The version and error bytes a real sensor sends.
+    const ushort VersionAndError = 0x9700;
+
     /// <param name="now">The time in seconds since power-up; without it the sensor answers from the start.</param>
     public Pmsa003i(byte address = 0x12, Func<double>? now = null)
     {
@@ -59,7 +66,9 @@ public sealed class Pmsa003i : II2cDevice
                 if (UnansweredShare > random.NextDouble()) return false;
                 sentBits = random.Next(8 * frame.Length);
             }
-            Build();
+            double update = Math.Floor(((now?.Invoke() ?? 0) - StartSeconds) / UpdateSeconds);
+            if (null == now || update != updates) Build();
+            updates = update;
         }
         return true;
     }
@@ -88,7 +97,7 @@ public sealed class Pmsa003i : II2cDevice
             Word(Concentration.Pm1), Word(Concentration.Pm25), Word(Concentration.Pm10),
             Word(Concentration.Pm1), Word(Concentration.Pm25), Word(Concentration.Pm10),
             .. Counts.Select(Word),
-            0,
+            VersionAndError,
         ];
         for (int i = 0; values.Length > i; ++i)
         {

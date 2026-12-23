@@ -309,8 +309,8 @@ public class I2cModuleTests
         Assert.Equal(1, bytes[1]);                         // GO: playing
         Assert.Equal(1.0, driver.DriveLevel);
         Assert.Equal(5.0, motor.Instant, 0.1);             // the full supply across the motor
-        simulation.RunMilliseconds(60);
-        Assert.Equal(0, driver.Chip.Register(0x0C));       // GO cleared after the 50 ms click
+        simulation.RunMilliseconds(70);
+        Assert.Equal(0, driver.Chip.Register(0x0C));       // GO cleared after the 68 ms click
         Assert.Equal(0, driver.DriveLevel);
         Assert.Equal(0, motor.Instant, 0.01);
         Assert.Equal(5.0, motor.Range.Maximum, 0.1);

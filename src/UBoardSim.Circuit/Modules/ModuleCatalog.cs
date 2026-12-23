@@ -310,7 +310,7 @@ public static class ModuleCatalog
                 "with the concentrations (the standard-particle and environment values are both those set) and the " +
                 "particle counts per 0.1 L. With \"Simulate failed messages\" checked, about 1 read in 28 fails, as " +
                 "measured on a real sensor: the message is cut short, so its checksum is wrong, or is not answered." + I2cNote),
-            new(StemmaRow("ltr390", "LTR-390UV ultraviolet and ambient light sensor", Sensors, "VIN", "GND", "SCL", "SDA"),
+            new(StemmaRow("ltr390", "LTR-390UV ultraviolet and ambient light sensor", Sensors, "VIN", "GND", "SCL", "SDA", "INT"),
                 [
                     new ControlSpec("lux", "Illuminance", ControlKind.Slider, 300)
                         { Minimum = 0, Maximum = 100_000, Unit = "lx", Decimals = 0 },
@@ -319,7 +319,8 @@ public static class ModuleCatalog
                 ],
                 "Adafruit's LTR390 breakout (STEMMA QT). I2C address 0x53. It measures light or ultraviolet, as its " +
                 "mode selects, at its gain and resolution; the counts are those Adafruit's drivers convert back to the " +
-                "values set." + I2cNote),
+                "values set. INT goes low when the program enables the interrupt and a result is outside its thresholds, until it " +
+                "reads the status; the breakout pulls it up to 3.3 V." + I2cNote),
             new(Row("ds1307", "DS1307 real-time clock", Timing, "GND", "5V", "SDA", "SCL", "SQW"), [],
                 "I2C address 0x68. The clock starts at the computer's time when the design runs, and keeps the time " +
                 "that a program sets. SQW is not modeled." + I2cNote),

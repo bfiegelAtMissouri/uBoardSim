@@ -1,0 +1,14 @@
+XIAO ESP32C3 (chip revision v0.4)
+SYSTIMER CONF 0xf7400000 DCSR dcsr (/32): 0x4003b0c3
+halted 0 systimer0=0xa2543ea6 systimer1=0xa253c5ee timg0=0x4d37 rtc=0x208f9277 ledc0=0x14d8 mpccr=0x36640429
+halted 200ms systimer0=0xa2543ea6 systimer1=0xa253c5ee timg0=0x3e50b rtc=0x2090180f ledc0=0x7d5 mpccr=0x38a8ea7c
+halted 400ms systimer0=0xa2543ea6 systimer1=0xa253c5ee timg0=0x80507 rtc=0x2090b921 ledc0=0x199b mpccr=0x3b78ac6d
+after 300ms run systimer0=0xa2a0c921 systimer1=0xa2a05069 timg0=0xe61ee rtc=0x20919d89 ledc0=0x6f1 mpccr=0x3f33baef
+after step systimer0=0xa2a0c922 systimer1=0xa2a0506a timg0=0xf7dd2 rtc=0x2091c61b ledc0=0x1d24 mpccr=0x3fe04dc7
+
+ESP32-C6-DevKitC-1 (chip revision v0.2)
+SYSTIMER CONF 0xf7400002 DCSR dcsr (/32): 0x4003b0c3
+halted 0 systimer0=0x5c6b6d27 systimer1=0x5c6927e4 timg0=0x0 mpccr=0x19097437
+halted 200ms systimer0=0x5c6b6d27 systimer1=0x5c6927e4 timg0=0x0 mpccr=0x1b32ac79
+halted 400ms systimer0=0x5c6b6d27 systimer1=0x5c6927e4 timg0=0x0 mpccr=0x1d4dee88
+after 300ms run systimer0=0x5cb6e3a3 systimer1=0x5cb49e60 timg0=0x0 mpccr=0x1dbdbcd4
