@@ -733,7 +733,7 @@ lists with their reasons: times, counters, levels of open pins, touch readings, 
 The board at hand, an Adafruit Feather ESP32-S3 TFT, runs Arduino sketches that print to its USB Serial/JTAG console,
 and no measurement below needs wiring. Every entry changes what some program can see. S3-6, S3-7, S3-9, and
 S3-11 let a program run in the simulator that fails or behaves differently on the chip. Measurable on the Feather: S3-1,
-S3-2, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, S3-15, and S3-16, each with a proposed
+S3-2, S3-6, S3-7, S3-10, S3-11, S3-12, S3-13, and S3-15, each with a proposed
 measurement; the others follow from the manual and the headers.
 
 - **S3-1. Core timing.** The cores follow a Feather's measured cycles, with what is left in S3-27. An interrupt is taken at the
@@ -894,11 +894,14 @@ measurement; the others follow from the manual and the headers.
   not arise. The JTAG endpoints and the JTAG command processor (sections 33.3.4 to 33.3.8) are not modeled (a debugger
   uses the GDB server), nor are the RTS and DTR controls (S3-7). The host's bus reset never sets
   USB_BUS_RESET (INT_RAW bit 9), as it is on a Feather, and OUT_EP0_ST reads 0.
-- **S3-16. SPI2 and SPI3.** What is left is in S3-17. The CS setup, hold, and idle times are not modeled, and a slave works only
-  in full duplex.
-- **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 take their time and put single-line
-  transfers on their pins; a dual or quad phase takes its time and is not on the pins, a slave exchanges whole transactions
-  with no lines, and segmented transfers, CLKCNT_H's duty cycle, and the chip selects' delays (CS_HOLD_DELAY) are not modeled.
+- **S3-16. SPI2 and SPI3.** As masters they have a Feather ESP32-S3 TFT's lines (`tools/measurements/s3_spi`): the four clock
+  modes, CLKCNT_H and CLKCNT_L's duty cycle, chip select's setup and hold and the clock cycle that a transaction lasts after it,
+  CS_KEEP_ACTIVE, the bit orders, dual and quad phases, the lines' idle levels (D_POL and the like), and which lines
+  are let go in each phase. Data one bit longer than whole bytes (8n + 1 bits) goes out with a last bit that is often wrong
+  on the board, by no rule that was found; the simulator sends the right one. Not modeled: segmented transfers, DTR and octal
+  phases, DIN_MODE's and DOUT_MODE's delays, and SPI3 differing from SPI2. A slave works only in full duplex, and exchanges
+  whole transactions with no lines. The ESP32-C3's SPI2 uses the same rules, unmeasured there.
+- **S3-17. I2C, I2S, TWAI, LCD_CAM, and the SD/MMC host.** SPI2 and SPI3 are in S3-16.
   The ESP32-C6's SPI2 still completes at once. I2C0 and I2C1 work
   only as masters (slave mode and 10-bit addressing are not modeled), as a Feather ESP32-S3 TFT showed
   (`tools/measurements/s3_i2c`): a stretched SCL, lines that stay low or high, the time-outs TO and SCL_ST_TIME_OUT, the bus
@@ -1662,7 +1665,7 @@ accuracy or appearance.
 11. The RP2350: RP2350-4 and RP2350-1, the Non-secure state and the RISC-V cores; then the DMA's time on the bus (RP2350-16)
     and what is left of the other RP2350 entries.
 12. The ESP32-S3: what is left of S3-7 and S3-11; then S3-6, S3-1,
-    S3-15, S3-16, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
+    S3-15, S3-13, S3-12, and S3-2's open points measured on the Feather ESP32-S3
     TFT; then the other S3 entries.
 13. The ESP32: ESP32-3, ESP32-11, ESP32-14, ESP32-4, ESP32-10's edge interrupts, ESP32-12, and ESP32-7
     measured on the DevKit; then the other ESP32 entries.

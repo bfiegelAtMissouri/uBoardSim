@@ -8,7 +8,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// <summary>
 /// A general-purpose SPI controller (SPI2 or SPI3). As a master, setting USR runs a user transaction: the command,
 /// address and MOSI data phases are gathered into bytes and handed to <see cref="Device"/>, whose reply fills the
-/// buffer words for a MISO phase, and TRANS_DONE is raised when the transaction's clocks have passed at the rate of
+/// buffer words for a MISO phase (the bytes past it keep their values), and TRANS_DONE is raised when the transaction's clocks have passed at the rate of
 /// SPI_CLOCK (<see cref="Timed"/>). A transaction whose MOSI data comes by DMA waits for the DMA controller to supply the
 /// data. GpSpi.Lines.cs has the lines, which carry the transaction bit by bit when something on them follows it. As a
 /// full-duplex slave (SPI_SLAVE SLAVE_MODE), setting USR arms a transaction
@@ -65,7 +65,7 @@ public sealed partial class GpSpi : EspDevice
         Array.Clear(buffer);
         interruptRaw = interruptEnable = 0;
         pending = running = null;
-        slaveArmed = onLines = selecting = clockLevel = mosiLevel = false;
+        slaveArmed = onLines = keptSelected = false;
         dmaDataBits = 0;
         DmaRx = null;
     }
@@ -117,7 +117,7 @@ public sealed partial class GpSpi : EspDevice
             // Command phase, low byte first.
             transfer.CommandBits = (int)((user2 >> 28) & 0xF) + 1;
             int bytes = (transfer.CommandBits + 7) / 8;
-            for (int i = 0; bytes > i; ++i) transfer.Tx.Add((byte)((user2 & 0xFFFF) >> (8 * i)));
+            for (int i = 0; bytes > i; ++i) transfer.Tx.Add(Sent((byte)((user2 & 0xFFFF) >> (8 * i))));
         }
         if (0 != (user & (1u << 30)))
         {
@@ -125,7 +125,7 @@ public sealed partial class GpSpi : EspDevice
             transfer.AddressBits = (int)(user1 >> 27) + 1;
             int bytes = (transfer.AddressBits + 7) / 8;
             uint address = registers.Read(0x04);
-            for (int i = 0; bytes > i; ++i) transfer.Tx.Add((byte)(address >> (24 - 8 * i)));
+            for (int i = 0; bytes > i; ++i) transfer.Tx.Add(Sent((byte)(address >> (24 - 8 * i))));
         }
         if (0 != (user & (1u << 29))) transfer.DummyBits = (int)(user1 & 0xFF) + 1;
         if (0 != (user & (1u << 27)))
@@ -160,21 +160,26 @@ public sealed partial class GpSpi : EspDevice
 
     void Finish(Transfer transfer, byte[]? sampled)
     {
-        // In half duplex (DOUTDIN clear) the MISO phase follows the others: the clock runs on with MOSI high.
+        // In half duplex (DOUTDIN clear) the MISO phase follows the others: the clock runs on.
         if (!transfer.FullDuplex && 0 < transfer.RxLength) transfer.Tx.AddRange(Enumerable.Repeat((byte)0xFF, transfer.RxLength));
         byte[] rx = Device?.Invoke(transfer.Tx.ToArray(), transfer.RxLength) ?? [];
-        rx = sampled ?? rx;
-        if (ReadsLeastBitFirst) rx = [.. rx.Select(Reversed)];
         if (0 != transfer.RxLength)
         {
-            if (DmaRxEnabled) DmaRx = rx.Length >= transfer.RxLength ? rx[..transfer.RxLength] : PadRx(rx, transfer.RxLength);
+            if (null != sampled) rx = sampled;
             else
             {
-                for (int k = transfer.RxWordBase; 16 > k; ++k) buffer[k] = 0xFFFF_FFFF;
+                rx = rx.Length >= transfer.RxLength ? rx[..transfer.RxLength] : PadRx(rx, transfer.RxLength);
+                // The bits of the last byte that were not clocked read 0.
+                if (0 != transfer.InBits % 8) rx[^1] &= (byte)(0xFF << (8 - transfer.InBits % 8));
+                if (ReadsLeastBitFirst) rx = [.. rx.Select(Reversed)];
+            }
+            if (DmaRxEnabled) DmaRx = rx;
+            else
+            {
                 int capacity = (16 - transfer.RxWordBase) * 4;
                 for (int i = 0; Math.Min(transfer.RxLength, capacity) > i; ++i)
                 {
-                    uint b = i < rx.Length ? rx[i] : 0xFFu;
+                    uint b = rx[i];
                     int word = transfer.RxWordBase + i / 4, shift = 8 * (i % 4);
                     buffer[word] = (buffer[word] & ~(0xFFu << shift)) | (b << shift);
                 }

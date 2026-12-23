@@ -106,16 +106,18 @@ public sealed class Esp32S3Peripherals
 
     /// <summary>The GPIO matrix's signals of SPI2 (FSPI) and SPI3 (ESP-IDF soc/esp32s3/include/soc/gpio_sig_map.h).</summary>
     static readonly SpiSignals[] SpiSignals =
-        [new(101, 102, 103, [110, 111, 112, 113, 114, 115]), new(66, 67, 68, [71, 72, 127])];
+        [new(101, 102, 103, [110, 111, 112, 113, 114, 115], 104, 105), new(66, 67, 68, [71, 72, 127], 69, 70)];
 
     /// <summary>The SPI2 signal a pin's IO MUX function connects to it, bypassing the matrix (io_mux_reg.h: function 4 on
-    /// GPIO10 to 13, function 2 on GPIO34 to 37), or null.</summary>
+    /// GPIO9 to 14, function 2 on GPIO33 to 38), or null.</summary>
     uint? SpiSignalAt(int pin) => (pin, MuxFunction(pin)) switch
     {
+        (9, 4) or (33, 2) => 104,
         (10, 4) or (34, 2) => 110,
         (11, 4) or (35, 2) => 103,
         (12, 4) or (36, 2) => 101,
         (13, 4) or (37, 2) => 102,
+        (14, 4) or (38, 2) => 105,
         _ => null,
     };
     public readonly Gdma Gdma = new();
@@ -244,7 +246,14 @@ public sealed class Esp32S3Peripherals
         }
         Gpio.DirectOutput = pin => Uart0TxPin == pin && 0 == MuxFunction(pin) ? UartSignals[0] : SpiSignalAt(pin);
         Gpio.DirectInput = signal => UartSignals[0] == signal && 0 == MuxFunction(Uart0RxPin) ? Uart0RxPin
-            : SpiSignals[0].Miso == signal ? (4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null) : null;
+            : signal switch
+            {
+                102 => 4 == MuxFunction(13) ? 13 : 2 == MuxFunction(37) ? 37 : null,
+                103 => 4 == MuxFunction(11) ? 11 : 2 == MuxFunction(35) ? 35 : null,
+                104 => 4 == MuxFunction(9) ? 9 : 2 == MuxFunction(33) ? 33 : null,
+                105 => 4 == MuxFunction(14) ? 14 : 2 == MuxFunction(38) ? 38 : null,
+                _ => null,
+            };
         // SPI's and the RMT's lines, whose edges come faster than the chip's rounds: each is reported with its age.
         for (int n = 0; GpSpi.Length > n; ++n) GpSpi[n].Connect(Gpio, SpiSignals[n], 80_000_000);
         // What counts and times edges: PCNT's pulse and control inputs, and MCPWM's capture and sync inputs.

@@ -292,24 +292,28 @@ public sealed partial class Gpio : EspDevice
     /// <summary>The level that something outside drives a pin to, or null.</summary>
     public bool? OutsideLevel(int pin) => 0 == (externalMask & 1ul << pin) ? null : 0 != (externalLevels & 1ul << pin);
 
-    readonly Dictionary<uint, Func<bool>> signalSources = [];
+    readonly Dictionary<uint, Func<bool>> signalSources = [], signalEnables = [];
+
+    bool PeripheralEnables(uint signal) => !signalEnables.TryGetValue(signal, out var enabled) || enabled();
 
     /// <summary>Takes output signal <paramref name="signal"/>'s level from <paramref name="level"/>: a pin the matrix
     /// routes it to, with its output enabled, drives that level (inverted as GPIO_FUNCn_OUT_INV_SEL says; see
     /// <see cref="DrivenLevel"/>), and GPIO_IN reads it while nothing outside drives the pin. The signal is sampled when
     /// it is read; the peripheral reports its edges with <see cref="Report"/> while it is <see cref="Watched"/>.</summary>
-    public void ConnectSignal(uint signal, Func<bool> level)
+    /// <param name="enabled">The peripheral's output enable of the signal; null for one that is always enabled.</param>
+    public void ConnectSignal(uint signal, Func<bool> level, Func<bool>? enabled = null)
     {
         signalSources[signal] = level;
+        if (null != enabled) signalEnables[signal] = enabled;
         routesChanged = true;
     }
 
     /// <summary>The level <paramref name="pin"/>'s pad drives, or null if it does not drive the pin: its output is not
     /// enabled, it is open drain and the level is high, or it carries an output signal that is not modeled as a level.
-    /// An IO MUX function's signal (<see cref="DirectOutput"/>) is always enabled; through the matrix, GPIO_OUT's bit
+    /// An IO MUX function's signal (<see cref="DirectOutput"/>) is enabled by the peripheral; through the matrix, GPIO_OUT's bit
     /// for SIG_GPIO_OUT_IDX, enabled by GPIO_ENABLE, else the connected signal's level (see
-    /// <see cref="ConnectSignal"/>), enabled by GPIO_ENABLE when OEN_SEL is set and by the peripheral (which is
-    /// always) when it is clear, unless OEN_INV_SEL inverts that.</summary>
+    /// <see cref="ConnectSignal"/>), enabled by GPIO_ENABLE when OEN_SEL is set and by the peripheral when it is clear, unless
+    /// OEN_INV_SEL inverts that.</summary>
     public bool? DrivenLevel(int pin)
     {
         if (0 > pin || Matrix.PinCount <= pin) return null;
@@ -317,7 +321,7 @@ public sealed partial class Gpio : EspDevice
         bool level;
         if (DirectOutput?.Invoke(pin) is uint direct)
         {
-            if (!signalSources.TryGetValue(direct, out var directSource)) return null;
+            if (!signalSources.TryGetValue(direct, out var directSource) || !PeripheralEnables(direct)) return null;
             level = directSource();
         }
         else
@@ -326,7 +330,7 @@ public sealed partial class Gpio : EspDevice
             uint select = FunctionOutSelect[pin];
             bool enabled = Matrix.SimpleOutput == signal || 0 != (select & (1u << Matrix.OutputEnableSelectBit))
                 ? 0 != (Enable & bit)
-                : 0 == (select & (1u << Matrix.OutputEnableInvertBit));
+                : PeripheralEnables(signal) == (0 == (select & (1u << Matrix.OutputEnableInvertBit)));
             if (!enabled) return null;
             if (Matrix.SimpleOutput == signal) level = 0 != (Output & bit);
             else if (!signalSources.TryGetValue(signal, out var source)) return null;
