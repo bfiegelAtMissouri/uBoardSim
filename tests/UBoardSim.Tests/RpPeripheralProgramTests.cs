@@ -11,13 +11,17 @@ namespace UBoardSim.Tests;
 
 /// <summary>
 /// The RP2040's and RP2350's PWM, ADC, SPI, I2C, DMA, PIO, and USB running pico-examples programs. Each test runs on
-/// both chips and needs the boot ROM and the programs, as <see cref="Rp2040Tests"/> and <see cref="Rp2350Tests"/> do
+/// both chips, and on the RP2350 with its Arm and its RISC-V cores (UBOARDSIM_RP2350_RISCV_PROGRAMS, as
+/// <see cref="Rp2350RiscVTests"/> has it), and needs the boot ROM and the programs, as <see cref="Rp2040Tests"/> and <see cref="Rp2350Tests"/> do
 /// (UBOARDSIM_RP2040_ROM and UBOARDSIM_RP2040_PROGRAMS, UBOARDSIM_RP2350_ROM and UBOARDSIM_RP2350_PROGRAMS), with the
 /// programs built for the pico and pico2 boards. Without them the tests are skipped. Some examples ask for jumper
 /// wires between pins, which the tests make by driving one pin with the other's level.
 /// </summary>
 public class RpPeripheralProgramTests
 {
+    /// <summary>The RP2350 with a program built for its Hazard3 cores (UBOARDSIM_RP2350_RISCV_PROGRAMS).</summary>
+    const string RiscV = "RP2350 RISC-V";
+
     /// <summary>One chip of either kind, with what the tests need of it.</summary>
     sealed class Chip
     {
@@ -64,9 +68,10 @@ public class RpPeripheralProgramTests
 
     static Chip Boot(string chipName, string program, Action<PeripheralConnections>? connect = null)
     {
-        bool rp2350 = "RP2350" == chipName;
+        bool riscV = RiscV == chipName, rp2350 = riscV || "RP2350" == chipName;
         string romVariable = rp2350 ? "UBOARDSIM_RP2350_ROM" : "UBOARDSIM_RP2040_ROM";
-        string programsVariable = rp2350 ? "UBOARDSIM_RP2350_PROGRAMS" : "UBOARDSIM_RP2040_PROGRAMS";
+        string programsVariable = riscV ? "UBOARDSIM_RP2350_RISCV_PROGRAMS"
+            : rp2350 ? "UBOARDSIM_RP2350_PROGRAMS" : "UBOARDSIM_RP2040_PROGRAMS";
         string? rom = Environment.GetEnvironmentVariable(romVariable);
         Assert.SkipUnless(null != rom && File.Exists(rom), $"{romVariable} does not name the boot ROM image.");
         string path = Path.Combine(Environment.GetEnvironmentVariable(programsVariable) ?? "", program + ".uf2");
@@ -78,6 +83,8 @@ public class RpPeripheralProgramTests
             connect?.Invoke(c.Connections);
             Assert.True(0 < c.LoadUf2(File.ReadAllBytes(path)));
             c.LoadRom(File.ReadAllBytes(rom));
+            // The boot ROM's reset to the RISC-V cores rebuilds the GPIO block that the tests watch and drive.
+            while (riscV && !c.IsRiscV(0)) c.RunRound();
             chip = new Chip
             {
                 Time = () => c.TimePicoseconds, Round = () => c.RunRound(), Console = () => c.Console.ToString(),
@@ -106,6 +113,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "DMA: hello_dma copies a string and dma_control_blocks feeds UART0 through a control channel")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void DmaCopies(string chipName)
     {
         var chip = Boot(chipName, "hello_dma");
@@ -118,11 +126,13 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "DMA: sniff_crc's sniffer computes the CRC-32 of a buffer as the software does")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void SniffCrc(string chipName) => Boot(chipName, "sniff_crc").RunUntil("CRC32 check is good", 0.2);
 
     [Theory(DisplayName = "PIO: pio_addition adds numbers in a state machine, each sum correct")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PioAddition(string chipName)
     {
         var chip = Boot(chipName, "pio_addition");
@@ -136,6 +146,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "PIO and DMA: pio_spi_loopback and spi_dma pass their loopback checks")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void SpiLoopback(string chipName)
     {
         Boot(chipName, "pio_spi_loopback").RunUntil("Example PASSED", 0.3);
@@ -145,6 +156,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "PWM: pwm_measure_duty_cycle, with GPIO 2 wired to GPIO 5, measures each duty cycle within 0.5%")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PwmMeasuresDutyCycle(string chipName)
     {
         var chip = Boot(chipName, "pwm_measure_duty_cycle");
@@ -160,6 +172,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "ADC: hello_adc reads 1.65 V on GPIO 26 and onboard_temperature reads the chip's temperature")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void AdcReads(string chipName)
     {
         var chip = Boot(chipName, "hello_adc", c => c.AdcVoltages[0] = 1.65);
@@ -190,6 +203,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "I2C: i2c_bus_scan finds the targets on the bus at 0x3C and 0x76 only")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void I2cBusScan(string chipName)
     {
         var chip = Boot(chipName, "i2c_bus_scan", c =>
@@ -207,16 +221,21 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "I2C: slave_mem_i2c, with I2C0 and I2C1 on one bus, writes the target's memory and reads it back")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void I2cTarget(string chipName)
     {
         var chip = Boot(chipName, "slave_mem_i2c", c => c.I2c[1] = c.I2c[0]);
-        chip.RunUntil("Read  at 0x25: ', I2C slave! - 0x20'", 2.5);
+        // The RISC-V toolchain's memcmp then loads words from the odd address the program compares, which a Hazard3 answers
+        // with an exception, so that build ends after its first round, as it must on a board (datasheet section 3.8.4.1).
+        if (RiscV == chipName) chip.RunUntil("Read  at 0x05: ', I2C slave! - 0x00'", 0.5);
+        else chip.RunUntil("Read  at 0x25: ', I2C slave! - 0x20'", 2.5);
         Assert.DoesNotContain("PANIC", chip.Console());
     }
 
     [Theory(DisplayName = "PIO and UART: pio_uart_rx reads UART1's TX pin wired to GPIO 3, bit by bit")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PioUartReceive(string chipName)
     {
         var chip = Boot(chipName, "pio_uart_rx");
@@ -227,6 +246,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "PIO: pio_uart_tx's serial output on GPIO 0 reads as 115200 baud text")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PioUartTransmit(string chipName)
     {
         var chip = Boot(chipName, "pio_uart_tx");
@@ -245,6 +265,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "PIO and SPI: pio_clocked_input reads SPI0's clock and data on wired pins, every byte correct")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PioClockedInput(string chipName)
     {
         var chip = Boot(chipName, "pio_clocked_input");
@@ -257,6 +278,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "PIO and PWM: pio_logic_analyser captures PWM channel A at 25% and B at 75%")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PioLogicAnalyser(string chipName)
     {
         var chip = Boot(chipName, "pio_logic_analyser");
@@ -272,6 +294,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "PIO: pio_differential_manchester sends and receives words over GPIO 2 wired to GPIO 3")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void PioManchester(string chipName)
     {
         var chip = Boot(chipName, "pio_differential_manchester");
@@ -283,6 +306,7 @@ public class RpPeripheralProgramTests
     [Theory(DisplayName = "USB: hello_usb enumerates as a CDC serial port and prints to the computer each second")]
     [InlineData("RP2040")]
     [InlineData("RP2350")]
+    [InlineData(RiscV)]
     public void UsbSerial(string chipName)
     {
         var chip = Boot(chipName, "hello_usb");
