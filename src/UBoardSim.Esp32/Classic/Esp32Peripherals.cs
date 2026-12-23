@@ -250,16 +250,33 @@ public sealed class Esp32Peripherals
         Gpio.ListenOn(signal + 2, uart.DsrChangedTo, unrouted: true);
     }
 
-    /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix, and the UARTs their input signals. I2C's SCL
-    /// and SDA are released, high, since a transaction's bits are not drawn; the TWAI controller's TX stays recessive, high, since a frame's bits are not drawn; an RMT channel gives
+    /// <summary>Joins an I2C controller's lines to the GPIO matrix's signals; the program makes their pads open drain. A line that no pad
+    /// is routed to has the level the controller gives it.</summary>
+    void ConnectI2c(I2c i2c, int scl, int sda)
+    {
+        Gpio.ConnectSignal(scl, () => i2c.SclOut);
+        Gpio.ConnectSignal(sda, () => i2c.SdaOut);
+        i2c.ApbHz = () => ApbHz;
+        i2c.SclLine = () => Gpio.SignalInput(scl) ?? i2c.SclOut;
+        i2c.SdaLine = () => Gpio.SignalInput(sda) ?? i2c.SdaOut;
+        i2c.LinesChanged = age =>
+        {
+            if (Gpio.Watched(scl)) Gpio.Report(scl, age);
+            if (Gpio.Watched(sda)) Gpio.Report(sda, age);
+        };
+    }
+
+    /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix, and the UARTs and I2C controllers their input
+    /// signals. The TWAI controller's TX stays recessive, high, since a frame's bits are not drawn; an RMT channel gives
     /// the level of the symbol it sends, or its idle level; a LEDC channel its PWM wave; and a MCPWM generator its output. The
     /// MCPWM units follow their sync and capture inputs.</summary>
     void ConnectSignals()
     {
         foreach (var (uart, signal) in Uart.Zip([SignalU0Txd, SignalU1Txd, SignalU2Txd])) ConnectUart(uart, signal);
         (Uart[0].ResetsFifosOf, Uart[1].ResetsFifosOf) = ([Uart[0]], [Uart[1], Uart[2]]);
-        foreach (int signal in new[] { SignalI2c0Scl, SignalI2c0Sda, SignalI2c1Scl, SignalI2c1Sda, SignalTwaiTx })
-            Gpio.ConnectSignal(signal, () => true);
+        foreach (var (i2c, scl, sda) in new[] { (I2c[0], SignalI2c0Scl, SignalI2c0Sda), (I2c[1], SignalI2c1Scl, SignalI2c1Sda) })
+            ConnectI2c(i2c, scl, sda);
+        Gpio.ConnectSignal(SignalTwaiTx, () => true);
         for (int n = 0; 8 > n; ++n)
         {
             int channel = n;

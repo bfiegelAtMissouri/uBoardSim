@@ -667,8 +667,8 @@ public class Esp32ClassicTests
         Assert.NotEqual(0u, peripherals.SourceStatus(0)[1] & (1u << (Esp32Peripherals.SourceRmt - 32)));
 
         // I2C0: RSTART, WRITE of a missing device's address without the acknowledge checked, STOP. SCL low and high
-        // 100 cycles each: the 9-bit byte takes 9 * 201 APB cycles (the low period counts one more), the restart its
-        // hold and setup times (8 each) and 2, and the stop 2, 1829 in all.
+        // 100 cycles each: the start takes its hold time of 8, the 9-bit byte 9 * (101 + 108) APB cycles (TRM Table 21.3-1, with
+        // the filter on at a threshold of 0, as out of reset), and the stop a low time of 101 and 8 more, 1998 in all.
         const uint i2c = 0x3FF5_3000;
         peripherals.Write32(i2c + 0x00, 100);
         peripherals.Write32(i2c + 0x38, 100);
@@ -678,7 +678,7 @@ public class Esp32ClassicTests
         peripherals.Write32(i2c + 0x60, 3u << 11);
         peripherals.Write32(i2c + 0x28, I2c.TransComplete);
         peripherals.Write32(i2c + 0x04, 3 | 1u << 4 | 1u << 5);
-        peripherals.Tick(Apb(1826));
+        peripherals.Tick(Apb(1996));
         Assert.Equal(0u, peripherals.Read32(i2c + 0x20) & I2c.TransComplete);
         peripherals.Tick(Apb(4));
         Assert.NotEqual(0u, peripherals.Read32(i2c + 0x20) & I2c.TransComplete);

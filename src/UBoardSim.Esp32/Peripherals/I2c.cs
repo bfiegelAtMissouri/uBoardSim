@@ -17,7 +17,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// 1 MHz REF_TICK cycles when CTR's REF_ALWAYS_ON is clear). <see cref="ForEsp32"/> makes the classic ESP32's, the
 /// S2's layout with SCL periods always counted in APB clock cycles and no SCL_WAIT_HIGH_PERIOD.
 /// <para>
-/// With <see cref="OnLines"/> (the ESP32-C3's and the ESP32-S3's), the controller also drives its SCL and SDA lines (<see cref="SclOut"/>
+/// With <see cref="OnLines"/> (the classic ESP32's, the ESP32-C3's, and the ESP32-S3's), the controller also drives its SCL and SDA lines (<see cref="SclOut"/>
 /// and <see cref="SdaOut"/>, high meaning released, for open-drain pins) bit by bit (ESP32-C3 TRM chapter 28, "I2C
 /// Timing"): each bit holds SCL low for SCL_LOW_PERIOD + 1 cycles, with SDA changing SDA_HOLD_TIME cycles after SCL
 /// falls, then high for SCL_HIGH_PERIOD + SCL_WAIT_HIGH_PERIOD cycles, with SDA sampled SDA_SAMPLE_TIME cycles after
@@ -35,12 +35,16 @@ namespace UBoardSim.Esp32.Peripherals;
 /// answers. With ARBITRATION_EN, a 1 written that is low on the line releases both lines (ARBITRATION_LOST). A WRITE that finds
 /// the transmit FIFO empty ends the transaction with a STOP (MST_TXFIFO_UDF), and a byte that finds the receive FIFO full is lost.
 /// SCL_SP_CONF's SCL_RST_SLV_EN makes only a STOP, whatever SCL_RST_SLV_NUM is, and stays set, as the Feather showed.
+/// The classic ESP32 does the same by its own registers (its TRM's section 21.3.3): SCL is high for SCL_HIGH_PERIOD and 7 cycles or
+/// more, by the filter; SCL_STOP_HOLD_TIME follows the STOP; and TIME_OUT comes with SCL at one level for TIME_OUT_REG cycles.
 /// </para>
 /// </summary>
 public sealed partial class I2c : EspDevice
 {
     public const uint EndDetect = 1u << 3, TransComplete = 1u << 7, Nack = 1u << 10;
-    const uint ByteDone = 1u << 4, TimeOut = 1u << 8, TransStarted = 1u << 9, ArbitrationLost = 1u << 5, TransmitEmpty = 1u << 6, ReceiveOverflow = 1u << 2, Stretched = 1u << 16, StateTimeOut = 1u << 13, StartDetected = 1u << 15;
+    const uint TimeOut = 1u << 8, TransStarted = 1u << 9, ArbitrationLost = 1u << 5, ReceiveOverflow = 1u << 2, Stretched = 1u << 16, StateTimeOut = 1u << 13;
+    // BYTE_TRANS_DONE, which the classic ESP32 calls MASTER_TRAN_COMP, and MST_TXFIFO_UDF and START_DETECT, which it lacks.
+    readonly uint ByteDone = 1u << 4, TransmitEmpty = 1u << 6, StartDetected = 1u << 15;
     // Command opcodes (bits 11 to 13), in the ESP32-S3's numbering.
     const uint OpRestart = 6, OpWrite = 1, OpRead = 3, OpStop = 2, OpEnd = 4;
     // The ESP32-S2's opcodes, in the S3's numbering.
@@ -131,6 +135,7 @@ public sealed partial class I2c : EspDevice
     {
         this.olderLayout = olderLayout;
         this.apbOnly = apbOnly;
+        if (apbOnly) (ByteDone, TransmitEmpty, StartDetected) = (1u << 6, 0, 0);
         Commands = olderLayout ? 16 : 8;
         command = new uint[Commands];
     }
@@ -153,6 +158,7 @@ public sealed partial class I2c : EspDevice
     {
         var i2c = new I2c(true, true)
         {
+            OnLines = true,
             ResetValues = [(0x04, 3), (0x18, 0x0155_408B), (0x40, 8), (0x44, 8), (0x50, 8), (0x54, 8), (0xF8, 0x1604_2000)],
         };
         i2c.ModuleReset();
@@ -275,7 +281,7 @@ public sealed partial class I2c : EspDevice
                 break;
             case >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout: transmitRam[(offset - TransmitRam) / 4] = (byte)value; break;
             case 0x24: interruptRaw &= ~value; break;
-            case BusClear when OnLines:
+            case BusClear when OnLines && !olderLayout:
                 if (0 != (value & 1) && 0 == (registers.Read(offset) & 1) && null == sequence)
                 {
                     interruptRaw |= TransmitEmpty;
@@ -371,20 +377,27 @@ public sealed partial class I2c : EspDevice
         sclWasHigh = SclHigh;
         sequence = Transaction().GetEnumerator();
         Advance();
+        // The START's fall of SDA comes at once.
+        if (apbOnly) LinesChanged?.Invoke(0);
     }
 
     bool SclHigh => SclLine?.Invoke() ?? SclOut;
     bool SdaHigh => SdaLine?.Invoke() ?? SdaOut;
 
-    // Cycles for a line's level to reach the controller, through its filter of 7 cycles (measured: about 10).
-    const ulong LineLatency = 10;
+    // Cycles for a line's level to reach the controller: on the ESP32-S3 through its filter of 7 cycles (measured: about 10), and on
+    // the classic ESP32 those by which SCL's high time exceeds SCL_HIGH_PERIOD.
+    ulong LineLatency => apbOnly ? RiseCycles : 10;
 
     uint PeriodMask => olderLayout ? 0x3FFFu : 0x1FFu;
     ulong Period(uint offset) => registers.Read(offset) & PeriodMask;
     ulong LowCycles => Period(0x00) + 1;
     ulong HoldCycles => Math.Min(Period(0x30), LowCycles - 1);
     ulong HighCycles => Period(0x38);
-    ulong RiseCycles => olderLayout ? (registers.Read(0x38) >> 14) & 0x3FFF : (registers.Read(0x38) >> 9) & 127;
+    ulong RiseCycles => apbOnly ? ClassicRiseCycles : olderLayout ? (registers.Read(0x38) >> 14) & 0x3FFF : (registers.Read(0x38) >> 9) & 127;
+
+    /// <summary>What the classic ESP32 adds to SCL_HIGH_PERIOD (TRM Table 21.3-1), by SCL_FILTER_CFG's SCL_FILTER_EN (bit 3) and
+    /// SCL_FILTER_THRES (bits 0 to 2).</summary>
+    ulong ClassicRiseCycles => registers.Read(0x50) is var filter && 0 == (filter & 1u << 3) ? 7 : 6 + Math.Max(2, filter & 7);
 
     /// <summary>The commands from the first to one that ends the transaction, on the lines.</summary>
     IEnumerable<Pause> Transaction()
@@ -541,6 +554,8 @@ public sealed partial class I2c : EspDevice
         yield return new(Period(0x4C));
         SdaOut = true;
         yield return new(0, Until.SdaHigh);
+        // The classic ESP32's SCL_STOP_HOLD_TIME is a delay after the STOP.
+        if (apbOnly) yield return new(Period(0x48));
         busBusy = false;
     }
 
@@ -614,11 +629,18 @@ public sealed partial class I2c : EspDevice
         timedOut = false;
     }
 
-    // SCL_ST_TIME_OUT (0x78, bits 0 to 4), and TO's TIME_OUT_VALUE (bits 0 to 4) and TIME_OUT_EN (bit 5). The older layout has
-    // neither in these places.
+    // SCL_ST_TIME_OUT (0x78, bits 0 to 4), and TO's TIME_OUT_VALUE (bits 0 to 4) and TIME_OUT_EN (bit 5). The classic ESP32 has only
+    // TIME_OUT_REG, 20 bits of APB cycles that SCL may keep one level; 0 is taken as no limit.
     void WatchTime()
     {
-        if (olderLayout) return;
+        if (olderLayout)
+        {
+            uint longest = registers.Read(0x0C) & 0xF_FFFF;
+            if (timedOut || 0 == longest || now < sclEdge + longest) return;
+            timedOut = true;
+            interruptRaw |= TimeOut;
+            return;
+        }
         if (!stateTimedOut && Until.Over != pause.Until && now >= pauseBegan + ClockTicks(1ul << (int)Math.Min(23, registers.Read(0x78) & 31)))
         {
             stateTimedOut = true;
@@ -639,8 +661,12 @@ public sealed partial class I2c : EspDevice
             ulong end = now + ticks;
             if (null == sequence)
             {
-                FollowLines();
-                SlaveUntil(end);
+                // The classic ESP32's slave mode is not modeled.
+                if (!olderLayout)
+                {
+                    FollowLines();
+                    SlaveUntil(end);
+                }
                 now = end;
                 return;
             }
