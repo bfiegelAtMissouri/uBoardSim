@@ -57,7 +57,7 @@ public sealed class Esp32 : IXtensaDebugTarget
     public Esp32(int flashSize = 4 << 20, byte[]? mac = null)
     {
         Bus = new Esp32Bus(flashSize, mac ?? [0x24, 0x0A, 0xC4, 0x00, 0x00, 0x01]);
-        Cores = [new XtensaCpu(Bus) { ProcessorId = 0xCDCD, Lx6 = true }, new XtensaCpu(Bus) { ProcessorId = 0xABAB, Lx6 = true }];
+        Cores = [new XtensaCpu(Bus) { ProcessorId = 0xCDCD, Lx6 = true }, new XtensaCpu(Bus.AppCpu) { ProcessorId = 0xABAB, Lx6 = true }];
         Execution = new CoreExecutionControl(2, address => XtensaDebugSupport.IsBreakInstruction(address, DebugRead));
         foreach (var core in Cores) core.Reset();
         Bus.CodeMapChanged += () =>
