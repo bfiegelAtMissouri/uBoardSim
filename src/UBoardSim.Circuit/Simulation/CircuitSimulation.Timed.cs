@@ -192,19 +192,27 @@ public sealed class Dht22Sensor : IPartControls
 }
 
 /// <summary>
-/// A DS18B20 1-Wire temperature sensor on its DQ line, powered from VDD (not parasite power). The host's time slots
+/// A DS18B20 1-Wire temperature sensor on its DQ line, powered from VDD or, with VDD at GND, from DQ. The host's time slots
 /// start when it pulls the line low: a reset (low 480 µs or more) is answered, 30 µs after the line is released, by a
 /// presence pulse (low 120 µs); in a write slot, the sensor reads the line 30 µs after it fell (low: a 0); in a read
 /// slot, the sensor holds the line low for 30 µs to send a 0. Bits go least significant first. Modeled: the ROM
-/// commands Read ROM (0x33), Match ROM (0x55), Skip ROM (0xCC), Search ROM (0xF0), and Alarm Search (0xEC, which
-/// this sensor never answers), and the function commands Convert T (0x44),
+/// commands Read ROM (0x33), Match ROM (0x55), Skip ROM (0xCC), Search ROM (0xF0), and Alarm Search (0xEC, a search that
+/// it answers when its last conversion gave TH or more, or TL or less, in whole degrees), and the function commands Convert T (0x44),
 /// Write Scratchpad (0x4E), Read Scratchpad (0xBE), Copy Scratchpad (0x48), Recall E² (0xB8), and Read Power Supply
-/// (0xB4, which reads 1). The scratchpad holds the temperature (to the resolution set), TH, TL, and the configuration,
+/// (0xB4, which reads 1 with VDD and 0 without). The scratchpad holds the temperature (to the resolution set), TH, TL, and the configuration,
 /// with its CRC; the ROM holds family code 0x28, the serial number, and its CRC. The temperature register reads 85 °C from
 /// power-on until the first conversion ends. A conversion takes the data sheet's longest time for the resolution, 750 ms
 /// at 12 bits (it gives no typical one), and Copy Scratchpad its typical 2 ms; read slots after either command read 0 until
 /// it is done.
+/// <para>
+/// With VDD at GND ("parasite power"), a conversion or a copy to the EEPROM draws its current, 1 mA at 5 V, from DQ. If DQ is
+/// below 3.0 V 10 µs after the command's last slot, or at any time until it is done, the sensor loses its power and starts
+/// again: the command has no result, and the temperature register reads 85 °C. So does a low longer than 960 µs. That the loss
+/// of power always resets it is a simplification: the data sheet says only that the supply is then not enough.
+/// </para>
 /// </summary>
+/// <remarks>Reference: Maxim's DS18B20 data sheet, REV 042208: Operation, Powering the DS18B20, 1-Wire Bus System, and the
+/// electrical characteristics.</remarks>
 public sealed class OneWireThermometer : IPartControls
 {
     private enum Stage
@@ -219,8 +227,14 @@ public sealed class OneWireThermometer : IPartControls
     }
 
     private readonly CircuitSimulation simulation;
-    private readonly Node vdd, ground;
-    private readonly Driver line;
+    /// <summary>The least voltage on VDD, or on DQ under parasite power.</summary>
+    private const double LeastVolts = 3.0;
+
+    /// <summary>What the sensor draws from DQ under parasite power while it converts or writes its EEPROM: 1 mA at 5 V.</summary>
+    private const double ActiveOhms = 5000;
+
+    private readonly Node vdd, ground, data;
+    private readonly Driver line, load;
     private readonly byte[] rom = new byte[8];
     private readonly byte[] scratchpad = new byte[9];
     private byte savedHigh = 0x4B, savedLow = 0x46, savedConfiguration = 0x7F;
@@ -234,7 +248,12 @@ public sealed class OneWireThermometer : IPartControls
     private int searchBit, searchStep;
     private bool powered, showsProgress;
     private double busyUntil;
-    private int conversion;
+    private int conversion, powerUps;
+    private bool alarm;
+
+    /// <summary>True from a parasite-powered sensor's Convert T or Copy Scratchpad until it is done, when it takes no slots, and
+    /// from 10 µs after the command, when DQ must supply it.</summary>
+    private bool working, needsSupply;
 
     public OneWireThermometer(CircuitSimulation simulation, Node vdd, Node ground, Node data, double temperature,
         long serial)
@@ -242,6 +261,7 @@ public sealed class OneWireThermometer : IPartControls
         this.simulation = simulation;
         this.vdd = vdd;
         this.ground = ground;
+        this.data = data;
         Temperature = temperature;
         rom[0] = 0x28;
         for (int i = 1; 7 > i; ++i)
@@ -262,6 +282,8 @@ public sealed class OneWireThermometer : IPartControls
             }
         };
         line = simulation.Network.Add(new Driver(data));
+        load = simulation.Network.Add(new Driver(data));
+        data.Changed += _ => CheckSupply();
         var signal = TimedInputs.Family.Input(data);
         lineHigh = signal.Level;
         signal.Changed += changed =>
@@ -274,7 +296,18 @@ public sealed class OneWireThermometer : IPartControls
             if (!changed.Level)
             {
                 fell = simulation.Time;
-                SlotStarted();
+                if (Parasite)
+                {
+                    LosePowerIfStillLow(fell);
+                }
+                if (!working)
+                {
+                    SlotStarted();
+                }
+            }
+            else if (working)
+            {
+                DrawFromLine();
             }
             else if (simulation.Time - fell >= 470e-6)
             {
@@ -288,7 +321,10 @@ public sealed class OneWireThermometer : IPartControls
     /// <summary>The ROM code: family code, serial number, CRC.</summary>
     public ReadOnlySpan<byte> Rom => rom;
 
-    private bool Powered => 3.0 <= vdd.Volts - ground.Volts;
+    private bool Powered => LeastVolts <= vdd.Volts - ground.Volts;
+
+    /// <summary>True with VDD at GND (or open, which no data sheet allows, but which leaves the sensor the same supply).</summary>
+    private bool Parasite => 1.0 > vdd.Volts - ground.Volts;
 
     /// <summary>The Dallas/Maxim CRC-8 (polynomial x^8 + x^5 + x^4 + 1, bits least significant first).</summary>
     public static byte Crc8(ReadOnlySpan<byte> data)
@@ -316,9 +352,73 @@ public sealed class OneWireThermometer : IPartControls
         stage = Stage.Idle;
         busyUntil = 0;
         ++conversion; // ends one under way
+        ++powerUps;
+        alarm = false;
+        outgoing.Clear();
+        StopDrawing();
         Recall();
         StoreTemperature(85);
     }
+
+    /// <summary>A parasite-powered sensor starts to convert or to write its EEPROM: it takes its current once the line is
+    /// high.</summary>
+    private void StartWork()
+    {
+        if (!Parasite)
+        {
+            return;
+        }
+        working = true;
+        if (lineHigh)
+        {
+            DrawFromLine();
+        }
+    }
+
+    private void DrawFromLine()
+    {
+        if (needsSupply)
+        {
+            return;
+        }
+        int powerUp = powerUps;
+        load.Drive(ground.Volts, ActiveOhms);
+        // The host has 10 µs to connect its strong pull-up.
+        simulation.After(10e-6, () =>
+        {
+            if (working && powerUp == powerUps)
+            {
+                needsSupply = true;
+                CheckSupply();
+            }
+        });
+    }
+
+    private void StopDrawing()
+    {
+        if (working)
+        {
+            working = needsSupply = false;
+            load.Release();
+        }
+    }
+
+    private void CheckSupply()
+    {
+        if (needsSupply && LeastVolts > data.Volts - ground.Volts)
+        {
+            PowerOn();
+        }
+    }
+
+    /// <summary>What the sensor stores from the line lasts it through a low of 960 µs.</summary>
+    private void LosePowerIfStillLow(double since) => simulation.After(960e-6, () =>
+    {
+        if (since == fell && !lineHigh)
+        {
+            PowerOn();
+        }
+    });
 
     /// <summary>Loads TH, TL, and the configuration from the EEPROM.</summary>
     private void Recall()
@@ -334,11 +434,34 @@ public sealed class OneWireThermometer : IPartControls
         int resolution = scratchpad[4] >> 5 & 3, thisConversion = ++conversion;
         double seconds = 0.750 / (1 << (3 - resolution));
         busyUntil = simulation.Time + seconds;
+        StartWork();
         simulation.After(seconds, () =>
         {
             if (thisConversion == conversion)
             {
+                StopDrawing();
                 StoreTemperature(Temperature);
+                // The register's bits 11 to 4 against TH and TL.
+                int degrees = (short)(scratchpad[1] << 8 | scratchpad[0]) >> 4;
+                alarm = (sbyte)scratchpad[2] <= degrees || (sbyte)scratchpad[3] >= degrees;
+            }
+        });
+    }
+
+    /// <summary>Writes TH, TL, and the configuration to the EEPROM, which takes its typical 2 ms.</summary>
+    private void Copy()
+    {
+        const double seconds = 2e-3;
+        byte high = scratchpad[2], low = scratchpad[3], configuration = scratchpad[4];
+        int powerUp = powerUps;
+        busyUntil = simulation.Time + seconds;
+        StartWork();
+        simulation.After(seconds, () =>
+        {
+            if (powerUp == powerUps)
+            {
+                StopDrawing();
+                (savedHigh, savedLow, savedConfiguration) = (high, low, configuration);
             }
         });
     }
@@ -357,7 +480,7 @@ public sealed class OneWireThermometer : IPartControls
 
     private void Reset()
     {
-        if (!Powered)
+        if (!Powered && !(Parasite && LeastVolts <= data.Volts - ground.Volts))
         {
             return;
         }
@@ -461,12 +584,13 @@ public sealed class OneWireThermometer : IPartControls
                         stage = Stage.FunctionCommand;
                         break;
                     case 0xF0:
+                    case 0xEC when alarm:
                         searchBit = 0;
                         searchStep = 0;
                         stage = Stage.Search;
                         break;
                     default:
-                        // Alarm Search (no alarm) and unknown commands: quiet until the next reset.
+                        // Alarm Search with no alarm and unknown commands: quiet until the next reset.
                         stage = Stage.Idle;
                         break;
                 }
@@ -511,10 +635,7 @@ public sealed class OneWireThermometer : IPartControls
                 Send(scratchpad, Stage.Sending);
                 break;
             case 0x48:
-                savedHigh = scratchpad[2];
-                savedLow = scratchpad[3];
-                savedConfiguration = scratchpad[4];
-                busyUntil = simulation.Time + 2e-3;
+                Copy();
                 Send([], Stage.Sending);
                 break;
             case 0xB8:
@@ -522,8 +643,11 @@ public sealed class OneWireThermometer : IPartControls
                 Send([], Stage.Sending);
                 break;
             case 0xB4:
-                // Powered from VDD: read slots read 1.
                 Send([], Stage.Sending);
+                if (Parasite)
+                {
+                    outgoing.Enqueue(false);
+                }
                 break;
             default:
                 stage = Stage.Idle;

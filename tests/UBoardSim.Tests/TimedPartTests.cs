@@ -292,6 +292,78 @@ public class TimedPartTests
         Assert.Equal(OneWireThermometer.Crc8(scratchpad.AsSpan(0, 8)), scratchpad[8]);
     }
 
+    [Theory(DisplayName = "Timed parts: a DS18B20 answers Alarm Search after a conversion at or beyond TH or TL, in whole degrees")]
+    [InlineData(30.0, 30, 10, true)]
+    [InlineData(29.9, 30, 10, false)]
+    [InlineData(10.9, 30, 10, true)]
+    [InlineData(11.0, 30, 10, false)]
+    [InlineData(-5.5, 30, -6, true)]    // -5.5 °C is -6 in the register's upper bits
+    [InlineData(-5.0, 30, -6, false)]
+    public void Ds18b20Alarm(double temperature, int high, int low, bool alarm)
+    {
+        var bench = new Bench().Part("t", "ds18b20", ("temperature", temperature)).Wire("t.VDD", "vcc.+").Wire("t.GND", "vcc.-")
+            .PullUp("r", "t.DQ").OpenDrain("host", "t.DQ");
+        var host = new OneWireHost(bench, "t.DQ");
+        // Without an alarm no sensor answers: a bit and its complement both read 1.
+        (bool, bool) FirstBit()
+        {
+            Assert.True(host.Reset());
+            host.Write(0xEC);
+            return (host.ReadBit(), host.ReadBit());
+        }
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0x4E, (byte)high, (byte)low, 0x7F);
+        Assert.Equal((true, true), FirstBit()); // no conversion yet
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0x44);
+        bench.Run(751_000);
+        Assert.Equal(alarm ? (false, true) : (true, true), FirstBit()); // the family code's first bit is 0
+    }
+
+    [Theory(DisplayName = "Timed parts: a DS18B20 powered from DQ converts and saves with a strong pull-up, and starts again without one")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ds18b20ParasitePower(bool strongPullUp)
+    {
+        var bench = new Bench().Part("t", "ds18b20", ("temperature", 22.5)).Wire("t.VDD", "vcc.-").Wire("t.GND", "vcc.-")
+            .PullUp("r", "t.DQ").OpenDrain("host", "t.DQ")
+            .Part("strong", "slide-switch", ("position", 1)).Wire("strong.1", "vcc.+").Wire("strong.2", "t.DQ");
+        var host = new OneWireHost(bench, "t.DQ");
+        void Work(byte command, double microseconds)
+        {
+            Assert.True(host.Reset());
+            host.Write(0xCC, command);
+            bench.Sim.Part<IPartControls>("strong").Set(0, strongPullUp ? 0 : 1);
+            bench.Run(microseconds);
+            bench.Sim.Part<IPartControls>("strong").Set(0, 1);
+        }
+        byte[] Scratchpad()
+        {
+            Assert.True(host.Reset());
+            host.Write(0xCC, 0xBE);
+            return host.Read(9);
+        }
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0xB4);
+        Assert.False(host.ReadBit()); // no VDD
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0x4E, 0x20, 0x10, 0x7F);
+        Work(0x48, 10_000);
+        Work(0x44, 750_000);
+        byte[] scratchpad = Scratchpad();
+        Assert.Equal(strongPullUp ? 360 : 85 * 16, scratchpad[0] | scratchpad[1] << 8);
+        Assert.Equal(OneWireThermometer.Crc8(scratchpad.AsSpan(0, 8)), scratchpad[8]);
+
+        // A low of over 960 us takes its power: 85 °C again, and TH and TL from the EEPROM.
+        bench.Set("host", false);
+        bench.Run(1100);
+        bench.Set("host", true);
+        bench.Run(480);
+        scratchpad = Scratchpad();
+        Assert.Equal(85 * 16, scratchpad[0] | scratchpad[1] << 8);
+        Assert.Equal(strongPullUp ? [0x20, 0x10] : [0x4B, 0x46], scratchpad[2..4]);
+    }
+
     /// <summary>WS2812 bits: a 0.4 µs or 0.8 µs high pulse in a 1.25 µs period.</summary>
     private static void SendPixels(Bench bench, params int[] grb)
     {
