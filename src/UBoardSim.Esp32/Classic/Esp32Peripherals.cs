@@ -13,7 +13,8 @@ namespace UBoardSim.Esp32.Classic;
 /// sources); it drives register dispatch, the source status DPORT routes to each CPU, and the clock ticks. A block
 /// with no model is register memory. Time is counted in ticks of a 240 MHz reference clock: the CPU clock is the
 /// PLL's 80, 160, or 240 MHz (DPORT_CPU_PER_CONF CPUPERIOD_SEL) when RTC_CNTL_CLK_CONF SOC_CLK_SEL picks the PLL, with
-/// an 80 MHz APB clock, or else the 40 MHz crystal divided by SYSCON_PRE_DIV_CNT + 1, which the APB clock equals.
+/// an 80 MHz APB clock, or else the 40 MHz crystal or the 8 MHz RC clock divided by SYSCON_PRE_DIV_CNT + 1, which the APB
+/// clock equals. The audio PLL is not modeled, and SOC_CLK_SEL 3, which picks it, is taken as the crystal.
 /// </summary>
 public sealed class Esp32Peripherals
 {
@@ -23,7 +24,7 @@ public sealed class Esp32Peripherals
     public const ulong ReferenceHz = 240_000_000;
 
     public const int SourceWifiMac = 0, SourceTg0T0 = 14, SourceTg1T0 = 18, SourceGpio = 22, SourceGpioNmi = 23, SourceFromCpu0 = 24,
-        SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
+        SourceSpi2 = 30, SourceSpi3 = 31, SourceI2s0 = 32, SourceI2s1 = 33, SourceUart0 = 34, SourceUart1 = 35, SourceUart2 = 36,
         SourcePwm0 = 39, SourcePwm1 = 40, SourceLedc = 43, SourceTwai = 45, SourceRtcCore = 46, SourceRmt = 47, SourcePcnt = 48, SourceI2c0 = 49, SourceI2c1 = 50, SourceRsa = 51, SourceSpi2Dma = 53, SourceSpi3Dma = 54, SourceTg0T0Edge = 58, SourceTg1T0Edge = 62;
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Offset = 0);
@@ -36,14 +37,14 @@ public sealed class Esp32Peripherals
     /// <summary>The DACs, which GPIO25 and GPIO26 carry.</summary>
     public readonly ClassicDac Dac;
     public readonly ClassicEfuse Efuse;
-    public readonly RegRam Syscon = new();
+    public readonly RegRam Syscon = new() { ResetValues = ClassicResetValues.Syscon };
     public readonly ClassicSlc Slc = new();
     public readonly ClassicAnalog Analog = new();
     public readonly ClassicWifiMac WifiMac = new();
     public readonly ClassicSha Sha = new();
     public readonly ClassicAes Aes = new();
     public readonly ClassicRsa Rsa = new();
-    public readonly ClassicI2s I2s0 = new();
+    public readonly ClassicI2s I2s0 = new(), I2s1 = new();
     public readonly ClassicLedc Ledc;
     /// <summary>I2C0 and I2C1.</summary>
     public readonly I2c[] I2c = [Peripherals.I2c.ForEsp32(), Peripherals.I2c.ForEsp32()];
@@ -55,7 +56,7 @@ public sealed class Esp32Peripherals
     /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
     public readonly ClassicSpi[] Spi = [new(), new()];
     public readonly ClassicFrontEnd FrontEnd = new();
-    public readonly ClassicTimerGroup[] TimerGroup = [new(), new() { SystemResetCause = 8 }];
+    public readonly ClassicTimerGroup[] TimerGroup;
 
     readonly Entry?[] byBlock = new Entry?[128];
     readonly Dictionary<uint, RegRam> generic = [];
@@ -65,23 +66,31 @@ public sealed class Esp32Peripherals
     readonly Entry[] sources;
 
     static readonly ClockDomain[] Clocks = [ClockDomain.Apb, ClockDomain.RtcSlow, ClockDomain.Systimer];
+    /// <summary>The part of a tick of each clock that has passed, in units of 1 / <see cref="ReferenceHz"/> ticks.</summary>
     readonly ulong[] pendingTicks = new ulong[Clocks.Length];
 
-    bool OnPll => 1 == ((Rtc.Ram.Read(0x70) >> 27) & 3);
+    const int CrystalSource = 0, PllSource = 1, FastRcSource = 2;
+
+    bool OnPll => PllSource == Rtc.CpuClockSource;
 
     /// <summary>The CPU clock's frequency.</summary>
     public ulong CpuHz => OnPll
         ? (Dport.Read(0x3C) & 3) switch { 0 => 80_000_000, 1 => 160_000_000, _ => 240_000_000 }
-        : 40_000_000 / ((Syscon.Read(0) & 0x3FF) + 1);
+        : (FastRcSource == Rtc.CpuClockSource ? 8_000_000ul : 40_000_000) / ((Syscon.Read(0) & 0x3FF) + 1);
 
     /// <summary>The APB clock's frequency.</summary>
     public ulong ApbHz => OnPll ? 80_000_000 : CpuHz;
 
-    /// <summary>Reference ticks in a tick of a clock: the APB clock, the 150 kHz slow clock, or the fixed 16 MHz the flash's
-    /// times are counted in.</summary>
-    ulong Divider(int clock) => Clocks[clock] switch
+    /// <summary>REF_TICK's frequency: the APB clock's over the divider that XTAL_TICK_CONF, PLL_TICK_CONF, CK8M_TICK_CONF, or
+    /// APLL_TICK_CONF gives for the CPU clock's source (TRM Table 7.2-5).</summary>
+    public ulong ReferenceTickHz =>
+        ApbHz / ((Syscon.Read(Rtc.CpuClockSource switch { CrystalSource => 0x04, PllSource => 0x08, FastRcSource => 0x0C, _ => 0x3C }) & 0xFF) + 1);
+
+    /// <summary>A clock's frequency: the APB clock's, the RTC slow clock's, or the fixed 16 MHz the flash's times are counted in.
+    /// </summary>
+    ulong Frequency(int clock) => Clocks[clock] switch
     {
-        ClockDomain.Apb => ReferenceHz / ApbHz, ClockDomain.RtcSlow => 1600, _ => 15,
+        ClockDomain.Apb => ApbHz, ClockDomain.RtcSlow => Rtc.SlowClockHz, _ => 16_000_000,
     };
 
     /// <summary>A SPI1 command waits to run against the flash.</summary>
@@ -100,10 +109,11 @@ public sealed class Esp32Peripherals
         Gpio.DigitalDomainOff = () => Rtc.DigitalDomainOff;
         Gpio.RtcWritten();
         Efuse = efuse ?? new ClassicEfuse(mac);
-        Ledc = new ClassicLedc { ApbHz = () => ApbHz };
+        Ledc = new ClassicLedc { ApbHz = () => ApbHz, ReferenceTickHz = () => ReferenceTickHz };
         Spi0 = new ClassicSpiFlash(false, flashSize);
         Spi1 = new ClassicSpiFlash(true, flashSize);
-        Syscon.Set(0x7C, 0x1604_2000 | (1u << 31));
+        Syscon.ModuleReset();
+        TimerGroup = [NewTimerGroup(7), NewTimerGroup(8)];
         Entry[] entries =
         [
             new(0x00, "DPORT", Dport, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
@@ -137,6 +147,7 @@ public sealed class Esp32Peripherals
             new(0x67, "I2C1", I2c[1], [SourceI2c1]),
             new(0x6B, "TWAI", Twai, [SourceTwai]),
             new(0x6C, "PWM1", Mcpwm[1], [SourcePwm1]),
+            new(0x6D, "I2S1", I2s1, [SourceI2s1]),
             new(0x6E, "UART2", Uart[2], [SourceUart2]),
             new(0x73, "WIFI_MAC", WifiMac, [SourceWifiMac]),
             new(0x74, "WIFI_MAC", WifiMac, [], 0x1000),
@@ -158,6 +169,13 @@ public sealed class Esp32Peripherals
         Dport.ResetsWritten = ApplyResets;
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
+
+    ClassicTimerGroup NewTimerGroup(uint systemResetCause) =>
+        new()
+        {
+            SystemResetCause = systemResetCause, ApbHz = () => ApbHz, ReferenceTickHz = () => ReferenceTickHz,
+            SlowClockHz = () => Rtc.SlowClockHz,
+        };
 
     /// <summary>The bits of DPORT_PERIP_RST_EN and DPORT_PERI_RST_EN (ESP-IDF soc/esp32/register/soc/dport_reg.h) and the
     /// blocks each resets: the FRC timers, SPI0 and SPI1, UART0, I2S0, UART1, SPI2, I2C0, UHCI0, the RMT, PCNT, LEDC, UHCI1,
@@ -256,7 +274,9 @@ public sealed class Esp32Peripherals
 
     RegRam Generic(uint block)
     {
-        if (!generic.TryGetValue(block, out var ram)) generic[block] = ram = new RegRam();
+        if (generic.TryGetValue(block, out var ram)) return ram;
+        generic[block] = ram = new RegRam { ResetValues = ClassicResetValues.Of(block) };
+        ram.ModuleReset();
         return ram;
     }
 
@@ -327,11 +347,8 @@ public sealed class Esp32Peripherals
         {
             // While the chip sleeps, the APB clock stops.
             if (Rtc.Sleeping && ClockDomain.Apb == Clocks[d]) continue;
-            pendingTicks[d] += reference;
-            ulong divider = Divider(d);
-            ulong ticks = pendingTicks[d] / divider;
+            (ulong ticks, pendingTicks[d]) = Math.DivRem(pendingTicks[d] + reference * Frequency(d), ReferenceHz);
             if (0 == ticks) continue;
-            pendingTicks[d] -= ticks * divider;
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
         if (Gpio.FollowsLevels) Gpio.NoteEdges();
@@ -344,8 +361,8 @@ public sealed class Esp32Peripherals
         void Consider(int clock, ulong? deadline)
         {
             if (deadline is not ulong ticks) return;
-            ulong cycles = ulong.MaxValue / Divider(clock) <= ticks ? ulong.MaxValue
-                : (0 < ticks ? ticks - 1 : 0) * Divider(clock);
+            ulong cycles = ulong.MaxValue / ReferenceHz <= ticks ? ulong.MaxValue
+                : (0 < ticks ? ticks - 1 : 0) * ReferenceHz / Frequency(clock);
             best = null == best ? cycles : Math.Min(best.Value, cycles);
         }
         for (int d = 0; Clocks.Length > d; ++d)

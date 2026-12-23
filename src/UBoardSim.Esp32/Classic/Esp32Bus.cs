@@ -83,7 +83,7 @@ public sealed class Esp32Bus : IXtensaBus
         ConnectDma();
     }
 
-    /// <summary>Gives the SPI controllers' and I2S0's DMA engines the memory.</summary>
+    /// <summary>Gives the SPI and I2S controllers' DMA engines the memory.</summary>
     void ConnectDma()
     {
         foreach (var spi in Peripherals.Spi)
@@ -91,8 +91,11 @@ public sealed class Esp32Bus : IXtensaBus
             spi.ReadMemory = Read8;
             spi.WriteMemory = Write8;
         }
-        Peripherals.I2s0.ReadMemory = Read8;
-        Peripherals.I2s0.WriteMemory = Write8;
+        foreach (var i2s in new[] { Peripherals.I2s0, Peripherals.I2s1 })
+        {
+            i2s.ReadMemory = Read8;
+            i2s.WriteMemory = Write8;
+        }
         Peripherals.Rtc.FastMemory = RtcFast;
     }
 

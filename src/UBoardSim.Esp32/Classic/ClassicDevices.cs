@@ -294,7 +294,7 @@ public sealed class ClassicUart : EspDevice
 /// <summary>
 /// The classic ESP32's RTC_CNTL block (0x3FF48000), with RTC IO at +0x400 and SENS at +0x800: the reset cause
 /// (RESET_STATE, for each core), software resets (OPTIONS0 SW_SYS_RST, and SW_PROCPU_RST and SW_APPCPU_RST for one
-/// core), software stalls of a core (OPTIONS0 and SW_CPU_STALL), the RTC slow clock time (150 kHz, latched by
+/// core), software stalls of a core (OPTIONS0 and SW_CPU_STALL), the time in ticks of the RTC slow clock (which CLK_CONF selects, latched by
 /// TIME_UPDATE), the RTC interrupt (INT_ENA at 0x3C to INT_CLR at 0x48), the RTC watchdog (WDTCONFIG0 at 0x8C to
 /// WDTWPROTECT at 0xA4), which ESP-IDF's esp_restart arms and the bootloader uses and which runs by itself at a flash
 /// boot (section 11.3.4: WDT_FLASHBOOT_MOD_EN, with a reset of the chip and its RTC domain at stage 0), the RTC memory CRC (RTC_MEM_CONF at
@@ -321,7 +321,7 @@ public sealed class ClassicRtc : EspDevice
 
     // Nonzero reset values of the RTC_CNTL, RTC IO (+0x400), and SENS (+0x800) registers (ESP-IDF rtc_cntl_reg.h,
     // rtc_io_reg.h, and sens_reg.h), apart from the watchdog's.
-    static readonly (uint Offset, uint Value)[] ResetValues =
+    static readonly (uint Offset, uint Value)[] RtcResetValues =
     [
         (0x00, 0x1C49_2000), (0x18, 0x0030_0000), (0x1C, 0x2814_0403), (0x20, 0x0108_0000), (0x24, 0x1416_0A08),
         (0x28, 0x1020_0A08), (0x2C, 0x1214_8001), (0x30, 0x0080_0000), (0x34, 0x3000), (0x38, 0x6000), (0x70, 0x2210),
@@ -344,6 +344,16 @@ public sealed class ClassicRtc : EspDevice
 
     /// <summary>A GPIO with PIN_WAKEUP_ENABLE is at its level interrupt's level, which wakes a light sleep.</summary>
     public Func<bool> GpioWakeupPending { get; set; } = () => false;
+
+    const uint ClockConfig = 0x70;
+
+    /// <summary>RTC_CNTL_CLK_CONF's SOC_CLK_SEL: the CPU clock's source, 0 the crystal, 1 the PLL, 2 the 8 MHz RC clock, or 3 the
+    /// audio PLL.</summary>
+    public int CpuClockSource => (int)(Ram.Read(ClockConfig) >> 27) & 3;
+
+    /// <summary>The RTC slow clock's frequency by ANA_CLK_RTC_SEL: the 150 kHz RC clock, a 32.768 kHz crystal, or the 8 MHz RC
+    /// clock divided by 256.</summary>
+    public uint SlowClockHz => (Ram.Read(ClockConfig) >> 30) switch { 1 => 32_768, 2 => 31_250, _ => 150_000 };
 
     /// <summary>The voltage a part outside gives a GPIO, which the ADCs convert.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
@@ -406,7 +416,7 @@ public sealed class ClassicRtc : EspDevice
 
     public ClassicRtc()
     {
-        foreach (var (offset, value) in ResetValues) Ram.Set(offset, value);
+        foreach (var (offset, value) in RtcResetValues) Ram.Set(offset, value);
         SetResetCause(1);
         // The RTC watchdog's reset values (ESP-IDF rtc_cntl_reg.h): WDTCONFIG0 with WDT_FLASHBOOT_MOD_EN and
         // WDT_PAUSE_IN_SLP set, the stage timeouts, and WDTWPROTECT holding the key (TRM section 11.3.3), so the
@@ -503,7 +513,7 @@ public sealed class ClassicRtc : EspDevice
 
     const uint TouchCtrl1 = 0x858, TouchThreshold = 0x85C, TouchOut = 0x870, TouchCtrl2 = 0x884, TouchEnable = 0x88C;
     const uint TouchDone = 1u << 10, TouchActive = 0x3FF, TouchInterrupt = 1u << 6;
-    const double SlowHz = 150_000, TouchClockHz = 8e6;
+    const double TouchClockHz = 8e6;
     // The slow clock cycle a touch measurement ends at, and the one the timer starts the next at.
     ulong? touchEndsAt;
     ulong touchNextAt;
@@ -518,7 +528,7 @@ public sealed class ClassicRtc : EspDevice
     {
         uint ctrl1 = Ram.Read(TouchCtrl1);
         double cycles = (ctrl1 & 0xFFFF) + ((ctrl1 >> 16) & 0xFF);
-        touchEndsAt = at + Math.Max(1, (ulong)Math.Ceiling(cycles * SlowHz / TouchClockHz));
+        touchEndsAt = at + Math.Max(1, (ulong)Math.Ceiling(cycles * SlowClockHz / TouchClockHz));
         Ram.Set(TouchCtrl2, Ram.Read(TouchCtrl2) & ~TouchDone);
     }
 
@@ -796,7 +806,8 @@ public sealed class ClassicRtc : EspDevice
 /// A classic timer group: timers T0 and T1 (64-bit, CONFIG at 0x00 and 0x24), the LACT timer ESP-IDF's esp_timer
 /// counts with (CONFIG 0x70, RTC 0x74, the rest from 0x78), the main system watchdog (WDTCONFIG0 0x48 to WDTWPROTECT
 /// 0x64), which in timer group 0 runs by itself at a flash boot (section 11.3.4: WDT_FLASHBOOT_MOD_EN, with a system reset
-/// at stage 0), the RTC slow clock calibration (RTCCALICFG 0x68, which finishes at once), and the interrupt registers
+/// at stage 0), the RTC slow clock calibration (RTCCALICFG 0x68, which takes RTC_CALI_MAX cycles of the clock it measures, and
+/// repeats with RTC_CALI_START_CYCLING), and the interrupt registers
 /// (INT_ENA 0x98, INT_RAW 0x9C, INT_ST 0xA0, INT_CLR 0xA4). As on the classic chip, a timer's interrupt lines follow
 /// its raw status and its CONFIG LEVEL_INT_EN (bit 11) and EDGE_INT_EN (bit 12), not INT_ENA.
 /// </summary>
@@ -804,9 +815,18 @@ public sealed class ClassicTimerGroup : EspDevice
 {
     const ulong XtalHz = 40_000_000;
 
-    /// <summary>The clock RTCCALICFG's RTC_CALI_CLK_SEL (bits 13 and 14) calibrates: the 150 kHz RC slow clock, the
-    /// 8 MHz RC clock divided by 256, or a 32.768 kHz crystal.</summary>
-    ulong CalibratedHz => ((ram.Read(0x68) >> 13) & 3) switch { 1 => 31_250, 2 => 32_768, _ => 150_000 };
+    /// <summary>The APB clock's frequency, whose ticks <see cref="Tick"/> counts.</summary>
+    public Func<ulong> ApbHz { get; init; } = () => 80_000_000;
+
+    /// <summary>REF_TICK's frequency, which the LACT timer counts with LACT_USE_REFTICK.</summary>
+    public Func<ulong> ReferenceTickHz { get; init; } = () => 1_000_000;
+
+    /// <summary>The clock RTCCALICFG's RTC_CALI_CLK_SEL (bits 13 and 14) calibrates: the RTC slow clock, the 8 MHz RC clock
+    /// divided by 256, or a 32.768 kHz crystal.</summary>
+    ulong CalibratedHz => ((ram.Read(Calibration) >> 13) & 3) switch { 1 => 31_250, 2 => 32_768, _ => SlowClockHz() };
+
+    /// <summary>The RTC slow clock's frequency.</summary>
+    public Func<ulong> SlowClockHz { get; init; } = () => 150_000;
 
     sealed class Timer
     {
@@ -907,12 +927,42 @@ public sealed class ClassicTimerGroup : EspDevice
         }
     }
 
-    readonly RegRam ram = new();
+    const uint Calibration = 0x68, CalibrationReady = 1u << 15, CalibrationStart = 1u << 31, CalibrationCycling = 1u << 12;
+
+    // RTCCALICFG resets to RTC_CALI_START_CYCLING, the 8 MHz clock divided by 256, and one cycle of it.
+    readonly RegRam ram = new() { ResetValues = [(Calibration, 0x1_3000), (0xF8, 0x0160_4290)] };
     // LACTCONFIG resets with LACT_CPST_EN (bit 8) and LACT_USE_REFTICK (bit 9) set (ESP-IDF timer_group_reg.h).
     const uint TimerConfigAtReset = 0x6000_2000, LactConfigAtReset = 0x6000_2300;
     readonly Timer[] timers = [new(TimerConfigAtReset), new(TimerConfigAtReset)];
     readonly Timer lact = new(LactConfigAtReset);
+    const uint LactCountsReference = 1u << 9;
     uint lactRtc, interruptRaw, interruptEnable;
+
+    // Parts of a REF_TICK tick that have passed, in units of 1 / ApbHz ticks.
+    ulong referenceOwed;
+
+    // A calibration's APB ticks to go, or null while none runs, and its result: crystal cycles in RTC_CALI_MAX cycles.
+    ulong? calibrationLeft;
+    bool calibrationReady;
+    uint calibrationResult;
+
+    uint CalibrationCycles => (ram.Read(Calibration) >> 16) & 0x7FFF;
+
+    void StartCalibration() => calibrationLeft = CalibrationCycles * ApbHz() / CalibratedHz;
+
+    void TickCalibration(ulong apbTicks)
+    {
+        if (calibrationLeft is not ulong left) return;
+        if (left > apbTicks)
+        {
+            calibrationLeft = left - apbTicks;
+            return;
+        }
+        calibrationReady = true;
+        calibrationResult = (uint)(CalibrationCycles * XtalHz / CalibratedHz);
+        calibrationLeft = null;
+        if (0 != (ram.Read(Calibration) & CalibrationCycling)) StartCalibration();
+    }
 
     const uint WatchdogKey = 0x50D8_3AA1, FlashBootProtection = 1u << 14;
     uint watchdogConfig0, watchdogConfig1, watchdogProtect;
@@ -933,6 +983,8 @@ public sealed class ClassicTimerGroup : EspDevice
         uint[] holds = [26_000_000, 0x7FF_FFFF, 0xF_FFFF, 0xF_FFFF];
         holds.CopyTo(watchdogHold, 0);
         (watchdogTicks, watchdogStage) = (0, 0);
+        (calibrationReady, calibrationResult, referenceOwed) = (false, 0, 0);
+        StartCalibration();
     }
 
     /// <summary>The cause of the whole system's reset by this group's watchdog.</summary>
@@ -960,11 +1012,26 @@ public sealed class ClassicTimerGroup : EspDevice
 
     ulong WatchdogTickLength => Math.Max(1, watchdogConfig1 >> 16);
 
+    bool LactFollowsReference => 0 != (lact.Config & LactCountsReference);
+
+    /// <summary>The ticks of the LACT timer's clock in <paramref name="apbTicks"/>.</summary>
+    ulong LactTicks(ulong apbTicks)
+    {
+        if (!LactFollowsReference) return apbTicks;
+        referenceOwed += apbTicks * ReferenceTickHz();
+        (ulong ticks, referenceOwed) = Math.DivRem(referenceOwed, ApbHz());
+        return ticks;
+    }
+
+    ulong? LactDeadline => !LactFollowsReference || lact.Deadline is not ulong ticks || ulong.MaxValue / ApbHz() <= ticks ? lact.Deadline
+        : ticks * ApbHz() / ReferenceTickHz();
+
     public override void Tick(ulong apbTicks)
     {
         timers[0].Step(apbTicks, () => interruptRaw |= 1);
         timers[1].Step(apbTicks, () => interruptRaw |= 2);
-        lact.Step(apbTicks, () => interruptRaw |= 8);
+        lact.Step(LactTicks(apbTicks), () => interruptRaw |= 8);
+        TickCalibration(apbTicks);
         if (WatchdogActions is not uint config) return;
         watchdogTicks += apbTicks;
         for (int guard = 0; 8 > guard; ++guard)
@@ -985,8 +1052,8 @@ public sealed class ClassicTimerGroup : EspDevice
         get
         {
             ulong? best = null;
-            foreach (var t in new[] { timers[0], timers[1], lact })
-                if (t.Deadline is ulong d) best = null == best ? d : Math.Min(best.Value, d);
+            foreach (var deadline in (ReadOnlySpan<ulong?>)[timers[0].Deadline, timers[1].Deadline, LactDeadline])
+                if (deadline is ulong d) best = null == best ? d : Math.Min(best.Value, d);
             if (WatchdogActions is uint config && 0 != Action(config, watchdogStage))
             {
                 ulong timeout = Math.Max(1, (ulong)watchdogHold[watchdogStage]) * WatchdogTickLength;
@@ -1007,15 +1074,14 @@ public sealed class ClassicTimerGroup : EspDevice
             0x4C => watchdogConfig1,
             >= 0x50 and <= 0x5C => watchdogHold[(offset - 0x50) / 4],
             0x64 => watchdogProtect,
-            0x68 => ram.Read(offset) | (1u << 15),
-            0x6C => (uint)(((ram.Read(0x68) >> 16) & 0x7FFF) * XtalHz / CalibratedHz) << 7,
+            Calibration => ram.Read(offset) | (calibrationReady ? CalibrationReady : 0),
+            0x6C => calibrationResult << 7,
             0x70 => lact.Config,
             0x74 => lactRtc,
             >= 0x78 and <= 0x94 => lact.Read(offset - 0x74),
             0x98 => interruptEnable,
             0x9C => interruptRaw,
             0xA0 => interruptRaw & interruptEnable,
-            0xF8 => 0x1604_2000,
             _ => ram.Read(offset),
         };
     }
@@ -1042,6 +1108,14 @@ public sealed class ClassicTimerGroup : EspDevice
         else if (0x78 <= offset && 0x94 >= offset) lact.Write(offset - 0x74, value);
         else if (0x98 == offset) interruptEnable = value;
         else if (0xA4 == offset) interruptRaw &= ~value;
+        else if (Calibration == offset)
+        {
+            bool starts = 0 != (value & ~ram.Read(offset) & (CalibrationStart | CalibrationCycling));
+            ram.Set(offset, value & ~CalibrationReady);
+            if (!starts) return WriteEffect.None;
+            calibrationReady = false;
+            StartCalibration();
+        }
         else ram.Set(offset, value);
         return WriteEffect.None;
     }
@@ -1073,10 +1147,12 @@ public sealed class ClassicTimerGroup : EspDevice
 /// package of ESP32-D0WD-V3. Reads and programming commands finish at once.</summary>
 public sealed class ClassicEfuse : EspDevice
 {
-    readonly RegRam ram = new();
+    // EFUSE_CLK, EFUSE_CONF, and EFUSE_DAC_CONF (ESP-IDF soc/esp32/register/soc/efuse_reg.h).
+    readonly RegRam ram = new() { ResetValues = [(0xF8, 0x4052), (0xFC, 0x1_0000), (0x118, 0x28)] };
 
     public ClassicEfuse(byte[] mac)
     {
+        ram.ModuleReset();
         ram.Set(0x04, (uint)(mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5]));
         byte crc = 0;
         foreach (byte b in mac)
@@ -1113,7 +1189,11 @@ public sealed class ClassicEfuse : EspDevice
 /// parked.</summary>
 public sealed class ClassicSlc : EspDevice
 {
-    readonly RegRam ram = new();
+    readonly RegRam ram = new() { ResetValues = ClassicResetValues.Slc };
+
+    public ClassicSlc() => ram.ModuleReset();
+
+    protected override void Clear() => ram.ModuleReset();
 
     public override uint Read(uint offset)
     {

@@ -78,7 +78,10 @@ public sealed class ClassicLedc : EspDevice
     /// <summary>The APB clock's frequency, whose ticks <see cref="Tick"/> counts.</summary>
     public Func<ulong> ApbHz { get; init; } = () => 80_000_000;
 
-    const ulong ReferenceTickHz = 1_000_000, FastRcHz = 8_000_000;
+    /// <summary>REF_TICK's frequency.</summary>
+    public Func<ulong> ReferenceTickHz { get; init; } = () => 1_000_000;
+
+    const ulong FastRcHz = 8_000_000;
 
     public ClassicLedc() => ram.ModuleReset();
 
@@ -107,7 +110,7 @@ public sealed class ClassicLedc : EspDevice
 
     ulong SourceHz(int timer)
     {
-        if (0 == (TimerConf(timer) & TickSelect)) return ReferenceTickHz;
+        if (0 == (TimerConf(timer) & TickSelect)) return ReferenceTickHz();
         return HighSpeedTimers > timer || 0 != (ram.Read(Conf) & 1) ? ApbHz() : FastRcHz;
     }
 
