@@ -95,6 +95,9 @@ public abstract class GnuAssembler
     /// <summary>The symbols whose values are addresses: the labels, and what .equ makes of them.</summary>
     private readonly HashSet<string> addresses = new(StringComparer.Ordinal);
 
+    /// <summary>The label that a symbol from .equ is the address of.</summary>
+    private readonly Dictionary<string, string> origins = new(StringComparer.Ordinal);
+
     /// <summary>The addresses of each numeric local label, in source order, from the pass before and from this
     /// one.</summary>
     private Dictionary<int, List<(int Statement, long Address)>> localLabels = [];
@@ -162,6 +165,15 @@ public abstract class GnuAssembler
     {
     }
 
+    /// <summary>Warns about the line being assembled.</summary>
+    protected void Warn(string text)
+    {
+        if (Last)
+        {
+            messages.Add(new AssemblerMessage(Line, true, text));
+        }
+    }
+
     /// <summary>A label's address as data holds it, where a processor marks some addresses.</summary>
     protected virtual long Marked(string label, long address) => address;
 
@@ -226,7 +238,7 @@ public abstract class GnuAssembler
         }
         Last = true;
         RunPass();
-        bool succeeded = 0 == messages.Count;
+        bool succeeded = messages.All(message => message.IsWarning);
 
         string? main = language.MainNames.FirstOrDefault(labels.ContainsKey);
         bool hasMain = null != main && globals.Contains(main);
@@ -467,7 +479,7 @@ public abstract class GnuAssembler
         }
     }
 
-    private void DefineSymbol(string name, string expression, bool redefine)
+    protected void DefineSymbol(string name, string expression, bool redefine)
     {
         RequireSymbolName(name);
         if (labels.ContainsKey(name))
@@ -478,14 +490,23 @@ public abstract class GnuAssembler
         {
             throw new AssemblerException($"symbol \"{name}\" is already defined");
         }
-        var (value, isAddress, _, _) = Evaluate(expression);
+        var (value, isAddress, _, label) = Evaluate(expression);
+        if (null == label)
+        {
+            origins.Remove(name);
+        }
+        else
+        {
+            origins[name] = origins.GetValueOrDefault(label, label);
+        }
         Set(name, value, isAddress);
     }
 
     // ------------------------------------------------------------------ expressions
 
     /// <summary>An expression's value, whether it is an address (it moves with the program), whether it uses only symbols the
-    /// program has already come to, and, for an address, the last label in it.</summary>
+    /// program has already come to, and, for an address, the last label in it, or symbol that
+    /// stands for one, as written.</summary>
     protected (long Value, bool IsAddress, bool Known, string? Label) Evaluate(string expression)
     {
         const long Moved = 0x10_0000;
@@ -516,7 +537,14 @@ public abstract class GnuAssembler
                 }
                 return address + move;
             }, Location + move);
-            return evaluator.Evaluate(expression);
+            try
+            {
+                return evaluator.Evaluate(expression);
+            }
+            catch (AssemblerException) when (null != undefined)
+            {
+                return 0; // a macro whose header is missing, with its operands in parentheses
+            }
         }
         long value = Run(0);
         if (null != undefined)
@@ -557,8 +585,12 @@ public abstract class GnuAssembler
     protected long DataValue(string expression)
     {
         var (value, _, _, label) = Evaluate(expression);
-        return null == label ? value : Marked(label, value);
+        return MarkedValue(label, value);
     }
+
+    /// <summary>An address as data holds it, with the mark of the label that <paramref name="symbol"/> is or stands for; a value
+    /// without a symbol stays.</summary>
+    protected long MarkedValue(string? symbol, long value) => null == symbol ? value : Marked(origins.GetValueOrDefault(symbol, symbol), value);
 
     /// <summary>A constant that decides a size or an instruction's length, so it cannot use what comes later.</summary>
     protected long Constant(string expression, string hint = "")
@@ -575,7 +607,7 @@ public abstract class GnuAssembler
         return value;
     }
 
-    /// <summary>Splits operands at commas that are outside parentheses, strings, and character constants.</summary>
+    /// <summary>Splits operands at commas that are outside parentheses, brackets, braces, strings, and character constants.</summary>
     protected static List<string> SplitOperands(string operands)
     {
         var result = new List<string>();
@@ -592,7 +624,7 @@ public abstract class GnuAssembler
                 i = GnuPreprocessor.QuotedEnd(operands, i);
                 continue;
             }
-            depth += '(' == c ? 1 : ')' == c ? -1 : 0;
+            depth += c is '(' or '[' or '{' ? 1 : c is ')' or ']' or '}' ? -1 : 0;
             if (',' == c && 0 == depth)
             {
                 result.Add(operands[start..i].Trim());
@@ -774,7 +806,7 @@ public abstract class GnuAssembler
             case ".macro":
                 throw new AssemblerException(".macro is not supported; use #define, or a subroutine");
             default:
-                if (!WithoutEffect.Contains(directive) && !ProcessorDirective(directive, args, operands))
+                if (!ProcessorDirective(directive, args, operands) && !WithoutEffect.Contains(directive))
                 {
                     throw new AssemblerException($"unknown directive {directive}");
                 }

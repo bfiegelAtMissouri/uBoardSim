@@ -5,18 +5,6 @@
 
 namespace UBoardSim.Ucsim.Processors;
 
-/// <summary>Plain-language description of one mnemonic for the instruction reference.</summary>
-/// <param name="Name">What the instruction is called.</param>
-/// <param name="Operation">What it does, in register-transfer notation (← means "is loaded with").</param>
-/// <param name="Cycles">Its clock cycles on the ESP32-C3, such as "1" or "1 or 3".</param>
-/// <param name="Example">One use of it.</param>
-/// <param name="Notes">Extra guidance; may be empty.</param>
-internal sealed record RiscVInstructionDoc(string Name, string Operation, string Cycles, string Example, string Notes)
-{
-    /// <summary>The fewest cycles it takes.</summary>
-    public int LeastCycles => int.Parse(Cycles.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture);
-}
-
 /// <summary>
 /// Descriptions of the RV32IMC instructions, the pseudo-instructions, and the assembler's directives. Notation: rd is the
 /// destination register, rs1 and rs2 are the sources, imm a constant, and (x) the memory at the address x.
@@ -30,7 +18,7 @@ internal static class RiscVInstructionHelp
     private const string CsrConstant = "imm is 0 to 31, so it reaches the CSR's lowest 5 bits.";
 
     /// <summary>The instructions, by mnemonic in capitals.</summary>
-    public static IReadOnlyDictionary<string, RiscVInstructionDoc> Docs { get; } = Build();
+    public static IReadOnlyDictionary<string, GnuInstructionDoc> Docs { get; } = Build();
 
     /// <summary>The entry for a mnemonic as written, in either case: C.ADDI is ADDI in 16 bits. Null for none.</summary>
     public static string? KeyOf(string mnemonic)
@@ -44,11 +32,11 @@ internal static class RiscVInstructionHelp
         return Docs.ContainsKey(name) ? name : null;
     }
 
-    private static Dictionary<string, RiscVInstructionDoc> Build()
+    private static Dictionary<string, GnuInstructionDoc> Build()
     {
-        var docs = new Dictionary<string, RiscVInstructionDoc>(StringComparer.OrdinalIgnoreCase);
+        var docs = new Dictionary<string, GnuInstructionDoc>(StringComparer.OrdinalIgnoreCase);
         void Add(string mnemonic, string name, string operation, string cycles, string example, string notes = "") =>
-            docs.Add(mnemonic, new RiscVInstructionDoc(name, operation, cycles, example, notes));
+            docs.Add(mnemonic, new GnuInstructionDoc(name, operation, cycles, example, notes));
 
         Add("ADD", "Add", "rd ← rs1 + rs2", "1", "add a0, a1, a2", "A carry out of bit 31 is lost: there are no flags. With a constant, the assembler writes ADDI.");
         Add("ADDI", "Add immediate", "rd ← rs1 + imm", "1", "addi a0, a0, 1", Constant12 + " There is no SUBI: add a negative constant.");
@@ -158,25 +146,13 @@ internal static class RiscVInstructionHelp
     public static IReadOnlyList<DirectiveEntry> Directives { get; } =
     [
         new("#include", "The chip's names", "#include \"soc/gpio_reg.h\"", "Gives the program ESP-IDF's names of a peripheral's registers and their bits: GPIO_OUT_REG, UART_FIFO_REG(0). The headers are gpio_reg.h, io_mux_reg.h, uart_reg.h, ledc_reg.h, timer_group_reg.h, systimer_reg.h, interrupt_core0_reg.h, system_reg.h, and others."),
-        new("#define", "A name for a text", "#define LED (1 << 10)", "Every later LED is replaced by (1 << 10). It is not an instruction: nothing runs."),
-        new(".equ", "A name for a number", ".equ limit, 100", "Also written limit = 100. .set can change the value later."),
-        new(".global", "Makes a label known outside", ".global main", "With .global main the program starts at main; without it, at the first instruction. .globl is the same."),
-        new(".text", "Instructions follow", ".text", "The program's code, in flash. A program starts in .text."),
-        new(".data", "Variables with values follow", ".data", "Variables in SRAM that start with a value."),
-        new(".bss", "Variables without values follow", ".bss", "Variables in SRAM that start as 0. Also written .section .bss."),
-        new(".section", "Another section follows", ".section .rodata", ".section .rodata holds constants, in flash, where a program can only read them."),
-        new(".byte", "Bytes", "count: .byte 5", "One byte for each value: table: .byte 1, 2, 3."),
+        .. GnuHelp.Directives("#define", ".equ", ".global", ".text", ".data", ".bss", ".section", ".byte"),
         new(".half", "16-bit halfwords", "size: .half 1000", "Two bytes for each value, the low byte first. .short and .2byte are the same."),
-        new(".word", "32-bit words", "total: .word 100000", "Four bytes for each value, the lowest first. .long and .4byte are the same."),
+        .. GnuHelp.Directives(".word"),
         new(".dword", "64-bit doublewords", "big: .dword 1", "Eight bytes for each value, the lowest first."),
-        new(".ascii", "Text", ".ascii \"hello\"", "The characters, one byte each."),
-        new(".asciz", "Text that ends with 0", ".asciz \"hello\"", ".string is the same."),
-        new(".space", "Room", "buffer: .space 16", "Sets bytes aside, in .bss for a variable. .skip and .zero are the same."),
-        new(".comm", "Room by name", ".comm buffer, 16", "A label and its bytes in .bss."),
-        new(".balign", "Align", ".balign 4", "Moves to a multiple of the number. Put .balign 4 before a .word that follows bytes."),
-        new(".align", "Align to a power of 2", ".align 2", "The number is the power: .align 2 moves to a multiple of 4. .p2align is the same."),
+        .. GnuHelp.Directives(".ascii", ".asciz", ".space", ".comm", ".balign", ".align"),
         new(".option", "How instructions are written", ".option norvc", "norvc keeps every instruction at 32 bits, as an interrupt table needs, and rvc allows 16 bits again. push and pop save the choice and put it back."),
-        new(".end", "The program's end", ".end", "The assembler reads nothing after it. It is not needed."),
+        .. GnuHelp.Directives(".end"),
     ];
 
     /// <summary>How a source line is written, a topic at a time.</summary>
@@ -184,10 +160,10 @@ internal static class RiscVInstructionHelp
     [
         new("Lines", "A label ends with a colon and can be anywhere on the line (loop:). An instruction or a directive follows, then its operands with commas between them. ; ends a statement, so that another can follow on the line. Mnemonics can be in either case; registers are in lower case."),
         new("Comments", "# and // to the end of the line, and /* ... */ over several lines. ; does not start a comment."),
-        new("Numbers", "Decimal 100, hexadecimal 0x64, binary 0b01100100, and a character 'A'. A number that starts with 0 is octal: 010 is 8."),
-        new("Expressions", "+ - * / % << >> & | ^ ~ and parentheses, worked out by the assembler. Use parentheses: + and - bind less tightly than & and |, unlike in C."),
+        GnuHelp.Numbers,
+        GnuHelp.Expressions,
         new("Registers", "zero is always 0. a0 to a7 pass values to a subroutine, and a0 brings its result back. t0 to t6 are for any use. s0 to s11 are too, but a subroutine that changes one puts it back. sp is the stack pointer, and ra the return address. x0 to x31 name the same registers by number."),
-        new("Local labels", "A label can be a number, such as 1:, and be used again. 1b is the nearest 1: before the line, and 1f the nearest after."),
+        GnuHelp.LocalLabels,
         new("16-bit instructions", "Many instructions have a 16-bit form for the usual registers and small constants. The assembler uses it by itself. c.addi and the like insist on it."),
         new("Address halves", "%hi(name) and %lo(name) are the parts of an address for LUI and for the instruction after it: lui a0, %hi(count) and lw a1, %lo(count)(a0). LA, and LW with a name, do this for you."),
     ];

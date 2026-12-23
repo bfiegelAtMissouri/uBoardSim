@@ -35,6 +35,7 @@
     <None Include="..\ArmPrograms\**" LinkBase="ArmPrograms" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Esp32Golden\**" LinkBase="Esp32Golden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\RiscVGolden\**" LinkBase="RiscVGolden" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\ArmGolden\**" LinkBase="ArmGolden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Hc11Golden\**" LinkBase="Hc11Golden" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Hc11Programs\**" LinkBase="Hc11Programs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Hc11Quirks\**" LinkBase="Hc11Quirks" CopyToOutputDirectory="PreserveNewest" />

@@ -1,82 +1,35 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brian Fiegel.
 
-using System.Globalization;
-
 namespace UBoardSim.Ucsim.Processors;
 
-/// <summary>The RISC-V instruction reference (<see cref="RiscVInstructionHelp"/>) for the Help tab, the Source editor's tips,
-/// and the line under the List View. RISC-V has no flags.</summary>
-public sealed class RiscVReference : IInstructionReference
+/// <summary>The RISC-V instruction reference (<see cref="RiscVInstructionHelp"/>). RISC-V has no flags.</summary>
+public sealed class RiscVReference : GnuReference
 {
     public static RiscVReference Instance { get; } = new();
 
-    private RiscVReference()
+    private RiscVReference() : base(RiscVInstructionHelp.Docs, RiscVInstructionHelp.Directives)
     {
-        Instructions = RiscVInstructionHelp.Docs.OrderBy(doc => doc.Key, StringComparer.Ordinal).Select(doc => new ReferenceItem(doc.Key, doc.Value.Name)).ToArray();
-        Directives = RiscVInstructionHelp.Directives.Select(directive => new ReferenceItem(directive.Name, directive.Title)).ToArray();
     }
 
-    public IReadOnlyList<GuideTopic> Guide => RiscVGuide.Topics;
+    public override IReadOnlyList<GuideTopic> Guide => RiscVGuide.Topics;
 
-    public IReadOnlyList<ReferenceItem> Directives { get; }
+    public override IReadOnlyList<ReferenceTopic> Syntax => RiscVInstructionHelp.Syntax;
 
-    public IReadOnlyList<ReferenceItem> Instructions { get; }
+    public override IReadOnlyList<ReferenceTopic> AddressingModes => RiscVInstructionHelp.AddressingModes;
 
-    public IReadOnlyList<ReferenceTopic> Syntax => RiscVInstructionHelp.Syntax;
+    public override string SearchHint => "Search: LW, .data, branch, stack...";
 
-    public IReadOnlyList<ReferenceTopic> AddressingModes => RiscVInstructionHelp.AddressingModes;
+    protected override string? KeyOf(string mnemonic) => RiscVInstructionHelp.KeyOf(mnemonic);
 
-    public string FlagsTitle => "";
+    protected override string AliasesOf(string name) => name switch { "LA" => "LLA", "MV" => "MOVE", _ => "" };
 
-    public string SearchHint => "Search: LW, .data, branch, stack...";
-
-    public InstructionEntry? Instruction(string mnemonic)
+    protected override byte[] Code(string example)
     {
-        if (RiscVInstructionHelp.KeyOf(mnemonic) is not { } name)
-        {
-            return null;
-        }
-        var doc = RiscVInstructionHelp.Docs[name];
-        // The example's own opcode and length, as the assembler makes them, with the label it names defined.
-        string label = doc.Example.Split(' ', ',')[^1];
-        bool defines = 1 < label.Length && doc.Example != label && label.All(char.IsAsciiLetterLower) && null == RiscVAssembler.CsrNumber(label);
-        var result = RiscVAssembler.Assemble($" {doc.Example}\n{(defines ? label + ":" : "")}\n", RiscVProcessor.Layout);
-        byte[] code = result.Succeeded ? result.Listing[0].Bytes : [];
-        string alias = name switch { "LA" => "LLA", "MV" => "MOVE", _ => "" };
-        return new InstructionEntry(name, doc.Name, doc.Operation, doc.Notes, alias,
-            [new InstructionForm("", doc.Example, RiscVProcessor.OpcodeText(code), code.Length.ToString(CultureInfo.InvariantCulture), doc.Cycles)], []);
+        string? label = LabelOf(example) is { } word && null == RiscVAssembler.CsrNumber(word) ? word : null;
+        var result = RiscVAssembler.Assemble($" {example}\n{(null != label ? label + ":" : "")}\n", RiscVProcessor.Layout);
+        return result.Succeeded ? result.Listing[0].Bytes : [];
     }
 
-    public DirectiveEntry? Directive(string name)
-    {
-        string wanted = name.TrimStart('.', '#').ToLowerInvariant() switch
-        {
-            "globl" => "global", "short" or "2byte" or "hword" => "half", "long" or "int" or "4byte" => "word", "quad" or "8byte" => "dword",
-            "string" => "asciz", "skip" or "zero" => "space", "p2align" => "align", "set" or "equiv" => "equ", "lcomm" => "comm", var other => other,
-        };
-        return RiscVInstructionHelp.Directives.FirstOrDefault(directive => wanted == directive.Name.TrimStart('.', '#'));
-    }
-
-    public string? Closest(string word)
-    {
-        if (RiscVInstructionHelp.KeyOf(word) is { } known)
-        {
-            return known;
-        }
-        return Spelling.Nearest(word.ToUpperInvariant(), RiscVInstructionHelp.Docs.Keys);
-    }
-
-    public string Describe(string mnemonic) =>
-        RiscVInstructionHelp.KeyOf(mnemonic) is { } name && RiscVInstructionHelp.Docs[name] is var doc ? $"{name}: {doc.Name}.  {doc.Operation}" : mnemonic.ToUpperInvariant();
-
-    public string? Tip(string mnemonic)
-    {
-        if (RiscVInstructionHelp.KeyOf(mnemonic) is not { } name)
-        {
-            return Directive(mnemonic) is { } directive ? $"{directive.Name}: {directive.Title}\n{directive.Syntax}\n{directive.Notes}" : null;
-        }
-        var doc = RiscVInstructionHelp.Docs[name];
-        return string.Join("\n", new[] { $"{name}: {doc.Name}", doc.Operation, doc.Notes, doc.Example, "The Help tab has its cycles." }.Where(line => 0 < line.Length));
-    }
+    protected override string OpcodeText(byte[] code) => RiscVProcessor.OpcodeText(code);
 }

@@ -42,17 +42,7 @@ public sealed class AvrReference : IInstructionReference
         {
             return null;
         }
-        var flags = FlagNames.Select((flag, i) =>
-        {
-            (string symbol, string meaning) = doc.Flags[i] switch
-            {
-                '*' => ("↕", "set or cleared by the result"),
-                '0' => ("0", "always cleared"),
-                '1' => ("1", "always set"),
-                _ => ("–", "not changed"),
-            };
-            return new FlagEffect(flag.ToString(), symbol, meaning);
-        }).ToArray();
+        var flags = FlagNames.Select((flag, i) => GnuReference.FlagEffect(flag.ToString(), doc.Flags[i])).ToArray();
         // The example's own opcode and length, as the assembler makes them, with the labels it names defined.
         string operand = doc.Example.Contains(' ') ? doc.Example[(doc.Example.IndexOf(' ') + 1)..] : "";
         string label = operand.Split(',')[^1].Trim();
