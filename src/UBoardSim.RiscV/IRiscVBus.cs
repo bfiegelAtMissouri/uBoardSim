@@ -63,6 +63,33 @@ public interface IRiscVCustomCsrs
     /// </summary>
     uint Read(int number, uint operand);
 
-    /// <summary>Writes CSR <paramref name="number"/>, after <see cref="Read"/> for the same instruction.</summary>
+    /// <summary>Writes CSR <paramref name="number"/>, after <see cref="Read(int, uint)"/> for the same instruction.
+    /// </summary>
     void Write(int number, uint value);
+
+    /// <summary>As <see cref="Read(int, uint)"/>, for a CSR whose read also depends on the kind of instruction.</summary>
+    uint Read(int number, uint operand, RiscVCsrOperation operation) => Read(number, operand);
+
+    /// <summary>As <see cref="Write(int, uint)"/>, for a CSR whose write also depends on the instruction's source value
+    /// and kind: <paramref name="value"/> is the result (for CSRRS, the old value with the bits set).</summary>
+    void Write(int number, uint value, uint operand, RiscVCsrOperation operation) => Write(number, value);
+
+    /// <summary>The core entered the trap handler for <paramref name="cause"/> (mcause's value).</summary>
+    void TrapEntered(uint cause) { }
+
+    /// <summary>The core executed MRET.</summary>
+    void TrapReturned() { }
+}
+
+/// <summary>The kinds of CSR instruction, with the register and the immediate form of each.</summary>
+public enum RiscVCsrOperation
+{
+    /// <summary>CSRRW and CSRRWI.</summary>
+    Write = 1,
+
+    /// <summary>CSRRS and CSRRSI.</summary>
+    Set = 2,
+
+    /// <summary>CSRRC and CSRRCI.</summary>
+    Clear = 3,
 }

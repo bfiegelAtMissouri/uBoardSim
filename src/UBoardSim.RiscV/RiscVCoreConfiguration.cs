@@ -67,6 +67,34 @@ public sealed record RiscVCoreConfiguration
     /// <summary>True when mtval always reads 0, as on Hazard3.</summary>
     public bool TrapValueReadsZero { get; init; }
 
+    /// <summary>True when mtvec's mode takes bit 0 of what is written (bit 1 reads 0), as on Hazard3, rather than
+    /// keeping its value when 2 or 3 is written.</summary>
+    public bool TrapVectorModeIsOneBit { get; init; }
+
+    /// <summary>The bits of mcause that exist.</summary>
+    public uint CauseMask { get; init; } = uint.MaxValue;
+
+    /// <summary>The bits of mcounteren that exist, in a core with counters.</summary>
+    public uint CounterEnableMask { get; init; } = 0x5;
+
+    /// <summary>mcountinhibit after reset.</summary>
+    public uint ResetCounterInhibit { get; init; }
+
+    /// <summary>mstatus.MPP after reset, in a core with user mode.</summary>
+    public RiscVPrivilege ResetPreviousPrivilege { get; init; } = RiscVPrivilege.User;
+
+    /// <summary>True when a write of 1 or 2 to mstatus.MPP gives the nearer of user (0) and machine mode (3), as on
+    /// Hazard3; otherwise 1 gives machine mode and 2 user mode.</summary>
+    public bool PreviousPrivilegeRoundsToNearest { get; init; }
+
+    /// <summary>True when mstatus.MIE holds back interrupts in user mode too, where the privileged specification has
+    /// them always enabled there: the RP2350's erratum E7.</summary>
+    public bool InterruptEnableGatesUserMode { get; init; }
+
+    /// <summary>True when ECALL and EBREAK count in minstret, as on Hazard3 (x_except_counts_as_retire in its
+    /// source).</summary>
+    public bool TrapInstructionsRetire { get; init; }
+
     /// <summary>The value misa reads, or null for the value built from <see cref="Extensions"/> (MXL 1 and the
     /// letters A, C, I, M, and U).</summary>
     public uint? Misa { get; init; }
@@ -155,15 +183,30 @@ public sealed record RiscVCoreConfiguration
     /// A Hazard3 core as on the RP2350, from Hazard3's documentation: marchid 0x1B (Hazard3's registered architecture
     /// ID), misa with the X bit set for its custom extensions, mtval reading 0, the machine software, timer, and
     /// external interrupts only (bits 16 to 31 of mie are reserved), misaligned loads and stores raising exceptions,
-    /// and Hazard3's cycle counts. mvendorid, mimpid, the reset vector, and the number of PMP regions on the RP2350 are
-    /// not set here (unverified).
+    /// and Hazard3's cycle counts. The other values are the RP2350 Datasheet's (sections 3.8.8 and 3.8.9) and those of
+    /// Hazard3's source at release v1.0-rc1, which mimpid 0x86FC4E3F names: mvendorid 0x493, mtvec 0x7FFC at reset, the
+    /// counters inhibited at reset, and a reset into the boot ROM's RISC-V entry point at 0x7DFC (section 5.1). A core
+    /// needs a <see cref="Hazard3Csrs"/> as its <see cref="RiscVCpu.CustomCsrs"/> for its interrupts, its PMP, and its
+    /// triggers.
     /// </summary>
     public static RiscVCoreConfiguration Hazard3 { get; } = new()
     {
         Extensions = RiscVExtensions.Hazard3,
         Timing = RiscVTiming.Hazard3,
+        VendorId = 0x493,
         ArchitectureId = 0x1B,
+        ImplementationId = 0x86FC_4E3F,
+        ResetVector = 0x7DFC,
+        ResetTrapVector = 0x7FFC,
+        TrapVectorModeIsOneBit = true,
         ImplementedInterrupts = 0x888,
+        CauseMask = 0x8000_000F,
+        CounterEnableMask = 0x7,
+        ResetCounterInhibit = 0x5,
+        ResetPreviousPrivilege = RiscVPrivilege.Machine,
+        PreviousPrivilegeRoundsToNearest = true,
+        InterruptEnableGatesUserMode = true,
+        TrapInstructionsRetire = true,
         TrapValueReadsZero = true,
         Misa = 0x4090_1105,
     };

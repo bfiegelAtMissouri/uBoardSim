@@ -12,7 +12,9 @@ public sealed partial class RiscVCpu
 {
     const int OpcodeLoad = 0x03, OpcodeMiscMem = 0x0F, OpcodeOpImm = 0x13, OpcodeAuipc = 0x17, OpcodeStore = 0x23,
         OpcodeAmo = 0x2F, OpcodeOp = 0x33, OpcodeLui = 0x37, OpcodeBranch = 0x63, OpcodeJalr = 0x67, OpcodeJal = 0x6F,
-        OpcodeSystem = 0x73;
+        OpcodeSystem = 0x73, OpcodeCustom0 = 0x0B;
+
+    const uint BlockInstruction = 0x0000_2033, UnblockInstruction = 0x0010_2033;
 
     static int ImmediateI(uint word) => (int)word >> 20;
 
@@ -32,6 +34,8 @@ public sealed partial class RiscVCpu
         int rs1 = (int)((word >> 15) & 31), rs2 = (int)((word >> 20) & 31);
         switch ((int)(word & 0x7F))
         {
+            case OpcodeCustom0:
+                return register == rs1 || (0 == ((word >> 12) & 7) && register == rs2);
             case OpcodeOp: case OpcodeBranch: case OpcodeAmo:
                 return register == rs1 || register == rs2;
             case OpcodeLoad: case OpcodeStore: case OpcodeOpImm: case OpcodeJalr:
@@ -216,6 +220,8 @@ public sealed partial class RiscVCpu
 
             case OpcodeOp:
             {
+                if (0 == rd && word is BlockInstruction or UnblockInstruction && Has(RiscVExtensions.Hazard3Power))
+                    return BlockOrUnblock(BlockInstruction == word, pc, next);
                 uint result;
                 if (1 == funct7)
                 {
@@ -224,6 +230,17 @@ public sealed partial class RiscVCpu
                 }
                 else if (!Operate(funct3, funct7, a, b, rs2, out result)) return RaiseIllegalInstruction(pc);
                 x[rd] = result;
+                break;
+            }
+
+            case OpcodeCustom0:
+            {
+                // Hazard3 documentation, Xh3bextm: bits 28 to 26 hold the number of bits less one; bits 31 to 29 and 25
+                // must be 0.
+                if (!Has(RiscVExtensions.Hazard3BitExtract) || 0 != (word & 0xE200_0000) || 0 != (funct3 & 3))
+                    return RaiseIllegalInstruction(pc);
+                int shift = 0 == funct3 ? (int)(b & 31) : rs2;
+                x[rd] = (a >> shift) & ((2u << (int)((word >> 26) & 7)) - 1);
                 break;
             }
 
@@ -239,7 +256,7 @@ public sealed partial class RiscVCpu
             case OpcodeSystem:
                 if (0 == funct3) return ExecuteSystem(word, pc, next);
                 if (4 == funct3) return RaiseIllegalInstruction(pc);
-                return ExecuteCsr(word, funct3, rd, rs1, pc, next);
+                return ExecuteCsr(word, pc, next);
 
             case OpcodeAmo:
                 if (2 != funct3 || !Has(RiscVExtensions.Atomic)) return RaiseIllegalInstruction(pc);
@@ -574,6 +591,21 @@ public sealed partial class RiscVCpu
         return result;
     }
 
+    /// <summary>H3.BLOCK and H3.UNBLOCK (Hazard3 documentation, Xh3power).</summary>
+    int BlockOrUnblock(bool block, uint pc, uint next)
+    {
+        if (RiscVPrivilege.Machine != Privilege && timeoutWait) return RaiseIllegalInstruction(pc);
+        Pc = next;
+        if (!block)
+        {
+            UnblockSent?.Invoke();
+            return timing.Basic;
+        }
+        if (unblocked) unblocked = false;
+        else if (0 == PendingEnabled) Waiting = blocked = true;
+        return timing.WaitForInterrupt;
+    }
+
     /// <summary>ECALL, EBREAK, MRET, and WFI.</summary>
     int ExecuteSystem(uint word, uint pc, uint next)
     {
@@ -581,9 +613,11 @@ public sealed partial class RiscVCpu
         {
             case 0x0000_0073:
                 if (null != EnvironmentCall && EnvironmentCall(this)) break;
+                trapRetires = configuration.TrapInstructionsRetire;
                 return RaiseException(UserEnvironmentCall + (int)Privilege, 0, pc);
             case 0x0010_0073:
                 if (null != Break && Break(this)) break;
+                trapRetires = configuration.TrapInstructionsRetire;
                 return RaiseException(Breakpoint, pc, pc);
             case 0x3020_0073:
                 if (RiscVPrivilege.Machine != Privilege) return RaiseIllegalInstruction(pc);
@@ -594,12 +628,13 @@ public sealed partial class RiscVCpu
                 if (RiscVPrivilege.Machine != Privilege) modifyPrivilege = false;
                 Pc = exceptionPc & (compressed ? ~1u : ~3u);
                 redirected = true;
+                CustomCsrs?.TrapReturned();
                 return timing.TrapReturn;
             case 0x1050_0073:
                 if (RiscVPrivilege.Machine != Privilege && timeoutWait) return RaiseIllegalInstruction(pc);
                 Pc = next;
                 if (0 == PendingEnabled) Waiting = true;
-                return timing.Basic;
+                return timing.WaitForInterrupt;
             default:
                 return RaiseIllegalInstruction(pc);
         }
@@ -610,19 +645,31 @@ public sealed partial class RiscVCpu
     /// <summary>CSRRW, CSRRS, CSRRC, CSRRWI, CSRRSI, and CSRRCI, with the access rules of the privileged
     /// specification: a CSR that does not exist, one above the current privilege level, a write to a read-only CSR,
     /// and a counter that mcounteren does not give user mode raise the illegal instruction exception.</summary>
-    int ExecuteCsr(uint word, int funct3, int rd, int rs1, uint pc, uint next)
+    int ExecuteCsr(uint word, uint pc, uint next)
     {
-        if (!Has(RiscVExtensions.CsrInstructions)) return RaiseIllegalInstruction(pc);
+        if (!Has(RiscVExtensions.CsrInstructions) || !AccessCsr(word, out uint old)) return RaiseIllegalInstruction(pc);
+        x[(int)((word >> 7) & 31)] = old;
+        x[0] = 0;
+        Pc = next;
+        return Mstatus == (int)(word >> 20) ? timing.StatusRegister : timing.Basic;
+    }
+
+    /// <summary>The read and the write of CSR instruction <paramref name="word"/>: <paramref name="old"/> is the value
+    /// read (0 for an instruction that does not read). False if the access is illegal.</summary>
+    bool AccessCsr(uint word, out uint old)
+    {
+        old = 0;
+        int funct3 = (int)((word >> 12) & 7), rd = (int)((word >> 7) & 31), rs1 = (int)((word >> 15) & 31);
         int number = (int)(word >> 20);
         uint operand = 0 != (funct3 & 4) ? (uint)rs1 : x[rs1];
         int operation = funct3 & 3;
         bool writes = 1 == operation || 0 != rs1;
         bool reads = 1 != operation || 0 != rd;
         if (!CsrExists(number) || ((number >> 8) & 3) > (int)Privilege || (writes && 3 == ((number >> 10) & 3)))
-            return RaiseIllegalInstruction(pc);
+            return false;
         if (RiscVPrivilege.User == Privilege && 0xC00 <= number && 0xC9F >= number && !CounterEnabledForUser(number))
-            return RaiseIllegalInstruction(pc);
-        uint old = reads ? ReadCsr(number, writes ? operand : 0) : 0;
+            return false;
+        if (reads) old = ReadCsr(number, writes ? operand : 0, (RiscVCsrOperation)operation);
         if (writes)
         {
             uint value = operation switch
@@ -631,12 +678,9 @@ public sealed partial class RiscVCpu
                 2 => old | operand,
                 _ => old & ~operand,
             };
-            WriteCsr(number, value);
+            WriteCsr(number, value, operand, (RiscVCsrOperation)operation);
         }
-        x[rd] = old;
-        x[0] = 0;
-        Pc = next;
-        return Mstatus == number ? timing.StatusRegister : timing.Basic;
+        return true;
     }
 
     /// <summary>LR.W, SC.W, and the AMOs. A misaligned address raises the address misaligned exception (load for LR.W,
@@ -649,7 +693,7 @@ public sealed partial class RiscVCpu
             if (0 != rs2) return RaiseIllegalInstruction(pc);
             if (0 != (address & 3)) return RaiseException(LoadAddressMisaligned, address, pc);
             uint value = bus.Read32(address);
-            reserved = true;
+            reserved = null == ExclusiveRead || ExclusiveRead(address);
             reservationAddress = address;
             x[rd] = value;
             x[0] = 0;
@@ -662,7 +706,8 @@ public sealed partial class RiscVCpu
         if (0 != (address & 3)) return RaiseException(StoreAddressMisaligned, address, pc);
         if (3 == funct5)
         {
-            bool success = reserved && reservationAddress == address;
+            bool success = reserved
+                && (null == ExclusiveWrite ? reservationAddress == address : ExclusiveWrite(address));
             reserved = false;
             if (success) bus.Write32(address, b);
             x[rd] = success ? 0u : 1u;
@@ -678,6 +723,13 @@ public sealed partial class RiscVCpu
         catch (RiscVBusException)
         {
             throw new RiscVBusException(address, true);
+        }
+        if (null != ExclusiveRead)
+        {
+            // The AMO's own exclusive pair replaces a reservation, and fails where the memory takes no exclusive access.
+            reserved = false;
+            if (!ExclusiveRead(address)) return RaiseException(StoreAccessFault, address, pc);
+            ExclusiveWrite?.Invoke(address);
         }
         uint result = funct5 switch
         {

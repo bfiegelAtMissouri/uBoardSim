@@ -16,6 +16,9 @@ public sealed record RiscVTiming
     /// instructions, LUI, AUIPC, WFI, and the CSR instructions.</summary>
     public int Basic { get; init; } = 1;
 
+    /// <summary>WFI, and H3.BLOCK, before any wait.</summary>
+    public int WaitForInterrupt { get; init; } = 1;
+
     /// <summary>A load (LB, LH, LW, LBU, LHU, LR.W).</summary>
     public int Load { get; init; } = 1;
 
@@ -121,11 +124,13 @@ public sealed record RiscVTiming
     /// instruction that is not 4-byte aligned, 1 for MUL and MULH, 18 for division (19 with sign correction), 4 for
     /// AMOs, 3 for ECALL and EBREAK, and the Zcmp counts of the table. The table does not list interrupt entry or MRET:
     /// interrupt entry is assumed to take the 3 cycles of ECALL, and MRET the 2 of a jump. The table does not say which
-    /// operands need sign correction: a negative operand is assumed to. The RP2350's configuration options are assumed
-    /// to be those the table assumes (unverified).
+    /// operands need sign correction: a negative operand is assumed to. The RP2350 Datasheet gives the same table for its
+    /// cores (section 3.8.7), with MRET at 2 and WFI at 2 or more. Not modeled: the cycle between two of LR.W, SC.W, and
+    /// the AMOs in a row, and the branch predictor staying out of a loop of one aligned 16-bit instruction and its branch.
     /// </summary>
     public static RiscVTiming Hazard3 { get; } = new()
     {
+        WaitForInterrupt = 2,
         LoadUseStall = 1,
         PredictsBackwardBranches = true,
         MisalignedTargetPenalty = 1,

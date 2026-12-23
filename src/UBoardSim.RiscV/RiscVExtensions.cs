@@ -55,6 +55,12 @@ public enum RiscVExtensions
     /// <summary>U: user mode, with mstatus.MPP, mstatus.MPRV, mstatus.TW, and mcounteren.</summary>
     UserMode = 1 << 11,
 
+    /// <summary>Xh3bextm: H3.BEXTM and H3.BEXTMI, Hazard3's multiple-bit extracts.</summary>
+    Hazard3BitExtract = 1 << 12,
+
+    /// <summary>Xh3power's instructions, H3.BLOCK and H3.UNBLOCK (SLT x0, x0, x0 and SLT x0, x0, x1).</summary>
+    Hazard3Power = 1 << 13,
+
     /// <summary>The ESP32-C3's core: RV32IMC with Zicsr, Zifencei, and user mode (ESP32-C3 Technical Reference Manual,
     /// section 1.1 and Register 1.6, misa). Zifencei is assumed (unverified): the manual does not list it, and
     /// ESP-IDF's compiler options for the chip include it.</summary>
@@ -70,9 +76,10 @@ public enum RiscVExtensions
     Esp32C6Lp = Multiply | Atomic | Compressed | CsrInstructions | InstructionFence,
 
     /// <summary>The RP2350's Hazard3 cores: RV32IMAC with Zicsr, Zifencei, Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp, and user
-    /// mode. Hazard3's custom extensions (Xh3irq, Xh3pmpm, Xh3power, Xh3bextm) are not part of this set.</summary>
+    /// mode, with the instructions of Xh3bextm and Xh3power. The CSRs of Hazard3's custom extensions are in
+    /// <see cref="Hazard3Csrs"/>.</summary>
     Hazard3 = Esp32C6 | AddressGeneration | BasicBitManipulation | SingleBitManipulation | CryptographyBitManipulation |
-        CompressedBasic | CompressedPushPop,
+        CompressedBasic | CompressedPushPop | Hazard3BitExtract | Hazard3Power,
 
     /// <summary>Every extension the core implements.</summary>
     All = Hazard3,

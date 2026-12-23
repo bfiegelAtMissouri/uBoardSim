@@ -341,6 +341,8 @@ public class RiscVTests
             string[] fields = line.Split(' ', 3);
             uint address = Convert.ToUInt32(fields[0], 16);
             uint word = Convert.ToUInt32(fields[1], 16);
+            // llvm-objdump does not know Hazard3's own instructions, in the custom-0 opcode.
+            if (0x0B == (word & 0x7F)) continue;
             bool refused = fields[2] is "<unknown>" or "c.unimp" || ReservedButDecodedByLlvm(word);
             string? expected = refused ? null : fields[2];
             string? actual = RiscVDisassembler.Disassemble(word, address);

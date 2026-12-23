@@ -88,7 +88,7 @@ public sealed partial class RiscVCpu
 
     // Per-instruction state.
     uint instructionBits;
-    bool trapped, cycleCounterWritten, instructionCounterWritten, redirected;
+    bool trapped, trapRetires, cycleCounterWritten, instructionCounterWritten, redirected;
     int loadDestination;
 
     // The memories' times (IRiscVMemoryTiming): the line of code the core fetches from, and whether it has all of it; the
@@ -209,6 +209,23 @@ public sealed partial class RiscVCpu
     /// <summary>The cycles the core has run since it was created, whatever mcycle and mcountinhibit hold.</summary>
     public ulong Cycles { get; private set; }
 
+    /// <summary>The privilege level of the core's loads and stores: <see cref="Privilege"/>, or mstatus.MPP in machine
+    /// mode while mstatus.MPRV is set.</summary>
+    public RiscVPrivilege LoadStorePrivilege =>
+        modifyPrivilege && RiscVPrivilege.Machine == Privilege ? previousPrivilege : Privilege;
+
+    /// <summary>
+    /// The chip's monitor of exclusive accesses, for a core that shares memory: called for the read of an LR.W or an AMO,
+    /// it reserves the address and returns true, or returns false where the memory takes no exclusive accesses (an LR.W
+    /// then reserves nothing, and an AMO raises the store/AMO access fault). Null for a memory that no other core or DMA
+    /// writes: the core's own reservation decides alone.
+    /// </summary>
+    public Func<uint, bool>? ExclusiveRead { get; set; }
+
+    /// <summary>With <see cref="ExclusiveRead"/>: the write of an SC.W whose reservation the core still holds. True if the
+    /// monitor holds it too, false if the write is refused; it ends the reservation.</summary>
+    public Func<uint, bool>? ExclusiveWrite { get; set; }
+
     /// <summary>The CSRs the chip adds, asked before the core's own.</summary>
     public IRiscVCustomCsrs? CustomCsrs { get; set; }
 
@@ -244,14 +261,16 @@ public sealed partial class RiscVCpu
         Pc = configuration.ResetVector;
         Privilege = RiscVPrivilege.Machine;
         interruptEnable = previousInterruptEnable = modifyPrivilege = timeoutWait = false;
-        previousPrivilege = Has(RiscVExtensions.UserMode) ? RiscVPrivilege.User : RiscVPrivilege.Machine;
+        previousPrivilege = Has(RiscVExtensions.UserMode) ? configuration.ResetPreviousPrivilege : RiscVPrivilege.Machine;
         trapVector = 0;
         WriteTrapVector(configuration.ResetTrapVector);
         scratch = exceptionPc = cause = trapValue = interruptEnables = interruptLines = 0;
-        counterInhibit = counterEnable = 0;
+        counterInhibit = configuration.ResetCounterInhibit;
+        counterEnable = 0;
         cycleCounter = instructionCounter = 0;
         reserved = false;
         Waiting = false;
+        blocked = unblocked = false;
         predictionValid = false;
         loadDestination = 0;
         awaiting = false;
@@ -307,7 +326,7 @@ public sealed partial class RiscVCpu
     {
         value = 0;
         if (!CsrExists(number)) return false;
-        value = ReadCsr(number, 0);
+        value = ReadCsr(number, 0, RiscVCsrOperation.Set);
         return true;
     }
 
@@ -316,7 +335,7 @@ public sealed partial class RiscVCpu
     public bool TryWriteCsr(int number, uint value)
     {
         if (!CsrExists(number) || 3 == ((number >> 10) & 3)) return false;
-        WriteCsr(number, value);
+        WriteCsr(number, value, value, RiscVCsrOperation.Write);
         return true;
     }
 
@@ -376,9 +395,9 @@ public sealed partial class RiscVCpu
         }
     }
 
-    uint ReadCsr(int number, uint operand)
+    uint ReadCsr(int number, uint operand, RiscVCsrOperation operation)
     {
-        if (null != CustomCsrs && CustomCsrs.Implements(number)) return CustomCsrs.Read(number, operand);
+        if (null != CustomCsrs && CustomCsrs.Implements(number)) return CustomCsrs.Read(number, operand, operation);
         switch (number)
         {
             case Mstatus: return MstatusValue;
@@ -409,11 +428,11 @@ public sealed partial class RiscVCpu
         return 0;
     }
 
-    void WriteCsr(int number, uint value)
+    void WriteCsr(int number, uint value, uint operand, RiscVCsrOperation operation)
     {
         if (null != CustomCsrs && CustomCsrs.Implements(number))
         {
-            CustomCsrs.Write(number, value);
+            CustomCsrs.Write(number, value, operand, operation);
             return;
         }
         switch (number)
@@ -425,8 +444,8 @@ public sealed partial class RiscVCpu
                 {
                     // MPP holds only the modes the hart has. Its low bit selects machine mode, so a write of the
                     // unimplemented supervisor (1) or hypervisor (2) level gives machine or user mode.
-                    previousPrivilege = 0 != (value & (1u << (int)MstatusMppShift)) ? RiscVPrivilege.Machine
-                        : RiscVPrivilege.User;
+                    int selectingBit = (int)MstatusMppShift + (configuration.PreviousPrivilegeRoundsToNearest ? 1 : 0);
+                    previousPrivilege = 0 != (value & (1u << selectingBit)) ? RiscVPrivilege.Machine : RiscVPrivilege.User;
                     modifyPrivilege = 0 != (value & MstatusMprv);
                     timeoutWait = 0 != (value & MstatusTw);
                 }
@@ -438,14 +457,14 @@ public sealed partial class RiscVCpu
                 WriteTrapVector(value);
                 return;
             case Mcounteren:
-                counterEnable = configuration.Counters ? value & (CounterCycle | CounterInstret) : 0;
+                counterEnable = configuration.Counters ? value & configuration.CounterEnableMask : 0;
                 return;
             case Mcountinhibit:
                 counterInhibit = value & (CounterCycle | CounterInstret);
                 return;
             case Mscratch: scratch = value; return;
             case Mepc: exceptionPc = value & (compressed ? ~1u : ~3u); return;
-            case Mcause: cause = value; return;
+            case Mcause: cause = value & configuration.CauseMask; return;
             case Mtval: trapValue = value; return;
             case Mcycle:
                 cycleCounter = (cycleCounter & 0xFFFF_FFFF_0000_0000) | value;
@@ -474,6 +493,7 @@ public sealed partial class RiscVCpu
     {
         uint mode = value & 3;
         if (configuration.VectoredTrapsOnly) mode = 1;
+        else if (configuration.TrapVectorModeIsOneBit) mode &= 1;
         else if (1 < mode) mode = trapVector & 3;
         trapVector = (value & ~(configuration.TrapVectorAlignment - 1) & ~3u) | mode;
     }
@@ -497,10 +517,35 @@ public sealed partial class RiscVCpu
     uint PendingEnabled => interruptLines & configuration.ImplementedInterrupts &
         (configuration.InterruptCsrs ? interruptEnables : uint.MaxValue);
 
-    bool InterruptsEnabled => RiscVPrivilege.Machine != Privilege || interruptEnable;
+    bool InterruptsEnabled => interruptEnable
+        || (RiscVPrivilege.Machine != Privilege && !configuration.InterruptEnableGatesUserMode);
 
     /// <summary>True if an interrupt would be taken before the next instruction.</summary>
     public bool InterruptPending => 0 != PendingEnabled && InterruptsEnabled;
+
+    /// <summary>True while the core waits (in WFI or H3.BLOCK) and no enabled interrupt is pending to wake it.</summary>
+    public bool Asleep => Waiting && 0 == PendingEnabled;
+
+    /// <summary>mie, for the CSRs of <see cref="Hazard3Csrs"/> that save and restore its bits.</summary>
+    internal uint InterruptEnables
+    {
+        get => interruptEnables;
+        set => interruptEnables = value & configuration.ImplementedInterrupts;
+    }
+
+    // H3.BLOCK's state: waiting in it, and an unblock signal received since the last one.
+    bool blocked, unblocked;
+
+    /// <summary>Called when the core executes H3.UNBLOCK. A chip sends the signal to its cores, this one among them if
+    /// it is wired so.</summary>
+    public Action? UnblockSent { get; set; }
+
+    /// <summary>An unblock signal reaches the core: it ends an H3.BLOCK, or the next one falls through.</summary>
+    public void SignalUnblock()
+    {
+        if (blocked) Waiting = blocked = false;
+        else unblocked = true;
+    }
 
     static int DefaultInterruptOrder(uint pending)
     {
@@ -542,6 +587,25 @@ public sealed partial class RiscVCpu
         Pc = target;
         trapped = true;
         redirected = true;
+        CustomCsrs?.TrapEntered(trapCause);
+    }
+
+    /// <summary>Raises the breakpoint exception at the instruction about to execute, as a trigger that matches its
+    /// address does. A CSR write there takes effect all the same (<paramref name="writesCsr"/>, the RP2350's erratum
+    /// E29).</summary>
+    internal void RaiseTriggerBreakpoint(bool writesCsr)
+    {
+        uint pc = Pc;
+        if (writesCsr)
+        {
+            uint word = FetchParcel(pc);
+            if (3 == (word & 3))
+            {
+                word |= FetchParcel(pc + 2) << 16;
+                if (OpcodeSystem == (word & 0x7F) && 0 != ((word >> 12) & 3)) AccessCsr(word, out _);
+            }
+        }
+        EnterTrap(Breakpoint, pc, pc);
     }
 
     /// <summary>Takes exception <paramref name="exceptionCause"/> at the instruction at <paramref name="pc"/> and
@@ -560,12 +624,22 @@ public sealed partial class RiscVCpu
 
     // ------------------------------------------------------------------------------------------------ Running
 
+    /// <summary>The wait states the accesses of an instruction met on the bus, taken after it (the count starts again at
+    /// 0), for a core whose pipeline stands still during them; null for a bus without any.</summary>
+    public Func<int>? TakeBusWaits { get; set; }
+
     /// <summary>Executes one instruction, or takes one interrupt, or (while waiting) counts one cycle. Returns the
     /// cycles used.</summary>
     public int Step()
     {
         waited = 0;
-        return StepNow() + waited;
+        int cycles = StepNow();
+        if (null != TakeBusWaits)
+        {
+            int waits = TakeBusWaits();
+            if (0 < waits) Wait(waits);
+        }
+        return cycles + waited;
     }
 
     bool NeedsLoaded(uint word, int register) => ReadsRegister(word, register) || (timing.StoresWaitForLoads && StoresRegister(word, register));
@@ -580,7 +654,7 @@ public sealed partial class RiscVCpu
 
     int StepNow()
     {
-        trapped = cycleCounterWritten = instructionCounterWritten = false;
+        trapped = trapRetires = cycleCounterWritten = instructionCounterWritten = false;
         uint pending = PendingEnabled;
         if (Waiting)
         {
@@ -589,7 +663,7 @@ public sealed partial class RiscVCpu
                 trapped = true;
                 return Tick(1);
             }
-            Waiting = false;
+            Waiting = blocked = false;
         }
         if (0 != pending && InterruptsEnabled)
         {
@@ -602,8 +676,9 @@ public sealed partial class RiscVCpu
         if (null != hooks && 0 != (hookFilter[(pc >> 6) & (HookFilterWords - 1)] & (1UL << (int)(pc & 63))) &&
             hooks.TryGetValue(pc, out var hook) && hook(this))
         {
+            int hookCycles = trapped ? timing.TrapEntry : 1;
             trapped = true;
-            return Tick(1);
+            return Tick(hookCycles);
         }
         int cycles = 0;
         followsPrediction = predictedRedirect;
@@ -684,7 +759,7 @@ public sealed partial class RiscVCpu
     {
         Cycles += (ulong)cycles;
         if (!cycleCounterWritten && 0 == (counterInhibit & CounterCycle)) cycleCounter += (ulong)cycles;
-        if (!trapped && !instructionCounterWritten && 0 == (counterInhibit & CounterInstret)) ++instructionCounter;
+        if ((!trapped || trapRetires) && !instructionCounterWritten && 0 == (counterInhibit & CounterInstret)) ++instructionCounter;
         return cycles;
     }
 

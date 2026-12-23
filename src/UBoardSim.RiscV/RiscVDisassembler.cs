@@ -248,6 +248,14 @@ public static class RiscVDisassembler
                 }
             case 0x2F:
                 return DisassembleAtomic(word, funct3, rs2, d, s1, s2, extensions);
+            case 0x0B:
+                if (!Has(extensions, RiscVExtensions.Hazard3BitExtract) || 0 != (word & 0xE200_0000)) return null;
+                return funct3 switch
+                {
+                    0 => $"h3.bextm {d}, {s1}, {s2}, {Hex((int)((word >> 26) & 7) + 1)}",
+                    4 => $"h3.bextmi {d}, {s1}, {Hex(rs2)}, {Hex((int)((word >> 26) & 7) + 1)}",
+                    _ => null,
+                };
         }
         return null;
     }
