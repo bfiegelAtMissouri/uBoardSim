@@ -240,7 +240,14 @@ public class TimedPartTests
         Assert.Equal(rom, found);
 
         Assert.True(host.Reset());
+        host.Write(0xCC, 0xBE);
+        Assert.Equal([0x50, 0x05], host.Read(2)); // 85 °C from power-on
+        Assert.True(host.Reset());
         host.Write(0xCC, 0x44);
+        Assert.False(host.ReadBit());
+        bench.Run(749_000);
+        Assert.False(host.ReadBit());
+        bench.Run(1000);
         Assert.True(host.ReadBit()); // the conversion is done
         Assert.True(host.Reset());
         host.Write(0x55);
@@ -257,6 +264,32 @@ public class TimedPartTests
         host.Write([0x28, 1, 2, 3, 4, 5, 6, 7]);
         host.Write(0xBE);
         Assert.All(host.Read(2), value => Assert.Equal(0xFF, value));
+    }
+
+    [Theory(DisplayName = "Timed parts: a DS18B20's conversion takes 93.75 ms to 750 ms by its resolution, and gives that many bits")]
+    [InlineData(0x1F, 93.75, 0x168)]
+    [InlineData(0x3F, 187.5, 0x16C)]
+    [InlineData(0x5F, 375, 0x16E)]
+    [InlineData(0x7F, 750, 0x16F)]
+    public void Ds18b20Resolution(byte configuration, double milliseconds, int reading)
+    {
+        var bench = new Bench().Part("t", "ds18b20", ("temperature", 22.94)).Wire("t.VDD", "vcc.+").Wire("t.GND", "vcc.-")
+            .PullUp("r", "t.DQ").OpenDrain("host", "t.DQ");
+        var host = new OneWireHost(bench, "t.DQ");
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0x4E, 0x4B, 0x46, configuration);
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0x44);
+        bench.Run(1000 * milliseconds - 1000);
+        Assert.False(host.ReadBit());
+        bench.Run(1000);
+        Assert.True(host.ReadBit());
+        Assert.True(host.Reset());
+        host.Write(0xCC, 0xBE);
+        byte[] scratchpad = host.Read(9);
+        Assert.Equal(reading, scratchpad[0] | scratchpad[1] << 8);
+        Assert.Equal(configuration, scratchpad[4]);
+        Assert.Equal(OneWireThermometer.Crc8(scratchpad.AsSpan(0, 8)), scratchpad[8]);
     }
 
     /// <summary>WS2812 bits: a 0.4 µs or 0.8 µs high pulse in a 1.25 µs period.</summary>

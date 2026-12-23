@@ -197,10 +197,13 @@ public sealed class Dht22Sensor : IPartControls
 /// presence pulse (low 120 µs); in a write slot, the sensor reads the line 30 µs after it fell (low: a 0); in a read
 /// slot, the sensor holds the line low for 30 µs to send a 0. Bits go least significant first. Modeled: the ROM
 /// commands Read ROM (0x33), Match ROM (0x55), Skip ROM (0xCC), Search ROM (0xF0), and Alarm Search (0xEC, which
-/// this sensor never answers), and the function commands Convert T (0x44, done at once: a read slot after it reads 1),
+/// this sensor never answers), and the function commands Convert T (0x44),
 /// Write Scratchpad (0x4E), Read Scratchpad (0xBE), Copy Scratchpad (0x48), Recall E² (0xB8), and Read Power Supply
 /// (0xB4, which reads 1). The scratchpad holds the temperature (to the resolution set), TH, TL, and the configuration,
-/// with its CRC; the ROM holds family code 0x28, the serial number, and its CRC.
+/// with its CRC; the ROM holds family code 0x28, the serial number, and its CRC. The temperature register reads 85 °C from
+/// power-on until the first conversion ends. A conversion takes the data sheet's longest time for the resolution, 750 ms
+/// at 12 bits (it gives no typical one), and Copy Scratchpad its typical 2 ms; read slots after either command read 0 until
+/// it is done.
 /// </summary>
 public sealed class OneWireThermometer : IPartControls
 {
@@ -229,6 +232,9 @@ public sealed class OneWireThermometer : IPartControls
     private readonly Queue<bool> outgoing = new();
     private Stage afterSending;
     private int searchBit, searchStep;
+    private bool powered, showsProgress;
+    private double busyUntil;
+    private int conversion;
 
     public OneWireThermometer(CircuitSimulation simulation, Node vdd, Node ground, Node data, double temperature,
         long serial)
@@ -243,12 +249,18 @@ public sealed class OneWireThermometer : IPartControls
             rom[i] = (byte)(serial >> 8 * (i - 1));
         }
         rom[7] = Crc8(rom.AsSpan(0, 7));
-        scratchpad[2] = savedHigh;
-        scratchpad[3] = savedLow;
-        scratchpad[4] = savedConfiguration;
         scratchpad[5] = 0xFF;
         scratchpad[7] = 0x10;
-        UpdateTemperature();
+        PowerOn();
+        powered = Powered;
+        vdd.Changed += _ =>
+        {
+            if (powered != Powered)
+            {
+                powered = !powered;
+                if (powered) PowerOn();
+            }
+        };
         line = simulation.Network.Add(new Driver(data));
         var signal = TimedInputs.Family.Input(data);
         lineHigh = signal.Level;
@@ -299,6 +311,38 @@ public sealed class OneWireThermometer : IPartControls
         return (byte)crc;
     }
 
+    private void PowerOn()
+    {
+        stage = Stage.Idle;
+        busyUntil = 0;
+        ++conversion; // ends one under way
+        Recall();
+        StoreTemperature(85);
+    }
+
+    /// <summary>Loads TH, TL, and the configuration from the EEPROM.</summary>
+    private void Recall()
+    {
+        scratchpad[2] = savedHigh;
+        scratchpad[3] = savedLow;
+        scratchpad[4] = savedConfiguration;
+        UpdateCrc();
+    }
+
+    private void Convert()
+    {
+        int resolution = scratchpad[4] >> 5 & 3, thisConversion = ++conversion;
+        double seconds = 0.750 / (1 << (3 - resolution));
+        busyUntil = simulation.Time + seconds;
+        simulation.After(seconds, () =>
+        {
+            if (thisConversion == conversion)
+            {
+                StoreTemperature(Temperature);
+            }
+        });
+    }
+
     /// <summary>Holds the line low for <paramref name="seconds"/>.</summary>
     private void Hold(double seconds)
     {
@@ -335,7 +379,8 @@ public sealed class OneWireThermometer : IPartControls
                 return;
             case Stage.Sending:
             {
-                bool bit = 0 == outgoing.Count || outgoing.Dequeue();
+                // Compared with a microsecond to spare, for the rounding of the times.
+                bool bit = 0 < outgoing.Count ? outgoing.Dequeue() : !showsProgress || busyUntil <= simulation.Time + 1e-6;
                 if (!bit)
                 {
                     Hold(30e-6);
@@ -442,7 +487,7 @@ public sealed class OneWireThermometer : IPartControls
                 if (3 == received.Count)
                 {
                     scratchpad[4] = (byte)(value & 0x60 | 0x1F);
-                    UpdateTemperature();
+                    UpdateCrc();
                     stage = Stage.Idle;
                 }
                 break;
@@ -451,11 +496,11 @@ public sealed class OneWireThermometer : IPartControls
 
     private void Function(byte command)
     {
+        showsProgress = command is 0x44 or 0x48;
         switch (command)
         {
             case 0x44:
-                // The conversion is done at once: read slots read 1.
-                UpdateTemperature();
+                Convert();
                 Send([], Stage.Sending);
                 break;
             case 0x4E:
@@ -469,13 +514,11 @@ public sealed class OneWireThermometer : IPartControls
                 savedHigh = scratchpad[2];
                 savedLow = scratchpad[3];
                 savedConfiguration = scratchpad[4];
+                busyUntil = simulation.Time + 2e-3;
                 Send([], Stage.Sending);
                 break;
             case 0xB8:
-                scratchpad[2] = savedHigh;
-                scratchpad[3] = savedLow;
-                scratchpad[4] = savedConfiguration;
-                UpdateTemperature();
+                Recall();
                 Send([], Stage.Sending);
                 break;
             case 0xB4:
@@ -504,24 +547,22 @@ public sealed class OneWireThermometer : IPartControls
         stage = 0 < outgoing.Count ? Stage.Sending : next;
     }
 
-    /// <summary>The temperature in the scratchpad, in 1/16 °C, with the bits below the resolution cleared.</summary>
-    private void UpdateTemperature()
+    /// <summary>Puts a temperature in the scratchpad, in 1/16 °C, with the bits below the resolution cleared.</summary>
+    private void StoreTemperature(double celsius)
     {
-        int sixteenths = (int)Math.Round(Math.Clamp(Temperature, -55, 125) * 16);
+        int sixteenths = (int)Math.Round(Math.Clamp(celsius, -55, 125) * 16);
         int resolution = scratchpad[4] >> 5 & 3; // 0: 9 bits ... 3: 12 bits
         sixteenths &= ~((1 << (3 - resolution)) - 1);
         scratchpad[0] = (byte)sixteenths;
         scratchpad[1] = (byte)(sixteenths >> 8);
-        scratchpad[8] = Crc8(scratchpad.AsSpan(0, 8));
+        UpdateCrc();
     }
+
+    private void UpdateCrc() => scratchpad[8] = Crc8(scratchpad.AsSpan(0, 8));
 
     public double Get(int control) => Temperature;
 
-    public void Set(int control, double value)
-    {
-        Temperature = value;
-        UpdateTemperature();
-    }
+    public void Set(int control, double value) => Temperature = value;
 }
 
 /// <summary>

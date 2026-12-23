@@ -378,7 +378,7 @@ public static class ModuleCatalog
                     { Minimum = -55, Maximum = 125, Unit = "°C", Decimals = 2 }],
                 "A 1-Wire sensor for the OneWire and DallasTemperature libraries, powered from VDD; DQ needs a 4.7 kΩ " +
                 "pull-up to VDD. It answers reset, Read ROM, Match ROM, Skip ROM, and Search ROM, so several share " +
-                "a line, and converts at once. Its serial number comes from its name in the design."),
+                "a line. A conversion takes 750 ms at 12 bits, and the temperature reads 85 °C until the first one ends. Its serial number comes from its name in the design."),
             new(Row("neopixel", "RGB LED, addressable (WS2812)", Outputs, "VDD", "DOUT", "VSS", "DIN"), [],
                 NeoPixelNote),
             new(Row("led-ring", "RGB LED ring, addressable (WS2812)", Outputs, "GND", "VCC", "DIN", "DOUT"), [],
