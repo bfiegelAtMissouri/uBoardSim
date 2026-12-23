@@ -77,16 +77,10 @@ public sealed class ClassicSpi : EspDevice
         0 == offset && null != running ? ram.Read(offset) | layout.UserBit
         : layout.DmaInterruptRaw + 4 == offset ? DmaInterrupts : ram.Read(offset);
 
-    /// <summary>APB ticks one SPI clock takes: 1 with CLK_EQU_SYSCLK (bit 31), else (CLKDIV_PRE + 1) * (CLKCNT_N + 1).
-    /// </summary>
-    public ulong ClockTicks
-    {
-        get
-        {
-            uint clock = ram.Read(0x18);
-            return 0 != (clock & (1u << 31)) ? 1 : (((clock >> 18) & 0x1FFF) + 1) * (((clock >> 12) & 0x3F) + 1);
-        }
-    }
+    /// <summary>APB ticks one SPI clock takes by SPI_CLOCK_REG: 1 with CLK_EQU_SYSCLK (bit 31), else (CLKDIV_PRE + 1) *
+    /// (CLKCNT_N + 1).</summary>
+    public static uint ClockDivider(uint clock) =>
+        0 != (clock & (1u << 31)) ? 1 : (((clock >> 18) & 0x1FFF) + 1) * (((clock >> 12) & 0x3F) + 1);
 
     public override ClockDomain? Clock => layout.Timed ? ClockDomain.Apb : null;
 
@@ -169,7 +163,7 @@ public sealed class ClassicSpi : EspDevice
         AppendBits(answer, received, 8 * received.Length, false);
         running = [.. answer];
         uint dataBits = (uint)(fullDuplex ? Math.Max(mosiBits, misoBits) : 0);
-        ticksLeft = ClockTicks * (ulong)(commandBits + dummyBits + addressBits / AddressLines(user) + SelectTicks(user)
+        ticksLeft = ClockDivider(ram.Read(0x18)) * (ulong)(commandBits + dummyBits + addressBits / AddressLines(user) + SelectTicks(user)
             + (fullDuplex ? dataBits : mosiBits / OutputLines(user) + misoBits / InputLines()));
         if (!layout.Timed) Finish();
     }

@@ -1157,17 +1157,31 @@ public sealed class ClassicAnalog : EspDevice
 
 /// <summary>
 /// SPI0 or SPI1, the flash controllers, on the shared SPI memory engine (<see cref="SpiMemory"/>), whose registers
-/// are laid out as on the ESP32-S3: the classic offsets are translated, and the address register is MSB-aligned.
+/// are laid out as on the ESP32-S3: the classic offsets are translated, and the address register is MSB-aligned. SPI1's
+/// transactions take their clocks, and the flash its erase and program times.
 /// </summary>
 public sealed class ClassicSpiFlash : EspDevice
 {
+    const uint Date = 0x3FC;
     readonly SpiMemory engine;
-    readonly RegRam sram = new();
+    readonly RegRam sram = new() { ResetValues = InSram(true) };
+
+    /// <summary>The flash of an ESP32 module, with the typical times of a 32 Mbit chip's data sheet (Winbond's W25Q32JV: 45 ms
+    /// for a sector, 150 ms for a 64 KB block, 0.4 ms for a page). No classic ESP32's flash has been measured.</summary>
+    public static readonly FlashChip ModuleFlash = new(0x20, 0x40)
+    {
+        ProgramBase = 30, ProgramPerByte = 1.45, SectorErase = 45_000, BlankSectorErase = 45_000, BlockErase = 150_000, BlankBlockErase = 150_000,
+    };
+
+    static (uint, uint)[] InSram(bool inSram) => SpiLayout.ClassicResetValues.Where(reset => inSram == IsSram(reset.Item1)).ToArray();
 
     public ClassicSpiFlash(bool isSpi1, int flashSize)
     {
-        engine = new SpiMemory(isSpi1) { AddressMsbAligned = true };
+        engine = new SpiMemory(isSpi1, ModuleFlash) { AddressMsbAligned = true, ClockDivider = ClassicSpi.ClockDivider, StatusReadAtReset = 0 };
         engine.SetFlashSize(flashSize);
+        engine.Registers.ResetValues = InSram(false).Select(reset => (Translate(reset.Item1), reset.Item2)).ToArray();
+        engine.Registers.ModuleReset();
+        sram.ModuleReset();
     }
 
     /// <summary>The registers; the flash keeps its own state.</summary>
@@ -1178,6 +1192,13 @@ public sealed class ClassicSpiFlash : EspDevice
         sram.ModuleReset();
     }
 
+    public override ClockDomain? Clock => engine.Clock;
+
+    public override void Tick(ulong ticks) => engine.Tick(ticks);
+
+    /// <summary>The registers for an external SRAM, which the engine has not.</summary>
+    static bool IsSram(uint offset) => 0x54 <= offset && 0x7C >= offset;
+
     static uint Translate(uint offset) => offset switch
     {
         0x10 => 0x2C, 0x14 => 0x10, 0x18 => 0x14, 0x1C => 0x18, 0x20 => 0x1C, 0x24 => 0x20, 0x28 => 0x24, 0x2C => 0x28,
@@ -1185,11 +1206,12 @@ public sealed class ClassicSpiFlash : EspDevice
         _ => offset,
     };
 
-    public override uint Read(uint offset) => 0x54 <= offset && 0x7C >= offset ? sram.Read(offset) : engine.Read(Translate(offset));
+    public override uint Read(uint offset) => IsSram(offset) ? sram.Read(offset)
+        : Date == offset ? engine.Registers.Read(offset) : engine.Read(Translate(offset));
 
     public override WriteEffect Write(uint offset, uint value)
     {
-        if (0x54 <= offset && 0x7C >= offset) return sram.Write(offset, value);
+        if (IsSram(offset)) return sram.Write(offset, value);
         return engine.Write(Translate(offset), value);
     }
 

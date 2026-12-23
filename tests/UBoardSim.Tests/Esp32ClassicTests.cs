@@ -833,6 +833,47 @@ public class Esp32ClassicTests
         Assert.False(Asserted());
     }
 
+    [Fact(DisplayName = "ESP32: SPI0 and SPI1 read their header reset values; the flash is busy for a data sheet's erase and program times, and SPI1's USR stays set for its clocks")]
+    public void FlashTimes()
+    {
+        var chip = new ClassicEsp32();
+        const uint Spi1 = 0x3FF4_2000, Spi0 = 0x3FF4_3000, User = 1u << 18;
+        foreach (uint controller in new[] { Spi0, Spi1 })
+            foreach (var (offset, value) in SpiLayout.ClassicResetValues) Assert.Equal(value, chip.Bus.Read32(controller + offset));
+        Assert.Equal(0u, chip.Bus.Read32(Spi1 + 0x10));                        // RD_STATUS
+        void Microseconds(double count) => chip.Bus.Peripherals.Tick((ulong)(count * 240));
+        chip.Bus.Flash[0x1000] = 0;
+
+        void Command(byte command, uint user, uint address = 0)
+        {
+            chip.Bus.Write32(Spi1 + 0x1C, 1u << 31 | user);
+            chip.Bus.Write32(Spi1 + 0x24, 7u << 28 | command);
+            chip.Bus.Write32(Spi1 + 0x20, 23u << 26);
+            chip.Bus.Write32(Spi1 + 0x04, address << 8);
+            chip.Bus.Write32(Spi1, User);
+        }
+        uint Status()
+        {
+            chip.Bus.Write32(Spi1 + 0x2C, 7);
+            Command(0x05, 1u << 28);
+            Microseconds(1);
+            return chip.Bus.Read32(Spi1 + 0x80);
+        }
+        chip.Bus.Write32(Spi1 + 0x18, 1u << 18 | 39u << 12);                   // 1 MHz
+        Command(0x06, 0);
+        Microseconds(7);
+        Assert.Equal(User, chip.Bus.Read32(Spi1));
+        Microseconds(2);
+        Assert.Equal(0u, chip.Bus.Read32(Spi1));
+        chip.Bus.Write32(Spi1 + 0x18, 1u << 31);                               // 80 MHz
+        Command(0x20, 1u << 30, 0x1000);
+        Microseconds(44_900);
+        Assert.Equal(1u, Status() & 1);
+        Microseconds(200);
+        Assert.Equal(0u, Status() & 1);
+        Assert.Equal(0xFF, chip.Bus.Flash[0x1000]);
+    }
+
     [Fact(DisplayName = "SD card: a block read in SPI mode ends with its CRC-16, which ESP-IDF's sdspi driver checks")]
     public void SdCardBlockCrc()
     {

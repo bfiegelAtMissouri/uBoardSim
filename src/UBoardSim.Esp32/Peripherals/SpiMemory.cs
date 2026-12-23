@@ -51,6 +51,12 @@ public sealed class SpiMemory : EspDevice
     /// 23.</summary>
     public bool AddressMsbAligned { get; init; }
 
+    /// <summary>How many 80 MHz clocks an SPI clock takes, from the clock register; null for SPI_MEM_CLOCK's fields.</summary>
+    public Func<uint, uint>? ClockDivider { get; init; }
+
+    /// <summary>What the status register's copy reads before the controller has read the flash's.</summary>
+    public uint StatusReadAtReset { init => statusRead = value; }
+
     /// <summary>Sets the flash size the JEDEC ID reports.</summary>
     public void SetFlashSize(int bytes) => Jedec = [chip.Manufacturer, chip.MemoryType, (byte)System.Numerics.BitOperations.TrailingZeroCount(bytes)];
 
@@ -80,7 +86,7 @@ public sealed class SpiMemory : EspDevice
     ulong TransactionTicks(uint command, int misoBytes, int mosiBytes)
     {
         uint clock = Registers.Read(0x14), control = Registers.Read(0x8), user = Registers.Read(0x18), user1 = Registers.Read(0x1C);
-        uint divider = 0 != (clock >> 31) ? 1 : ((clock >> 16) & 0xFF) + 1;
+        uint divider = ClockDivider?.Invoke(clock) ?? (0 != (clock >> 31) ? 1 : ((clock >> 16) & 0xFF) + 1);
         int addressBits = (int)((user1 >> 26) & 0x3F) + 1;
         bool isUser = 0 != (command & (1u << 18));
         bool reads = isUser ? 0 != (user & (1u << 28)) : 0 != (command & ((1u << 31) | (1u << 28) | (1u << 27)));

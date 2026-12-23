@@ -58,7 +58,7 @@ public sealed class Esp32Peripherals
     EspDevice[][] clocked;
     readonly Entry[] sources;
 
-    static readonly ClockDomain[] Clocks = [ClockDomain.Apb, ClockDomain.RtcSlow];
+    static readonly ClockDomain[] Clocks = [ClockDomain.Apb, ClockDomain.RtcSlow, ClockDomain.Systimer];
     readonly ulong[] pendingTicks = new ulong[Clocks.Length];
 
     bool OnPll => 1 == ((Rtc.Ram.Read(0x70) >> 27) & 3);
@@ -71,7 +71,12 @@ public sealed class Esp32Peripherals
     /// <summary>The APB clock's frequency.</summary>
     public ulong ApbHz => OnPll ? 80_000_000 : CpuHz;
 
-    ulong Divider(int clock) => ClockDomain.Apb == Clocks[clock] ? ReferenceHz / ApbHz : 1600;
+    /// <summary>Reference ticks in a tick of a clock: the APB clock, the 150 kHz slow clock, or the fixed 16 MHz the flash's
+    /// times are counted in.</summary>
+    ulong Divider(int clock) => Clocks[clock] switch
+    {
+        ClockDomain.Apb => ReferenceHz / ApbHz, ClockDomain.RtcSlow => 1600, _ => 15,
+    };
 
     /// <summary>A SPI1 command waits to run against the flash.</summary>
     public bool SpiExecutePending { get; set; }
