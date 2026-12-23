@@ -128,7 +128,7 @@ public sealed partial class AvrProcessor : ReplayedProcessor<AvrProcessor>, IPro
 
     // ------------------------------------------------------------------ assembler
 
-    private static readonly GnuDialect Dialect = new(AvrInstructionHelp.Docs.ContainsKey, SemicolonSeparates: false);
+    private static readonly GnuDialect Dialect = new(AvrInstructionHelp.Docs.ContainsKey, CommentStart: ';');
 
     public AssembledProgram Assemble(string source)
     {

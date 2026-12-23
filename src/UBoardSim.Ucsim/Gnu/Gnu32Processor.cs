@@ -18,16 +18,17 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     /// <summary>The bytes the List View shows on a row; a longer line goes on in rows below it.</summary>
     private const int BytesPerRow = 4;
 
-    private readonly int programStart, sramStart, sramEnd;
+    private readonly int programStart, sramStart, sramEnd, variablesStart;
     private readonly bool[] written;
     private bool[] inProgram = [];
 
     /// <param name="programStart">The first address of the flash that holds the program.</param>
     /// <param name="sramStart">The first address of SRAM.</param>
     /// <param name="sramEnd">The first address after it, where the stack starts.</param>
-    private protected Gnu32Processor(int programStart, int sramStart, int sramEnd)
+    /// <param name="variablesStart">Where the variables start, after what the start-up code keeps in SRAM.</param>
+    private protected Gnu32Processor(int programStart, int sramStart, int sramEnd, int variablesStart)
     {
-        (this.programStart, this.sramStart, this.sramEnd) = (programStart, sramStart, sramEnd);
+        (this.programStart, this.sramStart, this.sramEnd, this.variablesStart) = (programStart, sramStart, sramEnd, variablesStart);
         written = new bool[sramEnd - sramStart];
     }
 
@@ -205,7 +206,7 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     {
         Array.Clear(written);
         inProgram = [];
-        VariablesEnd = sramStart;
+        VariablesEnd = variablesStart;
         if (null == Program) return;
         var native = Native(Program);
         VariablesEnd = native.VariablesEnd;
@@ -276,14 +277,14 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
         }
     }
 
-    /// <summary>Stops the program when its stack has grown into the variables.</summary>
+    /// <summary>Stops the program when its stack has grown into the variables, or what comes before them.</summary>
     protected void CheckStack()
     {
         foreach (var access in Accesses)
         {
             if (access.Write && VariablesEnd > access.Address && sramStart <= access.Address && UsesStackPointer)
             {
-                PendingError ??= $"Stack overflow: the stack has grown down into the variables, at {Hex(access.Address)}{Named((int)access.Address)}";
+                PendingError ??= $"Stack overflow: the stack has grown down into the {(variablesStart > access.Address ? "vector table" : "variables")}, at {Hex(access.Address)}{Named((int)access.Address)}";
             }
         }
     }
@@ -357,8 +358,8 @@ public abstract class Gnu32Processor<TSelf> : ReplayedProcessor<TSelf> where TSe
     {
         Change(processor =>
         {
-            processor.PutInMemory(sramStart, new byte[sramEnd - sramStart]);
-            processor.SetWritten(sramStart, sramEnd - sramStart);
+            processor.PutInMemory(variablesStart, new byte[sramEnd - variablesStart]);
+            processor.SetWritten(variablesStart, sramEnd - variablesStart);
         });
         ClearHistory();
     }

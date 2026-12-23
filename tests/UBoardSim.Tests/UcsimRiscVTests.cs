@@ -559,8 +559,3 @@ public class UcsimRiscVTests
         Assert.True(processor.Execution.Halted);
     }
 }
-
-file static class Explanations
-{
-    public static string ExplainLastStepText(this IProcessor processor) => processor.ExplainLastStep()?.Text ?? "";
-}

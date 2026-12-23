@@ -17,7 +17,7 @@ public static class ProcessorCatalog
         Hc11Processor.Description,
         AvrProcessor.Description,
         RiscVProcessor.Description,
-        new("cortex-m0plus", "RP2040 (Cortex-M0+)", "Cortex-M0+ CPU", "The 32-bit Arm Cortex-M0+ core of the RP2040 (Raspberry Pi Pico).", Available: false),
+        ArmProcessor.Description,
     ];
 
     /// <summary>The processors that can be chosen now.</summary>
@@ -32,6 +32,7 @@ public static class ProcessorCatalog
         { Id: Hc11Processor.Id } => new Hc11Processor(),
         { Id: AvrProcessor.Id } => new AvrProcessor(),
         { Id: RiscVProcessor.Id } => new RiscVProcessor(),
+        { Id: ArmProcessor.Id } => new ArmProcessor(),
         _ => null,
     };
 }

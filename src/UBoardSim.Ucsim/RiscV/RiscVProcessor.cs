@@ -105,7 +105,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
     /// <summary>The instruction that ran last, or, with no bytes, the interrupt taken.</summary>
     private readonly record struct LastInstruction(int Address, uint Word, int Length, uint Next, bool Trapped);
 
-    public RiscVProcessor() : base(ProgramStart, SramStart, SramEnd) => StartAgain();
+    public RiscVProcessor() : base(ProgramStart, SramStart, SramEnd, SramStart) => StartAgain();
 
     private RiscVCpu Core => chip.Core;
 
@@ -158,7 +158,7 @@ public sealed partial class RiscVProcessor : Gnu32Processor<RiscVProcessor>, IPr
 
     // ------------------------------------------------------------------ assembler
 
-    internal static readonly GnuDialect Dialect = new(word => null != RiscVInstructionHelp.KeyOf(word), SemicolonSeparates: true);
+    internal static readonly GnuDialect Dialect = new(word => null != RiscVInstructionHelp.KeyOf(word), CommentStart: '#');
 
     private protected override GnuDialect SourceDialect => Dialect;
 

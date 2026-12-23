@@ -43,6 +43,9 @@ public sealed class GnuAssemblyResult
     /// <summary>Labels and .equ/.set symbols with their values.</summary>
     public required IReadOnlyDictionary<string, long> Symbols { get; init; }
 
+    /// <summary>The .global labels of .text, with their addresses as the linker gives them to other files.</summary>
+    public required IReadOnlyDictionary<string, long> Functions { get; init; }
+
     /// <summary>The labels in .rodata, .data, and .bss, by address.</summary>
     public required IReadOnlyList<GnuVariable> Variables { get; init; }
 
@@ -264,6 +267,7 @@ public abstract class GnuAssembler
             Listing = listing,
             Literals = literals,
             Symbols = Symbols,
+            Functions = globals.Where(IsCodeLabel).ToDictionary(name => name, name => Marked(name, Symbols[name])),
             Variables = VariablesOf(),
             HasMain = hasMain,
             Start = hasMain ? (int)Symbols[main!] : text.Start,

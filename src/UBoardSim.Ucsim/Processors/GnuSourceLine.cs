@@ -5,9 +5,14 @@ using UBoardSim.Avr;
 
 namespace UBoardSim.Ucsim.Processors;
 
-/// <summary>How a processor's GNU assembler reads a line: what its instructions are, and whether ';' ends a statement and '#'
-/// starts a comment (RISC-V) or ';' starts a comment (AVR).</summary>
-internal sealed record GnuDialect(Func<string, bool> IsInstruction, bool SemicolonSeparates);
+/// <summary>How a processor's GNU assembler reads a line.</summary>
+/// <param name="IsInstruction">Whether a word is one of its instructions.</param>
+/// <param name="CommentStart">The character that starts a comment anywhere on a line: ';' (AVR), '#' (RISC-V), or '@' (Arm).
+/// Except on the AVR, ';' ends a statement.</param>
+internal sealed record GnuDialect(Func<string, bool> IsInstruction, char CommentStart)
+{
+    public bool SemicolonSeparates => ';' != CommentStart;
+}
 
 /// <summary>
 /// A line of GNU assembler source in its parts: a label with its colon, an instruction or directive (with a
@@ -82,8 +87,8 @@ internal sealed class GnuSourceLine
                 ends.Add(i++);
                 continue;
             }
-            if (';' == c || ('/' == c && text.Length > i + 1 && '/' == text[i + 1])
-                || ('#' == c && dialect.SemicolonSeparates && !string.IsNullOrWhiteSpace(text[..i])))
+            // At the start of a line, # can be the preprocessor's.
+            if ((dialect.CommentStart == c && ('#' != c || !string.IsNullOrWhiteSpace(text[..i]))) || ('/' == c && text.Length > i + 1 && '/' == text[i + 1]))
             {
                 comments.Add((i, text.Length - i));
                 break;
@@ -175,8 +180,9 @@ internal sealed class GnuSourceLine
             int start = at;
             while (statement.Length > at && !char.IsWhiteSpace(statement[at])) ++at;
             mnemonic = statement[start..at];
+            string rest = statement[at..].TrimStart();
             parts.Add((start, at - start, dialect.IsInstruction(mnemonic) ? SourceFieldKind.Instruction
-                : '.' == mnemonic[0] || statement[at..].TrimStart().StartsWith('=') ? SourceFieldKind.Directive : SourceFieldKind.Unknown));
+                : '.' == mnemonic[0] || rest.StartsWith('=') || rest.StartsWith(".req", StringComparison.OrdinalIgnoreCase) ? SourceFieldKind.Directive : SourceFieldKind.Unknown));
         }
         Skip();
         string operand = statement[Math.Min(at, statement.Length)..].TrimEnd();
