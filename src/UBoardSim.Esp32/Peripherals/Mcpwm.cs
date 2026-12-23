@@ -61,7 +61,7 @@ public sealed partial class Mcpwm : EspDevice
 
     /// <summary>SYSTEM_PWMn_RST: the registers' reset values, with those that are not 0 (soc/mcpwm_reg.h), and every timer
     /// stopped.</summary>
-    public void ModuleReset()
+    protected override void Clear()
     {
         for (uint offset = 0; Version >= offset; offset += 4) registers.Set(offset, 0);
         for (int t = 0; 3 > t; ++t) timers[t] = new Timer();

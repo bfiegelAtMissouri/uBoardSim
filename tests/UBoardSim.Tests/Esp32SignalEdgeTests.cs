@@ -56,6 +56,7 @@ public class Esp32SignalEdgeTests
     {
         var chip = S3();
         Route(chip, 73, 33);
+        chip.Write32(Pcnt + 0x60, 0); // the counters leave their reset
         chip.Write32(Pcnt, 1u << 16 | 1u << 18); // channel 0 counts both edges up
         Wave(chip, bits, 256, 1u << (int)(bits - 1));
         Run(chip, seconds);
@@ -126,6 +127,7 @@ public class Esp32SignalEdgeTests
     {
         var chip = S3();
         Route(chip, 15, 33); // U1TXD_OUT_IDX
+        chip.Write32(Pcnt + 0x60, 0); // the counters leave their reset
         chip.Write32(Pcnt, 1u << 16); // falling edges
         chip.Write32(Uart1 + 0x14, 694); // 115200 baud from 80 MHz
         chip.Write32(Uart1 + 0x20, 3u << 2 | 1u << 4); // 8 data bits, a stop bit

@@ -69,6 +69,22 @@ public sealed class Twai : EspDevice
 
     bool InReset => 0 != (mode & ResetMode);
 
+    protected override void Clear()
+    {
+        Array.Clear(frameRegisters);
+        Array.Clear(acceptanceCode);
+        Array.Fill(acceptanceMask, 0xFFu);
+        fifo.Clear();
+        mode = ResetMode;
+        interrupt = interruptEnable = busTiming0 = busTiming1 = errorCode = clockDivider = 0;
+        warningLimit = 96;
+        rxErrors = txErrors = fifoBytes = 0;
+        overrun = missed = busOff = selfReception = recovering = false;
+        transmitComplete = true;
+        transmitting = null;
+        ticksLeft = 0;
+    }
+
     public override ulong? NextDeadline => null != transmitting || recovering ? (ulong)Math.Max(1, Math.Ceiling(ticksLeft)) : null;
 
     public override uint Read(uint offset)

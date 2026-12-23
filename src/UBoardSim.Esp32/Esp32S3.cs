@@ -254,16 +254,20 @@ public sealed class Esp32S3 : IXtensaDebugTarget
                     }
                     if (!debugging)
                     {
+                        Bus.RunningCore = c;
                         i += core.Run(turn - i, Bus.Attention);
                         continue;
                     }
                     if (Execution.HaltBefore(c, core.Pc)) break;
                     long before = core.Cycles;
+                    Bus.RunningCore = c;
                     core.Step();
+                    Bus.RunningCore = null;
                     i += (int)(core.Cycles - before);
                     Execution.AfterStep(c);
                     if (Execution.Halted) break;
                 }
+                Bus.RunningCore = null;
                 ahead[c] = Math.Max(0, i - turn);
             }
             cycles = Quantum;

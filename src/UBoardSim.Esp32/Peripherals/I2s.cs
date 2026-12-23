@@ -59,6 +59,16 @@ public sealed partial class I2s : EspDevice
 
     public bool RxRunning => 0 != (registers.Read(RxConf) & StartBit) && 0 == (registers.Read(RxConf) & SlaveBit);
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        interruptRaw = interruptEnable = 0;
+        txFramesOwed = rxFramesOwed = 0;
+        txStarved = false;
+        (tx, rx) = (new(), new());
+        sent = [];
+    }
+
     public override ulong? NextDeadline
     {
         get

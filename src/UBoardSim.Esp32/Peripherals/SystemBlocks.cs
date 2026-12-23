@@ -163,8 +163,7 @@ public sealed class SystemRegisters : EspDevice
         return 0xFFC == offset ? 0x0210_1220u : Ram.Read(offset);
     }
 
-    /// <summary>SYSTEM_PERIP_RST_EN0 (0x20): called with the reset bits a write sets. Only UHCI0's (bit 8) is acted on.
-    /// </summary>
+    /// <summary>SYSTEM_PERIP_RST_EN0 (0x20): called with the reset bits a write sets.</summary>
     public Action<uint>? PeripheralReset0 { get; set; }
 
     public override WriteEffect Write(uint offset, uint value)
@@ -192,14 +191,55 @@ public sealed class SystemRegisters : EspDevice
     }
 }
 
-/// <summary>EXTMEM, the cache controller: every operation reads as done at once. (The MMU table is in the bus.)
+/// <summary>
+/// EXTMEM, the cache controller: what lets the cores through to the external memory, and what it reports of an access that it
+/// refuses. Every operation reads as done at once. (The MMU table is in the bus.)
 /// </summary>
 public sealed class Extmem : EspDevice
 {
     public readonly RegRam Ram = new();
 
+    // DCACHE_CTRL, DCACHE_CTRL1, ICACHE_CTRL, and ICACHE_CTRL1: CACHE_ENABLE is bit 0 of the first of each pair, and
+    // SHUT_CORE0_BUS and SHUT_CORE1_BUS bits 0 and 1 of the second.
+    const uint DataControl = 0, DataControl1 = 4, CodeControl = 0x60, CodeControl1 = 0x64;
+    // The enable register of each group of interrupts; its clear and status registers follow it.
+    const uint IllegalEnable = 0xDC, Core0Enable = 0xE8, Core1Enable = 0xF4;
+    const uint DataRejectStatus = 0x100, CoreRejects = 0x10;
+    const uint FaultContent = 0x120, FaultAddress = 0x124;
+
+    // CACHE_ILG_INT: MMU_ENTRY_FAULT and DCACHE_WRITE_FLASH.
+    const uint EntryFaultBit = 1 << 5, WriteFlashBit = 1 << 4;
+    // COREn_ACS_CACHE_INT: DBUS_REJECT, DBUS_ACS_MSK_DC, IBUS_WR_IC, and IBUS_ACS_MSK_IC.
+    const uint DataRejectBit = 1 << 4, DataMaskedBit = 1 << 3, CodeWriteBit = 1 << 1, CodeMaskedBit = 1;
+
+    // What happened, for the illegal operations and the accesses of core 0 and core 1.
+    readonly uint[] raised = new uint[3];
+
+    public Extmem()
+    {
+        // The reset values of ESP-IDF's extmem_reg.h that are not 0.
+        foreach (var (offset, value) in new (uint, uint)[]
+        {
+            (DataControl1, 3), (0x08, 5), (CodeControl1, 3), (0x68, 5), (0xB4, 0x4400_0000), (0xB8, 0x47FF_FFFF),
+            (0x104, uint.MaxValue), (0x10C, uint.MaxValue), (0x114, uint.MaxValue), (0x11C, uint.MaxValue), (0x12C, 5),
+            (0x138, 7), (0x14C, 7), (0x158, 1), (0x15C, 1), (0x164, 1),
+        })
+        {
+            Ram.Set(offset, value);
+        }
+    }
+
+    static int? Group(uint offset) => IllegalEnable <= offset && Core1Enable + 12 > offset ? (int)(offset - IllegalEnable) / 12 : null;
+
+    uint Status(int group) => raised[group] & Ram.Read(IllegalEnable + 12 * (uint)group);
+
+    /// <summary>CACHE_IA, CACHE_CORE0_ACS, and CACHE_CORE1_ACS.</summary>
+    public override ulong InterruptSources =>
+        (0 != Status(0) ? 1ul : 0) | (0 != Status(1) ? 2ul : 0) | (0 != Status(2) ? 4ul : 0);
+
     public override uint Read(uint offset)
     {
+        if (Group(offset) is int group) return ((offset - IllegalEnable) % 12) switch { 0 => Ram.Read(offset), 4 => 0, _ => Status(group) };
         uint v = Ram.Read(offset);
         return offset switch
         {
@@ -220,11 +260,56 @@ public sealed class Extmem : EspDevice
     /// offset.</summary>
     public Action<uint>? CacheControlled { get; set; }
 
+    /// <summary>Called when a cache was switched on or off, or a core's bus to it.</summary>
+    public Action? AccessChanged { get; set; }
+
     public override WriteEffect Write(uint offset, uint value)
     {
+        if (Group(offset) is int group)
+        {
+            uint register = (offset - IllegalEnable) % 12;
+            if (0 == register) Ram.Set(offset, value);
+            else if (4 == register) raised[group] &= ~value;
+            return WriteEffect.None;
+        }
+        uint before = Ram.Read(offset);
         var effect = Ram.Write(offset, value);
-        if (offset is 0 or 0x28 or 0x60 or 0x88) CacheControlled?.Invoke(offset);
+        if (offset is DataControl or 0x28 or CodeControl or 0x88) CacheControlled?.Invoke(offset);
+        uint access = offset is DataControl or CodeControl ? 1u : offset is DataControl1 or CodeControl1 ? 3u : 0;
+        if (0 != ((before ^ Ram.Read(offset)) & access)) AccessChanged?.Invoke();
         return effect;
+    }
+
+    /// <summary>The instruction cache (<paramref name="code"/>) or the data cache is off for <paramref name="core"/>.</summary>
+    public bool IsOff(int core, bool code) =>
+        0 == (Ram.Read(code ? CodeControl : DataControl) & 1) || 0 != (Ram.Read(code ? CodeControl1 : DataControl1) & (1u << core));
+
+    /// <summary><paramref name="core"/> used a cache that is off for it.</summary>
+    public void AccessWhileOff(int core, bool code) => raised[1 + core] |= code ? CodeMaskedBit : DataMaskedBit;
+
+    /// <summary><paramref name="core"/> stored to flash at <paramref name="address"/>. If the flash's access control allows it
+    /// (<paramref name="permitted"/>), it is the write-back that fails.</summary>
+    public void WriteToFlash(int core, uint address, bool code, bool permitted)
+    {
+        if (!code && permitted)
+        {
+            raised[0] |= WriteFlashBit;
+            return;
+        }
+        raised[1 + core] |= code ? CodeWriteBit : DataRejectBit;
+        if (code) return;
+        // The access was a write (4) of what may be executed and read (3).
+        Ram.Set(DataRejectStatus + CoreRejects * (uint)core, 4 << 3 | 3);
+        Ram.Set(DataRejectStatus + 4 + CoreRejects * (uint)core, address);
+    }
+
+    /// <summary>A core used an address whose MMU entry, <paramref name="entry"/>, is invalid.</summary>
+    public void EntryFault(uint address, uint entry, bool code)
+    {
+        raised[0] |= EntryFaultBit;
+        // MMU_FAULT_CODE: a core's miss (1), in the instruction cache (8).
+        Ram.Set(FaultContent, (code ? 9u : 1u) << 16 | entry);
+        Ram.Set(FaultAddress, address);
     }
 }
 

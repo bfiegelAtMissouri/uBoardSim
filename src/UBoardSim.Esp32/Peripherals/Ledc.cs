@@ -70,6 +70,16 @@ public sealed partial class Ledc : EspDevice
     readonly int channels;
     readonly uint[,] gamma;
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        foreach (Array state in new Array[] { gamma, duty, pending, fade, phase, timerParameters }) Array.Clear(state);
+        fading = active = 0;
+        interruptRaw = interruptEnable = 0;
+        // The lines go low.
+        for (int channel = 0; channels > channel; ++channel) LineChanged?.Invoke(channel, 0);
+    }
+
     struct Fade
     {
         public bool Loaded;

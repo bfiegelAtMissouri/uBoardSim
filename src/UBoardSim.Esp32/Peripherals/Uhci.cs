@@ -104,7 +104,7 @@ public sealed class Uhci : EspDevice
     /// <summary>A module reset (SYSTEM_PERIP_RST_EN0 UHCI0_RST): registers to their reset values, and the encoder and
     /// decoder cleared, including the sequence number the decoder expects, as measured on a Feather ESP32-S3 TFT.
     /// </summary>
-    public void ModuleReset()
+    protected override void Clear()
     {
         for (uint offset = 0; 0x84 >= offset; offset += 4) ram.Set(offset, 0);
         Reset();

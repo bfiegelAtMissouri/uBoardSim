@@ -25,6 +25,13 @@ public sealed class Pcnt : EspDevice
     readonly RegRam other = new();
     uint interruptRaw, interruptEnable, control;
 
+    protected override void Clear()
+    {
+        foreach (Array state in new Array[] { conf, count, status }) Array.Clear(state);
+        other.ModuleReset();
+        interruptRaw = interruptEnable = control = 0;
+    }
+
     public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
     public override uint Read(uint offset) => offset switch

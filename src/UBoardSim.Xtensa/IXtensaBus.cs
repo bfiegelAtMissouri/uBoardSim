@@ -65,4 +65,7 @@ public sealed class XtensaBusException(uint address, bool write = false)
 
     /// <summary>True for a store.</summary>
     public bool Write { get; } = write;
+
+    /// <summary>For an instruction fetch: the bus raises an interrupt, and the core takes no exception for the fetch.</summary>
+    public bool Interrupts { get; init; }
 }

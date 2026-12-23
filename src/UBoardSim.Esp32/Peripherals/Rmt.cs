@@ -64,6 +64,18 @@ public sealed partial class Rmt : EspDevice
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
+    protected override void Clear()
+    {
+        for (int n = 0; Channels > n; ++n)
+        {
+            channel[n] = new();
+            rx[n] = new();
+            LineChanged?.Invoke(n, 0);
+        }
+        other.ModuleReset();
+        interruptRaw = interruptEnable = systemConf = 0;
+    }
+
     public override ulong? NextDeadline
     {
         get

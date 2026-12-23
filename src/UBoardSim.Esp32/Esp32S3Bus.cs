@@ -75,6 +75,65 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         Peripherals.Spi0.SetFlashSize(flashSize);
         Peripherals.Spi1.SetFlashSize(flashSize);
         ConnectStreams();
+        ConnectCaches();
+    }
+
+    void ConnectCaches() => Peripherals.Extmem.AccessChanged = () => CodeMapChanged?.Invoke();
+
+    /// <summary>The core that runs, whose accesses go through the caches; null for the debugger, the DMA controller, and the
+    /// host, which reach the external memory with the caches off.</summary>
+    internal int? RunningCore { get; set; }
+
+    static bool IsCode(uint address) => IbusLow <= address && IbusHigh > address;
+
+    static bool IsExternal(uint address) => IsCode(address) || (DbusLow <= address && DbusHigh > address);
+
+    uint MmuEntry(uint address) => Mmu[(address & 0x1FF_FFFF) >> 16];
+
+    /// <summary>The running core cannot read external memory at <paramref name="address"/>: the cache is off, or the MMU has
+    /// no page there.</summary>
+    internal bool IsRefused(uint address) => RunningCore is int core && IsExternal(address)
+        && (Peripherals.Extmem.IsOff(core, IsCode(address)) || 0 != (MmuEntry(address) & MmuInvalid));
+
+    /// <summary>Raises the cache controller's interrupt for an access it refuses, and returns true. The core goes on with
+    /// whatever its bus holds, until it takes the interrupt.</summary>
+    bool Refuse(uint address)
+    {
+        if (!IsRefused(address)) return false;
+        bool code = IsCode(address);
+        int core = RunningCore!.Value;
+        if (Peripherals.Extmem.IsOff(core, code)) Peripherals.Extmem.AccessWhileOff(core, code);
+        else Peripherals.Extmem.EntryFault(address, MmuEntry(address), code);
+        InterruptsDirty = true;
+        return true;
+    }
+
+    // SYSCON_FLASH_ACEn_ATTR, _ADDR, and _SIZE: what the caches may do in four areas of the flash, whose sizes count 64 KB.
+    const uint FlashAccessControl = 0x6002_6028;
+    const uint CacheMayWrite = 1 << 2;
+
+    bool MayWriteFlash(uint physical)
+    {
+        for (uint area = 0; 4 > area; ++area)
+        {
+            uint start = Peripherals.Read32(FlashAccessControl + 0x10 + 4 * area), pages = Peripherals.Read32(FlashAccessControl + 0x20 + 4 * area);
+            if (physical >= start && physical - start < (ulong)pages * Page)
+                return 0 != (Peripherals.Read32(FlashAccessControl + 4 * area) & CacheMayWrite);
+        }
+        return false;
+    }
+
+    /// <summary>As <see cref="Refuse"/>, for a store, which the flash refuses too.</summary>
+    bool RefuseWrite(uint address)
+    {
+        if (Refuse(address)) return true;
+        if (RunningCore is not int core || !IsExternal(address)) return false;
+        uint entry = MmuEntry(address);
+        bool code = IsCode(address);
+        if (!code && 0 != (entry & MmuPsram)) return false;
+        Peripherals.Extmem.WriteToFlash(core, address, code, MayWriteFlash((entry & 0x3FFF) * Page + (address & 0xFFFF)));
+        InterruptsDirty = true;
+        return true;
     }
 
     readonly byte[] mac;
@@ -103,6 +162,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         if (rtcReset) Peripherals.Rtc.Ram.Set(0x38, cause | cause << 6);
         Peripherals.RouteUsbPhy();
         ConnectStreams();
+        ConnectCaches();
         Array.Fill(Mmu, MmuInvalid);
         Timing.Connect();
         CodeMapChanged?.Invoke();
@@ -195,7 +255,10 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     uint PeripheralRead(uint address)
     {
         if (MmuTable <= address && MmuTable + MmuEntries * 4 > address) return Mmu[(address - MmuTable) >> 2];
+        int? core = RunningCore;
+        RunningCore = null;
         FlushTicks();
+        RunningCore = core;
         InterruptsDirty = true;
         uint value = Peripherals.Read32(address);
         PeripheralAccess?.Invoke(address, value, false);
@@ -210,6 +273,8 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             CodeMapChanged?.Invoke();
             return;
         }
+        int? core = RunningCore;
+        RunningCore = null;
         FlushTicks();
         PeripheralAccess?.Invoke(address, value, true);
         Peripherals.Write32(address & ~3u, value);
@@ -221,12 +286,14 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         }
         ServiceDma();
         ServiceUsb();
+        RunningCore = core;
     }
 
     public byte Read8(uint address)
     {
         if (IsNarrowRadio(address)) return (byte)(PeripheralRead(address & ~3u) >> (int)(8 * (address & 3)));
         if (IsPeripheral(address)) throw new XtensaBusException(address);
+        if (Refuse(address)) return 0;
         byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
         return memory[offset];
     }
@@ -235,6 +302,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     {
         if (IsNarrowRadio(address) && 0 == (address & 1)) return (ushort)(PeripheralRead(address & ~3u) >> (int)(8 * (address & 2)));
         if (IsPeripheral(address)) throw new XtensaBusException(address);
+        if (Refuse(address)) return 0;
         byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
         if (memory.Length - 2 >= offset && 0xFFFE >= (offset & 0xFFFF))
             return BinaryPrimitives.ReadUInt16LittleEndian(memory.AsSpan(offset));
@@ -248,6 +316,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             if (0 != (address & 3)) throw new XtensaBusException(address);
             return PeripheralRead(address);
         }
+        if (Refuse(address)) return 0;
         byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
         if (memory.Length - 4 >= offset && 0xFFFC >= (offset & 0xFFFF))
             return BinaryPrimitives.ReadUInt32LittleEndian(memory.AsSpan(offset));
@@ -264,6 +333,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             return;
         }
         if (IsPeripheral(address)) throw new XtensaBusException(address, true);
+        if (RefuseWrite(address)) return;
         byte[] memory = Resolve(address, out int offset, out bool writable);
         if (null == memory || !writable) throw new XtensaBusException(address, true);
         memory[offset] = value;
@@ -290,6 +360,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
             PeripheralWrite(address, value);
             return;
         }
+        if (RefuseWrite(address)) return;
         byte[] memory = Resolve(address, out int offset, out bool writable);
         if (null == memory || !writable) throw new XtensaBusException(address, true);
         if (memory.Length - 4 >= offset && 0xFFFC >= (offset & 0xFFFF))
@@ -302,6 +373,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
 
     public uint Fetch(uint address)
     {
+        if (Refuse(address)) throw new XtensaBusException(address) { Interrupts = true };
         byte[] memory = Resolve(address, out int offset, out _) ?? throw new XtensaBusException(address);
         if (memory.Length - 4 >= offset && 0xFFFC >= (offset & 0xFFFF))
             return BinaryPrimitives.ReadUInt32LittleEndian(memory.AsSpan(offset));
@@ -336,6 +408,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         {
             // One MMU page.
             start = address & ~(uint)(Page - 1);
+            if (IsRefused(address)) return false;
             byte[]? mapped = Resolve(start, out offset, out _);
             if (null == mapped || mapped.Length < offset + Page) return false;
             (memory, end) = (mapped, start + Page);
@@ -354,7 +427,7 @@ public sealed partial class Esp32S3Bus : IXtensaBus
         memory = [];
         offset = 0;
         writable = false;
-        if ((!sram && !mapped) || Resolve(start, out offset, out writable) is not { } found || found.Length < offset + (long)(end - start)) return false;
+        if ((!sram && !mapped) || IsRefused(address) || Resolve(start, out offset, out writable) is not { } found || found.Length < offset + (long)(end - start)) return false;
         memory = found;
         return true;
     }

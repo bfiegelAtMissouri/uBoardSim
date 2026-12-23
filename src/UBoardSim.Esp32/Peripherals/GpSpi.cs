@@ -59,6 +59,17 @@ public sealed partial class GpSpi : EspDevice
 
     public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        Array.Clear(buffer);
+        interruptRaw = interruptEnable = 0;
+        pending = running = null;
+        slaveArmed = onLines = selecting = clockLevel = mosiLevel = false;
+        dmaDataBits = 0;
+        DmaRx = null;
+    }
+
     public override uint Read(uint offset) => offset switch
     {
         // UPDATE completes at once; USR stays set until the transaction completes.

@@ -27,7 +27,7 @@ public sealed partial class I2s
         public bool Synchronized;
     }
 
-    readonly Lines tx = new(), rx = new();
+    Lines tx = new(), rx = new();
     double now;
     int[] sent = [];
 

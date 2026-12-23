@@ -28,7 +28,7 @@ public sealed class Esp32S3Peripherals
         SourceUsbOtg = 38, SourceRmt = 40, SourcePcnt = 41, SourceI2c0 = 42, SourceI2c1 = 43, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg0Wdt = 52, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceTg1Wdt = 55,
         SourceSystimerT0 = 57, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77, SourceSha = 78,
-        SourceFromCpu0 = 79, SourceUsbSerialJtag = 96;
+        SourceFromCpu0 = 79, SourceUsbSerialJtag = 96, SourceCacheIllegal = 56, SourceCacheCore0 = 94;
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
 
@@ -178,6 +178,13 @@ public sealed class Esp32S3Peripherals
             group.CalibratedHz = Rtc.CalibratedHz;
             group.ApbHz = () => System.ApbHz;
         }
+        // SYSCON_FLASH_ACEn: every use of the flash's four areas of 256 MB is allowed.
+        for (uint area = 0; 4 > area; ++area)
+        {
+            Generic(0x26).Set(0x28 + 4 * area, 0xFF);
+            Generic(0x26).Set(0x38 + 4 * area, area << 28);
+            Generic(0x26).Set(0x48 + 4 * area, 0x1000);
+        }
         for (int pin = 0; IoMuxAtStart.Length > pin; ++pin)
         {
             IoMux.Set(0x04 + 4 * (uint)pin, IoMuxAtStart[pin]);
@@ -235,7 +242,7 @@ public sealed class Esp32S3Peripherals
             new(0x08, "RTC", Rtc, [SourceRtcCore]),
             new(0x07, "EFUSE", Efuse, []),
             new(0xC0, "SYSTEM", System, [SourceFromCpu0, SourceFromCpu0 + 1, SourceFromCpu0 + 2, SourceFromCpu0 + 3]),
-            new(0xC4, "EXTMEM", Extmem, []),
+            new(0xC4, "EXTMEM", Extmem, [SourceCacheIllegal, SourceCacheCore0, SourceCacheCore0 + 1]),
             new(0x09, "IO_MUX", IoMux, []),
             new(0x02, "SPI1", Spi1, []),
             new(0x03, "SPI0", Spi0, []),
@@ -287,11 +294,21 @@ public sealed class Esp32S3Peripherals
         Rtc.PinWakeLevel = pin => 0 == (Gpio.PinConfig[pin] & (1u << 10)) ? null
             : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
+        // SYSTEM_PERIP_RST_EN0's bits.
+        (int Bit, EspDevice Device)[] resettable =
+        [
+            (4, I2s[0]), (6, GpSpi[0]), (7, I2c[0]), (8, Uhci), (9, Rmt), (10, Pcnt), (11, Ledc), (16, GpSpi[1]), (17, Mcpwm[0]),
+            (18, I2c[1]), (19, Twai), (20, Mcpwm[1]), (21, I2s[1]),
+        ];
+        (Ledc.ResetValues, Pcnt.ResetValues, Rmt.ResetValues) = (Esp32S3ResetValues.Ledc, Esp32S3ResetValues.Pcnt, Esp32S3ResetValues.Rmt);
+        foreach (var i2c in I2c) i2c.ResetValues = Esp32S3ResetValues.I2c;
+        foreach (var spi in GpSpi) spi.ResetValues = Esp32S3ResetValues.Spi;
+        foreach (var i2s in I2s) i2s.ResetValues = Esp32S3ResetValues.I2s;
+        foreach (var (_, device) in resettable) device.ModuleReset();
         System.PeripheralReset0 = bits =>
         {
-            if (0 != (bits & (1u << 8))) Uhci.ModuleReset();
-            if (0 != (bits & (1u << 17))) Mcpwm[0].ModuleReset();
-            if (0 != (bits & (1u << 20))) Mcpwm[1].ModuleReset();
+            foreach (var (bit, device) in resettable)
+                if (0 != (bits & (1u << bit))) device.ModuleReset();
         };
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();

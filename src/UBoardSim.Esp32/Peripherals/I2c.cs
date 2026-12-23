@@ -124,6 +124,22 @@ public sealed class I2c : EspDevice
         return i2c;
     }
 
+    protected override void Clear()
+    {
+        registers.ModuleReset();
+        Array.Clear(command);
+        transmit.Clear();
+        receive.Clear();
+        addressed.Clear();
+        lineSteps.Clear();
+        interruptRaw = interruptEnable = 0;
+        remaining = null;
+        expectAddress = nacked = lineAck = false;
+        commandIndex = byteIndex = 0;
+        SclOut = SdaOut = true;
+        LinesChanged?.Invoke(0);
+    }
+
     uint LastCommand => 0x58 + 4 * (uint)(Commands - 1);
 
     public override ulong? NextDeadline =>

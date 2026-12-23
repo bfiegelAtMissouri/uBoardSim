@@ -223,6 +223,27 @@ public class Esp32S3Tests
         Assert.Equal(1u, ((EspDevice)i2s).InterruptSources);
     }
 
+    [Fact(DisplayName = "ESP32-S3: a peripheral's bit in SYSTEM_PERIP_RST_EN0 returns its registers to their reset values and ends its output")]
+    public void PeripheralResets()
+    {
+        const uint ResetEnable = 0x600C_0020, Ledc = 0x6001_9000, I2c0 = 0x6001_3000, Spi2 = 0x6002_4000, Counter = 0x6001_7000;
+        var chip = new Esp32S3();
+        var bus = chip.Bus;
+        Assert.Equal(0x0080_0000u, bus.Read32(Ledc + 0xA0)); // a timer starts held in reset
+        bus.Write32(Ledc + 0x04, 0x1234);                    // LEDC_CH0_HPOINT
+        bus.Write32(I2c0 + 0x40, 99);                        // SCL_START_HOLD_TIME
+        bus.Write32(Spi2 + 0x98, 0x5555_AAAA);               // W0
+        bus.Write32(Counter + 0x00, 1);                      // PCNT_U0_CONF0
+        bus.Write32(ResetEnable, 1u << 11 | 1u << 7);        // LEDC and I2C0
+        bus.Write32(ResetEnable, 0);
+        Assert.Equal(0u, bus.Read32(Ledc + 0x04));
+        Assert.Equal(8u, bus.Read32(I2c0 + 0x40));
+        Assert.Equal(0x5555_AAAAu, bus.Read32(Spi2 + 0x98));
+        bus.Write32(ResetEnable, 1u << 6 | 1u << 10);        // SPI2 and PCNT
+        Assert.Equal(0u, bus.Read32(Spi2 + 0x98));
+        Assert.Equal(0x3C10u, bus.Read32(Counter + 0x00));
+    }
+
     [Fact(DisplayName = "ESP32-S3: an MCPWM generator's actions give its PWM, a timer raises TEZ, and a capture channel latches an edge")]
     public void McpwmGeneratorsAndCapture()
     {

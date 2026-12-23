@@ -156,7 +156,7 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
 
     public int SlowRead(uint address)
     {
-        if (IsCached(address)) return DataLine(address, false);
+        if (IsCached(address)) return bus.IsRefused(address) ? 0 : DataLine(address, false);
         if (Esp32S3Bus.IramLow <= address && Esp32S3Bus.IramHigh > address) return 5;
         if (Esp32S3Bus.RtcFastLow <= address && Esp32S3Bus.RtcFastHigh > address) return 8;
         if (IsRtc(address)) return 80;
@@ -166,7 +166,7 @@ public sealed class Esp32S3Timing(Esp32S3Bus bus) : IXtensaTiming
     public int SlowWrite(uint address, out int busy)
     {
         busy = 0;
-        if (IsCached(address)) return DataLine(address, true);
+        if (IsCached(address)) return bus.IsRefused(address) ? 0 : DataLine(address, true);
         if (Esp32S3Peripherals.Base > address && !IsRtc(address)) return 0;
         // 10.5 cycles.
         busy = 10 + (longWrite ? 1 : 0);

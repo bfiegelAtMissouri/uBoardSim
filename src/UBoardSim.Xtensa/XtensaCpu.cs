@@ -535,8 +535,12 @@ public sealed partial class XtensaCpu
             }
             catch (XtensaBusException error)
             {
-                // The instruction did not get to change the PC.
-                GeneralException(fetching ? InstructionFetchErrorCause : error.Write ? StoreProhibitedCause : LoadProhibitedCause,
+                // The instruction did not get to change the PC. A core that does not take the bus's interrupt executes what the
+                // bus holds, which is no instruction.
+                bool waitsForInterrupt = error.Interrupts && refusedFetch != Pc;
+                refusedFetch = waitsForInterrupt ? Pc : NoLine;
+                if (error.Interrupts && !waitsForInterrupt) GeneralException(IllegalInstructionCause);
+                else if (!waitsForInterrupt) GeneralException(fetching ? InstructionFetchErrorCause : error.Write ? StoreProhibitedCause : LoadProhibitedCause,
                     fetching ? Pc : error.Address);
                 fetching = false;
                 waited = 0;
@@ -769,6 +773,8 @@ public sealed partial class XtensaCpu
         if (IsDirect(address, true)) Data(address) = value;
         else bus.Write8(address, value);
     }
+
+    uint refusedFetch = NoLine; // where the bus raised an interrupt in place of an instruction
 
     bool fetching; // the bus was asked for an instruction, and has not answered
 

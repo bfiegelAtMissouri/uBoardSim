@@ -805,34 +805,35 @@ measurement; the others follow from the manual and the headers.
 - **S3-7. Resets, SYSTEM, and the boot mode.** Section 7.1.3's CPU reset resets only its core. Here a software CPU reset
   (RTC_CNTL_SW_PROCPU_RST) and the CPU reset stage of a timer group watchdog or of the RTC watchdog reset both cores and
   every peripheral and run the ROM again, as a core reset does, whatever RTC_CNTL_WDT_PROCPU_RESET_EN and
-  APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. SYSTEM_PERIP_RST_EN0 and 1 act only for UHCI0 (bit 8) and USB-OTG (bit 23 of PERIP_RST_EN0); another
-  peripheral held in reset keeps its registers and runs on. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
+  APPCPU_RESET_EN say; RTC_CNTL_SW_APPCPU_RST does nothing. SYSTEM_PERIP_RST_EN0 resets I2S0 and 1, SPI2 and 3, I2C0 and 1,
+  UHCI0, the RMT, PCNT, LEDC, MCPWM0 and 1, TWAI, and USB-OTG at the moment their bit is set, to the header's reset values; a
+  peripheral held in reset still takes writes, and the UARTs, the timer groups, the system timer, SAR ADC, and the
+  peripherals of PERIP_RST_EN1 (AES, SHA, RSA, the GDMA, the SD/MMC host, LCD_CAM, and UART2) keep their registers. The RTC fast memory CRC (SYSTEM_RTC_FASTMEM_CONFIG and RTC_FASTMEM_CRC)
   computes nothing, and RTC_MEM_CRC_FINISH never sets. The strapping register (GPIO_STRAP) holds 0x0F, a flash boot,
   whatever BOOT (GPIO0) does at a reset, and the USB Serial/JTAG controller's RTS and DTR controls (Table 33.3-2)
-  neither reset the chip nor set the download flag, so the ROM's download mode cannot be entered. To measure: with
-  LEDC's clock enabled, write LEDC_LSCH0_HPOINT_REG, set and clear SYSTEM_LEDC_RST in SYSTEM_PERIP_RST_EN0, and print
-  the register: 0, the header's reset value, on the chip, and the value written in the simulator.
+  neither reset the chip nor set the download flag, so the ROM's download mode cannot be entered.
 - **S3-8. Interrupt matrix.** The sources the simulator raises are UHCI0, GPIO (16), SPI2, SPI3, LCD_CAM, I2S0, I2S1,
   the three UARTs, the SD/MMC host, MCPWM0, MCPWM1, LEDC, TWAI, USB-OTG, RTC_CORE, RMT, PCNT, I2C0, I2C1, the timer
-  groups' timers and watchdogs, the system timer's three targets, the ten GDMA channel halves, RSA, AES, SHA, the four
+  groups' timers and watchdogs, the system timer's three targets, the ten GDMA channel halves, the cache's three, RSA, AES, SHA, the four
   FROM_CPU interrupts, and USB Serial/JTAG. The other sources in ESP-IDF's `interrupts.h` never rise: the radios',
   I2C_MASTER, and SDIO's (0 to 13), UHCI1 (15), GPIO_NMI and the second GPIO pair (17 to 19), SPI1 (20), EFUSE (36),
-  SPI2_DMA and SPI3_DMA (44 and 45), WDT (47), TIMER1 and TIMER2 (48 and 49), CACHE_IA (56), SPI_MEM_REJECT_CACHE and
-  the cache preload and sync sources (60 to 64), APB_ADC (65), ASSIST_DEBUG (83), the permission and cache access
-  sources (84 to 95), PERI_BACKUP (97), and DMA_EXTMEM_REJECT (98). Each map register reads 6 at reset where the header
+  SPI2_DMA and SPI3_DMA (44 and 45), WDT (47), TIMER1 and TIMER2 (48 and 49), SPI_MEM_REJECT_CACHE and
+  the cache preload and sync sources (60 to 64), APB_ADC (65), ASSIST_DEBUG (83), the permission
+  sources (84 to 93), PERI_BACKUP (97), and DMA_EXTMEM_REJECT (98). Each map register reads 6 at reset where the header
   gives 16 (both are internal CPU interrupts, so neither routes a source; the manual's registers show no value), and
   INTERRUPT_CORE0_CLOCK_GATE and CORE1's read 0 where Registers 9.89 and 9.179 give 1.
-- **S3-9. Cache and MMU.** Flash and PSRAM reads through the MMU go straight to the memory arrays, and the cache's state
-  is never consulted: code and data in flash stay readable while the program has disabled or frozen the cache, where the
-  chip rejects the access and raises CACHE_IA (which is why ESP-IDF keeps code that runs then in IRAM), and data written
-  to the flash through SPI1 is visible through the MMU at once, without the invalidation the chip needs. Writes to PSRAM
-  need no writeback for the same reason. EXTMEM's operations (invalidate, clean, writeback, preload, autoload, lock, and
-  sync) report done at once and act on nothing; the reject registers (CORE0_DBUS_REJECT_VADDR and its three companions,
-  0xFFFFFFFF at reset in the header) read 0; and the tag memories (ITAG at 0x600C6000, DTAG at 0x600C8000; `soc.h`) are
-  storage. An access through an invalid MMU entry takes InstructionFetchError, LoadProhibited, or StoreProhibited; what
-  the chip raises is unverified. The parts of SRAM0 and SRAM2 that section 4.3.2 lets serve as the ICache (16 or 32 KB)
-  and the DCache (32 or 64 KB) stay ordinary RAM whatever EXTMEM's cache sizes, and 21 EXTMEM registers read other
-  values at reset than the header gives (DCACHE_CTRL1 0, where the header gives 0x3, for example).
+- **S3-9. Cache and MMU.** An access while a cache or the core's bus to it is off, an access through an invalid MMU entry,
+  and a store to flash raise CACHE_COREn_ACS or CACHE_IA, which ESP-IDF reports as its three cache errors
+  (`tests/Sketches/CacheErrors`, checked against the messages that ESP-IDF's own tests expect of a chip, not on a board). What the
+  refused load gives is unverified (0 here), and so is what a refused fetch executes when the interrupt is off (an illegal
+  instruction here); a store that SYSCON_FLASH_ACEn_ATTR allows fails at once, not when its line is written back. Left: a
+  frozen cache answers as before; data written to the flash through SPI1 is visible through the MMU at once, without the
+  invalidation the chip needs, and writes to PSRAM need no writeback, since the caches hold no bytes. EXTMEM's operations
+  (invalidate, clean, writeback, preload, autoload, lock, and sync) report done at once and act only on the caches' timing; the
+  sync, preload, and occupy faults and the access counters' interrupts never rise; IBUS_REJECT, which follows permissions,
+  never rises; and the tag memories (ITAG at 0x600C6000, DTAG at 0x600C8000; `soc.h`) are storage. The parts of SRAM0 and
+  SRAM2 that section 4.3.2 lets serve as the ICache (16 or 32 KB) and the DCache (32 or 64 KB) stay ordinary RAM whatever
+  EXTMEM's cache sizes.
 - **S3-10. SPI memory controllers, flash, and PSRAM.** The flash programs and erases at once, and its status register
   never shows WIP (bit 0); program and erase do not check the write-enable latch; the flash answers the JEDEC ID 0x20
   0x40 with its size on every board; and erase suspend (SPI_MEM_FLASH_SUS_CTRL) and the controllers' timing
