@@ -452,7 +452,7 @@ public static class ModuleCatalog
         "(D4 to D7): it takes RS and the data lines on E's falling edge. It needs 2.7 V or more from VSS to VDD. " +
         "With RW high it answers with its busy flag and address or its data, and RW left open is high, so wire RW to " +
         "GND for programs that only write. An instruction takes 37 µs (clear and home 1.52 ms), and what is sent " +
-        "meanwhile is lost. V0 (contrast) is not modeled. The backlight lights with A at least " +
+        "meanwhile is lost. V0 (contrast) must be wired, as on a real LCD, but its voltage does not change the picture. The backlight lights with A at least " +
         "2.5 V above K.";
 
     private const string LcdI2cNote = "An HD44780 character LCD behind a PCF8574 I2C backpack (address 0x27, or as " +

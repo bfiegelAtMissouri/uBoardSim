@@ -423,6 +423,8 @@ public class I2cModuleTests
             Wire($"s{inputs[i]}.3", "vcc.-");
             Wire($"s{inputs[i]}.2", $"lcd.{inputs[i]}");
         }
+        Assert.Contains("V0", Assert.Single(new CircuitSimulation(project, Library).Warnings)); // no contrast voltage
+        Wire("lcd.V0", "vcc.-");
         var simulation = new CircuitSimulation(project, Library);
         Assert.Empty(simulation.Warnings);
         void Set(string pin, bool high) => simulation.Part<IPartControls>($"s{pin}").Set(0, high ? 0 : 1);

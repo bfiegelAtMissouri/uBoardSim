@@ -160,6 +160,11 @@ public sealed partial class CircuitSimulation
                 var lcd = "lcd1602" == part.Type ? new Hd44780(16, 2, () => Time) : new Hd44780(20, 4, () => Time);
                 behaviors[part.Id] = new ParallelLcd(Network, lcd, N("VDD"), N("VSS"), N("RS"), N("RW"), N("E"),
                     Enumerable.Range(0, 8).Select(i => N($"D{i}")).ToList(), N("A"), N("K"));
+                if (!IsWired(new PinRef(part.Id, "V0")))
+                {
+                    Warnings.Add($"{part.Id}: V0 is not connected, so a real LCD shows no characters; wire it to the wiper of " +
+                        "a potentiometer between VDD and VSS, or to VSS.");
+                }
                 break;
             }
             case "lcd1602-i2c" or "lcd2004-i2c":
