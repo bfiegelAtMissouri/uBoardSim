@@ -790,11 +790,17 @@ public sealed partial class CircuitSimulation
                     Param(part, "position", 0.5));
                 break;
             case "pushbutton":
-                behaviors[part.Id] = new PushbuttonState(Network.Add(new Conductance(N("1"), N("3"), OpenOhms)));
+                behaviors[part.Id] = new PushbuttonState(new SwitchContact(this, Network.Add(new Conductance(N("1"), N("3"), OpenOhms)), ClosedOhms)
+                {
+                    Bounces = 0.5 <= Param(part, SwitchContact.BounceParam, 0),
+                });
                 break;
             case "keypad-4x4":
-                behaviors[part.Id] = new Keypad(Network, [N("R1"), N("R2"), N("R3"), N("R4")],
-                    [N("C1"), N("C2"), N("C3"), N("C4")], MatrixKeypad.TicTacToeLayout);
+                behaviors[part.Id] = new Keypad(this, [N("R1"), N("R2"), N("R3"), N("R4")],
+                    [N("C1"), N("C2"), N("C3"), N("C4")], MatrixKeypad.TicTacToeLayout)
+                {
+                    Bounces = 0.5 <= Param(part, SwitchContact.BounceParam, 0),
+                };
                 break;
             case "kyx-3102as":
                 var common = N("COM");
@@ -992,31 +998,41 @@ public sealed class SevenSegmentState(IReadOnlyList<Diode> segments)
 }
 
 /// <summary>A 4x4 matrix keypad in a running circuit: each key closes a switch between its row and column lines.</summary>
-public sealed class Keypad
+public sealed class Keypad : IBouncingPart
 {
-    private readonly Dictionary<char, Conductance> switches = [];
+    private readonly Dictionary<char, SwitchContact> switches = [];
 
     /// <summary>The key characters by row and column, as the program's keymap names them.</summary>
     public char[,] Layout { get; }
 
-    public Keypad(ElectricalNetwork network, IReadOnlyList<Node> rows, IReadOnlyList<Node> columns, char[,] layout)
+    public Keypad(CircuitSimulation simulation, IReadOnlyList<Node> rows, IReadOnlyList<Node> columns, char[,] layout)
     {
         Layout = layout;
         for (int row = 0; rows.Count > row; ++row)
         {
             for (int column = 0; columns.Count > column; ++column)
             {
-                switches[layout[row, column]] = network.Add(
-                    new Conductance(rows[row], columns[column], CircuitSimulation.OpenOhms));
+                switches[layout[row, column]] = new SwitchContact(simulation, simulation.Network.Add(
+                    new Conductance(rows[row], columns[column], CircuitSimulation.OpenOhms)), CircuitSimulation.ClosedOhms);
             }
         }
     }
 
-    public void Press(char key) => switches[key].SetOhms(CircuitSimulation.ClosedOhms);
+    public bool Bounces
+    {
+        get;
+        set
+        {
+            field = value;
+            foreach (var contact in switches.Values) contact.Bounces = value;
+        }
+    }
 
-    public void Release(char key) => switches[key].SetOhms(CircuitSimulation.OpenOhms);
+    public void Press(char key) => switches[key].Set(true);
 
-    public bool IsPressed(char key) => CircuitSimulation.ClosedOhms == switches[key].Ohms;
+    public void Release(char key) => switches[key].Set(false);
+
+    public bool IsPressed(char key) => switches[key].Closed;
 }
 
 /// <summary>
@@ -1051,11 +1067,20 @@ public sealed class PotentiometerState
 }
 
 /// <summary>A pushbutton in a running circuit: pressed, it joins legs 1 and 2 to legs 3 and 4.</summary>
-public sealed class PushbuttonState(Conductance contact)
+public sealed class PushbuttonState(SwitchContact contact) : IBouncingPart
 {
-    public void Press() => contact.SetOhms(CircuitSimulation.ClosedOhms);
+    public bool Bounces { get => contact.Bounces; set => contact.Bounces = value; }
 
-    public void Release() => contact.SetOhms(CircuitSimulation.OpenOhms);
+    public void Press() => contact.Set(true);
 
-    public bool IsPressed => CircuitSimulation.ClosedOhms == contact.Ohms;
+    public void Release() => contact.Set(false);
+
+    public bool IsPressed => contact.Closed;
+}
+
+/// <summary>A part whose contacts can be made to bounce while it runs.</summary>
+public interface IBouncingPart
+{
+    /// <summary>Whether its contacts bounce (see <see cref="SwitchContact"/>).</summary>
+    bool Bounces { get; set; }
 }

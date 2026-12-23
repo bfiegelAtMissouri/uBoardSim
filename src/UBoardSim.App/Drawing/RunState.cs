@@ -48,6 +48,9 @@ public sealed class RunState(CircuitSimulation simulation)
 
     public PotentiometerState? Potentiometer(string id) => Behavior<PotentiometerState>(id);
 
+    /// <summary>A pushbutton or keypad, whose contacts can bounce.</summary>
+    public IBouncingPart? Bouncing(string id) => Behavior<IBouncingPart>(id);
+
     public PushbuttonState? Pushbutton(string id) => Behavior<PushbuttonState>(id);
 
     public LedState? Led(string id) => Behavior<LedState>(id);

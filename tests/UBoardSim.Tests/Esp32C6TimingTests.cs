@@ -28,8 +28,9 @@ public class Esp32C6TimingTests
     ];
 
     // Of a line of several numbers, one may differ: a line of the sketch's own code may be on its way at that moment.
+    // A long one may hold FreeRTOS's tick, or not.
     private static bool Agree(double[] real, double[] simulated) =>
-        (6 <= real.Length ? 1 : 0) >= real.Zip(simulated).Count(pair => Math.Max(2, 0.035 * pair.First) < Math.Abs(pair.First - pair.Second));
+        (6 <= real.Length ? 1 : 0) >= real.Zip(simulated).Count(pair => Math.Max(2, 0.035 * pair.First) + (10_000 < pair.First ? 1500 : 0) < Math.Abs(pair.First - pair.Second));
 
     [Theory(DisplayName = "ESP32-C6: instructions, peripheral accesses, and cache misses take a real one's cycles")]
     [InlineData("InstructionTimes", 95)]

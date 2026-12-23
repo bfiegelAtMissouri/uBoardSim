@@ -105,6 +105,12 @@ public static class ModuleCatalog
             Minimum = -range, Maximum = range, Unit = unit, Decimals = decimals,
         };
 
+    /// <summary>The checkbox of a part with switches.</summary>
+    private static ControlSpec Bounce => new(Simulation.SwitchContact.BounceParam, BounceLabel, ControlKind.Toggle, 0);
+
+    /// <summary>What the checkbox says, on every part with switches.</summary>
+    public const string BounceLabel = "Contacts bounce";
+
     private static ControlSpec Temperature(double defaultValue = 22) => new("temperature", "Temperature",
         ControlKind.Slider, defaultValue) { Minimum = -40, Maximum = 85, Unit = "°C", Decimals = 1 };
 
@@ -119,11 +125,11 @@ public static class ModuleCatalog
         var specs = new List<ModuleSpec>
         {
             new(Row("slide-switch", "Slide switch (SPDT)", Inputs, "1", "2", "3"),
-                [new ControlSpec("position", "Lever on the 3 side", ControlKind.Toggle, 0)],
+                [new ControlSpec("position", "Lever on the 3 side", ControlKind.Toggle, 0), Bounce],
                 "Pin 2 is the common: the lever joins it to pin 1, or to pin 3. While running, click it to move the lever."),
             new(DipPart("dip-switch-8", "DIP switch, 8 positions", Inputs, 3,
                     ["1a", "2a", "3a", "4a", "5a", "6a", "7a", "8a", "8b", "7b", "6b", "5b", "4b", "3b", "2b", "1b"]),
-                Enumerable.Range(1, 8).Select(i => new ControlSpec($"s{i}", $"Switch {i} on", ControlKind.Toggle, 0)).ToList(),
+                Enumerable.Range(1, 8).Select(i => new ControlSpec($"s{i}", $"Switch {i} on", ControlKind.Toggle, 0)).Append(Bounce).ToList(),
                 "Switch n joins na and nb while on. It straddles the center gap. While running, click a switch to flip it."),
             new(Row("slide-potentiometer", "Slide potentiometer", Inputs, "VCC", "SIG", "GND"),
                 [new ControlSpec("position", "Slider (from GND to VCC)", ControlKind.Slider, 0.5) { Decimals = 2 }],
@@ -135,7 +141,7 @@ public static class ModuleCatalog
                 [
                     new ControlSpec("horz", "Horizontal (0 left, 1 right)", ControlKind.Slider, 0.5) { Decimals = 2 },
                     new ControlSpec("vert", "Vertical (0 down, 1 up)", ControlKind.Slider, 0.5) { Decimals = 2 },
-                    new ControlSpec("", "Press the stick (SEL)", ControlKind.Momentary, 0),
+                    new ControlSpec("", "Press the stick (SEL)", ControlKind.Momentary, 0), Bounce,
                 ],
                 "Two 10 kΩ potentiometers from VCC to GND: HORZ and VERT read VCC/2 at rest. Pressing the stick joins SEL " +
                 "to GND, so SEL needs a pull-up (INPUT_PULLUP)."),
@@ -173,7 +179,7 @@ public static class ModuleCatalog
                 [
                     new ControlSpec("", "Turn counterclockwise", ControlKind.Momentary, 0),
                     new ControlSpec("", "Turn clockwise", ControlKind.Momentary, 0),
-                    new ControlSpec("", "Press the knob (SW)", ControlKind.Momentary, 0),
+                    new ControlSpec("", "Press the knob (SW)", ControlKind.Momentary, 0), Bounce,
                 ],
                 "CLK and DT have 10 kΩ pull-ups to +, and each detent pulls them low and lets them go in turn, 2 ms " +
                 "apart: clockwise, CLK falls first. SW joins GND while pressed and has no pull-up. While running, " +

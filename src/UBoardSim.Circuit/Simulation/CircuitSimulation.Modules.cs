@@ -83,12 +83,12 @@ public sealed partial class CircuitSimulation
         switch (part.Type)
         {
             case "slide-switch":
-                behaviors[part.Id] = new SlideSwitchState(Network, N("1"), N("2"), N("3"), S("position"));
+                behaviors[part.Id] = new SlideSwitchState(this, N("1"), N("2"), N("3"), S("position"), S(SwitchContact.BounceParam));
                 break;
             case "dip-switch-8":
                 behaviors[part.Id] = new DipSwitchState(Enumerable.Range(1, 8)
-                    .Select(i => Network.Add(new Conductance(N($"{i}a"), N($"{i}b"), OpenOhms))).ToList(),
-                    Enumerable.Range(1, 8).Select(i => S($"s{i}")).ToList());
+                    .Select(i => new SwitchContact(this, Network.Add(new Conductance(N($"{i}a"), N($"{i}b"), OpenOhms)), ContactOhms)).ToList(),
+                    [.. Enumerable.Range(1, 8).Select(i => S($"s{i}")), S(SwitchContact.BounceParam)]);
                 break;
             case "slide-potentiometer":
                 behaviors[part.Id] = new PotentiometerControls([new PotentiometerState(Network, N("GND"), N("SIG"),
@@ -100,7 +100,10 @@ public sealed partial class CircuitSimulation
                         new PotentiometerState(Network, N("GND"), N("HORZ"), N("VCC"), 10_000, S("horz")),
                         new PotentiometerState(Network, N("GND"), N("VERT"), N("VCC"), 10_000, S("vert")),
                     ],
-                    Network.Add(new Conductance(N("SEL"), N("GND"), OpenOhms)));
+                    new SwitchContact(this, Network.Add(new Conductance(N("SEL"), N("GND"), OpenOhms)), ContactOhms)
+                    {
+                        Bounces = 0.5 <= S(SwitchContact.BounceParam),
+                    });
                 break;
             case "photoresistor-sensor":
                 behaviors[part.Id] = new ResistiveSensor(Network, N("VCC"), N("GND"), N("AO"), N("DO"), S("lux"),
@@ -118,7 +121,8 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new MotionSensor(this, N("VCC"), N("GND"), Network.Add(new Driver(N("OUT"))), S("delay"));
                 break;
             case "rotary-encoder":
-                behaviors[part.Id] = new RotaryEncoder(this, Network, N("+"), N("GND"), N("CLK"), N("DT"), N("SW"));
+                behaviors[part.Id] = new RotaryEncoder(this, Network, N("+"), N("GND"), N("CLK"), N("DT"), N("SW"),
+                    S(SwitchContact.BounceParam));
                 break;
             case "rgb-led":
             {
@@ -657,63 +661,79 @@ public sealed class DFlipFlop(bool setReset) : LogicChip
 /// <summary>A slide switch: the common pin 2 joined to pin 1 (position 0) or pin 3 (position 1).</summary>
 public sealed class SlideSwitchState : IPartControls
 {
-    private readonly Conductance toOne, toThree;
+    private readonly SwitchContact toOne, toThree;
     private bool onThree;
 
-    public SlideSwitchState(ElectricalNetwork network, Node one, Node common, Node three, double position)
+    public SlideSwitchState(CircuitSimulation simulation, Node one, Node common, Node three, double position, double bounce)
     {
-        toOne = network.Add(new Conductance(common, one, CircuitSimulation.OpenOhms));
-        toThree = network.Add(new Conductance(common, three, CircuitSimulation.OpenOhms));
+        SwitchContact To(Node side) => new(simulation, simulation.Network.Add(new Conductance(common, side, CircuitSimulation.OpenOhms)),
+            CircuitSimulation.ContactOhms);
+        (toOne, toThree) = (To(one), To(three));
         Set(0, position);
+        Set(1, bounce);
     }
 
     public bool OnThree => onThree;
 
-    public double Get(int control) => onThree ? 1 : 0;
+    public double Get(int control) => (0 == control ? onThree : toOne.Bounces) ? 1 : 0;
 
     public void Set(int control, double value)
     {
+        if (1 == control)
+        {
+            toOne.Bounces = toThree.Bounces = 0.5 <= value;
+            return;
+        }
         onThree = 0.5 <= value;
-        toOne.SetOhms(onThree ? CircuitSimulation.OpenOhms : CircuitSimulation.ContactOhms);
-        toThree.SetOhms(onThree ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+        // The side it leaves lets go for good: the lever does not bounce back to it.
+        var (left, reached) = onThree ? (toOne, toThree) : (toThree, toOne);
+        bool bounces = left.Bounces;
+        left.Bounces = false;
+        left.Set(false);
+        left.Bounces = bounces;
+        reached.Set(true);
     }
 }
 
-/// <summary>Eight switches, each joining its a and b pins while on.</summary>
+/// <summary>Eight switches, each joining its a and b pins while on; the control after them has their contacts bounce.</summary>
 public sealed class DipSwitchState : IPartControls
 {
-    private readonly IReadOnlyList<Conductance> contacts;
-    private readonly bool[] on = new bool[8];
+    private readonly IReadOnlyList<SwitchContact> contacts;
 
-    public DipSwitchState(IReadOnlyList<Conductance> contacts, IReadOnlyList<double> settings)
+    public DipSwitchState(IReadOnlyList<SwitchContact> contacts, IReadOnlyList<double> settings)
     {
         this.contacts = contacts;
-        for (int i = 0; 8 > i; ++i)
+        for (int i = 0; contacts.Count >= i; ++i)
         {
             Set(i, settings[i]);
         }
     }
 
-    public bool IsOn(int index) => on[index];
+    public bool IsOn(int index) => contacts[index].Closed;
 
-    public double Get(int control) => on[control] ? 1 : 0;
+    public double Get(int control) => (contacts.Count > control ? IsOn(control) : contacts[0].Bounces) ? 1 : 0;
 
     public void Set(int control, double value)
     {
-        on[control] = 0.5 <= value;
-        contacts[control].SetOhms(on[control] ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+        if (contacts.Count > control)
+        {
+            contacts[control].Set(0.5 <= value);
+            return;
+        }
+        foreach (var contact in contacts) contact.Bounces = 0.5 <= value;
     }
 }
 
 /// <summary>Potentiometers as sliders (a slide potentiometer, a joystick's two axes), and a joystick's push switch as the
-/// control after them.</summary>
-public sealed class PotentiometerControls(IReadOnlyList<PotentiometerState> pots, Conductance? press) : IPartControls
+/// control after them, and whether that bounces as the last.</summary>
+public sealed class PotentiometerControls(IReadOnlyList<PotentiometerState> pots, SwitchContact? press) : IPartControls
 {
     public IReadOnlyList<PotentiometerState> Potentiometers => pots;
 
-    public bool Pressed { get; private set; }
+    public bool Pressed => press?.Closed is true;
 
-    public double Get(int control) => pots.Count > control ? pots[control].Position : Pressed ? 1 : 0;
+    public double Get(int control) => pots.Count > control ? pots[control].Position
+        : (pots.Count == control ? Pressed : press?.Bounces is true) ? 1 : 0;
 
     public void Set(int control, double value)
     {
@@ -722,8 +742,8 @@ public sealed class PotentiometerControls(IReadOnlyList<PotentiometerState> pots
             pots[control].Position = Math.Clamp(value, 0, 1);
             return;
         }
-        Pressed = 0.5 <= value;
-        press?.SetOhms(Pressed ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+        if (pots.Count == control) press?.Set(0.5 <= value);
+        else press?.Bounces = 0.5 <= value;
     }
 }
 
@@ -858,33 +878,39 @@ public sealed class RotaryEncoder : IPartControls
     public const double PhaseSeconds = 0.002;
 
     private readonly CircuitSimulation simulation;
-    private readonly Conductance clk, dt, sw;
+    private readonly SwitchContact clk, dt, sw;
     private double busyUntil;
 
     public RotaryEncoder(CircuitSimulation simulation, ElectricalNetwork network, Node plus, Node ground, Node clkNode,
-        Node dtNode, Node swNode)
+        Node dtNode, Node swNode, double bounce)
     {
+        SwitchContact ToGround(Node node, double mostSeconds) => new(simulation,
+            network.Add(new Conductance(node, ground, CircuitSimulation.OpenOhms)), CircuitSimulation.ContactOhms) { MostSeconds = mostSeconds };
         this.simulation = simulation;
         network.Add(new Conductance(plus, clkNode, 10_000));
         network.Add(new Conductance(plus, dtNode, 10_000));
-        clk = network.Add(new Conductance(clkNode, ground, CircuitSimulation.OpenOhms));
-        dt = network.Add(new Conductance(dtNode, ground, CircuitSimulation.OpenOhms));
-        sw = network.Add(new Conductance(swNode, ground, CircuitSimulation.OpenOhms));
+        // The knob's contacts are still again before the next one changes.
+        (clk, dt, sw) = (ToGround(clkNode, PhaseSeconds / 2), ToGround(dtNode, PhaseSeconds / 2), ToGround(swNode, 1));
+        Set(3, bounce);
     }
 
     /// <summary>Detents turned: + clockwise, − counterclockwise.</summary>
     public int Position { get; private set; }
 
-    public bool Pressed { get; private set; }
+    public bool Pressed => sw.Closed;
 
-    public double Get(int control) => 2 == control && Pressed ? 1 : 0;
+    public double Get(int control) => 2 == control && Pressed || 3 == control && sw.Bounces ? 1 : 0;
 
     public void Set(int control, double value)
     {
         if (2 == control)
         {
-            Pressed = 0.5 <= value;
-            sw.SetOhms(Pressed ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms);
+            sw.Set(0.5 <= value);
+            return;
+        }
+        if (3 == control)
+        {
+            clk.Bounces = dt.Bounces = sw.Bounces = 0.5 <= value;
             return;
         }
         if (0.5 > value)
@@ -896,8 +922,7 @@ public sealed class RotaryEncoder : IPartControls
         var (first, second) = clockwise ? (clk, dt) : (dt, clk);
         double start = Math.Max(0, busyUntil - simulation.Time);
         busyUntil = simulation.Time + start + 4 * PhaseSeconds;
-        void Contact(Conductance contact, bool closed, double at) => simulation.After(at,
-            () => contact.SetOhms(closed ? CircuitSimulation.ContactOhms : CircuitSimulation.OpenOhms));
+        void Contact(SwitchContact contact, bool closed, double at) => simulation.After(at, () => contact.Set(closed));
         Contact(first, true, start);
         Contact(second, true, start + PhaseSeconds);
         Contact(first, false, start + 2 * PhaseSeconds);

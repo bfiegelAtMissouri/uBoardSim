@@ -1932,6 +1932,7 @@ public partial class MainView : UserControl
                     PropertiesPanel.Children.Add(load);
                     break;
                 case "keypad-4x4":
+                    BounceField(part);
                     Note("While running, click a key to press it; it stays pressed while the button is down.");
                     break;
                 case "potentiometer":
@@ -1963,6 +1964,7 @@ public partial class MainView : UserControl
                     PlacedPartProperties(part, editing);
                     break;
                 case "pushbutton":
+                    BounceField(part);
                     Note("Legs 1 and 2 are joined inside, as are 3 and 4; pressing joins the pairs. While running, click it to press it; it stays pressed while the button is down.");
                     break;
             }
@@ -2102,6 +2104,22 @@ public partial class MainView : UserControl
         part.Params[name] = Project.Value(value);
         unsaved = true;
         Canvas.InvalidateVisual();
+    }
+
+    /// <summary>The checkbox for contacts that bounce, which can be changed at any time.</summary>
+    private void BounceField(PartInstance part)
+    {
+        var check = new CheckBox
+        {
+            Content = ModuleCatalog.BounceLabel, IsChecked = 0.5 <= PartArt.Parameter(part, SwitchContact.BounceParam, 0),
+        };
+        check.IsCheckedChanged += (_, _) =>
+        {
+            bool bounces = true == check.IsChecked;
+            Canvas.Run?.Bouncing(part.Id)?.Bounces = bounces;
+            SetControlParam(part, SwitchContact.BounceParam, bounces ? 1 : 0);
+        };
+        PropertiesPanel.Children.Add(check);
     }
 
     /// <summary>A module's settings (fixed while running) and controls (changed at any time), and its note.</summary>

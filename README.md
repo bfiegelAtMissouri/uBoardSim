@@ -722,6 +722,8 @@ slider or the mouse wheel over the part turns it, and the project keeps the posi
 switch that straddles the breadboard's center gap) has legs 1 and 2 joined inside, as are 3 and 4; while the design
 runs, clicking it presses it until the mouse button is released, joining the pairs.
 
+**Contact bounce.** Pushbuttons, keypads, slide and DIP switches, the joystick's press, and the rotary encoder have a checkbox in their settings, "Contacts bounce", which is off for a new part. With it on, a contact opens and closes a few times over 0.5 to 6 ms, most often less than 2 ms, before it stays, so a program must debounce it as on a real board. With it off, a contact changes once.
+
 **Modules.** The switches, sensors, LEDs, relays, and logic parts of Wokwi's parts list sit on a row of header pins
 (the DIP switch and the bar graph straddle the gap). Their settings show their pins' use; their controls (switches,
 sliders, and buttons) change them while the design runs, and the project keeps a switch's or a slider's value. While
@@ -1017,14 +1019,14 @@ asks to download the ESP32 mask ROM from Espressif's esp-rom-elfs release, kept 
   the selected file, Erase card replaces it with an empty one, and clearing Card in the socket takes it out of the
   board. Change the files while FluidNC is not reading the card. Files FluidNC writes, such as an upload to
   `/sd/name`, appear there too.
-- Logic analyzer: as in the main window, on the board's signals: GPIO16, GPIO17, and GPIO21 (I2S0's BCK, WS, and
-  DATA, or the GPIO levels the program drives on them); the shift register's outputs I2SO.0 to I2SO.7; the laser's
-  PWM on GPIO32; UART0's TX and RX (GPIO1 and GPIO3); the limit and probe inputs; and the microSD card's CS, SCK,
-  MOSI, and MISO. Some are drawn from what the peripherals send, since those peripherals are modeled by their data
-  rather than their pins: each I2S0 frame one BCK period at a time; the LEDC PWM from its frequency and duty (as a
-  steady level above 1 MHz); each UART byte at the baud rate (8 data bits, no parity, one stop bit), starting when
-  the line is free; and each SPI2 byte in mode 0 at SPI2's clock, starting when the program starts the transfer or
-  when the one before it ends. A change the program makes is placed at the start of the 64-instruction slice that
+- Logic analyzer: as in the main window, on the board's signals: GPIO16, GPIO17, and GPIO21 (I2S0's BCK, WS, and DATA,
+  or the GPIO levels the program drives on them); the shift register's outputs I2SO.0 to I2SO.7; the laser's PWM on
+  GPIO32; UART0's TX and RX (GPIO1 and GPIO3); the limit and probe inputs; and the microSD card's CS, SCK, MOSI, and
+  MISO. Some are drawn from what the peripherals send, since those peripherals are modeled by their data rather than
+  their pins: each I2S0 frame one BCK period at a time; the LEDC PWM from its frequency and duty (as a steady level
+  above 1 MHz); each byte UART0 receives at the baud rate (8 data bits, no parity, one stop bit), while its TX is drawn
+  from the pin's own edges; and each SPI2 byte in mode 0 at SPI2's clock, starting when the program starts the transfer
+  or when the one before it ends. A change the program makes is placed at the start of the 64-instruction slice that
   makes it.
 - Storage: the flash and the card are kept as `flash.sparse` and `sdcard.sparse` in a `uBoardSim/dlc32` folder in the
   user's local application data. They hold only the parts that are not erased (flash) or zeros (card), so they take
@@ -2068,36 +2070,39 @@ second-stage bootloader from flash at 0x1000, which reads the partition table at
   kept in ticks of a 240 MHz reference clock, and the APB clock is 80 MHz on the PLL. While both cores wait in WAITI,
   time skips to the next device deadline.
 - Peripherals: DPORT (the interrupt matrix, the APP CPU's reset, clock, and stall, and the cache controls), UART0 to
-  UART2 (received bytes arrive at the programmed baud rate), the GPIO matrix and IO_MUX (pull resistors, pin interrupts
-  on what a part or the chip itself drives, the routing of peripheral signals, the RTC GPIOs, and pad hold), RTC_CNTL
-  (reset causes, the RTC timer, the RTC watchdog, and light and deep sleep waking on the RTC timer, EXT0, EXT1, a GPIO
-  (light sleep), or the touch sensor), the RTC controller's one-shot ADC conversions (`ClassicAdc`: the voltages
-  `Esp32.SetVoltage` puts on the pins, as codes ESP-IDF's calibration reads back), the two DACs with their cosine
-  generator (`ClassicDac`), the touch sensor (counts for the pads `Esp32.SetTouched` puts a finger on), the two timer
-  groups (two timers, the watchdog, and the slow clock calibration each), eFuse (the MAC address and chip revision), SHA
-  (SHA-1, SHA-256, SHA-384, and SHA-512 in its register mode), AES and RSA (`ClassicAes`, `ClassicRsa`, finishing at
-  once), the SPI0 and SPI1 flash controllers, I2S0 and I2S1 as standard (not PDM) transmitters fed by the CPU through
-  their FIFOs, as FluidNC's I2S stepping does, or by their DMA descriptor chains, as ESP-IDF's I2S drivers do
-  (`ClassicI2s`; see below), the LED PWM controller with its fades and interrupts (`ClassicLedc`), SPI2 and SPI3 as
-  masters with their DMA descriptors, each transaction taking its clocks' time (`ClassicSpi`), I2C0 and I2C1 as masters
-  (the S3's `I2c` in the classic layout, `I2c.ForEsp32`), the RMT as a transmitter on eight channels
-  (`OlderRmt.ForEsp32`, which reports each frame as WS2812 bits), the pulse counter's eight units (`ClassicPcnt`), the
-  two motor control PWM units (`Mcpwm.ForEsp32`), and TWAI (`Twai`, in whole frames). Pads routed through the GPIO
-  matrix carry the UARTs' idle TXD, I2C's released SCL and SDA, the RMT's symbols and idle level, and LEDC's and MCPWM's
-  PWM waves, and GPIO_PINn's PAD_DRIVER makes a pad open drain. The flash is busy for a data sheet's typical erase and
-  program times. The Wi-Fi MAC, the radio front end, SLC, and the analog I2C master answer only what ESP-IDF waits for
-  during start-up, so Wi-Fi starts without sending or receiving. Blocks not listed are register memory.
-- I2S0: each frame is two channel slots of TX_BITS_MOD BCK periods, sent as `I2sFrame` (the data and WS levels in
-  each period), so a receiver such as the DLC32's 74HC595 sees the bits the pins would carry, with the Philips
-  format's one-period delay (TX_MSB_SHIFT) and PCM short frames (TX_SHORT_SYNC). TX_FIFO_MOD sets how FIFO words
-  become samples (16-bit pairs in one word, 16-bit single, 32-bit pairs in two words, 32-bit single), and TX_CHAN_MOD
-  the one-channel and held-channel modes. The ESP32 Technical Reference Manual leaves the order of the 16-bit halves
-  and the meaning of TX_MSB_RIGHT unclear, and ESP-IDF notes that the hardware differs from the manual there, so the
-  model follows what ESP-IDF's drivers and FluidNC configure (with TX_MSB_RIGHT set, the left sample is a word's low
-  half); `tests/Sketches/Dlc32I2s` is the sketch to check it on a real board. With DMA, descriptors (lldesc_t) are
-  read in order into the 64-word FIFO, with OUT_DONE, OUT_EOF (when an EOF descriptor's last word is sent, or when it
-  enters the FIFO), OUT_TOTAL_EOF at the end of a chain, the owner check and write-back, and rings read round and
-  round. BCK comes from the 160 MHz PLL clock and the CLKM and BCK dividers; the audio PLL and PDM are not modeled.
+  UART2 (`ClassicUart`, the S3's `Uart` with the classic registers, sending and receiving bit by bit), the GPIO matrix
+  and IO_MUX (pull resistors, pin interrupts on what a part or the chip itself drives, the routing of peripheral
+  signals, the RTC GPIOs, and pad hold), RTC_CNTL (reset causes, the RTC timer, the RTC watchdog, and light and deep
+  sleep waking on the RTC timer, EXT0, EXT1, a GPIO (light sleep), or the touch sensor), the RTC controller's one-shot
+  ADC conversions (`ClassicAdc`: the voltages `Esp32.SetVoltage` puts on the pins, as codes ESP-IDF's calibration reads
+  back), the two DACs with their cosine generator (`ClassicDac`), the touch sensor (counts for the pads
+  `Esp32.SetTouched` puts a finger on), the two timer groups (two timers, the watchdog, and the slow clock calibration
+  each), eFuse (the MAC address and chip revision), SHA (SHA-1, SHA-256, SHA-384, and SHA-512 in its register mode), AES
+  and RSA (`ClassicAes`, `ClassicRsa`, finishing at once), the SPI0 and SPI1 flash controllers, I2S0 and I2S1 as
+  standard (not PDM) transmitters fed by the CPU through their FIFOs, as FluidNC's I2S stepping does, or by their DMA
+  descriptor chains, as ESP-IDF's I2S drivers do (`ClassicI2s`; see below), the LED PWM controller with its fades and
+  interrupts (`ClassicLedc`), SPI2 and SPI3 as masters with their DMA descriptors, bit by bit on their lines
+  (`ClassicSpi`), I2C0 and I2C1 as masters (the S3's `I2c` in the classic layout, `I2c.ForEsp32`), the RMT as a
+  transmitter on eight channels (`OlderRmt.ForEsp32`, which reports each frame as WS2812 bits), the pulse counter's
+  eight units (`ClassicPcnt`), the two motor control PWM units (`Mcpwm.ForEsp32`), and TWAI (`Twai`, in whole frames).
+  Pads carry, through the GPIO matrix or their IO_MUX functions, the UARTs', I2C's, SPI2's and SPI3's, and the I2S
+  transmitters' lines, the RMT's symbols and idle level, and LEDC's and MCPWM's PWM waves, each edge at its own time,
+  and the UARTs, I2C, and SPI read their inputs from the pads, and GPIO_PINn's PAD_DRIVER makes a pad open drain. The
+  flash is busy for a data sheet's typical erase and program times. The Wi-Fi MAC, the radio front end, SLC, and the
+  analog I2C master answer only what ESP-IDF waits for during start-up, so Wi-Fi starts without sending or receiving.
+  Blocks not listed are register memory.
+- I2S0: each frame is two channel slots of TX_BITS_MOD BCK periods, sent as `I2sFrame` (the data and WS levels in each
+  period), so a receiver such as the DLC32's 74HC595 sees the bits the pins would carry, with the Philips format's
+  one-period delay (TX_MSB_SHIFT) and PCM short frames (TX_SHORT_SYNC). The same bits are on the pads that carry BCK,
+  WS, and DATA_OUT23. TX_FIFO_MOD sets how FIFO words become samples (16-bit pairs in one word, 16-bit single, 32-bit
+  pairs in two words, 32-bit single), and TX_CHAN_MOD the one-channel and held-channel modes. The ESP32 Technical
+  Reference Manual leaves the order of the 16-bit halves and the meaning of TX_MSB_RIGHT unclear, and ESP-IDF notes that
+  the hardware differs from the manual there, so the model follows what ESP-IDF's drivers and FluidNC configure (with
+  TX_MSB_RIGHT set, the left sample is a word's low half); `tests/Sketches/Dlc32I2s` is the sketch to check it on a real
+  board. With DMA, descriptors (lldesc_t) are read in order into the 64-word FIFO, with OUT_DONE, OUT_EOF (when an EOF
+  descriptor's last word is sent, or when it enters the FIFO), OUT_TOTAL_EOF at the end of a chain, the owner check and
+  write-back, and rings read round and round. BCK comes from the 160 MHz PLL clock and the CLKM and BCK dividers; the
+  audio PLL and PDM are not modeled.
 - Reset: a software or watchdog reset of the chip, or `Esp32.Reset` (the board's reset button), resets the cores and
   peripherals and boots the ROM again; a CPU reset restarts one core alone, and DPORT's reset bits one peripheral. A
   power-on loses every memory and a deep sleep the SRAM; the other resets keep them. Resets other than power-on,
@@ -2768,6 +2773,7 @@ what the model predicts in each phase, for comparison with a real board. Built w
 | `TinySketchTests` | Sketches built with ATTinyCore 1.5.2 (`tools/build_attinycore_sketch.sh`, from `tests/Sketches/TinyCheck`, `TinySlave`, and `TinySlaveMaster`) on the bare ATtiny85, ATtiny84, and ATtiny4313: Wire (the USI as a master) waking an MPU-6050 and reading WHO_AM_I, the result and millis() on each chip's Serial Monitor (SoftwareSerial on the ATtiny85, the built-in serial on the ATtiny84, the USART on the ATtiny4313), and a byte sent back; and an ATtiny85's Wire slave answering an Uno's Wire master. Skipped unless `UBOARDSIM_TINY_SKETCH_HEX` names a folder with the HEX files |
 | `SpiModuleTests` | Through an Uno's SPI peripheral: a chain of two MAX7219 matrices (the last word to matrix 0), the Nokia 5110 in both addressing modes, the ILI9341 drawing at the top left at rotation 0 with its touch controller present, the ILI9341's reads, the microSD card answering CMD0, and the MFRC522 naming its version (in SPI modes 0 and 3 but not 1, to a program that drives the pins itself, and not with MISO unwired); an Uno reading another Uno's SPI as slave; a MAX7219 matrix taking bits a program clocks out itself; CRC_A and the MFRC522 library's REQA, anticollision, SELECT, and HLTA; and a MIFARE Classic card's authentication, reads, writes, value blocks, new keys, and access bits; the ILI9341's vertical scrolling with the data sheet's examples |
 | `I2cModuleTests` | An Uno's TWI on the wires: the LCD backpack taking LiquidCrystal_I2C's 4-bit initialization and text; the SSD1306 drawing in horizontal addressing, and another address not acknowledged; the MPU-6050 waking, naming itself, and reading the acceleration set, and moving to 0x69 with AD0 high; the BMP180 against the datasheet's example and measuring the readings set; the DS1307 keeping time across a new year; the BME280 and VL53L1X naming themselves, and an unpowered module not answering; the DRV2605L playing a strong click across its motor leads with GO clearing after it, and the HapticCheck sketch with Adafruit_DRV2605 (skipped unless `UBOARDSIM_HAPTIC_HEX` names the built HEX file); a 20x4 parallel LCD on a 4-bit bus from switches; an Uno polling a parallel LCD's busy flag on a 4-bit bus and reading its text back; HD44780 user characters, display shift, font, execution times, and reads; and the MPU-6050's INT at its sample rate, pulsed and latched; the DS1307's SQW with a pull-up; the warning for an LCD without V0 |
+| `SwitchBounceTests` | A pushbutton whose contacts bounce as it is pressed and let go, for 6 ms at most, and one without the setting that changes once; and the setting on every other part with contacts |
 | `ModuleTests` | Each module on a bench supply: the slide and DIP switches, the slide potentiometer and the joystick, the photoresistor, NTC, and gas sensor dividers and comparator outputs, the PIR sensor's delay and supply limit, the rotary encoder's phases, the RGB LED's currents, a bar graph segment, the clock generator sounding the buzzer at its frequency, the relay module (active high and low) and the DPDT relay, the logic parts' truth tables, the 74HC595 and NLSF595 shifting and latching, the 74HC165 loading and shifting, and a 74HC chip on 9 V reported |
 | `AttinyX5Tests` | The ATtiny85's, ATtiny45's, and ATtiny25's memory sizes, signatures, reset time-out, and pins; port B and MCUCR PUD; Timer/Counter0's overflow interrupt at its vector and fast PWM on PB0 and PB1; Timer/Counter1 counting through its prescaler, CTC with OCR1C toggling OC1A, PWM on OC1B and /OC1B with TOV1 at OCR1C, buffered OCR1B, and OCR1B of 0 and of OCR1C; Timer/Counter1's dead time generator, including a pulse shorter than its dead time; its TCNT1 write delay, start delay, and flag
 timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 32 MHz; INT0 and the pin change interrupt, and GIFR clearing each flag alone; power-down stopping Timer/Counter0 and a pin change waking it, and the reserved sleep mode stopping nothing; the ADC's references, temperature sensor, bandgap, and differential inputs (unipolar, bipolar, and reversed), a driven pin, and DIDR0; the analog comparator with AIN1 and with ADC3; the watchdog, the EEPROM, and CLKPR; and the chip on the breadboard, toggling PB0 at 4 kHz, reading 3.3 V on PB2 and RESET's pull-up on A0, and held in reset by RESET wired to GND |
@@ -2845,6 +2851,10 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `Esp32ClassicMemoryTests` | Each CPU reading flash through its own MMU table, SRAM1's reversed words on the instruction bus, and the APP CPU's ROM data apart from the PRO CPU's |
 | `Esp32ClassicClockTests` | The RTC timer on each slow clock, the CPU, APB, and REF_TICK clocks by source and divider, the slow clock calibration's time and count, the LACT timer's two clocks, reset values of SYSCON, eFuse, UHCI, and the SDIO slave, and I2S1's frames and interrupt |
 | `Esp32ClassicDacTests` | The DACs' voltages, read back by ADC2, and their cosine generator's frequency, scale, offset, limits, and phase |
+| `Esp32ClassicUartTests` | The classic ESP32's UARTs on their pads: frames bit by bit at their baud rate through the GPIO matrix and IO_MUX, received frames with their errors, the FIFOs in the memory the three share, flow control, REF_TICK, AT and baud rate detection, and the interrupts |
+| `Esp32ClassicI2cTests` | I2C0's SCL and SDA on their pads by the timing registers and the filter; a part on the pads written and read with a repeated START; SCL held low until TIME_OUT; a lost arbitration; and devices connected directly |
+| `Esp32ClassicSpiTests` | SPI2's chip select, clock, and data on its pads in the four modes, every edge at its time; D looped back to Q, Q from a pad driven outside, and a connected device in its place; a quad transfer's released lines; and the chip select low when a device is asked |
+| `Esp32ClassicI2sTests` | I2S0's and I2S1's BCK, WS, and data on their pads, every edge at its time, decoded back into the words; the Philips format's delay; and BCK waiting for a word with TX_STOP_EN |
 | `Esp32ClassicCounterTests` | Every PCNT unit's edges and control signals, a quadrature encoder, the glitch filter, the limits, thresholds, and zero with their interrupt, and counting the chip's own outputs |
 | `Esp32ClassicMotorAndCanTests` | Both MCPWM units' PWM on a pin timed by their own capture channels, a sync from a pin, and a TWAI frame sent to itself at the bit rate of the 6-bit prescaler and BRP_DIV |
 | `Esp32S3Tests` | The cache MMU mapping flash pages into both buses and refusing writes; SHA-256 through the registers; a system timer alarm armed behind its counter and a timer group alarm; SPI1 flash read and JEDEC ID commands; ESP-IDF's hello_world booting from the mask ROM for 3 s of emulated time, whose console output must equal `tests/Esp32Golden/hello-s3.console.txt`, log times aside (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names `esp32s3_rev0_rom.elf` and `UBOARDSIM_ESP32S3_HELLO` names a folder with `hello-bootloader.bin`, `hello-ptable.bin`, and `hello_world.bin`, as in esp32sim's `web/wasm/fw/public`); an RMT channel playing WS2812 symbols; the I2C controller reading a register from its command list, and a NACK from a missing device; an LEDC channel's wave on its pin, its duty changing at the timer overflow; a timer group watchdog's interrupt, reset, feeding, and write protection; the slow clock and its calibration following their selections; RTC light and deep sleep waking on the timer and an EXT1 pin; the pulse counter counting a pin's edges, reversed by its control signal, up to its high limit; an RMT receive channel recording a pin's levels and ending the frame at the idle threshold; an I2S transmitter's frames at the rate of its clock dividers and its TX_DONE; an MCPWM generator's PWM from its actions, a timer's TEZ interrupt, and a capture channel latching an edge; AES-128 against FIPS-197 and CBC and CTR in DMA mode; RSA modular exponentiation, modular multiplication, and multiplication; a SPI controller answering as a slave; and ADC codes reading back through ESP-IDF's calibration |
