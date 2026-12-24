@@ -1062,9 +1062,9 @@ Series SoC Errata were not checked against the models.
 The measurements below are for an ESP32-DevKitC-32E (an ESP32-WROOM-32E module with a USB serial bridge on UART0), which
 is not at hand yet: it runs Arduino sketches that print to UART0, and none needs wiring. The simulator has no board of
 this kind (ESP32-20), so a sketch built for it runs on the `Esp32` chip alone. Every entry changes what some program can
-see. ESP32-12's SPI slaves, ESP32-13's I2S receivers, and ESP32-15's blocks without a model fail. No classic ESP32 has
-been measured. Measurable on the DevKit: ESP32-1, ESP32-2, ESP32-3, ESP32-4, ESP32-7, ESP32-10, ESP32-11, ESP32-12,
-ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the others follow from the manual and the headers.
+see. Programs that use ESP32-15's blocks without a model fail. No classic ESP32 has been measured. Measurable on the
+DevKit: ESP32-1, ESP32-2, ESP32-3, ESP32-4, ESP32-7, ESP32-10, ESP32-11, ESP32-12, ESP32-14, ESP32-16, and ESP32-17,
+each with a proposed measurement; the others follow from the manual and the headers.
 
 - **ESP32-1. Touch sensor, DACs, Hall sensor, and the ADC's timing.** The RTC controller's one-shot ADC conversion is
   modeled (`ClassicAdc`): the code for a pin's voltage is the one ESP-IDF's line-fitting calibration, with this chip's
@@ -1079,11 +1079,13 @@ ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the others f
   touch interrupt by TOUCH_OUT_1EN's group rule. Whether the chip measures the pads together or in turn is unverified.
   The DACs (`ClassicDac`) give GPIO25 and GPIO26 3.3 V times their code over 255 or their cosine generator's wave, which
   ADC2 converts on the same pin and `Esp32Peripherals.Dac.Volts` gives a board; no board or part uses it yet, a digital
-  read of the pin does not see it, and the output's error near 0 V and 3.3 V, the DMA source, and the ADC turning a
-  channel on are not modeled. That the wave starts at its top is unverified. The Hall sensor reads nothing, and the
-  digital controller (APB_CTRL's SARADC registers and I2S0's ADC and DAC mode, section 22.5.3) is storage. To measure:
-  print `micros()` before and after `analogRead(36)` with nothing on the pin, where the simulator prints the same value
-  twice; and print `touchRead(T0)` with and without a finger, and the `micros()` it takes, on the DevKit.
+  read of the pin does not see it, and the output's error near 0 V and 3.3 V, and the ADC turning a channel on are not
+  modeled. That the wave starts at its top is unverified. The Hall sensor reads nothing. The digital controller
+  (`ClassicSyscon`: APB_CTRL's SARADC registers) converts by its pattern tables for I2S0's receiver, as ESP-IDF's
+  adc_continuous driver uses it, one result for each period of WS; the scan that SARADC_START starts,
+  SARADC_MAX_MEAS_NUM, the conversion's time, and SARn_DIG_FORCE are not modeled. To measure: print `micros()` before
+  and after `analogRead(36)` with nothing on the pin, where the simulator prints the same value twice; and print
+  `touchRead(T0)` with and without a finger, and the `micros()` it takes, on the DevKit.
 - **ESP32-2. Sleep.** Light and deep sleep with the timer, EXT0, and EXT1 wakeups are modeled (`ClassicRtc`): the CPUs
   and the APB clock stop, the chip wakes after TIMER1's XTL_BUF_WAIT and CK8M_WAIT and 7 more slow clock cycles (as
   ESP-IDF's `esp_light_sleep_start` accounts for the hardware), and a deep sleep restarts the chip with reset cause 5
@@ -1098,13 +1100,13 @@ ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the others f
   the same program on the DevKit, which prints that time and the ROM's `rst:0x5 (DEEPSLEEP_RESET)` after its deep sleep.
 - **ESP32-3. Clocks.** The CPU and APB clocks follow RTC_CNTL_CLK_CONF's SOC_CLK_SEL (the PLL, the crystal, or the 8 MHz
   RC clock) with DPORT_CPU_PER_CONF's CPUPERIOD_SEL or SYSCON's divider, the RTC slow clock ANA_CLK_RTC_SEL, and
-  REF_TICK the source's own divider in SYSCON (Table 7.2-5). LEDC and the LACT timer count REF_TICK; the RMT takes it as
-  1 MHz, and the UARTs count it or the APB clock by TICK_REF_ALWAYS_ON. The RC clocks run at exactly 150 kHz, 8 MHz, and
-  31.25 kHz, where a chip's vary from part to part. The audio PLL (7.2.7) is not modeled, and SOC_CLK_SEL 3 is taken as
-  the crystal. The crystal is 40 MHz whatever the module, a 32.768 kHz crystal is always there, and DPORT_PERIP_CLK_EN
-  gates nothing. To measure: print `esp_clk_slowclk_cal_get()`, the slow clock period ESP-IDF measured at boot in
-  microseconds times 2^19 (`esp_private/esp_clk.h`); the simulator prints about 3495250 (150 kHz), and the chip's RC
-  oscillator gives another value (its spread is unverified).
+  REF_TICK the source's own divider in SYSCON (Table 7.2-5). LEDC, the LACT timer, and the RMT count REF_TICK, and the
+  UARTs count it or the APB clock by TICK_REF_ALWAYS_ON. The RC clocks run at exactly 150 kHz, 8 MHz, and 31.25 kHz,
+  where a chip's vary from part to part. The audio PLL (7.2.7) clocks I2S at its formula's frequency, at once when it
+  has power, and SOC_CLK_SEL 3 is taken as the crystal. The crystal is 40 MHz whatever the module, a 32.768 kHz crystal
+  is always there, and DPORT_PERIP_CLK_EN gates nothing. To measure: print `esp_clk_slowclk_cal_get()`, the slow clock
+  period ESP-IDF measured at boot in microseconds times 2^19 (`esp_private/esp_clk.h`); the simulator prints about
+  3495250 (150 kHz), and the chip's RC oscillator gives another value (its spread is unverified).
 - **ESP32-4. Resets, DPORT, and the boot mode.** A software CPU reset, a watchdog's CPU reset stage, and DPORT's
   APPCPU_RESETTING restart one core and leave the peripherals; the other resets restart the chip, and those of the whole
   chip its RTC domain too. RTC_CNTL's software stalls, DPORT_PERIP_RST_EN and PERI_RST_EN (which reset a block and hold
@@ -1154,44 +1156,62 @@ ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the others f
   prescaler takes 0 as 65536 and 1 as 2 (section 10.2.1). LACT_RTC_ONLY does nothing. The watchdog's interrupt gating is
   ESP32-5's.
 - **ESP32-10. GPIO, IO_MUX, and RTC IO.** A pad carries the signal that GPIO_FUNCn_OUT_SEL_CFG or its IO_MUX function
-  gives it (`ClassicGpio.Edges.cs`: the UARTs' and SPI2's and SPI3's own pads), each edge at its own time: the UARTs' TXD,
-  RTS, and DTR, I2C's SCL and SDA, SPI2's and SPI3's clocks, data, and chip selects, I2S's BCK, WS, and serial data, the
-  RMT's symbols, and LEDC's and MCPWM's waves. The UARTs, I2C, SPI, PCNT, and MCPWM read their inputs from the pads
-  through GPIO_FUNCn_IN_SEL_CFG or IO_MUX. TWAI's TX stays recessive, since its bits are not drawn; the other output
-  signals are driven low. `ClassicGpio.PadChanged` tells a board of the edges on the pads in `FollowedPins`, with
-  `EdgeAge`. `MksDlc32` still takes I2S0's frames, LEDC's frequency and duty, and the SD card's bytes from the models. The
-  delay through the matrix is not modeled. The pads' reset states, the pulls in RTC_IO, the RTC GPIOs, and pad hold are
-  modeled; the drive strength, the sleep fields (SLP_SEL, MCU_*), the RTC GPIOs' interrupts, and the sigma-delta
-  modulators' outputs are not. A pad with no driver and no pull reads high. What an open or a held pad reads is
-  unverified on a chip. To measure: `pinMode(4, INPUT_OUTPUT)`, `attachInterrupt(4, isr, CHANGE)` with an ISR that
-  counts, toggle the pin 1,000 times with `digitalWrite`, and print the count: 999 here, since the first write was no
-  change.
+  gives it (`ClassicGpio.Edges.cs`: the UARTs' and SPI2's and SPI3's own pads), each edge at its own time: the UARTs'
+  TXD, RTS, and DTR, I2C's SCL and SDA, SPI2's and SPI3's clocks, data, and chip selects, I2S's BCK, WS, and serial
+  data, the RMT's symbols with their carrier, and LEDC's and MCPWM's waves. The UARTs, I2C, SPI, I2S, the RMT, PCNT, and
+  MCPWM read their inputs from the pads through GPIO_FUNCn_IN_SEL_CFG or IO_MUX. TWAI's TX stays recessive, since its
+  bits are not drawn; the other output signals are driven low. `ClassicGpio.PadChanged` tells a board of the edges on
+  the pads in `FollowedPins`, with `EdgeAge`. `MksDlc32` still takes I2S0's frames, LEDC's frequency and duty, and the
+  SD card's bytes from the models. The delay through the matrix is not modeled. The pads' reset states, the pulls in
+  RTC_IO, the RTC GPIOs, and pad hold are modeled; the drive strength, the sleep fields (SLP_SEL, MCU_*), the RTC GPIOs'
+  interrupts, and the sigma-delta modulators' outputs are not. A pad with no driver and no pull reads high. What an open
+  or a held pad reads is unverified on a chip. To measure: `pinMode(4, INPUT_OUTPUT)`, `attachInterrupt(4, isr, CHANGE)`
+  with an ISR that counts, toggle the pin 1,000 times with `digitalWrite`, and print the count: 999 here, since the
+  first write was no change.
 - **ESP32-11. UART.** UART0 to UART2 (`ClassicUart`) are the ESP32-S3's model with the classic registers: they send and
   receive bit by bit on their pads, with parity, frame, and break errors, the FIFOs' sizes from MEM_CONF, the receive
-  timeout, RTS, CTS, DTR, and DSR, XON and XOFF, AT command detection, and baud rate detection, counting the APB clock or
-  REF_TICK. RS485, IrDA, UHCI, the wakeup from light sleep, and FIFOs that grow over one another in the shared memory
-  (section 19.2) are not modeled, and TX_IDLE_NUM makes no gap between frames, as on the ESP32-S3 (S3-14). Taken from the
-  ESP32-S3 or assumed, and unverified on a chip: MEM_TX_STATUS's fields (as MEM_RX_STATUS's), UART1's receive FIFO reset
-  emptying UART2's too, the timeout's unit with REF_TICK, RXFIFO_FULL at the threshold itself, and an input that nothing
-  is routed to reading high. To measure: with GPIO17 (UART2's TXD) routed to its RXD, print `micros()` around
-  `Serial2.write()` of 64 bytes and `Serial2.flush()` at 9600 baud (about 67 ms here), and UART_MEM_TX_STATUS after
-  writing 5 bytes.
+  timeout, RTS, CTS, DTR, and DSR, XON and XOFF, AT command detection, and baud rate detection, counting the APB clock
+  or REF_TICK. RS485, IrDA, UHCI, the wakeup from light sleep, and FIFOs that grow over one another in the shared memory
+  (section 19.2) are not modeled, and TX_IDLE_NUM makes no gap between frames, as on the ESP32-S3 (S3-14). Taken from
+  the ESP32-S3 or assumed, and unverified on a chip: MEM_TX_STATUS's fields (as MEM_RX_STATUS's), UART1's receive FIFO
+  reset emptying UART2's too, the timeout's unit with REF_TICK, RXFIFO_FULL at the threshold itself, and an input that
+  nothing is routed to reading high, and TXFIFO_EMPTY rising with an empty FIFO when its threshold is 0. To measure:
+  with GPIO17 (UART2's TXD) routed to its RXD, print `micros()` around `Serial2.write()` of 64 bytes and
+  `Serial2.flush()` at 9600 baud (about 67 ms here), and UART_MEM_TX_STATUS after writing 5 bytes.
 - **ESP32-12. SPI2 and SPI3.** As masters they drive their clock, data lines, and chip selects bit by bit in the manual's
   four modes (section 20.4.1), with dual and quad phases, and read Q (or D with SPI_SIO) from its pad, unless a device is
   connected to the controller itself (`ClassicSpi.Device`), as the DLC32's SD card is. CS_SETUP puts one clock before the
-  first cycle in full duplex and SETUP_TIME + 1 in half duplex (register 20.8). Phases have any length in either bit
-  order, and the DMA interrupts rise. Slave mode, WR_BYTE_ORDER and RD_BYTE_ORDER, the MISO and MOSI delays (CTRL2), and
-  DPORT_SPI_DMA_CHAN_SEL (each controller has its own DMA engine here) are not modeled. Which lines the controller lets go
-  of in each phase, and their levels between transactions, are the ESP32-S3's and unverified. To measure: as S3-16, time
-  `SPI.transferBytes()` of 1,000 bytes at 1 MHz with `micros()`; the simulator gives 8,021 us.
-- **ESP32-13. I2S.** I2S0 and I2S1 are modeled as standard transmitters (README), with BCK, WS, and DATA_OUT23 on the
-  pads. Their receivers, slave mode, PDM (section 22.4.7), the camera and LCD modes with their parallel data and the ADC
-  and DAC mode (22.5), and the audio PLL clock (I2S_CLKM_CONF's CLKA_ENA) are not. A frame sends the words that are in
-  the FIFO as it begins, and they leave the FIFO as it ends; the lines keep their levels while the transmitter is
-  stopped; both are unverified. INT_RAW reads 0x20 at reset, the FIFO being empty, where the header gives 0, and
-  I2S_STATE's reset bits clear while a FIFO is held in reset (unverified). The order of the 16-bit halves and
-  I2S_TX_MSB_RIGHT follow ESP-IDF's drivers and FluidNC and are unverified on the chip (`tests/Sketches/Dlc32I2s` is the
-  sketch to check them on a DLC32).
+  first cycle in full duplex and SETUP_TIME + 1 in half duplex (register 20.8). Phases have any length in either bit and
+  byte order, CTRL2's MISO and MOSI delays move the signals, and the DMA works with a channel from DPORT_SPI_DMA_CHAN_SEL.
+  As slaves (`ClassicSpi.Slave.cs`) they follow the clock and CS0 on their pads in the four modes, by the buffer or by DMA,
+  in full duplex and with the commands of half duplex; ESP-IDF's spi_slave driver exchanges 16 and 200 bytes with its
+  master driver in every mode (`tests/Sketches/ClassicSlaves`). Not modeled: a slave with three lines (SPI_SIO), CS_DELAY,
+  SPI1's DMA, SPI_ST, DMA_STATUS, and the EOF descriptors' addresses. Taken from the manual's tables, ESP-IDF, or the
+  ESP32-S3, and unverified on a chip: which lines the controller lets go of in each phase and their levels between
+  transactions; the master's sampling time by CTRL2; the slave's edges by CK_I_EDGE and its delays (Table 20.4-2), with an
+  output 3.5 APB cycles after the clock through IO_MUX and 5.5 through the matrix; Q let go outside a selection; a
+  transaction with USR clear not being taken, and USR clearing at its end; TRANS_DONE after a selection without a clock;
+  bits past the length reading high; a half-duplex address being ignored; the byte order leaving the address and DMA data
+  alone; DMA without a channel using the buffer; two controllers sharing a DMA channel; and data past 64 bytes without DMA
+  not starting again at W0. To measure: `tests/Sketches/ClassicSlaves` with the wires its header names, and, as S3-16,
+  `SPI.transferBytes()` of 1,000 bytes at 1 MHz timed with `micros()`; the simulator gives 8,021 us.
+- **ESP32-13. I2S.** I2S0 and I2S1 send and receive in the standard formats as masters or slaves on their pads, by the
+  FIFO or by DMA, with SIG_LOOPBACK, from the 160 MHz PLL clock or the audio PLL (`ClassicI2s`, `ClassicI2s.Receiver.cs`).
+  I2S0 also has PDM (`ClassicI2s.Pdm.cs`) and the DAC and ADC modes (`ClassicI2s.Analog.cs`). ESP-IDF's i2s_std driver
+  sends and receives as a master and a slave at once without a lost sample, Arduino's analogContinuous reads two pins, and
+  ESP-IDF's dac_continuous sends a ramp (`tests/Sketches/ClassicSlaves`). Not modeled: the camera and LCD modes with their
+  parallel data (section 22.5), MCLK on the CLK_OUT pins, RX_MONO and TX_MONO, A-law and u-law, the hung interrupts,
+  TIMING's delays but for TX_BCK_IN_INV, a slave's time from clock to data, raw PDM, and a PDM transmitter as a slave. PDM's
+  filters are the model's own (linear upsampling and a second-order modulator, and a third-order sinc filter), and HPF,
+  PRESCALE, and SINC_OSR2 do nothing. Unverified on a chip: a frame sends the words that are in the FIFO as it begins, and
+  they leave it as it ends; the lines keep their levels while the transmitter is stopped; INT_RAW reads 0x20 at reset, the
+  FIFO being empty, where the header gives 0; I2S_STATE's reset bits clear while a FIFO is held in reset; a slave begins at
+  a change of WS, so it misses a frame whose WS level was there before; words that find the receive FIFO full are lost;
+  RX_SHORT_SYNC; a loopback whose transmitter is a slave takes the receiver's clocks; and the order of the ADC's results in
+  memory. The order of the 16-bit halves, the half-filled first word of one channel, and TX_MSB_RIGHT follow ESP-IDF's
+  guide and drivers and FluidNC (`tests/Sketches/Dlc32I2s` is the sketch to check them on a DLC32); 32-bit samples with
+  CHAN_MOD 1 and 2 follow the manual. A board reads the DACs' voltage only at the end of a stretch of time. To measure:
+  `tests/Sketches/ClassicSlaves` on the DevKit with the wires its header names.
 - **ESP32-14. LEDC.** The timers, HPOINT, fades, RST and PAUSE, the clock selections, and the interrupts are modeled
   (`ClassicLedc`). The duty's fraction bits change only the averaged duty, not the pulses. A pulse that passes the
   period's end stays high, as the manual's text says, and a fade with DUTY_SCALE 0 ends at the first overflow; both are
@@ -1203,16 +1223,25 @@ ESP32-14, ESP32-16, and ESP32-17, each with a proposed measurement; the others f
   SLCHOST), the PID controller (chapter 13, 0x3FF1F000), the FRC timers (0x3FF47000), the RTC I2C controller, and the
   ULP coprocessor (the ESP32-S3's `Ulp` model is not attached), whose programs never run. Their interrupts never rise
   (ESP32-5). PCNT is `ClassicPcnt`, with its eight units and glitch filters; MCPWM0 and MCPWM1 are the ESP32-S3's
-  `Mcpwm`, with the S3's measured carrier and fault handler; and TWAI is the ESP32-S3's `Twai`, which sends whole frames to
-  `Twai.FrameSent` and drives no pin, without arbitration or the BasicCAN mode that TWAI_CLOCK_DIVIDER's bit 7 leaves.
-  I2C0 and I2C1 are the ESP32-S3's `I2c` in the classic layout (`I2c.ForEsp32`: the S2's 16 command registers and older
-  opcodes, SCL periods in APB cycles), and the RMT the S2's transmitter with eight channels (`OlderRmt.ForEsp32`);
-  ESP-IDF's classic_peripherals program reads a BME280's chip ID and sends 30 WS2812 pixels through them. I2C is a
-  master only, on its pads: a part there can answer, hold SCL low, and win the arbitration, and TIME_OUT follows
-  TIME_OUT_REG (0 taken as no limit). The slave mode and the FIFO's memory at 0x100 are not modeled, and the STOP after
-  a missing acknowledge and what follows a lost arbitration are the ESP32-S3's, unverified here. The RMT has S2-16's
-  limits: it does not receive, has no carrier or idle level, and takes REF_TICK as 1 MHz and the APB clock as 80 MHz
-  whatever the CPU clock.
+  `Mcpwm`, with the S3's measured carrier and fault handler; and TWAI is the ESP32-S3's `Twai`, which sends whole frames
+  to `Twai.FrameSent` and drives no pin, without arbitration or the BasicCAN mode that TWAI_CLOCK_DIVIDER's bit 7
+  leaves. I2C0 and I2C1 are the ESP32-S3's `I2c` in the classic layout (`I2c.ForEsp32`: the S2's 16 command registers
+  and older opcodes, SCL periods in APB cycles), and the RMT is `OlderRmt.ForEsp32`; ESP-IDF's classic_peripherals
+  program reads a BME280's chip ID and sends 30 WS2812 pixels through them. As a master on its pads, I2C lets a part
+  answer, hold SCL low, and win the arbitration, and TIME_OUT follows TIME_OUT_REG (0 taken as no limit). As a slave it
+  answers 7-bit and 10-bit addresses, with the FIFOs or, by FIFO_ADDR_CFG_EN, with its memory at 0x100; Arduino's Wire
+  takes and sends more bytes than the FIFO holds as a slave (`tests/Sketches/ClassicSlaves`), its answer waiting before
+  the master asks, as this chip's driver needs. NONFIFO_EN (a master working from the memory) and a slave's TIME_OUT are
+  not modeled. The STOP after a missing acknowledge, what follows a lost arbitration, and when a slave takes its next
+  byte from the FIFO (one more than it sends) and what it sends with an empty one are the ESP32-S3's; that, RX_REC_FULL
+  and TX_SEND_EMPTY rising every NONFIFO_RX_THRES and NONFIFO_TX_THRES bytes, and TXFIFO_EMPTY being set at reset are
+  unverified here. The RMT sends with its carrier and idle level and receives with its filter, idle threshold, and
+  errors; Arduino's driver receives an infrared remote's frame that another channel sends. Its carrier's times count the
+  APB clock or REF_TICK, as register 30.11 and ESP-IDF have it, where section 30.2.4 says the channel's clock.
+  Unverified: the carrier starting anew with each level and resting while the channel is idle; the idle level being the
+  end marker's without IDLE_OUT_EN, as the ESP32-S2's manual says; a received time rounded to the nearest tick; CHn_ERR
+  staying until MEM_WR_RST (from ESP-IDF's driver); and a transmitter working whatever MEM_OWNER says. To measure:
+  `tests/Sketches/ClassicSlaves`.
 - **ESP32-16. AES and RSA.** Both are modeled (`ClassicAes`, `ClassicRsa`) and finish at once, where the chip takes
   some cycles; ESP-IDF's mbedTLS port gives FIPS-197's AES blocks and the right modular exponentiation, product, and
   remainder through them in the classic_peripherals program. AES_ENDIAN's byte and word orders other than its reset
@@ -1348,10 +1377,9 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 - **S2-15. Wi-Fi.** The Wi-Fi bridge serves the ESP32-S3 and the classic ESP32 only (README), and the S2's Wi-Fi MAC is
   storage, so a program's Wi-Fi driver gets no answer from the MAC; what `esp_wifi_start` does then is unverified.
 - **S2-16. RMT.** `OlderRmt.ForEsp32S2` transmits: CircuitPython for the ESP32-S2-DevKitC-1 lights its status NeoPixel
-  through it. Reception (RX_EN and RX_END), the receive filter, the carrier, the idle level, TX_SIM's synchronized
-  start, and MEM_OWNER's errors are not modeled, and the REF_TICK clock is taken as 1 MHz and the APB clock, for
-  REF_ALWAYS_ON, as 80 MHz whatever the CPU clock. A program that receives with the RMT (an infrared remote's codes,
-  for example) waits for RX_END, which never comes.
+  through it. It has the classic ESP32's receiver, carrier, and idle level (ESP32-15), but the S2's pads are not joined to
+  them, so a program that receives with the RMT (an infrared remote's codes, for example) waits for RX_END, which never
+  comes. CARRIER_EFF_EN, carrier removal in the receiver, and TX_SIM's synchronized start are not modeled.
 - **S2-17. I2C and SPI.** I2C0 and I2C1 are the ESP32-S3's `I2c` model in the S2's layout (16 command registers, the
   older opcodes, SCL periods in APB or REF_TICK cycles), and SPI2 and SPI3 the classic ESP32's `ClassicSpi` in the S2's
   layout, with their own DMA descriptors; ESP-IDF's s2_peripherals program reads a BME280's chip ID and exchanges 4 and
@@ -1362,8 +1390,8 @@ S2-8, S2-12, and S2-14, as their ESP32-S3 counterparts are.
 - **S2-18. LEDC and I2S0.** LEDC is the ESP32-S3's `Ledc` with the S2's REF_TICK (a timer's TICK_SEL), and I2S0 the
   classic ESP32's `ClassicI2s`, whose registers the S2 shares; ESP-IDF's s2_peripherals program drives 5 kHz and 100 Hz
   PWM and sends Philips frames by DMA through them. As those models, LEDC gives each pin's frequency and duty rather
-  than edges, and I2S0 transmits only, without PDM, the camera and LCD modes, or the audio PLL; CONF's TX_BIG_ENDIAN,
-  TX_LSB_FIRST_DMA, and TX_DMA_EQUAL are not modeled.
+  than edges, and I2S0 transmits only and reaches no pad, without the camera and LCD modes or the audio PLL; CONF's
+  TX_BIG_ENDIAN, TX_LSB_FIRST_DMA, and TX_DMA_EQUAL are not modeled.
 
 ## Designs with more than one microcontroller
 
@@ -1448,8 +1476,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
 
 - **B1. The ESP32 boards on the breadboard.** The XIAO ESP32C3 (`CircuitSimulation.Esp.cs`), the Feather ESP32-S3 TFT
   and Reverse TFT (`CircuitSimulation.Feather.cs`), and the Arduino Nano ESP32 (`CircuitSimulation.NanoEsp32.cs`) are on
-  the breadboard. The MKS DLC32 is not, though its classic ESP32 has its UARTs, I2C, SPI, and I2S transmitters on its
-  pads (ESP32-10). The Fio is simulated but not in the parts list either. On the Feathers:
+  the breadboard. The MKS DLC32 is not, though its classic ESP32 has its UARTs, I2C, SPI, I2S, and RMT on its pads
+  (ESP32-10). The Fio is simulated but not in the parts list either. On the Feathers:
   - SPI2, SPI3, and the RMT's transmitters drive the pins edge by edge, and SPI reads MISO from its pin (S3-17, S3-18). A
     chip select, clock, or data line wired on the breadboard makes every transfer on that bus go bit by bit, the board's
     own display's too, which is slower to simulate.
@@ -1679,7 +1707,7 @@ What the simulator's own code still needs, first to last:
    the clocks (S3-6); then the other S3 entries.
 2. The RP2350: the DMA's time on the bus (RP2350-16), then what is left of the other RP2350 entries.
 3. The sensors and parts: what is left of the component limits.
-4. The ESP32: SPI's slave mode and I2S's receivers (ESP32-12, ESP32-13), then the other ESP32 entries.
+4. The ESP32: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the SD/MMC host), then the other ESP32 entries.
 5. The RP2040: RP-1's 4 or 5 extra cold misses and RP-7's APB times, against the Pico; then what is left of the other RP
    entries.
 6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
