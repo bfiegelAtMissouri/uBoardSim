@@ -43,11 +43,11 @@ public sealed class Rp2040Bus
     /// registers.</summary>
     public Action<uint, bool>? RegisterAccess { get; set; }
 
-    public Rp2040Bus(QspiFlash flash, Sio sio)
+    public Rp2040Bus(QspiFlash flash, Ssi ssi, Sio sio)
     {
         Flash = flash;
         Sio = sio;
-        XipCache = new XipCache(flash);
+        XipCache = new XipCache(flash, ssi);
     }
 
     /// <summary>Places <paramref name="device"/> at <paramref name="baseAddress"/> (a 16 KB-aligned block).</summary>
@@ -223,8 +223,12 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
     /// <summary>The debugger's control, for its watchpoints; null for a bus without them.</summary>
     public CoreExecutionControl? Watcher { get; init; }
 
-    /// <summary>The address of the last instruction halfword fetched.</summary>
+    /// <summary>The address of the last instruction halfword fetched, and what it was.</summary>
     uint lastFetch = 1;
+    ushort lastHalfword;
+
+    /// <summary>B with a condition: 1101 cccc, but for conditions 14 (undefined) and 15 (SVC).</summary>
+    static bool IsConditionalBranch(ushort instruction) => 0xD000 <= instruction && 0xDE00 > instruction;
 
     static bool InXipWindow(uint address) => 0x1000_0000 == (address & 0xFC00_0000);
 
@@ -235,24 +239,49 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
     int waitCycles;
 
     /// <summary>
-    /// What an access costs and counts beyond its own cycle. An APB access waits 1 cycle to read and 2 to write
-    /// (RP2040 Datasheet, section 2.1.3: at least 3 and 4 cycles, where a zero-wait access takes 2), and a write to an
-    /// atomic alias of the UARTs, the SPI and I2C controllers, or the SSI 2 more for the read-modify-write (section 2.1.2). An
-    /// access to the XIP window is counted in the XIP cache, with its stall when it reads the flash or meets a flush.
+    /// What an access costs and counts beyond its own cycle, as measured on a Pico from SRAM (tools/measurements/rp_bus): an
+    /// APB access waits 2 cycles to read and 3 to write, and a write to an atomic alias of the UARTs, the SPI and I2C
+    /// controllers, or the SSI 2 more for the read-modify-write; a read of the USB RAM waits 1; and the ADC's registers are behind a
+    /// crossing into clk_adc. The SSI's waits for a write are taken to be the APB's. An access to the XIP window is counted in
+    /// the XIP cache, with its stall when it reads the flash or meets a flush.
     /// </summary>
     void Account(uint address, bool write)
     {
         switch (address >> 28)
         {
             case 0x4:
-                waitCycles += write ? 2 : 1;
-                if (write && 0x4003_4000 <= address && 0x4004_C000 > address && 0 != (address & 0x3000)) waitCycles += 2;
+                waitCycles += ApbCycles(address, write) - 1;
+                break;
+            case 0x5:
+                if (!write && 0x5010_0000 == (address & 0xFFFF_0000)) ++waitCycles;
                 break;
             case 0x1:
                 AccountXip(address, write);
                 break;
         }
         if (bus.Control.Counting && Port(address) is BusPort port) bus.Control.Count(port);
+    }
+
+    const int ApbReadCycles = 3, ApbWriteCycles = 4, AtomicCycles = 2;
+
+    /// <summary>The cycles an APB access holds the bus.</summary>
+    int ApbCycles(uint address, bool write)
+    {
+        const uint uart0 = 0x4003_4000, adc = 0x4004_C000, blockMask = 0xFFFF_C000, aliases = 0x3000;
+        if (adc == (address & blockMask)) return AdcCycles();
+        if (!write) return ApbReadCycles;
+        return ApbWriteCycles + (uart0 <= address && adc > address && 0 != (address & aliases) ? AtomicCycles : 0);
+    }
+
+    /// <summary>The clocks, for the ADC's crossing; null takes clk_adc to run at clk_sys.</summary>
+    public Clocks? Clocks { get; init; }
+
+    /// <summary>The time of an access to the ADC, fitted to a Pico's 21.6 cycles at 125 and 48 MHz.</summary>
+    int AdcCycles()
+    {
+        const double adcCycles = 8.3;
+        double ratio = Clocks is { AdcHz: not 0 } clocks ? (double)clocks.SysHz / clocks.AdcHz : 1;
+        return (int)Math.Round(adcCycles * ratio);
     }
 
     void AccountXip(uint address, bool write)
@@ -266,14 +295,17 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
                 return;
             }
             if (StallsOnFlash) waitCycles += bus.XipCache.FlushWaitCycles;
-            if (bus.XipCache.Access(address) && StallsOnFlash) waitCycles += XipCache.MissCycles;
+            if (bus.XipCache.Access(address) && StallsOnFlash)
+                waitCycles += bus.XipCache.TransferCycles(address, (bus.XipCache.Cycle?.Invoke() ?? 0) + (ulong)waitCycles);
             return;
         }
         switch (address >> 24)
         {
             case sram when !bus.XipCache.SramAccessible: throw new ArmBusException(address, write);
             case xipControl when !write && flushOffset == (address & 0xFFF): waitCycles += bus.XipCache.FlushWaitCycles; break;
-            case ssi when write && 0 != (address & 0x3000): waitCycles += 2; break;
+            case ssi:
+                waitCycles += write ? ApbWriteCycles - 1 + (0 != (address & 0x3000) ? AtomicCycles : 0) : ApbReadCycles - 1;
+                break;
         }
     }
 
@@ -342,19 +374,19 @@ public sealed class CoreBus(Rp2040Bus bus, int core) : IArmBus
 
     /// <summary>
     /// An instruction fetch. The Cortex-M0+ fetches a word at a time, so a halfword that follows the last one in the
-    /// same word takes no new access; any other fetch reads its word, which the XIP cache counts. When the flow leaves
-    /// a word whose upper halfword was the last fetched (a taken branch in it), the core has already fetched the next
-    /// word, which counts (and stalls on a miss) too: a Pico counted 3 accesses an iteration for a loop of two words
-    /// whose branch ends the second, and 3 for a loop of three words whose branch starts the third
-    /// (tools/measurements/rp_xip and rp_audit2).
+    /// same word takes no new access; any other fetch reads its word, which the XIP cache counts. When a conditional
+    /// branch in a word's upper halfword is taken, the core has already fetched the next word, which counts (and stalls on
+    /// a miss) too: a Pico counted 3 accesses an iteration for a loop of two words whose branch ends the second, and 3 for
+    /// a loop of three words whose branch starts the third (tools/measurements/rp_xip and rp_audit2). An unconditional
+    /// branch or a POP of PC there fetched nothing more (rp_bus).
     /// </summary>
     public ushort Fetch16(uint address)
     {
         bool sequential = lastFetch + 2 == address;
         bool sameWord = sequential && 0 != (address & 2);
-        if (!sequential && 0 != (lastFetch & 2)) Account(lastFetch + 2, false);
+        if (!sequential && 0 != (lastFetch & 2) && IsConditionalBranch(lastHalfword)) Account(lastFetch + 2, false);
         lastFetch = address;
         if (!sameWord) Account(address, false);
-        return bus.Read16(core, address);
+        return lastHalfword = bus.Read16(core, address);
     }
 }

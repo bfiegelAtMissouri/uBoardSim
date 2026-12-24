@@ -324,17 +324,17 @@ public class Rp2040Tests
         Command(0x02, 0x00, 0x10, 0x00, 0x12, 0x34);
         Assert.Equal(0x03, Command(0x05, 0)[1]);     // BUSY and WEL while the page programs
         Assert.Equal(0xFF, Command(0x9F, 0, 0, 0)[1]); // other commands are ignored while BUSY
-        now += 400_000_000;
+        now += 368_000_000;
         Assert.Equal(0x03, Command(0x05, 0)[1]);
         now += 1_000_000;
-        Assert.Equal(0x00, Command(0x05, 0)[1]);     // done 401 us later; WEL clears
+        Assert.Equal(0x00, Command(0x05, 0)[1]);     // done 369 us later; WEL clears
         Assert.Equal([0x12, 0x34, 0xFF], Command(0x03, 0x00, 0x10, 0x00, 0, 0, 0)[4..]);
         Assert.Equal(0x12, bus.Read8(0, 0x1000_1000));
         Command(0x06);
         Command(0x20, 0x00, 0x10, 0x00);
         Assert.Equal(0xFF, bus.Read8(0, 0x1000_1000));
         Assert.Equal(0x03, Command(0x05, 0)[1]);
-        now += 31_658_000_000;                       // a sector erase takes 31.658 ms
+        now += 31_645_000_000;                       // a sector erase takes 31.645 ms
         Assert.Equal(0x00, Command(0x05, 0)[1]);
         // Without write enable a program does nothing.
         Command(0x02, 0x00, 0x20, 0x00, 0x00);

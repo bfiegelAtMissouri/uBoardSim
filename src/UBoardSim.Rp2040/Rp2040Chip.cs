@@ -112,7 +112,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         var sio = new Sio(Gpio, IoQspi);
         syscfg = new RegisterMemory((0x8, 0x1000_0000), (0x14, 0x66));
         sio.InputSyncBypass = () => syscfg.Read(0x0C);
-        Bus = new Rp2040Bus(Flash, sio);
+        Bus = new Rp2040Bus(Flash, Ssi, sio);
         rom.CopyTo(Bus.Rom, 0);
         sram?.CopyTo(Bus.Sram, 0);
         Xosc = new Xosc();
@@ -182,7 +182,7 @@ public sealed class Rp2040Chip : IArmDebugTarget
         {
             // SYST_CALIB as measured on a Pico: TENMS 9999 (10 ms of the 1 MHz reference), NOREF and SKEW clear.
             // SIO is on each core's single-cycle I/O port at 0xD0000000.
-            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution, StallsOnFlash = true })
+            cores[c] = new CortexM0Plus(new CoreBus(Bus, c) { Watcher = Execution, StallsOnFlash = true, Clocks = Clocks })
             {
                 SysTickCalibration = 0x270F, IoPortMask = 0xF000_0000, IoPortBase = 0xD000_0000,
             };
@@ -339,14 +339,14 @@ public sealed class Rp2040Chip : IArmDebugTarget
     /// with the cycle the access takes effect in. For a write that the PIO blocks can see (to a PIO block, to SIO's
     /// GPIO output registers, or to IO_BANK0 or PADS_BANK0) while a state machine runs, or that can start one, it
     /// first runs the peripherals up to that cycle. A load or store of SIO takes one cycle (the core's IOPORT): a read
-    /// samples in that cycle, and a write takes effect in the next. A store to another register takes 2 cycles, or 4 on
+    /// samples in that cycle, and a write takes effect in the next. A store to another register takes 2 cycles, or 5 on
     /// the APB, and takes effect after them.</summary>
     void SynchronizeRegisters(uint address, bool write)
     {
         if (!stepping) return;
         bool sio = 0xD000_0000 == (address & 0xF000_0000);
         bool slowWrite = write && 0x4 == address >> 28;
-        ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : slowWrite ? 4UL : 2UL);
+        ulong cycle = instructionStart + (sio ? write ? 1UL : 0UL : slowWrite ? 5UL : 2UL);
         bool pio = 0x5020_0000 == (address & 0xFFE0_0000);
         bool pins = sio ? 0x10 <= (address & 0xFFF) && 0x4C >= (address & 0xFFF)
             : 0x4001_4000 == (address & 0xFFFF_C000) || 0x4001_C000 == (address & 0xFFFF_C000);

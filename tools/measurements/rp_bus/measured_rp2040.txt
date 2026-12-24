@@ -1,0 +1,101 @@
+Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, rp_bus.bin loaded with picotool, one repetition of the output:
+
+RP2040 bus, clk_sys 125000000 Hz, empty run 2 cycles
+bus: 32 of ldr SRAM: 64
+bus: 32 of str SRAM: 64
+bus: 32 of ldr ROM: 64
+bus: 32 of ldr SIO GPIO_IN: 32
+bus: 32 of str SIO GPIO_OUT_CLR: 32
+bus: 32 of ldr XIP hit: 64
+bus: 32 of ldr SysTick: 64
+bus: 32 of ldr XIP_CTRL CTR_HIT: 64
+bus: 32 of str XIP_CTRL CTR_HIT: 64
+bus: 32 of ldr SSI SR: 128
+bus: 32 of ldr SSI TXFTLR: 128
+bus: 32 of ldr SYSINFO: 128
+bus: 32 of ldr SYSCFG: 128
+bus: 32 of ldr CLOCKS: 128
+bus: 32 of ldr RESETS: 128
+bus: 32 of ldr PSM DONE: 128
+bus: 32 of ldr IO_BANK0: 128
+bus: 32 of ldr PADS_BANK0: 128
+bus: 32 of ldr XOSC STATUS: 128
+bus: 32 of ldr PLL_SYS CS: 128
+bus: 32 of ldr BUSCTRL: 128
+bus: 32 of ldr UART0 FR: 128
+bus: 32 of str UART0 IBRD: 160
+bus: 32 of set UART0 IBRD: 224
+bus: 32 of ldr SPI0 SR: 128
+bus: 32 of str SPI0 CPSR: 160
+bus: 32 of set SPI0 CPSR: 224
+bus: 32 of ldr I2C0 STATUS: 128
+bus: 32 of str I2C0 INTR_MASK: 160
+bus: 32 of set I2C0 INTR_MASK: 224
+bus: 32 of ldr ADC CS: 725
+bus: 32 of str ADC DIV: 723
+bus: 32 of set ADC DIV: 732
+bus: 32 of ldr PWM CC: 128
+bus: 32 of str PWM CC: 160
+bus: 32 of strb PWM CC: 160
+bus: 32 of set PWM CC: 160
+bus: 32 of ldr TIMER TIMERAWL: 128
+bus: 32 of ldr WATCHDOG SCRATCH2: 128
+bus: 32 of str WATCHDOG SCRATCH2: 160
+bus: 32 of set WATCHDOG SCRATCH2: 160
+bus: 32 of ldr RTC CTRL: 128
+bus: 32 of ldr RTC RTC_0: 128
+bus: 32 of ldr ROSC STATUS: 128
+bus: 32 of ldr VREG: 128
+bus: 32 of ldr DMA CH11 READ_ADDR: 64
+bus: 32 of str DMA CH11 READ_ADDR: 64
+bus: 32 of ldr USB RAM: 96
+bus: 32 of str USB RAM: 64
+bus: 32 of ldr USB SIE_STATUS: 64
+bus: 32 of ldr PIO0 FSTAT: 64
+bus: 32 of str PIO0 SM0_SHIFTCTRL: 64
+bus: 32 of ldr SCRATCH2; adds: 160
+bus: 32 of str SCRATCH2; adds; adds; adds: 256
+bus: 32 of str SRAM; adds; adds; adds: 160
+xip: CTRLR0 0x005f0300 SPI_CTRLR0 0x00002022 RX_SAMPLE_DLY 1
+xip: nothing: BAUDR 2 0 cycles (0 of 0), BAUDR 4 0 cycles (0 of 0), BAUDR 6 0 cycles (0 of 0)
+xip: miss 1 word: BAUDR 2 53 cycles (0 of 1), BAUDR 4 97 cycles (0 of 1), BAUDR 6 135 cycles (0 of 1)
+xip: miss 1 word at +4: BAUDR 2 52 cycles (0 of 1), BAUDR 4 94 cycles (0 of 1), BAUDR 6 138 cycles (0 of 1)
+xip: miss 1 byte at +5: BAUDR 2 52 cycles (0 of 1), BAUDR 4 94 cycles (0 of 1), BAUDR 6 138 cycles (0 of 1)
+xip: miss, the word's other bytes: BAUDR 2 58 cycles (3 of 4), BAUDR 4 100 cycles (3 of 4), BAUDR 6 144 cycles (3 of 4)
+xip: miss, the line's other word: BAUDR 2 104 cycles (0 of 2), BAUDR 4 192 cycles (0 of 2), BAUDR 6 276 cycles (0 of 2)
+xip: miss, the line's other word, backward: BAUDR 2 104 cycles (0 of 2), BAUDR 4 190 cycles (0 of 2), BAUDR 6 276 cycles (0 of 2)
+xip: miss, the line's other word, both again: BAUDR 2 108 cycles (2 of 4), BAUDR 4 194 cycles (2 of 4), BAUDR 6 280 cycles (2 of 4)
+xip: miss, 40 adds, the line's other word: BAUDR 2 144 cycles (0 of 2), BAUDR 4 230 cycles (0 of 2), BAUDR 6 308 cycles (0 of 2)
+xip: miss, 400 adds, the line's other word: BAUDR 2 504 cycles (0 of 2), BAUDR 4 590 cycles (0 of 2), BAUDR 6 672 cycles (0 of 2)
+xip: miss, the next line: BAUDR 2 104 cycles (0 of 2), BAUDR 4 190 cycles (0 of 2), BAUDR 6 276 cycles (0 of 2)
+xip: miss, a line 32 bytes on: BAUDR 2 104 cycles (0 of 2), BAUDR 4 190 cycles (0 of 2), BAUDR 6 276 cycles (0 of 2)
+xip: miss ldm of 2 words: BAUDR 2 104 cycles (0 of 2), BAUDR 4 186 cycles (0 of 2), BAUDR 6 276 cycles (0 of 2)
+xip: miss 8 words (4 lines): BAUDR 2 416 cycles (0 of 8), BAUDR 4 766 cycles (0 of 8), BAUDR 6 1104 cycles (0 of 8)
+xip: hit 8 words: BAUDR 2 16 cycles (8 of 8), BAUDR 4 16 cycles (8 of 8), BAUDR 6 16 cycles (8 of 8)
+xip: no-allocate alias, 8 words: BAUDR 2 415 cycles (0 of 8), BAUDR 4 737 cycles (0 of 8), BAUDR 6 1103 cycles (0 of 8)
+xip: no-cache alias, 8 words: BAUDR 2 415 cycles (0 of 8), BAUDR 4 739 cycles (0 of 8), BAUDR 6 1099 cycles (0 of 8)
+xip: no-cache, no-allocate alias, 1 word: BAUDR 2 51 cycles (0 of 1), BAUDR 4 93 cycles (0 of 1), BAUDR 6 137 cycles (0 of 1)
+xip: no-cache, no-allocate alias, 8 words: BAUDR 2 400 cycles (0 of 8), BAUDR 4 738 cycles (0 of 8), BAUDR 6 1056 cycles (0 of 8)
+xip: 2 adds in flash, cold: BAUDR 2 103 cycles (0 of 10), BAUDR 4 189 cycles (0 of 10), BAUDR 6 273 cycles (0 of 10)
+xip: 16 adds in flash, cold: BAUDR 2 467 cycles (0 of 17), BAUDR 4 861 cycles (0 of 17), BAUDR 6 1239 cycles (0 of 17)
+xip: 64 adds in flash, cold: BAUDR 2 1715 cycles (0 of 41), BAUDR 4 3165 cycles (0 of 41), BAUDR 6 4551 cycles (0 of 41)
+xip: 64 adds in flash, warm: BAUDR 2 64 cycles (41 of 41), BAUDR 4 64 cycles (41 of 41), BAUDR 6 64 cycles (41 of 41)
+xip: 128 adds in flash, cold: BAUDR 2 3379 cycles (0 of 73), BAUDR 4 6237 cycles (0 of 73), BAUDR 6 8967 cycles (0 of 73)
+xip: 128 adds in flash, warm: BAUDR 2 128 cycles (73 of 73), BAUDR 4 128 cycles (73 of 73), BAUDR 6 128 cycles (73 of 73)
+xip: 16 of ldr SRAM, adds in flash, cold: BAUDR 2 915 cycles (0 of 25), BAUDR 4 1629 cycles (0 of 25), BAUDR 6 2343 cycles (0 of 25)
+xip: 16 of ldr SRAM, adds in flash, warm: BAUDR 2 48 cycles (25 of 25), BAUDR 4 48 cycles (25 of 25), BAUDR 6 48 cycles (25 of 25)
+xip: 16 of 4 ldr SRAM in flash, cold: BAUDR 2 1779 cycles (0 of 41), BAUDR 4 3165 cycles (0 of 41), BAUDR 6 4551 cycles (0 of 41)
+xip: 16 of 4 ldr SRAM in flash, warm: BAUDR 2 128 cycles (41 of 41), BAUDR 4 128 cycles (41 of 41), BAUDR 6 128 cycles (41 of 41)
+xip: 16 branches 16 bytes on in flash, cold: BAUDR 2 913 cycles (0 of 25), BAUDR 4 1629 cycles (0 of 25), BAUDR 6 2343 cycles (0 of 25)
+xip: 16 branches 16 bytes on in flash, warm: BAUDR 2 48 cycles (25 of 25), BAUDR 4 48 cycles (25 of 25), BAUDR 6 48 cycles (25 of 25)
+words: after word 0: 100000
+words: after word 1: 010000
+words: after word 2: 001000
+words: after word 3: 000100
+stream: BAUDR 2 words at 59 110 161 212 263 309 360 411 462 513 559 610 661 712 763 809
+stream: BAUDR 4 words at 99 195 286 377 468 559 655 746 837 928 1019 1115 1206 1297 1388 1479
+stream: BAUDR 6 words at 144 275 411 542 673 804 935 1071 1202 1333 1464 1595 1731 1862 1993 2124
+both: core 1 idle: 64 loads 148, 64 stores 148
+both: core 1 loads the same bank: 64 loads 151, 64 stores 147
+both: core 1 loads another bank: 64 loads 129, 64 stores 131
+== end

@@ -30,14 +30,14 @@ public sealed class QspiFlash(int size = 2 << 20)
     // Durations of the operations that set BUSY. The defaults for a sector erase and a page program are fitted to a
     // Raspberry Pi Pico, whose pico-sdk flash_range_erase of one sector took 31779 us and flash_range_program of one
     // page 594 us, less the simulator's time for the boot ROM routines around them and the XIP cache misses after them
-    // (121 us and 193 us). The block erases, the chip erase, and the status register write take Winbond's typical times
+    // (134 us and 225 us). The block erases, the chip erase, and the status register write take Winbond's typical times
     // for the W25Q16JV.
 
     /// <summary>How long a 4 KB sector erase keeps BUSY set.</summary>
-    public ulong SectorErasePicoseconds { get; init; } = 31_658_000_000;
+    public ulong SectorErasePicoseconds { get; init; } = 31_645_000_000;
 
     /// <summary>How long a page program keeps BUSY set, whatever its length.</summary>
-    public ulong PageProgramPicoseconds { get; init; } = 401_000_000;
+    public ulong PageProgramPicoseconds { get; init; } = 369_000_000;
 
     const ulong Block32ErasePicoseconds = 120_000_000_000, Block64ErasePicoseconds = 150_000_000_000;
     const ulong ChipErasePicoseconds = 5_000_000_000_000, StatusWritePicoseconds = 10_000_000_000;
@@ -246,6 +246,24 @@ public sealed class Ssi(QspiFlash flash) : IRpDevice
 
     uint FrameFormat => (Control >> 21) & 3;
 
+    /// <summary>The divider of the SSI's clock and the clocks of one word read through the XIP window, by BAUDR, CTRLR0, and
+    /// SPI_CTRLR0: the instruction, the address with its mode bits, the wait cycles, and 32 bits of data, on the lines each
+    /// uses. Without a divider, as before any program sets the SSI up, those of pico-sdk's boot2 for the Pico's flash.</summary>
+    public (uint Divider, uint Clocks) XipTiming
+    {
+        get
+        {
+            const uint boot2Divider = 2, boot2Clocks = 20, wordBits = 32;
+            uint divider = registers[0x14] & 0xFFFE;
+            if (0 == divider) return (boot2Divider, boot2Clocks);
+            uint spiControl = registers[0xF4], lines = 1u << (int)FrameFormat;
+            uint instructionBits = ((spiControl >> 8) & 3) switch { 0 => 0, 1 => 4, 2 => 8, _ => 16u };
+            uint addressBits = ((spiControl >> 2) & 0xF) * 4, waits = (spiControl >> 11) & 0x1F, transferType = spiControl & 3;
+            uint instructionLines = 2 == transferType ? lines : 1, addressLines = 0 == transferType ? 1 : lines;
+            return (divider, instructionBits / instructionLines + addressBits / addressLines + waits + wordBits / lines);
+        }
+    }
+
     void EndAutomaticTransfer()
     {
         if (null == chipSelectOverride) flash.Deselect();
@@ -264,6 +282,8 @@ public sealed class Ssi(QspiFlash flash) : IRpDevice
                 return 0x06 | (0 < receive.Count ? 0x08u : 0);
             case 0x58: return 0x5153_5049;
             case 0x5C: return 0x3430_312A;
+            // SPI_CTRLR0's XIP_CMD reads 0 on a Pico, after boot2 has written 0xA0 to it.
+            case 0xF4: return registers[offset] & 0x00FF_FFFF;
             case >= 0x60 and <= 0xEC:
                 return 0 < receive.Count ? receive.Dequeue() : 0;
             default: return registers[offset];

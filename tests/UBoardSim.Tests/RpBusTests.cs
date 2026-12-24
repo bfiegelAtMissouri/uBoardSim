@@ -16,16 +16,19 @@ public class RpBusTests
 
     static CoreBus Core(Rp2040Chip chip) => new(chip.Bus, 0) { StallsOnFlash = true };
 
-    [Theory(DisplayName = "RP2040: a load or store takes the cycles of its bus: 1 on SIO, 2 on SRAM and AHB, 3 and 4 on the APB, and 6 for an atomic write to a UART")]
+    [Theory(DisplayName = "RP2040: a load or store takes the cycles of its bus: 1 on SIO, 2 on SRAM and AHB, 3 to read the USB RAM, 4 and 5 on the APB, and 7 for an atomic write to a UART")]
     [InlineData(0xD000_0004u, false, 1)]
     [InlineData(0x2000_1000u, false, 2)]
     [InlineData(0x2000_1000u, true, 2)]
     [InlineData(0x5020_0004u, false, 2)]                      // PIO0 FSTAT
-    [InlineData(0x4005_800Cu, false, 3)]                      // WATCHDOG SCRATCH0
-    [InlineData(0x4005_800Cu, true, 4)]
-    [InlineData(0x4005_A00Cu, true, 4)]                       // its atomic set: native to the block
-    [InlineData(0x4003_4024u, true, 4)]                       // UART0 UARTIBRD
-    [InlineData(0x4003_6024u, true, 6)]                       // its atomic set: a read and a write
+    [InlineData(0x5010_0F00u, false, 3)]                      // the USB RAM
+    [InlineData(0x5010_0F00u, true, 2)]
+    [InlineData(0x1800_0028u, false, 4)]                      // SSI SR
+    [InlineData(0x4005_800Cu, false, 4)]                      // WATCHDOG SCRATCH0
+    [InlineData(0x4005_800Cu, true, 5)]
+    [InlineData(0x4005_A00Cu, true, 5)]                       // its atomic set: native to the block
+    [InlineData(0x4003_4024u, true, 5)]                       // UART0 UARTIBRD
+    [InlineData(0x4003_6024u, true, 7)]                       // its atomic set: a read and a write
     public void AccessCycles(uint address, bool write, int cycles)
     {
         var chip = new Rp2040Chip();
@@ -117,7 +120,7 @@ public class RpBusTests
         bus.Read32(FlushRegister);
         Assert.Equal(1000, bus.TakeWaitCycles());
         bus.Read32(0x1000_0000);
-        Assert.Equal(1000 + XipCache.MissCycles, bus.TakeWaitCycles());
+        Assert.Equal(1000 + 50, bus.TakeWaitCycles());        // then a word at the SSI's clock
         cycle += 1000;
         Assert.Equal(3u, bus.Read32(Status));
         bus.Read32(FlushRegister);
@@ -129,6 +132,7 @@ public class RpBusTests
     {
         var chip = new Rp2040Chip();
         var bus = Core(chip);
+        chip.Bus.XipCache.Cycle = null;                       // each word at once
         for (uint i = 0; 64 > i; ++i) chip.Flash.Data[0x100 + i] = (byte)i;
         bus.Write32(0x4000_C000, 0);                          // every block out of reset
         bus.Write32(StreamAddress, 0x1000_0100);

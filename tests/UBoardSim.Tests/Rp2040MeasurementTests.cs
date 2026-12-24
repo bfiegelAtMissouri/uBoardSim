@@ -237,9 +237,10 @@ public class Rp2040MeasurementTests
         Assert.Equal(3u, cache.Read(0x00));
         Assert.Equal(3u, cache.Read(0x08));                   // STAT: FIFO_EMPTY, FLUSH_READY
         Assert.True(cache.Access(0x1000_0000));               // miss, allocates the line
-        Assert.False(cache.Access(0x1000_0004));              // same 8-byte line
-        Assert.True(cache.Access(0x1000_0008));
-        Assert.Equal((1u, 3u), (cache.Read(0x0C), cache.Read(0x10)));
+        Assert.False(cache.Access(0x1000_0002));              // the same word
+        Assert.True(cache.Access(0x1000_0004));               // the line's other word, read by a miss of its own
+        Assert.False(cache.Access(0x1000_0004));
+        Assert.Equal((2u, 4u), (cache.Read(0x0C), cache.Read(0x10)));
         // Non-allocating: looks up but does not fill.
         Assert.False(cache.Access(0x1100_0000));
         Assert.True(cache.Access(0x1100_0010));
@@ -249,7 +250,7 @@ public class Rp2040MeasurementTests
         Assert.False(cache.Access(0x1000_0020));
         // Bypass: neither.
         Assert.True(cache.Access(0x1300_0000));
-        Assert.Equal((3u, 9u), (cache.Read(0x0C), cache.Read(0x10)));
+        Assert.Equal((4u, 10u), (cache.Read(0x0C), cache.Read(0x10)));
         // Two ways a set (1024 sets of 8 bytes, so 8 KB apart), filled at random even when the other way is empty: as
         // on a Pico, after a flush, A, then B of the same set, then A hits about half the time.
         int hits = 0;
@@ -273,30 +274,36 @@ public class Rp2040MeasurementTests
         Assert.Equal((0u, 2u), (cache.Read(0x0C), cache.Read(0x10)));
     }
 
-    [Fact(DisplayName = "RP2040: a core's XIP fetches count once a word, and once more for the word after a branch that ends a word, and stall it on a miss")]
+    [Fact(DisplayName = "RP2040: a core's XIP fetches count once a word, and once more for the word after a conditional branch that ends a word, and stall it for a word of the SSI's on a miss")]
     public void XipFetchesAndStalls()
     {
         var chip = new Rp2040Chip();
         var bus = new CoreBus(chip.Bus, 0) { StallsOnFlash = true };
+        const int wordCycles = 50;
         var cache = chip.Bus.XipCache;
+        chip.LoadFlash(0x106, [0xFB, 0xD1]);                   // bne to 0x100
         bus.Fetch16(0x1000_0100);
         bus.Fetch16(0x1000_0102);                              // the same word
-        bus.Fetch16(0x1000_0104);                              // the next word, same line: a hit
-        Assert.Equal((1u, 2u), (cache.Hits, cache.Accesses));
-        Assert.Equal(XipCache.MissCycles, bus.TakeWaitCycles());
+        bus.Fetch16(0x1000_0104);                              // the next word, same line: another miss
+        Assert.Equal((0u, 2u), (cache.Hits, cache.Accesses));
+        Assert.Equal(2 * wordCycles, bus.TakeWaitCycles());
         Assert.Equal(0, bus.TakeWaitCycles());
         bus.Read8(0x1000_0200);
-        Assert.Equal(XipCache.MissCycles, bus.TakeWaitCycles());
+        Assert.Equal(wordCycles, bus.TakeWaitCycles());
         // Debugger reads through the shared bus count nothing.
         chip.Bus.Read32(0, 0x1000_0300);
         Assert.Equal(3u, cache.Accesses);
-        // A branch in a word's upper halfword: the core has fetched the next word too. In the lower halfword: not.
+        // A conditional branch in a word's upper halfword: the core has fetched the next word too. In the lower halfword, or
+        // for another branch: not.
         bus.Fetch16(0x1000_0106);                              // the word of 0x104: no new access
         bus.Fetch16(0x1000_0100);                              // 0x108, then 0x100
         Assert.Equal(5u, cache.Accesses);
         bus.Fetch16(0x1000_0104);                              // a branch at 0x100 to 0x104: 0x104 alone
         bus.Fetch16(0x1000_0100);                              // a branch at 0x104 to 0x100: 0x100 alone
         Assert.Equal(7u, cache.Accesses);
+        bus.Fetch16(0x1000_0102);
+        bus.Fetch16(0x1000_0200);                              // no conditional branch at 0x102: 0x200 alone
+        Assert.Equal(8u, cache.Accesses);
     }
 
     [Fact(DisplayName = "RP2040: an I2C write to an absent address aborts after the address's 9 SCL periods, then STOPs")]
