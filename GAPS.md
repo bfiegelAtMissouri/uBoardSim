@@ -1810,8 +1810,8 @@ What the simulator's own code still needs, first to last:
 7. Small leftovers for boards on their way: the Arduino Nano ESP32 (S3-25), and D6 and B1 for the classic ESP32 (an ESP32-DevKitC-32E).
 8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
 9. The SAMD21 (P6), checked on the QT Py boards.
-10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
-11. A camera module and microphones (P7).
+10. A camera module and microphones (P7).
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 
