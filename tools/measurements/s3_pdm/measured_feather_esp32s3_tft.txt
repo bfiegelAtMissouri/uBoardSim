@@ -1,0 +1,51 @@
+S3Pdm
+Master clock: rising edges in 1000 us, of MCLK and of BCK
+  transmitter, 48000 Hz, times 256: 12289, 1536, CLKM_CONF 3400000d
+  receiver, 48000 Hz, times 256: 12288, 1536, CLKM_CONF 3400000d
+  transmitter, 44100 Hz, times 256: 11291, 1411, CLKM_CONF 3400000e
+  receiver, 44100 Hz, times 256: 11289, 1411, CLKM_CONF 3400000e
+  transmitter, 16000 Hz, times 384: 6145, 512, CLKM_CONF 3400001a
+  receiver, 16000 Hz, times 384: 6144, 512, CLKM_CONF 3400001a
+  transmitter, 8000 Hz, times 128: 1024, 256, CLKM_CONF 3400009c
+  receiver, 8000 Hz, times 128: 1024, 256, CLKM_CONF 3400009c
+PDM transmitter, a constant sample: clocks in 2000 us, and ones per 10000 clocks at the clock's rise
+  high-pass 0, 0: 4445, 5001
+  high-pass 0, 4096: 4445, 5293
+  high-pass 0, 16384: 4445, 6179
+  high-pass 0, 32767: 4445, 7361
+  high-pass 0, -4096: 4445, 4704
+  high-pass 0, -16384: 4445, 3820
+  high-pass 0, -32768: 4444, 2639
+  high-pass 1, 0: 4444, 5000
+  high-pass 1, 4096: 4445, 4965
+  high-pass 1, 16384: 4445, 4854
+  high-pass 1, 32767: 4445, 4704
+  high-pass 1, -4096: 4445, 5037
+  high-pass 1, -16384: 4445, 5147
+  high-pass 1, -32768: 4445, 5293
+  8000 Hz, 16384: 2105, 6180; TX_CONF 310b224, CONF1 4f3de380, PCM2PDM 2aa8005 37783c0, CLKM 34000013 40200
+  48000 Hz, 16384: 13334, 6180; TX_CONF 310b224, CONF1 4f3de380, PCM2PDM 2aa8005 37783c0, CLKM 34000003 40200
+PDM transmitter, 0: the first levels of the clock and of the data, in ticks of 80 MHz
+  clock: +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22 +14 -22
+  data: -72 +72 -72 +72 -72 +72 -36 +36 -72 +36 -36 +72 -72 +72 -72 +72 -36 +36 -72 +36 -36 +72 -72 +72
+PDM receiver, a constant line: the first samples, and a later range
+  8S, line low, mono: 0 -6595 -32768 -29199 -32156 -30203 -31348 -30704 -31063 -30865 -30973 -30915; then -30935 to -30935
+    clocks in 2000 us 2048; RX_CONF 309404, CONF1 2f3de380, TDM 2
+  8S, line low, stereo: 0 0 -6595 -6595 -32768 -32768 -29199 -29199 -32156 -32156 -30203 -30203; then -30935 to -30935
+    clocks in 2000 us 2048; RX_CONF 309404, CONF1 2f3de380, TDM 3
+  8S, line high, mono: 0 41 -30273 -31424 -31314 -30577 -31188 -30764 -31046 -30865 -30978 -30910; then -30935 to -30935
+    clocks in 2000 us 2048; RX_CONF 309404, CONF1 2f3de380, TDM 2
+  8S, line high, stereo: 0 0 41 41 -30273 -30273 -31424 -31424 -31314 -31314 -30577 -30577; then -30935 to -30935
+    clocks in 2000 us 2048; RX_CONF 309404, CONF1 2f3de380, TDM 3
+  16S, line low, mono: 0 -6872 -32768 -29145 -32173 -30197 -31349 -30704 -31063 -30865 -30973 -30915; then -30935 to -30935
+    clocks in 2000 us 4096; RX_CONF 709404, CONF1 2f3de380, TDM 2
+  16S, line low, stereo: 0 0 -6872 -6872 -32768 -32768 -29145 -29145 -32173 -32173 -30197 -30197; then -30935 to -30935
+    clocks in 2000 us 4096; RX_CONF 709404, CONF1 2f3de380, TDM 3
+  16S, line high, mono: 0 318 -30145 -31478 -31297 -30583 -31186 -30763 -31047 -30865 -30978 -30909; then -30935 to -30935
+    clocks in 2000 us 4096; RX_CONF 709404, CONF1 2f3de380, TDM 2
+  16S, line high, stereo: 0 0 318 318 -30145 -30145 -31478 -31478 -31297 -31297 -30583 -30583; then -30935 to -30935
+    clocks in 2000 us 4096; RX_CONF 709404, CONF1 2f3de380, TDM 3
+PDM receiver, its data the clock itself, and inverted: samples in stereo
+  clock: 0 0 41 -6595 -30273 -32768 -31424 -29199 -31314 -32156 -30577 -30203; then -30935 to -30935
+  inverted: 0 0 -6595 41 -32768 -30273 -29199 -31424 -32156 -31314 -30203 -30577; then -30935 to -30935
+end

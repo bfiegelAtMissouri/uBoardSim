@@ -1928,7 +1928,7 @@ repository.
   are reported as WS2812 bits, which is how a NeoPixel reads them) and receivers (recording a pin's levels as
   symbols), SPI2 and SPI3 as masters (each transaction takes its time at SPI_CLOCK's rate, and its chip selects, clock, and one, two, or four data lines are on their pins as measured, `tools/measurements/s3_spi`) and as full-duplex slaves, I2C0 and I2C1 as masters (the command list, the
   FIFOs, and the bus time from the SCL timing registers), I2S0 and I2S1 as masters (standard, TDM, and PDM modes, with
-  PCM samples on the memory side), TWAI (CAN 2.0 at the frame level: bit-rate timing, acknowledgment, error counters,
+  PCM samples on the memory side, and their lines and master clock on the pins), TWAI (CAN 2.0 at the frame level: bit-rate timing, acknowledgment, error counters,
   bus-off, and the acceptance filter), the LCD and camera controller (i80 transactions, RGB frames, and camera
   frames through DMA), the SD/MMC host with its internal DMA (`SdCard` is the card), the LED PWM controller
   (`Ledc.Output` gives the frequency and duty cycle on a pin), the sigma-delta modulator (bits on its pins, at the chip's density), the two motor control PWM
@@ -2756,6 +2756,7 @@ Built with Arduino-ESP32 3.3.12 (ESP-IDF 5.5.5), a DLC32 beeped in phases 2 and 
 | `Esp32S3TimerTests` | An ESP32-S3's timer group and system timer printing what a Feather ESP32-S3 TFT printed (tools/measurements/s3_timers, with `UBOARDSIM_FEATHER_TIMERS_SKETCH` and `UBOARDSIM_FEATHER_TIMERS_MORE_SKETCH`) |
 | `Esp32S3RmtPcntTests` | The RMT's group clock, dividers, receive filter, and carrier and the pulse counter's glitch filter of an ESP32-S3 printing what a Feather ESP32-S3 TFT printed (tools/measurements/s3_rmt_pcnt, with `UBOARDSIM_FEATHER_RMT_PCNT_SKETCH` and `UBOARDSIM_FEATHER_RMT_MORE_SKETCH`; skipped without them) |
 | `Esp32S3PwmFaultTests` | An ESP32-S3's MCPWM carrier and fault handler printing what a Feather ESP32-S3 TFT printed (tools/measurements/s3_pwm_faults, with `UBOARDSIM_FEATHER_PWM_FAULTS_SKETCH`; skipped without it) |
+| `Esp32S3PdmTests` | An ESP32-S3's I2S master clock, PDM clock, density of ones by sample, high-pass filter, slots on one line and two, and received samples by density, against what a real Feather printed (skipped unless `UBOARDSIM_ESP32S3_ROM_ELF` names the ROM and `UBOARDSIM_FEATHER_PDM_SKETCHES` the folder with the built sketches of tools/measurements/s3_pdm) |
 | `Esp32S3EngineTimeTests` | An ESP32-S3's SHA, AES, RSA, and memory-to-memory DMA taking the times a Feather ESP32-S3 TFT printed (tools/measurements/s3_engine_times, with `UBOARDSIM_FEATHER_ENGINES_SKETCH`), and `analogRead` its time (s3_analog_times, with `UBOARDSIM_FEATHER_ANALOG_SKETCH`); and a copy of a list of buffers with its interrupts |
 | `Esp32S3ClockGateTests` | An ESP32-S3's registers and timers without their clocks, and its timers while a core is stalled, printing what a Feather ESP32-S3 TFT printed (tools/measurements/s3_clock_gates, with `UBOARDSIM_FEATHER_CLOCK_SKETCHES`) |
 | `Esp32S3UsbTests` | An ESP32-S3's USB Serial/JTAG controller printing what a Feather ESP32-S3 TFT printed (tools/measurements/s3_usb, with `UBOARDSIM_FEATHER_USB_SKETCH`): packet times, lost bytes, a closed port, and received packets |

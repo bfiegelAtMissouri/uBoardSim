@@ -153,7 +153,7 @@ public sealed class Esp32S3Peripherals
     public readonly I2s[] I2s = [new(), new()];
 
     // soc/gpio_sig_map.h: I2SnO_BCK, I2SnO_WS, I2SnO_SD, I2SnI_BCK, I2SnI_WS, and I2SnI_SD.
-    static readonly I2sSignals[] I2sSignals = [new(22, 24, 25, 26, 27, 25), new(28, 29, 30, 31, 32, 30)];
+    static readonly I2sSignals[] I2sSignals = [new(22, 24, 25, 26, 27, 25, 23, 128), new(28, 29, 30, 31, 32, 30, 21)];
     /// <summary>The sigma-delta modulator, whose channels are GPIO_SD0_OUT_IDX (93) and on.</summary>
     public readonly SigmaDelta SigmaDelta = new(93, Esp32S3ResetValues.SigmaDelta);
     public readonly Mcpwm[] Mcpwm = [new(0), new(1)];
@@ -356,6 +356,7 @@ public sealed class Esp32S3Peripherals
                 Rmt.Edge(Gpio, pin, level);
                 foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
                 foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
+                foreach (var i2s in I2s) i2s.PinChanged(Gpio, pin);
             }
             Rtc.PinChanged();
         };
@@ -539,6 +540,7 @@ public sealed class Esp32S3Peripherals
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
         Gpio.Deliver();
+        foreach (var i2s in I2s) i2s.Settle();
         Pcnt.PassFiltered(Gpio);
         Rmt.EndIdleFrames();
     }

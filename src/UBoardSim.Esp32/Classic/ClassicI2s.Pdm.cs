@@ -3,6 +3,8 @@
 // Reference: ESP32 Technical Reference Manual section 22.4.7 (I2S PDM); fields from ESP-IDF soc/esp32/register/soc/i2s_reg.h, and
 // the clocks and the order of the channels from ESP-IDF v5.1's i2s_pdm.c and I2S guide.
 
+using UBoardSim.Esp32.Peripherals;
+
 namespace UBoardSim.Esp32.Classic;
 
 /// <summary>
@@ -30,23 +32,8 @@ public sealed partial class ClassicI2s
     bool SendsPdm => IsI2s0 && TransmitPdm == (ram.Read(0xB4) & TransmitPdm);
     bool ReceivesPdm => IsI2s0 && ReceivePdm == (ram.Read(0xB4) & ReceivePdm);
 
-    /// <summary>One channel's modulator: the sample before this one and this one, and the last two bits' errors.</summary>
-    struct Modulator
-    {
-        public double From, To;
-        double error, errorBefore;
-
-        public bool Next(double part)
-        {
-            double wanted = From + (To - From) * part - 2 * error + errorBefore;
-            bool bit = 0 <= wanted;
-            (errorBefore, error) = (error, Math.Clamp((bit ? 1 : -1) - wanted, -2, 2));
-            return bit;
-        }
-    }
-
     // The transmitter: the time since the clock's last edge, the part of the sample's time that has passed, and the lines.
-    Modulator leftModulator, rightModulator;
+    PdmModulator leftModulator, rightModulator;
     double pdmTicks, pdmPart;
     bool pdmClock, pdmData;
 

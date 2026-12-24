@@ -8,8 +8,8 @@ namespace UBoardSim.Esp32.Peripherals;
 /// from its GDMA OUT channel and reports each frame through <see cref="FrameSent"/>; the receiver takes samples from
 /// <see cref="ReceiveSample"/> and writes them to its GDMA IN channel, ending a DMA frame every RX_EOF_NUM bytes. In
 /// the PDM modes the memory side holds PCM samples, as with the converters enabled, and the frames are reported or
-/// supplied as PCM. In the standard and TDM modes the bit clock, word select, and data are on the pins (I2s.Lines.cs);
-/// the PDM modes' lines and MCLK are not, and slave mode moves no frames.
+/// supplied as PCM. The bit clock, word select, and data are on the pins (I2s.Lines.cs), as are the PDM modes' lines and
+/// the master clock (I2s.Pdm.cs). Slave mode moves no frames.
 /// </summary>
 public sealed partial class I2s : EspDevice
 {
@@ -42,6 +42,9 @@ public sealed partial class I2s : EspDevice
     /// <summary>Hands received bytes to the bound GDMA IN channel, with the EOF interval in bytes.</summary>
     public Action<byte[], int>? PushRx { get; set; }
 
+    /// <summary>Called as the receiver or its FIFO is reset: the bytes towards the EOF count from 0 again.</summary>
+    public Action? ReceiverReset { get; set; }
+
     /// <summary>A transmitted frame: one sample per slot (TDM_TOT_CHAN_NUM + 1 slots).</summary>
     public Action<int[]>? FrameSent { get; set; }
 
@@ -67,6 +70,9 @@ public sealed partial class I2s : EspDevice
         txStarved = false;
         (tx, rx) = (new(), new());
         sent = [];
+        waiting.Clear();
+        BeginPdm(false);
+        BeginPdm(true);
     }
 
     public override ulong? NextDeadline
@@ -130,7 +136,7 @@ public sealed partial class I2s : EspDevice
     /// PLL_F160M; 1 and 3 are taken as 160 MHz). CLKM_DIV_CONF holds the fraction as Z (bits 0 to 8), Y (9 to 17), X
     /// (18 to 26), and YN1 (27), the form ESP-IDF's i2s_ll_tx_set_mclk writes.
     /// </summary>
-    double BitClock(uint clkm, uint clkmDiv, uint conf1)
+    double MasterClock(uint clkm, uint clkmDiv)
     {
         uint conf = registers.Read(clkm);
         if (0 == (conf & (1u << 26))) return 0;
@@ -146,9 +152,10 @@ public sealed partial class I2s : EspDevice
             fraction = (yn1 ? denominator - z : z) / denominator;
         }
         double divider = integer + fraction;
-        if (0 == divider) return 0;
-        return source / divider / (((registers.Read(conf1) >> 7) & 0x3F) + 1);
+        return 0 == divider ? 0 : source / divider;
     }
+
+    double BitClock(uint clkm, uint clkmDiv, uint conf1) => MasterClock(clkm, clkmDiv) / (((registers.Read(conf1) >> 7) & 0x3F) + 1);
 
     public override uint Read(uint offset)
     {
@@ -173,6 +180,7 @@ public sealed partial class I2s : EspDevice
                 // UPDATE latches the configuration at once; RESET clears the half.
                 registers.Write(offset, value & ~(UpdateBit | ResetBit | 1u << 1));
                 if (0 != (value & ResetBit)) rxFramesOwed = 0;
+                if (0 != (value & (ResetBit | 1u << 1))) ReceiverReset?.Invoke();
                 break;
             case TxConf:
                 registers.Write(offset, value & ~(UpdateBit | ResetBit | 1u << 1));
@@ -227,7 +235,7 @@ public sealed partial class I2s : EspDevice
     /// <summary>
     /// Sends frames from memory. Samples are signed integers of the data width, little-endian unless BIG_ENDIAN is set.
     /// In mono mode with CHAN_EQUAL each frame's one sample goes to every enabled slot; a slot with no data sends
-    /// SINGLE_DATA. When the DMA has no more data the frames carry SINGLE_DATA and TX_DONE is raised; with STOP_EN the
+    /// SINGLE_DATA. In the PDM modes a frame is a 16-bit sample, or two. When the DMA has no more data the frames carry SINGLE_DATA and TX_DONE is raised; with STOP_EN the
     /// transmitter then stops.
     /// </summary>
     void Transmit(int frames)
@@ -237,6 +245,12 @@ public sealed partial class I2s : EspDevice
         int slots = TxSlots, bits = TxDataBits, bytes = BytesPerSample(bits);
         bool mono = 0 != (conf & MonoBit);
         var active = ActiveSlots(tdm, slots, mono);
+        if (IsPdm(false))
+        {
+            // A sample is 16 bits, and with BITS_MOD at 32 bits a word holds both slots', the first in its low half.
+            active = 16 < bits ? [0, 1] : [0];
+            (bits, bytes) = (16, 2);
+        }
         int frameBytes = active.Length * bytes;
         byte[] data = 0 < frameBytes ? PullTx?.Invoke(frames * frameBytes) ?? [] : [];
         int single = (int)registers.Read(SingleData);

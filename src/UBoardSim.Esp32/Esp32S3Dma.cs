@@ -218,6 +218,7 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             {
                 if (gdma.InFor(trigger) is { } input) ScatterStream(input, data, eofEvery, ref sinceEof);
             };
+            Peripherals.I2s[n].ReceiverReset = () => sinceEof = 0;
         }
     }
 
