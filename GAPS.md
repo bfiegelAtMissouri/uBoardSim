@@ -1588,7 +1588,9 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   real time, and the example program with six I2C boards at real time on average: 30 s of it take 30 s, its seconds between
   50% (reading the sensors and redrawing the display) and 280%. In the app's window, drawn without a graphics processor, the same program runs at 75 to 80%: drawing
   takes the rest. The window runs a design that is behind again as soon as it has handled its input (`RunLoop`) and makes up
-  to a second of lag up. On a Windows computer the program ran at 39% before that (18 to 80%); not measured there since.
+  to a second of lag up. On a Windows laptop (Intel Core
+  Ultra 7 255H) the program ran at 39% before that (18 to 80%) and at 98% since: a simulated second takes 0.92 s to compute, so a
+  slower computer falls behind.
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,
@@ -1775,7 +1777,7 @@ accuracy or appearance.
 What the simulator's own code still needs, first to last:
 
 1. The circuit solver: a voltage that no real circuit could have is shown as unknown, not as a number.
-2. Speed (B2): the Xtensa cores' code translated to .NET code, once the figures from a student's Windows computer are in.
+2. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
 3. The RP2040: its boot ROM downloaded as the other chips' are, tools/measurements/rp_core once more on the Pico, then what is left of
    the other RP entries.
 4. The ESP32-S3: the TWAI, the LCD and camera controller, the SD/MMC host, then the other S3 entries.
