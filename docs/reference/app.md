@@ -173,7 +173,8 @@ black lead's (type or choose any part pin; the black lead starts on the board's 
 current through a resistor (from lead 1 to lead 2), an LED or diode (from A to K), or a transistor's collector without
 opening the circuit, as a clamp meter does. Three times a second it shows the average over the simulation's time since the last reading, so a PWM
 output reads as its average, as on a real meter, with the value now and the least and greatest values since the leads
-were placed. Resistance is not measured.
+were placed. It shows "unknown" on a net where the solver found no voltage (GAPS.md, N1), as the status bar does under the mouse.
+Resistance is not measured.
 
 ## The browser version
 

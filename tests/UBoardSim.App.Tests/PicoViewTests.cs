@@ -45,6 +45,28 @@ public class PicoViewTests
         Assert.Null(view.Board);
     });
 
+    [Fact(DisplayName = "App: a design asks for the boot ROM of each kind of board it has, once, and takes the RP2040's from Raspberry Pi's ELF file")]
+    public void MissingFirmware() => Gui.Run(window =>
+    {
+        var view = window.View;
+        view.Firmware = new FirmwareStore(NewFolder(), "");
+        var project = new UBoardSim.Circuit.Project();
+        foreach (var (id, type) in new[] { ("uno", "arduino-uno-r3"), ("p1", PicoParts.Pico), ("p2", PicoParts.Pico), ("p3", PicoParts.Pico2),
+                     ("x", EspParts.XiaoEsp32C3), ("n", EspParts.NanoEsp32) })
+        {
+            project.Parts.Add(new UBoardSim.Circuit.PartInstance { Id = id, Type = type, X = 0, Y = 0 });
+        }
+        view.Show(project, "boards", null);
+        Assert.Equal([PicoBoard.Rp2040Rom, PicoBoard.Rp2350Rom, FirmwareStore.Esp32C3Rom, FirmwareStore.Esp32S3Rom], view.MissingFirmware());
+
+        string? elf = Environment.GetEnvironmentVariable("UBOARDSIM_RP2040_ROM_ELF");
+        Assert.SkipUnless(File.Exists(elf), "UBOARDSIM_RP2040_ROM_ELF does not name b2.elf.");
+        Directory.CreateDirectory(view.Firmware.Folder);
+        File.Copy(elf!, Path.Combine(view.Firmware.Folder, PicoBoard.Rp2040Rom.Name));
+        Assert.DoesNotContain(PicoBoard.Rp2040Rom, view.MissingFirmware());
+        Assert.True(PicoView.IsRom(PicoModel.Pico, PicoView.LoadStoredRom(view.Firmware, PicoModel.Pico)!));
+    });
+
     [Fact(DisplayName = "App: the Pico 2 window runs hello_serial and blink, shows the LED, keeps its ROM for the next window, and drives a GPIO from outside")]
     public void RunsPico2()
     {

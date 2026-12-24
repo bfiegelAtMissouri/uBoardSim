@@ -3,6 +3,7 @@
 
 using UBoardSim.Arm;
 using UBoardSim.Core.Debugging;
+using UBoardSim.Esp32;
 using UBoardSim.Esp32.Firmware;
 using UBoardSim.Rp2040;
 using UBoardSim.Rp2040.Peripherals;
@@ -44,6 +45,14 @@ public sealed class PicoBoard
     /// (about 0.3 V).</summary>
     public const double UsbPoweredVsys = 4.7;
 
+    /// <summary>The RP2040's boot ROM as an ELF file, release b2 of pico-bootrom-rp2040 (the version in the B2 chips).</summary>
+    public static readonly FirmwareFile Rp2040Rom = new(
+        "rp2040_rom_b2.elf",
+        "the RP2040 boot ROM (Raspberry Pi pico-bootrom-rp2040 b2)",
+        new Uri("https://github.com/raspberrypi/pico-bootrom-rp2040/releases/download/b2/b2.elf"),
+        null,
+        "3a3c4c617d83bc9b910a6fa7bfdffa11ce26ff89370271d861507be821cc49aa");
+
     /// <summary>The RP2350's boot ROM, release A4 of pico-bootrom-rp2350 (the version in the A4 chips).</summary>
     public static readonly FirmwareFile Rp2350Rom = new(
         "rp2350_rom_a4.bin",
@@ -54,6 +63,13 @@ public sealed class PicoBoard
 
     /// <summary>The name under which the firmware folder keeps an RP2040 boot ROM chosen by the user.</summary>
     public const string Rp2040RomName = "rp2040_rom.bin";
+
+    /// <summary>The published boot ROM of a board's chip.</summary>
+    public static FirmwareFile RomFile(PicoModel model) => PicoModel.Pico == model ? Rp2040Rom : Rp2350Rom;
+
+    /// <summary>The ROM's contents from its published file: the RP2040's is an ELF file with one segment at address 0.</summary>
+    public static byte[] RomImage(PicoModel model, byte[] file) =>
+        PicoModel.Pico == model ? ElfImage.Parse(file).Segments.First(segment => 0 == segment.PhysicalAddress && 0 < segment.Data.Length).Data : file;
 
     public PicoModel Model { get; }
 

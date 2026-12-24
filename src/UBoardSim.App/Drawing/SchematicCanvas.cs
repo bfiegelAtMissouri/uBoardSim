@@ -353,7 +353,7 @@ public sealed class SchematicCanvas : Control, ICustomHitTest
                 string text = $"{pin}: net {layout?.NetName(pin.Value) ?? "(not connected)"}";
                 if (null != Run)
                 {
-                    text += string.Create(CultureInfo.InvariantCulture, $", {Run.Volts(pin.Value):0.00} V");
+                    text += $", {Run.VoltsText(pin.Value)}";
                 }
                 Status?.Invoke(text);
             }

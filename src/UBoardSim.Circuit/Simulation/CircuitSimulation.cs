@@ -494,13 +494,15 @@ public sealed partial class CircuitSimulation
 
     private void ReportNotConverged(IReadOnlyList<Node> nodes)
     {
-        string nets = string.Join("; ", nodes.Take(3).Select(node => node.Name));
+        // Where the tries agree in the end, the voltages are as good as known.
+        if (!nodes.Any(node => node.Unknown)) return;
+        string nets = string.Join("; ", nodes.Where(node => node.Unknown).Take(3).Select(node => node.Name));
         if (unsettledNets.Add(nets))
         {
             string at = Time.ToString("0.000", CultureInfo.InvariantCulture);
             solverWarnings.Add(
                 $"At {at} s the op-amps, transistors, or diodes on the nets {nets} found no consistent state in " +
-                $"{ElectricalNetwork.MaxIterations} tries, so the voltages there may be wrong. A circuit whose parts " +
+                $"{ElectricalNetwork.MaxIterations} tries, so the voltages there are unknown, and the parts on them keep the last known ones. A circuit whose parts " +
                 "switch each other back and forth instantly (with no resistor or capacitor to slow them) does this.");
         }
     }
@@ -554,6 +556,14 @@ public sealed partial class CircuitSimulation
             return false;
         }
         return true;
+    }
+
+    /// <summary>Whether the circuit has no known voltage at a pin now (<see cref="SolverWarnings"/>); <see cref="Volts"/> then
+    /// gives the last known one.</summary>
+    public bool IsUnknown(PinRef pin)
+    {
+        var node = NodeOf(pin);
+        return !directPins.ContainsKey(node) && node.Unknown;
     }
 
     /// <summary>A pin's voltage: its net's node, or for a net outside the network, what the board pin drives

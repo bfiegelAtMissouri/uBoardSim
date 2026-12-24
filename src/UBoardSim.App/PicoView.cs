@@ -269,11 +269,11 @@ public sealed class PicoView : UserControl
 
     private byte[]? LoadStoredRom(PicoModel model) => LoadStoredRom(store, model);
 
-    /// <summary>The board's boot ROM from <paramref name="store"/>: for the Pico 2 the downloaded release, else the
-    /// image chosen in the Pico window; null if there is none.</summary>
+    /// <summary>The board's boot ROM from <paramref name="store"/>: the downloaded release, else the image chosen in the Pico
+    /// window; null if there is none.</summary>
     public static byte[]? LoadStoredRom(FirmwareStore store, PicoModel model)
     {
-        if (PicoModel.Pico2 == model && store.TryLoad(PicoBoard.Rp2350Rom) is { } official) return official;
+        if (store.TryLoad(PicoBoard.RomFile(model)) is { } official) return PicoBoard.RomImage(model, official);
         try
         {
             string path = ChosenRomPath(store, model);
@@ -315,13 +315,10 @@ public sealed class PicoView : UserControl
     private void UpdateFirmwarePanel()
     {
         firmwarePanel.IsVisible = null == rom;
-        downloadButton.IsVisible = PicoModel.Pico2 == Model;
         runButton.IsEnabled = null != rom && null != program;
         if (null != rom) return;
-        firmwareText.Text = PicoModel.Pico2 == Model
-            ? $"To run, uBoardSim needs {PicoBoard.Rp2350Rom.Description}, which it downloads once from {PicoBoard.Rp2350Rom.Source.Host} and keeps in {store.Folder}."
-            : "To run, uBoardSim needs the RP2040's boot ROM, a 16 KB file. Build it from Raspberry Pi's pico-bootrom-rp2040 "
-              + $"or read it from a Pico, and choose the file; uBoardSim keeps it in {store.Folder}.";
+        var file = PicoBoard.RomFile(Model);
+        firmwareText.Text = $"To run, uBoardSim needs {file.Description}, which it downloads once from {file.Source.Host} and keeps in {store.Folder}.";
     }
 
     private async Task DownloadRom()
@@ -330,8 +327,12 @@ public sealed class PicoView : UserControl
         try
         {
             using var client = new System.Net.Http.HttpClient();
-            firmwareText.Text = "Downloading " + PicoBoard.Rp2350Rom.Description + "...";
-            rom = await store.GetAsync(PicoBoard.Rp2350Rom, client);
+            var model = Model;
+            var file = PicoBoard.RomFile(model);
+            firmwareText.Text = "Downloading " + file.Description + "...";
+            byte[] image = PicoBoard.RomImage(model, await store.GetAsync(file, client));
+            if (model != Model) return; // the other board was chosen meanwhile
+            rom = image;
             UpdateFirmwarePanel();
             Status(null == program ? "The ROM is ready. Load a UF2 file." : "The ROM is ready. Press Run.");
         }

@@ -17,6 +17,10 @@ beside it.
 
 ![The meter reading the current through a resistor that a PWM output drives](images/meter.png)
 
+**Unknown** means that the simulator finds no voltage there that fits all the parts, and Messages names the nets. It happens in
+circuits whose parts switch each other back and forth with nothing to slow them, which on a bench would oscillate or settle by the
+parts' own delays. A capacitor or a resistor in the loop, as a real design would have, usually gives it an answer.
+
 ## The logic analyzer
 
 The **Logic analyzer** tab records pins over time.

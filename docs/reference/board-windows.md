@@ -157,10 +157,10 @@ start and stop the board, Reset restarts the chip with the program still in flas
 while it is pressed (pico-sdk programs can read it; held through a reset, it starts the boot ROM's USB mode, which is
 not modeled).
 
-- Boot ROM: neither ROM ships with the app. The Pico 2's (`bootrom-combined.bin` from the A4 release of
-  raspberrypi/pico-bootrom-rp2350) is downloaded on first use, checked against its SHA-256 digest, and kept in the
-  firmware cache folder. The Pico's 16 KB ROM has no published file to download: Choose ROM file takes one built from
-  raspberrypi/pico-bootrom-rp2040 or read from a board, and keeps it in the same folder. A chosen file must be the
+- Boot ROM: neither ROM ships with the app. The Pico's (`b2.elf` from the b2 release of raspberrypi/pico-bootrom-rp2040, the
+  version in the chips sold now) and the Pico 2's (`bootrom-combined.bin` from the A4 release of raspberrypi/pico-bootrom-rp2350)
+  are downloaded on first use, checked against their SHA-256 digests, and kept in the firmware cache folder. Without a connection,
+  Choose ROM file takes one built from the source or read from a board, and keeps it in the same folder. A chosen file must be the
   chip's ROM size and start with the ROM's "Mu" marker and the chip's number.
 - Pins: the board's 40 header pins in their places, with each GPIO's level and whether the chip drives it (out) or
   reads it (in). A click on a GPIO drives it high from outside, the next low, and the next not at all; a pin the chip

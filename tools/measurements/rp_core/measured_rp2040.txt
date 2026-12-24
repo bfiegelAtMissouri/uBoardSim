@@ -1,44 +1,43 @@
-Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, one repetition of the output of an earlier build of rp_core.bin, in which core 1 polled a word of SRAM
-during all the tests and held some of core 0's accesses up by a cycle or two, and in which core 1 had left its FIFO full:
+Raspberry Pi Pico (RP2040 B1), pico-sdk 2.3.1, one repetition of the output of rp_core.bin:
 
 RP core, clk_sys 125000000 Hz
-pend: one, barrier: 20 38 62
-pend: one, nops: 20 38 114
-pend: two, barrier: 20 38 56 74 97
-pend: two, nops: 20 38 56 74 149
+pend: one, barrier: 20 36 59
+pend: one, nops: 20 36 111
+pend: two, barrier: 20 36 53 69 92
+pend: two, nops: 20 36 53 69 144
 pend: GPIO 6's edge, nops: 22 41 113
 pend: GPIO 6's edge again, nops: 22 41 113
 span: nothing: 2
 span: 8 nops: 10
 span: 4 ldr SYST_CVR: 10
 span: ldr SYST_CVR, str it: 6
-span: 4 str SRAM: 11
+span: 4 str SRAM: 10
 span: 4 str a clear NVIC_ISPR: 10
 span: dsb: 5
 span: isb: 5
 span: dsb, isb: 8
-span: str SRAM, dsb, isb: 11
+span: str SRAM, dsb, isb: 10
 span: str NVIC_ISPR, dsb, isb: 10
 span: blx the handler: 28, in the handler 16
 span: svc the handler: 50, in the handler 16
-span: svc the handler, 8 nops: 60, in the handler 18
+span: svc the handler, 8 nops: 58, in the handler 16
 systick: nop: 16 16 16 16 16 16
 systick: adds: 16 16 16 16 16 16
-systick: ldr: 16 16 16 16 17 17
-systick: str: 16 16 16 16 17 16
-systick: ldm of 4, subs: 17 16 16 16 16 16
-systick: b: 16 16 16 17 17 16
+systick: ldr: 16 16 16 16 16 16
+systick: str: 16 16 16 16 16 16
+systick: ldm of 4, subs: 16 16 16 16 16 16
+systick: b: 16 16 16 16 16 16
 systick: wfi: 17 17 17 17 17 17
 gpio: synchronized, after 0 to 7 nops: 0 0 1 1 1 1 1 1
 gpio: bypassed, after 0 to 7 nops: 1 1 1 1 1 1 1 1
-fifo: status before, an empty read, status after, status cleared: 0x0 0x20040ff4 0x8 0x0
-fifo: words until full, status: 0 0x0 0x4
-shared: SRAM bank 0, core 1 idle: 147 145 146 147
-shared: SRAM bank 0, core 1 the same bank: 147 147 145 147
-shared: SRAM bank 0, core 1 bank 1: 132 138 130 131
+fifo: status before, an empty read, status after, status cleared: 0x2 0x10007351 0xa 0x2
+fifo: words until full, status: 8 0x0 0x4
+shared: SRAM bank 0, core 1 idle: 130 130 130 130
+shared: SRAM bank 0, core 1 the same bank: 146 146 145 147
+shared: SRAM bank 0, core 1 bank 1: 133 132 137 130
 shared: SYSCFG, core 1 idle: 258 258 258 258
-shared: SYSCFG, core 1 the same: 384 382 382 382
-shared: PIO0 FSTAT, core 1 the same: 131 130 131 130
+shared: SYSCFG, core 1 the same: 384 383 382 384
+shared: PIO0 FSTAT, core 1 the same: 131 131 131 131
 shared: SIO GPIO_IN, core 1 the same: 66 66 66 66
 narrow: WATCHDOG SCRATCH2, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234
 narrow: PWM slice 7's CC, byte 0x5A at +0 and +1, halfword 0x1234 at +0 and +2: 0x5a5a5a5a 0x5a5a5a5a 0x12341234 0x12341234

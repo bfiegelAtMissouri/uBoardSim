@@ -1194,18 +1194,24 @@ public partial class MainView : UserControl
         }
     }
 
-    /// <summary>The firmware the design's ESP32-S3 boards need that is not on this computer yet: the ESP32-S3's mask
-    /// ROM, and CircuitPython for a board whose program is CircuitPython code.</summary>
-    private List<FirmwareFile> MissingS3Firmware()
+    /// <summary>The firmware the design's boards need that is not on this computer yet: their chips' boot ROMs, and CircuitPython
+    /// for a board whose program is CircuitPython code.</summary>
+    public IReadOnlyList<FirmwareFile> MissingFirmware()
     {
         var missing = new List<FirmwareFile>();
         foreach (var part in Canvas.Project.Parts)
         {
-            if (!EspParts.HasEsp32S3(part.Type))
+            if (PicoParts.IsPico(part.Type))
+            {
+                var model = PicoParts.Model(part.Type);
+                if (!missing.Contains(PicoBoard.RomFile(model)) && null == PicoView.LoadStoredRom(Firmware, model)) missing.Add(PicoBoard.RomFile(model));
+                continue;
+            }
+            if (!EspParts.IsEsp(part.Type))
             {
                 continue;
             }
-            var needed = new List<FirmwareFile> { FirmwareStore.Esp32S3Rom };
+            var needed = new List<FirmwareFile> { EspParts.HasEsp32S3(part.Type) ? FirmwareStore.Esp32S3Rom : FirmwareStore.Esp32C3Rom };
             if (EspParts.FeatherLayout(part.Type) is { } layout && null != part.Program && CircuitSimulation.IsCircuitPythonCode(part.Program))
             {
                 needed.Add(CircuitSimulation.CircuitPythonFor(layout));
@@ -1217,8 +1223,8 @@ public partial class MainView : UserControl
 
     private bool downloadingFirmware;
 
-    /// <summary>Downloads the firmware files the ESP32-S3 boards need, then runs the design.</summary>
-    private async void DownloadS3Firmware(List<FirmwareFile> missing)
+    /// <summary>Downloads the firmware files the design's boards need, then runs the design.</summary>
+    private async void DownloadFirmware(IReadOnlyList<FirmwareFile> missing)
     {
         if (downloadingFirmware)
         {
@@ -1238,7 +1244,7 @@ public partial class MainView : UserControl
         catch (Exception exception) when (exception is System.Net.Http.HttpRequestException or InvalidDataException
             or IOException or TaskCanceledException)
         {
-            Message($"The ESP32-S3 board's firmware could not be downloaded: {exception.Message}");
+            Message($"The boards' firmware could not be downloaded: {exception.Message}");
             BottomTabs.SelectedIndex = 1;
             return;
         }
@@ -1254,9 +1260,9 @@ public partial class MainView : UserControl
     {
         CrashLog.Note($"run, {Canvas.Project.Parts.Count} parts and {Canvas.Project.Wires.Count} wires");
         Stop();
-        if (MissingS3Firmware() is { Count: > 0 } missing)
+        if (MissingFirmware() is { Count: > 0 } missing)
         {
-            DownloadS3Firmware(missing);
+            DownloadFirmware(missing);
             return;
         }
         CircuitSimulation simulation;

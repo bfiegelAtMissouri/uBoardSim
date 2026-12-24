@@ -1335,7 +1335,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         }
         if (null != Run)
         {
-            text += $": {Run.Volts(pin.Value):0.00} V";
+            text += $": {Run.VoltsText(pin.Value)}";
             if (Run.Part<MotorState>(pin.Value.Part) is { } motor)
             {
                 text += $"   motor {motor.Rpm:0} RPM, {motor.Milliamps:0.0} mA";

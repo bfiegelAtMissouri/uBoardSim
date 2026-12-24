@@ -13,8 +13,11 @@ public sealed class Node(int index, string name)
     /// <summary>The voltage of a supply net (5 V, GND), or null for a solved node.</summary>
     public double? FixedVolts { get; internal set; }
 
-    /// <summary>The node's voltage after the last solve.</summary>
+    /// <summary>The node's voltage after the last solve; the last one known while it is <see cref="Unknown"/>.</summary>
     public double Volts { get; internal set; }
+
+    /// <summary>Whether the last solve found no voltage for the node (<see cref="ElectricalNetwork.NotConverged"/>).</summary>
+    public bool Unknown { get; internal set; }
 
     internal readonly List<Element> Elements = [];
 
@@ -431,6 +434,12 @@ public sealed class ElectricalNetwork
         public readonly double[] Current = new double[nodes.Length];
         public readonly double[] Volts = new double[nodes.Length];
         public readonly double[] Before = new double[nodes.Length];
+
+        /// <summary>The least and greatest voltages of the later tries of a solve that has not found an answer.</summary>
+        public readonly double[] Least = new double[nodes.Length], Greatest = new double[nodes.Length];
+
+        /// <summary>Whether a node is <see cref="Node.Unknown"/>.</summary>
+        public bool Unknown;
         public bool Dirty;
     }
 
@@ -788,6 +797,15 @@ public sealed class ElectricalNetwork
             for (int i = 0; n > i; ++i)
             {
                 members[i].Volts = island.Volts[i];
+                if (WatchedTry == iteration)
+                {
+                    island.Least[i] = island.Greatest[i] = island.Volts[i];
+                }
+                else if (WatchedTry < iteration)
+                {
+                    island.Least[i] = Math.Min(island.Least[i], island.Volts[i]);
+                    island.Greatest[i] = Math.Max(island.Greatest[i], island.Volts[i]);
+                }
             }
             bool consistent = true;
             foreach (var amp in island.OpAmps)
@@ -852,6 +870,21 @@ public sealed class ElectricalNetwork
                 break;
             }
         }
+        if (!converged || island.Unknown)
+        {
+            // A node on which the tries agree has its voltage. The others keep the last one known: the tries' voltages can be
+            // thousands of volts from anything the circuit could have.
+            island.Unknown = false;
+            for (int i = 0; n > i; ++i)
+            {
+                members[i].Unknown = !converged && AgreedVolts < island.Greatest[i] - island.Least[i];
+                if (members[i].Unknown)
+                {
+                    members[i].Volts = island.Before[i];
+                    island.Unknown = true;
+                }
+            }
+        }
         if (!converged)
         {
             NotConverged?.Invoke(members);
@@ -884,11 +917,18 @@ public sealed class ElectricalNetwork
     }
 
     /// <summary>How many times a solve may move its op-amps, transistors, regulators, and diodes to new regions before it gives
-    /// up and keeps its last try.</summary>
+    /// up.</summary>
     public const int MaxIterations = 30;
 
+    /// <summary>The try from which a solve's voltages are compared, to tell the nodes that have a voltage from those that do not
+    /// when it gives up: the parts that can settle have by then.</summary>
+    private const int WatchedTry = MaxIterations / 2;
+
+    /// <summary>Tries that differ by no more than this agree on a node's voltage.</summary>
+    private const double AgreedVolts = 0.01;
+
     /// <summary>Raised with an island's nodes when its op-amps, transistors, regulators, and diodes found no regions that agree
-    /// with the voltages in <see cref="MaxIterations"/> tries: the island keeps its last try, which may be wrong.</summary>
+    /// with the voltages in <see cref="MaxIterations"/> tries. The nodes on which the tries differ are then <see cref="Node.Unknown"/>.</summary>
     public event Action<IReadOnlyList<Node>>? NotConverged;
 
     /// <summary>A capacitor whose current is below this has finished charging.</summary>

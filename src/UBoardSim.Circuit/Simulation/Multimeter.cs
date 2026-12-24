@@ -13,18 +13,23 @@ public sealed class Multimeter : IDisposable
 {
     private readonly Func<double> value;
     private readonly Func<double> clock;
+    private readonly Func<bool> unknown;
     private readonly Action[] unsubscribe;
     private double last, lastTime, sum, since;
     private double minimum = double.PositiveInfinity, maximum = double.NegativeInfinity;
 
-    internal Multimeter(Func<double> value, Func<double> clock, Func<Action, Action[]> watch)
+    internal Multimeter(Func<double> value, Func<double> clock, Func<bool> unknown, Func<Action, Action[]> watch)
     {
         this.value = value;
         this.clock = clock;
+        this.unknown = unknown;
         last = value();
         lastTime = since = clock();
         unsubscribe = watch(Changed);
     }
+
+    /// <summary>Whether a lead is on a net whose voltage is unknown now (<see cref="CircuitSimulation.IsUnknown"/>).</summary>
+    public bool Unknown => unknown();
 
     /// <summary>The quantity now.</summary>
     public double Instant => value();

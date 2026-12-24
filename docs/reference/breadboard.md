@@ -55,8 +55,8 @@ The Pico (RP2040) and Pico 2 (RP2350A, its Arm or RISC-V cores) have 40 legs in 
 pinouts name them (GP0 to GP22, GP26 to GP28, RUN, ADC_VREF, 3V3, 3V3_EN, VSYS, VBUS, AGND, and the GND pins, which
 are joined). Program > Load program gives one a UF2 file, built for the pico or pico2 board (with the Arduino-Pico
 core or the Pico SDK); a design records its path as it does a HEX file's. A
-board runs with its boot ROM, the same image the Pico window fetches or is given (Boards > Raspberry Pi Pico and Pico
-2); without it the board does nothing and the Messages say so. The board is powered from USB: 3V3 is 3.3 V, VBUS 5 V,
+board runs with its boot ROM, the same image the Pico window uses (Boards > Raspberry Pi Pico and Pico 2), which Run downloads the
+first time. The board is powered from USB: 3V3 is 3.3 V, VBUS 5 V,
 VSYS 4.7 V, and ADC_VREF 3.3 V through the board's 200 Ω. A header pin that something is wired to drives its net as
 its pad does, an output through 0.5 V over its drive strength (125 Ω at the default 4 mA: the datasheet's VOL of at
 most 0.5 V at that current), a pull-up or pull-down through 65 kΩ (50 to 80 kΩ in the datasheet), and both pulls as a

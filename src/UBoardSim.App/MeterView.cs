@@ -158,6 +158,12 @@ public sealed class MeterView : UserControl
             }
         }
         if (null == meter) return;
+        if (meter.Unknown)
+        {
+            readingText.Text = "unknown";
+            detailText.Text = "The simulator finds no voltage here that fits all the parts; see Messages.";
+            return;
+        }
         string unit = Current ? "A" : "V";
         double average = meter.Read();
         var (minimum, maximum) = meter.Range;

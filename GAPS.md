@@ -1465,9 +1465,9 @@ The microcontroller furthest behind in time runs next, until it passes the next 
 
 - **N1. Circuits the solver cannot settle.** Op-amps, transistors, and diodes are piecewise models; the solver moves
   each to the region its voltages call for and solves again, up to 30 times. Parts that switch each other back and
-  forth instantly (an op-amp whose output turns on a transistor that pulls down its own + input) never agree; the
-  solver keeps its last try, which can be far off (that example leaves -4090 V on the + input), and Messages names
-  the nets. Real parts settle such a loop by their delays or oscillate; the models have no delays (C19, C27).
+  forth instantly (an op-amp whose output turns on a transistor that pulls down its own + input) never agree. The nets
+  on which the later tries differ then read "unknown" on the meter and in the status bar, Messages names them, and the parts on
+  them keep the last known voltage; the rest of the circuit has its voltages. Real parts settle such a loop by their delays or oscillate; the models have no delays (C19, C27).
 - **N2. Board families are wired in by hand.** `CircuitSimulation` adds Arduino and bare AVR chips (through
   `BoardKinds`), Picos, and ESP32 boards each by its own method (`AddBoard`, `AddPico`, `AddEsp`), so another family
   means another method and more references in `UBoardSim.Circuit`. A small interface that a family implements would
@@ -1776,20 +1776,19 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. The circuit solver: a voltage that no real circuit could have is shown as unknown, not as a number.
-2. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
-3. The RP2040: its boot ROM downloaded as the other chips' are, tools/measurements/rp_core once more on the Pico, then what is left of
-   the other RP entries.
-4. The ESP32-S3: the TWAI, the LCD and camera controller, the SD/MMC host, then the other S3 entries.
-5. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-6. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the
+1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
+2. The RP2040: its exception and shared-SRAM times compared with the Pico's (tools/measurements/rp_core/measured_rp2040.txt), then
+   what is left of the other RP entries.
+3. The ESP32-S3: the TWAI, the LCD and camera controller, the SD/MMC host, then the other S3 entries.
+4. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
+5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the
    SD/MMC host), then the other ESP32 entries.
-7. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-8. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
+6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+7. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
    when a lab circuit or another board family meets them.
-9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-10. The SAMD21 (P6), checked on the QT Py boards.
-11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+9. The SAMD21 (P6), checked on the QT Py boards.
+10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

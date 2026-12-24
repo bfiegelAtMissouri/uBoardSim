@@ -43,14 +43,8 @@ the browser, with nothing to download. That is the easiest way to use them on a 
 
 ## The first run of some boards
 
-Real boards have a small program built into the chip, the boot ROM, and uBoardSim runs the same one. It downloads what it may
-download once, so be online the first time you use:
-
-- **A Feather or a Nano ESP32.** Run the design, and the download starts by itself.
-- **A XIAO ESP32C3 or a Pico 2.** Open the board's window in the **Boards** menu, press its download button, and then use the board
-  in designs too.
-- **A Pico.** Raspberry Pi does not offer its boot ROM as a file uBoardSim can use directly. The Pico's window in the **Boards** menu
-  says how to get one, and asks for it.
+Real boards have a small program built into the chip, the boot ROM, and uBoardSim runs the same one. Be online the first time you run a
+design with a Feather, a Nano ESP32, a XIAO ESP32C3, a Pico, or a Pico 2: the download starts by itself, and later runs work offline.
 
 An Arduino Uno, Mega, Nano, or Nano Every needs no download.
 

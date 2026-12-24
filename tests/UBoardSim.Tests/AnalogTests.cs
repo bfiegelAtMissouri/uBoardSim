@@ -231,7 +231,18 @@ public class AnalogTests
         simulation.RunMilliseconds(5);
         var warning = Assert.Single(simulation.SolverWarnings);
         Assert.Contains("u1.1IN+", warning);
-        Assert.Contains("may be wrong", warning);
+        Assert.Contains("unknown", warning);
+        // The op-amp's + input and what its output drives have no voltage; the divider on its - input has.
+        foreach (string pin in new[] { "u1.1IN+", "u1.1OUT" })
+        {
+            Assert.True(simulation.IsUnknown(PinRef.Parse(pin)), pin);
+            Assert.InRange(V(simulation, pin), -0.5, 5.5);
+        }
+        Assert.False(simulation.IsUnknown(PinRef.Parse("u1.1IN-")));
+        Assert.Equal(2.5, V(simulation, "u1.1IN-"), 2);
+        Assert.DoesNotContain("u1.1IN-", warning);
+        using var meter = simulation.CreateVoltmeter(PinRef.Parse("u1.1IN+"), PinRef.Parse("supply.-"));
+        Assert.True(meter.Unknown);
 
         var settled = new Design()
             .Part("supply", "dc-supply", ("volts", 12))

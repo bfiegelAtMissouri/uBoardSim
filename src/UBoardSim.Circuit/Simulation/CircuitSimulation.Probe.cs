@@ -61,7 +61,7 @@ public sealed partial class CircuitSimulation
     /// <summary>A voltmeter from <paramref name="black"/> to <paramref name="red"/>: the red lead's voltage less the
     /// black lead's.</summary>
     public Multimeter CreateVoltmeter(PinRef red, PinRef black) =>
-        new(() => Volts(red) - Volts(black), () => Time, changed => [Watch(red, changed), Watch(black, changed)]);
+        new(() => Volts(red) - Volts(black), () => Time, () => IsUnknown(red) || IsUnknown(black), changed => [Watch(red, changed), Watch(black, changed)]);
 
     /// <summary>A meter of the current through a resistor (from its lead 1 to lead 2), an LED or diode (from A to K),
     /// or a transistor's collector, in amperes, as a clamp meter reads it without opening the circuit; null for
@@ -70,7 +70,7 @@ public sealed partial class CircuitSimulation
     {
         if (!currentElements.TryGetValue(partId, out var element)) return null;
         var (first, second) = element.Leads;
-        return new Multimeter(element.Amps, () => Time, changed => [Watch(first, changed), Watch(second, changed)]);
+        return new Multimeter(element.Amps, () => Time, () => IsUnknown(first) || IsUnknown(second), changed => [Watch(first, changed), Watch(second, changed)]);
     }
 
     /// <summary>The parts whose current a meter reads (<see cref="CreateAmmeter"/>), in the project's order.</summary>

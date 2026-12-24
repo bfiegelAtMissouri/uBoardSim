@@ -44,6 +44,10 @@ public sealed class RunState(CircuitSimulation simulation)
 
     public double Volts(PinRef pin) => Simulation.Volts(pin);
 
+    /// <summary>A pin's voltage for the status line.</summary>
+    public string VoltsText(PinRef pin) => Simulation.IsUnknown(pin) ? "unknown voltage (see Messages)"
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Volts(pin):0.00} V");
+
     public Keypad? Keypad(string id) => Behavior<Keypad>(id);
 
     public PotentiometerState? Potentiometer(string id) => Behavior<PotentiometerState>(id);
