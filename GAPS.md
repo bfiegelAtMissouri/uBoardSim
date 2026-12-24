@@ -1069,7 +1069,8 @@ measurement; the others follow from the manual and the headers.
   - B1 low at a reset starts the ROM's download mode, but nothing sends it a program; GPIO45's strapping role is not modeled.
   - The boards Arduino's support article describes, whose RGB LED has green and blue swapped, are not modeled.
 - **S3-26. Bluetooth LE.** `BleController` stands in for Espressif's controller. Phones reach a board through the
-  computer's own Bluetooth (`BluetoothGateway`), which on Windows has not been run. What it asks of Windows has
+  computer's own Bluetooth (`BluetoothGateway`), which on a Windows 11 PC gave a phone a CircuitPython program's service: reads, notifications, a write, and
+  advertising again after it left; pairing was not tried there. What it asks of Windows has
   (`tools/windows_bluetooth_check`, on a Windows 11 PC): every service tried was allowed but Generic Access, Generic Attribute, and
   Device Information; a phone read, wrote, and was notified; it saw the computer's name; and advertising was reported Aborted
   without an error before it started. Left there: one board at a time; the
@@ -1789,8 +1790,8 @@ What the simulator's own code still needs, first to last:
 
 What needs a person, another computer, or a decision:
 
-- The Windows version on a Windows computer as students have: Bluetooth LE (S3-26; tools/windows_bluetooth_check first), and
-  the Feather's speed with the six boards (B2). Then a real phone with it, with the Mac's Bluetooth, and with a radio board.
+- The Windows version on a Windows computer as students have: the Feather's speed with the six boards (B2). A real phone with the
+  Mac's Bluetooth, and with a radio board (S3-26).
 - The first Feather labs: what the lab handouts show when they are written.
 
 - The PMSA003I's failed messages with the sensor on a supply of its own.

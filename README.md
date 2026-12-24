@@ -549,7 +549,8 @@ Battery, Current Time, and HID), which the Messages name. The computer connects 
 services, so the program sees one short connection; a program that does not advertise again after it is started again.
 Pairing is between the phone and the computer, and between the computer and the board without a passkey. On a Mac, macOS asks once
 whether uBoardSim may use Bluetooth. This was tried on a Mac with a real Feather in a phone's place, with Arduino and
-CircuitPython; the Windows version builds but has not been run. Some computers' Bluetooth cannot offer services at all, which the
+CircuitPython, and on a Windows 11 PC with a phone and a CircuitPython program: finding the service, reading, notifications,
+writing, leaving, and advertising again. Some computers' Bluetooth cannot offer services at all, which the
 Messages say; `tools/windows_bluetooth_check` is a small program that finds out. The browser version has no Bluetooth.
 
 **Radio board** (Bluetooth radio board): an ESP32-S3 or ESP32-C3 board on USB, such as another Feather, is the radio of the
