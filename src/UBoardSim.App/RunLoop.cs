@@ -68,8 +68,10 @@ public sealed class RunLoop
         // A browser draws the page only between the program's turns, which its own timer keeps apart.
         if (!behind || !timer.IsEnabled || OperatingSystem.IsBrowser()) return;
         turnPosted = true;
-        // Posted from another thread, after this turn's job has ended.
-        ThreadPool.QueueUserWorkItem(_ => Dispatcher.UIThread.Post(() =>
+        // Posted from another thread, after this turn's job has ended. That thread must not ask for Dispatcher.UIThread itself: in a
+        // test, whose window may be gone by then, it would become the user-interface thread.
+        var dispatcher = Dispatcher.UIThread;
+        ThreadPool.QueueUserWorkItem(_ => dispatcher.Post(() =>
         {
             turnPosted = false;
             Turn();
