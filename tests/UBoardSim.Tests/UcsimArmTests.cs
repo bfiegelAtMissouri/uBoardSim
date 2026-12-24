@@ -143,7 +143,7 @@ public class UcsimArmTests
                 bx   lr
         """);
         Assert.Equal(RunOutcome.Stopped, processor.Run(100_000));
-        Assert.InRange(Register(processor, "r2"), 600, 601); // 25,000 times 3 cycles
+        Assert.InRange(Register(processor, "r2"), 600, 602); // 25,000 times 3 cycles, and the first reads of the loop from flash
         Assert.InRange(processor.Cycles, 75_000, 75_700);
     }
 
