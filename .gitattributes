@@ -1,0 +1,2 @@
+# The tests compare files byte for byte, and some hold CR LF: Git changes no line endings, also on Windows.
+* -text

@@ -167,7 +167,8 @@ public static class Gui
             }
         }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
-    /// <summary>The most turns that running designs take in one <see cref="Settle"/>.</summary>
+    /// <summary>The most turns that running designs take in one <see cref="Settle"/>, and after it until the next: Avalonia's mouse
+    /// and keyboard methods for tests (MouseUp, KeyPressQwerty) run all the jobs that wait too.</summary>
     public const int SettleTurns = 4;
 
     /// <summary>Runs queued work (layout, posted calls) and renders a frame. A running design takes a few turns at most, so that the
@@ -186,7 +187,7 @@ public static class Gui
         }
         finally
         {
-            RunLoop.TurnsLeft = null;
+            RunLoop.TurnsLeft = SettleTurns;
         }
     }
 
