@@ -46,6 +46,10 @@ public sealed partial class I2c : EspDevice
     const uint TimeOut = 1u << 8, TransStarted = 1u << 9, ArbitrationLost = 1u << 5, ReceiveOverflow = 1u << 2, Stretched = 1u << 16, StateTimeOut = 1u << 13;
     // BYTE_TRANS_DONE, which the classic ESP32 calls MASTER_TRAN_COMP, and MST_TXFIFO_UDF and START_DETECT, which it lacks.
     readonly uint ByteDone = 1u << 4, TransmitEmpty = 1u << 6, StartDetected = 1u << 15;
+    // The slave's BYTE_TRANS_DONE, which the classic ESP32 calls SLAVE_TRAN_COMP, and the classic ESP32's RX_REC_FULL and TX_SEND_EMPTY.
+    const uint SlaveByteDone = 1u << 4, ManyReceived = 1u << 11, ManySent = 1u << 12;
+    // The interrupts that the chip has.
+    readonly uint interrupts = ~0u;
     // Command opcodes (bits 11 to 13), in the ESP32-S3's numbering.
     const uint OpRestart = 6, OpWrite = 1, OpRead = 3, OpStop = 2, OpEnd = 4;
     // The ESP32-S2's opcodes, in the S3's numbering.
@@ -136,7 +140,12 @@ public sealed partial class I2c : EspDevice
     {
         this.olderLayout = olderLayout;
         this.apbOnly = apbOnly;
-        if (apbOnly) (ByteDone, TransmitEmpty, StartDetected) = (1u << 6, 0, 0);
+        if (apbOnly)
+        {
+            (ByteDone, TransmitEmpty, StartDetected, interrupts) = (1u << 6, 0, 0, 0x1FFF);
+            // One memory holds what the classic ESP32 sends and what it receives (its TRM's section 21.3.2).
+            receiveRam = transmitRam;
+        }
         Commands = olderLayout ? 16 : 8;
         command = new uint[Commands];
     }
@@ -172,7 +181,7 @@ public sealed partial class I2c : EspDevice
         Array.Clear(command);
         transmit.Clear();
         receive.Clear();
-        transmitRead = receiveRead = 0;
+        transmitRead = receiveRead = receivedCount = sentCount = 0;
         addressed.Clear();
         sequence = null;
         busBusy = stateTimedOut = timedOut = arbitrationLost = stopDue = false;
@@ -190,12 +199,13 @@ public sealed partial class I2c : EspDevice
     }
 
     // RXFIFO_WM (bit 0) rises with as many bytes as FIFO_CONF's bits 0 to 4 say, and TXFIFO_WM (bit 1) with fewer than bits 5 to 9; both
-    // stay until the program clears them with the FIFOs back within the thresholds.
+    // stay until the program clears them with the FIFOs back within the thresholds. The classic ESP32's RXFIFO_FULL takes one byte more
+    // (its TRM's register 21.7).
     void RefreshWatermarks()
     {
-        if (olderLayout) return;
+        if (olderLayout && !apbOnly) return;
         uint thresholds = registers.Read(0x18);
-        if (0 < receive.Count && receive.Count >= (thresholds & 0x1F)) interruptRaw |= 1;
+        if (0 < receive.Count && receive.Count >= (thresholds & 0x1F) + (apbOnly ? 1 : 0)) interruptRaw |= 1;
         if (transmit.Count < (thresholds >> 5 & 0x1F)) interruptRaw |= 2;
     }
 
@@ -204,7 +214,7 @@ public sealed partial class I2c : EspDevice
         get
         {
             RefreshWatermarks();
-            return interruptRaw;
+            return interruptRaw & interrupts;
         }
     }
 
@@ -217,7 +227,7 @@ public sealed partial class I2c : EspDevice
     {
         // SR: RESP_REC (bit 0, clear for an acknowledge), BUS_BUSY (bit 4), RXFIFO_CNT (bits 8 to 13), TXFIFO_CNT (bits
         // 18 to 23). STRETCH_CAUSE (bits 14 and 15) is 3 until there is one. SLAVE_RW (bit 1) and SLAVE_ADDRESSED (bit 5).
-        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : stretchCause << 14) | (slaveReads ? 2u : 0) | (slaveAddressed ? 1u << 5 : 0) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy && !startAfterStop : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
+        0x08 => (nacked ? 1u : 0u) | (olderLayout ? 0 : stretchCause << 14) | (slaveReads ? 2u : 0) | (slaveAddressed ? 1u << 5 : 0) | (arbitrationLost ? 1u << 3 : 0) | ((OnLines ? busBusy && (olderLayout || !startAfterStop) : Active) ? 1u << 4 : 0) | mainState << 24 | sclState << 28 | ((uint)receive.Count & 0x3F) << 8 | ((uint)transmit.Count & 0x3F) << 18,
         // FIFO_ST: the places in the FIFOs where the next byte is read from and written to.
         0x14 => receiveRead & 0x1F | (receiveRead + (uint)receive.Count & 0x1F) << 5 | (transmitRead & 0x1F) << 10 | (transmitRead + (uint)transmit.Count & 0x1F) << 15,
         0x1C => 0 < receive.Count ? TakeReceived() : 0u,
@@ -227,6 +237,7 @@ public sealed partial class I2c : EspDevice
         >= 0x58 when LastCommand >= offset => command[(offset - 0x58) / 4],
         >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout => transmitRam[(offset - TransmitRam) / 4],
         >= ReceiveRam and < ReceiveRam + 4 * RamBytes when !olderLayout => receiveRam[(offset - ReceiveRam) / 4],
+        >= TransmitRam and < TransmitRam + 4 * RamBytes when apbOnly => transmitRam[(offset - TransmitRam) / 4],
         _ => registers.Read(offset),
     };
 
@@ -251,7 +262,7 @@ public sealed partial class I2c : EspDevice
                     SclOut = SdaOut = true;
                     LinesChanged?.Invoke(0);
                 }
-                if (0 != (value & (1u << 11))) stretchSettings = registers.Read(StretchRegister);
+                if (!olderLayout && 0 != (value & (1u << 11))) stretchSettings = registers.Read(StretchRegister);
                 if (0 == (value & (1u << 5))) break;
                 if (IsSlave) interruptRaw |= TransStarted;
                 else Start();
@@ -263,11 +274,13 @@ public sealed partial class I2c : EspDevice
                 {
                     transmit.Clear();
                     transmitRead = 0;
+                    sentCount = 0;
                 }
                 if (0 != (value & (1u << 12)))
                 {
                     receive.Clear();
                     receiveRead = 0;
+                    receivedCount = 0;
                 }
                 registers.Write(offset, value & ~(3u << 12));
                 break;
@@ -280,7 +293,7 @@ public sealed partial class I2c : EspDevice
                 registers.Write(offset, value & ~(1u << 11));
                 if (0 != (value & (1u << 11))) LetGo();
                 break;
-            case >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout: transmitRam[(offset - TransmitRam) / 4] = (byte)value; break;
+            case >= TransmitRam and < TransmitRam + 4 * RamBytes when !olderLayout || apbOnly: transmitRam[(offset - TransmitRam) / 4] = (byte)value; break;
             case 0x24: interruptRaw &= ~value; break;
             case BusClear when OnLines && !olderLayout:
                 if (0 != (value & 1) && 0 == (registers.Read(offset) & 1) && null == sequence)
@@ -298,10 +311,23 @@ public sealed partial class I2c : EspDevice
         return WriteEffect.None;
     }
 
+    // The bytes received and sent since the last RX_REC_FULL and TX_SEND_EMPTY.
+    uint receivedCount, sentCount;
+
+    /// <summary>Counts a byte toward an interrupt that the classic ESP32 raises each time FIFO_CONF's NONFIFO_RX_THRES (bits 14 to 19) or
+    /// NONFIFO_TX_THRES (bits 20 to 25) of them have passed.</summary>
+    void CountByte(ref uint count, int thresholdBit, uint interrupt)
+    {
+        if (!apbOnly || ++count < (registers.Read(0x18) >> thresholdBit & 0x3F)) return;
+        count = 0;
+        interruptRaw |= interrupt;
+    }
+
     void Receive(byte value)
     {
         receiveRam[(receiveRead + receive.Count) % RamBytes] = value;
         receive.Enqueue(value);
+        CountByte(ref receivedCount, 14, ManyReceived);
     }
 
     uint TakeReceived()
@@ -315,6 +341,7 @@ public sealed partial class I2c : EspDevice
         if (0 == transmit.Count) return 0;
         ++transmitRead;
         byte value = transmit.Dequeue();
+        CountByte(ref sentCount, 20, ManySent);
         RefreshWatermarks();
         return value;
     }
@@ -662,12 +689,9 @@ public sealed partial class I2c : EspDevice
             ulong end = now + ticks;
             if (null == sequence)
             {
-                // The classic ESP32's slave mode is not modeled.
-                if (!olderLayout)
-                {
-                    FollowLines();
-                    SlaveUntil(end);
-                }
+                // The classic ESP32's GPIO matrix tells of each edge.
+                if (!olderLayout) FollowLines();
+                SlaveUntil(end);
                 now = end;
                 return;
             }

@@ -191,6 +191,7 @@ public sealed class Esp32S2Peripherals
             : ((Gpio.PinConfig[pin] >> 7) & 7) switch { 4 => false, 5 => true, _ => null };
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
         Systimer.OnPll = () => 1 == ClockSource;
+        Rmt.ApbTicksPerReferenceTick = () => (long)(ApbHz / 1_000_000);
         clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
         // LEDC's nonzero reset values (ESP-IDF soc/esp32s2/register/soc/ledc_reg.h): each channel's CONF1 DUTY_INC,

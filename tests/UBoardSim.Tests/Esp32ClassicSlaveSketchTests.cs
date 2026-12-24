@@ -88,4 +88,25 @@ public class Esp32ClassicSlaveSketchTests
         Assert.Equal(Enumerable.Range(4, 1000).Select(n => (n % 2, (byte)(n / 4))), ramp.Select(sent => (sent.Dac, sent.Code)));
         Assert.Equal(1 / 40e3, (ramp[^1].At - ramp[0].At) / 999, 1e-8);
     }
+
+    [Fact(DisplayName = "ESP32: Arduino's RMT driver receives an infrared remote's frame that another channel sends, and a carrier's pulses")]
+    public void Rmt()
+    {
+        string[] lines = Lines("RMT");
+        Assert.Equal(2, lines.Length);
+        // The frame's pulses last 67.98 ms.
+        Assert.Matches("^RMT: 34 symbols, 0 wrong, code 20DF10EF, sent in 68[0-9]{3} us$", lines[0]);
+        // 560 us of a carrier of 38 kHz, 8 or 9 us high of 26.
+        Assert.Equal("RMT carrier: 22 pulses, the second 9 us high and 18 us low", lines[1]);
+    }
+
+    [Fact(DisplayName = "ESP32: Arduino's Wire as a slave takes what Wire1 writes and sends what waits in its buffer, in more bytes than the FIFO holds")]
+    public void I2c() => Assert.Equal(
+        [
+            "I2C: slave 1, master 1", "I2C address 41: 2", "I2C address 42: 0", "I2C address 43: 2",
+            "I2C write: 0, 6 bytes, \"Hello.\"",
+            "I2C write: 0, 67 bytes, \"This sentence is longer than the I2C controller's FIFO of 32 bytes.\"",
+            "I2C read: 3 bytes, \"Hi.\", requests 1",
+            "I2C read: 56 bytes, \"An answer that is longer than the FIFO of 32 bytes, too.\", requests 2",
+        ], Lines("I2C"));
 }

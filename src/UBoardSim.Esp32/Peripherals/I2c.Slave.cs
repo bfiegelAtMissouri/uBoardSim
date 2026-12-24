@@ -13,6 +13,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// acknowledged a byte. With an empty FIFO the first byte out is the address byte, still in the shift register, and the others are
 /// 0xFF. With SLAVE_SCL_STRETCH_EN the slave holds SCL low once it is addressed for reading, when it has nothing to send, when the
 /// receive FIFO is full, and, with SLAVE_BYTE_ACK_CTL_EN, before each acknowledgment, until the program sets SLAVE_SCL_STRETCH_CLR.
+/// The classic ESP32's slave (its TRM's chapter 21) has no stretching and no general call; the rest is taken to be the same.
 /// </summary>
 public sealed partial class I2c
 {
@@ -22,7 +23,8 @@ public sealed partial class I2c
     const int RamBytes = 32;
 
     // The FIFOs' memory, which FIFO_CONF's FIFO_ADDR_CFG_EN lets a master address.
-    readonly byte[] transmitRam = new byte[RamBytes], receiveRam = new byte[RamBytes];
+    readonly byte[] transmitRam = new byte[RamBytes];
+    readonly byte[] receiveRam = new byte[RamBytes];
 
     // What SCL_STRETCH_CONF was at the last CONF_UPGATE.
     uint stretchSettings;
@@ -38,7 +40,7 @@ public sealed partial class I2c
     ulong? releaseAt;
 
     /// <summary>Whether the controller follows the lines as a slave.</summary>
-    public bool IsSlave => OnLines && !olderLayout && 0 == (registers.Read(0x04) & 1u << 4);
+    public bool IsSlave => OnLines && 0 == (registers.Read(0x04) & 1u << 4);
 
     bool Stretches => 0 != (stretchSettings & 1u << 10);
 
@@ -126,17 +128,17 @@ public sealed partial class I2c
         switch (mainState)
         {
             case MainAckAddress:
-                interruptRaw |= ByteDone;
+                interruptRaw |= SlaveByteDone;
                 slaveAddressed = matched;
                 break;
             case MainSendAck:
-                interruptRaw |= ByteDone;
+                interruptRaw |= SlaveByteDone;
                 if (sda) interruptRaw |= Nack;
                 else nacked = true;
                 acknowledged = !sda;
                 break;
             case MainWaitAck:
-                interruptRaw |= ByteDone;
+                interruptRaw |= SlaveByteDone;
                 // RESP_REC is 1 for a slave whose byte was acknowledged.
                 nacked = acknowledged = !sda;
                 if (sda) interruptRaw |= Nack;
@@ -261,7 +263,7 @@ public sealed partial class I2c
             if (0 == (own & 1u << 31)) matched = same;
             else if (reads) matched = same && tenBitsMatched;
             else firstMatched = same;
-            matched |= general && 0 != (registers.Read(0x04) & 1u << 14);
+            matched |= general && !olderLayout && 0 != (registers.Read(0x04) & 1u << 14);
         }
         if (matched && slaveReads) LoadShift();
         DriveSda(!matched && !firstMatched);
@@ -278,6 +280,7 @@ public sealed partial class I2c
                 return;
             }
             receiveRam[ramPlace++ % RamBytes] = shift;
+            if (olderLayout) return;
         }
         if (RamBytes > receive.Count) Receive(shift);
         else interruptRaw |= ReceiveOverflow;

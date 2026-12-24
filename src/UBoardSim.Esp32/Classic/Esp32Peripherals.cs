@@ -272,6 +272,8 @@ public sealed class Esp32Peripherals
             if (Gpio.Watched(scl)) Gpio.Report(scl, age);
             if (Gpio.Watched(sda)) Gpio.Report(sda, age);
         };
+        Gpio.ListenOn(scl, _ => i2c.FollowLines(Gpio.EdgeAge), unrouted: true);
+        Gpio.ListenOn(sda, _ => i2c.FollowLines(Gpio.EdgeAge), unrouted: true);
     }
 
     /// <summary>Gives the peripherals' output signals their levels in the GPIO matrix, and the UARTs and I2C controllers their input
@@ -300,8 +302,15 @@ public sealed class Esp32Peripherals
         for (int n = 0; 8 > n; ++n)
         {
             int channel = n;
-            Gpio.ConnectSignal(SignalRmt0 + n, () => Rmt.OutputLevel(channel), () => Rmt.TicksToEdge(channel));
+            Gpio.ConnectSignal(SignalRmt0 + n, () => Rmt.OutputLevel(channel));
+            Gpio.ListenOn(OlderRmt.RxSignal0 + n, level => Rmt.InputChanged(channel, level, Gpio.EdgeAge * ApbHz));
         }
+        Rmt.LineWatched = channel => Gpio.Watched(SignalRmt0 + channel);
+        Rmt.LineChanged = (channel, age) =>
+        {
+            if (Gpio.Watched(SignalRmt0 + channel)) Gpio.Report(SignalRmt0 + channel, age / ApbHz);
+        };
+        Rmt.ApbTicksPerReferenceTick = () => (long)(ApbHz / ReferenceTickHz);
         for (int signal = ClassicLedc.HighSpeedSignal0; ClassicLedc.LowSpeedSignal0 + 8 > signal; ++signal)
         {
             int ledcSignal = signal;
@@ -429,6 +438,7 @@ public sealed class Esp32Peripherals
         foreach (var uart in Uart) uart.Settle();
         I2s0.Settle();
         I2s1.Settle();
+        Rmt.Settle();
     }
 
     /// <summary>Reference ticks until the earliest device deadline, or null if no device has one.</summary>

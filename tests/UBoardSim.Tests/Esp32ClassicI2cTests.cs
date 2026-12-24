@@ -210,4 +210,99 @@ public class Esp32ClassicI2cTests
         Assert.Equal(0x60u, chip.Read32(I2c + Fifo));
         Assert.True(40 < edges);
     }
+
+    const uint SlaveBus = 0x3FF6_7000, SlaveAddress = 0x10, FifoConfig = 0x18, FifoMemory = 0x100;
+    const uint SlaveByteDone = 1u << 4, ReceiveFull = 1u << 0, TransmitEmpty = 1u << 1, ManyReceived = 1u << 11, ManySent = 1u << 12, Overflow = 1u << 2;
+
+    /// <summary>Puts I2C1, a slave at <paramref name="address"/>, on I2C0's pads.</summary>
+    void AddSlave(uint address)
+    {
+        foreach (var (pin, signal) in new[] { (SclPin, 95u), (SdaPin, 96u) }) chip.Write32(Gpio + 0x130 + 4 * signal, (uint)pin | 1u << 7);
+        // The slave's lines go out on GPIO18 and GPIO19, which the wires below join to the bus.
+        foreach (var (pin, mux, signal) in new[] { (18, 0x70u, 95u), (19, 0x74u, 96u) })
+        {
+            chip.Write32(IoMux + mux, 2u << 12);
+            chip.Write32(Gpio + 0x24, 1u << pin);
+            chip.Write32(Gpio + 0x88 + 4 * (uint)pin, 1u << 2);
+            chip.Write32(Gpio + 0x530 + 4 * (uint)pin, signal);
+        }
+        chip.Gpio.FollowedPins = 1ul << 18 | 1ul << 19;
+        chip.Gpio.PadChanged = (pin, level) =>
+        {
+            int bus = 18 == pin ? SclPin : SdaPin;
+            if (false == level) chip.Gpio.SetInput(bus, false);
+            else chip.Gpio.ReleaseInput(bus);
+        };
+        chip.Write32(SlaveBus + Control, 3);
+        chip.Write32(SlaveBus + SlaveAddress, address);
+        chip.Write32(SlaveBus + SdaHold, 10);
+        chip.Write32(SlaveBus + FifoConfig, 5 | 4u << 5 | 4u << 14 | 2u << 20 | 3u << 12);
+        chip.Write32(SlaveBus + FifoConfig, 5 | 4u << 5 | 4u << 14 | 2u << 20);
+        chip.Write32(SlaveBus + IntClear, ~0u);
+    }
+
+    void Finish()
+    {
+        for (int round = 0; 6000 > round && 0 == (Raw & TransComplete); ++round) chip.Tick(63);
+        Run(500);
+    }
+
+    uint SlaveRaw => chip.Read32(SlaveBus + IntRaw);
+    uint SlaveStatus => chip.Read32(SlaveBus + StatusRegister);
+
+    byte[] Taken(uint bus) => [.. Enumerable.Range(0, (int)(chip.Read32(bus + StatusRegister) >> 8 & 0x3F)).Select(_ => (byte)chip.Read32(bus + Fifo))];
+
+    [Fact(DisplayName = "ESP32: I2C1 as a slave acknowledges its address, takes what I2C0 writes, and sends its transmit FIFO, with SLAVE_TRAN_COMP and the FIFO interrupts")]
+    public void Slave()
+    {
+        AddSlave(0x42);
+        Start([0x84, 1, 2, 3, 4, 5, 6], Restart, WriteBytes | CheckAck | 7, Stop);
+        Finish();
+        Assert.Equal(TransComplete, Raw & (TransComplete | AckError));
+        Assert.Equal(SlaveByteDone | TransComplete | ReceiveFull | ManyReceived, SlaveRaw & ~(TransmitEmpty));
+        Assert.Equal(0u, SlaveStatus & 1u << 1);                               // SLAVE_RW
+        Assert.Equal([1, 2, 3, 4, 5, 6], Taken(SlaveBus));
+
+        chip.Write32(SlaveBus + IntClear, ~0u);
+        foreach (uint value in new uint[] { 0x81, 0x42, 0x24, 0x18, 0x99, 0x66 }) chip.Write32(SlaveBus + Fifo, value);
+        chip.Write32(SlaveBus + IntClear, ~0u);
+        Assert.Equal(0u, SlaveRaw);
+        Start([0x85], Restart, WriteBytes | CheckAck | 1, ReadBytes | 3, ReadBytes | ReadNack | 1, Stop);
+        Finish();
+        Assert.Equal([0x81, 0x42, 0x24, 0x18], Taken(I2c));
+        Assert.Equal(SlaveByteDone | TransComplete | TransmitEmpty | AckError | ManySent, SlaveRaw);
+        Assert.Equal(1u << 1, SlaveStatus & 1u << 1);
+        Assert.Equal(6u, SlaveStatus >> 24 & 7);                               // waiting for an acknowledge, as Arduino's slave asks
+        // The byte after the last one sent has left the FIFO for the shift register, as on an ESP32-S3.
+        Assert.Equal(1u, SlaveStatus >> 18 & 0x3F);
+
+        // Another address gets no acknowledge.
+        chip.Write32(SlaveBus + IntClear, ~0u);
+        Start([0x86, 7], Restart, WriteBytes | CheckAck | 2, Stop);
+        Finish();
+        Assert.Equal(AckError, Raw & AckError);
+        Assert.Empty(Taken(SlaveBus));
+    }
+
+    [Fact(DisplayName = "ESP32: an I2C slave with FIFO_ADDR_CFG_EN takes the byte after its address as a place in its 32 bytes of memory, and one with SLAVE_ADDR_10BIT_EN answers both address bytes")]
+    public void SlaveMemoryAndLongAddress()
+    {
+        AddSlave(0x42);
+        chip.Write32(SlaveBus + FifoConfig, 1u << 11);
+        Start([0x84, 30, 0xA1, 0xA2, 0xA3], Restart, WriteBytes | CheckAck | 5, Stop);
+        Finish();
+        Assert.Equal([0xA1u, 0xA2u, 0xA3u], new uint[] { 30, 31, 0 }.Select(place => chip.Read32(SlaveBus + FifoMemory + 4 * place)));
+        chip.Write32(SlaveBus + FifoMemory + 4 * 9, 0x5A);
+        Start([0x84, 9, 0x85], Restart, WriteBytes | CheckAck | 2, Restart, WriteBytes | CheckAck | 1, ReadBytes | ReadNack | 1, Stop);
+        Finish();
+        Assert.Equal([0x5A], Taken(I2c));
+
+        // The 10-bit address 0x2C5: 11110 and its two high bits, then the rest, as i2c_ll_set_slave_addr writes it.
+        chip.Write32(SlaveBus + FifoConfig, 0);
+        chip.Write32(SlaveBus + SlaveAddress, 1u << 31 | 0xC5u << 7 | 0x7A);
+        Start([0xF4, 0xC5, 0x77], Restart, WriteBytes | CheckAck | 3, Stop);
+        Finish();
+        Assert.Equal(0u, Raw & AckError);
+        Assert.Equal([0x77], Taken(SlaveBus));
+    }
 }

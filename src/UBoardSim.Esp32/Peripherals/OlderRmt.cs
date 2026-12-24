@@ -5,20 +5,20 @@ namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
 /// The remote control peripheral of the ESP32-S2 (<see cref="ForEsp32S2"/>, ESP-IDF
-/// soc/esp32s2/register/soc/rmt_reg.h) and the classic ESP32 (<see cref="ForEsp32"/>, soc/esp32/register/soc/rmt_reg.h)
-/// as a transmitter: four channels on the S2 and eight on the ESP32, each with a 64-word block of the channel RAM (at
-/// +0x400 on the S2 and +0x800 on the ESP32; CHnCONF0's MEM_SIZE takes the following blocks too), written there
-/// directly or through the CHnDATA window. TX_START plays the channel's symbols from the start of
-/// its memory at the APB clock (REF_ALWAYS_ON set, taken as 80 MHz) or the 1 MHz REF_TICK, divided by DIV_CNT (0 is
-/// 256). A symbol with a zero duration ends the frame with TX_END; with TX_CONTI_MODE the frame repeats, raising
+/// soc/esp32s2/register/soc/rmt_reg.h) and the classic ESP32 (<see cref="ForEsp32"/>, soc/esp32/register/soc/rmt_reg.h):
+/// four channels on the S2 and eight on the ESP32, each with a 64-word block of the channel RAM (at +0x400 on the S2 and
+/// +0x800 on the ESP32; CHnCONF0's MEM_SIZE takes the following blocks too, the first after the last), written there
+/// directly or through the CHnDATA window. Each sends or receives (OlderRmt.Receiver.cs). TX_START plays the channel's
+/// symbols from the start of its memory at the APB clock (REF_ALWAYS_ON set) or REF_TICK, divided by DIV_CNT (0 is
+/// 256). A symbol with a zero duration ends the frame with TX_END; with TX_CONTI_MODE the frame repeats, on the ESP32
+/// after an idle level of one RMT tick (TRM 30.2.2), raising
 /// TX_LOOP (S2 only) after TX_LOOP_NUM repeats when TX_LOOP_CNT_EN is set. Every TX_LIM symbols raise TX_THR_EVENT; with
 /// APB_CONF's MEM_TX_WRAP_EN the channel wraps to the start of its memory, and otherwise running off its end raises
 /// CHn_ERR. A finished frame is reported as WS2812 bits (a symbol whose high time exceeds its low time is a 1), which is
-/// how a NeoPixel reads it. <see cref="OutputLevel"/> gives a channel's output: the level of the symbol being sent, or
-/// when idle IDLE_OUT_LV if IDLE_OUT_EN is set and low if not. Reception, the carrier, and the TX_SIM synchronization
-/// are not modeled.
+/// how a NeoPixel reads it. OlderRmt.Lines.cs has the channels' output lines, with the carrier and the idle level.
+/// The TX_SIM synchronization is not modeled.
 /// </summary>
-public sealed class OlderRmt : EspDevice
+public sealed partial class OlderRmt : EspDevice
 {
     public const int MemoryWords = 64;
     const int MaxFrameBits = 24 * 4096;
@@ -51,12 +51,23 @@ public sealed class OlderRmt : EspDevice
         /// <summary>The symbol being sent, once the channel has taken one.</summary>
         public uint? Symbol;
         public readonly List<bool> Bits = [];
+        /// <summary>The level of the last end marker, which the line keeps.</summary>
+        public bool EndLevel;
+        /// <summary>The levels the line is yet to take, and when, while something follows it; and the level it has then.</summary>
+        public readonly Queue<(double At, bool Level)> Edges = new();
+        public bool Line, Reporting;
+        public Receiver Receiver = new();
     }
 
     readonly Channel[] channel;
     readonly uint[] memory;
     readonly RegRam registers = new();
     uint interruptRaw, interruptEnable;
+    /// <summary>APB ticks counted.</summary>
+    ulong now;
+
+    /// <summary>The APB ticks in one of REF_TICK.</summary>
+    public Func<long> ApbTicksPerReferenceTick { get; set; } = () => 80;
 
     /// <summary>The GPIO matrix output signal of channel 0 (ESP-IDF gpio_sig_map.h RMT_SIG_OUT0_IDX, the same on the
     /// S2 and the ESP32); the others follow.</summary>
@@ -109,9 +120,14 @@ public sealed class OlderRmt : EspDevice
     /// <summary>The registers and the channels' work; the channel RAM keeps what it holds.</summary>
     protected override void Clear()
     {
+        for (int n = 0; Channels > n; ++n)
+        {
+            bool input = channel[n].Receiver.Input;
+            channel[n] = new Channel { Line = OutputLevel(n), Receiver = new Receiver { Input = input, Level = input } };
+        }
         registers.ModuleReset();
-        for (int n = 0; Channels > n; ++n) channel[n] = new Channel();
         interruptRaw = interruptEnable = 0;
+        ReportIdleLevels();
     }
 
     public override ulong InterruptSources => 0 != (interruptRaw & interruptEnable) ? 1ul : 0ul;
@@ -122,14 +138,19 @@ public sealed class OlderRmt : EspDevice
     {
         get
         {
-            ulong? best = null;
-            foreach (var c in channel)
+            double? best = null;
+            void Consider(double wait)
             {
-                if (!c.Running) continue;
-                ulong wait = 0 > c.TicksOwed ? (ulong)-c.TicksOwed : 1;
-                if (best is null || wait < best) best = wait;
+                if (!(best <= wait)) best = wait;
             }
-            return best;
+            for (int n = 0; Channels > n; ++n)
+            {
+                var c = channel[n];
+                if (c.Running) Consider(-c.TicksOwed);
+                if (c.Edges.TryPeek(out var edge)) Consider(edge.At - now);
+                if (IdleEnd(n) is double end) Consider(end - now);
+            }
+            return best is double soonest ? (ulong)Math.Max(1, Math.Ceiling(soonest)) : null;
         }
     }
 
@@ -147,13 +168,15 @@ public sealed class OlderRmt : EspDevice
             int n = (int)((offset - layout.Status) / 4);
             var c = channel[n];
             uint read = (uint)(n * MemoryWords + c.ReadIndex % BlockWords(n));
-            uint write = (uint)(n * MemoryWords + c.WriteIndex);
-            // CHnSTATUS on the S2: MEM_RADDR_EX (bits 10 to 18), STATE (bits 20 to 22; 1 sending), and MEM_EMPTY (bit
-            // 25). On the ESP32: MEM_WADDR_EX (bits 0 to 9), MEM_RADDR_EX (bits 12 to 21), STATE (bits 24 to 26), and
-            // MEM_EMPTY (bit 29).
+            uint write = (uint)(n * MemoryWords + c.Receiver.WriteIndex);
+            uint flags = (c.Running ? 1u : c.Receiver.Receiving ? 3u : 0) | (c.Receiver.OwnerError ? 1u << 3 : 0)
+                | (c.Receiver.Full ? 1u << 4 : 0) | (c.MemoryEmpty ? 1u << 5 : 0);
+            // CHnSTATUS on the S2: MEM_WADDR_EX (bits 0 to 8), MEM_RADDR_EX (bits 10 to 18), STATE (bits 20 to 22; 1
+            // sending, 3 receiving), MEM_OWNER_ERR, MEM_FULL, and MEM_EMPTY (bits 23 to 25). On the ESP32: MEM_WADDR_EX (bits 0
+            // to 9), MEM_RADDR_EX (bits 12 to 21), STATE (bits 24 to 26), and the other three in bits 27 to 29.
             return layout.Esp32S2
-                ? (read & 0x1FF) << 10 | (c.Running ? 1u << 20 : 0) | (c.MemoryEmpty ? 1u << 25 : 0)
-                : (write & 0x3FF) | (read & 0x3FF) << 12 | (c.Running ? 1u << 24 : 0) | (c.MemoryEmpty ? 1u << 29 : 0);
+                ? (write & 0x1FF) | (read & 0x1FF) << 10 | flags << 20
+                : (write & 0x3FF) | (read & 0x3FF) << 12 | flags << 24;
         }
         // CHnADDR: where the CHnDATA window writes next (APB_MEM_WADDR, bits 0 to 8, on the S2).
         if (layout.Address <= offset && AddressEnd >= offset)
@@ -191,9 +214,10 @@ public sealed class OlderRmt : EspDevice
         }
         else if (IntRaw == offset || IntStatus == offset) { }
         else if (IntEnable == offset) interruptEnable = value & (layout.Esp32S2 ? 0xF_FFFFu : 0xFFFF_FFFFu);
-        else if (IntClear == offset) interruptRaw &= ~value;
+        else if (IntClear == offset) interruptRaw = interruptRaw & ~value | StandingErrors();
         else if (MemoryBase <= offset && MemoryEnd > offset) memory[(offset - MemoryBase) / 4] = value;
         else registers.Write(offset, value);
+        if (MemoryBase > offset) ReportIdleLevels();
         return WriteEffect.None;
     }
 
@@ -204,6 +228,8 @@ public sealed class OlderRmt : EspDevice
         uint stop = layout.Esp32S2 ? 1u << 20 : 0;
         registers.Write(offset, value & ~(1u << 0 | 1u << 2 | 1u << 3 | 1u << 4 | stop));
         if (0 != (value & (1u << 4))) c.WriteIndex = 0;
+        if (0 != (value & (1u << 2))) c.Receiver.ResetMemory();
+        EnableReceiver(n, 0 != (value & (1u << 1)));
         if (0 != (value & (1u << 3)))
         {
             c.ReadIndex = 0;
@@ -221,49 +247,33 @@ public sealed class OlderRmt : EspDevice
             c.LoopCount = 0;
             c.Symbol = null;
             c.Bits.Clear();
+            StopEdges(n);
         }
-        if (0 != (value & stop)) c.Running = false;
-    }
-
-    /// <summary>Channel <paramref name="n"/>'s output level: while it sends, symbol's first level until its second
-    /// duration remains and then its second; when idle, IDLE_OUT_LV (CHnCONF1 bit 18) if IDLE_OUT_EN (bit 19) is set,
-    /// and low if not.</summary>
-    public bool OutputLevel(int n)
-    {
-        var c = channel[n];
-        if (c.Running && c.Symbol is uint symbol && 0 > c.TicksOwed)
+        if (0 != (value & stop))
         {
-            long secondTicks = ((symbol >> 16) & 0x7FFF) * ApbTicksPerRmtTick(n);
-            return -c.TicksOwed > secondTicks ? 0 != (symbol & 0x8000) : 0 != (symbol & 0x8000_0000);
+            c.Running = false;
+            StopEdges(n);
         }
-        uint conf1 = Conf1(n);
-        return 0 != (conf1 & (1u << 19)) && 0 != (conf1 & (1u << 18));
-    }
-
-    /// <summary>APB ticks until channel <paramref name="n"/> begins the next half of a symbol, or null while it does not
-    /// send.</summary>
-    public ulong? TicksToEdge(int n)
-    {
-        var c = channel[n];
-        if (!c.Running) return null;
-        if (c.Symbol is not uint symbol || 0 <= c.TicksOwed) return 1;
-        long secondTicks = ((symbol >> 16) & 0x7FFF) * ApbTicksPerRmtTick(n);
-        return (ulong)(-c.TicksOwed > secondTicks ? -c.TicksOwed - secondTicks : -c.TicksOwed);
     }
 
     public override void Tick(ulong ticks)
     {
+        now += ticks;
         for (int n = 0; Channels > n; ++n)
+        {
             if (channel[n].Running) TickChannel(n, (long)ticks);
+            if (0 < channel[n].Edges.Count) MoveLine(n);
+        }
     }
 
-    /// <summary>APB ticks per RMT tick: DIV_CNT ticks of the APB clock, or of the 1 MHz REF_TICK when REF_ALWAYS_ON
-    /// is clear.</summary>
+    /// <summary>APB ticks per tick of the channel's base clock: the APB clock with REF_ALWAYS_ON, and else REF_TICK.</summary>
+    long ApbTicksPerBaseTick(int n) => 0 != (Conf1(n) & (1u << 17)) ? 1 : ApbTicksPerReferenceTick();
+
+    /// <summary>APB ticks per RMT tick: DIV_CNT ticks of the base clock.</summary>
     long ApbTicksPerRmtTick(int n)
     {
         long divider = Conf0(n) & 0xFF;
-        if (0 == divider) divider = 256;
-        return 0 != (Conf1(n) & (1u << 17)) ? divider : 80 * divider;
+        return ApbTicksPerBaseTick(n) * (0 == divider ? 256 : divider);
     }
 
     void TickChannel(int n, long ticks)
@@ -295,7 +305,13 @@ public sealed class OlderRmt : EspDevice
                             c.LoopCount = 0;
                         }
                     }
-                    if (!progressed)
+                    if (!layout.Esp32S2)
+                    {
+                        LayIdle(n);
+                        c.Symbol = null;
+                        c.TicksOwed -= perTick;
+                    }
+                    else if (!progressed)
                     {
                         c.TicksOwed = 0;
                         break;
@@ -303,30 +319,34 @@ public sealed class OlderRmt : EspDevice
                     continue;
                 }
                 c.Running = false;
+                LayIdle(n);
                 interruptRaw |= 1u << (3 * n);
                 if (MaxFrameBits >= c.Bits.Count) FrameSent?.Invoke(n, c.Bits.ToArray());
                 c.Bits.Clear();
                 break;
             }
-            if (blockWords > memory.Length - baseWord || (c.ReadIndex >= blockWords && !wraps && !continuous))
+            if (c.ReadIndex >= blockWords && !wraps && !continuous)
             {
                 c.Running = false;
+                LayIdle(n);
                 c.MemoryEmpty = true;
                 interruptRaw |= 1u << (3 * n + 2);
                 break;
             }
-            uint symbol = memory[baseWord + c.ReadIndex % blockWords];
+            uint symbol = memory[(baseWord + c.ReadIndex % blockWords) % memory.Length];
             c.Symbol = symbol;
             long duration0 = symbol & 0x7FFF, duration1 = (symbol >> 16) & 0x7FFF;
             bool level0 = 0 != (symbol & 0x8000), level1 = 0 != (symbol & 0x8000_0000);
             if (0 == duration0)
             {
                 c.EndPending = true;
+                c.EndLevel = level0;
                 continue;
             }
             long high = (level0 ? duration0 : 0) + (level1 ? duration1 : 0);
             long low = (level0 ? 0 : duration0) + (level1 ? 0 : duration1);
             if (MaxFrameBits >= c.Bits.Count) c.Bits.Add(high > low);
+            LaySymbol(n, symbol, perTick);
             c.TicksOwed -= (duration0 + duration1) * perTick;
             ++c.ReadIndex;
             ++c.SinceThreshold;
@@ -337,6 +357,7 @@ public sealed class OlderRmt : EspDevice
                 interruptRaw |= 1u << (layout.ThresholdBit + n);
             }
             c.EndPending = 0 == duration1;
+            if (c.EndPending) c.EndLevel = level1;
         }
     }
 }

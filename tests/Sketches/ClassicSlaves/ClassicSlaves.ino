@@ -3,8 +3,8 @@
 //
 // The slave and receiver sides of a classic ESP32's serial peripherals with ESP-IDF's drivers, each beside its master on the same chip.
 // Board: ESP32 Dev Module (esp32:esp32:esp32). Wires, for a DevKit: GPIO14 to GPIO18, 12 to 19, 13 to 23, and 15 to 5 for SPI, and 26 to
-// 32, 25 to 33, 27 to 35, and 4 to 34 for I2S. The ADC's continuous mode reads GPIO36 and GPIO39, and then the DACs send a ramp on GPIO25
-// and GPIO26.
+// 32, 25 to 33, 27 to 35, and 4 to 34 for I2S. The RMT uses the wire from 27 to 35, and I2C those from 14 to 18 and 13 to 23. The ADC's
+// continuous mode reads GPIO36 and GPIO39, and then the DACs send a ramp on GPIO25 and GPIO26.
 //
 // Prints a line for each check, "name: result", and "Done." at the end.
 
@@ -13,6 +13,7 @@
 #include <driver/spi_slave.h>
 #include <driver/i2s_std.h>
 #include <driver/dac_continuous.h>
+#include <Wire.h>
 
 static void printBytes(const char *name, const uint8_t *bytes, size_t count) {
   Serial.printf("%s:", name);
@@ -192,6 +193,88 @@ static void checkDac() {
   ESP_ERROR_CHECK(dac_continuous_del_channels(handle));
 }
 
+// The RMT: a frame of an infrared remote's pulses from GPIO27 to GPIO35, without and with a carrier, and one of NeoPixel bits.
+static void checkRmt() {
+  static rmt_data_t sent[34], got[64];
+  sent[0] = {{9000, 1, 4500, 0}};
+  uint32_t code = 0x20DF10EF;
+  for (int i = 0; 32 > i; ++i) sent[1 + i] = {{560, 1, (uint32_t)(code >> (31 - i) & 1 ? 1690 : 560), 0}};
+  sent[33] = {{560, 1, 0, 0}};
+  if (!rmtInit(27, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) || !rmtInit(35, RMT_RX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000)) {
+    Serial.println("RMT: no channel");
+    return;
+  }
+  rmtSetRxMinThreshold(35, 3);
+  rmtSetRxMaxThreshold(35, 12000);
+  size_t count = 64;
+  rmtReadAsync(35, got, &count);
+  uint32_t began = micros();
+  rmtWrite(27, sent, 34, RMT_WAIT_FOR_EVER);
+  uint32_t took = micros() - began;
+  for (int waited = 0; 100 > waited && !rmtReceiveCompleted(35); ++waited) delay(1);
+  uint32_t received = 0;
+  int wrong = 0;
+  for (int i = 0; 34 > i; ++i) {
+    if (got[i].duration0 != sent[i].duration0 || got[i].duration1 != sent[i].duration1 || !got[i].level0) ++wrong;
+    if (0 < i && 33 > i) received = received << 1 | (1000 < got[i].duration1);
+  }
+  Serial.printf("RMT: %u symbols, %d wrong, code %08X, sent in %u us\n", (unsigned)count, wrong, (unsigned)received, (unsigned)took);
+  // With a carrier of 38 kHz at a third of its time, each pulse of 560 us comes as pulses of about 9 us.
+  rmtSetCarrier(27, true, false, 38000, 0.33);
+  rmtSetRxMaxThreshold(35, 200);
+  rmt_data_t burst = {{560, 1, 0, 0}};
+  count = 64;
+  rmtReadAsync(35, got, &count);
+  rmtWrite(27, &burst, 1, RMT_WAIT_FOR_EVER);
+  delay(5);
+  Serial.printf("RMT carrier: %u pulses, the second %u us high and %u us low\n", (unsigned)count, got[1].duration0, got[1].duration1);
+  rmtDeinit(27);
+  rmtDeinit(35);
+}
+
+// I2C: Wire as a slave at address 0x42 and Wire1 as the master. On this chip the slave's answer has to wait in its buffer before the
+// master asks (Arduino's WireSlave example).
+static char heard[128];
+static size_t heardLength;
+static int requests;
+
+static void onReceive(int count) {
+  heardLength = 0;
+  while (Wire.available() && sizeof(heard) - 1 > heardLength) heard[heardLength++] = Wire.read();
+  heard[heardLength] = 0;
+}
+
+static void onRequest() { ++requests; }
+
+static void checkI2c() {
+  Wire.onReceive(onReceive);
+  Wire.onRequest(onRequest);
+  bool isSlave = Wire.begin((uint8_t)0x42, 23, 18, 100000);
+  bool isMaster = Wire1.begin(13, 14, 100000);
+  Serial.printf("I2C: slave %d, master %d\n", isSlave, isMaster);
+  for (uint8_t address = 0x41; 0x43 >= address; ++address) {
+    Wire1.beginTransmission(address);
+    Serial.printf("I2C address %02X: %u\n", address, Wire1.endTransmission());
+  }
+  for (const char *text : {"Hello.", "This sentence is longer than the I2C controller's FIFO of 32 bytes."}) {
+    Wire1.beginTransmission(0x42);
+    Wire1.write((const uint8_t *)text, strlen(text));
+    uint8_t result = Wire1.endTransmission();
+    delay(5);
+    Serial.printf("I2C write: %u, %u bytes, \"%s\"\n", result, (unsigned)heardLength, heard);
+  }
+  for (const char *text : {"Hi.", "An answer that is longer than the FIFO of 32 bytes, too."}) {
+    Wire.slaveWrite((const uint8_t *)text, strlen(text));
+    size_t count = Wire1.requestFrom(0x42, (int)strlen(text));
+    char answer[80] = {};
+    for (size_t i = 0; count > i; ++i) answer[i] = Wire1.read();
+    delay(5);
+    Serial.printf("I2C read: %u bytes, \"%s\", requests %d\n", (unsigned)count, answer, requests);
+  }
+  Wire1.end();
+  Wire.end();
+}
+
 void setup() {
   Serial.begin(115200);
   delay(100);
@@ -204,6 +287,8 @@ void setup() {
   checkI2s("PCM 16-bit stereo", I2S_STD_PCM_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), false);
   checkI2s("Philips 16-bit mono", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO), false);
   checkI2s("APLL 16-bit stereo", I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO), true);
+  checkRmt();
+  checkI2c();
   checkAdc();
   checkDac();
   Serial.println("Done.");
