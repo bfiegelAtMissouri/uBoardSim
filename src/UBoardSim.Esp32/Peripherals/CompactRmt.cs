@@ -13,8 +13,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// are the S3's channels 0 and 1, receive channels 2 and 3 its CH4 and CH5, and RAM blocks 2 and 3 its blocks 4 and 5.
 /// The receive channels' MEM_SIZE (bits 23 to 25 here, 24 to 27 on the S3), the status registers, and the interrupt
 /// bits (TX_END 0 and 1, RX_END 2 and 3, ERR 4 to 7, TX_THR_EVENT 8 and 9, RX_THR_EVENT 10 and 11, TX_LOOP 12 and 13)
-/// are rearranged on the way. The ESP32-C6 sets the group clock in the PCR (PCR_RMT_SCLK_CONF), which is not read: its
-/// receive channels count as if the group clock were 80 MHz. A transmit channel's timing does not depend on it.
+/// are rearranged on the way. The ESP32-C6 sets the group clock in the PCR (<see cref="Rmt.GroupClockConf"/>).
 /// </summary>
 public sealed class CompactRmt : EspDevice
 {

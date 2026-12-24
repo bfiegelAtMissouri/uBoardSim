@@ -352,7 +352,7 @@ public sealed class Esp32S3Peripherals
         {
             if (Gpio.InputEnabled(pin))
             {
-                Pcnt.Edge(Gpio, pin, level);
+                Pcnt.Edge(Gpio, pin);
                 Rmt.Edge(Gpio, pin, level);
                 foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
                 foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
@@ -539,6 +539,7 @@ public sealed class Esp32S3Peripherals
             foreach (var device in clocked[d]) device.Tick(ticks);
         }
         Gpio.Deliver();
+        Pcnt.PassFiltered(Gpio);
         Rmt.EndIdleFrames();
     }
 

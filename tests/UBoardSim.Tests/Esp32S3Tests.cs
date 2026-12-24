@@ -142,7 +142,7 @@ public class Esp32S3Tests
     {
         var gpio = new Gpio();
         var pcnt = new Pcnt();
-        gpio.InputChanged = (pin, level) => pcnt.Edge(gpio, pin, level);
+        gpio.InputChanged = (pin, _) => pcnt.Edge(gpio, pin);
         gpio.Write(0x154 + 33 * 4, 0x80 | 5);              // unit 0 channel 0 pulse: GPIO5
         gpio.Write(0x154 + 35 * 4, 0x80 | 6);              // its control: GPIO6
         // Count up on rising edges (POS_MODE 1); a low control reverses the direction (LCTRL_MODE 1); high limit 3.

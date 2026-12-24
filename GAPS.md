@@ -941,15 +941,15 @@ measurement; the others follow from the manual and the headers.
   VERID, and HCON read the model's values where the header gives 0 (which the chip reads is unverified).
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator drives its pins (S3-13); it
   and LEDC also report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
-  symbols and the carrier (CARRIER_EFF_EN, which leaves the carrier on between frames, is not read), and report a finished
-  frame as WS2812 bits to a board's own NeoPixel. The RMT's transmit channels count the APB clock over their
-  DIV_CNT and ignore RMT_SYS_CONF's group clock (SCLK_SEL and SCLK_DIV_NUM), which the receive channels read; a DIV_CNT
-  of 0 divides by 1 for transmit and by 256 for receive (the chip's meaning of 0 is unverified). The RMT's DMA
-  connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) and its receive filter are not modeled. MCPWM drives its pins
+  symbols and the carrier (between frames too without CARRIER_EFF_EN), and report a finished
+  frame as WS2812 bits to a board's own NeoPixel. The RMT's group clock with its fraction, a DIV_CNT of 0 (256), the receive
+  filter, the carrier, and PCNT's glitch filter are as a Feather's (tools/measurements/s3_rmt_pcnt). A symbol shorter than the
+  manual allows is not: there a pulse and a gap of 4 to 8 APB cycles each went out twice, and a pulse of 1 was received as an
+  end. The RMT's DMA
+  connection (`soc_caps.h`: SOC_RMT_SUPPORT_DMA) is not modeled. MCPWM drives its pins
   edge by edge, with its shadow registers, dead time, synchronization, and software forces, as a Feather's did
   (tools/measurements/motor_and_sound); the order of events at one count and the dead time's output swaps (S6 and S7) come from
-  the header's descriptions alone. Its carrier and fault handling are not modeled. PCNT's glitch filter
-  is not modeled.
+  the header's descriptions alone. Its carrier and fault handling are not modeled.
 - **S3-19. ADC, touch sensor, and temperature sensor.** Conversions that a program starts take a Feather's time by
   SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
   README says; the digital controller's keep its sample rate. The first `touchRead()`, which waits for a scan, took 5.1

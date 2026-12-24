@@ -65,7 +65,7 @@ public sealed class Esp32C6Peripherals
     public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65;
 
     /// <summary>PCR_I2C_SCLK_CONF, PCR_RMT_SCLK_CONF, and PCR_LEDC_SCLK_CONF.</summary>
-    const uint PcrI2cClock = 0x24, PcrLedcClock = 0x38;
+    const uint PcrI2cClock = 0x24, PcrLedcClock = 0x38, PcrRmtClock = 0x30;
 
     /// <summary>The block of PMU, LP_CLKRST, the eFuse controller, and the RTC timer (1 KB each).</summary>
     const uint LowPowerBlock0 = 0xB0;
@@ -193,6 +193,12 @@ public sealed class Esp32C6Peripherals
         {
             uint conf = Clocks.Ram.Read(PcrI2cClock);
             return ((conf >> 12) & 0xFF) | (conf & 0x3F) << 8 | ((conf >> 6) & 0x3F) << 14 | ((conf >> 20) & 1) << 20;
+        };
+        // PCR_RMT_SCLK_CONF: DIV_A (bits 0 to 5), DIV_B (6 to 11), DIV_NUM (12 to 19), and SEL (20 and 21), rearranged.
+        Rmt.Model.GroupClockConf = () =>
+        {
+            uint conf = Clocks.Ram.Read(PcrRmtClock);
+            return (conf >> 12 & 0xFF) << 4 | (conf & 0xFFF) << 12 | (conf >> 20 & 3) << 24;
         };
         Gpio.InputChanged = (pin, level) => Rmt.Model.Edge(Gpio, pin, level);
         // The low-power blocks appear in three entries; each device is clocked once.

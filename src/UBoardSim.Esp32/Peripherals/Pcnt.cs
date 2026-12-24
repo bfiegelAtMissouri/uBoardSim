@@ -9,12 +9,15 @@ namespace UBoardSim.Esp32.Peripherals;
 /// The pulse counter: 4 units of 16-bit counters, each with 2 channels that count the edges of a pulse signal, up or
 /// down as their modes say, the direction changed or the count held by the level of a control signal. The signals
 /// come through the GPIO matrix (PCNT_SIG_CH0_IN0 is signal 33, PCNT_CTRL_CH0_IN0 35, 4 per unit). The high and low
-/// limits reset the count; the limits, the thresholds, and zero raise the unit's interrupt with its status. The glitch
-/// filter is not modeled.
+/// limits reset the count; the limits, the thresholds, and zero raise the unit's interrupt with its status. A unit's glitch
+/// filter (FILTER_EN, FILTER_THRES) passes a pulse of at least FILTER_THRES APB cycles, as a Feather ESP32-S3 TFT's did
+/// (tools/measurements/s3_rmt_pcnt).
 /// </summary>
 public sealed class Pcnt : EspDevice
 {
-    const int Units = 4;
+    const int Units = 4, UnitInputs = 4;
+    const double ApbHz = 80_000_000;
+    const uint FilterEnable = 1u << 10;
 
     /// <summary>PCNT_SIG_CH0_IN0_IDX: each unit has two pulse inputs and then two control inputs.</summary>
     public const int Signal0 = 33;
@@ -25,9 +28,37 @@ public sealed class Pcnt : EspDevice
     readonly RegRam other = new();
     uint interruptRaw, interruptEnable, control;
 
+    // The edges that the filters have not passed yet: when each came, in APB cycles, and to what level. Four inputs a unit: the
+    // pulse signals of channels 0 and 1, and their control signals.
+    readonly (ulong At, bool Level)?[] unfiltered = new (ulong, bool)?[Units * UnitInputs];
+    ulong now;
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks) => now += ticks;
+
+    public override ulong? NextDeadline
+    {
+        get
+        {
+            ulong? best = null;
+            for (int input = 0; unfiltered.Length > input; ++input)
+                if (unfiltered[input] is var (at, _))
+                {
+                    ulong passes = at + Filter(input / UnitInputs), wait = passes > now ? passes - now : 1;
+                    if (best is null || wait < best) best = wait;
+                }
+            return best;
+        }
+    }
+
+    /// <summary>The APB cycles that a unit's filter waits for a level to last, or 0 without it. A FILTER_THRES of 2 passed a
+    /// Feather's pulses of 1 cycle too, and one of 10 passed none under 10.</summary>
+    uint Filter(int unit) => 0 != (conf[unit, 0] & FilterEnable) && 2 < (conf[unit, 0] & 0x3FF) ? conf[unit, 0] & 0x3FF : 0;
+
     protected override void Clear()
     {
-        foreach (Array state in new Array[] { conf, count, status }) Array.Clear(state);
+        foreach (Array state in new Array[] { conf, count, status, unfiltered }) Array.Clear(state);
         other.ModuleReset();
         interruptRaw = interruptEnable = control = 0;
     }
@@ -65,30 +96,61 @@ public sealed class Pcnt : EspDevice
         return WriteEffect.None;
     }
 
-    /// <summary>An input pin changed level: each channel whose pulse signal comes from that pin counts the edge.
+    /// <summary>An input pin changed level: each input whose signal comes from that pin takes the edge, through its unit's filter.
     /// </summary>
-    public void Edge(Gpio gpio, int pin, bool level)
+    public void Edge(Gpio gpio, int pin)
     {
-        for (int u = 0; Units > u; ++u)
+        ulong at = now - Math.Min(now, (ulong)Math.Round(gpio.EdgeAge * ApbHz));
+        PassFiltered(gpio, at);
+        for (int input = 0; unfiltered.Length > input; ++input)
         {
-            if (0 != (control & (3u << (2 * u)))) continue;
-            uint conf0 = conf[u, 0];
-            for (int channel = 0; 2 > channel; ++channel)
-            {
-                if (gpio.Signal(Signal0 + 4 * u + channel) is not var (pulsePin, _) || pin != pulsePin) continue;
-                int shift = 16 + 8 * channel;
-                // POS_MODE and NEG_MODE: 1 counts up, 2 down.
-                uint mode = level ? (conf0 >> (shift + 2)) & 3 : (conf0 >> shift) & 3;
-                int delta = 1 == mode ? 1 : 2 == mode ? -1 : 0;
-                if (0 == delta) continue;
-                bool controlLevel = gpio.Signal(Signal0 + 2 + 4 * u + channel) is not var (_, high) || high;
-                // HCTRL_MODE and LCTRL_MODE: 1 reverses the direction, 2 holds the count.
-                uint controlMode = controlLevel ? (conf0 >> (shift + 4)) & 3 : (conf0 >> (shift + 6)) & 3;
-                if (1 == controlMode) delta = -delta;
-                else if (2 == controlMode) continue;
-                Count(u, delta);
-            }
+            if (gpio.Signal(Signal0 + input) is not var (inputPin, level) || pin != inputPin) continue;
+            if (0 == Filter(input / UnitInputs)) Pass(gpio, input, level);
+            // A level that has not lasted long enough when it changes back was a glitch.
+            else unfiltered[input] = null == unfiltered[input] ? (at, level) : null;
         }
+    }
+
+    /// <summary>Passes the edges whose levels have lasted long enough, once the edges of the time counted have come.</summary>
+    public void PassFiltered(Gpio gpio) => PassFiltered(gpio, now);
+
+    void PassFiltered(Gpio gpio, ulong by)
+    {
+        while (true)
+        {
+            int first = -1;
+            ulong passes = by;
+            for (int input = 0; unfiltered.Length > input; ++input)
+            {
+                if (unfiltered[input] is not var (at, _)) continue;
+                ulong own = at + Filter(input / UnitInputs);
+                if (0 > first ? own <= passes : own < passes) (first, passes) = (input, own);
+            }
+            if (0 > first) return;
+            bool level = unfiltered[first]!.Value.Level;
+            unfiltered[first] = null;
+            Pass(gpio, first, level);
+        }
+    }
+
+    // The level that a control signal has behind its filter.
+    bool ControlLevel(Gpio gpio, int input) =>
+        unfiltered[input] is var (_, coming) ? !coming : gpio.Signal(Signal0 + input) is not var (_, level) || level;
+
+    void Pass(Gpio gpio, int input, bool level)
+    {
+        int u = input / UnitInputs, channel = input % UnitInputs;
+        if (2 <= channel || 0 != (control & (3u << (2 * u)))) return;
+        int shift = 16 + 8 * channel;
+        // POS_MODE and NEG_MODE: 1 counts up, 2 down.
+        uint conf0 = conf[u, 0], mode = level ? (conf0 >> (shift + 2)) & 3 : (conf0 >> shift) & 3;
+        int delta = 1 == mode ? 1 : 2 == mode ? -1 : 0;
+        if (0 == delta) return;
+        // HCTRL_MODE and LCTRL_MODE: 1 reverses the direction, 2 holds the count.
+        uint controlMode = ControlLevel(gpio, input + 2) ? (conf0 >> (shift + 4)) & 3 : (conf0 >> (shift + 6)) & 3;
+        if (1 == controlMode) delta = -delta;
+        else if (2 == controlMode) return;
+        Count(u, delta);
     }
 
     void Count(int u, int delta)

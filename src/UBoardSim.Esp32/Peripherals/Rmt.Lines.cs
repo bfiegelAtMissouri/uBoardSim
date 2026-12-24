@@ -10,7 +10,7 @@ namespace UBoardSim.Esp32.Peripherals;
 public sealed partial class Rmt
 {
     // CHnCONF0.
-    const uint IdleHigh = 1u << 5, CarrierEnable = 1u << 21, CarrierOnHigh = 1u << 22;
+    const uint IdleHigh = 1u << 5, CarrierInFramesOnly = 1u << 20, CarrierEnable = 1u << 21, CarrierOnHigh = 1u << 22;
 
     /// <summary>Whether something follows a channel's line now, so that each edge has to appear on it.</summary>
     public Func<int, bool>? LineWatched { get; set; }
@@ -70,29 +70,38 @@ public sealed partial class Rmt
         {
             edges.Dequeue();
             SetLine(n, edge.Level, now - edge.At);
+            if (0 == edges.Count && channel[n].IdleCarrier)
+                LayLevel(channel[n], edge.At + CarrierTicks(channel[n], !edge.Level), IdleCarrierPeriods * CarrierTicks(channel[n]), IdleLevel(channel[n]));
         }
     }
 
     // A symbol starts TicksOwed ago.
-    void LaySymbol(int n, TxChannel c, uint symbol, long divider)
+    void LaySymbol(int n, TxChannel c, uint symbol, double divider)
     {
         if (true != LineWatched?.Invoke(n)) return;
-        double at = (double)now - c.TicksOwed;
-        long first = (symbol & 0x7FFF) * divider, second = (symbol >> 16 & 0x7FFF) * divider;
+        double at = now - c.TicksOwed;
+        double first = (symbol & 0x7FFF) * divider, second = (symbol >> 16 & 0x7FFF) * divider;
         LayLevel(c, at, first, 0 != (symbol & 0x8000));
         if (0 != second) LayLevel(c, at + first, second, 0 != (symbol & 0x8000_0000));
     }
 
-    void LayLevel(TxChannel c, double at, long duration, bool level)
+    // How far ahead an idle channel's carrier is laid out.
+    const int IdleCarrierPeriods = 16;
+
+    /// <summary>The APB ticks of a period of the carrier.</summary>
+    double CarrierTicks(TxChannel c) => CarrierTicks(c, true) + CarrierTicks(c, false);
+
+    /// <summary>The APB ticks of the carrier's high or low (CHnCARRIER_DUTY's bits 16 to 31 and 0 to 15, in ticks of the group clock,
+    /// at least 1).</summary>
+    double CarrierTicks(TxChannel c, bool level) => Math.Max(1, level ? c.Carrier >> 16 : c.Carrier & 0xFFFF) * GroupTicks;
+
+    void LayLevel(TxChannel c, double at, double duration, bool level)
     {
         c.Edges.Enqueue((at, level));
         if (0 == (c.Conf0 & CarrierEnable) || level != (0 != (c.Conf0 & CarrierOnHigh))) return;
-        // CHnCARRIER_DUTY: the carrier's high (bits 16 to 31) and low (bits 0 to 15) times, each plus 1, in ticks of the group
-        // clock, which the transmitters take for the APB clock here.
-        uint high = (c.Carrier >> 16) + 1, low = (c.Carrier & 0xFFFF) + 1;
-        uint on = level ? high : low, off = level ? low : high;
+        double on = CarrierTicks(c, level), off = CarrierTicks(c, !level);
         double t = at + on;
-        for (bool isOn = false; at + duration > t; isOn = !isOn)
+        for (bool isOn = false; at + duration - TickError > t; isOn = !isOn)
         {
             c.Edges.Enqueue((t, isOn ? level : !level));
             t += isOn ? on : off;
@@ -101,7 +110,16 @@ public sealed partial class Rmt
 
     void LayIdle(int n, TxChannel c)
     {
-        if (true == LineWatched?.Invoke(n) || 0 < c.Edges.Count) c.Edges.Enqueue(((double)now - c.TicksOwed, IdleLevel(c)));
-        else c.Line = IdleLevel(c);
+        bool level = IdleLevel(c);
+        if (true != LineWatched?.Invoke(n) && 0 == c.Edges.Count)
+        {
+            c.Line = level;
+            return;
+        }
+        // Without CARRIER_EFF_EN the carrier goes on after the frame, where the idle level is one that it modulates.
+        c.IdleCarrier = CarrierEnable == (c.Conf0 & (CarrierEnable | CarrierInFramesOnly)) && level == (0 != (c.Conf0 & CarrierOnHigh));
+        double at = now - c.TicksOwed;
+        if (c.IdleCarrier) LayLevel(c, at, IdleCarrierPeriods * CarrierTicks(c), level);
+        else c.Edges.Enqueue((at, level));
     }
 }

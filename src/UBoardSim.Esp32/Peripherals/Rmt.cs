@@ -7,7 +7,7 @@ namespace UBoardSim.Esp32.Peripherals;
 
 /// <summary>
 /// The remote control peripheral's four transmit channels, playing symbols from channel RAM (48 words per block) at the
-/// APB clock divided by the channel divider. A finished frame raises TX_END and is reported as WS2812 bits (a symbol whose
+/// group clock divided by the channel divider. A finished frame raises TX_END and is reported as WS2812 bits (a symbol whose
 /// high time exceeds its low time is a 1), which is how a board's own NeoPixel reads it. Rmt.Lines.cs has the channels' output
 /// lines. The four receive channels measure the
 /// levels on their input pins (see <see cref="Edge"/>).
@@ -23,10 +23,13 @@ public sealed partial class Rmt : EspDevice
         public uint Conf0, TxLimit, Carrier;
         public bool Running, MemoryEmpty, EndPending;
         public int ReadIndex, WriteIndex, SinceThreshold, LoopCount;
-        public long TicksOwed;
+        public double TicksOwed;
         public readonly List<bool> Bits = [];
         public readonly Queue<(double At, bool Level)> Edges = new();
         public bool Line;
+
+        // The carrier goes on while the channel is idle.
+        public bool IdleCarrier;
     }
 
     readonly TxChannel[] channel = [new(), new(), new(), new()];
@@ -41,6 +44,10 @@ public sealed partial class Rmt : EspDevice
         public bool Receiving, Half;
         public bool Level;
         public ulong LastEdge;
+
+        // An edge that the filter has not passed yet, by its time.
+        public ulong? Unfiltered;
+        public bool UnfilteredLevel;
         public int WriteOffset, SinceThreshold;
         public uint Pending;
     }
@@ -84,14 +91,14 @@ public sealed partial class Rmt : EspDevice
             foreach (var c in channel)
             {
                 if (!c.Running) continue;
-                ulong wait = 0 > c.TicksOwed ? (ulong)-c.TicksOwed : 1;
+                ulong wait = 0 > c.TicksOwed ? (ulong)Math.Max(1, Math.Ceiling(-c.TicksOwed - TickError)) : 1;
                 if (best is null || wait < best) best = wait;
             }
             if (NextEdge is ulong edge && (best is null || edge < best)) best = edge;
             for (int n = 0; Channels > n; ++n)
             {
-                if (!rx[n].Receiving) continue;
-                ulong end = rx[n].LastEdge + IdleApbTicks(n);
+                if (rx[n].Unfiltered is null && !rx[n].Receiving) continue;
+                ulong end = rx[n].Unfiltered + FilterApbTicks(n) ?? rx[n].LastEdge + IdleApbTicks(n);
                 ulong wait = end > now ? end - now : 0;
                 if (best is null || wait < best) best = wait;
             }
@@ -161,10 +168,12 @@ public sealed partial class Rmt : EspDevice
                     c.TicksOwed = 0;
                     c.LoopCount = 0;
                     c.Bits.Clear();
+                    c.IdleCarrier = false;
+                    c.Edges.Clear();
                 }
                 if (0 != (value & (1u << 7)))
                 {
-                    c.Running = false;
+                    c.Running = c.IdleCarrier = false;
                     c.Edges.Clear();
                     SetLine((int)((offset - 0x20) / 4), IdleLevel(c), 0);
                 }
@@ -190,6 +199,7 @@ public sealed partial class Rmt : EspDevice
                 {
                     rx[n].Receiving = false;
                     rx[n].Half = false;
+                    rx[n].Unfiltered = null;
                 }
                 break;
             }
@@ -204,7 +214,7 @@ public sealed partial class Rmt : EspDevice
         now += ticks;
         for (int n = 0; Channels > n; ++n)
         {
-            if (channel[n].Running) TickChannel(n, (long)ticks);
+            if (channel[n].Running) TickChannel(n, ticks);
             if (0 < channel[n].Edges.Count) MoveLine(n);
         }
         if (!EndsFramesAfterEdges) EndIdleFrames();
@@ -217,17 +227,49 @@ public sealed partial class Rmt : EspDevice
     public void EndIdleFrames()
     {
         for (int n = 0; Channels > n; ++n)
-            if (rx[n].Receiving && now >= rx[n].LastEdge + IdleApbTicks(n)) EndReceive(n);
+        {
+            var r = rx[n];
+            if (r.Unfiltered is ulong at)
+            {
+                if (now < at + FilterApbTicks(n)) continue;
+                Pass(n, at);
+            }
+            if (r.Receiving && now >= r.LastEdge + IdleApbTicks(n)) EndReceive(n);
+        }
     }
 
-    /// <summary>APB ticks per RMT tick of receive channel <paramref name="n"/>: the group clock (SYS_CONF: SCLK_SEL in
-    /// bits 24 and 25, SCLK_DIV_NUM in bits 4 to 11) divided by the channel's DIV_CNT (0 is 256).</summary>
-    double ApbTicksPerRmtTick(int n)
+    // Less than any fraction of a tick that a program can set.
+    const double TickError = 1e-6;
+
+    /// <summary>The group clock's configuration in SYS_CONF's layout, where the chip keeps it elsewhere.</summary>
+    public Func<uint>? GroupClockConf { get; set; }
+
+    /// <summary>APB ticks a tick of the group clock (SYS_CONF): the source SCLK_SEL selects (bits 24 and 25) over SCLK_DIV_NUM
+    /// (bits 4 to 11) + 1 + SCLK_DIV_A / SCLK_DIV_B (bits 12 to 17 and 18 to 23). As a Feather ESP32-S3 TFT has it
+    /// (tools/measurements/s3_rmt_pcnt), the fraction is at most 1, and a DIV_B of 0 is 64.</summary>
+    double GroupTicks
     {
-        double sourceHz = ((systemConf >> 24) & 3) switch { 2 => 17_500_000, 3 => 40_000_000, _ => 80_000_000 };
-        double groupHz = sourceHz / (((systemConf >> 4) & 0xFF) + 1);
-        uint divider = other.Read(0x30 + (uint)n * 8) & 0xFF;
-        return 80_000_000 / groupHz * (0 == divider ? 256 : divider);
+        get
+        {
+            uint conf = GroupClockConf?.Invoke() ?? systemConf;
+            double sourceHz = ((conf >> 24) & 3) switch { 2 => 17_500_000, 3 => 40_000_000, _ => 80_000_000 };
+            uint a = conf >> 12 & 0x3F, b = conf >> 18 & 0x3F;
+            return 80_000_000 / sourceHz * ((conf >> 4 & 0xFF) + 1 + Math.Min(1, (double)a / (0 == b ? 64 : b)));
+        }
+    }
+
+    /// <summary>A channel's DIV_CNT, of which 0 is 256.</summary>
+    static uint Divider(uint field) => 0 == (field & 0xFF) ? 256 : field & 0xFF;
+
+    /// <summary>APB ticks per RMT tick of receive channel <paramref name="n"/>.</summary>
+    double ApbTicksPerRmtTick(int n) => GroupTicks * Divider(other.Read(0x30 + (uint)n * 8));
+
+    /// <summary>The length of the pulses that a receive channel's filter passes, in APB ticks (CHmCONF1: RX_FILTER_EN, bit 4, and
+    /// RX_FILTER_THRES, bits 5 to 12, in ticks of the group clock), or 0 without it.</summary>
+    ulong FilterApbTicks(int n)
+    {
+        uint conf = other.Read(0x34 + (uint)n * 8);
+        return 0 == (conf & 1u << 4) ? 0 : (ulong)Math.Ceiling((conf >> 5 & 0xFF) * GroupTicks - TickError);
     }
 
     ulong IdleApbTicks(int n) =>
@@ -237,8 +279,8 @@ public sealed partial class Rmt : EspDevice
     /// A pin changed level: each receive channel that is enabled and takes that pin (through the GPIO matrix) records
     /// the time the level lasted as half a symbol. The first edge after idle starts a frame; a level that lasts
     /// longer than IDLE_THRES ends it with an end marker (duration 0) and RX_END. Symbols fill the channel's memory
-    /// blocks, wrapping when MEM_RX_WRAP_EN is set, and RX_LIM symbols raise RX_THR_EVENT. The receive filter is
-    /// not modeled.
+    /// blocks, wrapping when MEM_RX_WRAP_EN is set, and RX_LIM symbols raise RX_THR_EVENT. The receive filter
+    /// drops a pulse shorter than RX_FILTER_THRES.
     /// </summary>
     public void Edge(Gpio gpio, int pin, bool level)
     {
@@ -248,23 +290,46 @@ public sealed partial class Rmt : EspDevice
                 || pin != signalPin)
                 continue;
             var r = rx[n];
-            // The edge's own time, and an idle that ended before it.
             ulong at = now - Math.Min(now, (ulong)Math.Round(gpio.EdgeAge * ticksPerSecond));
-            if (r.Receiving && at >= r.LastEdge + IdleApbTicks(n)) EndReceive(n);
-            if (!r.Receiving)
+            ulong filter = FilterApbTicks(n);
+            if (r.Unfiltered is ulong earlier)
             {
-                r.Receiving = true;
-                r.Half = false;
-                r.SinceThreshold = 0;
+                r.Unfiltered = null;
+                if (at < earlier + filter) continue;
+                Pass(n, earlier);
             }
-            else
+            if (0 != filter)
             {
-                ulong ticks = (ulong)Math.Round((at - Math.Min(at, r.LastEdge)) / ApbTicksPerRmtTick(n));
-                AddHalf(n, (uint)Math.Min(ticks, 0x7FFF), r.Level);
+                r.Unfiltered = at;
+                r.UnfilteredLevel = signalLevel;
+                continue;
             }
-            r.Level = signalLevel;
-            r.LastEdge = at;
+            r.UnfilteredLevel = signalLevel;
+            Pass(n, at);
         }
+    }
+
+    // An edge at a time, by which an idle may have ended a frame, comes to the receiver.
+    void Pass(int n, ulong at)
+    {
+        var r = rx[n];
+        r.Unfiltered = null;
+        if (r.Receiving && at >= r.LastEdge + IdleApbTicks(n)) EndReceive(n);
+        if (!r.Receiving)
+        {
+            r.Receiving = true;
+            r.Half = false;
+            r.SinceThreshold = 0;
+        }
+        else
+        {
+            // The divider runs on from one level to the next, so a level's ticks are the divider's between its edges, and at least 1.
+            double tick = ApbTicksPerRmtTick(n);
+            double ticks = Math.Floor(at / tick + TickError) - Math.Floor(Math.Min(at, r.LastEdge) / tick + TickError);
+            AddHalf(n, (uint)Math.Clamp(ticks, 1, 0x7FFF), r.Level);
+        }
+        r.Level = r.UnfilteredLevel;
+        r.LastEdge = at;
     }
 
     void AddHalf(int n, uint duration, bool level)
@@ -316,16 +381,16 @@ public sealed partial class Rmt : EspDevice
         interruptRaw |= 1u << (16 + n);
     }
 
-    void TickChannel(int n, long ticks)
+    void TickChannel(int n, ulong ticks)
     {
         var c = channel[n];
         c.TicksOwed += ticks;
-        long divider = Math.Max(1, (c.Conf0 >> 8) & 0xFF);
+        double divider = GroupTicks * Divider(c.Conf0 >> 8);
         int blockWords = (int)Math.Max(1, (c.Conf0 >> 16) & 0xF) * MemoryWords;
         int baseWord = n * MemoryWords;
         bool continuous = 0 != (c.Conf0 & (1u << 3));
         bool repeats = 0 != (c.Conf0 & (1u << 3 | 1u << 4));
-        for (int guard = 0; (0 < c.TicksOwed || (0 == c.TicksOwed && c.EndPending)) && 4096 > guard; ++guard)
+        for (int guard = 0; (TickError < c.TicksOwed || (-TickError <= c.TicksOwed && c.EndPending)) && 4096 > guard; ++guard)
         {
             if (c.EndPending)
             {
