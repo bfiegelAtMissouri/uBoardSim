@@ -25,12 +25,31 @@ public partial class Esp32S3UartTests
             Assert.True(tolerance >= Math.Abs(wanted[n] - had[n]), $"\"{actual}\" where the board printed \"{expected}\"");
     }
 
+    /// <summary>The lines without the pulses whose length is within a turn of the CPU (64 cycles, 21 1/3 of the filter's clock) of the
+    /// glitch filter's, and without what the receiver made of them: the receiver sees edges to within a turn (GAPS.md S3-14).</summary>
+    static string[] PulsesClearOfTheFilter(IEnumerable<string> lines)
+    {
+        var kept = new List<string>();
+        bool close = false;
+        foreach (string line in lines)
+        {
+            if (!line.StartsWith("  received:", StringComparison.Ordinal))
+                close = Pulse().Match(line) is { Success: true } pulse
+                    && 64 / 3.0 >= Math.Abs(int.Parse(pulse.Groups[1].Value, CultureInfo.InvariantCulture) - int.Parse(pulse.Groups[2].Value, CultureInfo.InvariantCulture));
+            if (!close) kept.Add(line);
+        }
+        return [.. kept];
+    }
+
+    [GeneratedRegex(@"GLITCH_FILT ([1-9]\d*), (\d+) cycles")]
+    private static partial Regex Pulse();
+
     [Fact(DisplayName = "ESP32-S3: UART1's FIFOs, breaks, baud rate detection, flow control, AT commands, and glitch filter are as on a real Feather")]
     public void FeaturesAsMeasured()
     {
-        List<string> said = FeatherMeasurement.Run("UBOARDSIM_FEATHER_UART_SKETCH", "UartFeatures");
-        string[] measured = FeatherMeasurement.Printed("s3_uart", "measured_feather_esp32s3_tft.txt");
-        Assert.Equal(measured.Length, said.Count);
+        string[] said = PulsesClearOfTheFilter(FeatherMeasurement.Run("UBOARDSIM_FEATHER_UART_SKETCH", "UartFeatures"));
+        string[] measured = PulsesClearOfTheFilter(FeatherMeasurement.Printed("s3_uart", "measured_feather_esp32s3_tft.txt"));
+        Assert.Equal(measured.Length, said.Length);
         string section = "";
         for (int n = 0; measured.Length > n; ++n)
         {

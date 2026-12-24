@@ -673,6 +673,12 @@ public sealed class RtcControl : EspDevice
     /// <see cref="SarAdc.Code"/> unless a chip with other ADCs sets it.</summary>
     public Func<double, uint, bool, uint> AdcCode { get; set; } = SarAdc.Code;
 
+    /// <summary>The time in APB ticks of a conversion that the program starts, on ADC1 or ADC2, by SAR_CLK_DIV; none by default.</summary>
+    public Func<bool, uint, ulong>? ConversionTime { get; set; }
+
+    /// <summary>The conversions of ADC1 and ADC2 under way.</summary>
+    public EngineTimers Conversions { get; } = new(2);
+
     /// <summary>A touch pad's reading (pads 1 to 14 are GPIO1 to GPIO14): larger the more capacitance a finger adds.
     /// </summary>
     public Func<int, uint> TouchReading { get; set; } = _ => TouchUntouched;
@@ -1315,8 +1321,19 @@ public sealed class RtcControl : EspDevice
         {
             bool adc2 = 0x830 == offset;
             uint previous = Ram.Read(offset);
-            Ram.Set(offset, SarAdc.Measure(previous, value, Ram.Read(adc2 ? 0x838u : 0x814u), adc2, PinVolts, AdcCode));
-            if (0 == (previous & (1u << 17)) && 0 != (value & (1u << 17))) cocpuInterruptRaw |= adc2 ? CocpuSaradc2 : CocpuSaradc1;
+            uint measured = SarAdc.Measure(previous, value, Ram.Read(adc2 ? 0x838u : 0x814u), adc2, PinVolts, AdcCode);
+            Ram.Set(offset, measured);
+            if (0 == (previous & (1u << 17)) && 0 != (value & (1u << 17)))
+            {
+                // MEAS_DONE_SAR (bit 16) and the code in bits 0 to 15 come when the conversion is over.
+                const uint Result = 0x1_FFFF;
+                Ram.Set(offset, measured & ~Result | previous & Result & 0xFFFF);
+                Conversions.Timers[adc2 ? 1 : 0].Start(ConversionTime?.Invoke(adc2, Ram.Read(adc2 ? 0x824u : 0x800u) & 0xFF) ?? 0, () =>
+                {
+                    Ram.Set(offset, Ram.Read(offset) & ~Result | measured & Result);
+                    cocpuInterruptRaw |= adc2 ? CocpuSaradc2 : CocpuSaradc1;
+                });
+            }
         }
         else Ram.Set(offset, value);
         return WriteEffect.None;

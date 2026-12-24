@@ -106,7 +106,7 @@ public sealed class Esp32S3Peripherals
     public readonly SpiMemory Spi0 = new(false, FlashChip.FeatherEsp32S3) { Missing = Esp32S3ResetValues.MissingInSpi0 };
     public readonly SpiMemory Spi1 = new(true, FlashChip.FeatherEsp32S3) { Missing = Esp32S3ResetValues.MissingInSpi1 };
     public readonly Sha Sha = new() { BlockTime = Esp32S3EngineTimes.Sha, DmaTime = Esp32S3EngineTimes.ShaByDma };
-    public readonly I2cMaster I2cMaster = new();
+    public readonly I2cMaster I2cMaster;
     public readonly Wdev Wdev = new();
     public readonly WifiMac WifiMac = new();
     public readonly FrontEnd FrontEnd = new();
@@ -221,6 +221,8 @@ public sealed class Esp32S3Peripherals
             Rtc.ModuleReset();
             Rtc.ChipReset(RtcControl.ResetPowerOn);
         }
+        Rtc.ConversionTime = (adc2, divider) => Esp32S3EngineTimes.Conversion(adc2, divider, System.ApbHz);
+        I2cMaster = new I2cMaster { TransactionTicks = () => Esp32S3EngineTimes.AnalogBusTransaction(System.ApbHz) };
         foreach (var group in TimerGroup)
         {
             group.CalibratedHz = Rtc.CalibratedHz;
@@ -401,7 +403,7 @@ public sealed class Esp32S3Peripherals
         };
         System.PeripheralReset0 = bits => Reset(resettable, bits);
         System.PeripheralReset1 = bits => Reset(resettable1, bits);
-        clocked = Clocks.Select(c => entries.Where(e => c == e.Device.Clock).Select(e => e.Device).ToArray()).ToArray();
+        clocked = Clocks.Select(c => entries.Select(e => e.Device).Append(Rtc.Conversions).Where(device => c == device.Clock).ToArray()).ToArray();
         sources = entries.Where(e => 0 < e.Sources.Length).ToArray();
     }
 

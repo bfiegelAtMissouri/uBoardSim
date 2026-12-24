@@ -849,7 +849,8 @@ measurement; the others follow from the manual and the headers.
   `soc.h`, and SYSTEM_EXTERNAL_DEVICE_ENCRYPT_DECRYPT_CONTROL are storage): an encrypted image is read as stored.
   SPI_MEM_INT_RAW stays 0, and RD_STATUS reads 0x200 (the flash's QE bit) where a Feather's reads 0.
 - **S3-11. RTC_CNTL: sleep, power, and the low-power watchdogs.** Light sleep, deep sleep, and a restart take a
-  Feather's times within 3 % (tools/measurements/s3_sleep), but for a light sleep of 10 ms, which returned
+  Feather's times within 3 % (tools/measurements/s3_sleep; light sleeps of 100 and 500 ms end 174 to 191 us late, where
+  a Feather's end 129 to 142 us late), but for a light sleep of 10 ms, which returned
   after 1.6 ms both times on the Feather, for a reason not found, and does so only the first time here. The internal SRAM loses its contents in deep
   sleep; which bits a chip's keeps for a while is its own, and here every bit is lost at once. GPIO outputs keep driving
   through light and deep sleep, and pad hold (RTC_CNTL_DIG_PAD_HOLD, RTC_IO's hold bits, and each pad's sleep configuration) is not modeled.
@@ -895,7 +896,8 @@ measurement; the others follow from the manual and the headers.
   measurement that set SW_FLOW_CON_EN and FORCE_XON in the same write (the simulator sends one, as the board did when
   SW_FLOW_CON_EN came first), and whether that is the reason was not tried; FIFOs larger than 128 bytes do not run into the next UART's part of the
   shared RAM; the receiver sees the line's edges to within one turn of the CPU, so at 1,000,000 baud a pulse can measure 16 of
-  its 80 clock cycles short in LOWPULSE and its neighbors; and RS485, IrDA, and wakeup from light sleep are not modeled.
+  its 80 clock cycles short in LOWPULSE and its neighbors, and a pulse within 21 of those cycles of GLITCH_FILT can pass or
+  not where a Feather's does the other; and RS485, IrDA, and wakeup from light sleep are not modeled.
   Until a program routes pins to UART2, its RXD and CTSN read high, where a Feather's read
   low, so that its receiver sees a break after a reset.
 - **S3-15. USB Serial/JTAG.** Packets take the time that a Feather's did on a computer's port (`tools/measurements/s3_usb`: 9 us
@@ -948,10 +950,14 @@ measurement; the others follow from the manual and the headers.
   (tools/measurements/motor_and_sound); the order of events at one count and the dead time's output swaps (S6 and S7) come from
   the header's descriptions alone. Its carrier and fault handling are not modeled. PCNT's glitch filter
   is not modeled.
-- **S3-19. ADC, touch sensor, and temperature sensor.** Conversions take no time and are exact, as the README says. The
-  digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8). The touch sensor's benchmark is the untouched reading, 20,000; its filter (RTC_CNTL_TOUCH_FILTER_CTRL), the approach
-  and waterproof modes, the timeout, and the measurement time are not modeled, and the pads' readings are 20,000 at
-  reset, where a Feather's hold leftovers. The temperature sensor reads the set temperature at once.
+- **S3-19. ADC, touch sensor, and temperature sensor.** Conversions that a program starts take a Feather's time by
+  SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
+  README says; the digital controller's keep its sample rate. The first `touchRead()`, which waits for a scan, took 5.1
+  ms there and takes 2.0 ms here, and `temperatureRead()` 9 us there and 5 here. The digital controller's filters and
+  threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8). The touch sensor's benchmark is
+  the untouched reading, 20,000; its filter (RTC_CNTL_TOUCH_FILTER_CTRL), the approach and waterproof modes, the
+  timeout, and the measurement time are not modeled, and the pads' readings are 20,000 at reset, where a Feather's hold
+  leftovers. The temperature sensor reads the set temperature at once.
 - **S3-20. GDMA and the cryptographic accelerators.** AES, SHA, and RSA take a Feather's times
   (`tools/measurements/s3_engine_times`), by the block or by DMA, within a turn of the cores (64 cycles) or 2 %, and so
   do copies from memory to memory (MEM_TRANS_EN), whose first 32 bytes took up to 90 cycles longer there. The result and
@@ -1504,6 +1510,10 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   Custom Logic (CCL) and an event system, and use a different register model (`PORTA.DIR`, `TCA0.SINGLE.CTRLA`), so each
   family is new peripheral work on the existing CPU core. The ATmega4809 comes first, from its data sheet and then
   checked on an Arduino Nano Every, which programs its chip over its own USB port.
+- **P6. SAMD21.** Microchip's ATSAMD21 (Cortex-M0+), here the ATSAMD21E18 of Adafruit's QT Py; the Arduino Zero, the MKR
+  boards, and Adafruit's M0 boards use the family. The RP2040's Cortex-M0+ core serves it; the chip's peripherals
+  (SERCOM, TC, TCC, the generic clocks, EIC, the event system, DMAC, ADC, DAC, and USB) are new work, from the data sheet
+  and then checked on two QT Py boards.
 - **P5. DC motor.** Built, narrowed to what it leaves out: the `dc-motor` part (README, "DC motor") is the Mabuchi
   RF-300FA-12350 "solar motor" that the Lab 8 H-bridge drives, and the `lab8-h-bridge` example builds that H-bridge.
   Its figures are the datasheet's, at the nominal 3 V: no load, 3500 r/min at 0.022 A; stall, 2.51 mN·m at 0.39 A
@@ -1674,7 +1684,8 @@ What the simulator's own code still needs, first to last:
 7. Small leftovers: D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3 when a lab
    circuit or another board family meets them.
 8. The newer AVR chips (P4), the ATmega4809 first.
-9. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+9. The SAMD21 (P6), checked on the QT Py boards.
+10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

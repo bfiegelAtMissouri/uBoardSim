@@ -372,15 +372,29 @@ public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) 
 {
     readonly RegRam ram = new();
     readonly Dictionary<uint, byte> analog = [];
+    readonly EngineTimer transaction = new();
+
+    // I2C_MST_ANA control: BUSY (bit 25) while a transaction is on the bus, and WR (bit 24).
+    const uint BusBusy = 1u << 25;
+
+    /// <summary>The APB ticks of a transaction, for which BUSY reads 1; none by default.</summary>
+    public Func<ulong>? TransactionTicks { get; init; }
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks) => transaction.Tick(ticks);
+
+    public override ulong? NextDeadline => transaction.Deadline;
 
     public override uint Read(uint offset)
     {
         if (0 == offset)
         {
             uint control = ram.Read(0);
-            if (0 != (control & (1u << 24))) return control & ~(1u << 25);
+            uint busy = transaction.Busy ? BusBusy : 0;
+            if (0 != (control & (1u << 24))) return control & ~BusBusy | busy;
             byte data = (byte)(analog.GetValueOrDefault(control & 0xFFFF) | (doneBits?.GetValueOrDefault(control & 0xFFFF) ?? 0));
-            return (control & ~(0xFFu << 16) & ~(1u << 25)) | ((uint)data << 16);
+            return control & ~(0xFFu << 16) & ~BusBusy | busy | (uint)data << 16;
         }
         if (0x40 <= offset && 0x5C >= offset) return (ram.Read(offset) & 0x3FFF_FFFF) | (7u << 24);
         return ram.Read(offset);
@@ -388,6 +402,7 @@ public sealed class I2cMaster(IReadOnlyDictionary<uint, byte>? doneBits = null) 
 
     public override WriteEffect Write(uint offset, uint value)
     {
+        if (0 == offset) transaction.Start(TransactionTicks?.Invoke() ?? 0, static () => { });
         if (0 == offset && 0 != (value & (1u << 24))) analog[value & 0xFFFF] = (byte)(value >> 16);
         return ram.Write(offset, value);
     }

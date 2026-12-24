@@ -1,0 +1,8 @@
+S3AnalogBus
+register 0: a5 after 952 cycles
+register 1: 68 after 931 cycles
+register 2: 41 after 884 cycles
+register 3: 00 after 885 cycles
+register 4: 60 after 883 cycles
+register 5: 41 after 883 cycles
+end

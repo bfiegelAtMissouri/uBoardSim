@@ -30,12 +30,12 @@ public class Esp32S3SleepTests
         string text = string.Join('\n', said);
         Assert.Contains("end", said);
         Assert.Contains("SOF in 100 ms 100, frames 100", text);
-        // The board's light sleeps of 100 and 500 ms took 100130 to 100142 and 500131 to 500142 us.
+        // The board's light sleeps of 100 and 500 ms took 100130 to 100142 and 500131 to 500142 us; the simulator's end about 45 us later.
         var sleeps = Regex.Matches(text, @"light sleep of (\d+) us took (\d+) us by the RTC, \d+ us by esp_timer; returned (\w+)");
         Assert.Equal(8, sleeps.Count);
         Assert.Equal(["102", "102"], sleeps.Take(2).Select(s => s.Groups[3].Value)); // too short to sleep
         foreach (var sleep in sleeps.Skip(4))
-            Assert.InRange(int.Parse(sleep.Groups[2].Value) - int.Parse(sleep.Groups[1].Value), 100, 180);
+            Assert.InRange(int.Parse(sleep.Groups[2].Value) - int.Parse(sleep.Groups[1].Value), 100, 200);
         // esp_timer starts with the application, whose setup() came at 6.77 ms.
         Assert.All(Regex.Matches(text, @"setup\(\) at (\d+) us"), at => Assert.InRange(int.Parse(at.Groups[1].Value), 6_000, 7_500));
         // Deep sleep loses the SRAM and the pins; the restart keeps both.

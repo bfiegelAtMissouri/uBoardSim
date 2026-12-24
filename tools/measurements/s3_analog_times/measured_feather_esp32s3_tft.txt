@@ -1,0 +1,25 @@
+S3AnalogTimes
+the first analogRead(A5) took 274 us
+analogRead(A5): 47 to 53, 48 on average
+analogReadMilliVolts(A5): 48 to 55, 49 on average
+analogRead(A0), ADC2: 46 to 51, 46 on average
+SAR_READER1_CTRL 20040001, SAR_MEAS1_CTRL2 84070000, SAR_READER2_CTRL 40050001
+SAR_POWER_XPD_SAR 60000000
+ADC1 alone, clock divider 1, cycles: 1367 to 1478, 1375 on average
+ADC2 alone, clock divider 1, cycles: 1082 to 1085, 1084 on average
+ADC1 alone, clock divider 2, cycles: 1652 to 1655, 1653 on average
+ADC2 alone, clock divider 2, cycles: 1367 to 1370, 1369 on average
+ADC1 alone, clock divider 3, cycles: 1937 to 1940, 1938 on average
+ADC2 alone, clock divider 3, cycles: 1655 to 1751, 1743 on average
+ADC1 alone, clock divider 4, cycles: 2222 to 2225, 2223 on average
+ADC2 alone, clock divider 4, cycles: 1937 to 2033, 1944 on average
+ADC1 alone, clock divider 8, cycles: 3173 to 3365, 3350 on average
+ADC2 alone, clock divider 8, cycles: 3077 to 3269, 3255 on average
+the first touchRead(T5) took 5077 us
+touchRead(T5): 4 to 4, 4 on average
+temperatureRead(): 9 to 11, 9 on average
+digitalRead(5) 100 times: 45 to 51, 46 on average
+digitalWrite(5) 100 times: 31 to 33, 31 on average
+analogWrite(5): 5 to 7, 5 on average
+tone(5): 25 to 25, 25 on average
+end

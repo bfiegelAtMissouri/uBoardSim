@@ -36,3 +36,31 @@ public sealed class EngineTimer
     /// <summary>The ticks left, or null when idle.</summary>
     public ulong? Deadline => Busy ? left : null;
 }
+
+/// <summary>The timers of a device whose own clock is another than APB, for the chip to count on APB.</summary>
+public sealed class EngineTimers(int count) : EspDevice
+{
+    public readonly EngineTimer[] Timers = [.. Enumerable.Range(0, count).Select(_ => new EngineTimer())];
+
+    public override ClockDomain? Clock => ClockDomain.Apb;
+
+    public override void Tick(ulong ticks)
+    {
+        foreach (var timer in Timers) timer.Tick(ticks);
+    }
+
+    public override ulong? NextDeadline => NextOf(Timers);
+
+    /// <summary>The ticks until the first of some timers ends, or null.</summary>
+    public static ulong? NextOf(EngineTimer[] timers)
+    {
+        ulong? best = null;
+        foreach (var timer in timers)
+            if (timer.Deadline is ulong left && !(best <= left)) best = left;
+        return best;
+    }
+
+    public override uint Read(uint offset) => 0;
+
+    public override WriteEffect Write(uint offset, uint value) => WriteEffect.None;
+}

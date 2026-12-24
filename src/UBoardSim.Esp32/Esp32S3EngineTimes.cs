@@ -6,7 +6,7 @@ using System.Numerics;
 namespace UBoardSim.Esp32;
 
 /// <summary>
-/// How long an ESP32-S3's cryptographic engines and memory copies take, in ticks of the 80 MHz APB clock, fitted to a Feather ESP32-S3
+/// How long an ESP32-S3's cryptographic engines, memory copies, and ADC conversions take, in ticks of the 80 MHz APB clock, fitted to a Feather ESP32-S3
 /// TFT (tools/measurements/s3_engine_times). The engines run at 160 MHz, and the DMA controller moves a word in 5 of those clocks.
 /// </summary>
 static class Esp32S3EngineTimes
@@ -57,6 +57,13 @@ static class Esp32S3EngineTimes
         foreach (byte part in exponent.ToByteArray(isUnsigned: true)) ones += BitOperations.PopCount(part);
         return Apb((used + ones) * montgomery + 2 * (bits - used));
     }
+
+    /// <summary>A one-shot ADC conversion, which the RTC controller times on RC_FAST_CLK (17.5 MHz): 21 clocks of the SAR ADC, each
+    /// SAR_CLK_DIV long, and what comes before and after them (tools/measurements/s3_analog_times).</summary>
+    public static ulong Conversion(bool adc2, uint divider, ulong apbHz) => (ulong)((adc2 ? 43 : 64) + 21 * Math.Max(1, divider)) * apbHz / 17_500_000;
+
+    /// <summary>A transaction on the analog I2C bus, over which programs set the ADC's calibration.</summary>
+    public static ulong AnalogBusTransaction(ulong apbHz) => apbHz / 1_000_000 * 28 / 10;
 
     /// <summary>A copy from memory to memory by the DMA controller, with bursts (OUT_DATA_BURST_EN, IN_DATA_BURST_EN) or without on either side.
     /// </summary>

@@ -118,16 +118,7 @@ public sealed class Gdma : EspDevice
         foreach (var copy in Copies) copy.Tick(ticks);
     }
 
-    public override ulong? NextDeadline
-    {
-        get
-        {
-            ulong? best = null;
-            foreach (var copy in Copies)
-                if (copy.Deadline is ulong left && !(best <= left)) best = left;
-            return best;
-        }
-    }
+    public override ulong? NextDeadline => EngineTimers.NextOf(Copies);
 
     /// <summary>MEM_TRANS_EN in IN_CONF0: the channel copies what its OUT half reads to where its IN half writes.</summary>
     public const uint MemoryToMemory = 1u << 4;

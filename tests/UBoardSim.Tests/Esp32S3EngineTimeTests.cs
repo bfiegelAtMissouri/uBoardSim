@@ -6,8 +6,8 @@ using UBoardSim.Esp32;
 namespace UBoardSim.Tests;
 
 /// <summary>The times of an ESP32-S3's SHA, AES, RSA, and copies by DMA against what a Feather ESP32-S3 TFT printed
-/// (tools/measurements/s3_engine_times), skipped unless UBOARDSIM_ESP32S3_ROM_ELF names the mask ROM and UBOARDSIM_FEATHER_ENGINES_SKETCH the
-/// sketch; and what a copy from memory to memory does.</summary>
+/// (tools/measurements/s3_engine_times), and of analogRead (s3_analog_times), skipped unless UBOARDSIM_ESP32S3_ROM_ELF names the mask ROM and
+/// UBOARDSIM_FEATHER_ENGINES_SKETCH and UBOARDSIM_FEATHER_ANALOG_SKETCH the sketches; and what a copy from memory to memory does.</summary>
 public class Esp32S3EngineTimeTests
 {
     [Fact(DisplayName = "ESP32-S3: SHA, AES, RSA, and memory-to-memory DMA take a real Feather's times")]
@@ -26,6 +26,26 @@ public class Esp32S3EngineTimeTests
             // The cores run in turns of 64 cycles.
             Assert.True(Math.Max(128, cycles / 40) >= Math.Abs(cycles - ownCycles), $"{cycles} on the Feather: {own}");
         }
+    }
+
+    [Fact(DisplayName = "ESP32-S3: analogRead and the ADCs' conversions take a real Feather's times, and so do the pin functions")]
+    public void AnalogTimesAsMeasured()
+    {
+        List<string> said = FeatherMeasurement.Run("UBOARDSIM_FEATHER_ANALOG_SKETCH", "S3AnalogTimes");
+        string[] printed = FeatherMeasurement.Printed("s3_analog_times", "measured_feather_esp32s3_tft.txt");
+        Assert.Equal(printed.Length, said.Count);
+        foreach (var (real, own) in printed.Zip(said))
+        {
+            string[] line = real.Split(": "), ownLine = own.Split(": ");
+            // The first touch reading and the temperature sensor are quicker here (GAPS S3-19).
+            if (2 != line.Length || line[0].StartsWith("temperatureRead")) continue;
+            Assert.Equal(line[0], ownLine[0]);
+            // "least to most, mean on average", in microseconds or cycles.
+            int mean = Mean(line[1]), ownMean = Mean(ownLine[1]);
+            Assert.True(Math.Max(2, mean / 12) >= Math.Abs(mean - ownMean), $"{mean} on the Feather: {own}");
+        }
+
+        static int Mean(string times) => int.Parse(times.Split(", ")[1].Split(' ')[0]);
     }
 
     [Fact(DisplayName = "ESP32-S3: the DMA controller copies a list of buffers from memory to memory, in the time it takes, and raises both ends' interrupts")]
