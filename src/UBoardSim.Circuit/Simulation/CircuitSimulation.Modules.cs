@@ -24,6 +24,9 @@ public sealed partial class CircuitSimulation
     /// <summary>A switch contact's closed resistance.</summary>
     public const double ContactOhms = 0.05;
 
+    /// <summary>A CAN bus with more than this between its lines goes back to recessive too slowly.</summary>
+    private const double LeastBusTerminationOhms = 1000;
+
     /// <summary>The I2C devices on the circuit's wires.</summary>
     private readonly List<WireI2cSlave> wireDevices = [];
 
@@ -148,6 +151,22 @@ public sealed partial class CircuitSimulation
                 behaviors[part.Id] = new RelayModule(Network, N("VCC"), N("GND"), N("IN"), N("COM"), N("NO"), N("NC"),
                     "low" == TextSetting(part, spec, "trigger"));
                 break;
+            case "can-pal":
+            {
+                var transceiver = new CanTransceiver(this, N("VCC"), N("GND"), N("RX"), N("TX"), N("SLNT"), N("CANH"), N("CANL"),
+                    0.5 <= S("termination"));
+                behaviors[part.Id] = transceiver;
+                analogUpdates.Add(() =>
+                {
+                    transceiver.Update();
+                    if (LeastBusTerminationOhms < transceiver.BusOhms)
+                    {
+                        Warnings.Add($"{part.Id}: no resistor joins CANH and CANL, so a real bus would pass few frames. Turn the termination on " +
+                            "at the two boards at the bus's ends.");
+                    }
+                });
+                break;
+            }
             case "relay-dpdt":
                 behaviors[part.Id] = new DpdtRelay(Network, N("COIL1"), N("COIL2"),
                     [(N("P1"), N("NO1"), N("NC1")), (N("P2"), N("NO2"), N("NC2"))]);

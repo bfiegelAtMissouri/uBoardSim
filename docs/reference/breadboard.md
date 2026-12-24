@@ -402,6 +402,7 @@ potentiometer's first slider.
 | Buzzer | 10 kΩ across its pins; the canvas shows the frequency of the voltage across it while it sounds. |
 | Relay module | With 4 V or more on VCC, IN above 2.5 V (or below it, active low) joins COM to NO; otherwise COM joins NC. |
 | DPDT relay | A 178 Ω coil that pulls in at 3.75 V across it and drops out below 0.5 V. |
+| CAN Pal (Adafruit 5708, TJA1051T/3) | A CAN transceiver, for the ESP32s' CAN controllers (TWAI). With 3 V or more on VCC, TX low drives CANH and CANL to 3.5 V and 1.5 V on a bus terminated at both ends, and TX high leaves them at 2.5 V. RX goes low when CANH is 0.9 V above CANL and high again under 0.5 V. SLNT high turns the transmitter off, and so does TX low for 1 ms, until TX is high again. The termination, 120 Ω between CANH and CANL, is a checkbox. A warning says when a bus has none; the simulated bus passes frames all the same. |
 | Clock generator | 0 V and 5 V behind 10 Ω, starting high, at the frequency set. |
 | Logic gates, multiplexer, D flip-flops | Ideal parts with no supply pins: an input reads low at 1.5 V or less and high at 3.5 V or more (an open input reads low), and an output is 0 V or 5 V behind 10 Ω. |
 | Text label | Text on the breadboard that connects to nothing. |

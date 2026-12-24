@@ -608,6 +608,7 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             "buzzer" => "bz",
             "relay-module" or "relay-dpdt" => "relay",
             "clock-generator" => "clk",
+            "can-pal" => "can",
             "text" => "text",
             "photoresistor-sensor" or "ntc-temperature-sensor" or "gas-sensor" or "pir-motion-sensor" => "sensor",
             _ when type.StartsWith("gate-", StringComparison.Ordinal) => "gate",

@@ -867,7 +867,8 @@ public class MainViewTests
                 { "id": "ldr1", "type": "photoresistor-sensor", "x": 20, "y": -16 },
                 { "id": "and1", "type": "gate-and", "x": 28, "y": -16 },
                 { "id": "bz1", "type": "buzzer", "x": 34, "y": -16 },
-                { "id": "pot1", "type": "slide-potentiometer", "x": 42, "y": -16 }
+                { "id": "pot1", "type": "slide-potentiometer", "x": 42, "y": -16 },
+                { "id": "can1", "type": "can-pal", "x": 44, "y": 8 }
               ],
               "wires": [
                 { "from": "sw1.1", "to": "uno.5V", "color": "red" },

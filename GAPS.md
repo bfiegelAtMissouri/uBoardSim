@@ -1000,9 +1000,9 @@ measurement; the others follow from the manual and the headers.
   there: CLKOUT and the C6's STANDBY signal, the wake-up of ESP-IDF's sleep, writes to the frame registers while a
   frame waits, the faults of the classic ESP32 that ESP-IDF works around (TWAI_ERRATA_FIX_*: bus-off recovery, a lost
   transmit interrupt, a corrupted receive buffer), and the BasicCAN mode that the classic CLOCK_DIVIDER's bit 7 leaves.
-  LCD_CAM's YUV and RGB converters, delay modes, and line interrupt are not modeled. The SD/MMC host transfers at once, and its clock dividers, bus width, and
-  FIFO mode are not modeled; STATUS, CDETECT, VERID, and HCON read the model's values where the header gives 0 (which
-  the chip reads is unverified).
+  LCD_CAM's YUV and RGB converters, delay modes, and line interrupt are not modeled. The SD/MMC host transfers at
+  once, and its clock dividers, bus width, and FIFO mode are not modeled; STATUS, CDETECT, VERID, and HCON read the
+  model's values where the header gives 0 (which the chip reads is unverified).
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator drives its pins (S3-13); it
   and LEDC also report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
   symbols and the carrier (between frames too without CARRIER_EFF_EN), and report a finished
@@ -1778,6 +1778,7 @@ accuracy or appearance.
 | C38 | Servo | Its speed is the SG90's commonly quoted 60° in 0.1 s at 4.8 V, not checked against a maker's data sheet; its load, its supply's effect on the speed, and its current are not modeled |
 | C39 | DS1307 | The kilohertz square waves' phase (taken to fall as the seconds advance) and SQW/OUT while the clock is halted (taken as low) |
 | C40 | E-paper display (Waveshare 2.9 in V2 and V3, SSD1680) | Not compared with a real module. From the SSD1680 data sheet (rev 0.14), the panel's specification (rev 2.1), the module's schematic, and Waveshare's library; what they leave open is taken as follows. The glass: how fast the particles move (a time constant of 120 ms at 15 V, fitted to the library's four-gray waveform); no ghosts that build up, no effect of temperature on the speed, and no wear. Times: frame rate codes other than 50 and 100 Hz (25 Hz a step), 5 ms for a software reset and for powering up, and 1 ms each for the temperature, the loading of a waveform, the detections, the CRC, and the pattern fills. The waveforms in the one-time memory are V3's; a V2's own full update takes about 4.0 s, and its waveform is not known. The temperatures at which the four-gray (90 °C) and fast (100 °C) waveforms are chosen have a range of ±5 °C. RST leaves 0x21 and the bank that partial updates alternate alone, and only 0x12 resets them (inferred from Waveshare's and ESPHome's programs). Commands sent while BUSY is high are lost, but the status read answers. The module's supply lasts 50 ms with RST low, and works from 2.5 V. No effect: VCOM, VGH, the end-of-update option, programming the one-time memory. The CRC and the user ID in the one-time memory read 0. The 3-wire SPI of the BS jumper is not modeled. Which end of the glass the header is at was not checked. While the design is stopped the glass is drawn blank, though its picture is kept for the next run |
+| C41 | CAN Pal (TJA1051T/3) | The levels, resistances, thresholds, and the 1 ms limit on a low TX are the data sheet's typical values (rev. 9, tables 7 and 8), not compared with a board. The delay from TX to RX (up to 250 ns), the bus's capacitance (a bus without termination works here, with a warning, and fails on a bench), wire length, current limits, and the board's 5 V converter's start-up |
 
 ## Order of work
 

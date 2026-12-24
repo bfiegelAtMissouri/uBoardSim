@@ -185,7 +185,7 @@ public partial class MainView : UserControl
     /// <summary>The parts list's groups, in order.</summary>
     private static readonly string[] Categories =
         ["Boards", "Microcontrollers", UBoardSim.Circuit.Packages.PartPackages.Category, "Breadboards", "Basic parts", "Diodes", "Transistors", "Power",
-            "Displays and input", "Sensors", "Timing and memory", "LEDs and sound", "Motors", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
+            "Displays and input", "Sensors", "Timing and memory", "Communication", "LEDs and sound", "Motors", "Relays", "Logic", "Linear ICs", "74LS TTL", "74HC CMOS",
             "CD4000 CMOS", "Parts"];
 
     /// <summary>Lists the parts whose title contains <paramref name="filter"/>, under their groups' headings.</summary>

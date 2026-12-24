@@ -85,6 +85,7 @@ public static class ModuleCatalog
     private const string Logic = "Logic";
     private const string Timing = "Timing and memory";
     private const string Motors = "Motors";
+    private const string Communication = "Communication";
 
     /// <summary>The infrared remote's buttons and the NEC command each sends (address 0x00).</summary>
     public static readonly IReadOnlyList<(string Label, byte Command)> RemoteButtons =
@@ -217,6 +218,12 @@ public static class ModuleCatalog
                 "The coil (178 Ω) pulls in at 3.75 V across it, either way round, and drops out below 0.5 V. Pulled in, " +
                 "each pole Pn joins NOn; released, NCn. A microcontroller pin cannot drive the coil: use a transistor " +
                 "and a flyback diode."),
+            new(Row("can-pal", "CAN bus transceiver (CAN Pal, TJA1051T/3)", Communication, "VCC", "GND", "RX", "TX", "SLNT", "CANH", "CANL"),
+                [new ControlSpec("termination", "120 Ω termination between CANH and CANL", ControlKind.Toggle, 1)],
+                "Adafruit's CAN Pal puts a microcontroller's CAN controller, such as an ESP32's, on a CAN bus. Give VCC the microcontroller's " +
+                "3.3 V or 5 V, wire its CAN transmit pin to TX and its receive pin to RX, and join the CANH, the CANL, and the GND pins of all " +
+                "the bus's boards. Turn the termination on at the bus's two ends and off between them. SLNT high makes the board listen " +
+                "without sending; open, it is low."),
             new(Row("clock-generator", "Clock generator", Inputs, "CLK", "GND"),
                 [],
                 "A square wave on CLK, 0 V to 5 V from GND, at the frequency set, starting high.")
