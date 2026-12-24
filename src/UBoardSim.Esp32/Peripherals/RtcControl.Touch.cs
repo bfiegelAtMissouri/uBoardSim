@@ -18,7 +18,7 @@ namespace UBoardSim.Esp32.Peripherals;
 /// SENS_SAR_TOUCH_THRESn and the hysteresis in TOUCH_DEBOUNCE + 1 measurements in a row, and inactive again by the same rule. The
 /// benchmark follows the reading by TOUCH_FILTER_MODE while the two are within a share of the threshold of each other. Above that it
 /// stays; below, it takes the smoothed reading once that has lasted (config1, 15 measurements). Until a pad's first measurement after
-/// SENS_TOUCH_CHANNEL_CLR, its benchmark and smoothed reading are all ones.
+/// SENS_TOUCH_CHANNEL_CLR, its benchmark and smoothed reading are all ones, and until its first of all its reading is too.
 /// </para>
 /// <para>
 /// A measurement raises TOUCH_DONE, and TOUCH_ACTIVE or TOUCH_INACTIVE when the pad's state changed; the last of a scan raises
@@ -48,7 +48,7 @@ public sealed partial class RtcControl
         public int Past, SleepPast, Below;
     }
 
-    readonly TouchPad[] touchPads = new TouchPad[TouchPads];
+    readonly TouchPad[] touchPads = [.. Enumerable.Repeat(new TouchPad { Raw = TouchNothing }, TouchPads)];
     uint touchCurrent;
     int touchMeasuring;     // the pad being measured, or 0
     int touchNext = 1;      // the first pad that the next measurement can be of

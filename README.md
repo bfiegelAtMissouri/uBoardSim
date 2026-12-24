@@ -2918,7 +2918,7 @@ timing as measured; DWDR; the PLL locking and clocking Timer/Counter1 at 64 and 
 | `CircuitPythonCounterTests` | CircuitPython's `countio` counting pulses on D5 and `rotaryio` following a quadrature encoder on D9 and D10 |
 | `CircuitPythonPulseInTests` | CircuitPython's `pulseio.PulseIn` measuring the pulse widths of a waveform scheduled on D5 |
 | `CircuitPythonAudioTests` | CircuitPython's `audiobusio.I2SOut` playing a `RawSample` on D11 at its sample rate, and `audiobusio.PDMIn` recording a microphone's samples on D10 |
-| `CircuitPythonTouchTests` | CircuitPython's `touchio` reading a touch on D6 and its release |
+| `CircuitPythonTouchTests` | CircuitPython's `touchio` on D6: the first `TouchIn` after power-on sets its threshold before the pad's first measurement and always reads True, as on a Feather ESP32-S3 TFT, and a second one reads a touch and its release |
 | `CircuitPythonSleepTests` | CircuitPython without a USB host deep sleeping until a `TimeAlarm` and waking through a DSLEEP reset |
 | `CircuitPythonProgramFileTests` | CircuitPython running code.txt when code.py and main.py are also on the drive, and `CircuitPythonFeather.FindPrograms` listing the program files in CircuitPython's order, before the run and over USB; and a drive image carried to a new board, with code.py importing a library from lib, after a file larger than the drive was refused without changing it |
 | `CircuitPythonTouchAlarmTests` | CircuitPython without a USB host deep sleeping until a `TouchAlarm` on D6, waking when D6 is touched, and reporting that alarm as the wake alarm |

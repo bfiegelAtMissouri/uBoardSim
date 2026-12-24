@@ -1011,7 +1011,9 @@ measurement; the others follow from the manual and the headers.
   SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
   README says; the digital controller's keep its sample rate. `temperatureRead()` took 9 us there and takes 5 here. The
   digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8).
-  The touch sensor's scan times and filters are a Feather's (`tools/measurements/s3_touch`), scan by scan. Of the active
+  The touch sensor's scan times and filters are a Feather's (`tools/measurements/s3_touch`), scan by scan, and so is the
+  reading of all ones before a pad's first measurement, by which CircuitPython 10.3.2's first `TouchIn` after power-on always
+  reads True. On the Feather a `TouchIn` on D9 made while one on D6 was in use stayed at 65535; not tried here. Of the active
   threshold's hysteresis only a range was found (1.02 to 1.18 times the threshold with config3 at 2; 1.06 here). What a
   finger adds to a reading was not measured (5,000 here), the readings do not vary from scan to scan, and GPIO13's on
   the Feather is read, where the board's red LED kept the measurement from ending and stopped every scan it was in. The

@@ -663,7 +663,7 @@ public class CircuitPythonCounterTests
 
 public class CircuitPythonTouchTests
 {
-    [Fact(DisplayName = "Feather ESP32-S3 TFT: touchio reads a touch on D6 and its release")]
+    [Fact(DisplayName = "Feather ESP32-S3 TFT: touchio takes the first pad for touched after power-on, as on the board, and a second TouchIn reads a touch on D6 and its release")]
     public void TouchPad()
     {
         string? rom = CircuitPythonFirmware.RomPath;
@@ -677,8 +677,12 @@ public class CircuitPythonTouchTests
         drive.WriteAllText("code.py", """
             import board, touchio, time
             pad = touchio.TouchIn(board.D6)
+            time.sleep(0.1)
+            first = pad.threshold, pad.value
+            pad.deinit()
+            pad = touchio.TouchIn(board.D6)
             while True:
-                print("touch", pad.value, pad.raw_value)
+                print("touch", *first, pad.threshold, pad.value, pad.raw_value)
                 time.sleep(0.1)
             """);
         var computer = new UBoardSim.Esp32.Usb.UsbComputer();
@@ -696,13 +700,13 @@ public class CircuitPythonTouchTests
             }
             return null;
         }
-        Assert.Equal("touch False 15920", Next());
+        Assert.Equal("touch 99 True 16020 False 15920", Next());
         board.SetTouch(6, true);
         board.RunSeconds(0.2);
-        Assert.Equal("touch True 20920", Next());
+        Assert.Equal("touch 99 True 16020 True 20920", Next());
         board.SetTouch(6, false);
         board.RunSeconds(0.2);
-        Assert.Equal("touch False 15920", Next());
+        Assert.Equal("touch 99 True 16020 False 15920", Next());
     }
 }
 
@@ -777,6 +781,7 @@ public class CircuitPythonTouchAlarmTests
         for (double t = 0; 2 > t && 0 == board.Chip.Resets; t += 0.01) board.RunSeconds(0.01);
         board.SetTouch(6, false);
         Assert.Equal(1, board.Chip.Resets);
+        board.RunSeconds(0.05); // the ROM prints its boot line
         Assert.Contains("rst:0x5 (DSLEEP)", board.Chip.Console.ToString());
         for (double t = 0; 10 > t && 1 != board.DutyCycle(FeatherEsp32S3Tft.RedLed); t += 0.05) board.RunSeconds(0.05);
         Assert.Equal(1, board.DutyCycle(FeatherEsp32S3Tft.RedLed));
