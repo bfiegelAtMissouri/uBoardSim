@@ -429,6 +429,32 @@ public sealed partial class XtensaCpu
         return (int)skipped;
     }
 
+    /// <summary>The cycles a waiting core can count before a CCOMPARE timer fires.</summary>
+    public uint CyclesUntilTimer
+    {
+        get
+        {
+            uint least = uint.MaxValue, ccount = CycleCount;
+            for (int n = 0; 3 > n; ++n)
+            {
+                uint distance = specialRegisters[CCOMPARE0 + n] - ccount;
+                if (0 != distance) least = Math.Min(least, distance);
+            }
+            return least;
+        }
+    }
+
+    /// <summary>Counts <paramref name="count"/> cycles, fewer than <see cref="CyclesUntilTimer"/>, that passed while the core
+    /// waited, although an interrupt may be pending now.</summary>
+    public void CountPastWait(int count)
+    {
+        AdvanceWhileWaiting((uint)count);
+        Cycles += count;
+    }
+
+    /// <summary>The number of cycles at which the last instruction of <see cref="Run"/> began.</summary>
+    public long LastStart { get; private set; }
+
     /// <summary>Takes the highest-level requested interrupt if its level is above the current level. Returns true if one
     /// was taken.</summary>
     bool TakeInterrupt()
@@ -559,6 +585,7 @@ public sealed partial class XtensaCpu
                 fetching = false;
                 waited = 0;
             }
+            LastStart = cycles;
             if (++cycles >= nextTimer) TimersReached(1);
             if (cycles >= end || true == attention?.Wanted) return (int)(cycles - start);
         }
@@ -616,7 +643,11 @@ public sealed partial class XtensaCpu
                 while (cycles < stopAt);
             }
             if (cycles >= nextTimer) TimersReached((uint)taken);
-            if (cycles >= end || Waiting || true == attention?.Wanted) return;
+            if (cycles >= end || Waiting || true == attention?.Wanted)
+            {
+                LastStart = cycles - taken;
+                return;
+            }
         }
     }
 

@@ -46,6 +46,46 @@ static class CircuitPythonFirmware
         ?? (RepositoryRoot is string root ? Path.Combine(root, "tests", "CircuitPythonLibraries") : null);
 }
 
+public class LongTurnTests
+{
+    [Fact(DisplayName = "ESP32-S3: a core that runs alone through several turns at once reaches every register in CircuitPython's start at the same cycle, with the same value, as in single turns")]
+    public void SameAccesses()
+    {
+        string? rom = CircuitPythonFirmware.RomPath, image = CircuitPythonFirmware.ImagePath;
+        Assert.SkipUnless(null != rom && File.Exists(rom), $"{CircuitPythonFirmware.RomVariable} does not name the ROM ELF file, and the app has not downloaded it.");
+        Assert.SkipUnless(null != image && File.Exists(image), $"{CircuitPythonFirmware.CircuitPythonVariable} does not name the firmware image.");
+        // The random number register, no two reads of which are alike, and SPI1's data, which takes such numbers to the flash.
+        static bool IsRandom(uint address) => address is 0x6003_507C or >= 0x6000_2058 and < 0x6000_2098;
+        const double Seconds = 1.2;
+        (long Rounds, long Accesses, List<int> Hashes) Run(ulong busyChunk)
+        {
+            var board = new FeatherEsp32S3Tft(File.ReadAllBytes(rom!));
+            board.LoadFlash(0, File.ReadAllBytes(image!));
+            var chip = board.Chip;
+            chip.BusyChunk = busyChunk;
+            // A hash for each 1024 accesses.
+            var hashes = new List<int>();
+            long accesses = 0;
+            int hash = 0;
+            chip.Bus.PeripheralAccess += (address, value, write) =>
+            {
+                hash = HashCode.Combine(hash, chip.Cycles, address, IsRandom(address) ? 0 : value, write, chip.Cores[0].Pc, chip.Cores[1].Pc);
+                if (0 == (++accesses & 1023)) hashes.Add(hash);
+            };
+            long rounds = 0;
+            for (; Seconds * UBoardSim.Esp32.Esp32S3Peripherals.CpuHz > chip.Cycles; ++rounds) chip.RunRound();
+            return (rounds, accesses, hashes);
+        }
+        var single = Run(0);
+        var several = Run(4096);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{single.Accesses} accesses in {single.Rounds} and {several.Rounds} rounds");
+        Assert.True(several.Rounds < single.Rounds - 5000);
+        int both = Math.Min(single.Hashes.Count, several.Hashes.Count);
+        Assert.True(100 < both);
+        Assert.Equal(single.Hashes.Take(both), several.Hashes.Take(both));
+    }
+}
+
 public class CircuitPythonReplTests
 {
     [Fact(DisplayName = "Feather ESP32-S3 TFT: CircuitPython boots, answers at its REPL over USB, and draws it on the TFT")]

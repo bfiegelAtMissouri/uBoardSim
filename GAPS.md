@@ -1116,7 +1116,8 @@ measurement; the others follow from the manual and the headers.
 - **S3-27. Instruction and cache times.** The cores follow a Feather ESP32-S3 TFT's cycles (`tools/measurements/s3_cycles`).
   Approximate: which line a full cache set gives up (the oldest here); a miss's time, which is that of a flash and a PSRAM
   with four data lines at 80 MHz whatever the program sets, and has no wait for the other core's miss; loads of data through
-  the instruction bus; division between the quotient sizes measured. Not modeled: the wait when both cores use one bank of
+  the instruction bus; division between the quotient sizes measured; a jump to the very next instruction, taken to last as long as
+  any other. Not modeled: the wait when both cores use one bank of
   the SRAM or DMA does, the vector instructions' waits (1 cycle each), and the caches' preload and lock. The ESP32's and
   ESP32-S2's cores run an instruction a cycle; they were not measured.
 - **S3-28. Floating pins.** A pin that nothing drives any more reads high for 45 ms if it was high, then low. On a real
@@ -1609,7 +1610,8 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   takes the rest. The window runs a design that is behind again as soon as it has handled its input (`RunLoop`) and makes up
   to a second of lag up. On a Windows laptop (Intel Core
   Ultra 7 255H) the program ran at 39% before that (18 to 80%) and at 98% since: a simulated second takes 0.92 s to compute, so a
-  slower computer falls behind.
+  slower computer falls behind. A core that runs while the other one waits takes several turns at once (`Esp32S3.BusyChunk`), which
+  saves about 6% of the program's work.
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,

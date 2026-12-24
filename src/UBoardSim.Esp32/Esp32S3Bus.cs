@@ -60,15 +60,17 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// </summary>
     public bool InterruptsDirty
     {
-        get => Attention.Wanted;
+        get => interruptsDirty;
         set
         {
-            Attention.Wanted = value;
+            interruptsDirty = Attention.Wanted = value;
             if (!value) return;
             QuietCycles = null;
             ++PadChanges;
         }
     }
+
+    bool interruptsDirty = true;
 
     /// <summary>The cycles, after those the peripherals have received, in which none of them has anything due and no interrupt can
     /// change; null when that is not known.</summary>
@@ -78,7 +80,8 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// and the cores' own GPIO ports.</summary>
     public long PadChanges { get; internal set; }
 
-    /// <summary>Stops a core between instructions when <see cref="InterruptsDirty"/> is set.</summary>
+    /// <summary>Stops a core between instructions when <see cref="InterruptsDirty"/> is set, or in a turn of its own when the
+    /// peripherals received cycles.</summary>
     public XtensaAttention Attention { get; } = new();
 
     public Esp32S3Bus(int flashSize, int psramSize, byte[] mac)
@@ -205,12 +208,38 @@ public sealed partial class Esp32S3Bus : IXtensaBus
     /// <summary>Adds CPU cycles to device time; the devices receive them at the next register access or flush.</summary>
     public void AddCycles(ulong cycles) => pendingCycles += cycles;
 
+    // The core whose turn is longer than one of Esp32S3.Quantum, the number of its cycles when the turn began, and the turn's
+    // cycles that the devices were given already.
+    XtensaCpu? longTurn;
+    long longTurnStart;
+    ulong longTurnGiven;
+
+    /// <summary>A core begins a turn of several quanta, which passed its cycle <paramref name="start"/>.</summary>
+    internal void BeginLongTurn(XtensaCpu core, long start) => (longTurn, longTurnStart, longTurnGiven) = (core, start, 0);
+
+    /// <summary>The cycles of the long turn under way whose quanta are over.</summary>
+    internal ulong LongTurnCycles => null == longTurn ? 0 : (ulong)(longTurn.Cycles - longTurnStart) & ~(Esp32S3.Quantum - 1ul);
+
+    /// <summary>The long turn ends after <paramref name="cycles"/>, which the devices have yet to receive in part.</summary>
+    internal void EndLongTurn(ulong cycles)
+    {
+        longTurn = null;
+        pendingCycles += cycles - longTurnGiven;
+    }
+
     /// <summary>The cycles the devices have yet to receive.</summary>
     public ulong PendingCycles => pendingCycles;
 
     /// <summary>Delivers the pending cycles to the devices.</summary>
     public void FlushTicks()
     {
+        if (null != longTurn)
+        {
+            ulong over = LongTurnCycles;
+            pendingCycles += over - longTurnGiven;
+            longTurnGiven = over;
+            Attention.Wanted = true;
+        }
         if (0 == pendingCycles) return;
         ulong cycles = pendingCycles;
         pendingCycles = 0;

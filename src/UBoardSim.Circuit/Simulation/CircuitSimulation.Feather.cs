@@ -37,6 +37,8 @@ public sealed partial class CircuitSimulation
 
         public override void PressReset() => Session.Board.PressReset();
 
+        protected override bool LooksAtEachRound => null != Python;
+
         protected override void RunRound()
         {
             base.RunRound();

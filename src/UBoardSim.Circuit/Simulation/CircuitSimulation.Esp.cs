@@ -111,6 +111,9 @@ public sealed partial class CircuitSimulation
 
         private double nextRadioPoll;
 
+        /// <summary>The time until the turn ends, the radio is polled, or a level from another microcontroller arrives.</summary>
+        protected double SecondsUndisturbed => 0 < arrivals.Count ? 0 : Math.Min(Limit, nextRadioPoll) - TimeSeconds - 1e-12;
+
         /// <summary>Gives the chip's new GPIO the nets' levels again after a chip reset.</summary>
         public void Reconnect()
         {
@@ -415,6 +418,9 @@ public sealed partial class CircuitSimulation
 
         protected override long? PadChanges => Chip.Bus.PadChanges;
 
+        /// <summary>Whether something besides the chip works after each of its rounds.</summary>
+        protected virtual bool LooksAtEachRound => false;
+
         public override byte[] Flash => Chip.Bus.Flash;
 
         protected override void RunRound()
@@ -432,6 +438,7 @@ public sealed partial class CircuitSimulation
             // An idle chip skips no further than its turn.
             double left = (Limit - TimeSeconds) * Esp32S3Peripherals.CpuHz;
             Chip.IdleChunk = (ulong)Math.Clamp(left, 64, 4096);
+            Chip.BusyChunk = LooksAtEachRound ? 0 : (ulong)Math.Clamp(SecondsUndisturbed * Esp32S3Peripherals.CpuHz, 0, 4096);
             Chip.RunRound();
         }
 

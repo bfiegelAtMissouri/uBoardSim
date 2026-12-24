@@ -26,6 +26,10 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>The most cycles an idle chip skips at once; a design lowers it to end its turns on time.</summary>
     public ulong IdleChunk { get; set; } = 4096;
 
+    /// <summary>The cycles in which nothing outside the chip needs its state, so that a core can run through several turns of
+    /// <see cref="Quantum"/> at once while the other one waits. A design sets it; the results are the same.</summary>
+    public ulong BusyChunk { get; set; } = Quantum;
+
     /// <summary>The cycles after the peripherals' last tick at which one of them has something due, at most
     /// <paramref name="most"/>.</summary>
     ulong PeripheralsDue(ulong most)
@@ -44,7 +48,13 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     public XtensaCpu[] Cores { get; }
 
     /// <summary>CPU cycles since power-on.</summary>
-    public ulong Cycles { get; private set; }
+    public ulong Cycles
+    {
+        get => cyclesBefore + Bus.LongTurnCycles;
+        private set => cyclesBefore = value;
+    }
+
+    ulong cyclesBefore;
 
     /// <summary>Everything UART0 has sent, as text.</summary>
     public StringBuilder Console { get; } = new();
@@ -123,6 +133,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             core.GpioOutChanged = changed =>
             {
                 ++Bus.PadChanges;
+                Bus.Attention.Wanted = true;
                 for (int bit = 0; signals.Length > bit; ++bit)
                     if (0 != (changed & 1u << bit) && gpio.Watched(signals[bit])) gpio.Report(signals[bit], 0);
             };
@@ -264,6 +275,7 @@ public sealed class Esp32S3 : IXtensaDebugTarget
     /// <summary>Runs one turn of each core, or one idle skip, and returns the cycles that passed.</summary>
     public ulong RunRound()
     {
+        ulong began = Cycles;
         bool debugging = Execution.Attached;
         if (debugging || Cores[0].Bus is XtensaWatchingBus) XtensaDebugSupport.UpdateWatching(Cores, Execution);
         bool halted = Execution.Halted;
@@ -297,41 +309,12 @@ public sealed class Esp32S3 : IXtensaDebugTarget
         }
         else
         {
-            int turn = (int)CoreCycles(Quantum);
-            for (int c = 0; 2 > c && !Execution.Halted; ++c)
+            if (!debugging && LongTurn(core0Running, core1Running) is int quanta and > 1) RunLongTurn(quanta);
+            else
             {
-                if (!(0 == c ? core0Running : core1Running)) continue;
-                var core = Cores[c];
-                int i = ahead[c];
-                while (turn > i)
-                {
-                    if (Bus.InterruptsDirty) UpdateInterruptLines();
-                    if (core.Waiting)
-                    {
-                        int skipped = core.SkipWait(turn - i);
-                        if (0 < skipped)
-                        {
-                            i += skipped;
-                            continue;
-                        }
-                    }
-                    if (!debugging)
-                    {
-                        Bus.RunningCore = c;
-                        i += core.Run(turn - i, Bus.Attention);
-                        continue;
-                    }
-                    if (Execution.HaltBefore(c, core.Pc)) break;
-                    long before = core.Cycles;
-                    Bus.RunningCore = c;
-                    core.Step();
-                    Bus.RunningCore = null;
-                    i += (int)(core.Cycles - before);
-                    Execution.AfterStep(c);
-                    if (Execution.Halted) break;
-                }
-                Bus.RunningCore = null;
-                ahead[c] = Math.Max(0, i - turn);
+                int turn = (int)CoreCycles(Quantum);
+                for (int c = 0; 2 > c && !Execution.Halted; ++c)
+                    if (0 == c ? core0Running : core1Running) RunTurn(c, turn);
             }
             cycles = Quantum;
         }
@@ -345,7 +328,102 @@ public sealed class Esp32S3 : IXtensaDebugTarget
             Bus.InterruptsDirty = true;
         }
         if (Bus.Peripherals.Rtc.ResetRequest is uint cause) Reset(cause);
-        return cycles;
+        return Cycles - began;
+    }
+
+    /// <summary>The number of quanta that the only core awake can run before the peripherals, a scheduled event, the other core's
+    /// timers, or the outside have anything to do; 1 when both are awake.</summary>
+    int LongTurn(bool core0Running, bool core1Running)
+    {
+        if (2 * Quantum > BusyChunk || Esp32S3Peripherals.CpuHz != Bus.Peripherals.System.CpuHz) return 1;
+        bool awake0 = core0Running && !(Cores[0].Waiting && !Cores[0].InterruptPending);
+        bool awake1 = core1Running && !(Cores[1].Waiting && !Cores[1].InterruptPending);
+        if (awake0 == awake1) return 1;
+        ulong most = BusyChunk, due = PeripheralsDue(PeripheralChunk);
+        most = Math.Min(most, due > Bus.PendingCycles ? due - Bus.PendingCycles : 0);
+        if (0 < scheduled.Count) most = Math.Min(most, scheduled.Peek().At > Cycles ? scheduled.Peek().At - Cycles : 0);
+        int quanta = (int)((most + Quantum - 1) / Quantum), other = awake0 ? 1 : 0;
+        if (awake0 ? core1Running : core0Running) quanta = (int)Math.Min((uint)quanta, (Cores[other].CyclesUntilTimer - 1) / Quantum);
+        return quanta;
+    }
+
+    /// <summary>Runs a core for a turn of <paramref name="turn"/> cycles, less the cycles by which its last turn went past its end.</summary>
+    void RunTurn(int c, int turn)
+    {
+        var core = Cores[c];
+        int i = ahead[c];
+        while (turn > i)
+        {
+            if (Bus.InterruptsDirty) UpdateInterruptLines();
+            Bus.Attention.Wanted = false;
+            if (core.Waiting)
+            {
+                int skipped = core.SkipWait(turn - i);
+                if (0 < skipped)
+                {
+                    i += skipped;
+                    continue;
+                }
+            }
+            if (!Execution.Attached)
+            {
+                Bus.RunningCore = c;
+                i += core.Run(turn - i, Bus.Attention);
+                continue;
+            }
+            if (Execution.HaltBefore(c, core.Pc)) break;
+            long before = core.Cycles;
+            Bus.RunningCore = c;
+            core.Step();
+            Bus.RunningCore = null;
+            i += (int)(core.Cycles - before);
+            Execution.AfterStep(c);
+            if (Execution.Halted) break;
+        }
+        Bus.RunningCore = null;
+        ahead[c] = Math.Max(0, i - turn);
+    }
+
+    /// <summary>Runs the only core awake for up to <paramref name="quanta"/> quanta, as many turns would. A register access, or the
+    /// core going to sleep, ends it with the quantum in which that instruction began. The last quantum is left to count.</summary>
+    void RunLongTurn(int quanta)
+    {
+        int awake = CoreState.Running != StateOf(0) || (Cores[0].Waiting && !Cores[0].InterruptPending) ? 1 : 0, other = 1 - awake;
+        bool otherRunning = CoreState.Running == StateOf(other);
+        var core = Cores[awake];
+        int turn = quanta * Quantum, i = ahead[awake];
+        long start = core.Cycles - i;
+        Bus.BeginLongTurn(core, start);
+        while (turn > i)
+        {
+            if (Bus.InterruptsDirty) UpdateInterruptLines();
+            Bus.Attention.Wanted = false;
+            if (core.Waiting)
+            {
+                int skipped = core.SkipWait(turn - i);
+                if (0 < skipped)
+                {
+                    i += skipped;
+                    continue;
+                }
+            }
+            Bus.RunningCore = awake;
+            i += core.Run(turn - i, Bus.Attention);
+            if (Bus.Attention.Wanted || core.Waiting) turn = Math.Min(turn, ((int)(core.LastStart - start) / Quantum + 1) * Quantum);
+        }
+        Bus.RunningCore = null;
+        ahead[awake] = i - turn;
+        int passed = turn - Quantum;
+        Bus.EndLongTurn((ulong)passed);
+        cyclesBefore += (ulong)passed;
+        if (!otherRunning) return;
+
+        // The other core slept through all of the turn, or, when it is the one that runs second, all but the last quantum, in
+        // which what the first did can wake it.
+        int slept = 0 == awake ? passed : turn, counted = Math.Max(0, slept - ahead[other]);
+        ahead[other] = Math.Max(0, ahead[other] - slept);
+        if (0 < counted) Cores[other].CountPastWait(counted);
+        if (0 == awake) RunTurn(1, Quantum);
     }
 
     /// <summary>A debugger's control of the cores: breakpoints, watchpoints, steps, and halts. While the cores are

@@ -362,9 +362,11 @@ public sealed partial class XtensaCpu
             // Jumps and calls.
             case XtensaOp.RET:
             case XtensaOp.RET_N:
+                jumpTaken = true;
                 Pc = Ar(0);
                 return;
             case XtensaOp.JX:
+                jumpTaken = true;
                 Pc = s;
                 return;
             case XtensaOp.J:
