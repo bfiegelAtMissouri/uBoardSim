@@ -693,7 +693,10 @@ public class MainViewTests
         // After a run it says where the time went.
         window.View.OpenExample("lab1-555-clock");
         window.View.Run();
-        for (var clock = System.Diagnostics.Stopwatch.StartNew(); 1500 > clock.ElapsedMilliseconds;) Gui.Settle();
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); 30_000 > clock.ElapsedMilliseconds && !window.View.Runner!.Performance.Contains("to compute.");)
+        {
+            Gui.Settle();
+        }
         window.View.Stop();
         Assert.Contains(Open()!.GetVisualDescendants().OfType<TextBlock>(), text => true == text.Text?.Contains("to compute."));
         Gui.Screenshot(window, "about-speed");
@@ -2114,5 +2117,35 @@ public class MainViewTests
             Assert.Equal("Untitled", store.Kept?.FileName);
         }, store);
         Gui.Run(window => Assert.Equal("Untitled - uBoardSim", window.Title));
+    }
+
+    [Fact(DisplayName = "App: a design the page's address opens leaves the last visit's design kept until it is changed")]
+    public void AddressKeepsWork()
+    {
+        var store = new MemoryWorkStore();
+        Gui.Run(window =>
+        {
+            window.View.OpenExample("lab2-binary-counter");
+            window.View.KeepWork();
+        }, store);
+        Gui.Run(window =>
+        {
+            var view = window.View;
+            var status = view.FindControl<TextBlock>("StatusText")!;
+            var messages = view.FindControl<ListBox>("MessageList")!;
+            Assert.Contains("last visit", status.Text);
+            view.OpenExample("lab7-counter-0-to-99");
+            view.OpenedFromAddress();
+            Assert.DoesNotContain(messages.Items, item => item is string text && text.Contains("last visit", StringComparison.Ordinal));
+            Assert.DoesNotContain("last visit", status.Text ?? "");
+            view.Run();
+            view.Runner!.Advance(100);
+            view.KeepWork();
+            Assert.Equal("lab2-binary-counter.ubsim", store.Kept?.FileName);
+            view.Stop();
+            view.Board.Project.Parts[0].X += 100;
+            view.KeepWork();
+            Assert.Equal("lab7-counter-0-to-99.ubsim", store.Kept?.FileName);
+        }, store);
     }
 }

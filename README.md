@@ -5,11 +5,14 @@ and parts of a digital electronics lab closely enough that the program you write
 
 ![An Adafruit Feather with six I2C boards, running CircuitPython in uBoardSim](docs/manual/images/feather-example.png)
 
+**[Try it now in your browser](https://bfiegelatmissouri.github.io/uBoardSim/uboardsim/?example=lab5-decade-counter-display&run=1)**: a 555 clock and a decade counter count from 0 to 9 on a digit.
+
 ## Start here
 
-1. **[Download the newest release](https://github.com/bfiegelAtMissouri/uBoardSim/releases)** for Windows, Mac, or Linux, and unzip it.
+1. **[Open it in your browser](https://bfiegelatmissouri.github.io/uBoardSim/uboardsim/)**, with nothing to install, or
+   **[download the newest release](https://github.com/bfiegelAtMissouri/uBoardSim/releases)** for Windows, Mac, or Linux and unzip it.
+   The download runs faster, and only it has Bluetooth and debugging; the Feather's lab example needs it too.
    [Install](docs/manual/install.md) says which file to take, and what to do when your computer warns about it.
-   To try it without a download, use the [browser version](https://bfiegelatmissouri.github.io/uBoardSim/).
 2. Choose **File > Examples**, open one, and press **Run**. The [Quick start](docs/manual/quick-start.md) goes through the first one.
 3. [Build your first circuit](docs/manual/first-circuit.md).
 
@@ -62,7 +65,7 @@ dotnet run --project src/UBoardSim.Desktop
 dotnet run --project src/UBoardSim.Ucsim.Desktop
 ```
 
-[Source layout and tests](docs/reference/development.md) describes the code. The "u" in both names stands for μ (micro).
+[Source layout](docs/reference/development.md) describes the code, and [Tests](docs/reference/tests.md) says how to check it. The "u" in both names stands for μ (micro).
 
 uBoardSim was written in collaboration with the generative AI model Claude Opus 5.5 (Anthropic).
 

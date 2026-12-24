@@ -34,8 +34,8 @@ Unzip it and run `./uBoardSim` or `./uCSim`.
 
 ## In the browser
 
-Both apps also run at [bfiegelatmissouri.github.io/uBoardSim](https://bfiegelatmissouri.github.io/uBoardSim/), with nothing to
-download. That is the easiest way to use them on a Chromebook, or uCSim on a tablet.
+[uBoardSim](https://bfiegelatmissouri.github.io/uBoardSim/uboardsim/) and [uCSim](https://bfiegelatmissouri.github.io/uBoardSim/ucsim/) also run in
+the browser, with nothing to download. That is the easiest way to use them on a Chromebook, or uCSim on a tablet.
 
 > [!NOTE]
 > The browser version of uBoardSim is slower, and it has no Bluetooth, no servers that other programs can reach, and no debugging from VS Code.
@@ -52,7 +52,7 @@ download once, so be online the first time you use:
 - **A Pico.** Raspberry Pi does not offer its boot ROM as a file uBoardSim can use directly. The Pico's window in the **Boards** menu
   says how to get one, and asks for it.
 
-An Arduino Uno, Mega, or Nano needs no download.
+An Arduino Uno, Mega, Nano, or Nano Every needs no download.
 
 ## Updating
 

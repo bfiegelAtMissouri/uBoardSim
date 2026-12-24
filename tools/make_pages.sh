@@ -19,12 +19,15 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 links=""
+demo=""
 favicon=""
 for app in ${APPS:-uboardsim ucsim}; do
   case "$app" in
     uboardsim)
       project=UBoardSim.Browser
-      link='<li><img src="uboardsim/icon.png" alt="" width="56" height="56"><div><h2>uBoardSim</h2><p>Microcontroller boards and circuits on a breadboard. Feather, Arduino, Pico, and XIAO, with sensors, displays, and logic chips.</p><a class="button" href="uboardsim/">Open in the browser</a></div></li>'
+      link='<li><img src="uboardsim/icon.png" alt="" width="56" height="56"><div><h2>uBoardSim</h2><p>Microcontroller boards and circuits on a breadboard. Feathers, Arduinos from the Uno to the Nano Every and Nano ESP32, the Pico and Pico 2, and the XIAO, with sensors, displays, and logic chips.</p><a class="button" href="uboardsim/">Open in the browser</a></div></li>'
+      demo='<a class="button main" href="uboardsim/?example=lab5-decade-counter-display&amp;run=1">Try it now in your browser</a>
+  '
       ;;
     ucsim)
       project=UBoardSim.Ucsim.Browser
@@ -64,7 +67,7 @@ cat > "$OUT/index.html" <<HTML
   <h1>The lab bench, on your computer</h1>
   <p class="lead">Build a circuit on a breadboard, program the microcontroller, and press Run. The program you write here is the one you
   load on the real board.</p>
-  <p><a class="button main" href="https://github.com/bfiegelAtMissouri/uBoardSim/releases">Download for Windows, Mac, or Linux</a>
+  <p>$demo<a class="button main" href="https://github.com/bfiegelAtMissouri/uBoardSim/releases">Download for Windows, Mac, or Linux</a>
   <a class="button" href="manual/quick-start.html">Quick start</a></p>
   <img src="manual/images/feather-example.png" alt="An Adafruit Feather with six I2C boards, running CircuitPython in uBoardSim">
   <ul class="apps">$links

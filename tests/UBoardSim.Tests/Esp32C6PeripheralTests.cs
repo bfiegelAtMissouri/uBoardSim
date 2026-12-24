@@ -11,7 +11,7 @@ namespace UBoardSim.Tests;
 /// <summary>
 /// The ESP32-C6's GPIO matrix, LEDC, I2C0, SPI2, GDMA, RMT, and ADC controller: by their registers, and under an
 /// ESP-IDF program on the ESP32-C6-DevKitC-1, whose RGB LED on GPIO8 shows the RMT's frame. The program test needs
-/// Espressif's ROM ELF file and a build of the peripheral program the tests table in docs/reference/development.md describes, which is not in
+/// Espressif's ROM ELF file and a build of the peripheral program the tests table in docs/reference/tests.md describes, which is not in
 /// this repository: set UBOARDSIM_ESP32C6_ROM_ELF to esp32c6_rev0_rom.elf and UBOARDSIM_ESP32C6_PERIPHERALS to a folder
 /// that holds bootloader.bin, partition-table.bin, and periph.bin. Without them it is skipped.
 /// </summary>

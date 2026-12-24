@@ -50,8 +50,15 @@ public class SimulationRunnerTests
                 return true;
             };
             runner.Start();
-            Ticks(5);
-            Assert.InRange(steps, 5 * ticks, int.MaxValue);
+            // A computer busy with other work can slow some ticks to a step or none; a runner that takes one step a tick never passes.
+            bool many = false;
+            for (int attempt = 0; 20 > attempt && !many; ++attempt)
+            {
+                int stepsBefore = steps, ticksBefore = ticks;
+                Ticks(5);
+                many = 5 * (ticks - ticksBefore) <= steps - stepsBefore;
+            }
+            Assert.True(many, $"{steps} steps in {ticks} ticks");
             stepping = false;
             Ticks(2);
             Assert.True(simulation.Halted);

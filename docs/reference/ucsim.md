@@ -533,7 +533,7 @@ processor, so a second processor needs an adapter, not changes to the app:
 
 ### Verification
 
-- `Hc11WookieGoldenTests` and `Hc11WookieQuirkTests` (see [Tests](development.md#tests)), plus `Hc11FeatureTests` and
+- `Hc11WookieGoldenTests` and `Hc11WookieQuirkTests` (see [Tests](tests.md)), plus `Hc11FeatureTests` and
   `UcsimTests`. The feature tests cover every table entry round-tripped through the assembler, flag effects checked against
   the Freescale table for every opcode from 200 random states each, the example programs, strict mode, each Wookie
   run-time error, and the exercise checker: each example reference program passes every check of its exercise, and

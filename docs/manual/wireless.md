@@ -52,4 +52,4 @@ desktop app on Windows and on a Mac.
 > Windows also keeps the Device Information service for itself.
 
 If your computer's Bluetooth cannot do this, or if you need the board's own name and advertising, a second ESP32 board on USB can be
-the radio. The [reference](../reference/app.md) describes it under "Radio board".
+the radio. The [reference](../reference/breadboard.md#bluetooth-le) describes it under "Radio board".

@@ -570,6 +570,9 @@ public partial class MainView : UserControl
     /// <summary>The host's work store when the view was made, or null (the desktop).</summary>
     private IWorkStore? workStore;
 
+    /// <summary>What was said when the last visit's design opened; null when none did.</summary>
+    private string? restoredMessage;
+
     /// <summary>The store refused the design; said once until it takes one again.</summary>
     private bool keepRefused;
 
@@ -587,8 +590,9 @@ public partial class MainView : UserControl
             {
                 Show(Project.FromJson(kept.Text), kept.FileName, null);
                 keptWork = kept.FileName + "\n" + kept.Text;
-                Message($"Your design from your last visit ({kept.FileName}) is open again; this browser keeps it as " +
-                    "you work. Save keeps a copy on your computer, and New starts over.");
+                restoredMessage = $"Your design from your last visit ({kept.FileName}) is open again; this browser keeps it as " +
+                    "you work. Save keeps a copy on your computer, and New starts over.";
+                Message(restoredMessage);
             }
             catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException
                                                   or InvalidOperationException or KeyNotFoundException)
@@ -618,6 +622,18 @@ public partial class MainView : UserControl
         {
             keepRefused = true;
             Message("This browser would not keep the design (its storage is full or blocked); use Save to keep a copy.");
+        }
+    }
+
+    /// <summary>Tells the view that the design it shows came from the page's address, not from the user: the work store keeps the
+    /// last visit's design until this one is changed, and the message about that design goes.</summary>
+    public void OpenedFromAddress()
+    {
+        keptWork = projectName + "\n" + ProjectJson("");
+        if (restoredMessage is { } message && extraMessages.Remove(message))
+        {
+            if (message == StatusText.Text) StatusText.Text = "";
+            UpdateMessages();
         }
     }
 
@@ -1608,7 +1624,7 @@ public partial class MainView : UserControl
         }
         catch (IOException problem)
         {
-            Tell($"{port}: {problem.Message} Load tools/bluetooth_radio on it with the Arduino IDE (the reference, docs/reference/app.md, \"Radio board\").");
+            Tell($"{port}: {problem.Message} Load tools/bluetooth_radio on it with the Arduino IDE (the reference, docs/reference/breadboard.md, \"Radio board\").");
         }
     }
 

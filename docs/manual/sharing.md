@@ -23,10 +23,15 @@ The browser version opens what its address names:
 | Address ends with | Opens |
 |:--|:--|
 | `uboardsim/?example=tic-tac-toe` | an example |
+| `uboardsim/?example=lab5-decade-counter-display&run=1` | an example, running |
 | `uboardsim/?project=URL` | a design file |
 | `uboardsim/?project=URL&hex=URL&run=1` | a design with a program in its board, running |
 
-Links like these fit in a course page, so that a demonstration is one click away.
+Links like these fit in a course page, so that a demonstration is one click away. [Try the second
+one](https://bfiegelatmissouri.github.io/uBoardSim/uboardsim/?example=lab5-decade-counter-display&run=1).
+
+The browser keeps one design from visit to visit. Looking at a linked design leaves it alone; changing the linked design puts that one in its
+place, so use Save first if you want both.
 
 ## The lab examples
 

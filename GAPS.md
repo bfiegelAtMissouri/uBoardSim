@@ -1073,7 +1073,7 @@ measurement; the others follow from the manual and the headers.
   (`tools/windows_bluetooth_check`, on a Windows 11 PC): every service tried was allowed but Generic Access, Generic Attribute, and
   Device Information; a phone read, wrote, and was notified; it saw the computer's name; and advertising was reported Aborted
   without an error before it started. Left there: one board at a time; the
-  computer's limits on names, advertising data, and services (docs/reference/app.md); pairing with a passkey or a bond, and what needs
+  computer's limits on names, advertising data, and services (docs/reference/breadboard.md); pairing with a passkey or a bond, and what needs
   encryption reaching a phone that has not paired; a phone's own connection parameters and MTU; and a board with a random address
   that changes when it starts again. An ESP32 board on
   USB can be the first board's radio (`RadioBoard`), without those limits; the other boards do not hear that one, the radio's
@@ -1774,18 +1774,20 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. The ESP32-S3, measured on the Feather ESP32-S3 TFT:
-   the clocks (S3-6); then the other S3 entries.
-2. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-3. The sensors and parts: what is left of the component limits.
-4. The ESP32: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the SD/MMC host), then the other ESP32 entries.
-5. The RP2040: tools/measurements/rp_core once more on the Pico, then what is left of the other RP entries.
-6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
-7. Small leftovers: D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3 when a lab
-   circuit or another board family meets them.
-8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227.
-9. The SAMD21 (P6), checked on the QT Py boards.
-10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+1. The circuit solver: a voltage that no real circuit could have is shown as unknown, not as a number.
+2. Speed (B2): the Xtensa cores' code translated to .NET code, once the figures from a student's Windows computer are in.
+3. The RP2040: its boot ROM downloaded as the other chips' are, tools/measurements/rp_core once more on the Pico, then what is left of
+   the other RP entries.
+4. The ESP32-S3: the TWAI, the LCD and camera controller, the SD/MMC host, then the other S3 entries.
+5. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
+6. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the
+   SD/MMC host), then the other ESP32 entries.
+7. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+8. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
+   when a lab circuit or another board family meets them.
+9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+10. The SAMD21 (P6), checked on the QT Py boards.
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
 
 What needs a person, another computer, or a decision:
 

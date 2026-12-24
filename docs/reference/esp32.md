@@ -242,6 +242,8 @@ second-stage bootloader from flash at 0x1000, which reads the partition table at
 
 ## The ESP32-S2 chip
 
+No board in uBoardSim has this chip, and nothing below has been measured on a real one: it follows Espressif's manual.
+
 `Esp32S2` in `UBoardSim.Esp32` is the ESP32-S2. It holds one LX7 core on an `Esp32S2Bus` and boots from the mask ROM
 (`esp32s2_rev0_rom.elf` from espressif/esp-rom-elfs, not in this repository): the ROM loads the second-stage bootloader
 from flash at 0x1000, which reads the partition table at 0x8000 and loads the application. Most of its peripherals

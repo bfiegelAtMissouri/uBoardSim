@@ -5,7 +5,9 @@ apps, and [GAPS.md](../../GAPS.md) lists what is not simulated.
 
 | Page | Contents |
 |:--|:--|
-| [uBoardSim: the app](app.md) | Every function of the app, and how the design is simulated behind it |
+| [uBoardSim: the app](app.md) | The editor, the instruments, running a design, crash reports, and the browser version |
+| [Boards and parts on the breadboard](breadboard.md) | How each board, chip, and part behaves in a design, with its Wi-Fi and Bluetooth |
+| [The board windows](board-windows.md) | The windows that the Boards menu opens |
 | [uCSim](ucsim.md) | Every function of the assembly app, and where its behavior comes from |
 | [Boards and parts in the code](parts.md) | How boards and parts are built |
 | [Arduino boards and the AVR chips](avr.md) | What is simulated, Differences from avr8js |
@@ -14,4 +16,5 @@ apps, and [GAPS.md](../../GAPS.md) lists what is not simulated.
 | [Processor cores](processor-cores.md) | Processor cores, The RISC-V core, The 68HC11 core |
 | [Assemblers, disassemblers, and debuggers](assembler-and-debugger.md) | Assembler, Disassembler and debugger |
 | [Measured on real boards](measurements.md) | Measured on real boards |
-| [Source layout and tests](development.md) | Layout, Tests |
+| [Source layout](development.md) | Where things are in the repository |
+| [Tests](tests.md) | How to run the tests, and what each one checks |
