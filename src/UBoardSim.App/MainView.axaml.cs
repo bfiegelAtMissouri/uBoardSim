@@ -91,6 +91,7 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        EditProgramItem.IsVisible = !OperatingSystem.IsBrowser(); // which cannot start an editor
         DebugSetupItem.IsVisible = !OperatingSystem.IsBrowser(); // it writes in the sketch's folder
         DebugPythonItem.IsVisible = !OperatingSystem.IsBrowser(); // which has no TCP server for the editor to reach
         Analyzer = new LogicAnalyzerView(() =>
@@ -943,6 +944,55 @@ public partial class MainView : UserControl
 
     private void OnSetUpDebugging(object? sender, RoutedEventArgs e) => SetUpDebugging();
 
+    /// <summary>The file of a board's program, or null, which the Messages tell, when it is not on this computer.</summary>
+    private string? ProgramFile(PartInstance board)
+    {
+        string path = espPrograms.TryGetValue(board.Id, out string? local) ? local
+            : Path.Combine(Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "") ?? "", CircuitSimulation.PortablePath(board.Program!));
+        if (File.Exists(path))
+        {
+            return path;
+        }
+        Message($"{board.Id}: the program {board.Program} was not found on this computer; load it with Program > Load.");
+        return null;
+    }
+
+    /// <summary>The properties' button that opens a board's program, if it is text.</summary>
+    private void EditButton(PartInstance part)
+    {
+        if (!ProgramEditor.IsText(part.Program) || OperatingSystem.IsBrowser())
+        {
+            return;
+        }
+        var edit = new Button { Content = "Edit program" };
+        edit.Click += OnEditProgram;
+        PropertiesPanel.Children.Add(edit);
+    }
+
+    private void OnEditProgram(object? sender, RoutedEventArgs e)
+    {
+        if (BoardPart is not { } board || !ProgramEditor.IsText(board.Program))
+        {
+            Message("The board has no program to edit here: only CircuitPython code and assembly are text.");
+            BottomTabs.SelectedIndex = 1;
+            return;
+        }
+        if (ProgramFile(board) is not { } path)
+        {
+            BottomTabs.SelectedIndex = 1;
+            return;
+        }
+        try
+        {
+            ProgramEditor.Open(path);
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException or PlatformNotSupportedException)
+        {
+            Message($"No editor could be started. The program is {path}; open it with any text editor.");
+            BottomTabs.SelectedIndex = 1;
+        }
+    }
+
     /// <summary>Writes the editors' debugging files for the board's program (<see cref="DebugSetup"/>) and says what to do
     /// next in the Messages.</summary>
     public bool SetUpDebugging(string? arduinoFolder = null)
@@ -952,12 +1002,8 @@ public partial class MainView : UserControl
             Message("Load a program first: Program > Load HEX or assembly.");
             return false;
         }
-        string program = CircuitSimulation.PortablePath(board.Program);
-        string path = espPrograms.TryGetValue(board.Id, out string? local) ? local
-            : Path.Combine(Path.GetDirectoryName(projectFile?.TryGetLocalPath() ?? "") ?? "", program);
-        if (!File.Exists(path))
+        if (ProgramFile(board) is not { } path)
         {
-            Message($"{board.Id}: the program {board.Program} was not found on this computer; load it with Program > Load.");
             return false;
         }
         // The servers' ports follow the order of the boards' names (CircuitSimulation.DebugStubs).
@@ -1848,6 +1894,7 @@ public partial class MainView : UserControl
             }
             if (EspParts.IsEsp(part.Type))
             {
+                EditButton(part);
                 WifiFields(editing);
             }
             switch (part.Type)
@@ -1944,6 +1991,7 @@ public partial class MainView : UserControl
                     var load = new Button { Content = "Load program..." };
                     load.Click += OnLoadProgram;
                     PropertiesPanel.Children.Add(load);
+                    EditButton(part);
                     break;
                 case "keypad-4x4":
                     BounceField(part);

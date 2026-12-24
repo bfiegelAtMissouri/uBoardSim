@@ -1015,6 +1015,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
             {
                 continue;
             }
+            if (!IsBreadboard(part) && SelectedPart != part)
+            {
+                Select(part); // its properties have the controls that work while the design runs
+            }
             if (PressPart(part, grid.Transform(inverse)))
             {
                 return;

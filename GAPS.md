@@ -1586,7 +1586,9 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
   delay() is not skipped ahead as the Pico's is.
   On an Apple M1 with nothing else running, a Feather in a design runs CircuitPython that computes without waiting at 43% of
   real time, and the example program with six I2C boards at real time on average: 30 s of it take 30 s, its seconds between
-  50% (reading the sensors and redrawing the display) and 280%. Not measured on a Windows computer.
+  50% (reading the sensors and redrawing the display) and 280%. In the app's window, drawn without a graphics processor, the same program runs at 75 to 80%: drawing
+  takes the rest. The window runs a design that is behind again as soon as it has handled its input (`RunLoop`) and makes up
+  to a second of lag up. On a Windows computer the program ran at 39% before that (18 to 80%); not measured there since.
 - **B3. The RP2350's pads use the RP2040's values.** The input thresholds, pull resistors, and output resistance of
   the Pico 2's header pins are the RP2040 datasheet's, not checked against the RP2350 datasheet or a Pico 2.
 - **B4. The Pico boards' power and buttons.** The boards are always powered from USB: VBUS, VSYS, and 3V3 are fixed,

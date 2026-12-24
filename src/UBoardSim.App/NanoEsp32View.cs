@@ -30,7 +30,6 @@ namespace UBoardSim.App;
 public sealed class NanoEsp32View : UserControl
 {
     private const double SliceSeconds = 0.002;
-    private const double BudgetMilliseconds = 12;
     private const int ConsoleLimit = 200_000;
 
     private static readonly IBrush BoardBrush = new SolidColorBrush(Color.FromRgb(0x00, 0x5C, 0x5F));
@@ -39,7 +38,7 @@ public sealed class NanoEsp32View : UserControl
     private static readonly IBrush PowerBrush = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
 
     private readonly FirmwareStore store;
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
     private double owedSeconds, lastWall, measuredSince, simulatedSince;
 
@@ -95,7 +94,7 @@ public sealed class NanoEsp32View : UserControl
     public NanoEsp32View(FirmwareStore? store = null)
     {
         this.store = store ?? new FirmwareStore();
-        timer.Tick += (_, _) => Tick();
+        timer = new RunLoop(Tick, Draw);
         loadButton.Click += async (_, _) => await PickProgram();
         ToolTip.SetTip(loadButton, "Run a program compiled for the Arduino Nano ESP32: Arduino's .ino.merged.bin, .ino.bin, or .ino.elf (Sketch > Export Compiled Binary), PlatformIO's firmware.bin or firmware.elf, or ESP-IDF's application .bin or flasher_args.json");
         reloadButton.Click += (_, _) => ReloadProgram();
@@ -402,15 +401,16 @@ public sealed class NanoEsp32View : UserControl
         sendBox.Text = "";
     }
 
-    private void Tick()
+    /// <summary>Runs the board for a turn of the window's loop; returns whether it is behind real time.</summary>
+    private bool Tick()
     {
-        if (Board is not { } board) return;
+        if (Board is not { } board) return false;
         Gdb.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
-        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
+        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, RunLoop.LongestCatchUpMilliseconds / 1000);
         lastWall = now;
         var budget = Stopwatch.StartNew();
-        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (SliceSeconds <= owedSeconds && RunLoop.BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             board.RunSeconds(SliceSeconds);
             owedSeconds -= SliceSeconds;
@@ -424,7 +424,7 @@ public sealed class NanoEsp32View : UserControl
             string state = board.Chip.Execution.Halted ? "Core halted by the debugger; " : "";
             statusText.Text = $"{state}{Seconds:0.0} s emulated, {100 * speed:0}% of real time{Gdb.Text}";
         }
-        Draw();
+        return SliceSeconds <= owedSeconds;
     }
 
     /// <summary>Runs <paramref name="seconds"/> of emulated time at once and redraws, as tests do.</summary>

@@ -41,7 +41,6 @@ public enum FeatherMode
 public sealed class FeatherView : UserControl
 {
     private const double SliceSeconds = 0.002;
-    private const double BudgetMilliseconds = 12;
     private const int ScreenScale = 2;
     private const int SerialLimit = 200_000;
 
@@ -54,7 +53,7 @@ public sealed class FeatherView : UserControl
     /// loaded, which the next one loads.</summary>
     public const string LastProgramFile = "last-program.txt";
     private byte[]? savedDrive;
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
     private double owedSeconds, lastWall, measuredSince, simulatedSince;
     private FeatherSession? feather;
@@ -199,7 +198,7 @@ public sealed class FeatherView : UserControl
         this.drives = drives ?? (FeatherLayout.ReverseTft == this.layout ? ReverseTftDrives() : new DriveStore());
         this.mode = mode;
         bool compiled = FeatherMode.Compiled == mode;
-        timer.Tick += (_, _) => Tick();
+        timer = new RunLoop(Tick, Draw);
         screenImage = new Image
         {
             Source = screen,
@@ -659,17 +658,18 @@ public sealed class FeatherView : UserControl
     /// <summary>The GDB server for the board's ESP32-S3, while it runs.</summary>
     public WindowGdbServer Gdb { get; } = new();
 
-    private void Tick()
+    /// <summary>Runs the board for a turn of the window's loop; returns whether it is behind real time.</summary>
+    private bool Tick()
     {
-        if (null == feather) return;
+        if (null == feather) return false;
         var chip = feather.Board.Chip;
         Gdb.Serve(chip, () => new XtensaGdbStub(chip, XtensaGdbRegisters.Esp32S3));
         Gdb.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
-        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
+        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, RunLoop.LongestCatchUpMilliseconds / 1000);
         lastWall = now;
         var budget = Stopwatch.StartNew();
-        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (SliceSeconds <= owedSeconds && RunLoop.BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             feather.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
@@ -683,7 +683,7 @@ public sealed class FeatherView : UserControl
             string state = chip.Execution.Halted ? "Cores halted by the debugger; " : "";
             statusText.Text = $"{state}{feather.Seconds:0.0} s emulated, {100 * Speed:0}% of real time{Gdb.Text}";
         }
-        Draw();
+        return SliceSeconds <= owedSeconds;
     }
 
     /// <summary>Runs <paramref name="seconds"/> of emulated time at once and redraws, as tests do.</summary>

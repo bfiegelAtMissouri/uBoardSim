@@ -511,7 +511,8 @@ the STEMMA QT connector.
 
 **File > Examples > Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython** opens a Feather with a BME280, LSM6DSOX,
 VL53L1X, PMSA003I, LTR-390UV, and DRV2605L chained to it. Its program goes to `uBoardSim examples/feather-i2c-sensors/code.py` in
-your documents, with Adafruit's libraries in the `lib` folder beside it, as on a CIRCUITPY drive: edit it with any editor. Files that are there already are left as they are.
+your documents, with Adafruit's libraries in the `lib` folder beside it, as on a CIRCUITPY drive. **Edit program**, in the Feather's properties
+and the Program menu, opens it in VS Code, or in the computer's text editor without VS Code (`ProgramEditor`); any other editor works too. Files that are there already are left as they are.
 
 Saving a Feather's CircuitPython program while the design runs copies it to the board, which starts it anew, as saving to a real
 CIRCUITPY drive does. (Changed libraries need Run.)
@@ -734,8 +735,8 @@ runs, clicking it presses it until the mouse button is released, joining the pai
 
 **Modules.** The switches, sensors, LEDs, relays, and logic parts of Wokwi's parts list sit on a row of header pins
 (the DIP switch and the bar graph straddle the gap). Their settings show their pins' use; their controls (switches,
-sliders, and buttons) change them while the design runs, and the project keeps a switch's or a slider's value. While
-running, clicking a slide switch moves its lever, clicking one of the DIP switches flips it, clicking a PIR sensor or a
+sliders, and buttons) change them while the design runs, and the project keeps a switch's or a slider's value. A click on a
+part selects it while the design runs too, which shows its controls. While running, clicking a slide switch moves its lever, clicking one of the DIP switches flips it, clicking a PIR sensor or a
 joystick holds motion or the stick's press until the mouse button is released, and clicking the left or right half of
 a rotary encoder turns it one detent (its center presses it); the mouse wheel moves a sensor's or a slide
 potentiometer's first slider.
@@ -2738,8 +2739,9 @@ Built with Arduino-ESP32 3.3.12 (ESP-IDF 5.5.5), a DLC32 beeped in phases 2 and 
 | `AttinyClockSourceTests` | The ATtiny chips' clock fuses. The ATtiny85's: each CKSEL and SUT setting's source, frequency, and start-up times (14 CK and the reset delay; the power-down start-up, with the PLL's lock delay), RSTDISBL lengthening the internal oscillators' shortest start-up, the RC oscillator and CKDIV8, a design's clock picking its fuses, the PLL as system clock (PLLE and PLOCK set, LSM not settable), the ATtiny15 compatibility mode (1.6 MHz whatever CKDIV8 and CLKPR, PLLE and PCKE set, Timer/Counter1 at 25.6 MHz), XTAL1 and XTAL2 on PB3 and PB4, and CKOUT on PB4 (not during reset, not with a crystal). The ATtiny84's and ATtiny2313A's: each source and its start-up times (the ATtiny2313A's RC oscillator at 4 or 8 MHz), the crystal taking PB0 and PB1 or PA0 and PA1, CKOUT on PB2 or PD2, and a design's clock picking its fuses. RESET (PB5, PB3, or PA2) reading 0 in its DDR, PORT, and PIN bits and resetting the chip, or with RSTDISBL a port pin that external reset leaves alone |
 | `GdbServerTests` | The GDB server: attaching halts the board, the registers in avr-gdb's layout, register writes, memory in the flash, data, and EEPROM spaces (with 'X' binary escapes), a continue to a breakpoint and its stop reply, a step past a breakpoint, a write watchpoint, BREAK halting only with a debugger, detaching, "monitor reset", the TCP framing with acknowledgments, checksums, and the interrupt byte, and a halted board's time standing still |
 | `DebugSetupTests` (`UBoardSim.App.Tests`) | The menu command that sets up debugging in the editors: `launch.json` and `debug_custom.json` with the newest installed GDB, in the sketch's folder and not the export's; a second use changing only its own entries and keeping comments; an AVR board with and without avr-gdb; and what it says when it cannot |
+| `ProgramEditorTests` (`UBoardSim.App.Tests`) | Edit program: the editor it starts on Windows, macOS, and Linux, with and without VS Code; and the button for programs that are text |
 | `PythonDebugTests` | Debugging CircuitPython code: the checks put into a program, and its lines kept, for every kind of statement and for a program cut off anywhere; and an editor's session with CircuitPython in a design: breakpoints, steps into, over, and out of a recursive function, variables, a pause, RESET and a saved change while stopped, and disconnecting |
-| `SimulationRunnerTests` (`UBoardSim.App.Tests`) | A debugger stepping many times within a tick of the window's loop, and a halted design standing still |
+| `SimulationRunnerTests` (`UBoardSim.App.Tests`) | A debugger stepping many times within a tick of the window's loop, and a halted design standing still; a simulation behind real time running nearly all the time, with the window's input between its turns |
 | `ArmGdbStubTests` | The GDB server for the RP2040 and RP2350: attaching halting both cores while time goes on, the timers and the watchdog's countdown pausing for debug as their pause bits say, the cores as threads, the target description read in pieces, registers per core, a breakpoint and continuing past it, a step of each core, BKPT halting with the PC at it, write and access watchpoints, memory in SRAM, the flash through its XIP window, and holes, "monitor reset", and detaching |
 | `RiscVGdbStubTests` | The GDB server for the ESP32-C3: attaching halting the core, the core as thread 1, the target description with GDB's RISC-V register numbers (the ABI names, the CSRs the core has from 65 with the chip's own CSRs named as OpenOCD names them, and priv at 4161), the 'g' and 'G' packets of x0 to x31 and the PC, CSR and priv reads and writes (read-only and absent registers refused), memory in SRAM1 on both buses with 'X' binary escapes and holes refused, a breakpoint and continuing past it, steps (also through vCont and from an address), C.EBREAK and EBREAK halting with the PC at them, write, read, and access watchpoints and the watching bus coming and going, the watchdogs disabled at a halt, while the core is halted, mpccr going on and a system timer unit standing still if its stall bit is set, and "monitor reset halt" |
 | `XtensaGdbStubTests` | The GDB server for the ESP32, ESP32-S2, and ESP32-S3: the 'g' packet in Espressif's GDB's order for each chip, register writes, the cores as threads, a breakpoint at an odd address, steps, BREAK halting with the PC at it, a write watchpoint and its bus coming and going, the watchdogs disabled at a halt, and a halted core's cycle counter standing still while time goes on |
@@ -3084,8 +3086,8 @@ code:
 1. Select the Feather and choose the same menu command. It writes `.vscode/launch.json` beside `code.py` and turns on
    **Program > Pause CircuitPython code at breakpoints**.
 2. Run the design (stop it first if it is running).
-3. In VS Code, open the folder that holds `code.py`, click left of a line's number to set a breakpoint, and start
-   "uBoardSim: NAME (CircuitPython)" in Run and Debug. Continue, Step Over, Step Into, Step Out, Pause, the Variables
+3. In VS Code, open the folder that holds `code.py`, click left of a line's number to set a breakpoint (a red dot; without the
+   Python extension VS Code sets none in a .py file), and start "uBoardSim: NAME (CircuitPython)" in Run and Debug. Continue, Step Over, Step Into, Step Out, Pause, the Variables
    panel, and a variable's value under the pointer work. To stop at a line that runs once at the start, press the board's
    RESET after VS Code connects.
 

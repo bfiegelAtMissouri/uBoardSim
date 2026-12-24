@@ -31,7 +31,6 @@ namespace UBoardSim.App;
 public sealed class Dlc32View : UserControl
 {
     private const double SliceSeconds = 0.002;
-    private const double BudgetMilliseconds = 12;
     private const int SerialLimit = 200_000;
     private const int PathLimit = 200_000;
     private const double PathSpacing = 0.1;
@@ -52,7 +51,7 @@ public sealed class Dlc32View : UserControl
     private readonly CheckBox cardInserted = new() { Content = "Card in the socket", IsChecked = true };
     private readonly ListBox cardList = new();
     private readonly TextBlock cardText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
     private double owedSeconds, lastWall, measuredSince, simulatedSince;
     private byte[]? rom;
@@ -175,7 +174,7 @@ public sealed class Dlc32View : UserControl
         cardImage = LoadCard();
         flashStore = flashes ?? DriveStore.Dlc32Flash();
         flash = flashStore.Load() is { Length: FlashSize } saved ? saved : Erased();
-        timer.Tick += (_, _) => Tick();
+        timer = new RunLoop(Tick, Show);
 
         runButton.Click += (_, _) => ToggleRun();
         resetButton.Click += (_, _) => board?.Reset();
@@ -805,17 +804,18 @@ public sealed class Dlc32View : UserControl
     /// <summary>The GDB server for the board's ESP32, while it runs.</summary>
     public WindowGdbServer Gdb { get; } = new();
 
-    private void Tick()
+    /// <summary>Runs the board for a turn of the window's loop; returns whether it is behind real time.</summary>
+    private bool Tick()
     {
-        if (null == board) return;
+        if (null == board) return false;
         var chip = board.Chip;
         Gdb.Serve(chip, () => new XtensaGdbStub(chip, XtensaGdbRegisters.Esp32));
         Gdb.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
-        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
+        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, RunLoop.LongestCatchUpMilliseconds / 1000);
         lastWall = now;
         var budget = Stopwatch.StartNew();
-        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (SliceSeconds <= owedSeconds && RunLoop.BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             board.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
@@ -829,6 +829,11 @@ public sealed class Dlc32View : UserControl
             string state = chip.Execution.Halted ? "Cores halted by the debugger; " : "";
             statusText.Text = $"{state}{board.Seconds:0.0} s emulated, {100 * Speed:0}% of real time{Gdb.Text}";
         }
+        return SliceSeconds <= owedSeconds;
+    }
+
+    private void Show()
+    {
         FlushSerial();
         DrawBoard();
     }

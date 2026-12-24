@@ -700,6 +700,7 @@ public class MainViewTests
         window.MouseDown(pir, MouseButton.Left);
         window.MouseUp(pir, MouseButton.Left);
         view.Runner.Advance(20);
+        Assert.Equal("pir1", view.Board.SelectedPart?.Id); // the click also shows its properties, with its controls
         Assert.True(run.Part<UBoardSim.Circuit.Simulation.RelayModule>("k1")!.Energized);
         var lever = WindowPoint(window, new Point(3, 6.8));
         window.MouseDown(lever, MouseButton.Left);
@@ -710,6 +711,7 @@ public class MainViewTests
         window.MouseDown(lever, MouseButton.Left);
         window.MouseUp(lever, MouseButton.Left);
         view.Runner.Advance(20);
+        Assert.Equal("sw1", view.Board.SelectedPart?.Id);
         view.Board.Select(project.Part("pir1"));
         Gui.Settle();
         Gui.Screenshot(window, "modules");

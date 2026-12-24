@@ -32,6 +32,7 @@
       <MenuItem Header="_Program">
         <MenuItem Header="_Load HEX or assembly..." InputGesture="Ctrl+L" Click="OnLoadProgram" />
         <MenuItem Header="_Reload" Click="OnReloadProgram" />
+        <MenuItem Header="Ed_it" x:Name="EditProgramItem" Click="OnEditProgram" />
         <MenuItem Header="Set up _debugging in VS Code and the Arduino IDE" x:Name="DebugSetupItem" Click="OnSetUpDebugging" />
         <MenuItem Header="_Erase what the boards saved (EEPROM, settings)" Click="OnEraseMemories" />
         <MenuItem Header="_Pause CircuitPython code at breakpoints" x:Name="DebugPythonItem" ToggleType="CheckBox" />

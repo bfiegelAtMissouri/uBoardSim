@@ -27,7 +27,6 @@ namespace UBoardSim.App;
 public sealed class PicoView : UserControl
 {
     private const double SliceSeconds = 0.002;
-    private const double BudgetMilliseconds = 12;
     private const int ConsoleLimit = 64 << 10;
 
     /// <summary>The Pico's header pins from pin 1 (top left) down to 20, then 21 (bottom right) up to 40: a GPIO
@@ -49,7 +48,7 @@ public sealed class PicoView : UserControl
     private static readonly IBrush LedOffBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xE6, 0xD4));
 
     private readonly FirmwareStore store;
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
     private double lastWall, owedSeconds, measuredSince, simulatedSince;
 
@@ -107,7 +106,7 @@ public sealed class PicoView : UserControl
     public PicoView(FirmwareStore? store = null)
     {
         this.store = store ?? new FirmwareStore();
-        timer.Tick += (_, _) => Tick();
+        timer = new RunLoop(Tick, Draw);
         modelBox.SelectionChanged += (_, _) => SelectModel(0 == modelBox.SelectedIndex ? PicoModel.Pico : PicoModel.Pico2);
         loadButton.Click += async (_, _) => await PickProgram();
         runButton.Click += (_, _) => ToggleRun();
@@ -496,15 +495,16 @@ public sealed class PicoView : UserControl
         sendBox.Text = "";
     }
 
-    private void Tick()
+    /// <summary>Runs the board for a turn of the window's loop; returns whether it is behind real time.</summary>
+    private bool Tick()
     {
-        if (null == Board) return;
+        if (null == Board) return false;
         Gdb.Poll();
         double now = wall.Elapsed.TotalMilliseconds;
-        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, 0.05);
+        owedSeconds = Math.Min(owedSeconds + (now - lastWall) / 1000, RunLoop.LongestCatchUpMilliseconds / 1000);
         lastWall = now;
         var budget = Stopwatch.StartNew();
-        while (SliceSeconds <= owedSeconds && BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (SliceSeconds <= owedSeconds && RunLoop.BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             Board.Run(SliceSeconds);
             owedSeconds -= SliceSeconds;
@@ -518,7 +518,7 @@ public sealed class PicoView : UserControl
             string state = Board.Halted ? "Cores halted by the debugger; " : "";
             statusText.Text = $"{state}{Board.Seconds:0.0} s emulated, {100 * speed:0}% of real time{Gdb.Text}";
         }
-        Draw();
+        return SliceSeconds <= owedSeconds;
     }
 
     /// <summary>Runs <paramref name="seconds"/> of emulated time at once and redraws, as tests do.</summary>

@@ -72,4 +72,32 @@ public class SimulationRunnerTests
             File.Delete(program);
         }
     });
+
+    [Fact(DisplayName = "Runner: a simulation that is behind real time runs nearly all the time, draws less often, and leaves the window its input")]
+    public void BehindRealTime() => Gui.Run(_ =>
+    {
+        const double Milliseconds = 600, Turn = 5;
+        var wall = System.Diagnostics.Stopwatch.StartNew();
+        double ran = 0, longestWait = 0;
+        int draws = 0;
+        var frame = new DispatcherFrame();
+        var loop = new RunLoop(() =>
+        {
+            double from = wall.Elapsed.TotalMilliseconds;
+            while (Turn > wall.Elapsed.TotalMilliseconds - from) { }
+            ran += wall.Elapsed.TotalMilliseconds - from;
+            // Input that arrives during a turn comes before the next.
+            double sent = wall.Elapsed.TotalMilliseconds;
+            Dispatcher.UIThread.Post(() => longestWait = Math.Max(longestWait, wall.Elapsed.TotalMilliseconds - sent), DispatcherPriority.Input);
+            frame.Continue = Milliseconds > from;
+            return true;
+        }, () => ++draws);
+        loop.Start();
+        Dispatcher.UIThread.PushFrame(frame);
+        loop.Stop();
+        double total = wall.Elapsed.TotalMilliseconds;
+        Assert.InRange(ran / total, 0.75, 1);
+        Assert.InRange(draws, 1, total / RunLoop.BehindDrawMilliseconds + 1);
+        Assert.InRange(longestWait, 0, 100);
+    });
 }

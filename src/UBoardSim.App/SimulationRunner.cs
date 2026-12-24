@@ -15,14 +15,12 @@ namespace UBoardSim.App;
 /// </summary>
 public sealed class SimulationRunner
 {
-    public const double BudgetMilliseconds = 12;
-
     /// <summary>How long after a debugger's packet a halted design keeps answering within a tick, in milliseconds. A
     /// debugger steps a source line one instruction at a time, with about three packets for each; answering once a
     /// tick would take 50 ms an instruction.</summary>
     private const double DebuggerActiveMilliseconds = 50;
 
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly RunLoop timer;
     private readonly Stopwatch wall = new();
     private double owedMilliseconds;
     private double simulatedMilliseconds;
@@ -33,7 +31,7 @@ public sealed class SimulationRunner
 
     public CircuitSimulation Simulation { get; }
 
-    /// <summary>Raised after each tick, for the views to redraw.</summary>
+    /// <summary>Raised after each turn, or less often while the design is behind real time, for the views to redraw.</summary>
     public event Action? Ticked;
 
     /// <summary>Called at the start of each tick, before the design runs, and again while a debugger is stepping: the
@@ -52,11 +50,11 @@ public sealed class SimulationRunner
     public SimulationRunner(CircuitSimulation simulation)
     {
         Simulation = simulation;
-        timer.Tick += (_, _) =>
+        timer = new RunLoop(() =>
         {
             try
             {
-                Tick();
+                return Tick();
             }
             catch (Exception exception)
             {
@@ -65,8 +63,9 @@ public sealed class SimulationRunner
                 timer.Stop();
                 CrashLog.Report(exception, $"the simulation at {simulatedMilliseconds} ms of simulated time");
                 Failed?.Invoke(exception);
+                return false;
             }
-        };
+        }, () => Ticked?.Invoke());
     }
 
     /// <summary>Raised when the simulation throws and stops; a crash report has been written.</summary>
@@ -106,18 +105,19 @@ public sealed class SimulationRunner
         return true;
     }
 
-    private void Tick()
+    /// <summary>Runs the design for a turn of the window's loop; returns whether it is behind real time.</summary>
+    private bool Tick()
     {
         Poll();
         double now = wall.Elapsed.TotalMilliseconds;
-        owedMilliseconds = Math.Min(owedMilliseconds + now - lastWall, 50);
+        owedMilliseconds = Math.Min(owedMilliseconds + now - lastWall, RunLoop.LongestCatchUpMilliseconds);
         lastWall = now;
         if (Simulation.Halted)
         {
             owedMilliseconds = 0; // a debugger holds a microcontroller halted: the design waits
         }
         var budget = Stopwatch.StartNew();
-        while (BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
+        while (RunLoop.BudgetMilliseconds > budget.Elapsed.TotalMilliseconds)
         {
             if (Simulation.Halted)
             {
@@ -150,6 +150,6 @@ public sealed class SimulationRunner
             measuredSince = now;
             simulatedSince = simulatedMilliseconds;
         }
-        Ticked?.Invoke();
+        return 1 <= owedMilliseconds;
     }
 }
