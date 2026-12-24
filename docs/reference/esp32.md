@@ -38,7 +38,7 @@ repository.
   PCM samples on the memory side, and their lines and master clock on the pins), TWAI (CAN 2.0 bit by bit on its TX and RX signals: synchronization, stuff bits, arbitration, acknowledgment, error
   and overload flags, error counters, bus-off, the acceptance filter, and the 64-byte receive buffer, as measured on a XIAO ESP32C3 and
   an ESP32-C6, `tools/measurements/can_lines`), the LCD and camera controller (i80 transactions and RGB frames on its pins, a camera's
-  signals from its pins, and the converters between RGB565 and YUV, as measured, `tools/measurements/s3_lcd_cam`), the SD/MMC host with its internal DMA (`SdCard` is the card), the LED PWM controller
+  signals from its pins, and the converters between RGB565 and YUV, as measured, `tools/measurements/s3_lcd_cam`), the SD/MMC host with its FIFO and internal DMA (`SdCard` is the card; its commands and blocks take the clocks measured in `tools/measurements/s3_sd_host`, and its lines are not on the pins), the LED PWM controller
   (`Ledc.Output` gives the frequency and duty cycle on a pin), the sigma-delta modulator (bits on its pins, at the chip's density), the two motor control PWM
   units (timers with synchronization, comparators, generators, dead time, the carrier, the fault handler, and
   capture), the SAR ADCs as their RTC controller converts (`SarAdc`: the code that ESP-IDF's curve-fitting

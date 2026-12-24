@@ -196,11 +196,19 @@ public class Esp32S3MoreBlockTests
         var host = new SdHost { Memory = memory };
         host.Cards[0] = card;
         Assert.Equal(2u, host.Read(0x50));                // CDETECT: slot 0 has a card
+        host.Write(0x800, 1u << 23 | 3u << 17 | 3u << 13 | 1u << 9 | 1); // 160 MHz / 4 / 2 = 20 MHz
+        host.Write(0x08, 1);
+        host.Write(0x10, 1);
+        host.Write(0x2C, 1u << 31 | 1u << 21);             // the clock's update
+        host.Write(0x18, 1);                               // 4 lines
+        host.Write(0x90, 0x337);
         uint[] Send(int index, uint argument, uint flags)
         {
             host.Write(0x44, 0xFFFF_FFFF);
             host.Write(0x28, argument);
             host.Write(0x2C, 1u << 31 | flags | (uint)index);
+            for (int step = 0; 1000 > step && 0 == (host.Read(0x44) & (0 == (flags & 1u << 9) ? 4u : 8u)); ++step) host.Tick(800);
+            host.Tick(800);
             return [host.Read(0x30), host.Read(0x34), host.Read(0x38), host.Read(0x3C)];
         }
         const uint Response = 1u << 6, Long = 1u << 7, DataExpected = 1u << 9, Write = 1u << 10;

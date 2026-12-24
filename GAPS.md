@@ -1008,9 +1008,13 @@ measurement; the others follow from the manual and the headers.
   converted bytes of an i80 transaction came out, then 00, where here all come; with LCD_CK_OUT_EDGE and
   LCD_CK_IDLE_EDGE together the first clock pulse was missing and the clock rested low. Not measured: 16 data lines with
   a converter, LCD_BYTE_ORDER with 8 lines, HSYNC's part in the line interrupt with CAM_VH_DE_MODE_EN, and the start's
-  delay at other clocks. LCD_UPDATE and CAM_UPDATE are not waited for: a setting acts when it is written. The SD/MMC host transfers at
-  once, and its clock dividers, bus width, and FIFO mode are not modeled; what a Feather's did is in
-  `tools/measurements/s3_sd_host`.
+  delay at other clocks. LCD_UPDATE and CAM_UPDATE are not waited for: a setting acts when it is written. The SD/MMC host's commands,
+  blocks, FIFO, and DMA take the clocks that a Feather's did (`tools/measurements/s3_sd_host`), at 200 kHz with the CPU
+  playing the card. Left there: its lines are not on the pins, so a card must be put in the board's slot
+  (`InsertSdCard`), and never answers wrongly; a card's access and programming times are usual figures, not measured;
+  the card's clock never stops between commands in low-power mode; IDSTS's state is only roughly the chip's; and how
+  the chip spaces the blocks of a longer write, times out a starved FIFO, and ends a transfer that CMD12 stops was not
+  measured.
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator drives its pins (S3-13); it
   and LEDC also report a frequency and a duty cycle. The RMT's transmitters drive their pins with their
   symbols and the carrier (between frames too without CARRIER_EFF_EN), and report a finished
@@ -1795,12 +1799,12 @@ accuracy or appearance.
 
 What the simulator's own code still needs, first to last:
 
-1. The ESP32-S3: the SD/MMC host, then the other S3 entries.
+1. The ESP32-S3: the other S3 entries.
 2. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
 3. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-4. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
+4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
+5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries.
-5. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
 6. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
    when a lab circuit or another board family meets them.
 7. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.

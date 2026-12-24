@@ -277,6 +277,8 @@ public sealed class Esp32S3Peripherals
         }
         Twai.Connect(Gpio, 116, 116, 117);
         LcdCam.Connect(Gpio);
+        // The SD host's card detect and write protect inputs, for each slot.
+        SdHost.SwitchLevel = (slot, protects) => Gpio.Signal((protects ? 196 : 194) + slot)?.Level;
         Gpio.DirectOutput = FunctionSignal;
         Gpio.DirectInput = signal => signal switch
             {
