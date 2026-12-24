@@ -386,8 +386,8 @@ has to forget it first, as with a real board.
 records the program file's path, relative to the project file, and loads it when the project is opened. Run (F5)
 builds the circuit from the nets and powers the board on; the design runs at real time while the computer keeps up
 (the status bar shows the speed). While it runs, LEDs light, the 7-segment digit and the screen show what the
-circuit drives, a click on a keypad key holds it down until the mouse button is released, the board's reset button
-works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
+circuit drives, a click on a keypad key or a pushbutton holds it down until the mouse button is released (with Shift, until the next click on it, so
+that several can be down at once), the board's reset button works, and the status bar gives the voltage of the pin under the mouse. The Serial Monitor shows what the board sends
 and sends a line to it, with the line ending and baud rate chosen below it. A bare chip gets a Serial Monitor from its
 properties: Serial Monitor TX is the chip pin the program's serial output leaves on (software serial on any pin, or
 the USART's TXD), Serial Monitor RX the pin it drives (through 1 kΩ, as the Uno's adapter does), and Baud its rate.
@@ -506,7 +506,7 @@ the pins yet (GAPS.md, B1). The board's 10 kΩ
 pull-ups on SCL and SDA hold those nets high while TFT_I2C_POWER is on, as CircuitPython and the Arduino core turn it
 on. The drawing shows the TFT's screen, the NeoPixel, and the red LED; a click on Reset resets the chip, and the
 buttons (BOOT on the TFT; D0, D1, and D2 on the Reverse TFT, D0 pulling GPIO0 low and D1 and D2 pulling their pins
-to 3.3 V) are held while the mouse button is down. The Serial Monitor is the board's USB serial port. Nothing is on
+to 3.3 V) are held while the mouse button is down, or, with Shift, until the next click. The Serial Monitor is the board's USB serial port. Nothing is on
 the STEMMA QT connector.
 
 **File > Examples > Feather: six Adafruit I2C boards on STEMMA QT cables, in CircuitPython** opens a Feather with a BME280, LSM6DSOX,

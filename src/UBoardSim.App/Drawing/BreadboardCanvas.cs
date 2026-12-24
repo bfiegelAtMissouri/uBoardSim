@@ -824,6 +824,21 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         return true;
     }
 
+    /// <summary>Leaves the button or key under the mouse down, so that several can be: the next click without Shift lets it go.
+    /// </summary>
+    private void KeepPressed()
+    {
+        if (null == pressedKey && null == pressedButton && null == heldControl && null == heldFeatherButton)
+        {
+            return;
+        }
+        pressedKey = null;
+        pressedButton = null;
+        heldControl = null;
+        heldFeatherButton = null;
+        Status?.Invoke("Held down. Click it without Shift to let it go.");
+    }
+
     private void CancelGesture()
     {
         if (null != pressedKey)
@@ -1322,6 +1337,10 @@ public sealed class BreadboardCanvas : Control, ICustomHitTest
         var movedWire = bendWire;
         var origin = wireOrigin;
         CrashLog.Note($"breadboard release, gesture {finished}, moved {moved}, wire from {start?.ToString() ?? "none"}");
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            KeepPressed();
+        }
         CancelGesture();
         switch (finished)
         {

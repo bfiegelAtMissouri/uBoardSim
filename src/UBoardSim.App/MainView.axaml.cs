@@ -1995,7 +1995,7 @@ public partial class MainView : UserControl
                     break;
                 case "keypad-4x4":
                     BounceField(part);
-                    Note("While running, click a key to press it; it stays pressed while the button is down.");
+                    Note("While running, click a key to press it; it stays pressed while the mouse button is down. Shift and click keeps it pressed until the next click.");
                     break;
                 case "potentiometer":
                     NumberField(part, editing, "Resistance", "ohms", 10_000, FormatOhms, ParseOhms,
@@ -2027,7 +2027,7 @@ public partial class MainView : UserControl
                     break;
                 case "pushbutton":
                     BounceField(part);
-                    Note("Legs 1 and 2 are joined inside, as are 3 and 4; pressing joins the pairs. While running, click it to press it; it stays pressed while the button is down.");
+                    Note("Legs 1 and 2 are joined inside, as are 3 and 4; pressing joins the pairs. While running, click it to press it; it stays pressed while the mouse button is down. Shift and click keeps it pressed until the next click, so two can be pressed at once.");
                     break;
             }
             if (definition.FlexibleLeads)

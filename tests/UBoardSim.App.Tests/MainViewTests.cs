@@ -497,6 +497,46 @@ public class MainViewTests
         view.Stop();
     });
 
+    [Fact(DisplayName = "App: Shift and a click keeps a pushbutton down, so that two can be, until a click without Shift")]
+    public void TwoButtonsAtOnce() => Gui.Run(window =>
+    {
+        var view = window.View;
+        var project = Project.FromJson("""
+            {
+              "format": 1,
+              "parts": [
+                { "id": "uno", "type": "arduino-uno-r3", "x": 0, "y": 20 },
+                { "id": "pb1", "type": "pushbutton", "x": 0, "y": 0 },
+                { "id": "pb2", "type": "pushbutton", "x": 12, "y": 0 }
+              ],
+              "wires": []
+            }
+            """);
+        view.Show(project, "buttons.ubsim", null);
+        view.SetProgram(project.Part("uno"), "loop.S", " rjmp .-2", null);
+        view.Board.FitToView();
+        Gui.Settle();
+        view.Run();
+        Assert.NotNull(view.Runner);
+        UBoardSim.Circuit.Simulation.PushbuttonState One() => view.Board.Run!.Pushbutton("pb1")!;
+        UBoardSim.Circuit.Simulation.PushbuttonState Two() => view.Board.Run!.Pushbutton("pb2")!;
+        Point Middle(string id) => WindowPoint(window, view.Board.PartBounds(project.Part(id)).Center);
+        void Click(string id, RawInputModifiers keys = RawInputModifiers.None)
+        {
+            window.MouseDown(Middle(id), MouseButton.Left, keys);
+            window.MouseUp(Middle(id), MouseButton.Left, keys);
+        }
+        Click("pb1", RawInputModifiers.Shift);
+        Assert.True(One().IsPressed);
+        window.MouseDown(Middle("pb2"), MouseButton.Left);
+        Assert.True(One().IsPressed && Two().IsPressed);
+        window.MouseUp(Middle("pb2"), MouseButton.Left);
+        Assert.True(One().IsPressed && !Two().IsPressed);
+        Click("pb1");
+        Assert.False(One().IsPressed);
+        view.Stop();
+    });
+
     [Fact(DisplayName = "App: an Arduino Nano Every on the breadboard runs an assembled program, lights an LED, and starts again at a click on its RESET button")]
     public void NanoEveryOnBreadboard() => Gui.Run(window =>
     {
