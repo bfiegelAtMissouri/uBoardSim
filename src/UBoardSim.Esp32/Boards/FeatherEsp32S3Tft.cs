@@ -172,8 +172,6 @@ public sealed class FeatherEsp32S3Tft
         peripherals.Rtc.DieTemperature = dieTemperature;
         peripherals.Rtc.TouchReading = UntouchedReading;
         ConnectAudio(peripherals);
-        peripherals.Twai.FrameSent = frame => CanFrameSent?.Invoke(frame);
-        peripherals.Twai.Acknowledged = () => CanNodes;
         peripherals.LcdCam.Transaction = (command, data) => LcdTransaction?.Invoke(command, data);
         peripherals.LcdCam.FrameSent = (frame, width, height) => LcdFrameSent?.Invoke(frame, width, height);
         for (int slot = 0; sdCards.Length > slot; ++slot) peripherals.SdHost.Cards[slot] = sdCards[slot];
@@ -234,21 +232,6 @@ public sealed class FeatherEsp32S3Tft
         var miso = Chip.Bus.Peripherals.GpSpi[controller].SlaveExchange(mosi);
         Chip.Bus.InterruptsDirty = true;
         return miso;
-    }
-
-    /// <summary>A frame the TWAI (CAN) controller sent and another node acknowledged.</summary>
-    public event Action<TwaiFrame>? CanFrameSent;
-
-    /// <summary>Whether other nodes are on the CAN bus to acknowledge frames (with a transceiver on the TWAI pins).
-    /// </summary>
-    public bool CanNodes { get; set; }
-
-    /// <summary>A frame from another node on the CAN bus; returns whether the controller took it.</summary>
-    public bool SendCanFrame(TwaiFrame frame)
-    {
-        bool taken = Chip.Bus.Peripherals.Twai.Receive(frame);
-        Chip.Bus.InterruptsDirty = true;
-        return taken;
     }
 
     /// <summary>An i80 transaction of the LCD controller: the command, or null, and the data.</summary>

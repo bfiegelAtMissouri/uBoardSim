@@ -47,7 +47,7 @@ public sealed class Esp32C3Peripherals
 
     // Interrupt sources, numbered by the order of the INTERRUPT_CORE0 map registers (Table 8.3-1).
     public const int SourceGpio = 16, SourceSpi2 = 19, SourceUart0 = 21, SourceUart1 = 22, SourceLedc = 23,
-        SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
+        SourceTwai = 25, SourceUsbSerialJtag = 26, SourceRtcCore = 27, SourceRmt = 28, SourceI2c0 = 29, SourceTg0T0 = 32, SourceTg0Wdt = 33,
         SourceTg1T0 = 34, SourceTg1Wdt = 35, SourceSystimerT0 = 37, SourceAdc = 43, SourceDma0 = 44, SourceRsa = 47, SourceAes = 48, SourceSha = 49,
         SourceFromCpu0 = 50;
 
@@ -66,6 +66,9 @@ public sealed class Esp32C3Peripherals
 
     /// <summary>I2CEXT0_SCL_OUT_IDX and I2CEXT0_SDA_OUT_IDX (the inputs have the same numbers).</summary>
     public const uint I2cSclSignal = 53, I2cSdaSignal = 54;
+
+    /// <summary>TWAI_RX_IDX and TWAI_TX_IDX; TWAI_BUS_OFF_ON_IDX follows.</summary>
+    public const uint TwaiSignal = 74;
 
     /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
     public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65, SpiHoldSignal = 66, SpiProtectSignal = 67;
@@ -132,6 +135,7 @@ public sealed class Esp32C3Peripherals
     public readonly Ledc Ledc = new(LedcLayout.Esp32C3);
     public readonly I2c I2c = new() { OnLines = true };
     public readonly GpSpi Spi2 = new() { RawWritable = true, Timed = true, LeastBitFirst = (1u << 26, 1u << 25), LinesSwapped = (0, 0) };
+    public readonly Twai Twai = new(TwaiLayout.Esp32C3);
     public readonly Gdma Gdma = new(GdmaLayout.Esp32C3);
     /// <summary>What the GDMA moves data for.</summary>
     public readonly GdmaClients GdmaClients;
@@ -274,6 +278,7 @@ public sealed class Esp32C3Peripherals
             if (Gpio.Watched(I2cSclSignal)) Gpio.Report(I2cSclSignal, age);
             if (Gpio.Watched(I2cSdaSignal)) Gpio.Report(I2cSdaSignal, age);
         };
+        Twai.Connect(Gpio, TwaiSignal, TwaiSignal, TwaiSignal + 1);
         Entry[] entries =
         [
             new(0x00, "UART0", Uart[0], [SourceUart0]),
@@ -304,6 +309,7 @@ public sealed class Esp32C3Peripherals
             new(0x19, "LEDC", Ledc, [SourceLedc]),
             new(0x13, "I2C0", I2c, [SourceI2c0]),
             new(0x24, "SPI2", Spi2, [SourceSpi2]),
+            new(0x2B, "TWAI", Twai, [SourceTwai]),
             new(0x3F, "GDMA", Gdma, [SourceDma0, SourceDma0 + 1, SourceDma0 + 2]),
             new(0x16, "RMT", Rmt, [SourceRmt]),
             new(0x40, "APB_SARADC", Adc, [SourceAdc]),
@@ -322,6 +328,7 @@ public sealed class Esp32C3Peripherals
             Rmt.Model.Edge(Gpio, pin, level);
             Rtc.PinChanged();
             I2c.FollowLines(Gpio.EdgeAge);
+            Twai.FollowLine(Gpio.EdgeAge);
         };
         Rtc.PinLevel = Gpio.Level;
         foreach (var group in TimerGroup) group.ResetRequested = Rtc.RequestReset;
@@ -349,7 +356,7 @@ public sealed class Esp32C3Peripherals
             On(0, 2, 0x00, Uart[0], Esp32C3ResetValues.Uart), On(0, 5, 0x10, Uart[1], Esp32C3ResetValues.Uart),
             On(0, 6, 0x24, Spi2, Esp32C3ResetValues.Spi), On(0, 7, 0x13, I2c, Esp32C3ResetValues.I2c), On(0, 8, 0x14, Generic(0x14), Esp32C3ResetValues.Uhci),
             On(0, 9, 0x16, Rmt, Esp32C3ResetValues.Rmt), On(0, 11, 0x19, Ledc, Esp32C3ResetValues.Ledc), Group(0, 13, 0x1F), Group(1, 15, 0x20),
-            On(0, 19, 0x2B, Generic(0x2B)), On(0, 21, 0x2D, Generic(0x2D), Esp32C3ResetValues.I2s), On(0, 29, 0x23, Systimer),
+            On(0, 19, 0x2B, Twai), On(0, 21, 0x2D, Generic(0x2D), Esp32C3ResetValues.I2s), On(0, 29, 0x23, Systimer),
             On(1, 1, 0x3A, Aes) with { InReset = () => System.InReset(1, 1) || System.InReset(1, Ds) },
             On(1, 2, 0x3B, Sha) with { InReset = () => System.InReset(1, 2) || System.InReset(1, Ds) || System.InReset(1, HmacBit), Unclocked = GatedAccess.Closed },
             On(1, 3, RsaBlock, Rsa) with { InReset = () => System.InReset(1, 3) || System.InReset(1, Ds), Released = Rsa.Released, Unclocked = GatedAccess.Closed },

@@ -994,8 +994,13 @@ measurement; the others follow from the manual and the headers.
   the receiver's first samples after its start differ (its filter was found from the settled values and the tail of a
   step), the receiver's clock is taken to be high for 3 of 8 master clocks as the transmitter's was, and that share was
   measured at a bit clock divider of 8 only. A slave moves no frames unless it shares its own transmitter's clocks
-  (SIG_LOOPBACK). TWAI never loses arbitration and does not count stuff bits. LCD_CAM's YUV and RGB converters, delay
-  modes, and line interrupt are not modeled. The SD/MMC host transfers at once, and its clock dividers, bus width, and
+  (SIG_LOOPBACK). TWAI sends and hears each bit on its TX and RX signals (`Twai` and `CanProtocol`, for the S3, the
+  classic ESP32, the C3, and the C6), and does what a XIAO ESP32C3 and an ESP32-C6 did in 60 cases of good and
+  disturbed frames (`tools/measurements/can_lines`); the S3 and the classic ESP32 are taken to act as the C3. Left
+  there: CLKOUT and the C6's STANDBY signal, the wake-up of ESP-IDF's sleep, writes to the frame registers while a
+  frame waits, the faults of the classic ESP32 that ESP-IDF works around (TWAI_ERRATA_FIX_*: bus-off recovery, a lost
+  transmit interrupt, a corrupted receive buffer), and the BasicCAN mode that the classic CLOCK_DIVIDER's bit 7 leaves.
+  LCD_CAM's YUV and RGB converters, delay modes, and line interrupt are not modeled. The SD/MMC host transfers at once, and its clock dividers, bus width, and
   FIFO mode are not modeled; STATUS, CDETECT, VERID, and HCON read the model's values where the header gives 0 (which
   the chip reads is unverified).
 - **S3-18. LEDC, RMT, MCPWM, PCNT, and the sigma-delta modulator.** The sigma-delta modulator drives its pins (S3-13); it
@@ -1222,9 +1227,9 @@ each with a proposed measurement; the others follow from the manual and the head
 - **ESP32-10. GPIO, IO_MUX, and RTC IO.** A pad carries the signal that GPIO_FUNCn_OUT_SEL_CFG or its IO_MUX function
   gives it (`ClassicGpio.Edges.cs`: the UARTs' and SPI2's and SPI3's own pads), each edge at its own time: the UARTs'
   TXD, RTS, and DTR, I2C's SCL and SDA, SPI2's and SPI3's clocks, data, and chip selects, I2S's BCK, WS, and serial
-  data, the RMT's symbols with their carrier, and LEDC's and MCPWM's waves. The UARTs, I2C, SPI, I2S, the RMT, PCNT, and
-  MCPWM read their inputs from the pads through GPIO_FUNCn_IN_SEL_CFG or IO_MUX. TWAI's TX stays recessive, since its
-  bits are not drawn; the other output signals are driven low. `ClassicGpio.PadChanged` tells a board of the edges on
+  data, the RMT's symbols with their carrier, LEDC's and MCPWM's waves, and TWAI's bits. The UARTs, I2C, SPI, I2S, the
+  RMT, PCNT, MCPWM, and TWAI read their inputs from the pads through GPIO_FUNCn_IN_SEL_CFG or IO_MUX. The other output
+  signals are driven low. `ClassicGpio.PadChanged` tells a board of the edges on
   the pads in `FollowedPins`, with `EdgeAge`. `MksDlc32` still takes I2S0's frames, LEDC's frequency and duty, and the
   SD card's bytes from the models. The delay through the matrix is not modeled. The pads' reset states, the pulls in
   RTC_IO, the RTC GPIOs, and pad hold are modeled; the drive strength, the sleep fields (SLP_SEL, MCU_*), the RTC GPIOs'
@@ -1287,9 +1292,8 @@ each with a proposed measurement; the others follow from the manual and the head
   SLCHOST), the PID controller (chapter 13, 0x3FF1F000), the FRC timers (0x3FF47000), the RTC I2C controller, and the
   ULP coprocessor (the ESP32-S3's `Ulp` model is not attached), whose programs never run. Their interrupts never rise
   (ESP32-5). PCNT is `ClassicPcnt`, with its eight units and glitch filters; MCPWM0 and MCPWM1 are the ESP32-S3's
-  `Mcpwm`, with the S3's measured carrier and fault handler; and TWAI is the ESP32-S3's `Twai`, which sends whole frames
-  to `Twai.FrameSent` and drives no pin, without arbitration or the BasicCAN mode that TWAI_CLOCK_DIVIDER's bit 7
-  leaves. I2C0 and I2C1 are the ESP32-S3's `I2c` in the classic layout (`I2c.ForEsp32`: the S2's 16 command registers
+  `Mcpwm`, with the S3's measured carrier and fault handler; and TWAI is the ESP32-S3's `Twai`, bit
+  by bit on its pads (S3-17). I2C0 and I2C1 are the ESP32-S3's `I2c` in the classic layout (`I2c.ForEsp32`: the S2's 16 command registers
   and older opcodes, SCL periods in APB cycles), and the RMT is `OlderRmt.ForEsp32`; ESP-IDF's classic_peripherals
   program reads a BME280's chip ID and sends 30 WS2812 pixels through them. As a master on its pads, I2C lets a part
   answer, hold SCL low, and win the arbitration, and TIME_OUT follows TIME_OUT_REG (0 taken as no limit). As a slave it
@@ -1646,7 +1650,7 @@ them reach the classes.
   restarts, and an ESP-IDF v6.0 program drives GPIO, LEDC, I2C, SPI2 with and without DMA, the RMT, and the ADC on the
   XIAO's pins; `XiaoEsp32C3` is the board, which the app opens in a window with its USB Serial/JTAG console and a GDB
   server (`RiscVGdbStub`). Not built:
-  - Peripherals: I2S, TWAI, UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
+  - Peripherals: I2S, UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
     functions), Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of the GPIO
     matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves SPI2, AES, SHA,
     and copies from memory to memory; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds)
@@ -1701,7 +1705,7 @@ them reach the classes.
   peripherals on the DevKitC-1, its RMT frame lighting the RGB LED on GPIO8. The LP core (`Esp32C6LpCore`) runs from LP
   SRAM when the HP core wakes it through the PMU, and ESP-IDF's LP core build_system example computes its sum on it.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
-  - Peripherals: I2S, TWAI, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
+  - Peripherals: I2S, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
     Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and
     the super watchdog. They are register memory. The GDMA serves SPI2, AES, SHA, and copies from memory to memory; the
     ADC's digital controller is storage. LEDC, the RMT, SPI2, I2C0, PCNT, and MCPWM reach the pins; the UARTs send whole
@@ -1781,9 +1785,9 @@ What the simulator's own code still needs, first to last:
 
 1. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
 2. The RP2040: contention between the cores (RP-7), an edge interrupt's 2 cycles (RP-8), then what is left of the other RP entries.
-3. The ESP32-S3: the TWAI, the LCD and camera controller, the SD/MMC host, then the other S3 entries.
+3. The ESP32-S3: the LCD and camera controller, the SD/MMC host, then the other S3 entries.
 4. The RP2350: contention between the cores (RP2350-16), then what is left of the other RP2350 entries.
-5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (TWAI on its pads, the ULP, the
+5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries.
 6. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
 7. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3

@@ -116,11 +116,15 @@ public partial class Esp32C3C6MeasurementTests
         Compare([.. board.Where(Long)], [.. simulated.Where(Long)], cycles => 60 + cycles / 60, Apart);
     }
 
+    static readonly uint[] AcceptanceFilter = [0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C];
+
     // The registers after a reset that hold a state, not a setting: the interrupts and lines of UART and I2C, the RMT's and GDMA's status,
-    // and RSA's, which it does not give yet while it clears its memory.
+    // and RSA's, which it does not give yet while it clears its memory. TWAI's acceptance filter is memory, with other values in each
+    // controller, which no reset sets.
     static readonly Dictionary<string, uint[]> States = new()
     {
         ["UART0"] = [0x04, 0x1C], ["UART1"] = [0x04, 0x1C], ["I2C0"] = [0x20], ["RMT"] = [0x2C, 0x30, 0x34], ["GDMA"] = [0x78, 0xD8], ["RSA"] = [0x18, 0x20, 0x2C],
+        ["TWAI0"] = AcceptanceFilter, ["TWAI1"] = AcceptanceFilter,
     };
 
     /// <summary>The registers that the lines "NAME after its reset: OFFSET=VALUE ..." and "NAME and: ..." list.</summary>

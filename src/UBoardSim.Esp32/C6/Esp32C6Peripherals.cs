@@ -49,7 +49,7 @@ public sealed class Esp32C6Peripherals
 
     // Interrupt sources, numbered by the order of the INTMTX_CORE0 map registers.
     public const int SourcePmu = 13, SourceLpWdt = 18, SourceFromCpu0 = 22, SourceGpio = 30, SourceUart0 = 43, SourceUart1 = 44,
-        SourceLedc = 45, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
+        SourceLedc = 45, SourceTwai0 = 46, SourceUsbSerialJtag = 48, SourceRmt = 49, SourceI2c0 = 50, SourceTg0T0 = 51, SourceTg0Wdt = 53,
         SourceTg1T0 = 54, SourceTg1Wdt = 56, SourceSystimerT0 = 57, SourceAdc = 60, SourcePwm = 61, SourcePcnt = 62, SourceDmaIn0 = 66, SourceDmaOut0 = 69,
         SourceSpi2 = 72, SourceAes = 73, SourceSha = 74, SourceRsa = 75, SourceEcc = 76;
 
@@ -61,6 +61,9 @@ public sealed class Esp32C6Peripherals
 
     /// <summary>I2CEXT0_SCL_OUT_IDX and I2CEXT0_SDA_OUT_IDX (the inputs have the same numbers).</summary>
     public const uint I2cSclSignal = 45, I2cSdaSignal = 46;
+
+    /// <summary>TWAI0_RX_IDX and TWAI0_TX_IDX, then TWAI0_BUS_OFF_ON_IDX; TWAI1's are 4 further.</summary>
+    public const uint TwaiSignal0 = 73;
 
     /// <summary>FSPICLK_OUT_IDX, FSPIQ_IN_IDX (MISO), and FSPID_OUT_IDX (MOSI) of SPI2.</summary>
     public const uint SpiClockSignal = 63, SpiMisoSignal = 64, SpiMosiSignal = 65, SpiHoldSignal = 66, SpiProtectSignal = 67;
@@ -129,6 +132,9 @@ public sealed class Esp32C6Peripherals
     public readonly I2c I2c = new() { OnLines = true };
     public readonly GpSpi Spi2;
 
+    /// <summary>The two CAN controllers, which count the 40 MHz crystal.</summary>
+    public readonly Twai[] Twai = [new(TwaiLayout.Esp32C6) { ClockTicks = 2 }, new(TwaiLayout.Esp32C6) { ClockTicks = 2 }];
+
     /// <summary>The pulse counter.</summary>
     public readonly Pcnt Pcnt = new() { FirstSignal = PcntSignal0, ClockTicks = 2 };
 
@@ -151,6 +157,7 @@ public sealed class Esp32C6Peripherals
     readonly Entry[] sources;
     readonly ModuleGates gates;
     readonly ReclockedDevice ledcClock, systimerClock, pwmClock;
+    readonly ReclockedDevice[] twaiClocks;
     readonly uint[] status = new uint[3];
     readonly RegRam userInterruptController = new();
 
@@ -222,6 +229,7 @@ public sealed class Esp32C6Peripherals
         };
         ledcClock = new ReclockedDevice(Ledc, ClockDomain.Pll80);
         pwmClock = new ReclockedDevice(Mcpwm, ClockDomain.Pll80);
+        twaiClocks = [.. Twai.Select(twai => new ReclockedDevice(twai, ClockDomain.Pll80))];
         systimerClock = new ReclockedDevice(Systimer, ClockDomain.Systimer);
         Entry[] entries =
         [
@@ -253,6 +261,8 @@ public sealed class Esp32C6Peripherals
             new(0xC8, "EXTMEM", Cache, []),
             new(0x07, "LEDC", ledcClock, [SourceLedc]),
             new(0x04, "I2C0", new ReclockedDevice(I2c, ClockDomain.Pll80), [SourceI2c0]),
+            new(0x0B, "TWAI0", twaiClocks[0], [SourceTwai0]),
+            new(0x0D, "TWAI1", twaiClocks[1], [SourceTwai0 + 1]),
             new(0x81, "SPI2", new ReclockedDevice(Spi2, ClockDomain.Pll80), [SourceSpi2]),
             new(0x80, "GDMA", new ReclockedDevice(Gdma, ClockDomain.Pll80), [SourceDmaOut0, SourceDmaOut0 + 1, SourceDmaOut0 + 2, SourceDmaIn0, SourceDmaIn0 + 1,
                 SourceDmaIn0 + 2]),
@@ -312,6 +322,11 @@ public sealed class Esp32C6Peripherals
         }
         ModuleGate OnFunctionClock(uint conf, uint clock, uint block, EspDevice device, (uint, uint)[]? atReset = null) =>
             On(conf, block, device, atReset) with { FunctionClock = () => Clocks.On(clock, FunctionClockEnable) };
+        // A TWAI controller's function clock follows its PCR_TWAIn_CONF_REG.
+        ModuleGate CanGate(int n, uint conf, uint block) => OnFunctionClock(conf, conf + 4, block, Twai[n]) with
+        {
+            Counts = () => Clocks.On(conf + 4, FunctionClockEnable), Stop = stopped => twaiClocks[n].Stopped = stopped,
+        };
         const uint Ds = 0xE0, HmacConf = 0xE4;
         return new ModuleGates(
         [
@@ -320,7 +335,7 @@ public sealed class Esp32C6Peripherals
             On(0x34, 0x07, Ledc, Esp32C6ResetValues.Ledc) with { Counts = () => Clocks.On(PcrLedcClock, FunctionClockEnable), Stop = stopped => ledcClock.Stopped = stopped },
             On(PcrTimerGroup0, 0x08, TimerGroup[0], Esp32C6ResetValues.TimerGroup), On(PcrTimerGroup0 + PcrTimerGroupStride, 0x09, TimerGroup[1], Esp32C6ResetValues.TimerGroup),
             On(0x54, 0x0A, Systimer) with { Counts = () => Clocks.On(0x58, FunctionClockEnable), Stop = stopped => systimerClock.Stopped = stopped },
-            OnFunctionClock(0x5C, 0x60, 0x0B, Generic(0x0B)), OnFunctionClock(0x64, 0x68, 0x0D, Generic(0x0D)),
+            CanGate(0, 0x5C, 0x0B), CanGate(1, 0x64, 0x0D),
             On(0x6C, 0x0C, Generic(0x0C), Esp32C6ResetValues.I2s),
             On(0x80, 0x0E, Adc, Esp32C6ResetValues.Adc, 2) with { Held = GatedAccess.NoWrites },
             On(0x94, 0x12, Pcnt, Esp32C6ResetValues.Pcnt), On(0x98, 0x13, Generic(0x13)),
@@ -361,6 +376,7 @@ public sealed class Esp32C6Peripherals
             if (Gpio.Watched(I2cSclSignal)) Gpio.Report(I2cSclSignal, age);
             if (Gpio.Watched(I2cSdaSignal)) Gpio.Report(I2cSdaSignal, age);
         };
+        for (uint n = 0; 2 > n; ++n) Twai[n].Connect(Gpio, TwaiSignal0 + 4 * n, TwaiSignal0 + 4 * n, TwaiSignal0 + 4 * n + 1);
         Gpio.ListenOn(Enumerable.Range(PcntSignal0, 16));
         Mcpwm.Connect(Gpio);
         Gpio.InputChanged = (pin, level) =>
@@ -369,6 +385,7 @@ public sealed class Esp32C6Peripherals
             Rmt.Model.Edge(Gpio, pin, level);
             Mcpwm.Edge(Gpio, pin, level);
             I2c.FollowLines(Gpio.EdgeAge);
+            foreach (var twai in Twai) twai.FollowLine(Gpio.EdgeAge);
         };
     }
 

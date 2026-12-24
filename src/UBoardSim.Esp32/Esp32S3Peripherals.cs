@@ -275,6 +275,7 @@ public sealed class Esp32S3Peripherals
                 if (Gpio.Watched(sda)) Gpio.Report(sda, age);
             };
         }
+        Twai.Connect(Gpio, 116, 116, 117);
         Gpio.DirectOutput = FunctionSignal;
         Gpio.DirectInput = signal => signal switch
             {
@@ -357,6 +358,7 @@ public sealed class Esp32S3Peripherals
                 foreach (var unit in Mcpwm) unit.Edge(Gpio, pin, level);
                 foreach (var i2c in I2c) i2c.FollowLines(Gpio.EdgeAge);
                 foreach (var i2s in I2s) i2s.PinChanged(Gpio, pin);
+                Twai.FollowLine(Gpio.EdgeAge);
             }
             Rtc.PinChanged();
         };

@@ -93,12 +93,16 @@ public class Esp32ClassicMotorAndCanTests
         Assert.Equal(5000u, peripherals.Read32(pwm + 0x10) & 0xFFFF);
     }
 
-    [Fact(DisplayName = "ESP32: TWAI sends a frame to itself in self-test mode at the bit rate BUS_TIMING_0's 6-bit prescaler gives, half of it with BRP_DIV, raising source 45")]
+    [Fact(DisplayName = "ESP32: TWAI sends a frame to itself in self-test mode over a pad at the bit rate BUS_TIMING_0's 6-bit prescaler gives, half of it with BRP_DIV, raising source 45")]
     public void Twai()
     {
         foreach (bool divided in new[] { false, true })
         {
             var peripherals = New();
+            // TX and RX on one pad.
+            peripherals.Write32(OutSelect0 + 4 * PwmPin, 123);
+            peripherals.Write32(Gpio + 0x24, 1u << PwmPin);
+            peripherals.Write32(InSelect0 + 4 * 94, Routed | PwmPin);
             const uint twai = 0x3FF6_B000;
             // 500 kbit/s, as ESP-IDF's TWAI_TIMING_CONFIG_500KBITS: BRP 8, TSEG1 15, TSEG2 4, SJW 3.
             peripherals.Write32(twai + 0x7C, 0x80);
@@ -111,15 +115,12 @@ public class Esp32ClassicMotorAndCanTests
             Assert.Equal(divided ? 4e-6 : 2e-6, peripherals.Twai.BitSeconds, 9);
             uint[] frame = [2, 0x123 >> 3, (0x123 & 7) << 5, 0xAB, 0xCD];
             for (int i = 0; frame.Length > i; ++i) peripherals.Write32(twai + 0x40 + 4 * (uint)i, frame[i]);
-            TwaiFrame? sent = null;
-            peripherals.Twai.FrameSent = f => sent = f;
             peripherals.Write32(twai + 0x04, 0x10);                            // self reception request
-            // 60 bits with two data bytes.
-            ulong time = (ulong)(60 * peripherals.Twai.BitSeconds * Esp32Peripherals.ReferenceHz);
-            Pass(peripherals, time - 30);
-            Assert.Null(sent);
-            Pass(peripherals, 60);
-            Assert.Equal(new TwaiFrame(0x123, false, false, [0xAB, 0xCD]), sent);
+            // 11 bits until the bus counts as idle; then 60 bits with two data bytes, a stuff bit among them, to the sample of the last.
+            double bit = peripherals.Twai.BitSeconds * Esp32Peripherals.ReferenceHz;
+            int bits = 0;
+            for (; 100 > bits && 0 == peripherals.Read32(twai + 0x74); ++bits) Pass(peripherals, (ulong)bit);
+            Assert.Equal(73, bits);
             Assert.Equal(1u << (45 - 32), peripherals.SourceStatus(0)[1]);
             Assert.Equal(frame, Enumerable.Range(0, 5).Select(i => peripherals.Read32(twai + 0x40 + 4 * (uint)i)));
             Assert.Equal(1u, peripherals.Read32(twai + 0x74));

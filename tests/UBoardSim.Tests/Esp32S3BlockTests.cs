@@ -168,55 +168,6 @@ public class Esp32S3BlockTests
         sha.RunDma(abc);
         Assert.Equal(Convert.FromHexString("53048E2681941EF99B2E29B76B4C7DABE4C2D0C634FC6D46E0E2F13107E7AF23"), ReadBytes(sha, 0x40, 32));
     }
-
-    [Fact(DisplayName = "ESP32-S3: TWAI sends a frame at its bit rate, retries without an acknowledgment, and filters received frames")]
-    public void TwaiFrames()
-    {
-        var twai = new Twai();
-        EspDevice device = twai;
-        var sent = new List<TwaiFrame>();
-        twai.FrameSent = sent.Add;
-        bool nodes = false;
-        twai.Acknowledged = () => nodes;
-        // 500 kbit/s: BRP register 7 (16 APB cycles a quantum), TSEG1 6 and TSEG2 1 (10 quanta a bit).
-        twai.Write(0x18, 7);
-        twai.Write(0x1C, 6 | 1u << 4);
-        Assert.Equal(2e-6, twai.BitSeconds, 12);
-        // Accept only standard ID 0x123 (single filter on the ID and RTR bits).
-        twai.Write(0x00, 1 | 8);                           // reset mode, single filter
-        twai.Write(0x40, 0x123 >> 3);
-        twai.Write(0x44, (0x123 & 7) << 5);
-        twai.Write(0x50, 0);
-        twai.Write(0x54, 0x0F);
-        twai.Write(0x58, 0xFF);
-        twai.Write(0x5C, 0xFF);
-        twai.Write(0x10, 0xFF);                            // all interrupts
-        twai.Write(0x00, 8);                               // operating mode
-        // Transmit standard frame 0x321 with two data bytes.
-        twai.Write(0x40, 2);
-        twai.Write(0x44, 0x321 >> 3);
-        twai.Write(0x48, (0x321 & 7) << 5);
-        twai.Write(0x4C, 0xAB);
-        twai.Write(0x50, 0xCD);
-        twai.Write(0x04, 1);                               // TR
-        const ulong ApbPerBit = 160;
-        device.Tick(60 * ApbPerBit);                       // 44 + 16 bits, no node to acknowledge
-        Assert.Empty(sent);
-        Assert.Equal(8u, twai.Read(0x3C));                 // TX error counter
-        Assert.Equal(0x80u, twai.Read(0x0C) & 0x80);       // bus error interrupt (read clears it)
-        nodes = true;
-        device.Tick(60 * ApbPerBit);
-        Assert.Equal([new TwaiFrame(0x321, false, false, [0xAB, 0xCD])], sent);
-        Assert.Equal(2u, twai.Read(0x0C) & 2);             // transmit interrupt
-        Assert.Equal(7u, twai.Read(0x3C));                 // a success counts the error counter down
-        Assert.False(twai.Receive(new TwaiFrame(0x124, false, false, [1])));
-        Assert.True(twai.Receive(new TwaiFrame(0x123, false, false, [9, 8, 7])));
-        Assert.Equal(1u, twai.Read(0x08) & 1);             // RX buffer status
-        Assert.Equal(3u, twai.Read(0x40));                 // DLC
-        Assert.Equal(9u, twai.Read(0x4C));                 // first data byte
-        twai.Write(0x04, 4);                               // release the receive buffer
-        Assert.Equal(0u, twai.Read(0x08) & 1);
-    }
 }
 
 public class Esp32S3MoreBlockTests

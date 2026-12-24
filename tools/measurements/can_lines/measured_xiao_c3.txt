@@ -1,0 +1,3118 @@
+CAN controller lines, esp32c3, 160 MHz
+after the module's reset: 1 0 3c 0 ff 0 9f 0 0 0 0 0 0 60 0 0 0 0 0 0 ff ff ff ff 0 0 0 0 0 0 0 200
+reset mode, ones written: 1 0 fc 4 1ff 0 ffff 3fffff 0 0 0 0 0 ff 0 80 ff ff ff ff ff ff ff ff 0 0 0 0 0 0 0 3ff
+reset mode, zeros written: 1 0 7c 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 200
+operating, at once: 0 0 3c 0 ff 0 9f 16 0 0 0 0 0 60 0 0 1 24 60 ab cd 0 ff 55 12 34 56 8 20 0 0 280
+operating, 20 bits later: 0 0 c 0 ff 0 9f 16 0 0 0 0 0 60 0 0 1 24 60 ab cd 0 ff 55 12 34 56 8 20 0 0 280
+operating, ones written: 0 0 c 0 1ff 0 9f 16 0 0 0 0 0 60 0 0 1 24 60 ab cd 0 ff 55 12 34 56 8 20 0 0 2ff
+reset mode again: 1 0 c 0 1ff 0 9f 16 0 0 0 0 0 60 0 0 0 0 0 0 ff ff ff ff 0 0 0 0 0 0 0 2ff
+mode, ones written: f 0 c 0 1ff 0 9f 16 0 0 0 0 0 60 0 0 0 0 0 0 ff ff ff ff 0 0 0 0 0 0 0 2ff
+[self test, self reception]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   601 t1 r1 st020 ir00 rec0 tec0 m0
+   701 t0 r0 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1200 t0 r0 st020 ir00 rec0 tec0 m0
+  1700 t1 r1 st020 ir00 rec0 tec0 m0
+  1800 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2101 t0 r0 st020 ir00 rec0 tec0 m0
+  2201 t1 r1 st020 ir00 rec0 tec0 m0
+  2301 t0 r0 st020 ir00 rec0 tec0 m0
+  2401 t1 r1 st020 ir00 rec0 tec0 m0
+  2501 t0 r0 st020 ir00 rec0 tec0 m0
+  2601 t1 r1 st020 ir00 rec0 tec0 m0
+  2999 t0 r0 st020 ir00 rec0 tec0 m0
+  3201 t1 r1 st020 ir00 rec0 tec0 m0
+  3400 t0 r0 st020 ir00 rec0 tec0 m0
+  3600 t1 r1 st020 ir00 rec0 tec0 m0
+  3801 t0 r0 st020 ir00 rec0 tec0 m0
+  3901 t1 r1 st020 ir00 rec0 tec0 m0
+  5279 t1 r1 st02d ir03 rec0 tec0 m1
+  5285 t1 r1 st02d ir01 rec0 tec0 m1
+  5580 t1 r1 st00d ir01 rec0 tec0 m1
+ end mode04
+[self test, transmission request]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  5278 t1 r1 st02c ir02 rec0 tec0 m0
+  5578 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode04
+[self test, both requests]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1898 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  5278 t1 r1 st02c ir02 rec0 tec0 m0
+  5578 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode04
+ACK slot is bit 44
+[acknowledged]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1898 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  2998 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  5278 t1 r1 st02c ir02 rec0 tec0 m0
+  5577 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode00
+[acknowledged, self reception]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  5278 t1 r1 st02d ir03 rec0 tec0 m1
+  5285 t1 r1 st02d ir01 rec0 tec0 m1
+  5577 t1 r1 st00d ir01 rec0 tec0 m1
+ end mode00
+[no acknowledgment]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   301 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1200 t0 r0 st020 ir00 rec0 tec0 m0
+  1700 t1 r1 st020 ir00 rec0 tec0 m0
+  1800 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3601 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  4479 t1 r1 st020 ir80 rec0 tec8 m0 eccd9
+  4500 t0 r0 st020 ir00 rec0 tec8 m0
+  5100 t1 r1 st020 ir00 rec0 tec8 m0
+  6201 t0 r0 st020 ir00 rec0 tec8 m0
+  6500 t1 r1 st020 ir00 rec0 tec8 m0
+  6600 t0 r0 st020 ir00 rec0 tec8 m0
+  6799 t1 r1 st020 ir00 rec0 tec8 m0
+  6899 t0 r0 st020 ir00 rec0 tec8 m0
+  7200 t1 r1 st020 ir00 rec0 tec8 m0
+  7400 t0 r0 st020 ir00 rec0 tec8 m0
+  7900 t1 r1 st020 ir00 rec0 tec8 m0
+  8000 t0 r0 st020 ir00 rec0 tec8 m0
+  8100 t1 r1 st020 ir00 rec0 tec8 m0
+  8299 t0 r0 st020 ir00 rec0 tec8 m0
+  8399 t1 r1 st020 ir00 rec0 tec8 m0
+  8499 t0 r0 st020 ir00 rec0 tec8 m0
+  8599 t1 r1 st020 ir00 rec0 tec8 m0
+  8699 t0 r0 st020 ir00 rec0 tec8 m0
+  8801 t1 r1 st020 ir00 rec0 tec8 m0
+  9199 t0 r0 st020 ir00 rec0 tec8 m0
+  9399 t1 r1 st020 ir00 rec0 tec8 m0
+  9600 t0 r0 st020 ir00 rec0 tec8 m0
+  9800 t1 r1 st020 ir00 rec0 tec8 m0
+  9999 t0 r0 st020 ir00 rec0 tec8 m0
+ 10099 t1 r1 st020 ir00 rec0 tec8 m0
+ 10679 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+ 10699 t0 r0 st020 ir00 rec0 tec16 m0
+ 11299 t1 r1 st020 ir00 rec0 tec16 m0
+ 12378 t1 r1 st000 ir00 rec0 tec16 m0
+ 12384 t1 r1 st020 ir00 rec0 tec16 m0
+ 12401 t0 r0 st020 ir00 rec0 tec16 m0
+ 12700 t1 r1 st020 ir00 rec0 tec16 m0
+ 12800 t0 r0 st020 ir00 rec0 tec16 m0
+ 12999 t1 r1 st020 ir00 rec0 tec16 m0
+ 13099 t0 r0 st020 ir00 rec0 tec16 m0
+ 13400 t1 r1 st020 ir00 rec0 tec16 m0
+ 13600 t0 r0 st020 ir00 rec0 tec16 m0
+ 14100 t1 r1 st020 ir00 rec0 tec16 m0
+ 14200 t0 r0 st020 ir00 rec0 tec16 m0
+ 14299 t1 r1 st020 ir00 rec0 tec16 m0
+ 14499 t0 r0 st020 ir00 rec0 tec16 m0
+ 14599 t1 r1 st020 ir00 rec0 tec16 m0
+ 14701 t0 r0 st020 ir00 rec0 tec16 m0
+ 14801 t1 r1 st020 ir00 rec0 tec16 m0
+ 14901 t0 r0 st020 ir00 rec0 tec16 m0
+ 15001 t1 r1 st020 ir00 rec0 tec16 m0
+ 15399 t0 r0 st020 ir00 rec0 tec16 m0
+ 15601 t1 r1 st020 ir00 rec0 tec16 m0
+ 15800 t0 r0 st020 ir00 rec0 tec16 m0
+ 16000 t1 r1 st020 ir00 rec0 tec16 m0
+ 16199 t0 r0 st020 ir00 rec0 tec16 m0
+ 16299 t1 r1 st020 ir00 rec0 tec16 m0
+ 16878 t1 r1 st020 ir80 rec0 tec24 m0 eccd9
+ 16899 t0 r0 st020 ir00 rec0 tec24 m0
+ 17501 t1 r1 st020 ir00 rec0 tec24 m0
+ 18600 t0 r0 st020 ir00 rec0 tec24 m0
+ 18899 t1 r1 st020 ir00 rec0 tec24 m0
+ 18999 t0 r0 st020 ir00 rec0 tec24 m0
+ 19200 t1 r1 st020 ir00 rec0 tec24 m0
+ 19300 t0 r0 st020 ir00 rec0 tec24 m0
+ 19599 t1 r1 st020 ir00 rec0 tec24 m0
+ 19801 t0 r0 st020 ir00 rec0 tec24 m0
+ 20299 t1 r1 st020 ir00 rec0 tec24 m0
+ 20399 t0 r0 st020 ir00 rec0 tec24 m0
+ 20501 t1 r1 st020 ir00 rec0 tec24 m0
+ 20700 t0 r0 st020 ir00 rec0 tec24 m0
+ 20800 t1 r1 st020 ir00 rec0 tec24 m0
+ 20900 t0 r0 st020 ir00 rec0 tec24 m0
+ 21000 t1 r1 st020 ir00 rec0 tec24 m0
+ 21100 t0 r0 st020 ir00 rec0 tec24 m0
+ 21200 t1 r1 st020 ir00 rec0 tec24 m0
+ 21601 t0 r0 st020 ir00 rec0 tec24 m0
+ 21800 t1 r1 st020 ir00 rec0 tec24 m0
+ 22000 t0 r0 st020 ir00 rec0 tec24 m0
+ 22199 t1 r1 st020 ir00 rec0 tec24 m0
+ 22400 t0 r0 st020 ir00 rec0 tec24 m0
+ 22500 t1 r1 st020 ir00 rec0 tec24 m0
+ 23078 t1 r1 st020 ir00 rec0 tec32 m0
+ 23084 t1 r1 st020 ir80 rec0 tec32 m0 eccd9
+ 23101 t0 r0 st020 ir00 rec0 tec32 m0
+ 23700 t1 r1 st020 ir00 rec0 tec32 m0
+ 24800 t0 r0 st020 ir00 rec0 tec32 m0
+ 25101 t1 r1 st020 ir00 rec0 tec32 m0
+ 25201 t0 r0 st020 ir00 rec0 tec32 m0
+ 25400 t1 r1 st020 ir00 rec0 tec32 m0
+ 25500 t0 r0 st020 ir00 rec0 tec32 m0
+ 25799 t1 r1 st020 ir00 rec0 tec32 m0
+ end mode01
+[no acknowledgment, single shot]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1200 t0 r0 st020 ir00 rec0 tec0 m0
+  1700 t1 r1 st020 ir00 rec0 tec0 m0
+  1800 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  4477 t1 r1 st020 ir00 rec0 tec8 m0
+  4484 t1 r1 st024 ir82 rec0 tec8 m0 eccd9
+  4500 t0 r0 st024 ir00 rec0 tec8 m0
+  5100 t1 r1 st024 ir00 rec0 tec8 m0
+  6179 t1 r1 st004 ir00 rec0 tec8 m0
+ end mode00
+[no acknowledgment, TEC 120]
+     0 t1 r1 st040 ir00 rec0 tec119 m0
+     0 t1 r1 st060 ir00 rec0 tec119 m0
+     0 t0 r0 st060 ir00 rec0 tec119 m0
+   299 t1 r1 st060 ir00 rec0 tec119 m0
+   398 t0 r0 st060 ir00 rec0 tec119 m0
+   600 t1 r1 st060 ir00 rec0 tec119 m0
+   700 t0 r0 st060 ir00 rec0 tec119 m0
+   999 t1 r1 st060 ir00 rec0 tec119 m0
+  1198 t0 r0 st060 ir00 rec0 tec119 m0
+  1698 t1 r1 st060 ir00 rec0 tec119 m0
+  1798 t0 r0 st060 ir00 rec0 tec119 m0
+  1900 t1 r1 st060 ir00 rec0 tec119 m0
+  2100 t0 r0 st060 ir00 rec0 tec119 m0
+  2200 t1 r1 st060 ir00 rec0 tec119 m0
+  2300 t0 r0 st060 ir00 rec0 tec119 m0
+  2400 t1 r1 st060 ir00 rec0 tec119 m0
+  2500 t0 r0 st060 ir00 rec0 tec119 m0
+  2600 t1 r1 st060 ir00 rec0 tec119 m0
+  3000 t0 r0 st060 ir00 rec0 tec119 m0
+  3200 t1 r1 st060 ir00 rec0 tec119 m0
+  3399 t0 r0 st060 ir00 rec0 tec119 m0
+  3598 t1 r1 st060 ir00 rec0 tec119 m0
+  3800 t0 r0 st060 ir00 rec0 tec119 m0
+  3900 t1 r1 st060 ir00 rec0 tec119 m0
+  4477 t1 r1 st060 ir80 rec0 tec127 m0 eccd9
+  4500 t0 r0 st060 ir00 rec0 tec127 m0
+  5100 t1 r1 st060 ir00 rec0 tec127 m0
+  6199 t0 r0 st060 ir00 rec0 tec127 m0
+  6500 t1 r1 st060 ir00 rec0 tec127 m0
+  6600 t0 r0 st060 ir00 rec0 tec127 m0
+  6799 t1 r1 st060 ir00 rec0 tec127 m0
+  6899 t0 r0 st060 ir00 rec0 tec127 m0
+  7200 t1 r1 st060 ir00 rec0 tec127 m0
+  7400 t0 r0 st060 ir00 rec0 tec127 m0
+  7900 t1 r1 st060 ir00 rec0 tec127 m0
+  8000 t0 r0 st060 ir00 rec0 tec127 m0
+  8100 t1 r1 st060 ir00 rec0 tec127 m0
+  8299 t0 r0 st060 ir00 rec0 tec127 m0
+  8399 t1 r1 st060 ir00 rec0 tec127 m0
+  8499 t0 r0 st060 ir00 rec0 tec127 m0
+  8599 t1 r1 st060 ir00 rec0 tec127 m0
+  8699 t0 r0 st060 ir00 rec0 tec127 m0
+  8799 t1 r1 st060 ir00 rec0 tec127 m0
+  9199 t0 r0 st060 ir00 rec0 tec127 m0
+  9399 t1 r1 st060 ir00 rec0 tec127 m0
+  9598 t0 r0 st060 ir00 rec0 tec127 m0
+  9800 t1 r1 st060 ir00 rec0 tec127 m0
+  9999 t0 r0 st060 ir00 rec0 tec127 m0
+ 10099 t1 r1 st060 ir00 rec0 tec127 m0
+ 10679 t1 r1 st060 ir80 rec0 tec135 m0 eccd9
+ 10699 t0 r0 st060 ir00 rec0 tec135 m0
+ 11299 t1 r1 st060 ir00 rec0 tec135 m0
+ 12098 t1 r1 st060 ir20 rec0 tec135 m0
+ 12378 t1 r1 st040 ir00 rec0 tec135 m0
+ 13179 t1 r1 st060 ir00 rec0 tec135 m0
+ 13199 t0 r0 st060 ir00 rec0 tec135 m0
+ 13500 t1 r1 st060 ir00 rec0 tec135 m0
+ 13600 t0 r0 st060 ir00 rec0 tec135 m0
+ 13800 t1 r1 st060 ir00 rec0 tec135 m0
+ 13900 t0 r0 st060 ir00 rec0 tec135 m0
+ 14199 t1 r1 st060 ir00 rec0 tec135 m0
+ 14400 t0 r0 st060 ir00 rec0 tec135 m0
+ 14900 t1 r1 st060 ir00 rec0 tec135 m0
+ 15000 t0 r0 st060 ir00 rec0 tec135 m0
+ 15100 t1 r1 st060 ir00 rec0 tec135 m0
+ 15300 t0 r0 st060 ir00 rec0 tec135 m0
+ 15399 t1 r1 st060 ir00 rec0 tec135 m0
+ 15499 t0 r0 st060 ir00 rec0 tec135 m0
+ 15599 t1 r1 st060 ir00 rec0 tec135 m0
+ 15699 t0 r0 st060 ir00 rec0 tec135 m0
+ 15799 t1 r1 st060 ir00 rec0 tec135 m0
+ 16200 t0 r0 st060 ir00 rec0 tec135 m0
+ 16399 t1 r1 st060 ir00 rec0 tec135 m0
+ 16599 t0 r0 st060 ir00 rec0 tec135 m0
+ 16800 t1 r1 st060 ir00 rec0 tec135 m0
+ 17000 t0 r0 st060 ir00 rec0 tec135 m0
+ 17100 t1 r1 st060 ir00 rec0 tec135 m0
+ 17679 t1 r1 st060 ir80 rec0 tec135 m0 eccd9
+ 19377 t1 r1 st040 ir00 rec0 tec135 m0
+ 20178 t1 r1 st060 ir00 rec0 tec135 m0
+ 20198 t0 r0 st060 ir00 rec0 tec135 m0
+ 20500 t1 r1 st060 ir00 rec0 tec135 m0
+ 20599 t0 r0 st060 ir00 rec0 tec135 m0
+ 20799 t1 r1 st060 ir00 rec0 tec135 m0
+ 20899 t0 r0 st060 ir00 rec0 tec135 m0
+ 21200 t1 r1 st060 ir00 rec0 tec135 m0
+ 21399 t0 r0 st060 ir00 rec0 tec135 m0
+ 21899 t1 r1 st060 ir00 rec0 tec135 m0
+ 21999 t0 r0 st060 ir00 rec0 tec135 m0
+ 22099 t1 r1 st060 ir00 rec0 tec135 m0
+ 22299 t0 r0 st060 ir00 rec0 tec135 m0
+ 22399 t1 r1 st060 ir00 rec0 tec135 m0
+ 22499 t0 r0 st060 ir00 rec0 tec135 m0
+ 22599 t1 r1 st060 ir00 rec0 tec135 m0
+ 22699 t0 r0 st060 ir00 rec0 tec135 m0
+ 22798 t1 r1 st060 ir00 rec0 tec135 m0
+ 23199 t0 r0 st060 ir00 rec0 tec135 m0
+ 23399 t1 r1 st060 ir00 rec0 tec135 m0
+ 23600 t0 r0 st060 ir00 rec0 tec135 m0
+ 23799 t1 r1 st060 ir00 rec0 tec135 m0
+ 23999 t0 r0 st060 ir00 rec0 tec135 m0
+ 24099 t1 r1 st060 ir00 rec0 tec135 m0
+ 24678 t1 r1 st060 ir80 rec0 tec135 m0 eccd9
+ 26379 t1 r1 st040 ir00 rec0 tec135 m0
+ 27179 t1 r1 st060 ir00 rec0 tec135 m0
+ 27200 t0 r0 st060 ir00 rec0 tec135 m0
+ 27499 t1 r1 st060 ir00 rec0 tec135 m0
+ 27599 t0 r0 st060 ir00 rec0 tec135 m0
+ 27800 t1 r1 st060 ir00 rec0 tec135 m0
+ 27900 t0 r0 st060 ir00 rec0 tec135 m0
+ 28199 t1 r1 st060 ir00 rec0 tec135 m0
+ 28399 t0 r0 st060 ir00 rec0 tec135 m0
+ 28899 t1 r1 st060 ir00 rec0 tec135 m0
+ 28999 t0 r0 st060 ir00 rec0 tec135 m0
+ 29099 t1 r1 st060 ir00 rec0 tec135 m0
+ 29300 t0 r0 st060 ir00 rec0 tec135 m0
+ 29400 t1 r1 st060 ir00 rec0 tec135 m0
+ 29500 t0 r0 st060 ir00 rec0 tec135 m0
+ 29600 t1 r1 st060 ir00 rec0 tec135 m0
+ 29700 t0 r0 st060 ir00 rec0 tec135 m0
+ 29800 t1 r1 st060 ir00 rec0 tec135 m0
+ end mode01
+[no acknowledgment, TEC 127]
+     0 t1 r1 st040 ir00 rec0 tec126 m0
+     0 t1 r1 st060 ir00 rec0 tec126 m0
+     0 t0 r0 st060 ir00 rec0 tec126 m0
+   299 t1 r1 st060 ir00 rec0 tec126 m0
+   398 t0 r0 st060 ir00 rec0 tec126 m0
+   600 t1 r1 st060 ir00 rec0 tec126 m0
+   700 t0 r0 st060 ir00 rec0 tec126 m0
+   999 t1 r1 st060 ir00 rec0 tec126 m0
+  1198 t0 r0 st060 ir00 rec0 tec126 m0
+  1698 t1 r1 st060 ir00 rec0 tec126 m0
+  1798 t0 r0 st060 ir00 rec0 tec126 m0
+  1900 t1 r1 st060 ir00 rec0 tec126 m0
+  2100 t0 r0 st060 ir00 rec0 tec126 m0
+  2200 t1 r1 st060 ir00 rec0 tec126 m0
+  2300 t0 r0 st060 ir00 rec0 tec126 m0
+  2400 t1 r1 st060 ir00 rec0 tec126 m0
+  2500 t0 r0 st060 ir00 rec0 tec126 m0
+  2600 t1 r1 st060 ir00 rec0 tec126 m0
+  3000 t0 r0 st060 ir00 rec0 tec126 m0
+  3200 t1 r1 st060 ir00 rec0 tec126 m0
+  3399 t0 r0 st060 ir00 rec0 tec126 m0
+  3598 t1 r1 st060 ir00 rec0 tec126 m0
+  3800 t0 r0 st060 ir00 rec0 tec126 m0
+  3900 t1 r1 st060 ir00 rec0 tec126 m0
+  4477 t1 r1 st060 ir80 rec0 tec134 m0 eccd9
+  4500 t0 r0 st060 ir00 rec0 tec134 m0
+  5100 t1 r1 st060 ir00 rec0 tec134 m0
+  5898 t1 r1 st060 ir20 rec0 tec134 m0
+  6179 t1 r1 st040 ir00 rec0 tec134 m0
+  6979 t1 r1 st060 ir00 rec0 tec134 m0
+  7000 t0 r0 st060 ir00 rec0 tec134 m0
+  7299 t1 r1 st060 ir00 rec0 tec134 m0
+  7399 t0 r0 st060 ir00 rec0 tec134 m0
+  7600 t1 r1 st060 ir00 rec0 tec134 m0
+  7700 t0 r0 st060 ir00 rec0 tec134 m0
+  7999 t1 r1 st060 ir00 rec0 tec134 m0
+  8199 t0 r0 st060 ir00 rec0 tec134 m0
+  8699 t1 r1 st060 ir00 rec0 tec134 m0
+  8799 t0 r0 st060 ir00 rec0 tec134 m0
+  8899 t1 r1 st060 ir00 rec0 tec134 m0
+  9100 t0 r0 st060 ir00 rec0 tec134 m0
+  9200 t1 r1 st060 ir00 rec0 tec134 m0
+  9300 t0 r0 st060 ir00 rec0 tec134 m0
+  9400 t1 r1 st060 ir00 rec0 tec134 m0
+  9500 t0 r0 st060 ir00 rec0 tec134 m0
+  9600 t1 r1 st060 ir00 rec0 tec134 m0
+  9998 t0 r0 st060 ir00 rec0 tec134 m0
+ 10200 t1 r1 st060 ir00 rec0 tec134 m0
+ 10399 t0 r0 st060 ir00 rec0 tec134 m0
+ 10599 t1 r1 st060 ir00 rec0 tec134 m0
+ 10800 t0 r0 st060 ir00 rec0 tec134 m0
+ 10900 t1 r1 st060 ir00 rec0 tec134 m0
+ 11478 t1 r1 st060 ir80 rec0 tec134 m0 eccd9
+ 13178 t1 r1 st040 ir00 rec0 tec134 m0
+ 13979 t1 r1 st060 ir00 rec0 tec134 m0
+ 13999 t0 r0 st060 ir00 rec0 tec134 m0
+ 14300 t1 r1 st060 ir00 rec0 tec134 m0
+ 14400 t0 r0 st060 ir00 rec0 tec134 m0
+ 14600 t1 r1 st060 ir00 rec0 tec134 m0
+ 14700 t0 r0 st060 ir00 rec0 tec134 m0
+ 14999 t1 r1 st060 ir00 rec0 tec134 m0
+ 15200 t0 r0 st060 ir00 rec0 tec134 m0
+ 15700 t1 r1 st060 ir00 rec0 tec134 m0
+ 15800 t0 r0 st060 ir00 rec0 tec134 m0
+ 15900 t1 r1 st060 ir00 rec0 tec134 m0
+ 16099 t0 r0 st060 ir00 rec0 tec134 m0
+ 16199 t1 r1 st060 ir00 rec0 tec134 m0
+ 16299 t0 r0 st060 ir00 rec0 tec134 m0
+ 16399 t1 r1 st060 ir00 rec0 tec134 m0
+ 16499 t0 r0 st060 ir00 rec0 tec134 m0
+ 16599 t1 r1 st060 ir00 rec0 tec134 m0
+ 17000 t0 r0 st060 ir00 rec0 tec134 m0
+ 17199 t1 r1 st060 ir00 rec0 tec134 m0
+ 17399 t0 r0 st060 ir00 rec0 tec134 m0
+ 17600 t1 r1 st060 ir00 rec0 tec134 m0
+ 17800 t0 r0 st060 ir00 rec0 tec134 m0
+ 17900 t1 r1 st060 ir00 rec0 tec134 m0
+ 18479 t1 r1 st060 ir80 rec0 tec134 m0 eccd9
+ 20177 t1 r1 st040 ir00 rec0 tec134 m0
+ 20978 t1 r1 st060 ir00 rec0 tec134 m0
+ 20998 t0 r0 st060 ir00 rec0 tec134 m0
+ 21299 t1 r1 st060 ir00 rec0 tec134 m0
+ 21399 t0 r0 st060 ir00 rec0 tec134 m0
+ 21599 t1 r1 st060 ir00 rec0 tec134 m0
+ 21699 t0 r0 st060 ir00 rec0 tec134 m0
+ 22000 t1 r1 st060 ir00 rec0 tec134 m0
+ 22199 t0 r0 st060 ir00 rec0 tec134 m0
+ 22699 t1 r1 st060 ir00 rec0 tec134 m0
+ 22799 t0 r0 st060 ir00 rec0 tec134 m0
+ 22899 t1 r1 st060 ir00 rec0 tec134 m0
+ 23099 t0 r0 st060 ir00 rec0 tec134 m0
+ 23199 t1 r1 st060 ir00 rec0 tec134 m0
+ 23299 t0 r0 st060 ir00 rec0 tec134 m0
+ 23399 t1 r1 st060 ir00 rec0 tec134 m0
+ 23498 t0 r0 st060 ir00 rec0 tec134 m0
+ 23598 t1 r1 st060 ir00 rec0 tec134 m0
+ 23999 t0 r0 st060 ir00 rec0 tec134 m0
+ 24198 t1 r1 st060 ir00 rec0 tec134 m0
+ 24400 t0 r0 st060 ir00 rec0 tec134 m0
+ 24599 t1 r1 st060 ir00 rec0 tec134 m0
+ 24799 t0 r0 st060 ir00 rec0 tec134 m0
+ 24899 t1 r1 st060 ir00 rec0 tec134 m0
+ 25478 t1 r1 st060 ir80 rec0 tec134 m0 eccd9
+ 27179 t1 r1 st040 ir00 rec0 tec134 m0
+ 27979 t1 r1 st060 ir00 rec0 tec134 m0
+ 28000 t0 r0 st060 ir00 rec0 tec134 m0
+ 28299 t1 r1 st060 ir00 rec0 tec134 m0
+ 28399 t0 r0 st060 ir00 rec0 tec134 m0
+ 28600 t1 r1 st060 ir00 rec0 tec134 m0
+ 28700 t0 r0 st060 ir00 rec0 tec134 m0
+ 28999 t1 r1 st060 ir00 rec0 tec134 m0
+ 29199 t0 r0 st060 ir00 rec0 tec134 m0
+ 29699 t1 r1 st060 ir00 rec0 tec134 m0
+ 29799 t0 r0 st060 ir00 rec0 tec134 m0
+ 29899 t1 r1 st060 ir00 rec0 tec134 m0
+ end mode01
+[acknowledged, TEC 130]
+     0 t1 r1 st040 ir20 rec0 tec129 m0
+     0 t1 r1 st060 ir00 rec0 tec129 m0
+     0 t0 r0 st060 ir00 rec0 tec129 m0
+   299 t1 r1 st060 ir00 rec0 tec129 m0
+   398 t0 r0 st060 ir00 rec0 tec129 m0
+   600 t1 r1 st060 ir00 rec0 tec129 m0
+   700 t0 r0 st060 ir00 rec0 tec129 m0
+   999 t1 r1 st060 ir00 rec0 tec129 m0
+  1200 t0 r0 st060 ir00 rec0 tec129 m0
+  1698 t1 r1 st060 ir00 rec0 tec129 m0
+  1800 t0 r0 st060 ir00 rec0 tec129 m0
+  1900 t1 r1 st060 ir00 rec0 tec129 m0
+  2100 t0 r0 st060 ir00 rec0 tec129 m0
+  2200 t1 r1 st060 ir00 rec0 tec129 m0
+  2300 t0 r0 st060 ir00 rec0 tec129 m0
+  2400 t1 r1 st060 ir00 rec0 tec129 m0
+  2500 t0 r0 st060 ir00 rec0 tec129 m0
+  2600 t1 r1 st060 ir00 rec0 tec129 m0
+  3000 t0 r0 st060 ir00 rec0 tec129 m0
+  3200 t1 r1 st060 ir00 rec0 tec129 m0
+  3399 t0 r0 st060 ir00 rec0 tec129 m0
+  3598 t1 r1 st060 ir00 rec0 tec129 m0
+  3800 t0 r0 st060 ir00 rec0 tec129 m0
+  3900 t1 r1 st060 ir00 rec0 tec129 m0
+  5278 t1 r1 st06c ir02 rec0 tec128 m0
+  5579 t1 r1 st04c ir00 rec0 tec128 m0
+ end mode00
+[acknowledged, TEC 128 and another at once]
+     0 t1 r1 st040 ir20 rec0 tec127 m0
+     0 t1 r1 st060 ir00 rec0 tec127 m0
+     0 t0 r0 st060 ir00 rec0 tec127 m0
+   301 t1 r1 st060 ir00 rec0 tec127 m0
+   400 t0 r0 st060 ir00 rec0 tec127 m0
+   601 t1 r1 st060 ir00 rec0 tec127 m0
+   700 t0 r0 st060 ir00 rec0 tec127 m0
+  1001 t1 r1 st060 ir00 rec0 tec127 m0
+  1200 t0 r0 st060 ir00 rec0 tec127 m0
+  1701 t1 r1 st060 ir00 rec0 tec127 m0
+  1801 t0 r0 st060 ir00 rec0 tec127 m0
+  1900 t1 r1 st060 ir00 rec0 tec127 m0
+  2100 t0 r0 st060 ir00 rec0 tec127 m0
+  2200 t1 r1 st060 ir00 rec0 tec127 m0
+  2301 t0 r0 st060 ir00 rec0 tec127 m0
+  2400 t1 r1 st060 ir00 rec0 tec127 m0
+  2500 t0 r0 st060 ir00 rec0 tec127 m0
+  2601 t1 r1 st060 ir00 rec0 tec127 m0
+  3001 t0 r0 st060 ir00 rec0 tec127 m0
+  3200 t1 r1 st060 ir00 rec0 tec127 m0
+  3400 t0 r0 st060 ir00 rec0 tec127 m0
+  3600 t1 r1 st060 ir00 rec0 tec127 m0
+  3801 t0 r0 st060 ir00 rec0 tec127 m0
+  3900 t1 r1 st060 ir00 rec0 tec127 m0
+  5279 t1 r1 st06c ir02 rec0 tec126 m0
+  5580 t1 r1 st04c ir00 rec0 tec126 m0
+  6500 t1 r1 st040 ir00 rec0 tec126 m0
+  6580 t1 r1 st060 ir00 rec0 tec126 m0
+  6600 t0 r0 st060 ir00 rec0 tec126 m0
+  6899 t1 r1 st060 ir00 rec0 tec126 m0
+  6999 t0 r0 st060 ir00 rec0 tec126 m0
+  7201 t1 r1 st060 ir00 rec0 tec126 m0
+  7301 t0 r0 st060 ir00 rec0 tec126 m0
+  7600 t1 r1 st060 ir00 rec0 tec126 m0
+  7801 t0 r0 st060 ir00 rec0 tec126 m0
+  8299 t1 r1 st060 ir00 rec0 tec126 m0
+  8401 t0 r0 st060 ir00 rec0 tec126 m0
+  8501 t1 r1 st060 ir00 rec0 tec126 m0
+  8701 t0 r0 st060 ir00 rec0 tec126 m0
+  8801 t1 r1 st060 ir00 rec0 tec126 m0
+  8901 t0 r0 st060 ir00 rec0 tec126 m0
+  9001 t1 r1 st060 ir00 rec0 tec126 m0
+  9101 t0 r0 st060 ir00 rec0 tec126 m0
+  9200 t1 r1 st060 ir00 rec0 tec126 m0
+  9601 t0 r0 st060 ir00 rec0 tec126 m0
+  9801 t1 r1 st060 ir00 rec0 tec126 m0
+ 10000 t0 r0 st060 ir00 rec0 tec126 m0
+ 10199 t1 r1 st060 ir00 rec0 tec126 m0
+ 10401 t0 r0 st060 ir00 rec0 tec126 m0
+ 10501 t1 r1 st060 ir00 rec0 tec126 m0
+ 11078 t1 r1 st060 ir00 rec0 tec134 m0
+ 11085 t1 r1 st060 ir80 rec0 tec134 m0 eccd9
+ 11101 t0 r0 st060 ir00 rec0 tec134 m0
+ 11701 t1 r1 st060 ir00 rec0 tec134 m0
+ 12500 t1 r1 st060 ir20 rec0 tec134 m0
+ 12780 t1 r1 st040 ir00 rec0 tec134 m0
+ 13579 t1 r1 st060 ir00 rec0 tec134 m0
+ 13601 t0 r0 st060 ir00 rec0 tec134 m0
+ 13900 t1 r1 st060 ir00 rec0 tec134 m0
+ 14000 t0 r0 st060 ir00 rec0 tec134 m0
+ 14200 t1 r1 st060 ir00 rec0 tec134 m0
+ 14300 t0 r0 st060 ir00 rec0 tec134 m0
+ 14601 t1 r1 st060 ir00 rec0 tec134 m0
+ 14800 t0 r0 st060 ir00 rec0 tec134 m0
+ 15300 t1 r1 st060 ir00 rec0 tec134 m0
+ 15400 t0 r0 st060 ir00 rec0 tec134 m0
+ 15500 t1 r1 st060 ir00 rec0 tec134 m0
+ 15699 t0 r0 st060 ir00 rec0 tec134 m0
+ 15799 t1 r1 st060 ir00 rec0 tec134 m0
+ 15901 t0 r0 st060 ir00 rec0 tec134 m0
+ 16001 t1 r1 st060 ir00 rec0 tec134 m0
+ 16101 t0 r0 st060 ir00 rec0 tec134 m0
+ 16201 t1 r1 st060 ir00 rec0 tec134 m0
+ 16600 t0 r0 st060 ir00 rec0 tec134 m0
+ 16801 t1 r1 st060 ir00 rec0 tec134 m0
+ 17001 t0 r0 st060 ir00 rec0 tec134 m0
+ 17200 t1 r1 st060 ir00 rec0 tec134 m0
+ 17400 t0 r0 st060 ir00 rec0 tec134 m0
+ 17500 t1 r1 st060 ir00 rec0 tec134 m0
+ end mode00
+[bit error, dominant in data]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   301 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1200 t0 r0 st020 ir00 rec0 tec0 m0
+  1700 t1 r1 st020 ir00 rec0 tec0 m0
+  1800 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2078 t1 r0 st020 ir80 rec0 tec8 m0 ecc0a
+  2099 t0 r0 st020 ir00 rec0 tec8 m0
+  2699 t1 r1 st020 ir00 rec0 tec8 m0
+  3801 t0 r0 st020 ir00 rec0 tec8 m0
+  4100 t1 r1 st020 ir00 rec0 tec8 m0
+  4200 t0 r0 st020 ir00 rec0 tec8 m0
+  4399 t1 r1 st020 ir00 rec0 tec8 m0
+  4499 t0 r0 st020 ir00 rec0 tec8 m0
+  4800 t1 r1 st020 ir00 rec0 tec8 m0
+  5000 t0 r0 st020 ir00 rec0 tec8 m0
+  5500 t1 r1 st020 ir00 rec0 tec8 m0
+  5600 t0 r0 st020 ir00 rec0 tec8 m0
+  5699 t1 r1 st020 ir00 rec0 tec8 m0
+  5899 t0 r0 st020 ir00 rec0 tec8 m0
+  5999 t1 r1 st020 ir00 rec0 tec8 m0
+  6099 t0 r0 st020 ir00 rec0 tec8 m0
+  6199 t1 r1 st020 ir00 rec0 tec8 m0
+  6301 t0 r0 st020 ir00 rec0 tec8 m0
+  6401 t1 r1 st020 ir00 rec0 tec8 m0
+  6799 t0 r0 st020 ir00 rec0 tec8 m0
+  7001 t1 r1 st020 ir00 rec0 tec8 m0
+  7200 t0 r0 st020 ir00 rec0 tec8 m0
+  7400 t1 r1 st020 ir00 rec0 tec8 m0
+  7599 t0 r0 st020 ir00 rec0 tec8 m0
+  7699 t1 r1 st020 ir00 rec0 tec8 m0
+  8278 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+  8299 t0 r0 st020 ir00 rec0 tec16 m0
+  8901 t1 r1 st020 ir00 rec0 tec16 m0
+ 10000 t0 r0 st020 ir00 rec0 tec16 m0
+ 10299 t1 r1 st020 ir00 rec0 tec16 m0
+ 10399 t0 r0 st020 ir00 rec0 tec16 m0
+ 10600 t1 r1 st020 ir00 rec0 tec16 m0
+ 10700 t0 r0 st020 ir00 rec0 tec16 m0
+ 10999 t1 r1 st020 ir00 rec0 tec16 m0
+ 11199 t0 r0 st020 ir00 rec0 tec16 m0
+ 11699 t1 r1 st020 ir00 rec0 tec16 m0
+ 11799 t0 r0 st020 ir00 rec0 tec16 m0
+ 11899 t1 r1 st020 ir00 rec0 tec16 m0
+ 12100 t0 r0 st020 ir00 rec0 tec16 m0
+ 12200 t1 r1 st020 ir00 rec0 tec16 m0
+ 12300 t0 r0 st020 ir00 rec0 tec16 m0
+ 12400 t1 r1 st020 ir00 rec0 tec16 m0
+ 12500 t0 r0 st020 ir00 rec0 tec16 m0
+ 12600 t1 r1 st020 ir00 rec0 tec16 m0
+ 13001 t0 r0 st020 ir00 rec0 tec16 m0
+ 13200 t1 r1 st020 ir00 rec0 tec16 m0
+ 13400 t0 r0 st020 ir00 rec0 tec16 m0
+ 13599 t1 r1 st020 ir00 rec0 tec16 m0
+ 13800 t0 r0 st020 ir00 rec0 tec16 m0
+ 13900 t1 r1 st020 ir00 rec0 tec16 m0
+ 14478 t1 r1 st020 ir80 rec0 tec24 m0 eccd9
+ 14500 t0 r0 st020 ir00 rec0 tec24 m0
+ 15100 t1 r1 st020 ir00 rec0 tec24 m0
+ end mode00
+[bit error, recessive in data]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   301 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+  1001 t1 r1 st020 ir00 rec0 tec0 m0
+  1200 t0 r0 st020 ir00 rec0 tec0 m0
+  1700 t1 r1 st020 ir00 rec0 tec0 m0
+  1800 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r1 st020 ir00 rec0 tec0 m0
+  2178 t0 r1 st020 ir80 rec0 tec8 m0 ecc0a
+  2378 t0 r1 st020 ir80 rec0 tec16 m0 ecc11
+  2579 t0 r1 st020 ir80 rec0 tec24 m0 ecc11
+  2779 t0 r1 st020 ir80 rec0 tec32 m0 ecc11
+  3399 t1 r1 st020 ir00 rec0 tec32 m0
+  4501 t0 r0 st020 ir00 rec0 tec32 m0
+  4800 t1 r1 st020 ir00 rec0 tec32 m0
+  4900 t0 r0 st020 ir00 rec0 tec32 m0
+  5099 t1 r1 st020 ir00 rec0 tec32 m0
+  5199 t0 r0 st020 ir00 rec0 tec32 m0
+  5500 t1 r1 st020 ir00 rec0 tec32 m0
+  5699 t0 r0 st020 ir00 rec0 tec32 m0
+  6200 t1 r1 st020 ir00 rec0 tec32 m0
+  6299 t0 r0 st020 ir00 rec0 tec32 m0
+  6399 t1 r1 st020 ir00 rec0 tec32 m0
+  6601 t0 r0 st020 ir00 rec0 tec32 m0
+  6701 t1 r1 st020 ir00 rec0 tec32 m0
+  6801 t0 r0 st020 ir00 rec0 tec32 m0
+  6901 t1 r1 st020 ir00 rec0 tec32 m0
+  7001 t0 r0 st020 ir00 rec0 tec32 m0
+  7101 t1 r1 st020 ir00 rec0 tec32 m0
+  7499 t0 r0 st020 ir00 rec0 tec32 m0
+  7701 t1 r1 st020 ir00 rec0 tec32 m0
+  7900 t0 r0 st020 ir00 rec0 tec32 m0
+  8100 t1 r1 st020 ir00 rec0 tec32 m0
+  8299 t0 r0 st020 ir00 rec0 tec32 m0
+  8399 t1 r1 st020 ir00 rec0 tec32 m0
+  8978 t1 r1 st020 ir80 rec0 tec40 m0 eccd9
+  8999 t0 r0 st020 ir00 rec0 tec40 m0
+  9601 t1 r1 st020 ir00 rec0 tec40 m0
+ 10700 t0 r0 st020 ir00 rec0 tec40 m0
+ 10999 t1 r1 st020 ir00 rec0 tec40 m0
+ 11101 t0 r0 st020 ir00 rec0 tec40 m0
+ 11300 t1 r1 st020 ir00 rec0 tec40 m0
+ 11400 t0 r0 st020 ir00 rec0 tec40 m0
+ 11699 t1 r1 st020 ir00 rec0 tec40 m0
+ 11901 t0 r0 st020 ir00 rec0 tec40 m0
+ 12401 t1 r1 st020 ir00 rec0 tec40 m0
+ 12501 t0 r0 st020 ir00 rec0 tec40 m0
+ 12601 t1 r1 st020 ir00 rec0 tec40 m0
+ 12800 t0 r0 st020 ir00 rec0 tec40 m0
+ 12900 t1 r1 st020 ir00 rec0 tec40 m0
+ 13000 t0 r0 st020 ir00 rec0 tec40 m0
+ 13100 t1 r1 st020 ir00 rec0 tec40 m0
+ 13200 t0 r0 st020 ir00 rec0 tec40 m0
+ 13300 t1 r1 st020 ir00 rec0 tec40 m0
+ 13701 t0 r0 st020 ir00 rec0 tec40 m0
+ 13900 t1 r1 st020 ir00 rec0 tec40 m0
+ 14099 t0 r0 st020 ir00 rec0 tec40 m0
+ 14299 t1 r1 st020 ir00 rec0 tec40 m0
+ 14500 t0 r0 st020 ir00 rec0 tec40 m0
+ 14600 t1 r1 st020 ir00 rec0 tec40 m0
+ 15178 t1 r1 st020 ir00 rec0 tec48 m0
+ 15184 t1 r1 st020 ir80 rec0 tec48 m0 eccd9
+ 15201 t0 r0 st020 ir00 rec0 tec48 m0
+ 15800 t1 r1 st020 ir00 rec0 tec48 m0
+ end mode00
+[bit error, dominant in the CRC delimiter]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1200 t0 r0 st020 ir00 rec0 tec0 m0
+  1700 t1 r1 st020 ir00 rec0 tec0 m0
+  1800 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  4379 t1 r0 st020 ir80 rec0 tec8 m0 ecc58
+  4399 t0 r0 st020 ir00 rec0 tec8 m0
+  4999 t1 r1 st020 ir00 rec0 tec8 m0
+  6100 t0 r0 st020 ir00 rec0 tec8 m0
+  6399 t1 r1 st020 ir00 rec0 tec8 m0
+  6499 t0 r0 st020 ir00 rec0 tec8 m0
+  6700 t1 r1 st020 ir00 rec0 tec8 m0
+  6800 t0 r0 st020 ir00 rec0 tec8 m0
+  7099 t1 r1 st020 ir00 rec0 tec8 m0
+  7299 t0 r0 st020 ir00 rec0 tec8 m0
+  7799 t1 r1 st020 ir00 rec0 tec8 m0
+  7899 t0 r0 st020 ir00 rec0 tec8 m0
+  7999 t1 r1 st020 ir00 rec0 tec8 m0
+  8200 t0 r0 st020 ir00 rec0 tec8 m0
+  8300 t1 r1 st020 ir00 rec0 tec8 m0
+  8400 t0 r0 st020 ir00 rec0 tec8 m0
+  8500 t1 r1 st020 ir00 rec0 tec8 m0
+  8600 t0 r0 st020 ir00 rec0 tec8 m0
+  8700 t1 r1 st020 ir00 rec0 tec8 m0
+  9100 t0 r0 st020 ir00 rec0 tec8 m0
+  9300 t1 r1 st020 ir00 rec0 tec8 m0
+  9499 t0 r0 st020 ir00 rec0 tec8 m0
+  9699 t1 r1 st020 ir00 rec0 tec8 m0
+  9900 t0 r0 st020 ir00 rec0 tec8 m0
+ 10000 t1 r1 st020 ir00 rec0 tec8 m0
+ 10578 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+ 10600 t0 r0 st020 ir00 rec0 tec16 m0
+ 11200 t1 r1 st020 ir00 rec0 tec16 m0
+ 12299 t0 r0 st020 ir00 rec0 tec16 m0
+ 12600 t1 r1 st020 ir00 rec0 tec16 m0
+ 12700 t0 r0 st020 ir00 rec0 tec16 m0
+ 12900 t1 r1 st020 ir00 rec0 tec16 m0
+ 13000 t0 r0 st020 ir00 rec0 tec16 m0
+ 13299 t1 r1 st020 ir00 rec0 tec16 m0
+ 13500 t0 r0 st020 ir00 rec0 tec16 m0
+ 14000 t1 r1 st020 ir00 rec0 tec16 m0
+ 14100 t0 r0 st020 ir00 rec0 tec16 m0
+ 14200 t1 r1 st020 ir00 rec0 tec16 m0
+ 14400 t0 r0 st020 ir00 rec0 tec16 m0
+ 14499 t1 r1 st020 ir00 rec0 tec16 m0
+ 14599 t0 r0 st020 ir00 rec0 tec16 m0
+ 14699 t1 r1 st020 ir00 rec0 tec16 m0
+ 14799 t0 r0 st020 ir00 rec0 tec16 m0
+ 14899 t1 r1 st020 ir00 rec0 tec16 m0
+ 15300 t0 r0 st020 ir00 rec0 tec16 m0
+ 15499 t1 r1 st020 ir00 rec0 tec16 m0
+ 15699 t0 r0 st020 ir00 rec0 tec16 m0
+ 15900 t1 r1 st020 ir00 rec0 tec16 m0
+ end mode00
+[bit error, dominant in the ACK delimiter]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   598 t1 r1 st020 ir00 rec0 tec0 m0
+   698 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1898 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  2998 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3798 t0 r0 st020 ir00 rec0 tec0 m0
+  3898 t1 r1 st020 ir00 rec0 tec0 m0
+  4578 t1 r0 st020 ir80 rec0 tec8 m0 ecc5b
+  4599 t0 r0 st020 ir00 rec0 tec8 m0
+  5198 t1 r1 st020 ir00 rec0 tec8 m0
+  6299 t0 r0 st020 ir00 rec0 tec8 m0
+  6598 t1 r1 st020 ir00 rec0 tec8 m0
+  6698 t0 r0 st020 ir00 rec0 tec8 m0
+  6900 t1 r1 st020 ir00 rec0 tec8 m0
+  7000 t0 r0 st020 ir00 rec0 tec8 m0
+  7299 t1 r1 st020 ir00 rec0 tec8 m0
+  7498 t0 r0 st020 ir00 rec0 tec8 m0
+  7998 t1 r1 st020 ir00 rec0 tec8 m0
+  8098 t0 r0 st020 ir00 rec0 tec8 m0
+  8198 t1 r1 st020 ir00 rec0 tec8 m0
+  8400 t0 r0 st020 ir00 rec0 tec8 m0
+  8500 t1 r1 st020 ir00 rec0 tec8 m0
+  8600 t0 r0 st020 ir00 rec0 tec8 m0
+  8700 t1 r1 st020 ir00 rec0 tec8 m0
+  8799 t0 r0 st020 ir00 rec0 tec8 m0
+  8899 t1 r1 st020 ir00 rec0 tec8 m0
+  9298 t0 r0 st020 ir00 rec0 tec8 m0
+  9499 t1 r1 st020 ir00 rec0 tec8 m0
+  9699 t0 r0 st020 ir00 rec0 tec8 m0
+  9898 t1 r1 st020 ir00 rec0 tec8 m0
+ 10100 t0 r0 st020 ir00 rec0 tec8 m0
+ 10200 t1 r1 st020 ir00 rec0 tec8 m0
+ 10777 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+ 10800 t0 r0 st020 ir00 rec0 tec16 m0
+ 11399 t1 r1 st020 ir00 rec0 tec16 m0
+ 12499 t0 r0 st020 ir00 rec0 tec16 m0
+ 12800 t1 r1 st020 ir00 rec0 tec16 m0
+ 12900 t0 r0 st020 ir00 rec0 tec16 m0
+ 13099 t1 r1 st020 ir00 rec0 tec16 m0
+ 13199 t0 r0 st020 ir00 rec0 tec16 m0
+ 13498 t1 r1 st020 ir00 rec0 tec16 m0
+ 13700 t0 r0 st020 ir00 rec0 tec16 m0
+ 14200 t1 r1 st020 ir00 rec0 tec16 m0
+ 14300 t0 r0 st020 ir00 rec0 tec16 m0
+ 14400 t1 r1 st020 ir00 rec0 tec16 m0
+ 14599 t0 r0 st020 ir00 rec0 tec16 m0
+ 14699 t1 r1 st020 ir00 rec0 tec16 m0
+ 14799 t0 r0 st020 ir00 rec0 tec16 m0
+ 14899 t1 r1 st020 ir00 rec0 tec16 m0
+ 14999 t0 r0 st020 ir00 rec0 tec16 m0
+ 15099 t1 r1 st020 ir00 rec0 tec16 m0
+ 15499 t0 r0 st020 ir00 rec0 tec16 m0
+ 15699 t1 r1 st020 ir00 rec0 tec16 m0
+ 15898 t0 r0 st020 ir00 rec0 tec16 m0
+ end mode00
+[dominant in the first bit of EOF]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  4678 t1 r0 st020 ir80 rec0 tec8 m0 ecc5a
+  4699 t0 r0 st020 ir00 rec0 tec8 m0
+  5300 t1 r1 st020 ir00 rec0 tec8 m0
+  6399 t0 r0 st020 ir00 rec0 tec8 m0
+  6700 t1 r1 st020 ir00 rec0 tec8 m0
+  6800 t0 r0 st020 ir00 rec0 tec8 m0
+  7000 t1 r1 st020 ir00 rec0 tec8 m0
+  7100 t0 r0 st020 ir00 rec0 tec8 m0
+  7399 t1 r1 st020 ir00 rec0 tec8 m0
+  7600 t0 r0 st020 ir00 rec0 tec8 m0
+  8100 t1 r1 st020 ir00 rec0 tec8 m0
+  8200 t0 r0 st020 ir00 rec0 tec8 m0
+  8300 t1 r1 st020 ir00 rec0 tec8 m0
+  8500 t0 r0 st020 ir00 rec0 tec8 m0
+  8600 t1 r1 st020 ir00 rec0 tec8 m0
+  8699 t0 r0 st020 ir00 rec0 tec8 m0
+  8799 t1 r1 st020 ir00 rec0 tec8 m0
+  8899 t0 r0 st020 ir00 rec0 tec8 m0
+  8999 t1 r1 st020 ir00 rec0 tec8 m0
+  9400 t0 r0 st020 ir00 rec0 tec8 m0
+  9599 t1 r1 st020 ir00 rec0 tec8 m0
+  9799 t0 r0 st020 ir00 rec0 tec8 m0
+ 10000 t1 r1 st020 ir00 rec0 tec8 m0
+ 10200 t0 r0 st020 ir00 rec0 tec8 m0
+ 10300 t1 r1 st020 ir00 rec0 tec8 m0
+ 10879 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+ 10900 t0 r0 st020 ir00 rec0 tec16 m0
+ 11499 t1 r1 st020 ir00 rec0 tec16 m0
+ 12599 t0 r0 st020 ir00 rec0 tec16 m0
+ 12900 t1 r1 st020 ir00 rec0 tec16 m0
+ 13000 t0 r0 st020 ir00 rec0 tec16 m0
+ 13199 t1 r1 st020 ir00 rec0 tec16 m0
+ 13299 t0 r0 st020 ir00 rec0 tec16 m0
+ 13600 t1 r1 st020 ir00 rec0 tec16 m0
+ 13800 t0 r0 st020 ir00 rec0 tec16 m0
+ 14300 t1 r1 st020 ir00 rec0 tec16 m0
+ 14400 t0 r0 st020 ir00 rec0 tec16 m0
+ 14499 t1 r1 st020 ir00 rec0 tec16 m0
+ 14699 t0 r0 st020 ir00 rec0 tec16 m0
+ 14799 t1 r1 st020 ir00 rec0 tec16 m0
+ 14899 t0 r0 st020 ir00 rec0 tec16 m0
+ 14999 t1 r1 st020 ir00 rec0 tec16 m0
+ 15099 t0 r0 st020 ir00 rec0 tec16 m0
+ 15199 t1 r1 st020 ir00 rec0 tec16 m0
+ 15599 t0 r0 st020 ir00 rec0 tec16 m0
+ 15799 t1 r1 st020 ir00 rec0 tec16 m0
+ end mode00
+[dominant in the last bit of EOF]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  5277 t1 r0 st020 ir80 rec0 tec8 m0 ecc5a
+  5300 t0 r0 st020 ir00 rec0 tec8 m0
+  5899 t1 r1 st020 ir00 rec0 tec8 m0
+  6999 t0 r0 st020 ir00 rec0 tec8 m0
+  7300 t1 r1 st020 ir00 rec0 tec8 m0
+  7400 t0 r0 st020 ir00 rec0 tec8 m0
+  7599 t1 r1 st020 ir00 rec0 tec8 m0
+  7699 t0 r0 st020 ir00 rec0 tec8 m0
+  8000 t1 r1 st020 ir00 rec0 tec8 m0
+  8199 t0 r0 st020 ir00 rec0 tec8 m0
+  8700 t1 r1 st020 ir00 rec0 tec8 m0
+  8799 t0 r0 st020 ir00 rec0 tec8 m0
+  8899 t1 r1 st020 ir00 rec0 tec8 m0
+  9099 t0 r0 st020 ir00 rec0 tec8 m0
+  9199 t1 r1 st020 ir00 rec0 tec8 m0
+  9299 t0 r0 st020 ir00 rec0 tec8 m0
+  9399 t1 r1 st020 ir00 rec0 tec8 m0
+  9499 t0 r0 st020 ir00 rec0 tec8 m0
+  9599 t1 r1 st020 ir00 rec0 tec8 m0
+  9999 t0 r0 st020 ir00 rec0 tec8 m0
+ 10199 t1 r1 st020 ir00 rec0 tec8 m0
+ 10400 t0 r0 st020 ir00 rec0 tec8 m0
+ 10600 t1 r1 st020 ir00 rec0 tec8 m0
+ 10799 t0 r0 st020 ir00 rec0 tec8 m0
+ 10899 t1 r1 st020 ir00 rec0 tec8 m0
+ 11478 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+ 11499 t0 r0 st020 ir00 rec0 tec16 m0
+ 12099 t1 r1 st020 ir00 rec0 tec16 m0
+ 13200 t0 r0 st020 ir00 rec0 tec16 m0
+ 13499 t1 r1 st020 ir00 rec0 tec16 m0
+ 13599 t0 r0 st020 ir00 rec0 tec16 m0
+ 13800 t1 r1 st020 ir00 rec0 tec16 m0
+ 13900 t0 r0 st020 ir00 rec0 tec16 m0
+ 14199 t1 r1 st020 ir00 rec0 tec16 m0
+ 14399 t0 r0 st020 ir00 rec0 tec16 m0
+ 14899 t1 r1 st020 ir00 rec0 tec16 m0
+ 14999 t0 r0 st020 ir00 rec0 tec16 m0
+ 15099 t1 r1 st020 ir00 rec0 tec16 m0
+ 15300 t0 r0 st020 ir00 rec0 tec16 m0
+ 15400 t1 r1 st020 ir00 rec0 tec16 m0
+ 15500 t0 r0 st020 ir00 rec0 tec16 m0
+ 15600 t1 r1 st020 ir00 rec0 tec16 m0
+ 15700 t0 r0 st020 ir00 rec0 tec16 m0
+ 15800 t1 r1 st020 ir00 rec0 tec16 m0
+ end mode00
+[dominant in intermission's first bit]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r0 st020 ir00 rec0 tec0 m0
+   600 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1198 t0 r0 st020 ir00 rec0 tec0 m0
+  1698 t1 r1 st020 ir00 rec0 tec0 m0
+  1798 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2100 t0 r0 st020 ir00 rec0 tec0 m0
+  2200 t1 r1 st020 ir00 rec0 tec0 m0
+  2300 t0 r0 st020 ir00 rec0 tec0 m0
+  2400 t1 r1 st020 ir00 rec0 tec0 m0
+  2500 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  3000 t0 r0 st020 ir00 rec0 tec0 m0
+  3200 t1 r1 st020 ir00 rec0 tec0 m0
+  3399 t0 r0 st020 ir00 rec0 tec0 m0
+  3598 t1 r1 st020 ir00 rec0 tec0 m0
+  3800 t0 r0 st020 ir00 rec0 tec0 m0
+  3900 t1 r1 st020 ir00 rec0 tec0 m0
+  5278 t1 r1 st02c ir02 rec0 tec0 m0
+  5399 t0 r0 st02c ir00 rec0 tec0 m0
+  5999 t1 r1 st02c ir00 rec0 tec0 m0
+  7078 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode00
+[start of frame not on the bus]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r1 st020 ir00 rec0 tec0 m0
+    78 t0 r1 st020 ir80 rec0 tec8 m0 ecc03
+   700 t1 r1 st020 ir00 rec0 tec8 m0
+  1799 t0 r0 st020 ir00 rec0 tec8 m0
+  2100 t1 r1 st020 ir00 rec0 tec8 m0
+  2200 t0 r0 st020 ir00 rec0 tec8 m0
+  2399 t1 r1 st020 ir00 rec0 tec8 m0
+  2499 t0 r0 st020 ir00 rec0 tec8 m0
+  2800 t1 r1 st020 ir00 rec0 tec8 m0
+  3000 t0 r0 st020 ir00 rec0 tec8 m0
+  3500 t1 r1 st020 ir00 rec0 tec8 m0
+  3600 t0 r0 st020 ir00 rec0 tec8 m0
+  3700 t1 r1 st020 ir00 rec0 tec8 m0
+  3899 t0 r0 st020 ir00 rec0 tec8 m0
+  3999 t1 r1 st020 ir00 rec0 tec8 m0
+  4099 t0 r0 st020 ir00 rec0 tec8 m0
+  4199 t1 r1 st020 ir00 rec0 tec8 m0
+  4299 t0 r0 st020 ir00 rec0 tec8 m0
+  4399 t1 r1 st020 ir00 rec0 tec8 m0
+  4800 t0 r0 st020 ir00 rec0 tec8 m0
+  4999 t1 r1 st020 ir00 rec0 tec8 m0
+  5198 t0 r0 st020 ir00 rec0 tec8 m0
+  5400 t1 r1 st020 ir00 rec0 tec8 m0
+  5599 t0 r0 st020 ir00 rec0 tec8 m0
+  5699 t1 r1 st020 ir00 rec0 tec8 m0
+  6279 t1 r1 st020 ir80 rec0 tec16 m0 eccd9
+  6299 t0 r0 st020 ir00 rec0 tec16 m0
+  6899 t1 r1 st020 ir00 rec0 tec16 m0
+  8000 t0 r0 st020 ir00 rec0 tec16 m0
+  8299 t1 r1 st020 ir00 rec0 tec16 m0
+  8399 t0 r0 st020 ir00 rec0 tec16 m0
+  8599 t1 r1 st020 ir00 rec0 tec16 m0
+  8699 t0 r0 st020 ir00 rec0 tec16 m0
+  9000 t1 r1 st020 ir00 rec0 tec16 m0
+  9199 t0 r0 st020 ir00 rec0 tec16 m0
+  9699 t1 r1 st020 ir00 rec0 tec16 m0
+  9799 t0 r0 st020 ir00 rec0 tec16 m0
+  9899 t1 r1 st020 ir00 rec0 tec16 m0
+ end mode00
+[bus error 248]
+     0 t1 r1 st040 ir20 rec0 tec247 m0
+     0 t1 r1 st060 ir00 rec0 tec247 m0
+     0 t0 r0 st060 ir00 rec0 tec247 m0
+   299 t1 r1 st060 ir00 rec0 tec247 m0
+   398 t0 r0 st060 ir00 rec0 tec247 m0
+   600 t1 r1 st060 ir00 rec0 tec247 m0
+   700 t0 r0 st060 ir00 rec0 tec247 m0
+   999 t1 r1 st060 ir00 rec0 tec247 m0
+  1198 t0 r0 st060 ir00 rec0 tec247 m0
+  1698 t1 r1 st060 ir00 rec0 tec247 m0
+  1798 t0 r0 st060 ir00 rec0 tec247 m0
+  1900 t1 r1 st060 ir00 rec0 tec247 m0
+  2100 t0 r0 st060 ir00 rec0 tec247 m0
+  2200 t1 r1 st060 ir00 rec0 tec247 m0
+  2300 t0 r0 st060 ir00 rec0 tec247 m0
+  2400 t1 r1 st060 ir00 rec0 tec247 m0
+  2500 t0 r0 st060 ir00 rec0 tec247 m0
+  2600 t1 r1 st060 ir00 rec0 tec247 m0
+  3000 t0 r0 st060 ir00 rec0 tec247 m0
+  3200 t1 r1 st060 ir00 rec0 tec247 m0
+  3399 t0 r0 st060 ir00 rec0 tec247 m0
+  3598 t1 r1 st060 ir00 rec0 tec247 m0
+  3800 t0 r0 st060 ir00 rec0 tec247 m0
+  3900 t1 r1 st060 ir00 rec0 tec247 m0
+  4477 t1 r1 st060 ir80 rec0 tec247 m0 eccd9
+  6178 t1 r1 st040 ir00 rec0 tec247 m0
+  6978 t1 r1 st060 ir00 rec0 tec247 m0
+  6999 t0 r0 st060 ir00 rec0 tec247 m0
+  7300 t1 r1 st060 ir00 rec0 tec247 m0
+  7400 t0 r0 st060 ir00 rec0 tec247 m0
+  7599 t1 r1 st060 ir00 rec0 tec247 m0
+  7699 t0 r0 st060 ir00 rec0 tec247 m0
+  8000 t1 r1 st060 ir00 rec0 tec247 m0
+  8200 t0 r0 st060 ir00 rec0 tec247 m0
+  8700 t1 r1 st060 ir00 rec0 tec247 m0
+  8800 t0 r0 st060 ir00 rec0 tec247 m0
+  8900 t1 r1 st060 ir00 rec0 tec247 m0
+  9099 t0 r0 st060 ir00 rec0 tec247 m0
+  9199 t1 r1 st060 ir00 rec0 tec247 m0
+  9299 t0 r0 st060 ir00 rec0 tec247 m0
+  9399 t1 r1 st060 ir00 rec0 tec247 m0
+  9499 t0 r0 st060 ir00 rec0 tec247 m0
+  9599 t1 r1 st060 ir00 rec0 tec247 m0
+  9999 t0 r0 st060 ir00 rec0 tec247 m0
+ 10199 t1 r1 st060 ir00 rec0 tec247 m0
+ 10400 t0 r0 st060 ir00 rec0 tec247 m0
+ 10600 t1 r1 st060 ir00 rec0 tec247 m0
+ 10799 t0 r0 st060 ir00 rec0 tec247 m0
+ 10899 t1 r1 st060 ir00 rec0 tec247 m0
+ 11479 t1 r1 st060 ir80 rec0 tec247 m0 eccd9
+ 13179 t1 r1 st040 ir00 rec0 tec247 m0
+ 13978 t1 r1 st060 ir00 rec0 tec247 m0
+ 14000 t0 r0 st060 ir00 rec0 tec247 m0
+ 14299 t1 r1 st060 ir00 rec0 tec247 m0
+ 14399 t0 r0 st060 ir00 rec0 tec247 m0
+ 14599 t1 r1 st060 ir00 rec0 tec247 m0
+ 14698 t0 r0 st060 ir00 rec0 tec247 m0
+ 14999 t1 r1 st060 ir00 rec0 tec247 m0
+ 15199 t0 r0 st060 ir00 rec0 tec247 m0
+ 15699 t1 r1 st060 ir00 rec0 tec247 m0
+ 15799 t0 r0 st060 ir00 rec0 tec247 m0
+ 15899 t1 r1 st060 ir00 rec0 tec247 m0
+ 16098 t0 r0 st060 ir00 rec0 tec247 m0
+ 16200 t1 r1 st060 ir00 rec0 tec247 m0
+ 16300 t0 r0 st060 ir00 rec0 tec247 m0
+ 16400 t1 r1 st060 ir00 rec0 tec247 m0
+ 16500 t0 r0 st060 ir00 rec0 tec247 m0
+ 16600 t1 r1 st060 ir00 rec0 tec247 m0
+ 16999 t0 r0 st060 ir00 rec0 tec247 m0
+ 17200 t1 r1 st060 ir00 rec0 tec247 m0
+ 17400 t0 r0 st060 ir00 rec0 tec247 m0
+ 17599 t1 r1 st060 ir00 rec0 tec247 m0
+ 17799 t0 r0 st060 ir00 rec0 tec247 m0
+ 17898 t1 r1 st060 ir00 rec0 tec247 m0
+ 18478 t1 r1 st060 ir80 rec0 tec247 m0 eccd9
+ 20178 t1 r1 st040 ir00 rec0 tec247 m0
+ 20979 t1 r1 st060 ir00 rec0 tec247 m0
+ 20999 t0 r0 st060 ir00 rec0 tec247 m0
+ 21298 t1 r1 st060 ir00 rec0 tec247 m0
+ 21400 t0 r0 st060 ir00 rec0 tec247 m0
+ 21600 t1 r1 st060 ir00 rec0 tec247 m0
+ 21700 t0 r0 st060 ir00 rec0 tec247 m0
+ 21999 t1 r1 st060 ir00 rec0 tec247 m0
+ 22200 t0 r0 st060 ir00 rec0 tec247 m0
+ 22700 t1 r1 st060 ir00 rec0 tec247 m0
+ 22800 t0 r0 st060 ir00 rec0 tec247 m0
+ 22900 t1 r1 st060 ir00 rec0 tec247 m0
+ 23100 t0 r0 st060 ir00 rec0 tec247 m0
+ 23200 t1 r1 st060 ir00 rec0 tec247 m0
+ 23300 t0 r0 st060 ir00 rec0 tec247 m0
+ 23400 t1 r1 st060 ir00 rec0 tec247 m0
+ 23499 t0 r0 st060 ir00 rec0 tec247 m0
+ 23599 t1 r1 st060 ir00 rec0 tec247 m0
+ 24000 t0 r0 st060 ir00 rec0 tec247 m0
+ 24199 t1 r1 st060 ir00 rec0 tec247 m0
+ 24399 t0 r0 st060 ir00 rec0 tec247 m0
+ 24598 t1 r1 st060 ir00 rec0 tec247 m0
+ 24800 t0 r0 st060 ir00 rec0 tec247 m0
+ 24900 t1 r1 st060 ir00 rec0 tec247 m0
+ 25479 t1 r1 st060 ir80 rec0 tec247 m0 eccd9
+ 27178 t1 r1 st040 ir00 rec0 tec247 m0
+ 27978 t1 r1 st060 ir00 rec0 tec247 m0
+ 27999 t0 r0 st060 ir00 rec0 tec247 m0
+ 28300 t1 r1 st060 ir00 rec0 tec247 m0
+ 28400 t0 r0 st060 ir00 rec0 tec247 m0
+ 28599 t1 r1 st060 ir00 rec0 tec247 m0
+ 28699 t0 r0 st060 ir00 rec0 tec247 m0
+ 29000 t1 r1 st060 ir00 rec0 tec247 m0
+ 29200 t0 r0 st060 ir00 rec0 tec247 m0
+ 29700 t1 r1 st060 ir00 rec0 tec247 m0
+ 29800 t0 r0 st060 ir00 rec0 tec247 m0
+ 29900 t1 r1 st060 ir00 rec0 tec247 m0
+ 30099 t0 r0 st060 ir00 rec0 tec247 m0
+ 30199 t1 r1 st060 ir00 rec0 tec247 m0
+ 30299 t0 r0 st060 ir00 rec0 tec247 m0
+ 30399 t1 r1 st060 ir00 rec0 tec247 m0
+ 30499 t0 r0 st060 ir00 rec0 tec247 m0
+ 30599 t1 r1 st060 ir00 rec0 tec247 m0
+ 30999 t0 r0 st060 ir00 rec0 tec247 m0
+ 31199 t1 r1 st060 ir00 rec0 tec247 m0
+ 31400 t0 r0 st060 ir00 rec0 tec247 m0
+ 31600 t1 r1 st060 ir00 rec0 tec247 m0
+ 31799 t0 r0 st060 ir00 rec0 tec247 m0
+ 31899 t1 r1 st060 ir00 rec0 tec247 m0
+ 32478 t1 r1 st060 ir80 rec0 tec247 m0 eccd9
+ 34179 t1 r1 st040 ir00 rec0 tec247 m0
+ 34977 t1 r1 st060 ir00 rec0 tec247 m0
+ 35000 t0 r0 st060 ir00 rec0 tec247 m0
+ 35299 t1 r1 st060 ir00 rec0 tec247 m0
+ 35399 t0 r0 st060 ir00 rec0 tec247 m0
+ 35598 t1 r1 st060 ir00 rec0 tec247 m0
+ 35700 t0 r0 st060 ir00 rec0 tec247 m0
+ 35999 t1 r1 st060 ir00 rec0 tec247 m0
+ 36199 t0 r0 st060 ir00 rec0 tec247 m0
+ 36699 t1 r1 st060 ir00 rec0 tec247 m0
+ 36799 t0 r0 st060 ir00 rec0 tec247 m0
+ 36899 t1 r1 st060 ir00 rec0 tec247 m0
+ 37100 t0 r0 st060 ir00 rec0 tec247 m0
+ 37200 t1 r1 st060 ir00 rec0 tec247 m0
+ 37300 t0 r0 st060 ir00 rec0 tec247 m0
+ 37400 t1 r1 st060 ir00 rec0 tec247 m0
+ 37500 t0 r0 st060 ir00 rec0 tec247 m0
+ 37600 t1 r1 st060 ir00 rec0 tec247 m0
+ 37999 t0 r0 st060 ir00 rec0 tec247 m0
+ 38200 t1 r1 st060 ir00 rec0 tec247 m0
+ 38399 t0 r0 st060 ir00 rec0 tec247 m0
+ 38599 t1 r1 st060 ir00 rec0 tec247 m0
+ 38798 t0 r0 st060 ir00 rec0 tec247 m0
+ 38898 t1 r1 st060 ir00 rec0 tec247 m0
+ 39478 t1 r1 st060 ir80 rec0 tec247 m0 eccd9
+ end mode01
+[bus off and out of reset mode]
+     0 t1 r1 st040 ir20 rec5 tec247 m0
+     0 t1 r1 st060 ir00 rec5 tec247 m0
+     0 t0 r0 st060 ir00 rec5 tec247 m0
+   299 t1 r1 st060 ir00 rec5 tec247 m0
+   400 t0 r0 st060 ir00 rec5 tec247 m0
+   599 t1 r1 st060 ir00 rec5 tec247 m0
+   700 t0 r0 st060 ir00 rec5 tec247 m0
+   999 t1 r1 st060 ir00 rec5 tec247 m0
+  1200 t0 r0 st060 ir00 rec5 tec247 m0
+  1699 t1 r1 st060 ir00 rec5 tec247 m0
+  1798 t0 r0 st060 ir00 rec5 tec247 m0
+  1900 t1 r1 st060 ir00 rec5 tec247 m0
+  2100 t0 r0 st060 ir00 rec5 tec247 m0
+  2200 t1 r1 st060 ir00 rec5 tec247 m0
+  2299 t0 r0 st060 ir00 rec5 tec247 m0
+  2400 t1 r1 st060 ir00 rec5 tec247 m0
+  2500 t0 r0 st060 ir00 rec5 tec247 m0
+  2599 t1 r1 st060 ir00 rec5 tec247 m0
+  2999 t0 r0 st060 ir00 rec5 tec247 m0
+  3200 t1 r1 st060 ir00 rec5 tec247 m0
+  3400 t0 r0 st060 ir00 rec5 tec247 m0
+  3600 t1 r1 st060 ir00 rec5 tec247 m0
+  3799 t0 r0 st060 ir00 rec5 tec247 m0
+  3900 t1 r1 st060 ir00 rec5 tec247 m0
+  4478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+  6178 t1 r1 st040 ir00 rec5 tec247 m0
+  6978 t1 r1 st060 ir00 rec5 tec247 m0
+  6999 t0 r0 st060 ir00 rec5 tec247 m0
+  7300 t1 r1 st060 ir00 rec5 tec247 m0
+  7400 t0 r0 st060 ir00 rec5 tec247 m0
+  7600 t1 r1 st060 ir00 rec5 tec247 m0
+  7699 t0 r0 st060 ir00 rec5 tec247 m0
+  7999 t1 r1 st060 ir00 rec5 tec247 m0
+  8199 t0 r0 st060 ir00 rec5 tec247 m0
+  8699 t1 r1 st060 ir00 rec5 tec247 m0
+  8800 t0 r0 st060 ir00 rec5 tec247 m0
+  8899 t1 r1 st060 ir00 rec5 tec247 m0
+  9100 t0 r0 st060 ir00 rec5 tec247 m0
+  9199 t1 r1 st060 ir00 rec5 tec247 m0
+  9300 t0 r0 st060 ir00 rec5 tec247 m0
+  9400 t1 r1 st060 ir00 rec5 tec247 m0
+  9499 t0 r0 st060 ir00 rec5 tec247 m0
+  9600 t1 r1 st060 ir00 rec5 tec247 m0
+  9999 t0 r0 st060 ir00 rec5 tec247 m0
+ 10200 t1 r1 st060 ir00 rec5 tec247 m0
+ 10400 t0 r0 st060 ir00 rec5 tec247 m0
+ 10599 t1 r1 st060 ir00 rec5 tec247 m0
+ 10799 t0 r0 st060 ir00 rec5 tec247 m0
+ 10899 t1 r1 st060 ir00 rec5 tec247 m0
+ 11478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 13178 t1 r1 st040 ir00 rec5 tec247 m0
+ 13979 t1 r1 st060 ir00 rec5 tec247 m0
+ 14000 t0 r0 st060 ir00 rec5 tec247 m0
+ 14299 t1 r1 st060 ir00 rec5 tec247 m0
+ 14399 t0 r0 st060 ir00 rec5 tec247 m0
+ 14600 t1 r1 st060 ir00 rec5 tec247 m0
+ 14700 t0 r0 st060 ir00 rec5 tec247 m0
+ 14999 t1 r1 st060 ir00 rec5 tec247 m0
+ 15198 t0 r0 st060 ir00 rec5 tec247 m0
+ 15699 t1 r1 st060 ir00 rec5 tec247 m0
+ 15798 t0 r0 st060 ir00 rec5 tec247 m0
+ 15900 t1 r1 st060 ir00 rec5 tec247 m0
+ 16100 t0 r0 st060 ir00 rec5 tec247 m0
+ 16200 t1 r1 st060 ir00 rec5 tec247 m0
+ 16300 t0 r0 st060 ir00 rec5 tec247 m0
+ 16400 t1 r1 st060 ir00 rec5 tec247 m0
+ 16500 t0 r0 st060 ir00 rec5 tec247 m0
+ 16600 t1 r1 st060 ir00 rec5 tec247 m0
+ 17000 t0 r0 st060 ir00 rec5 tec247 m0
+ 17200 t1 r1 st060 ir00 rec5 tec247 m0
+ 17399 t0 r0 st060 ir00 rec5 tec247 m0
+ 17599 t1 r1 st060 ir00 rec5 tec247 m0
+ 17800 t0 r0 st060 ir00 rec5 tec247 m0
+ 17900 t1 r1 st060 ir00 rec5 tec247 m0
+ 18477 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 20178 t1 r1 st040 ir00 rec5 tec247 m0
+ 20978 t1 r1 st060 ir00 rec5 tec247 m0
+ 20999 t0 r0 st060 ir00 rec5 tec247 m0
+ 21300 t1 r1 st060 ir00 rec5 tec247 m0
+ 21400 t0 r0 st060 ir00 rec5 tec247 m0
+ 21599 t1 r1 st060 ir00 rec5 tec247 m0
+ 21699 t0 r0 st060 ir00 rec5 tec247 m0
+ 22000 t1 r1 st060 ir00 rec5 tec247 m0
+ 22200 t0 r0 st060 ir00 rec5 tec247 m0
+ 22700 t1 r1 st060 ir00 rec5 tec247 m0
+ 22800 t0 r0 st060 ir00 rec5 tec247 m0
+ 22900 t1 r1 st060 ir00 rec5 tec247 m0
+ 23099 t0 r0 st060 ir00 rec5 tec247 m0
+ 23199 t1 r1 st060 ir00 rec5 tec247 m0
+ 23299 t0 r0 st060 ir00 rec5 tec247 m0
+ 23399 t1 r1 st060 ir00 rec5 tec247 m0
+ 23499 t0 r0 st060 ir00 rec5 tec247 m0
+ 23599 t1 r1 st060 ir00 rec5 tec247 m0
+ 23999 t0 r0 st060 ir00 rec5 tec247 m0
+ 24199 t1 r1 st060 ir00 rec5 tec247 m0
+ 24400 t0 r0 st060 ir00 rec5 tec247 m0
+ 24600 t1 r1 st060 ir00 rec5 tec247 m0
+ 24799 t0 r0 st060 ir00 rec5 tec247 m0
+ 24899 t1 r1 st060 ir00 rec5 tec247 m0
+ 25479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 27179 t1 r1 st040 ir00 rec5 tec247 m0
+ 27978 t1 r1 st060 ir00 rec5 tec247 m0
+ 28000 t0 r0 st060 ir00 rec5 tec247 m0
+ 28299 t1 r1 st060 ir00 rec5 tec247 m0
+ 28399 t0 r0 st060 ir00 rec5 tec247 m0
+ 28599 t1 r1 st060 ir00 rec5 tec247 m0
+ 28699 t0 r0 st060 ir00 rec5 tec247 m0
+ 29000 t1 r1 st060 ir00 rec5 tec247 m0
+ 29199 t0 r0 st060 ir00 rec5 tec247 m0
+ 29699 t1 r1 st060 ir00 rec5 tec247 m0
+ 29799 t0 r0 st060 ir00 rec5 tec247 m0
+ 29899 t1 r1 st060 ir00 rec5 tec247 m0
+ 30098 t0 r0 st060 ir00 rec5 tec247 m0
+ 30200 t1 r1 st060 ir00 rec5 tec247 m0
+ 30300 t0 r0 st060 ir00 rec5 tec247 m0
+ 30400 t1 r1 st060 ir00 rec5 tec247 m0
+ 30500 t0 r0 st060 ir00 rec5 tec247 m0
+ 30600 t1 r1 st060 ir00 rec5 tec247 m0
+ 30999 t0 r0 st060 ir00 rec5 tec247 m0
+ 31200 t1 r1 st060 ir00 rec5 tec247 m0
+ 31400 t0 r0 st060 ir00 rec5 tec247 m0
+ 31599 t1 r1 st060 ir00 rec5 tec247 m0
+ 31799 t0 r0 st060 ir00 rec5 tec247 m0
+ 31899 t1 r1 st060 ir00 rec5 tec247 m0
+ 32478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 34178 t1 r1 st040 ir00 rec5 tec247 m0
+ 34979 t1 r1 st060 ir00 rec5 tec247 m0
+ 34999 t0 r0 st060 ir00 rec5 tec247 m0
+ 35298 t1 r1 st060 ir00 rec5 tec247 m0
+ 35400 t0 r0 st060 ir00 rec5 tec247 m0
+ 35600 t1 r1 st060 ir00 rec5 tec247 m0
+ 35700 t0 r0 st060 ir00 rec5 tec247 m0
+ 35999 t1 r1 st060 ir00 rec5 tec247 m0
+ 36200 t0 r0 st060 ir00 rec5 tec247 m0
+ 36700 t1 r1 st060 ir00 rec5 tec247 m0
+ 36800 t0 r0 st060 ir00 rec5 tec247 m0
+ 36900 t1 r1 st060 ir00 rec5 tec247 m0
+ 37100 t0 r0 st060 ir00 rec5 tec247 m0
+ 37200 t1 r1 st060 ir00 rec5 tec247 m0
+ 37300 t0 r0 st060 ir00 rec5 tec247 m0
+ 37400 t1 r1 st060 ir00 rec5 tec247 m0
+ 37500 t0 r0 st060 ir00 rec5 tec247 m0
+ 37599 t1 r1 st060 ir00 rec5 tec247 m0
+ 38000 t0 r0 st060 ir00 rec5 tec247 m0
+ 38199 t1 r1 st060 ir00 rec5 tec247 m0
+ 38399 t0 r0 st060 ir00 rec5 tec247 m0
+ 38598 t1 r1 st060 ir00 rec5 tec247 m0
+ 38800 t0 r0 st060 ir00 rec5 tec247 m0
+ 38900 t1 r1 st060 ir00 rec5 tec247 m0
+ 39479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 41178 t1 r1 st040 ir00 rec5 tec247 m0
+ 41978 t1 r1 st060 ir00 rec5 tec247 m0
+ 41999 t0 r0 st060 ir00 rec5 tec247 m0
+ 42300 t1 r1 st060 ir00 rec5 tec247 m0
+ 42400 t0 r0 st060 ir00 rec5 tec247 m0
+ 42599 t1 r1 st060 ir00 rec5 tec247 m0
+ 42699 t0 r0 st060 ir00 rec5 tec247 m0
+ 43000 t1 r1 st060 ir00 rec5 tec247 m0
+ 43200 t0 r0 st060 ir00 rec5 tec247 m0
+ 43700 t1 r1 st060 ir00 rec5 tec247 m0
+ 43800 t0 r0 st060 ir00 rec5 tec247 m0
+ 43900 t1 r1 st060 ir00 rec5 tec247 m0
+ 44099 t0 r0 st060 ir00 rec5 tec247 m0
+ 44199 t1 r1 st060 ir00 rec5 tec247 m0
+ 44299 t0 r0 st060 ir00 rec5 tec247 m0
+ 44399 t1 r1 st060 ir00 rec5 tec247 m0
+ 44499 t0 r0 st060 ir00 rec5 tec247 m0
+ 44599 t1 r1 st060 ir00 rec5 tec247 m0
+ 44999 t0 r0 st060 ir00 rec5 tec247 m0
+ 45199 t1 r1 st060 ir00 rec5 tec247 m0
+ 45400 t0 r0 st060 ir00 rec5 tec247 m0
+ 45600 t1 r1 st060 ir00 rec5 tec247 m0
+ 45799 t0 r0 st060 ir00 rec5 tec247 m0
+ 45899 t1 r1 st060 ir00 rec5 tec247 m0
+ 46478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 48179 t1 r1 st040 ir00 rec5 tec247 m0
+ 48977 t1 r1 st060 ir00 rec5 tec247 m0
+ 49000 t0 r0 st060 ir00 rec5 tec247 m0
+ 49299 t1 r1 st060 ir00 rec5 tec247 m0
+ 49399 t0 r0 st060 ir00 rec5 tec247 m0
+ 49598 t1 r1 st060 ir00 rec5 tec247 m0
+ 49700 t0 r0 st060 ir00 rec5 tec247 m0
+ 49999 t1 r1 st060 ir00 rec5 tec247 m0
+ 50199 t0 r0 st060 ir00 rec5 tec247 m0
+ 50699 t1 r1 st060 ir00 rec5 tec247 m0
+ 50799 t0 r0 st060 ir00 rec5 tec247 m0
+ 50899 t1 r1 st060 ir00 rec5 tec247 m0
+ 51100 t0 r0 st060 ir00 rec5 tec247 m0
+ 51200 t1 r1 st060 ir00 rec5 tec247 m0
+ 51300 t0 r0 st060 ir00 rec5 tec247 m0
+ 51400 t1 r1 st060 ir00 rec5 tec247 m0
+ 51500 t0 r0 st060 ir00 rec5 tec247 m0
+ 51600 t1 r1 st060 ir00 rec5 tec247 m0
+ 51999 t0 r0 st060 ir00 rec5 tec247 m0
+ 52200 t1 r1 st060 ir00 rec5 tec247 m0
+ 52400 t0 r0 st060 ir00 rec5 tec247 m0
+ 52599 t1 r1 st060 ir00 rec5 tec247 m0
+ 52798 t0 r0 st060 ir00 rec5 tec247 m0
+ 52898 t1 r1 st060 ir00 rec5 tec247 m0
+ 53478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 55178 t1 r1 st040 ir00 rec5 tec247 m0
+ 55979 t1 r1 st060 ir00 rec5 tec247 m0
+ 55999 t0 r0 st060 ir00 rec5 tec247 m0
+ 56300 t1 r1 st060 ir00 rec5 tec247 m0
+ 56400 t0 r0 st060 ir00 rec5 tec247 m0
+ 56600 t1 r1 st060 ir00 rec5 tec247 m0
+ 56700 t0 r0 st060 ir00 rec5 tec247 m0
+ 56999 t1 r1 st060 ir00 rec5 tec247 m0
+ 57200 t0 r0 st060 ir00 rec5 tec247 m0
+ 57700 t1 r1 st060 ir00 rec5 tec247 m0
+ 57800 t0 r0 st060 ir00 rec5 tec247 m0
+ 57900 t1 r1 st060 ir00 rec5 tec247 m0
+ 58100 t0 r0 st060 ir00 rec5 tec247 m0
+ 58200 t1 r1 st060 ir00 rec5 tec247 m0
+ 58300 t0 r0 st060 ir00 rec5 tec247 m0
+ 58399 t1 r1 st060 ir00 rec5 tec247 m0
+ 58499 t0 r0 st060 ir00 rec5 tec247 m0
+ 58599 t1 r1 st060 ir00 rec5 tec247 m0
+ 59000 t0 r0 st060 ir00 rec5 tec247 m0
+ 59199 t1 r1 st060 ir00 rec5 tec247 m0
+ 59399 t0 r0 st060 ir00 rec5 tec247 m0
+ 59600 t1 r1 st060 ir00 rec5 tec247 m0
+ 59800 t0 r0 st060 ir00 rec5 tec247 m0
+ 59900 t1 r1 st060 ir00 rec5 tec247 m0
+ 60479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 62178 t1 r1 st040 ir00 rec5 tec247 m0
+ 62978 t1 r1 st060 ir00 rec5 tec247 m0
+ 62999 t0 r0 st060 ir00 rec5 tec247 m0
+ 63300 t1 r1 st060 ir00 rec5 tec247 m0
+ 63400 t0 r0 st060 ir00 rec5 tec247 m0
+ 63599 t1 r1 st060 ir00 rec5 tec247 m0
+ 63699 t0 r0 st060 ir00 rec5 tec247 m0
+ 64000 t1 r1 st060 ir00 rec5 tec247 m0
+ 64199 t0 r0 st060 ir00 rec5 tec247 m0
+ 64700 t1 r1 st060 ir00 rec5 tec247 m0
+ 64800 t0 r0 st060 ir00 rec5 tec247 m0
+ 64899 t1 r1 st060 ir00 rec5 tec247 m0
+ 65099 t0 r0 st060 ir00 rec5 tec247 m0
+ 65199 t1 r1 st060 ir00 rec5 tec247 m0
+ 65299 t0 r0 st060 ir00 rec5 tec247 m0
+ 65399 t1 r1 st060 ir00 rec5 tec247 m0
+ 65499 t0 r0 st060 ir00 rec5 tec247 m0
+ 65599 t1 r1 st060 ir00 rec5 tec247 m0
+ 65999 t0 r0 st060 ir00 rec5 tec247 m0
+ 66199 t1 r1 st060 ir00 rec5 tec247 m0
+ 66400 t0 r0 st060 ir00 rec5 tec247 m0
+ 66600 t1 r1 st060 ir00 rec5 tec247 m0
+ 66799 t0 r0 st060 ir00 rec5 tec247 m0
+ 66899 t1 r1 st060 ir00 rec5 tec247 m0
+ 67478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 69179 t1 r1 st040 ir00 rec5 tec247 m0
+ 69979 t1 r1 st060 ir00 rec5 tec247 m0
+ 70000 t0 r0 st060 ir00 rec5 tec247 m0
+ 70299 t1 r1 st060 ir00 rec5 tec247 m0
+ 70399 t0 r0 st060 ir00 rec5 tec247 m0
+ 70600 t1 r1 st060 ir00 rec5 tec247 m0
+ 70700 t0 r0 st060 ir00 rec5 tec247 m0
+ 70999 t1 r1 st060 ir00 rec5 tec247 m0
+ 71199 t0 r0 st060 ir00 rec5 tec247 m0
+ 71699 t1 r1 st060 ir00 rec5 tec247 m0
+ 71799 t0 r0 st060 ir00 rec5 tec247 m0
+ 71899 t1 r1 st060 ir00 rec5 tec247 m0
+ 72100 t0 r0 st060 ir00 rec5 tec247 m0
+ 72200 t1 r1 st060 ir00 rec5 tec247 m0
+ 72300 t0 r0 st060 ir00 rec5 tec247 m0
+ 72400 t1 r1 st060 ir00 rec5 tec247 m0
+ 72500 t0 r0 st060 ir00 rec5 tec247 m0
+ 72600 t1 r1 st060 ir00 rec5 tec247 m0
+ 72998 t0 r0 st060 ir00 rec5 tec247 m0
+ 73200 t1 r1 st060 ir00 rec5 tec247 m0
+ 73399 t0 r0 st060 ir00 rec5 tec247 m0
+ 73599 t1 r1 st060 ir00 rec5 tec247 m0
+ 73800 t0 r0 st060 ir00 rec5 tec247 m0
+ 73900 t1 r1 st060 ir00 rec5 tec247 m0
+ 74478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 76178 t1 r1 st040 ir00 rec5 tec247 m0
+ 76979 t1 r1 st060 ir00 rec5 tec247 m0
+ 76999 t0 r0 st060 ir00 rec5 tec247 m0
+ 77300 t1 r1 st060 ir00 rec5 tec247 m0
+ 77400 t0 r0 st060 ir00 rec5 tec247 m0
+ 77600 t1 r1 st060 ir00 rec5 tec247 m0
+ 77700 t0 r0 st060 ir00 rec5 tec247 m0
+ 77999 t1 r1 st060 ir00 rec5 tec247 m0
+ 78200 t0 r0 st060 ir00 rec5 tec247 m0
+ 78700 t1 r1 st060 ir00 rec5 tec247 m0
+ 78800 t0 r0 st060 ir00 rec5 tec247 m0
+ 78900 t1 r1 st060 ir00 rec5 tec247 m0
+ 79100 t0 r0 st060 ir00 rec5 tec247 m0
+ 79199 t1 r1 st060 ir00 rec5 tec247 m0
+ 79299 t0 r0 st060 ir00 rec5 tec247 m0
+ 79399 t1 r1 st060 ir00 rec5 tec247 m0
+ 79499 t0 r0 st060 ir00 rec5 tec247 m0
+ 79599 t1 r1 st060 ir00 rec5 tec247 m0
+ 80000 t0 r0 st060 ir00 rec5 tec247 m0
+ 80199 t1 r1 st060 ir00 rec5 tec247 m0
+ 80399 t0 r0 st060 ir00 rec5 tec247 m0
+ 80600 t1 r1 st060 ir00 rec5 tec247 m0
+ 80800 t0 r0 st060 ir00 rec5 tec247 m0
+ 80900 t1 r1 st060 ir00 rec5 tec247 m0
+ 81479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 83177 t1 r1 st040 ir00 rec5 tec247 m0
+ 83978 t1 r1 st060 ir00 rec5 tec247 m0
+ 83998 t0 r0 st060 ir00 rec5 tec247 m0
+ 84300 t1 r1 st060 ir00 rec5 tec247 m0
+ 84399 t0 r0 st060 ir00 rec5 tec247 m0
+ 84599 t1 r1 st060 ir00 rec5 tec247 m0
+ 84699 t0 r0 st060 ir00 rec5 tec247 m0
+ 85000 t1 r1 st060 ir00 rec5 tec247 m0
+ 85199 t0 r0 st060 ir00 rec5 tec247 m0
+ 85699 t1 r1 st060 ir00 rec5 tec247 m0
+ 85799 t0 r0 st060 ir00 rec5 tec247 m0
+ 85899 t1 r1 st060 ir00 rec5 tec247 m0
+ 86099 t0 r0 st060 ir00 rec5 tec247 m0
+ 86199 t1 r1 st060 ir00 rec5 tec247 m0
+ 86299 t0 r0 st060 ir00 rec5 tec247 m0
+ 86399 t1 r1 st060 ir00 rec5 tec247 m0
+ 86499 t0 r0 st060 ir00 rec5 tec247 m0
+ 86598 t1 r1 st060 ir00 rec5 tec247 m0
+ 86999 t0 r0 st060 ir00 rec5 tec247 m0
+ 87199 t1 r1 st060 ir00 rec5 tec247 m0
+ 87400 t0 r0 st060 ir00 rec5 tec247 m0
+ 87599 t1 r1 st060 ir00 rec5 tec247 m0
+ 87799 t0 r0 st060 ir00 rec5 tec247 m0
+ 87899 t1 r1 st060 ir00 rec5 tec247 m0
+ 88478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 90179 t1 r1 st040 ir00 rec5 tec247 m0
+ 90979 t1 r1 st060 ir00 rec5 tec247 m0
+ 91000 t0 r0 st060 ir00 rec5 tec247 m0
+ 91299 t1 r1 st060 ir00 rec5 tec247 m0
+ 91399 t0 r0 st060 ir00 rec5 tec247 m0
+ 91600 t1 r1 st060 ir00 rec5 tec247 m0
+ 91700 t0 r0 st060 ir00 rec5 tec247 m0
+ 91999 t1 r1 st060 ir00 rec5 tec247 m0
+ 92199 t0 r0 st060 ir00 rec5 tec247 m0
+ 92699 t1 r1 st060 ir00 rec5 tec247 m0
+ 92799 t0 r0 st060 ir00 rec5 tec247 m0
+ 92899 t1 r1 st060 ir00 rec5 tec247 m0
+ 93100 t0 r0 st060 ir00 rec5 tec247 m0
+ 93200 t1 r1 st060 ir00 rec5 tec247 m0
+ 93300 t0 r0 st060 ir00 rec5 tec247 m0
+ 93400 t1 r1 st060 ir00 rec5 tec247 m0
+ 93500 t0 r0 st060 ir00 rec5 tec247 m0
+ 93600 t1 r1 st060 ir00 rec5 tec247 m0
+ 94000 t0 r0 st060 ir00 rec5 tec247 m0
+ 94200 t1 r1 st060 ir00 rec5 tec247 m0
+ 94399 t0 r0 st060 ir00 rec5 tec247 m0
+ 94599 t1 r1 st060 ir00 rec5 tec247 m0
+ 94800 t0 r0 st060 ir00 rec5 tec247 m0
+ 94900 t1 r1 st060 ir00 rec5 tec247 m0
+ 95477 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ 97178 t1 r1 st040 ir00 rec5 tec247 m0
+ 97979 t1 r1 st060 ir00 rec5 tec247 m0
+ 97999 t0 r0 st060 ir00 rec5 tec247 m0
+ 98300 t1 r1 st060 ir00 rec5 tec247 m0
+ 98400 t0 r0 st060 ir00 rec5 tec247 m0
+ 98600 t1 r1 st060 ir00 rec5 tec247 m0
+ 98699 t0 r0 st060 ir00 rec5 tec247 m0
+ 98998 t1 r1 st060 ir00 rec5 tec247 m0
+ 99200 t0 r0 st060 ir00 rec5 tec247 m0
+ 99700 t1 r1 st060 ir00 rec5 tec247 m0
+ 99800 t0 r0 st060 ir00 rec5 tec247 m0
+ 99900 t1 r1 st060 ir00 rec5 tec247 m0
+100099 t0 r0 st060 ir00 rec5 tec247 m0
+100199 t1 r1 st060 ir00 rec5 tec247 m0
+100299 t0 r0 st060 ir00 rec5 tec247 m0
+100399 t1 r1 st060 ir00 rec5 tec247 m0
+100499 t0 r0 st060 ir00 rec5 tec247 m0
+100599 t1 r1 st060 ir00 rec5 tec247 m0
+101000 t0 r0 st060 ir00 rec5 tec247 m0
+101199 t1 r1 st060 ir00 rec5 tec247 m0
+101399 t0 r0 st060 ir00 rec5 tec247 m0
+101600 t1 r1 st060 ir00 rec5 tec247 m0
+101800 t0 r0 st060 ir00 rec5 tec247 m0
+101899 t1 r1 st060 ir00 rec5 tec247 m0
+102479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+104179 t1 r1 st040 ir00 rec5 tec247 m0
+104978 t1 r1 st060 ir00 rec5 tec247 m0
+105000 t0 r0 st060 ir00 rec5 tec247 m0
+105299 t1 r1 st060 ir00 rec5 tec247 m0
+105399 t0 r0 st060 ir00 rec5 tec247 m0
+105599 t1 r1 st060 ir00 rec5 tec247 m0
+105699 t0 r0 st060 ir00 rec5 tec247 m0
+106000 t1 r1 st060 ir00 rec5 tec247 m0
+106199 t0 r0 st060 ir00 rec5 tec247 m0
+106699 t1 r1 st060 ir00 rec5 tec247 m0
+106799 t0 r0 st060 ir00 rec5 tec247 m0
+106899 t1 r1 st060 ir00 rec5 tec247 m0
+107099 t0 r0 st060 ir00 rec5 tec247 m0
+107199 t1 r1 st060 ir00 rec5 tec247 m0
+107299 t0 r0 st060 ir00 rec5 tec247 m0
+107398 t1 r1 st060 ir00 rec5 tec247 m0
+107498 t0 r0 st060 ir00 rec5 tec247 m0
+107600 t1 r1 st060 ir00 rec5 tec247 m0
+107999 t0 r0 st060 ir00 rec5 tec247 m0
+108200 t1 r1 st060 ir00 rec5 tec247 m0
+108400 t0 r0 st060 ir00 rec5 tec247 m0
+108599 t1 r1 st060 ir00 rec5 tec247 m0
+108799 t0 r0 st060 ir00 rec5 tec247 m0
+108899 t1 r1 st060 ir00 rec5 tec247 m0
+109478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+111179 t1 r1 st040 ir00 rec5 tec247 m0
+111979 t1 r1 st060 ir00 rec5 tec247 m0
+112000 t0 r0 st060 ir00 rec5 tec247 m0
+112299 t1 r1 st060 ir00 rec5 tec247 m0
+112399 t0 r0 st060 ir00 rec5 tec247 m0
+112600 t1 r1 st060 ir00 rec5 tec247 m0
+112700 t0 r0 st060 ir00 rec5 tec247 m0
+112999 t1 r1 st060 ir00 rec5 tec247 m0
+113199 t0 r0 st060 ir00 rec5 tec247 m0
+113699 t1 r1 st060 ir00 rec5 tec247 m0
+113799 t0 r0 st060 ir00 rec5 tec247 m0
+113898 t1 r1 st060 ir00 rec5 tec247 m0
+114100 t0 r0 st060 ir00 rec5 tec247 m0
+114200 t1 r1 st060 ir00 rec5 tec247 m0
+114300 t0 r0 st060 ir00 rec5 tec247 m0
+114400 t1 r1 st060 ir00 rec5 tec247 m0
+114500 t0 r0 st060 ir00 rec5 tec247 m0
+114600 t1 r1 st060 ir00 rec5 tec247 m0
+115000 t0 r0 st060 ir00 rec5 tec247 m0
+115200 t1 r1 st060 ir00 rec5 tec247 m0
+115399 t0 r0 st060 ir00 rec5 tec247 m0
+115599 t1 r1 st060 ir00 rec5 tec247 m0
+115800 t0 r0 st060 ir00 rec5 tec247 m0
+115900 t1 r1 st060 ir00 rec5 tec247 m0
+116477 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+118178 t1 r1 st040 ir00 rec5 tec247 m0
+118978 t1 r1 st060 ir00 rec5 tec247 m0
+118999 t0 r0 st060 ir00 rec5 tec247 m0
+119300 t1 r1 st060 ir00 rec5 tec247 m0
+119400 t0 r0 st060 ir00 rec5 tec247 m0
+119599 t1 r1 st060 ir00 rec5 tec247 m0
+119699 t0 r0 st060 ir00 rec5 tec247 m0
+120000 t1 r1 st060 ir00 rec5 tec247 m0
+120200 t0 r0 st060 ir00 rec5 tec247 m0
+120700 t1 r1 st060 ir00 rec5 tec247 m0
+120800 t0 r0 st060 ir00 rec5 tec247 m0
+120900 t1 r1 st060 ir00 rec5 tec247 m0
+121099 t0 r0 st060 ir00 rec5 tec247 m0
+121199 t1 r1 st060 ir00 rec5 tec247 m0
+121299 t0 r0 st060 ir00 rec5 tec247 m0
+121399 t1 r1 st060 ir00 rec5 tec247 m0
+121499 t0 r0 st060 ir00 rec5 tec247 m0
+121599 t1 r1 st060 ir00 rec5 tec247 m0
+122000 t0 r0 st060 ir00 rec5 tec247 m0
+122199 t1 r1 st060 ir00 rec5 tec247 m0
+122398 t0 r0 st060 ir00 rec5 tec247 m0
+122600 t1 r1 st060 ir00 rec5 tec247 m0
+122799 t0 r0 st060 ir00 rec5 tec247 m0
+122899 t1 r1 st060 ir00 rec5 tec247 m0
+123479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+125179 t1 r1 st040 ir00 rec5 tec247 m0
+125978 t1 r1 st060 ir00 rec5 tec247 m0
+126000 t0 r0 st060 ir00 rec5 tec247 m0
+126299 t1 r1 st060 ir00 rec5 tec247 m0
+126399 t0 r0 st060 ir00 rec5 tec247 m0
+126599 t1 r1 st060 ir00 rec5 tec247 m0
+126699 t0 r0 st060 ir00 rec5 tec247 m0
+127000 t1 r1 st060 ir00 rec5 tec247 m0
+127199 t0 r0 st060 ir00 rec5 tec247 m0
+127699 t1 r1 st060 ir00 rec5 tec247 m0
+127799 t0 r0 st060 ir00 rec5 tec247 m0
+127899 t1 r1 st060 ir00 rec5 tec247 m0
+128099 t0 r0 st060 ir00 rec5 tec247 m0
+128198 t1 r1 st060 ir00 rec5 tec247 m0
+128298 t0 r0 st060 ir00 rec5 tec247 m0
+128400 t1 r1 st060 ir00 rec5 tec247 m0
+128500 t0 r0 st060 ir00 rec5 tec247 m0
+128600 t1 r1 st060 ir00 rec5 tec247 m0
+128999 t0 r0 st060 ir00 rec5 tec247 m0
+129200 t1 r1 st060 ir00 rec5 tec247 m0
+129400 t0 r0 st060 ir00 rec5 tec247 m0
+129599 t1 r1 st060 ir00 rec5 tec247 m0
+129799 t0 r0 st060 ir00 rec5 tec247 m0
+129899 t1 r1 st060 ir00 rec5 tec247 m0
+130478 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+132178 t1 r1 st040 ir00 rec5 tec247 m0
+132979 t1 r1 st060 ir00 rec5 tec247 m0
+133000 t0 r0 st060 ir00 rec5 tec247 m0
+133299 t1 r1 st060 ir00 rec5 tec247 m0
+133398 t0 r0 st060 ir00 rec5 tec247 m0
+133600 t1 r1 st060 ir00 rec5 tec247 m0
+133700 t0 r0 st060 ir00 rec5 tec247 m0
+133999 t1 r1 st060 ir00 rec5 tec247 m0
+134200 t0 r0 st060 ir00 rec5 tec247 m0
+134698 t1 r1 st060 ir00 rec5 tec247 m0
+134798 t0 r0 st060 ir00 rec5 tec247 m0
+134900 t1 r1 st060 ir00 rec5 tec247 m0
+135100 t0 r0 st060 ir00 rec5 tec247 m0
+135200 t1 r1 st060 ir00 rec5 tec247 m0
+135300 t0 r0 st060 ir00 rec5 tec247 m0
+135400 t1 r1 st060 ir00 rec5 tec247 m0
+135500 t0 r0 st060 ir00 rec5 tec247 m0
+135600 t1 r1 st060 ir00 rec5 tec247 m0
+136000 t0 r0 st060 ir00 rec5 tec247 m0
+136200 t1 r1 st060 ir00 rec5 tec247 m0
+136399 t0 r0 st060 ir00 rec5 tec247 m0
+136599 t1 r1 st060 ir00 rec5 tec247 m0
+136800 t0 r0 st060 ir00 rec5 tec247 m0
+136900 t1 r1 st060 ir00 rec5 tec247 m0
+137479 t1 r1 st060 ir80 rec5 tec247 m0 eccd9
+ end mode01
+[aborted at bit 10, no acknowledgment]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   599 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1006 t1 r1 st028 ir00 rec0 tec0 m0
+  1199 t0 r0 st028 ir00 rec0 tec0 m0
+  1699 t1 r1 st028 ir00 rec0 tec0 m0
+  1799 t0 r0 st028 ir00 rec0 tec0 m0
+  1899 t1 r1 st028 ir00 rec0 tec0 m0
+  2099 t0 r0 st028 ir00 rec0 tec0 m0
+  2199 t1 r1 st028 ir00 rec0 tec0 m0
+  2299 t0 r0 st028 ir00 rec0 tec0 m0
+  2399 t1 r1 st028 ir00 rec0 tec0 m0
+  2498 t0 r0 st028 ir00 rec0 tec0 m0
+  2600 t1 r1 st028 ir00 rec0 tec0 m0
+  2999 t0 r0 st028 ir00 rec0 tec0 m0
+  3198 t1 r1 st028 ir00 rec0 tec0 m0
+  3400 t0 r0 st028 ir00 rec0 tec0 m0
+  3599 t1 r1 st028 ir00 rec0 tec0 m0
+  3799 t0 r0 st028 ir00 rec0 tec0 m0
+  3899 t1 r1 st028 ir00 rec0 tec0 m0
+  4478 t1 r1 st028 ir80 rec0 tec8 m0 eccd9
+  4499 t0 r0 st028 ir00 rec0 tec8 m0
+  5098 t1 r1 st028 ir00 rec0 tec8 m0
+  6177 t1 r1 st008 ir02 rec0 tec8 m0
+  6184 t1 r1 st02c ir00 rec0 tec8 m0
+  6200 t0 r0 st02c ir00 rec0 tec8 m0
+  6499 t1 r1 st02c ir00 rec0 tec8 m0
+  6599 t0 r0 st02c ir00 rec0 tec8 m0
+  6799 t1 r1 st02c ir00 rec0 tec8 m0
+  6899 t0 r0 st02c ir00 rec0 tec8 m0
+  7200 t1 r1 st02c ir00 rec0 tec8 m0
+  7399 t0 r0 st02c ir00 rec0 tec8 m0
+  7899 t1 r1 st02c ir00 rec0 tec8 m0
+  7999 t0 r0 st02c ir00 rec0 tec8 m0
+  8099 t1 r1 st02c ir00 rec0 tec8 m0
+  8298 t0 r0 st02c ir00 rec0 tec8 m0
+  8398 t1 r1 st02c ir00 rec0 tec8 m0
+  8500 t0 r0 st02c ir00 rec0 tec8 m0
+  8600 t1 r1 st02c ir00 rec0 tec8 m0
+  8700 t0 r0 st02c ir00 rec0 tec8 m0
+  8800 t1 r1 st02c ir00 rec0 tec8 m0
+  9199 t0 r0 st02c ir00 rec0 tec8 m0
+  9400 t1 r1 st02c ir00 rec0 tec8 m0
+  9600 t0 r0 st02c ir00 rec0 tec8 m0
+  9799 t1 r1 st02c ir00 rec0 tec8 m0
+  9999 t0 r0 st02c ir00 rec0 tec8 m0
+ 10099 t1 r1 st02c ir00 rec0 tec8 m0
+ 10678 t1 r1 st02c ir80 rec0 tec16 m0 eccd9
+ 10699 t0 r0 st02c ir00 rec0 tec16 m0
+ 11300 t1 r1 st02c ir00 rec0 tec16 m0
+ 12379 t1 r1 st00c ir00 rec0 tec16 m0
+ end mode00
+[aborted at bit 10, acknowledged]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   599 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1006 t1 r1 st028 ir00 rec0 tec0 m0
+  1199 t0 r0 st028 ir00 rec0 tec0 m0
+  1699 t1 r1 st028 ir00 rec0 tec0 m0
+  1799 t0 r0 st028 ir00 rec0 tec0 m0
+  1899 t1 r1 st028 ir00 rec0 tec0 m0
+  2099 t0 r0 st028 ir00 rec0 tec0 m0
+  2199 t1 r1 st028 ir00 rec0 tec0 m0
+  2299 t0 r0 st028 ir00 rec0 tec0 m0
+  2399 t1 r1 st028 ir00 rec0 tec0 m0
+  2498 t0 r0 st028 ir00 rec0 tec0 m0
+  2598 t1 r1 st028 ir00 rec0 tec0 m0
+  2999 t0 r0 st028 ir00 rec0 tec0 m0
+  3198 t1 r1 st028 ir00 rec0 tec0 m0
+  3400 t0 r0 st028 ir00 rec0 tec0 m0
+  3599 t1 r1 st028 ir00 rec0 tec0 m0
+  3799 t0 r0 st028 ir00 rec0 tec0 m0
+  3899 t1 r1 st028 ir00 rec0 tec0 m0
+  5279 t1 r1 st02c ir02 rec0 tec0 m0
+  5578 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode00
+[reset mode at bit 10]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   299 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   599 t1 r1 st020 ir00 rec0 tec0 m0
+   700 t0 r0 st020 ir00 rec0 tec0 m0
+   999 t1 r1 st020 ir00 rec0 tec0 m0
+  1006 t1 r1 st014 ir00 rec0 tec0 m0
+  1579 t1 r1 st014 ir00 rec1 tec0 m0
+  3277 t1 r1 st004 ir00 rec1 tec0 m0
+ end mode01
+[listen only]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+ end mode02
+[lost to 023]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r0 st020 ir00 rec0 tec0 m0
+   378 t1 r0 st010 ir40 rec0 tec0 m0 lost2
+  5278 t1 r1 st020 ir00 rec0 tec0 m0
+  5300 t0 r0 st020 ir00 rec0 tec0 m0
+  5399 t1 r0 st020 ir00 rec0 tec0 m0
+  6179 t1 r1 st021 ir01 rec0 tec0 m1
+  6499 t0 r1 st021 ir01 rec0 tec0 m1
+  6800 t1 r1 st021 ir01 rec0 tec0 m1
+  6900 t0 r0 st021 ir01 rec0 tec0 m1
+  7100 t1 r1 st021 ir01 rec0 tec0 m1
+  7199 t0 r0 st021 ir01 rec0 tec0 m1
+  7500 t1 r1 st021 ir01 rec0 tec0 m1
+  7700 t0 r0 st021 ir01 rec0 tec0 m1
+  8199 t1 r1 st021 ir01 rec0 tec0 m1
+  8300 t0 r0 st021 ir01 rec0 tec0 m1
+  8400 t1 r1 st021 ir01 rec0 tec0 m1
+  8600 t0 r0 st021 ir01 rec0 tec0 m1
+  8699 t1 r1 st021 ir01 rec0 tec0 m1
+  8799 t0 r0 st021 ir01 rec0 tec0 m1
+  8900 t1 r1 st021 ir01 rec0 tec0 m1
+  8999 t0 r0 st021 ir01 rec0 tec0 m1
+  9099 t1 r1 st021 ir01 rec0 tec0 m1
+  9500 t0 r0 st021 ir01 rec0 tec0 m1
+  9699 t1 r1 st021 ir01 rec0 tec0 m1
+  9899 t0 r0 st021 ir01 rec0 tec0 m1
+ 10099 t1 r1 st021 ir01 rec0 tec0 m1
+ 10299 t0 r0 st021 ir01 rec0 tec0 m1
+ 10400 t1 r1 st021 ir01 rec0 tec0 m1
+ 10978 t1 r1 st021 ir81 rec0 tec8 m1 eccd9
+ 10985 t1 r1 st021 ir01 rec0 tec8 m1
+ 10999 t0 r0 st021 ir01 rec0 tec8 m1
+ 11600 t1 r1 st021 ir01 rec0 tec8 m1
+ 12699 t0 r0 st021 ir01 rec0 tec8 m1
+ 13000 t1 r1 st021 ir01 rec0 tec8 m1
+ 13099 t0 r0 st021 ir01 rec0 tec8 m1
+ 13300 t1 r1 st021 ir01 rec0 tec8 m1
+ 13399 t0 r0 st021 ir01 rec0 tec8 m1
+ 13700 t1 r1 st021 ir01 rec0 tec8 m1
+ 13900 t0 r0 st021 ir01 rec0 tec8 m1
+ 14399 t1 r1 st021 ir01 rec0 tec8 m1
+ 14500 t0 r0 st021 ir01 rec0 tec8 m1
+ 14599 t1 r1 st021 ir01 rec0 tec8 m1
+ 14799 t0 r0 st021 ir01 rec0 tec8 m1
+ 14899 t1 r1 st021 ir01 rec0 tec8 m1
+ 15000 t0 r0 st021 ir01 rec0 tec8 m1
+ 15100 t1 r1 st021 ir01 rec0 tec8 m1
+ 15199 t0 r0 st021 ir01 rec0 tec8 m1
+ 15300 t1 r1 st021 ir01 rec0 tec8 m1
+ 15700 t0 r0 st021 ir01 rec0 tec8 m1
+ 15900 t1 r1 st021 ir01 rec0 tec8 m1
+ 16098 t0 r0 st021 ir01 rec0 tec8 m1
+ 16299 t1 r1 st021 ir01 rec0 tec8 m1
+ 16499 t0 r0 st021 ir01 rec0 tec8 m1
+ 16600 t1 r1 st021 ir01 rec0 tec8 m1
+ 17178 t1 r1 st021 ir81 rec0 tec16 m1 eccd9
+ 17184 t1 r1 st021 ir01 rec0 tec16 m1
+ 17198 t0 r0 st021 ir01 rec0 tec16 m1
+ 17800 t1 r1 st021 ir01 rec0 tec16 m1
+ 18899 t0 r0 st021 ir01 rec0 tec16 m1
+ 19200 t1 r1 st021 ir01 rec0 tec16 m1
+ 19299 t0 r0 st021 ir01 rec0 tec16 m1
+ 19499 t1 r1 st021 ir01 rec0 tec16 m1
+ 19599 t0 r0 st021 ir01 rec0 tec16 m1
+ 19900 t1 r1 st021 ir01 rec0 tec16 m1
+ 20100 t0 r0 st021 ir01 rec0 tec16 m1
+ 20600 t1 r1 st021 ir01 rec0 tec16 m1
+ 20700 t0 r0 st021 ir01 rec0 tec16 m1
+ 20799 t1 r1 st021 ir01 rec0 tec16 m1
+ 20999 t0 r0 st021 ir01 rec0 tec16 m1
+ 21099 t1 r1 st021 ir01 rec0 tec16 m1
+ 21200 t0 r0 st021 ir01 rec0 tec16 m1
+ 21299 t1 r1 st021 ir01 rec0 tec16 m1
+ 21399 t0 r0 st021 ir01 rec0 tec16 m1
+ 21500 t1 r1 st021 ir01 rec0 tec16 m1
+ 21900 t0 r0 st021 ir01 rec0 tec16 m1
+ end mode00
+[lost to 023, single shot]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   298 t1 r0 st020 ir00 rec0 tec0 m0
+   378 t1 r0 st014 ir42 rec0 tec0 m0 lost2
+  5278 t1 r1 st024 ir00 rec0 tec0 m0
+  5298 t0 r1 st024 ir00 rec0 tec0 m0
+  5399 t1 r0 st024 ir00 rec0 tec0 m0
+  6177 t1 r1 st024 ir00 rec0 tec0 m1
+  6183 t1 r1 st025 ir01 rec0 tec0 m1
+  6478 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[lost to 120]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   298 t1 r0 st020 ir00 rec0 tec0 m0
+   398 t0 r1 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+   998 t1 r0 st020 ir00 rec0 tec0 m0
+  1078 t1 r0 st010 ir40 rec0 tec0 m0 lost9
+  5277 t1 r1 st020 ir00 rec0 tec0 m0
+  5299 t0 r1 st020 ir00 rec0 tec0 m0
+  5400 t1 r1 st020 ir00 rec0 tec0 m0
+  6178 t1 r1 st021 ir01 rec0 tec0 m1
+  6498 t0 r1 st021 ir01 rec0 tec0 m1
+  6799 t1 r1 st021 ir01 rec0 tec0 m1
+  6899 t0 r0 st021 ir01 rec0 tec0 m1
+  7099 t1 r1 st021 ir01 rec0 tec0 m1
+  7198 t0 r0 st021 ir01 rec0 tec0 m1
+  7499 t1 r1 st021 ir01 rec0 tec0 m1
+  7699 t0 r0 st021 ir01 rec0 tec0 m1
+  8198 t1 r1 st021 ir01 rec0 tec0 m1
+  8299 t0 r0 st021 ir01 rec0 tec0 m1
+  8399 t1 r1 st021 ir01 rec0 tec0 m1
+  8599 t0 r0 st021 ir01 rec0 tec0 m1
+  8698 t1 r1 st021 ir01 rec0 tec0 m1
+  8800 t0 r0 st021 ir01 rec0 tec0 m1
+  8899 t1 r1 st021 ir01 rec0 tec0 m1
+  8998 t0 r0 st021 ir01 rec0 tec0 m1
+  9098 t1 r1 st021 ir01 rec0 tec0 m1
+  9499 t0 r0 st021 ir01 rec0 tec0 m1
+  9700 t1 r1 st021 ir01 rec0 tec0 m1
+  9898 t0 r0 st021 ir01 rec0 tec0 m1
+ 10098 t1 r1 st021 ir01 rec0 tec0 m1
+ 10298 t0 r0 st021 ir01 rec0 tec0 m1
+ 10399 t1 r1 st021 ir01 rec0 tec0 m1
+ 10977 t1 r1 st021 ir81 rec0 tec8 m1 eccd9
+ 10984 t1 r1 st021 ir01 rec0 tec8 m1
+ 10998 t0 r0 st021 ir01 rec0 tec8 m1
+ 11599 t1 r1 st021 ir01 rec0 tec8 m1
+ 12698 t0 r0 st021 ir01 rec0 tec8 m1
+ 12999 t1 r1 st021 ir01 rec0 tec8 m1
+ 13099 t0 r0 st021 ir01 rec0 tec8 m1
+ 13299 t1 r1 st021 ir01 rec0 tec8 m1
+ 13398 t0 r0 st021 ir01 rec0 tec8 m1
+ 13699 t1 r1 st021 ir01 rec0 tec8 m1
+ 13899 t0 r0 st021 ir01 rec0 tec8 m1
+ 14400 t1 r1 st021 ir01 rec0 tec8 m1
+ 14499 t0 r0 st021 ir01 rec0 tec8 m1
+ 14598 t1 r1 st021 ir01 rec0 tec8 m1
+ 14799 t0 r0 st021 ir01 rec0 tec8 m1
+ 14898 t1 r1 st021 ir01 rec0 tec8 m1
+ 14999 t0 r0 st021 ir01 rec0 tec8 m1
+ 15099 t1 r1 st021 ir01 rec0 tec8 m1
+ 15198 t0 r0 st021 ir01 rec0 tec8 m1
+ 15299 t1 r1 st021 ir01 rec0 tec8 m1
+ 15699 t0 r0 st021 ir01 rec0 tec8 m1
+ 15899 t1 r1 st021 ir01 rec0 tec8 m1
+ 16100 t0 r0 st021 ir01 rec0 tec8 m1
+ 16298 t1 r1 st021 ir01 rec0 tec8 m1
+ 16498 t0 r0 st021 ir01 rec0 tec8 m1
+ 16599 t1 r1 st021 ir01 rec0 tec8 m1
+ 17177 t1 r1 st021 ir81 rec0 tec16 m1 eccd9
+ 17184 t1 r1 st021 ir01 rec0 tec16 m1
+ 17200 t0 r0 st021 ir01 rec0 tec16 m1
+ 17799 t1 r1 st021 ir01 rec0 tec16 m1
+ 18898 t0 r0 st021 ir01 rec0 tec16 m1
+ 19199 t1 r1 st021 ir01 rec0 tec16 m1
+ 19298 t0 r0 st021 ir01 rec0 tec16 m1
+ 19498 t1 r1 st021 ir01 rec0 tec16 m1
+ 19598 t0 r0 st021 ir01 rec0 tec16 m1
+ 19899 t1 r1 st021 ir01 rec0 tec16 m1
+ 20099 t0 r0 st021 ir01 rec0 tec16 m1
+ 20599 t1 r1 st021 ir01 rec0 tec16 m1
+ 20699 t0 r0 st021 ir01 rec0 tec16 m1
+ 20798 t1 r1 st021 ir01 rec0 tec16 m1
+ 20998 t0 r0 st021 ir01 rec0 tec16 m1
+ 21098 t1 r1 st021 ir01 rec0 tec16 m1
+ 21199 t0 r0 st021 ir01 rec0 tec16 m1
+ 21298 t1 r1 st021 ir01 rec0 tec16 m1
+ 21398 t0 r0 st021 ir01 rec0 tec16 m1
+ 21499 t1 r1 st021 ir01 rec0 tec16 m1
+ 21899 t0 r0 st021 ir01 rec0 tec16 m1
+ end mode00
+[lost to 120, single shot]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r1 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r0 st020 ir00 rec0 tec0 m0
+  1078 t1 r0 st014 ir42 rec0 tec0 m0 lost9
+  5279 t1 r1 st024 ir00 rec0 tec0 m0
+  5299 t0 r1 st024 ir00 rec0 tec0 m0
+  5400 t1 r1 st024 ir00 rec0 tec0 m0
+  6178 t1 r1 st025 ir01 rec0 tec0 m1
+  6478 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[lost to 122]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   298 t1 r0 st020 ir00 rec0 tec0 m0
+   398 t0 r1 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+   998 t1 r0 st020 ir00 rec0 tec0 m0
+  1179 t1 r0 st010 ir40 rec0 tec0 m0 lost10
+  5377 t1 r1 st020 ir00 rec0 tec0 m0
+  5399 t0 r1 st020 ir00 rec0 tec0 m0
+  5500 t1 r1 st020 ir00 rec0 tec0 m0
+  6278 t1 r1 st021 ir01 rec0 tec0 m1
+  6598 t0 r1 st021 ir01 rec0 tec0 m1
+  6899 t1 r1 st021 ir01 rec0 tec0 m1
+  6999 t0 r0 st021 ir01 rec0 tec0 m1
+  7199 t1 r1 st021 ir01 rec0 tec0 m1
+  7298 t0 r0 st021 ir01 rec0 tec0 m1
+  7599 t1 r1 st021 ir01 rec0 tec0 m1
+  7799 t0 r0 st021 ir01 rec0 tec0 m1
+  8298 t1 r1 st021 ir01 rec0 tec0 m1
+  8399 t0 r0 st021 ir01 rec0 tec0 m1
+  8499 t1 r1 st021 ir01 rec0 tec0 m1
+  8699 t0 r0 st021 ir01 rec0 tec0 m1
+  8798 t1 r1 st021 ir01 rec0 tec0 m1
+  8900 t0 r0 st021 ir01 rec0 tec0 m1
+  8999 t1 r1 st021 ir01 rec0 tec0 m1
+  9098 t0 r0 st021 ir01 rec0 tec0 m1
+  9198 t1 r1 st021 ir01 rec0 tec0 m1
+  9599 t0 r0 st021 ir01 rec0 tec0 m1
+  9800 t1 r1 st021 ir01 rec0 tec0 m1
+  9998 t0 r0 st021 ir01 rec0 tec0 m1
+ 10198 t1 r1 st021 ir01 rec0 tec0 m1
+ 10398 t0 r0 st021 ir01 rec0 tec0 m1
+ 10499 t1 r1 st021 ir01 rec0 tec0 m1
+ 11077 t1 r1 st021 ir81 rec0 tec8 m1 eccd9
+ 11084 t1 r1 st021 ir01 rec0 tec8 m1
+ 11098 t0 r0 st021 ir01 rec0 tec8 m1
+ 11699 t1 r1 st021 ir01 rec0 tec8 m1
+ 12798 t0 r0 st021 ir01 rec0 tec8 m1
+ 13099 t1 r1 st021 ir01 rec0 tec8 m1
+ 13199 t0 r0 st021 ir01 rec0 tec8 m1
+ 13399 t1 r1 st021 ir01 rec0 tec8 m1
+ 13498 t0 r0 st021 ir01 rec0 tec8 m1
+ 13799 t1 r1 st021 ir01 rec0 tec8 m1
+ 13999 t0 r0 st021 ir01 rec0 tec8 m1
+ 14500 t1 r1 st021 ir01 rec0 tec8 m1
+ 14599 t0 r0 st021 ir01 rec0 tec8 m1
+ 14698 t1 r1 st021 ir01 rec0 tec8 m1
+ 14899 t0 r0 st021 ir01 rec0 tec8 m1
+ 14998 t1 r1 st021 ir01 rec0 tec8 m1
+ 15099 t0 r0 st021 ir01 rec0 tec8 m1
+ 15199 t1 r1 st021 ir01 rec0 tec8 m1
+ 15298 t0 r0 st021 ir01 rec0 tec8 m1
+ 15399 t1 r1 st021 ir01 rec0 tec8 m1
+ 15799 t0 r0 st021 ir01 rec0 tec8 m1
+ 15999 t1 r1 st021 ir01 rec0 tec8 m1
+ 16200 t0 r0 st021 ir01 rec0 tec8 m1
+ 16398 t1 r1 st021 ir01 rec0 tec8 m1
+ 16598 t0 r0 st021 ir01 rec0 tec8 m1
+ 16699 t1 r1 st021 ir01 rec0 tec8 m1
+ 17277 t1 r1 st021 ir81 rec0 tec16 m1 eccd9
+ 17284 t1 r1 st021 ir01 rec0 tec16 m1
+ 17300 t0 r0 st021 ir01 rec0 tec16 m1
+ 17899 t1 r1 st021 ir01 rec0 tec16 m1
+ 18998 t0 r0 st021 ir01 rec0 tec16 m1
+ 19299 t1 r1 st021 ir01 rec0 tec16 m1
+ 19398 t0 r0 st021 ir01 rec0 tec16 m1
+ 19598 t1 r1 st021 ir01 rec0 tec16 m1
+ 19698 t0 r0 st021 ir01 rec0 tec16 m1
+ 19999 t1 r1 st021 ir01 rec0 tec16 m1
+ 20199 t0 r0 st021 ir01 rec0 tec16 m1
+ 20699 t1 r1 st021 ir01 rec0 tec16 m1
+ 20799 t0 r0 st021 ir01 rec0 tec16 m1
+ 20898 t1 r1 st021 ir01 rec0 tec16 m1
+ 21098 t0 r0 st021 ir01 rec0 tec16 m1
+ 21198 t1 r1 st021 ir01 rec0 tec16 m1
+ 21299 t0 r0 st021 ir01 rec0 tec16 m1
+ 21398 t1 r1 st021 ir01 rec0 tec16 m1
+ 21498 t0 r0 st021 ir01 rec0 tec16 m1
+ 21599 t1 r1 st021 ir01 rec0 tec16 m1
+ 21999 t0 r0 st021 ir01 rec0 tec16 m1
+ end mode00
+[lost to 122, single shot]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r1 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1179 t1 r0 st014 ir42 rec0 tec0 m0 lost10
+  5379 t1 r1 st024 ir00 rec0 tec0 m0
+  5399 t0 r1 st024 ir00 rec0 tec0 m0
+  5500 t1 r1 st024 ir00 rec0 tec0 m0
+  6278 t1 r1 st025 ir01 rec0 tec0 m1
+  6578 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[remote lost to data]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1279 t1 r0 st014 ir42 rec0 tec0 m0 lost11
+  4378 t1 r1 st024 ir00 rec0 tec0 m0
+  4400 t0 r0 st024 ir00 rec0 tec0 m0
+  4500 t1 r1 st024 ir00 rec0 tec0 m0
+  5278 t1 r1 st025 ir01 rec0 tec0 m1
+  5579 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[extended lost to standard]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   398 t0 r1 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1279 t1 r0 st014 ir42 rec0 tec0 m0 lost11
+  4378 t1 r1 st024 ir00 rec0 tec0 m0
+  4400 t0 r0 st024 ir00 rec0 tec0 m0
+  4500 t1 r1 st024 ir00 rec0 tec0 m0
+  5278 t1 r1 st025 ir01 rec0 tec0 m1
+  5579 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[extended remote lost to data]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   298 t1 r0 st020 ir00 rec0 tec0 m0
+   398 t0 r1 st020 ir00 rec0 tec0 m0
+   599 t1 r0 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1398 t0 r1 st020 ir00 rec0 tec0 m0
+  1499 t1 r0 st020 ir00 rec0 tec0 m0
+  1599 t0 r1 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  1998 t0 r1 st020 ir00 rec0 tec0 m0
+  2199 t1 r0 st020 ir00 rec0 tec0 m0
+  2299 t0 r1 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  2798 t0 r1 st020 ir00 rec0 tec0 m0
+  2899 t1 r0 st020 ir00 rec0 tec0 m0
+  2999 t0 r1 st020 ir00 rec0 tec0 m0
+  3200 t1 r0 st020 ir00 rec0 tec0 m0
+  3278 t1 r0 st014 ir42 rec0 tec0 m0 lost31
+  6477 t1 r1 st024 ir00 rec0 tec0 m0
+  6500 t0 r0 st024 ir00 rec0 tec0 m0
+  6600 t1 r1 st024 ir00 rec0 tec0 m0
+  7378 t1 r1 st025 ir01 rec0 tec0 m1
+  7678 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[extended lost at ID 17]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   601 t1 r1 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1479 t1 r0 st014 ir42 rec0 tec0 m0 lost13
+  6480 t1 r1 st024 ir00 rec0 tec0 m0
+  6500 t0 r0 st024 ir00 rec0 tec0 m0
+  6600 t1 r1 st024 ir00 rec0 tec0 m0
+  7379 t1 r1 st025 ir01 rec0 tec0 m1
+  7679 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[extended lost at ID 0]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   300 t1 r1 st020 ir00 rec0 tec0 m0
+   400 t0 r0 st020 ir00 rec0 tec0 m0
+   601 t1 r1 st020 ir00 rec0 tec0 m0
+   699 t0 r1 st020 ir00 rec0 tec0 m0
+  1000 t1 r1 st020 ir00 rec0 tec0 m0
+  1400 t0 r0 st020 ir00 rec0 tec0 m0
+  1501 t1 r1 st020 ir00 rec0 tec0 m0
+  1601 t0 r0 st020 ir00 rec0 tec0 m0
+  1900 t1 r1 st020 ir00 rec0 tec0 m0
+  2000 t0 r0 st020 ir00 rec0 tec0 m0
+  2201 t1 r1 st020 ir00 rec0 tec0 m0
+  2301 t0 r0 st020 ir00 rec0 tec0 m0
+  2600 t1 r1 st020 ir00 rec0 tec0 m0
+  2800 t0 r0 st020 ir00 rec0 tec0 m0
+  2901 t1 r1 st020 ir00 rec0 tec0 m0
+  3001 t0 r0 st020 ir00 rec0 tec0 m0
+  3100 t1 r0 st020 ir00 rec0 tec0 m0
+  3180 t1 r0 st014 ir42 rec0 tec0 m0 lost30
+  6479 t1 r1 st024 ir00 rec0 tec0 m0
+  6500 t0 r0 st024 ir00 rec0 tec0 m0
+  6600 t1 r1 st024 ir00 rec0 tec0 m0
+  7380 t1 r1 st025 ir01 rec0 tec0 m1
+  7680 t1 r1 st005 ir01 rec0 tec0 m1
+ end mode00
+[dominant in arbitration's stuff bit]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r0 st020 ir00 rec0 tec0 m0
+   500 t1 r0 st020 ir00 rec0 tec0 m0
+   578 t1 r0 st020 ir82 rec0 tec0 m0 ecc82
+   584 t1 r0 st024 ir00 rec0 tec0 m0
+   601 t0 r0 st024 ir00 rec0 tec0 m0
+  1200 t1 r1 st024 ir00 rec0 tec0 m0
+  2279 t1 r1 st004 ir00 rec0 tec0 m0
+ end mode00
+[a frame]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5180 t1 r1 st02c ir00 rec0 tec0 m0
+  5202 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  6080 t1 r1 st02d ir01 rec0 tec0 m1
+  6381 t1 r1 st00d ir01 rec0 tec0 m1
+ end mode00
+[a frame, listen only]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  6079 t1 r1 st01d ir01 rec0 tec0 m1
+  6379 t1 r1 st00d ir01 rec0 tec0 m1
+ end mode02
+[a frame, REC 5]
+     0 t1 r0 st00c ir00 rec5 tec0 m0
+    80 t1 r0 st01c ir00 rec5 tec0 m0
+  5180 t1 r1 st02c ir00 rec5 tec0 m0
+  5200 t0 r0 st02c ir00 rec5 tec0 m0
+  5280 t0 r0 st02c ir00 rec4 tec0 m0
+  5300 t1 r1 st02c ir00 rec4 tec0 m0
+  6081 t1 r1 st02d ir01 rec4 tec0 m1
+  6381 t1 r1 st00d ir01 rec4 tec0 m1
+ end mode00
+[a frame, REC 130]
+     0 t1 r0 st04c ir20 rec130 tec0 m0
+    78 t1 r0 st05c ir00 rec130 tec0 m0
+  5178 t1 r1 st06c ir00 rec130 tec0 m0
+  5200 t0 r0 st06c ir00 rec130 tec0 m0
+  5277 t0 r0 st06c ir20 rec127 tec0 m0
+  5298 t1 r1 st06c ir00 rec127 tec0 m0
+  6079 t1 r1 st06d ir01 rec127 tec0 m1
+  6379 t1 r1 st04d ir01 rec127 tec0 m1
+ end mode00
+[a frame with bit 13 from its end dominant]
+     3 t1 r0 st00c ir00 rec0 tec0 m0
+    76 t1 r0 st01c ir00 rec0 tec0 m0
+  5175 t1 r0 st01c ir80 rec1 tec0 m0 ecc78
+  5182 t1 r0 st02c ir00 rec1 tec0 m0
+  5198 t0 r0 st02c ir00 rec1 tec0 m0
+  5376 t0 r1 st02c ir80 rec9 tec0 m0 ecc31
+  5477 t0 r1 st02c ir80 rec17 tec0 m0 ecc31
+  5577 t0 r1 st02c ir80 rec25 tec0 m0 ecc31
+  5675 t0 r1 st02c ir80 rec33 tec0 m0 ecc31
+  5776 t0 r1 st02c ir80 rec41 tec0 m0 ecc31
+  5876 t0 r1 st02c ir80 rec49 tec0 m0 ecc31
+  5977 t0 r1 st02c ir80 rec57 tec0 m0 ecc31
+  6075 t0 r1 st02c ir00 rec65 tec0 m0
+  6082 t0 r1 st02c ir80 rec65 tec0 m0 ecc31
+  6176 t0 r1 st02c ir80 rec73 tec0 m0 ecc31
+  6277 t0 r1 st02c ir80 rec81 tec0 m0 ecc31
+  6377 t0 r1 st02c ir80 rec89 tec0 m0 ecc31
+  6998 t1 r1 st02c ir00 rec89 tec0 m0
+  8076 t1 r1 st00c ir00 rec89 tec0 m0
+ end mode00
+[a frame with bit 12 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    74 t1 r0 st01c ir00 rec0 tec0 m0
+  5174 t1 r1 st02c ir00 rec0 tec0 m0
+  5196 t0 r1 st02c ir00 rec0 tec0 m0
+  5294 t1 r0 st02c ir00 rec0 tec0 m0
+  6073 t1 r1 st02c ir00 rec0 tec0 m1
+  6079 t1 r1 st02d ir01 rec0 tec0 m1
+  6374 t1 r1 st00d ir01 rec0 tec0 m1
+ end mode00
+[a frame with bit 11 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5180 t1 r1 st02c ir00 rec0 tec0 m0
+  5200 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r0 st02c ir00 rec0 tec0 m0
+  5380 t1 r0 st02c ir80 rec1 tec0 m0 ecc7b
+  5401 t0 r1 st02c ir00 rec1 tec0 m0
+  5479 t0 r1 st02c ir80 rec9 tec0 m0 ecc31
+  5579 t0 r1 st02c ir80 rec17 tec0 m0 ecc31
+  5680 t0 r1 st02c ir80 rec25 tec0 m0 ecc31
+  5780 t0 r1 st02c ir80 rec33 tec0 m0 ecc31
+  5879 t0 r1 st02c ir80 rec41 tec0 m0 ecc31
+  5979 t0 r1 st02c ir80 rec49 tec0 m0 ecc31
+  6080 t0 r1 st02c ir80 rec57 tec0 m0 ecc31
+  6180 t0 r1 st02c ir80 rec65 tec0 m0 ecc31
+  6279 t0 r1 st02c ir00 rec73 tec0 m0
+  6285 t0 r1 st02c ir80 rec73 tec0 m0 ecc31
+  6379 t0 r1 st02c ir80 rec81 tec0 m0 ecc31
+  7001 t1 r1 st02c ir00 rec81 tec0 m0
+  8081 t1 r1 st00c ir00 rec81 tec0 m0
+ end mode00
+[a frame with bit 10 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    74 t1 r0 st01c ir00 rec0 tec0 m0
+  5174 t1 r1 st02c ir00 rec0 tec0 m0
+  5196 t0 r1 st02c ir00 rec0 tec0 m0
+  5296 t1 r1 st02c ir00 rec0 tec0 m0
+  5474 t1 r0 st02c ir80 rec1 tec0 m0 ecc7a
+  5495 t0 r0 st02c ir00 rec1 tec0 m0
+  5573 t0 r1 st02c ir80 rec9 tec0 m0 ecc31
+  5674 t0 r1 st02c ir80 rec17 tec0 m0 ecc31
+  5774 t0 r1 st02c ir80 rec25 tec0 m0 ecc31
+  5873 t0 r1 st02c ir00 rec33 tec0 m0
+  5879 t0 r1 st02c ir80 rec33 tec0 m0 ecc31
+  5974 t0 r1 st02c ir80 rec41 tec0 m0 ecc31
+  6074 t0 r1 st02c ir80 rec49 tec0 m0 ecc31
+  6174 t0 r1 st02c ir80 rec57 tec0 m0 ecc31
+  6273 t0 r1 st02c ir80 rec65 tec0 m0 ecc31
+  6373 t0 r1 st02c ir80 rec73 tec0 m0 ecc31
+  6995 t1 r1 st02c ir00 rec73 tec0 m0
+  8075 t1 r1 st00c ir00 rec73 tec0 m0
+ end mode00
+[a frame with bit 5 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5180 t1 r1 st02c ir00 rec0 tec0 m0
+  5200 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  5980 t1 r0 st02c ir80 rec1 tec0 m0 ecc7a
+  6001 t0 r1 st02c ir00 rec1 tec0 m0
+  6079 t0 r1 st02c ir80 rec9 tec0 m0 ecc31
+  6180 t0 r1 st02c ir80 rec17 tec0 m0 ecc31
+  6280 t0 r1 st02c ir80 rec25 tec0 m0 ecc31
+  6379 t0 r1 st02c ir80 rec33 tec0 m0 ecc31
+  7000 t1 r1 st02c ir00 rec33 tec0 m0
+  8080 t1 r1 st00c ir00 rec33 tec0 m0
+ end mode00
+[a frame with bit 4 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    72 t1 r0 st01c ir00 rec0 tec0 m0
+  5182 t1 r1 st02c ir00 rec0 tec0 m0
+  5204 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  6072 t1 r0 st02d ir01 rec0 tec0 m1
+  6093 t0 r0 st02d ir01 rec0 tec0 m1
+  6171 t0 r1 st02d ir81 rec8 tec0 m1 ecc3c
+  6178 t0 r1 st02d ir01 rec8 tec0 m1
+  6272 t0 r1 st02d ir81 rec16 tec0 m1 ecc31
+  6278 t0 r1 st02d ir01 rec16 tec0 m1
+  6373 t0 r1 st02d ir81 rec24 tec0 m1 ecc31
+  6379 t0 r1 st02d ir01 rec24 tec0 m1
+  6993 t1 r1 st02d ir01 rec24 tec0 m1
+  8072 t1 r1 st00d ir01 rec24 tec0 m1
+ end mode00
+[a frame with bit 3 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5180 t1 r1 st02c ir00 rec0 tec0 m0
+  5200 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  6080 t1 r1 st02d ir01 rec0 tec0 m1
+  6201 t0 r1 st02d ir01 rec0 tec0 m1
+  6279 t0 r1 st02d ir81 rec8 tec0 m1 ecc3c
+  6286 t0 r1 st02d ir01 rec8 tec0 m1
+  6380 t0 r1 st02d ir81 rec16 tec0 m1 ecc31
+  6386 t0 r1 st02d ir01 rec16 tec0 m1
+  7002 t1 r1 st02d ir01 rec16 tec0 m1
+  8079 t1 r1 st00d ir01 rec16 tec0 m1
+ end mode00
+[a frame with bit 2 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    72 t1 r0 st01c ir00 rec0 tec0 m0
+  5182 t1 r1 st02c ir00 rec0 tec0 m0
+  5204 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  6082 t1 r1 st02d ir01 rec0 tec0 m1
+  6293 t0 r0 st02d ir01 rec0 tec0 m1
+  6371 t0 r1 st02d ir81 rec8 tec0 m1 ecc3c
+  6378 t0 r1 st02d ir01 rec8 tec0 m1
+  6993 t1 r1 st02d ir01 rec8 tec0 m1
+  8073 t1 r1 st00d ir01 rec8 tec0 m1
+ end mode00
+[a frame with bit 1 from its end dominant]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5180 t1 r1 st02c ir00 rec0 tec0 m0
+  5200 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  6080 t1 r1 st02d ir01 rec0 tec0 m1
+  6381 t1 r0 st01d ir01 rec0 tec0 m1
+  6981 t1 r1 st02d ir81 rec1 tec0 m1 ecca2
+  6987 t1 r1 st02d ir01 rec1 tec0 m1
+  7001 t0 r0 st02d ir01 rec1 tec0 m1
+  7600 t1 r1 st02d ir01 rec1 tec0 m1
+  8680 t1 r1 st00d ir01 rec1 tec0 m1
+ end mode00
+[a frame with a wrong CRC]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    74 t1 r0 st01c ir00 rec0 tec0 m0
+  5073 t1 r0 st01c ir80 rec0 tec0 m0 eccf8
+  5374 t1 r1 st02c ir00 rec1 tec0 m0
+  5396 t0 r1 st02c ir00 rec1 tec0 m0
+  5474 t0 r1 st02c ir00 rec9 tec0 m0
+  5574 t0 r1 st02c ir00 rec17 tec0 m0
+  5673 t0 r1 st02c ir00 rec25 tec0 m0
+  5773 t0 r1 st02c ir00 rec33 tec0 m0
+  5874 t0 r1 st02c ir00 rec41 tec0 m0
+  5974 t0 r1 st02c ir00 rec49 tec0 m0
+  6074 t0 r1 st02c ir00 rec57 tec0 m0
+  6175 t0 r1 st02c ir00 rec65 tec0 m0
+  6273 t0 r1 st02c ir00 rec73 tec0 m0
+  6373 t0 r1 st02c ir00 rec81 tec0 m0
+  6995 t1 r1 st02c ir00 rec81 tec0 m0
+  8074 t1 r1 st00c ir00 rec81 tec0 m0
+ end mode00
+[a frame with a wrong CRC, listen only]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5079 t1 r0 st01c ir80 rec0 tec0 m0 eccf8
+  5380 t1 r1 st02c ir00 rec0 tec0 m0
+  5402 t0 r1 st02c ir00 rec0 tec0 m0
+  7001 t1 r1 st02c ir00 rec0 tec0 m0
+  8081 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode02
+[seven dominant bits]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+   581 t1 r0 st02c ir80 rec1 tec0 m0 ecca2
+   601 t0 r0 st02c ir00 rec1 tec0 m0
+   779 t0 r1 st02c ir80 rec9 tec0 m0 ecc31
+   880 t0 r1 st02c ir80 rec17 tec0 m0 ecc31
+   980 t0 r1 st02c ir80 rec25 tec0 m0 ecc31
+  1079 t0 r1 st02c ir80 rec33 tec0 m0 ecc31
+  1179 t0 r1 st02c ir80 rec41 tec0 m0 ecc31
+  1280 t0 r1 st02c ir80 rec49 tec0 m0 ecc31
+  1380 t0 r1 st02c ir80 rec57 tec0 m0 ecc31
+  1479 t0 r1 st02c ir00 rec65 tec0 m0
+  1485 t0 r1 st02c ir80 rec65 tec0 m0 ecc31
+  1579 t0 r1 st02c ir80 rec73 tec0 m0 ecc31
+  1680 t0 r1 st02c ir80 rec81 tec0 m0 ecc31
+  1780 t0 r1 st02c ir80 rec89 tec0 m0 ecc31
+  1879 t0 r1 st02c ir84 rec97 tec0 m0 ecc31
+  1885 t0 r1 st06c ir00 rec97 tec0 m0
+  1980 t0 r1 st06c ir80 rec105 tec0 m0 ecc31
+  2080 t0 r1 st06c ir80 rec113 tec0 m0 ecc31
+  2180 t0 r1 st06c ir80 rec121 tec0 m0 ecc31
+  2279 t0 r1 st06c ir80 rec129 tec0 m0 ecc31
+  2379 t0 r1 st06c ira0 rec129 tec0 m0 ecc31
+  2402 t1 r1 st06c ir00 rec129 tec0 m0
+  4081 t1 r1 st04c ir00 rec129 tec0 m0
+ end mode00
+[seven dominant bits, listen only]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    76 t1 r0 st01c ir00 rec0 tec0 m0
+   577 t1 r0 st02c ir80 rec0 tec0 m0 ecca2
+   597 t0 r0 st02c ir00 rec0 tec0 m0
+   775 t0 r1 st02c ir80 rec0 tec0 m0 ecc31
+  3397 t1 r1 st02c ir00 rec0 tec0 m0
+  4477 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode02
+[seven dominant bits, REC 125]
+     0 t1 r0 st04c ir00 rec125 tec0 m0
+    80 t1 r0 st05c ir00 rec125 tec0 m0
+   581 t1 r0 st06c ir80 rec126 tec0 m0 ecca2
+   601 t0 r0 st06c ir00 rec126 tec0 m0
+   779 t0 r1 st06c ir80 rec134 tec0 m0 ecc31
+   880 t0 r1 st06c ira0 rec134 tec0 m0 ecc31
+   900 t1 r1 st06c ir00 rec134 tec0 m0
+  2581 t1 r1 st04c ir00 rec134 tec0 m0
+ end mode00
+[seven dominant bits, REC 130]
+     0 t1 r0 st04c ir20 rec130 tec0 m0
+    80 t1 r0 st05c ir00 rec130 tec0 m0
+   581 t1 r0 st06c ir80 rec130 tec0 m0 ecca2
+  2379 t1 r1 st04c ir00 rec130 tec0 m0
+ end mode00
+[sixty dominant bits]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+   581 t1 r0 st02c ir80 rec1 tec0 m0 ecca2
+   601 t0 r0 st02c ir00 rec1 tec0 m0
+  1201 t1 r0 st02c ir00 rec1 tec0 m0
+  1280 t1 r0 st02c ir00 rec9 tec0 m0
+  1980 t1 r0 st02c ir80 rec17 tec0 m0 ecc73
+  2780 t1 r0 st02c ir80 rec25 tec0 m0 ecc73
+  3579 t1 r0 st02c ir80 rec33 tec0 m0 ecc73
+  4379 t1 r0 st02c ir80 rec41 tec0 m0 ecc73
+  5180 t1 r0 st02c ir80 rec49 tec0 m0 ecc73
+  5980 t1 r0 st02c ir80 rec57 tec0 m0 ecc73
+  7080 t1 r1 st00c ir00 rec57 tec0 m0
+ end mode00
+[two frames]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    80 t1 r0 st01c ir00 rec0 tec0 m0
+  5180 t1 r1 st02c ir00 rec0 tec0 m0
+  5200 t0 r0 st02c ir00 rec0 tec0 m0
+  5302 t1 r1 st02c ir00 rec0 tec0 m0
+  6080 t1 r1 st02d ir01 rec0 tec0 m1
+  6381 t1 r1 st00d ir01 rec0 tec0 m1
+  6479 t1 r0 st01d ir01 rec0 tec0 m1
+  9979 t1 r1 st02d ir01 rec0 tec0 m1
+ 10002 t0 r0 st02d ir01 rec0 tec0 m1
+ 10102 t1 r1 st02d ir01 rec0 tec0 m1
+ 10880 t1 r1 st02d ir01 rec0 tec0 m2
+ 11180 t1 r1 st00d ir01 rec0 tec0 m2
+ end mode00
+[two frames, two bits of intermission]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    78 t1 r0 st01c ir00 rec0 tec0 m0
+  5178 t1 r1 st02c ir00 rec0 tec0 m0
+  5200 t0 r0 st02c ir00 rec0 tec0 m0
+  5300 t1 r1 st02c ir00 rec0 tec0 m0
+  6078 t1 r1 st02d ir01 rec0 tec0 m1
+  6379 t1 r0 st01d ir01 rec0 tec0 m1
+  9879 t1 r1 st02d ir01 rec0 tec0 m1
+  9899 t0 r1 st02d ir01 rec0 tec0 m1
+  9999 t1 r1 st02d ir01 rec0 tec0 m1
+ 10778 t1 r1 st02d ir01 rec0 tec0 m2
+ 11078 t1 r1 st00d ir01 rec0 tec0 m2
+ end mode00
+[request while a frame is on the bus]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    75 t1 r0 st01c ir00 rec0 tec0 m0
+  1000 t1 r0 st010 ir00 rec0 tec0 m0
+  5175 t1 r1 st020 ir00 rec0 tec0 m0
+  5196 t0 r1 st020 ir00 rec0 tec0 m0
+  5295 t1 r1 st020 ir00 rec0 tec0 m0
+  6074 t1 r1 st020 ir00 rec0 tec0 m1
+  6080 t1 r1 st021 ir01 rec0 tec0 m1
+  6397 t0 r1 st021 ir01 rec0 tec0 m1
+  6696 t1 r1 st021 ir01 rec0 tec0 m1
+  6795 t0 r0 st021 ir01 rec0 tec0 m1
+  6995 t1 r1 st021 ir01 rec0 tec0 m1
+  7097 t0 r0 st021 ir01 rec0 tec0 m1
+  7396 t1 r1 st021 ir01 rec0 tec0 m1
+  7596 t0 r0 st021 ir01 rec0 tec0 m1
+  8096 t1 r1 st021 ir01 rec0 tec0 m1
+  8196 t0 r0 st021 ir01 rec0 tec0 m1
+  8295 t1 r1 st021 ir01 rec0 tec0 m1
+  8495 t0 r0 st021 ir01 rec0 tec0 m1
+  8596 t1 r1 st021 ir01 rec0 tec0 m1
+  8696 t0 r0 st021 ir01 rec0 tec0 m1
+  8795 t1 r1 st021 ir01 rec0 tec0 m1
+  8897 t0 r0 st021 ir01 rec0 tec0 m1
+  8996 t1 r1 st021 ir01 rec0 tec0 m1
+  9396 t0 r0 st021 ir01 rec0 tec0 m1
+  9596 t1 r1 st021 ir01 rec0 tec0 m1
+  9796 t0 r0 st021 ir01 rec0 tec0 m1
+  9996 t1 r1 st021 ir01 rec0 tec0 m1
+ 10196 t0 r0 st021 ir01 rec0 tec0 m1
+ 10296 t1 r1 st021 ir01 rec0 tec0 m1
+ 10874 t1 r1 st021 ir01 rec0 tec8 m1
+ 10880 t1 r1 st025 ir83 rec0 tec8 m1 eccd9
+ 10886 t1 r1 st025 ir01 rec0 tec8 m1
+ 10897 t0 r0 st025 ir01 rec0 tec8 m1
+ 11496 t1 r1 st025 ir01 rec0 tec8 m1
+ 12576 t1 r1 st005 ir01 rec0 tec8 m1
+ end mode00
+[request before a frame, aborted in it]
+     0 t1 r0 st000 ir00 rec0 tec0 m0
+    75 t1 r0 st010 ir00 rec0 tec0 m0
+  2000 t1 r1 st01c ir02 rec0 tec0 m0
+  5176 t1 r1 st02c ir00 rec0 tec0 m0
+  5197 t0 r1 st02c ir00 rec0 tec0 m0
+  5297 t1 r1 st02c ir00 rec0 tec0 m0
+  6075 t1 r1 st02d ir01 rec0 tec0 m1
+  6375 t1 r1 st00d ir01 rec0 tec0 m1
+ end mode00
+[request in a frame]
+     0 t1 r0 st00c ir00 rec0 tec0 m0
+    81 t1 r0 st01c ir00 rec0 tec0 m0
+  1000 t1 r0 st010 ir00 rec0 tec0 m0
+  5181 t1 r1 st020 ir00 rec0 tec0 m0
+  5202 t0 r0 st020 ir00 rec0 tec0 m0
+  5302 t1 r1 st020 ir00 rec0 tec0 m0
+  6080 t1 r1 st020 ir01 rec0 tec0 m1
+  6086 t1 r1 st021 ir01 rec0 tec0 m1
+  6403 t0 r0 st021 ir01 rec0 tec0 m1
+  6701 t1 r1 st021 ir01 rec0 tec0 m1
+  6801 t0 r0 st021 ir01 rec0 tec0 m1
+  7001 t1 r1 st021 ir01 rec0 tec0 m1
+  7102 t0 r0 st021 ir01 rec0 tec0 m1
+  7401 t1 r1 st021 ir01 rec0 tec0 m1
+  7602 t0 r0 st021 ir01 rec0 tec0 m1
+  8102 t1 r1 st021 ir01 rec0 tec0 m1
+  8201 t0 r0 st021 ir01 rec0 tec0 m1
+  8303 t1 r1 st021 ir01 rec0 tec0 m1
+  8501 t0 r0 st021 ir01 rec0 tec0 m1
+  8602 t1 r1 st021 ir01 rec0 tec0 m1
+  8702 t0 r0 st021 ir01 rec0 tec0 m1
+  8801 t1 r1 st021 ir01 rec0 tec0 m1
+  8902 t0 r0 st021 ir01 rec0 tec0 m1
+  9002 t1 r1 st021 ir01 rec0 tec0 m1
+  9402 t0 r0 st021 ir01 rec0 tec0 m1
+  9602 t1 r1 st021 ir01 rec0 tec0 m1
+  9802 t0 r0 st021 ir01 rec0 tec0 m1
+ 10002 t1 r1 st021 ir01 rec0 tec0 m1
+ 10202 t0 r0 st021 ir01 rec0 tec0 m1
+ 10302 t1 r1 st021 ir01 rec0 tec0 m1
+ 10882 t1 r1 st021 ir81 rec0 tec8 m1 eccd9
+ 10888 t1 r1 st021 ir01 rec0 tec8 m1
+ 10902 t0 r0 st021 ir01 rec0 tec8 m1
+ 11501 t1 r1 st021 ir01 rec0 tec8 m1
+ 12602 t0 r0 st021 ir01 rec0 tec8 m1
+ 12901 t1 r1 st021 ir01 rec0 tec8 m1
+ 13003 t0 r0 st021 ir01 rec0 tec8 m1
+ 13203 t1 r1 st021 ir01 rec0 tec8 m1
+ 13302 t0 r0 st021 ir01 rec0 tec8 m1
+ 13601 t1 r1 st021 ir01 rec0 tec8 m1
+ 13801 t0 r0 st021 ir01 rec0 tec8 m1
+ 14302 t1 r1 st021 ir01 rec0 tec8 m1
+ 14401 t0 r0 st021 ir01 rec0 tec8 m1
+ 14502 t1 r1 st021 ir01 rec0 tec8 m1
+ 14703 t0 r0 st021 ir01 rec0 tec8 m1
+ 14802 t1 r1 st021 ir01 rec0 tec8 m1
+ 14901 t0 r0 st021 ir01 rec0 tec8 m1
+ end mode00
+[request as the bus is not yet idle]
+     0 t1 r1 st030 ir00 rec0 tec0 m0
+  1052 t1 r1 st020 ir00 rec0 tec0 m0
+  1074 t0 r0 st020 ir00 rec0 tec0 m0
+  1373 t1 r1 st020 ir00 rec0 tec0 m0
+  1474 t0 r0 st020 ir00 rec0 tec0 m0
+  1673 t1 r1 st020 ir00 rec0 tec0 m0
+  1774 t0 r0 st020 ir00 rec0 tec0 m0
+  2073 t1 r1 st020 ir00 rec0 tec0 m0
+  2273 t0 r0 st020 ir00 rec0 tec0 m0
+  2774 t1 r1 st020 ir00 rec0 tec0 m0
+  2873 t0 r0 st020 ir00 rec0 tec0 m0
+  2974 t1 r1 st020 ir00 rec0 tec0 m0
+  3173 t0 r0 st020 ir00 rec0 tec0 m0
+  3274 t1 r1 st020 ir00 rec0 tec0 m0
+  3373 t0 r0 st020 ir00 rec0 tec0 m0
+  3473 t1 r1 st020 ir00 rec0 tec0 m0
+  3574 t0 r0 st020 ir00 rec0 tec0 m0
+  3673 t1 r1 st020 ir00 rec0 tec0 m0
+ end mode00
+[request as the bus is not yet idle, aborted]
+     0 t1 r1 st030 ir00 rec0 tec0 m0
+   500 t1 r1 st03c ir02 rec0 tec0 m0
+  1053 t1 r1 st00c ir00 rec0 tec0 m0
+ end mode00
+[single shot as the bus is not yet idle]
+     0 t1 r1 st030 ir00 rec0 tec0 m0
+  1083 t1 r1 st020 ir00 rec0 tec0 m0
+  1105 t0 r0 st020 ir00 rec0 tec0 m0
+  1404 t1 r1 st020 ir00 rec0 tec0 m0
+  1505 t0 r0 st020 ir00 rec0 tec0 m0
+  1704 t1 r1 st020 ir00 rec0 tec0 m0
+  1805 t0 r0 st020 ir00 rec0 tec0 m0
+  2104 t1 r1 st020 ir00 rec0 tec0 m0
+  2304 t0 r0 st020 ir00 rec0 tec0 m0
+  2805 t1 r1 st020 ir00 rec0 tec0 m0
+  2904 t0 r0 st020 ir00 rec0 tec0 m0
+  3005 t1 r1 st020 ir00 rec0 tec0 m0
+  3205 t0 r0 st020 ir00 rec0 tec0 m0
+  3305 t1 r1 st020 ir00 rec0 tec0 m0
+  3404 t0 r0 st020 ir00 rec0 tec0 m0
+  3504 t1 r1 st020 ir00 rec0 tec0 m0
+  3605 t0 r0 st020 ir00 rec0 tec0 m0
+  3704 t1 r1 st020 ir00 rec0 tec0 m0
+ end mode00
+from the request to the start of frame, hundredths of a bit: 107 74 80 42 55 42 28 119
+[TEC 255]
+     0 t1 r1 st040 ir20 rec9 tec247 m0
+     0 t1 r1 st060 ir00 rec9 tec247 m0
+     0 t0 r1 st060 ir00 rec9 tec247 m0
+    78 t0 r1 st060 ir80 rec9 tec255 m0 ecc03
+   100 t1 r1 st060 ir00 rec9 tec255 m0
+  1778 t1 r1 st040 ir00 rec9 tec255 m0
+  2579 t1 r1 st060 ir00 rec9 tec255 m0
+  2599 t0 r0 st060 ir00 rec9 tec255 m0
+  2900 t1 r1 st060 ir00 rec9 tec255 m0
+  3000 t0 r0 st060 ir00 rec9 tec255 m0
+  3200 t1 r1 st060 ir00 rec9 tec255 m0
+  3300 t0 r0 st060 ir00 rec9 tec255 m0
+  3601 t1 r1 st060 ir00 rec9 tec255 m0
+  3800 t0 r0 st060 ir00 rec9 tec255 m0
+ end mode01
+[bus off]
+     0 t1 r1 st040 ir20 rec9 tec249 m0
+     0 t1 r1 st060 ir00 rec9 tec249 m0
+     0 t0 r1 st060 ir00 rec9 tec249 m0
+    78 t0 r1 st0d4 ir04 rec0 tec128 m0
+    84 t1 r1 st0d4 ir00 rec0 tec128 m0
+ end mode01
+[bus off, reset mode left]
+     0 t1 r1 st040 ir20 rec9 tec249 m0
+     0 t1 r1 st060 ir00 rec9 tec249 m0
+     0 t0 r1 st060 ir00 rec9 tec249 m0
+    79 t1 r1 st0d4 ir04 rec0 tec128 m0
+  3001 t1 r1 st0f4 ir00 rec0 tec128 m0
+  4078 t1 r1 st0f4 ir00 rec0 tec127 m0
+  5178 t1 r1 st0f4 ir00 rec0 tec126 m0
+  6279 t1 r1 st0f4 ir00 rec0 tec125 m0
+  7378 t1 r1 st0f4 ir00 rec0 tec124 m0
+  8477 t1 r1 st0f4 ir00 rec0 tec123 m0
+  9579 t1 r1 st0f4 ir00 rec0 tec122 m0
+ 10678 t1 r1 st0f4 ir00 rec0 tec121 m0
+ 11777 t1 r1 st0f4 ir00 rec0 tec120 m0
+ 12878 t1 r1 st0f4 ir00 rec0 tec119 m0
+ 13978 t1 r1 st0f4 ir00 rec0 tec118 m0
+ 15079 t1 r1 st0f4 ir00 rec0 tec117 m0
+ 16178 t1 r1 st0f4 ir00 rec0 tec116 m0
+ 17278 t1 r1 st0f4 ir00 rec0 tec115 m0
+ 18379 t1 r1 st0f4 ir00 rec0 tec114 m0
+ 19478 t1 r1 st0f4 ir00 rec0 tec113 m0
+ 20577 t1 r1 st0f4 ir00 rec0 tec112 m0
+ 21679 t1 r1 st0f4 ir00 rec0 tec111 m0
+ 22778 t1 r1 st0f4 ir00 rec0 tec110 m0
+ 23879 t1 r1 st0f4 ir00 rec0 tec109 m0
+ 24978 t1 r1 st0f4 ir00 rec0 tec108 m0
+ 26078 t1 r1 st0f4 ir00 rec0 tec107 m0
+ 27179 t1 r1 st0f4 ir00 rec0 tec106 m0
+ 28278 t1 r1 st0f4 ir00 rec0 tec105 m0
+ 29377 t1 r1 st0f4 ir00 rec0 tec104 m0
+ 30479 t1 r1 st0f4 ir00 rec0 tec103 m0
+ 31578 t1 r1 st0f4 ir00 rec0 tec102 m0
+ 32677 t1 r1 st0f4 ir00 rec0 tec101 m0
+ 33778 t1 r1 st0f4 ir00 rec0 tec100 m0
+ 34878 t1 r1 st0f4 ir00 rec0 tec99 m0
+ 35979 t1 r1 st0f4 ir00 rec0 tec98 m0
+ 37078 t1 r1 st0f4 ir00 rec0 tec97 m0
+ 38177 t1 r1 st0f4 ir00 rec0 tec96 m0
+ 39279 t1 r1 st0f4 ir00 rec0 tec95 m0
+ 40378 t1 r1 st0f4 ir00 rec0 tec94 m0
+ 41477 t1 r1 st0f4 ir00 rec0 tec93 m0
+ 42579 t1 r1 st0f4 ir00 rec0 tec92 m0
+ 43678 t1 r1 st0f4 ir00 rec0 tec91 m0
+ 44779 t1 r1 st0f4 ir00 rec0 tec90 m0
+ 45878 t1 r1 st0f4 ir00 rec0 tec89 m0
+ 46978 t1 r1 st0f4 ir00 rec0 tec88 m0
+ 48079 t1 r1 st0f4 ir00 rec0 tec87 m0
+ 49178 t1 r1 st0f4 ir00 rec0 tec86 m0
+ 50277 t1 r1 st0f4 ir00 rec0 tec85 m0
+ 51379 t1 r1 st0f4 ir00 rec0 tec84 m0
+ 52478 t1 r1 st0f4 ir00 rec0 tec83 m0
+ 53577 t1 r1 st0f4 ir00 rec0 tec82 m0
+ 54678 t1 r1 st0f4 ir00 rec0 tec81 m0
+ 55778 t1 r1 st0f4 ir00 rec0 tec80 m0
+ 56879 t1 r1 st0f4 ir00 rec0 tec79 m0
+ 57978 t1 r1 st0f4 ir00 rec0 tec78 m0
+ 59077 t1 r1 st0f4 ir00 rec0 tec77 m0
+ 60179 t1 r1 st0f4 ir00 rec0 tec76 m0
+ 61278 t1 r1 st0f4 ir00 rec0 tec75 m0
+ 62377 t1 r1 st0f4 ir00 rec0 tec74 m0
+ 63479 t1 r1 st0f4 ir00 rec0 tec73 m0
+ 64578 t1 r1 st0f4 ir00 rec0 tec72 m0
+ 65679 t1 r1 st0f4 ir00 rec0 tec71 m0
+ 66778 t1 r1 st0f4 ir00 rec0 tec70 m0
+ 67878 t1 r1 st0f4 ir00 rec0 tec69 m0
+ 68979 t1 r1 st0f4 ir00 rec0 tec68 m0
+ 70078 t1 r1 st0f4 ir00 rec0 tec67 m0
+ 71177 t1 r1 st0f4 ir00 rec0 tec66 m0
+ 72279 t1 r1 st0f4 ir00 rec0 tec65 m0
+ 73378 t1 r1 st0f4 ir00 rec0 tec64 m0
+ 74477 t1 r1 st0f4 ir00 rec0 tec63 m0
+ 75578 t1 r1 st0f4 ir00 rec0 tec62 m0
+ 76678 t1 r1 st0f4 ir00 rec0 tec61 m0
+ 77779 t1 r1 st0f4 ir00 rec0 tec60 m0
+ 78878 t1 r1 st0f4 ir00 rec0 tec59 m0
+ 79977 t1 r1 st0f4 ir00 rec0 tec58 m0
+ 81079 t1 r1 st0f4 ir00 rec0 tec57 m0
+ 82178 t1 r1 st0f4 ir00 rec0 tec56 m0
+ 83277 t1 r1 st0f4 ir00 rec0 tec55 m0
+ 84378 t1 r1 st0f4 ir00 rec0 tec54 m0
+ 85478 t1 r1 st0f4 ir00 rec0 tec53 m0
+ 86579 t1 r1 st0f4 ir00 rec0 tec52 m0
+ 87678 t1 r1 st0f4 ir00 rec0 tec51 m0
+ 88778 t1 r1 st0f4 ir00 rec0 tec50 m0
+ 89879 t1 r1 st0f4 ir00 rec0 tec49 m0
+ 90978 t1 r1 st0f4 ir00 rec0 tec48 m0
+ 92077 t1 r1 st0f4 ir00 rec0 tec47 m0
+ 93179 t1 r1 st0f4 ir00 rec0 tec46 m0
+ 94278 t1 r1 st0f4 ir00 rec0 tec45 m0
+ 95379 t1 r1 st0f4 ir00 rec0 tec44 m0
+ 96478 t1 r1 st0f4 ir00 rec0 tec43 m0
+ 97578 t1 r1 st0f4 ir00 rec0 tec42 m0
+ 98679 t1 r1 st0f4 ir00 rec0 tec41 m0
+ 99778 t1 r1 st0f4 ir00 rec0 tec40 m0
+100877 t1 r1 st0f4 ir00 rec0 tec39 m0
+101979 t1 r1 st0f4 ir00 rec0 tec38 m0
+103078 t1 r1 st0f4 ir00 rec0 tec37 m0
+104177 t1 r1 st0f4 ir00 rec0 tec36 m0
+105278 t1 r1 st0f4 ir00 rec0 tec35 m0
+106378 t1 r1 st0f4 ir00 rec0 tec34 m0
+107479 t1 r1 st0f4 ir00 rec0 tec33 m0
+108578 t1 r1 st0f4 ir00 rec0 tec32 m0
+109677 t1 r1 st0f4 ir00 rec0 tec31 m0
+110779 t1 r1 st0f4 ir00 rec0 tec30 m0
+111878 t1 r1 st0f4 ir00 rec0 tec29 m0
+112977 t1 r1 st0f4 ir00 rec0 tec28 m0
+114079 t1 r1 st0f4 ir00 rec0 tec27 m0
+115178 t1 r1 st0f4 ir00 rec0 tec26 m0
+116279 t1 r1 st0f4 ir00 rec0 tec25 m0
+117378 t1 r1 st0f4 ir00 rec0 tec24 m0
+118478 t1 r1 st0f4 ir00 rec0 tec23 m0
+119579 t1 r1 st0f4 ir00 rec0 tec22 m0
+120678 t1 r1 st0f4 ir00 rec0 tec21 m0
+121777 t1 r1 st0f4 ir00 rec0 tec20 m0
+122879 t1 r1 st0f4 ir00 rec0 tec19 m0
+123978 t1 r1 st0f4 ir00 rec0 tec18 m0
+125077 t1 r1 st0f4 ir00 rec0 tec17 m0
+126178 t1 r1 st0f4 ir00 rec0 tec16 m0
+127278 t1 r1 st0f4 ir00 rec0 tec15 m0
+128379 t1 r1 st0f4 ir00 rec0 tec14 m0
+129478 t1 r1 st0f4 ir00 rec0 tec13 m0
+130577 t1 r1 st0f4 ir00 rec0 tec12 m0
+131679 t1 r1 st0f4 ir00 rec0 tec11 m0
+132778 t1 r1 st0f4 ir00 rec0 tec10 m0
+133877 t1 r1 st0f4 ir00 rec0 tec9 m0
+134979 t1 r1 st0f4 ir00 rec0 tec8 m0
+136078 t1 r1 st0f4 ir00 rec0 tec7 m0
+137179 t1 r1 st0f4 ir00 rec0 tec6 m0
+138278 t1 r1 st0f4 ir00 rec0 tec5 m0
+139378 t1 r1 st0f4 ir00 rec0 tec4 m0
+140479 t1 r1 st0f4 ir00 rec0 tec3 m0
+141578 t1 r1 st0f4 ir00 rec0 tec2 m0
+142677 t1 r1 st0f4 ir00 rec0 tec1 m0
+143779 t1 r1 st034 ir04 rec0 tec0 m0
+144878 t1 r1 st004 ir00 rec0 tec0 m0
+ end mode00
+[bus off, left at once]
+     0 t1 r1 st040 ir20 rec9 tec249 m0
+     0 t1 r1 st060 ir00 rec9 tec249 m0
+     0 t0 r1 st060 ir00 rec9 tec249 m0
+    77 t0 r1 st060 ir00 rec9 tec128 m0
+    83 t1 r1 st0d4 ir04 rec0 tec128 m0
+   201 t1 r1 st0f4 ir00 rec0 tec128 m0
+  1278 t1 r1 st0f4 ir00 rec0 tec127 m0
+  2377 t1 r1 st0f4 ir00 rec0 tec126 m0
+  3478 t1 r1 st0f4 ir00 rec0 tec125 m0
+  4578 t1 r1 st0f4 ir00 rec0 tec124 m0
+  5677 t1 r1 st0f4 ir00 rec0 tec123 m0
+  6778 t1 r1 st0f4 ir00 rec0 tec122 m0
+  7877 t1 r1 st0f4 ir00 rec0 tec121 m0
+  8979 t1 r1 st0f4 ir00 rec0 tec120 m0
+ 10078 t1 r1 st0f4 ir00 rec0 tec119 m0
+ 11177 t1 r1 st0f4 ir00 rec0 tec118 m0
+ 12279 t1 r1 st0f4 ir00 rec0 tec117 m0
+ 13378 t1 r1 st0f4 ir00 rec0 tec116 m0
+ 14477 t1 r1 st0f4 ir00 rec0 tec115 m0
+ 15578 t1 r1 st0f4 ir00 rec0 tec114 m0
+ 16678 t1 r1 st0f4 ir00 rec0 tec113 m0
+ 17779 t1 r1 st0f4 ir00 rec0 tec112 m0
+ 18878 t1 r1 st0f4 ir00 rec0 tec111 m0
+ 19977 t1 r1 st0f4 ir00 rec0 tec110 m0
+ 21079 t1 r1 st0f4 ir00 rec0 tec109 m0
+ 22178 t1 r1 st0f4 ir00 rec0 tec108 m0
+ 23277 t1 r1 st0f4 ir00 rec0 tec107 m0
+ 24378 t1 r1 st0f4 ir00 rec0 tec106 m0
+ 25478 t1 r1 st0f4 ir00 rec0 tec105 m0
+ 26579 t1 r1 st0f4 ir00 rec0 tec104 m0
+ 27678 t1 r1 st0f4 ir00 rec0 tec103 m0
+ 28777 t1 r1 st0f4 ir00 rec0 tec102 m0
+ 29879 t1 r1 st0f4 ir00 rec0 tec101 m0
+ 30978 t1 r1 st0f4 ir00 rec0 tec100 m0
+ 32077 t1 r1 st0f4 ir00 rec0 tec99 m0
+ 33178 t1 r1 st0f4 ir00 rec0 tec98 m0
+ 34278 t1 r1 st0f4 ir00 rec0 tec97 m0
+ 35377 t1 r1 st0f4 ir00 rec0 tec96 m0
+ 36478 t1 r1 st0f4 ir00 rec0 tec95 m0
+ 37578 t1 r1 st0f4 ir00 rec0 tec94 m0
+ 38679 t1 r1 st0f4 ir00 rec0 tec93 m0
+ 39778 t1 r1 st0f4 ir00 rec0 tec92 m0
+ 40877 t1 r1 st0f4 ir00 rec0 tec91 m0
+ 41979 t1 r1 st0f4 ir00 rec0 tec90 m0
+ 43078 t1 r1 st0f4 ir00 rec0 tec89 m0
+ 44177 t1 r1 st0f4 ir00 rec0 tec88 m0
+ 45278 t1 r1 st0f4 ir00 rec0 tec87 m0
+ 46378 t1 r1 st0f4 ir00 rec0 tec86 m0
+ 47479 t1 r1 st0f4 ir00 rec0 tec85 m0
+ 48578 t1 r1 st0f4 ir00 rec0 tec84 m0
+ 49677 t1 r1 st0f4 ir00 rec0 tec83 m0
+ 50779 t1 r1 st0f4 ir00 rec0 tec82 m0
+ 51878 t1 r1 st0f4 ir00 rec0 tec81 m0
+ 52977 t1 r1 st0f4 ir00 rec0 tec80 m0
+ 54078 t1 r1 st0f4 ir00 rec0 tec79 m0
+ 55178 t1 r1 st0f4 ir00 rec0 tec78 m0
+ 56277 t1 r1 st0f4 ir00 rec0 tec77 m0
+ 57378 t1 r1 st0f4 ir00 rec0 tec76 m0
+ 58477 t1 r1 st0f4 ir00 rec0 tec75 m0
+ 59579 t1 r1 st0f4 ir00 rec0 tec74 m0
+ 60678 t1 r1 st0f4 ir00 rec0 tec73 m0
+ 61777 t1 r1 st0f4 ir00 rec0 tec72 m0
+ 62879 t1 r1 st0f4 ir00 rec0 tec71 m0
+ 63978 t1 r1 st0f4 ir00 rec0 tec70 m0
+ 65077 t1 r1 st0f4 ir00 rec0 tec69 m0
+ 66178 t1 r1 st0f4 ir00 rec0 tec68 m0
+ 67278 t1 r1 st0f4 ir00 rec0 tec67 m0
+ 68379 t1 r1 st0f4 ir00 rec0 tec66 m0
+ 69478 t1 r1 st0f4 ir00 rec0 tec65 m0
+ 70577 t1 r1 st0f4 ir00 rec0 tec64 m0
+ 71679 t1 r1 st0f4 ir00 rec0 tec63 m0
+ 72778 t1 r1 st0f4 ir00 rec0 tec62 m0
+ 73877 t1 r1 st0f4 ir00 rec0 tec61 m0
+ 74978 t1 r1 st0f4 ir00 rec0 tec60 m0
+ 76078 t1 r1 st0f4 ir00 rec0 tec59 m0
+ 77177 t1 r1 st0f4 ir00 rec0 tec58 m0
+ 78278 t1 r1 st0f4 ir00 rec0 tec57 m0
+ 79377 t1 r1 st0f4 ir00 rec0 tec56 m0
+ 80479 t1 r1 st0f4 ir00 rec0 tec55 m0
+ 81578 t1 r1 st0f4 ir00 rec0 tec54 m0
+ 82677 t1 r1 st0f4 ir00 rec0 tec53 m0
+ 83779 t1 r1 st0f4 ir00 rec0 tec52 m0
+ 84878 t1 r1 st0f4 ir00 rec0 tec51 m0
+ 85977 t1 r1 st0f4 ir00 rec0 tec50 m0
+ 87078 t1 r1 st0f4 ir00 rec0 tec49 m0
+ 88178 t1 r1 st0f4 ir00 rec0 tec48 m0
+ 89279 t1 r1 st0f4 ir00 rec0 tec47 m0
+ 90378 t1 r1 st0f4 ir00 rec0 tec46 m0
+ 91477 t1 r1 st0f4 ir00 rec0 tec45 m0
+ 92579 t1 r1 st0f4 ir00 rec0 tec44 m0
+ 93678 t1 r1 st0f4 ir00 rec0 tec43 m0
+ 94777 t1 r1 st0f4 ir00 rec0 tec42 m0
+ 95878 t1 r1 st0f4 ir00 rec0 tec41 m0
+ 96978 t1 r1 st0f4 ir00 rec0 tec40 m0
+ 98079 t1 r1 st0f4 ir00 rec0 tec39 m0
+ 99178 t1 r1 st0f4 ir00 rec0 tec38 m0
+100277 t1 r1 st0f4 ir00 rec0 tec37 m0
+101379 t1 r1 st0f4 ir00 rec0 tec36 m0
+102478 t1 r1 st0f4 ir00 rec0 tec35 m0
+103577 t1 r1 st0f4 ir00 rec0 tec34 m0
+104678 t1 r1 st0f4 ir00 rec0 tec33 m0
+105778 t1 r1 st0f4 ir00 rec0 tec32 m0
+106877 t1 r1 st0f4 ir00 rec0 tec31 m0
+107978 t1 r1 st0f4 ir00 rec0 tec30 m0
+109078 t1 r1 st0f4 ir00 rec0 tec29 m0
+110179 t1 r1 st0f4 ir00 rec0 tec28 m0
+111278 t1 r1 st0f4 ir00 rec0 tec27 m0
+112377 t1 r1 st0f4 ir00 rec0 tec26 m0
+113479 t1 r1 st0f4 ir00 rec0 tec25 m0
+114578 t1 r1 st0f4 ir00 rec0 tec24 m0
+115677 t1 r1 st0f4 ir00 rec0 tec23 m0
+116778 t1 r1 st0f4 ir00 rec0 tec22 m0
+117878 t1 r1 st0f4 ir00 rec0 tec21 m0
+118979 t1 r1 st0f4 ir00 rec0 tec20 m0
+120078 t1 r1 st0f4 ir00 rec0 tec19 m0
+121177 t1 r1 st0f4 ir00 rec0 tec18 m0
+122279 t1 r1 st0f4 ir00 rec0 tec17 m0
+123378 t1 r1 st0f4 ir00 rec0 tec16 m0
+124477 t1 r1 st0f4 ir00 rec0 tec15 m0
+125578 t1 r1 st0f4 ir00 rec0 tec14 m0
+126678 t1 r1 st0f4 ir00 rec0 tec13 m0
+127777 t1 r1 st0f4 ir00 rec0 tec12 m0
+128878 t1 r1 st0f4 ir00 rec0 tec11 m0
+129977 t1 r1 st0f4 ir00 rec0 tec10 m0
+131079 t1 r1 st0f4 ir00 rec0 tec9 m0
+132178 t1 r1 st0f4 ir00 rec0 tec8 m0
+133277 t1 r1 st0f4 ir00 rec0 tec7 m0
+134379 t1 r1 st0f4 ir00 rec0 tec6 m0
+135478 t1 r1 st0f4 ir00 rec0 tec5 m0
+136577 t1 r1 st0f4 ir00 rec0 tec4 m0
+137678 t1 r1 st0f4 ir00 rec0 tec3 m0
+138778 t1 r1 st0f4 ir00 rec0 tec2 m0
+139879 t1 r1 st0f4 ir00 rec0 tec1 m0
+140978 t1 r1 st034 ir04 rec0 tec0 m0
+142079 t1 r1 st004 ir00 rec0 tec0 m0
+ end mode00
+after bus off: 0 0 4 0 ff 0 9f 16 0 0 0 0 3 60 0 0 2 64 20 ab cd 40 64 50 12 34 56 8 20 0 0 280
+[a request after bus off]
+     0 t1 r1 st000 ir00 rec0 tec0 m0
+     0 t1 r1 st020 ir00 rec0 tec0 m0
+     0 t0 r1 st020 ir00 rec0 tec0 m0
+    78 t0 r1 st020 ir80 rec0 tec8 m0 ecc03
+   698 t1 r1 st020 ir00 rec0 tec8 m0
+  1799 t0 r0 st020 ir00 rec0 tec8 m0
+  2098 t1 r1 st020 ir00 rec0 tec8 m0
+  2198 t0 r0 st020 ir00 rec0 tec8 m0
+  2399 t1 r1 st020 ir00 rec0 tec8 m0
+  2499 t0 r0 st020 ir00 rec0 tec8 m0
+  2798 t1 r1 st020 ir00 rec0 tec8 m0
+  2998 t0 r0 st020 ir00 rec0 tec8 m0
+  3498 t1 r1 st020 ir00 rec0 tec8 m0
+  3598 t0 r0 st020 ir00 rec0 tec8 m0
+  3698 t1 r1 st020 ir00 rec0 tec8 m0
+  3899 t0 r0 st020 ir00 rec0 tec8 m0
+  3999 t1 r1 st020 ir00 rec0 tec8 m0
+ end mode00
+[TEC 255 written]
+     0 t1 r1 st0fc ir00 rec0 tec128 m0
+  1089 t1 r1 st0fc ir00 rec0 tec127 m0
+  2188 t1 r1 st0fc ir00 rec0 tec126 m0
+  3289 t1 r1 st0fc ir00 rec0 tec125 m0
+  4388 t1 r1 st0fc ir00 rec0 tec124 m0
+  5489 t1 r1 st0fc ir00 rec0 tec123 m0
+ end mode00
+[TEC 20 and REC 130 written]
+     0 t1 r1 st07c ir20 rec130 tec20 m0
+  1062 t1 r1 st04c ir00 rec130 tec19 m0
+ end mode00
+[TEC 255 written, a dominant bit]
+     0 t1 r1 st0fc ir00 rec0 tec128 m0
+  1060 t1 r1 st0fc ir00 rec0 tec127 m0
+  2160 t1 r1 st0fc ir00 rec0 tec126 m0
+  4169 t1 r1 st0fc ir00 rec0 tec125 m0
+  5270 t1 r1 st0fc ir00 rec0 tec124 m0
+  6370 t1 r1 st0fc ir00 rec0 tec123 m0
+  7471 t1 r1 st0fc ir00 rec0 tec122 m0
+ end mode00
+frame 0: messages 1 status d interrupts 3
+frame 1: messages 2 status d interrupts 3
+frame 2: messages 3 status d interrupts 3
+frame 3: messages 4 status d interrupts 3
+frame 4: messages 5 status d interrupts 3
+frame 5: messages 6 status f interrupts b
+frame 6: messages 7 status f interrupts b
+frame 7: messages 8 status f interrupts b
+read 0: status f messages 8 buffer 8 20 0 ab cd 0 ff 55 12 34 56 8 20
+read 1: status f messages 7 buffer 8 20 20 ab cd 0 ff 55 12 34 56 8 20
+read 2: status f messages 6 buffer 8 20 40 ab cd 0 ff 55 12 34 56 8 20
+read 3: status f messages 5 buffer 8 20 60 ab cd 0 ff 55 12 34 56 8 20
+read 4: status f messages 4 buffer 8 20 80 ab cd 0 ff 55 12 34 56 8 20
+read 5: status 10f messages 3 buffer 8 20 a0 ab cd 0 ff 55 12 8 20 0 ab
+read 6: status 10f messages 2 buffer 8 20 0 ab cd 0 ff 55 12 34 56 8 20
+read 7: status 10f messages 1 buffer 8 20 0 ab cd 0 ff 55 12 34 56 8 20
+then: status e interrupts 0
+overrun cleared: status c interrupts 0
+one message: 4 0 d 3 ff 0 9f 16 0 0 0 0 0 60 0 0 1 2a a0 ab cd 0 ff 55 12 34 56 8 20 1 0 280
+reset mode with a message: 5 0 c 0 ff 0 9f 16 0 0 0 0 0 60 0 0 0 0 0 0 ff ff ff ff 0 0 0 0 0 0 0 280
+operating again: 4 0 c 0 ff 0 9f 16 0 0 0 0 0 60 0 0 1 2a a0 ab cd 0 ff 55 12 34 56 8 20 0 0 280
+done

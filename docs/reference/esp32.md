@@ -35,8 +35,9 @@ repository.
   are reported as WS2812 bits, which is how a NeoPixel reads them) and receivers (recording a pin's levels as
   symbols), SPI2 and SPI3 as masters (each transaction takes its time at SPI_CLOCK's rate, and its chip selects, clock, and one, two, or four data lines are on their pins as measured, `tools/measurements/s3_spi`) and as full-duplex slaves, I2C0 and I2C1 as masters (the command list, the
   FIFOs, and the bus time from the SCL timing registers), I2S0 and I2S1 as masters (standard, TDM, and PDM modes, with
-  PCM samples on the memory side, and their lines and master clock on the pins), TWAI (CAN 2.0 at the frame level: bit-rate timing, acknowledgment, error counters,
-  bus-off, and the acceptance filter), the LCD and camera controller (i80 transactions, RGB frames, and camera
+  PCM samples on the memory side, and their lines and master clock on the pins), TWAI (CAN 2.0 bit by bit on its TX and RX signals: synchronization, stuff bits, arbitration, acknowledgment, error
+  and overload flags, error counters, bus-off, the acceptance filter, and the 64-byte receive buffer, as measured on a XIAO ESP32C3 and
+  an ESP32-C6, `tools/measurements/can_lines`), the LCD and camera controller (i80 transactions, RGB frames, and camera
   frames through DMA), the SD/MMC host with its internal DMA (`SdCard` is the card), the LED PWM controller
   (`Ledc.Output` gives the frequency and duty cycle on a pin), the sigma-delta modulator (bits on its pins, at the chip's density), the two motor control PWM
   units (timers with synchronization, comparators, generators, dead time, the carrier, the fault handler, and
@@ -87,8 +88,7 @@ repository.
   on GPIO1 and RX on GPIO2 (`SerialTransmitted`, `SendSerial`; what the board sends takes its time at the baud
   rate, and what it is sent arrives at once), I2S frames on the pin an I2S
   controller's data output is routed to and samples for a microphone on its data input (`AudioFrameSent`,
-  `AudioInput`), a transaction from an external SPI master (`SpiSlaveExchange`), CAN frames (`CanFrameSent`,
-  `SendCanFrame`, `CanNodes`), the LCD controller's output and a camera's frames (`LcdTransaction`, `LcdFrameSent`,
+  `AudioInput`), a transaction from an external SPI master (`SpiSlaveExchange`), the LCD controller's output and a camera's frames (`LcdTransaction`, `LcdFrameSent`,
   `SendCameraFrame`), microSD cards on the SD/MMC host (`InsertSdCard`) or on the SPI bus (`AttachSpiSdCard`), the
   MAX17048 fuel gauge
   (`Battery`), the USB port, and the CIRCUITPY drive in flash (`OpenFatPartition`), which can be prepared before
@@ -203,7 +203,7 @@ second-stage bootloader from flash at 0x1000, which reads the partition table at
   (`ClassicSpi`), I2C0 and I2C1 as masters and slaves (the S3's `I2c` in the classic layout, `I2c.ForEsp32`), the RMT's
   eight channels, sending with a carrier or receiving (`OlderRmt.ForEsp32`, which reports each frame sent as WS2812
   bits), the pulse counter's eight units (`ClassicPcnt`), the two motor control PWM units (`Mcpwm.ForEsp32`), and TWAI
-  (`Twai`, in whole frames). Pads carry, through the GPIO matrix or their IO_MUX functions, the UARTs', I2C's, SPI2's
+  (`Twai`, bit by bit). Pads carry, through the GPIO matrix or their IO_MUX functions, the UARTs', I2C's, SPI2's
   and SPI3's, and I2S's lines, the RMT's symbols, carrier, and idle level, and LEDC's and MCPWM's PWM waves, each edge
   at its own time, and the UARTs, I2C, SPI, I2S, and the RMT read their inputs from the pads, and GPIO_PINn's PAD_DRIVER
   makes a pad open drain. The flash is busy for a data sheet's typical erase and program times. The Wi-Fi MAC, the radio
@@ -318,7 +318,7 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   random number generator (`Esp32C3Syscon`). AES, SHA, RSA, HMAC, and the digital
   signature work, the first three in the times measured on a XIAO ESP32C3 (`Esp32C3EngineTimes`,
   tools/measurements/c3_c6_engine_times). A peripheral whose clock is off or whose reset is held in SYSTEM's registers
-  acts as the XIAO's (`ModuleGates`, tools/measurements/c3_c6_clock_gates). Blocks not listed, among them I2S, TWAI,
+  acts as the XIAO's (`ModuleGates`, tools/measurements/c3_c6_clock_gates). The CAN controller is the S3's `Twai`. Blocks not listed, among them I2S,
   UHCI, and Assist Debug, are register memory. The Wi-Fi MAC and the radio front end answer only what ESP-IDF waits for
   during start-up, as the ESP32-S3's do; `WifiBridge` and `BluetoothBridge` stand in for the radio.
 - Student peripherals: the GPIO matrix with the C3's fields (`GpioMatrixLayout.Esp32C3`: a 5-bit pin field, constants
@@ -394,8 +394,8 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   low-power blocks (`Esp32C6LowPower`: the reset cause in LP_CLKRST, software resets through LP_AON, the RTC timer, the
   RTC watchdog, the random number generator, and the PMU's signals between the cores). AES, SHA, RSA, ECC,
   HMAC, and the digital signature work, the first four in the times measured on an ESP32-C6 (`Esp32C6EngineTimes`), and
-  the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). Blocks not listed, among them I2S,
-  TWAI, PARL_IO, the LP UART and LP I2C, the radios, and Assist Debug, are register memory.
+  the PCR's clocks and resets act on the peripherals as on the board (`ModuleGates`). The two CAN controllers are the S3's `Twai`. Blocks not listed, among them I2S,
+  PARL_IO, the LP UART and LP I2C, the radios, and Assist Debug, are register memory.
 - Student peripherals: the GPIO matrix with the C6's fields (`GpioMatrixLayout.Esp32C6`: the S3's 6-bit pin field and
   constants, an 8-bit output signal with SIG_GPIO_OUT_IDX 128; TRM chapter 7); LEDC (chapter 35, `LedcLayout.Esp32C6`:
   six channels, 20-bit resolution, LEDC_CONF at 0x1F0, the clock selected in PCR_LEDC_SCLK_CONF, and fades through

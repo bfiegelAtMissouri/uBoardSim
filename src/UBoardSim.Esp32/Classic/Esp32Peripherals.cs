@@ -53,7 +53,7 @@ public sealed class Esp32Peripherals
     public readonly ClassicPcnt Pcnt = new();
     /// <summary>MCPWM0 and MCPWM1.</summary>
     public readonly Mcpwm[] Mcpwm = [Peripherals.Mcpwm.ForEsp32(0), Peripherals.Mcpwm.ForEsp32(1)];
-    public readonly Twai Twai = new() { IsClassic = true };
+    public readonly Twai Twai = new(TwaiLayout.Esp32);
     /// <summary>SPI2 (HSPI) and SPI3 (VSPI).</summary>
     public readonly ClassicSpi[] Spi = [new(), new()];
     public readonly ClassicFrontEnd FrontEnd = new();
@@ -226,10 +226,10 @@ public sealed class Esp32Peripherals
     }
 
     /// <summary>GPIO matrix signals (ESP-IDF soc/esp32/include/soc/gpio_sig_map.h) of the UARTs' TXD and RXD, the I2C
-    /// controllers' SCL and SDA, the TWAI controller's TX, and the RMT channels. A UART's RTS and CTS have the number after its TXD's
+    /// controllers' SCL and SDA, the TWAI controller's RX and TX (then BUS_OFF_ON), and the RMT channels. A UART's RTS and CTS have the number after its TXD's
     /// and RXD's, and UART0's DTR and DSR the one after that.</summary>
     public const int SignalU0Txd = 14, SignalU1Txd = 17, SignalU2Txd = 198, SignalI2c0Scl = 29, SignalI2c0Sda = 30,
-        SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalTwaiTx = 123, SignalRmt0 = OlderRmt.TxSignal0;
+        SignalI2c1Scl = 95, SignalI2c1Sda = 96, SignalTwaiRx = 94, SignalTwaiTx = 123, SignalRmt0 = OlderRmt.TxSignal0;
 
     /// <summary>The I2S transmitters' BCK and WS as a master, and their serial data (I2SnO_DATA_OUT23).</summary>
     public const int SignalI2s0Bck = 23, SignalI2s0Ws = 25, SignalI2s0Data = 163, SignalI2s1Bck = 24, SignalI2s1Ws = 26, SignalI2s1Data = 189;
@@ -298,7 +298,12 @@ public sealed class Esp32Peripherals
         I2s0.AudioPllHz = I2s1.AudioPllHz = () => 1u << 24 == (Rtc.Read(0x30) & 3u << 23) ? Analog.AudioPllHz : 0;
         I2s0.Connect(Gpio, new(SignalI2s0Bck, SignalI2s0Ws, SignalI2s0Data, 27, 28, 155), () => ApbHz);
         I2s1.Connect(Gpio, new(SignalI2s1Bck, SignalI2s1Ws, SignalI2s1Data, 164, 165, 181), () => ApbHz);
-        Gpio.ConnectSignal(SignalTwaiTx, () => true);
+        Gpio.ConnectSignal(SignalTwaiTx, () => Twai.TxLevel);
+        Gpio.ConnectSignal(SignalTwaiTx + 1, () => Twai.OnBus);
+        Twai.RxLine = () => Gpio.SignalInput(SignalTwaiRx) ?? true;
+        Twai.TxWatched = () => Gpio.Watched(SignalTwaiTx);
+        Twai.TxChanged = age => Gpio.Report(SignalTwaiTx, age);
+        Gpio.ListenOn(SignalTwaiRx, _ => Twai.FollowLine(Gpio.EdgeAge), unrouted: true);
         for (int n = 0; 8 > n; ++n)
         {
             int channel = n;
