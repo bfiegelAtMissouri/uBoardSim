@@ -223,9 +223,10 @@ public sealed class Esp32C6Peripherals
         GdmaClients = new(Spi2, Sha, Aes, times.Copy);
         LowPower = lowPower ?? new Esp32C6LowPower();
         InterruptPriority = new Esp32C6InterruptPriority(Interrupts);
-        Adc = new((unit, channel) => 1 == unit && 7 > channel ? channel : -1)
+        Adc = new(AdcStreamLayout.Esp32C6, AdcCalibration.Esp32C6, (unit, channel) => 1 == unit && 7 > channel ? channel : -1)
         {
             ClockPeriod = AdcClockPeriod, FixedTime = Esp32C6EngineTimes.Conversion, TemperatureDac = () => AnalogMaster.AnalogRegister(0x69, 6),
+            PinVolts = gpio => Gpio.Level(gpio) ? 3.3 : 0,
         };
         ledcClock = new ReclockedDevice(Ledc, ClockDomain.Pll80);
         pwmClock = new ReclockedDevice(Mcpwm, ClockDomain.Pll80);
@@ -409,6 +410,7 @@ public sealed class Esp32C6Peripherals
         var efuse = new Efuse(mac);
         efuse.SetFactoryWord(1, 1, (uint)(mac[0] << 8 | mac[1]));
         efuse.SetFactoryWord(1, 3, 1u << 18 | 3u << 27);
+        AdcCalibration.Esp32C6.Burn(efuse);
         return efuse;
     }
 

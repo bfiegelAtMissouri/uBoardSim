@@ -136,116 +136,71 @@ public static class Esp32S2SarAdc
 }
 
 /// <summary>
-/// The SAR ADCs' digital controller (APB_SARADC; ESP-IDF soc/esp32s3/include/soc/apb_saradc_reg.h), which ESP-IDF's
-/// continuous-mode driver uses. While CTRL2 TIMER_EN is set, a conversion falls due every 2 TIMER_TARGET cycles of the
-/// controller clock (the source over CLKM_DIV_NUM + CLKM_DIV_B / CLKM_DIV_A + 1; CLK_SEL 2 is the 80 MHz APB clock,
-/// 1 is taken as 240 MHz). Each conversion takes the next item of a unit's pattern table (6 bits: the attenuation in
-/// bits 0 and 1, the channel in bits 2 to 5): unit 1 or 2 alone (WORK_MODE 0, SAR_SEL), both at once (1), or the two
-/// in turn (2). With DMA_CONF APB_ADC_TRANS set, each result goes to the GDMA IN channel bound to the ADC (trigger
-/// 8) as 4 bytes (the code in bits 0 to 11, the channel in bits 13 to 16, the unit in bit 17), with an EOF every
-/// APB_ADC_EOF_NUM conversions. Codes are those <see cref="SarAdc.Code"/> gives for the pin's voltage. The filters
-/// and the threshold monitors are not modeled.
+/// The SAR ADCs' digital controller of the ESP32-S3 (APB_SARADC; ESP-IDF soc/esp32s3/include/soc/apb_saradc_reg.h): <see cref="AdcStream"/>
+/// on the controller clock, which is the source over CLKM_DIV_NUM + CLKM_DIV_B / CLKM_DIV_A + 1 (CLK_SEL 2 is the 80 MHz APB clock,
+/// 1 is taken as 240 MHz). Codes are those <see cref="SarAdc.Code"/> gives for the pin's voltage.
 /// </summary>
 public sealed class DigitalAdc : EspDevice
 {
-    const uint Control = 0x00, Control2 = 0x04, FilterControl1 = 0x08, PatternTable1 = 0x18, PatternTable2 = 0x28, DmaConf = 0x6C, ClockConf = 0x70;
+    const uint FilterControl1 = 0x08, InterruptEnable = 0x5C, InterruptRaw = 0x60, InterruptStatus = 0x64, InterruptClear = 0x68, ClockConf = 0x70;
 
     readonly RegRam registers = new();
-    readonly int[] pointer = new int[2];
-    double owed;
-    bool nextUnit2;
+
+    public DigitalAdc() => Stream = new(registers, AdcStreamLayout.Esp32S3)
+    {
+        ClockPeriod = ClockPeriod,
+        Code = (unit, channel, attenuation) => SarAdc.Code(PinVolts(channel + (0 == unit ? 1 : 11)), attenuation, 1 == unit),
+    };
+
+    public AdcStream Stream { get; }
 
     /// <summary>The voltage on a GPIO.</summary>
     public Func<int, double> PinVolts { get; set; } = _ => 0;
-
-    /// <summary>Hands conversion results to the bound GDMA IN channel, with the EOF interval in bytes.</summary>
-    public Action<byte[], int>? PushDma { get; set; }
 
     public override ClockDomain? Clock => ClockDomain.Apb;
 
     protected override void Clear()
     {
         registers.ModuleReset();
-        Array.Clear(pointer);
-        (owed, nextUnit2) = (0, false);
+        Stream.Clear();
     }
 
-    bool Running => 0 != (registers.Read(Control2) & (1u << 24)) && 0 != (registers.Read(DmaConf) & (1u << 31));
-
-    /// <summary>Conversions a second.</summary>
-    public double SampleRate
+    double ClockPeriod()
     {
-        get
-        {
-            uint clock = registers.Read(ClockConf);
-            double source = ((clock >> 21) & 3) switch { 2 => 80_000_000, 1 => 240_000_000, _ => 0 };
-            uint a = (clock >> 14) & 0x3F, b = (clock >> 8) & 0x3F;
-            double divider = (clock & 0xFF) + (0 == a ? 0 : (double)b / a) + 1;
-            uint target = (registers.Read(Control2) >> 12) & 0xFFF;
-            return 0 == target ? 0 : source / divider / 2 / target;
-        }
+        uint clock = registers.Read(ClockConf), a = clock >> 14 & 0x3F, b = clock >> 8 & 0x3F;
+        double divider = (clock & 0xFF) + (0 == a ? 0 : (double)b / a) + 1;
+        return (clock >> 21 & 3) switch { 2 => divider, 1 => divider / 3, _ => 0 };
     }
 
-    public override ulong? NextDeadline => Running && 0 < SampleRate ? (ulong)Math.Ceiling(80_000_000 / SampleRate) : null;
+    public override ulong? NextDeadline => Stream.NextDeadline;
 
-    public override uint Read(uint offset) => 0x3FC == offset ? 0x0210_1180 : registers.Read(offset);
+    public override void Tick(ulong ticks) => Stream.Tick(ticks);
+
+    uint RaisedInterrupts => registers.Read(InterruptRaw) & registers.Read(InterruptEnable);
+
+    public override ulong InterruptSources => 0 != RaisedInterrupts ? 1ul : 0ul;
+
+    public override uint Read(uint offset) => offset switch
+    {
+        0x3FC => 0x0210_1180,
+        InterruptStatus => RaisedInterrupts,
+        _ => registers.Read(offset),
+    };
 
     public override WriteEffect Write(uint offset, uint value)
     {
-        registers.Write(offset, FilterControl1 == offset ? value & 0xFC00_0000 : value);
-        if (Control == offset)
+        switch (offset)
         {
-            // SARn_PATT_P_CLEAR (bits 23 and 24) restart the pattern tables.
-            if (0 != (value & (1u << 23))) pointer[0] = 0;
-            if (0 != (value & (1u << 24))) pointer[1] = 0;
+            case InterruptClear:
+                registers.Set(InterruptRaw, registers.Read(InterruptRaw) & ~value);
+                break;
+            case InterruptRaw or InterruptStatus:
+                break;
+            default:
+                registers.Write(offset, FilterControl1 == offset ? value & 0xFC00_0000 : value);
+                Stream.Written(offset, value);
+                break;
         }
-        if (DmaConf == offset && 0 != (value & (1u << 30))) pointer[0] = pointer[1] = 0;
         return WriteEffect.None;
-    }
-
-    public override void Tick(ulong ticks)
-    {
-        if (!Running || SampleRate is not (var rate and > 0)) return;
-        owed += ticks * rate / 80_000_000;
-        int count = (int)Math.Floor(owed);
-        if (0 == count) return;
-        owed -= count;
-        var data = new List<byte>(8 * count);
-        uint control = registers.Read(Control);
-        int mode = (int)((control >> 3) & 3);
-        for (int i = 0; count > i; ++i)
-        {
-            switch (mode)
-            {
-                case 1:
-                    Convert(0, data);
-                    Convert(1, data);
-                    break;
-                case 2:
-                    Convert(nextUnit2 ? 1 : 0, data);
-                    nextUnit2 = !nextUnit2;
-                    break;
-                default:
-                    Convert(0 != (control & (1u << 5)) ? 1 : 0, data);
-                    break;
-            }
-        }
-        int eofEvery = 4 * (int)(registers.Read(DmaConf) & 0xFFFF);
-        PushDma?.Invoke(data.ToArray(), eofEvery);
-    }
-
-    void Convert(int unit, List<byte> data)
-    {
-        uint control = registers.Read(Control);
-        int length = (int)((control >> (0 == unit ? 15 : 19)) & 0xF) + 1;
-        int index = pointer[unit] % length;
-        pointer[unit] = (index + 1) % length;
-        uint tableBase = 0 == unit ? PatternTable1 : PatternTable2;
-        uint item = (registers.Read(tableBase + (uint)(index / 4) * 4) >> (18 - 6 * (index % 4))) & 0x3F;
-        uint attenuation = item & 3, channel = (item >> 2) & 0xF;
-        int gpio = (int)channel + (0 == unit ? 1 : 11);
-        uint code = SarAdc.Code(PinVolts(gpio), attenuation, 1 == unit);
-        uint word = code & 0xFFF | channel << 13 | (uint)unit << 17;
-        data.AddRange(BitConverter.GetBytes(word));
     }
 }

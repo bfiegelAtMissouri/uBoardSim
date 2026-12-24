@@ -428,23 +428,22 @@ public class Esp32S3MoreBlockTests
         Assert.Equal(LcdCam.LcdTransDone, lcd.Read(0x68) & LcdCam.LcdTransDone);
 
         var adc = new DigitalAdc { PinVolts = gpio => 3 == gpio ? 1.0 : 0 };
-        var conversions = new List<byte>();
-        int eof = -1;
-        adc.PushDma = (data, every) =>
+        var conversions = new List<uint>();
+        var frameEnds = new List<int>();
+        adc.Stream.PushDma = (result, endOfFrame) =>
         {
-            conversions.AddRange(data);
-            eof = every;
+            conversions.Add(result);
+            if (endOfFrame) frameEnds.Add(conversions.Count);
         };
         adc.Write(0x18, (2u << 2 | 3) << 18);              // pattern 0: ADC1 channel 2 (GPIO3), 12 dB
         adc.Write(0x00, 0);                                // single mode, ADC1, one-item table
         adc.Write(0x70, 15 | 2u << 21);                    // 80 MHz / 16 = 5 MHz
         adc.Write(0x04, 250u << 12 | 1u << 24);            // 5 MHz / 2 / 250 = 10 kHz
         adc.Write(0x6C, 8 | 1u << 31);                     // DMA, EOF every 8 conversions
-        Assert.Equal(10_000, adc.SampleRate, 6);
         ((EspDevice)adc).Tick(80_000);                    // 1 ms
-        Assert.Equal(10 * 4, conversions.Count);
-        Assert.Equal(32, eof);
-        uint word = BitConverter.ToUInt32(conversions.ToArray(), 0);
+        Assert.Equal(10, conversions.Count);
+        Assert.Equal([8], frameEnds);
+        uint word = conversions[0];
         Assert.Equal(2u, (word >> 13) & 0xF);
         Assert.Equal(SarAdc.Code(1.0, 3, false), word & 0xFFF);
     }

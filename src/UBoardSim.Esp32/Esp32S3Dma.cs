@@ -209,10 +209,11 @@ public sealed partial class Esp32S3Bus : IUsbDmaMemory
             ScatterFrame(input, data, endOfFrame, closeLate: true);
             return ready;
         };
-        int adcSinceEof = 0;
-        Peripherals.DigitalAdc.PushDma = (data, eofEvery) =>
+        Peripherals.DigitalAdc.Stream.PushDma = (result, endOfFrame) =>
         {
-            if (gdma.InFor(DmaTriggerAdc) is { } input) ScatterStream(input, data, eofEvery, ref adcSinceEof);
+            int sinceEof = 0;
+            byte[] data = BitConverter.GetBytes(result);
+            if (gdma.InFor(DmaTriggerAdc) is { } input) ScatterStream(input, data, endOfFrame ? data.Length : 0, ref sinceEof);
         };
         for (int n = 0; Peripherals.I2s.Length > n; ++n)
         {

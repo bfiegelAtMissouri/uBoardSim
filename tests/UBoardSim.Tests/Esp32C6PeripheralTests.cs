@@ -198,7 +198,7 @@ public class Esp32C6PeripheralTests
         Assert.Equal(0x201030, board.RgbLedColor);
 
         // 1.25 V on GPIO0 (ADC1 channel 0) at 12 dB.
-        Assert.Equal(3, lines.Count(line => "adc: raw 2048 (ESP_OK)" == line));
+        Assert.Equal(3, lines.Count(line => "adc: raw 1219 (ESP_OK)" == line));
     }
 
     /// <summary>Runs <paramref name="chip"/> until its console holds <paramref name="text"/>, at most

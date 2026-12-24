@@ -18,13 +18,14 @@ public sealed record GdmaClients(GpSpi Spi, Sha Sha, Aes Aes, Func<int, bool, bo
 /// takes its blocks from its OUT channel and returns the result to its IN channel, and the SHA accelerator (7) takes its
 /// blocks from its OUT channel. A channel with MEM_TRANS_EN copies its OUT list to its IN list. A descriptor is three
 /// words: the size (bits 0 to 11), the length (bits 12 to 23), the EOF flag (bit 30), and the owner (bit 31); the
-/// buffer address; and the next descriptor's address. SPI2's moves are instantaneous, and the other peripherals the GDMA
-/// serves on these chips (I2S, UHCI, the ADC, and the C6's PARL_IO) are not connected.
+/// buffer address; and the next descriptor's address. The ADC controller's results (8) go to its IN
+/// channel as they come. SPI2's moves are instantaneous, and the other peripherals the GDMA serves on these chips (I2S, UHCI, and the C6's
+/// PARL_IO) are not connected.
 /// </summary>
 public static class GdmaTransfers
 {
-    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _AES0, and _SHA0).</summary>
-    public const uint TriggerSpi2 = 0, TriggerAes = 6, TriggerSha = 7;
+    /// <summary>The PERI_IN_SEL and PERI_OUT_SEL values (ESP-IDF SOC_GDMA_TRIG_PERIPH_SPI2, _AES0, _SHA0, and _ADC0).</summary>
+    public const uint TriggerSpi2 = 0, TriggerAes = 6, TriggerSha = 7, TriggerAdc = 8;
 
     const uint DescriptorEof = 1u << 30;
     const uint DescriptorOwner = 1u << 31;
@@ -62,6 +63,12 @@ public static class GdmaTransfers
         }
         for (int n = 0; gdma.Channels > n; ++n) Copy(gdma, n, clients.CopyTime, memory);
     }
+
+    /// <summary>Has an ADC controller's continuous conversions stored through the IN channel bound to it.</summary>
+    public static void Connect(AdcStream adc, Gdma gdma, IRiscVBus memory) => adc.PushDma = (result, endOfFrame) =>
+    {
+        if (gdma.InFor(TriggerAdc) is { } input) ScatterIn(input, BitConverter.GetBytes(result), endOfFrame, memory);
+    };
 
     /// <summary>Starts a channel's copy from memory to memory, of its OUT list up to a descriptor marked EOF, when both halves run.</summary>
     static void Copy(Gdma gdma, int n, Func<int, bool, bool, ulong> time, IRiscVBus memory)

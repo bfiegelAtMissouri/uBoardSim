@@ -190,17 +190,17 @@ public class Esp32C3PeripheralTests
         peripherals.Write32(Adc + 0x20, sample | 1u << 29);
         Assert.Equal(0u, peripherals.Read32(Adc + 0x44));
         peripherals.Tick(Esp32C3Peripherals.ReferenceHz / 10_000);
-        Assert.Equal(2048u | 2u << 13, peripherals.Read32(Adc + 0x2C));
+        Assert.Equal(1650u | 2u << 13, peripherals.Read32(Adc + 0x2C));
         Assert.Equal(1u << 31, peripherals.Read32(Adc + 0x44));
         peripherals.Write32(Adc + 0x4C, 1u << 31);
         Assert.Equal(0u, peripherals.Read32(Adc + 0x44));
-        // ADC2 channel 0 is GPIO5: 0.65 V of 1.3 V at 6 dB.
+        // ADC2 channel 0 is GPIO5: 0.65 V at 6 dB.
         sample = 1u << 30 | 2u << 23 | 8u << 25;
         peripherals.Write32(Adc + 0x20, sample);
         peripherals.Write32(Adc + 0x20, sample | 1u << 29);
         Assert.Equal(0u, peripherals.Read32(Adc + 0x44));
         peripherals.Tick(Esp32C3Peripherals.ReferenceHz / 10_000);
-        Assert.Equal(2048u, peripherals.Read32(Adc + 0x30) & 0xFFF);
+        Assert.Equal(1602u, peripherals.Read32(Adc + 0x30) & 0xFFF);
         Assert.Equal(1u << 30, peripherals.Read32(Adc + 0x44));
         Assert.Equal(2, peripherals.Adc.Conversions);
     }
@@ -270,7 +270,7 @@ public class Esp32C3PeripheralTests
         Assert.Equal(0x102030, value);
 
         // ADC: 1.25 V on A0 (GPIO2, ADC1 channel 2) at 12 dB.
-        Assert.Equal(3, console.Split("adc: raw 2048 (ESP_OK)").Length - 1);
+        Assert.Equal(3, console.Split("adc: raw 1650 (ESP_OK)").Length - 1);
     }
 
     [Fact(DisplayName = "C3 audit matches the XIAO ESP32C3")]

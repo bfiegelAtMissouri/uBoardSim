@@ -42,7 +42,7 @@ repository.
   (`Ledc.Output` gives the frequency and duty cycle on a pin), the sigma-delta modulator (bits on its pins, at the chip's density), the two motor control PWM
   units (timers with synchronization, comparators, generators, dead time, the carrier, the fault handler, and
   capture), the SAR ADCs as their RTC controller converts (`SarAdc`: the code that ESP-IDF's curve-fitting
-  calibration turns back into the pin's voltage) and as their digital controller streams them to DMA, the
+  calibration turns back into the pin's voltage) and as their digital controller streams them to DMA (`AdcStream`), the
   temperature sensor, the touch pads (`RtcControl.TouchReading`; the scan with its thresholds, its interrupts, and
   wakeup from sleep), the pulse counter (counting edges on input pins), the RTC GPIOs (with their interrupts) and the
   RTC I2C controller, the ULP coprocessors (the ULP-FSM's instruction set and an RV32IMC ULP-RISC-V core, started by
@@ -328,11 +328,11 @@ ESP32-C3 Technical Reference Manual (version 1.4) and ESP-IDF's register headers
   signals; SPI2 (chapter 27),
   the S3's model, whose INT_RAW also takes writes on the C3 (ESP-IDF sets TRANS_DONE through it); the GDMA (chapter
   2), the S3's model with three channels, one interrupt per channel, and its registers from 0x70
-  (`GdmaLayout.Esp32C3`), moving SPI2's, AES's, and SHA's data and copying memory (`GdmaTransfers`); the RMT (chapter 33), two transmit and two receive
-  channels mapped onto the S3's model (`CompactRmt`); and the ADC controller's one-time sampling (chapter 34,
-  `SarAdcController`), with codes linear from 0 V to the top of ESP-IDF's documented range for the attenuation (not
-  checked against the chip's transfer curve), in the time measured (tools/measurements/c3_c6_analog_times), and the
-  temperature sensor. ESP-IDF's GPIO, LEDC, I2C master, SPI master (with and without DMA), RMT
+  (`GdmaLayout.Esp32C3`), moving SPI2's, AES's, SHA's, and the ADC's data and copying memory (`GdmaTransfers`); the RMT (chapter 33), two transmit and two receive
+  channels mapped onto the S3's model (`CompactRmt`); and the ADC controller (chapter 34,
+  `SarAdcController`): one-time sampling in the time measured (tools/measurements/c3_c6_analog_times), continuous conversions with their
+  filters and monitors as measured (`AdcStream`, tools/measurements/c3_c6_adc_stream), and the codes that a XIAO's calibration turns back
+  into the pin's voltage (`AdcCalibration`); and the temperature sensor. ESP-IDF's GPIO, LEDC, I2C master, SPI master (with and without DMA), RMT
   TX, and ADC one-shot drivers run on them. The LEDC and RMT models count the APB clock as 80 MHz, which it is only
   on the PLL. UART0 and UART1 send and receive bit by bit at their baud rate on their TX and RX signals.
 - Reset: a software or watchdog reset, or `Esp32C3.Reset`, resets the core, its CSRs, and the peripherals and boots
@@ -401,8 +401,8 @@ the ESP32-C6 Technical Reference Manual (version 1.2) and ESP-IDF's register hea
   six channels, 20-bit resolution, LEDC_CONF at 0x1F0, the clock selected in PCR_LEDC_SCLK_CONF, and fades through
   the ranges of each channel's gamma RAM); I2C0 (chapter 29), the S3's model with its clock in PCR_I2C_SCLK_CONF; SPI2
   (chapter 28), the S3's model; the GDMA (chapter 4, `GdmaLayout.Esp32C6`: three channels from 0x70, separate IN and
-  OUT interrupts, links into HP SRAM), moving SPI2's, AES's, and SHA's data and copying memory; the RMT (chapter 37,
-  `CompactRmt`); the ADC controller's one-time sampling (chapter 39, `SarAdcController`, as on the C3); the pulse counter
+  OUT interrupts, links into HP SRAM), moving SPI2's, AES's, SHA's, and the ADC's data and copying memory; the RMT (chapter 37,
+  `CompactRmt`); the ADC controller (chapter 39, `SarAdcController`, as on the C3); the pulse counter
   (`Pcnt`, at the C6's 40 MHz APB clock) and the motor control PWM (`Mcpwm`), the S3's models; and the temperature
   sensor. LEDC, I2C0, SPI2, the RMT, PCNT, and MCPWM count a fixed 80 MHz clock (`ClockDomain.Pll80`), divided as the
   PCR's registers say, and their lines are on the pins. ESP-IDF's GPIO, LEDC, I2C

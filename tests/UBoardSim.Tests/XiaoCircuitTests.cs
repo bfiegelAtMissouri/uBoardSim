@@ -132,8 +132,7 @@ public class XiaoCircuitTests
             }
         }
         Assert.InRange(high, samples / 4 - 8, samples / 4 + 8);
-        // 1.00 V on A0 at the core's 11 dB attenuation reads 1.00 / 2.5 * 4095 = 1638 at 12 bits (the simulator's
-        // linear ADC; see GAPS.md). millis() keeps time: two readings 200 ms apart.
+        // 1.00 V on A0 at the core's 11 dB attenuation reads 1316 at 12 bits by a XIAO's calibration curve. millis() keeps time: two readings 200 ms apart.
         lines.Clear();
         simulation.Terminal.Send("r");
         simulation.RunMilliseconds(200);
@@ -141,7 +140,7 @@ public class XiaoCircuitTests
         simulation.RunMilliseconds(20);
         Assert.Equal(2, lines.Count);
         string[] first = lines[0].Split(','), second = lines[1].Split(',');
-        Assert.InRange(int.Parse(first[0]), 1633, 1643);
+        Assert.InRange(int.Parse(first[0]), 1311, 1321);
         Assert.InRange(long.Parse(second[1]) - long.Parse(first[1]), 199, 201);
     }
 

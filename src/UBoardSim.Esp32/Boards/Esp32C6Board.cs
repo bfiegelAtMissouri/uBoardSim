@@ -82,7 +82,8 @@ public abstract class Esp32C6Board
         peripherals.I2c.Devices.Clear();
         peripherals.I2c.Devices.AddRange(i2cDevices);
         peripherals.Spi2.Device = spiDevice;
-        peripherals.Adc.PinVolts = gpio => pinVolts.TryGetValue(gpio, out double volts) ? volts : 0;
+        var pinLevel = peripherals.Adc.PinVolts;
+        peripherals.Adc.PinVolts = gpio => pinVolts.TryGetValue(gpio, out double volts) ? volts : pinLevel(gpio);
         peripherals.Rmt.Model.FrameSent = (channel, bits) =>
         {
             OnRmtFrame(channel, bits);

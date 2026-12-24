@@ -101,6 +101,33 @@ public partial class Esp32C3C6MeasurementTests
             line => Apart(line) || line.StartsWith("SAR clock divider 4") || line.StartsWith("SAR clock divider 8"));
     }
 
+    /// <summary>The first values of a filter's line after its pin went high, or down from its top.</summary>
+    static double[] Step(string line, bool up)
+    {
+        var values = line[(line.IndexOf(':') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(run => run.Split('x'))
+            .SelectMany(run => Enumerable.Repeat(double.Parse(run[0], CultureInfo.InvariantCulture), 1 < run.Length ? int.Parse(run[1], CultureInfo.InvariantCulture) : 1)).ToArray();
+        int start = Array.FindIndex(values, value => 40 < value);
+        if (!up) start = Array.FindIndex(values, start + 580, value => 3050 > value);
+        return values[start..(start + (up ? 60 : 8))];
+    }
+
+    [Theory(DisplayName = Boards + "the ADC's continuous conversions, filters, monitors, and calibration are the real ones'")]
+    [InlineData("c3")]
+    [InlineData("c6")]
+    public void AdcStream(string chip)
+    {
+        string[] board = FeatherMeasurement.Printed("c3_c6_adc_stream", Printout(chip)), simulated = Run(chip, "AdcStream");
+        static bool Filter(string line) => Regex.IsMatch(line, @"^filter \d");
+        // The codes at the ends of the range: a pulled-down pin read 3 on the XIAO, and 3.3 V read 3260 on the C6 where the calibration says 3226.
+        static bool Codes(string line) => Regex.IsMatch(line, "^(words|unit 1|filter|reset|monitor pin 0)");
+        Compare([.. board.Where(line => !Filter(line))], [.. simulated.Where(line => !Filter(line))], us => Math.Max(75, 0.06 * us), line => Codes(line) || line.StartsWith("monitor behind"));
+        Compare([.. board.Where(line => line.StartsWith("attenuation"))], [.. simulated.Where(line => line.StartsWith("attenuation"))], _ => 0);
+        // With a factor of 1 the XIAO's filter goes one over 4095, which reads 0.
+        foreach (var (real, own) in board.Where(Filter).Zip(simulated.Where(Filter)).Where(pair => !pair.First.StartsWith("filter 1") && !pair.First.Contains("channel 4")))
+            foreach (bool up in "c3" == chip ? new[] { true, false } : [true]) // the C6's lines, full of its ADC's noise, end before the fall
+                Assert.All(Step(real, up).Zip(Step(own, up)), pair => Assert.InRange(pair.First - pair.Second, -4 - 0.012 * pair.First, 4 + 0.012 * pair.First));
+    }
+
     [Theory(DisplayName = Boards + "the RMT's clocks, receive filter, short levels, and carrier, and the C6's pulse counter's filter are the real ones'")]
     [InlineData("c3")]
     [InlineData("c6")]

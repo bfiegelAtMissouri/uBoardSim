@@ -27,7 +27,7 @@ public sealed class Esp32S3Peripherals
         SourceUart0 = 27, SourceUart1 = 28, SourceUart2 = 29, SourceSdHost = 30, SourcePwm0 = 31, SourcePwm1 = 32, SourceLedc = 35, SourceTwai = 37,
         SourceUsbOtg = 38, SourceRmt = 40, SourcePcnt = 41, SourceI2c0 = 42, SourceI2c1 = 43, SourceTg0T0 = 50,
         SourceTg0T1 = 51, SourceTg0Wdt = 52, SourceTg1T0 = 53, SourceTg1T1 = 54, SourceTg1Wdt = 55,
-        SourceSystimerT0 = 57, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77, SourceSha = 78,
+        SourceSystimerT0 = 57, SourceAdc = 65, SourceDmaIn0 = 66, SourceDmaOut0 = 71, SourceRsa = 76, SourceAes = 77, SourceSha = 78,
         SourceFromCpu0 = 79, SourceUsbSerialJtag = 96, SourceCacheIllegal = 56, SourceCacheCore0 = 94;
 
     sealed record Entry(uint Block, string Name, EspDevice Device, int[] Sources, uint Low = 0, uint High = 0xFFF);
@@ -343,7 +343,7 @@ public sealed class Esp32S3Peripherals
             new(0x3D, "DS", DigitalSignature, []),
             new(0x2B, "TWAI", Twai, [SourceTwai]),
             new(0x41, "LCD_CAM", LcdCam, [SourceLcdCam]),
-            new(0x40, "APB_SARADC", DigitalAdc, []),
+            new(0x40, "APB_SARADC", DigitalAdc, [SourceAdc]),
             new(0x28, "SDHOST", SdHost, [SourceSdHost]),
             new(0x14, "UHCI0", Uhci, [SourceUhci0]),
             new(0x13, "I2C0", I2c[0], [SourceI2c0]),

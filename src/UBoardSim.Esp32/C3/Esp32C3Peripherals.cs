@@ -221,10 +221,10 @@ public sealed class Esp32C3Peripherals
         GdmaClients = new(Spi2, Sha, Aes, Esp32C3EngineTimes.Copy);
         Rtc = rtc ?? new RtcControl { RcSlowHz = RtcSlowHz };
         I2cMaster = new() { TransactionTicks = () => Esp32C3EngineTimes.AnalogBusTransaction(ApbHz) };
-        Adc = new((unit, channel) => 1 == unit ? (5 > channel ? channel : -1) : (0 == channel ? 5 : -1))
+        Adc = new(AdcStreamLayout.Esp32C3, AdcCalibration.Esp32C3, (unit, channel) => 1 == unit ? (5 > channel ? channel : -1) : (0 == channel ? 5 : -1))
         {
             ClockPeriod = AdcClockPeriod, FixedTime = Esp32C3EngineTimes.Conversion, TemperatureDac = () => I2cMaster.AnalogRegister(0x69, 6),
-            ResetValues = Esp32C3ResetValues.Adc,
+            ResetValues = Esp32C3ResetValues.Adc, PinVolts = gpio => Gpio.Level(gpio) ? 3.3 : 0,
         };
         Adc.ModuleReset();
         foreach (var group in TimerGroup)
@@ -376,6 +376,7 @@ public sealed class Esp32C3Peripherals
         var efuse = new Efuse(mac);
         efuse.SetFactoryWord(1, 1, (uint)(mac[0] << 8 | mac[1]));
         efuse.SetFactoryWord(1, 3, 4u << 18 | 3u << 24);
+        AdcCalibration.Esp32C3.Burn(efuse);
         return efuse;
     }
 

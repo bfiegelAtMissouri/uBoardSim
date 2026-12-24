@@ -873,7 +873,7 @@ measurement; the others follow from the manual and the headers.
   FROM_CPU interrupts, and USB Serial/JTAG. The other sources in ESP-IDF's `interrupts.h` never rise: the radios',
   I2C_MASTER, and SDIO's (0 to 13), UHCI1 (15), GPIO_NMI and the second GPIO pair (17 to 19), SPI1 (20), EFUSE (36),
   SPI2_DMA and SPI3_DMA (44 and 45), WDT (47), TIMER1 and TIMER2 (48 and 49), SPI_MEM_REJECT_CACHE and
-  the cache preload and sync sources (60 to 64), APB_ADC (65), ASSIST_DEBUG (83), the permission
+  the cache preload and sync sources (60 to 64), ASSIST_DEBUG (83), the permission
   sources (84 to 93), PERI_BACKUP (97), and DMA_EXTMEM_REJECT (98). Each map register reads 6 until a
   program sets it, as a Feather's do, where the header gives 16 (both are internal CPU interrupts, so neither routes a source).
 - **S3-9. Cache and MMU.** An access while a cache or the core's bus to it is off, an access through an invalid MMU entry,
@@ -1031,7 +1031,7 @@ measurement; the others follow from the manual and the headers.
 - **S3-19. ADC, touch sensor, and temperature sensor.** Conversions that a program starts take a Feather's time by
   SAR_CLK_DIV (`tools/measurements/s3_analog_times`: `analogRead()` 48 us there and 45 here), and are exact, as the
   reference says; the digital controller's keep its sample rate. `temperatureRead()` took 9 us there and takes 5 here. The
-  digital controller's filters and threshold monitors are not modeled, and its interrupt (APB_ADC) never rises (S3-8).
+  digital controller's filters, monitors, and interrupt follow a XIAO ESP32C3's and an ESP32-C6's (E1), unmeasured on the S3.
   The touch sensor's scan times and filters are a Feather's (`tools/measurements/s3_touch`), scan by scan, and so is the
   reading of all ones before a pad's first measurement, by which CircuitPython 10.3.2's first `TouchIn` after power-on always
   reads True. On the Feather a `TouchIn` on D9 made while one on D6 was in use stayed at 65535; not tried here. Of the active
@@ -1597,8 +1597,6 @@ are also parts on the breadboard; a lab built on the DLC32 cannot be simulated w
     19 start with it clear on the XIAO; what GPIO_IN reads on them is not measured.
   - The BOOT and RESET buttons are not on the drawing (Run > Press Reset presses RESET), and the board is always
     powered from USB.
-  - analogReadMilliVolts reads 1123 mV for 1.00 V on A0: the ADC is linear (see the ESP32-C3's ADC under E1) and its
-    eFuse calibration is not modeled, so the calibrated reading is not the pin's voltage. Not checked on the XIAO.
 - **B2. Speed.** In a Release build a sketch that polls in a loop without sleeping runs about 3 times slower than
   real time on the Pico and about 10 times slower on the Pico 2 (the chips' own speed: the breadboard adds 10 to 15%).
   A sketch that waits in delay() sleeps its cores, which the simulator skips ahead. The XIAO ESP32C3 ran its
@@ -1668,8 +1666,7 @@ them reach the classes.
   - Peripherals: I2S, UHCI, the Wi-Fi and Bluetooth radios (a program has both through `BoardRadio`, at the driver's
     functions), Assist Debug, Permission Control, the sigma-delta modulator, and the dedicated GPIO signals of the GPIO
     matrix (the GPIO CSRs hold their values but reach no pin). They are register memory. The GDMA serves SPI2, AES, SHA,
-    and copies from memory to memory; the ADC's digital controller (pattern tables, timer, DMA, filters, and thresholds)
-    is storage.
+    copies from memory to memory, and the ADC's continuous conversions.
   - The peripherals' pins: a pin shows GPIO_OUT whatever signal the matrix routes to it, so an LEDC wave is reported
     by `Ledc.Output` and RMT and SPI traffic reach the board's parts whichever pins carry them; IO_MUX's function
     selection and OEN_SEL are not read. A read of GPIO_IN sees an LEDC channel's level on the pins the matrix routes
@@ -1683,14 +1680,16 @@ them reach the classes.
     pin; and a 100 ms light sleep on the RTC timer wakes with cause 4 (the timer). One difference remains: the light
     sleep lasts 99612 us of esp_timer in the simulator and 100086 us on the XIAO.
   - Unchecked against the C3: sleep's other wakeup sources and the RTC_CNTL bits the S3's model reads at the C3's
-    offsets beyond the wakeup and reject causes; the ADC's
-    codes, which rise linearly to the top of ESP-IDF's documented range for each attenuation (the transfer curve and
-    eFuse calibration are not modeled); and the LEDC and I2C models' timing, which takes the
+    offsets beyond the wakeup and reject causes; and the LEDC and I2C models' timing, which takes the
     APB clock as 80 MHz (true on the PLL only).
   - Measured on a XIAO ESP32C3 and an ESP32-C6 and in the simulator: AES, SHA, RSA, the C6's ECC, and memory copies
     (`tools/measurements/c3_c6_engine_times`); registers without a clock and in reset (`c3_c6_clock_gates`); ADC
     conversions and the analog I2C bus (`c3_c6_analog_times`); and the RMT and the C6's pulse counter
-    (`c3_c6_rmt_pcnt`). Left: burst copies of 1 to 4 bytes take 27 to 90 cycles too long; AES's OUT channel reports its
+    (`c3_c6_rmt_pcnt`); and the ADC's continuous conversions, filters, monitors, and calibration (`c3_c6_adc_stream`). The
+    ADC's codes are those that the measured chip's own eFuses turn back into the pin's voltage, without noise or offset: 3.3 V
+    read 3260 on the C6 and 3226 here, and a grounded pin 3 on the XIAO and 0 here. Its filters keep a fraction, where the
+    chips round to whole codes by a rule that was not found, so a result differs by up to 2; the XIAO's with a factor of 1
+    alternated between 4095 and 0 at the top of the range, which is not modeled. Left: burst copies of 1 to 4 bytes take 27 to 90 cycles too long; AES's OUT channel reports its
     end as the work starts, not near its end; with SAR_CLK_DIV 4 or 8 a conversion's time is up to 5.5 % off; the
     registers that hold a peripheral's state (UART, I2C, RMT, GDMA, RSA) and the C3's SYSTEM clock line read other values
     than the boards' while the clock is off; and RMT symbols under 10 ticks, which the chips repeat (S3-18). The
@@ -1722,10 +1721,10 @@ them reach the classes.
   `XiaoEsp32C6` and `Esp32C6DevKitC1` are the boards, and `RiscVGdbStub` serves the HP core to GDB. Not built:
   - Peripherals: I2S, PARL_IO, SOC_ETM (and LEDC's ETM events and tasks), UHCI, the LP UART, LP I2C, and LP IO, the
     Wi-Fi, Bluetooth, and 802.15.4 radios, Assist Debug, the TEE and APM permission blocks, the sigma-delta modulator, and
-    the super watchdog. They are register memory. The GDMA serves SPI2, AES, SHA, and copies from memory to memory; the
-    ADC's digital controller is storage. LEDC, the RMT, SPI2, I2C0, PCNT, and MCPWM reach the pins; the UARTs send whole
+    the super watchdog. They are register memory. The GDMA serves SPI2, AES, SHA, copies from memory to memory, and
+    the ADC's continuous conversions. LEDC, the RMT, SPI2, I2C0, PCNT, and MCPWM reach the pins; the UARTs send whole
     bytes, not on their lines.
-  - Unchecked against the C6: the ADC's codes (as on the C3); MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
+  - Unchecked against the C6: MCPWM (the S3's model, clocked by PCR_PWM_CLK_CONF, and its
     values after a reset); SPI2 and I2C0 on their lines; and the fast RC oscillator's frequency, about 16.2 MHz on the
     board measured and 17.5 here.
   - The LP core's interrupts other than the PMU's, its wakeup sources other than the HP core (the LP timer, LP UART,
@@ -1805,13 +1804,14 @@ What the simulator's own code still needs, first to last:
 4. The ESP32-C3 and ESP32-C6: E1's remaining peripherals, then the rest of E2.
 5. The ESP32, checked on an ESP32-DevKitC-32E: ESP32-15's blocks without a model that a sketch meets (the ULP, the
    SD/MMC host), then the other ESP32 entries.
-6. Small leftovers: the component limits, D4, D6 on the Xtensa chips, G24, M4, what is left of B1, and the circuit's N1 to N3 and MC3
-   when a lab circuit or another board family meets them.
-7. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
-8. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
-9. The SAMD21 (P6), checked on the QT Py boards.
-10. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
-11. A camera module and microphones (P7).
+6. Small leftovers on the boards at hand: the component limits, D4 and D6 on the Feather, G24, M4, what is left of B1 for the Feathers
+   and the XIAO, and the circuit's N1 to N3 and MC3 when a lab circuit or another board family meets them.
+7. Small leftovers for boards on their way: the Arduino Nano ESP32 (S3-25), and D6 and B1 for the classic ESP32 (an ESP32-DevKitC-32E).
+8. Speed (B2): the Xtensa cores' code translated to .NET code, so that computers slower than an Intel Core Ultra 7 255H keep up.
+9. The newer AVR chips (P4): the ATmega4809's entries against an Arduino Nano Every, then the ATtiny3227 and the AVR128DB48.
+10. The SAMD21 (P6), checked on the QT Py boards.
+11. The ESP32-S2: S2-8, S2-5, S2-6, and S2-7, from the manual, since no board is at hand; then the other S2 entries.
+12. A camera module and microphones (P7).
 
 What needs a person, another computer, or a decision:
 
